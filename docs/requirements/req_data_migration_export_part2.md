@@ -1,14 +1,14 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.61  
+**Version**: 1.0.63  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Requirements**: 43
+**Total Requirements**: 44
 
 ---
 
@@ -1423,10 +1423,43 @@
 
 ---
 
+### REQ-DAT-051: Official Race Results Companion Table (`RaceResults`), Repository CRUD & Backup/FIT 2.0 Persistence (`ATT-9025`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-DAT-051`
+- **System Requirement(s)**: `SYSREQ-DEX-001`, `SYSREQ-DEX-002`, `SYSREQ-DEX-005`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `RaceResultsSchema.kt`, `WorkoutSummariesDatabaseManager.java`, `RaceResult.kt`, `RaceResultsStore.kt`, `WorkoutRepository.kt`, `ImportEngine.kt`, `FitRaceResultCodec.kt`, `FitFileWriter.kt`, `ParsedWorkoutData.kt`, `FitWorkoutParser.kt`, `LegacyImportEngine.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Flagging a workout as `Race` currently stores only a boolean alongside raw GPS/sensor metrics. Persisting official distances, official chip/gun times, placements, finisher counts, age groups, bib numbers, and results URLs in a normalized `RaceResults` companion table (`WorkoutSummaries.db` v33) with nullable `workout_id`, encapsulated repository CRUD, transactional cascade deletion, `.attbackup` backup/merge preservation, and Garmin FIT 2.0 developer fields `9..19` keeps routine `WorkoutSummaries` rows compact while guaranteeing durable round-trip persistence (`ATT-9025`, Epic `ATT-9024`, extending `REQ-DAT-036`, `REQ-DAT-049`, `REQ-DAT-050`, and `REQ-MIG-053`).
+- **Description**:
+  1. *SQLite `RaceResults` Schema (`DB_VERSION = 33`), `onCreate`/`onUpgrade` Parity & Transactional Cascade Delete (`REQ-DAT-051.1`)*: `RaceResultsSchema` (`database/`) SHALL define table `"RaceResults"` with columns `_id` (`INTEGER PRIMARY KEY AUTOINCREMENT`), `workout_id` (`INTEGER UNIQUE`, nullable), `bSport` (`TEXT`), `sportId` (`INTEGER`), `race_date` (`DATETIME`), `event_name` (`TEXT`), `distance_category` (`TEXT`), `official_distance_m` (`REAL`), `official_time_ms` (`INTEGER`), `place_overall` (`INTEGER`), `total_finishers` (`INTEGER`), `age_group` (`TEXT`), `place_age_group` (`INTEGER`), `total_age_group_finishers` (`INTEGER`), `place_gender` (`INTEGER`), `total_gender_finishers` (`INTEGER`), `bib_number` (`TEXT`), `results_url` (`TEXT`), plus index `idx_race_results_date` on `race_date`. `WorkoutSummariesDbHelper.DB_VERSION` SHALL increment from `32` to `33` (auto-synced in `DatabaseSchemaRegistry`). Both `onCreate` and idempotent `onUpgrade(oldVersion < 33)` SHALL execute identical `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` DDL. `WorkoutSummariesDatabaseManager.deleteWorkout(long)` SHALL explicitly delete linked `RaceResults` rows (`workout_id = ?`) inside its existing transaction, guaranteeing zero orphans across `WorkoutDeletionCoordinator` single and bulk deletes while preserving standalone `workout_id IS NULL` rows.
+  2. *Domain Model & Encapsulated Repository CRUD (`REQ-DAT-051.2`)*: `ui/aftermath/RaceResult.kt` SHALL define immutable `data class RaceResult` covering all 18 fields with nullable optional fields defaulting to `null` and canonical `RaceDistanceCategory` keys (`5K`, `10K`, `HALF_MARATHON`, `MARATHON`, `CUSTOM`). `repositories/RaceResultsStore.kt` SHALL encapsulate SQLite reads/writes using `.use {}` cursors and explicit SQL `NULL` writes for unset optionals. `WorkoutRepository` SHALL expose `getRaceResultForWorkout(workoutId)`, `upsertRaceResult(raceResult)` (updating in-place by `workout_id` when non-null to preserve `_id`, or by `_id`/insert for standalone rows), `deleteRaceResultForWorkout(workoutId)`, and `getAllRaceResults()` (ordered `race_date DESC, _id DESC`) with zero public `*DatabaseManager`/`Cursor` getters (`Rule 81`).
+  3. *`.attbackup` Preservation & Garmin FIT 2.0 Developer Fields `9..19` (`REQ-DAT-051.3`)*: Full `.attbackup` backup/restore (`BackupManager`/`MigrationEngine`) SHALL preserve `RaceResults` as part of `WorkoutSummaries.db`, and incremental `.attbackup` merge (`ImportEngine`) SHALL copy linked `RaceResults` rows (remapping `workout_id` and `sportId`, skipping cleanly on pre-v33 archives). Under `APP_METADATA_DEVELOPER_DATA_ID` (`developerDataIndex = 1`), `FitFileWriter` via `FitRaceResultCodec` SHALL emit `SessionMesg` developer fields sequentially from `9..19` ONLY for non-null values when a `RaceResult` exists: `9: official_distance_m` (`FLOAT64`), `10: official_time_ms` (`UINT32`), `11: distance_category` (`STRING`), `12: place_overall` (`UINT32`), `13: total_finishers` (`UINT32`), `14: age_group` (`STRING`), `15: place_age_group` (`UINT32`), `16: total_age_group_finishers` (`UINT32`), `17: place_gender` (`UINT32`), `18: total_gender_finishers` (`UINT32`), `19: bib_number` (`STRING`). Within `matchesAppId(..., APP_METADATA_DEVELOPER_DATA_ID)`, `FitWorkoutParser` SHALL decode fields `9..19` into `ParsedWorkoutData.raceResult` (`null` when absent), and `LegacyImportEngine.persistParsedWorkout` SHALL persist non-null `raceResult` via `workoutRepo.upsertRaceResult(...)`.
+  4. *Backward Compatibility, SWE.2/SWE.3 Sync & Governance Invariants (`REQ-DAT-051.4`)*: Existing `WorkoutSummaries` rows, FIT fields `0..8` & radar index `0`, byte-identical non-race FIT exports, third-party FIT parsing (`raceResult == null`), `DatabaseSchemaRegistry` parity, `ArchitectureConformanceContractTest` layering & monolith LoC ceilings, and `docs/architecture.md` + `workout_repository.md` parity (`Rule 8.8`) MUST remain strictly satisfied.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Extends `REQ-DAT-036`, `REQ-DAT-049`, `REQ-DAT-050`, and `REQ-MIG-053` across `WorkoutSummariesDatabaseManager.java`, `WorkoutRepository.kt`, `ImportEngine.kt`, `FitFileWriter.kt`, `FitWorkoutParser.kt`, `ParsedWorkoutData.kt`, and `LegacyImportEngine.kt`.
+2. *Historical Origin & Commit Trace*: `ATT-2005` (`WorkoutSummaries.RACE` v23), `ATT-3904` (`cardio_power_dynamics` v29), `ATT-7747`/`ATT-8127` (FIT dev fields `0..7` & `APP_ID` scoping), `ATT-9607` (`d7711449`, cascade delete), `ATT-9021` (`6a491d84`, v32 + `is_epic` field `8`).
+3. *Root Reason for Existing Formulation*: Companion tables keep `WorkoutSummaries` lean, explicit transactional deletes prevent SQLite orphans when `PRAGMA foreign_keys` is disabled, and `APP_METADATA_DEVELOPER_DATA_ID` isolates app FIT extensions.
+4. *Preservation of Core Invariants*: Existing summaries & `RACE`/`EPIC` flags untouched; FIT fields `0..8` & radar index `0` untouched; non-race FIT files unchanged; third-party FIT files yield `raceResult == null`; standalone `workout_id IS NULL` rows survive unrelated workout deletions; `0` UI/strings edits; monolith LoC & layering ceilings preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* an existing v32 `WorkoutSummaries.db` without `RaceResults`, *When* upgraded to v33, a `RaceResult` is linked to a workout, and the workout is deleted via `WorkoutDeletionCoordinator` / `deleteWorkout(workoutId)`, *Then* `RaceResults` matches fresh `onCreate` schema with zero impact on existing summaries, and deleting the workout cascade-deletes its linked `RaceResults` row cleanly (zero orphans).
+• *Given* a workout flagged as `Race`, *When* a `RaceResult` (with optional fields populated or omitted) is upserted and queried via `WorkoutRepository`, *Then* all populated fields round-trip accurately and unset optional fields remain `null`.
+• *Given* a workout with an attached `RaceResult`, *When* exported via FIT (`FitFileWriter` fields `9..19`) and re-imported via `FitWorkoutParser` + `LegacyImportEngine`, or backed up/restored via `.attbackup`, *Then* core official race metadata is preserved accurately without colliding with existing dev fields `0..8`.
+
+**Invariants**: `onCreate` == `onUpgrade` SQLite parity; `DatabaseSchemaRegistry` == `DB_VERSION` (`33`); transactional `RaceResults` cascade delete; FIT fields `0..8` & radar index `0` untouched; `0` UI/strings edits; `ArchitectureConformanceContractTest` & `DetailedDesignParityContractTest` pass 100%.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.63` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Promoted `REQ-DAT-051` to `[Verified]` after Gate 3 (`ATT-9709`) PASS implementation (`RaceResultsSchema.kt`, `WorkoutSummaries.db` v33 `RaceResults` table + `idx_race_results_date` + transactional cascade delete, `RaceResult.kt`, `RaceResultsStore.kt`, `WorkoutRepository` CRUD, `ImportEngine.copyRaceResultRow` with SQL `NULL` `sportId` preservation, `FitRaceResultCodec.kt` fields `9..19` + `FitFileWriter` / `FitWorkoutParser` / `LegacyImportEngine`, SWE.2/SWE.3 updates in `docs/architecture.md` & `workout_repository.md`) and `106/106` targeted Tier-1 tests PASS across `16` suites (`0` fail/err/skip, `0` new compiler warnings). |
+| `1.0.62` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Added `[Planned]` `REQ-DAT-051` (`SYSREQ-DEX-001`, `SYSREQ-DEX-002`, `SYSREQ-DEX-005`, `.1`–`.4`) for `WorkoutSummaries.db` v33 `RaceResults` companion table & transactional cascade delete (`RaceResultsSchema.kt`), `RaceResult` DTO & encapsulated `RaceResultsStore`/`WorkoutRepository` CRUD, `.attbackup` backup/incremental merge preservation (`ImportEngine.kt`), and Garmin FIT 2.0 developer fields `9..19` (`FitRaceResultCodec.kt`, `FitFileWriter.kt`, `FitWorkoutParser.kt`, `LegacyImportEngine.kt`; `N/A - 0 string changes`). |
 | `1.0.61` | 2026-11-25 | Lane 3 Author (`ATT-8082`, `--as agent1`) | `ATT-8082` | Promoted `REQ-EXP-051` to `[Verified]` after Gate 3 (`ATT-9703`) PASS implementation (`FileFormat.STRAVA` `.fit`/`application/vnd.ant.fit`, `ExportManager` `FitFileWriter` routing & residual `.tcx` invalidation cleanup, `FitFileWriter.kt` `FileIdMesg.productName` + creator `DeviceInfoMesg` + Strava selective-upload opt-out gating for `HrvMesg`/pedal dynamics/summaries, `StravaUploader.kt` `data_type="fit"` + non-empty `.tcx` queue fallback) and `251/251` targeted Tier-1 tests PASS across `39` suites (`0` fail/err/skip, `0` new compiler warnings). |
 | `1.0.60` | 2026-11-25 | Lane 3 Author (`ATT-8082`, `--as agent1`) | `ATT-8082` | Added `[Planned]` `REQ-EXP-051` (`SYSREQ-DEX-001`, `SYSREQ-DEX-003`, `.1`–`.4`) migrating the Strava workout upload pipeline from TCX to native binary FIT 2.0 (`FileFormat.STRAVA`, `ExportManager`, `FitFileWriter.kt` creator `FileIdMesg`/`DeviceInfoMesg` & selective-upload privacy, `StravaUploader.kt` `data_type="fit"` + legacy `.tcx` queue fallback; `N/A - 0 string changes`). |
 | `1.0.59` | 2026-11-25 | Lane 3 Author (`ATT-8100`, `--as agent1`) | `ATT-8100` | Promoted `REQ-EXP-050` to `[Verified]` after implementing `StravaPhotoPreferences`, `prefs_strava.xml`, 9-locale `strings_export.xml`, `StravaSettingsDialog` toggle, `StravaActivityParser` HTTPS-only photo parsing, `WorkoutPhotoManager.registerPhotoFile`/`importStravaPhotos` (HTTPS-only, 30s `callTimeout`, path-traversal & `image/*` `Content-Type` guards), `StravaUploader.downloadAndImportStravaPhotos`, and `WorkoutDetailTabbedContent`/`WorkoutSummary` refresh keys; `112/112` targeted tests PASS across 10 suites (`StravaPhotoDownloadTest` `12/12`, `StravaSettingsDialogComposeTest` `2/2`, `StravaSettingsDialogContractTest` `3/3`, `WorkoutPhotoManagerTest` `11/11`, `StravaUploader*` `48/48`, `StravaActivitySectionTest` `25/25`, `TranslationParityTest` `11/11`; `0` fail/err/skip, `0` new warnings), and live `emulator-5554` verification (`CRASH_LOGCAT_CLEAN`, `Rule 8.5`-inspected screenshot). |

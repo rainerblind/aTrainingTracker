@@ -612,6 +612,19 @@ class FitFileWriter(context: Context) : BaseFileWriter(context.applicationContex
             }
             activeEncoder.write(isEpicDesc)
 
+            // Official RaceResult Developer Fields 9..19 emitted only when attached (REQ-DAT-051.3 / ATT-9025)
+            val raceResultForExport = if (resolvedWorkoutId > 0) {
+                try {
+                    WorkoutRepository.getInstance(mContext).getRaceResultForWorkout(resolvedWorkoutId)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not query RaceResult for workout $resolvedWorkoutId: ${e.message}")
+                    null
+                }
+            } else {
+                null
+            }
+            val preparedRaceFields = FitRaceResultCodec.prepareFieldDescriptions(activeEncoder, raceResultForExport)
+
             val finalHaveRadar = haveRadar
             val finalDevDataIdMesg = devDataIdMesg
             val finalRadarCurrentDesc = radarCurrentDesc
@@ -1128,6 +1141,7 @@ class FitFileWriter(context: Context) : BaseFileWriter(context.applicationContex
                 fEpic.setValue((if (header.epic) 1 else 0).toShort())
                 sessionMesg.addDeveloperField(fEpic)
             }
+            FitRaceResultCodec.attachToSession(sessionMesg, metaDevDataIdMesg, preparedRaceFields)
 
             encoder.write(sessionMesg)
 

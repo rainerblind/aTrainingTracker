@@ -18,7 +18,7 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [Post-Workout Analytics & Periods](requirements/req_aftermath_periods.md) | Post-workout analytics, period statistics, zone distributions, HRV/workout dynamics, radar analytics. | `HRV`, `PER`, `RAD`, `SPT`, `WKO` | 75 | 61 | 14 | 0 |
 | [Maps, Polylines & Navigation](requirements/req_maps_navigation.md) | Map rendering, polylines, climbs, navigation overlays, GPX track follow-me, radar map overlays. | `CLM`, `GEO`, `MAP`, `NAV`, `RAD` | 82 | 70 | 12 | 0 |
 | [Persistence, Migration & Cloud Export (Part 1)](requirements/req_data_migration_export_part1.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX/radar export. | `DAT`, `EXP`, `EXT`, `MIG`, `RAD` | 114 | 99 | 15 | 0 |
-| [Persistence, Migration & Cloud Export (Part 2)](requirements/req_data_migration_export_part2.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export. | `DAT`, `EXP` | 43 | 43 | 0 | 0 |
+| [Persistence, Migration & Cloud Export (Part 2)](requirements/req_data_migration_export_part2.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export. | `DAT`, `EXP` | 44 | 44 | 0 | 0 |
 | [Settings, Profiles & Localization](requirements/req_settings_profiles.md) | Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity. | `LOC`, `PRI`, `SET` | 134 | 119 | 15 | 0 |
 | [UI Components & Design System (Part 1)](requirements/req_ui_design_system_part1.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 148 | 119 | 29 | 0 |
 | [UI Components & Design System (Part 2)](requirements/req_ui_design_system_part2.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 79 | 78 | 1 | 0 |
@@ -31,7 +31,7 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [Jubilee Milestones & App Reviews](requirements/req_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 19 | 19 | 0 | 0 |
 | [Store Presence](requirements/req_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Requirements**: 1401 across 18 domain shards.
+**Total Living Requirements**: 1402 across 18 domain shards.
 
 ---
 
@@ -130,3 +130,4 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | `1.0.188` | 2026-11-25 | Lane 3 Author (`ATT-9695`, `--as agent1`) | `ATT-9695` | Added and verified `REQ-FIL-046` (`[Verified]`, `.1`–`.3`) in `req_tracking_cockpit_part3.md` (`v1.0.61`) for Tier-4 `mResolvedBSportType` propagation (`TrackerService` -> `BANALService.getEffectiveBSportType()`), `KinematicSportTypeDiscriminator` `1.8 m/s` cycling carriage-vote floor, `25.0 s` sustained unclassified walking dwell in `SmartphoneImuCadenceEstimator`, and `SpeedAndLocationDevice_ATTFused` 1-Hz effective-sport sync (`Total=1387`, `Verified=1261`). |
 | `1.0.195` | 2026-11-25 | Lane 3 Author (`ATT-8175`, `--as agent1`) | `ATT-8175` | Added & verified (`[Verified]`) `REQ-MAP-071` in `req_maps_navigation.md` (`v1.0.14`) and synchronized master index (`Total=1395`, `Verified=1269`). |
 | `1.0.197` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Added & verified (`[Verified]`) `REQ-MAP-072` in `req_maps_navigation.md` (`v1.0.16`) for Offline Maps Manager (`OfflineMapHeaderParser`, `OfflineMapCatalog`, `OfflineMapRepository`, `OfflineMapDownloadWorker`, `OfflineMapsScreen`, SAF import, scoped `maps/` storage) and synchronized master index (`Total=1397`, `Verified=1271`). |
+| `1.0.201` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Added & verified (`[Verified]`) `REQ-DAT-051` (`RaceResults` SQLite v33 companion table, repository CRUD, cascade delete & backup/FIT persistence) in `req_data_migration_export_part2.md` (`v1.0.63`) and synchronized master index (`Total=1401`). |

@@ -37,6 +37,8 @@ import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository
@@ -141,6 +143,18 @@ class WorkoutDeletionCascadeIntegrationTest {
         val survivorBase = "2026-11-23_090000"
         val targetId = seedFullWorkout(targetBase, "2026-11-23 08:00:00", clusterId)
         val survivorId = seedFullWorkout(survivorBase, "2026-11-23 09:00:00", clusterId)
+        val standaloneRaceId = workoutRepo.upsertRaceResult(
+            RaceResult(
+                workoutId = null,
+                bSport = BSportType.RUN.name,
+                raceDate = "2025-05-01 09:00:00",
+                eventName = "Standalone Historical Race",
+                distanceCategory = RaceDistanceCategory.CAT_10K,
+                officialDistanceM = 10000.0,
+                officialTimeMs = 2_400_000L
+            )
+        )
+        assertTrue(standaloneRaceId > 0L)
 
         // Hydrate WorkoutClusterRepository in memory BEFORE delete so we verify in-memory sync
         val clusterRepo = WorkoutClusterRepository.getInstance(app)
@@ -166,6 +180,9 @@ class WorkoutDeletionCascadeIntegrationTest {
             assertEquals(0, countRows(summariesDb.database, WorkoutSummaries.TABLE_ACCUMULATED_SENSORS, "${WorkoutSummaries.WORKOUT_ID}=?", targetId))
             assertEquals(0, countRows(summariesDb.database, WorkoutSummaries.TABLE_WORKOUT_PHOTOS, "${WorkoutSummaries.WORKOUT_ID}=?", targetId))
             assertEquals(0, countRows(summariesDb.database, WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, "${WorkoutSummaries.CPD_WORKOUT_ID}=?", targetId))
+            assertEquals(0, countRows(summariesDb.database, RaceResultsSchema.TABLE, "${RaceResultsSchema.WORKOUT_ID}=?", targetId))
+            assertEquals(1, countRows(summariesDb.database, RaceResultsSchema.TABLE, "${RaceResultsSchema.WORKOUT_ID}=?", survivorId))
+            assertEquals(1, countRows(summariesDb.database, RaceResultsSchema.TABLE, "${RaceResultsSchema.C_ID}=?", standaloneRaceId))
             assertEquals(1, countRows(summariesDb.database, WorkoutSummaries.TABLE, "${WorkoutSummaries.C_ID}=?", survivorId))
 
             // 2. Laps.db, WorkoutRR.db, ActiveDevices.db purged for target, preserved for survivor
@@ -257,8 +274,10 @@ class WorkoutDeletionCascadeIntegrationTest {
             // IMMEDIATELY on return (no delay!), all 3 old workouts MUST already be purged synchronously
             for (oldId in listOf(old1, old2, old3)) {
                 assertEquals(0, countRows(summariesDb.database, WorkoutSummaries.TABLE, "${WorkoutSummaries.C_ID}=?", oldId))
+                assertEquals(0, countRows(summariesDb.database, RaceResultsSchema.TABLE, "${RaceResultsSchema.WORKOUT_ID}=?", oldId))
                 assertTrue(activeDevicesDb.getDatabaseIdsOfActiveDevices(oldId).isEmpty())
             }
+            assertEquals(1, countRows(summariesDb.database, RaceResultsSchema.TABLE, "${RaceResultsSchema.WORKOUT_ID}=?", recent))
             assertEquals(1, countRows(summariesDb.database, WorkoutSummaries.TABLE, "${WorkoutSummaries.C_ID}=?", recent))
             assertEquals(listOf(recent), workoutRepo.allWorkouts.value.map { it.id })
             assertEquals(3, progressCalls.size)
@@ -420,6 +439,18 @@ class WorkoutDeletionCascadeIntegrationTest {
             put(WorkoutSummaries.CPD_R2_START, 0.85)
         }
         summariesDb.database.insert(WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, null, cpdCv)
+        workoutRepo.upsertRaceResult(
+            RaceResult(
+                workoutId = workoutId,
+                bSport = BSportType.BIKE.name,
+                sportId = 1L,
+                raceDate = timeStart,
+                eventName = "Race $fileBaseName",
+                distanceCategory = RaceDistanceCategory.CAT_CUSTOM,
+                officialDistanceM = 25000.0,
+                officialTimeMs = 3_600_000L
+            )
+        )
 
         // Laps, RR, ActiveDevices
         lapsDb.saveLap(workoutId, 1L, timeStart, 3600, 25000.0, 6.94)

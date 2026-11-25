@@ -295,6 +295,9 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     private val stravaUploadDbHelper get() = StravaUploadDbHelper.getInstance(application)
     private val lapsDatabaseManager get() = LapsDatabaseManager.getInstance(application)
     private val clusterDataPort by lazy { SummariesManagerClusterWorkoutDataPort(application) }
+    private val raceResultsStore by lazy {
+        com.atrainingtracker.trainingtracker.repositories.RaceResultsStore { summariesManager }
+    }
     private val pendingDeleteCascadeFlag = ThreadLocal<java.util.concurrent.atomic.AtomicBoolean>()
     private val deletionCoordinator by lazy {
         com.atrainingtracker.trainingtracker.repositories.WorkoutDeletionCoordinator(
@@ -2914,6 +2917,19 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     fun getCardioPowerDynamics(workoutId: Long): CardioPowerDynamicsRecord? {
         return summariesManager.getCardioPowerDynamics(workoutId)
     }
+
+    /** Official race result CRUD delegated to encapsulated [RaceResultsStore] (`REQ-DAT-051.2`, `ATT-9025`). */
+    fun getRaceResultForWorkout(workoutId: Long): RaceResult? =
+        raceResultsStore.getRaceResultForWorkout(workoutId)
+
+    fun upsertRaceResult(raceResult: RaceResult): Long =
+        raceResultsStore.upsertRaceResult(raceResult)
+
+    fun deleteRaceResultForWorkout(workoutId: Long): Boolean =
+        raceResultsStore.deleteRaceResultForWorkout(workoutId)
+
+    fun getAllRaceResults(): List<RaceResult> =
+        raceResultsStore.getAllRaceResults()
 
     /**
      * Lazily computes and persists 1st-order dynamical Power-HR parameters for historical workouts

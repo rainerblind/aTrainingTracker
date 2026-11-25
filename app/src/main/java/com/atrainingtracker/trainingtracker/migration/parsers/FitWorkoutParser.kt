@@ -26,6 +26,7 @@ import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriter
+import com.atrainingtracker.trainingtracker.exporter.writer.FitRaceResultCodec
 import com.atrainingtracker.trainingtracker.migration.FitSportMapper
 import com.atrainingtracker.trainingtracker.migration.ParsedLap
 import com.garmin.fit.Decode
@@ -450,6 +451,7 @@ object FitWorkoutParser : WorkoutParser {
             var metaIsTrainer = false
             var metaIsRace = false
             var metaIsEpic = false
+            val raceResultDecoder = FitRaceResultCodec.Decoder()
 
             primarySession?.developerFields?.forEach { devField ->
                 if (!matchesAppId(devField, devDataAppIds, FitFileWriter.APP_METADATA_DEVELOPER_DATA_ID)) {
@@ -484,6 +486,8 @@ object FitWorkoutParser : WorkoutParser {
                 } else if (fieldName == "is_epic" || num == 8) {
                     val raw = devField.integerValue ?: (devField.value as? Number)?.toInt()
                     metaIsEpic = (raw ?: 0) > 0
+                } else {
+                    raceResultDecoder.consume(devField)
                 }
             }
 
@@ -528,7 +532,8 @@ object FitWorkoutParser : WorkoutParser {
                     sessionRpe = sessionRpe,
                     sessionFeel = sessionFeel,
                     rawRrIntervals = extractedRrIntervals,
-                    parsedRrBeats = extractedRrBeats
+                    parsedRrBeats = extractedRrBeats,
+                    raceResult = raceResultDecoder.buildOrNull()
                 )
             )
         } catch (e: Exception) {

@@ -28,11 +28,15 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager.LapsDbHelper
+import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -68,6 +72,20 @@ class BackupMigrationCycleTest {
             "cSharedPreferences",
             androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
         )
+        DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
+        WorkoutRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository.resetForTesting(null)
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        WorkoutSamplesDatabaseManager.resetForTesting(null)
+        LapsDatabaseManager.resetForTesting(null)
+        SportTypeDatabaseManager.resetForTesting(null)
+        EquipmentDbHelper.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager.resetForTesting(null)
+        setStaticField(com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager::class.java, "cInstance", null)
         cleanupDatabases()
     }
 
@@ -75,6 +93,12 @@ class BackupMigrationCycleTest {
     fun tearDown() {
         MigrationEngine.appRestarter = originalRestarter
         DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
+        WorkoutRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository.resetForTesting(null)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
         WorkoutSamplesDatabaseManager.resetForTesting(null)
         LapsDatabaseManager.resetForTesting(null)
@@ -224,5 +248,101 @@ class BackupMigrationCycleTest {
             assertTrue(cursor.moveToFirst())
             assertEquals("Total rows must remain 1 after duplicate merge", 1, cursor.getInt(0))
         }
+    }
+
+    @Test
+    fun testFullBackupRestoreAndIncrementalMerge_preservesRaceResultsAndHandlesPreV33Backups_TST_DAT_051_3() {
+        val summariesMgr = WorkoutSummariesDatabaseManager.getInstance(context)
+        val repo = WorkoutRepository.getInstance(context)
+        val w1 = insertSampleWorkout(summariesMgr.database, "2026-09-20_09-00-00", "City Marathon")
+        val w2 = insertSampleWorkout(summariesMgr.database, "2026-09-21_10-00-00", "Null Sport Race")
+        WorkoutSamplesDatabaseManager.getInstance(context).database
+        LapsDatabaseManager.getInstance(context).database
+        SportTypeDatabaseManager.getInstance(context).database
+        EquipmentDbHelper(context).writableDatabase.close()
+
+        repo.upsertRaceResult(
+            RaceResult(
+                workoutId = w1,
+                bSport = "RUN",
+                sportId = 1L,
+                raceDate = "2026-09-20 09:00:00",
+                eventName = "City Marathon",
+                distanceCategory = RaceDistanceCategory.CAT_MARATHON,
+                officialDistanceM = 42195.0,
+                officialTimeMs = 10_800_250L,
+                placeOverall = 99,
+                totalFinishers = 5000,
+                ageGroup = "M40",
+                placeAgeGroup = 12,
+                totalAgeGroupFinishers = 600,
+                bibNumber = "A101",
+                resultsUrl = "https://results.example.org/city-marathon"
+            )
+        )
+        repo.upsertRaceResult(
+            RaceResult(
+                workoutId = w2,
+                bSport = "RUN",
+                sportId = null,
+                raceDate = "2026-09-21 10:00:00",
+                eventName = "Null Sport Race",
+                distanceCategory = RaceDistanceCategory.CAT_10K,
+                officialDistanceM = 10000.0,
+                officialTimeMs = 2_400_000L
+            )
+        )
+
+        val backupFile = BackupManager.createBackup(context)!!
+        val fullRestoreArchive = File(context.cacheDir, "race_full_restore.attbackup")
+        val incrementalArchive = File(context.cacheDir, "race_incremental.attbackup")
+        backupFile.copyTo(fullRestoreArchive, overwrite = true)
+        backupFile.copyTo(incrementalArchive, overwrite = true)
+
+        // 1. Full wipe & restore preserves RaceResults intact inside WorkoutSummaries.db
+        DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
+        cleanupDatabases()
+        MigrationEngine.appRestarter = {}
+        assertTrue(MigrationEngine.performFullRestore(context, fullRestoreArchive))
+        val restoredW1 = repo.getRaceResultForWorkout(w1)
+        assertNotNull("Full restore must preserve RaceResults", restoredW1)
+        assertEquals(42195.0, restoredW1!!.officialDistanceM!!, 0.001)
+        assertEquals(10_800_250L, restoredW1.officialTimeMs)
+        assertEquals("A101", restoredW1.bibNumber)
+        assertNull("Full restore must preserve SQL NULL sportId", repo.getRaceResultForWorkout(w2)?.sportId)
+
+        // 2. Wipe summaries and test incremental ImportEngine merge with sportId remapping & NULL sportId preservation
+        summariesMgr.database.delete(RaceResultsSchema.TABLE, null, null)
+        summariesMgr.database.delete(WorkoutSummaries.TABLE, null, null)
+        val imported = ImportEngine.performIncrementalImport(
+            context = context,
+            backupFile = incrementalArchive,
+            sportTypeMapping = mapOf(1L to 7L),
+            equipmentMapping = emptyMap()
+        )
+        assertEquals(
+            "Both workouts must import incrementally (logs=${org.robolectric.shadows.ShadowLog.getLogsForTag("ImportEngine").map { "${it.msg}:${it.throwable}" }})",
+            2,
+            imported
+        )
+
+        val mergedAll = repo.getAllRaceResults()
+        assertEquals("Both linked RaceResults must merge incrementally", 2, mergedAll.size)
+        val mergedCity = mergedAll.first { it.eventName == "City Marathon" }
+        val mergedNullSport = mergedAll.first { it.eventName == "Null Sport Race" }
+        assertEquals("sportId must remap via sportTypeMapping", 7L, mergedCity.sportId)
+        assertEquals(99, mergedCity.placeOverall)
+        assertNull("SQL NULL sportId must stay NULL during incremental merge", mergedNullSport.sportId)
+        assertEquals(2_400_000L, mergedNullSport.officialTimeMs)
+
+        // 3. Pre-v33 source DB lacking RaceResults table skips copyRaceResultRow without error
+        val legacySrcDb = context.openOrCreateDatabase("legacy_pre_v33_src.db", Context.MODE_PRIVATE, null)
+        try {
+            ImportEngine.copyRaceResultRow(legacySrcDb, summariesMgr.database, 1L, mergedCity.workoutId!!, emptyMap())
+        } finally {
+            legacySrcDb.close()
+            context.deleteDatabase("legacy_pre_v33_src.db")
+        }
+        WorkoutRepository.resetForTesting(null)
     }
 }

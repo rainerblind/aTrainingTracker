@@ -146,6 +146,7 @@ class FitFileWriterRadarTest {
             )
         }
         every { mockRepo.getWorkoutIdByBaseFileName(any()) } returns 101L
+        every { mockRepo.getRaceResultForWorkout(any()) } returns null
         WorkoutRepository.resetForTesting(mockRepo)
     }
 

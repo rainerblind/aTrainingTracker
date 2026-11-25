@@ -137,13 +137,14 @@ class WorkoutSummariesEpicMigrationTest {
     @Test
     fun testDbVersionColumnConstantAndRegistryParity_tstDat050_1() {
         assertEquals("epic", WorkoutSummaries.EPIC)
-        assertEquals(32, WorkoutSummariesDbHelper.DB_VERSION)
+        assertTrue("DB_VERSION must be >= 32", WorkoutSummariesDbHelper.DB_VERSION >= 32)
         assertEquals(
-            32,
+            WorkoutSummariesDbHelper.DB_VERSION,
             DatabaseSchemaRegistry.getMaxSupportedVersion(WorkoutSummariesDbHelper.DB_NAME)
         )
         assertTrue(DatabaseSchemaRegistry.isVersionSupported(WorkoutSummariesDbHelper.DB_NAME, 32))
-        assertFalse(DatabaseSchemaRegistry.isVersionSupported(WorkoutSummariesDbHelper.DB_NAME, 33))
+        assertTrue(DatabaseSchemaRegistry.isVersionSupported(WorkoutSummariesDbHelper.DB_NAME, WorkoutSummariesDbHelper.DB_VERSION))
+        assertFalse(DatabaseSchemaRegistry.isVersionSupported(WorkoutSummariesDbHelper.DB_NAME, WorkoutSummariesDbHelper.DB_VERSION + 1))
     }
 
     @Test
