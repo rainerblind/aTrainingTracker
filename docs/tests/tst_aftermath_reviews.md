@@ -1,14 +1,14 @@
 # Living Test Specification: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-TST-REVIEWS`  
-**Version**: 1.0.13  
+**Version**: 1.0.15  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Tests**: 20
+**Total Tests**: 21
 
 ---
 
@@ -273,6 +273,24 @@
   3. *Navigation, Reflection, Localization, Theme, Architecture & Live Emulator Visual Inspection (`TST-REV-020.3`)*:
   • Execute `NavigationDrawerStateTest`, `NavigationDrawerAndDialogContractTest`, `AppNavigationDrawerTest`, `AppNavigationDrawerContractTest`, `SingleActivityNavigationTest`, `AthleteProfileContractAndLocalizationTest`, `AndroidViewModelReflectionContractTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` (`96/96 PASS`), plus live `emulator-5554` verification capturing 6 Light/Dark/Drill-Down screenshots inspected via `read_file` (`Rule 8.5`).
 
+### TST-REV-021: **Race History Evaluation & Trends Verification Suite** [Verified]
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-REV-020` (`REQ-REV-020.1`..`REQ-REV-020.4`)
+- **Component**: `MilestoneModels.kt`, `RacesAndEpicsViewModel.kt`, `RacesAndEpicsScreen.kt`, `RaceHistoryEvaluator.kt`, `RaceHistoryCharts.kt`, `RaceHistoryEvaluationView.kt`, `RaceHistoryEvaluatorTest.kt`, `RaceHistoryEvaluationUiTest.kt`
+- **Jira**: `ATT-9027` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Pure-JVM Evaluation, Unit Conversion, Custom Distance & Placement Math (`TST-REV-021.1`, `RaceHistoryEvaluatorTest.kt`)*:
+  • Verify standard `10K` multi-season chronological sorting, `OFFICIAL_TIME` plot mode, athletic faster-is-higher Y-inversion (`PR` at `1.0f`), Career Race Summary totals/podiums/PRs, and `MyUnits.METRIC` vs `MyUnits.IMPERIAL` conversion for Run pace (`min/km` / `min/mile`) and Bike speed (`km/h` / `mile/h`).
+  • Verify `Custom` distance switches to `OFFICIAL_PACE`/`OFFICIAL_SPEED`, populates distinct custom-distance filter options (`15 km`, `30 km`), and narrows entries when filtered.
+  • Verify Overall & Age-Group percentile calculation, graceful omission of missing/invalid denominators in `PERCENTILE` mode with accurate `omittedMissingDenominatorCount`, full rank plotting in `RANK` mode with per-series IQR bounds, empty/single/outlier/inactive-workout edge cases, canonical `Run`/`Bike`/`Other` sport ordering, and touch hit-testing.
+  2. *Behavioral Robolectric Compose UI Sub-View Switching, Charts & Drill-Down (`TST-REV-021.2`, `RaceHistoryEvaluationUiTest.kt`)*:
+  • Render `RacesAndEpicsContent` verifying interactive `List` <-> `History & Trends` switching, Career Race Summary, Official Time Progression chart, and tapping a linked race entry invokes Workout Detail drill-down.
+  • Render `RaceHistoryEvaluationContent` verifying `Custom` pace progression + optional distance filter narrowing, `Top %` <-> `Rank #` placement mode toggle & omitted-denominators note, and empty & single-race guidance states.
+  3. *Regression, Localization, Theme, Reflection, Architecture & Live Emulator Visual Inspection (`TST-REV-021.3`)*:
+  • Execute `RaceHistoryEvaluatorTest` (`7/7`, including sub-km `200 m`/`400 m` custom distance keys, unified PR tie-breaking, flat-domain `yMid` alignment & single-race distinct Overall+AG Y-axis bounds), `RaceHistoryEvaluationUiTest` (`4/4`), `RacesAndEpicsModelsTest`, `RacesAndEpicsUiTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `AndroidViewModelReflectionContractTest`, and `ArchitectureConformanceContractTest` (`51/51 PASS`, `0` new compiler warnings), plus live `emulator-5554` verification capturing 5 Light & Dark screenshots inspected via `read_file` (`Rule 8.5`, `CRASH_COUNT=0`).
+
 ---
 
 ## Change History
@@ -293,3 +311,5 @@
 | `1.0.11` | 2026-11-21 | Lane B Flash (`ATT-6047`, `--as agent1`) | `ATT-6047` | Promoted `TST-REV-018` to `[Verified]` in Rule 7.5 doc-only Stage 5 reusing Gate 4 (`ATT-9407`) `106/106` & Stage 4 `131/131` PASS (`+1/1` isolated `WorkoutClusterPreviewPersistenceTest`) + `4/4` linters PASS @ `e9af7578`, `--check-verified-evidence` `exit 0`, and `docs/engineering/walkthroughs/ATT-6047_walkthrough.md`. |
 | `1.0.12` | 2026-11-24 | Lane 2 Author (`ATT-9022`, `--as agent1`) | `ATT-9022` | Added and verified `TST-REV-019` (`TST-REV-019.1`..`TST-REV-019.3`): `WorkoutFilterCriteriaEpicTest` (`8/8`), `WorkoutClassificationAndEpicUiTest` (`4/4` Robolectric Compose), plus `WorkoutFilterCriteriaRaceTest`, `ActiveFilterChipsRowTest`, `EditWorkoutClassificationLayoutContractTest`, `EditWorkoutViewModelTest`, `WorkoutHeaderRaceBadgeVisualContractTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` (`72/72 PASS`, `0` new warnings), plus 6 Light/Dark `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |
 | `1.0.13` | 2026-11-25 | Lane 1 Author (`ATT-9023`, `--as agent1`) | `ATT-9023` | Added and verified `TST-REV-020` (`TST-REV-020.1`..`TST-REV-020.3`): `RacesAndEpicsModelsTest` (`6/6`), `RacesAndEpicsUiTest` (`5/5` Robolectric Compose `v2.createComposeRule`), plus `NavigationDrawerStateTest`, `NavigationDrawerAndDialogContractTest`, `AppNavigationDrawerTest`, `AppNavigationDrawerContractTest`, `SingleActivityNavigationTest`, `AthleteProfileContractAndLocalizationTest`, `AndroidViewModelReflectionContractTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` (`96/96 PASS`, `0` new warnings), plus 6 Light/Dark/Drill-Down `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |
+| `1.0.14` | 2026-11-25 | Lane 1 Author (`ATT-9027`, `--as agent1`) | `ATT-9027` | Added and verified `TST-REV-021` (`TST-REV-021.1`..`TST-REV-021.3`): `RaceHistoryEvaluatorTest` (`5/5` pure-JVM), `RaceHistoryEvaluationUiTest` (`4/4` Robolectric Compose `v2.createComposeRule`), plus `RacesAndEpicsModelsTest` (`6/6`), `RacesAndEpicsUiTest` (`5/5`), `TranslationParityTest` (`11/11`), `ThemeColorCentralizationAuditTest` (`5/5`), `AndroidViewModelReflectionContractTest` (`2/2`), and `ArchitectureConformanceContractTest` (`11/11`) (`49/49 PASS`, `0` new compiler warnings), plus 5 Light/Dark `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`, `CRASH_COUNT=0`). |
+| `1.0.15` | 2026-11-25 | Lane 1 Author (`ATT-9027`, `--as agent1`) | `ATT-9027` | Stage 6 Bounce 1/5 heal: added 2 pure-JVM regression tests in `RaceHistoryEvaluatorTest` (`7/7`; `51/51 PASS` across 8 suites, `0` new warnings) covering `< 1 km` custom distances (`200 m`/`400 m`), unified PR tie-breaking, flat-domain `yMid` alignment & single-race distinct Overall+AG Y-axis bounds, plus recaptured & verified 5 Light/Dark `emulator-5554` screenshots (opaque status-bar scrim, 2-line `M40-44` banner, genuine Dark 10K Time & Placement charts). |

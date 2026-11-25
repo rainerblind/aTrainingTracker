@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Race History Evaluation & Trends (ATT-9027 / REQ-REV-020) -->
+    <string name="race_history_view_list">Lijst</string>
+    <string name="race_history_view_trends">Historie &amp; trends</string>
+    <string name="race_history_career_title">Wedstrijdoverzicht</string>
+    <string name="race_history_total_races">Wedstrijden</string>
+    <string name="race_history_overall_podiums">Algemeen podium</string>
+    <string name="race_history_ag_podiums">Categorie podium</string>
+    <string name="race_history_prs_title">Persoonlijke records</string>
+    <string name="race_history_pr_badge">PR</string>
+    <string name="race_history_sport_run">Lopen</string>
+    <string name="race_history_sport_bike">Fietsen</string>
+    <string name="race_history_sport_other">Overig</string>
+    <string name="race_history_dist_5k">5K</string>
+    <string name="race_history_dist_10k">10K</string>
+    <string name="race_history_dist_half_marathon">Halve marathon</string>
+    <string name="race_history_dist_marathon">Marathon</string>
+    <string name="race_history_dist_custom">Aangepast</string>
+    <string name="race_history_custom_distance_filter_label">Afstandsfilter</string>
+    <string name="race_history_custom_distance_all">Alle</string>
+    <string name="race_history_chart_time_title">Officiële tijdontwikkeling</string>
+    <string name="race_history_chart_pace_title">Officieel tempoverloop</string>
+    <string name="race_history_chart_speed_title">Officiële snelheidsontwikkeling</string>
+    <string name="race_history_chart_placement_title">Klasseringsverloop</string>
+    <string name="race_history_placement_mode_percentile" formatted="false">Top %</string>
+    <string name="race_history_placement_mode_rank">Plaats #</string>
+    <string name="race_history_series_overall">Algemeen</string>
+    <string name="race_history_series_age_group">Leeftijdscategorie</string>
+    <string name="race_history_top_percent_format">Top %1$.1f%%</string>
+    <string name="race_history_rank_format">#%1$d</string>
+    <string name="race_history_rank_of_format">#%1$d / %2$d</string>
+    <string name="race_history_single_race_note">Voeg meer wedstrijden in deze categorie toe voor een trendlijn over meerdere seizoenen.</string>
+    <string name="race_history_no_placement_data">Nog geen klasseringen vastgelegd voor dit filter.</string>
+    <string name="race_history_no_percentile_data" formatted="false">Voeg het totaal aantal finishers toe voor Top %-trends.</string>
+    <string name="race_history_omitted_denominators_note">%1$d wedstrijd(en) zonder totaal aantal finishers weggelaten</string>
+    <string name="race_history_entries_title">Geëvalueerde wedstrijden (%1$d)</string>
+    <string name="race_history_open_workout">Details</string>
+    <string name="race_history_standalone_entry">Historisch item</string>
+    <string name="race_history_empty_title">Nog geen officiële uitslagen</string>
+    <string name="race_history_empty_hint">Open een wedstrijd in Training bewerken om officiële afstand, eindtijd en klasseringen in te voeren.</string>
+    <string name="race_history_empty_filter_title">Geen wedstrijden voor dit filter</string>
+    <string name="race_history_empty_filter_hint">Kies een andere sport of officiële afstandscategorie.</string>
+    <string name="race_history_faster_is_higher_hint">Hoger = sneller</string>
+    <string name="race_history_better_is_higher_hint">Hoger = beter</string>
+</resources>

@@ -1,0 +1,507 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+ */
+
+package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
+
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDateTime
+import java.util.Locale
+
+/**
+ * Pure-JVM unit tests for [RaceHistoryEvaluator] (`REQ-REV-020`, `TST-REV-021.1`, `ATT-9027`).
+ */
+// Linked test specs: TST-REV-021
+class RaceHistoryEvaluatorTest {
+
+    private fun sampleWorkout(id: Long, race: Boolean, sport: BSportType = BSportType.RUN): WorkoutData =
+        WorkoutData(
+            id = id,
+            finished = true,
+            fileBaseName = "w_$id",
+            workoutName = "Workout $id",
+            sportId = 1L,
+            sportName = if (sport == BSportType.RUN) "Running" else "Cycling",
+            bSportType = sport,
+            startTimeS = 1_750_000_000L + id * 1_000L,
+            formattedDate = "10.05.2026",
+            formattedTime = "09:00",
+            localDateTime = LocalDateTime.of(2026, 5, 10, 9, 0),
+            equipmentName = null,
+            equipmentId = -1L,
+            commute = false,
+            trainer = false,
+            race = race,
+            epic = false,
+            mapPolyline = "",
+            encodedAltitudes = "",
+            encodedDistances = "",
+            uploadToStrava = 0,
+            totalDistance = 10_000.0,
+            maxDisplacement = null,
+            activeTimeSec = 2_400L,
+            totalTimeSec = 2_400L,
+            avgSpeedMps = 4.16,
+            ascentMeters = 50L,
+            descentMeters = 50L,
+            minAltitude = null,
+            maxAltitude = null,
+            description = null,
+            goal = null,
+            method = null,
+            stravaSportName = "Run"
+        )
+
+    @Test
+    fun standard10kProgression_plotsOfficialTimeChronologicallyAndHighlightsPr() {
+        val results = listOf(
+            RaceResult(
+                id = 2L,
+                workoutId = 20L,
+                bSport = "RUN",
+                raceDate = "2026-10-18",
+                eventName = "Autumn 10K",
+                distanceCategory = RaceDistanceCategory.CAT_10K,
+                officialDistanceM = 10_000.0,
+                officialTimeMs = 2_382_000L, // 39:42 PR
+                placeOverall = 2,
+                totalFinishers = 500,
+                placeAgeGroup = 1,
+                totalAgeGroupFinishers = 80
+            ),
+            RaceResult(
+                id = 1L,
+                workoutId = 10L,
+                bSport = "RUN",
+                raceDate = "2024-04-14",
+                eventName = "Spring 10K",
+                distanceCategory = RaceDistanceCategory.CAT_10K,
+                officialDistanceM = 10_000.0,
+                officialTimeMs = 2_610_000L, // 43:30
+                placeOverall = 45,
+                totalFinishers = 500,
+                placeAgeGroup = 8,
+                totalAgeGroupFinishers = 80
+            ),
+            RaceResult(
+                id = 3L,
+                workoutId = 30L,
+                bSport = "RUN",
+                raceDate = "2025-05-11",
+                eventName = "River 10K",
+                distanceCategory = RaceDistanceCategory.CAT_10K,
+                officialDistanceM = 10_000.0,
+                officialTimeMs = 2_475_000L, // 41:15
+                placeOverall = 20,
+                totalFinishers = 500,
+                placeAgeGroup = 3,
+                totalAgeGroupFinishers = 80
+            )
+        )
+
+        val eval = RaceHistoryEvaluator.evaluate(
+            raceResults = results,
+            workouts = emptyList(),
+            selectedSport = BSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_10K,
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+
+        val perf = eval.performanceSeries
+        assertEquals(RacePerformancePlotMode.OFFICIAL_TIME, perf.plotMode)
+        assertEquals(3, perf.points.size)
+        // Chronological order: 2024 -> 2025 -> 2026
+        assertEquals("Spring 10K", perf.points[0].entry.eventName)
+        assertEquals("River 10K", perf.points[1].entry.eventName)
+        assertEquals("Autumn 10K", perf.points[2].entry.eventName)
+        // PR highlighted & athletic faster-is-higher (normalizedY == 1f for fastest time)
+        assertEquals("rr_2", perf.prEntryKey)
+        assertFalse(perf.points[0].isPr)
+        assertTrue(perf.points[2].isPr)
+        assertEquals(0f, perf.points[0].normalizedY, 0.001f)
+        assertEquals(1f, perf.points[2].normalizedY, 0.001f)
+        assertEquals("39:42", perf.yAxisTopLabel)
+        assertEquals("43:30", perf.yAxisBottomLabel)
+        // Career summary totals & podiums
+        assertEquals(3, eval.careerSummary.totalRaces)
+        assertEquals(1, eval.careerSummary.overallPodiums)
+        assertEquals(2, eval.careerSummary.ageGroupPodiums)
+        assertEquals(1, eval.careerSummary.standardPrs.size)
+        assertEquals("39:42", eval.careerSummary.standardPrs.first().formattedTime)
+    }
+
+    @Test
+    fun unitConversion_honorsMetricAndImperialForRunPaceAndBikeSpeed() {
+        val run10k = RaceResult(
+            id = 1L,
+            bSport = "RUN",
+            raceDate = "2026-05-01",
+            eventName = "City 10K",
+            distanceCategory = RaceDistanceCategory.CAT_10K,
+            officialDistanceM = 10_000.0,
+            officialTimeMs = 2_400_000L // 40:00 -> 4:00 min/km, ~6:26 min/mile
+        )
+        val bike40k = RaceResult(
+            id = 2L,
+            bSport = "BIKE",
+            raceDate = "2026-06-01",
+            eventName = "Time Trial 40K",
+            distanceCategory = RaceDistanceCategory.CAT_CUSTOM,
+            officialDistanceM = 40_000.0,
+            officialTimeMs = 3_600_000L // 1:00:00 -> 40.0 km/h, ~24.9 mile/h
+        )
+
+        val metricEntries = RaceHistoryEvaluator.resolveActiveRaceEntries(
+            listOf(run10k, bike40k), emptyList(), MyUnits.METRIC, Locale.US
+        )
+        val imperialEntries = RaceHistoryEvaluator.resolveActiveRaceEntries(
+            listOf(run10k, bike40k), emptyList(), MyUnits.IMPERIAL, Locale.US
+        )
+
+        val metricRun = metricEntries.first { it.sportType == BSportType.RUN }
+        val imperialRun = imperialEntries.first { it.sportType == BSportType.RUN }
+        assertEquals("4:00 min/km", metricRun.formattedPaceOrSpeed)
+        assertEquals("6:26 min/mile", imperialRun.formattedPaceOrSpeed)
+
+        val metricBike = metricEntries.first { it.sportType == BSportType.BIKE }
+        val imperialBike = imperialEntries.first { it.sportType == BSportType.BIKE }
+        assertEquals("40.0 km/h", metricBike.formattedPaceOrSpeed)
+        assertEquals("24.9 mile/h", imperialBike.formattedPaceOrSpeed)
+    }
+
+    @Test
+    fun customDistance_plotsPaceOrSpeedAndSupportsOptionalDistanceFilter() {
+        val customRuns = listOf(
+            RaceResult(
+                id = 1L,
+                bSport = "RUN",
+                raceDate = "2024-06-01",
+                eventName = "Trail 15K",
+                distanceCategory = RaceDistanceCategory.CAT_CUSTOM,
+                officialDistanceM = 15_000.0,
+                officialTimeMs = 4_500_000L // 75:00 -> 5:00 min/km
+            ),
+            RaceResult(
+                id = 2L,
+                bSport = "RUN",
+                raceDate = "2025-06-01",
+                eventName = "Mountain 30K",
+                distanceCategory = RaceDistanceCategory.CAT_CUSTOM,
+                officialDistanceM = 30_000.0,
+                officialTimeMs = 10_800_000L // 3:00:00 -> 6:00 min/km
+            ),
+            RaceResult(
+                id = 3L,
+                bSport = "RUN",
+                raceDate = "2026-06-01",
+                eventName = "Fast 15K",
+                distanceCategory = RaceDistanceCategory.CAT_CUSTOM,
+                officialDistanceM = 15_000.0,
+                officialTimeMs = 4_050_000L // 67:30 -> 4:30 min/km (PR pace)
+            )
+        )
+
+        val unfiltered = RaceHistoryEvaluator.evaluate(
+            raceResults = customRuns,
+            workouts = emptyList(),
+            selectedSport = BSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_CUSTOM,
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+        assertEquals(RacePerformancePlotMode.OFFICIAL_PACE, unfiltered.performanceSeries.plotMode)
+        assertEquals(3, unfiltered.performanceSeries.points.size)
+        assertEquals(2, unfiltered.customDistanceOptions.size)
+        assertEquals(listOf("15 km", "30 km"), unfiltered.customDistanceOptions.map { it.label })
+        assertEquals("rr_3", unfiltered.performanceSeries.prEntryKey)
+        assertEquals(1f, unfiltered.performanceSeries.points.last().normalizedY, 0.001f)
+
+        val filtered15k = RaceHistoryEvaluator.evaluate(
+            raceResults = customRuns,
+            workouts = emptyList(),
+            selectedSport = BSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_CUSTOM,
+            selectedCustomDistanceKey = "15 km",
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+        assertEquals(2, filtered15k.filteredEntries.size)
+        assertEquals(2, filtered15k.performanceSeries.points.size)
+        assertEquals("15 km", filtered15k.selectedCustomDistanceKey)
+    }
+
+    @Test
+    fun placementSeries_computesPercentilesOmitsMissingDenominatorsAndSupportsRankMode() {
+        val results = listOf(
+            RaceResult(
+                id = 1L,
+                bSport = "RUN",
+                raceDate = "2024-04-01",
+                eventName = "Race A",
+                distanceCategory = RaceDistanceCategory.CAT_10K,
+                officialDistanceM = 10_000.0,
+                officialTimeMs = 2_600_000L,
+                placeOverall = 100,
+                totalFinishers = 500, // Top 20.0%
+                placeAgeGroup = 10,
+                totalAgeGroupFinishers = 100 // Top 10.0%
+            ),
+            RaceResult(
+                id = 2L,
+                bSport = "RUN",
+                raceDate = "2025-04-01",
+                eventName = "Race B (no denominator)",
+                distanceCategory = RaceDistanceCategory.CAT_10K,
+                officialDistanceM = 10_000.0,
+                officialTimeMs = 2_500_000L,
+                placeOverall = 35,
+                totalFinishers = null, // missing denominator -> omitted from percentile mode
+                placeAgeGroup = 5,
+                totalAgeGroupFinishers = null
+            ),
+            RaceResult(
+                id = 3L,
+                bSport = "RUN",
+                raceDate = "2026-04-01",
+                eventName = "Race C",
+                distanceCategory = RaceDistanceCategory.CAT_10K,
+                officialDistanceM = 10_000.0,
+                officialTimeMs = 2_400_000L,
+                placeOverall = 25,
+                totalFinishers = 1_000, // Top 2.5% (best overall)
+                placeAgeGroup = 2,
+                totalAgeGroupFinishers = 100 // Top 2.0% (best AG, podium)
+            )
+        )
+
+        val pctEval = RaceHistoryEvaluator.evaluate(
+            raceResults = results,
+            workouts = emptyList(),
+            selectedSport = BSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_10K,
+            placementMode = RacePlacementMode.PERCENTILE,
+            locale = Locale.US
+        )
+        assertEquals(2, pctEval.placementSeries.overallPoints.size)
+        assertEquals(2, pctEval.placementSeries.ageGroupPoints.size)
+        assertEquals(1, pctEval.placementSeries.omittedMissingDenominatorCount)
+        // Best percentile (2.0% AG on Race C) maps to top (1.0f); worst (20.0% Overall on Race A) maps to bottom (0.0f)
+        assertEquals(0f, pctEval.placementSeries.overallPoints.first().normalizedY, 0.001f)
+        assertEquals(1f, pctEval.placementSeries.ageGroupPoints.last().normalizedY, 0.001f)
+        assertTrue(pctEval.placementSeries.ageGroupPoints.last().isPodium)
+
+        val rankEval = RaceHistoryEvaluator.evaluate(
+            raceResults = results,
+            workouts = emptyList(),
+            selectedSport = BSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_10K,
+            placementMode = RacePlacementMode.RANK,
+            locale = Locale.US
+        )
+        assertEquals(3, rankEval.placementSeries.overallPoints.size)
+        assertEquals(3, rankEval.placementSeries.ageGroupPoints.size)
+        assertEquals(0, rankEval.placementSeries.omittedMissingDenominatorCount)
+        assertEquals("#2", rankEval.placementSeries.yAxisTopLabel)
+        assertEquals("#100", rankEval.placementSeries.yAxisBottomLabel)
+    }
+
+    @Test
+    fun edgeCases_emptySingleIdenticalOutlierAndActiveRaceFiltering() {
+        // 1. Empty state
+        val emptyEval = RaceHistoryEvaluator.evaluate(emptyList(), emptyList())
+        assertTrue(emptyEval.allActiveEntries.isEmpty())
+        assertTrue(emptyEval.performanceSeries.isEmpty)
+        assertTrue(emptyEval.placementSeries.isEmpty)
+
+        // 2. Active race filtering: exclude workout with race == false, keep race == true & standalone
+        val activeWorkout = sampleWorkout(id = 10L, race = true, sport = BSportType.RUN)
+        val inactiveWorkout = sampleWorkout(id = 20L, race = false, sport = BSportType.RUN)
+        val mixedResults = listOf(
+            RaceResult(id = 1L, workoutId = 10L, bSport = "RUN", raceDate = "2026-01-10", distanceCategory = "5K", officialTimeMs = 1_200_000L),
+            RaceResult(id = 2L, workoutId = 20L, bSport = "RUN", raceDate = "2026-02-10", distanceCategory = "5K", officialTimeMs = 1_100_000L),
+            RaceResult(id = 3L, workoutId = null, bSport = "UNKNOWN", raceDate = "2026-03-10", distanceCategory = "5K", officialTimeMs = 1_300_000L),
+            RaceResult(id = 4L, workoutId = null, bSport = "BIKE", raceDate = "2026-03-11", distanceCategory = "CUSTOM", officialDistanceM = 20_000.0, officialTimeMs = 1_800_000L)
+        )
+        val activeEval = RaceHistoryEvaluator.evaluate(mixedResults, listOf(activeWorkout, inactiveWorkout))
+        assertEquals(3, activeEval.allActiveEntries.size)
+        // Canonical sport order: RUN, BIKE, UNKNOWN (Other strictly far right!)
+        assertEquals(listOf(BSportType.RUN, BSportType.BIKE, BSportType.UNKNOWN), activeEval.availableSports)
+
+        // 3. Single race centered at (0.5f, 0.5f)
+        assertTrue(activeEval.performanceSeries.isSinglePoint)
+        assertEquals(0.5f, activeEval.performanceSeries.points.single().normalizedX, 0.001f)
+        assertEquals(0.5f, activeEval.performanceSeries.points.single().normalizedY, 0.001f)
+
+        // 4. IQR outlier clamping for N >= 4
+        val outlierResults = listOf(
+            RaceResult(id = 1L, bSport = "RUN", raceDate = "2022-01-01", distanceCategory = "10K", officialTimeMs = 2_400_000L),
+            RaceResult(id = 2L, bSport = "RUN", raceDate = "2023-01-01", distanceCategory = "10K", officialTimeMs = 2_460_000L),
+            RaceResult(id = 3L, bSport = "RUN", raceDate = "2024-01-01", distanceCategory = "10K", officialTimeMs = 2_430_000L),
+            RaceResult(id = 4L, bSport = "RUN", raceDate = "2025-01-01", distanceCategory = "10K", officialTimeMs = 2_490_000L),
+            RaceResult(id = 5L, bSport = "RUN", raceDate = "2026-01-01", distanceCategory = "10K", officialTimeMs = 5_400_000L) // extreme slow outlier
+        )
+        val outlierEval = RaceHistoryEvaluator.evaluate(outlierResults, emptyList())
+        assertTrue(outlierEval.performanceSeries.points.last().isClampedOutlier)
+        assertEquals(0f, outlierEval.performanceSeries.points.last().normalizedY, 0.001f)
+
+        // 5. Invalid percentile denominators return null
+        assertNull(RaceHistoryEvaluator.calculatePercentile(10, 5))
+        assertNull(RaceHistoryEvaluator.calculatePercentile(0, 100))
+        assertNull(RaceHistoryEvaluator.calculatePercentile(5, null))
+        assertEquals(5.0, RaceHistoryEvaluator.calculatePercentile(5, 100)!!, 0.001)
+
+        // 6. Nearest point hit testing
+        val hit = RaceHistoryEvaluator.findNearestNormalizedPoint(
+            points = outlierEval.performanceSeries.points,
+            normalizedX = { it.normalizedX },
+            normalizedY = { it.normalizedY },
+            touchX = 0f,
+            touchY = 0f,
+            plotWidthPx = 400f,
+            plotHeightPx = 200f,
+            maxDistancePx = 30f
+        )
+        assertNotNull(hit)
+        assertEquals("rr_1", hit!!.entry.entryKey)
+    }
+
+    @Test
+    fun shortCustomDistances_preserveDistinctKeysAndUnifiedPrTieBreaking() {
+        val trackRaces = listOf(
+            RaceResult(
+                id = 1L,
+                bSport = "RUN",
+                raceDate = "2025-06-01",
+                eventName = "Track 200m Early",
+                distanceCategory = RaceDistanceCategory.CAT_CUSTOM,
+                officialDistanceM = 200.0,
+                officialTimeMs = 26_000L
+            ),
+            RaceResult(
+                id = 2L,
+                bSport = "RUN",
+                raceDate = "2026-06-01",
+                eventName = "Track 200m Tie",
+                distanceCategory = RaceDistanceCategory.CAT_CUSTOM,
+                officialDistanceM = 200.0,
+                officialTimeMs = 26_000L // exact speed tie -> earlier epoch wins PR
+            ),
+            RaceResult(
+                id = 3L,
+                bSport = "RUN",
+                raceDate = "2026-07-01",
+                eventName = "Track 400m",
+                distanceCategory = RaceDistanceCategory.CAT_CUSTOM,
+                officialDistanceM = 400.0,
+                officialTimeMs = 58_000L
+            )
+        )
+
+        val metricEval = RaceHistoryEvaluator.evaluate(
+            raceResults = trackRaces,
+            workouts = emptyList(),
+            selectedSport = BSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_CUSTOM,
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+        assertEquals(listOf("200 m", "400 m"), metricEval.customDistanceOptions.map { it.label })
+        assertTrue(metricEval.customDistanceOptions.none { it.label == "--" })
+        // Unified PR tie-breaker picks earlier race on identical speed
+        assertEquals("rr_1", metricEval.performanceSeries.prEntryKey)
+
+        val filtered200m = RaceHistoryEvaluator.evaluate(
+            raceResults = trackRaces,
+            workouts = emptyList(),
+            selectedSport = BSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_CUSTOM,
+            selectedCustomDistanceKey = "200 m",
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+        assertEquals(2, filtered200m.filteredEntries.size)
+
+        val imperialEval = RaceHistoryEvaluator.evaluate(
+            raceResults = trackRaces,
+            workouts = emptyList(),
+            selectedSport = BSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_CUSTOM,
+            unit = MyUnits.IMPERIAL,
+            locale = Locale.US
+        )
+        assertEquals(2, imperialEval.customDistanceOptions.size)
+        assertTrue(imperialEval.customDistanceOptions.none { it.label == "--" || it.label.startsWith("0.0 ") })
+    }
+
+    @Test
+    fun axisLabels_centerFlatDomainsAndPreserveDistinctSingleRacePlacementBounds() {
+        val singleRace = listOf(
+            RaceResult(
+                id = 10L,
+                bSport = "RUN",
+                raceDate = "2026-10-18",
+                eventName = "Solo Championship 10K",
+                distanceCategory = RaceDistanceCategory.CAT_10K,
+                officialDistanceM = 10_000.0,
+                officialTimeMs = 2_400_000L, // 40:00
+                placeOverall = 18,
+                totalFinishers = 500, // 3.6%
+                placeAgeGroup = 2,
+                totalAgeGroupFinishers = 100 // 2.0%
+            )
+        )
+
+        // Single performance point (flat domain) -> centered at yMid, empty yTop & yBottom
+        val pctEval = RaceHistoryEvaluator.evaluate(
+            raceResults = singleRace,
+            workouts = emptyList(),
+            selectedSport = BSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_10K,
+            placementMode = RacePlacementMode.PERCENTILE,
+            locale = Locale.US
+        )
+        assertEquals("", pctEval.performanceSeries.yAxisTopLabel)
+        assertEquals("40:00", pctEval.performanceSeries.yAxisMidLabel)
+        assertEquals("", pctEval.performanceSeries.yAxisBottomLabel)
+
+        // Single race with distinct Overall (3.6%) & AG (2.0%) -> non-flat domain retains yTop & yBottom!
+        assertEquals("2.0%", pctEval.placementSeries.yAxisTopLabel)
+        assertEquals("3.6%", pctEval.placementSeries.yAxisBottomLabel)
+
+        val rankEval = RaceHistoryEvaluator.evaluate(
+            raceResults = singleRace,
+            workouts = emptyList(),
+            selectedSport = BSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_10K,
+            placementMode = RacePlacementMode.RANK,
+            locale = Locale.US
+        )
+        assertEquals("#2", rankEval.placementSeries.yAxisTopLabel)
+        assertEquals("#18", rankEval.placementSeries.yAxisBottomLabel)
+    }
+}

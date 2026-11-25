@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Race History Evaluation & Trends (ATT-9027 / REQ-REV-020) -->
+    <string name="race_history_view_list">Lista</string>
+    <string name="race_history_view_trends">Histórico e tendências</string>
+    <string name="race_history_career_title">Resumo de provas</string>
+    <string name="race_history_total_races">Provas</string>
+    <string name="race_history_overall_podiums">Pódios gerais</string>
+    <string name="race_history_ag_podiums">Pódios faixa etária</string>
+    <string name="race_history_prs_title">Recordes pessoais</string>
+    <string name="race_history_pr_badge">RP</string>
+    <string name="race_history_sport_run">Corrida</string>
+    <string name="race_history_sport_bike">Ciclismo</string>
+    <string name="race_history_sport_other">Outro</string>
+    <string name="race_history_dist_5k">5K</string>
+    <string name="race_history_dist_10k">10K</string>
+    <string name="race_history_dist_half_marathon">Meia maratona</string>
+    <string name="race_history_dist_marathon">Maratona</string>
+    <string name="race_history_dist_custom">Personalizada</string>
+    <string name="race_history_custom_distance_filter_label">Filtro de distância</string>
+    <string name="race_history_custom_distance_all">Todas</string>
+    <string name="race_history_chart_time_title">Evolução do tempo oficial</string>
+    <string name="race_history_chart_pace_title">Evolução do ritmo oficial</string>
+    <string name="race_history_chart_speed_title">Evolução da velocidade oficial</string>
+    <string name="race_history_chart_placement_title">Evolução da colocação</string>
+    <string name="race_history_placement_mode_percentile" formatted="false">Top %</string>
+    <string name="race_history_placement_mode_rank">Pos. #</string>
+    <string name="race_history_series_overall">Geral</string>
+    <string name="race_history_series_age_group">Faixa etária</string>
+    <string name="race_history_top_percent_format">Top %1$.1f%%</string>
+    <string name="race_history_rank_format">#%1$d</string>
+    <string name="race_history_rank_of_format">#%1$d / %2$d</string>
+    <string name="race_history_single_race_note">Registe mais provas nesta categoria para ver uma linha de tendência.</string>
+    <string name="race_history_no_placement_data">Ainda não há dados de colocação para este filtro.</string>
+    <string name="race_history_no_percentile_data" formatted="false">Adicione o total de concluintes para ver tendências Top %.</string>
+    <string name="race_history_omitted_denominators_note">%1$d prova(s) sem total de concluintes omitida(s)</string>
+    <string name="race_history_entries_title">Provas avaliadas (%1$d)</string>
+    <string name="race_history_open_workout">Detalhes</string>
+    <string name="race_history_standalone_entry">Registo histórico</string>
+    <string name="race_history_empty_title">Ainda sem resultados oficiais</string>
+    <string name="race_history_empty_hint">Abra uma prova em Editar treino para registar distância oficial, tempo e colocações.</string>
+    <string name="race_history_empty_filter_title">Nenhuma prova para este filtro</string>
+    <string name="race_history_empty_filter_hint">Selecione outro desporto ou categoria de distância oficial.</string>
+    <string name="race_history_faster_is_higher_hint">Mais alto = mais rápido</string>
+    <string name="race_history_better_is_higher_hint">Mais alto = melhor</string>
+</resources>

@@ -37,7 +37,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -70,6 +70,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -89,6 +90,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRetrySyncCoordinator
 import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutScreen
@@ -211,9 +213,18 @@ fun RacesAndEpicsScreen(
                 initialTab = selectedTab,
                 racesSubView = racesSubView,
                 onTabSelected = { viewModel.selectTab(it) },
+                onRacesSubViewSelected = { viewModel.selectRacesSubView(it) },
                 onWorkoutClick = { workout ->
                     selectedWorkoutIdForDetails = workout.id
                     trackOnMapViewModel.loadAftermathData(workout)
+                },
+                onWorkoutClickById = { workoutId ->
+                    val target = uiState.raceWorkouts.find { it.id == workoutId }
+                        ?: uiState.epicWorkouts.find { it.id == workoutId }
+                    if (target != null) {
+                        selectedWorkoutIdForDetails = target.id
+                        trackOnMapViewModel.loadAftermathData(target)
+                    }
                 },
                 onMenuClick = onMenuClick,
                 racesHeaderExtensionSlot = racesHeaderExtensionSlot,
@@ -243,6 +254,7 @@ fun RacesAndEpicsScreen(
                         viewModel = editViewModel,
                         onBack = {
                             selectedWorkoutIdForEdit = null
+                            viewModel.refreshRaceResults()
                             WorkoutNavigationEvents.reset()
                         }
                     )
@@ -269,6 +281,12 @@ fun RacesAndEpicsContent(
     initialTab: MilestoneTab = MilestoneTab.RACES,
     racesSubView: RacesSubView = RacesSubView.LIST,
     onTabSelected: (MilestoneTab) -> Unit = {},
+    onRacesSubViewSelected: (RacesSubView) -> Unit = {},
+    onWorkoutClickById: (Long) -> Unit = { id ->
+        val target = uiState.raceWorkouts.find { it.id == id }
+            ?: uiState.epicWorkouts.find { it.id == id }
+        if (target != null) onWorkoutClick(target)
+    },
     onMenuClick: (() -> Unit)? = null,
     racesHeaderExtensionSlot: (@Composable () -> Unit)? = null,
     racesSubViewContent: (@Composable (RacesSubView, List<WorkoutData>, MilestoneAggregateStats) -> Unit)? = null
@@ -278,6 +296,7 @@ fun RacesAndEpicsContent(
         pageCount = { MilestoneTab.entries.size }
     )
     val racesListState = rememberLazyListState()
+    val raceHistoryListState = rememberLazyListState()
     val epicsListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -286,9 +305,8 @@ fun RacesAndEpicsContent(
         onTabSelected(MilestoneTab.entries[pagerState.currentPage])
     }
 
-    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val headerHeightDp = statusBarHeight + LayoutConstants.COMPACT_HEADER_CONTENT_HEIGHT
-    val appBarMaxHeightPx = with(density) { headerHeightDp.roundToPx() }
+    val headerContentHeightDp = LayoutConstants.COMPACT_HEADER_CONTENT_HEIGHT
+    val appBarMaxHeightPx = with(density) { headerContentHeightDp.roundToPx() }
     val connection = remember(appBarMaxHeightPx) {
         CollapsingAppBarNestedScrollConnection(appBarMaxHeightPx)
     }
@@ -298,121 +316,141 @@ fun RacesAndEpicsContent(
             .fillMaxSize()
             .testTag(MilestoneTestTags.SCREEN)
     ) {
-        Box(modifier = Modifier.nestedScroll(connection)) {
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 0,
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.Top
-            ) { pageIndex ->
-                when (MilestoneTab.entries[pageIndex]) {
-                    MilestoneTab.RACES -> RacesTabContent(
-                        races = uiState.raceWorkouts,
-                        stats = uiState.raceStats,
-                        listState = racesListState,
-                        headerHeightDp = headerHeightDp,
-                        isPlayServiceAvailable = isPlayServiceAvailable,
-                        onWorkoutClick = onWorkoutClick,
-                        racesSubView = racesSubView,
-                        racesHeaderExtensionSlot = racesHeaderExtensionSlot,
-                        racesSubViewContent = racesSubViewContent
-                    )
-                    MilestoneTab.EPICS -> EpicsTabContent(
-                        epics = uiState.epicWorkouts,
-                        stats = uiState.epicStats,
-                        listState = epicsListState,
-                        headerHeightDp = headerHeightDp,
-                        isPlayServiceAvailable = isPlayServiceAvailable,
-                        onWorkoutClick = onWorkoutClick
-                    )
-                }
-            }
-
-            // Collapsing Header matching WorkoutTabsScreen (Design Guidelines §5.1)
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Pinned opaque status-bar scrim so collapsed scrolling content never collides with system bar icons
             Surface(
-                modifier = Modifier.offset { IntOffset(0, connection.appBarOffset) },
-                color = MaterialTheme.colorScheme.primaryContainer
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsTopHeight(WindowInsets.statusBars)
+            ) {}
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .nestedScroll(connection)
             ) {
-                Column(modifier = Modifier.statusBarsPadding()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
-                            .padding(start = 4.dp, end = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (onMenuClick != null) {
-                            IconButton(onClick = onMenuClick) {
-                                Icon(
-                                    imageVector = Icons.Default.Menu,
-                                    contentDescription = stringResource(R.string.navigation_drawer_open),
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                        }
-                        Text(
-                            text = stringResource(R.string.drawer_races_epics),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(start = 4.dp)
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 0,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.Top
+                ) { pageIndex ->
+                    when (MilestoneTab.entries[pageIndex]) {
+                        MilestoneTab.RACES -> RacesTabContent(
+                            races = uiState.raceWorkouts,
+                            raceResults = uiState.raceResults,
+                            stats = uiState.raceStats,
+                            listState = racesListState,
+                            historyListState = raceHistoryListState,
+                            headerHeightDp = headerContentHeightDp,
+                            isPlayServiceAvailable = isPlayServiceAvailable,
+                            onWorkoutClick = onWorkoutClick,
+                            onWorkoutClickById = onWorkoutClickById,
+                            racesSubView = racesSubView,
+                            onRacesSubViewSelected = onRacesSubViewSelected,
+                            racesHeaderExtensionSlot = racesHeaderExtensionSlot,
+                            racesSubViewContent = racesSubViewContent
+                        )
+                        MilestoneTab.EPICS -> EpicsTabContent(
+                            epics = uiState.epicWorkouts,
+                            stats = uiState.epicStats,
+                            listState = epicsListState,
+                            headerHeightDp = headerContentHeightDp,
+                            isPlayServiceAvailable = isPlayServiceAvailable,
+                            onWorkoutClick = onWorkoutClick
                         )
                     }
+                }
 
-                    PrimaryTabRow(
-                        selectedTabIndex = pagerState.currentPage,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        divider = {}
-                    ) {
-                        Tab(
-                            selected = pagerState.currentPage == MilestoneTab.RACES.ordinal,
-                            onClick = { scope.launch { pagerState.animateScrollToPage(MilestoneTab.RACES.ordinal) } },
-                            modifier = Modifier.testTag(MilestoneTestTags.TAB_RACES),
-                            text = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
+                // Collapsing Header matching WorkoutTabsScreen (Design Guidelines §5.1)
+                Surface(
+                    modifier = Modifier.offset { IntOffset(0, connection.appBarOffset) },
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
+                                .padding(start = 4.dp, end = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (onMenuClick != null) {
+                                IconButton(onClick = onMenuClick) {
                                     Icon(
-                                        imageVector = Icons.Filled.EmojiEvents,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.milestones_tab_races),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
+                                        imageVector = Icons.Default.Menu,
+                                        contentDescription = stringResource(R.string.navigation_drawer_open),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                 }
                             }
-                        )
-                        Tab(
-                            selected = pagerState.currentPage == MilestoneTab.EPICS.ordinal,
-                            onClick = { scope.launch { pagerState.animateScrollToPage(MilestoneTab.EPICS.ordinal) } },
-                            modifier = Modifier.testTag(MilestoneTestTags.TAB_EPICS),
-                            text = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.AutoAwesome,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.milestones_tab_epics),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                            Text(
+                                text = stringResource(R.string.drawer_races_epics),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 4.dp)
+                            )
+                        }
+
+                        PrimaryTabRow(
+                            selectedTabIndex = pagerState.currentPage,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            divider = {}
+                        ) {
+                            Tab(
+                                selected = pagerState.currentPage == MilestoneTab.RACES.ordinal,
+                                onClick = { scope.launch { pagerState.animateScrollToPage(MilestoneTab.RACES.ordinal) } },
+                                modifier = Modifier.testTag(MilestoneTestTags.TAB_RACES),
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.EmojiEvents,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.milestones_tab_races),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
-                            }
-                        )
+                            )
+                            Tab(
+                                selected = pagerState.currentPage == MilestoneTab.EPICS.ordinal,
+                                onClick = { scope.launch { pagerState.animateScrollToPage(MilestoneTab.EPICS.ordinal) } },
+                                modifier = Modifier.testTag(MilestoneTestTags.TAB_EPICS),
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.AutoAwesome,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.milestones_tab_epics),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -421,11 +459,11 @@ fun RacesAndEpicsContent(
 }
 
 /**
- * Dedicated Races tab composable (`REQ-REV-019.2`, `ATT-9023`).
+ * Dedicated Races tab composable (`REQ-REV-019.2`, `REQ-REV-020.1`, `ATT-9023`, `ATT-9027`).
  *
- * Exposes [racesHeaderExtensionSlot] (e.g., *List* vs. *History / Trends* switcher) and
- * [racesSubViewContent] so `ATT-9027` (*Race History Evaluation*) plugs directly into the Races
- * tab without refactoring navigation or screen scaffolding.
+ * Mounts [RacesSubViewSwitcher] (*List* | *History & Trends*) by default inside
+ * [racesHeaderExtensionSlot] (while honoring custom slot overrides in callers/tests) and renders
+ * [RaceHistoryEvaluationContent] when [RacesSubView.HISTORY] is active.
  */
 @Composable
 fun RacesTabContent(
@@ -436,11 +474,55 @@ fun RacesTabContent(
     isPlayServiceAvailable: Boolean,
     onWorkoutClick: (WorkoutData) -> Unit,
     modifier: Modifier = Modifier,
+    raceResults: List<RaceResult> = emptyList(),
+    historyListState: LazyListState = rememberLazyListState(),
+    onWorkoutClickById: (Long) -> Unit = { id ->
+        races.find { it.id == id }?.let(onWorkoutClick)
+    },
     racesSubView: RacesSubView = RacesSubView.LIST,
+    onRacesSubViewSelected: (RacesSubView) -> Unit = {},
     racesHeaderExtensionSlot: (@Composable () -> Unit)? = null,
     racesSubViewContent: (@Composable (RacesSubView, List<WorkoutData>, MilestoneAggregateStats) -> Unit)? = null
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val effectiveHeaderSlot: @Composable () -> Unit = racesHeaderExtensionSlot ?: {
+        RacesSubViewSwitcher(
+            selected = racesSubView,
+            onSelect = onRacesSubViewSelected
+        )
+    }
+
+    if (racesSubView != RacesSubView.LIST) {
+        if (racesSubViewContent != null) {
+            Column(
+                modifier = modifier
+                    .fillMaxSize()
+                    .padding(top = headerHeightDp, bottom = navBarBottom)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag(MilestoneTestTags.RACES_EXTENSION_SLOT)
+                ) {
+                    effectiveHeaderSlot()
+                }
+                racesSubViewContent(racesSubView, races, stats)
+            }
+        } else {
+            RaceHistoryEvaluationContent(
+                raceResults = raceResults,
+                workouts = races,
+                onOpenWorkout = onWorkoutClickById,
+                listState = historyListState,
+                topContentPadding = headerHeightDp + 12.dp,
+                bottomContentPadding = navBarBottom + 24.dp,
+                headerExtensionSlot = effectiveHeaderSlot,
+                modifier = modifier
+            )
+        }
+        return
+    }
 
     if (races.isEmpty()) {
         Column(
@@ -448,41 +530,18 @@ fun RacesTabContent(
                 .fillMaxSize()
                 .padding(top = headerHeightDp, bottom = navBarBottom)
         ) {
-            if (racesHeaderExtensionSlot != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .testTag(MilestoneTestTags.RACES_EXTENSION_SLOT)
-                ) {
-                    racesHeaderExtensionSlot()
-                }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .testTag(MilestoneTestTags.RACES_EXTENSION_SLOT)
+            ) {
+                effectiveHeaderSlot()
             }
             MilestoneEmptyState(
                 tab = MilestoneTab.RACES,
                 modifier = Modifier.weight(1f)
             )
-        }
-        return
-    }
-
-    if (racesSubView != RacesSubView.LIST && racesSubViewContent != null) {
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(top = headerHeightDp, bottom = navBarBottom)
-        ) {
-            if (racesHeaderExtensionSlot != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .testTag(MilestoneTestTags.RACES_EXTENSION_SLOT)
-                ) {
-                    racesHeaderExtensionSlot()
-                }
-            }
-            racesSubViewContent(racesSubView, races, stats)
         }
         return
     }
@@ -498,15 +557,13 @@ fun RacesTabContent(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (racesHeaderExtensionSlot != null) {
-            item(key = "races_extension_slot") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag(MilestoneTestTags.RACES_EXTENSION_SLOT)
-                ) {
-                    racesHeaderExtensionSlot()
-                }
+        item(key = "races_extension_slot") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(MilestoneTestTags.RACES_EXTENSION_SLOT)
+            ) {
+                effectiveHeaderSlot()
             }
         }
         item(key = "races_hall_of_fame") {

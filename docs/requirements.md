@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Requirements Specification (Master Index)
 
 **Document ID**: `DOC-REQ-INDEX`  
-**Version**: 1.0.202  
+**Version**: 1.0.203  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -28,10 +28,10 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [UI Components & Design System (Part 6)](requirements/req_ui_design_system_part6.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 50 | 50 | 0 | 0 |
 | [Engineering Process, Stability & Architecture (Part 1)](requirements/req_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `LIV`, `NFR`, `PRO`, `SEC`, `STB`, `TOOL`, `TST` | 110 | 84 | 26 | 0 |
 | [Engineering Process, Stability & Architecture (Part 2)](requirements/req_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 104 | 102 | 1 | 1 |
-| [Jubilee Milestones & App Reviews](requirements/req_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 19 | 19 | 0 | 0 |
+| [Jubilee Milestones & App Reviews](requirements/req_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 20 | 20 | 0 | 0 |
 | [Store Presence](requirements/req_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Requirements**: 1403 across 18 domain shards.
+**Total Living Requirements**: 1404 across 18 domain shards.
 
 ---
 
@@ -131,3 +131,4 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | `1.0.195` | 2026-11-25 | Lane 3 Author (`ATT-8175`, `--as agent1`) | `ATT-8175` | Added & verified (`[Verified]`) `REQ-MAP-071` in `req_maps_navigation.md` (`v1.0.14`) and synchronized master index (`Total=1395`, `Verified=1269`). |
 | `1.0.197` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Added & verified (`[Verified]`) `REQ-MAP-072` in `req_maps_navigation.md` (`v1.0.16`) for Offline Maps Manager (`OfflineMapHeaderParser`, `OfflineMapCatalog`, `OfflineMapRepository`, `OfflineMapDownloadWorker`, `OfflineMapsScreen`, SAF import, scoped `maps/` storage) and synchronized master index (`Total=1397`, `Verified=1271`). |
 | `1.0.201` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Added & verified (`[Verified]`) `REQ-DAT-051` (`RaceResults` SQLite v33 companion table, repository CRUD, cascade delete & backup/FIT persistence) in `req_data_migration_export_part2.md` (`v1.0.63`) and synchronized master index (`Total=1401`). |
+| `1.0.203` | 2026-11-25 | Lane 1 Author (`ATT-9027`, `--as agent1`) | `ATT-9027` | Added & verified (`[Verified]`) `REQ-REV-020` (Race History Evaluation view with official time/pace/speed & Overall/Age-Group placement/Top-% trends) in `req_aftermath_reviews.md` (`v1.0.14`) and synchronized master index. |

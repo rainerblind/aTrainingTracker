@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Race History Evaluation & Trends (ATT-9027 / REQ-REV-020) -->
+    <string name="race_history_view_list">一覧</string>
+    <string name="race_history_view_trends">履歴とトレンド</string>
+    <string name="race_history_career_title">レース通算サマリー</string>
+    <string name="race_history_total_races">レース数</string>
+    <string name="race_history_overall_podiums">総合表彰台</string>
+    <string name="race_history_ag_podiums">年代別表彰台</string>
+    <string name="race_history_prs_title">自己ベスト</string>
+    <string name="race_history_pr_badge">PB</string>
+    <string name="race_history_sport_run">ラン</string>
+    <string name="race_history_sport_bike">バイク</string>
+    <string name="race_history_sport_other">その他</string>
+    <string name="race_history_dist_5k">5K</string>
+    <string name="race_history_dist_10k">10K</string>
+    <string name="race_history_dist_half_marathon">ハーフマラソン</string>
+    <string name="race_history_dist_marathon">マラソン</string>
+    <string name="race_history_dist_custom">カスタム</string>
+    <string name="race_history_custom_distance_filter_label">距離フィルター</string>
+    <string name="race_history_custom_distance_all">すべて</string>
+    <string name="race_history_chart_time_title">公式タイム推移</string>
+    <string name="race_history_chart_pace_title">公式ペース推移</string>
+    <string name="race_history_chart_speed_title">公式速度推移</string>
+    <string name="race_history_chart_placement_title">順位推移</string>
+    <string name="race_history_placement_mode_percentile" formatted="false">上位 %</string>
+    <string name="race_history_placement_mode_rank">順位 #</string>
+    <string name="race_history_series_overall">総合</string>
+    <string name="race_history_series_age_group">年代別</string>
+    <string name="race_history_top_percent_format">上位 %1$.1f%%</string>
+    <string name="race_history_rank_format">%1$d位</string>
+    <string name="race_history_rank_of_format">%1$d / %2$d位</string>
+    <string name="race_history_single_race_note">このカテゴリでさらにレースを記録するとトレンドラインが表示されます。</string>
+    <string name="race_history_no_placement_data">このフィルターの順位データはまだありません。</string>
+    <string name="race_history_no_percentile_data" formatted="false">完走者総数を入力すると上位 % トレンドが表示されます。</string>
+    <string name="race_history_omitted_denominators_note">完走者総数が未入力の%1$d件を除外</string>
+    <string name="race_history_entries_title">対象レース (%1$d)</string>
+    <string name="race_history_open_workout">詳細</string>
+    <string name="race_history_standalone_entry">履歴エントリ</string>
+    <string name="race_history_empty_title">公式レース結果がまだありません</string>
+    <string name="race_history_empty_hint">ワークアウト編集でレースの公式距離・タイム・順位を登録すると、複数シーズンの推移が表示されます。</string>
+    <string name="race_history_empty_filter_title">条件に一致するレースがありません</string>
+    <string name="race_history_empty_filter_hint">別の種目または公式距離カテゴリを選択してください。</string>
+    <string name="race_history_faster_is_higher_hint">上ほど速い</string>
+    <string name="race_history_better_is_higher_hint">上ほど上位</string>
+</resources>

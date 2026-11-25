@@ -1,14 +1,14 @@
 # Living Requirements: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-REQ-REVIEWS`  
-**Version**: 1.0.13  
+**Version**: 1.0.14  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Requirements**: 19
+**Total Requirements**: 20
 
 ---
 
@@ -566,6 +566,27 @@
   • *Given* zero workouts are flagged as `Race` (or `Epic`), *When* opening that tab, *Then* a clear localized empty state explains how to tag workouts in Edit Workout.
 - **Invariants**: Preserves `AthleteProfileContractAndLocalizationTest`, `AppNavigationDrawerTest`, `NavigationDrawerAndDialogContractTest`, `AndroidViewModelReflectionContractTest`, `ThemeColorCentralizationAuditTest`, `TranslationParityTest`, `ArchitectureConformanceContractTest` (zero UI DB callers, all files `< 1,500` LoC), and `beyondViewportPageCount = 0`.
 
+### REQ-REV-020: Race History Evaluation View with Official Time, Pace, and Placement Trends (`ATT-9027`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-REV-021`
+- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` (Post-workout race analytics & multi-season trend visualization)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `MilestoneModels.kt`, `RacesAndEpicsViewModel.kt`, `RacesAndEpicsScreen.kt`, `RaceHistoryEvaluator.kt`, `RaceHistoryCharts.kt`, `RaceHistoryEvaluationView.kt`, `values*/strings_race_history.xml`, `docs/architecture.md`
+- **Localization Parity**: All 9 locales (`values*/strings_race_history.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
+- **Rationale**: Storing individual official race results (`ATT-9025`, `REQ-DAT-051`) only unlocks half their value without multi-season analytics. Mounting a **History & Trends** view directly inside the **Races** tab of **Races & Epics** (`ATT-9023`) lets athletes track official finish time PRs, pace/speed progression across custom distances, and overall/age-group competitiveness trends over years while keeping the Navigation Drawer clean.
+- **Description**:
+  1. *Races Tab Sub-View Switcher, Career Summary & Grouping (`REQ-REV-020.1`)*: `RacesAndEpicsScreen` (`RacesTabContent`) SHALL mount a Material 3 `SingleChoiceSegmentedButtonRow` (`RacesSubViewSwitcher`: **List** | **History & Trends**) inside `racesHeaderExtensionSlot` (preserving custom slot overrides for tests) backed by `RacesAndEpicsViewModel` loading `WorkoutRepository.getAllRaceResults()` on `Dispatchers.IO` (filtering out linked workouts whose `race` flag is `false` while supporting standalone `workoutId == null` historical records). Pure-JVM `RaceHistoryEvaluator` SHALL group active races by Sport Type (canonical `Run`, `Bike`, `Other` far-right ordering) and Official Distance Category (`5K`, `10K`, `Half Marathon`, `Marathon`, `Custom`), compute unit-aware official pace/speed (`MyUnits.METRIC` / `MyUnits.IMPERIAL`), PR flags, overall/age-group podium counts, and populate a **Career Race Summary** card (total races, overall & age-group podiums, and PRs per standard distance).
+  2. *Official Time vs. Custom Pace/Speed Progression Chart (`REQ-REV-020.2`)*: `RacePerformanceTrendChartCard` SHALL plot chronological official finish time with Gold PR callout highlight (`TTColor.Gold`) for standard distance presets (`5K`, `10K`, `Half Marathon`, `Marathon`), and SHALL plot chronological **official pace/speed** (never raw total finish time) for `Custom` distances alongside an optional custom-distance filter row (`All` + distinct custom lengths) whenever `>= 2` custom lengths exist. The chart SHALL enforce athletic faster-is-higher Y orientation, IQR outlier-resilient Y-axis clamping (`N >= 4`), explicit X/Y axis labels (`Design Guidelines §2.6`), and clear empty/single-race states.
+  3. *Overall & Age-Group Placement / Percentile Progression & Drill-Down (`REQ-REV-020.3`)*: `RacePlacementTrendChartCard` SHALL plot both **Overall** and **Age Group** placement progression over time with a `SingleChoiceSegmentedButtonRow` toggle between **Top %** (`place / totalFinishers * 100`, gracefully omitting races missing valid denominators and displaying an omitted-count note) and **Rank #**, enforcing better-is-higher Y orientation and per-series outlier-resilient bounds. Tapping a race entry or selected chart detail card with a linked `workoutId` SHALL open `TrackOnMapScreen` Workout Detail and restore the active `History & Trends` sub-view on Back.
+  4. *AMOLED Theme Parity, Architecture Hygiene & 9-Language Localization (`REQ-REV-020.4`)*: All visuals SHALL use centralized Material 3 / `TTColor` / `TelemetryGraphColor` tokens (`0` inline `Color(0x...)` outside `Color.kt`), maintain zero new compiler warnings, keep every file `< 1,500` LoC with zero direct UI SQLite access, preserve `RacesAndEpicsViewModel(Application)` reflection compatibility, and maintain 100% 9-locale parity across `values*/strings_race_history.xml` with zero inline Unicode emojis (`ATT-5400`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* an athlete has logged multiple `10K` races with official times across multiple seasons, *When* opening **Races & Epics -> Races -> History & Trends** and selecting `Run` and `10K`, *Then* the Official Time Progression chart plots official finish times chronologically and highlights the fastest entry as Personal Best (`PR`).
+  • *Given* an athlete has logged `Custom` distance races of varying lengths (e.g., `15 km` and `30 km`), *When* selecting `Custom`, *Then* the progression chart plots **official pace/speed** (not raw total time) and renders an optional distance filter narrowing the view to a specific custom distance.
+  • *Given* races include overall and/or age-group placements (with some missing finisher denominators), *When* toggling **Top %** vs. **Rank #** and tapping a linked race entry, *Then* both raw rank and Top-% trends plot cleanly (gracefully omitting missing denominators in Top-% mode), and tapping opens full Workout Detail.
+- **Invariants**: Preserves `RacesAndEpicsModelsTest`, `RacesAndEpicsUiTest` (including custom `racesHeaderExtensionSlot` override), `AndroidViewModelReflectionContractTest`, `ThemeColorCentralizationAuditTest`, `TranslationParityTest`, `ArchitectureConformanceContractTest`, and `beyondViewportPageCount = 0`.
+
 ---
 
 ## Change History
@@ -586,3 +607,4 @@
 | `1.0.11` | 2026-11-21 | Lane B Flash (`ATT-6047`, `--as agent1`) | `ATT-6047` | Promoted `REQ-REV-017` to `[Verified]` in Rule 7.5 doc-only Stage 5 reusing Gate 4 (`ATT-9407`) `106/106` & Stage 4 `131/131` PASS (`+1/1` isolated `WorkoutClusterPreviewPersistenceTest`) + `4/4` linters PASS @ `e9af7578`, `--check-verified-evidence` `exit 0`, and `docs/engineering/walkthroughs/ATT-6047_walkthrough.md`. |
 | `1.0.12` | 2026-11-24 | Lane 2 Author (`ATT-9022`, `--as agent1`) | `ATT-9022` | Added and verified `REQ-REV-018` (`REQ-REV-018.1`..`REQ-REV-018.4`): two-tier Routine vs Special classification UI in `EditWorkoutScreen.kt`, prominent `Epic` badge in `WorkoutHeader.kt`, `isEpic` filter in `WorkoutFilterCriteria.kt`/`WorkoutFilterBottomSheet.kt`/`ActiveFilterChipsRow.kt`, centralized `TTColor` Epic tokens, 9-language localization parity, `72/72` targeted unit/Compose UI tests PASS (`0` new warnings), and live `emulator-5554` Light & Dark visual verification (`Rule 8.5`). |
 | `1.0.13` | 2026-11-25 | Lane 1 Author (`ATT-9023`, `--as agent1`) | `ATT-9023` | Added and verified `REQ-REV-019` (`REQ-REV-019.1`..`REQ-REV-019.4`): dedicated *Races & Epics* showcase destination (`drawer_races_epics` -> `NavRoutes.RACES_EPICS`, `RacesAndEpicsViewModel`, `RacesAndEpicsScreen`, `MilestoneShowcaseComponents`), Hall-of-Fame aggregates, differentiated Race vs Epic showcase cards with `WorkoutPathPreviewMap` & notes, `ATT-9027` Races extension slot, Back tab retention, 9-language localization parity, `96/96` targeted unit/Compose/contract tests PASS (`0` new warnings), and 6 Light/Dark `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |
+| `1.0.14` | 2026-11-25 | Lane 1 Author (`ATT-9027`, `--as agent1`) | `ATT-9027` | Added and verified `REQ-REV-020` (`REQ-REV-020.1`..`REQ-REV-020.4`): Race History Evaluation view integrated into **Races & Epics -> Races** (`List` / `History & Trends` switcher, `RaceHistoryEvaluator`, `RaceHistoryCharts`, `RaceHistoryEvaluationView`), Career Race Summary, unit-aware official time/pace/speed & Overall/Age-Group placement/Top-% Canvas trend charts, optional custom-distance filter, workout drill-down, 9-locale `strings_race_history.xml` parity, `49/49` targeted unit/Compose/contract tests PASS (`0` new warnings), and 5 Light/Dark `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |

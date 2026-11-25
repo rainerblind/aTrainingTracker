@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 
 import androidx.compose.runtime.Immutable
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 
 /**
@@ -30,11 +31,13 @@ enum class MilestoneTab {
 }
 
 /**
- * Extensible sub-view mode for the Races tab so future Race History Evaluation (`ATT-9027`)
- * plugs directly into the Races tab without refactoring top-level navigation (`REQ-REV-019.2`).
+ * Sub-view mode for the Races tab (`REQ-REV-019.2`, `REQ-REV-020.1`, `ATT-9023`, `ATT-9027`):
+ * - [LIST]: Chronological celebratory list of Race workouts (`ATT-9023`).
+ * - [HISTORY]: Multi-season Race History Evaluation with official time/pace & placement trends (`ATT-9027`).
  */
 enum class RacesSubView {
-    LIST
+    LIST,
+    HISTORY
 }
 
 /**
@@ -49,12 +52,13 @@ data class MilestoneAggregateStats(
 )
 
 /**
- * Immutable UI state for [RacesAndEpicsScreen] (`REQ-REV-019`, `ATT-9023`).
+ * Immutable UI state for [RacesAndEpicsScreen] (`REQ-REV-019`, `REQ-REV-020`, `ATT-9023`, `ATT-9027`).
  */
 @Immutable
 data class RacesAndEpicsUiState(
     val raceWorkouts: List<WorkoutData> = emptyList(),
     val epicWorkouts: List<WorkoutData> = emptyList(),
+    val raceResults: List<RaceResult> = emptyList(),
     val raceStats: MilestoneAggregateStats = MilestoneAggregateStats(),
     val epicStats: MilestoneAggregateStats = MilestoneAggregateStats(),
     val isLoading: Boolean = false
@@ -134,4 +138,33 @@ object MilestoneTestTags {
     const val WORKOUT_MAP_PREVIEW = "races_epics_workout_map_preview"
 
     fun workoutCard(workoutId: Long): String = "races_epics_card_$workoutId"
+}
+
+/**
+ * Test tags for the Race History Evaluation sub-view (`REQ-REV-020`, `TST-REV-021`, `ATT-9027`).
+ */
+object RaceHistoryTestTags {
+    const val SUBVIEW_SWITCHER = "race_history_subview_switcher"
+    const val SUBVIEW_LIST = "race_history_subview_list"
+    const val SUBVIEW_HISTORY = "race_history_subview_history"
+    const val CONTENT = "race_history_content"
+    const val CAREER_SUMMARY = "race_history_career_summary"
+    const val EMPTY_STATE = "race_history_empty_state"
+    const val EMPTY_FILTER_STATE = "race_history_empty_filter_state"
+    const val PERFORMANCE_CHART_CARD = "race_history_performance_chart_card"
+    const val PERFORMANCE_CHART_CANVAS = "race_history_performance_chart_canvas"
+    const val PLACEMENT_CHART_CARD = "race_history_placement_chart_card"
+    const val PLACEMENT_CHART_CANVAS = "race_history_placement_chart_canvas"
+    const val PLACEMENT_MODE_PERCENTILE = "race_history_placement_mode_percentile"
+    const val PLACEMENT_MODE_RANK = "race_history_placement_mode_rank"
+    const val CUSTOM_DISTANCE_FILTER_ROW = "race_history_custom_distance_filter_row"
+    const val CUSTOM_DISTANCE_ALL_CHIP = "race_history_custom_distance_all"
+    const val SINGLE_RACE_NOTE = "race_history_single_race_note"
+    const val OMITTED_DENOMINATORS_NOTE = "race_history_omitted_denominators_note"
+    const val SELECTED_POINT_DETAIL = "race_history_selected_point_detail"
+
+    fun sportChip(sport: String): String = "race_history_sport_$sport"
+    fun distanceChip(bucketKey: String): String = "race_history_dist_$bucketKey"
+    fun customDistanceChip(key: String): String = "race_history_custom_dist_$key"
+    fun entryRow(entryKey: String): String = "race_history_entry_$entryKey"
 }

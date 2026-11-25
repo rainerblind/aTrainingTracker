@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Test Specification & Verification Plan (Master Index)
 
 **Document ID**: `DOC-TST-INDEX`  
-**Version**: 1.0.202  
+**Version**: 1.0.203  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -23,10 +23,10 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | [UI Components & Design System (Part 3)](tests/tst_ui_design_system_part3.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 102 | 101 | 1 | 0 |
 | [Engineering Process, Stability & Architecture (Part 1)](tests/tst_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST` | 149 | 141 | 8 | 0 |
 | [Engineering Process, Stability & Architecture (Part 2)](tests/tst_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 104 | 96 | 0 | 8 |
-| [Jubilee Milestones & App Reviews](tests/tst_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 20 | 20 | 0 | 0 |
+| [Jubilee Milestones & App Reviews](tests/tst_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 21 | 21 | 0 | 0 |
 | [Store Presence](tests/tst_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Tests**: 1411 across 13 domain shards.
+**Total Living Tests**: 1412 across 13 domain shards.
 
 ---
 
@@ -123,3 +123,4 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | `1.0.195` | 2026-11-25 | Lane 3 Author (`ATT-8175`, `--as agent1`) | `ATT-8175` | Added & verified (`[Verified]`) `TST-MAP-074` in `tst_maps_navigation.md` (`v1.0.13`, `71/71 PASS` + live `emulator-5554` Light/Dark PNGs) and synchronized master index (`Total=1403`, `Verified=1358`). |
 | `1.0.197` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Added & verified (`[Verified]`) `TST-MAP-075` in `tst_maps_navigation.md` (`v1.0.15`, `70/70 PASS` + live `emulator-5554` Light/Dark PNGs) and synchronized master index (`Total=1405`, `Verified=1360`). |
 | `1.0.201` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Added & verified (`[Verified]`) `TST-DAT-051` (`RaceResults` SQLite v33 migration, cascade delete, CRUD & backup/FIT persistence) in `tst_data_migration_export.md` (`v1.0.62`) and synchronized master index (`Total=1409`). |
+| `1.0.203` | 2026-11-25 | Lane 1 Author (`ATT-9027`, `--as agent1`) | `ATT-9027` | Added & verified (`[Verified]`) `TST-REV-021` (Race History Evaluation pure-JVM, Robolectric Compose UI, localization/theme/reflection/architecture contracts + 5 Light/Dark `emulator-5554` PNGs) in `tst_aftermath_reviews.md` (`v1.0.14`) and synchronized master index. |
