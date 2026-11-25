@@ -1,14 +1,14 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.58  
+**Version**: 1.0.59  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Tests**: 122
+**Total Tests**: 123
 
 ---
 
@@ -1845,6 +1845,18 @@
 
 ---
 
+### TST-SET-137: Graphical Threshold Markers on Zone Bar & Configurable Display Option (`ATT-9626`) [Verified]
+- **Requirement(s)**: `REQ-SET-137`
+- **Component**: `ZoneDisplayOptions`, `SettingsDataStore`, `ZoneDisplayOptionsControls`, `ZoneGaugeMath`, `ZoneGaugeBar`, `ZonePreviewComponents`, `ZoneSettingsScreen`, `TrackingViewModel`
+- **Test Description**:
+  1. *Per-Profile `showThresholdMarkers` Model & DataStore Persistence (`TST-SET-137.1`, `ZoneDisplayOptionsTest#showThresholdMarkers_copyAndEquality_TST_SET_137_1`, `SettingsDataStoreZoneGaugeTest#saveZoneDisplayOptions_andApplyToAll_persistShowThresholdMarkersIndependently_TST_SET_137_1`, `EditSensorFieldZoneDisplayTest#testEditSensorFieldDialog_showsZoneDisplayForZoneCapableMetrics_andHidesForNonZone`)*: Verify `ZoneDisplayOptions.showThresholdMarkers` defaults to `false`, persists independently across `HR_RUN`, `HR_BIKE`, and `PWR_BIKE` in `SettingsDataStore` (`getZoneDisplayOptionsFlow`, `snapshotFlow`, `saveZoneProfile`, `saveAllZoneDisplayOptions`), propagates cleanly through `ZoneDisplayOptionsDraft.applyToAllFrom` without disturbing `HRV_DFA_A1.showGauge`, and appears in `EditSensorFieldDialog` / `ZoneDisplayConfigSection` for HR/Power profiles only.
+  2. *Pure-JVM Expert-Gated Marker Math, Clamping & Collision-Free Layout (`TST-SET-137.2`, `ZoneGaugeMathTest#calculateThresholdMarkers_powerExpertGatingLinearFractionAndClamping_TST_SET_137_2`, `ZoneGaugeMathTest#calculateThresholdMarkers_hrSportSpecificGatingAndSnapshotResolution_TST_SET_137_2`, `ZoneGaugeMathTest#resolveMarkerLabelPlacements_combinesCloseMarkersWithin5PercentAndStaggersMediumProximity_TST_SET_137_2`)*: Verify `ZoneGaugeMath.calculateThresholdMarkers` linear `[X_min, X_max]` placement, strict Expert-Settings gating (`FTP`, `CP`, `LT1`, `LTHR`, `HRmax`), `[0.0f, 1.0f]` out-of-range clamping without segment weight distortion, monotonic ordering, and `resolveMarkerLabelPlacements` close-marker combination (`<= 5%`) + lane staggering.
+  3. *AMOLED-Safe `ZoneGaugeBar`, Overview Bar, Live Preview & Cockpit Wiring (`TST-SET-137.3`, `ZoneThresholdMarkersUiTest#zoneGaugeBar_rendersThresholdMarkersOnlyWhenNonEmpty_withAccessibilityDescription_TST_SET_137_3`, `ZoneThresholdMarkersUiTest#zoneThresholdOverviewBar_combinesCloseFtpCpAndDisplaysProportionalSegments_TST_SET_137_3`, `ZoneThresholdMarkersUiTest#settingsScreenContent_overviewBarAlwaysVisible_andToggleUpdatesLivePreviewMarkers_TST_SET_137_3`, `ZoneThresholdMarkersUiTest#cockpitZoneGaugeState_respectsShowThresholdMarkersAndExpertGating_TST_SET_137_3`, `ZoneThresholdMarkersUiTest#trackingViewModel_liveCockpitZoneGauge_togglesThresholdMarkersAndExpertGating_TST_SET_137_3`)*: Verify `ZoneGaugeBar` renders threshold ticks with accessibility description when non-empty and renders zero ticks when empty, `ZoneThresholdOverviewBar` displays proportional segments + labeled markers, Zones Live Preview toggles markers immediately with `showThresholdMarkers`, and `TrackingViewModel` respects `showThresholdMarkers` and Expert flags.
+  4. *9-Locale Parity & Visual/Contract Verification (`TST-SET-137.4`, `TranslationParityTest`, `ZoneDisplayLocalizationTest`, `ZonesSettingsPreviewPillsContractTest`, `ZonesSettingsHeaderContractTest`, `ArchitectureConformanceContractTest`, `DataStoreHotPathContractTest`)*: Verify 9/9 locale parity in `strings_athlete_thresholds.xml`, zero contract regressions, and live `emulator-5554` visual verification (`Rule 8.5`).
+- **Verification Evidence**: Tier-1 targeted `:app:testDebugUnitTest --rerun` `100/100 PASS` (`0` fail, `0` err, `0` skip) across 16 suites (`ZoneThresholdMarkersUiTest` `5/5`, `ZoneGaugeMathTest` `12/12`, `ZoneDisplayOptionsTest` `5/5`, `SettingsDataStoreZoneGaugeTest` `3/3`, `SettingsDataStoreZoneAtomicTest`, `SensorFieldZoneGaugeTest`, `PhysiologicalThresholdsCardTest`, `EditSensorFieldZoneDisplayTest`, `TrackingTabConfigZoneDisplayTest`, `ZonesSettingsHeaderContractTest`, `ZonesSettingsPreviewPillsContractTest`, `ZonesSettingsPreviewLayoutTest`, `ZoneDisplayLocalizationTest`, `TranslationParityTest` `11/11`, `ArchitectureConformanceContractTest` `11/11`, `DataStoreHotPathContractTest`; `0` production compiler warnings); live `emulator-5554` (`Pixel_8_Android_15`) `installDebug` + Training Zones Bike Power **Zone & Threshold Overview** (`att9626_zone_overview.png`) & **Zone Visualization -> Threshold markers on bar** + Live Preview (`att9626_zone_markers.png`) verified via `read_file` (`CRASH_COUNT=0`); evidence bundle `docs/engineering/test_evidence/tickets/ATT-9626/` and `docs/engineering/tickets/ATT-9626.md`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1905,3 +1917,4 @@
 | `1.0.56` | 2026-11-25 | Lane 1 Author (`ATT-9628`, `--as agent1`) | `ATT-9628` | Promoted `TST-SET-135` to `[Verified]` with verbatim `TestClass#testMethod` citations (`149/149 PASS` across 20 targeted unit/Robolectric/contract suites, `0` new compiler warnings, live `emulator-5554` Athlete Profile verification `CRASH_COUNT=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9628/`). |
 | `1.0.57` | 2026-11-25 | Lane 1 Author (`ATT-9627`, `--as agent1`) | `ATT-9627` | Added `TST-SET-136` (`[Planned]`, `.1`–`.5`, symmetric `REQ-SET-136`) covering Expert-gated Zones threshold card visibility & 2-Point Estimator, decoupled threshold persistence & invariants, 4-model HR + Coggan Power recalculation & `zone_history` snapshots, Fitness & Physiology Option 1 separation & direct **"Edit in Zones"** navigation, and 9-locale/visual/contract verification. |
 | `1.0.58` | 2026-11-25 | Lane 1 Author (`ATT-9627`, `--as agent1`) | `ATT-9627` | Promoted `TST-SET-136` to `[Verified]` with verbatim `TestClass#testMethod` citations (`101/101 PASS` across 14 targeted suites, `0` production warnings, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_COUNT=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9627/`). |
+| `1.0.59` | 2026-11-25 | Lane 1 Author (`ATT-9626`, `--as agent1`) | `ATT-9626` | Added and verified `TST-SET-137` (`[Verified]`, `.1`–`.4`, symmetric `REQ-SET-137`) with verbatim `TestClass#testMethod` citations (`100/100 PASS` across 16 targeted suites including `ZoneThresholdMarkersUiTest` `5/5`, `ZoneGaugeMathTest` `12/12`, `TranslationParityTest` `11/11`, `ArchitectureConformanceContractTest` `11/11`, `0` production warnings, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_COUNT=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9626/`). |

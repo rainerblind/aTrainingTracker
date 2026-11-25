@@ -195,18 +195,21 @@ class SettingsDataStore private constructor(
         private val HR_RUN_ZONE_SHOW_RIGHT_BAR = booleanPreferencesKey("hr_run_zone_show_right_bar")
         private val HR_RUN_ZONE_SHOW_TEXT_COLOR = booleanPreferencesKey("hr_run_zone_show_text_color")
         private val HR_RUN_ZONE_SHOW_GAUGE = booleanPreferencesKey("hr_run_zone_show_gauge")
+        private val HR_RUN_ZONE_SHOW_THRESHOLD_MARKERS = booleanPreferencesKey("hr_run_zone_show_threshold_markers")
 
         private val HR_BIKE_ZONE_SHOW_BACKGROUND = booleanPreferencesKey("hr_bike_zone_show_background")
         private val HR_BIKE_ZONE_SHOW_LEFT_BAR = booleanPreferencesKey("hr_bike_zone_show_left_bar")
         private val HR_BIKE_ZONE_SHOW_RIGHT_BAR = booleanPreferencesKey("hr_bike_zone_show_right_bar")
         private val HR_BIKE_ZONE_SHOW_TEXT_COLOR = booleanPreferencesKey("hr_bike_zone_show_text_color")
         private val HR_BIKE_ZONE_SHOW_GAUGE = booleanPreferencesKey("hr_bike_zone_show_gauge")
+        private val HR_BIKE_ZONE_SHOW_THRESHOLD_MARKERS = booleanPreferencesKey("hr_bike_zone_show_threshold_markers")
 
         private val PWR_BIKE_ZONE_SHOW_BACKGROUND = booleanPreferencesKey("pwr_bike_zone_show_background")
         private val PWR_BIKE_ZONE_SHOW_LEFT_BAR = booleanPreferencesKey("pwr_bike_zone_show_left_bar")
         private val PWR_BIKE_ZONE_SHOW_RIGHT_BAR = booleanPreferencesKey("pwr_bike_zone_show_right_bar")
         private val PWR_BIKE_ZONE_SHOW_TEXT_COLOR = booleanPreferencesKey("pwr_bike_zone_show_text_color")
         private val PWR_BIKE_ZONE_SHOW_GAUGE = booleanPreferencesKey("pwr_bike_zone_show_gauge")
+        private val PWR_BIKE_ZONE_SHOW_THRESHOLD_MARKERS = booleanPreferencesKey("pwr_bike_zone_show_threshold_markers")
 
         private val HRV_DFA_A1_ZONE_SHOW_BACKGROUND = booleanPreferencesKey("hrv_dfa_a1_zone_show_background")
         private val HRV_DFA_A1_ZONE_SHOW_LEFT_BAR = booleanPreferencesKey("hrv_dfa_a1_zone_show_left_bar")
@@ -912,7 +915,8 @@ class SettingsDataStore private constructor(
             showLeftBar = prefs[hrRunKeys.leftBarKey] ?: true,
             showRightBar = prefs[hrRunKeys.rightBarKey] ?: true,
             showTextColor = prefs[hrRunKeys.textColorKey] ?: false,
-            showGauge = prefs[hrRunKeys.gaugeKey] ?: false
+            showGauge = prefs[hrRunKeys.gaugeKey] ?: false,
+            showThresholdMarkers = prefs[hrRunKeys.thresholdMarkersKey] ?: false
         )
 
         val hrBikeKeys = getZoneDisplayKeys(ZoneType.HR_BIKE)
@@ -921,7 +925,8 @@ class SettingsDataStore private constructor(
             showLeftBar = prefs[hrBikeKeys.leftBarKey] ?: true,
             showRightBar = prefs[hrBikeKeys.rightBarKey] ?: true,
             showTextColor = prefs[hrBikeKeys.textColorKey] ?: false,
-            showGauge = prefs[hrBikeKeys.gaugeKey] ?: false
+            showGauge = prefs[hrBikeKeys.gaugeKey] ?: false,
+            showThresholdMarkers = prefs[hrBikeKeys.thresholdMarkersKey] ?: false
         )
 
         val pwrBikeKeys = getZoneDisplayKeys(ZoneType.PWR_BIKE)
@@ -930,7 +935,8 @@ class SettingsDataStore private constructor(
             showLeftBar = prefs[pwrBikeKeys.leftBarKey] ?: true,
             showRightBar = prefs[pwrBikeKeys.rightBarKey] ?: true,
             showTextColor = prefs[pwrBikeKeys.textColorKey] ?: false,
-            showGauge = prefs[pwrBikeKeys.gaugeKey] ?: false
+            showGauge = prefs[pwrBikeKeys.gaugeKey] ?: false,
+            showThresholdMarkers = prefs[pwrBikeKeys.thresholdMarkersKey] ?: false
         )
 
         val hrvDisplay = ZoneDisplayOptions(
@@ -1074,6 +1080,7 @@ class SettingsDataStore private constructor(
             prefs[displayKeys.rightBarKey] = profile.displayOptions.showRightBar
             prefs[displayKeys.textColorKey] = profile.displayOptions.showTextColor
             prefs[displayKeys.gaugeKey] = profile.displayOptions.showGauge
+            prefs[displayKeys.thresholdMarkersKey] = profile.displayOptions.showThresholdMarkers
         }
     }
 
@@ -1284,7 +1291,8 @@ class SettingsDataStore private constructor(
         val leftBarKey: Preferences.Key<Boolean>,
         val rightBarKey: Preferences.Key<Boolean>,
         val textColorKey: Preferences.Key<Boolean>,
-        val gaugeKey: Preferences.Key<Boolean>
+        val gaugeKey: Preferences.Key<Boolean>,
+        val thresholdMarkersKey: Preferences.Key<Boolean>
     )
 
     private fun getZoneDisplayKeys(zoneType: ZoneType): ZoneDisplayKeys {
@@ -1294,21 +1302,24 @@ class SettingsDataStore private constructor(
                 HR_RUN_ZONE_SHOW_LEFT_BAR,
                 HR_RUN_ZONE_SHOW_RIGHT_BAR,
                 HR_RUN_ZONE_SHOW_TEXT_COLOR,
-                HR_RUN_ZONE_SHOW_GAUGE
+                HR_RUN_ZONE_SHOW_GAUGE,
+                HR_RUN_ZONE_SHOW_THRESHOLD_MARKERS
             )
             ZoneType.HR_BIKE -> ZoneDisplayKeys(
                 HR_BIKE_ZONE_SHOW_BACKGROUND,
                 HR_BIKE_ZONE_SHOW_LEFT_BAR,
                 HR_BIKE_ZONE_SHOW_RIGHT_BAR,
                 HR_BIKE_ZONE_SHOW_TEXT_COLOR,
-                HR_BIKE_ZONE_SHOW_GAUGE
+                HR_BIKE_ZONE_SHOW_GAUGE,
+                HR_BIKE_ZONE_SHOW_THRESHOLD_MARKERS
             )
             ZoneType.PWR_BIKE -> ZoneDisplayKeys(
                 PWR_BIKE_ZONE_SHOW_BACKGROUND,
                 PWR_BIKE_ZONE_SHOW_LEFT_BAR,
                 PWR_BIKE_ZONE_SHOW_RIGHT_BAR,
                 PWR_BIKE_ZONE_SHOW_TEXT_COLOR,
-                PWR_BIKE_ZONE_SHOW_GAUGE
+                PWR_BIKE_ZONE_SHOW_GAUGE,
+                PWR_BIKE_ZONE_SHOW_THRESHOLD_MARKERS
             )
         }
     }
@@ -1321,7 +1332,8 @@ class SettingsDataStore private constructor(
                 showLeftBar = prefs[keys.leftBarKey] ?: true,
                 showRightBar = prefs[keys.rightBarKey] ?: true,
                 showTextColor = prefs[keys.textColorKey] ?: false,
-                showGauge = prefs[keys.gaugeKey] ?: false
+                showGauge = prefs[keys.gaugeKey] ?: false,
+                showThresholdMarkers = prefs[keys.thresholdMarkersKey] ?: false
             )
         }
     }
@@ -1334,6 +1346,7 @@ class SettingsDataStore private constructor(
             prefs[keys.rightBarKey] = options.showRightBar
             prefs[keys.textColorKey] = options.showTextColor
             prefs[keys.gaugeKey] = options.showGauge
+            prefs[keys.thresholdMarkersKey] = options.showThresholdMarkers
         }
     }
 
@@ -1376,6 +1389,7 @@ class SettingsDataStore private constructor(
                 prefs[keys.rightBarKey] = options.showRightBar
                 prefs[keys.textColorKey] = options.showTextColor
                 prefs[keys.gaugeKey] = options.showGauge
+                prefs[keys.thresholdMarkersKey] = options.showThresholdMarkers
             }
             prefs[HRV_DFA_A1_ZONE_SHOW_BACKGROUND] = hrv.showBackground
             prefs[HRV_DFA_A1_ZONE_SHOW_LEFT_BAR] = hrv.showLeftBar

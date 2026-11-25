@@ -35,4 +35,7 @@
     <string name="zone_calc_error_lt1_lt_lthr">LT1 deve essere inferiore a LTHR</string>
     <string name="zone_calc_error_lthr_lt_hrmax">LTHR deve essere inferiore a FCmax</string>
     <string name="athlete_profile_edit_in_zones">Modifica in Zone</string>
+    <string name="zone_display_threshold_markers">Indicatori di soglia sulla barra</string>
+    <string name="zone_threshold_overview_title">Panoramica zone e soglie</string>
+    <string name="zone_threshold_markers_cd">Indicatori di soglia: %1$s</string>
 </resources>

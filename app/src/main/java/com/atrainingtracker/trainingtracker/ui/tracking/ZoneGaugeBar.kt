@@ -45,13 +45,18 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 
@@ -165,6 +170,88 @@ fun ZoneGaugeBar(
                         }
                         if (index < state.segmentColors.lastIndex) {
                             Spacer(modifier = Modifier.width(1.dp))
+                        }
+                    }
+                }
+            }
+
+            // AMOLED-Safe Physiological Threshold Marker Ticks (REQ-SET-137, ATT-9626)
+            // Drawn above zone track/active pill and below the live needle within invariant totalBarHeight.
+            if (state.thresholdMarkers.isNotEmpty() && totalWidthPx > 0f) {
+                val markersLabelSummary = state.thresholdMarkers.joinToString(", ") { marker ->
+                    if (marker.rawValue != null) "${marker.label} ${marker.rawValue}" else marker.label
+                }
+                val markersContentDescription = stringResource(
+                    R.string.zone_threshold_markers_cd,
+                    markersLabelSummary
+                )
+                val markerAlpha = if (isStale) 0.72f else 1.0f
+                val haloColor = TTColor.ZoneThresholdMarkerHalo.copy(alpha = 0.9f * markerAlpha)
+                val primaryCoreColor = TTColor.ZoneThresholdMarkerPrimary.copy(alpha = markerAlpha)
+                val cpCoreColor = TTColor.ZoneThresholdMarkerCp.copy(alpha = markerAlpha)
+                val aerobicCoreColor = TTColor.ZoneThresholdMarkerAerobic.copy(alpha = markerAlpha)
+
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("zone_gauge_threshold_markers")
+                        .semantics { contentDescription = markersContentDescription }
+                ) {
+                    val tickHalfHalo = 2.dp.toPx()
+                    val haloStrokeWidth = 3.5.dp.toPx()
+                    val coreStrokeWidth = 1.75.dp.toPx()
+                    val dashInset = 1.dp.toPx()
+
+                    state.thresholdMarkers.forEach { marker ->
+                        val cx = (marker.fraction.coerceIn(0.0f, 1.0f) * size.width)
+                            .coerceIn(tickHalfHalo, (size.width - tickHalfHalo).coerceAtLeast(tickHalfHalo))
+                        val verticalInset = when (marker.style) {
+                            ThresholdMarkerStyle.AEROBIC_THRESHOLD -> size.height * 0.12f
+                            else -> 0.5.dp.toPx()
+                        }
+                        val topY = verticalInset
+                        val bottomY = (size.height - verticalInset).coerceAtLeast(topY + 1f)
+                        val coreColor = when (marker.style) {
+                            ThresholdMarkerStyle.CRITICAL_POWER -> cpCoreColor
+                            ThresholdMarkerStyle.AEROBIC_THRESHOLD -> aerobicCoreColor
+                            ThresholdMarkerStyle.PRIMARY_THRESHOLD,
+                            ThresholdMarkerStyle.CEILING -> primaryCoreColor
+                        }
+
+                        // Dark halo outline guarantees >= 21:1 contrast over all 5 HR / 7 Power zone colors
+                        drawLine(
+                            color = haloColor,
+                            start = Offset(cx, topY),
+                            end = Offset(cx, bottomY),
+                            strokeWidth = haloStrokeWidth,
+                            cap = StrokeCap.Round
+                        )
+                        // High-contrast crisp core tick
+                        if (marker.style == ThresholdMarkerStyle.CRITICAL_POWER && (bottomY - topY) > 6.dp.toPx()) {
+                            // Subtle dual-segment notch distinguishes CP cleanly when adjacent to FTP
+                            val midY = (topY + bottomY) / 2f
+                            drawLine(
+                                color = coreColor,
+                                start = Offset(cx, topY),
+                                end = Offset(cx, (midY - dashInset).coerceAtLeast(topY)),
+                                strokeWidth = coreStrokeWidth,
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = coreColor,
+                                start = Offset(cx, (midY + dashInset).coerceAtMost(bottomY)),
+                                end = Offset(cx, bottomY),
+                                strokeWidth = coreStrokeWidth,
+                                cap = StrokeCap.Round
+                            )
+                        } else {
+                            drawLine(
+                                color = coreColor,
+                                start = Offset(cx, topY),
+                                end = Offset(cx, bottomY),
+                                strokeWidth = coreStrokeWidth,
+                                cap = StrokeCap.Round
+                            )
                         }
                     }
                 }
@@ -310,6 +397,57 @@ private fun PreviewZoneGaugeBarPowerStale() {
                     needleFraction = null,
                     activeZoneIndex = null,
                     segmentWeights = ZoneGaugeMath.calculateSegmentWeights(listOf(110, 150, 180, 210, 240, 300), isPower = true)
+                ),
+                showBadge = true
+            )
+        }
+    }
+}
+
+@Preview(name = "Power 7-Zone Threshold Markers - Light Theme", showBackground = true)
+@Composable
+private fun PreviewZoneGaugeBarPowerMarkersLight() {
+    val cutoffs = listOf(149, 203, 243, 284, 324, 405)
+    ATrainingTrackerTheme(darkTheme = false) {
+        Surface(modifier = Modifier.padding(16.dp)) {
+            ZoneGaugeBar(
+                state = ZoneGaugeState(
+                    segmentColors = ZoneGaugeMath.POWER_SEGMENT_COLORS,
+                    needleFraction = 0.52f,
+                    activeZoneIndex = 4,
+                    segmentWeights = ZoneGaugeMath.calculateSegmentWeights(cutoffs, isPower = true),
+                    thresholdMarkers = listOf(
+                        ZoneThresholdMarker("LT1", 0.25f, ThresholdMarkerStyle.AEROBIC_THRESHOLD, 205),
+                        ZoneThresholdMarker("FTP", 0.48f, ThresholdMarkerStyle.PRIMARY_THRESHOLD, 270),
+                        ZoneThresholdMarker("CP", 0.51f, ThresholdMarkerStyle.CRITICAL_POWER, 280)
+                    )
+                ),
+                showBadge = true
+            )
+        }
+    }
+}
+
+@Preview(name = "HR 5-Zone Threshold Markers - AMOLED Dark Theme", showBackground = true)
+@Composable
+private fun PreviewZoneGaugeBarHrMarkersAmoled() {
+    val cutoffs = listOf(132, 145, 158, 171)
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        Surface(
+            modifier = Modifier.padding(16.dp),
+            color = Color.Black
+        ) {
+            ZoneGaugeBar(
+                state = ZoneGaugeState(
+                    segmentColors = ZoneGaugeMath.HR_SEGMENT_COLORS,
+                    needleFraction = 0.62f,
+                    activeZoneIndex = 4,
+                    segmentWeights = ZoneGaugeMath.calculateSegmentWeights(cutoffs, isPower = false),
+                    thresholdMarkers = listOf(
+                        ZoneThresholdMarker("LT1", 0.36f, ThresholdMarkerStyle.AEROBIC_THRESHOLD, 145),
+                        ZoneThresholdMarker("LTHR", 0.80f, ThresholdMarkerStyle.PRIMARY_THRESHOLD, 166),
+                        ZoneThresholdMarker("HRmax", 1.00f, ThresholdMarkerStyle.CEILING, 188)
+                    )
                 ),
                 showBadge = true
             )

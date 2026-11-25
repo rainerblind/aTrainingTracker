@@ -209,4 +209,130 @@ class ZoneGaugeMathTest {
         assertNull(staleState.activeZoneIndex)
         assertNull(staleState.needleFraction)
     }
+
+    @Test
+    fun calculateThresholdMarkers_powerExpertGatingLinearFractionAndClamping_TST_SET_137_2() {
+        val allOn = com.atrainingtracker.trainingtracker.settings.TuningConfig(
+            enableCogganPowerMetrics = true,
+            enableCriticalPowerModel = true,
+            enableAerobicEfficiencyModel = true
+        )
+        // For cogganPowerCutoffs [110, 150, 180, 210, 240, 300]: X_min = 90, X_max = 320, span = 230
+        val markers = ZoneGaugeMath.calculateThresholdMarkers(
+            zoneType = SettingsDataStore.ZoneType.PWR_BIKE,
+            cutoffs = cogganPowerCutoffs,
+            tuningConfig = allOn,
+            ftp = 200,
+            cpWatts = 210, // equals Z4 cutoff
+            lt1PwrBike = 150 // equals Z2 cutoff
+        )
+        assertEquals(listOf("LT1", "FTP", "CP"), markers.map { it.label })
+        assertEquals(60f / 230f, markers[0].fraction, 1e-4f)
+        assertEquals(110f / 230f, markers[1].fraction, 1e-4f)
+        assertEquals(120f / 230f, markers[2].fraction, 1e-4f)
+        assertTrue(markers[0].fraction < markers[1].fraction && markers[1].fraction < markers[2].fraction)
+
+        // When Critical Power & Aerobic Efficiency are OFF, only FTP remains even if CP & LT1 exist
+        val cogganOnly = allOn.copy(
+            enableCriticalPowerModel = false,
+            enableAerobicEfficiencyModel = false
+        )
+        val filtered = ZoneGaugeMath.calculateThresholdMarkers(
+            zoneType = SettingsDataStore.ZoneType.PWR_BIKE,
+            cutoffs = cogganPowerCutoffs,
+            tuningConfig = cogganOnly,
+            ftp = 200,
+            cpWatts = 210,
+            lt1PwrBike = 150
+        )
+        assertEquals(listOf("FTP"), filtered.map { it.label })
+
+        // Out-of-range values clamp strictly to [0.0f, 1.0f] without distorting segment weights
+        val clamped = ZoneGaugeMath.calculateThresholdMarkers(
+            zoneType = SettingsDataStore.ZoneType.PWR_BIKE,
+            cutoffs = cogganPowerCutoffs,
+            tuningConfig = allOn,
+            ftp = 450,
+            cpWatts = null,
+            lt1PwrBike = 40
+        )
+        assertEquals(0.0f, clamped[0].fraction, 1e-4f)
+        assertEquals(1.0f, clamped[1].fraction, 1e-4f)
+        assertEquals(
+            ZoneGaugeMath.calculateSegmentWeights(cogganPowerCutoffs, isPower = true),
+            ZoneGaugeMath.calculateZoneGaugeState(200.0, SettingsDataStore.ZoneType.PWR_BIKE, cogganPowerCutoffs, thresholdMarkers = clamped).segmentWeights
+        )
+    }
+
+    @Test
+    fun calculateThresholdMarkers_hrSportSpecificGatingAndSnapshotResolution_TST_SET_137_2() {
+        val snapshot = com.atrainingtracker.trainingtracker.settings.SettingsSnapshot.DEFAULT.copy(
+            hrMaxRun = 192,
+            hrMaxBike = 184,
+            lthrRun = 172,
+            lthrBike = 165,
+            lt1HrRun = 148,
+            lt1HrBike = 142
+        )
+        val pmcOnly = com.atrainingtracker.trainingtracker.settings.TuningConfig(
+            enablePmcModel = true,
+            enableAerobicEfficiencyModel = false
+        )
+        val runMarkers = ZoneGaugeMath.calculateThresholdMarkers(
+            zoneType = SettingsDataStore.ZoneType.HR_RUN,
+            cutoffs = hrCutoffs,
+            tuningConfig = pmcOnly,
+            snapshot = snapshot
+        )
+        // LT1 hidden when enableAerobicEfficiencyModel == false; LTHR shown when enablePmcModel == true; HRmax always shown (clamped to 1.0f)
+        assertEquals(listOf("LTHR", "HRmax"), runMarkers.map { it.label })
+        assertEquals(172, runMarkers[0].rawValue)
+        assertEquals(192, runMarkers[1].rawValue)
+        assertEquals(1.0f, runMarkers[1].fraction, 1e-4f)
+
+        val bothOff = com.atrainingtracker.trainingtracker.settings.TuningConfig(
+            enablePmcModel = false,
+            enableAerobicEfficiencyModel = false
+        )
+        val bikeBaselineOnly = ZoneGaugeMath.calculateThresholdMarkers(
+            zoneType = SettingsDataStore.ZoneType.HR_BIKE,
+            cutoffs = hrCutoffs,
+            tuningConfig = bothOff,
+            snapshot = snapshot
+        )
+        assertEquals(listOf("HRmax"), bikeBaselineOnly.map { it.label })
+        assertEquals(184, bikeBaselineOnly[0].rawValue)
+    }
+
+    @Test
+    fun resolveMarkerLabelPlacements_combinesCloseMarkersWithin5PercentAndStaggersMediumProximity_TST_SET_137_2() {
+        // FTP (200 W -> 110/230 = 0.4783) & CP (210 W -> 120/230 = 0.5217): delta = 0.0435 <= 0.05 -> combined "FTP / CP"
+        val closeMarkers = listOf(
+            ZoneThresholdMarker("LT1", 0.26f, ThresholdMarkerStyle.AEROBIC_THRESHOLD, 150),
+            ZoneThresholdMarker("FTP", 0.4783f, ThresholdMarkerStyle.PRIMARY_THRESHOLD, 200),
+            ZoneThresholdMarker("CP", 0.5217f, ThresholdMarkerStyle.CRITICAL_POWER, 210)
+        )
+        val combined = ZoneGaugeMath.resolveMarkerLabelPlacements(closeMarkers)
+        assertEquals(2, combined.size)
+        assertEquals("LT1 150", combined[0].label)
+        assertEquals(0, combined[0].lane)
+        assertEquals("FTP / CP", combined[1].label)
+        assertTrue(combined[1].isCombined)
+        assertEquals(0.50f, combined[1].anchorFraction, 1e-3f)
+        assertEquals(0, combined[1].lane)
+
+        // Medium proximity (delta = 0.10 > 0.05 and < 0.18) -> separate placements staggered onto lane 0 and lane 1
+        val mediumMarkers = listOf(
+            ZoneThresholdMarker("LT1", 0.40f, ThresholdMarkerStyle.AEROBIC_THRESHOLD, 145),
+            ZoneThresholdMarker("LTHR", 0.50f, ThresholdMarkerStyle.PRIMARY_THRESHOLD, 165),
+            ZoneThresholdMarker("HRmax", 0.60f, ThresholdMarkerStyle.CEILING, 185)
+        )
+        val staggered = ZoneGaugeMath.resolveMarkerLabelPlacements(mediumMarkers)
+        assertEquals(3, staggered.size)
+        assertEquals(0, staggered[0].lane)
+        assertEquals(1, staggered[1].lane)
+        assertEquals(0, staggered[2].lane)
+        assertTrue(staggered[0].anchorFraction < staggered[1].anchorFraction)
+        assertTrue(staggered[1].anchorFraction < staggered[2].anchorFraction)
+    }
 }

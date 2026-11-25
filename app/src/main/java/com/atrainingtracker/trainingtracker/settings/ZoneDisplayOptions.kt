@@ -28,11 +28,13 @@ import java.io.Serializable
  * @property showRightBar Whether to render a 6dp solid accent strip on the right edge.
  * @property showTextColor Whether to render the primary metric reading in the active zone color.
  * @property showGauge Whether to render a horizontal training zone gauge bar in the sensor tile (REQ-UI-376).
+ * @property showThresholdMarkers Whether to overlay configured & Expert-enabled physiological threshold markers on the zone gauge bar (REQ-SET-137).
  */
 data class ZoneDisplayOptions(
     val showBackground: Boolean = true,
     val showLeftBar: Boolean = true,
     val showRightBar: Boolean = true,
     val showTextColor: Boolean = false,
-    val showGauge: Boolean = false
+    val showGauge: Boolean = false,
+    val showThresholdMarkers: Boolean = false
 ) : Serializable

@@ -388,6 +388,11 @@ object TTColor {
     val SensorBorderLight = Color(0xFFD6D6D6)
     val BalanceGaugeTrack = Color(0xFF1B1B1F)
     val ZoneGaugeTrack = Color(0xFF1B1B1F)
+    // Physiological threshold marker tick tokens for ZoneGaugeBar & ZoneThresholdOverviewBar (REQ-SET-137, ATT-9626)
+    val ZoneThresholdMarkerHalo = Color(0xE6000000)
+    val ZoneThresholdMarkerPrimary = Color(0xFFFFFFFF)
+    val ZoneThresholdMarkerCp = Color(0xFF80E5FF)
+    val ZoneThresholdMarkerAerobic = Color(0xFFFFF59D)
     val WarningBorderLight = Color(0xFFE0E0E0)
     val WPrimeBalGreen = Color(0xFF10B981)
 

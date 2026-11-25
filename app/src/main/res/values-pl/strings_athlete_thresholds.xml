@@ -35,4 +35,7 @@
     <string name="zone_calc_error_lt1_lt_lthr">LT1 musi być mniejsze niż LTHR</string>
     <string name="zone_calc_error_lthr_lt_hrmax">LTHR musi być mniejsze niż HRmax</string>
     <string name="athlete_profile_edit_in_zones">Edytuj w Strefach</string>
+    <string name="zone_display_threshold_markers">Znaczniki progów na pasku</string>
+    <string name="zone_threshold_overview_title">Przegląd stref i progów</string>
+    <string name="zone_threshold_markers_cd">Znaczniki progów: %1$s</string>
 </resources>
