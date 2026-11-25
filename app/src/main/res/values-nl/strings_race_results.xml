@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <string name="race_result_section_title">Officieel wedstrijdresultaat</string>
+    <string name="race_result_summary_title">Officieel resultaat</string>
+    <string name="race_result_distance_category_label">Afstandscategorie</string>
+    <string name="race_result_preset_5k">5 km</string>
+    <string name="race_result_preset_10k">10 km</string>
+    <string name="race_result_preset_half_marathon">Halve marathon</string>
+    <string name="race_result_preset_marathon">Marathon</string>
+    <string name="race_result_preset_custom">Aangepast</string>
+    <string name="race_result_official_distance_label">Afstand (%1$s)</string>
+    <string name="race_result_official_time_label">Officiële tijd</string>
+    <string name="race_result_official_time_placeholder">HH:MM:SS</string>
+    <string name="race_result_use_tracked_action">Gebruik gemeten tijd &amp; afstand</string>
+    <string name="race_result_clear_action">Resultaat wissen</string>
+    <string name="race_result_placements_header">Klasseringen</string>
+    <string name="race_result_overall_place_label">Alg. plaats</string>
+    <string name="race_result_overall_total_label">Totaal finishers</string>
+    <string name="race_result_age_group_label">Leeftijdscategorie</string>
+    <string name="race_result_age_group_placeholder">bijv. M40-44</string>
+    <string name="race_result_ag_place_label">Cat. plaats</string>
+    <string name="race_result_ag_total_label">Cat. totaal</string>
+    <string name="race_result_gender_place_label">Gesl. plaats</string>
+    <string name="race_result_gender_total_label">Gesl. totaal</string>
+    <string name="race_result_bib_label">Startnummer</string>
+    <string name="race_result_url_label">URL officiële uitslag</string>
+    <string name="race_result_url_placeholder">https://...</string>
+    <string name="race_result_open_link">Officiële uitslag</string>
+    <string name="race_result_bib_badge">Startnr. #%1$s</string>
+    <string name="race_result_overall_category">Algemeen</string>
+    <string name="race_result_age_group_fallback">Categorie</string>
+    <string name="race_result_gender_category">Geslacht</string>
+    <string name="race_result_placement_with_total_and_pct">#%1$d / %2$d %3$s (Top %4$s%%)</string>
+    <string name="race_result_placement_only">#%1$d %2$s</string>
+    <string name="race_result_error_invalid_distance">Voer een positieve afstand in</string>
+    <string name="race_result_error_invalid_time">Gebruik MM:SS of HH:MM:SS</string>
+    <string name="race_result_error_invalid_number">Moet minstens 1 zijn</string>
+    <string name="race_result_error_place_exceeds_total">Plaats hoger dan totaal</string>
+    <string name="race_result_error_invalid_url">Begin met http:// of https://</string>
+</resources>

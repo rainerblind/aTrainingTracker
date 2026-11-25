@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.51  
+**Version**: 1.0.52  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 81
+**Total Tests**: 82
 
 ---
 
@@ -1037,6 +1037,19 @@
 
 ---
 
+### TST-WKO-040: Expandable Official Race Result Form & Workout Detail Summary Verification (`ATT-9026`) [Verified]
+- **Requirement(s)**: `REQ-WKO-040` (`REQ-WKO-040.1`–`REQ-WKO-040.4`)
+- **Component**: `RaceResultFormState.kt`, `OfficialRaceResultFormCard.kt`, `EditWorkoutViewModel.kt`, `EditWorkoutScreen.kt`, `OfficialRaceResultSummaryCard.kt`, `WorkoutDetailTabbedContent.kt`, `WorkoutRepository.kt`
+- **Jira**: `ATT-9026` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Form Math, Presets, Time Parsing & Validation (`TST-WKO-040.1`, `RaceResultFormStateTest`)*: Verify exact canonical metric preset distances (`5K`/`10K`/`Half Marathon`/`Marathon`) across `METRIC`/`IMPERIAL` units, decimal-comma custom distance conversion, `MM:SS(.ss)`/`HH:MM:SS(.ss)` time parsing/formatting & centisecond rollover, placement bounds (`place <= total`), `http(s)` URL validation, percentile formatting (`14 / 320 -> 4.4`), tracked value pre-fill, and lossless round-trip mapping.
+  2. *ViewModel Persistence, Non-Destructive Untoggle & Clear (`TST-WKO-040.2`, `EditWorkoutRaceResultViewModelTest`)*: Verify `10K` preset + time + Overall/AG placements persist atomically via `WorkoutRepository.saveWorkoutWithRaceResult`, toggling `Race` OFF preserves any saved `RaceResult` in DB (`deleteRaceResult = false`) and restores fields on re-enable, explicit `clearRaceResult()` + Save deletes the row (`deleteRaceResult = true`), and validation blocks Save only while `race == true`.
+  3. *Compose UI Expandable Form & Workout Detail Summary (`TST-WKO-040.3`, `OfficialRaceResultUiTest`)*: Verify `OfficialRaceResultFormCard` expands on `Race` toggle, `10K` preset / tracked pre-fill / clear interactions, `OfficialRaceResultSummaryCard` rendering for both running pace (`10K`, `42:18`, `4:13 min/km`, `#14 / 320 Overall (Top 4.4%)`, `#3 / 45 M40-44 (Top 6.7%)`, `#11 / 190 Gender (Top 5.8%)`, `Bib #1482`, clickable `resultsUrl`) and cycling speed (`BSportType.BIKE`, `40 km`, `1:00:00` -> `40 km/h`, `testOfficialRaceResultSummaryCard_displaysCyclingSpeedInKmPerHour`), and strict hiding inside `WorkoutDetailTabbedContent` when `workoutData.race == false` or `loadedRaceResult.workoutId != workoutData.id`.
+  4. *Localization, Theme, Architecture & Live Emulator Verification (`TST-WKO-040.4`)*: Verify `TranslationParityTest` (`11/11`, 9/9 locales in `strings_race_results.xml` including concise `"Distance (%1$s)"` / `"Distanz (%1$s)"`), `ThemeColorCentralizationAuditTest` (`5/5`), `ArchitectureConformanceContractTest` (`11/11`), `DetailedDesignParityContractTest` (`3/3`), and live `emulator-5554` Light/Dark screenshots (including cleared/empty form `ATT-9026_5_edit_workout_race_form_empty_light.png`) inspected via `read_file` (`0` crashes/ANRs).
+- **Verified Evidence (`ATT-9026`, Bounce 1/5 `53/53` PASS across 9 suites atop prior `168/168` 29-suite coverage, `0` compiler warnings in `ATT-9026` files)**: `RaceResultFormStateTest` (`6/6`), `EditWorkoutRaceResultViewModelTest` (`4/4`), `OfficialRaceResultUiTest` (`4/4`), `WorkoutDetailTabbedContentTest` (`7/7`), `WorkoutHeaderRaceBadgeVisualContractTest` (`2/2`), `TranslationParityTest` (`11/11`), `ThemeColorCentralizationAuditTest` (`5/5`), `ArchitectureConformanceContractTest` (`11/11`), `DetailedDesignParityContractTest` (`3/3`), plus `docs/engineering/test_evidence/tickets/ATT-9026/`.
+
+---
+
 ### TST-HRV-038: Morning Sleep & Wellness Settings Progressive Disclosure Verification [Implemented]
 - **Target Requirement**: `REQ-HRV-038`
 - **Target Verification Component**: `SettingsDataStoreTest.kt`, `PhysiologyModelsSectionTest.kt`
@@ -1553,3 +1566,4 @@
 | `1.0.49` | 2026-11-24 | Lane 1 Author (`ATT-9323`, `--as agent1`) | `ATT-9323` | Added `TST-HRV-052` (`[Planned]`, `.1`–`.3`) covering Morning HRV Check HR/HRV sensor availability gating, defense-in-depth start guard, disconnect clearing, disconnected Compose UI guidance, standalone wellness preservation, 9-locale parity, and live `emulator-5554` verification. |
 | `1.0.50` | 2026-11-24 | Lane 1 Author (`ATT-9323`, `--as agent1`) | `ATT-9323` | Promoted `TST-HRV-052` to `[Verified]` with verbatim `MorningHrvCheckViewModelTest` and `MorningHrvCheckScreenTest` citations (`58/58` PASS across 5 suites, `0` new warnings), live `emulator-5554` Light/Dark PNG verification (`Rule 8.5`, `0` crashes/ANRs), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9323/`). |
 | `1.0.51` | 2026-11-24 | Lane 1 Author (`ATT-9323`, `--as agent1`) | `ATT-9323` | Stage 6 Bounce 1/5 heal: added `testMidMeasurementDisconnect_zeroBeatCompleteMeasurementClearsStaleHrOpticalAndRemainingSec_TST_HRV_052` (`MorningHrvCheckViewModelTest` `21/21`, `59/59` total PASS across 5 suites, `0` new warnings) verifying 0-beat `completeMeasurement()` clears `remainingSec`, stale BPM, and optical PPI flag alongside `MeasurementPacingCard` `!isSensorMissingInReady` pulse-scale guard. |
+| `1.0.52` | 2026-11-25 | Lane 3 Author (`ATT-9026`, `--as agent1`) | `ATT-9026` | Added and verified (`[Verified]`) `TST-WKO-040` (`.1`–`.4`) with verbatim `RaceResultFormStateTest` (`6/6`), `EditWorkoutRaceResultViewModelTest` (`4/4`), `OfficialRaceResultUiTest` (`3/3`), sibling/governance contracts (`74/74` PASS across 11 suites, `0` new warnings), and live `emulator-5554` Light/Dark PNG verification (`Rule 8.5`, `0` crashes/ANRs). |

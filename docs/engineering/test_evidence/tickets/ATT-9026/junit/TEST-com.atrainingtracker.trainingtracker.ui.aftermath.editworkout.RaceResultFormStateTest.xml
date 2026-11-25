@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormStateTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-25T20:36:02.684Z" hostname="rainer-HP-EliteBook-850-G5" time="0.094">
+  <properties/>
+  <testcase name="testDistancePresets_preserveExactCanonicalMetersAcrossMetricAndImperial" classname="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormStateTest" time="0.08"/>
+  <testcase name="testApplyTrackedValuesAndClearAll_behaviour" classname="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormStateTest" time="0.001"/>
+  <testcase name="testCustomDistance_supportsDecimalCommaAndMetricImperialConversion" classname="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormStateTest" time="0.0"/>
+  <testcase name="testValidation_rejectsOutOfBoundsPlacementsMalformedTimeDistanceAndUnsafeUrls" classname="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormStateTest" time="0.005"/>
+  <testcase name="testOfficialTimeParsingAndFormatting_roundTripsWholeAndFractionalTimes" classname="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormStateTest" time="0.005"/>
+  <testcase name="testPercentileAndUrlValidation_andRoundTripMapping" classname="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormStateTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

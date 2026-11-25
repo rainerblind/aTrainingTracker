@@ -19,6 +19,11 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.editworkout
 
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -119,6 +124,8 @@ fun EditWorkoutDialog(
 ) {
     // Observe LiveData from ViewModel
     val workoutData by viewModel.workoutData.collectAsState()
+    val raceResultForm by viewModel.raceResultForm.collectAsState()
+    val showRaceResultValidation by viewModel.showRaceResultValidation.collectAsState()
     val cardPrefs by viewModel.cardPreferences.collectAsState()
     val sportTypes by viewModel.sportTypeNames.observeAsState(emptyList())
     val equipmentNames by viewModel.equipmentNames.observeAsState(emptyList())
@@ -136,8 +143,9 @@ fun EditWorkoutDialog(
         actions = {
             AppDialogActions.SaveCancel(
                 onSave = {
-                    viewModel.saveChanges()
-                    onDismiss()
+                    if (viewModel.saveChanges()) {
+                        onDismiss()
+                    }
                 },
                 onCancel = onDismiss
             )
@@ -324,6 +332,37 @@ fun EditWorkoutDialog(
                 onRaceChange = { viewModel.updateIsRace(it) },
                 onEpicChange = { viewModel.updateIsEpic(it) }
             )
+
+            // 4b. Expandable Official Race Result Form when Race is enabled (REQ-WKO-040.1, ATT-9026)
+            val canUseTracked = (workoutData?.totalTimeSec ?: 0L) > 0L ||
+                (workoutData?.activeTimeSec ?: 0L) > 0L ||
+                ((workoutData?.totalDistance ?: 0.0).let { it.isFinite() && it > 0.0 })
+            AnimatedVisibility(
+                visible = workoutData?.race == true,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                OfficialRaceResultFormCard(
+                    formState = raceResultForm,
+                    units = viewModel.raceUnits,
+                    canUseTrackedValues = canUseTracked,
+                    showValidation = showRaceResultValidation,
+                    onSelectPreset = { viewModel.selectRaceDistancePreset(it) },
+                    onDistanceChange = { viewModel.updateRaceOfficialDistance(it) },
+                    onTimeChange = { viewModel.updateRaceOfficialTime(it) },
+                    onPlaceOverallChange = { viewModel.updateRacePlaceOverall(it) },
+                    onTotalFinishersChange = { viewModel.updateRaceTotalFinishers(it) },
+                    onAgeGroupChange = { viewModel.updateRaceAgeGroup(it) },
+                    onPlaceAgeGroupChange = { viewModel.updateRacePlaceAgeGroup(it) },
+                    onTotalAgeGroupFinishersChange = { viewModel.updateRaceTotalAgeGroupFinishers(it) },
+                    onPlaceGenderChange = { viewModel.updateRacePlaceGender(it) },
+                    onTotalGenderFinishersChange = { viewModel.updateRaceTotalGenderFinishers(it) },
+                    onBibNumberChange = { viewModel.updateRaceBibNumber(it) },
+                    onResultsUrlChange = { viewModel.updateRaceResultsUrl(it) },
+                    onUseTrackedValues = { viewModel.applyTrackedValuesToRaceResult() },
+                    onClearResult = { viewModel.clearRaceResult() }
+                )
+            }
 
             // 5. Grouped Cloud Sync Card (Strava and/or Health Connect, ATT-7517)
             val showStrava = TrainingApplication.uploadToCommunity(FileFormat.STRAVA)

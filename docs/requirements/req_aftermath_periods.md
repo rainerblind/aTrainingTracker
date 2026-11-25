@@ -1,14 +1,14 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.45  
+**Version**: 1.0.46  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 75
+**Total Requirements**: 76
 
 ---
 
@@ -1598,6 +1598,29 @@
 
 ---
 
+### REQ-WKO-040: Expandable Official Race Result Form in Edit Workout & Result Summary Card in Workout Detail (`ATT-9026`) [Verified]
+- **Tests**: `TST-WKO-040`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **System Allocation**: `Derived (SW-only)` extending `SYSREQ-TRK-004`
+- **Target**: `RaceResultFormState.kt`, `OfficialRaceResultFormCard.kt`, `EditWorkoutViewModel.kt`, `EditWorkoutScreen.kt`, `OfficialRaceResultSummaryCard.kt`, `WorkoutDetailTabbedContent.kt`, `WorkoutRepository.kt`, `values*/strings_race_results.xml`
+- **Implementation**: `RaceResultFormState.kt`, `OfficialRaceResultFormCard.kt`, `EditWorkoutViewModel.kt`, `EditWorkoutScreen.kt`, `OfficialRaceResultSummaryCard.kt`, `WorkoutDetailTabbedContent.kt`, `WorkoutRepository.kt`, `values*/strings_race_results.xml`
+- **Rationale**: Gives endurance athletes a contextual, low-friction way to record official race distances, official chip/finish times, placements, bib numbers, and results links directly inside `EditWorkoutScreen` whenever `Race` is active, and displays a scannable Official Result summary card in Workout Detail (`ATT-9026`, Epic `ATT-9024`, building on `REQ-DAT-051` / `ATT-9025`).
+- **Description**:
+  1. *Contextual Expandable Form (`REQ-WKO-040.1`)*: `EditWorkoutScreen` SHALL smoothly expand `OfficialRaceResultFormCard` (`AnimatedVisibility`) directly below `WorkoutClassificationSection` whenever `workoutData.race == true` and hide it when `workoutData.race == false`.
+  2. *Distance Presets, Time/Placement Validation & Tracked Pre-Fill (`REQ-WKO-040.2`)*: `RaceResultFormState` and `OfficialRaceResultFormCard` SHALL provide canonical distance presets (`5K` = `5000.0` m, `10K` = `10000.0` m, `Half Marathon` = `21097.5` m, `Marathon` = `42195.0` m, `Custom`) preserving exact metric distances across `METRIC`/`IMPERIAL` units, `MM:SS(.ss)` / `HH:MM:SS(.ss)` official time parsing/formatting, one-tap tracked time & distance pre-fill, Overall/Age-Group/Gender placement inputs with `1 <= place <= total` validation, bib number, and `http://`/`https://` results URL validation, blocking Save while `race == true` and validation errors exist.
+  3. *Non-Destructive Untoggle Policy & Atomic Persistence (`REQ-WKO-040.3`)*: `EditWorkoutViewModel.saveChanges()` and `WorkoutRepository.saveWorkoutWithRaceResult()` SHALL persist `RaceResults` mutations strictly before triggering FIT export and bump `WorkoutRepository.raceResultsVersion`. Toggling `Race` OFF on a workout with a persisted `RaceResult` SHALL preserve the `RaceResult` row hidden in SQLite (non-destructive) so re-enabling `Race` restores all fields intact; only an explicit **"Clear result"** action inside the form + Save (or workout deletion) deletes the row.
+  4. *Workout Detail Official Result Summary Card & 9-Language Parity (`REQ-WKO-040.4`)*: `WorkoutDetailTabbedContent` SHALL render `OfficialRaceResultSummaryCard` at the top of `WorkoutDetailSectionType.DETAILS` whenever `workoutData.race == true` and a displayable `RaceResult` exists (displaying distance/preset badge, official time, derived official pace in `s/m` -> `min/km`/`min/mile` for Run or speed for other sports, Overall/AG/Gender placements & Top-% percentiles, bib pill, and clickable `http(s)` results link), and hide it whenever `workoutData.race == false` or absent. All user-facing strings SHALL live in domain-partitioned `values*/strings_race_results.xml` across all 9 locales with zero inline emojis (`ATT-5400`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `EditWorkoutScreen` for a non-race workout, *When* `Race` is off, *Then* `OfficialRaceResultFormCard` stays hidden; toggling `Race` ON expands the form immediately.
+  • *Given* a workout with a saved `RaceResult`, *When* the user toggles `Race` OFF and saves, *Then* the `RaceResult` row remains preserved in SQLite and reappears intact if `Race` is re-enabled; clicking **"Clear result"** and saving while `Race` is ON deletes the row.
+  • *Given* the expanded form, *When* the user taps `10K`, enters `42:18` and placements (`14 / 320`, `M40-44` `3 / 45`), and saves, *Then* `officialDistanceM == 10000.0` and `officialTimeMs == 2538000` persist atomically via `WorkoutRepository`.
+  • *Given* a `Race` workout with a saved `RaceResult`, *When* Workout Detail opens, *Then* `OfficialRaceResultSummaryCard` displays `10K`, `42:18`, `4:13 min/km`, `#14 / 320 Overall (Top 4.4%)`, `#3 / 45 M40-44 (Top 6.7%)`, bib pill, and clickable Official Results link; when `race == false`, the card is hidden.
+- **Invariants**: `0` DB schema migrations (`RaceResults` v33 unchanged); `0` inline `Color(0x...)` outside `Color.kt`; all new files `<= 550` LoC (`RaceResultFormState.kt` `469`, `OfficialRaceResultFormCard.kt` `527`, `OfficialRaceResultSummaryCard.kt` `384`); `WorkoutRepository.kt` `5,060 / 5,117` LoC; `9/9` locale parity in `values*/strings_race_results.xml`.
+
+---
+
 ### REQ-HRV-038: Morning Sleep & Wellness Settings Progressive Disclosure [Implemented]
 - **Tests**: `TST-HRV-038`
 - **Priority**: Medium
@@ -2313,3 +2336,4 @@
 | `1.0.43` | 2026-11-24 | Lane 2 Author (`ATT-9580`, `--as agent1`) | `ATT-9580` | Promoted `REQ-PER-057` to `[Verified]` following Stage 4/5 implementation (`WorkoutClusterRepository.kt` `1,014 / 1,500` LoC), `62/62` PASS across 8 targeted & contract suites (`0` fail, `0` skip, `0` new warnings), `3/3` static linters PASS, live `emulator-5554` smoke (`0` crashes, `Rule 8.5` PNG inspected), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9580/`). |
 | `1.0.44` | 2026-11-24 | Lane 1 Author (`ATT-9323`, `--as agent1`) | `ATT-9323` | Added `REQ-HRV-052` (`[Planned]`, `.1`–`.4`) for Morning HRV Check HR/HRV sensor availability gating, defense-in-depth ViewModel start guard, disconnected status guidance, standalone wellness preservation, and 9-locale localization parity. |
 | `1.0.45` | 2026-11-24 | Lane 1 Author (`ATT-9323`, `--as agent1`) | `ATT-9323` | Promoted `REQ-HRV-052` to `[Verified]` following Stage 4/5 implementation (`MorningHrvCheckScreen.kt` `1,460/1,500` LoC, `MorningHrvCheckViewModel.kt` `655/1,500` LoC, 9/9 `strings_hrv.xml`), `58/58` PASS across 5 targeted/localization/contract suites (`0` new warnings), live `emulator-5554` Light/Dark PNG verification (`Rule 8.5`, `0` crashes/ANRs), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9323/`). |
+| `1.0.46` | 2026-11-25 | Lane 3 Author (`ATT-9026`, `--as agent1`) | `ATT-9026` | Added and verified (`[Verified]`) `REQ-WKO-040` (`.1`–`.4`) for expandable Official Race Result form in `EditWorkoutScreen`, non-destructive `Race` untoggle & atomic `WorkoutRepository.saveWorkoutWithRaceResult`, Workout Detail `OfficialRaceResultSummaryCard`, and 9-locale `strings_race_results.xml` (`74/74` PASS across 11 suites, `0` new warnings, Light/Dark `emulator-5554` screenshots inspected via `read_file`). |

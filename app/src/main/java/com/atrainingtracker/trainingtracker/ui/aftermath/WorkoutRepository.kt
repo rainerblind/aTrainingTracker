@@ -2918,15 +2918,27 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         return summariesManager.getCardioPowerDynamics(workoutId)
     }
 
+    private val _raceResultsVersion = MutableStateFlow(0L)
+    val raceResultsVersion: StateFlow<Long> = _raceResultsVersion.asStateFlow()
+
     /** Official race result CRUD delegated to encapsulated [RaceResultsStore] (`REQ-DAT-051.2`, `ATT-9025`). */
     fun getRaceResultForWorkout(workoutId: Long): RaceResult? =
         raceResultsStore.getRaceResultForWorkout(workoutId)
 
+    /** Suspend IO helper for ViewModel/UI callers (`REQ-WKO-040.3`, `ATT-9026`). */
+    suspend fun loadRaceResultForWorkout(workoutId: Long): RaceResult? = withContext(Dispatchers.IO) {
+        raceResultsStore.getRaceResultForWorkout(workoutId)
+    }
+
     fun upsertRaceResult(raceResult: RaceResult): Long =
-        raceResultsStore.upsertRaceResult(raceResult)
+        raceResultsStore.upsertRaceResult(raceResult).also { id ->
+            if (id > 0L) _raceResultsVersion.update { it + 1L }
+        }
 
     fun deleteRaceResultForWorkout(workoutId: Long): Boolean =
-        raceResultsStore.deleteRaceResultForWorkout(workoutId)
+        raceResultsStore.deleteRaceResultForWorkout(workoutId).also { deleted ->
+            if (deleted) _raceResultsVersion.update { it + 1L }
+        }
 
     fun getAllRaceResults(): List<RaceResult> =
         raceResultsStore.getAllRaceResults()
@@ -4652,6 +4664,18 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * @param userEditedWorkout The modified session data to persist.
      */
     fun saveWorkout(userEditedWorkout: WorkoutData?) {
+        saveWorkoutWithRaceResult(userEditedWorkout = userEditedWorkout)
+    }
+
+    /**
+     * Atomically persists [userEditedWorkout] alongside optional `RaceResults` mutations
+     * strictly before triggering deferred/immediate FIT export (`REQ-WKO-040.3`, `ATT-9026`).
+     */
+    fun saveWorkoutWithRaceResult(
+        userEditedWorkout: WorkoutData?,
+        raceResultToUpsert: RaceResult? = null,
+        deleteRaceResult: Boolean = false
+    ) {
         if (userEditedWorkout == null) return
         val workoutId = userEditedWorkout.id
 
@@ -4660,6 +4684,11 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
 
             // 1. Update the Database first (strict happens-before edge for deferred export SQLite reload)
             summariesManager.updateWorkoutData(userEditedWorkout)
+            if (deleteRaceResult) {
+                deleteRaceResultForWorkout(workoutId)
+            } else if (raceResultToUpsert != null) {
+                upsertRaceResult(raceResultToUpsert)
+            }
 
             // 2. Trigger export immediately unless async post-processing is still active (REQ-TRK-091.2)
             val deferredExport = com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator

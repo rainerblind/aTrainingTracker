@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <string name="race_result_section_title">Official Race Result</string>
+    <string name="race_result_summary_title">Official Result</string>
+    <string name="race_result_distance_category_label">Distance Category</string>
+    <string name="race_result_preset_5k">5K</string>
+    <string name="race_result_preset_10k">10K</string>
+    <string name="race_result_preset_half_marathon">Half Marathon</string>
+    <string name="race_result_preset_marathon">Marathon</string>
+    <string name="race_result_preset_custom">Custom</string>
+    <string name="race_result_official_distance_label">Distance (%1$s)</string>
+    <string name="race_result_official_time_label">Official Time</string>
+    <string name="race_result_official_time_placeholder">HH:MM:SS</string>
+    <string name="race_result_use_tracked_action">Use tracked time &amp; distance</string>
+    <string name="race_result_clear_action">Clear result</string>
+    <string name="race_result_placements_header">Placements</string>
+    <string name="race_result_overall_place_label">Overall Place</string>
+    <string name="race_result_overall_total_label">Total Finishers</string>
+    <string name="race_result_age_group_label">Age Group</string>
+    <string name="race_result_age_group_placeholder">e.g. M40-44</string>
+    <string name="race_result_ag_place_label">AG Place</string>
+    <string name="race_result_ag_total_label">AG Total</string>
+    <string name="race_result_gender_place_label">Gender Place</string>
+    <string name="race_result_gender_total_label">Gender Total</string>
+    <string name="race_result_bib_label">Bib Number</string>
+    <string name="race_result_url_label">Official Results URL</string>
+    <string name="race_result_url_placeholder">https://...</string>
+    <string name="race_result_open_link">Official Results</string>
+    <string name="race_result_bib_badge">Bib #%1$s</string>
+    <string name="race_result_overall_category">Overall</string>
+    <string name="race_result_age_group_fallback">Age Group</string>
+    <string name="race_result_gender_category">Gender</string>
+    <string name="race_result_placement_with_total_and_pct">#%1$d / %2$d %3$s (Top %4$s%%)</string>
+    <string name="race_result_placement_only">#%1$d %2$s</string>
+    <string name="race_result_error_invalid_distance">Enter a positive distance</string>
+    <string name="race_result_error_invalid_time">Use MM:SS or HH:MM:SS</string>
+    <string name="race_result_error_invalid_number">Must be at least 1</string>
+    <string name="race_result_error_place_exceeds_total">Place exceeds total</string>
+    <string name="race_result_error_invalid_url">Start with http:// or https://</string>
+</resources>
