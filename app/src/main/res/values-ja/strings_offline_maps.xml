@@ -77,4 +77,18 @@
     <string name="offline_map_feedback_theme_import_large">テーマファイルが大きすぎます（最大5 MB）。</string>
     <string name="offline_map_feedback_theme_import_failed">選択したテーマファイルを読み込めませんでした。</string>
     <string name="offline_map_feedback_theme_removed">カスタムテーマを削除しました</string>
+
+    <string name="offline_route_coverage_partial_title">オフライン地図が不完全です (%1$d%%)</string>
+    <string name="offline_route_coverage_missing_title">ルートのオフライン地図がありません</string>
+    <string name="offline_route_coverage_missing_regions_format">不足: %1$s (約%2$d MB)</string>
+    <string name="offline_route_coverage_uncatalogued_hint">オフライン走行前に地域の .map ファイルをダウンロードまたはインポートしてください。</string>
+    <string name="offline_route_coverage_download_region_cta">%1$s をダウンロード</string>
+    <string name="offline_route_coverage_download_regions_cta">%1$d 地域をダウンロード</string>
+    <string name="offline_route_coverage_download_queued">ダウンロード待機中</string>
+    <string name="offline_route_coverage_manage_cta">管理</string>
+    <string name="offline_route_coverage_dismiss">カバレッジ通知を閉じる</string>
+    <string name="offline_route_coverage_ready_badge">オフライン対応済み</string>
+    <string name="offline_route_coverage_chip_missing_region">不足: %1$s</string>
+    <string name="offline_route_coverage_chip_missing_count">%1$d 地域が不足</string>
+    <string name="offline_route_coverage_chip_incomplete">オフライン地図が不完全</string>
 </resources>

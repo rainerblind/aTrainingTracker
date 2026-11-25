@@ -77,4 +77,18 @@
     <string name="offline_map_feedback_theme_import_large">O arquivo de tema é muito grande (máx. 5 MB).</string>
     <string name="offline_map_feedback_theme_import_failed">Não foi possível ler o arquivo de tema selecionado.</string>
     <string name="offline_map_feedback_theme_removed">Tema próprio removido</string>
+
+    <string name="offline_route_coverage_partial_title">Mapa offline incompleto (%1$d%%)</string>
+    <string name="offline_route_coverage_missing_title">Mapa offline ausente para a rota</string>
+    <string name="offline_route_coverage_missing_regions_format">Falta: %1$s (~%2$d MB)</string>
+    <string name="offline_route_coverage_uncatalogued_hint">Baixe ou importe um arquivo .map regional antes de pedalar offline.</string>
+    <string name="offline_route_coverage_download_region_cta">Baixar %1$s</string>
+    <string name="offline_route_coverage_download_regions_cta">Baixar %1$d regiões</string>
+    <string name="offline_route_coverage_download_queued">Download na fila</string>
+    <string name="offline_route_coverage_manage_cta">Gerenciar</string>
+    <string name="offline_route_coverage_dismiss">Dispensar aviso de cobertura</string>
+    <string name="offline_route_coverage_ready_badge">Pronto offline</string>
+    <string name="offline_route_coverage_chip_missing_region">Falta: %1$s</string>
+    <string name="offline_route_coverage_chip_missing_count">Faltam %1$d regiões</string>
+    <string name="offline_route_coverage_chip_incomplete">Mapa offline incompleto</string>
 </resources>

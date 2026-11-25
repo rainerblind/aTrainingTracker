@@ -77,4 +77,18 @@
     <string name="offline_map_feedback_theme_import_large">Le fichier de thème est trop volumineux (max 5 Mo).</string>
     <string name="offline_map_feedback_theme_import_failed">Impossible de lire le fichier de thème sélectionné.</string>
     <string name="offline_map_feedback_theme_removed">Thème personnalisé supprimé</string>
+
+    <string name="offline_route_coverage_partial_title">Carte hors ligne incomplète (%1$d%%)</string>
+    <string name="offline_route_coverage_missing_title">Carte hors ligne manquante pour l\'itinéraire</string>
+    <string name="offline_route_coverage_missing_regions_format">Manquant : %1$s (~%2$d Mo)</string>
+    <string name="offline_route_coverage_uncatalogued_hint">Téléchargez ou importez un fichier .map régional avant de rouler hors ligne.</string>
+    <string name="offline_route_coverage_download_region_cta">Télécharger %1$s</string>
+    <string name="offline_route_coverage_download_regions_cta">Télécharger %1$d régions</string>
+    <string name="offline_route_coverage_download_queued">Téléchargement en file</string>
+    <string name="offline_route_coverage_manage_cta">Gérer</string>
+    <string name="offline_route_coverage_dismiss">Fermer l\'avis de couverture</string>
+    <string name="offline_route_coverage_ready_badge">Prêt hors ligne</string>
+    <string name="offline_route_coverage_chip_missing_region">Manquant : %1$s</string>
+    <string name="offline_route_coverage_chip_missing_count">%1$d régions manquantes</string>
+    <string name="offline_route_coverage_chip_incomplete">Carte hors ligne incomplète</string>
 </resources>

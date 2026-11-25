@@ -77,4 +77,18 @@
     <string name="offline_map_feedback_theme_import_large">El archivo de tema es demasiado grande (máx. 5 MB).</string>
     <string name="offline_map_feedback_theme_import_failed">No se pudo leer el archivo de tema seleccionado.</string>
     <string name="offline_map_feedback_theme_removed">Tema propio eliminado</string>
+
+    <string name="offline_route_coverage_partial_title">Mapa sin conexión incompleto (%1$d%%)</string>
+    <string name="offline_route_coverage_missing_title">Falta el mapa sin conexión para la ruta</string>
+    <string name="offline_route_coverage_missing_regions_format">Falta: %1$s (~%2$d MB)</string>
+    <string name="offline_route_coverage_uncatalogued_hint">Descarga o importa un archivo .map regional antes de salir sin conexión.</string>
+    <string name="offline_route_coverage_download_region_cta">Descargar %1$s</string>
+    <string name="offline_route_coverage_download_regions_cta">Descargar %1$d regiones</string>
+    <string name="offline_route_coverage_download_queued">Descarga en cola</string>
+    <string name="offline_route_coverage_manage_cta">Gestionar</string>
+    <string name="offline_route_coverage_dismiss">Cerrar aviso de cobertura</string>
+    <string name="offline_route_coverage_ready_badge">Listo sin conexión</string>
+    <string name="offline_route_coverage_chip_missing_region">Falta: %1$s</string>
+    <string name="offline_route_coverage_chip_missing_count">Faltan %1$d regiones</string>
+    <string name="offline_route_coverage_chip_incomplete">Mapa sin conexión incompleto</string>
 </resources>

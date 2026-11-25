@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.routes.RouteSelectorSheetTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-25T18:04:50.377Z" hostname="rainer-HP-EliteBook-850-G5" time="0.031">
+  <properties/>
+  <testcase name="testRouteSelectorModalBottomSheet_consumesDesignTokens" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteSelectorSheetTest" time="0.028"/>
+  <testcase name="testRouteCard_supportsDirectCancellationAction" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteSelectorSheetTest" time="0.0"/>
+  <testcase name="testRouteSelectorContent_doesNotRenderUpperActiveRouteBanner" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteSelectorSheetTest" time="0.0"/>
+  <testcase name="testRouteCard_displaysSportIconWithAppropriateTokens" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteSelectorSheetTest" time="0.0"/>
+  <testcase name="testRouteCard_preservesActiveRouteChipAndCardColors" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteSelectorSheetTest" time="0.0"/>
+  <testcase name="testRouteSelectorSheet_exposesModalBottomSheetAndContent" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteSelectorSheetTest" time="0.0"/>
+  <testcase name="testRouteSelectorContent_doesNotRenderFilterTabsOrTabRow" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteSelectorSheetTest" time="0.001"/>
+  <testcase name="testRouteSelectorContent_doesNotRenderTakeMeHomeCardUnconditionally" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteSelectorSheetTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -77,4 +77,18 @@
     <string name="offline_map_feedback_theme_import_large">Plik stylu jest zbyt duży (maks. 5 MB).</string>
     <string name="offline_map_feedback_theme_import_failed">Nie udało się odczytać wybranego pliku stylu.</string>
     <string name="offline_map_feedback_theme_removed">Usunięto własny styl</string>
+
+    <string name="offline_route_coverage_partial_title">Mapa offline niekompletna (%1$d%%)</string>
+    <string name="offline_route_coverage_missing_title">Brak mapy offline dla trasy</string>
+    <string name="offline_route_coverage_missing_regions_format">Brakuje: %1$s (~%2$d MB)</string>
+    <string name="offline_route_coverage_uncatalogued_hint">Pobierz lub zaimportuj regionalny plik .map przed jazdą offline.</string>
+    <string name="offline_route_coverage_download_region_cta">Pobierz %1$s</string>
+    <string name="offline_route_coverage_download_regions_cta">Pobierz %1$d regiony</string>
+    <string name="offline_route_coverage_download_queued">Pobieranie w kolejce</string>
+    <string name="offline_route_coverage_manage_cta">Zarządzaj</string>
+    <string name="offline_route_coverage_dismiss">Zamknij komunikat o pokryciu</string>
+    <string name="offline_route_coverage_ready_badge">Gotowe offline</string>
+    <string name="offline_route_coverage_chip_missing_region">Brakuje: %1$s</string>
+    <string name="offline_route_coverage_chip_missing_count">Brakuje %1$d regionów</string>
+    <string name="offline_route_coverage_chip_incomplete">Mapa offline niekompletna</string>
 </resources>

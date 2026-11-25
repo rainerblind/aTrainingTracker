@@ -77,4 +77,18 @@
     <string name="offline_map_feedback_theme_import_large">Theme-Datei ist zu groß (max. 5 MB).</string>
     <string name="offline_map_feedback_theme_import_failed">Ausgewählte Theme-Datei konnte nicht gelesen werden.</string>
     <string name="offline_map_feedback_theme_removed">Eigenes Theme entfernt</string>
+
+    <string name="offline_route_coverage_partial_title">Offline-Karte unvollständig (%1$d%%)</string>
+    <string name="offline_route_coverage_missing_title">Offline-Karte für Route fehlt</string>
+    <string name="offline_route_coverage_missing_regions_format">Fehlt: %1$s (~%2$d MB)</string>
+    <string name="offline_route_coverage_uncatalogued_hint">Lade oder importiere eine regionale .map-Datei vor der Offline-Fahrt.</string>
+    <string name="offline_route_coverage_download_region_cta">%1$s laden</string>
+    <string name="offline_route_coverage_download_regions_cta">%1$d Regionen laden</string>
+    <string name="offline_route_coverage_download_queued">Download geplant</string>
+    <string name="offline_route_coverage_manage_cta">Verwalten</string>
+    <string name="offline_route_coverage_dismiss">Abdeckungshinweis schließen</string>
+    <string name="offline_route_coverage_ready_badge">Offline bereit</string>
+    <string name="offline_route_coverage_chip_missing_region">Fehlt: %1$s</string>
+    <string name="offline_route_coverage_chip_missing_count">%1$d Regionen fehlen</string>
+    <string name="offline_route_coverage_chip_incomplete">Offline-Karte unvollständig</string>
 </resources>

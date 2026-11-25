@@ -46,6 +46,9 @@ import com.atrainingtracker.trainingtracker.ui.map.ElevationProfile
 import com.atrainingtracker.trainingtracker.ui.map.MapRoute
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChip
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageResult
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageStatus
 import com.atrainingtracker.trainingtracker.routes.RouteWaypoint
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.LatLng
@@ -60,6 +63,9 @@ fun RouteItem(
     onDeleteConfirmed: (Long) -> Unit,
     onDuplicateAsLocal: (Long) -> Unit = {},
     waypoints: List<RouteWaypoint> = emptyList(),
+    offlineCoverage: OfflineRouteCoverageResult? = null,
+    isCoverageDownloadQueued: Boolean = false,
+    onDownloadMissingMaps: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showContextMenu by remember { mutableStateOf(false) }
@@ -84,6 +90,16 @@ fun RouteItem(
                             onLongClick = { showContextMenu = true }
                         )
                 )
+
+                // Optional non-blocking offline coverage chip (REQ-MAP-074.3)
+                if (offlineCoverage != null && offlineCoverage.status != OfflineRouteCoverageStatus.UNKNOWN) {
+                    OfflineRouteCoverageChip(
+                        coverage = offlineCoverage,
+                        isQueued = isCoverageDownloadQueued,
+                        onMissingClick = onDownloadMissingMaps,
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+                    )
+                }
 
                 // 2. MIDDLE: Map Preview
                 // We use height(200.dp) to give the route map more prominence than the small segment square

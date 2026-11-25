@@ -1,14 +1,14 @@
 # Living Test Specification: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-TST-MAPS`  
-**Version**: 1.0.16  
+**Version**: 1.0.17  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Tests**: 77
+**Total Tests**: 78
 
 ---
 
@@ -1440,6 +1440,24 @@
   4. *9-Language Parity, Color Centralization, Architecture & Live Emulator Visual Inspection (`TST-MAP-076.4`)*:
   • Execute `TranslationParityTest` (`11/11`), `ThemeColorCentralizationAuditTest` (`5/5`), `ArchitectureConformanceContractTest` (`11/11`), and live `emulator-5554` verification capturing Light Cockpit Layers 0-maps CTA, `OfflineMapsScreen` Theme controls, Light Global Map (`monaco.map` + `outdoor_cycling_topo.xml`), and Dark Global Map (`monaco.map` auto-swapped to `amoled_outdoor_dark.xml`), visually inspected via `read_file` (`Rule 8.5`).
 
+### TST-MAP-077: **Pre-Ride Route Offline Map Coverage Evaluator, Greedy Missing-Region Matcher & Non-Blocking Download UI Verification Suite** [Verified]
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-MAP-074` (`REQ-MAP-074.1`..`REQ-MAP-074.4`)
+- **Component**: `OfflineRouteCoverageChecker.kt`, `OfflineRouteCoverageBanner.kt`, `RouteOnMapScreen.kt`, `RouteSelectorSheet.kt`, `RouteList.kt`, `RouteItem.kt`, `TrackingTabsScreen.kt`
+- **Code**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineRouteCoverageCheckerTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineRouteCoverageUiTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapHeaderParserAndCatalogTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapLayerSwitcherUiTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapPreferencesAndStorageTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/routes/RouteSelectorSheetTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/routes/RouteItemClickStandardizationTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/localization/TranslationParityTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/theme/ThemeColorCentralizationAuditTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ArchitectureConformanceContractTest.kt`
+- **Jira**: `ATT-8172` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Pure-JVM Multi-Map Union Coverage & Extrema Sampling (`TST-MAP-077.1`, `OfflineRouteCoverageCheckerTest.kt`)*:
+  • Verify 100% single-map coverage (Baden-Württemberg) and multi-map union cross-border coverage (BW + Alsace) return `FULLY_COVERED` (`100%`, empty `missingRegions`), partial border crossings (Black Forest -> Alsace, Bavaria -> Tyrol) return `PARTIALLY_COVERED` with clamped `1..99%`, zero maps returns `NO_MAPS_INSTALLED`, disjoint installed map returns `NOT_COVERED`, 5,000-point route single border excursion is caught via extrema preservation, summary-only bounds fallback uses 3×3 grid, and Null-Island/empty routes return `UNKNOWN`.
+  2. *Greedy Set-Cover Catalog Matching & Zero-Nagging Gate (`TST-MAP-077.2`, `OfflineRouteCoverageCheckerTest.kt`)*:
+  • Verify greedy set-cover matches `eu_france_alsace`, `eu_austria`, `eu_monaco`, `de_bayern`, and multi-country Alpine gaps (`eu_switzerland` + `eu_italy_nord_est`) without ever re-recommending already-installed regions, sets `hasUnmatchedGap = true` for uncatalogued regions (Antarctica), and verifies `shouldEvaluateCoverage` returns `false` strictly when `GOOGLE && isNetworkAvailable` and `true` otherwise.
+  3. *Behavioral Compose UI, 1-Tap Download, Dismissal & Non-Blocking Contracts (`TST-MAP-077.3`, `OfflineRouteCoverageUiTest.kt`, `RouteSelectorSheetTest.kt`, `RouteItemClickStandardizationTest.kt`)*:
+  • Render `OfflineRouteCoverageBanner`, `OfflineRouteCoverageChip`, `RouteCard`, and `ActiveRouteOfflineCoveragePrompt` via `createComposeRule()`: verify 1-tap download passes exact missing `OfflineMapRegion`(s) and transitions to `Download queued`, dismiss button hides banner cleanly, multi-region & uncatalogued fallbacks work, `FULLY_COVERED` shows zero warning banner + subtle `Offline ready` chip, `RouteCard` remains clickable alongside its missing chip, and `ActiveRouteOfflineCoveragePrompt` stays silent in online Google mode and hides immediately when tracking starts while appearing when offline or in `OFFLINE_OSM` mode.
+  4. *9-Language Parity, Color Centralization, Architecture & Live Emulator Visual Inspection (`TST-MAP-077.4`)*:
+  • Execute `TranslationParityTest` (`11/11`), `ThemeColorCentralizationAuditTest` (`5/5`), `ArchitectureConformanceContractTest` (`11/11`), and live `emulator-5554` verification with real `monaco.map` + seeded `Monaco - Sanremo Border Ride` (partial `80%`, `Missing: Italy — North-West (~440 MB)`) and `Monaco Coastal Loop` (`100%`, `Offline ready`), capturing 3 Light/Dark screenshots inspected via `read_file` (`Rule 8.5`).
+
 ---
 
 ## Change History
@@ -1461,3 +1479,4 @@
 | `1.0.14` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Added `TST-MAP-075` (`[Planned]`) specifying verification suite for `REQ-MAP-072` (`OfflineMapHeaderParserAndCatalogTest`, `OfflineMapRepositoryAndWorkerTest`, `OfflineMapsScreenUiTest`, `NavigationDrawerAndDialogContractTest`, `TranslationParityTest`, and live `emulator-5554` verification). |
 | `1.0.15` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Promoted `TST-MAP-075` to `[Verified]` (`70/70 PASS` across `OfflineMapHeaderParserAndCatalogTest`, `OfflineMapRepositoryAndWorkerTest`, `OfflineMapsScreenUiTest`, `OfflineMapPreferencesAndStorageTest`, `MapsforgeOfflineTileProviderTest`, `MapScreenWithTrackTest`, `NavigationDrawerAndDialogContractTest`, `AndroidViewModelReflectionContractTest`, `TranslationParityTest`, `ArchitectureConformanceContractTest` + live `emulator-5554` Light/Dark screenshots). |
 | `1.0.16` | 2026-11-25 | Lane 2 Author (`ATT-8173`, `--as agent1`) | `ATT-8173` | Added & verified (`[Verified]`) `TST-MAP-076` verifying `REQ-MAP-073` (`75/75 PASS` across 12 targeted/Compose/localization/theme-color/architecture suites including real Mapsforge `RenderThemeHandler` parsing + 4 live `emulator-5554` screenshots inspected via `read_file`). |
+| `1.0.17` | 2026-11-25 | Lane 2 Author (`ATT-8172`, `--as agent1`) | `ATT-8172` | Added & verified (`[Verified]`) `TST-MAP-077` verifying `REQ-MAP-074` (`78/78 PASS` across 10 targeted/Compose/localization/theme-color/architecture suites + 3 live `emulator-5554` Light/Dark screenshots inspected via `read_file`). |

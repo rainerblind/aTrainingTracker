@@ -77,4 +77,18 @@
     <string name="offline_map_feedback_theme_import_large">Themabestand is te groot (max. 5 MB).</string>
     <string name="offline_map_feedback_theme_import_failed">Kan geselecteerd themabestand niet lezen.</string>
     <string name="offline_map_feedback_theme_removed">Eigen thema verwijderd</string>
+
+    <string name="offline_route_coverage_partial_title">Offlinekaart onvolledig (%1$d%%)</string>
+    <string name="offline_route_coverage_missing_title">Offlinekaart ontbreekt voor route</string>
+    <string name="offline_route_coverage_missing_regions_format">Ontbreekt: %1$s (~%2$d MB)</string>
+    <string name="offline_route_coverage_uncatalogued_hint">Download of importeer een regionaal .map-bestand voordat je offline rijdt.</string>
+    <string name="offline_route_coverage_download_region_cta">%1$s downloaden</string>
+    <string name="offline_route_coverage_download_regions_cta">%1$d regio\'s downloaden</string>
+    <string name="offline_route_coverage_download_queued">Download in wachtrij</string>
+    <string name="offline_route_coverage_manage_cta">Beheren</string>
+    <string name="offline_route_coverage_dismiss">Dekkingsmelding sluiten</string>
+    <string name="offline_route_coverage_ready_badge">Offline gereed</string>
+    <string name="offline_route_coverage_chip_missing_region">Ontbreekt: %1$s</string>
+    <string name="offline_route_coverage_chip_missing_count">%1$d regio\'s ontbreken</string>
+    <string name="offline_route_coverage_chip_incomplete">Offlinekaart onvolledig</string>
 </resources>

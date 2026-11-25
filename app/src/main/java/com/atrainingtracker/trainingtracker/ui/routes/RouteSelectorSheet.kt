@@ -51,10 +51,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +68,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
+import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageBanner
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChecker
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChip
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageResult
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageStatus
+import com.atrainingtracker.trainingtracker.ui.map.offline.enqueueMissingOfflineMapRegions
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineCoverageEnvironment
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import java.util.Locale
 
@@ -121,6 +134,11 @@ fun RouteSelectorContent(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val openOfflineMaps = LocalOpenOfflineMaps.current
+    val coverageEnv = rememberOfflineCoverageEnvironment()
+    var enqueuedRegionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var dismissedBannerRouteId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     Column(
         modifier = modifier
@@ -134,6 +152,35 @@ fun RouteSelectorContent(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 8.dp)
         )
+
+        // Pre-ride offline coverage warning for active route when incomplete (REQ-MAP-074.3)
+        val activeRoute = uiState.activeRoute
+        val installedMaps = coverageEnv.installedMaps
+        if (activeRoute != null && coverageEnv.shouldCheck && installedMaps != null &&
+            dismissedBannerRouteId != activeRoute.summary.id
+        ) {
+            val activeCoverage = remember(activeRoute.summary.id, activeRoute.path, installedMaps) {
+                OfflineRouteCoverageChecker.evaluateRoute(activeRoute, installedMaps)
+            }
+            if (activeCoverage.needsDownload) {
+                OfflineRouteCoverageBanner(
+                    coverage = activeCoverage,
+                    enqueuedRegionIds = enqueuedRegionIds,
+                    onDownloadRegions = { regions ->
+                        val started = enqueueMissingOfflineMapRegions(context, regions)
+                        if (started.isNotEmpty()) {
+                            enqueuedRegionIds = enqueuedRegionIds + started
+                        } else {
+                            openOfflineMaps?.invoke()
+                        }
+                    },
+                    onOpenOfflineMaps = openOfflineMaps,
+                    onDismiss = { dismissedBannerRouteId = activeRoute.summary.id },
+                    compact = true,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+        }
 
         // Mid-Ride Heimweg Card (REQ-UI-282 / ATT-2462)
         if (isMidRide && onTakeMeHome != null) {
@@ -176,6 +223,16 @@ fun RouteSelectorContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 items(uiState.routes, key = { it.summary.id }) { route ->
+                    val routeCoverage = if (coverageEnv.shouldCheck && installedMaps != null) {
+                        remember(route.summary.id, route.path, installedMaps) {
+                            OfflineRouteCoverageChecker.evaluateRoute(route, installedMaps)
+                        }
+                    } else {
+                        null
+                    }
+                    val isRouteQueued = routeCoverage != null &&
+                        routeCoverage.missingRegions.isNotEmpty() &&
+                        routeCoverage.missingRegions.all { it.id in enqueuedRegionIds }
                     RouteCard(
                         route = route,
                         isActive = route.summary.id == uiState.activeRoute?.summary?.id,
@@ -185,6 +242,22 @@ fun RouteSelectorContent(
                         },
                         onClearRoute = {
                             viewModel.stopRoute()
+                        },
+                        offlineCoverage = routeCoverage,
+                        isCoverageDownloadQueued = isRouteQueued,
+                        onDownloadMissingMaps = routeCoverage?.takeIf { it.needsDownload }?.let { cov ->
+                            {
+                                if (cov.missingRegions.isNotEmpty()) {
+                                    val started = enqueueMissingOfflineMapRegions(context, cov.missingRegions)
+                                    if (started.isNotEmpty()) {
+                                        enqueuedRegionIds = enqueuedRegionIds + started
+                                    } else {
+                                        openOfflineMaps?.invoke()
+                                    }
+                                } else {
+                                    openOfflineMaps?.invoke()
+                                }
+                            }
                         }
                     )
                 }
@@ -241,7 +314,10 @@ fun RouteCard(
     route: RouteWithPath,
     isActive: Boolean,
     onClick: () -> Unit,
-    onClearRoute: (() -> Unit)? = null
+    onClearRoute: (() -> Unit)? = null,
+    offlineCoverage: OfflineRouteCoverageResult? = null,
+    isCoverageDownloadQueued: Boolean = false,
+    onDownloadMissingMaps: (() -> Unit)? = null
 ) {
     Card(
         modifier = Modifier
@@ -278,6 +354,14 @@ fun RouteCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (offlineCoverage != null && offlineCoverage.status != OfflineRouteCoverageStatus.UNKNOWN) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    OfflineRouteCoverageChip(
+                        coverage = offlineCoverage,
+                        isQueued = isCoverageDownloadQueued,
+                        onMissingClick = onDownloadMissingMaps
+                    )
+                }
             }
             if (isActive) {
                 Row(

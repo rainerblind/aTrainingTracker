@@ -926,6 +926,11 @@ fun TrackingTabsScreen(
                                         onClick = { showRouteSelectorSheet = true },
                                         onClearRoute = { routeSelectorViewModel.clearRoute() }
                                     )
+                                    com.atrainingtracker.trainingtracker.ui.map.offline.ActiveRouteOfflineCoveragePrompt(
+                                        activeRoute = routeSelectorUiState.activeRoute,
+                                        isTrackingActive = trackingMode == TrackingMode.TRACKING || trackingMode == TrackingMode.PAUSED,
+                                        modifier = Modifier.padding(top = 8.dp)
+                                    )
                                     if (isMorningCheckVisible) {
                                         Spacer(modifier = Modifier.height(8.dp))
                                         OutlinedButton(
