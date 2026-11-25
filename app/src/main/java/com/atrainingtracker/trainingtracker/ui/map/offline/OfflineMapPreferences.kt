@@ -35,8 +35,11 @@ import kotlinx.coroutines.flow.asStateFlow
 object OfflineMapPreferences {
     const val PREFS_NAME = "offline_map_prefs"
     const val KEY_MAP_BASE_SOURCE = "map_base_source"
+    const val KEY_DOWNLOAD_WIFI_ONLY = "offline_map_download_wifi_only"
+    const val DEFAULT_DOWNLOAD_WIFI_ONLY = true
 
     private val _baseSourceFlow = MutableStateFlow(MapBaseSource.DEFAULT)
+    private val _wifiOnlyDownloadsFlow = MutableStateFlow(DEFAULT_DOWNLOAD_WIFI_ONLY)
 
     @Volatile
     private var hydratedFromDisk = false
@@ -50,11 +53,27 @@ object OfflineMapPreferences {
         return _baseSourceFlow.asStateFlow()
     }
 
+    /**
+     * Returns the reactive [StateFlow] of the Wi-Fi-only offline map download preference
+     * (`REQ-MAP-072.2`, default `true`).
+     */
+    fun observeWifiOnlyDownloads(context: Context?): StateFlow<Boolean> {
+        ensureHydrated(context)
+        return _wifiOnlyDownloadsFlow.asStateFlow()
+    }
+
     /** Reads the currently persisted [MapBaseSource], defaulting safely to [MapBaseSource.GOOGLE]. */
     @JvmStatic
     fun getBaseSource(context: Context?): MapBaseSource {
         ensureHydrated(context)
         return _baseSourceFlow.value
+    }
+
+    /** Reads the persisted Wi-Fi-only offline map download preference (default `true`). */
+    @JvmStatic
+    fun isWifiOnlyDownloads(context: Context?): Boolean {
+        ensureHydrated(context)
+        return _wifiOnlyDownloadsFlow.value
     }
 
     /** Persists [source] immediately and notifies all reactive observers. */
@@ -73,17 +92,39 @@ object OfflineMapPreferences {
         }
     }
 
+    /** Persists the Wi-Fi-only offline map download preference immediately (`REQ-MAP-072.2`). */
+    @JvmStatic
+    fun setWifiOnlyDownloads(context: Context?, wifiOnly: Boolean) {
+        synchronized(this) {
+            safePrefs(context)?.let { prefs ->
+                try {
+                    prefs.edit().putBoolean(KEY_DOWNLOAD_WIFI_ONLY, wifiOnly).apply()
+                } catch (_: Throwable) {
+                    // Defensive guard for mocked/JVM test contexts
+                }
+            }
+            hydratedFromDisk = true
+            _wifiOnlyDownloadsFlow.value = wifiOnly
+        }
+    }
+
     private fun ensureHydrated(context: Context?) {
         if (hydratedFromDisk || context == null) return
         synchronized(this) {
             if (hydratedFromDisk) return
             val prefs = safePrefs(context) ?: return
-            val resolved = try {
+            val resolvedSource = try {
                 MapBaseSource.safeValueOf(prefs.getString(KEY_MAP_BASE_SOURCE, null))
             } catch (_: Throwable) {
                 MapBaseSource.DEFAULT
             }
-            _baseSourceFlow.value = resolved
+            val resolvedWifiOnly = try {
+                prefs.getBoolean(KEY_DOWNLOAD_WIFI_ONLY, DEFAULT_DOWNLOAD_WIFI_ONLY)
+            } catch (_: Throwable) {
+                DEFAULT_DOWNLOAD_WIFI_ONLY
+            }
+            _baseSourceFlow.value = resolvedSource
+            _wifiOnlyDownloadsFlow.value = resolvedWifiOnly
             hydratedFromDisk = true
         }
     }
@@ -99,10 +140,14 @@ object OfflineMapPreferences {
     }
 
     @VisibleForTesting
-    internal fun resetForTesting(initialSource: MapBaseSource = MapBaseSource.DEFAULT) {
+    internal fun resetForTesting(
+        initialSource: MapBaseSource = MapBaseSource.DEFAULT,
+        initialWifiOnly: Boolean = DEFAULT_DOWNLOAD_WIFI_ONLY
+    ) {
         synchronized(this) {
             hydratedFromDisk = false
             _baseSourceFlow.value = initialSource
+            _wifiOnlyDownloadsFlow.value = initialWifiOnly
         }
     }
 }

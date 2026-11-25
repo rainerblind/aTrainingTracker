@@ -1,14 +1,14 @@
 # Living Test Specification: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-TST-MAPS`  
-**Version**: 1.0.13  
+**Version**: 1.0.15  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Tests**: 75
+**Total Tests**: 76
 
 ---
 
@@ -1401,6 +1401,27 @@
   4. *9-Language Localization, Architecture Conformance & Live Emulator Verification (`TST-MAP-074.4`)*:
   • Run `TranslationParityTest` across all 9 locales (`values*/strings_offline_maps.xml`), `ArchitectureConformanceContractTest` (`TrainingApplication.java <= 2,050` LoC, `docs/architecture.md` updated), and live `emulator-5554` verification capturing Light & Dark PNG screenshots inspected via `read_file` (`Rule 8.5`).
 
+### TST-MAP-075: **Offline Maps Manager Catalog, Scoped Storage, Download Worker, SAF Import & Compose UI Verification Suite** [Verified]
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-MAP-072` (`REQ-MAP-072.1`..`REQ-MAP-072.4`)
+- **Component**: `OfflineMapStorage.kt`, `OfflineMapPreferences.kt`, `OfflineMapTileProviderManager.kt`, `OfflineMapHeaderParser.kt`, `OfflineMapCatalog.kt`, `OfflineMapRepository.kt`, `OfflineMapDownloadWorker.kt`, `OfflineMapsViewModel.kt`, `OfflineMapsScreen.kt`, `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `NavigationSection.kt`, `MapScreenWithTrack.kt`
+- **Code**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapHeaderParserAndCatalogTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapRepositoryAndWorkerTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapsScreenUiTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/navigation/NavigationDrawerAndDialogContractTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/localization/TranslationParityTest.kt`
+- **Jira**: `ATT-8174` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Binary Header Parser, Static Catalog & Location Recommendations (`TST-MAP-075.1`, `OfflineMapHeaderParserAndCatalogTest.kt`)*:
+  • Verify `OfflineMapHeaderParser` parses valid synthetic Mapsforge v5 headers (`magic`, `version`, `creationDateMs`, WGS84 `OfflineMapBounds`) and rejects non-map/truncated/corrupt byte streams safely.
+  • Verify every entry in `OfflineMapCatalog.ALL_REGIONS` enforces strict HTTPS `https://download.mapsforge.org/maps/v5/...` URLs, unique IDs, valid bounding boxes, and accurate location-based recommendations (e.g., Munich -> Bayern, Stuttgart -> Baden-Württemberg, Zurich -> Switzerland, Vienna -> Austria).
+  2. *Scoped Storage, SAF Import, Handle-Safe Deletion & Download Worker (`TST-MAP-075.2`, `OfflineMapRepositoryAndWorkerTest.kt`)*:
+  • Verify `OfflineMapRepository.importLocalMapFile` atomically stages `.part` -> validates header -> renames to `maps/<sanitized>.map` and rejects/cleans up invalid files.
+  • Verify `OfflineMapRepository.deleteInstalledMap` closes open `MultiMapDataStore` handles before deleting the file on disk and triggers provider reload; verify path-traversal inputs are rejected.
+  • Verify `OfflineMapDownloadWorker.executeDownloadCore` enforces trusted HTTPS mirror URLs, rejects insufficient disk space, cleans up corrupt `.part` payloads, atomically activates valid `.map` downloads, and persists Wi-Fi-only preference in `OfflineMapPreferences`.
+  3. *Behavioral Compose UI, Navigation Reachability & Contract Guards (`TST-MAP-075.3`, `OfflineMapsScreenUiTest.kt`, `NavigationDrawerAndDialogContractTest.kt`, `AndroidViewModelReflectionContractTest.kt`)*:
+  • Render `OfflineMapsScreen` via `createComposeRule()` asserting installed map display, delete confirmation dialog & callback, recommended & catalog sections, search filter, Wi-Fi-only toggle, binary `Google Maps` vs `Offline OSM` segmented button, and SAF import action dispatch; verify `NavigationSection` & `MapScreenWithTrack` Layers menu entry points while `AppNavigationDrawer` remains unchanged.
+  4. *9-Language Localization, Architecture & Live Emulator Visual Inspection (`TST-MAP-075.4`)*:
+  • Run `TranslationParityTest` across all 9 locales (`values*/strings_offline_maps.xml`), `ArchitectureConformanceContractTest`, and live `emulator-5554` verification navigating from Map Settings / Map Layers into `OfflineMapsScreen`, capturing Light/Dark screenshots inspected via `read_file` (`Rule 8.5`).
+
 ---
 
 ## Change History
@@ -1419,3 +1440,5 @@
 | `1.0.10` | 2026-11-24 | Lane 2 Author (`ATT-9030`, `--as agent1`) | `ATT-9030` | Added & verified (`[Verified]`) `TST-MAP-073` verifying `REQ-MAP-070` (`59/59 PASS` across 7 unit/Compose/contract/localization suites incl. Stage 6 BOUNCE 1/5 `SLOPE` + zone-threshold fallback parity + 6 live Light/Dark `emulator-5554` screenshots). |
 | `1.0.12` | 2026-11-25 | Lane 3 Author (`ATT-8175`, `--as agent1`) | `ATT-8175` | Added `TST-MAP-074` (`[Planned]`) specifying verification suite for `REQ-MAP-071` (`MapsforgeOfflineTileProviderTest`, `OfflineMapPreferencesAndStorageTest`, `ATrainingTrackerMapOfflineModeTest`, `PathPreviewMapOfflineInvariantTest`, `ProGuardRulesContractTest`, 9-locale parity, and live `emulator-5554` check). |
 | `1.0.13` | 2026-11-25 | Lane 3 Author (`ATT-8175`, `--as agent1`) | `ATT-8175` | Promoted `TST-MAP-074` to `[Verified]` (`71/71 PASS` across 11 targeted unit/Robolectric/Compose/ProGuard/localization/architecture suites + live `emulator-5554` Light & Dark `monaco.map` visual verification). |
+| `1.0.14` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Added `TST-MAP-075` (`[Planned]`) specifying verification suite for `REQ-MAP-072` (`OfflineMapHeaderParserAndCatalogTest`, `OfflineMapRepositoryAndWorkerTest`, `OfflineMapsScreenUiTest`, `NavigationDrawerAndDialogContractTest`, `TranslationParityTest`, and live `emulator-5554` verification). |
+| `1.0.15` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Promoted `TST-MAP-075` to `[Verified]` (`70/70 PASS` across `OfflineMapHeaderParserAndCatalogTest`, `OfflineMapRepositoryAndWorkerTest`, `OfflineMapsScreenUiTest`, `OfflineMapPreferencesAndStorageTest`, `MapsforgeOfflineTileProviderTest`, `MapScreenWithTrackTest`, `NavigationDrawerAndDialogContractTest`, `AndroidViewModelReflectionContractTest`, `TranslationParityTest`, `ArchitectureConformanceContractTest` + live `emulator-5554` Light/Dark screenshots). |

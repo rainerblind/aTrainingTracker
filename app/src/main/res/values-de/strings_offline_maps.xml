@@ -1,6 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="offline_map_osm_attribution">© OpenStreetMap contributors</string>
+    <string name="offline_map_osm_attribution">© OpenStreetMap-Mitwirkende</string>
     <string name="offline_map_source_google">Google Maps</string>
     <string name="offline_map_source_osm">Offline-OSM</string>
+
+    <string name="offline_maps_title">Offline-Karten</string>
+    <string name="offline_maps_settings_title">Offline-Karten</string>
+    <string name="offline_maps_settings_summary">Regionale OSM-Karten laden oder lokale .map-Dateien importieren</string>
+    <string name="offline_maps_menu_shortcut">Offline-Karten…</string>
+
+    <string name="offline_maps_storage_section_title">Speicher &amp; Basiskarte</string>
+    <string name="offline_maps_storage_summary_format">%1$s belegt · %2$s frei</string>
+    <string name="offline_maps_storage_used_only_format">%1$s belegt</string>
+    <string name="offline_maps_base_source_label">Aktive Basiskarte</string>
+    <string name="offline_maps_wifi_only_title">Nur über WLAN laden</string>
+    <string name="offline_maps_wifi_only_summary">Downloads im Mobilfunknetz pausieren</string>
+    <string name="offline_maps_import_local_button">Lokale .map-Datei importieren</string>
+    <string name="offline_maps_importing">Karte wird importiert…</string>
+
+    <string name="offline_maps_installed_section_title">Installierte Karten</string>
+    <string name="offline_maps_installed_empty">Noch keine Offline-Karten installiert. Lade unten eine Region herunter oder importiere eine lokale .map-Datei.</string>
+    <string name="offline_maps_installed_meta_format">%1$s · Stand %2$s</string>
+    <string name="offline_maps_installed_badge">Installiert</string>
+    <string name="offline_maps_action_download">Laden</string>
+    <string name="offline_maps_action_update">Aktualisieren</string>
+    <string name="offline_maps_action_cancel">Abbrechen</string>
+    <string name="offline_maps_action_retry">Erneut</string>
+    <string name="offline_maps_action_delete">Löschen</string>
+
+    <string name="offline_maps_recommended_section_title">Empfohlen für deine Region</string>
+    <string name="offline_maps_catalog_section_title">Regionaler Katalog (Mapsforge v5)</string>
+    <string name="offline_maps_search_placeholder">Land oder Region suchen</string>
+    <string name="offline_maps_search_clear">Suche leeren</string>
+    <string name="offline_maps_catalog_empty">Keine Regionen für diesen Filter gefunden.</string>
+    <string name="offline_maps_region_size_approx">~%1$d MB</string>
+
+    <string name="offline_maps_continent_all">Alle</string>
+    <string name="offline_maps_continent_europe">Europa</string>
+    <string name="offline_maps_continent_north_america">Nordamerika</string>
+    <string name="offline_maps_continent_south_america">Südamerika</string>
+    <string name="offline_maps_continent_asia">Asien</string>
+    <string name="offline_maps_continent_africa">Afrika</string>
+    <string name="offline_maps_continent_oceania">Ozeanien</string>
+
+    <string name="offline_maps_status_queued">Warte auf Netzwerk…</string>
+    <string name="offline_maps_status_downloading_format">Lädt… %1$d%%</string>
+    <string name="offline_maps_status_downloading_indeterminate">Lädt…</string>
+    <string name="offline_maps_status_failed">Download fehlgeschlagen</string>
+    <string name="offline_maps_status_failed_space">Nicht genügend Speicherplatz</string>
+
+    <string name="offline_maps_delete_dialog_title">Offline-Karte löschen?</string>
+    <string name="offline_maps_delete_dialog_message">%1$s (%2$s) vom Gerätespeicher entfernen?</string>
+
+    <string name="offline_maps_feedback_import_success">%1$s importiert</string>
+    <string name="offline_maps_feedback_import_invalid">Ungültige Datei: keine Mapsforge-.map-Datei.</string>
+    <string name="offline_maps_feedback_import_space">Nicht genügend Speicherplatz für den Import.</string>
+    <string name="offline_maps_feedback_import_failed">Ausgewählte Kartendatei konnte nicht gelesen werden.</string>
+    <string name="offline_maps_feedback_delete_success">%1$s gelöscht</string>
+    <string name="offline_maps_feedback_delete_failed">Kartendatei konnte nicht gelöscht werden.</string>
+    <string name="offline_maps_feedback_download_started">Download gestartet: %1$s</string>
+    <string name="offline_maps_feedback_download_unavailable">Hintergrund-Download nicht verfügbar.</string>
 </resources>

@@ -1,14 +1,14 @@
 # Living Requirements: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.14  
+**Version**: 1.0.16  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Requirements**: 80
+**Total Requirements**: 81
 
 ---
 
@@ -2964,6 +2964,33 @@
   • *Then* `PathPreviewMap` stays on Lite Mode / offline Canvas fallback without mounting unsupported tile overlays.
 - **Invariants**: Preserves default `MapBaseSource.GOOGLE` behavior, `WorkoutBaseMapType` orthogonality (`REQ-MAP-069.3`), `DarkMapStyle` (`REQ-MAP-021`), 1-Hz referential stability (`REQ-MAP-051`), `PathPreviewMap` Lite Mode (`REQ-MAP-068`), `TrainingApplication.java <= 2,050` LoC, `SDK_INT == 0` plain-JVM isolation, and 9-language localization parity (`REQ-LOC-001`).
 
+### REQ-MAP-072: Offline Maps Manager for Regional Mapsforge `.map` Downloads, SAF Local Import & Scoped Storage Management [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MAP-075`
+- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `OfflineMapStorage.kt`, `OfflineMapPreferences.kt`, `OfflineMapTileProviderManager.kt`, `OfflineMapHeaderParser.kt`, `OfflineMapCatalog.kt`, `OfflineMapRepository.kt`, `OfflineMapDownloadWorker.kt`, `OfflineMapsViewModel.kt`, `OfflineMapsScreen.kt`, `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `AdvancedTuningScreen.kt`, `NavigationSection.kt`, `MapScreenWithTrack.kt`, `strings_offline_maps.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
+- **Rationale**: Athletes equipping smartphones or SIM-less handlebar devices for offline rides need a Play-Store-compliant manager to download official regional Mapsforge `.map` files over Wi-Fi, import third-party *OpenAndroMaps*/*Freizeitkarte* `.map` files via SAF without broad storage permissions, and delete or update installed maps safely (`ATT-8174`, Epic `ATT-8171`).
+- **Description**:
+  1. *Scoped Storage, Binary Header Validation & Handle-Safe Deletion (`REQ-MAP-072.1`)*: `OfflineMapStorage` and `OfflineMapRepository` SHALL store and index `.map` files in app-specific external storage (`context.getExternalFilesDir("maps")`, falling back to `filesDir/maps`, preserving read compatibility with legacy `offline_maps/`) requiring zero runtime storage permissions. `OfflineMapHeaderParser` SHALL validate the 20-byte `mapsforge binary OSM` magic header and extract version, creation timestamp, and WGS84 bounding box (`OfflineMapBounds`). Before deleting or overwriting any `.map` file on disk, `OfflineMapRepository` SHALL safely close open `MultiMapDataStore` handles via `OfflineMapTileProviderManager` and reload active tiles cleanly afterward.
+  2. *Static Hierarchical Regional Catalog & Resilient `WorkManager` Download (`REQ-MAP-072.2`)*: `OfflineMapCatalog` SHALL provide a bundled static hierarchical registry (`Continents -> Countries -> Federal States/Regions`, covering all 16 German federal states, DACH/European countries, and major global regions) pointing strictly to HTTPS `https://download.mapsforge.org/maps/v5/...` mirrors with precomputed WGS84 bounding boxes used to highlight regions matching the athlete's last known location. `OfflineMapDownloadWorker` SHALL enforce HTTPS-only trusted mirror URLs, path-safe filenames, available disk-space checks, a Wi-Fi-only preference toggle (`OfflineMapPreferences`), progress reporting, cancel/retry, atomic `.part` download -> `OfflineMapHeaderParser` validation -> atomic `.map` activation -> `OfflineMapTileProviderManager.reload()`.
+  3. *SAF Local `.map` Import (`REQ-MAP-072.3`)*: `OfflineMapsScreen` SHALL provide a local import action using `ActivityResultContracts.OpenDocument` so athletes can import external `.map` files (e.g., *OpenAndroMaps*, *Freizeitkarte*) without storage permissions; valid files SHALL be copied via `.part` staging, header-validated, activated, and reloaded immediately, while invalid/corrupt files SHALL be rejected and cleaned up with a clear localized error message.
+  4. *Scoped Navigation Reachability, Material 3 UI & 9-Language Parity (`REQ-MAP-072.4`)*: `OfflineMapsScreen` SHALL be reachable strictly from Map Settings (`AdvancedTuningScreen` -> `NavigationSection`) and the Map Layers shortcut (`MapScreenWithTrack`), with zero top-level Navigation Drawer entry (`AppNavigationDrawer` unchanged). The UI SHALL display installed maps (region name, date, MB size, confirmation-guarded delete, update), location-recommended regions, and browsable/searchable catalog downloads with zero inline emojis (`ATT-5400`) and 100% 9-language localization parity in `values*/strings_offline_maps.xml`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* the athlete opens `OfflineMapsScreen` from Map Settings or the Map Layers shortcut and starts downloading a catalog region,
+  • *When* `OfflineMapDownloadWorker` completes,
+  • *Then* the `.part` file's Mapsforge header is verified, atomically moved into `maps/`, reloaded into `MultiMapDataStore`, and immediately available in `ATrainingTrackerMap` without restarting the app.
+  • *Given* an external `.map` file (or invalid/corrupt file) chosen via the SAF document picker,
+  • *When* importing it in `OfflineMapsScreen`,
+  • *Then* valid `.map` files activate cleanly without storage permissions, while invalid/corrupt files are deleted from staging and rejected with a clear localized error.
+  • *Given* an installed offline map in `OfflineMapsScreen`,
+  • *When* the athlete confirms deletion,
+  • *Then* `MultiMapDataStore` closes the file handle safely before `File.delete()` and refreshes active map tiles without crashes.
+- **Invariants**: Zero runtime storage permissions, zero top-level Navigation Drawer entry (`NavigationDrawerAndDialogContractTest`), zero edits to `SettingsDataStore.kt`/`TrainingApplication.java`/`PathPreviewMap.kt`, strict HTTPS mirror allowlist, path-traversal prevention, and 9-language localization parity.
+
 ---
 
 ## Change History
@@ -2983,3 +3010,5 @@
 | `1.0.11` | 2026-11-24 | Lane 2 Author (`ATT-9030`, `--as agent1`) | `ATT-9030` | Added & verified (`[Verified]`) `REQ-MAP-070` for collapsible metric scrubber graph, dynamic metric selector, live floating scrub readout pill, bidirectional Workout Details scrub sync, 9-language localization, and live `emulator-5554` verification. |
 | `1.0.13` | 2026-11-25 | Lane 3 Author (`ATT-8175`, `--as agent1`) | `ATT-8175` | Added `REQ-MAP-071` (`[Planned]`) specifying Mapsforge `0.25.0` on-device vector `TileProvider`, orthogonal `MapBaseSource`, `ATrainingTrackerMap` `MapType.NONE` + `TileOverlay(zIndex = -100f)` integration, OSM attribution, and `PathPreviewMap` Lite-Mode invariance. |
 | `1.0.14` | 2026-11-25 | Lane 3 Author (`ATT-8175`, `--as agent1`) | `ATT-8175` | Promoted `REQ-MAP-071` to `[Verified]` following `71/71` targeted Tier 1 unit/Compose/ProGuard/localization/architecture PASS and live `emulator-5554` Light & Dark visual verification (`monaco.map`, `NoOpMapsforgeTileCache`, HiDPI scale normalization, `Alignment.BottomEnd` watermark clearance). |
+| `1.0.15` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Added `REQ-MAP-072` (`[Planned]`) specifying Offline Maps Manager (`OfflineMapHeaderParser`, `OfflineMapCatalog`, `OfflineMapRepository`, `OfflineMapDownloadWorker`, `OfflineMapsScreen`, scoped `maps/` storage, SAF import, and Map Settings / Map Layers entry points). |
+| `1.0.16` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Promoted `REQ-MAP-072` to `[Verified]` following `70/70` targeted unit/Robolectric/Compose/contract/localization/architecture PASS and live `emulator-5554` Light & Dark visual verification (`monaco.map` binary header parsing, scoped `maps/` storage, zero Drawer entry). |

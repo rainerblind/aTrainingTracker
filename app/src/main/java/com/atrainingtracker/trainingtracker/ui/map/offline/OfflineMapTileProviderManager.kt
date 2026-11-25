@@ -109,6 +109,29 @@ object OfflineMapTileProviderManager {
         }
     }
 
+    /**
+     * Safely releases all open `MultiMapDataStore` / `MapFile` handles before executing
+     * [fileOperation] (e.g., deleting or atomically replacing a `.map` file on disk) and then
+     * reloads the remaining installed `.map` files cleanly (`REQ-MAP-072.1`).
+     */
+    fun <T> runWithClosedHandles(
+        context: Context?,
+        renderTheme: XmlRenderTheme = MapsforgeThemes.DEFAULT,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        fileOperation: () -> T
+    ): T {
+        return synchronized(this) {
+            providerInstance?.reload(emptyList(), renderTheme)
+            try {
+                fileOperation()
+            } finally {
+                if (providerInstance != null) {
+                    reload(context, renderTheme, sdkInt)
+                }
+            }
+        }
+    }
+
     /** Reactive count of currently loaded valid `.map` files. */
     fun observeInstalledMapCount(
         context: Context?,

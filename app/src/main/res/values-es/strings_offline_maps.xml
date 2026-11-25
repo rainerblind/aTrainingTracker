@@ -1,6 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="offline_map_osm_attribution">© OpenStreetMap contributors</string>
+    <string name="offline_map_osm_attribution">© Colaboradores de OpenStreetMap</string>
     <string name="offline_map_source_google">Google Maps</string>
     <string name="offline_map_source_osm">OSM sin conexión</string>
+
+    <string name="offline_maps_title">Mapas sin conexión</string>
+    <string name="offline_maps_settings_title">Mapas sin conexión</string>
+    <string name="offline_maps_settings_summary">Descarga mapas regionales de OpenStreetMap o importa archivos .map locales</string>
+    <string name="offline_maps_menu_shortcut">Mapas sin conexión…</string>
+
+    <string name="offline_maps_storage_section_title">Almacenamiento y mapa base</string>
+    <string name="offline_maps_storage_summary_format">%1$s usados · %2$s libres</string>
+    <string name="offline_maps_storage_used_only_format">%1$s usados</string>
+    <string name="offline_maps_base_source_label">Mapa base activo</string>
+    <string name="offline_maps_wifi_only_title">Descargar solo por Wi-Fi</string>
+    <string name="offline_maps_wifi_only_summary">Esperar una conexión Wi-Fi sin límite de datos</string>
+    <string name="offline_maps_import_local_button">Importar archivo .map local</string>
+    <string name="offline_maps_importing">Importando mapa…</string>
+
+    <string name="offline_maps_installed_section_title">Mapas instalados</string>
+    <string name="offline_maps_installed_empty">Aún no hay mapas sin conexión instalados. Descarga una región abajo o importa un archivo .map local.</string>
+    <string name="offline_maps_installed_meta_format">%1$s · Act. %2$s</string>
+    <string name="offline_maps_installed_badge">Instalado</string>
+    <string name="offline_maps_action_download">Descargar</string>
+    <string name="offline_maps_action_update">Actualizar</string>
+    <string name="offline_maps_action_cancel">Cancelar</string>
+    <string name="offline_maps_action_retry">Reintentar</string>
+    <string name="offline_maps_action_delete">Eliminar</string>
+
+    <string name="offline_maps_recommended_section_title">Recomendados para tu zona</string>
+    <string name="offline_maps_catalog_section_title">Catálogo regional (Mapsforge v5)</string>
+    <string name="offline_maps_search_placeholder">Buscar país o región</string>
+    <string name="offline_maps_search_clear">Borrar búsqueda</string>
+    <string name="offline_maps_catalog_empty">Ninguna región coincide con el filtro.</string>
+    <string name="offline_maps_region_size_approx">~%1$d MB</string>
+
+    <string name="offline_maps_continent_all">Todos</string>
+    <string name="offline_maps_continent_europe">Europa</string>
+    <string name="offline_maps_continent_north_america">Norteamérica</string>
+    <string name="offline_maps_continent_south_america">Sudamérica</string>
+    <string name="offline_maps_continent_asia">Asia</string>
+    <string name="offline_maps_continent_africa">África</string>
+    <string name="offline_maps_continent_oceania">Oceanía</string>
+
+    <string name="offline_maps_status_queued">Esperando red…</string>
+    <string name="offline_maps_status_downloading_format">Descargando… %1$d%%</string>
+    <string name="offline_maps_status_downloading_indeterminate">Descargando…</string>
+    <string name="offline_maps_status_failed">Error de descarga</string>
+    <string name="offline_maps_status_failed_space">Sin espacio suficiente</string>
+
+    <string name="offline_maps_delete_dialog_title">¿Eliminar mapa sin conexión?</string>
+    <string name="offline_maps_delete_dialog_message">¿Quitar %1$s (%2$s) del almacenamiento del dispositivo?</string>
+
+    <string name="offline_maps_feedback_import_success">%1$s importado</string>
+    <string name="offline_maps_feedback_import_invalid">Archivo no válido: no es un mapa Mapsforge .map.</string>
+    <string name="offline_maps_feedback_import_space">No hay espacio suficiente para importar este mapa.</string>
+    <string name="offline_maps_feedback_import_failed">No se pudo leer el archivo seleccionado.</string>
+    <string name="offline_maps_feedback_delete_success">%1$s eliminado</string>
+    <string name="offline_maps_feedback_delete_failed">No se pudo eliminar el archivo de mapa.</string>
+    <string name="offline_maps_feedback_download_started">Descarga en cola: %1$s</string>
+    <string name="offline_maps_feedback_download_unavailable">Servicio de descarga no disponible.</string>
 </resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-25T14:50:29.909Z" hostname="rainer-HP-EliteBook-850-G5" time="0.037">
+  <properties/>
+  <testcase name="headerParser_rejectsTruncatedFileWhenActualLengthDiffersFromHeaderFileSize" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.01"/>
+  <testcase name="headerParser_rejectsCorruptTruncatedUnsupportedAndInvertedHeaders" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.002"/>
+  <testcase name="storage_sanitizesUntrustedAndPathTraversalFileNames" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.004"/>
+  <testcase name="catalog_recommendsRegionsForKnownCoordinatesAndRejectsNullIsland" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.011"/>
+  <testcase name="catalog_allRegionsHaveUniqueIdsFileNamesTrustedHttpsUrlsAndValidBounds" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.006"/>
+  <testcase name="catalog_urlAllowlistRejectsInsecureDowngradeTraversalAndExternalHosts" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.0"/>
+  <testcase name="headerParser_parsesValidMapsforgeV5HeaderAccurately" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.001"/>
+  <testcase name="catalog_filtersBySearchQueryAndContinent" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.002"/>
+  <testcase name="catalog_verifiedLiveMirrorPathsForSouthAfricaAndNewZealand" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

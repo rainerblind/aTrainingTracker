@@ -1,6 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="offline_map_osm_attribution">© OpenStreetMap contributors</string>
+    <string name="offline_map_osm_attribution">© OpenStreetMap-bijdragers</string>
     <string name="offline_map_source_google">Google Maps</string>
     <string name="offline_map_source_osm">Offline OSM</string>
+
+    <string name="offline_maps_title">Offline kaarten</string>
+    <string name="offline_maps_settings_title">Offline kaarten</string>
+    <string name="offline_maps_settings_summary">Download regionale OpenStreetMap-kaarten of importeer lokale .map-bestanden</string>
+    <string name="offline_maps_menu_shortcut">Offline kaarten…</string>
+
+    <string name="offline_maps_storage_section_title">Opslag en basiskaart</string>
+    <string name="offline_maps_storage_summary_format">%1$s gebruikt · %2$s vrij</string>
+    <string name="offline_maps_storage_used_only_format">%1$s gebruikt</string>
+    <string name="offline_maps_base_source_label">Actieve basiskaart</string>
+    <string name="offline_maps_wifi_only_title">Alleen via wifi downloaden</string>
+    <string name="offline_maps_wifi_only_summary">Wacht op een onbeperkte wifiverbinding</string>
+    <string name="offline_maps_import_local_button">Lokaal .map-bestand importeren</string>
+    <string name="offline_maps_importing">Kaart importeren…</string>
+
+    <string name="offline_maps_installed_section_title">Geïnstalleerde kaarten</string>
+    <string name="offline_maps_installed_empty">Nog geen offline kaarten geïnstalleerd. Download hieronder een regio of importeer een lokaal .map-bestand.</string>
+    <string name="offline_maps_installed_meta_format">%1$s · Bijgewerkt %2$s</string>
+    <string name="offline_maps_installed_badge">Geïnstalleerd</string>
+    <string name="offline_maps_action_download">Downloaden</string>
+    <string name="offline_maps_action_update">Bijwerken</string>
+    <string name="offline_maps_action_cancel">Annuleren</string>
+    <string name="offline_maps_action_retry">Opnieuw</string>
+    <string name="offline_maps_action_delete">Verwijderen</string>
+
+    <string name="offline_maps_recommended_section_title">Aanbevolen voor jouw regio</string>
+    <string name="offline_maps_catalog_section_title">Regionale catalogus (Mapsforge v5)</string>
+    <string name="offline_maps_search_placeholder">Zoek land of regio</string>
+    <string name="offline_maps_search_clear">Zoekopdracht wissen</string>
+    <string name="offline_maps_catalog_empty">Geen regio\'s gevonden voor dit filter.</string>
+    <string name="offline_maps_region_size_approx">~%1$d MB</string>
+
+    <string name="offline_maps_continent_all">Alle</string>
+    <string name="offline_maps_continent_europe">Europa</string>
+    <string name="offline_maps_continent_north_america">Noord-Amerika</string>
+    <string name="offline_maps_continent_south_america">Zuid-Amerika</string>
+    <string name="offline_maps_continent_asia">Azië</string>
+    <string name="offline_maps_continent_africa">Afrika</string>
+    <string name="offline_maps_continent_oceania">Oceanië</string>
+
+    <string name="offline_maps_status_queued">Wachten op netwerk…</string>
+    <string name="offline_maps_status_downloading_format">Downloaden… %1$d%%</string>
+    <string name="offline_maps_status_downloading_indeterminate">Downloaden…</string>
+    <string name="offline_maps_status_failed">Download mislukt</string>
+    <string name="offline_maps_status_failed_space">Onvoldoende vrije opslag</string>
+
+    <string name="offline_maps_delete_dialog_title">Offline kaart verwijderen?</string>
+    <string name="offline_maps_delete_dialog_message">%1$s (%2$s) verwijderen van apparaatopslag?</string>
+
+    <string name="offline_maps_feedback_import_success">%1$s geïmporteerd</string>
+    <string name="offline_maps_feedback_import_invalid">Ongeldig bestand: geen Mapsforge .map-bestand.</string>
+    <string name="offline_maps_feedback_import_space">Onvoldoende vrije opslag om deze kaart te importeren.</string>
+    <string name="offline_maps_feedback_import_failed">Kan geselecteerd kaartbestand niet lezen.</string>
+    <string name="offline_maps_feedback_delete_success">%1$s verwijderd</string>
+    <string name="offline_maps_feedback_delete_failed">Kan kaartbestand niet verwijderen.</string>
+    <string name="offline_maps_feedback_download_started">Download gestart: %1$s</string>
+    <string name="offline_maps_feedback_download_unavailable">Achtergronddownload niet beschikbaar.</string>
 </resources>

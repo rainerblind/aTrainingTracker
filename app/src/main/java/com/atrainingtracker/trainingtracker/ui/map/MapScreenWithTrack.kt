@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.BottomSheetScaffold
@@ -51,6 +52,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -173,14 +175,16 @@ fun MapScreenWithTrack(
     targetLocationId: Long? = null,
     modifier: Modifier = Modifier,
     onMenuClick: (() -> Unit)? = null,
-    onNavigateBack: (() -> Unit)? = null
+    onNavigateBack: (() -> Unit)? = null,
+    onOpenOfflineMaps: (() -> Unit)? = null
 ) {
     MapScreenWithTrackContent(
         viewModel = viewModel,
         targetLocationId = targetLocationId,
         modifier = modifier,
         onMenuClick = onMenuClick,
-        onNavigateBack = onNavigateBack
+        onNavigateBack = onNavigateBack,
+        onOpenOfflineMaps = onOpenOfflineMaps
     )
 }
 
@@ -192,6 +196,7 @@ internal fun MapScreenWithTrackContent(
     modifier: Modifier = Modifier,
     onMenuClick: (() -> Unit)? = null,
     onNavigateBack: (() -> Unit)? = null,
+    onOpenOfflineMaps: (() -> Unit)? = null,
     initialPeekSelection: MapPeekSelection? = targetLocationId?.takeIf { it > 0 }?.let { MapPeekSelection.Location(it) },
     scaffoldStateOverride: BottomSheetScaffoldState? = null,
     onStateObserved: ((peekSelection: MapPeekSelection?, sheetValue: SheetValue, measuredHeaderHeight: Dp?) -> Unit)? = null
@@ -582,6 +587,30 @@ internal fun MapScreenWithTrackContent(
                                 },
                                 onClick = {
                                     viewModel.toggleLayer(layer)
+                                }
+                            )
+                        }
+                        if (onOpenOfflineMaps != null) {
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                modifier = Modifier.testTag("map_layers_offline_maps_shortcut"),
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Map,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.offline_maps_menu_shortcut),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
+                                onClick = {
+                                    showLayersMenu = false
+                                    onOpenOfflineMaps()
                                 }
                             )
                         }

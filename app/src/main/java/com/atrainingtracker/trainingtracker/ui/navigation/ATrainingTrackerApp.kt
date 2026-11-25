@@ -114,6 +114,7 @@ import com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsView
 import com.atrainingtracker.trainingtracker.ui.map.MapFragmentWithTrackViewModel
 import com.atrainingtracker.trainingtracker.ui.map.MapScreenWithTrack
 import com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModel
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreen
 import com.atrainingtracker.trainingtracker.ui.routes.RoutesScreen
 import com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModel
 import com.atrainingtracker.trainingtracker.ui.segments.segmentlist.SegmentListViewModel
@@ -406,7 +407,14 @@ fun ATrainingTrackerApp(
                         viewModel = mapViewModel,
                         targetLocationId = locationIdArg,
                         onMenuClick = if (locationIdArg == null) { { drawerController.openDrawer() } } else null,
-                        onNavigateBack = if (locationIdArg != null) { { navController.popBackStack() } } else null
+                        onNavigateBack = if (locationIdArg != null) { { navController.popBackStack() } } else null,
+                        onOpenOfflineMaps = { navController.navigate(NavRoutes.OFFLINE_MAPS) }
+                    )
+                }
+
+                composable(NavRoutes.OFFLINE_MAPS) {
+                    OfflineMapsScreen(
+                        onNavigateBack = { navController.popBackStack() }
                     )
                 }
 
@@ -660,7 +668,8 @@ fun ATrainingTrackerApp(
                     AdvancedTuningScreen(
                         onNavigateBack = { navController.popBackStack() },
                         onOpenDrawer = if (isPushed) null else { { activity.openDrawer() } },
-                        onSettingsChanged = { activity.applyDisplaySettings() }
+                        onSettingsChanged = { activity.applyDisplaySettings() },
+                        onNavigateToOfflineMaps = { navController.navigate(NavRoutes.OFFLINE_MAPS) }
                     )
                 }
 

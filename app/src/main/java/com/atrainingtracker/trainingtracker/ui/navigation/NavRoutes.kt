@@ -50,6 +50,7 @@ object NavRoutes {
     const val MAP = "map"
     const val MAP_PATTERN = "map?locationId={locationId}"
     const val ARG_LOCATION_ID = "locationId"
+    const val OFFLINE_MAPS = "offline_maps"
     const val SEGMENTS = "segments"
     const val ROUTES = "routes"
     const val START_LOCATIONS = "start_locations"
