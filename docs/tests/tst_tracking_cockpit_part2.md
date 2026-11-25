@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.70  
+**Version**: 1.0.71  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -486,15 +486,16 @@
 
 ### TST-TRK-064: **1-Tap Radar Audio Snooze, Peloton Sync & Urban Suppression Test Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-064` (`REQ-TRK-064.1`..`REQ-TRK-064.7`)
-- **Component**: `RadarSnoozeController.kt`, `RadarAlertManager.kt`, `RadarEdgeOverlay.kt`, `RadarLightQuickSwitchSheet.kt`, `RadarState.kt`, `RadarStateRepository.kt`, `BTLERadarDevice.java`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `strings_radar.xml`
-- **Jira**: `ATT-5119`, `ATT-6708`, `ATT-8679`
+- **Component**: `RadarSnoozeController.kt`, `RadarAlertManager.kt`, `RadarEdgeOverlay.kt`, `RadarStatusBadgePill.kt`, `RadarLightQuickSwitchSheet.kt`, `RadarState.kt`, `RadarStateRepository.kt`, `BTLERadarDevice.java`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `strings_radar.xml`
+- **Jira**: `ATT-5119`, `ATT-6708`, `ATT-8679`, `ATT-9718`
 - **Test Description**:
   1. *Lifecycle-Decoupled Audio Snooze & Resilient Reconnect Tests (`TST-TRK-064.1`, `RadarSnoozeControllerTest.kt`, `RadarAlertManagerTest.kt`)*:
   • Verify audio snooze triggers (15m, 30m, Fast Only, Rest of Ride), countdown decrementing, automatic restoration upon timer expiry, and manual resume across READY, PAUSED, and TRACKING modes.
   • Verify snooze state is preserved across transient BLE drops (`disconnectFromGatt`) and reset cleanly upon explicit workout finish.
   • Verify monotonic time source resilience for snooze duration and expiration against wall-clock jumps (`ATT-7580`).
-  2. *Muted Badge Countdown Indicator, Muted-Bell Icon & Approaching Vehicle Count Tests (`TST-TRK-064.2`, `RadarEdgeOverlayTest.kt`)*:
-  • Verify top `RadarStatusBadgePill` displays muted-bell vector icon and localized countdown indicator alongside (never replacing) approaching vehicle count (`targets.size`) during active threats, while clear-state (`snoozeState.isSnoozed && isClear`) renders zero green badge per `TST-TRK-062.4`.
+  2. *Mode-Aware Unclipped Muted Badge Countdown, Muted-Bell Icon & Approaching Vehicle Count Tests (`TST-TRK-064.2`, `RadarEdgeOverlayTest.kt`, `ATT-9718`)*:
+  • Verify top `RadarStatusBadgePill` displays muted-bell vector icon (`ic_radar_bell_muted`) and snooze code (`"P"`, `"15m"`, `"U"`, `"!"`, `"M"`) alongside (never replacing or clipping) approaching vehicle count (`targets.size`) during active threats in both `FULL_SCREEN` horizontal dual-rim stadium pill mode and `LEFT`/`RIGHT` Edge Rail mode at `1.0x` and `1.3x` system font scales, while clear-state (`snoozeState.isSnoozed && isClear`) renders zero green badge per `TST-TRK-062.4`.
+  • Verify non-snoozed active threats, fail-safe `DISCONNECTED_ERROR`, click routing (`onBadgeClick` / `onReconnectClick`), zero pointer capture outside the badge, Light & Dark snoozed `@Preview` coverage, and `Rule 8.5` visual PNG verification (`docs/engineering/walkthroughs/img/ATT-9718_radar_status_badge_preview.png`).
   • Verify all threat badge accessibility descriptions format cleanly using localized string resources.
   3. *Acoustic Chime Gating, Haptics Preservation & Manual Resume Override Tests (`TST-TRK-064.3`, `RadarAlertManagerTest.kt`)*:
   • Verify `vibrate()` fires on threat transitions even when audio snooze, Peloton sync, or Urban mute is active.
@@ -2542,3 +2543,4 @@
 | `1.0.67` | 2026-11-25 | Lane 2 Author (`ATT-9694`, `--as agent1`) | `ATT-9694` | Promoted `TST-FIL-047` (`.1`–`.3`) to `[Verified]` with 9 verbatim `TestClass#testMethod` citations (`140/140` PASS across `15` targeted suites: `SportSpeedPriorsTest 3/3`, `SportSpeedPriorsLoaderTest 2/2`, `PhoneCarriageClassifierTest 22/22`, `KinematicSportTypeDiscriminatorTest 8/8`, `MultisportTransitionDetectorTest 12/12`, `SpeedAndLocationDevice_ATTFusedTest 42/42`, `SpeedAndLocationDevice_ATTFusedBANALServiceIntegrationTest 4/4`, `BANALServiceMultisportTransitionTest 4/4`, `SportTypeDatabaseManagerStravaTest 4/4`, `SportTypeRealSqliteMigrationTest 3/3`, `OfflineTelemetryReplayHarnessTest 13/13`, `OfflineReplayCliTest 4/4`, `ArchitectureConformanceContractTest 11/11`, `TryWithResourcesCursorAuditTest 5/5`, `InterfaceSignatureDriftContractTest 3/3`; `0` new warnings; `:app:replayRawTelemetry` verified across all 4 Pixel 10 sidecars `093732`/`171814`/`182416`/`081402`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9694/`). |
 | `1.0.68` | 2026-11-25 | Lane 2 Author (`ATT-9693`, `--as agent1`) | `ATT-9693` | Added `[Planned]` `TST-FIL-048` (`.1`–`.3`, symmetric with `REQ-FIL-048`) covering live 3-State `KinematicAltitudeSlopeEkf` datum-invariant `k2 = -k0` + barometer Joseph SPD under 7-min `+12 m` urban DEM plateau, `ExtendedRtsAltitudeSlopeSmoother` initial QNH bias seeding + baro-armed DEM gating + walking-speed `q_g` regularization, sustained `12%` hiking climb / `10%` cycling descent (baro & baro-free), and Pixel 10 `:app:replayRawTelemetry` validation (`N/A - 0 string changes`). |
 | `1.0.69` | 2026-11-25 | Lane 2 Author (`ATT-9693`, `--as agent1`) | `ATT-9693` | Promoted `TST-FIL-048` (`.1`–`.3`) to `[Verified]` with 4 verbatim `TestClass#testMethod` citations (`111/111` PASS across `8` targeted suites: `KinematicAltitudeSlopeEkfTest 19/19`, `ExtendedRtsAltitudeSlopeSmootherTest 13/13`, `AltitudeAndSlopeDevice_ATTFusedTest 26/26`, `ErtsPostWorkoutRecomputerTest 22/22`, `OfflineTelemetryReplayHarnessTest 13/13`, `OfflineReplayCliTest 4/4`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` new warnings; `:app:replayRawTelemetry` + production-parity 1-Hz slew-filtered ERTS evaluated across all 4 Pixel 10 sidecars `093732`/`171814`/`182416`/`081402`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9693/`). |
+| `1.0.71` | 2026-11-25 | Lane 2 Author (`ATT-9718`, `--as agent1`) | `ATT-9718` | Expanded & re-verified `TST-TRK-064` (`TST-TRK-064.2`) `[Verified]` with verbatim method citations (`70/70` PASS across `4` targeted suites: `RadarEdgeOverlayTest 48/48` [`fullScreenStatusBadge_snoozedAllCodes_renderUnclippedDualRimHorizontalPill`, `edgeRailStatusBadge_snoozedAllCodes_renderUnclippedAtNormalAndLargeFontScale`, `captureAtt9718StatusBadgePreviewPng`], `RadarTopDownVehicleMarkerTest 6/6`, `ThemeColorCentralizationAuditTest 5/5`, `ArchitectureConformanceContractTest 11/11`; `Rule 8.5` Light/Dark/AMOLED `1.0x`/`1.3x` PNG & live `emulator-5554` smoke `0` crashes inspected via `read_file`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9718/`). |

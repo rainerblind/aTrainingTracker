@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" tests="48" skipped="0" failures="0" errors="0" timestamp="2026-11-25T22:45:17.786Z" hostname="rainer-HP-EliteBook-850-G5" time="28.259">
+  <properties/>
+  <testcase name="isFailSafeDisconnect_identifiesDisconnectErrorStrictly" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="14.174"/>
+  <testcase name="isRadarOverlayVisible_rendersOnConnectedAndDisconnectedError" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.289"/>
+  <testcase name="radarEdgeSide_containsFullScreenAndDeserializesBackwardCompatibly" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.151"/>
+  <testcase name="failSafeDisconnect_neverIndicatesGreenClearRoad" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.223"/>
+  <testcase name="normalizeRadarRange_computesAccurateNormalizedPositions" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.129"/>
+  <testcase name="resolveThreatColor_mapsSemanticTokensCorrectly" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.137"/>
+  <testcase name="activeThreats_unsnoozedAndSnoozed_displayBadgeAndInvokeOnBadgeClick" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="4.819"/>
+  <testcase name="normalizeRadarRange_clampsBoundaryValuesSafely" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.164"/>
+  <testcase name="edgeRailStatusBadge_snoozedAllCodes_renderUnclippedAtNormalAndLargeFontScale" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.799"/>
+  <testcase name="clearConnectedState_leftAndRight_suppressesStatusBadgeAndGuardsRailSpacers" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.182"/>
+  <testcase name="fullScreenMarkers_v2VehicleCategories_scaleDistinctlyAndUseLocalizedSemantics" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.194"/>
+  <testcase name="disconnectedError_displaysAmberBadge_andRoutesClickToReconnect" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.242"/>
+  <testcase name="formatSnoozeBadgeText_fastOnlyReturnsExclamation" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.113"/>
+  <testcase name="fullScreenMarkers_preserveTouchPassThrough_upwardKinematics_andEdgeRailGeometry" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.182"/>
+  <testcase name="fullScreenMarkers_stayOpaqueNonPulsing_andSuppressRedOrangeOscillation" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="1.239"/>
+  <testcase name="captureLightAndDarkOverlayPreviewPng" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.449"/>
+  <testcase name="formatSnoozeBadgeText_pelotonSyncReturnsP" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.108"/>
+  <testcase name="resolveRailMaxRange_returnsExpectedBoundaries" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.093"/>
+  <testcase name="badgeClick_inDisconnectedError_routesToReconnectWhenAvailable" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.097"/>
+  <testcase name="fullScreenLaneGuides_hiddenInV1Mode_andShownInV2Mode" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.191"/>
+  <testcase name="calculateHorizontalOffsetDp_respectsOrientationAndOffsets" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.106"/>
+  <testcase name="formatSnoozeBadgeText_returnsNullWhenNotSnoozed" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.095"/>
+  <testcase name="fullScreenMarkers_singlePassLayout_clampsOnFirstFrameAndDynamicWidthGrowth" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.141"/>
+  <testcase name="resolveLatchedRailMaxRange_holds175mAcross140mAndResetsOnClearOrDisconnect" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.092"/>
+  <testcase name="edgeRailAndFullScreen_v1TargetCrossing140m_movesMonotonicallyUpwardAndResetsOnClear" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.577"/>
+  <testcase name="stepThreatHysteresis_suppressesAlternatingJitter_andTransitionsOnSustainedSignal" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.105"/>
+  <testcase name="isRadarOverlayVisible_suppressesOverlayDuringSearchAndDisconnected" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.086"/>
+  <testcase name="defaultPreferences_conformToSpecification" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.083"/>
+  <testcase name="formatSnoozeBadgeText_restOfRideReturnsM" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.085"/>
+  <testcase name="buildThreatDescription_formatsStandardThreatCount" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.091"/>
+  <testcase name="resolveFullScreenVehicleVisualSpec_neverUsesMotorcycleForUnknownOrLight_andEnforcesLargeSizing" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.092"/>
+  <testcase name="buildThreatDescription_formatsFastThreatCountWithSnoozeSuffix" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.092"/>
+  <testcase name="isRadarOverlayVisible_suppressedWhenNotInTrackingScreenMode" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.089"/>
+  <testcase name="overlay_disconnectErrorMidApproach_resetsLatchedRangeTo140mOnReconnect" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.151"/>
+  <testcase name="fullScreenStatusBadge_snoozedAllCodes_renderUnclippedDualRimHorizontalPill" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.34"/>
+  <testcase name="formatSnoozeBadgeText_timedSnoozeFormatsCeiledMinutes" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.099"/>
+  <testcase name="calculateFullScreenHorizontalFraction_mapsLanesAndOffsetsCorrectly" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.093"/>
+  <testcase name="fullScreenMarkers_15m128m160m_renderUnclippedAndWithinContainerBounds" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.125"/>
+  <testcase name="clearSnoozedState_suppressesStatusBadgeAcrossAllEdgeSides" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.107"/>
+  <testcase name="captureAtt8958V1AndV2FullScreenPreviewPng" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.31"/>
+  <testcase name="captureFullScreenMarkersPreviewPng" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.302"/>
+  <testcase name="clearConnectedState_fullScreen_suppressesStatusBadgeAndRail" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.094"/>
+  <testcase name="hasFullScreen2DLateralData_suppressesV1And1DAntPlus_enablesGenuine2D" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.095"/>
+  <testcase name="startAndLiveTrackingTabs_clearOverlayHasZeroBadge_andAutoHideFadesRail" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.112"/>
+  <testcase name="buildThreatDescription_formatsWithLocalizedTemplate" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.075"/>
+  <testcase name="formatSnoozeBadgeText_urbanMuteReturnsU" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.077"/>
+  <testcase name="captureAtt9718StatusBadgePreviewPng" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.431"/>
+  <testcase name="fullScreenMarkers_passThroughTapAndSwipeDirectlyOverMarkerBoundsToUnderlyingSibling" classname="com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest" time="0.128"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
