@@ -631,6 +631,84 @@ class OfflineTelemetryReplayHarnessTest {
         }
     }
 
+    // REQ-FIL-049.3 / TST-FIL-049.3: Synthetic >= 2 h stationary/walking coarse indoor GNSS spikes and
+    // archived Pixel 10 Essen gehen (2026-11-23_182416) never flip inferredSport UNKNOWN -> BIKE
+    // (specifically at t = 9,668 s while STATIONARY), while 2026-11-22_081402 cycling still infers BIKE.
+    @Test
+    fun replay_stationaryIndoorGnssSpikesAndArchivedEssenGehen_zeroBikeFlipWhileCyclingPreserved_tstFil049_3() {
+        val baseEpochMs = 1_760_000_000_000L
+        val lat0 = 48.1351
+        val lon0 = 11.5820
+        val syntheticRows = ArrayList<PhoneRawTelemetryRow>(16_000)
+        syntheticRows.add(
+            PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 4.0, BSportType.RUN.ordinal.toDouble(), PhoneCarriageMode.UNKNOWN.code.toDouble())
+        )
+        // 7,200 s (2 h) indoor stationary restaurant stop with quiet IMU + periodic coarse GNSS spikes (4–7.5 m/s @ acc 25–82 m)
+        for (sec in 0 until 7_200) {
+            val tMs = sec * 1_000L
+            val tNs = tMs * 1_000_000L
+            // 1-Hz quiet ACC + GYRO keeping PhoneCarriageClassifier in STATIONARY
+            syntheticRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ACC, 0.02, 0.02, 9.81))
+            syntheticRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GYRO, 0.005, 0.005, 0.005))
+            val isCoarseSpikeBurst = (sec % 120) in 10..19
+            if (isCoarseSpikeBurst) {
+                val spikeSpd = 4.0 + (sec % 4) * 1.0
+                val spikeAcc = 25.0 + (sec % 55) * 1.0 // includes 25..49 m (< ReplayConfig 50 m default, > EKF 20 m!)
+                syntheticRows.add(PhoneRawTelemetryRow(tNs + 700_000_000L, baseEpochMs + tMs + 700L, PhoneRawChannel.GNSS, lat0, lon0, 500.0, spikeSpd, 90.0, spikeAcc))
+                syntheticRows.add(PhoneRawTelemetryRow(tNs + 800_000_000L, baseEpochMs + tMs + 800L, PhoneRawChannel.GNSS, lat0, lon0, 500.0, 0.0, 0.0, 17.0))
+            } else {
+                syntheticRows.add(PhoneRawTelemetryRow(tNs + 700_000_000L, baseEpochMs + tMs + 700L, PhoneRawChannel.GNSS, lat0, lon0, 500.0, 0.0, 0.0, 16.0))
+            }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(
+            syntheticRows,
+            emptyList(),
+            ReplayConfig(enableErtsSmoothing = false)
+        )
+        assertTrue(
+            "Synthetic 2-h indoor coarse-spike session must never flip inferredSport to BIKE (was ${synRes.scorecard.inferredSport})",
+            synRes.series.none { it.inferredSport == BSportType.BIKE }
+        )
+
+        // Archived Pixel 10 field recordings (when present locally on dev workstation)
+        val archiveDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        val essenFile = File(archiveDir, "2026-11-23_182416.phone_raw.csv.gz")
+        if (essenFile.exists()) {
+            val essenRes = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = essenFile, config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            assertFalse(
+                "Essen gehen (2026-11-23_182416) must never infer BIKE (was ${essenRes.scorecard.inferredSport})",
+                essenRes.scorecard.inferredSport == BSportType.BIKE
+            )
+            assertTrue(
+                "Essen gehen must have 0 BIKE rows across entire timeline (incl. t=9668 s)",
+                essenRes.series.none { it.inferredSport == BSportType.BIKE }
+            )
+        }
+        for (walkName in listOf("2026-11-23_093732", "2026-11-23_171814")) {
+            val wf = File(archiveDir, "$walkName.phone_raw.csv.gz")
+            if (wf.exists()) {
+                val wr = OfflineTelemetryReplayHarness.replay(
+                    ReplayInputs(phoneRawFile = wf, config = ReplayConfig(enableErtsSmoothing = false))
+                )
+                assertTrue(
+                    "Archived walk $walkName must have 0 BIKE rows in series",
+                    wr.series.none { it.inferredSport == BSportType.BIKE }
+                )
+            }
+        }
+        val bikeFile = File(archiveDir, "2026-11-22_081402.phone_raw.csv.gz")
+        if (bikeFile.exists()) {
+            val bikeRes = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = bikeFile, config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            assertEquals("Cycling 2026-11-22_081402 must still infer BSportType.BIKE", BSportType.BIKE, bikeRes.scorecard.inferredSport)
+            assertEquals("Cycling 2026-11-22_081402 must still establish BSportType.BIKE", BSportType.BIKE, bikeRes.scorecard.multisportEstablishedSport)
+            assertEquals("Cycling 2026-11-22_081402 must emit 0 multisport transitions", 0, bikeRes.scorecard.multisportTransitionCount)
+        }
+    }
+
     companion object {
         /**
          * Generates a realistic synthetic running workout `.phone_raw.csv.gz` containing all 8 channels:

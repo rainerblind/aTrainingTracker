@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.71  
+**Version**: 1.0.73  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 114
+**Total Tests**: 115
 
 ---
 
@@ -2351,6 +2351,22 @@
 
 ---
 
+### TST-FIL-049: **Stationary & Coarse-GNSS Immunity Suite for `KinematicSportTypeDiscriminator` (`ATT-9712`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-049` (`REQ-FIL-049.1`–`REQ-FIL-049.3`)
+- **Component**: `KinematicSportTypeDiscriminator.kt`, `SpeedAndLocationDevice_ATTFused.kt`, `OfflineTelemetryReplayHarness.kt`
+- **Jira**: `ATT-9712` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Discriminator Coarse-Accuracy Rejection, Stationary Zero-Drift, Interleaved `0.0 m/s` Break & External Wheel Bypass (`TST-FIL-049.1` — `KinematicSportTypeDiscriminatorTest#coarseIndoorGnssSpikesAndStationaryMultipath_neverFlipBikeOrPolluteHistogram_tstFil049_1`, `KinematicSportTypeDiscriminatorTest#interleavedZeroSpeedClearsCoasting_delayedPacketIgnored_andExternalWheelBypassesStationary_tstFil049_1`, `KinematicSportTypeDiscriminatorTest#activeExternalWheel_survivesLaggedStationaryCarriageAndValidZeroGnss_tstFil049_1`)*:
+     • Verified `>= 2 hours` (`7,200 s`) of `STATIONARY` and `WALKING_TRANSITION` ticks with periodic coarse indoor GNSS spikes (`acc = 22–85 m`, `4–8 m/s`), invalid accuracies (`NaN`, `0.0`), and `STATIONARY` valid-accuracy multipath spikes (`acc = 15 m`, `4.2 m/s`) keep `coastingSeconds == 0.0`, `inferredBSportType == UNKNOWN`, `MovingSpeedSummary.p90Mps <= 1.5`, and leak `0` stale spike speed onto subsequent `WALKING_TRANSITION` ticks.
+     • Verified interleaved `0.0 m/s` valid fixes arriving `100 ms` after `4.2 m/s` spikes clear `coastingStreakStartMs`, delayed older `0.0 m/s` packets (`timestampMs < lastSpeedTimestampMs`) do not clear newer coasting streaks (Gate 3 Watchpoint 1), `isExternalBikeHardware = true` (`5.2–5.5 m/s`) bypasses `STATIONARY` including across `150 ms`-lagged `STATIONARY` `onCarriageMode` ticks and interleaved valid `0.0 m/s` indoor GNSS fixes (Stage 6 Bounce 1/5), negative `onCarriageMode` timestamps are ignored, and `0.0 m/s`/stale (`> 6 s`)/post-`reset()` wheel state do not bypass (`KinematicSportTypeDiscriminatorTest 11/11` PASS).
+  2. *`SpeedAndLocationDevice_ATTFused` Carriage-First Accuracy Gating, Wheel Tagging & LoC/ABI Contracts (`TST-FIL-049.2` — `SpeedAndLocationDevice_ATTFusedTest#testStationaryCoarseGnssSpikes_neverFlipSportDiscriminatorToBike_andWheelHardwareBypasses_tstFil049_2`, `SpeedAndLocationDevice_ATTFusedBANALServiceIntegrationTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`)*:
+     • Verified stationary coarse GNSS fixes (`acc = 45–78 m`, `speed = 4.2 m/s`) into `SpeedAndLocationDevice_ATTFused.onLocationChanged()` keep `sportDiscriminator.inferredBSportType == UNKNOWN` and `coastingSeconds == 0.0`, while `onWheelMeasurement(5.5)` infers `BIKE` even under `150 ms`-lagged `STATIONARY` IMU events and interleaved valid `0.0 m/s` indoor GNSS fixes (Stage 6 Bounce 1/5), and verified `SpeedAndLocationDevice_ATTFused.kt = 1,495/1,500` LoC (`+0` net) and `@JvmOverloads` 2-arg `onSpeedSample` ABI parity (`SpeedAndLocationDevice_ATTFusedTest 43/43`, `SpeedAndLocationDevice_ATTFusedBANALServiceIntegrationTest 4/4`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3` PASS).
+  3. *Offline Replay Verification on Synthetic & Archived Pixel 10 Sidecars (`TST-FIL-049.3` — `OfflineTelemetryReplayHarnessTest#replay_stationaryIndoorGnssSpikesAndArchivedEssenGehen_zeroBikeFlipWhileCyclingPreserved_tstFil049_3`, `OfflineReplayCliTest`)*:
+     • Verified synthetic `>= 2 h` stationary/walking indoor-spike replay (`acc = 25–79 m`, testing Gate 3 Watchpoint 2 `< 50 m` vs `<= 20 m` cap) and archived Pixel 10 sidecars (`2026-11-23_182416` `Essen gehen` `0` `BIKE` rows across entire timeline incl. `t = 9,668 s`; `2026-11-23_093732` & `2026-11-23_171814` `0` `BIKE` rows; `2026-11-22_081402` `Zum Bäcker #60` `inferredSport == BIKE`, `established == BIKE`, `0` transitions) (`OfflineTelemetryReplayHarnessTest 14/14`, `OfflineReplayCliTest 4/4`, `127/127` total across `10` suites PASS).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2544,3 +2560,5 @@
 | `1.0.68` | 2026-11-25 | Lane 2 Author (`ATT-9693`, `--as agent1`) | `ATT-9693` | Added `[Planned]` `TST-FIL-048` (`.1`–`.3`, symmetric with `REQ-FIL-048`) covering live 3-State `KinematicAltitudeSlopeEkf` datum-invariant `k2 = -k0` + barometer Joseph SPD under 7-min `+12 m` urban DEM plateau, `ExtendedRtsAltitudeSlopeSmoother` initial QNH bias seeding + baro-armed DEM gating + walking-speed `q_g` regularization, sustained `12%` hiking climb / `10%` cycling descent (baro & baro-free), and Pixel 10 `:app:replayRawTelemetry` validation (`N/A - 0 string changes`). |
 | `1.0.69` | 2026-11-25 | Lane 2 Author (`ATT-9693`, `--as agent1`) | `ATT-9693` | Promoted `TST-FIL-048` (`.1`–`.3`) to `[Verified]` with 4 verbatim `TestClass#testMethod` citations (`111/111` PASS across `8` targeted suites: `KinematicAltitudeSlopeEkfTest 19/19`, `ExtendedRtsAltitudeSlopeSmootherTest 13/13`, `AltitudeAndSlopeDevice_ATTFusedTest 26/26`, `ErtsPostWorkoutRecomputerTest 22/22`, `OfflineTelemetryReplayHarnessTest 13/13`, `OfflineReplayCliTest 4/4`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` new warnings; `:app:replayRawTelemetry` + production-parity 1-Hz slew-filtered ERTS evaluated across all 4 Pixel 10 sidecars `093732`/`171814`/`182416`/`081402`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9693/`). |
 | `1.0.71` | 2026-11-25 | Lane 2 Author (`ATT-9718`, `--as agent1`) | `ATT-9718` | Expanded & re-verified `TST-TRK-064` (`TST-TRK-064.2`) `[Verified]` with verbatim method citations (`70/70` PASS across `4` targeted suites: `RadarEdgeOverlayTest 48/48` [`fullScreenStatusBadge_snoozedAllCodes_renderUnclippedDualRimHorizontalPill`, `edgeRailStatusBadge_snoozedAllCodes_renderUnclippedAtNormalAndLargeFontScale`, `captureAtt9718StatusBadgePreviewPng`], `RadarTopDownVehicleMarkerTest 6/6`, `ThemeColorCentralizationAuditTest 5/5`, `ArchitectureConformanceContractTest 11/11`; `Rule 8.5` Light/Dark/AMOLED `1.0x`/`1.3x` PNG & live `emulator-5554` smoke `0` crashes inspected via `read_file`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9718/`). |
+| `1.0.72` | 2026-11-25 | Lane 1 Author (`ATT-9712`, `--as agent1`) | `ATT-9712` | Added & verified `TST-FIL-049` (`.1`–`.3`, symmetric with `REQ-FIL-049`) with 4 verbatim `TestClass#testMethod` citations (`127/127` PASS across `10` targeted/contract suites: `KinematicSportTypeDiscriminatorTest 10/10`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `SpeedAndLocationDevice_ATTFusedBANALServiceIntegrationTest 4/4`, `OfflineTelemetryReplayHarnessTest 14/14`, `OfflineReplayCliTest 4/4`, `PhoneCarriageClassifierTest 23/23`, `MultisportTransitionDetectorTest 12/12`, `BANALServiceSportInferenceTest 3/3`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new warnings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9712/`). |
+| `1.0.73` | 2026-11-25 | Lane 1 Author (`ATT-9712`, `--as agent1`) | `ATT-9712` | Stage 6 Bounce 1/5 heal on `TST-FIL-049`: added `KinematicSportTypeDiscriminatorTest#activeExternalWheel_survivesLaggedStationaryCarriageAndValidZeroGnss_tstFil049_1` and extended `SpeedAndLocationDevice_ATTFusedTest#testStationaryCoarseGnssSpikes_neverFlipSportDiscriminatorToBike_andWheelHardwareBypasses_tstFil049_2` for `150 ms`-lagged `STATIONARY` IMU ticks and interleaved valid `0.0 m/s` indoor GNSS fixes during active wheel speed (`103/103` Bounce 1 targeted re-run PASS + `130/130` combined across `11` suites; refreshed `docs/engineering/test_evidence/tickets/ATT-9712/`). |

@@ -34,7 +34,7 @@ import kotlin.random.Random
  * Pure-JVM unit tests for [MovingSpeedHistogram] and [KinematicSportTypeDiscriminator]
  * (`ATT-8891`, `REQ-FIL-030.1`, `TST-FIL-030.1`).
  */
-// Linked test specs: TST-FIL-030, TST-FIL-046, TST-FIL-047
+// Linked test specs: TST-FIL-030, TST-FIL-046, TST-FIL-047, TST-FIL-049
 class KinematicSportTypeDiscriminatorTest {
 
     @Test
@@ -289,6 +289,158 @@ class KinematicSportTypeDiscriminatorTest {
 
         disc.reset()
         assertEquals("reset() must retain SportSpeedPriors", priors, disc.currentSportSpeedPriors)
+    }
+
+    // REQ-FIL-049.1 / TST-FIL-049.1: >= 2 h stationary & walking coarse indoor GNSS spikes (> 20 m) and
+    // STATIONARY multipath spikes never accumulate coasting, never flip UNKNOWN -> BIKE, never pollute
+    // MovingSpeedSummary, and never leak stale spike speed onto a subsequent WALKING_TRANSITION tick.
+    @Test
+    fun coarseIndoorGnssSpikesAndStationaryMultipath_neverFlipBikeOrPolluteHistogram_tstFil049_1() {
+        val disc = KinematicSportTypeDiscriminator()
+        var ts = 1_000L
+
+        // 1. 7,200 s (2 h) alternating STATIONARY & WALKING_TRANSITION with periodic coarse spikes (4–8 m/s @ acc 22–85 m)
+        //    plus invalid accuracy values (NaN, 0.0, -5.0) and STATIONARY valid-acc multipath spikes (4.2 m/s @ 15 m).
+        for (sec in 0 until 7_200) {
+            val isWalking = (sec % 600) < 120
+            val mode = if (isWalking) PhoneCarriageMode.WALKING_TRANSITION else PhoneCarriageMode.STATIONARY
+            disc.onCarriageMode(mode, ts)
+            if (isWalking) {
+                disc.onSpeedSample(1.25, ts, accuracyMeters = 8.0)
+                if (sec % 20 in 0..7) {
+                    // Coarse indoor GNSS spike during walking (must be rejected completely)
+                    disc.onSpeedSample(6.2, ts + 200L, accuracyMeters = 45.0 + (sec % 40))
+                    disc.onSpeedSample(7.8, ts + 400L, accuracyMeters = Double.NaN)
+                    disc.onSpeedSample(5.5, ts + 600L, accuracyMeters = 0.0)
+                }
+            } else {
+                // Stationary indoor dinner stop: coarse bursts AND valid-accuracy 4.2 m/s multipath burst
+                if (sec % 30 in 0..9) {
+                    disc.onSpeedSample(4.4, ts, accuracyMeters = 68.0)
+                    disc.onSpeedSample(4.2, ts + 300L, accuracyMeters = 15.0)
+                } else {
+                    disc.onSpeedSample(0.0, ts, accuracyMeters = 16.0)
+                }
+            }
+            ts += 1_000L
+        }
+
+        assertEquals("2-h stationary/walking coarse & multipath spikes must keep coasting at 0", 0.0, disc.coastingSeconds, 1e-6)
+        assertEquals("2-h stationary/walking coarse & multipath spikes must never flip UNKNOWN -> BIKE", BSportType.UNKNOWN, disc.inferredBSportType)
+        val summary = disc.getMovingSpeedSummary()
+        assertNotNull("Walking samples must still populate MovingSpeedSummary", summary)
+        assertTrue("MovingSpeedSummary p90 must stay unpolluted by stationary/coarse spikes (was ${summary!!.p90Mps})", summary.p90Mps <= 1.5)
+
+        // 2. Verify STATIONARY 4.5 m/s multipath spike does NOT leak into lastSpeedMps on next WALKING_TRANSITION tick
+        disc.onCarriageMode(PhoneCarriageMode.STATIONARY, ts)
+        disc.onSpeedSample(0.0, ts, accuracyMeters = 12.0)
+        ts += 1_000L
+        disc.onSpeedSample(4.5, ts, accuracyMeters = 15.0) // must be ignored while STATIONARY
+        for (sec in 1..6) {
+            ts += 1_000L
+            disc.onCarriageMode(PhoneCarriageMode.WALKING_TRANSITION, ts)
+        }
+        assertEquals("Stationary multipath spike must not leak coasting onto subsequent WALKING_TRANSITION", 0.0, disc.coastingSeconds, 1e-6)
+        assertEquals(BSportType.UNKNOWN, disc.inferredBSportType)
+    }
+
+    // REQ-FIL-049.1 / TST-FIL-049.1: Interleaved 0.0 m/s valid fixes break coasting streaks; delayed older
+    // packets (< lastSpeedTimestampMs) cannot clear newer streaks (Gate 3 Watchpoint 1); active external
+    // bike wheel hardware bypasses STATIONARY while 0.0 m/s, stale (> 6 s), and post-reset wheel state do not.
+    @Test
+    fun interleavedZeroSpeedClearsCoasting_delayedPacketIgnored_andExternalWheelBypassesStationary_tstFil049_1() {
+        // 1. Interleaved 0.0 m/s 100 ms after each 4.2 m/s spike breaks coastingStreakStartMs
+        val disc = KinematicSportTypeDiscriminator()
+        var ts = 1_000L
+        for (sec in 0 until 10) {
+            feedQuietImuSecond(disc, ts, gyroMag = 0.04)
+            disc.onCarriageMode(PhoneCarriageMode.WALKING_TRANSITION, ts)
+            disc.onSpeedSample(4.2, ts, accuracyMeters = 12.0)
+            disc.onSpeedSample(0.0, ts + 100L, accuracyMeters = 12.0)
+            ts += 1_000L
+        }
+        assertEquals("Interleaved 0.0 m/s fixes must break coasting streak", 0.0, disc.coastingSeconds, 1e-6)
+        assertEquals(BSportType.UNKNOWN, disc.inferredBSportType)
+
+        // 2. Delayed older 0.0 m/s packet (timestampMs < lastSpeedTimestampMs) must NOT clear an active coasting streak
+        val delayedDisc = KinematicSportTypeDiscriminator()
+        var dTs = 10_000L
+        for (sec in 0 until 8) {
+            feedQuietImuSecond(delayedDisc, dTs, gyroMag = 0.04)
+            delayedDisc.onCarriageMode(PhoneCarriageMode.WALKING_TRANSITION, dTs)
+            delayedDisc.onSpeedSample(5.5, dTs, accuracyMeters = 6.0)
+            if (sec >= 2) {
+                // Late-arriving older packet from 2 s earlier must be ignored for streak reset
+                delayedDisc.onSpeedSample(0.0, dTs - 2_000L, accuracyMeters = 6.0)
+            }
+            dTs += 1_000L
+        }
+        assertTrue("Delayed older 0.0 m/s packet must not clear newer coasting streak", delayedDisc.coastingSeconds >= 3.0)
+        assertEquals(BSportType.BIKE, delayedDisc.inferredBSportType)
+
+        // 3. Active external bike wheel hardware bypasses STATIONARY; stopped/stale/post-reset wheel does not
+        val hwDisc = KinematicSportTypeDiscriminator()
+        var hTs = 1_000L
+        // Stopped wheel (0.0 m/s) + stationary multipath GNSS spike must NOT flip BIKE
+        for (sec in 0 until 8) {
+            hwDisc.onCarriageMode(PhoneCarriageMode.STATIONARY, hTs)
+            hwDisc.onSpeedSample(0.0, hTs, isExternalBikeHardware = true)
+            hwDisc.onSpeedSample(4.8, hTs + 100L, accuracyMeters = 12.0)
+            hTs += 1_000L
+        }
+        assertEquals("Stopped wheel sensor (0.0 m/s) must not bypass STATIONARY guard", BSportType.UNKNOWN, hwDisc.inferredBSportType)
+
+        // Moving wheel (5.2 m/s) while phone is STATIONARY (e.g., indoor trainer on desk) infers BIKE
+        for (sec in 0 until 8) {
+            feedQuietImuSecond(hwDisc, hTs, gyroMag = 0.03)
+            hwDisc.onCarriageMode(PhoneCarriageMode.STATIONARY, hTs)
+            hwDisc.onSpeedSample(5.2, hTs, isExternalBikeHardware = true)
+            hTs += 1_000L
+        }
+        assertEquals("Active moving external bike wheel must bypass STATIONARY and infer BIKE", BSportType.BIKE, hwDisc.inferredBSportType)
+
+        // Post-reset and stale wheel (> 6 s) must not bypass STATIONARY
+        hwDisc.reset()
+        hTs += 1_000L
+        hwDisc.onSpeedSample(5.0, hTs, isExternalBikeHardware = true)
+        hTs += 7_000L // > SPEED_STALE_MS (6_000L)
+        for (sec in 0 until 8) {
+            hwDisc.onCarriageMode(PhoneCarriageMode.STATIONARY, hTs)
+            hwDisc.onSpeedSample(4.5, hTs, accuracyMeters = 12.0)
+            hTs += 1_000L
+        }
+        assertEquals("Stale (> 6 s) external wheel must not bypass STATIONARY guard", BSportType.UNKNOWN, hwDisc.inferredBSportType)
+    }
+
+    // REQ-FIL-049.1 / TST-FIL-049.1 (Stage 6 Bounce 1/5): Cross-sensor 150-ms lagged STATIONARY onCarriageMode
+    // ticks and interleaved valid 0.0 m/s indoor/window GNSS fixes must not wipe active wheel coasting/speed
+    // or block BSportType.BIKE inference; negative timestamps on onCarriageMode are ignored without mutation.
+    @Test
+    fun activeExternalWheel_survivesLaggedStationaryCarriageAndValidZeroGnss_tstFil049_1() {
+        val disc = KinematicSportTypeDiscriminator()
+        // Negative timestamp onCarriageMode must be a no-op
+        assertEquals(BSportType.UNKNOWN, disc.onCarriageMode(PhoneCarriageMode.STATIONARY, -50L))
+
+        var ts = 10_000L
+        for (sec in 0 until 8) {
+            feedQuietImuSecond(disc, ts, gyroMag = 0.03)
+            // External wheel emits at SystemClock monotonic ts
+            disc.onSpeedSample(5.5, ts, isExternalBikeHardware = true)
+            // IMU/GNSS carriage mode lags 150 ms behind SystemClock wheel timestamp
+            disc.onCarriageMode(PhoneCarriageMode.STATIONARY, ts - 150L)
+            // Valid indoor/window GNSS fix reports 0.0 m/s @ 10 m accuracy 50 ms later
+            disc.onSpeedSample(0.0, ts + 50L, accuracyMeters = 10.0)
+            ts += 1_000L
+        }
+        assertTrue(
+            "Active external wheel coasting must survive 150-ms lagged STATIONARY & 0.0 m/s indoor GNSS (coasting=${disc.coastingSeconds})",
+            disc.coastingSeconds >= 3.0
+        )
+        assertEquals(
+            "Active external wheel must infer BSportType.BIKE despite lagged STATIONARY and valid 0.0 m/s indoor GNSS",
+            BSportType.BIKE,
+            disc.inferredBSportType
+        )
     }
 
     private fun feedQuietImuSecond(disc: KinematicSportTypeDiscriminator, startMs: Long, gyroMag: Double) {

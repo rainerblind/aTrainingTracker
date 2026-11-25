@@ -1,0 +1,12 @@
+{
+  "algorithm": "sha256",
+  "commit_sha": "4a5d513c7e9f05aa56dcb9771cc66e92bf40192f",
+  "files": {
+    "evidence_summary.json": "aaf748542fda286c79cd305c9b4943d4bcf213364ef9b838b2ddceafe95df140",
+    "junit/TEST-com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFusedTest.xml": "61197bd7f3f2f08fb2b271790e5280b79416cbc97873ce0ef31781d9241f0c83",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminatorTest.xml": "8368a469eadc01b301f700207138046576f24762ad16a1c9156bd54cbb22affe",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.MultisportTransitionDetectorTest.xml": "38b90997c7a85ea17f2223e242ac771267e540bf218a33032f67b8abbcdee752",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest.xml": "ed505f10130dfcc036d7aff7b07496b9cb2afa1d4dcb945e760ffa2b80bda326",
+    "junit/TEST-com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest.xml": "936972bd22f19a929854235e26d03a0dac1884a4c9797f08ee83447457b934a2"
+  }
+}

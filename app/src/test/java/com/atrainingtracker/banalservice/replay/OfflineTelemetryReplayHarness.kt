@@ -550,9 +550,14 @@ object OfflineTelemetryReplayHarness {
                                 latitude = if (accValid) lat else null,
                                 longitude = if (accValid) lon else null
                             )
-                            val inferred = sportDiscriminator.onSpeedSample(spd, tMs)
-                            if (inferred != BSportType.UNKNOWN) lastInferredSport = inferred
                             updateCarriageIfDue(tMs, force = true)
+                            if (accValid && acc <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS) {
+                                val inferred = sportDiscriminator.onSpeedSample(spd, tMs, accuracyMeters = acc)
+                                if (inferred != BSportType.UNKNOWN) {
+                                    lastInferredSport = inferred
+                                    syncCadenceSportHint(tMs)
+                                }
+                            }
 
                             if (accValid) {
                                 val rLat = refLat
@@ -601,7 +606,7 @@ object OfflineTelemetryReplayHarness {
                                 firstMotionCueMs = tMs
                             }
                             classifier.ingestWheelSpeed(speedMps, tMs)
-                            val inferred = sportDiscriminator.onSpeedSample(speedMps, tMs)
+                            val inferred = sportDiscriminator.onSpeedSample(speedMps, tMs, isExternalBikeHardware = true)
                             if (inferred != BSportType.UNKNOWN) {
                                 lastInferredSport = inferred
                                 syncCadenceSportHint(tMs)
