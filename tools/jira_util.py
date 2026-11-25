@@ -3,6 +3,7 @@ import urllib.request
 import base64
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -23,6 +24,9 @@ from sprint_metrics import (
     FINAL_REVIEW_PASS_RE,
     STAGE_MAP,
     TERMINAL_CLOSED_STATUSES,
+    _EXPLICIT_GATE_VERDICT_PASS_RE,
+    _EXPLICIT_GATE_VERDICT_REV_RE,
+    _strip_md_wrappers,
     calculate_spc_limits,
     classify_comment_actor_role,
     extract_text_from_comment_body,
@@ -5940,6 +5944,241 @@ def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, audi
     return "\n".join(lines)
 
 
+_QA_CLOSED_SUBTASK_STATUSES = ("erledigt", "done", "closed", "geschlossen", "resolved")
+
+
+def _classify_qa_verdict_actor(comment, body_text=None):
+    """
+    Classify the actor of a Jira comment for QA 4-Augen separation checks.
+    Prioritizes authentic Jira author metadata (accountId, displayName/name) and
+    automated system headers before free-text [ROLE: ...] body tags.
+    """
+    body = extract_text_from_comment_body(comment.get("body", "")) if body_text is None else body_text
+    author = comment.get("author") or {}
+    author_acc_id = author.get("accountId") or ""
+    author_name = (author.get("displayName") or author.get("name") or "").lower()
+
+    agent1_acc_id = ROLE_ACCOUNT_IDS.get("agent1")
+    agent2_acc_id = ROLE_ACCOUNT_IDS.get("agent2")
+    qa_acc_id = ROLE_ACCOUNT_IDS.get("qa")
+
+    if author_acc_id and author_acc_id == agent1_acc_id:
+        return "agent1"
+    if author_acc_id and (author_acc_id == agent2_acc_id or author_acc_id == qa_acc_id):
+        return "agent2"
+    if "agent1" in author_name or "agent 1" in author_name:
+        return "agent1"
+    if any(tok in author_name for tok in ("agent2", "agent 2", "reviewer", "auditor", "qa")):
+        return "agent2"
+    if "[Automated comment by AI Agent 1" in body:
+        return "agent1"
+    if "[Automated comment by AI Agent 2" in body:
+        return "agent2"
+    if "[ROLE: agent1]" in body:
+        return "agent1"
+    if "[ROLE: agent2]" in body or "[ROLE: qa]" in body:
+        return "agent2"
+    return None
+
+
+def _is_qa_verdict_comment(body, is_parent=False):
+    """Return True if comment body represents a formal gate or Stage 6 review verdict."""
+    if not body:
+        return False
+    if (
+        re.search(r"\[auto-gate:[^\]]+\]", body, re.IGNORECASE)
+        or "Automated Gate Report" in body
+        or "Tier C Fast Lane Submission" in body
+    ):
+        return False
+    stripped = _strip_md_wrappers(body)
+    body_upper = body.upper()
+    if is_parent:
+        return bool(
+            FINAL_REVIEW_PASS_RE.search(stripped)
+            or FINAL_REVIEW_BOUNCE_RE.search(stripped)
+            or FINAL_REVIEW_ESCALATED_RE.search(stripped)
+            or "[STAGE6-PROVENANCE" in body_upper
+            or _EXPLICIT_GATE_VERDICT_PASS_RE.search(stripped)
+            or _EXPLICIT_GATE_VERDICT_REV_RE.search(stripped)
+            or re.search(
+                r"\bGATE[-_\s]*VERDICT\b|\bVERDICT\s*:\s*(?:PASS|APPROVED|FREIGABE|REVISION|REWORK|FAIL)\b",
+                stripped,
+                re.IGNORECASE,
+            )
+        )
+    if parse_subtask_verdict_from_text(body) in ("PASS", "REVISION"):
+        return True
+    return bool(
+        re.search(r"\bGATE[-_\s]*VERDICT\b|\bGATE\s+[1-5]\b.*\b(?:PASS|REVISION|FREIGABE)\b", stripped, re.IGNORECASE)
+    )
+
+
+def _extract_found_gates(subtasks):
+    """Map gate numbers 1..5 to their subtask objects using summary heuristics."""
+    found_gates = {}
+    for st in subtasks:
+        st_summary = st.get("fields", {}).get("summary", "")
+        g_num = identify_gate_number(st_summary)
+        if not g_num:
+            for idx, pat in [
+                (1, r"analysis"),
+                (2, r"req|spec|test\s*spec"),
+                (3, r"plan|design"),
+                (4, r"impl"),
+                (5, r"test|verif"),
+            ]:
+                if re.search(pat, st_summary, re.IGNORECASE):
+                    g_num = idx
+                    break
+        if g_num:
+            found_gates[g_num] = st
+    return found_gates
+
+
+def _has_subtask_pass(subtask, require_agent2=False):
+    """
+    Return True when a subtask is in a closed status and its latest verdict comment
+    is an explicit PASS (optionally requiring an agent2/qa actor).
+    """
+    st_status = subtask.get("fields", {}).get("status", {}).get("name", "").lower()
+    if st_status not in _QA_CLOSED_SUBTASK_STATUSES:
+        return False
+    st_comms = subtask.get("comments", []) or subtask.get("fields", {}).get("comment", {}).get("comments", [])
+    for c in reversed(st_comms):
+        c_body = extract_text_from_comment_body(c.get("body", ""))
+        verdict = parse_subtask_verdict_from_text(c_body)
+        if verdict is None:
+            continue
+        if require_agent2 and _classify_qa_verdict_actor(c, body_text=c_body) != "agent2":
+            if verdict == "REVISION":
+                return False
+            continue
+        return verdict == "PASS"
+    return False
+
+
+def _has_verified_ticket_evidence_bundle(ticket_key, repo_root):
+    """
+    Return True if docs/engineering/test_evidence/tickets/<KEY>/ contains a valid
+    passing evidence_summary.json and/or a non-empty SHA-256 verified manifest.json.
+    """
+    if not ticket_key or not repo_root:
+        return False
+    bundle_dir = os.path.join(repo_root, "docs", "engineering", "test_evidence", "tickets", ticket_key)
+    if not os.path.isdir(bundle_dir):
+        return False
+
+    summary_path = os.path.join(bundle_dir, "evidence_summary.json")
+    manifest_path = os.path.join(bundle_dir, "manifest.json")
+    has_summary = os.path.isfile(summary_path)
+    has_manifest = os.path.isfile(manifest_path)
+    if not has_summary and not has_manifest:
+        return False
+
+    if has_summary:
+        try:
+            with open(summary_path, "r", encoding="utf-8") as f:
+                summary_data = json.load(f)
+            if not isinstance(summary_data, dict):
+                return False
+            if summary_data.get("ticket_key") and summary_data.get("ticket_key") != ticket_key:
+                return False
+            if str(summary_data.get("verdict") or "").strip().upper() != "PASS":
+                return False
+        except Exception:
+            return False
+
+    if has_manifest:
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                manifest_data = json.load(f)
+            files_map = manifest_data.get("files") if isinstance(manifest_data, dict) else None
+            if not isinstance(files_map, dict) or not files_map:
+                return False
+            bundle_real = os.path.realpath(bundle_dir)
+            for rel_path, expected_sha in files_map.items():
+                if not isinstance(rel_path, str) or not isinstance(expected_sha, str):
+                    return False
+                target_real = os.path.realpath(os.path.join(bundle_dir, rel_path))
+                if not target_real.startswith(bundle_real + os.sep) or not os.path.isfile(target_real):
+                    return False
+                h = hashlib.sha256()
+                with open(target_real, "rb") as tf:
+                    for chunk in iter(lambda: tf.read(65536), b""):
+                        h.update(chunk)
+                if h.hexdigest() != expected_sha:
+                    return False
+        except Exception:
+            return False
+
+    return True
+
+
+def _evaluate_qa_gate_progression(ticket_tier, key, subtasks, parent_comments, repo_root=None):
+    """
+    Evaluate QA Dimension 2 (Stage Subtask Lifecycle Progression) across Lean AAA v2
+    (tier-a Gate 3 + Stage 6 PASS, tier-b auto-gate/evidence-bundle + Stage 6 PASS,
+    tier-c Stage 6 PASS) and legacy 5-subtask tickets.
+    """
+    has_auto_gate_pass = any(
+        f"[auto-gate:{key}:" in extract_text_from_comment_body(c.get("body", ""))
+        and ":PASS]" in extract_text_from_comment_body(c.get("body", ""))
+        for c in parent_comments
+    )
+    has_stage6_pass = any(
+        FINAL_REVIEW_PASS_RE.search(c_body) and _classify_qa_verdict_actor(c, body_text=c_body) == "agent2"
+        for c in parent_comments
+        for c_body in (extract_text_from_comment_body(c.get("body", "")),)
+    )
+
+    if ticket_tier == "tier-c":
+        return has_stage6_pass
+    if ticket_tier == "tier-b":
+        has_tier_b_evidence = has_auto_gate_pass or _has_verified_ticket_evidence_bundle(key, repo_root)
+        if has_tier_b_evidence and has_stage6_pass:
+            return True
+
+    found_gates = _extract_found_gates(subtasks)
+    if ticket_tier == "tier-a" and 3 in found_gates and _has_subtask_pass(found_gates[3], require_agent2=True) and has_stage6_pass:
+        return True
+
+    expected_stages = {1, 2, 3, 4, 5}
+    if expected_stages.issubset(found_gates.keys()):
+        return all(_has_subtask_pass(found_gates[g_num], require_agent2=False) for g_num in expected_stages)
+    if len(subtasks) >= 5:
+        return all(_has_subtask_pass(st, require_agent2=False) for st in subtasks)
+    return False
+
+
+def _evaluate_qa_role_separation(subtasks, parent_comments):
+    """
+    Evaluate QA Dimension 3 (4-Augen-Prinzip & Role Separation) across both subtask
+    gate comments and parent Stage 6 Cold Review comments.
+    """
+    agent2_verdicts_count = 0
+    agent1_violations_count = 0
+
+    comment_sources = [
+        (st.get("comments", []) or st.get("fields", {}).get("comment", {}).get("comments", []), False)
+        for st in subtasks
+    ]
+    comment_sources.append((parent_comments, True))
+
+    for comments, is_parent in comment_sources:
+        for c in comments:
+            body = extract_text_from_comment_body(c.get("body", ""))
+            if not _is_qa_verdict_comment(body, is_parent=is_parent):
+                continue
+            actor = _classify_qa_verdict_actor(c, body_text=body)
+            if actor == "agent1":
+                agent1_violations_count += 1
+            elif actor == "agent2":
+                agent2_verdicts_count += 1
+
+    return agent1_violations_count == 0 and agent2_verdicts_count > 0
+
+
 def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_role=None, repo_root=None, seed=None):
     """
     REQ-PRO-061.1 / TST-PRO-061.1 / REQ-PRO-091 / TST-PRO-091:
@@ -6152,109 +6391,21 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
             deliv_pass = all(deliv_checks.values()) or combined_ticket_doc
 
         # 2. Stage Subtask Lifecycle Progression
-        parent_comments = item.get("fields", {}).get("comment", {}).get("comments", []) or []
-        has_auto_gate_pass = any(
-            f"[auto-gate:{key}:" in extract_text_from_comment_body(c.get("body", ""))
-            and ":PASS]" in extract_text_from_comment_body(c.get("body", ""))
-            for c in parent_comments
+        comment_obj = item.get("fields", {}).get("comment") or {}
+        parent_comments = comment_obj.get("comments", []) or []
+        if comment_obj.get("total", len(parent_comments)) > len(parent_comments) and key:
+            try:
+                c_res = jira_request(f"{base}/rest/api/2/issue/{key}/comment", role=role)
+                if c_res.get("comments"):
+                    parent_comments = c_res["comments"]
+            except Exception:
+                pass
+        gate_pass = _evaluate_qa_gate_progression(
+            ticket_tier, key, subtasks, parent_comments, repo_root=repo_root
         )
-        if ticket_tier == "tier-c":
-            # ATT-9542: Tier C Fast Lane uses tests + 1x Stage 6 Flash review without Stages 1-5 subtasks
-            gate_pass = True
-        elif ticket_tier == "tier-b" and has_auto_gate_pass:
-            # ATT-9543: Tier B automated gate replaces agent2 prose Gates 1-5 subtasks
-            gate_pass = True
-        else:
-            found_gates = {}
-            for st in subtasks:
-                st_summary = st.get("fields", {}).get("summary", "")
-                g_num = identify_gate_number(st_summary)
-                if not g_num:
-                    for idx, pat in [
-                        (1, r"analysis"),
-                        (2, r"req|spec|test\s*spec"),
-                        (3, r"plan|design"),
-                        (4, r"impl"),
-                        (5, r"test|verif"),
-                    ]:
-                        if re.search(pat, st_summary, re.IGNORECASE):
-                            g_num = idx
-                            break
-                if g_num:
-                    found_gates[g_num] = st
-
-            expected_stages = {1, 2, 3, 4, 5}
-            gate_pass = False
-            if expected_stages.issubset(found_gates.keys()):
-                all_stages_good = True
-                for g_num in expected_stages:
-                    st = found_gates[g_num]
-                    st_st = st.get("fields", {}).get("status", {}).get("name", "").lower()
-                    st_comms = st.get("comments", []) or st.get("fields", {}).get("comment", {}).get("comments", [])
-                    if st_st not in ("erledigt", "done", "closed", "geschlossen", "resolved"):
-                        all_stages_good = False
-                        break
-                    has_pass = any("PASS" in extract_text_from_comment_body(c.get("body", "")).upper() for c in st_comms)
-                    if not has_pass:
-                        all_stages_good = False
-                        break
-                gate_pass = all_stages_good
-            elif len(subtasks) >= 5:
-                all_st_erledigt = all(
-                    st.get("fields", {}).get("status", {}).get("name", "").lower() in ("erledigt", "done", "closed", "geschlossen", "resolved")
-                    for st in subtasks
-                )
-                all_st_pass = all(
-                    any("PASS" in extract_text_from_comment_body(c.get("body", "")).upper() for c in (st.get("comments", []) or st.get("fields", {}).get("comment", {}).get("comments", [])))
-                    for st in subtasks
-                )
-                gate_pass = all_st_erledigt and all_st_pass
 
         # 3. 4-Augen-Prinzip & Role Separation (REQ-PRO-091.6)
-        role_sep_pass = True
-        agent2_verdicts_count = 0
-        agent1_violations_count = 0
-
-        agent1_acc_id = ROLE_ACCOUNT_IDS.get("agent1")
-        agent2_acc_id = ROLE_ACCOUNT_IDS.get("agent2")
-        qa_acc_id = ROLE_ACCOUNT_IDS.get("qa")
-
-        for st in subtasks:
-            st_comments = st.get("comments", []) or st.get("fields", {}).get("comment", {}).get("comments", [])
-            for c in st_comments:
-                body = extract_text_from_comment_body(c.get("body", ""))
-                author = c.get("author", {})
-                author_acc_id = author.get("accountId") or ""
-                author_name = author.get("displayName") or author.get("name") or author_acc_id
-
-                body_upper = body.upper()
-                is_verdict = (
-                    "GATE_VERDICT:" in body_upper
-                    or "GATE-VERDICT" in body_upper
-                    or "VERDICT: PASS" in body_upper
-                    or "VERDICT: REVISION" in body_upper
-                    or bool(re.search(r"\bGATE\s+[1-5]\b.*\b(?:PASS|REVISION|FREIGABE)\b", body, re.IGNORECASE))
-                    or (
-                        "[Automated comment by AI Agent 2 (Auditor)]" in body
-                        and bool(re.search(r"\b(?:PASS|REVISION|FREIGABE)\b", body, re.IGNORECASE))
-                    )
-                )
-                if is_verdict:
-                    if author_acc_id and author_acc_id == agent1_acc_id:
-                        agent1_violations_count += 1
-                    elif author_acc_id and (author_acc_id == agent2_acc_id or author_acc_id == qa_acc_id):
-                        agent2_verdicts_count += 1
-                    elif "[ROLE: agent1]" in body:
-                        agent1_violations_count += 1
-                    elif "[ROLE: agent2]" in body or "[ROLE: qa]" in body:
-                        agent2_verdicts_count += 1
-                    elif "agent1" in author_name.lower():
-                        agent1_violations_count += 1
-                    elif "agent2" in author_name.lower() or "reviewer" in author_name.lower() or "qa" in author_name.lower():
-                        agent2_verdicts_count += 1
-
-        if agent1_violations_count > 0 or agent2_verdicts_count == 0:
-            role_sep_pass = False
+        role_sep_pass = _evaluate_qa_role_separation(subtasks, parent_comments)
 
         # 4. Living Documentation Parity (REQ-PRO-091.6 / REQ-PRO-118.4)
         def _extract_concrete_req_ids(text):
@@ -6269,6 +6420,7 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
             os.path.join(repo_root, "docs", "engineering", "test_specs", f"{key}_test_spec.md"),
             os.path.join(repo_root, "docs", "engineering", "analysis", f"{key}_analysis.md"),
             os.path.join(repo_root, "docs", "engineering", "walkthroughs", f"{key}_walkthrough.md"),
+            os.path.join(repo_root, "docs", "engineering", "tickets", f"{key}.md"),
         ]:
             if os.path.isfile(d_path):
                 try:
@@ -6284,6 +6436,9 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
         if referenced_reqs and master_req_ids:
             living_doc_pass = referenced_reqs.issubset(master_req_ids)
         elif key in combined_req_text or key in req_master_text:
+            living_doc_pass = True
+        elif ticket_tier == "tier-c" and not referenced_reqs:
+            # ATT-9542 / Rule 4.1: tier-c tickets without behavior/REQ changes omit living REQ edits
             living_doc_pass = True
         else:
             living_doc_pass = False
