@@ -1,14 +1,14 @@
 # Living Requirements: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.16  
+**Version**: 1.0.17  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Requirements**: 81
+**Total Requirements**: 82
 
 ---
 
@@ -2991,6 +2991,30 @@
   • *Then* `MultiMapDataStore` closes the file handle safely before `File.delete()` and refreshes active map tiles without crashes.
 - **Invariants**: Zero runtime storage permissions, zero top-level Navigation Drawer entry (`NavigationDrawerAndDialogContractTest`), zero edits to `SettingsDataStore.kt`/`TrainingApplication.java`/`PathPreviewMap.kt`, strict HTTPS mirror allowlist, path-traversal prevention, and 9-language localization parity.
 
+### REQ-MAP-073: Outdoor Cycling/Topo & AMOLED Dark Mapsforge Render Themes, Custom XML Import & 2-Tap Orthogonal In-Map Base Layer Switcher [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MAP-076`
+- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `assets/mapsforge_themes/outdoor_cycling_topo.xml`, `assets/mapsforge_themes/amoled_outdoor_dark.xml`, `OfflineMapRenderTheme.kt`, `OfflineMapThemeManager.kt`, `OfflineMapLayerSwitcher.kt`, `OfflineMapStorage.kt`, `OfflineMapPreferences.kt`, `OfflineMapTileProviderManager.kt`, `ATrainingTrackerMap.kt`, `MapScreenWithTrack.kt`, `FullScreenWorkoutMapOverlay.kt`, `TrackOnMapScreen.kt`, `RouteOnMapScreen.kt`, `SensorGridScreen.kt`, `OfflineMapsViewModel.kt`, `OfflineMapsScreen.kt`, `ATrainingTrackerApp.kt`, `strings_offline_maps.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
+- **Rationale**: Generic street styling hides cycleways, unpaved gravel track grades, contour lines, and outdoor POIs while bright white tiles drain OLED batteries and clash with dark mode (`REQ-MAP-021`); athletes also need a 2-tap orthogonal *Google Maps* / *Offline OSM* switcher directly inside map `Layers` controls without overwriting their chosen Google map style (`ATT-8173`, Epic `ATT-8171`).
+- **Description**:
+  1. *Bundled Pure-Vector Cycling/Topo & AMOLED Dark Mapsforge v5 Themes (`REQ-MAP-073.1`)*: `app/src/main/assets/mapsforge_themes/` SHALL bundle two self-contained Mapsforge v5 XML render themes (`outdoor_cycling_topo.xml` emphasizing cycleways, cycle route networks `icn|ncn|rcn|lcn`, `tracktype` `grade1`–`grade5` solid/dashed/dotted hierarchy, topo contour lines with elevation labels, summits, drinking water, shelters, and bakeries/cafes while de-cluttering retail noise; and `amoled_outdoor_dark.xml` aligned with `TTColor.DarkMapCanvas` `#121212` / `#000000` outside background so `XRayPolyline` routes, segments, and turn cues pop vividly while minimizing OLED draw), both validated cleanly via real Mapsforge `RenderThemeHandler`.
+  2. *Automatic Light/Dark Hot-Swap, Theme Persistence & XXE-Safe SAF Custom XML Import (`REQ-MAP-073.2`)*: `OfflineMapRenderTheme` (`AUTO` default, `OUTDOOR_CYCLING_TOPO`, `AMOLED_OUTDOOR_DARK`, `CUSTOM`) and optional `customThemeFileName` SHALL persist in `OfflineMapPreferences` orthogonally to `WorkoutBaseMapType`. `OfflineMapThemeManager` SHALL support SAF custom XML theme import into scoped `maps/themes/` (zero runtime permissions, XXE-blocking `<!DOCTYPE`/`<!ENTITY` rejection, `<= 5 MiB` size cap, `<rendertheme>` root check, canonical containment, fallback to `AUTO` if absent). `OfflineMapTileProviderManager.syncRenderTheme(context, isDark)` and `ATrainingTrackerMap` SHALL hot-swap render themes on `Dispatchers.IO` whenever `isDark` or the theme preference changes (evicting stale PNG LRU tiles and bumping `revisionFlow` to clear `TileOverlay` cache) while remaining an `O(1)` no-op during steady-state 1-Hz tracking (`REQ-MAP-051`).
+  3. *2-Tap Orthogonal In-Map Base-Layer Switcher & Zero-Maps 1-Tap Onboarding (`REQ-MAP-073.3`)*: `OfflineMapLayerSwitcher` (`OfflineMapBaseSourceSection`, `OfflineMapThemeSelector`, `OfflineMapDropdownSourceBlock`, `CockpitMapLayersButton`, `LocalOpenOfflineMaps`) SHALL expose a compact binary *Google Maps* / *Offline OSM* `SingleChoiceSegmentedButtonRow` plus theme selector across Global Map (`MapScreenWithTrack`), Full-Screen Workout Map (`FullScreenWorkoutMapOverlay`), Workout Details (`TrackOnMapScreen`), Route Map (`RouteOnMapScreen`), and Cockpit Map (`SensorGridScreen`), preserving `WorkoutBaseMapType` (`NORMAL`/`TERRAIN`/`SATELLITE`/`HYBRID`) orthogonally across toggles and restarts. When `OFFLINE_OSM` is selected with zero installed `.map` files, a localized prompt SHALL offer 1-tap navigation to `OfflineMapsScreen`.
+  4. *9-Language Parity, Color Centralization & Architecture Conformance (`REQ-MAP-073.4`)*: All user-visible strings SHALL maintain 100% parity across all 9 locales in `values*/strings_offline_maps.xml` with zero inline emojis (`ATT-5400`), zero inline `Color(0x...)` outside `Color.kt` (`ThemeColorCentralizationAuditTest`), `SensorGridScreen.kt <= 1,953` LoC (`ArchitectureConformanceContractTest`), and synchronized SWE.2 registration in `docs/architecture.md`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `OFFLINE_OSM` is active with `monaco.map` installed and theme set to `AUTO`,
+  • *When* toggling the device between Light Mode and Dark Mode,
+  • *Then* `MapsforgeOfflineTileProvider` hot-swaps cleanly between `outdoor_cycling_topo.xml` and `amoled_outdoor_dark.xml` (`#121212` / `#000000`), evicts stale cached PNG tiles, clears `TileOverlay` cache, and renders crisp HiDPI tiles with zero crashes.
+  • *Given* any map view exposing the `Layers` control with `WorkoutBaseMapType.HYBRID` selected under Google Maps,
+  • *When* toggling to *Offline OSM* (and selecting a render theme) and later toggling back to *Google Maps*,
+  • *Then* the base map switches immediately in 2 taps, persists across sessions, offers 1-tap navigation to `OfflineMapsScreen` when zero `.map` files are installed, and restores `HYBRID` untouched when returning to *Google Maps*.
+- **Invariants**: Preserves default `MapBaseSource.GOOGLE`, `WorkoutBaseMapType` orthogonality (`REQ-MAP-069.3`), 1-Hz referential stability (`REQ-MAP-051`), `PathPreviewMap` Lite Mode (`REQ-MAP-071.5`), zero runtime storage permissions, zero inline `Color(0x...)` outside `Color.kt`, `SensorGridScreen.kt <= 1,953` LoC, and 9-language localization parity.
+
 ---
 
 ## Change History
@@ -3012,3 +3036,4 @@
 | `1.0.14` | 2026-11-25 | Lane 3 Author (`ATT-8175`, `--as agent1`) | `ATT-8175` | Promoted `REQ-MAP-071` to `[Verified]` following `71/71` targeted Tier 1 unit/Compose/ProGuard/localization/architecture PASS and live `emulator-5554` Light & Dark visual verification (`monaco.map`, `NoOpMapsforgeTileCache`, HiDPI scale normalization, `Alignment.BottomEnd` watermark clearance). |
 | `1.0.15` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Added `REQ-MAP-072` (`[Planned]`) specifying Offline Maps Manager (`OfflineMapHeaderParser`, `OfflineMapCatalog`, `OfflineMapRepository`, `OfflineMapDownloadWorker`, `OfflineMapsScreen`, scoped `maps/` storage, SAF import, and Map Settings / Map Layers entry points). |
 | `1.0.16` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Promoted `REQ-MAP-072` to `[Verified]` following `70/70` targeted unit/Robolectric/Compose/contract/localization/architecture PASS and live `emulator-5554` Light & Dark visual verification (`monaco.map` binary header parsing, scoped `maps/` storage, zero Drawer entry). |
+| `1.0.17` | 2026-11-25 | Lane 2 Author (`ATT-8173`, `--as agent1`) | `ATT-8173` | Added & verified (`[Verified]`) `REQ-MAP-073` specifying bundled Cycling/Topo & AMOLED Dark Mapsforge v5 XML render themes, XXE-safe SAF custom XML import, reactive Light/Dark hot-swap, and 2-tap orthogonal in-map base-layer switcher across all map surfaces (`75/75 PASS` + 4 live `emulator-5554` Light/Dark/Theme screenshots). |

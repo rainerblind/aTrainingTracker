@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-25T16:39:19.804Z" hostname="rainer-HP-EliteBook-850-G5" time="3.332">
+  <properties/>
+  <testcase name="offlineMapsScreen_exposesRenderThemeSelectorAndCustomXmlThemeActions" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest" time="1.93"/>
+  <testcase name="offlineMapBaseSourceSection_hidesZeroMapsPromptWhenMapsInstalledAndShowsCustomThemeOption" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest" time="0.219"/>
+  <testcase name="cockpitMapLayersButton_switchesBaseSourceInTwoTapsAndLinksToOfflineMaps" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest" time="0.664"/>
+  <testcase name="workoutMapLayersSheetBody_togglesBaseSourceOrthogonallyPreservingHybridAndShowsZeroMapsPrompt" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest" time="0.519"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

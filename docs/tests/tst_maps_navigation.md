@@ -1,14 +1,14 @@
 # Living Test Specification: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-TST-MAPS`  
-**Version**: 1.0.15  
+**Version**: 1.0.16  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Tests**: 76
+**Total Tests**: 77
 
 ---
 
@@ -1422,6 +1422,24 @@
   4. *9-Language Localization, Architecture & Live Emulator Visual Inspection (`TST-MAP-075.4`)*:
   • Run `TranslationParityTest` across all 9 locales (`values*/strings_offline_maps.xml`), `ArchitectureConformanceContractTest`, and live `emulator-5554` verification navigating from Map Settings / Map Layers into `OfflineMapsScreen`, capturing Light/Dark screenshots inspected via `read_file` (`Rule 8.5`).
 
+### TST-MAP-076: **Mapsforge Cycling/Topo & AMOLED Dark Render Themes, Custom XML Import & 2-Tap Base Layer Switcher Verification Suite** [Verified]
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-MAP-073` (`REQ-MAP-073.1`..`REQ-MAP-073.4`)
+- **Component**: `outdoor_cycling_topo.xml`, `amoled_outdoor_dark.xml`, `OfflineMapRenderTheme.kt`, `OfflineMapThemeManager.kt`, `OfflineMapLayerSwitcher.kt`, `OfflineMapStorage.kt`, `OfflineMapPreferences.kt`, `OfflineMapTileProviderManager.kt`, `ATrainingTrackerMap.kt`, `MapScreenWithTrack.kt`, `FullScreenWorkoutMapOverlay.kt`, `TrackOnMapScreen.kt`, `RouteOnMapScreen.kt`, `SensorGridScreen.kt`, `OfflineMapsViewModel.kt`, `OfflineMapsScreen.kt`, `ATrainingTrackerApp.kt`
+- **Code**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapThemeManagerTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapLayerSwitcherUiTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapPreferencesAndStorageTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/MapsforgeOfflineTileProviderTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapsScreenUiTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/ATrainingTrackerMapOfflineModeTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/MapScreenWithTrackTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/FullScreenWorkoutMapUiTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/TrackOnMapLayersUiTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/theme/ThemeColorCentralizationAuditTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/localization/TranslationParityTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ArchitectureConformanceContractTest.kt`
+- **Jira**: `ATT-8173` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Real Mapsforge `RenderThemeHandler` Parsing & Outdoor Feature Coverage (`TST-MAP-076.1`, `OfflineMapThemeManagerTest.kt`)*:
+  • Load `assets/mapsforge_themes/outdoor_cycling_topo.xml` and `amoled_outdoor_dark.xml`, verify both pass `OfflineMapThemeManager.validateThemeXml(...)` and real Mapsforge `RenderThemeHandler.getRenderTheme(...)` with zero exceptions, confirm `#121212` AMOLED background alignment (`REQ-MAP-021`), and assert coverage of cycleways, `icn|ncn|rcn|lcn` cycle networks, `tracktype` `grade1`–`grade5`, contour lines, drinking water, and shelters.
+  2. *Auto Light/Dark Resolution, XXE-Safe SAF Custom XML Import & Cache-Invalidating Hot-Swap (`TST-MAP-076.2`, `OfflineMapThemeManagerTest.kt`, `OfflineMapPreferencesAndStorageTest.kt`)*:
+  • Verify `AUTO` switches cleanly between `OUTDOOR_CYCLING_TOPO` (`isDark == false`) and `AMOLED_OUTDOOR_DARK` (`isDark == true`), explicit selections persist across restarts orthogonally to `WorkoutBaseMapType`, XXE `<!DOCTYPE`/`<!ENTITY` and wrong-root payloads are rejected, valid custom XML themes import into `maps/themes/` and clear cleanly, and `OfflineMapTileProviderManager.syncRenderTheme` no-ops at 1 Hz when unchanged while evicting stale PNG LRU tiles and bumping `revisionFlow` upon Light <-> Dark toggle.
+  3. *2-Tap Orthogonal Base-Layer Switcher & Zero-Maps Onboarding (`TST-MAP-076.3`, `OfflineMapLayerSwitcherUiTest.kt`, `FullScreenWorkoutMapUiTest.kt`, `TrackOnMapLayersUiTest.kt`, `MapScreenWithTrackTest.kt`, `OfflineMapsScreenUiTest.kt`)*:
+  • Render `WorkoutMapLayersSheetBody`, `OfflineMapBaseSourceSection`, `CockpitMapLayersButton`, and `OfflineMapsScreenContent` via `createComposeRule()`: verify 2-tap `Google Maps` <-> `Offline OSM` toggling preserves `WorkoutBaseMapType.HYBRID` untouched, theme selection updates reactively, zero installed `.map` files displays the localized onboarding prompt with 1-tap navigation via `LocalOpenOfflineMaps`, and `>= 1` installed maps hides the prompt and exposes `Offline Maps…` management.
+  4. *9-Language Parity, Color Centralization, Architecture & Live Emulator Visual Inspection (`TST-MAP-076.4`)*:
+  • Execute `TranslationParityTest` (`11/11`), `ThemeColorCentralizationAuditTest` (`5/5`), `ArchitectureConformanceContractTest` (`11/11`), and live `emulator-5554` verification capturing Light Cockpit Layers 0-maps CTA, `OfflineMapsScreen` Theme controls, Light Global Map (`monaco.map` + `outdoor_cycling_topo.xml`), and Dark Global Map (`monaco.map` auto-swapped to `amoled_outdoor_dark.xml`), visually inspected via `read_file` (`Rule 8.5`).
+
 ---
 
 ## Change History
@@ -1442,3 +1460,4 @@
 | `1.0.13` | 2026-11-25 | Lane 3 Author (`ATT-8175`, `--as agent1`) | `ATT-8175` | Promoted `TST-MAP-074` to `[Verified]` (`71/71 PASS` across 11 targeted unit/Robolectric/Compose/ProGuard/localization/architecture suites + live `emulator-5554` Light & Dark `monaco.map` visual verification). |
 | `1.0.14` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Added `TST-MAP-075` (`[Planned]`) specifying verification suite for `REQ-MAP-072` (`OfflineMapHeaderParserAndCatalogTest`, `OfflineMapRepositoryAndWorkerTest`, `OfflineMapsScreenUiTest`, `NavigationDrawerAndDialogContractTest`, `TranslationParityTest`, and live `emulator-5554` verification). |
 | `1.0.15` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Promoted `TST-MAP-075` to `[Verified]` (`70/70 PASS` across `OfflineMapHeaderParserAndCatalogTest`, `OfflineMapRepositoryAndWorkerTest`, `OfflineMapsScreenUiTest`, `OfflineMapPreferencesAndStorageTest`, `MapsforgeOfflineTileProviderTest`, `MapScreenWithTrackTest`, `NavigationDrawerAndDialogContractTest`, `AndroidViewModelReflectionContractTest`, `TranslationParityTest`, `ArchitectureConformanceContractTest` + live `emulator-5554` Light/Dark screenshots). |
+| `1.0.16` | 2026-11-25 | Lane 2 Author (`ATT-8173`, `--as agent1`) | `ATT-8173` | Added & verified (`[Verified]`) `TST-MAP-076` verifying `REQ-MAP-073` (`75/75 PASS` across 12 targeted/Compose/localization/theme-color/architecture suites including real Mapsforge `RenderThemeHandler` parsing + 4 live `emulator-5554` screenshots inspected via `read_file`). |

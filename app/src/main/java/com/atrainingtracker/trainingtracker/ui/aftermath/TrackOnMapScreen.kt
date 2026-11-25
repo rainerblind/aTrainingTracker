@@ -43,6 +43,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitCalculat
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.map.*
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDropdownSourceBlock
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.firstOrNull
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
@@ -740,6 +741,11 @@ internal fun TrackLayersMenuButton(
             onDismissRequest = { showTrackMenu = false },
             modifier = Modifier.testTag(TrackOnMapTestTags.LAYERS_MENU)
         ) {
+            OfflineMapDropdownSourceBlock(
+                onDismissMenu = { showTrackMenu = false },
+                showManageShortcut = true
+            )
+            HorizontalDivider()
             TrackType.entries.forEach { type ->
                 val isAvailable = type in availableTrackTypes
                 DropdownMenuItem(

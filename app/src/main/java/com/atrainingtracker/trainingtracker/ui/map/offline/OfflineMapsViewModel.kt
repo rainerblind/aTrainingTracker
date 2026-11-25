@@ -44,10 +44,15 @@ sealed interface OfflineMapsFeedback {
     data object DeleteFailed : OfflineMapsFeedback
     data class DownloadStarted(val regionName: String) : OfflineMapsFeedback
     data object DownloadUnavailable : OfflineMapsFeedback
+    data class ThemeImportSucceeded(val themeName: String) : OfflineMapsFeedback
+    data object ThemeImportInvalid : OfflineMapsFeedback
+    data object ThemeImportTooLarge : OfflineMapsFeedback
+    data object ThemeImportFailed : OfflineMapsFeedback
+    data object ThemeRemoved : OfflineMapsFeedback
 }
 
 /**
- * Immutable UI state for the Offline Maps Manager screen (`REQ-MAP-072.4`).
+ * Immutable UI state for the Offline Maps Manager screen (`REQ-MAP-072.4`, `REQ-MAP-073.2`).
  */
 data class OfflineMapsUiState(
     val installedMaps: List<InstalledOfflineMap> = emptyList(),
@@ -60,8 +65,11 @@ data class OfflineMapsUiState(
     val downloadsByRegionId: Map<String, OfflineMapDownloadState> = emptyMap(),
     val wifiOnlyDownloads: Boolean = OfflineMapPreferences.DEFAULT_DOWNLOAD_WIFI_ONLY,
     val baseSource: MapBaseSource = MapBaseSource.DEFAULT,
+    val renderTheme: OfflineMapRenderTheme = OfflineMapRenderTheme.DEFAULT,
+    val customThemeFileName: String? = null,
     val pendingDeleteMap: InstalledOfflineMap? = null,
     val isImporting: Boolean = false,
+    val isImportingTheme: Boolean = false,
     val feedback: OfflineMapsFeedback? = null
 )
 
@@ -80,7 +88,9 @@ class OfflineMapsViewModel @JvmOverloads constructor(
     private val _uiState = MutableStateFlow(
         OfflineMapsUiState(
             wifiOnlyDownloads = OfflineMapPreferences.isWifiOnlyDownloads(application),
-            baseSource = OfflineMapPreferences.getBaseSource(application)
+            baseSource = OfflineMapPreferences.getBaseSource(application),
+            renderTheme = OfflineMapPreferences.getRenderTheme(application),
+            customThemeFileName = OfflineMapPreferences.getCustomThemeFileName(application)
         )
     )
     val uiState: StateFlow<OfflineMapsUiState> = _uiState.asStateFlow()
@@ -105,6 +115,16 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             OfflineMapPreferences.observeWifiOnlyDownloads(app).collect { wifiOnly ->
                 _uiState.update { it.copy(wifiOnlyDownloads = wifiOnly) }
+            }
+        }
+        viewModelScope.launch {
+            OfflineMapPreferences.observeRenderTheme(app).collect { theme ->
+                _uiState.update { it.copy(renderTheme = theme) }
+            }
+        }
+        viewModelScope.launch {
+            OfflineMapPreferences.observeCustomThemeFileName(app).collect { customFile ->
+                _uiState.update { it.copy(customThemeFileName = customFile) }
             }
         }
     }
@@ -204,6 +224,41 @@ class OfflineMapsViewModel @JvmOverloads constructor(
 
     fun setBaseSource(source: MapBaseSource) {
         OfflineMapPreferences.setBaseSource(getApplication(), source)
+    }
+
+    fun setRenderTheme(theme: OfflineMapRenderTheme) {
+        val app = getApplication<Application>()
+        OfflineMapPreferences.setRenderTheme(app, theme)
+        viewModelScope.launch(ioDispatcher) {
+            OfflineMapTileProviderManager.syncRenderTheme(app)
+        }
+    }
+
+    fun importCustomThemeDocument(uri: Uri) {
+        val app = getApplication<Application>()
+        _uiState.update { it.copy(isImportingTheme = true) }
+        viewModelScope.launch(ioDispatcher) {
+            val result = OfflineMapThemeManager.importCustomThemeFromUri(app, uri)
+            val feedback = when (result) {
+                is OfflineThemeImportResult.Success ->
+                    OfflineMapsFeedback.ThemeImportSucceeded(result.displayName)
+                OfflineThemeImportResult.InvalidXml ->
+                    OfflineMapsFeedback.ThemeImportInvalid
+                OfflineThemeImportResult.FileTooLarge ->
+                    OfflineMapsFeedback.ThemeImportTooLarge
+                is OfflineThemeImportResult.ReadError ->
+                    OfflineMapsFeedback.ThemeImportFailed
+            }
+            _uiState.update { it.copy(isImportingTheme = false, feedback = feedback) }
+        }
+    }
+
+    fun clearCustomTheme() {
+        val app = getApplication<Application>()
+        viewModelScope.launch(ioDispatcher) {
+            OfflineMapThemeManager.clearCustomTheme(app)
+            _uiState.update { it.copy(feedback = OfflineMapsFeedback.ThemeRemoved) }
+        }
     }
 
     fun downloadRegion(region: OfflineMapRegion) {

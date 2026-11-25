@@ -60,4 +60,21 @@
     <string name="offline_maps_feedback_delete_failed">Impossibile eliminare il file della mappa.</string>
     <string name="offline_maps_feedback_download_started">Download avviato: %1$s</string>
     <string name="offline_maps_feedback_download_unavailable">Servizio di download non disponibile.</string>
+
+    <string name="offline_map_theme_header">Tema mappa offline</string>
+    <string name="offline_map_theme_auto">Auto</string>
+    <string name="offline_map_theme_cycling">Ciclismo</string>
+    <string name="offline_map_theme_dark">AMOLED</string>
+    <string name="offline_map_theme_custom">Pers.</string>
+    <string name="offline_map_theme_custom_active_format">XML personalizzato: %1$s</string>
+    <string name="offline_map_import_theme_button">Importa tema XML personalizzato</string>
+    <string name="offline_map_importing_theme">Importazione tema…</string>
+    <string name="offline_map_clear_custom_theme">Rimuovi tema personalizzato</string>
+    <string name="offline_map_no_maps_prompt">Nessuna mappa offline installata. Scarica una regione per usare OSM offline.</string>
+    <string name="offline_map_no_maps_cta">Scarica mappe offline</string>
+    <string name="offline_map_feedback_theme_import_success">Tema importato: %1$s</string>
+    <string name="offline_map_feedback_theme_import_invalid">File non valido: non è un tema XML Mapsforge.</string>
+    <string name="offline_map_feedback_theme_import_large">Il file del tema è troppo grande (max 5 MB).</string>
+    <string name="offline_map_feedback_theme_import_failed">Impossibile leggere il file del tema selezionato.</string>
+    <string name="offline_map_feedback_theme_removed">Tema personalizzato rimosso</string>
 </resources>

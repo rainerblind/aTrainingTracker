@@ -116,6 +116,14 @@ fun OfflineMapsScreen(
         }
     }
 
+    val importThemeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importCustomThemeDocument(uri)
+        }
+    }
+
     LaunchedEffect(uiState.feedback) {
         val feedback = uiState.feedback ?: return@LaunchedEffect
         val message = when (feedback) {
@@ -135,6 +143,16 @@ fun OfflineMapsScreen(
                 context.getString(R.string.offline_maps_feedback_download_started, feedback.regionName)
             OfflineMapsFeedback.DownloadUnavailable ->
                 context.getString(R.string.offline_maps_feedback_download_unavailable)
+            is OfflineMapsFeedback.ThemeImportSucceeded ->
+                context.getString(R.string.offline_map_feedback_theme_import_success, feedback.themeName)
+            OfflineMapsFeedback.ThemeImportInvalid ->
+                context.getString(R.string.offline_map_feedback_theme_import_invalid)
+            OfflineMapsFeedback.ThemeImportTooLarge ->
+                context.getString(R.string.offline_map_feedback_theme_import_large)
+            OfflineMapsFeedback.ThemeImportFailed ->
+                context.getString(R.string.offline_map_feedback_theme_import_failed)
+            OfflineMapsFeedback.ThemeRemoved ->
+                context.getString(R.string.offline_map_feedback_theme_removed)
         }
         snackbarHostState.showSnackbar(message)
         viewModel.clearFeedback()
@@ -153,7 +171,10 @@ fun OfflineMapsScreen(
         onConfirmDelete = viewModel::confirmDelete,
         onDismissDelete = viewModel::dismissDeleteDialog,
         onSearchQueryChange = viewModel::updateSearchQuery,
-        onSelectContinent = viewModel::selectContinent
+        onSelectContinent = viewModel::selectContinent,
+        onSelectRenderTheme = viewModel::setRenderTheme,
+        onImportCustomThemeClick = { importThemeLauncher.launch(arrayOf("text/xml", "application/xml", "*/*")) },
+        onClearCustomThemeClick = viewModel::clearCustomTheme
     )
 }
 
@@ -172,7 +193,10 @@ internal fun OfflineMapsScreenContent(
     onConfirmDelete: () -> Unit,
     onDismissDelete: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
-    onSelectContinent: (OfflineMapContinent?) -> Unit
+    onSelectContinent: (OfflineMapContinent?) -> Unit,
+    onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit = {},
+    onImportCustomThemeClick: () -> Unit = {},
+    onClearCustomThemeClick: () -> Unit = {}
 ) {
     val installedByFileName = remember(uiState.installedMaps) {
         uiState.installedMaps.associateBy { it.fileName.lowercase(Locale.ROOT) }
@@ -217,13 +241,16 @@ internal fun OfflineMapsScreenContent(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Storage, Base-Map Source & SAF Import Card
+            // 1. Storage, Base-Map Source, Render Theme & SAF Import Card
             item(key = "storage_and_controls") {
                 StorageAndControlsCard(
                     uiState = uiState,
                     onSelectBaseSource = onSelectBaseSource,
                     onToggleWifiOnly = onToggleWifiOnly,
-                    onImportLocalClick = onImportLocalClick
+                    onImportLocalClick = onImportLocalClick,
+                    onSelectRenderTheme = onSelectRenderTheme,
+                    onImportCustomThemeClick = onImportCustomThemeClick,
+                    onClearCustomThemeClick = onClearCustomThemeClick
                 )
             }
 
@@ -456,7 +483,10 @@ private fun StorageAndControlsCard(
     uiState: OfflineMapsUiState,
     onSelectBaseSource: (MapBaseSource) -> Unit,
     onToggleWifiOnly: (Boolean) -> Unit,
-    onImportLocalClick: () -> Unit
+    onImportLocalClick: () -> Unit,
+    onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit,
+    onImportCustomThemeClick: () -> Unit,
+    onClearCustomThemeClick: () -> Unit
 ) {
     OutlinedCard(
         modifier = Modifier
@@ -595,6 +625,67 @@ private fun StorageAndControlsCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.offline_maps_import_local_button),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            // Offline Mapsforge XML Render Theme selector & SAF custom theme import (REQ-MAP-073)
+            OfflineMapThemeSelector(
+                selectedTheme = uiState.renderTheme,
+                customThemeFileName = uiState.customThemeFileName,
+                onSelectTheme = onSelectRenderTheme,
+                compact = false
+            )
+
+            OutlinedButton(
+                onClick = onImportCustomThemeClick,
+                enabled = !uiState.isImportingTheme,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("offline_maps_import_theme_button")
+            ) {
+                if (uiState.isImportingTheme) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.offline_map_importing_theme),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.FileOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.offline_map_import_theme_button),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (!uiState.customThemeFileName.isNullOrBlank()) {
+                TextButton(
+                    onClick = onClearCustomThemeClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("offline_maps_clear_theme_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.offline_map_clear_custom_theme),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis

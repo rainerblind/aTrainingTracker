@@ -60,4 +60,21 @@
     <string name="offline_maps_feedback_delete_failed">Nie udało się usunąć pliku mapy.</string>
     <string name="offline_maps_feedback_download_started">Dodano do kolejki: %1$s</string>
     <string name="offline_maps_feedback_download_unavailable">Usługa pobierania w tle jest niedostępna.</string>
+
+    <string name="offline_map_theme_header">Styl mapy offline</string>
+    <string name="offline_map_theme_auto">Auto</string>
+    <string name="offline_map_theme_cycling">Rower</string>
+    <string name="offline_map_theme_dark">AMOLED</string>
+    <string name="offline_map_theme_custom">Własny</string>
+    <string name="offline_map_theme_custom_active_format">Własny XML: %1$s</string>
+    <string name="offline_map_import_theme_button">Importuj własny styl XML</string>
+    <string name="offline_map_importing_theme">Importowanie stylu…</string>
+    <string name="offline_map_clear_custom_theme">Usuń własny styl</string>
+    <string name="offline_map_no_maps_prompt">Brak zainstalowanych map offline. Pobierz region, aby używać OSM offline.</string>
+    <string name="offline_map_no_maps_cta">Pobierz mapy offline</string>
+    <string name="offline_map_feedback_theme_import_success">Zaimportowano styl: %1$s</string>
+    <string name="offline_map_feedback_theme_import_invalid">Nieprawidłowy plik: to nie jest styl XML Mapsforge.</string>
+    <string name="offline_map_feedback_theme_import_large">Plik stylu jest zbyt duży (maks. 5 MB).</string>
+    <string name="offline_map_feedback_theme_import_failed">Nie udało się odczytać wybranego pliku stylu.</string>
+    <string name="offline_map_feedback_theme_removed">Usunięto własny styl</string>
 </resources>

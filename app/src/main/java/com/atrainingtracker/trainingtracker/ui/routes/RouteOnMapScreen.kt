@@ -68,6 +68,7 @@ import com.atrainingtracker.trainingtracker.ui.map.MapSegment
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.MappablePath
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDropdownSourceBlock
 import com.atrainingtracker.trainingtracker.ui.segments.SegmentDetailSheet
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -355,31 +356,36 @@ fun RouteOnMapScreen(
             val hasWaypoints = route?.waypoints?.isNotEmpty() == true
             val hasAnyOverlays = hasClimbs || hasSegments || hasWaypoints
 
-            if (hasAnyOverlays) {
-                Box {
-                    Surface(
-                        onClick = { showLayersMenu = true },
-                        modifier = Modifier.size(44.dp),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
-                        shadowElevation = 6.dp,
-                        tonalElevation = 2.dp
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            val anyLayerDisabled = enabledOverlayLayers.size < RouteOverlayLayer.values().size
-                            Icon(
-                                imageVector = Icons.Default.Layers,
-                                contentDescription = stringResource(R.string.route_layers),
-                                modifier = Modifier.size(22.dp),
-                                tint = if (anyLayerDisabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+            Box {
+                Surface(
+                    onClick = { showLayersMenu = true },
+                    modifier = Modifier.size(44.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
+                    shadowElevation = 6.dp,
+                    tonalElevation = 2.dp
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        val anyLayerDisabled = hasAnyOverlays && enabledOverlayLayers.size < RouteOverlayLayer.values().size
+                        Icon(
+                            imageVector = Icons.Default.Layers,
+                            contentDescription = stringResource(R.string.route_layers),
+                            modifier = Modifier.size(22.dp),
+                            tint = if (anyLayerDisabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
                     }
+                }
 
-                    DropdownMenu(
-                        expanded = showLayersMenu,
-                        onDismissRequest = { showLayersMenu = false }
-                    ) {
+                DropdownMenu(
+                    expanded = showLayersMenu,
+                    onDismissRequest = { showLayersMenu = false }
+                ) {
+                    OfflineMapDropdownSourceBlock(
+                        onDismissMenu = { showLayersMenu = false },
+                        showManageShortcut = true
+                    )
+                    if (hasAnyOverlays) {
+                        HorizontalDivider()
                         RouteOverlayLayer.entries.forEach { layer ->
                             val isAvailable = when (layer) {
                                 RouteOverlayLayer.CLIMBS -> hasClimbs

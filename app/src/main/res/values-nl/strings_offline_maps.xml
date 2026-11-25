@@ -60,4 +60,21 @@
     <string name="offline_maps_feedback_delete_failed">Kan kaartbestand niet verwijderen.</string>
     <string name="offline_maps_feedback_download_started">Download gestart: %1$s</string>
     <string name="offline_maps_feedback_download_unavailable">Achtergronddownload niet beschikbaar.</string>
+
+    <string name="offline_map_theme_header">Offline kaartthema</string>
+    <string name="offline_map_theme_auto">Auto</string>
+    <string name="offline_map_theme_cycling">Fiets</string>
+    <string name="offline_map_theme_dark">AMOLED</string>
+    <string name="offline_map_theme_custom">Eigen</string>
+    <string name="offline_map_theme_custom_active_format">Eigen XML: %1$s</string>
+    <string name="offline_map_import_theme_button">Eigen XML-thema importeren</string>
+    <string name="offline_map_importing_theme">Thema importeren…</string>
+    <string name="offline_map_clear_custom_theme">Eigen thema verwijderen</string>
+    <string name="offline_map_no_maps_prompt">Nog geen offline kaarten geïnstalleerd. Download een regio voor Offline OSM.</string>
+    <string name="offline_map_no_maps_cta">Offline kaarten downloaden</string>
+    <string name="offline_map_feedback_theme_import_success">Thema geïmporteerd: %1$s</string>
+    <string name="offline_map_feedback_theme_import_invalid">Ongeldig bestand: geen Mapsforge XML-kaartthema.</string>
+    <string name="offline_map_feedback_theme_import_large">Themabestand is te groot (max. 5 MB).</string>
+    <string name="offline_map_feedback_theme_import_failed">Kan geselecteerd themabestand niet lezen.</string>
+    <string name="offline_map_feedback_theme_removed">Eigen thema verwijderd</string>
 </resources>

@@ -116,6 +116,7 @@ import com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsView
 import com.atrainingtracker.trainingtracker.ui.map.MapFragmentWithTrackViewModel
 import com.atrainingtracker.trainingtracker.ui.map.MapScreenWithTrack
 import com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModel
+import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreen
 import com.atrainingtracker.trainingtracker.ui.routes.RoutesScreen
 import com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModel
@@ -339,6 +340,13 @@ fun ATrainingTrackerApp(
             Scaffold(
                 contentWindowInsets = WindowInsets(0.dp)
             ) { paddingValues ->
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalOpenOfflineMaps provides {
+                        navController.navigate(NavRoutes.OFFLINE_MAPS) {
+                            launchSingleTop = true
+                        }
+                    }
+                ) {
                 NavHost(
                 navController = navController,
                 startDestination = NavRoutes.START_TRACKING,
@@ -788,6 +796,7 @@ fun ATrainingTrackerApp(
                         onNavigateBack = { navController.popBackStack() }
                     )
                 }
+            }
             }
 
             // Attach NavController to Activity for direct intent / broadcast routing (ATT-7526)

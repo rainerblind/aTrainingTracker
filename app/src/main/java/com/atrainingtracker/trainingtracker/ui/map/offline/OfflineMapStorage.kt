@@ -34,10 +34,13 @@ import java.util.Locale
  */
 object OfflineMapStorage {
     const val MAPS_DIR_NAME = "maps"
+    const val THEMES_DIR_NAME = "themes"
     const val OFFLINE_MAPS_DIR_NAME = "offline_maps"
     const val MAP_FILE_EXTENSION = ".map"
+    const val THEME_FILE_EXTENSION = ".xml"
     const val PART_FILE_EXTENSION = ".part"
     private const val FALLBACK_IMPORT_NAME = "imported_map.map"
+    private const val FALLBACK_THEME_IMPORT_NAME = "custom_theme.xml"
     private val INVALID_FILENAME_CHARS = Regex("[^A-Za-z0-9._-]")
 
     /**
@@ -223,5 +226,63 @@ object OfflineMapStorage {
                 -1L
             }
         }
+    }
+
+    /**
+     * Resolves the scoped directory for SAF-imported custom Mapsforge XML render themes
+     * (`<maps>/themes/`, zero runtime storage permissions, `REQ-MAP-073.2`).
+     */
+    @JvmStatic
+    fun getThemesDirectory(context: Context?, createIfMissing: Boolean = false): File? {
+        val mapsDir = getMapsDirectory(context, createIfMissing = createIfMissing) ?: return null
+        val themesDir = File(mapsDir, THEMES_DIR_NAME)
+        if (createIfMissing && !themesDir.exists()) {
+            try {
+                themesDir.mkdirs()
+            } catch (_: Throwable) {
+                // Non-fatal; caller inspects existence/readability
+            }
+        }
+        return themesDir
+    }
+
+    /**
+     * Sanitizes an untrusted SAF XML theme filename against path traversal (`../`, `/`, `\`, NUL)
+     * and enforces a `.xml` extension (`REQ-MAP-073.2`).
+     */
+    @JvmStatic
+    fun sanitizeThemeFileName(rawName: String?): String {
+        if (rawName.isNullOrBlank()) return FALLBACK_THEME_IMPORT_NAME
+        val base = rawName
+            .replace('\\', '/')
+            .substringAfterLast('/')
+            .replace("\u0000", "")
+            .trim()
+            .trimStart('.')
+        val cleaned = INVALID_FILENAME_CHARS.replace(base, "_")
+            .replace(Regex("_+"), "_")
+            .trim('_')
+        if (cleaned.isBlank() || cleaned == THEME_FILE_EXTENSION) {
+            return FALLBACK_THEME_IMPORT_NAME
+        }
+        val withExt = if (cleaned.endsWith(THEME_FILE_EXTENSION, ignoreCase = true)) {
+            cleaned.substring(0, cleaned.length - THEME_FILE_EXTENSION.length) + THEME_FILE_EXTENSION
+        } else {
+            "$cleaned$THEME_FILE_EXTENSION"
+        }
+        return if (withExt.length > 128) {
+            withExt.take(124) + THEME_FILE_EXTENSION
+        } else {
+            withExt
+        }
+    }
+
+    /**
+     * Verifies [target] resolves canonically inside the app-owned offline map themes directory.
+     */
+    @JvmStatic
+    fun isInsideThemesDirectory(context: Context?, target: File): Boolean {
+        val themesDir = getThemesDirectory(context, createIfMissing = false) ?: return false
+        return isInsideAnyDirectory(target, listOf(themesDir))
     }
 }

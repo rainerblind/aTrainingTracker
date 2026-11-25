@@ -108,6 +108,7 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.ui.knownlocations.EditKnownLocationDialog
 import com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsUnitConversions
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDropdownSourceBlock
 import com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreen
 import com.atrainingtracker.trainingtracker.ui.segments.SegmentOnMapScreen
 import com.google.android.gms.maps.model.LatLng
@@ -536,6 +537,12 @@ internal fun MapScreenWithTrackContent(
                         expanded = showLayersMenu,
                         onDismissRequest = { showLayersMenu = false }
                     ) {
+                        OfflineMapDropdownSourceBlock(
+                            onDismissMenu = { showLayersMenu = false },
+                            onOpenOfflineMapsOverride = onOpenOfflineMaps,
+                            showManageShortcut = false
+                        )
+                        HorizontalDivider()
                         GeneralMapLayer.entries.forEach { layer ->
                             val (layerName, layerColor) = when (layer) {
                                 GeneralMapLayer.ROUTES -> Pair(

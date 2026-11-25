@@ -60,4 +60,21 @@
     <string name="offline_maps_feedback_delete_failed">地図ファイルを削除できませんでした。</string>
     <string name="offline_maps_feedback_download_started">ダウンロードを開始しました: %1$s</string>
     <string name="offline_maps_feedback_download_unavailable">バックグラウンドダウンロードを利用できません。</string>
+
+    <string name="offline_map_theme_header">オフライン地図テーマ</string>
+    <string name="offline_map_theme_auto">自動</string>
+    <string name="offline_map_theme_cycling">サイクル</string>
+    <string name="offline_map_theme_dark">AMOLED</string>
+    <string name="offline_map_theme_custom">カスタム</string>
+    <string name="offline_map_theme_custom_active_format">カスタムXML: %1$s</string>
+    <string name="offline_map_import_theme_button">カスタムXMLテーマをインポート</string>
+    <string name="offline_map_importing_theme">テーマをインポート中…</string>
+    <string name="offline_map_clear_custom_theme">カスタムテーマを削除</string>
+    <string name="offline_map_no_maps_prompt">オフライン地図が未インストールです。オフラインOSMを使うには地域をダウンロードしてください。</string>
+    <string name="offline_map_no_maps_cta">オフライン地図をダウンロード</string>
+    <string name="offline_map_feedback_theme_import_success">テーマをインポートしました: %1$s</string>
+    <string name="offline_map_feedback_theme_import_invalid">無効なファイルです: Mapsforge XMLテーマではありません。</string>
+    <string name="offline_map_feedback_theme_import_large">テーマファイルが大きすぎます（最大5 MB）。</string>
+    <string name="offline_map_feedback_theme_import_failed">選択したテーマファイルを読み込めませんでした。</string>
+    <string name="offline_map_feedback_theme_removed">カスタムテーマを削除しました</string>
 </resources>
