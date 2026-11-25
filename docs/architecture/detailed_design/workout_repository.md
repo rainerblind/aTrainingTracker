@@ -1,14 +1,14 @@
 # Detailed Design: WorkoutRepository (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-WKO`  
-**Version**: 1.0.5  
+**Version**: 1.0.7  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
-**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 4,971 LOC)  
-**Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `WorkoutPostProcessingCoordinator`  
+**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,060 LOC)  
+**Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `WorkoutPostProcessingCoordinator`  
 **SWE.2 Alignment**: `docs/architecture.md` §1, §3.3, §4.1, §5.1 (`IF-SWE-02`, `IF-SWE-05`, `IF-SWE-06`, `IF-SWE-07`)  
-**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-WKO-016`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-TRK-091`
+**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-WKO-016`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-TRK-091`
 
 ---
 
@@ -62,7 +62,7 @@ stateDiagram-v2
 ### 4.1 Interfaces (`IF-SWE-02`, `IF-SWE-05`, `IF-SWE-06`, `IF-SWE-07`)
 | Interface | Direction | Contract / Symbols |
 | :--- | :--- | :--- |
-| `IF-SWE-02` | ViewModels <-> `WorkoutRepository` | Exposes `allWorkouts`, `getWorkoutById`, `getWorkoutDataDirect`, `initialWorkoutLoaded`, `deletionProgress`, `saveFinishedEvent`, `loadAllWorkouts`, `refreshWorkout`, `cropWorkout`, `deleteWorkout` |
+| `IF-SWE-02` | ViewModels <-> `WorkoutRepository` | Exposes `allWorkouts`, `getWorkoutById`, `getWorkoutDataDirect`, `initialWorkoutLoaded`, `deletionProgress`, `saveFinishedEvent`, `loadAllWorkouts`, `refreshWorkout`, `cropWorkout`, `deleteWorkout`, `raceResultsVersion`, `saveWorkoutWithRaceResult`, `getRaceResultForWorkout`, `loadRaceResultForWorkout`, `upsertRaceResult`, `deleteRaceResultForWorkout`, `getAllRaceResults` |
 | `IF-SWE-05` | `WorkoutRepository` -> Domain | Invokes `ZoneDistributionCalculator`, `PowerHrDynamicsCalculator`, `ClimbDetector`, `WorkoutClimbIngestionCoordinator` (`extractAndPersistClimbsFromWorkout`, `extractAndPersistClimbsWithoutRefresh`, `backfillHistoricalClimbs`), `WorkoutClusterEngine`, `WorkoutMultiSourceSampleDiscovery` (`discoverNamedSourceColumns`, `discoverMultiSourceOverlayColumns`), `ActivityCarriageTimelineCalculator` (`WorkoutDetailTelemetry.activityCarriageTimeline` pre-decimation 1-Hz cursor coalescing) |
 | `IF-SWE-06` | `TrackerService` / Repo -> SQLite | Executes `recordLiveSample`, `handleMissingColumns`, `getResumedWorkoutState`, `markWorkoutFinishedBlocking`, `getLaps`, `deleteWorkoutCascade` against `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager` |
 | `IF-SWE-07` | `WorkoutRepository` -> Exporters | Coordinates `ExportManager` and `StravaUploadDbHelper` post-finalization |
@@ -87,7 +87,7 @@ stateDiagram-v2
 | `WorkoutRepositoryDeleteTest`, `WorkoutDeletionCascadeIntegrationTest`, `WorkoutRepositoryCropTest` | Cascade deletion (`deleteWorkoutCascade`, `deleteOldWorkoutsCascade`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`), `cropMutex` serialization, and extrema/lap consistency |
 | `WorkoutRepositoryBoundaryMoveTest`, `WorkoutRepositoryLapSplitTest`, `WorkoutRepositoryLapUpdateTest`, `WorkoutRepositoryLapDeleteTest` | Lap boundary mutations, splits, updates, and deletions |
 | `WorkoutRepositoryStreamTest`, `WorkoutRepositoryTelemetryTest`, `WorkoutRepositoryProjectionTest`, `WorkoutRepositoryTimestampFallbackTest`, `ActivityCarriageTimelineCalculatorTest` | Named source column discovery, overlay decimation (`MAX_OVERLAY_POINTS`), projection decoding, `parseTimestampOffset` fallback, and pre-decimation 1-Hz carriage-mode timeline coalescing |
-| `WorkoutRepositoryCardioPowerBackfillTest`, `WorkoutRepositoryExportStatusTest`, `WorkoutRepositoryHistoricalZoneTest`, `WorkoutRepositoryHrvConsensusTest`, `WorkoutRepositoryMapMarkerApexTest`, `WorkoutRepositoryMarkerTest`, `WorkoutRepositorySaveClusteringTest`, `WorkoutClimbIngestionTest`, `WorkoutHistoricalClimbBackfillTest` | Backfill, export status, zone/HRV consensus, map markers, cluster save integration, and batch-deferred historical climb extraction (`WorkoutClimbIngestionCoordinator`) |
+| `WorkoutRepositoryCardioPowerBackfillTest`, `WorkoutRepositoryExportStatusTest`, `WorkoutRepositoryHistoricalZoneTest`, `WorkoutRepositoryHrvConsensusTest`, `WorkoutRepositoryMapMarkerApexTest`, `WorkoutRepositoryMarkerTest`, `WorkoutRepositorySaveClusteringTest`, `WorkoutClimbIngestionTest`, `WorkoutHistoricalClimbBackfillTest`, `WorkoutSummariesRaceResultsMigrationTest` | Backfill, export status, zone/HRV consensus, map markers, cluster save integration, batch-deferred historical climb extraction (`WorkoutClimbIngestionCoordinator`), and `RaceResults` v33 migration / `RaceResultsStore` CRUD / cascade deletion (`REQ-DAT-051`) |
 
 ---
 
@@ -101,3 +101,5 @@ stateDiagram-v2
 | `1.0.3` | 2026-11-19 | AI Agent (`ATT-9018`, `--as agent1`) | `ATT-9018` | Delegated climb DEM validation and `Climbs.db` persistence to `WorkoutClimbIngestionCoordinator` (`climbs/`, keeping `WorkoutRepository` at `4,931` LOC), added `extractAndPersistClimbsWithoutRefresh` for `BulkImportBatchContext` & single-refresh `backfillHistoricalClimbs`, and linked `WorkoutClimbIngestionTest` / `WorkoutHistoricalClimbBackfillTest` (`REQ-STB-021.3`, `REQ-STB-021.5`). |
 | `1.0.4` | 2026-11-20 | Lane A Author (`ATT-9154`, `--as agent1`) | `ATT-9154` | Added direct SQLite cursor reader `loadFreshWorkoutForExport(workoutId)`, immediate `rpe`/`feel` in-memory parity in `saveWorkout()`, and atomic `WorkoutPostProcessingCoordinator.deferExportIfPostProcessing(workoutId)` gating (`4,953 / 5,117` LOC, `REQ-TRK-091.2`). |
 | `1.0.5` | 2026-11-23 | Lane 1 Author (`ATT-9607`, `--as agent1`) | `ATT-9607` | Extracted `WorkoutDeletionCoordinator` (`repositories/`), added bounded post-commit `workoutMutationEvents` (`SharedFlow<WorkoutMutationEvent>`, `extraBufferCapacity = 64`), synchronous awaited `deleteOldWorkoutsCascade`, `ActiveDevices.db` & `.tmp.salvage` sidecar purge, and `WorkoutDeletionCascadeIntegrationTest` (`4,971 / 5,117` LOC, `REQ-DAT-049`). |
+| `1.0.6` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Delegated `RaceResults` companion table CRUD (`getRaceResultForWorkout`, `upsertRaceResult`, `deleteRaceResultForWorkout`, `getAllRaceResults`) to `RaceResultsStore` (`repositories/`) and linked `WorkoutSummariesRaceResultsMigrationTest` (`5,031 / 5,117` LOC, `REQ-DAT-051`). |
+| `1.0.7` | 2026-11-25 | Lane 3 Author (`ATT-9026`, `--as agent1`) | `ATT-9026` | Added reactive `raceResultsVersion` (`StateFlow<Long>`), suspend `loadRaceResultForWorkout`, and atomic `saveWorkoutWithRaceResult` (persisting `RaceResults` strictly before FIT export) (`5,060 / 5,117` LOC, `REQ-WKO-040`). |

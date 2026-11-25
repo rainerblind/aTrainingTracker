@@ -526,6 +526,18 @@ object LegacyImportEngine {
                     )
                     require(workoutId > 0) { "Failed to insert summary row for $effectiveBaseFileName" }
 
+                    parsedWorkout.raceResult?.let { parsedRace ->
+                        workoutRepo.upsertRaceResult(
+                            parsedRace.copy(
+                                workoutId = workoutId,
+                                bSport = parsedRace.bSport ?: parsedWorkout.bSportType.name,
+                                sportId = parsedRace.sportId ?: parsedWorkout.resolvedSportId.takeIf { it > 0L },
+                                raceDate = parsedRace.raceDate ?: firstTime,
+                                eventName = parsedRace.eventName ?: wName
+                            )
+                        )
+                    }
+
                     if (!parsedWorkout.stravaActivityId.isNullOrBlank()) {
                         try {
                             exportStatusRepo.updateStravaAll(

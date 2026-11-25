@@ -35,4 +35,7 @@
     <string name="zone_calc_error_lt1_lt_lthr">LT1 must be less than LTHR</string>
     <string name="zone_calc_error_lthr_lt_hrmax">LTHR must be less than HRmax</string>
     <string name="athlete_profile_edit_in_zones">Edit in Zones</string>
+    <string name="zone_display_threshold_markers">Threshold markers on bar</string>
+    <string name="zone_threshold_overview_title">Zone &amp; Threshold Overview</string>
+    <string name="zone_threshold_markers_cd">Threshold markers: %1$s</string>
 </resources>

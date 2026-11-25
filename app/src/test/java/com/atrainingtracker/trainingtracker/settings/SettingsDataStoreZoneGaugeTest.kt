@@ -94,4 +94,49 @@ class SettingsDataStoreZoneGaugeTest {
         assertTrue("HR_RUN showGauge must now be true", updatedHrRun.showGauge)
         assertFalse("HR_BIKE showGauge must still remain false", dataStore.getZoneDisplayOptionsFlow(SettingsDataStore.ZoneType.HR_BIKE).first().showGauge)
     }
+
+    @Test
+    fun saveZoneDisplayOptions_andApplyToAll_persistShowThresholdMarkersIndependently_TST_SET_137_1() = runBlocking {
+        val (_, dataStore) = createTestDataStore()
+
+        // Default must be false across all profiles
+        val initialSnap = dataStore.snapshotFlow.first()
+        assertFalse(initialSnap.hrRunDisplayOptions.showThresholdMarkers)
+        assertFalse(initialSnap.hrBikeDisplayOptions.showThresholdMarkers)
+        assertFalse(initialSnap.pwrBikeDisplayOptions.showThresholdMarkers)
+
+        // Enable strictly on PWR_BIKE
+        dataStore.saveZoneDisplayOptions(
+            SettingsDataStore.ZoneType.PWR_BIKE,
+            ZoneDisplayOptions(showThresholdMarkers = true)
+        )
+        val afterPwr = dataStore.snapshotFlow.first()
+        assertTrue("PWR_BIKE showThresholdMarkers must persist true", afterPwr.pwrBikeDisplayOptions.showThresholdMarkers)
+        assertFalse("HR_RUN showThresholdMarkers must stay false", afterPwr.hrRunDisplayOptions.showThresholdMarkers)
+        assertFalse("HR_BIKE showThresholdMarkers must stay false", afterPwr.hrBikeDisplayOptions.showThresholdMarkers)
+
+        // Draft applyToAllFrom(PWR_BIKE) copies showThresholdMarkers to HR_RUN/HR_BIKE/PWR_BIKE while preserving HRV showGauge
+        val draft = com.atrainingtracker.trainingtracker.ui.settings.ZoneDisplayOptionsDraft(
+            hrRun = afterPwr.hrRunDisplayOptions,
+            hrBike = afterPwr.hrBikeDisplayOptions,
+            pwrBike = afterPwr.pwrBikeDisplayOptions,
+            hrv = ZoneDisplayOptions(showGauge = true)
+        ).applyToAllFrom(com.atrainingtracker.trainingtracker.ui.settings.ZoneProfileTarget.PWR_BIKE)
+        draft.persistTo(dataStore)
+
+        val afterApplyAll = dataStore.snapshotFlow.first()
+        assertTrue(afterApplyAll.hrRunDisplayOptions.showThresholdMarkers)
+        assertTrue(afterApplyAll.hrBikeDisplayOptions.showThresholdMarkers)
+        assertTrue(afterApplyAll.pwrBikeDisplayOptions.showThresholdMarkers)
+        assertTrue("HRV showGauge must be preserved", afterApplyAll.hrvDisplayOptions.showGauge)
+        assertFalse("HRV showThresholdMarkers must remain false", afterApplyAll.hrvDisplayOptions.showThresholdMarkers)
+
+        // applyToAllFrom(HRV_DFA_A1) preserves existing HR/Power showThresholdMarkers
+        val fromHrv = com.atrainingtracker.trainingtracker.ui.settings.ZoneDisplayOptionsDraft
+            .fromSnapshot(afterApplyAll)
+            .applyToAllFrom(com.atrainingtracker.trainingtracker.ui.settings.ZoneProfileTarget.HRV_DFA_A1)
+        assertTrue(fromHrv.hrRun.showThresholdMarkers)
+        assertTrue(fromHrv.hrBike.showThresholdMarkers)
+        assertTrue(fromHrv.pwrBike.showThresholdMarkers)
+    }
 }

@@ -35,4 +35,7 @@
     <string name="zone_calc_error_lt1_lt_lthr">LT1 muss kleiner als LTHR sein</string>
     <string name="zone_calc_error_lthr_lt_hrmax">LTHR muss kleiner als HFmax sein</string>
     <string name="athlete_profile_edit_in_zones">In Zonen bearbeiten</string>
+    <string name="zone_display_threshold_markers">Schwellenmarker im Balken</string>
+    <string name="zone_threshold_overview_title">Zonen- &amp; Schwellenübersicht</string>
+    <string name="zone_threshold_markers_cd">Schwellenmarker: %1$s</string>
 </resources>

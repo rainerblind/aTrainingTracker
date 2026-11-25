@@ -25,6 +25,7 @@ import com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceViewMod
 import com.atrainingtracker.banalservice.ui.sporttype.SportTypeViewModel
 import com.atrainingtracker.trainingtracker.ui.settings.zones.ZonesSettingsViewModel
 import com.atrainingtracker.trainingtracker.migration.BackupRestoreViewModel
+import com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsViewModel
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsViewModel
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesViewModel
 import com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModel
@@ -62,7 +63,8 @@ class AndroidViewModelReflectionContractTest {
         SportTypeViewModel::class.java,
         AthleteProfileViewModel::class.java,
         EditDeviceViewModel::class.java,
-        WorkoutSummariesViewModel::class.java
+        WorkoutSummariesViewModel::class.java,
+        RacesAndEpicsViewModel::class.java
     )
 
     /**

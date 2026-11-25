@@ -146,6 +146,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMap
 import com.atrainingtracker.trainingtracker.ui.map.MapContentScope
+import com.atrainingtracker.trainingtracker.ui.map.offline.CockpitMapLayersButton
 import com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository
 import com.atrainingtracker.trainingtracker.routes.ForkDecisionState
 import com.atrainingtracker.trainingtracker.routes.ForkNavigationRepository
@@ -1359,15 +1360,20 @@ fun TrackingMapContainer(
             }
         }
 
-        ATrainingTrackerMap(
-            zoomFocus = mapState.zoomFocus,
-            userBearing = mapState.userBearing,
-            userSpeed = mapState.userSpeed,
-            bSportType = mapState.bSportType,
-            currentLocationFlow = currentLocationFlow,
-            modifier = modifier,
-            content = mapContent
-        )
+        Box(modifier = modifier) {
+            ATrainingTrackerMap(
+                zoomFocus = mapState.zoomFocus,
+                userBearing = mapState.userBearing,
+                userSpeed = mapState.userSpeed,
+                bSportType = mapState.bSportType,
+                currentLocationFlow = currentLocationFlow,
+                modifier = Modifier.fillMaxSize(),
+                content = mapContent
+            )
+            CockpitMapLayersButton(
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+            )
+        }
     }
 }
 

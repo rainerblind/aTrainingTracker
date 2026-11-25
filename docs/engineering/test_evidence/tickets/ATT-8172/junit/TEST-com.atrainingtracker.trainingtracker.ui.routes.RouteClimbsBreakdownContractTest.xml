@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.routes.RouteClimbsBreakdownContractTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-25T18:04:50.120Z" hostname="rainer-HP-EliteBook-850-G5" time="0.077">
+  <properties/>
+  <testcase name="testRouteClimbsBreakdownSection_hasOnClimbClickParameter" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteClimbsBreakdownContractTest" time="0.059"/>
+  <testcase name="testRouteOnMapScreen_integratesClimbDetailSheetAndClickCallback" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteClimbsBreakdownContractTest" time="0.018"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

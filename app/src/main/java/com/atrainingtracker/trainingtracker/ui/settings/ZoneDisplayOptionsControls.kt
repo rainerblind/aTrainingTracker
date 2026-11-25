@@ -134,6 +134,9 @@ data class ZoneDisplayOptionsDraft(
     /**
      * Copies `showBackground`, `showLeftBar`, `showRightBar`, and `showTextColor` from
      * [sourceTarget] to all four zone profiles while preserving `hrv.showGauge` (`REQ-UI-2783`).
+     * When [sourceTarget] is an HR/Power profile, also copies `showThresholdMarkers` across all
+     * HR/Power profiles (`REQ-SET-137`); when [sourceTarget] is `HRV_DFA_A1`, preserves each
+     * HR/Power profile's existing `showThresholdMarkers`.
      */
     fun applyToAllFrom(sourceTarget: ZoneProfileTarget): ZoneDisplayOptionsDraft {
         val source = optionsFor(sourceTarget)
@@ -142,13 +145,15 @@ data class ZoneDisplayOptionsDraft(
             showLeftBar = source.showLeftBar,
             showRightBar = source.showRightBar,
             showTextColor = source.showTextColor,
-            showGauge = false
+            showGauge = false,
+            showThresholdMarkers = false
         )
+        val applyMarkers = (sourceTarget != ZoneProfileTarget.HRV_DFA_A1)
         return ZoneDisplayOptionsDraft(
-            hrRun = sharedFlags,
-            hrBike = sharedFlags,
-            pwrBike = sharedFlags,
-            hrv = sharedFlags.copy(showGauge = hrv.showGauge)
+            hrRun = sharedFlags.copy(showThresholdMarkers = if (applyMarkers) source.showThresholdMarkers else hrRun.showThresholdMarkers),
+            hrBike = sharedFlags.copy(showThresholdMarkers = if (applyMarkers) source.showThresholdMarkers else hrBike.showThresholdMarkers),
+            pwrBike = sharedFlags.copy(showThresholdMarkers = if (applyMarkers) source.showThresholdMarkers else pwrBike.showThresholdMarkers),
+            hrv = sharedFlags.copy(showGauge = hrv.showGauge, showThresholdMarkers = false)
         )
     }
 
@@ -198,6 +203,7 @@ fun ZoneDisplayOptionsToggleList(
     displayOptions: ZoneDisplayOptions,
     onUpdateDisplayOptions: (ZoneDisplayOptions) -> Unit,
     showGaugeToggle: Boolean = false,
+    showThresholdMarkersToggle: Boolean = false,
     dividerColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
     toggleRow: @Composable (label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) -> Unit
 ) {
@@ -223,6 +229,14 @@ fun ZoneDisplayOptionsToggleList(
         stringResource(R.string.zone_display_text_color),
         displayOptions.showTextColor
     ) { onUpdateDisplayOptions(displayOptions.copy(showTextColor = it)) }
+
+    if (showThresholdMarkersToggle) {
+        HorizontalDivider(color = dividerColor)
+        toggleRow(
+            stringResource(R.string.zone_display_threshold_markers),
+            displayOptions.showThresholdMarkers
+        ) { onUpdateDisplayOptions(displayOptions.copy(showThresholdMarkers = it)) }
+    }
 
     if (showGaugeToggle) {
         HorizontalDivider(color = dividerColor)
@@ -367,6 +381,7 @@ fun ZoneDisplayConfigSection(
                     displayOptions = displayOptions,
                     onUpdateDisplayOptions = onUpdateDisplayOptions,
                     showGaugeToggle = (selectedProfile == ZoneProfileTarget.HRV_DFA_A1),
+                    showThresholdMarkersToggle = (selectedProfile != ZoneProfileTarget.HRV_DFA_A1),
                     dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                 ) { label, checked, onCheckedChange ->
                     ZoneDisplaySwitchRow(

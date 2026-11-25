@@ -20,6 +20,8 @@ package com.atrainingtracker.trainingtracker.ui.tracking
 
 import androidx.compose.ui.graphics.Color
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.SettingsSnapshot
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 
 /**
@@ -60,6 +62,12 @@ object ZoneGaugeMath {
      * w_cap = (10.0 / 95.0) * 95% FTP = 10% FTP, yielding X_min = 45% FTP, X_max = 160% FTP, S_total = 115% FTP.
      */
     const val BOUNDARY_CAP_RATIO = 10.0 / 95.0
+
+    /** Consecutive threshold markers within 5% of total bar width combine their overview labels. */
+    const val MARKER_COMBINE_THRESHOLD_FRACTION = 0.05f
+
+    /** Minimum horizontal separation before overview labels stagger onto a secondary lane. */
+    const val MARKER_STAGGER_THRESHOLD_FRACTION = 0.18f
 
     /**
      * Computes the normalized visual width weights (summing to 1.0f) for all K zone segments.
@@ -165,6 +173,163 @@ object ZoneGaugeMath {
     }
 
     /**
+     * Computes Expert-Settings-gated physiological threshold markers projected linearly onto `[0.0f .. 1.0f]`
+     * using the exact `[X_min, X_max]` transform of [calculateNeedleFraction] (`REQ-SET-137.2`, `ATT-9626`).
+     *
+     * Out-of-range configured values (e.g., `HRmax > X_max`) are clamped cleanly to `[0.0f .. 1.0f]`
+     * without distorting zone segment weights; null or non-positive (`<= 0`) thresholds are omitted.
+     * Results are sorted monotonically by ascending `fraction`.
+     */
+    fun calculateThresholdMarkers(
+        zoneType: SettingsDataStore.ZoneType,
+        cutoffs: List<Int>,
+        tuningConfig: TuningConfig,
+        ftp: Int? = null,
+        cpWatts: Int? = null,
+        lt1PwrBike: Int? = null,
+        hrMax: Int? = null,
+        lthr: Int? = null,
+        lt1Hr: Int? = null
+    ): List<ZoneThresholdMarker> {
+        val isPower = (zoneType == SettingsDataStore.ZoneType.PWR_BIKE)
+        val requiredCutoffs = if (isPower) 6 else 4
+        if (cutoffs.size < requiredCutoffs) return emptyList()
+
+        val candidates = mutableListOf<Triple<String, Int, ThresholdMarkerStyle>>()
+        if (isPower) {
+            if (tuningConfig.enableAerobicEfficiencyModel && lt1PwrBike != null && lt1PwrBike > 0) {
+                candidates.add(Triple("LT1", lt1PwrBike, ThresholdMarkerStyle.AEROBIC_THRESHOLD))
+            }
+            if (tuningConfig.enableCogganPowerMetrics && ftp != null && ftp > 0) {
+                candidates.add(Triple("FTP", ftp, ThresholdMarkerStyle.PRIMARY_THRESHOLD))
+            }
+            if (tuningConfig.enableCriticalPowerModel && cpWatts != null && cpWatts > 0) {
+                candidates.add(Triple("CP", cpWatts, ThresholdMarkerStyle.CRITICAL_POWER))
+            }
+        } else {
+            if (tuningConfig.enableAerobicEfficiencyModel && lt1Hr != null && lt1Hr > 0) {
+                candidates.add(Triple("LT1", lt1Hr, ThresholdMarkerStyle.AEROBIC_THRESHOLD))
+            }
+            if ((tuningConfig.enablePmcModel || tuningConfig.enableAerobicEfficiencyModel) && lthr != null && lthr > 0) {
+                candidates.add(Triple("LTHR", lthr, ThresholdMarkerStyle.PRIMARY_THRESHOLD))
+            }
+            if (hrMax != null && hrMax > 0) {
+                candidates.add(Triple("HRmax", hrMax, ThresholdMarkerStyle.CEILING))
+            }
+        }
+
+        return candidates.mapNotNull { (label, rawValue, style) ->
+            val fraction = calculateNeedleFraction(
+                value = rawValue.toDouble(),
+                cutoffs = cutoffs,
+                isPower = isPower
+            ) ?: return@mapNotNull null
+            ZoneThresholdMarker(
+                label = label,
+                fraction = fraction.coerceIn(0.0f, 1.0f),
+                style = style,
+                rawValue = rawValue
+            )
+        }.sortedWith(compareBy<ZoneThresholdMarker> { it.fraction }.thenBy { it.style.ordinal })
+    }
+
+    /**
+     * Convenience overload resolving sport-specific thresholds directly from an immutable [SettingsSnapshot].
+     */
+    fun calculateThresholdMarkers(
+        zoneType: SettingsDataStore.ZoneType,
+        cutoffs: List<Int>,
+        tuningConfig: TuningConfig,
+        snapshot: SettingsSnapshot
+    ): List<ZoneThresholdMarker> = when (zoneType) {
+        SettingsDataStore.ZoneType.PWR_BIKE -> calculateThresholdMarkers(
+            zoneType = zoneType,
+            cutoffs = cutoffs,
+            tuningConfig = tuningConfig,
+            ftp = snapshot.ftp,
+            cpWatts = snapshot.cpWatts,
+            lt1PwrBike = snapshot.lt1PwrBike
+        )
+        SettingsDataStore.ZoneType.HR_RUN -> calculateThresholdMarkers(
+            zoneType = zoneType,
+            cutoffs = cutoffs,
+            tuningConfig = tuningConfig,
+            hrMax = snapshot.hrMaxRun ?: snapshot.hrMax,
+            lthr = snapshot.lthrRun,
+            lt1Hr = snapshot.lt1HrRun
+        )
+        SettingsDataStore.ZoneType.HR_BIKE -> calculateThresholdMarkers(
+            zoneType = zoneType,
+            cutoffs = cutoffs,
+            tuningConfig = tuningConfig,
+            hrMax = snapshot.hrMaxBike ?: snapshot.hrMax,
+            lthr = snapshot.lthrBike,
+            lt1Hr = snapshot.lt1HrBike
+        )
+    }
+
+    /**
+     * Resolves collision-free overview label placements for [markers] (`REQ-SET-137.2`, `ATT-9626`).
+     *
+     * 1. Sorts markers monotonically by `fraction`.
+     * 2. Clusters consecutive markers within [combineThreshold] (default `5%` of bar width) into
+     *    a single compact combined label (e.g. `"FTP / CP"`) anchored at the cluster midpoint.
+     * 3. Assigns vertical lanes (`0`, `1`, ...) so no two labels on the same lane sit closer than
+     *    [staggerThreshold], preventing horizontal overlap even on compact `360dp` screens.
+     */
+    fun resolveMarkerLabelPlacements(
+        markers: List<ZoneThresholdMarker>,
+        combineThreshold: Float = MARKER_COMBINE_THRESHOLD_FRACTION,
+        staggerThreshold: Float = MARKER_STAGGER_THRESHOLD_FRACTION
+    ): List<MarkerLabelPlacement> {
+        if (markers.isEmpty()) return emptyList()
+        val sorted = markers.sortedWith(compareBy<ZoneThresholdMarker> { it.fraction }.thenBy { it.style.ordinal })
+
+        val clusters = mutableListOf<MutableList<ZoneThresholdMarker>>()
+        for (marker in sorted) {
+            val currentCluster = clusters.lastOrNull()
+            if (currentCluster != null && (marker.fraction - currentCluster.first().fraction) <= combineThreshold) {
+                currentCluster.add(marker)
+            } else {
+                clusters.add(mutableListOf(marker))
+            }
+        }
+
+        val lastAnchorByLane = mutableListOf<Float>()
+        return clusters.map { cluster ->
+            val anchor = ((cluster.first().fraction + cluster.last().fraction) / 2f).coerceIn(0.0f, 1.0f)
+            val isCombined = cluster.size > 1
+            val displayLabel = if (isCombined) {
+                cluster.joinToString(" / ") { it.label }
+            } else {
+                val single = cluster.first()
+                if (single.rawValue != null) "${single.label} ${single.rawValue}" else single.label
+            }
+
+            var assignedLane = -1
+            for (laneIdx in lastAnchorByLane.indices) {
+                if ((anchor - lastAnchorByLane[laneIdx]) >= staggerThreshold) {
+                    assignedLane = laneIdx
+                    lastAnchorByLane[laneIdx] = anchor
+                    break
+                }
+            }
+            if (assignedLane < 0) {
+                assignedLane = lastAnchorByLane.size
+                lastAnchorByLane.add(anchor)
+            }
+
+            MarkerLabelPlacement(
+                label = displayLabel,
+                anchorFraction = anchor,
+                lane = assignedLane,
+                markers = cluster.toList(),
+                isCombined = isCombined
+            )
+        }
+    }
+
+    /**
      * Factory function creating the full ZoneGaugeState for the given zone profile and telemetry reading.
      */
     fun calculateZoneGaugeState(
@@ -172,7 +337,8 @@ object ZoneGaugeMath {
         zoneType: SettingsDataStore.ZoneType,
         cutoffs: List<Int>,
         hrMax: Int? = null,
-        ftp: Int? = null
+        ftp: Int? = null,
+        thresholdMarkers: List<ZoneThresholdMarker> = emptyList()
     ): ZoneGaugeState {
         val isPower = (zoneType == SettingsDataStore.ZoneType.PWR_BIKE)
         val segmentColors = if (isPower) POWER_SEGMENT_COLORS else HR_SEGMENT_COLORS
@@ -184,7 +350,8 @@ object ZoneGaugeMath {
             segmentColors = segmentColors,
             needleFraction = needleFraction,
             activeZoneIndex = activeZoneIndex,
-            segmentWeights = segmentWeights
+            segmentWeights = segmentWeights,
+            thresholdMarkers = thresholdMarkers
         )
     }
 }

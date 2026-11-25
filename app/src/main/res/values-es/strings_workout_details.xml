@@ -61,4 +61,14 @@
     <string name="filter_epic_only">Solo épicos</string>
     <string name="workout_classification_routine_header">Contexto habitual</string>
     <string name="workout_classification_special_header">Distinción especial</string>
+    <string name="drawer_races_epics">Carreras y épicos</string>
+    <string name="milestones_tab_races">Carreras</string>
+    <string name="milestones_tab_epics">Entrenamientos épicos</string>
+    <string name="milestones_races_hall_of_fame">Salón de carreras</string>
+    <string name="milestones_epics_hall_of_fame">Aventuras épicas</string>
+    <string name="milestones_empty_races_title">Aún no hay carreras</string>
+    <string name="milestones_empty_races_hint">Marca cualquier entrenamiento como Carrera en Editar entrenamiento para mostrarlo aquí.</string>
+    <string name="milestones_empty_epics_title">Aún no hay entrenamientos épicos</string>
+    <string name="milestones_empty_epics_hint">Marca entrenamientos inolvidables como Épico en Editar entrenamiento para mostrarlos aquí.</string>
+    <string name="milestones_notes_label">Notas</string>
 </resources>

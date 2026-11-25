@@ -3,4 +3,92 @@
     <string name="offline_map_osm_attribution">© OpenStreetMap contributors</string>
     <string name="offline_map_source_google">Google Maps</string>
     <string name="offline_map_source_osm">Offline OSM</string>
+
+    <string name="offline_maps_title">Offline Maps</string>
+    <string name="offline_maps_settings_title">Offline Maps</string>
+    <string name="offline_maps_settings_summary">Download regional OpenStreetMap packs or import local .map files</string>
+    <string name="offline_maps_menu_shortcut">Offline Maps…</string>
+
+    <string name="offline_maps_storage_section_title">Storage &amp; Base Map</string>
+    <string name="offline_maps_storage_summary_format">%1$s used · %2$s free</string>
+    <string name="offline_maps_storage_used_only_format">%1$s used</string>
+    <string name="offline_maps_base_source_label">Active Base Map</string>
+    <string name="offline_maps_wifi_only_title">Download on Wi-Fi only</string>
+    <string name="offline_maps_wifi_only_summary">Wait for an unmetered Wi-Fi connection before downloading</string>
+    <string name="offline_maps_import_local_button">Import local .map file</string>
+    <string name="offline_maps_importing">Importing map…</string>
+
+    <string name="offline_maps_installed_section_title">Installed Maps</string>
+    <string name="offline_maps_installed_empty">No offline maps installed yet. Download a region below or import a local Mapsforge .map file.</string>
+    <string name="offline_maps_installed_meta_format">%1$s · Updated %2$s</string>
+    <string name="offline_maps_installed_badge">Installed</string>
+    <string name="offline_maps_action_download">Download</string>
+    <string name="offline_maps_action_update">Update</string>
+    <string name="offline_maps_action_cancel">Cancel</string>
+    <string name="offline_maps_action_retry">Retry</string>
+    <string name="offline_maps_action_delete">Delete</string>
+
+    <string name="offline_maps_recommended_section_title">Recommended for Your Area</string>
+    <string name="offline_maps_catalog_section_title">Regional Catalog (Mapsforge v5)</string>
+    <string name="offline_maps_search_placeholder">Search country or region</string>
+    <string name="offline_maps_search_clear">Clear search</string>
+    <string name="offline_maps_catalog_empty">No regions match your filter.</string>
+    <string name="offline_maps_region_size_approx">~%1$d MB</string>
+
+    <string name="offline_maps_continent_all">All</string>
+    <string name="offline_maps_continent_europe">Europe</string>
+    <string name="offline_maps_continent_north_america">North America</string>
+    <string name="offline_maps_continent_south_america">South America</string>
+    <string name="offline_maps_continent_asia">Asia</string>
+    <string name="offline_maps_continent_africa">Africa</string>
+    <string name="offline_maps_continent_oceania">Oceania</string>
+
+    <string name="offline_maps_status_queued">Waiting for network…</string>
+    <string name="offline_maps_status_downloading_format">Downloading… %1$d%%</string>
+    <string name="offline_maps_status_downloading_indeterminate">Downloading…</string>
+    <string name="offline_maps_status_failed">Download failed</string>
+    <string name="offline_maps_status_failed_space">Not enough free storage</string>
+
+    <string name="offline_maps_delete_dialog_title">Delete offline map?</string>
+    <string name="offline_maps_delete_dialog_message">Remove %1$s (%2$s) from device storage?</string>
+
+    <string name="offline_maps_feedback_import_success">Imported %1$s</string>
+    <string name="offline_maps_feedback_import_invalid">Invalid file: not a Mapsforge .map file.</string>
+    <string name="offline_maps_feedback_import_space">Not enough free storage to import this map.</string>
+    <string name="offline_maps_feedback_import_failed">Could not read selected map file.</string>
+    <string name="offline_maps_feedback_delete_success">Deleted %1$s</string>
+    <string name="offline_maps_feedback_delete_failed">Could not delete map file.</string>
+    <string name="offline_maps_feedback_download_started">Queued download: %1$s</string>
+    <string name="offline_maps_feedback_download_unavailable">Background download service unavailable.</string>
+
+    <string name="offline_map_theme_header">Offline Map Theme</string>
+    <string name="offline_map_theme_auto">Auto</string>
+    <string name="offline_map_theme_cycling">Cycling</string>
+    <string name="offline_map_theme_dark">AMOLED</string>
+    <string name="offline_map_theme_custom">Custom</string>
+    <string name="offline_map_theme_custom_active_format">Custom XML: %1$s</string>
+    <string name="offline_map_import_theme_button">Import custom XML theme</string>
+    <string name="offline_map_importing_theme">Importing theme…</string>
+    <string name="offline_map_clear_custom_theme">Remove custom theme</string>
+    <string name="offline_map_no_maps_prompt">No offline maps installed yet. Download a region to use Offline OSM.</string>
+    <string name="offline_map_no_maps_cta">Download Offline Maps</string>
+    <string name="offline_map_feedback_theme_import_success">Theme imported: %1$s</string>
+    <string name="offline_map_feedback_theme_import_invalid">Invalid file: not a Mapsforge XML render theme.</string>
+    <string name="offline_map_feedback_theme_import_large">Theme file is too large (max 5 MB).</string>
+    <string name="offline_map_feedback_theme_import_failed">Could not read selected theme file.</string>
+    <string name="offline_map_feedback_theme_removed">Custom theme removed</string>
+
+    <string name="offline_route_coverage_partial_title">Offline map incomplete (%1$d%%)</string>
+    <string name="offline_route_coverage_missing_title">Offline map missing for route</string>
+    <string name="offline_route_coverage_missing_regions_format">Missing: %1$s (~%2$d MB)</string>
+    <string name="offline_route_coverage_uncatalogued_hint">Download or import a regional .map file before riding offline.</string>
+    <string name="offline_route_coverage_download_region_cta">Download %1$s</string>
+    <string name="offline_route_coverage_download_regions_cta">Download %1$d regions</string>
+    <string name="offline_route_coverage_download_queued">Download queued</string>
+    <string name="offline_route_coverage_manage_cta">Manage</string>
+    <string name="offline_route_coverage_dismiss">Dismiss coverage notice</string>
+    <string name="offline_route_coverage_ready_badge">Offline ready</string>
+    <string name="offline_route_coverage_chip_missing_region">Missing: %1$s</string>
+    <string name="offline_route_coverage_chip_missing_count">%1$d regions missing</string>
+    <string name="offline_route_coverage_chip_incomplete">Offline map incomplete</string>
 </resources>

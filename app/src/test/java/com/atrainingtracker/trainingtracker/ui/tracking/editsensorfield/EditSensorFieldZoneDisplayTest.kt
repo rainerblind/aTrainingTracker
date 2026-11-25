@@ -153,11 +153,12 @@ class EditSensorFieldZoneDisplayTest {
         }
         composeTestRule.waitForIdle()
 
-        // 1. HR + RUN -> shows HR_RUN Zone Display without HRV gauge toggle
+        // 1. HR + RUN -> shows HR_RUN Zone Display with Threshold Markers toggle (and without HRV gauge toggle)
         composeTestRule.onNodeWithText(context.getString(R.string.zone_display_title)).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText(context.getString(R.string.tab_hr_run)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_display_threshold_markers)).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText(context.getString(R.string.zone_display_gauge)).assertDoesNotExist()
-        assertEquals(4, composeTestRule.onAllNodes(isToggleable()).fetchSemanticsNodes().size)
+        assertEquals(5, composeTestRule.onAllNodes(isToggleable()).fetchSemanticsNodes().size)
 
         // Toggle text color -> calls ViewModel callback
         composeTestRule.onAllNodes(isToggleable())[3].performScrollTo().performClick()
@@ -172,11 +173,12 @@ class EditSensorFieldZoneDisplayTest {
         composeTestRule.onNodeWithText(context.getString(R.string.zone_display_apply_all)).performScrollTo().performClick()
         verify(exactly = 1) { viewModel.onApplyZoneDisplayToAll(ZoneProfileTarget.HR_RUN) }
 
-        // 2. HRV_DFA_A1 -> shows 5th gauge toggle
+        // 2. HRV_DFA_A1 -> shows 5th gauge toggle and hides HR/Power threshold markers toggle
         stateFlow.value = stateFlow.value.copy(selectedSensorType = SensorType.HRV_DFA_A1)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText(context.getString(R.string.tab_hrv_dfa_a1)).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText(context.getString(R.string.zone_display_gauge)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_display_threshold_markers)).assertDoesNotExist()
         assertEquals(5, composeTestRule.onAllNodes(isToggleable()).fetchSemanticsNodes().size)
 
         // 3. SPEED_mps -> hides Zone Display section completely

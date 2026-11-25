@@ -89,7 +89,8 @@ import kotlinx.coroutines.launch
 fun AdvancedTuningScreen(
     onNavigateBack: () -> Unit,
     onOpenDrawer: (() -> Unit)? = null,
-    onSettingsChanged: (() -> Unit)? = null
+    onSettingsChanged: (() -> Unit)? = null,
+    onNavigateToOfflineMaps: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -333,7 +334,8 @@ fun AdvancedTuningScreen(
                     navigationCueDismissDurationSec = navigationCueDismissDurationSec, onDismissDurationChange = { navigationCueDismissDurationSec = it },
                     autoFollowUniqueRouteEnabled = autoFollowUniqueRouteEnabled, onAutoFollowUniqueRouteEnabledChange = { autoFollowUniqueRouteEnabled = it },
                     turnCueCountdownDistanceMeters = turnCueCountdownDistanceMeters, onTurnCueCountdownDistanceChange = { turnCueCountdownDistanceMeters = it },
-                    climbScoringFormula = climbScoringFormula, onClimbScoringFormulaChange = { climbScoringFormula = it }
+                    climbScoringFormula = climbScoringFormula, onClimbScoringFormulaChange = { climbScoringFormula = it },
+                    onNavigateToOfflineMaps = onNavigateToOfflineMaps
                 )
             }
 

@@ -99,17 +99,21 @@ class NavigationDrawerStateTest {
         org.junit.Assert.assertTrue(settingsGroup.collapsible)
         org.junit.Assert.assertTrue(infoSupportGroup.collapsible)
 
-        // Verify Training ordering: Start Tracking, Workouts, Stats & Periods, Fitness & Physiology (REQ-UI-513.1)
+        // Verify Training ordering: Start Tracking, Workouts, Races & Epics, Stats & Periods, Fitness & Physiology (REQ-UI-513.1, REQ-REV-019.1)
         val trainingIds = trainingGroup.items.map { it.id }
         assertEquals(
             listOf(
                 R.id.drawer_start_tracking,
                 R.id.drawer_workouts,
+                R.id.drawer_races_epics,
                 R.id.drawer_periods,
                 R.id.drawer_athlete_profile
             ),
             trainingIds
         )
+        val racesEpicsItem = trainingGroup.items.first { it.id == R.id.drawer_races_epics }
+        assertEquals(R.drawable.ic_races_epics, racesEpicsItem.iconRes)
+        assertEquals(R.string.drawer_races_epics, racesEpicsItem.titleRes)
         val profileItem = trainingGroup.items.first { it.id == R.id.drawer_athlete_profile }
         assertEquals(R.drawable.ic_athlete_profile, profileItem.iconRes)
         assertEquals(R.string.drawer_athlete_profile, profileItem.titleRes)
@@ -194,13 +198,13 @@ class NavigationDrawerStateTest {
         assertEquals(R.drawable.ic_crown, supporterItem.iconRes)
         assertEquals(R.string.drawer_supporter, supporterItem.titleRes)
 
-        // Verify default visible destination items across non-collapsible groups = 9 (4 + 5) (REQ-UI-513.1)
+        // Verify default visible destination items across non-collapsible groups = 10 (5 + 5) (REQ-UI-513.1, REQ-REV-019.1)
         val defaultVisibleCount = groups.filter { !it.collapsible }.sumOf { it.items.size }
-        assertEquals("Default visible destination items when secondary groups are collapsed must be 9", 9, defaultVisibleCount)
+        assertEquals("Default visible destination items when secondary groups are collapsed must be 10", 10, defaultVisibleCount)
 
         val allItems = groups.flatMap { it.items.map { item -> item.id } }
-        val expectedTotalItems = if (BuildConfig.DEBUG) 27 else 26
-        assertEquals("Navigation drawer item count check (ATT-8103 / REQ-MIG-059)", expectedTotalItems, allItems.size)
+        val expectedTotalItems = if (BuildConfig.DEBUG) 28 else 27
+        assertEquals("Navigation drawer item count check (ATT-8103 / REQ-MIG-059 / ATT-9023)", expectedTotalItems, allItems.size)
         assertEquals("All navigation items must have distinct IDs", expectedTotalItems, allItems.toSet().size)
         org.junit.Assert.assertFalse(
             "drawer_export must be removed as separate drawer destination (moved to Tab 0 of ImportBackupTabsScreen)",

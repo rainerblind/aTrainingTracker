@@ -35,4 +35,7 @@
     <string name="zone_calc_error_lt1_lt_lthr">LT1 moet lager zijn dan LTHR</string>
     <string name="zone_calc_error_lthr_lt_hrmax">LTHR moet lager zijn dan HFmax</string>
     <string name="athlete_profile_edit_in_zones">Bewerken in Zones</string>
+    <string name="zone_display_threshold_markers">Drempelmarkeringen op balk</string>
+    <string name="zone_threshold_overview_title">Zone- en drempeloverzicht</string>
+    <string name="zone_threshold_markers_cd">Drempelmarkeringen: %1$s</string>
 </resources>

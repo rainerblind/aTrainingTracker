@@ -21,6 +21,7 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
@@ -83,6 +84,26 @@ object ImportEngine {
         LapsDatabaseManager.Laps.SPEED_AVERAGE_mps,
         LapsDatabaseManager.Laps.NAME,
         LapsDatabaseManager.Laps.DESCRIPTION
+    )
+
+    internal val ALLOWED_RACE_RESULTS_COLUMNS = setOf(
+        RaceResultsSchema.WORKOUT_ID,
+        RaceResultsSchema.B_SPORT,
+        RaceResultsSchema.SPORT_ID,
+        RaceResultsSchema.RACE_DATE,
+        RaceResultsSchema.EVENT_NAME,
+        RaceResultsSchema.DISTANCE_CATEGORY,
+        RaceResultsSchema.OFFICIAL_DISTANCE_M,
+        RaceResultsSchema.OFFICIAL_TIME_MS,
+        RaceResultsSchema.PLACE_OVERALL,
+        RaceResultsSchema.TOTAL_FINISHERS,
+        RaceResultsSchema.AGE_GROUP,
+        RaceResultsSchema.PLACE_AGE_GROUP,
+        RaceResultsSchema.TOTAL_AGE_GROUP_FINISHERS,
+        RaceResultsSchema.PLACE_GENDER,
+        RaceResultsSchema.TOTAL_GENDER_FINISHERS,
+        RaceResultsSchema.BIB_NUMBER,
+        RaceResultsSchema.RESULTS_URL
     )
 
     /**
@@ -366,6 +387,9 @@ object ImportEngine {
                                 // c. Copy Accumulated Sensors with static schema mapping (REQ-MIG-043.5)
                                 copyRelatedRows(srcSummariesDb, dedicatedDb, WorkoutSummaries.TABLE_ACCUMULATED_SENSORS, oldId, newId)
 
+                                // c2. Copy linked RaceResults row if table exists in backup (REQ-DAT-051.3 / ATT-9025)
+                                copyRaceResultRow(srcSummariesDb, dedicatedDb, oldId, newId, sportTypeMapping)
+
                                 // d. Copy Laps into attached lapsDb (REQ-MIG-043.1)
                                 copyLapsAttached(srcLapsDb, dedicatedDb, oldId, newId)
 
@@ -607,6 +631,61 @@ object ImportEngine {
                     }
                 }
                 targetDb.insertOrThrow(table, null, values)
+            }
+        }
+    }
+
+    internal fun copyRaceResultRow(
+        srcDb: SQLiteDatabase,
+        targetDb: SQLiteDatabase,
+        oldId: Long,
+        newId: Long,
+        sportTypeMapping: Map<Long, Long>
+    ) {
+        require(newId > 0) { "Valid newWorkoutId (> 0) required: $newId" }
+        val hasTable = srcDb.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            arrayOf(RaceResultsSchema.TABLE)
+        ).use { it.moveToFirst() }
+        if (!hasTable) return
+
+        srcDb.query(
+            RaceResultsSchema.TABLE,
+            null,
+            "${RaceResultsSchema.WORKOUT_ID} = ?",
+            arrayOf(oldId.toString()),
+            null,
+            null,
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val values = ContentValues()
+                values.put(RaceResultsSchema.WORKOUT_ID, newId)
+                for (i in 0 until cursor.columnCount) {
+                    val name = cursor.getColumnName(i)
+                    if (name == RaceResultsSchema.C_ID || name == RaceResultsSchema.WORKOUT_ID) continue
+                    if (!ALLOWED_RACE_RESULTS_COLUMNS.contains(name)) {
+                        Log.w(TAG, "Schema evolution notice: Discarding unrecognized source column '$name' in table '${RaceResultsSchema.TABLE}' to preserve forward integrity.")
+                        continue
+                    }
+                    if (name == RaceResultsSchema.SPORT_ID) {
+                        if (cursor.getType(i) == Cursor.FIELD_TYPE_NULL) {
+                            values.putNull(name)
+                        } else {
+                            val srcSportId = cursor.getLong(i)
+                            values.put(name, sportTypeMapping[srcSportId] ?: srcSportId)
+                        }
+                        continue
+                    }
+                    when (cursor.getType(i)) {
+                        Cursor.FIELD_TYPE_INTEGER -> values.put(name, cursor.getLong(i))
+                        Cursor.FIELD_TYPE_FLOAT -> values.put(name, cursor.getDouble(i))
+                        Cursor.FIELD_TYPE_STRING -> values.put(name, cursor.getString(i))
+                        Cursor.FIELD_TYPE_BLOB -> values.put(name, cursor.getBlob(i))
+                        Cursor.FIELD_TYPE_NULL -> values.putNull(name)
+                    }
+                }
+                targetDb.insertOrThrow(RaceResultsSchema.TABLE, null, values)
             }
         }
     }

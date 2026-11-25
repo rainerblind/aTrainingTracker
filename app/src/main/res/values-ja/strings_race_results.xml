@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+
+<resources>
+    <string name="race_result_section_title">公式レース結果</string>
+    <string name="race_result_summary_title">公式結果</string>
+    <string name="race_result_distance_category_label">距離カテゴリ</string>
+    <string name="race_result_preset_5k">5K</string>
+    <string name="race_result_preset_10k">10K</string>
+    <string name="race_result_preset_half_marathon">ハーフマラソン</string>
+    <string name="race_result_preset_marathon">マラソン</string>
+    <string name="race_result_preset_custom">カスタム</string>
+    <string name="race_result_official_distance_label">距離 (%1$s)</string>
+    <string name="race_result_official_time_label">公式タイム</string>
+    <string name="race_result_official_time_placeholder">HH:MM:SS</string>
+    <string name="race_result_use_tracked_action">記録済みの時間と距離を使用</string>
+    <string name="race_result_clear_action">結果をクリア</string>
+    <string name="race_result_placements_header">順位</string>
+    <string name="race_result_overall_place_label">総合順位</string>
+    <string name="race_result_overall_total_label">完走者総数</string>
+    <string name="race_result_age_group_label">年代別区分</string>
+    <string name="race_result_age_group_placeholder">例: M40-44</string>
+    <string name="race_result_ag_place_label">年代別順位</string>
+    <string name="race_result_ag_total_label">年代別人数</string>
+    <string name="race_result_gender_place_label">性別順位</string>
+    <string name="race_result_gender_total_label">性別人数</string>
+    <string name="race_result_bib_label">ゼッケン番号</string>
+    <string name="race_result_url_label">公式結果URL</string>
+    <string name="race_result_url_placeholder">https://...</string>
+    <string name="race_result_open_link">公式結果を見る</string>
+    <string name="race_result_bib_badge">ゼッケン #%1$s</string>
+    <string name="race_result_overall_category">総合</string>
+    <string name="race_result_age_group_fallback">年代別</string>
+    <string name="race_result_gender_category">性別</string>
+    <string name="race_result_placement_with_total_and_pct">%3$s %1$d位 / %2$d人 (上位 %4$s%%)</string>
+    <string name="race_result_placement_only">%2$s %1$d位</string>
+    <string name="race_result_error_invalid_distance">正の距離を入力してください</string>
+    <string name="race_result_error_invalid_time">MM:SS または HH:MM:SS で入力</string>
+    <string name="race_result_error_invalid_number">1以上の整数を入力してください</string>
+    <string name="race_result_error_place_exceeds_total">順位が総数を超えています</string>
+    <string name="race_result_error_invalid_url">http:// または https:// で始めてください</string>
+</resources>

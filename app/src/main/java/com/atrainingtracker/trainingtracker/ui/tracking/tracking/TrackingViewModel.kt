@@ -41,6 +41,7 @@ import com.atrainingtracker.trainingtracker.segments.LiveSegment
 import com.atrainingtracker.trainingtracker.segments.LiveSegmentStatus
 import com.atrainingtracker.trainingtracker.segments.LiveSegmentsRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.SettingsSnapshot
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
@@ -62,6 +63,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.PedalBalanceState
 import com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
 import com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeMath
 import com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeState
+import com.atrainingtracker.trainingtracker.ui.tracking.ZoneThresholdMarker
 import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryMath
 import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryState
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
@@ -242,6 +244,9 @@ class TrackingViewModel @JvmOverloads constructor(
     val tuningConfig: StateFlow<TuningConfig> = _tuningConfig.asStateFlow()
     private val zoneDisplayOptionsMap = mutableMapOf<SettingsDataStore.ZoneType, ZoneDisplayOptions>()
     private var hrvDisplayOptions: ZoneDisplayOptions = ZoneDisplayOptions()
+    private var latestSettingsSnapshot: SettingsSnapshot = SettingsSnapshot.DEFAULT
+    private val cachedThresholdMarkersMap = mutableMapOf<SettingsDataStore.ZoneType, List<ZoneThresholdMarker>>()
+    @Volatile private var zoneVisualsVersion: Int = 0
     private val zoneCutoffsMap = mutableMapOf<SettingsDataStore.ZoneType, List<Int>>(
         SettingsDataStore.ZoneType.HR_RUN to listOf(132, 145, 158, 171),
         SettingsDataStore.ZoneType.HR_BIKE to listOf(127, 140, 153, 166),
@@ -360,6 +365,7 @@ class TrackingViewModel @JvmOverloads constructor(
                     _uiState.update { current ->
                         current.copy(tuningConfig = config)
                     }
+                    refreshActiveZoneGaugeVisuals()
                 }
         }
     }
@@ -376,6 +382,7 @@ class TrackingViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 settingsDataStore.snapshotFlow.collect { snapshot ->
+                    latestSettingsSnapshot = snapshot
                     zoneDisplayOptionsMap[SettingsDataStore.ZoneType.HR_RUN] = snapshot.hrRunDisplayOptions
                     zoneDisplayOptionsMap[SettingsDataStore.ZoneType.HR_BIKE] = snapshot.hrBikeDisplayOptions
                     zoneDisplayOptionsMap[SettingsDataStore.ZoneType.PWR_BIKE] = snapshot.pwrBikeDisplayOptions
@@ -383,6 +390,7 @@ class TrackingViewModel @JvmOverloads constructor(
                     zoneCutoffsMap[SettingsDataStore.ZoneType.HR_RUN] = snapshot.hrRunZoneMax
                     zoneCutoffsMap[SettingsDataStore.ZoneType.HR_BIKE] = snapshot.hrBikeZoneMax
                     zoneCutoffsMap[SettingsDataStore.ZoneType.PWR_BIKE] = snapshot.pwrBikeZoneMax
+                    refreshActiveZoneGaugeVisuals()
                 }
             } catch (_: Throwable) {
                 // Graceful fallback in test environments without DataStore file storage
@@ -578,6 +586,7 @@ class TrackingViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             var cachedConfigs: List<SensorFieldConfig>? = null
             var cachedActivityType: ActivityType? = null
+            var cachedZoneVisualsVersion: Int = -1
             var cachedBaseFields: List<SensorFieldState> = emptyList()
 
             combine(
@@ -588,7 +597,8 @@ class TrackingViewModel @JvmOverloads constructor(
             ) { configs, allSensorData, viewInfo, sectionDividers ->
                 // --- Step 1: Create or reuse the base state from the latest configurations ---
                 val currentActivity = banalServiceRepository.activityType.value
-                val baseFields = if (configs == cachedConfigs && currentActivity == cachedActivityType && cachedBaseFields.isNotEmpty()) {
+                val currentZoneVisualsVersion = zoneVisualsVersion
+                val baseFields = if (configs == cachedConfigs && currentActivity == cachedActivityType && currentZoneVisualsVersion == cachedZoneVisualsVersion && cachedBaseFields.isNotEmpty()) {
                     cachedBaseFields
                 } else {
                     val newBaseFields = configs.map { config ->
@@ -714,6 +724,7 @@ class TrackingViewModel @JvmOverloads constructor(
                     }
                     cachedConfigs = configs
                     cachedActivityType = currentActivity
+                    cachedZoneVisualsVersion = currentZoneVisualsVersion
                     cachedBaseFields = newBaseFields
                     newBaseFields
                 }
@@ -1232,18 +1243,37 @@ class TrackingViewModel @JvmOverloads constructor(
         }
     }
 
-    private fun calculateZoneGaugeState(
-        zoneType: SettingsDataStore.ZoneType?,
-        numericValue: Double?
-    ): ZoneGaugeState? {
+    private fun refreshActiveZoneGaugeVisuals() {
+        val tuning = _tuningConfig.value
+        val snapshot = latestSettingsSnapshot
+        for (zType in SettingsDataStore.ZoneType.entries) {
+            cachedThresholdMarkersMap[zType] = if ((zoneDisplayOptionsMap[zType] ?: ZoneDisplayOptions()).showThresholdMarkers) {
+                ZoneGaugeMath.calculateThresholdMarkers(zType, resolveZoneCutoffs(zType), tuning, snapshot)
+            } else emptyList()
+        }
+        zoneVisualsVersion++
+        val sportType = banalServiceRepository.activityType.value.sportType
+        _uiState.update { cur ->
+            if (cur.fields.isEmpty()) return@update cur
+            val updated = cur.fields.map { f ->
+                val zType = f.sensorType?.let { getZoneType(it, sportType) } ?: return@map f
+                val opts = resolveDisplayOptions(f.sensorType, sportType)
+                val gauge = if (f.showBar && f.zoneGaugeState != null) {
+                    f.zoneGaugeState.copy(thresholdMarkers = cachedThresholdMarkersMap[zType].orEmpty())
+                } else f.zoneGaugeState
+                if (opts != f.zoneDisplayOptions || gauge != f.zoneGaugeState) f.copy(zoneDisplayOptions = opts, zoneGaugeState = gauge) else f
+            }
+            if (updated != cur.fields) cur.copy(fields = updated) else cur
+        }
+    }
+
+    private fun calculateZoneGaugeState(zoneType: SettingsDataStore.ZoneType?, numericValue: Double?): ZoneGaugeState? {
         if (zoneType == null) return null
-
-        val cutoffs = resolveZoneCutoffs(zoneType)
-
         return ZoneGaugeMath.calculateZoneGaugeState(
             value = numericValue,
             zoneType = zoneType,
-            cutoffs = cutoffs
+            cutoffs = resolveZoneCutoffs(zoneType),
+            thresholdMarkers = cachedThresholdMarkersMap[zoneType].orEmpty()
         )
     }
 

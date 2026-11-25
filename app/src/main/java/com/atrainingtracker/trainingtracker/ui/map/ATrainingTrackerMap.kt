@@ -65,8 +65,10 @@ import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.TileOverlay
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberTileOverlayState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 
 /**
  * The primary Map Singleton for the application, providing a high-level DSL for rendering athletic data.
@@ -275,13 +277,27 @@ fun ATrainingTrackerMap(
     val persistedBaseSource by baseSourceFlow.collectAsStateWithLifecycle()
     val effectiveBaseSource = baseSourceOverride ?: persistedBaseSource
 
+    val renderThemeFlow = remember(context) { OfflineMapPreferences.observeRenderTheme(context) }
+    val selectedRenderTheme by renderThemeFlow.collectAsStateWithLifecycle()
+    val customThemeFileFlow = remember(context) { OfflineMapPreferences.observeCustomThemeFileName(context) }
+    val customThemeFileName by customThemeFileFlow.collectAsStateWithLifecycle()
+
     // Referentially stable process-wide provider (REQ-MAP-051 / Gate 3 Watchpoint 6):
     // untouched when GOOGLE is active; shared singleton when OFFLINE_OSM is selected.
     val offlineProvider = remember(context, effectiveBaseSource) {
         if (effectiveBaseSource == MapBaseSource.OFFLINE_OSM) {
-            OfflineMapTileProviderManager.getOrCreateProvider(context)
+            OfflineMapTileProviderManager.getOrCreateProvider(context, isDark = isDark)
         } else {
             null
+        }
+    }
+    // REQ-MAP-073.2: Reactively hot-swap Mapsforge XML render theme on Light <-> Dark toggle
+    // or user theme change (O(1) no-op when unchanged, preserving 1-Hz tile cache warmth).
+    LaunchedEffect(effectiveBaseSource, isDark, selectedRenderTheme, customThemeFileName) {
+        if (effectiveBaseSource == MapBaseSource.OFFLINE_OSM) {
+            withContext(Dispatchers.IO) {
+                OfflineMapTileProviderManager.syncRenderTheme(context, isDark = isDark)
+            }
         }
     }
     val emptyCountFlow = remember { MutableStateFlow(0) }

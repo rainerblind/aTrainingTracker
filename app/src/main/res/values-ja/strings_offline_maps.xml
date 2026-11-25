@@ -1,6 +1,94 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="offline_map_osm_attribution">© OpenStreetMap contributors</string>
+    <string name="offline_map_osm_attribution">© OpenStreetMap貢献者</string>
     <string name="offline_map_source_google">Googleマップ</string>
     <string name="offline_map_source_osm">オフラインOSM</string>
+
+    <string name="offline_maps_title">オフライン地図</string>
+    <string name="offline_maps_settings_title">オフライン地図</string>
+    <string name="offline_maps_settings_summary">地域別のOpenStreetMap地図をダウンロード、またはローカル.mapファイルをインポート</string>
+    <string name="offline_maps_menu_shortcut">オフライン地図…</string>
+
+    <string name="offline_maps_storage_section_title">ストレージとベース地図</string>
+    <string name="offline_maps_storage_summary_format">使用中 %1$s · 空き %2$s</string>
+    <string name="offline_maps_storage_used_only_format">使用中 %1$s</string>
+    <string name="offline_maps_base_source_label">使用中のベース地図</string>
+    <string name="offline_maps_wifi_only_title">Wi-Fi接続時のみダウンロード</string>
+    <string name="offline_maps_wifi_only_summary">モバイルデータ通信ではダウンロードを待機</string>
+    <string name="offline_maps_import_local_button">ローカル.mapファイルをインポート</string>
+    <string name="offline_maps_importing">地図をインポート中…</string>
+
+    <string name="offline_maps_installed_section_title">インストール済みの地図</string>
+    <string name="offline_maps_installed_empty">オフライン地図はまだありません。下のカタログからダウンロードするか、ローカル.mapファイルをインポートしてください。</string>
+    <string name="offline_maps_installed_meta_format">%1$s · 更新 %2$s</string>
+    <string name="offline_maps_installed_badge">導入済み</string>
+    <string name="offline_maps_action_download">ダウンロード</string>
+    <string name="offline_maps_action_update">更新</string>
+    <string name="offline_maps_action_cancel">キャンセル</string>
+    <string name="offline_maps_action_retry">再試行</string>
+    <string name="offline_maps_action_delete">削除</string>
+
+    <string name="offline_maps_recommended_section_title">現在地周辺のおすすめ</string>
+    <string name="offline_maps_catalog_section_title">地域カタログ (Mapsforge v5)</string>
+    <string name="offline_maps_search_placeholder">国または地域を検索</string>
+    <string name="offline_maps_search_clear">検索をクリア</string>
+    <string name="offline_maps_catalog_empty">条件に一致する地域はありません。</string>
+    <string name="offline_maps_region_size_approx">約%1$d MB</string>
+
+    <string name="offline_maps_continent_all">すべて</string>
+    <string name="offline_maps_continent_europe">ヨーロッパ</string>
+    <string name="offline_maps_continent_north_america">北米</string>
+    <string name="offline_maps_continent_south_america">南米</string>
+    <string name="offline_maps_continent_asia">アジア</string>
+    <string name="offline_maps_continent_africa">アフリカ</string>
+    <string name="offline_maps_continent_oceania">オセアニア</string>
+
+    <string name="offline_maps_status_queued">ネットワーク待機中…</string>
+    <string name="offline_maps_status_downloading_format">ダウンロード中… %1$d%%</string>
+    <string name="offline_maps_status_downloading_indeterminate">ダウンロード中…</string>
+    <string name="offline_maps_status_failed">ダウンロードに失敗しました</string>
+    <string name="offline_maps_status_failed_space">空き容量が不足しています</string>
+
+    <string name="offline_maps_delete_dialog_title">オフライン地図を削除しますか？</string>
+    <string name="offline_maps_delete_dialog_message">%1$s（%2$s）を端末から削除しますか？</string>
+
+    <string name="offline_maps_feedback_import_success">%1$sをインポートしました</string>
+    <string name="offline_maps_feedback_import_invalid">無効なファイルです（Mapsforge .map形式ではありません）。</string>
+    <string name="offline_maps_feedback_import_space">空き容量が不足しているためインポートできません。</string>
+    <string name="offline_maps_feedback_import_failed">選択した地図ファイルを読み込めませんでした。</string>
+    <string name="offline_maps_feedback_delete_success">%1$sを削除しました</string>
+    <string name="offline_maps_feedback_delete_failed">地図ファイルを削除できませんでした。</string>
+    <string name="offline_maps_feedback_download_started">ダウンロードを開始しました: %1$s</string>
+    <string name="offline_maps_feedback_download_unavailable">バックグラウンドダウンロードを利用できません。</string>
+
+    <string name="offline_map_theme_header">オフライン地図テーマ</string>
+    <string name="offline_map_theme_auto">自動</string>
+    <string name="offline_map_theme_cycling">サイクル</string>
+    <string name="offline_map_theme_dark">AMOLED</string>
+    <string name="offline_map_theme_custom">カスタム</string>
+    <string name="offline_map_theme_custom_active_format">カスタムXML: %1$s</string>
+    <string name="offline_map_import_theme_button">カスタムXMLテーマをインポート</string>
+    <string name="offline_map_importing_theme">テーマをインポート中…</string>
+    <string name="offline_map_clear_custom_theme">カスタムテーマを削除</string>
+    <string name="offline_map_no_maps_prompt">オフライン地図が未インストールです。オフラインOSMを使うには地域をダウンロードしてください。</string>
+    <string name="offline_map_no_maps_cta">オフライン地図をダウンロード</string>
+    <string name="offline_map_feedback_theme_import_success">テーマをインポートしました: %1$s</string>
+    <string name="offline_map_feedback_theme_import_invalid">無効なファイルです: Mapsforge XMLテーマではありません。</string>
+    <string name="offline_map_feedback_theme_import_large">テーマファイルが大きすぎます（最大5 MB）。</string>
+    <string name="offline_map_feedback_theme_import_failed">選択したテーマファイルを読み込めませんでした。</string>
+    <string name="offline_map_feedback_theme_removed">カスタムテーマを削除しました</string>
+
+    <string name="offline_route_coverage_partial_title">オフライン地図が不完全です (%1$d%%)</string>
+    <string name="offline_route_coverage_missing_title">ルートのオフライン地図がありません</string>
+    <string name="offline_route_coverage_missing_regions_format">不足: %1$s (約%2$d MB)</string>
+    <string name="offline_route_coverage_uncatalogued_hint">オフライン走行前に地域の .map ファイルをダウンロードまたはインポートしてください。</string>
+    <string name="offline_route_coverage_download_region_cta">%1$s をダウンロード</string>
+    <string name="offline_route_coverage_download_regions_cta">%1$d 地域をダウンロード</string>
+    <string name="offline_route_coverage_download_queued">ダウンロード待機中</string>
+    <string name="offline_route_coverage_manage_cta">管理</string>
+    <string name="offline_route_coverage_dismiss">カバレッジ通知を閉じる</string>
+    <string name="offline_route_coverage_ready_badge">オフライン対応済み</string>
+    <string name="offline_route_coverage_chip_missing_region">不足: %1$s</string>
+    <string name="offline_route_coverage_chip_missing_count">%1$d 地域が不足</string>
+    <string name="offline_route_coverage_chip_incomplete">オフライン地図が不完全</string>
 </resources>

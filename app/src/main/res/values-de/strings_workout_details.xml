@@ -61,4 +61,14 @@
     <string name="filter_epic_only">Nur Episch</string>
     <string name="workout_classification_routine_header">Trainingskontext</string>
     <string name="workout_classification_special_header">Besondere Auszeichnung</string>
+    <string name="drawer_races_epics">Wettkämpfe &amp; Episch</string>
+    <string name="milestones_tab_races">Wettkämpfe</string>
+    <string name="milestones_tab_epics">Epische Einheiten</string>
+    <string name="milestones_races_hall_of_fame">Wettkampf-Bilanz</string>
+    <string name="milestones_epics_hall_of_fame">Epische Abenteuer</string>
+    <string name="milestones_empty_races_title">Noch keine Wettkämpfe</string>
+    <string name="milestones_empty_races_hint">Markiere eine Einheit unter „Einheit bearbeiten“ als Wettkampf, um sie hier anzuzeigen.</string>
+    <string name="milestones_empty_epics_title">Noch keine epischen Einheiten</string>
+    <string name="milestones_empty_epics_hint">Markiere unvergessliche Touren unter „Einheit bearbeiten“ als Episch, um sie hier anzuzeigen.</string>
+    <string name="milestones_notes_label">Notizen</string>
 </resources>

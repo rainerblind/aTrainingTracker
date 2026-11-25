@@ -1866,6 +1866,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 dbSummaries.delete(WorkoutSummaries.TABLE_EXTREMA_VALUES, WorkoutSummaries.WORKOUT_ID + "=?", workoutIdArg);
                 dbSummaries.delete(WorkoutSummaries.TABLE_WORKOUT_PHOTOS, WorkoutSummaries.WORKOUT_ID + "=?", workoutIdArg);
                 dbSummaries.delete(WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_WORKOUT_ID + "=?", workoutIdArg);
+                dbSummaries.delete(RaceResultsSchema.TABLE, RaceResultsSchema.WORKOUT_ID + "=?", workoutIdArg);
                 dbSummaries.setTransactionSuccessful();
             } finally {
                 dbSummaries.endTransaction();
@@ -2514,7 +2515,8 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         // public static final int DB_VERSION = 29; // 10.11.2026 Added cardio_power_dynamics table (ATT-3904)
         // public static final int DB_VERSION = 30; // 11.11.2026 Added rpe and feel columns (ATT-6879)
         // public static final int DB_VERSION = 31; // 15.11.2026 Added Polar H10 retry sync pending columns (ATT-7919)
-        public static final int DB_VERSION = 32; // 23.11.2026 Added epic workout flag column (ATT-9021 / REQ-DAT-050.1)
+        // public static final int DB_VERSION = 32; // 23.11.2026 Added epic workout flag column (ATT-9021 / REQ-DAT-050.1)
+        public static final int DB_VERSION = 33; // 25.11.2026 Added RaceResults companion table & date index (ATT-9025 / REQ-DAT-051.1)
         
 
 
@@ -2667,6 +2669,10 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             // cardio_power_dynamics table (REQ-REV-009 / ATT-3904)
             db.execSQL(CREATE_TABLE_CARDIO_POWER_DYNAMICS);
             if (DEBUG) Log.d(TAG, "onCreate sql: " + CREATE_TABLE_CARDIO_POWER_DYNAMICS);
+
+            // RaceResults companion table and date index (REQ-DAT-051.1 / ATT-9025)
+            db.execSQL(RaceResultsSchema.CREATE_TABLE_SQL);
+            db.execSQL(RaceResultsSchema.CREATE_INDEX_RACE_DATE_SQL);
         }
 
         private void addColumn(@NonNull SQLiteDatabase db, String table, String column, String type, String defaultValue) {
@@ -2934,6 +2940,12 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             if (oldVersion < 32) {
                 Log.i(TAG, "upgrading to DB version 32 (Adding epic column)");
                 addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.EPIC, "int", "0");
+            }
+
+            if (oldVersion < 33) {
+                Log.i(TAG, "upgrading to DB version 33 (Adding RaceResults table and index)");
+                db.execSQL(RaceResultsSchema.CREATE_TABLE_SQL);
+                db.execSQL(RaceResultsSchema.CREATE_INDEX_RACE_DATE_SQL);
             }
         }
 

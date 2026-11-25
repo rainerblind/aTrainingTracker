@@ -1,0 +1,31 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "3f885784263dd543dd0e10b71466a1911bd39619",
+  "files": {
+    "evidence_summary.json": "45e31c4afb995ca21c6dcbb1af9b0e8575456c32708579d3aea53abc3b117bfa",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "6fb81cebdb6adf37208b5c050a1ddf3d3f68eb12ae4120db27d6274557d59df4",
+    "junit/TEST-com.atrainingtracker.trainingtracker.localization.TranslationParityTest.xml": "5e5f55a3a743c11335772fde90d71777351849f81654950a28d3a56e194f51ac",
+    "junit/TEST-com.atrainingtracker.trainingtracker.settings.DataStoreHotPathContractTest.xml": "a5a1ffd71acea28d34b651799130c796c189985597b2d58ac8fea7fa8ffdb52d",
+    "junit/TEST-com.atrainingtracker.trainingtracker.settings.SettingsDataStoreZoneAtomicTest.xml": "512e8fae80eaefd1e3dcb59d17fc19e76ac2aeb5af35c30e9840395d9af98b68",
+    "junit/TEST-com.atrainingtracker.trainingtracker.settings.SettingsDataStoreZoneGaugeTest.xml": "a78c885ffa2a5ea47f30552e4b1c3763df7a3e9abbacd7d2131d844071333811",
+    "junit/TEST-com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptionsTest.xml": "e6ed3e1215d9583c50f4397e45764ac82437e7fce525cc446ce08230169f6975",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.zones.PhysiologicalThresholdsCardTest.xml": "5a40901f094c0e12ba87aeaad334b4c7a29fed9093a565ff7cf65486878a9889",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest.xml": "5e33cf4f6c08080bd2bdf3778a4777bd15a934105c4fe6466f82814728cf11ac",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest.xml": "78b8e1929a1961979737ad4219cbb599e5e2e43d953b8714382cbbcda58c3051",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldZoneGaugeTest.xml": "6e9cae7e2ffe47e7a9311621cee20851e725e1cf68827c805c2bcd82a54442e9",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeMathTest.xml": "d23dce4102f1c05498feb5b60fb78408a9ce5523101d002c3ae1270f878f0fdb",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldZoneDisplayTest.xml": "d8e9ff4b7d2ad3e635ac234bd53679a2172cf63e0ea3cdbfbc4a58491c29d897",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabConfigZoneDisplayTest.xml": "72d788b9565b6091768165c9a4abecfa67f4d7d926d293810c8be376ecc6de2a",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.HrvDfaA1RangeSliderGestureTest.xml": "702d21a4f44ce15b1856329ea6b9c3edaf3efb4b5fb6933c726aa66b5381dbd2",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.SettingsDataStoreBaselinesTest.xml": "12005a5728245faea36e0c1ad0a5fda0230aea55d7b264854278d892a90b83c7",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZoneCalculatorDialogContractTest.xml": "192692d7996ec23ccfb0cee5fa838c5cf2aed7502138fcfc30b93159dd6beb97",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZonesSettingsHeaderContractTest.xml": "7100c00a608aeb8582b26c467459678db6c601362d5759ca15b794a41e89492c",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZonesSettingsPreviewLayoutTest.xml": "e7783b5b3180b02f10454b444b55da630f0284b0562df5657bf14a2668713839",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZonesSettingsPreviewPillsContractTest.xml": "33312b1add4dd8ae50082d464e35e00384eb5f73e81720e09a10617cd1acbfb5",
+    "screenshots/att9626_zone_markers.png": "5872f2781e93fad728f7ad6abaf1b6968dada4a27697ed1119bc3623811c312d",
+    "screenshots/att9626_zone_overview.png": "812012900791c061d450e89273fd9bbbd838abb6cc51875aa09f232cf30e647d"
+  },
+  "run_started_utc": "2026-11-25T15:09:05.598557+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9626"
+}

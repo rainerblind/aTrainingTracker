@@ -1,6 +1,94 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="offline_map_osm_attribution">© OpenStreetMap contributors</string>
+    <string name="offline_map_osm_attribution">© Contributeurs OpenStreetMap</string>
     <string name="offline_map_source_google">Google Maps</string>
     <string name="offline_map_source_osm">OSM hors ligne</string>
+
+    <string name="offline_maps_title">Cartes hors ligne</string>
+    <string name="offline_maps_settings_title">Cartes hors ligne</string>
+    <string name="offline_maps_settings_summary">Télécharger des cartes OpenStreetMap ou importer un fichier .map local</string>
+    <string name="offline_maps_menu_shortcut">Cartes hors ligne…</string>
+
+    <string name="offline_maps_storage_section_title">Stockage et fond de carte</string>
+    <string name="offline_maps_storage_summary_format">%1$s utilisés · %2$s libres</string>
+    <string name="offline_maps_storage_used_only_format">%1$s utilisés</string>
+    <string name="offline_maps_base_source_label">Fond de carte actif</string>
+    <string name="offline_maps_wifi_only_title">Télécharger en Wi-Fi uniquement</string>
+    <string name="offline_maps_wifi_only_summary">Attendre une connexion Wi-Fi non limitée</string>
+    <string name="offline_maps_import_local_button">Importer un fichier .map local</string>
+    <string name="offline_maps_importing">Importation de la carte…</string>
+
+    <string name="offline_maps_installed_section_title">Cartes installées</string>
+    <string name="offline_maps_installed_empty">Aucune carte hors ligne installée. Téléchargez une région ci-dessous ou importez un fichier .map local.</string>
+    <string name="offline_maps_installed_meta_format">%1$s · MàJ %2$s</string>
+    <string name="offline_maps_installed_badge">Installée</string>
+    <string name="offline_maps_action_download">Télécharger</string>
+    <string name="offline_maps_action_update">Mettre à jour</string>
+    <string name="offline_maps_action_cancel">Annuler</string>
+    <string name="offline_maps_action_retry">Réessayer</string>
+    <string name="offline_maps_action_delete">Supprimer</string>
+
+    <string name="offline_maps_recommended_section_title">Recommandées pour votre zone</string>
+    <string name="offline_maps_catalog_section_title">Catalogue régional (Mapsforge v5)</string>
+    <string name="offline_maps_search_placeholder">Rechercher un pays ou une région</string>
+    <string name="offline_maps_search_clear">Effacer la recherche</string>
+    <string name="offline_maps_catalog_empty">Aucune région ne correspond au filtre.</string>
+    <string name="offline_maps_region_size_approx">~%1$d Mo</string>
+
+    <string name="offline_maps_continent_all">Tous</string>
+    <string name="offline_maps_continent_europe">Europe</string>
+    <string name="offline_maps_continent_north_america">Amérique du Nord</string>
+    <string name="offline_maps_continent_south_america">Amérique du Sud</string>
+    <string name="offline_maps_continent_asia">Asie</string>
+    <string name="offline_maps_continent_africa">Afrique</string>
+    <string name="offline_maps_continent_oceania">Océanie</string>
+
+    <string name="offline_maps_status_queued">En attente du réseau…</string>
+    <string name="offline_maps_status_downloading_format">Téléchargement… %1$d%%</string>
+    <string name="offline_maps_status_downloading_indeterminate">Téléchargement…</string>
+    <string name="offline_maps_status_failed">Échec du téléchargement</string>
+    <string name="offline_maps_status_failed_space">Espace de stockage insuffisant</string>
+
+    <string name="offline_maps_delete_dialog_title">Supprimer la carte hors ligne ?</string>
+    <string name="offline_maps_delete_dialog_message">Supprimer %1$s (%2$s) du stockage de l’appareil ?</string>
+
+    <string name="offline_maps_feedback_import_success">%1$s importée</string>
+    <string name="offline_maps_feedback_import_invalid">Fichier invalide : pas une carte Mapsforge .map.</string>
+    <string name="offline_maps_feedback_import_space">Espace insuffisant pour importer cette carte.</string>
+    <string name="offline_maps_feedback_import_failed">Impossible de lire le fichier sélectionné.</string>
+    <string name="offline_maps_feedback_delete_success">%1$s supprimée</string>
+    <string name="offline_maps_feedback_delete_failed">Impossible de supprimer la carte.</string>
+    <string name="offline_maps_feedback_download_started">Téléchargement lancé : %1$s</string>
+    <string name="offline_maps_feedback_download_unavailable">Service de téléchargement indisponible.</string>
+
+    <string name="offline_map_theme_header">Thème de carte hors ligne</string>
+    <string name="offline_map_theme_auto">Auto</string>
+    <string name="offline_map_theme_cycling">Vélo</string>
+    <string name="offline_map_theme_dark">AMOLED</string>
+    <string name="offline_map_theme_custom">Perso</string>
+    <string name="offline_map_theme_custom_active_format">XML personnalisé : %1$s</string>
+    <string name="offline_map_import_theme_button">Importer un thème XML</string>
+    <string name="offline_map_importing_theme">Importation du thème…</string>
+    <string name="offline_map_clear_custom_theme">Supprimer le thème personnalisé</string>
+    <string name="offline_map_no_maps_prompt">Aucune carte hors ligne installée. Téléchargez une région pour utiliser OSM hors ligne.</string>
+    <string name="offline_map_no_maps_cta">Télécharger des cartes</string>
+    <string name="offline_map_feedback_theme_import_success">Thème importé : %1$s</string>
+    <string name="offline_map_feedback_theme_import_invalid">Fichier invalide : pas un thème XML Mapsforge.</string>
+    <string name="offline_map_feedback_theme_import_large">Le fichier de thème est trop volumineux (max 5 Mo).</string>
+    <string name="offline_map_feedback_theme_import_failed">Impossible de lire le fichier de thème sélectionné.</string>
+    <string name="offline_map_feedback_theme_removed">Thème personnalisé supprimé</string>
+
+    <string name="offline_route_coverage_partial_title">Carte hors ligne incomplète (%1$d%%)</string>
+    <string name="offline_route_coverage_missing_title">Carte hors ligne manquante pour l\'itinéraire</string>
+    <string name="offline_route_coverage_missing_regions_format">Manquant : %1$s (~%2$d Mo)</string>
+    <string name="offline_route_coverage_uncatalogued_hint">Téléchargez ou importez un fichier .map régional avant de rouler hors ligne.</string>
+    <string name="offline_route_coverage_download_region_cta">Télécharger %1$s</string>
+    <string name="offline_route_coverage_download_regions_cta">Télécharger %1$d régions</string>
+    <string name="offline_route_coverage_download_queued">Téléchargement en file</string>
+    <string name="offline_route_coverage_manage_cta">Gérer</string>
+    <string name="offline_route_coverage_dismiss">Fermer l\'avis de couverture</string>
+    <string name="offline_route_coverage_ready_badge">Prêt hors ligne</string>
+    <string name="offline_route_coverage_chip_missing_region">Manquant : %1$s</string>
+    <string name="offline_route_coverage_chip_missing_count">%1$d régions manquantes</string>
+    <string name="offline_route_coverage_chip_incomplete">Carte hors ligne incomplète</string>
 </resources>

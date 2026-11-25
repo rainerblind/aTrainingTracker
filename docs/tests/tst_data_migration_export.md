@@ -1,14 +1,14 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.60  
+**Version**: 1.0.62  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 144
+**Total Tests**: 145
 
 ---
 
@@ -2730,10 +2730,28 @@
 
 ---
 
+### TST-DAT-051: Official Race Results SQLite v33 Migration, Cascade Delete, CRUD & Backup/FIT 2.0 Persistence Verification (`ATT-9025`) [Verified]
+- **Requirement(s)**: `REQ-DAT-051`
+- **Component**: `RaceResultsSchema.kt`, `WorkoutSummariesDatabaseManager.java`, `RaceResult.kt`, `RaceResultsStore.kt`, `WorkoutRepository.kt`, `ImportEngine.kt`, `FitRaceResultCodec.kt`, `FitFileWriter.kt`, `ParsedWorkoutData.kt`, `FitWorkoutParser.kt`, `LegacyImportEngine.kt`
+- **Jira**: `ATT-9025`
+- **Test Code**:
+  - `WorkoutSummariesRaceResultsMigrationTest.kt` (`4/4` PASS), `SqliteSchemaParityContractTest.kt` (`6/6` PASS), `DatabaseMigrationIndexTest.kt` (`7/7` PASS), `WorkoutSummariesEpicMigrationTest.kt` (`4/4` PASS), `WorkoutSummariesRealSqliteMigrationTest.kt` (`12/12` PASS), `DatabaseSchemaRegistryParityContractTest.kt` (`2/2` PASS), `WorkoutDeletionCascadeIntegrationTest.kt` (`6/6` PASS)
+  - `BackupMigrationCycleTest.kt` (`4/4` PASS), `FitLosslessRoundTripTest.kt` (`8/8` PASS), `FitFileWriterTest.kt` (`19/19` PASS), `FitFileWriterRadarTest.kt` (`2/2` PASS), `FitFileWriterHrvTest.kt` (`2/2` PASS), `FitWorkoutParserTest.kt` (`7/7` PASS), `RepositoryEngineCleanlinessContractTest.kt` (`9/9` PASS), `ArchitectureConformanceContractTest.kt` (`11/11` PASS), `DetailedDesignParityContractTest.kt` (`3/3` PASS)
+- **Verification Evidence**: Verified (`ATT-9025`, `tier-a`, Gate 3 `ATT-9709` PASSED; `106/106` targeted Tier-1 unit, Robolectric SQLite integration & contract tests PASS across `16` suites — `0` fail, `0` err, `0` skip, `0` new compiler warnings; SHA-256 machine evidence bundle `docs/engineering/test_evidence/tickets/ATT-9025/`).
+- **Test Description**:
+  1. *SQLite v32->v33 Real Migration, `onCreate`/`onUpgrade` Parity & Cascade Delete (`TST-DAT-051.1`)*: Seed a genuine Robolectric SQLite v32 DB without `RaceResults`, execute `onUpgrade(db, 32, 33)`, assert `RaceResults` table (18 columns + `workout_id UNIQUE`) and `idx_race_results_date` match fresh `onCreate(v33)` 100%, verify idempotency and zero impact on existing `WorkoutSummaries` rows, verify `DatabaseSchemaRegistry` returns `33`, and verify `WorkoutDeletionCoordinator.deleteWorkoutCascade` & `deleteOldWorkoutsCascade` delete linked `RaceResults` rows while leaving standalone `workout_id IS NULL` rows intact.
+  2. *`WorkoutRepository` CRUD & Nullability (`TST-DAT-051.2`)*: Verify `upsertRaceResult`, `getRaceResultForWorkout`, `deleteRaceResultForWorkout`, and `getAllRaceResults` round-trip all 18 fields accurately, preserve SQL `NULL` for unset optionals, update in-place preserving `_id` on linked upserts, allow multiple standalone `workoutId == null` rows, and return results ordered `race_date DESC, _id DESC`.
+  3. *`.attbackup` Full/Incremental Restore & Garmin FIT 2.0 Fields `9..19` Round-Trip (`TST-DAT-051.3`)*: Verify full `.attbackup` backup/restore and incremental `ImportEngine` merge preserve `RaceResults` (and pre-v33 backup merges skip cleanly); export FIT via `FitFileWriter` with full and partial `RaceResult`, decode via `FitWorkoutParser` asserting populated fields `9..19` round-trip accurately with unset optionals `null` and fields `0..8` intact; verify non-race FIT emits zero `9..19` fields and foreign-`APP_ID` FIT yields `raceResult == null`; verify `LegacyImportEngine` persists imported `RaceResult`.
+  4. *Architecture, Cleanliness & Detailed-Design Contracts (`TST-DAT-051.4`)*: Verify `ArchitectureConformanceContractTest` (LoC ceilings & zero upward `.ui.*` imports in `database/`), `RepositoryEngineCleanlinessContractTest`, and `DetailedDesignParityContractTest` pass 100%.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.62` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Promoted `TST-DAT-051` to `[Verified]` (`106/106` targeted Tier-1 unit, Robolectric SQLite integration & contract tests PASS across `16` suites incl. `WorkoutSummariesRaceResultsMigrationTest` `4/4`, `WorkoutDeletionCascadeIntegrationTest` `6/6`, `BackupMigrationCycleTest` `4/4`, `FitLosslessRoundTripTest` `8/8`, `SqliteSchemaParityContractTest` `6/6`, `DatabaseMigrationIndexTest` `7/7`, `WorkoutSummariesEpicMigrationTest` `4/4`, `DatabaseSchemaRegistryParityContractTest` `2/2`, `RepositoryEngineCleanlinessContractTest` `9/9`, `ArchitectureConformanceContractTest` `11/11`, `DetailedDesignParityContractTest` `3/3`; `0` fail/err/skip, `0` new compiler warnings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9025/`). |
+| `1.0.61` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Added `[Planned]` `TST-DAT-051` (`TST-DAT-051.1`–`TST-DAT-051.4`, symmetric with `REQ-DAT-051`) covering real Robolectric SQLite v32->v33 migration & `onCreate`/`onUpgrade` parity, `WorkoutDeletionCoordinator` single/bulk cascade delete, `WorkoutRepository` CRUD & nullability, full/incremental `.attbackup` preservation, Garmin FIT 2.0 developer fields `9..19` export/parse/import round-trip, and architecture/detailed-design contracts. |
 | `1.0.60` | 2026-11-25 | Lane 3 Author (`ATT-8082`, `--as agent1`) | `ATT-8082` | Promoted `TST-EXP-051` to `[Verified]` (`251/251` targeted Tier-1 unit, Robolectric integration & contract tests PASS across `39` suites incl. `BaseExporterDownloadsTest` `5/5`, `ExportManagerFitTest` `9/9`, `ExportManagerTest` `4/4`, `FitFileWriterTest` `19/19`, `StravaUploaderTest` `11/11`, `StravaPhotoDownloadTest` `12/12`, `StravaUploaderNamingTest` `32/32`, `CloudHealthConnectIntegrationTest` `3/3`, `FitLosslessRoundTripTest` `7/7`; `0` fail/err/skip, `0` new compiler warnings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-8082/`). |
 | `1.0.59` | 2026-11-25 | Lane 3 Author (`ATT-8082`, `--as agent1`) | `ATT-8082` | Added `[Planned]` `TST-EXP-051` (`TST-EXP-051.1`–`TST-EXP-051.6`, symmetric with `REQ-EXP-051`) covering `FileFormat.STRAVA`/`.fit` MIME & `ExportManager` routing/invalidation, Garmin FIT SDK `FileIdMesg`/`DeviceInfoMesg` creator decode & Strava selective-upload privacy, `StravaUploader` `data_type="fit"` + legacy `.tcx` queue fallback, end-to-end integration/round-trip, and Human PO live barometric elevation verification. |
 | `1.0.58` | 2026-11-25 | Lane 3 Author (`ATT-8100`, `--as agent1`) | `ATT-8100` | Promoted `TST-EXP-050` to `[Verified]` (`112/112` targeted Tier-1 unit, Compose UI & localization tests PASS across 10 suites incl. `StravaPhotoDownloadTest` `12/12` — with Bounce 1/5 `http://`, path-traversal, and non-image `Content-Type` rejection tests, `StravaSettingsDialogComposeTest` `2/2`, `StravaSettingsDialogContractTest` `3/3`, `WorkoutPhotoManagerTest` `11/11`, `StravaUploader*` `48/48`, `StravaActivitySectionTest` `25/25`, `TranslationParityTest` `11/11`; `0` fail/err/skip, `0` new warnings; live `emulator-5554` verification `CRASH_LOGCAT_CLEAN` + `Rule 8.5`-inspected screenshot; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-8100/`). |

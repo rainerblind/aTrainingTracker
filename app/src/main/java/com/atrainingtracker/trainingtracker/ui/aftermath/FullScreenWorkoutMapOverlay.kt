@@ -65,8 +65,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -103,6 +105,12 @@ import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutBaseMapType
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutMapLayerConfig
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutMapSpatialLayer
+import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
+import com.atrainingtracker.trainingtracker.ui.map.offline.MapBaseSource
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapBaseSourceSection
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferences
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapStorage
 import com.atrainingtracker.trainingtracker.ui.map.resolveAvailableScrubberMetrics
 import com.atrainingtracker.trainingtracker.ui.map.resolveDefaultScrubberMetric
 import com.atrainingtracker.trainingtracker.ui.map.resolveFullscreenWorkoutMapContent
@@ -508,6 +516,7 @@ internal fun FullScreenWorkoutMapContent(
     }
 
     if (showLayersSheet) {
+        val localOpenOfflineMaps = LocalOpenOfflineMaps.current
         WorkoutMapLayersSheet(
             layerConfig = layerConfig,
             availableTrackTypes = availableTrackTypes,
@@ -516,16 +525,21 @@ internal fun FullScreenWorkoutMapContent(
             onToggleSpatialLayer = onToggleSpatialLayer,
             onToggleTrackType = onToggleTrackType,
             onSelectBaseMapType = onSelectBaseMapType,
+            onOpenOfflineMaps = localOpenOfflineMaps?.let { navigate ->
+                {
+                    showLayersSheet = false
+                    onClose()
+                    navigate()
+                }
+            },
             onDismiss = { showLayersSheet = false }
         )
     }
 }
 
 /**
- * Modal bottom sheet controlling base-map tile type and spatial overlays for the full-screen workout map
- * (`REQ-MAP-069.3`). Adheres to `docs/design_guidelines.md` (`AppModalBottomSheet`, M3
- * `SingleChoiceSegmentedButtonRow`, `HorizontalDivider` sectioning, and `MapScreenWithTrack`-aligned
- * color-swatch + `Checkbox` rows).
+ * Modal bottom sheet controlling base-map tile source, Google map type, Mapsforge render theme,
+ * and spatial overlays for the full-screen workout map (`REQ-MAP-069.3`, `REQ-MAP-073.3`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -537,8 +551,20 @@ internal fun WorkoutMapLayersSheet(
     onToggleSpatialLayer: (WorkoutMapSpatialLayer) -> Unit,
     onToggleTrackType: (TrackType) -> Unit,
     onSelectBaseMapType: (WorkoutBaseMapType) -> Unit,
+    onOpenOfflineMaps: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val baseSourceFlow = remember(context) { OfflineMapPreferences.observeBaseSource(context) }
+    val baseSource by baseSourceFlow.collectAsStateWithLifecycle()
+    val themeFlow = remember(context) { OfflineMapPreferences.observeRenderTheme(context) }
+    val renderTheme by themeFlow.collectAsStateWithLifecycle()
+    val customThemeFlow = remember(context) { OfflineMapPreferences.observeCustomThemeFileName(context) }
+    val customThemeFileName by customThemeFlow.collectAsStateWithLifecycle()
+    val installedMapCount = remember(context, baseSource) {
+        OfflineMapStorage.listInstalledMapFiles(context).size
+    }
+
     AppModalBottomSheet(
         title = stringResource(R.string.map_layers),
         icon = Icons.Default.Layers,
@@ -554,7 +580,14 @@ internal fun WorkoutMapLayersSheet(
             showTechnicalTracks = showTechnicalTracks,
             onToggleSpatialLayer = onToggleSpatialLayer,
             onToggleTrackType = onToggleTrackType,
-            onSelectBaseMapType = onSelectBaseMapType
+            onSelectBaseMapType = onSelectBaseMapType,
+            baseSource = baseSource,
+            onSelectBaseSource = { OfflineMapPreferences.setBaseSource(context, it) },
+            renderTheme = renderTheme,
+            onSelectRenderTheme = { OfflineMapPreferences.setRenderTheme(context, it) },
+            customThemeFileName = customThemeFileName,
+            installedMapCount = installedMapCount,
+            onOpenOfflineMaps = onOpenOfflineMaps
         )
     }
 }
@@ -573,7 +606,14 @@ internal fun WorkoutMapLayersSheetBody(
     onToggleSpatialLayer: (WorkoutMapSpatialLayer) -> Unit,
     onToggleTrackType: (TrackType) -> Unit,
     onSelectBaseMapType: (WorkoutBaseMapType) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    baseSource: MapBaseSource = MapBaseSource.GOOGLE,
+    onSelectBaseSource: (MapBaseSource) -> Unit = {},
+    renderTheme: OfflineMapRenderTheme = OfflineMapRenderTheme.AUTO,
+    onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit = {},
+    customThemeFileName: String? = null,
+    installedMapCount: Int = 0,
+    onOpenOfflineMaps: (() -> Unit)? = null
 ) {
     val technicalTrackTypes = remember(availableTrackTypes, showTechnicalTracks) {
         if (showTechnicalTracks) {
@@ -587,39 +627,54 @@ internal fun WorkoutMapLayersSheetBody(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Section 1: Mutually Exclusive Base-Map Style Selector
-        Text(
-            text = stringResource(R.string.workout_map_base_type_header),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        // Section 1: Orthogonal Binary Base-Map Source (Google Maps vs. Offline OSM, REQ-MAP-073.3)
+        OfflineMapBaseSourceSection(
+            baseSource = baseSource,
+            onSelectBaseSource = onSelectBaseSource,
+            renderTheme = renderTheme,
+            onSelectRenderTheme = onSelectRenderTheme,
+            customThemeFileName = customThemeFileName,
+            installedMapCount = installedMapCount,
+            onOpenOfflineMaps = onOpenOfflineMaps,
+            showManageShortcut = true,
+            compact = false
         )
 
-        val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-        val effectiveBaseMapType = layerConfig.effectiveBaseMapType(isDark)
-        val baseMapEntries = WorkoutBaseMapType.entries
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            baseMapEntries.forEachIndexed { index, baseType ->
-                SegmentedButton(
-                    selected = effectiveBaseMapType == baseType,
-                    onClick = { onSelectBaseMapType(baseType) },
-                    shape = SegmentedButtonDefaults.itemShape(
-                        index = index,
-                        count = baseMapEntries.size
-                    ),
-                    icon = {},
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                    modifier = Modifier.testTag(FullScreenWorkoutMapTestTags.baseMapOption(baseType))
-                ) {
-                    Text(
-                        text = getWorkoutBaseMapTypeLabel(baseType),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
+        // Section 1b: Google Base-Map Style Selector (preserved orthogonally when GOOGLE is active)
+        if (baseSource == MapBaseSource.GOOGLE) {
+            Text(
+                text = stringResource(R.string.workout_map_base_type_header),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+            val effectiveBaseMapType = layerConfig.effectiveBaseMapType(isDark)
+            val baseMapEntries = WorkoutBaseMapType.entries
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                baseMapEntries.forEachIndexed { index, baseType ->
+                    SegmentedButton(
+                        selected = effectiveBaseMapType == baseType,
+                        onClick = { onSelectBaseMapType(baseType) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = baseMapEntries.size
+                        ),
+                        icon = {},
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                        modifier = Modifier.testTag(FullScreenWorkoutMapTestTags.baseMapOption(baseType))
+                    ) {
+                        Text(
+                            text = getWorkoutBaseMapTypeLabel(baseType),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "a9be9b302ff3ff7bd3213ef295ac5c2f4d0822b8",
+  "files": {
+    "evidence_summary.json": "462f4393cafc3f1d4e690aa66b8b45223fc6da6226d06fff2dfd39910a4f85dd",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "26b3e0e5d17bae4c43ecd2b6124ad83cf194bb4052e387ea3cf435da2a99af84",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml": "8be9549ddfc55c021b3a085415bd0c58efa8e4a8d8c4ed1581671976a066d74a",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.DatabaseMigrationIndexTest.xml": "8ffb0b2f5014db35c3c773931bf92a1768c8835445385339acd24986b7d66114",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.SqliteSchemaParityContractTest.xml": "db1a9318d93333f09e3f3245e7c04d340589b0d9bfe5b6c04355508ad258f477",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutDeletionCascadeIntegrationTest.xml": "3048c7697aa4c2044487495b7031af39b6f4d1042788b1abd10ff5c1781c0975",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesEpicMigrationTest.xml": "cc1e265c5181d92a5f45ca4ecb274778d5f92dcd4fd51287b420f2a492451ba3",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesRaceResultsMigrationTest.xml": "9483cd2ce61a458e0bd67b975b73b58922b706ae5c2b7c0a6382dc79de5ef336",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesRealSqliteMigrationTest.xml": "036cc0a2596f799e4583a674b6dea035ead61863a90e739285f1fca21b0be416",
+    "junit/TEST-com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriterHrvTest.xml": "570dd2a6f526e924e928a49c0c2389314f85d4fef80c175c91231538631b3f83",
+    "junit/TEST-com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriterRadarTest.xml": "55f42e548fec7794ea513adeb1fc1d9ecfd89056b86267f243131e67c90e17df",
+    "junit/TEST-com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriterTest.xml": "d9902b61fb1e5a3d782c80defd46633d706fa91a1f276445caa82ec5cc493f87",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.BackupMigrationCycleTest.xml": "8171170653678ad649c56fb3ef2dbd4421a7a2e45703a6cbb3c839dbcd22575d",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.DatabaseSchemaRegistryParityContractTest.xml": "8787cd663bc0a8db8adbf44a325f4d831f79da89c04b102c979aaa2289e2d8c3",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.FitLosslessRoundTripTest.xml": "566c26b1bfb8d6d62d52baa115fa65fed4e3eb5139469f0b6b58ee05f6553c9f",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.parsers.FitWorkoutParserTest.xml": "8793a7a817e069a18c5e0f74ef94329a783189d0e646ae2ee183425237aec908",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.RepositoryEngineCleanlinessContractTest.xml": "636f64804ded502ffb2d13e3a5969a9e5f2e32a3e907e74abc4d912cdfdc94cc",
+    "screenshots/ATT-9025_emulator_smoke.png": "1cf421658b5e0817ae28eb2f2079cdc57da9d90178b97b0eac50cb9da2e0462b"
+  },
+  "run_started_utc": "2026-11-25T17:22:13.472274+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9025"
+}

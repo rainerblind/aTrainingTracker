@@ -68,6 +68,13 @@ import com.atrainingtracker.trainingtracker.ui.map.MapSegment
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.MappablePath
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
+import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDropdownSourceBlock
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageBanner
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChecker
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChip
+import com.atrainingtracker.trainingtracker.ui.map.offline.enqueueMissingOfflineMapRegions
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineCoverageEnvironment
 import com.atrainingtracker.trainingtracker.ui.segments.SegmentDetailSheet
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -138,6 +145,28 @@ fun RouteOnMapScreen(
     }
     var showLayersMenu by remember { mutableStateOf(false) }
 
+    // Pre-ride offline map coverage check (REQ-MAP-074 / ATT-8172)
+    val openOfflineMaps = LocalOpenOfflineMaps.current
+    val coverageEnv = rememberOfflineCoverageEnvironment()
+    val offlineCoverage = remember(route?.path, routeSummary, coverageEnv) {
+        val maps = coverageEnv.installedMaps
+        if (!coverageEnv.shouldCheck || maps == null) {
+            null
+        } else {
+            OfflineRouteCoverageChecker.evaluateRoutePath(
+                path = route?.path ?: emptyList(),
+                minLat = routeSummary?.minLat ?: route?.minLat,
+                minLng = routeSummary?.minLng ?: route?.minLng,
+                maxLat = routeSummary?.maxLat ?: route?.maxLat,
+                maxLng = routeSummary?.maxLng ?: route?.maxLng,
+                installedMaps = maps
+            )
+        }
+    }
+    val routeCoverageKey = routeSummary?.id ?: route?.id ?: -1L
+    var coverageBannerDismissed by rememberSaveable(routeCoverageKey) { mutableStateOf(false) }
+    var enqueuedCoverageRegionIds by remember(routeCoverageKey) { mutableStateOf<Set<String>>(emptySet()) }
+
     val matchedSegments by produceState<List<MatchedRouteSegment>>(
         initialValue = emptyList(),
         key1 = route?.path,
@@ -167,14 +196,41 @@ fun RouteOnMapScreen(
         externalScrubDistance = externalScrubDistance,
         onHeaderHeightMeasured = onHeaderHeightMeasured,
         header = {
-            routeSummary?.let {
-                RouteSummaryHeader(
-                    summary = it,
-                    modifier = Modifier.fillMaxWidth(),
-                    climbs = climbs,
-                    onToggleSelection = onToggleSelection,
-                    showSwitch = true // Snapshot handled by MapDetailLayout
-                )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                routeSummary?.let {
+                    RouteSummaryHeader(
+                        summary = it,
+                        modifier = Modifier.fillMaxWidth(),
+                        climbs = climbs,
+                        onToggleSelection = onToggleSelection,
+                        showSwitch = true // Snapshot handled by MapDetailLayout
+                    )
+                }
+                if (offlineCoverage != null) {
+                    if (offlineCoverage.isFullyCovered) {
+                        OfflineRouteCoverageChip(
+                            coverage = offlineCoverage,
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+                        )
+                    } else if (offlineCoverage.needsDownload && !coverageBannerDismissed) {
+                        OfflineRouteCoverageBanner(
+                            coverage = offlineCoverage,
+                            enqueuedRegionIds = enqueuedCoverageRegionIds,
+                            onDownloadRegions = { regions ->
+                                val started = enqueueMissingOfflineMapRegions(context, regions)
+                                if (started.isNotEmpty()) {
+                                    enqueuedCoverageRegionIds = enqueuedCoverageRegionIds + started
+                                } else {
+                                    openOfflineMaps?.invoke()
+                                }
+                            },
+                            onOpenOfflineMaps = openOfflineMaps,
+                            onDismiss = { coverageBannerDismissed = true },
+                            compact = true,
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+                        )
+                    }
+                }
             }
         },
         analyticsContent = if (climbs.isNotEmpty() || matchedSegments.isNotEmpty()) {
@@ -355,31 +411,36 @@ fun RouteOnMapScreen(
             val hasWaypoints = route?.waypoints?.isNotEmpty() == true
             val hasAnyOverlays = hasClimbs || hasSegments || hasWaypoints
 
-            if (hasAnyOverlays) {
-                Box {
-                    Surface(
-                        onClick = { showLayersMenu = true },
-                        modifier = Modifier.size(44.dp),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
-                        shadowElevation = 6.dp,
-                        tonalElevation = 2.dp
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            val anyLayerDisabled = enabledOverlayLayers.size < RouteOverlayLayer.values().size
-                            Icon(
-                                imageVector = Icons.Default.Layers,
-                                contentDescription = stringResource(R.string.route_layers),
-                                modifier = Modifier.size(22.dp),
-                                tint = if (anyLayerDisabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+            Box {
+                Surface(
+                    onClick = { showLayersMenu = true },
+                    modifier = Modifier.size(44.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
+                    shadowElevation = 6.dp,
+                    tonalElevation = 2.dp
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        val anyLayerDisabled = hasAnyOverlays && enabledOverlayLayers.size < RouteOverlayLayer.values().size
+                        Icon(
+                            imageVector = Icons.Default.Layers,
+                            contentDescription = stringResource(R.string.route_layers),
+                            modifier = Modifier.size(22.dp),
+                            tint = if (anyLayerDisabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
                     }
+                }
 
-                    DropdownMenu(
-                        expanded = showLayersMenu,
-                        onDismissRequest = { showLayersMenu = false }
-                    ) {
+                DropdownMenu(
+                    expanded = showLayersMenu,
+                    onDismissRequest = { showLayersMenu = false }
+                ) {
+                    OfflineMapDropdownSourceBlock(
+                        onDismissMenu = { showLayersMenu = false },
+                        showManageShortcut = true
+                    )
+                    if (hasAnyOverlays) {
+                        HorizontalDivider()
                         RouteOverlayLayer.entries.forEach { layer ->
                             val isAvailable = when (layer) {
                                 RouteOverlayLayer.CLIMBS -> hasClimbs

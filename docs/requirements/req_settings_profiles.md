@@ -1,14 +1,14 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.58  
+**Version**: 1.0.59  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Requirements**: 133
+**Total Requirements**: 134
 
 ---
 
@@ -3228,6 +3228,32 @@ d. Step 4 (`OnboardingStep.BATTERY_OPTIMIZATION`): Doze mode background survival
 
 ---
 
+### REQ-SET-137: Graphical Threshold Markers on Zone Bar & Configurable Display Option in Zones Settings (`ATT-9626`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SET-137`
+- **System Requirement(s)**: `Derived (SW-only)` — Compose/Canvas visualization and DataStore preference option extending `REQ-UI-172`, `REQ-UI-376`, `REQ-UI-390`, `REQ-UI-2783`, `REQ-SET-135`, and `REQ-SET-136` without hardware, HAL, SQLite schema, or cloud API changes.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ZoneDisplayOptions.kt`, `SettingsDataStore.kt`, `ZoneDisplayOptionsControls.kt`, `ZoneGaugeState.kt`, `ZoneGaugeMath.kt`, `ZoneGaugeBar.kt`, `ZonePreviewComponents.kt`, `ZoneSettingsScreen.kt`, `TrackingViewModel.kt`
+- **Localization Parity**: `9/9` locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) in `strings_athlete_thresholds.xml` (`Rule 9.4`).
+- **Rationale**: Athletes configuring physiological thresholds (`FTP`, `CP`, `LT1`, `LTHR`, `HRmax`) and riding/running with the Cockpit Zone Gauge benefit from seeing exact proportional threshold markers overlaid directly on the zone bar, controlled per profile and gated by Expert Settings physiology model toggles.
+- **Description**:
+  1. *Per-Profile `ZoneDisplayOptions.showThresholdMarkers` Persistence & Controls (`REQ-SET-137.1`)*: `ZoneDisplayOptions` SHALL expose `showThresholdMarkers: Boolean = false`, persisted per HR/Power profile (`HR_RUN`, `HR_BIKE`, `PWR_BIKE`) in `SettingsDataStore` (`user_settings.preferences_pb`, automatic `.attbackup` round-trip parity, `SettingsDataStore.kt <= 1,500` LoC), propagated through `SettingsSnapshot`, `ZoneDisplayOptionsDraft`, and `ZoneDisplayOptionsToggleList` so **"Threshold markers on bar"** appears in both the Zones **Zone Visualization** card and Cockpit tile/tab configuration (`EditSensorFieldDialog`, `SensorGridScreen`) for HR/Power profiles (excluding `HRV_DFA_A1`, preserving `HRV_DFA_A1.showGauge`).
+  2. *Pure-JVM Expert-Gated Marker Math & Collision-Free Label Layout (`REQ-SET-137.2`)*: `ZoneGaugeState` SHALL carry immutable `thresholdMarkers: List<ZoneThresholdMarker> = emptyList()`. `ZoneGaugeMath.calculateThresholdMarkers(...)` SHALL project configured (`> 0`) and Expert-enabled thresholds (`Power`: `FTP` <- `enableCogganPowerMetrics`, `CP` <- `enableCriticalPowerModel`, `LT1` <- `enableAerobicEfficiencyModel`; `HR`: `LT1` <- `enableAerobicEfficiencyModel`, `LTHR` <- `enablePmcModel || enableAerobicEfficiencyModel`, `HRmax` always) onto `[0.0f, 1.0f]` using the exact `[X_min, X_max]` linear transform, clamping out-of-range markers cleanly without distorting segment weights. `ZoneGaugeMath.resolveMarkerLabelPlacements(...)` SHALL combine close markers (`<= 5%` bar width) and stagger medium-proximity labels across lanes to prevent overlapping text.
+  3. *AMOLED-Safe `ZoneGaugeBar`, Zones Overview Bar & Live Cockpit Wiring (`REQ-SET-137.3`)*: `ZoneGaugeBar` SHALL render contrasting halo-outlined vertical threshold ticks inside its invariant track height when `state.thresholdMarkers` is non-empty (and zero ticks identically to baseline when empty). `ZoneSettingsScreen` SHALL render an always-visible labeled `ZoneThresholdOverviewBar` reflecting live zone & threshold edits in real time and wire the **Live Preview** `SensorFieldView` card to reflect `showThresholdMarkers` immediately. `TrackingViewModel` SHALL populate `ZoneGaugeState.thresholdMarkers` for the active sport when `displayOptions.showThresholdMarkers` is `true` and leave it empty when `false`.
+  4. *9-Language Localization Parity & Visual/Contract Verification (`REQ-SET-137.4`)*: All new toggle, overview title, and accessibility strings SHALL achieve 9/9 locale parity in `strings_athlete_thresholds.xml` (`TranslationParityTest`), include Light & Dark/AMOLED `@Preview` composables, preserve zero `FilterChip(` in `ZoneSettingsScreen.kt`/`ZonePreviewComponents.kt`, and pass live `emulator-5554` visual inspection (`Rule 8.5`).
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `Zones -> Power (Bike)` with `FTP = 270 W` (`Coggan` ON) and `CP = 280 W` (`Critical Power` ON), *When* viewing the Zone & Threshold Overview Bar and toggling **"Threshold markers on bar"** ON, *Then* both `FTP` and `CP` markers render at their exact proportional positions across `Z1`–`Z7` in both the overview bar and the Live Preview `ZoneGaugeBar` without overlapping unreadably.
+• *Given* `enableCriticalPowerModel` is OFF in Expert Settings even with stored `CP`, *When* viewing Power Zones or tracking with the Cockpit Zone Gauge, *Then* no `CP` marker is shown.
+• *Given* `showThresholdMarkers` is OFF for `HR (Bike)`, *When* tracking a cycling workout with the HR Zone Gauge active, *Then* `ZoneGaugeBar` renders identically to baseline with zero threshold ticks.
+• *Given* `FTP` equals `Z4` cutoff or sits within `5%` of `CP`, *When* `ZoneGaugeMath` calculates marker fractions and label placements, *Then* pure unit tests verify monotonic fraction placement, `[0, 1]` clamping, and collision-free label layout.
+
+**Invariants**: Zero SQLite schema changes; `SettingsDataStore.kt <= 1,500` LoC; `ZoneGaugeBar` height invariance (`ATT-4928`); zero `FilterChip(` in `ZoneSettingsScreen.kt`/`ZonePreviewComponents.kt`; `HRV_DFA_A1.showGauge` preserved across `applyToAllFrom`; `9/9` locale parity.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3288,3 +3314,4 @@ d. Step 4 (`OnboardingStep.BATTERY_OPTIMIZATION`): Doze mode background survival
 | `1.0.56` | 2026-11-25 | Lane 1 Author (`ATT-9628`, `--as agent1`) | `ATT-9628` | Promoted `REQ-SET-135` to `[Verified]` following Stage 4/5 construction & verification (`149/149 PASS` across 20 targeted unit/Robolectric/contract suites, `0` new compiler warnings, `SettingsDataStore.kt` `1,386/1,500` LoC, `AthleteProfileScreen.kt` `1,626/1,975` LoC, `WorkoutSummariesDatabaseManager.java` `3,105/3,148` LoC, `AthleteMetrics.db` `DB_VERSION = 2` unchanged, 9/9 locale `TranslationParityTest` `11/11`, live `emulator-5554` Athlete Profile verification `CRASH_COUNT=0`, and `docs/engineering/walkthroughs/ATT-9628_walkthrough.md`). |
 | `1.0.57` | 2026-11-25 | Lane 1 Author (`ATT-9627`, `--as agent1`) | `ATT-9627` | Added `REQ-SET-136` (`[Planned]`, `.1`–`.5`, `Derived (SW-only)`) for Unified Expert-Gated Physiological Threshold Editor in Zones Tabs (`PhysiologicalThresholdsCard`, decoupled persistence, 4-model HR + Coggan Power recalculation with `zone_history` snapshots, Option 1 Fitness & Physiology separation with direct **"Edit in Zones"** navigation, and 9-locale parity). |
 | `1.0.58` | 2026-11-25 | Lane 1 Author (`ATT-9627`, `--as agent1`) | `ATT-9627` | Promoted `REQ-SET-136` to `[Verified]` following construction & verification (`101/101 PASS` across 14 targeted unit/Compose/contract/localization suites, `0` production warnings, `ZoneSettingsScreen.kt` `793`, `PhysiologicalThresholdsCard.kt` `609`, `AthleteProfileScreen.kt` `1,735/1,975`, `SettingsDataStore.kt` `1,386/1,500` LoC, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_COUNT=0`). |
+| `1.0.59` | 2026-11-25 | Lane 1 Author (`ATT-9626`, `--as agent1`) | `ATT-9626` | Added and verified `REQ-SET-137` (`[Verified]`, `.1`–`.4`, `Derived (SW-only)`) for per-profile `ZoneDisplayOptions.showThresholdMarkers`, pure-JVM Expert-gated `ZoneGaugeMath` marker placement & collision-free layout, AMOLED-safe `ZoneGaugeBar` threshold ticks, always-visible `ZoneThresholdOverviewBar`, Live Preview & Cockpit `TrackingViewModel` wiring, and 9-locale parity (`100/100 PASS` across 16 targeted suites, `0` production warnings, `SettingsDataStore.kt` `1,400/1,500`, `TrackingViewModel.kt` `1,484/1,500`, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_COUNT=0`). |

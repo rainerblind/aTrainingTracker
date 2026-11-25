@@ -99,6 +99,8 @@ import com.atrainingtracker.trainingtracker.helpers.ProcessExitReasonHelper
 import com.atrainingtracker.trainingtracker.migration.BackupRestoreViewModel
 import com.atrainingtracker.trainingtracker.migration.ImportBackupTabsScreen
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
+import com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsScreen
+import com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsViewModel
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsViewModel
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutFilterCriteria
@@ -114,6 +116,8 @@ import com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsView
 import com.atrainingtracker.trainingtracker.ui.map.MapFragmentWithTrackViewModel
 import com.atrainingtracker.trainingtracker.ui.map.MapScreenWithTrack
 import com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModel
+import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreen
 import com.atrainingtracker.trainingtracker.ui.routes.RoutesScreen
 import com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModel
 import com.atrainingtracker.trainingtracker.ui.segments.segmentlist.SegmentListViewModel
@@ -336,6 +340,13 @@ fun ATrainingTrackerApp(
             Scaffold(
                 contentWindowInsets = WindowInsets(0.dp)
             ) { paddingValues ->
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalOpenOfflineMaps provides {
+                        navController.navigate(NavRoutes.OFFLINE_MAPS) {
+                            launchSingleTop = true
+                        }
+                    }
+                ) {
                 NavHost(
                 navController = navController,
                 startDestination = NavRoutes.START_TRACKING,
@@ -380,6 +391,16 @@ fun ATrainingTrackerApp(
                     )
                 }
 
+                composable(NavRoutes.RACES_EPICS) {
+                    val racesAndEpicsViewModel: RacesAndEpicsViewModel = viewModel(activity)
+                    val trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(activity)
+                    RacesAndEpicsScreen(
+                        viewModel = racesAndEpicsViewModel,
+                        trackOnMapViewModel = trackOnMapViewModel,
+                        onMenuClick = { drawerController.openDrawer() }
+                    )
+                }
+
                 composable(NavRoutes.PERIODS) {
                     val periodsViewModel: PeriodsViewModel = viewModel(activity)
                     PeriodsScreen(
@@ -406,7 +427,14 @@ fun ATrainingTrackerApp(
                         viewModel = mapViewModel,
                         targetLocationId = locationIdArg,
                         onMenuClick = if (locationIdArg == null) { { drawerController.openDrawer() } } else null,
-                        onNavigateBack = if (locationIdArg != null) { { navController.popBackStack() } } else null
+                        onNavigateBack = if (locationIdArg != null) { { navController.popBackStack() } } else null,
+                        onOpenOfflineMaps = { navController.navigate(NavRoutes.OFFLINE_MAPS) }
+                    )
+                }
+
+                composable(NavRoutes.OFFLINE_MAPS) {
+                    OfflineMapsScreen(
+                        onNavigateBack = { navController.popBackStack() }
                     )
                 }
 
@@ -660,7 +688,8 @@ fun ATrainingTrackerApp(
                     AdvancedTuningScreen(
                         onNavigateBack = { navController.popBackStack() },
                         onOpenDrawer = if (isPushed) null else { { activity.openDrawer() } },
-                        onSettingsChanged = { activity.applyDisplaySettings() }
+                        onSettingsChanged = { activity.applyDisplaySettings() },
+                        onNavigateToOfflineMaps = { navController.navigate(NavRoutes.OFFLINE_MAPS) }
                     )
                 }
 
@@ -767,6 +796,7 @@ fun ATrainingTrackerApp(
                         onNavigateBack = { navController.popBackStack() }
                     )
                 }
+            }
             }
 
             // Attach NavController to Activity for direct intent / broadcast routing (ATT-7526)

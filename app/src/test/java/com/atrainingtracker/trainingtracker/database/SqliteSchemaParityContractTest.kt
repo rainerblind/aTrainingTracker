@@ -285,7 +285,9 @@ class SqliteSchemaParityContractTest {
             targetVersion = WorkoutSummariesDbHelper.DB_VERSION
         ) { db ->
             helper.onCreate(db)
-            // Verify idempotent upgrade from previous release version preserves full schema parity
+            // Drop v33 RaceResults table/index so upgrade genuinely exercises v32 -> v33 DDL parity
+            db.execSQL("DROP INDEX IF EXISTS ${RaceResultsSchema.INDEX_RACE_DATE}")
+            db.execSQL("DROP TABLE IF EXISTS ${RaceResultsSchema.TABLE}")
         }
     }
 

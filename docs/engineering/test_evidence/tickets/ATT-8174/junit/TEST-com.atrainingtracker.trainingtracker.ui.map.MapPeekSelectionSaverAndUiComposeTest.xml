@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.MapPeekSelectionSaverAndUiComposeTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-25T14:50:15.840Z" hostname="rainer-HP-EliteBook-850-G5" time="22.514">
+  <properties/>
+  <testcase name="testMapScreenWithTrack_backPressDismissesSelectedClimbPeek_tstUi2794_2" classname="com.atrainingtracker.trainingtracker.ui.map.MapPeekSelectionSaverAndUiComposeTest" time="17.871"/>
+  <testcase name="testCaptureMapClimbPeekLightAndDarkScreenshot_tstUi2794_3" classname="com.atrainingtracker.trainingtracker.ui.map.MapPeekSelectionSaverAndUiComposeTest" time="1.776"/>
+  <testcase name="testMapScreenWithTrack_selectedClimbExpandsToDetailsAndDismissClearsSelection_tstUi2794_2" classname="com.atrainingtracker.trainingtracker.ui.map.MapPeekSelectionSaverAndUiComposeTest" time="1.117"/>
+  <testcase name="testMapPeekSelection_stateRestorationTester_survivesConfigurationChange_tstUi2790_2" classname="com.atrainingtracker.trainingtracker.ui.map.MapPeekSelectionSaverAndUiComposeTest" time="0.185"/>
+  <testcase name="testMapScreenWithTrack_targetLocationRendersKnownLocationSheetAndZeroOverlap_tstUi2790_2" classname="com.atrainingtracker.trainingtracker.ui.map.MapPeekSelectionSaverAndUiComposeTest" time="0.741"/>
+  <testcase name="testMapScreenWithTrack_selectedClimbPeeksCompactHeaderWithMeasuredHeight_tstUi2794_1" classname="com.atrainingtracker.trainingtracker.ui.map.MapPeekSelectionSaverAndUiComposeTest" time="0.734"/>
+  <testcase name="testMapPeekSelectionSaver_roundTripsNullAndAllFiveVariants_tstUi2790_2" classname="com.atrainingtracker.trainingtracker.ui.map.MapPeekSelectionSaverAndUiComposeTest" time="0.09"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

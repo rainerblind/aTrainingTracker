@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.routes.RouteItemZeroElevationContractTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-25T18:04:29.028Z" hostname="rainer-HP-EliteBook-850-G5" time="0.003">
+  <properties/>
+  <testcase name="testHasValidElevationData_returnsFalseForNullAltitudesAndZeroGain" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteItemZeroElevationContractTest" time="0.001"/>
+  <testcase name="testHasValidElevationData_returnsTrueForPositiveElevationGain" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteItemZeroElevationContractTest" time="0.0"/>
+  <testcase name="testHasValidElevationData_returnsFalseForEmptyPointsAndZeroGain" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteItemZeroElevationContractTest" time="0.0"/>
+  <testcase name="testHasValidElevationData_returnsTrueForAuthenticAltitudePoints" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteItemZeroElevationContractTest" time="0.001"/>
+  <testcase name="testHasValidElevationData_returnsFalseForZeroAltitudesAndZeroGain" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteItemZeroElevationContractTest" time="0.0"/>
+  <testcase name="testRouteItem_contractInspection_guardsElevationProfile" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteItemZeroElevationContractTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

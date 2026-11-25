@@ -37,6 +37,17 @@ class ZoneDisplayOptionsTest {
         assertTrue("showRightBar must default to true", options.showRightBar)
         assertFalse("showTextColor must default to false", options.showTextColor)
         assertFalse("showGauge must default to false", options.showGauge)
+        assertFalse("showThresholdMarkers must default to false", options.showThresholdMarkers)
+    }
+
+    @Test
+    fun showThresholdMarkers_copyAndEquality_TST_SET_137_1() {
+        val base = ZoneDisplayOptions()
+        val withMarkers = base.copy(showThresholdMarkers = true)
+        assertFalse(base.showThresholdMarkers)
+        assertTrue(withMarkers.showThresholdMarkers)
+        assertNotEquals(base, withMarkers)
+        assertEquals(withMarkers, ZoneDisplayOptions(showThresholdMarkers = true))
     }
 
     @Test

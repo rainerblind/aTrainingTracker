@@ -45,16 +45,24 @@ object OfflineMapTileProviderManager {
     @Volatile
     private var initialScanCompleted: Boolean = false
 
+    @Volatile
+    private var activeThemeKey: String? = null
+
+    @Volatile
+    private var lastObservedDarkMode: Boolean = false
+
     /**
      * Returns the process-wide referentially stable [MapsforgeOfflineTileProvider].
      *
      * On first call on Android (`sdkInt > 0`), performs a lightweight directory scan of
      * [OfflineMapStorage] and only initializes `AndroidGraphicFactory` / opens `MultiMapDataStore`
-     * if at least one valid `.map` file is present.
+     * if at least one valid `.map` file is present, immediately applying the resolved cycling/topo,
+     * AMOLED dark, or custom XML render theme (`REQ-MAP-073.2`).
      */
     fun getOrCreateProvider(
         context: Context?,
-        sdkInt: Int = Build.VERSION.SDK_INT
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        isDark: Boolean = lastObservedDarkMode
     ): MapsforgeOfflineTileProvider {
         val existing = providerInstance
         if (existing != null && (initialScanCompleted || context == null || sdkInt <= 0)) {
@@ -62,6 +70,7 @@ object OfflineMapTileProviderManager {
         }
 
         return synchronized(this) {
+            lastObservedDarkMode = isDark
             val provider = providerInstance ?: MapsforgeOfflineTileProvider().also {
                 providerInstance = it
             }
@@ -71,7 +80,9 @@ object OfflineMapTileProviderManager {
                 if (files.isNotEmpty()) {
                     ensureGraphicsInitialized(context, sdkInt)
                     if (OfflineMapGraphicInitializer.isInitialized()) {
-                        provider.reload(files, MapsforgeThemes.DEFAULT)
+                        val resolved = OfflineMapThemeManager.resolveActiveTheme(context, isDark)
+                        activeThemeKey = resolved.themeKey
+                        provider.reload(files, resolved.xmlRenderTheme)
                     }
                 }
             }
@@ -80,32 +91,117 @@ object OfflineMapTileProviderManager {
     }
 
     /**
+     * Synchronizes the active Mapsforge render theme with the current [isDark] mode and persisted
+     * [OfflineMapPreferences] (`REQ-MAP-073.2`).
+     *
+     * Fast `O(1)` no-op when the effective theme key has not changed (preserving 1-Hz tracking
+     * cache warmth and referential stability per `REQ-MAP-051`); hot-swaps the `RenderThemeFuture`,
+     * evicts stale PNG tiles, and bumps `revisionFlow` when switching Light <-> Dark or changing
+     * render theme preferences.
+     *
+     * @return `true` iff a theme hot-swap reload was triggered.
+     */
+    fun syncRenderTheme(
+        context: Context?,
+        isDark: Boolean = lastObservedDarkMode,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): Boolean {
+        lastObservedDarkMode = isDark
+        val provider = providerInstance ?: return false
+        val resolved = OfflineMapThemeManager.resolveActiveTheme(context, isDark)
+        if (activeThemeKey == resolved.themeKey) {
+            return false
+        }
+        synchronized(this) {
+            if (activeThemeKey == resolved.themeKey) {
+                return false
+            }
+            val currentProvider = providerInstance ?: return false
+            if (currentProvider.installedMapCount <= 0 &&
+                OfflineMapStorage.listInstalledMapFiles(context).isEmpty()
+            ) {
+                activeThemeKey = resolved.themeKey
+                return false
+            }
+            reload(
+                context = context,
+                renderTheme = resolved.xmlRenderTheme,
+                sdkInt = sdkInt,
+                themeKey = resolved.themeKey
+            )
+            return true
+        }
+    }
+
+    /** Returns the last applied render theme cache key (for diagnostics & unit tests). */
+    fun getActiveThemeKey(): String? = activeThemeKey
+
+    /**
      * Hot-swaps the installed `.map` files and [renderTheme] across all mounted
      * `ATrainingTrackerMap` surfaces (`ATT-8174`, `ATT-8173`).
+     *
+     * When [renderTheme] is `null`, automatically resolves the athlete's currently active render
+     * theme (Outdoor Cycling & Topo, AMOLED Dark, or Custom XML) for [lastObservedDarkMode].
      *
      * @return Count of valid `.map` files loaded.
      */
     fun reload(
         context: Context?,
-        renderTheme: XmlRenderTheme = MapsforgeThemes.DEFAULT,
-        sdkInt: Int = Build.VERSION.SDK_INT
+        renderTheme: XmlRenderTheme? = null,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        themeKey: String? = null
     ): Int {
         return synchronized(this) {
             val provider = providerInstance ?: MapsforgeOfflineTileProvider().also {
                 providerInstance = it
             }
             initialScanCompleted = true
+            val resolved = if (renderTheme == null) {
+                OfflineMapThemeManager.resolveActiveTheme(context, lastObservedDarkMode)
+            } else {
+                null
+            }
+            val effectiveTheme = renderTheme ?: resolved?.xmlRenderTheme ?: MapsforgeThemes.DEFAULT
+            val effectiveKey = themeKey ?: resolved?.themeKey ?: activeThemeKey
+
             val files = OfflineMapStorage.listInstalledMapFiles(context)
             if (files.isEmpty()) {
-                return@synchronized provider.reload(emptyList(), renderTheme)
+                activeThemeKey = effectiveKey
+                return@synchronized provider.reload(emptyList(), effectiveTheme)
             }
             if (sdkInt > 0) {
                 ensureGraphicsInitialized(context, sdkInt)
                 if (!OfflineMapGraphicInitializer.isInitialized()) {
-                    return@synchronized provider.reload(emptyList(), renderTheme)
+                    activeThemeKey = effectiveKey
+                    return@synchronized provider.reload(emptyList(), effectiveTheme)
                 }
             }
-            provider.reload(files, renderTheme)
+            activeThemeKey = effectiveKey
+            provider.reload(files, effectiveTheme)
+        }
+    }
+
+    /**
+     * Safely releases all open `MultiMapDataStore` / `MapFile` handles before executing
+     * [fileOperation] (e.g., deleting or atomically replacing a `.map` file on disk) and then
+     * reloads the remaining installed `.map` files cleanly (`REQ-MAP-072.1`).
+     */
+    fun <T> runWithClosedHandles(
+        context: Context?,
+        renderTheme: XmlRenderTheme? = null,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        fileOperation: () -> T
+    ): T {
+        return synchronized(this) {
+            val fallbackTheme = renderTheme ?: MapsforgeThemes.DEFAULT
+            providerInstance?.reload(emptyList(), fallbackTheme)
+            try {
+                fileOperation()
+            } finally {
+                if (providerInstance != null) {
+                    reload(context, renderTheme, sdkInt)
+                }
+            }
         }
     }
 
@@ -137,6 +233,8 @@ object OfflineMapTileProviderManager {
             providerInstance?.close()
             providerInstance = customProvider
             initialScanCompleted = customProvider != null
+            activeThemeKey = null
+            lastObservedDarkMode = false
         }
     }
 }

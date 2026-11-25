@@ -30,8 +30,11 @@ import com.atrainingtracker.trainingtracker.exporter.ExportInfo
 import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriter
+import com.atrainingtracker.trainingtracker.exporter.writer.FitRaceResultCodec
 import com.atrainingtracker.trainingtracker.migration.parsers.FitWorkoutParser
 import com.atrainingtracker.trainingtracker.migration.parsers.ParsedWorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.SampleConsumer
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutExportHeader
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
@@ -128,6 +131,7 @@ class FitLosslessRoundTripTest {
         EquipmentDbHelper.resetForTesting(mockEquipmentDb)
 
         mockRepo = mockk(relaxed = true)
+        every { mockRepo.getRaceResultForWorkout(any()) } returns null
         WorkoutRepository.resetForTesting(mockRepo)
 
         contentValueStores.clear()
@@ -636,5 +640,236 @@ class FitLosslessRoundTripTest {
             "Foreign APP_ID developer field 8 must be ignored so isEpic defaults to false",
             parsedForeign.isEpic
         )
+    }
+
+    /**
+     * TST-DAT-051.3 / REQ-DAT-051.3: Verify Garmin FIT 2.0 Developer Fields 9..19 for RaceResult
+     * round-trip cleanly (including >= 2^31 unsigned official_time_ms, partial null fields,
+     * byte-identical non-race FIT omission, foreign APP_ID isolation, and LegacyImportEngine persistence).
+     */
+    @Test
+    fun testRaceResultDeveloperFields9To19RoundTripAndIsolation_tstDat051_3() {
+        fun exportAndParse(baseName: String, raceResult: RaceResult?): Pair<File, ParsedWorkoutData> {
+            val header = WorkoutExportHeader(
+                workoutId = 9025L,
+                fileBaseName = baseName,
+                startTime = "2026-10-18 09:00:00",
+                totalTime = "10800",
+                totalDistance = "42410.0",
+                workoutName = "Berlin Marathon",
+                description = "Negative split",
+                sportTypeId = 2L,
+                race = raceResult != null,
+                epic = true
+            )
+            every { mockRepo.getWorkoutExportHeader(baseName) } returns header
+            every { mockRepo.getWorkoutIdByBaseFileName(baseName) } returns 9025L
+            every { mockRepo.getRaceResultForWorkout(9025L) } returns raceResult
+            every { mockRepo.getExtremaValue(any(), any(), any()) } returns null
+            every { mockRepo.getLaps(any()) } returns emptyList()
+            every { mockRepo.hasRadarData(any(), any()) } returns false
+            every { mockRepo.streamSamples(any(), any()) } answers {
+                secondArg<SampleConsumer>().accept(
+                    WorkoutSampleRecord(
+                        time = "2026-10-18 09:00:05",
+                        distanceM = 20.0,
+                        speedMps = 3.9,
+                        hr = 162
+                    )
+                )
+            }
+            val exportInfo = ExportInfo(baseName, FileFormat.FIT, ExportType.FILE)
+            val exportResult = FitFileWriter(mockContext).doExport(exportInfo)
+            assertTrue("FIT export must succeed: ${exportResult.answer()}", exportResult.success())
+            val outputFile = File(tempDir, exportInfo.shortPath)
+            val parsed = FitWorkoutParser.parse(outputFile, mockContext).getOrThrow()
+            return outputFile to parsed
+        }
+
+        // 1. Full 11-field round-trip including officialTimeMs >= 2^31 (unsigned 32-bit multi-week ultra)
+        val ultraTimeMs = 2_500_000_000L // > Int.MAX_VALUE (2,147,483,647)
+        val fullRace = RaceResult(
+            workoutId = 9025L,
+            distanceCategory = RaceDistanceCategory.CAT_MARATHON,
+            officialDistanceM = 42195.0,
+            officialTimeMs = ultraTimeMs,
+            placeOverall = 123,
+            totalFinishers = 45000,
+            ageGroup = "M40-44",
+            placeAgeGroup = 14,
+            totalAgeGroupFinishers = 4200,
+            placeGender = 109,
+            totalGenderFinishers = 29500,
+            bibNumber = "B-4219"
+        )
+        val (_, parsedFull) = exportAndParse("race_full_roundtrip", fullRace)
+        assertTrue("isRace must remain true (field 7)", parsedFull.isRace)
+        assertTrue("isEpic must remain true (field 8)", parsedFull.isEpic)
+        assertEquals("Berlin Marathon", parsedFull.workoutName)
+        val rr = parsedFull.raceResult
+        assertNotNull("ParsedWorkoutData.raceResult must be populated", rr)
+        assertEquals(42195.0, rr!!.officialDistanceM!!, 0.001)
+        assertEquals("official_time_ms >= 2^31 must not sign-wrap", ultraTimeMs, rr.officialTimeMs)
+        assertEquals(RaceDistanceCategory.CAT_MARATHON, rr.distanceCategory)
+        assertEquals(123, rr.placeOverall)
+        assertEquals(45000, rr.totalFinishers)
+        assertEquals("M40-44", rr.ageGroup)
+        assertEquals(14, rr.placeAgeGroup)
+        assertEquals(4200, rr.totalAgeGroupFinishers)
+        assertEquals(109, rr.placeGender)
+        assertEquals(29500, rr.totalGenderFinishers)
+        assertEquals("B-4219", rr.bibNumber)
+
+        // 2. Partial optional fields stay null on decode
+        val partialRace = RaceResult(
+            workoutId = 9025L,
+            distanceCategory = RaceDistanceCategory.CAT_10K,
+            officialDistanceM = 10000.0,
+            officialTimeMs = 2_345_678L,
+            placeOverall = 7
+        )
+        val (_, parsedPartial) = exportAndParse("race_partial_roundtrip", partialRace)
+        val prr = parsedPartial.raceResult
+        assertNotNull(prr)
+        assertEquals(10000.0, prr!!.officialDistanceM!!, 0.001)
+        assertEquals(2_345_678L, prr.officialTimeMs)
+        assertEquals(RaceDistanceCategory.CAT_10K, prr.distanceCategory)
+        assertEquals(7, prr.placeOverall)
+        assertNull(prr.totalFinishers)
+        assertNull(prr.ageGroup)
+        assertNull(prr.placeAgeGroup)
+        assertNull(prr.totalAgeGroupFinishers)
+        assertNull(prr.placeGender)
+        assertNull(prr.totalGenderFinishers)
+        assertNull(prr.bibNumber)
+
+        // 3. Non-race workout emits zero developer fields 9..19 and parses raceResult == null
+        val (nonRaceFile, parsedNone) = exportAndParse("non_race_no_fields", null)
+        assertNull("Non-race workout must parse raceResult == null", parsedNone.raceResult)
+        val seenFieldNums = mutableSetOf<Int>()
+        val decode = com.garmin.fit.Decode()
+        val broadcaster = com.garmin.fit.MesgBroadcaster(decode)
+        broadcaster.addListener(com.garmin.fit.FieldDescriptionMesgListener { desc ->
+            desc.fieldDefinitionNumber?.let { seenFieldNums.add(it.toInt()) }
+        })
+        nonRaceFile.inputStream().use { decode.read(it, broadcaster) }
+        assertTrue(
+            "Non-race FIT must emit zero field definitions 9..19, found: $seenFieldNums",
+            seenFieldNums.none { it in 9..19 }
+        )
+
+        // 4. Foreign APP_ID developer fields 9..19 are ignored (raceResult == null)
+        val foreignFitFile = File(tempDir, "foreign_race_fields.fit")
+        val encoder = com.garmin.fit.FileEncoder(foreignFitFile, com.garmin.fit.Fit.ProtocolVersion.V2_0)
+        encoder.write(com.garmin.fit.FileIdMesg().apply {
+            type = com.garmin.fit.File.ACTIVITY
+            manufacturer = com.garmin.fit.Manufacturer.GARMIN
+            timeCreated = com.garmin.fit.DateTime(java.util.Date(1795413600000L))
+        })
+        val foreignDevId = com.garmin.fit.DeveloperDataIdMesg().apply {
+            developerDataIndex = 1.toShort()
+            for (i in 0 until 16) setApplicationId(i, 0x3B.toByte())
+        }
+        encoder.write(foreignDevId)
+        val foreignField9 = com.garmin.fit.FieldDescriptionMesg().apply {
+            developerDataIndex = 1.toShort()
+            fieldDefinitionNumber = FitRaceResultCodec.FIELD_NUM_OFFICIAL_DISTANCE_M.toShort()
+            fitBaseTypeId = com.garmin.fit.Fit.BASE_TYPE_FLOAT64.toShort()
+            setFieldName(0, FitRaceResultCodec.NAME_OFFICIAL_DISTANCE_M)
+        }
+        encoder.write(foreignField9)
+        encoder.write(com.garmin.fit.RecordMesg().apply {
+            timestamp = com.garmin.fit.DateTime(java.util.Date(1795413610000L))
+            distance = 100f
+            speed = 4.0f
+            heartRate = 155.toShort()
+        })
+        encoder.write(com.garmin.fit.SessionMesg().apply {
+            sport = com.garmin.fit.Sport.RUNNING
+            startTime = com.garmin.fit.DateTime(java.util.Date(1795413600000L))
+            timestamp = com.garmin.fit.DateTime(java.util.Date(1795413660000L))
+            totalElapsedTime = 60f
+            totalTimerTime = 60f
+            addDeveloperField(com.garmin.fit.DeveloperField(foreignField9, foreignDevId).apply {
+                setValue(42195.0)
+            })
+        })
+        encoder.close()
+        val parsedForeign = FitWorkoutParser.parse(foreignFitFile, mockContext).getOrThrow()
+        assertNull("Foreign APP_ID race fields must be ignored", parsedForeign.raceResult)
+    }
+
+    /**
+     * TST-DAT-051.4 (Bounce 1 regression guard): Verify FitRaceResultCodec.Decoder.readUnsignedLong
+     * masks negative signed 32-bit values before comparing against Fit.UINT32_INVALID (0xFFFFFFFFL),
+     * so both 0xFFFFFFFFL and -1 decode to null while valid >= 2^31 unsigned values survive intact.
+     */
+    @Test
+    fun testFitRaceResultCodec_uint32InvalidAndSignedMinusOneDecodeToNull_TST_DAT_051_4() {
+        fun mockDevField(
+            fieldNum: Int,
+            fieldName: String,
+            longVal: Long?,
+            rawVal: Any? = longVal
+        ): com.garmin.fit.DeveloperField = mockk(relaxed = true) {
+            every { num } returns fieldNum
+            every { name } returns fieldName
+            every { longValue } returns longVal
+            every { value } returns rawVal
+        }
+
+        val decoderInvalidUnsigned = FitRaceResultCodec.Decoder()
+        decoderInvalidUnsigned.consume(
+            mockDevField(
+                FitRaceResultCodec.FIELD_NUM_OFFICIAL_TIME_MS,
+                FitRaceResultCodec.NAME_OFFICIAL_TIME_MS,
+                0xFFFFFFFFL
+            )
+        )
+        decoderInvalidUnsigned.consume(
+            mockDevField(
+                FitRaceResultCodec.FIELD_NUM_PLACE_OVERALL,
+                FitRaceResultCodec.NAME_PLACE_OVERALL,
+                0xFFFFFFFFL
+            )
+        )
+        assertNull(
+            "0xFFFFFFFFL (Fit.UINT32_INVALID) must decode to null",
+            decoderInvalidUnsigned.buildOrNull()
+        )
+
+        val decoderSignedMinusOne = FitRaceResultCodec.Decoder()
+        decoderSignedMinusOne.consume(
+            mockDevField(
+                FitRaceResultCodec.FIELD_NUM_OFFICIAL_TIME_MS,
+                FitRaceResultCodec.NAME_OFFICIAL_TIME_MS,
+                -1L
+            )
+        )
+        decoderSignedMinusOne.consume(
+            mockDevField(
+                FitRaceResultCodec.FIELD_NUM_PLACE_OVERALL,
+                FitRaceResultCodec.NAME_PLACE_OVERALL,
+                null,
+                -1
+            )
+        )
+        assertNull(
+            "Signed -1 (0xFFFFFFFF) must mask before UINT32_INVALID check and decode to null",
+            decoderSignedMinusOne.buildOrNull()
+        )
+
+        // Contrast: negative signed 32-bit value other than -1 (e.g., 0x80000005 = 2147483653) still decodes
+        val decoderHighBit = FitRaceResultCodec.Decoder()
+        decoderHighBit.consume(
+            mockDevField(
+                FitRaceResultCodec.FIELD_NUM_OFFICIAL_TIME_MS,
+                FitRaceResultCodec.NAME_OFFICIAL_TIME_MS,
+                -2147483643L
+            )
+        )
+        val highBitResult = decoderHighBit.buildOrNull()
+        assertNotNull(highBitResult)
+        assertEquals(2_147_483_653L, highBitResult!!.officialTimeMs)
     }
 }

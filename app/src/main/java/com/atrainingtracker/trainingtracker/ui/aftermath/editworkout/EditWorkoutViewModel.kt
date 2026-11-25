@@ -36,6 +36,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -111,6 +112,15 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
 
     private var userClearedRecordingErrors: Boolean = false
     private var userDismissedPolarSyncPending: Boolean = false
+    private var userEditedRaceResult: Boolean = false
+
+    val raceUnits: MyUnits = runCatching { TrainingApplication.getUnit() }.getOrNull() ?: MyUnits.METRIC
+
+    private val _raceResultForm = MutableStateFlow(RaceResultFormState())
+    val raceResultForm: StateFlow<RaceResultFormState> = _raceResultForm.asStateFlow()
+
+    private val _showRaceResultValidation = MutableStateFlow(false)
+    val showRaceResultValidation: StateFlow<Boolean> = _showRaceResultValidation.asStateFlow()
 
     companion object {
         /**
@@ -152,6 +162,7 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
 
     init {
         loadWorkoutData()
+        loadRaceResultData()
 
         // Reactive Cluster Suggestions (ATT-447)
         viewModelScope.launch {
@@ -538,11 +549,136 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
     }
 
 
+    private fun loadRaceResultData() {
+        viewModelScope.launch {
+            val persisted = repository.loadRaceResultForWorkout(workoutId)
+            if (persisted != null && !userEditedRaceResult) {
+                _raceResultForm.value = RaceResultFormState.fromRaceResult(persisted, raceUnits)
+            }
+        }
+    }
+
+    fun selectRaceDistancePreset(preset: RaceDistancePreset) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.selectPreset(preset, raceUnits) }
+    }
+
+    fun updateRaceOfficialDistance(value: String) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.updateCustomDistanceText(value) }
+    }
+
+    fun updateRaceOfficialTime(value: String) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.copy(pendingDelete = false, officialTimeText = value) }
+    }
+
+    fun updateRacePlaceOverall(value: String) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.copy(pendingDelete = false, placeOverallText = value) }
+    }
+
+    fun updateRaceTotalFinishers(value: String) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.copy(pendingDelete = false, totalFinishersText = value) }
+    }
+
+    fun updateRaceAgeGroup(value: String) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.copy(pendingDelete = false, ageGroupText = value) }
+    }
+
+    fun updateRacePlaceAgeGroup(value: String) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.copy(pendingDelete = false, placeAgeGroupText = value) }
+    }
+
+    fun updateRaceTotalAgeGroupFinishers(value: String) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.copy(pendingDelete = false, totalAgeGroupFinishersText = value) }
+    }
+
+    fun updateRacePlaceGender(value: String) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.copy(pendingDelete = false, placeGenderText = value) }
+    }
+
+    fun updateRaceTotalGenderFinishers(value: String) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.copy(pendingDelete = false, totalGenderFinishersText = value) }
+    }
+
+    fun updateRaceBibNumber(value: String) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.copy(pendingDelete = false, bibNumberText = value) }
+    }
+
+    fun updateRaceResultsUrl(value: String) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.copy(pendingDelete = false, resultsUrlText = value) }
+    }
+
+    fun applyTrackedValuesToRaceResult() {
+        val currentWorkout = _workoutData.value ?: return
+        userEditedRaceResult = true
+        _raceResultForm.update { it.applyTrackedValues(currentWorkout, raceUnits) }
+    }
+
+    fun clearRaceResult() {
+        userEditedRaceResult = true
+        _showRaceResultValidation.value = false
+        _raceResultForm.update { it.clearAll() }
+    }
+
     /**
-     * Saves the current state of the WorkoutData object to the database.
+     * Saves the current state of the WorkoutData object and Official Race Result (if active)
+     * to the database (`REQ-WKO-040.3`, `ATT-9026`).
+     *
+     * Enforces the Non-Destructive Untoggle Policy: when `workout.race == false`, any existing
+     * `RaceResult` row is preserved hidden in SQLite so accidental untoggling never loses data.
+     *
+     * @return `true` if validation passed and persistence was scheduled; `false` if active race
+     *   result validation errors block saving.
      */
-    fun saveChanges() {
-        repository.saveWorkout(workoutData.value)
+    fun saveChanges(): Boolean {
+        val currentWorkout = workoutData.value ?: return false
+        val form = _raceResultForm.value
+
+        if (currentWorkout.race) {
+            val validation = form.validate(raceUnits)
+            if (validation.hasErrors) {
+                _showRaceResultValidation.value = true
+                return false
+            }
+            when {
+                form.pendingDelete && form.hasPersistedResult -> {
+                    repository.saveWorkoutWithRaceResult(
+                        userEditedWorkout = currentWorkout,
+                        raceResultToUpsert = null,
+                        deleteRaceResult = true
+                    )
+                }
+                form.hasAnyInput() -> {
+                    val raceResult = form.toRaceResult(currentWorkout, raceUnits)
+                    repository.saveWorkoutWithRaceResult(
+                        userEditedWorkout = currentWorkout,
+                        raceResultToUpsert = raceResult,
+                        deleteRaceResult = false
+                    )
+                }
+                else -> {
+                    repository.saveWorkoutWithRaceResult(userEditedWorkout = currentWorkout)
+                }
+            }
+        } else {
+            // Non-Destructive Untoggle Policy: keep existing RaceResult hidden in DB.
+            repository.saveWorkoutWithRaceResult(
+                userEditedWorkout = currentWorkout,
+                raceResultToUpsert = null,
+                deleteRaceResult = false
+            )
+        }
+        return true
     }
 
     private fun fetchClusterSuggestions(workout: WorkoutData) {

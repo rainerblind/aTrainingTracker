@@ -1,14 +1,14 @@
 # Living Requirements: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.14  
+**Version**: 1.0.18  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Requirements**: 80
+**Total Requirements**: 83
 
 ---
 
@@ -2964,6 +2964,81 @@
   • *Then* `PathPreviewMap` stays on Lite Mode / offline Canvas fallback without mounting unsupported tile overlays.
 - **Invariants**: Preserves default `MapBaseSource.GOOGLE` behavior, `WorkoutBaseMapType` orthogonality (`REQ-MAP-069.3`), `DarkMapStyle` (`REQ-MAP-021`), 1-Hz referential stability (`REQ-MAP-051`), `PathPreviewMap` Lite Mode (`REQ-MAP-068`), `TrainingApplication.java <= 2,050` LoC, `SDK_INT == 0` plain-JVM isolation, and 9-language localization parity (`REQ-LOC-001`).
 
+### REQ-MAP-072: Offline Maps Manager for Regional Mapsforge `.map` Downloads, SAF Local Import & Scoped Storage Management [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MAP-075`
+- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `OfflineMapStorage.kt`, `OfflineMapPreferences.kt`, `OfflineMapTileProviderManager.kt`, `OfflineMapHeaderParser.kt`, `OfflineMapCatalog.kt`, `OfflineMapRepository.kt`, `OfflineMapDownloadWorker.kt`, `OfflineMapsViewModel.kt`, `OfflineMapsScreen.kt`, `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `AdvancedTuningScreen.kt`, `NavigationSection.kt`, `MapScreenWithTrack.kt`, `strings_offline_maps.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
+- **Rationale**: Athletes equipping smartphones or SIM-less handlebar devices for offline rides need a Play-Store-compliant manager to download official regional Mapsforge `.map` files over Wi-Fi, import third-party *OpenAndroMaps*/*Freizeitkarte* `.map` files via SAF without broad storage permissions, and delete or update installed maps safely (`ATT-8174`, Epic `ATT-8171`).
+- **Description**:
+  1. *Scoped Storage, Binary Header Validation & Handle-Safe Deletion (`REQ-MAP-072.1`)*: `OfflineMapStorage` and `OfflineMapRepository` SHALL store and index `.map` files in app-specific external storage (`context.getExternalFilesDir("maps")`, falling back to `filesDir/maps`, preserving read compatibility with legacy `offline_maps/`) requiring zero runtime storage permissions. `OfflineMapHeaderParser` SHALL validate the 20-byte `mapsforge binary OSM` magic header and extract version, creation timestamp, and WGS84 bounding box (`OfflineMapBounds`). Before deleting or overwriting any `.map` file on disk, `OfflineMapRepository` SHALL safely close open `MultiMapDataStore` handles via `OfflineMapTileProviderManager` and reload active tiles cleanly afterward.
+  2. *Static Hierarchical Regional Catalog & Resilient `WorkManager` Download (`REQ-MAP-072.2`)*: `OfflineMapCatalog` SHALL provide a bundled static hierarchical registry (`Continents -> Countries -> Federal States/Regions`, covering all 16 German federal states, DACH/European countries, and major global regions) pointing strictly to HTTPS `https://download.mapsforge.org/maps/v5/...` mirrors with precomputed WGS84 bounding boxes used to highlight regions matching the athlete's last known location. `OfflineMapDownloadWorker` SHALL enforce HTTPS-only trusted mirror URLs, path-safe filenames, available disk-space checks, a Wi-Fi-only preference toggle (`OfflineMapPreferences`), progress reporting, cancel/retry, atomic `.part` download -> `OfflineMapHeaderParser` validation -> atomic `.map` activation -> `OfflineMapTileProviderManager.reload()`.
+  3. *SAF Local `.map` Import (`REQ-MAP-072.3`)*: `OfflineMapsScreen` SHALL provide a local import action using `ActivityResultContracts.OpenDocument` so athletes can import external `.map` files (e.g., *OpenAndroMaps*, *Freizeitkarte*) without storage permissions; valid files SHALL be copied via `.part` staging, header-validated, activated, and reloaded immediately, while invalid/corrupt files SHALL be rejected and cleaned up with a clear localized error message.
+  4. *Scoped Navigation Reachability, Material 3 UI & 9-Language Parity (`REQ-MAP-072.4`)*: `OfflineMapsScreen` SHALL be reachable strictly from Map Settings (`AdvancedTuningScreen` -> `NavigationSection`) and the Map Layers shortcut (`MapScreenWithTrack`), with zero top-level Navigation Drawer entry (`AppNavigationDrawer` unchanged). The UI SHALL display installed maps (region name, date, MB size, confirmation-guarded delete, update), location-recommended regions, and browsable/searchable catalog downloads with zero inline emojis (`ATT-5400`) and 100% 9-language localization parity in `values*/strings_offline_maps.xml`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* the athlete opens `OfflineMapsScreen` from Map Settings or the Map Layers shortcut and starts downloading a catalog region,
+  • *When* `OfflineMapDownloadWorker` completes,
+  • *Then* the `.part` file's Mapsforge header is verified, atomically moved into `maps/`, reloaded into `MultiMapDataStore`, and immediately available in `ATrainingTrackerMap` without restarting the app.
+  • *Given* an external `.map` file (or invalid/corrupt file) chosen via the SAF document picker,
+  • *When* importing it in `OfflineMapsScreen`,
+  • *Then* valid `.map` files activate cleanly without storage permissions, while invalid/corrupt files are deleted from staging and rejected with a clear localized error.
+  • *Given* an installed offline map in `OfflineMapsScreen`,
+  • *When* the athlete confirms deletion,
+  • *Then* `MultiMapDataStore` closes the file handle safely before `File.delete()` and refreshes active map tiles without crashes.
+- **Invariants**: Zero runtime storage permissions, zero top-level Navigation Drawer entry (`NavigationDrawerAndDialogContractTest`), zero edits to `SettingsDataStore.kt`/`TrainingApplication.java`/`PathPreviewMap.kt`, strict HTTPS mirror allowlist, path-traversal prevention, and 9-language localization parity.
+
+### REQ-MAP-073: Outdoor Cycling/Topo & AMOLED Dark Mapsforge Render Themes, Custom XML Import & 2-Tap Orthogonal In-Map Base Layer Switcher [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MAP-076`
+- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `assets/mapsforge_themes/outdoor_cycling_topo.xml`, `assets/mapsforge_themes/amoled_outdoor_dark.xml`, `OfflineMapRenderTheme.kt`, `OfflineMapThemeManager.kt`, `OfflineMapLayerSwitcher.kt`, `OfflineMapStorage.kt`, `OfflineMapPreferences.kt`, `OfflineMapTileProviderManager.kt`, `ATrainingTrackerMap.kt`, `MapScreenWithTrack.kt`, `FullScreenWorkoutMapOverlay.kt`, `TrackOnMapScreen.kt`, `RouteOnMapScreen.kt`, `SensorGridScreen.kt`, `OfflineMapsViewModel.kt`, `OfflineMapsScreen.kt`, `ATrainingTrackerApp.kt`, `strings_offline_maps.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
+- **Rationale**: Generic street styling hides cycleways, unpaved gravel track grades, contour lines, and outdoor POIs while bright white tiles drain OLED batteries and clash with dark mode (`REQ-MAP-021`); athletes also need a 2-tap orthogonal *Google Maps* / *Offline OSM* switcher directly inside map `Layers` controls without overwriting their chosen Google map style (`ATT-8173`, Epic `ATT-8171`).
+- **Description**:
+  1. *Bundled Pure-Vector Cycling/Topo & AMOLED Dark Mapsforge v5 Themes (`REQ-MAP-073.1`)*: `app/src/main/assets/mapsforge_themes/` SHALL bundle two self-contained Mapsforge v5 XML render themes (`outdoor_cycling_topo.xml` emphasizing cycleways, cycle route networks `icn|ncn|rcn|lcn`, `tracktype` `grade1`–`grade5` solid/dashed/dotted hierarchy, topo contour lines with elevation labels, summits, drinking water, shelters, and bakeries/cafes while de-cluttering retail noise; and `amoled_outdoor_dark.xml` aligned with `TTColor.DarkMapCanvas` `#121212` / `#000000` outside background so `XRayPolyline` routes, segments, and turn cues pop vividly while minimizing OLED draw), both validated cleanly via real Mapsforge `RenderThemeHandler`.
+  2. *Automatic Light/Dark Hot-Swap, Theme Persistence & XXE-Safe SAF Custom XML Import (`REQ-MAP-073.2`)*: `OfflineMapRenderTheme` (`AUTO` default, `OUTDOOR_CYCLING_TOPO`, `AMOLED_OUTDOOR_DARK`, `CUSTOM`) and optional `customThemeFileName` SHALL persist in `OfflineMapPreferences` orthogonally to `WorkoutBaseMapType`. `OfflineMapThemeManager` SHALL support SAF custom XML theme import into scoped `maps/themes/` (zero runtime permissions, XXE-blocking `<!DOCTYPE`/`<!ENTITY` rejection, `<= 5 MiB` size cap, `<rendertheme>` root check, canonical containment, fallback to `AUTO` if absent). `OfflineMapTileProviderManager.syncRenderTheme(context, isDark)` and `ATrainingTrackerMap` SHALL hot-swap render themes on `Dispatchers.IO` whenever `isDark` or the theme preference changes (evicting stale PNG LRU tiles and bumping `revisionFlow` to clear `TileOverlay` cache) while remaining an `O(1)` no-op during steady-state 1-Hz tracking (`REQ-MAP-051`).
+  3. *2-Tap Orthogonal In-Map Base-Layer Switcher & Zero-Maps 1-Tap Onboarding (`REQ-MAP-073.3`)*: `OfflineMapLayerSwitcher` (`OfflineMapBaseSourceSection`, `OfflineMapThemeSelector`, `OfflineMapDropdownSourceBlock`, `CockpitMapLayersButton`, `LocalOpenOfflineMaps`) SHALL expose a compact binary *Google Maps* / *Offline OSM* `SingleChoiceSegmentedButtonRow` plus theme selector across Global Map (`MapScreenWithTrack`), Full-Screen Workout Map (`FullScreenWorkoutMapOverlay`), Workout Details (`TrackOnMapScreen`), Route Map (`RouteOnMapScreen`), and Cockpit Map (`SensorGridScreen`), preserving `WorkoutBaseMapType` (`NORMAL`/`TERRAIN`/`SATELLITE`/`HYBRID`) orthogonally across toggles and restarts. When `OFFLINE_OSM` is selected with zero installed `.map` files, a localized prompt SHALL offer 1-tap navigation to `OfflineMapsScreen`.
+  4. *9-Language Parity, Color Centralization & Architecture Conformance (`REQ-MAP-073.4`)*: All user-visible strings SHALL maintain 100% parity across all 9 locales in `values*/strings_offline_maps.xml` with zero inline emojis (`ATT-5400`), zero inline `Color(0x...)` outside `Color.kt` (`ThemeColorCentralizationAuditTest`), `SensorGridScreen.kt <= 1,953` LoC (`ArchitectureConformanceContractTest`), and synchronized SWE.2 registration in `docs/architecture.md`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `OFFLINE_OSM` is active with `monaco.map` installed and theme set to `AUTO`,
+  • *When* toggling the device between Light Mode and Dark Mode,
+  • *Then* `MapsforgeOfflineTileProvider` hot-swaps cleanly between `outdoor_cycling_topo.xml` and `amoled_outdoor_dark.xml` (`#121212` / `#000000`), evicts stale cached PNG tiles, clears `TileOverlay` cache, and renders crisp HiDPI tiles with zero crashes.
+  • *Given* any map view exposing the `Layers` control with `WorkoutBaseMapType.HYBRID` selected under Google Maps,
+  • *When* toggling to *Offline OSM* (and selecting a render theme) and later toggling back to *Google Maps*,
+  • *Then* the base map switches immediately in 2 taps, persists across sessions, offers 1-tap navigation to `OfflineMapsScreen` when zero `.map` files are installed, and restores `HYBRID` untouched when returning to *Google Maps*.
+- **Invariants**: Preserves default `MapBaseSource.GOOGLE`, `WorkoutBaseMapType` orthogonality (`REQ-MAP-069.3`), 1-Hz referential stability (`REQ-MAP-051`), `PathPreviewMap` Lite Mode (`REQ-MAP-071.5`), zero runtime storage permissions, zero inline `Color(0x...)` outside `Color.kt`, `SensorGridScreen.kt <= 1,953` LoC, and 9-language localization parity.
+
+### REQ-MAP-074: Pre-Ride Offline Map Coverage Check for Planned Routes & Missing-Region 1-Tap Download Prompt [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MAP-077`
+- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `OfflineRouteCoverageChecker.kt`, `OfflineRouteCoverageBanner.kt`, `RouteOnMapScreen.kt`, `RouteSelectorSheet.kt`, `RouteList.kt`, `RouteItem.kt`, `TrackingTabsScreen.kt`, `strings_offline_maps.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
+- **Rationale**: Athletes riding cross-border routes on SIM-less handlebar devices or in cellular dead zones risk discovering missing neighboring `.map` tiles mid-ride after leaving Wi-Fi; a fast pre-ride bounding-box coverage check surfaces specific missing regional packs with 1-tap download before departure while never nagging online Google Maps users or interrupting 100%-covered routes (`ATT-8172`, Epic `ATT-8171`).
+- **Description**:
+  1. *Fast Pure-JVM Multi-Map Union Coverage Evaluator (`REQ-MAP-074.1`)*: `OfflineRouteCoverageChecker` SHALL evaluate route coverage in pure JVM O(N) time (`< 1 ms`, zero full-file scans) by comparing sampled polyline coordinates (up to `128` evenly spaced points plus all 4 geographic extrema `minLat`/`maxLat`/`minLon`/`maxLon`, falling back to a 3×3 grid over summary bounds when polyline points are absent, and filtering invalid/Null-Island `(0.0, 0.0)` coordinates) against the union of installed `.map` header `OfflineMapBounds` from `OfflineMapRepository`. It SHALL classify routes into `FULLY_COVERED` (`100%`), `PARTIALLY_COVERED` (clamped `1..99%`), `NOT_COVERED` (`0%` with maps installed elsewhere), `NO_MAPS_INSTALLED` (`0%`), or `UNKNOWN`.
+  2. *Greedy Set-Cover Missing-Region Matching & Zero-Nagging Gate (`REQ-MAP-074.2`)*: For uncovered route coordinates, `OfflineRouteCoverageChecker` SHALL run greedy set-cover over `OfflineMapCatalog.ALL_REGIONS` (excluding already-installed catalog regions, maximizing uncovered point coverage per pack and breaking ties by smallest geographic `areaDegSq()`) to identify up to 4 missing regional `.map` packs and flag `hasUnmatchedGap` when uncovered coordinates lie outside the static catalog. `shouldEvaluateCoverage(baseSource, isNetworkAvailable)` SHALL activate coverage checks strictly when `MapBaseSource.OFFLINE_OSM` is selected OR device network connectivity is unavailable, remaining completely silent for online Google Maps users.
+  3. *Non-Blocking Route Coverage Indicator & 1-Tap Download UI (`REQ-MAP-074.3`)*: `OfflineRouteCoverageBanner` and `OfflineRouteCoverageChip` SHALL surface a subtle green *Offline ready* chip when a route is `100%` covered (zero warning prompt) and a concise, dismissible WCAG-AAA amber warning banner/chip when coverage is partial or missing across `RouteOnMapScreen`, `RouteSelectorSheet`, `RouteList`/`RouteItem`, and the pre-ride Control Tracking active-route prompt (`TrackingTabsScreen`). Tapping the primary CTA SHALL trigger 1-tap downloads via `OfflineMapDownloadWorker.enqueueDownload(...)` honoring `OfflineMapPreferences.isWifiOnlyDownloads`, transitioning inline to queued status or falling back to `OfflineMapsScreen` (`LocalOpenOfflineMaps`) for uncatalogued regions without ever blocking route selection or workout start.
+  4. *9-Language Parity, Color Centralization & Architecture Conformance (`REQ-MAP-074.4`)*: All 13 user-visible coverage strings SHALL maintain 100% parity across all 9 locales in `values*/strings_offline_maps.xml` with positional specifiers and zero inline emojis (`ATT-5400`), zero inline `Color(0x...)` outside `Color.kt` (`ThemeColorCentralizationAuditTest`), `TrackingTabsScreen.kt < 1,500` LoC (`ArchitectureConformanceContractTest`), zero new Android runtime permissions, and synchronized SWE.2 registration in `docs/architecture.md`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `OFFLINE_OSM` mode enabled with *Baden-Württemberg* (or *Monaco*) `.map` installed while the neighboring border region (*France — Alsace* / *Italy — North-West*) is not installed,
+  • *When* opening a cross-border route in `RouteOnMapScreen`, `RouteList`, `RouteSelectorSheet`, or Control Tracking,
+  • *Then* `OfflineRouteCoverageChecker` detects partial coverage, identifies the specific missing regional `.map` pack(s), and presents a non-blocking dismissible amber prompt with a 1-tap download shortcut.
+  • *Given* a route `100%` inside the union of installed `.map` bounds OR a user using online Google Maps mode with active network connectivity,
+  • *When* opening or starting the route,
+  • *Then* zero warning prompt interrupts the start flow (only a subtle *Offline ready* badge appears when offline mode is active and `100%` covered; completely silent in online Google Maps mode).
+- **Invariants**: Zero new runtime permissions (`ACCESS_NETWORK_STATE` already declared), zero blocking of route selection or workout start, zero disk header scans on the main thread (`Dispatchers.IO` via `produceState` keyed on `OfflineMapTileProviderManager.observeRevision`), zero inline `Color(0x...)` outside `Color.kt`, `TrackingTabsScreen.kt < 1,500` LoC, and 9-language localization parity.
+
 ---
 
 ## Change History
@@ -2983,3 +3058,7 @@
 | `1.0.11` | 2026-11-24 | Lane 2 Author (`ATT-9030`, `--as agent1`) | `ATT-9030` | Added & verified (`[Verified]`) `REQ-MAP-070` for collapsible metric scrubber graph, dynamic metric selector, live floating scrub readout pill, bidirectional Workout Details scrub sync, 9-language localization, and live `emulator-5554` verification. |
 | `1.0.13` | 2026-11-25 | Lane 3 Author (`ATT-8175`, `--as agent1`) | `ATT-8175` | Added `REQ-MAP-071` (`[Planned]`) specifying Mapsforge `0.25.0` on-device vector `TileProvider`, orthogonal `MapBaseSource`, `ATrainingTrackerMap` `MapType.NONE` + `TileOverlay(zIndex = -100f)` integration, OSM attribution, and `PathPreviewMap` Lite-Mode invariance. |
 | `1.0.14` | 2026-11-25 | Lane 3 Author (`ATT-8175`, `--as agent1`) | `ATT-8175` | Promoted `REQ-MAP-071` to `[Verified]` following `71/71` targeted Tier 1 unit/Compose/ProGuard/localization/architecture PASS and live `emulator-5554` Light & Dark visual verification (`monaco.map`, `NoOpMapsforgeTileCache`, HiDPI scale normalization, `Alignment.BottomEnd` watermark clearance). |
+| `1.0.15` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Added `REQ-MAP-072` (`[Planned]`) specifying Offline Maps Manager (`OfflineMapHeaderParser`, `OfflineMapCatalog`, `OfflineMapRepository`, `OfflineMapDownloadWorker`, `OfflineMapsScreen`, scoped `maps/` storage, SAF import, and Map Settings / Map Layers entry points). |
+| `1.0.16` | 2026-11-25 | Lane 3 Author (`ATT-8174`, `--as agent1`) | `ATT-8174` | Promoted `REQ-MAP-072` to `[Verified]` following `70/70` targeted unit/Robolectric/Compose/contract/localization/architecture PASS and live `emulator-5554` Light & Dark visual verification (`monaco.map` binary header parsing, scoped `maps/` storage, zero Drawer entry). |
+| `1.0.17` | 2026-11-25 | Lane 2 Author (`ATT-8173`, `--as agent1`) | `ATT-8173` | Added & verified (`[Verified]`) `REQ-MAP-073` specifying bundled Cycling/Topo & AMOLED Dark Mapsforge v5 XML render themes, XXE-safe SAF custom XML import, reactive Light/Dark hot-swap, and 2-tap orthogonal in-map base-layer switcher across all map surfaces (`75/75 PASS` + 4 live `emulator-5554` Light/Dark/Theme screenshots). |
+| `1.0.18` | 2026-11-25 | Lane 2 Author (`ATT-8172`, `--as agent1`) | `ATT-8172` | Added & verified (`[Verified]`) `REQ-MAP-074` specifying pure-JVM O(N) pre-ride route offline map coverage evaluation, greedy set-cover missing-region catalog matching, zero-nagging gating, and non-blocking 1-tap download banners/chips across route & pre-ride surfaces (`78/78 PASS` + 3 live `emulator-5554` Light/Dark screenshots). |

@@ -65,6 +65,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitVisualiz
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvAlpha1ScatterCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvThresholdSummaryCard
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.OfficialRaceResultSummaryCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.SwimWorkoutAdjustCard
 import com.atrainingtracker.trainingtracker.zones.HrvSessionThreshold
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.GradeZoneDistributionCard
@@ -157,7 +158,8 @@ fun WorkoutDetailTabbedContent(
     isTabsConfigReady: Boolean = true,
     isSectionDataLoading: Boolean = false,
     externalScrubDistance: Double? = null,
-    onScrubDistanceChange: ((Double?) -> Unit)? = null
+    onScrubDistanceChange: ((Double?) -> Unit)? = null,
+    raceResultOverride: RaceResult? = null
 ) {
     val visibleTabs = remember(tabs, availability, detailPreferences) {
         WorkoutDetailTabConfig.filterVisibleWorkoutDetailTabs(
@@ -235,6 +237,26 @@ fun WorkoutDetailTabbedContent(
         value = withContext(Dispatchers.IO) {
             repository.getWorkoutPhotos(workoutData.id)
         }
+    }
+    val raceResultsVersion by repository.raceResultsVersion.collectAsState()
+    val loadedRaceResult by produceState<RaceResult?>(
+        initialValue = null,
+        key1 = workoutData.id,
+        key2 = workoutData.race,
+        key3 = raceResultsVersion
+    ) {
+        value = if (raceResultOverride == null && workoutData.race) {
+            withContext(Dispatchers.IO) {
+                repository.getRaceResultForWorkout(workoutData.id)
+            }
+        } else {
+            null
+        }
+    }
+    val effectiveRaceResult: RaceResult? = if (workoutData.race) {
+        raceResultOverride ?: loadedRaceResult?.takeIf { it.workoutId == workoutData.id }
+    } else {
+        null
     }
     var activePreviewPhoto by remember { mutableStateOf<WorkoutPhotoEntry?>(null) }
     var activeSharePhoto by remember { mutableStateOf<WorkoutPhotoEntry?>(null) }
@@ -444,6 +466,7 @@ fun WorkoutDetailTabbedContent(
                     RenderWorkoutDetailCardSections(
                         sections = orderedLowerSections,
                         workoutData = workoutData,
+                        raceResult = effectiveRaceResult,
                         tuningConfig = tuningConfig,
                         detailPreferences = detailPreferences,
                         splitChartData = splitChartData,
@@ -882,6 +905,7 @@ fun WorkoutDetailTabbedContent(
 private fun RenderWorkoutDetailCardSections(
     sections: List<WorkoutDetailSectionType>,
     workoutData: WorkoutData,
+    raceResult: RaceResult? = null,
     tuningConfig: TuningConfig,
     detailPreferences: WorkoutDetailPreferences = WorkoutDetailPreferences(),
     splitChartData: LapSplitChartData?,
@@ -957,6 +981,15 @@ private fun RenderWorkoutDetailCardSections(
                     modifier = sectionWrapperModifier(section),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (workoutData.race && raceResult != null) {
+                        OfficialRaceResultSummaryCard(
+                            raceResult = raceResult,
+                            bSportType = workoutData.bSportType,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
                     WorkoutDetails(
                         data = workoutData.detailsData,
                         enableCogganPowerMetrics = tuningConfig.enableCogganPowerMetrics,

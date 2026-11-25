@@ -332,7 +332,8 @@ fun SettingsScreenContent(
     onUpdateZone5Max: (Int) -> Unit = {},
     onUpdateZone6Max: (Int) -> Unit = {},
     onUpdateDisplayOptions: (ZoneDisplayOptions) -> Unit = {},
-    thresholdsSection: (@Composable () -> Unit)? = null
+    thresholdsSection: (@Composable () -> Unit)? = null,
+    thresholdMarkers: List<com.atrainingtracker.trainingtracker.ui.tracking.ZoneThresholdMarker> = emptyList()
 ) {
     // Load Colors from resources
     val zone1Color = colorResource(id = R.color.zone_1)
@@ -342,6 +343,12 @@ fun SettingsScreenContent(
     val zone5Color = colorResource(id = R.color.zone_5)
     val zone6Color = colorResource(id = R.color.zone_6)
     val zone7Color = colorResource(id = R.color.zone_7)
+
+    val currentCutoffs = if (zoneType == ZoneType.PWR_BIKE) {
+        listOf(z1Max, z2Max, z3Max, z4Max, z5Max, z6Max)
+    } else {
+        listOf(z1Max, z2Max, z3Max, z4Max)
+    }
 
     val scrollState = rememberScrollState()
 
@@ -354,8 +361,16 @@ fun SettingsScreenContent(
     ) {
         if (thresholdsSection != null) {
             thresholdsSection()
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
         }
+
+        // Always-visible labeled Zone & Threshold Overview Bar (REQ-SET-137.3, ATT-9626)
+        ZoneThresholdOverviewBar(
+            zoneType = zoneType,
+            cutoffs = currentCutoffs,
+            markers = thresholdMarkers
+        )
+        Spacer(modifier = Modifier.height(4.dp))
 
         // Zone 1
         ZoneRow(
@@ -477,7 +492,8 @@ fun SettingsScreenContent(
                 ZoneDisplayOptionsToggleList(
                     displayOptions = displayOptions,
                     onUpdateDisplayOptions = onUpdateDisplayOptions,
-                    showGaugeToggle = false
+                    showGaugeToggle = false,
+                    showThresholdMarkersToggle = true
                 ) { label, checked, onCheckedChange ->
                     ZoneDisplayToggleRow(
                         label = label,
@@ -540,15 +556,11 @@ fun SettingsScreenContent(
         val previewLabel = if (zoneType == ZoneType.PWR_BIKE) "Power" else "Heart Rate"
         val previewUnits = if (zoneType == ZoneType.PWR_BIKE) "W" else "bpm"
 
-        val previewCutoffs = if (zoneType == ZoneType.PWR_BIKE) {
-            listOf(z1Max, z2Max, z3Max, z4Max, z5Max, z6Max)
-        } else {
-            listOf(z1Max, z2Max, z3Max, z4Max)
-        }
         val previewGaugeState = ZoneGaugeMath.calculateZoneGaugeState(
             value = previewValue.toDoubleOrNull(),
             zoneType = zoneType,
-            cutoffs = previewCutoffs
+            cutoffs = currentCutoffs,
+            thresholdMarkers = if (displayOptions.showThresholdMarkers) thresholdMarkers else emptyList()
         )
 
         val previewFieldState = SensorFieldState(
@@ -666,6 +678,27 @@ fun ZoneProfileTabContent(
             CircularProgressIndicator()
         }
     } else {
+        val currentCutoffs = if (currentProfile.type == ZoneType.PWR_BIKE) {
+            listOf(currentProfile.z1, currentProfile.z2, currentProfile.z3, currentProfile.z4, currentProfile.z5, currentProfile.z6)
+        } else {
+            listOf(currentProfile.z1, currentProfile.z2, currentProfile.z3, currentProfile.z4)
+        }
+        val liveThresholdMarkers = remember(
+            currentProfile.type, currentCutoffs, tuningConfig, thresholdValues
+        ) {
+            ZoneGaugeMath.calculateThresholdMarkers(
+                zoneType = currentProfile.type,
+                cutoffs = currentCutoffs,
+                tuningConfig = tuningConfig,
+                ftp = thresholdValues.ftp,
+                cpWatts = thresholdValues.cp,
+                lt1PwrBike = thresholdValues.lt1PwrBike,
+                hrMax = thresholdValues.hrMax,
+                lthr = thresholdValues.lthr,
+                lt1Hr = thresholdValues.lt1Hr
+            )
+        }
+
         SettingsScreenContent(
             z1Max = currentProfile.z1,
             z2Max = currentProfile.z2,
@@ -695,7 +728,8 @@ fun ZoneProfileTabContent(
                     },
                     onOpenRecalculateDialog = onOpenCalculatorDialog
                 )
-            }
+            },
+            thresholdMarkers = liveThresholdMarkers
         )
     }
 
