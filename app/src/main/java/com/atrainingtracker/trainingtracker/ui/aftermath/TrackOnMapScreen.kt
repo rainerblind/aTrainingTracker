@@ -123,7 +123,6 @@ fun TrackOnMapScreen(
     val isTabsConfigReady = tabsConfig != null || persistedTabsConfig != null
     val activeTabsConfig = tabsConfig ?: persistedTabsConfig ?: WorkoutDetailTabConfig.DEFAULT_TABS
     val persistedHiddenCharts by preferenceManager.hiddenTelemetryChartsFlow.collectAsState(initial = emptySet())
-    val workoutMapLayerConfig by preferenceManager.workoutMapLayerConfigFlow.collectAsState(initial = WorkoutMapLayerConfig())
     var showFullscreenMap by rememberSaveable(workoutData.id) { mutableStateOf(false) }
     var sharedScrubDistance by rememberSaveable(workoutData.id) { mutableStateOf<Double?>(null) }
     var fullscreenScrubDistance by rememberSaveable(workoutData.id) { mutableStateOf<Double?>(null) }
@@ -518,20 +517,7 @@ fun TrackOnMapScreen(
             segments = segments,
             routes = routes,
             markers = markers,
-            knownLocations = knownLocations,
-            climbs = climbs,
             lapSegment = lapSegment,
-            layerConfig = workoutMapLayerConfig,
-            onToggleSpatialLayer = { layer ->
-                coroutineScope.launch {
-                    preferenceManager.toggleWorkoutMapSpatialLayer(layer)
-                }
-            },
-            onSelectBaseMapType = { baseType ->
-                coroutineScope.launch {
-                    preferenceManager.setWorkoutMapBaseType(baseType)
-                }
-            },
             onClose = {
                 sharedScrubDistance = fullscreenScrubDistance
                 showFullscreenMap = false

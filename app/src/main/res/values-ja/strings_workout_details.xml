@@ -41,16 +41,6 @@
     <string name="workout_detail_section_activity_carriage_bar">アクティビティと携帯位置バー</string>
     <string name="workout_map_open_fullscreen">全画面マップを開く</string>
     <string name="workout_map_close_fullscreen">全画面マップを閉じる</string>
-    <string name="workout_map_base_type_header">地図の種類</string>
-    <string name="workout_map_base_normal">標準</string>
-    <string name="workout_map_base_terrain">地形</string>
-    <string name="workout_map_base_satellite">航空写真</string>
-    <string name="workout_map_base_hybrid">ハイブリッド</string>
-    <string name="workout_map_layers_overlays_header">空間オーバーレイ</string>
-    <string name="workout_map_layers_technical_tracks_header">テクニカルトラック</string>
-    <string name="workout_map_layer_primary_track">ワークアウトトラック</string>
-    <string name="workout_map_layer_markers">マーカーとお気に入りの場所</string>
-    <string name="workout_map_layer_lap_highlights">ラップのハイライト</string>
     <string name="workout_map_scrubber_metric_elevation">標高</string>
     <string name="workout_map_scrubber_collapse">メトリクスグラフを折りたたむ</string>
     <string name="workout_map_scrubber_expand">メトリクスグラフを展開</string>

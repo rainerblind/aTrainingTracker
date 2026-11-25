@@ -30,13 +30,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
-import com.atrainingtracker.trainingtracker.ui.aftermath.FullScreenWorkoutMapTestTags
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMapLayersSheetBody
-import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.MyPreferenceManager
+import com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutBaseMapType
-import com.atrainingtracker.trainingtracker.ui.map.WorkoutMapLayerConfig
-import com.atrainingtracker.trainingtracker.ui.map.WorkoutMapSpatialLayer
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -78,31 +77,27 @@ class OfflineMapLayerSwitcherUiTest {
     }
 
     @Test
-    fun workoutMapLayersSheetBody_togglesBaseSourceOrthogonallyPreservingHybridAndShowsZeroMapsPrompt() {
+    fun offlineMapBaseSourceSection_togglesBaseSourceOrthogonallyPreservingHybridAndShowsZeroMapsPrompt() {
+        val prefManager = MyPreferenceManager.createForTesting(context, InMemoryPreferencesDataStore())
+        runBlocking { prefManager.setWorkoutMapBaseType(WorkoutBaseMapType.HYBRID) }
+
         var baseSource by mutableStateOf(MapBaseSource.GOOGLE)
         var renderTheme by mutableStateOf(OfflineMapRenderTheme.AUTO)
-        var layerConfig by mutableStateOf(
-            WorkoutMapLayerConfig(
-                enabledLayers = WorkoutMapSpatialLayer.DEFAULT_ENABLED,
-                baseMapType = WorkoutBaseMapType.HYBRID
-            )
-        )
         var openOfflineMapsClicks = 0
 
         composeRule.setContent {
             ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
-                WorkoutMapLayersSheetBody(
-                    layerConfig = layerConfig,
-                    availableTrackTypes = setOf(TrackType.BEST),
-                    enabledTrackTypes = setOf(TrackType.BEST),
-                    showTechnicalTracks = false,
-                    onToggleSpatialLayer = {},
-                    onToggleTrackType = {},
-                    onSelectBaseMapType = { layerConfig = layerConfig.copy(baseMapType = it) },
+                OfflineMapBaseSourceSection(
                     baseSource = baseSource,
-                    onSelectBaseSource = { baseSource = it },
+                    onSelectBaseSource = {
+                        baseSource = it
+                        OfflineMapPreferences.setBaseSource(context, it)
+                    },
                     renderTheme = renderTheme,
-                    onSelectRenderTheme = { renderTheme = it },
+                    onSelectRenderTheme = {
+                        renderTheme = it
+                        OfflineMapPreferences.setRenderTheme(context, it)
+                    },
                     customThemeFileName = null,
                     installedMapCount = 0,
                     onOpenOfflineMaps = { openOfflineMapsClicks++ }
@@ -110,11 +105,8 @@ class OfflineMapLayerSwitcherUiTest {
             }
         }
 
-        // Initially GOOGLE + HYBRID is selected
+        // Initially GOOGLE is selected and 0-maps prompt is hidden
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.baseSourceOption(MapBaseSource.GOOGLE))
-            .assertIsSelected()
-        composeRule.onNodeWithTag(FullScreenWorkoutMapTestTags.baseMapOption(WorkoutBaseMapType.HYBRID))
-            .assertIsDisplayed()
             .assertIsSelected()
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.NO_MAPS_PROMPT).assertDoesNotExist()
 
@@ -133,15 +125,15 @@ class OfflineMapLayerSwitcherUiTest {
             .performClick()
         assertEquals(OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK, renderTheme)
 
-        // Toggle back to Google Maps -> HYBRID is preserved untouched!
+        // Toggle back to Google Maps -> persisted WorkoutBaseMapType.HYBRID is preserved untouched!
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.baseSourceOption(MapBaseSource.GOOGLE))
             .performClick()
         composeRule.waitForIdle()
         assertEquals(MapBaseSource.GOOGLE, baseSource)
-        composeRule.onNodeWithTag(FullScreenWorkoutMapTestTags.baseMapOption(WorkoutBaseMapType.HYBRID))
-            .assertIsDisplayed()
-            .assertIsSelected()
-        assertEquals(WorkoutBaseMapType.HYBRID, layerConfig.baseMapType)
+        assertEquals(
+            WorkoutBaseMapType.HYBRID,
+            runBlocking { prefManager.workoutMapLayerConfigFlow.first().baseMapType }
+        )
     }
 
     @Test

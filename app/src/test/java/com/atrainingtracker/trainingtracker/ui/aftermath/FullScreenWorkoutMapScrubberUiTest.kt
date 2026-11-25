@@ -45,7 +45,6 @@ import com.atrainingtracker.trainingtracker.ui.map.FullScreenScrubberMetric
 import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
-import com.atrainingtracker.trainingtracker.ui.map.WorkoutMapLayerConfig
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
@@ -136,12 +135,7 @@ class FullScreenWorkoutMapScrubberUiTest {
                     segments = emptyList(),
                     routes = emptyList(),
                     markers = emptyList(),
-                    knownLocations = emptyList(),
-                    climbs = emptyList(),
                     lapSegment = emptyList(),
-                    layerConfig = WorkoutMapLayerConfig(),
-                    onToggleSpatialLayer = {},
-                    onSelectBaseMapType = {},
                     onClose = {},
                     activeScrubPath = path,
                     selectedDistance = scrubDistance,
@@ -217,12 +211,7 @@ class FullScreenWorkoutMapScrubberUiTest {
                     segments = emptyList(),
                     routes = emptyList(),
                     markers = emptyList(),
-                    knownLocations = emptyList(),
-                    climbs = emptyList(),
                     lapSegment = emptyList(),
-                    layerConfig = WorkoutMapLayerConfig(),
-                    onToggleSpatialLayer = {},
-                    onSelectBaseMapType = {},
                     onClose = {},
                     activeScrubPath = path,
                     selectedDistance = 14_200.0,
@@ -321,12 +310,7 @@ class FullScreenWorkoutMapScrubberUiTest {
                                 segments = emptyList(),
                                 routes = emptyList(),
                                 markers = emptyList(),
-                                knownLocations = emptyList(),
-                                climbs = emptyList(),
                                 lapSegment = emptyList(),
-                                layerConfig = WorkoutMapLayerConfig(),
-                                onToggleSpatialLayer = {},
-                                onSelectBaseMapType = {},
                                 onClose = {
                                     sharedScrubDistance = fullscreenScrubDistance
                                     showFullscreen = false
@@ -396,12 +380,7 @@ class FullScreenWorkoutMapScrubberUiTest {
                     segments = emptyList(),
                     routes = emptyList(),
                     markers = emptyList(),
-                    knownLocations = emptyList(),
-                    climbs = emptyList(),
                     lapSegment = emptyList(),
-                    layerConfig = WorkoutMapLayerConfig(),
-                    onToggleSpatialLayer = {},
-                    onSelectBaseMapType = {},
                     onClose = {},
                     activeScrubPath = barePath,
                     mapSlot = { mod, _, _, _ -> Box(mod) }

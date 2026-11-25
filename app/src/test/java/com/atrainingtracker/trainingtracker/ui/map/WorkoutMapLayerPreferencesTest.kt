@@ -23,10 +23,6 @@ import androidx.datastore.preferences.core.edit
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
-import com.atrainingtracker.trainingtracker.climbs.Climb
-import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
-import com.atrainingtracker.trainingtracker.elevation.ElevationSource
-import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapStyleOptions
@@ -123,7 +119,46 @@ class WorkoutMapLayerPreferencesTest {
     }
 
     @Test
-    fun resolveFullscreenWorkoutMapContent_filtersSpatialAndTechnicalLayersAccurately() {
+    fun resolveOptionalTechnicalTrackTypes_excludesPrimaryAndUnavailableSources() {
+        assertTrue(
+            resolveOptionalTechnicalTrackTypes(setOf(TrackType.BEST), showTechnicalTracks = true).isEmpty()
+        )
+        assertTrue(
+            resolveOptionalTechnicalTrackTypes(
+                setOf(TrackType.BEST, TrackType.GPS, TrackType.FUSED, TrackType.ATT_FUSED),
+                showTechnicalTracks = false
+            ).isEmpty()
+        )
+        assertEquals(
+            listOf(TrackType.GPS, TrackType.ATT_FUSED),
+            resolveOptionalTechnicalTrackTypes(
+                setOf(TrackType.BEST, TrackType.GPS, TrackType.ATT_FUSED),
+                showTechnicalTracks = true
+            )
+        )
+        assertEquals(
+            listOf(TrackType.GPS, TrackType.FUSED, TrackType.ATT_FUSED),
+            resolveOptionalTechnicalTrackTypes(
+                setOf(TrackType.BEST, TrackType.GPS, TrackType.FUSED, TrackType.ATT_FUSED),
+                showTechnicalTracks = true
+            )
+        )
+        // Single non-BEST fallback track is always primary -> no optional tracks to toggle
+        assertTrue(
+            resolveOptionalTechnicalTrackTypes(setOf(TrackType.GPS), showTechnicalTracks = true).isEmpty()
+        )
+        // Multiple non-BEST tracks -> first (GPS) is primary fallback, remaining (FUSED) is optional
+        assertEquals(
+            listOf(TrackType.FUSED),
+            resolveOptionalTechnicalTrackTypes(
+                setOf(TrackType.GPS, TrackType.FUSED),
+                showTechnicalTracks = true
+            )
+        )
+    }
+
+    @Test
+    fun resolveFullscreenWorkoutMapContent_alwaysShowsPrimaryAndWorkoutDetailsOverlaysPlusEnabledTechnicalTracks() {
         val p1 = LatLng(48.1371, 11.5754)
         val p2 = LatLng(48.1390, 11.5780)
         val bestTrack = MapTrack(1L, TrackType.BEST, BSportType.BIKE, listOf(PathPoint(0.0, p1), PathPoint(250.0, p2)))
@@ -138,78 +173,59 @@ class WorkoutMapLayerPreferencesTest {
             path = listOf(PathPoint(0.0, p1), PathPoint(250.0, p2))
         )
         val marker = LocationMarker(position = p1, iconResId = R.drawable.control_start, title = "Start")
-        val knownLocation = KnownLocationItem(
-            id = 30L,
-            name = "Home",
-            altitude = 520.0,
-            radius = 50,
-            latLng = p1,
-            hitCount = 12,
-            isLocked = false,
-            source = ElevationSource.AUTO_LEARNED
-        )
-        val climb = Climb(
-            id = 40L,
-            name = "Col du Test",
-            routeId = 20L,
-            startLat = p1.latitude,
-            startLng = p1.longitude,
-            endLat = p2.latitude,
-            endLng = p2.longitude,
-            distanceMeters = 250.0,
-            elevationGainMeters = 25.0,
-            avgGradePercent = 10.0,
-            maxGradePercent = 12.0,
-            category = ClimbCategory.CAT_4,
-            pathPoints = listOf(PathPoint(0.0, p1, altitude = 520.0), PathPoint(250.0, p2, altitude = 545.0))
-        )
         val lapSegment = listOf(p1, p2)
 
-        // Default config: Primary + GPS technical track enabled, Climbs OFF
-        val defaultResolved = resolveFullscreenWorkoutMapContent(
+        // Primary + GPS technical track enabled
+        val withGps = resolveFullscreenWorkoutMapContent(
             tracks = listOf(bestTrack, gpsTrack, fusedTrack),
             segments = listOf(segment),
             routes = listOf(route),
             markers = listOf(marker),
-            knownLocations = listOf(knownLocation),
-            climbs = listOf(climb),
             lapSegment = lapSegment,
             lapStartMarkerTitle = "Lap Start",
             lapEndMarkerTitle = "Lap End",
-            layerConfig = WorkoutMapLayerConfig(),
             enabledTrackTypes = setOf(TrackType.BEST, TrackType.GPS),
             showTechnicalTracks = true
         )
-        assertEquals(listOf(TrackType.BEST, TrackType.GPS), defaultResolved.tracks.map { it.type })
-        assertEquals(1, defaultResolved.segments.size)
-        assertEquals(1, defaultResolved.routes.size)
-        assertEquals(1, defaultResolved.knownLocations.size)
-        assertTrue("Climbs must be hidden when CLIMBS layer is disabled", defaultResolved.climbs.isEmpty())
-        assertEquals(2, defaultResolved.lapHighlight.size)
-        assertEquals(3, defaultResolved.markers.size) // 1 workout marker + 2 lap boundary markers
+        assertEquals(listOf(TrackType.BEST, TrackType.GPS), withGps.tracks.map { it.type })
+        assertEquals(1, withGps.segments.size)
+        assertEquals(1, withGps.routes.size)
+        assertTrue("Known locations match Workout Details (omitted)", withGps.knownLocations.isEmpty())
+        assertTrue("Climbs match Workout Details (omitted)", withGps.climbs.isEmpty())
+        assertEquals(2, withGps.lapHighlight.size)
+        assertEquals(3, withGps.markers.size) // 1 workout marker + 2 lap boundary markers
 
-        // Toggle PRIMARY_TRACK, SEGMENTS, ROUTES, MARKERS, LAP_HIGHLIGHTS off; enable CLIMBS + FUSED technical track
-        val customResolved = resolveFullscreenWorkoutMapContent(
+        // Even when enabledTrackTypes omits BEST and enables FUSED, BEST is ALWAYS rendered first
+        val primaryAlwaysOn = resolveFullscreenWorkoutMapContent(
             tracks = listOf(bestTrack, gpsTrack, fusedTrack),
             segments = listOf(segment),
             routes = listOf(route),
             markers = listOf(marker),
-            knownLocations = listOf(knownLocation),
-            climbs = listOf(climb),
-            lapSegment = lapSegment,
+            lapSegment = emptyList(),
             lapStartMarkerTitle = "Lap Start",
             lapEndMarkerTitle = "Lap End",
-            layerConfig = WorkoutMapLayerConfig(enabledLayers = setOf(WorkoutMapSpatialLayer.CLIMBS)),
             enabledTrackTypes = setOf(TrackType.FUSED),
             showTechnicalTracks = true
         )
-        assertEquals(listOf(TrackType.FUSED), customResolved.tracks.map { it.type })
-        assertTrue(customResolved.segments.isEmpty())
-        assertTrue(customResolved.routes.isEmpty())
-        assertTrue(customResolved.markers.isEmpty())
-        assertTrue(customResolved.knownLocations.isEmpty())
-        assertTrue(customResolved.lapHighlight.isEmpty())
-        assertEquals(1, customResolved.climbs.size)
+        assertEquals(listOf(TrackType.BEST, TrackType.FUSED), primaryAlwaysOn.tracks.map { it.type })
+        assertEquals(1, primaryAlwaysOn.segments.size)
+        assertEquals(1, primaryAlwaysOn.routes.size)
+        assertEquals(1, primaryAlwaysOn.markers.size)
+        assertTrue(primaryAlwaysOn.lapHighlight.isEmpty())
+
+        // When showTechnicalTracks = false, only primary track is rendered
+        val techDisabled = resolveFullscreenWorkoutMapContent(
+            tracks = listOf(bestTrack, gpsTrack, fusedTrack),
+            segments = emptyList(),
+            routes = emptyList(),
+            markers = emptyList(),
+            lapSegment = emptyList(),
+            lapStartMarkerTitle = "Lap Start",
+            lapEndMarkerTitle = "Lap End",
+            enabledTrackTypes = setOf(TrackType.BEST, TrackType.GPS, TrackType.FUSED),
+            showTechnicalTracks = false
+        )
+        assertEquals(listOf(TrackType.BEST), techDisabled.tracks.map { it.type })
     }
 
     @Test
@@ -252,61 +268,38 @@ class WorkoutMapLayerPreferencesTest {
     }
 
     @Test
-    fun resolveFullscreenWorkoutMapContent_whenBestAbsentAllowsTechnicalTrackToggleWithoutDuplication() {
+    fun resolveFullscreenWorkoutMapContent_whenBestAbsentKeepsPrimaryFallbackWithoutDuplication() {
         val p1 = LatLng(48.1371, 11.5754)
         val p2 = LatLng(48.1390, 11.5780)
         val gpsTrack = MapTrack(2L, TrackType.GPS, BSportType.BIKE, listOf(PathPoint(0.0, p1), PathPoint(250.0, p2)))
         val fusedTrack = MapTrack(3L, TrackType.FUSED, BSportType.BIKE, listOf(PathPoint(0.0, p1), PathPoint(250.0, p2)))
 
-        // Case 1: PRIMARY_TRACK ON + GPS technical track ON -> GPS rendered once (no duplicate)
+        // Case 1: GPS is primary fallback + GPS in enabledTrackTypes -> GPS rendered once (no duplicate)
         val withPrimaryAndGps = resolveFullscreenWorkoutMapContent(
             tracks = listOf(gpsTrack, fusedTrack),
             segments = emptyList(),
             routes = emptyList(),
             markers = emptyList(),
-            knownLocations = emptyList(),
-            climbs = emptyList(),
             lapSegment = emptyList(),
             lapStartMarkerTitle = "Lap Start",
             lapEndMarkerTitle = "Lap End",
-            layerConfig = WorkoutMapLayerConfig(enabledLayers = setOf(WorkoutMapSpatialLayer.PRIMARY_TRACK)),
             enabledTrackTypes = setOf(TrackType.GPS),
             showTechnicalTracks = true
         )
         assertEquals(listOf(TrackType.GPS), withPrimaryAndGps.tracks.map { it.type })
 
-        // Case 2: PRIMARY_TRACK OFF + GPS technical track ON -> GPS STILL rendered (checkbox is not dead!)
-        val withoutPrimaryWithGps = resolveFullscreenWorkoutMapContent(
+        // Case 2: FUSED enabled -> primary fallback GPS always kept + optional FUSED added
+        val withPrimaryAndFused = resolveFullscreenWorkoutMapContent(
             tracks = listOf(gpsTrack, fusedTrack),
             segments = emptyList(),
             routes = emptyList(),
             markers = emptyList(),
-            knownLocations = emptyList(),
-            climbs = emptyList(),
             lapSegment = emptyList(),
             lapStartMarkerTitle = "Lap Start",
             lapEndMarkerTitle = "Lap End",
-            layerConfig = WorkoutMapLayerConfig(enabledLayers = emptySet()),
-            enabledTrackTypes = setOf(TrackType.GPS),
-            showTechnicalTracks = true
-        )
-        assertEquals(listOf(TrackType.GPS), withoutPrimaryWithGps.tracks.map { it.type })
-
-        // Case 3: PRIMARY_TRACK OFF + GPS OFF + FUSED ON -> only FUSED rendered
-        val onlyFused = resolveFullscreenWorkoutMapContent(
-            tracks = listOf(gpsTrack, fusedTrack),
-            segments = emptyList(),
-            routes = emptyList(),
-            markers = emptyList(),
-            knownLocations = emptyList(),
-            climbs = emptyList(),
-            lapSegment = emptyList(),
-            lapStartMarkerTitle = "Lap Start",
-            lapEndMarkerTitle = "Lap End",
-            layerConfig = WorkoutMapLayerConfig(enabledLayers = emptySet()),
             enabledTrackTypes = setOf(TrackType.FUSED),
             showTechnicalTracks = true
         )
-        assertEquals(listOf(TrackType.FUSED), onlyFused.tracks.map { it.type })
+        assertEquals(listOf(TrackType.GPS, TrackType.FUSED), withPrimaryAndFused.tracks.map { it.type })
     }
 }
