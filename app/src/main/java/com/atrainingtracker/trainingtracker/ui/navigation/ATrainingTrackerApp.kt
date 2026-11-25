@@ -99,6 +99,8 @@ import com.atrainingtracker.trainingtracker.helpers.ProcessExitReasonHelper
 import com.atrainingtracker.trainingtracker.migration.BackupRestoreViewModel
 import com.atrainingtracker.trainingtracker.migration.ImportBackupTabsScreen
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
+import com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsScreen
+import com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsViewModel
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsViewModel
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutFilterCriteria
@@ -378,6 +380,16 @@ fun ATrainingTrackerApp(
                                 navController.popBackStack()
                             }
                         } else null
+                    )
+                }
+
+                composable(NavRoutes.RACES_EPICS) {
+                    val racesAndEpicsViewModel: RacesAndEpicsViewModel = viewModel(activity)
+                    val trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(activity)
+                    RacesAndEpicsScreen(
+                        viewModel = racesAndEpicsViewModel,
+                        trackOnMapViewModel = trackOnMapViewModel,
+                        onMenuClick = { drawerController.openDrawer() }
                     )
                 }
 

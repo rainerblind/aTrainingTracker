@@ -1,14 +1,14 @@
 # Living Test Specification: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-TST-REVIEWS`  
-**Version**: 1.0.12  
+**Version**: 1.0.13  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Tests**: 19
+**Total Tests**: 20
 
 ---
 
@@ -256,6 +256,23 @@
   3. *Localization, Theme, Contract & Live Emulator Visual Inspection (`TST-REV-019.3`)*:
   • Run `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `EditWorkoutClassificationLayoutContractTest`, `WorkoutHeaderRaceBadgeVisualContractTest`, `WorkoutFilterCriteriaRaceTest`, and `ArchitectureConformanceContractTest`, plus live `emulator-5554` Light & Dark screenshots inspected via `read_file` (`Rule 8.5`).
 
+### TST-REV-020: **Dedicated Races & Epics Showcase Verification Suite** [Verified]
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-REV-019` (`REQ-REV-019.1`..`REQ-REV-019.4`)
+- **Component**: `NavRoutes.kt`, `AppNavigationDrawer.kt`, `ATrainingTrackerApp.kt`, `MilestoneModels.kt`, `RacesAndEpicsViewModel.kt`, `MilestoneShowcaseComponents.kt`, `RacesAndEpicsScreen.kt`, `RacesAndEpicsModelsTest.kt`, `RacesAndEpicsUiTest.kt`
+- **Jira**: `ATT-9023` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Filtering, Hall-of-Fame Aggregation, Story Resolution & Drawer Route Contracts (`TST-REV-020.1`, `RacesAndEpicsModelsTest.kt`)*:
+  • Verify `filterRaceWorkouts` and `filterEpicWorkouts` return strictly matching workouts sorted newest-first, include dual-tagged (`race && epic`) workouts in both lists, and exclude routine `commute`/`trainer` sessions.
+  • Verify `calculateMilestoneAggregateStats` sums distance, ascent, and active time while sanitizing `NaN`/negative telemetry, `resolveMilestoneStoryText` prefers description then goal then `null`, `NavRoutes` maps `drawer_races_epics` <-> `NavRoutes.RACES_EPICS` (`toBottomSheetType == null`), and `createDrawerGroups` places `drawer_races_epics` in `drawer__training` with `tintIcon = true`.
+  2. *Behavioral Robolectric Compose UI Showcase, Empty States, Extension Slot & Tab Retention (`TST-REV-020.2`, `RacesAndEpicsUiTest.kt`)*:
+  • Render `AppNavigationDrawer` verifying `drawer_races_epics` displays and dispatches `R.id.drawer_races_epics` on tap.
+  • Render `RacesAndEpicsContent` verifying Races tab filtering, Hall-of-Fame card, workout notes, card tap drill-down callback, tab switching to Epic Workouts, empty states on both tabs, `ATT-9027` `racesHeaderExtensionSlot` hook rendering, and `initialTab = MilestoneTab.EPICS` restoration after detail drill-down.
+  3. *Navigation, Reflection, Localization, Theme, Architecture & Live Emulator Visual Inspection (`TST-REV-020.3`)*:
+  • Execute `NavigationDrawerStateTest`, `NavigationDrawerAndDialogContractTest`, `AppNavigationDrawerTest`, `AppNavigationDrawerContractTest`, `SingleActivityNavigationTest`, `AthleteProfileContractAndLocalizationTest`, `AndroidViewModelReflectionContractTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` (`96/96 PASS`), plus live `emulator-5554` verification capturing 6 Light/Dark/Drill-Down screenshots inspected via `read_file` (`Rule 8.5`).
+
 ---
 
 ## Change History
@@ -275,3 +292,4 @@
 | `1.0.10` | 2026-11-21 | Lane B Flash (`ATT-6047`, `--as agent1`) | `ATT-6047` | Promoted `TST-REV-018` to `[Implemented]` following Stage 4 unit test additions in `WorkoutClusterApexTest.kt` and `EditWorkoutClusterTest.kt`. |
 | `1.0.11` | 2026-11-21 | Lane B Flash (`ATT-6047`, `--as agent1`) | `ATT-6047` | Promoted `TST-REV-018` to `[Verified]` in Rule 7.5 doc-only Stage 5 reusing Gate 4 (`ATT-9407`) `106/106` & Stage 4 `131/131` PASS (`+1/1` isolated `WorkoutClusterPreviewPersistenceTest`) + `4/4` linters PASS @ `e9af7578`, `--check-verified-evidence` `exit 0`, and `docs/engineering/walkthroughs/ATT-6047_walkthrough.md`. |
 | `1.0.12` | 2026-11-24 | Lane 2 Author (`ATT-9022`, `--as agent1`) | `ATT-9022` | Added and verified `TST-REV-019` (`TST-REV-019.1`..`TST-REV-019.3`): `WorkoutFilterCriteriaEpicTest` (`8/8`), `WorkoutClassificationAndEpicUiTest` (`4/4` Robolectric Compose), plus `WorkoutFilterCriteriaRaceTest`, `ActiveFilterChipsRowTest`, `EditWorkoutClassificationLayoutContractTest`, `EditWorkoutViewModelTest`, `WorkoutHeaderRaceBadgeVisualContractTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` (`72/72 PASS`, `0` new warnings), plus 6 Light/Dark `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |
+| `1.0.13` | 2026-11-25 | Lane 1 Author (`ATT-9023`, `--as agent1`) | `ATT-9023` | Added and verified `TST-REV-020` (`TST-REV-020.1`..`TST-REV-020.3`): `RacesAndEpicsModelsTest` (`6/6`), `RacesAndEpicsUiTest` (`5/5` Robolectric Compose `v2.createComposeRule`), plus `NavigationDrawerStateTest`, `NavigationDrawerAndDialogContractTest`, `AppNavigationDrawerTest`, `AppNavigationDrawerContractTest`, `SingleActivityNavigationTest`, `AthleteProfileContractAndLocalizationTest`, `AndroidViewModelReflectionContractTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` (`96/96 PASS`, `0` new warnings), plus 6 Light/Dark/Drill-Down `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |

@@ -41,6 +41,7 @@ object NavRoutes {
     const val START_TRACKING = "start_tracking"
     const val WORKOUTS = "workouts"
     const val WORKOUTS_PATTERN = "workouts?pushed={pushed}"
+    const val RACES_EPICS = "races_epics"
     const val ARG_PUSHED = "pushed"
     const val PERIODS = "periods"
     const val MORNING_HRV = "morning_hrv"
@@ -159,6 +160,7 @@ object NavRoutes {
     fun fromDrawerItemId(itemId: Int): String? = when (itemId) {
         R.id.drawer_start_tracking -> START_TRACKING
         R.id.drawer_workouts -> WORKOUTS
+        R.id.drawer_races_epics -> RACES_EPICS
         R.id.drawer_periods -> PERIODS
         R.id.drawer_morning_hrv -> MORNING_HRV
         R.id.drawer_map -> MAP
@@ -188,6 +190,7 @@ object NavRoutes {
     fun toDrawerItemId(route: String?): Int = when (route?.substringBefore("?")?.substringBefore("/")) {
         START_TRACKING -> R.id.drawer_start_tracking
         WORKOUTS -> R.id.drawer_workouts
+        RACES_EPICS -> R.id.drawer_races_epics
         PERIODS -> R.id.drawer_periods
         MORNING_HRV -> R.id.drawer_morning_hrv
         MAP -> R.id.drawer_map

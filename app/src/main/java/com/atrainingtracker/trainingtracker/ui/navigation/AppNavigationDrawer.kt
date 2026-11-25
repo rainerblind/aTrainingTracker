@@ -198,6 +198,7 @@ fun createDrawerGroups(
             items = listOf(
                 DrawerItemConfig(R.id.drawer_start_tracking, R.drawable.control_start, startTrackingTitleRes),
                 DrawerItemConfig(R.id.drawer_workouts, R.drawable.workout_list, R.string.tab_workouts),
+                DrawerItemConfig(R.id.drawer_races_epics, R.drawable.ic_races_epics, R.string.drawer_races_epics),
                 DrawerItemConfig(R.id.drawer_periods, R.drawable.ic_calendar_month, R.string.workout_periods__periods),
                 DrawerItemConfig(R.id.drawer_athlete_profile, R.drawable.ic_athlete_profile, R.string.drawer_athlete_profile)
             )

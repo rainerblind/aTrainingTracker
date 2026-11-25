@@ -61,4 +61,14 @@
     <string name="filter_epic_only">Solo epici</string>
     <string name="workout_classification_routine_header">Contesto abituale</string>
     <string name="workout_classification_special_header">Distinzione speciale</string>
+    <string name="drawer_races_epics">Gare ed epici</string>
+    <string name="milestones_tab_races">Gare</string>
+    <string name="milestones_tab_epics">Allenamenti epici</string>
+    <string name="milestones_races_hall_of_fame">Albo delle gare</string>
+    <string name="milestones_epics_hall_of_fame">Avventure epiche</string>
+    <string name="milestones_empty_races_title">Nessuna gara ancora</string>
+    <string name="milestones_empty_races_hint">Contrassegna un allenamento come Gara in Modifica allenamento per mostrarlo qui.</string>
+    <string name="milestones_empty_epics_title">Nessun allenamento epico ancora</string>
+    <string name="milestones_empty_epics_hint">Contrassegna le uscite indimenticabili come Epico in Modifica allenamento per mostrarle qui.</string>
+    <string name="milestones_notes_label">Note</string>
 </resources>

@@ -61,4 +61,14 @@
     <string name="filter_epic_only">エピックのみ</string>
     <string name="workout_classification_routine_header">日常の分類</string>
     <string name="workout_classification_special_header">特別な記録</string>
+    <string name="drawer_races_epics">レース＆エピック</string>
+    <string name="milestones_tab_races">レース</string>
+    <string name="milestones_tab_epics">エピックワークアウト</string>
+    <string name="milestones_races_hall_of_fame">レース実績</string>
+    <string name="milestones_epics_hall_of_fame">エピックの記録</string>
+    <string name="milestones_empty_races_title">レース記録はまだありません</string>
+    <string name="milestones_empty_races_hint">ワークアウト編集で「レース」をオンにするとここに表示されます。</string>
+    <string name="milestones_empty_epics_title">エピック記録はまだありません</string>
+    <string name="milestones_empty_epics_hint">ワークアウト編集で思い出の記録に「エピック」をオンにするとここに表示されます。</string>
+    <string name="milestones_notes_label">メモ</string>
 </resources>

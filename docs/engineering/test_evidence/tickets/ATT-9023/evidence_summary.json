@@ -1,0 +1,85 @@
+{
+  "android_test_summary": {
+    "details": "175 Android unit tests passed (30 JUnit XML).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 175
+  },
+  "checks": [
+    {
+      "details": "Android: 175 Android unit tests passed (30 JUnit XML). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (13602 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "74a1a8e28387b1ceb13c136b6d9f54f19f471dc2",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.activities.MainActivityLifecycleTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.activities.PermissionOnboardingLaunchContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.ExportTabContentTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.EditIconConsistencyTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsModelsTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsNavigationFilterTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsScreenComposeNavigationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.ant.AntAlertDialogContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileContractAndLocalizationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.branding.SupporterBadgeContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.ProcessStabilityComposeUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetInsetsComposeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.help.TipsGuideScreenContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestScreenTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.ATrainingTrackerAppNavigationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.AppNavigationDrawerAssetResilienceTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.AppNavigationDrawerContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.AppNavigationDrawerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.AutoPauseNavigationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.NavRoutesClusterTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.NavigationDrawerAndDialogContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.NavigationDrawerStateTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.SingleActivityNavigationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.tuning.AdvancedTuningNavigationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.units.UnitsSettingsDialogTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.NavRoutesZoneTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZoneOnboardingBannerContractTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-11-25T16:43:32.889899+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/ATT-9023_1_drawer_races_epics.png",
+    "screenshots/ATT-9023_2_races_tab_light.png",
+    "screenshots/ATT-9023_3_epics_tab_light.png",
+    "screenshots/ATT-9023_4_detail_drilldown.png",
+    "screenshots/ATT-9023_5_epics_tab_dark.png",
+    "screenshots/ATT-9023_6_races_tab_dark.png"
+  ],
+  "ticket_key": "ATT-9023",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

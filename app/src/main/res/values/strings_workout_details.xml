@@ -61,4 +61,14 @@
     <string name="filter_epic_only">Epic only</string>
     <string name="workout_classification_routine_header">Routine Context</string>
     <string name="workout_classification_special_header">Special Distinction</string>
+    <string name="drawer_races_epics">Races &amp; Epics</string>
+    <string name="milestones_tab_races">Races</string>
+    <string name="milestones_tab_epics">Epic Workouts</string>
+    <string name="milestones_races_hall_of_fame">Races Hall of Fame</string>
+    <string name="milestones_epics_hall_of_fame">Epic Adventures</string>
+    <string name="milestones_empty_races_title">No races yet</string>
+    <string name="milestones_empty_races_hint">Mark any workout as a Race in Edit Workout to showcase it here.</string>
+    <string name="milestones_empty_epics_title">No epic workouts yet</string>
+    <string name="milestones_empty_epics_hint">Mark unforgettable workouts as Epic in Edit Workout to showcase them here.</string>
+    <string name="milestones_notes_label">Notes</string>
 </resources>

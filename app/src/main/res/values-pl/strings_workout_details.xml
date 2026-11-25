@@ -61,4 +61,14 @@
     <string name="filter_epic_only">Tylko epickie</string>
     <string name="workout_classification_routine_header">Kontekst codzienny</string>
     <string name="workout_classification_special_header">Wyjątkowe wyróżnienie</string>
+    <string name="drawer_races_epics">Wyścigi i epickie</string>
+    <string name="milestones_tab_races">Wyścigi</string>
+    <string name="milestones_tab_epics">Epickie treningi</string>
+    <string name="milestones_races_hall_of_fame">Galeria wyścigów</string>
+    <string name="milestones_epics_hall_of_fame">Epickie wyprawy</string>
+    <string name="milestones_empty_races_title">Brak wyścigów</string>
+    <string name="milestones_empty_races_hint">Oznacz trening jako Wyścig w Edytuj trening, aby wyświetlić go tutaj.</string>
+    <string name="milestones_empty_epics_title">Brak epickich treningów</string>
+    <string name="milestones_empty_epics_hint">Oznacz niezapomniane treningi jako Epicki w Edytuj trening, aby wyświetlić je tutaj.</string>
+    <string name="milestones_notes_label">Notatki</string>
 </resources>

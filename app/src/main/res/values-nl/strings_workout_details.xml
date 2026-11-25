@@ -61,4 +61,14 @@
     <string name="filter_epic_only">Alleen episch</string>
     <string name="workout_classification_routine_header">Dagelijkse context</string>
     <string name="workout_classification_special_header">Bijzondere onderscheiding</string>
+    <string name="drawer_races_epics">Wedstrijden &amp; Episch</string>
+    <string name="milestones_tab_races">Wedstrijden</string>
+    <string name="milestones_tab_epics">Epische trainingen</string>
+    <string name="milestones_races_hall_of_fame">Wedstrijdoverzicht</string>
+    <string name="milestones_epics_hall_of_fame">Epische avonturen</string>
+    <string name="milestones_empty_races_title">Nog geen wedstrijden</string>
+    <string name="milestones_empty_races_hint">Markeer een training als Wedstrijd in Training bewerken om deze hier te tonen.</string>
+    <string name="milestones_empty_epics_title">Nog geen epische trainingen</string>
+    <string name="milestones_empty_epics_hint">Markeer onvergetelijke tochten als Episch in Training bewerken om ze hier te tonen.</string>
+    <string name="milestones_notes_label">Notities</string>
 </resources>
