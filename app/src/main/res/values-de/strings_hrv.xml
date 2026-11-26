@@ -71,6 +71,11 @@
     <string name="morning_hrv_state_ready">Bereit zur Messung</string>
     <string name="morning_hrv_state_no_sensor">Kein Herzfrequenzsensor verbunden</string>
     <string name="morning_hrv_no_sensor_hint">Verbinde einen kompatiblen Herzfrequenzsensor (EKG-Brustgurt oder optischer PPI-Sensor), um die HRV-Messung zu starten.</string>
+    <string name="morning_hrv_state_no_rr">Kein RR/PPI-Signal</string>
+    <string name="morning_hrv_rr_waiting_short">Warte auf RR/PPI-Intervalle…</string>
+    <string name="morning_hrv_no_rr_hint">Herzfrequenzsensor verbunden, aber noch keine RR/PPI-Intervalle empfangen. Warte auf optische/EKG-Erfassung, prüfe den Hautkontakt oder nutze einen HRV-fähigen Sensor.</string>
+    <string name="morning_hrv_rr_dropout_title">Keine RR/PPI-Intervalle</string>
+    <string name="morning_hrv_rr_dropout_hint">Herzschlag-Intervalle unterbrochen. Bleibe ruhig, prüfe den Hautkontakt oder brich ab und warte auf ein stabiles HRV-Signal.</string>
     <string name="morning_hrv_state_stabilizing">Stabilisierung: %1$ds</string>
     <string name="morning_hrv_state_measuring">Messung: %1$ds / %2$ds</string>
     <string name="morning_hrv_state_completed">Messung abgeschlossen</string>

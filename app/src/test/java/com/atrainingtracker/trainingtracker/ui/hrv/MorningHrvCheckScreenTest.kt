@@ -562,32 +562,235 @@ class MorningHrvCheckScreenTest {
     }
 
     @Test
-    fun testHrSensorConnectedBeforeFirstBeat_enablesStartWithoutDisconnectedGuidance_TST_HRV_052() {
-        // REQ-HRV-052.1 / REQ-HRV-052.3 / TST-HRV-052.2
+    fun testHrSensorConnectedWithoutRrIntervals_disablesStartShowsAmberGuidanceAndKeepsWellnessEnabled_TST_HRV_052() {
+        // REQ-HRV-052.1 / REQ-HRV-052.3 / TST-HRV-052.2 (ATT-9738): HR BPM present without RR/PPI blocks start and shows amber guidance
+        var startClicked = 0
+        var saveWellnessClicked = 0
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
                 MorningHrvCheckContent(
                     uiState = MorningHrvUiState(
                         phase = MorningHrvPhase.READY,
                         showMorningCheckOnStartScreen = true,
-                        enableMorningSleepAndWellness = false,
-                        currentHeartRateBpm = null,
-                        isHrSensorAvailable = true
+                        enableMorningSleepAndWellness = true,
+                        enableSleepDurationAndQuality = true,
+                        enableMorningEnergy = true,
+                        currentHeartRateBpm = 58,
+                        isHrSensorAvailable = true,
+                        isRrStreamAvailable = false
+                    ),
+                    onNavigateBack = {},
+                    onStart = { startClicked++ },
+                    onSaveStandaloneWellness = { saveWellnessClicked++ }
+                )
+            }
+        }
+
+        // Amber "No RR/PPI Signal" badge, live BPM, waiting subtitle, and actionable guidance shown
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_state_no_rr))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("58 bpm")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_rr_waiting_subtitle")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_no_rr_guidance")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_no_rr_hint))
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // Ready and disconnected guidance must not be shown
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_state_ready))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag("morning_hrv_no_sensor_guidance")
+            .assertDoesNotExist()
+
+        // Start Measurement CTA is disabled and does not invoke onStart
+        composeTestRule.onNodeWithTag("morning_hrv_start_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .performClick()
+        assertEquals(0, startClicked)
+
+        // Standalone Morning Sleep & Wellness remains 100% enabled
+        composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
+        assertEquals(1, saveWellnessClicked)
+    }
+
+    @Test
+    fun testMidMeasurementRrDropout_showsLiveGuidanceInStabilizingAndMeasuring_TST_HRV_052() {
+        // REQ-HRV-052.4 / TST-HRV-052.2 (ATT-9738): Live RR dropout guidance during active phases
+        var state by mutableStateOf(
+            MorningHrvUiState(
+                phase = MorningHrvPhase.STABILIZING,
+                remainingSec = 9,
+                currentHeartRateBpm = 57,
+                isHrSensorAvailable = true,
+                isRrStreamAvailable = false
+            )
+        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                MorningHrvCheckContent(
+                    uiState = state,
+                    onNavigateBack = {}
+                )
+            }
+        }
+
+        // STABILIZING with RR lost -> live dropout guidance visible
+        composeTestRule.onNodeWithTag("morning_hrv_rr_dropout_guidance")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_rr_dropout_title))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_rr_dropout_hint))
+            .assertIsDisplayed()
+
+        // MEASURING with RR lost -> live dropout guidance remains visible
+        state = state.copy(phase = MorningHrvPhase.MEASURING, remainingSec = 38, beatCount = 14)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("morning_hrv_rr_dropout_guidance")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // RR stream resumes -> dropout guidance disappears immediately
+        state = state.copy(isRrStreamAvailable = true)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("morning_hrv_rr_dropout_guidance")
+            .assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun testHrConnectedNoRrAndDropout_compactGerman360dp_noMidWordWrapOrOverflow_ATT_9738() {
+        // Rule 8.5 / Design Guidelines §5.21: Compact 360dp German stress-locale layout & wrapping check
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                MorningHrvCheckContent(
+                    uiState = MorningHrvUiState(
+                        phase = MorningHrvPhase.READY,
+                        showMorningCheckOnStartScreen = true,
+                        enableMorningSleepAndWellness = true,
+                        enableSleepDurationAndQuality = true,
+                        enableMorningEnergy = true,
+                        currentHeartRateBpm = 58,
+                        isHrSensorAvailable = true,
+                        isRrStreamAvailable = false
                     ),
                     onNavigateBack = {}
                 )
             }
         }
 
-        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_state_ready))
+        val expectedBadge = context.getString(R.string.morning_hrv_state_no_rr)
+        assertEquals("Kein RR/PPI-Signal", expectedBadge)
+
+        val badgeNode = composeTestRule.onNodeWithText(expectedBadge)
             .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithTag("morning_hrv_no_sensor_guidance")
-            .assertDoesNotExist()
+            .fetchSemanticsNode()
+        val badgeTextLayoutAction = badgeNode.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
+        assertNotNull("Status badge must expose GetTextLayoutResult", badgeTextLayoutAction)
+        val badgeLayouts = mutableListOf<TextLayoutResult>()
+        assertTrue(badgeTextLayoutAction?.invoke(badgeLayouts) == true && badgeLayouts.isNotEmpty())
+        val badgeLayout = badgeLayouts.first()
+        assertEquals(
+            "[de/360dp] Status badge '$expectedBadge' must stay on strictly 1 line",
+            1,
+            badgeLayout.lineCount
+        )
+        assertFalse("[de/360dp] Status badge must not ellipsize", badgeLayout.isLineEllipsized(0))
+        assertEquals(expectedBadge.length, badgeLayout.getLineEnd(0, visibleEnd = true))
+
+        // Guidance box fits within pacing card bounds without horizontal overflow
+        val pacingBounds = composeTestRule.onNodeWithTag("morning_hrv_pacing_card")
+            .performScrollTo()
+            .getUnclippedBoundsInRoot()
+        val guidanceBounds = composeTestRule.onNodeWithTag("morning_hrv_no_rr_guidance")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        assertTrue(guidanceBounds.left >= pacingBounds.left - 1.dp)
+        assertTrue(guidanceBounds.right <= pacingBounds.right + 1.dp)
+
+        // Start button disabled, standalone wellness save enabled and visible after scroll
         composeTestRule.onNodeWithTag("morning_hrv_start_button")
             .performScrollTo()
             .assertIsDisplayed()
+            .assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button")
+            .performScrollTo()
+            .assertIsDisplayed()
             .assertIsEnabled()
+    }
+
+    @Test
+    fun testCaptureHrNoRrAndDropoutLightDarkScreenshot_ATT_9738() {
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .width(840.dp)
+                    .background(Color(0xFF888888))
+                    .padding(8.dp)
+                    .testTag("hr_no_rr_and_dropout_light_dark"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Box(modifier = Modifier.weight(1f).height(900.dp)) {
+                        MorningHrvCheckContent(
+                            uiState = MorningHrvUiState(
+                                phase = MorningHrvPhase.READY,
+                                showMorningCheckOnStartScreen = true,
+                                enableMorningSleepAndWellness = true,
+                                currentHeartRateBpm = 58,
+                                isHrSensorAvailable = true,
+                                isRrStreamAvailable = false
+                            ),
+                            onNavigateBack = {}
+                        )
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Box(modifier = Modifier.weight(1f).height(900.dp)) {
+                        MorningHrvCheckContent(
+                            uiState = MorningHrvUiState(
+                                phase = MorningHrvPhase.MEASURING,
+                                remainingSec = 38,
+                                currentHeartRateBpm = 56,
+                                beatCount = 14,
+                                showMorningCheckOnStartScreen = true,
+                                enableMorningSleepAndWellness = false,
+                                isHrSensorAvailable = true,
+                                isRrStreamAvailable = false
+                            ),
+                            onNavigateBack = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        val bmp = composeTestRule.onNodeWithTag("hr_no_rr_and_dropout_light_dark")
+            .captureToImage()
+            .asAndroidBitmap()
+
+        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-9738/screenshots/ATT-9738_rr_readiness_states_light_dark.png")
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue(outFile.exists() && outFile.length() > 0)
     }
 
     @Test

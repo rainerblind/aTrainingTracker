@@ -44,6 +44,7 @@ import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -56,6 +57,9 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -71,7 +75,24 @@ enum class MorningHrvPhase {
 }
 
 /**
- * UI State container for the morning HRV measurement screen (`REQ-PER-032`).
+ * Three-state live heart-rate & beat-to-beat RR/PPI readiness classification (`REQ-HRV-052.1`).
+ */
+enum class MorningHrvSensorReadiness {
+    /** No heart rate sensor connected or transmitting telemetry. */
+    NO_HR_SENSOR,
+
+    /**
+     * An HR sensor is connected (e.g. BPM telemetry or `SensorType.HR` active),
+     * but no recent valid beat-to-beat RR/PPI intervals are arriving yet.
+     */
+    HR_CONNECTED_NO_RR,
+
+    /** Active live beat-to-beat RR/PPI intervals are arriving within the freshness window. */
+    RR_READY
+}
+
+/**
+ * UI State container for the morning HRV measurement screen (`REQ-PER-032`, `REQ-HRV-052`).
  */
 data class MorningHrvUiState(
     val phase: MorningHrvPhase = MorningHrvPhase.READY,
@@ -103,14 +124,34 @@ data class MorningHrvUiState(
     val muscleSoreness1To5: Int = 1,
     val selectedContextTags: Set<String> = emptySet(),
     val isOpticalPpiSession: Boolean = false,
-    val isHrSensorAvailable: Boolean = currentHeartRateBpm != null
+    val isHrSensorAvailable: Boolean = currentHeartRateBpm != null,
+    val isRrStreamAvailable: Boolean = currentHeartRateBpm != null && isHrSensorAvailable
 ) {
     /**
-     * Whether a morning HRV measurement may be started (`REQ-HRV-052.1`).
+     * Three-state live HR / RR-PPI sensor readiness classification (`REQ-HRV-052.1`).
+     */
+    val sensorReadiness: MorningHrvSensorReadiness
+        get() = when {
+            isRrStreamAvailable -> MorningHrvSensorReadiness.RR_READY
+            isHrSensorAvailable -> MorningHrvSensorReadiness.HR_CONNECTED_NO_RR
+            else -> MorningHrvSensorReadiness.NO_HR_SENSOR
+        }
+
+    /**
+     * Whether a morning HRV measurement may be started (`REQ-HRV-052.1`, `REQ-HRV-052.2`).
+     * Requires active live beat-to-beat RR/PPI intervals rather than HR BPM alone.
      */
     val canStartMeasurement: Boolean
         get() = (phase == MorningHrvPhase.READY || phase == MorningHrvPhase.COMPLETED) &&
-            isHrSensorAvailable
+            sensorReadiness == MorningHrvSensorReadiness.RR_READY
+
+    /**
+     * Whether beat-to-beat RR/PPI intervals have stalled or dropped out during active
+     * stabilization or measurement (`REQ-HRV-052.4`).
+     */
+    val isRrSignalLostDuringMeasurement: Boolean
+        get() = (phase == MorningHrvPhase.STABILIZING || phase == MorningHrvPhase.MEASURING) &&
+            !isRrStreamAvailable
 }
 
 /**
@@ -129,7 +170,9 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     private val bufferedBeats = CopyOnWriteArrayList<RrBeatEvent>()
     private val artifactFilter = RrArtifactFilter()
     private var timerJob: Job? = null
-    private var hadActiveHrSensorInRepo: Boolean = false
+    private val rrStalenessJob = AtomicReference<Job?>(null)
+    private val rrBeatGeneration = AtomicLong(0L)
+    private val hadActiveHrSensorInRepo = AtomicBoolean(false)
 
     private val _uiState: MutableStateFlow<MorningHrvUiState>
     val uiState: StateFlow<MorningHrvUiState>
@@ -174,24 +217,33 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                 Pair(hasRepoHrSensor || liveHr != null, liveHr)
             }.collect { (repoHrAvailable, liveHr) ->
                 if (repoHrAvailable) {
-                    hadActiveHrSensorInRepo = true
+                    hadActiveHrSensorInRepo.set(true)
                     _uiState.update { current ->
+                        val updatedHr = if (!current.isRrStreamAvailable && liveHr != null) {
+                            liveHr
+                        } else {
+                            current.currentHeartRateBpm ?: liveHr
+                        }
                         current.copy(
                             isHrSensorAvailable = true,
-                            currentHeartRateBpm = current.currentHeartRateBpm ?: liveHr
+                            currentHeartRateBpm = updatedHr
                         )
                     }
-                } else if (hadActiveHrSensorInRepo) {
-                    hadActiveHrSensorInRepo = false
+                } else if (hadActiveHrSensorInRepo.compareAndSet(true, false)) {
+                    cancelRrStalenessWatchdog()
                     _uiState.update { current ->
                         if (current.phase == MorningHrvPhase.READY) {
                             current.copy(
                                 isHrSensorAvailable = false,
+                                isRrStreamAvailable = false,
                                 currentHeartRateBpm = null,
                                 isOpticalPpiSession = false
                             )
                         } else {
-                            current.copy(isHrSensorAvailable = false)
+                            current.copy(
+                                isHrSensorAvailable = false,
+                                isRrStreamAvailable = false
+                            )
                         }
                     }
                 }
@@ -342,6 +394,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
 
         timerJob?.cancel()
         bufferedBeats.clear()
+        resetRrStalenessWatchdog()
 
         _uiState.update {
             it.copy(
@@ -396,13 +449,16 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         timerJob?.cancel()
         timerJob = null
         bufferedBeats.clear()
+        if (!_uiState.value.isRrStreamAvailable) {
+            cancelRrStalenessWatchdog()
+        }
         _uiState.update {
             it.copy(
                 phase = MorningHrvPhase.READY,
                 remainingSec = 0,
                 beatCount = 0,
                 currentHeartRateBpm = if (it.isHrSensorAvailable) it.currentHeartRateBpm else null,
-                isOpticalPpiSession = if (it.isHrSensorAvailable) it.isOpticalPpiSession else false,
+                isOpticalPpiSession = if (it.isRrStreamAvailable) it.isOpticalPpiSession else false,
                 signalQualityStatus = HrvSignalQualityStatus.INSUFFICIENT_DATA,
                 signalQualityResult = null,
                 errorMessageResId = null,
@@ -419,11 +475,68 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     }
 
     /**
+     * Resets the beat-to-beat RR/PPI freshness watchdog (`REQ-HRV-052.1`, `REQ-HRV-052.4`).
+     * Thread-safe across BLE/ANT+ callback threads and Main via [AtomicReference] + [rrBeatGeneration]
+     * so a stale Main-queued coroutine can never clobber a newer beat's `isRrStreamAvailable = true`.
+     */
+    private fun resetRrStalenessWatchdog() {
+        val gen = rrBeatGeneration.incrementAndGet()
+        val newJob = viewModelScope.launch(dispatcher, start = CoroutineStart.LAZY) {
+            delay(RR_STREAM_STALE_TIMEOUT_MS)
+            if (rrBeatGeneration.get() == gen) {
+                onRrStreamStale()
+            }
+        }
+        rrStalenessJob.getAndSet(newJob)?.cancel()
+        if (rrBeatGeneration.get() == gen) {
+            newJob.start()
+        } else {
+            newJob.cancel()
+            rrStalenessJob.compareAndSet(newJob, null)
+        }
+    }
+
+    private fun cancelRrStalenessWatchdog() {
+        rrBeatGeneration.incrementAndGet()
+        rrStalenessJob.getAndSet(null)?.cancel()
+    }
+
+    private fun onRrStreamStale() {
+        _uiState.update { current ->
+            when (current.phase) {
+                MorningHrvPhase.READY -> {
+                    if (hadActiveHrSensorInRepo.get()) {
+                        current.copy(
+                            isRrStreamAvailable = false,
+                            isOpticalPpiSession = false
+                        )
+                    } else {
+                        current.copy(
+                            isHrSensorAvailable = false,
+                            isRrStreamAvailable = false,
+                            currentHeartRateBpm = null,
+                            isOpticalPpiSession = false
+                        )
+                    }
+                }
+                MorningHrvPhase.STABILIZING, MorningHrvPhase.MEASURING, MorningHrvPhase.COMPLETED -> {
+                    current.copy(isRrStreamAvailable = false)
+                }
+            }
+        }
+    }
+
+    /**
      * Handles real-time RR beat events from [banalServiceRepository] (`REQ-PER-032.3`, `REQ-HRV-049.2`, `REQ-HRV-052.1`).
      */
     fun handleRrBeat(event: RrBeatEvent) {
-        val hr = if (event.rrMs > 0.0) (60000.0 / event.rrMs).roundToInt() else null
-        val hasValidBeat = hr != null
+        val hasValidRrMs = event.rrMs > 0.0 && event.rrMs.isFinite()
+        val hr = if (hasValidRrMs) (60000.0 / event.rrMs).roundToInt() else null
+        val hasValidLiveBeat = hasValidRrMs && event.artifactFlag != RrBeatEvent.ARTIFACT_GAP
+
+        if (hasValidLiveBeat) {
+            resetRrStalenessWatchdog()
+        }
 
         if (_uiState.value.phase == MorningHrvPhase.MEASURING) {
             bufferedBeats.add(event)
@@ -439,20 +552,22 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
 
             _uiState.update {
                 it.copy(
-                    currentHeartRateBpm = hr,
+                    currentHeartRateBpm = hr ?: it.currentHeartRateBpm,
                     beatCount = currentBeats.size,
                     artifactRatePct = rate,
                     highArtifactWarning = isHigh,
                     isOpticalPpiSession = isOptical,
-                    isHrSensorAvailable = if (hasValidBeat) true else it.isHrSensorAvailable
+                    isHrSensorAvailable = if (hasValidLiveBeat) true else it.isHrSensorAvailable,
+                    isRrStreamAvailable = if (hasValidLiveBeat) true else it.isRrStreamAvailable
                 )
             }
-        } else {
+        } else if (hasValidLiveBeat) {
             _uiState.update {
                 it.copy(
                     currentHeartRateBpm = hr,
                     isOpticalPpiSession = event.isOpticalPpi,
-                    isHrSensorAvailable = if (hasValidBeat) true else it.isHrSensorAvailable
+                    isHrSensorAvailable = true,
+                    isRrStreamAvailable = true
                 )
             }
         }
@@ -469,7 +584,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                     phase = MorningHrvPhase.READY,
                     remainingSec = 0,
                     currentHeartRateBpm = if (it.isHrSensorAvailable) it.currentHeartRateBpm else null,
-                    isOpticalPpiSession = if (it.isHrSensorAvailable) it.isOpticalPpiSession else false,
+                    isOpticalPpiSession = if (it.isRrStreamAvailable) it.isOpticalPpiSession else false,
                     errorMessageResId = R.string.morning_hrv_error_no_rr,
                     errorMessage = "No RR intervals recorded. Please check heart rate sensor connection."
                 )
@@ -623,6 +738,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     public override fun onCleared() {
         super.onCleared()
         timerJob?.cancel()
+        cancelRrStalenessWatchdog()
         banalServiceRepository.removeRrBeatListener(rrBeatListener)
     }
 
@@ -631,6 +747,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         const val DEFAULT_STABILIZATION_SEC = 15
         const val DURATION_STANDARD_SEC = 60
         const val DURATION_EXTENDED_SEC = 120
+        const val RR_STREAM_STALE_TIMEOUT_MS = 5_000L
 
         /**
          * Computes bias-free rMSSD by excluding successive pairs adjacent to artifacts (`REQ-PER-032.4`, `REQ-MIG-061.2`).

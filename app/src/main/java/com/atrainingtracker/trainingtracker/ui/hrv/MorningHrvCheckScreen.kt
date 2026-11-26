@@ -85,18 +85,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
@@ -108,7 +105,14 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessResult
 import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
-import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.DarkOnWarningContainer
+import com.atrainingtracker.trainingtracker.ui.theme.DarkWarning
+import com.atrainingtracker.trainingtracker.ui.theme.DarkWarningContainer
+import com.atrainingtracker.trainingtracker.ui.theme.LightOnWarningContainer
+import com.atrainingtracker.trainingtracker.ui.theme.LightWarning
+import com.atrainingtracker.trainingtracker.ui.theme.LightWarningAction
+import com.atrainingtracker.trainingtracker.ui.theme.LightWarningBorder
+import com.atrainingtracker.trainingtracker.ui.theme.LightWarningContainer
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.tracking.HrvInfoBottomSheet
 import kotlinx.coroutines.launch
@@ -360,9 +364,10 @@ fun MorningHrvCheckContent(
                     SmoothedSignalWarningCard()
                 }
 
-                if (uiState.phase == MorningHrvPhase.COMPLETED && uiState.computedEntry != null) {
+                val computedEntry = uiState.computedEntry
+                if (uiState.phase == MorningHrvPhase.COMPLETED && computedEntry != null) {
                     ReadinessResultCard(
-                        entry = uiState.computedEntry!!,
+                        entry = computedEntry,
                         readinessResult = uiState.readinessResult
                     )
                 }
@@ -579,15 +584,26 @@ private fun PostureAndDurationCard(
 }
 
 /**
- * Pacing card displaying phase indicator, countdown timer, live heart rate telemetry, and
- * disconnected HR sensor guidance (`REQ-PER-032.1`, `REQ-PER-032.3`, `REQ-HRV-052.3`).
+ * Pacing card displaying phase indicator, countdown timer, live heart rate telemetry,
+ * 3-state HR/RR-PPI readiness status, and live mid-measurement RR dropout guidance
+ * (`REQ-PER-032.1`, `REQ-PER-032.3`, `REQ-HRV-052.3`, `REQ-HRV-052.4`).
  */
 @Composable
 private fun MeasurementPacingCard(
     uiState: MorningHrvUiState,
     modifier: Modifier = Modifier
 ) {
-    val isSensorMissingInReady = uiState.phase == MorningHrvPhase.READY && !uiState.isHrSensorAvailable
+    val isReady = uiState.phase == MorningHrvPhase.READY
+    val isSensorMissingInReady = isReady && uiState.sensorReadiness == MorningHrvSensorReadiness.NO_HR_SENSOR
+    val isHrConnectedNoRrInReady = isReady && uiState.sensorReadiness == MorningHrvSensorReadiness.HR_CONNECTED_NO_RR
+    val isRrLostDuringActive = uiState.isRrSignalLostDuringMeasurement
+    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val warningContainer = if (isDarkSurface) DarkWarningContainer else LightWarningContainer
+    val onWarningContainer = if (isDarkSurface) DarkOnWarningContainer else LightOnWarningContainer
+    val warningAccent = if (isDarkSurface) DarkWarning else LightWarning
+    val warningText = if (isDarkSurface) DarkWarning else LightWarningAction
+    val warningBorder = if (isDarkSurface) DarkWarning else LightWarningBorder
+
     val infiniteTransition = rememberInfiniteTransition(label = "HeartbeatTransition")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 1.0f,
@@ -613,9 +629,10 @@ private fun MeasurementPacingCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Phase indicator badge
+            // Phase & sensor readiness indicator badge
             val phaseLabel = when {
                 isSensorMissingInReady -> stringResource(R.string.morning_hrv_state_no_sensor)
+                isHrConnectedNoRrInReady -> stringResource(R.string.morning_hrv_state_no_rr)
                 uiState.phase == MorningHrvPhase.READY -> stringResource(R.string.morning_hrv_state_ready)
                 uiState.phase == MorningHrvPhase.STABILIZING -> stringResource(R.string.morning_hrv_state_stabilizing, uiState.remainingSec)
                 uiState.phase == MorningHrvPhase.MEASURING -> stringResource(
@@ -630,11 +647,13 @@ private fun MeasurementPacingCard(
                 shape = CircleShape,
                 color = when {
                     isSensorMissingInReady -> MaterialTheme.colorScheme.errorContainer
+                    isHrConnectedNoRrInReady -> warningContainer
                     uiState.phase == MorningHrvPhase.READY -> MaterialTheme.colorScheme.surfaceVariant
                     uiState.phase == MorningHrvPhase.STABILIZING -> MaterialTheme.colorScheme.secondaryContainer
                     uiState.phase == MorningHrvPhase.MEASURING -> MaterialTheme.colorScheme.primaryContainer
                     else -> TTColor.ReadinessOptimal
-                }
+                },
+                modifier = Modifier.testTag("morning_hrv_sensor_status_badge")
             ) {
                 Text(
                     text = phaseLabel,
@@ -642,6 +661,7 @@ private fun MeasurementPacingCard(
                     fontWeight = FontWeight.Bold,
                     color = when {
                         isSensorMissingInReady -> MaterialTheme.colorScheme.onErrorContainer
+                        isHrConnectedNoRrInReady -> onWarningContainer
                         uiState.phase == MorningHrvPhase.READY -> MaterialTheme.colorScheme.onSurfaceVariant
                         uiState.phase == MorningHrvPhase.STABILIZING -> MaterialTheme.colorScheme.onSecondaryContainer
                         uiState.phase == MorningHrvPhase.MEASURING -> MaterialTheme.colorScheme.onPrimaryContainer
@@ -667,11 +687,12 @@ private fun MeasurementPacingCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                val iconScale = if (!isSensorMissingInReady && uiState.currentHeartRateBpm != null) pulseScale else 1.0f
+                val hasActiveBpm = !isSensorMissingInReady && uiState.currentHeartRateBpm != null
+                val iconScale = if (hasActiveBpm) pulseScale else 1.0f
                 Icon(
                     imageVector = Icons.Default.Favorite,
                     contentDescription = null,
-                    tint = if (isSensorMissingInReady) MaterialTheme.colorScheme.outline else TTColor.HeartRateRed,
+                    tint = if (hasActiveBpm) TTColor.HeartRateRed else MaterialTheme.colorScheme.outline,
                     modifier = Modifier
                         .size(28.dp)
                         .scale(iconScale)
@@ -692,7 +713,14 @@ private fun MeasurementPacingCard(
                             MaterialTheme.colorScheme.onSurface
                         }
                     )
-                    if (uiState.phase == MorningHrvPhase.MEASURING) {
+                    if (isHrConnectedNoRrInReady) {
+                        Text(
+                            text = stringResource(R.string.morning_hrv_rr_waiting_short),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = warningText,
+                            modifier = Modifier.testTag("morning_hrv_rr_waiting_subtitle")
+                        )
+                    } else if (uiState.phase == MorningHrvPhase.MEASURING) {
                         Text(
                             text = stringResource(R.string.morning_hrv_beat_count, uiState.beatCount),
                             style = MaterialTheme.typography.bodySmall,
@@ -726,6 +754,89 @@ private fun MeasurementPacingCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            } else if (isHrConnectedNoRrInReady) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = warningContainer.copy(alpha = if (isDarkSurface) 0.55f else 0.45f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, warningBorder.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                        .testTag("morning_hrv_no_rr_guidance")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WarningAmber,
+                            contentDescription = null,
+                            tint = warningAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.morning_hrv_no_rr_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = onWarningContainer
+                        )
+                    }
+                }
+            } else if (isRrLostDuringActive) {
+                val isDisconnected = uiState.sensorReadiness == MorningHrvSensorReadiness.NO_HR_SENSOR
+                val bannerContainer = if (isDisconnected) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    warningContainer.copy(alpha = if (isDarkSurface) 0.55f else 0.45f)
+                }
+                val bannerContent = if (isDisconnected) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    onWarningContainer
+                }
+                val bannerIconTint = if (isDisconnected) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    warningAccent
+                }
+                val bannerBorder = if (isDisconnected) {
+                    MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+                } else {
+                    warningBorder.copy(alpha = 0.7f)
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = bannerContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, bannerBorder, RoundedCornerShape(8.dp))
+                        .testTag("morning_hrv_rr_dropout_guidance")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WarningAmber,
+                            contentDescription = null,
+                            tint = bannerIconTint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.morning_hrv_rr_dropout_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = bannerContent
+                            )
+                            Text(
+                                text = stringResource(R.string.morning_hrv_rr_dropout_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = bannerContent
+                            )
+                        }
                     }
                 }
             }
@@ -833,7 +944,7 @@ private fun SmoothedSignalWarningCard(
  * Result card displaying post-hoc computed resting HRV metrics and SWC readiness classification (`REQ-PER-032.5`).
  */
 @Composable
-private fun ReadinessResultCard(
+internal fun ReadinessResultCard(
     entry: HrvReadinessEntry,
     readinessResult: HrvReadinessResult?,
     modifier: Modifier = Modifier
@@ -1347,173 +1458,6 @@ private fun MorningWellnessInputCard(
                     }
                 }
             }
-        }
-    }
-}
-
-@Preview(name = "Pure Wellness - Light Mode", showBackground = true)
-@Composable
-private fun MorningHrvCheckPureWellnessPreviewLight() {
-    ATrainingTrackerTheme(darkTheme = false) {
-        MorningHrvCheckContent(
-            uiState = MorningHrvUiState(
-                showMorningCheckOnStartScreen = false,
-                enableMorningSleepAndWellness = true,
-                enableSleepDurationAndQuality = true,
-                enableMorningEnergy = true,
-                enableMuscleSoreness = true,
-                enableContextTags = false
-            ),
-            onNavigateBack = {}
-        )
-    }
-}
-
-@Preview(name = "Pure Wellness - Dark Mode", showBackground = true)
-@Composable
-private fun MorningHrvCheckPureWellnessPreviewDark() {
-    ATrainingTrackerTheme(darkTheme = true) {
-        MorningHrvCheckContent(
-            uiState = MorningHrvUiState(
-                showMorningCheckOnStartScreen = false,
-                enableMorningSleepAndWellness = true,
-                enableSleepDurationAndQuality = true,
-                enableMorningEnergy = true,
-                isWellnessSaved = true
-            ),
-            onNavigateBack = {}
-        )
-    }
-}
-
-@Preview(name = "Pure Wellness - AMOLED Dark Mode", showBackground = true)
-@Composable
-private fun MorningHrvCheckPureWellnessPreviewAmoled() {
-    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
-        MorningHrvCheckContent(
-            uiState = MorningHrvUiState(
-                showMorningCheckOnStartScreen = false,
-                enableMorningSleepAndWellness = true,
-                enableSleepDurationAndQuality = true,
-                enableMorningEnergy = true
-            ),
-            onNavigateBack = {}
-        )
-    }
-}
-
-@Preview(name = "No HR Sensor - Light Mode", showBackground = true)
-@Composable
-private fun MorningHrvCheckNoSensorPreviewLight() {
-    ATrainingTrackerTheme(darkTheme = false) {
-        MorningHrvCheckContent(
-            uiState = MorningHrvUiState(
-                showMorningCheckOnStartScreen = true,
-                enableMorningSleepAndWellness = true,
-                isHrSensorAvailable = false
-            ),
-            onNavigateBack = {}
-        )
-    }
-}
-
-@Preview(name = "No HR Sensor - Dark Mode", showBackground = true)
-@Composable
-private fun MorningHrvCheckNoSensorPreviewDark() {
-    ATrainingTrackerTheme(darkTheme = true) {
-        MorningHrvCheckContent(
-            uiState = MorningHrvUiState(
-                showMorningCheckOnStartScreen = true,
-                enableMorningSleepAndWellness = true,
-                isHrSensorAvailable = false
-            ),
-            onNavigateBack = {}
-        )
-    }
-}
-
-@Preview(name = "Full HRV + Wellness - Light Mode", showBackground = true)
-@Composable
-private fun MorningHrvCheckFullPreviewLight() {
-    ATrainingTrackerTheme(darkTheme = false) {
-        MorningHrvCheckContent(
-            uiState = MorningHrvUiState(
-                showMorningCheckOnStartScreen = true,
-                enableMorningSleepAndWellness = true,
-                currentHeartRateBpm = 54
-            ),
-            onNavigateBack = {}
-        )
-    }
-}
-
-@Preview(name = "Forced Full HRV (HRV Tab Override) - Light Mode", showBackground = true)
-@Composable
-private fun MorningHrvCheckForceFullPreviewLight() {
-    ATrainingTrackerTheme(darkTheme = false) {
-        MorningHrvCheckContent(
-            uiState = MorningHrvUiState(
-                showMorningCheckOnStartScreen = false,
-                enableMorningSleepAndWellness = true,
-                currentHeartRateBpm = 54
-            ),
-            onNavigateBack = {},
-            forceFullHrv = true
-        )
-    }
-}
-
-@Preview(name = "Measuring HRV - Dark Mode", showBackground = true)
-@Composable
-private fun MorningHrvCheckScreenPreviewDark() {
-    ATrainingTrackerTheme(darkTheme = true) {
-        MorningHrvCheckContent(
-            uiState = MorningHrvUiState(
-                phase = MorningHrvPhase.MEASURING,
-                remainingSec = 45,
-                currentHeartRateBpm = 52,
-                beatCount = 18
-            ),
-            onNavigateBack = {}
-        )
-    }
-}
-
-@Preview(name = "Result Card - AMOLED Dark Mode", showBackground = true)
-@Composable
-private fun MorningHrvCheckScreenPreviewAmoled() {
-    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
-        Surface {
-            ReadinessResultCard(
-                entry = HrvReadinessEntry(
-                    timestampMs = 1731222000000L,
-                    dateIso = "2026-11-10",
-                    timezoneId = "UTC",
-                    restingHrBpm = 48,
-                    rmssdMs = 62.5,
-                    lnRmssd = 4.135,
-                    hrvScore100 = 82.7,
-                    sdnnMs = 74.0,
-                    artifactRatePct = 1.2,
-                    durationSec = 60,
-                    posture = HrvPosture.SUPINE
-                ),
-                readinessResult = HrvReadinessResult(
-                    targetDateIso = "2026-11-10",
-                    posture = HrvPosture.SUPINE,
-                    status = ReadinessStatus.OPTIMAL,
-                    mu7d = 4.12,
-                    n7d = 7,
-                    mu60d = 4.08,
-                    sigma60d = 0.15,
-                    n60d = 42,
-                    swcLower = 4.005,
-                    swcUpper = 4.155,
-                    calibrationDaysCount = 42,
-                    calibrationProgressMessage = "Calibration complete",
-                    todayEntry = null
-                )
-            )
         }
     }
 }
