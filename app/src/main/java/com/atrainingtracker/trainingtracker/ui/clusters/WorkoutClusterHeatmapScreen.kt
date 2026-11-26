@@ -420,6 +420,8 @@ fun WorkoutClusterHeatmapScreen(
                                 hrZoneDistribution = activeAftermathState?.hrZoneDistribution,
                                 powerZoneDistribution = activeAftermathState?.powerZoneDistribution,
                                 gradeZoneDistribution = activeAftermathState?.gradeZoneDistribution,
+                                workoutMmpSnapshot = activeAftermathState?.workoutMmpSnapshot,
+                                athleteWeightKg = activeAftermathState?.athleteWeightKg,
                                 hrZoneThresholds = activeAftermathState?.hrThresholds,
                                 powerZoneThresholds = activeAftermathState?.powerThresholds,
                                 recentSessions = activeAftermathState?.recentSessions ?: emptyList(),

@@ -1,14 +1,14 @@
 # Living Requirements: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-REQ-REVIEWS`  
-**Version**: 1.0.15  
+**Version**: 1.0.16  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Requirements**: 21
+**Total Requirements**: 22
 
 ---
 
@@ -608,6 +608,27 @@
   • *Given* a custom chart order is active, *When* tapping **Reset to Default Order**, *Then* charts immediately revert to the canonical default order (`SPEED_PACE -> SLOPE -> CADENCE -> POWER -> HEART_RATE -> W_PRIME_BAL -> HRV_DFA_A1 -> HRV_RMSSD`) and persist across restart.
 - **Invariants**: Preserves `availableTelemetryChartKinds` (`ATT-9355`), `TelemetryChartStackVisibilityTest`, `WorkoutDetailSectionOrderUiTest`, `MapDetailLayoutOffscreenHeaderUiTest`, `TranslationParityTest`, and `ArchitectureConformanceContractTest` (`MapDetailLayout.kt < 1,500` LoC).
 
+### REQ-REV-023: Workout Details Per-Workout Mean-Maximal Power (MMP) Curve Card (`ATT-9722`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-REV-023`
+- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` (Post-workout power performance curve & historical PR benchmark comparison)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `WorkoutMmpBenchmarkQueries.kt`, `WorkoutMmpCurveModels.kt`, `WorkoutMmpCurveCard.kt`, `WorkoutRepository.kt`, `TrackOnMapAftermathViewModel.kt`, `TrackOnMapScreen.kt`, `WorkoutDetailTabbedContent.kt`, `WorkoutSummariesTabbedScreen.kt`, `PeriodMapScreen.kt`, `RacesAndEpicsScreen.kt`, `WorkoutClustersScreen.kt`, `WorkoutClusterHeatmapScreen.kt`, `values*/strings_workout_details.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_workout_details.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
+- **Rationale**: With `ATT-9720` persisting and backfilling `POWER_PEAK_5S / 1M / 5M / 20M` extrema, surfacing a per-workout *Mean-Maximal Power (MMP)* curve card inside Workout Details immediately gives cyclists post-ride PR feedback against both their All-Time and 42-Day form benchmarks without leaving the workout review screen.
+- **Description**:
+  1. *Session Peaks, On-the-Fly Fallback & Self-Excluding Benchmark Queries (`REQ-REV-023.1`)*: `WorkoutMmpBenchmarkQueries` (invoked via `WorkoutRepository.getWorkoutMmpSnapshot(workoutId)` with zero upward `.ui.*` imports and zero edits to `WorkoutSummariesDatabaseManager.java`) SHALL load the current workout's persisted `POWER_PEAK_5S / 1M / 5M / 20M` (`MAX`, `0 < value <= 2500 W`) rows, falling back read-only to `PowerPhysiologyCalculator.computeMmpPeakPowers(...)` over `WorkoutSamples.db` if not yet persisted. Historical **All-Time PR** and **42-Day PR** (`[workoutStart - 42d, workoutStart]`, falling back to `now - 42d` if start timestamp is absent) queries SHALL strictly exclude `currentWorkoutId` (`workoutId != ?`) and enforce `extremumType = 'MAX' AND value > 0 AND value <= 2500` so authentic breakthroughs are computed without self-comparison.
+  2. *Log-Scale Curve, Gold PR Badges, 4-Column Summary Table & Segmented Toggle (`REQ-REV-023.2`)*: `WorkoutMmpCurveCard` mounted inside `WorkoutDetailSectionType.DETAILS` in `WorkoutDetailTabbedContent` (wired through `TrackOnMapAftermathViewModel`, `TrackOnMapScreen`, and all 5 Aftermath entry points) SHALL plot the workout's `5s / 1m / 5m / 20m` peaks (solid `primary` stroke + vertical gradient fill) against the dashed reference curve on a `5s..20m` logarithmic X-axis (`0.0..1.0`, zero `20m..2h` dead zone) with explicit X/Y axis tick labels (`Design Guidelines §2.6`). A Material 3 `SingleChoiceSegmentedButtonRow` (`icon = {}`, `Design Guidelines §1.1`) SHALL switch between **All-Time PR** and **42-Day PR** references. Authentic All-Time PR breakthroughs SHALL display WCAG-high-contrast Gold badges (`5m PR +12 W` for `NEW_PR`, `20m PR` without `+0 W` for `TIED_PR`, none for `FIRST_BASELINE` or `BELOW_PR`). A compact 4-column table (`5s`, `1m`, `5m`, `20m`) SHALL show session Watts, optional `W/kg` (when effective athlete weight `> 0` via `SettingsDataStoreJavaHelper.resolveEffectiveWeightKgAt`), and `% of active reference PR`.
+  3. *Non-Power Workout Cleanliness (`REQ-REV-023.3`)*: Whenever a workout has no valid positive power peaks (e.g., running, HR-only, `< 5s`, or spike-only data), `WorkoutMmpCurveCard` SHALL be completely hidden with zero empty-state chrome.
+  4. *Theme Parity, Modular Architecture & 9-Language Localization (`REQ-REV-023.4`)*: All colors SHALL use centralized `MaterialTheme.colorScheme` / `TTColor` / `LightWarning*` / `DarkWarning*` tokens (`0` inline hex colors) harmonious in Light, Dark, and AMOLED Dark themes, `LiveMmpCurveChart.kt` and `TrackingViewModel.kt` SHALL remain untouched, `WorkoutRepository.kt` (`<= 5,117` LoC) and `WorkoutSummariesDatabaseManager.java` (`<= 3,148` LoC) SHALL remain under their ratcheted ceilings, and all 13 new string resources SHALL maintain 100% 9-locale parity in `values*/strings_workout_details.xml` with zero inline Unicode emojis (`ATT-5400`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a cycling workout with `>= 5` seconds of valid power telemetry, *When* opening Workout Details (Aftermath), *Then* `WorkoutMmpCurveCard` renders the workout's `5s / 1m / 5m / 20m` peaks against the dashed All-Time PR curve with exact Watts, optional `W/kg`, `% of PR`, and a `SingleChoiceSegmentedButtonRow` toggle to 42-Day PR.
+  • *Given* a workout that surpassed the prior All-Time `5m` PR by `+12 W` and tied the prior `20m` PR, *When* viewing `WorkoutMmpCurveCard`, *Then* Gold PR badges display `5m PR +12 W` and `20m PR` (without `+0 W`), while a first-ever power workout shows no false breakthrough badges.
+  • *Given* a running or HR-only workout without cycling power telemetry, *When* opening Workout Details, *Then* `WorkoutMmpCurveCard` is completely hidden.
+- **Invariants**: Preserves `LiveMmpCurveChart.kt`, `TrackingViewModel.kt`, `WorkoutSummariesDatabaseManager.java` (`3,142/3,148` LoC), `WorkoutDetailTabConfig` (`v4|` schema), `ATT-9715` telemetry chart ordering, `WorkoutDetailSectionOrderUiTest`, `TrackOnMapAftermathViewModelTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`, and `TryWithResourcesCursorAuditTest`.
+
 ---
 
 ## Change History
@@ -630,3 +651,4 @@
 | `1.0.13` | 2026-11-25 | Lane 1 Author (`ATT-9023`, `--as agent1`) | `ATT-9023` | Added and verified `REQ-REV-019` (`REQ-REV-019.1`..`REQ-REV-019.4`): dedicated *Races & Epics* showcase destination (`drawer_races_epics` -> `NavRoutes.RACES_EPICS`, `RacesAndEpicsViewModel`, `RacesAndEpicsScreen`, `MilestoneShowcaseComponents`), Hall-of-Fame aggregates, differentiated Race vs Epic showcase cards with `WorkoutPathPreviewMap` & notes, `ATT-9027` Races extension slot, Back tab retention, 9-language localization parity, `96/96` targeted unit/Compose/contract tests PASS (`0` new warnings), and 6 Light/Dark `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |
 | `1.0.14` | 2026-11-25 | Lane 1 Author (`ATT-9027`, `--as agent1`) | `ATT-9027` | Added and verified `REQ-REV-020` (`REQ-REV-020.1`..`REQ-REV-020.4`): Race History Evaluation view integrated into **Races & Epics -> Races** (`List` / `History & Trends` switcher, `RaceHistoryEvaluator`, `RaceHistoryCharts`, `RaceHistoryEvaluationView`), Career Race Summary, unit-aware official time/pace/speed & Overall/Age-Group placement/Top-% Canvas trend charts, optional custom-distance filter, workout drill-down, 9-locale `strings_race_history.xml` parity, `49/49` targeted unit/Compose/contract tests PASS (`0` new warnings), and 5 Light/Dark `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |
 | `1.0.15` | 2026-11-26 | Lane 3 Author (`ATT-9715`, `--as agent1`) | `ATT-9715` | Added and verified `REQ-REV-021` (`REQ-REV-021.1`..`REQ-REV-021.4`): drag-and-drop telemetry chart ordering in Workout Details (`TelemetryChartOrder.kt`, `TelemetryChartsConfigSheet.kt` reusing `WorkoutDetailTabsConfigComponents` with `pendingOrder` anti-snap-back, `MyPreferenceManager.TELEMETRY_CHARTS_ORDER` DataStore persistence + automatic `.attbackup` coverage, Reset to Default, `key(kind)` chart state preservation in `TelemetryChartStack`, threaded through `TrackOnMapScreen`/`WorkoutDetailTabbedContent`/`MapDetailLayout`, 9-locale `strings_workout_details.xml` parity), `47/47` targeted unit/Compose/contract tests PASS (`0` new warnings), and 3 clean Light/Dark live `emulator-5554` screenshots (zero status-bar overlap, `0` crashes/ANRs) inspected via `read_file` (`Rule 8.5`). |
+| `1.0.16` | 2026-11-26 | Lane 1 Author (`ATT-9722`, `--as agent1`) | `ATT-9722` | Added and verified `REQ-REV-023` (`REQ-REV-023.1`..`REQ-REV-023.4`): per-workout MMP Curve Card in Workout Details (`WorkoutMmpBenchmarkQueries.kt` with on-the-fly `WorkoutSamples.db` fallback & self-excluding All-Time/42-Day SQL, `WorkoutMmpCurveModels.kt`, `WorkoutMmpCurveCard.kt` with `5s..20m` log-scale Canvas, Gold PR breakthrough badges, 4-column summary table, `SingleChoiceSegmentedButtonRow` toggle, strict non-power hiding, 9-locale `strings_workout_details.xml` parity), `63/63` targeted tests PASS (`0` new warnings), and Light/Dark preview + live `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |

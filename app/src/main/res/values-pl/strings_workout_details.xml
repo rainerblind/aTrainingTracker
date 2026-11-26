@@ -63,4 +63,17 @@
     <string name="milestones_empty_epics_title">Brak epickich treningów</string>
     <string name="milestones_empty_epics_hint">Oznacz niezapomniane treningi jako Epicki w Edytuj trening, aby wyświetlić je tutaj.</string>
     <string name="milestones_notes_label">Notatki</string>
+    <string name="workout_mmp_card_title">Krzywa mocy (MMP)</string>
+    <string name="workout_mmp_legend_session">Ta jazda</string>
+    <string name="workout_mmp_ref_all_time">PR ogólny</string>
+    <string name="workout_mmp_ref_42_days">PR 42 dni</string>
+    <string name="workout_mmp_pr_badge_delta">%1$s PR +%2$d W</string>
+    <string name="workout_mmp_pr_badge_tied">%1$s PR</string>
+    <string name="workout_mmp_watts_format">%1$d W</string>
+    <string name="workout_mmp_w_per_kg_format">%1$.1f W/kg</string>
+    <string name="workout_mmp_pct_format">%1$d%%</string>
+    <string name="workout_mmp_table_pct_all_time_caption" formatted="false">% ogólnego PR</string>
+    <string name="workout_mmp_table_pct_42_days_caption" formatted="false">% PR z 42 dni</string>
+    <string name="workout_mmp_first_baseline_caption">Pierwsza zarejestrowana baza mocy</string>
+    <string name="workout_mmp_no_42d_baseline_caption">Brak innych jazd z mocą w ostatnich 42 dniach</string>
 </resources>

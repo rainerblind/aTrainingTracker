@@ -63,4 +63,17 @@
     <string name="milestones_empty_epics_title">Ainda sem treinos épicos</string>
     <string name="milestones_empty_epics_hint">Marque treinos inesquecíveis como Épico em Editar treino para exibi-los aqui.</string>
     <string name="milestones_notes_label">Notas</string>
+    <string name="workout_mmp_card_title">Curva de potência (MMP)</string>
+    <string name="workout_mmp_legend_session">Este pedal</string>
+    <string name="workout_mmp_ref_all_time">PR geral</string>
+    <string name="workout_mmp_ref_42_days">PR 42 dias</string>
+    <string name="workout_mmp_pr_badge_delta">%1$s PR +%2$d W</string>
+    <string name="workout_mmp_pr_badge_tied">%1$s PR</string>
+    <string name="workout_mmp_watts_format">%1$d W</string>
+    <string name="workout_mmp_w_per_kg_format">%1$.1f W/kg</string>
+    <string name="workout_mmp_pct_format">%1$d%%</string>
+    <string name="workout_mmp_table_pct_all_time_caption" formatted="false">% do PR geral</string>
+    <string name="workout_mmp_table_pct_42_days_caption" formatted="false">% do PR de 42 dias</string>
+    <string name="workout_mmp_first_baseline_caption">Primeira referência de potência</string>
+    <string name="workout_mmp_no_42d_baseline_caption">Sem outros pedais com potência nos últimos 42 dias</string>
 </resources>

@@ -59,6 +59,7 @@ import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.database.AthleteMetricType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSelectionDialog
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
@@ -109,6 +110,8 @@ fun TrackOnMapScreen(
     onSnapshotComplete: (() -> Unit)? = null,
     multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>> = emptyMap(),
     activityCarriageTimeline: ActivityCarriageTimeline? = null,
+    workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null,
+    athleteWeightKg: Double? = null,
     initialSection: WorkoutDetailSectionType? = null,
     isAftermathLoading: Boolean = false
 ) {
@@ -447,6 +450,8 @@ fun TrackOnMapScreen(
         isSmoothedStream = isSmoothedStream,
         multiSensorOverlays = multiSensorOverlays,
         activityCarriageTimeline = activityCarriageTimeline,
+        workoutMmpSnapshot = workoutMmpSnapshot,
+        athleteWeightKg = athleteWeightKg,
         initialSection = initialSection,
         isTabsConfigReady = isTabsConfigReady,
         isSectionDataLoading = isAftermathLoading,

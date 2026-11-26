@@ -57,6 +57,7 @@ import kotlin.math.roundToInt
 import com.atrainingtracker.trainingtracker.ui.util.CollapsingAppBarNestedScrollConnection
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
+import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutPhotoPreviewBottomSheet
@@ -68,6 +69,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabi
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvThresholdSummaryCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.OfficialRaceResultSummaryCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.SwimWorkoutAdjustCard
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCard
 import com.atrainingtracker.trainingtracker.zones.HrvSessionThreshold
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.GradeZoneDistributionCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneDistributionCard
@@ -164,7 +166,9 @@ fun WorkoutDetailTabbedContent(
     isSectionDataLoading: Boolean = false,
     externalScrubDistance: Double? = null,
     onScrubDistanceChange: ((Double?) -> Unit)? = null,
-    raceResultOverride: RaceResult? = null
+    raceResultOverride: RaceResult? = null,
+    workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null,
+    athleteWeightKg: Double? = null
 ) {
     val visibleTabs = remember(tabs, availability, detailPreferences) {
         WorkoutDetailTabConfig.filterVisibleWorkoutDetailTabs(
@@ -500,6 +504,8 @@ fun WorkoutDetailTabbedContent(
                         recentSessions = recentSessions,
                         isSmoothedStream = isSmoothedStream,
                         activityCarriageTimeline = activityCarriageTimeline,
+                        workoutMmpSnapshot = workoutMmpSnapshot,
+                        athleteWeightKg = athleteWeightKg,
                         onUpdateFtp = onUpdateFtp,
                         onUpdatePowerThresholds = onUpdatePowerThresholds,
                         onUpdateHrZones = onUpdateHrZones,
@@ -952,6 +958,8 @@ private fun RenderWorkoutDetailCardSections(
     onMoveBoundaryClick: ((boundaryLapNr: Long) -> Unit)? = null,
     onLapClick: ((LapData) -> Unit)? = null,
     activityCarriageTimeline: ActivityCarriageTimeline? = null,
+    workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null,
+    athleteWeightKg: Double? = null,
     lowerContentScope: MapDetailLowerContentScope? = null,
     onSectionPositioned: ((WorkoutDetailSectionType, Float) -> Unit)? = null
 ) {
@@ -1044,6 +1052,15 @@ private fun RenderWorkoutDetailCardSections(
                             onAdjust = { newPoolLength, newCount ->
                                 repo.recalculateSwimWorkout(workoutData.id, newPoolLength, newCount)
                             },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                    if (workoutMmpSnapshot != null && workoutMmpSnapshot.hasSessionPeaks) {
+                        WorkoutMmpCurveCard(
+                            snapshot = workoutMmpSnapshot,
+                            athleteWeightKg = athleteWeightKg,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)

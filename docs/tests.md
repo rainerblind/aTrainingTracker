@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Test Specification & Verification Plan (Master Index)
 
 **Document ID**: `DOC-TST-INDEX`  
-**Version**: 1.0.211  
+**Version**: 1.0.212  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -23,10 +23,10 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | [UI Components & Design System (Part 3)](tests/tst_ui_design_system_part3.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 102 | 101 | 1 | 0 |
 | [Engineering Process, Stability & Architecture (Part 1)](tests/tst_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST` | 149 | 141 | 8 | 0 |
 | [Engineering Process, Stability & Architecture (Part 2)](tests/tst_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 104 | 96 | 0 | 8 |
-| [Jubilee Milestones & App Reviews](tests/tst_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 22 | 22 | 0 | 0 |
+| [Jubilee Milestones & App Reviews](tests/tst_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 23 | 23 | 0 | 0 |
 | [Store Presence](tests/tst_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Tests**: 1418 across 13 domain shards.
+**Total Living Tests**: 1419 across 13 domain shards.
 
 ---
 
@@ -131,3 +131,4 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | `1.0.208` | 2026-11-26 | Lane 1 Author (`ATT-9711`, `--as agent1`) | `ATT-9711` | Promoted `TST-EXP-052` (`.1`–`.3`) to `[Verified]` in `tst_data_migration_export.md` (`v1.0.64`, `91/91` PASS across `7` targeted suites + live `:app:replayRawTelemetry` PASS on all 4 Pixel 10 sessions, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9711/`) and synchronized master index. |
 | `1.0.209` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Added `[Planned]` `TST-FIL-050` (`.1`–`.3`) in `tst_tracking_cockpit_part2.md` (`v1.0.74`) for asymmetric handling-gated carriage transition priors & direction-agnostic relocation detection in `PhoneCarriageClassifier.kt` and synchronized master index (`Total=1417`). |
 | `1.0.210` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Promoted `TST-FIL-050` (`.1`–`.3`) to `[Verified]` in `tst_tracking_cockpit_part2.md` (`v1.0.75`, `111/111` PASS across `6` targeted/contract suites + live `:app:replayRawTelemetry` `2026-11-22_081402` `BIKE_JERSEY_BACK = 0.0%`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9710/`) and synchronized master index. |
+| `1.0.212` | 2026-11-26 | Lane 1 Author (`ATT-9722`, `--as agent1`) | `ATT-9722` | Added and verified `TST-REV-023` (`.1`–`.4`) in `tst_aftermath_reviews.md` (`v1.0.17`, `63/63` PASS across `9` targeted unit/Compose/contract suites + Light/Dark preview & live `emulator-5554` PNGs) and synchronized master index (`Total=1419`, `Verified=23` in `tst_aftermath_reviews.md`). |

@@ -65,6 +65,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
 import com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
@@ -337,6 +338,10 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         summariesManager.getExtremaValue(workoutId, sensorType, extremaType)
     fun getHistoricalPowerBenchmarks(): Map<Int, Double> =
         summariesManager.historicalPowerBenchmarks
+
+    suspend fun getWorkoutMmpSnapshot(workoutId: Long): WorkoutMmpBenchmarkQueries.Snapshot = withContext(Dispatchers.IO) {
+        WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(summariesManager.database, samplesManager.database, workoutId)
+    }
 
     /**
      * Emits a post-commit mutation event so observers such as [TrackingViewModel] refresh

@@ -361,6 +361,8 @@ fun WorkoutSummariesTabbedScreen(
                     telemetryPath = aftermathUIState.telemetryPath,
                     multiSensorOverlays = aftermathUIState.multiSensorOverlays,
                     activityCarriageTimeline = aftermathUIState.activityCarriageTimeline,
+                    workoutMmpSnapshot = aftermathUIState.workoutMmpSnapshot,
+                    athleteWeightKg = aftermathUIState.athleteWeightKg,
                     initialSection = initialDetailSection,
                     isAftermathLoading = aftermathUIState.isLoading,
                     initialAutoShareSnapshot = autoShareSnapshotOnOpen,
