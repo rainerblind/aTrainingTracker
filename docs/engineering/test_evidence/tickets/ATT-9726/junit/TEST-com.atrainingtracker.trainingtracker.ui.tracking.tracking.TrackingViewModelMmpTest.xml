@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelMmpTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-26T06:35:00.885Z" hostname="rainer-HP-EliteBook-850-G5" time="3.068">
+  <properties/>
+  <testcase name="onUpdateShowMmpCurve_delegatesToRepository" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelMmpTest" time="2.654"/>
+  <testcase name="extractMmpCurveData_correctlyExtractsRollingMeansAndPeaks" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelMmpTest" time="0.131"/>
+  <testcase name="workoutDeletedMutationEvent_reloadsHistoricalPowerBenchmarks" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelMmpTest" time="0.132"/>
+  <testcase name="trackingScreenState_defaultsPreserveInvariants" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelMmpTest" time="0.151"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -34,55 +34,86 @@ class WPrimeBatteryMathTest {
 
     @Test
     fun testBatteryNormalizationAcrossLevels() {
+        // TST-UI-379.1 / ATT-9726: 5-zone anaerobic reserve scale (80/50/25/10% -> Zone1..Zone5)
         val now = 10_000L
 
-        // 1. Normal (> 30%): 18.0 kJ / 20.0 kJ -> 90%
-        val stateNormal = WPrimeBatteryMath.calculateBatteryState(
+        // 1. Full (80..100%): 18.0 kJ / 20.0 kJ -> 90% (Zone1 Lime)
+        val stateFull = WPrimeBatteryMath.calculateBatteryState(
             remainingKj = 18.0,
             totalKj = 20.0,
             timestampMs = now,
             nowMs = now
         )
-        assertEquals(18.0, stateNormal.remainingKj!!, 1e-4)
-        assertEquals(20.0, stateNormal.totalKj, 1e-4)
-        assertEquals(90, stateNormal.percentage)
-        assertEquals(0.90f, stateNormal.batteryFraction!!, 1e-4f)
-        assertEquals(WPrimeWarningLevel.NORMAL, stateNormal.warningLevel)
-        assertEquals(TTColor.WPrimeBalGreen, stateNormal.batteryColor)
-        assertFalse(stateNormal.isWarning)
-        assertFalse(stateNormal.isStale)
+        assertEquals(18.0, stateFull.remainingKj!!, 1e-4)
+        assertEquals(20.0, stateFull.totalKj, 1e-4)
+        assertEquals(90, stateFull.percentage)
+        assertEquals(0.90f, stateFull.batteryFraction!!, 1e-4f)
+        assertEquals(WPrimeWarningLevel.FULL, stateFull.warningLevel)
+        assertEquals(TTColor.Zone1, stateFull.batteryColor)
+        assertFalse(stateFull.isWarning)
+        assertFalse(stateFull.isStale)
 
-        // 2. Low (20% .. 30%): 5.0 kJ / 20.0 kJ -> 25%
-        val stateLow = WPrimeBatteryMath.calculateBatteryState(
-            remainingKj = 5.0,
+        // 2. Normal (50..79%): 13.0 kJ / 20.0 kJ -> 65% (Zone2 Green)
+        val stateNormal = WPrimeBatteryMath.calculateBatteryState(
+            remainingKj = 13.0,
             totalKj = 20.0,
             timestampMs = now,
             nowMs = now
         )
-        assertEquals(5.0, stateLow.remainingKj!!, 1e-4)
-        assertEquals(25, stateLow.percentage)
-        assertEquals(0.25f, stateLow.batteryFraction!!, 1e-4f)
+        assertEquals(13.0, stateNormal.remainingKj!!, 1e-4)
+        assertEquals(65, stateNormal.percentage)
+        assertEquals(0.65f, stateNormal.batteryFraction!!, 1e-4f)
+        assertEquals(WPrimeWarningLevel.NORMAL, stateNormal.warningLevel)
+        assertEquals(TTColor.Zone2, stateNormal.batteryColor)
+        assertFalse(stateNormal.isWarning)
+        assertFalse(stateNormal.isStale)
+
+        // 3. Low (25..49%): 7.0 kJ / 20.0 kJ -> 35% (Zone3 Orange)
+        val stateLow = WPrimeBatteryMath.calculateBatteryState(
+            remainingKj = 7.0,
+            totalKj = 20.0,
+            timestampMs = now,
+            nowMs = now
+        )
+        assertEquals(7.0, stateLow.remainingKj!!, 1e-4)
+        assertEquals(35, stateLow.percentage)
+        assertEquals(0.35f, stateLow.batteryFraction!!, 1e-4f)
         assertEquals(WPrimeWarningLevel.LOW, stateLow.warningLevel)
         assertEquals(TTColor.Zone3, stateLow.batteryColor)
         assertFalse(stateLow.isWarning)
         assertFalse(stateLow.isStale)
 
-        // 3. Critical (> 0% .. < 20%): 3.0 kJ / 20.0 kJ -> 15%
+        // 4. Critical (10..24%): 3.5 kJ / 20.0 kJ -> 18% (Zone4 Red, warning border ON)
         val stateCritical = WPrimeBatteryMath.calculateBatteryState(
-            remainingKj = 3.0,
+            remainingKj = 3.5,
             totalKj = 20.0,
             timestampMs = now,
             nowMs = now
         )
-        assertEquals(3.0, stateCritical.remainingKj!!, 1e-4)
-        assertEquals(15, stateCritical.percentage)
-        assertEquals(0.15f, stateCritical.batteryFraction!!, 1e-4f)
+        assertEquals(3.5, stateCritical.remainingKj!!, 1e-4)
+        assertEquals(18, stateCritical.percentage)
+        assertEquals(0.175f, stateCritical.batteryFraction!!, 1e-4f)
         assertEquals(WPrimeWarningLevel.CRITICAL, stateCritical.warningLevel)
-        assertEquals(TTColor.Zone5, stateCritical.batteryColor)
+        assertEquals(TTColor.Zone4, stateCritical.batteryColor)
         assertTrue(stateCritical.isWarning)
         assertFalse(stateCritical.isStale)
 
-        // 4. Depleted (<= 0%): 0.0 kJ / 20.0 kJ -> 0%
+        // 5. Depleted / Exhausted (0..9%): 1.0 kJ / 20.0 kJ -> 5% (Zone5 Violet, warning border ON)
+        val stateExhausted = WPrimeBatteryMath.calculateBatteryState(
+            remainingKj = 1.0,
+            totalKj = 20.0,
+            timestampMs = now,
+            nowMs = now
+        )
+        assertEquals(1.0, stateExhausted.remainingKj!!, 1e-4)
+        assertEquals(5, stateExhausted.percentage)
+        assertEquals(0.05f, stateExhausted.batteryFraction!!, 1e-4f)
+        assertEquals(WPrimeWarningLevel.DEPLETED, stateExhausted.warningLevel)
+        assertEquals(TTColor.Zone5, stateExhausted.batteryColor)
+        assertTrue(stateExhausted.isWarning)
+        assertFalse(stateExhausted.isStale)
+
+        // 6. Fully empty (0%): 0.0 kJ / 20.0 kJ -> 0% (Zone5 Violet, warning border ON)
         val stateDepleted = WPrimeBatteryMath.calculateBatteryState(
             remainingKj = 0.0,
             totalKj = 20.0,
@@ -99,6 +130,58 @@ class WPrimeBatteryMathTest {
     }
 
     @Test
+    fun testExactFiveZoneBoundaries_andThemeContrastTokens() {
+        // TST-UI-379.1 / ATT-9726: Exact 80/50/25/10% boundaries + WCAG AA Light/Dark contrast tokens
+        val now = 10_000L
+        fun pctState(pct: Int) = WPrimeBatteryMath.calculateBatteryState(
+            remainingKj = pct.toDouble(),
+            totalKj = 100.0,
+            timestampMs = now,
+            nowMs = now
+        )
+
+        assertEquals(WPrimeWarningLevel.FULL, pctState(80).warningLevel)
+        assertEquals(TTColor.Zone1, pctState(80).batteryColor)
+        assertFalse(pctState(80).isWarning)
+
+        assertEquals(WPrimeWarningLevel.NORMAL, pctState(79).warningLevel)
+        assertEquals(TTColor.Zone2, pctState(79).batteryColor)
+        assertEquals(WPrimeWarningLevel.NORMAL, pctState(50).warningLevel)
+        assertEquals(TTColor.Zone2, pctState(50).batteryColor)
+        assertFalse(pctState(50).isWarning)
+
+        assertEquals(WPrimeWarningLevel.LOW, pctState(49).warningLevel)
+        assertEquals(TTColor.Zone3, pctState(49).batteryColor)
+        assertEquals(WPrimeWarningLevel.LOW, pctState(25).warningLevel)
+        assertEquals(TTColor.Zone3, pctState(25).batteryColor)
+        assertFalse("25% is still LOW (not warning)", pctState(25).isWarning)
+
+        assertEquals(WPrimeWarningLevel.CRITICAL, pctState(24).warningLevel)
+        assertEquals(TTColor.Zone4, pctState(24).batteryColor)
+        assertTrue("24% (<25%) must trigger warning", pctState(24).isWarning)
+        assertEquals(WPrimeWarningLevel.CRITICAL, pctState(10).warningLevel)
+        assertEquals(TTColor.Zone4, pctState(10).batteryColor)
+        assertTrue("10% (<25%) must trigger warning", pctState(10).isWarning)
+
+        assertEquals(WPrimeWarningLevel.DEPLETED, pctState(9).warningLevel)
+        assertEquals(TTColor.Zone5, pctState(9).batteryColor)
+        assertTrue("9% (<10%) must keep warning", pctState(9).isWarning)
+
+        // High-contrast theme stroke mapping preserves Zone1StrokeLight..Zone5StrokeDark
+        assertEquals(TTColor.Zone1StrokeLight, TTColor.resolveZoneStrokeContrast(TTColor.Zone1, isDarkTheme = false))
+        assertEquals(TTColor.Zone2StrokeLight, TTColor.resolveZoneStrokeContrast(TTColor.Zone2, isDarkTheme = false))
+        assertEquals(TTColor.Zone3StrokeLight, TTColor.resolveZoneStrokeContrast(TTColor.Zone3, isDarkTheme = false))
+        assertEquals(TTColor.Zone4StrokeLight, TTColor.resolveZoneStrokeContrast(TTColor.Zone4, isDarkTheme = false))
+        assertEquals(TTColor.Zone5StrokeLight, TTColor.resolveZoneStrokeContrast(TTColor.Zone5, isDarkTheme = false))
+
+        assertEquals(TTColor.Zone1StrokeDark, TTColor.resolveZoneStrokeContrast(TTColor.Zone1, isDarkTheme = true))
+        assertEquals(TTColor.Zone2StrokeDark, TTColor.resolveZoneStrokeContrast(TTColor.Zone2, isDarkTheme = true))
+        assertEquals(TTColor.Zone3StrokeDark, TTColor.resolveZoneStrokeContrast(TTColor.Zone3, isDarkTheme = true))
+        assertEquals(TTColor.Zone4StrokeDark, TTColor.resolveZoneStrokeContrast(TTColor.Zone4, isDarkTheme = true))
+        assertEquals(TTColor.Zone5StrokeDark, TTColor.resolveZoneStrokeContrast(TTColor.Zone5, isDarkTheme = true))
+    }
+
+    @Test
     fun testClampingBounds() {
         val now = 10_000L
 
@@ -112,7 +195,8 @@ class WPrimeBatteryMathTest {
         assertEquals(20.0, stateOver.remainingKj!!, 1e-4)
         assertEquals(100, stateOver.percentage)
         assertEquals(1.0f, stateOver.batteryFraction!!, 1e-4f)
-        assertEquals(WPrimeWarningLevel.NORMAL, stateOver.warningLevel)
+        assertEquals(WPrimeWarningLevel.FULL, stateOver.warningLevel)
+        assertEquals(TTColor.Zone1, stateOver.batteryColor)
 
         // Remaining < 0: -5.0 kJ / 20.0 kJ -> 0%, fraction 0.0f
         val stateNegative = WPrimeBatteryMath.calculateBatteryState(
@@ -231,9 +315,20 @@ class WPrimeBatteryMathTest {
         val stateZero = WPrimeBatteryMath.calculateBatteryState(10.0, 0.0, now, now)
         assertTrue(stateZero.isStale)
         assertNull(stateZero.batteryFraction)
+        assertFalse(stateZero.isWarning)
 
         val stateNegative = WPrimeBatteryMath.calculateBatteryState(10.0, -10.0, now, now)
         assertTrue(stateNegative.isStale)
         assertNull(stateNegative.batteryFraction)
+        assertFalse(stateNegative.isWarning)
+
+        // ATT-9726 Bounce 1: Non-finite totalKj (NaN / +Infinity / -Infinity) must NEVER crash roundToInt or emit non-stale warning
+        for (invalidTotal in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            val stateInvalid = WPrimeBatteryMath.calculateBatteryState(10.0, invalidTotal, now, now)
+            assertTrue("totalKj=$invalidTotal must transition to stale", stateInvalid.isStale)
+            assertNull("totalKj=$invalidTotal must clear batteryFraction", stateInvalid.batteryFraction)
+            assertFalse("totalKj=$invalidTotal must not trigger warning", stateInvalid.isWarning)
+            assertTrue("Sanitized totalKj must be finite >= 1.0", stateInvalid.totalKj.isFinite() && stateInvalid.totalKj >= 1.0)
+        }
     }
 }

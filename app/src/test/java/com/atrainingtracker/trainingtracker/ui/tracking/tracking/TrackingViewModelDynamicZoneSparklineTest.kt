@@ -276,7 +276,161 @@ class TrackingViewModelDynamicZoneSparklineTest {
 
         assertNotNull("HR DYNAMIC_ZONE must project thresholds", result[0].sparklineZoneThresholds)
         assertEquals(4, result[0].sparklineZoneThresholds!!.cutoffs.size)
+        assertNull("HR sparkline must keep auto-scaled Y bounds", result[0].sparklineYAxisMin)
+        assertNull("HR sparkline must keep auto-scaled Y bounds", result[0].sparklineYAxisMax)
         assertNull("POWER_TO_WEIGHT must stay null", result[1].sparklineZoneThresholds)
         assertNull("Fixed color tile must not attach zone thresholds", result[2].sparklineZoneThresholds)
+    }
+
+    @Test
+    fun resolveSparklineZoneThresholds_wPrimeBal_matchesFiveZoneBatteryScaleAndFixedYBounds() {
+        // TST-TRK-082 / ATT-9726 Criterion 1 & 2
+        val thresholds = viewModel.resolveSparklineZoneThresholds(
+            sensorType = SensorType.W_PRIME_BAL,
+            sportType = BSportType.BIKE,
+            graphColor = "DYNAMIC_ZONE",
+            totalWPrimeKj = 20.0
+        )
+        assertNotNull("W_PRIME_BAL must emit 5-zone DYNAMIC_ZONE thresholds", thresholds)
+        assertEquals(listOf(2.0f, 5.0f, 10.0f, 16.0f), thresholds!!.cutoffs)
+        assertEquals(
+            listOf(TTColor.Zone5, TTColor.Zone4, TTColor.Zone3, TTColor.Zone2, TTColor.Zone1),
+            thresholds.zoneColors
+        )
+        assertFalse("100% must stay at top (invertedPolarity = false)", thresholds.invertedPolarity)
+        assertTrue("W_PRIME_BAL must enable high-contrast theme stroke mapping", thresholds.useThemeStrokeContrast)
+        assertTrue("W_PRIME_BAL must use exclusive upper cutoffs for exact boundary parity", thresholds.exclusiveUpperCutoffs)
+
+        // Exact 1:1 semantic parity with WPrimeBatteryMath across interior points AND all exact cutoff boundaries (20, 16, 10, 5, 2, 0 kJ)
+        val testPoints = listOf(
+            20.0 to TTColor.Zone1,
+            18.0 to TTColor.Zone1,
+            16.0 to TTColor.Zone1,
+            13.0 to TTColor.Zone2,
+            10.0 to TTColor.Zone2,
+            7.0 to TTColor.Zone3,
+            5.0 to TTColor.Zone3,
+            3.5 to TTColor.Zone4,
+            2.0 to TTColor.Zone4,
+            1.0 to TTColor.Zone5,
+            0.0 to TTColor.Zone5
+        )
+        val rawThresholds = thresholds.copy(useThemeStrokeContrast = false)
+        val lightScheme = androidx.compose.material3.lightColorScheme()
+        for ((remainingKj, expectedZoneColor) in testPoints) {
+            val battery = com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryMath.calculateBatteryState(
+                remainingKj = remainingKj,
+                totalKj = 20.0,
+                timestampMs = 1000L,
+                nowMs = 1000L
+            )
+            val sparklineZone = com.atrainingtracker.trainingtracker.ui.tracking.resolveSparklineZoneColorForValue(
+                value = remainingKj.toFloat(),
+                thresholds = rawThresholds,
+                colorScheme = lightScheme
+            )
+            assertEquals("Battery color mismatch at $remainingKj kJ", expectedZoneColor, battery.batteryColor)
+            assertEquals("Sparkline color mismatch at $remainingKj kJ", expectedZoneColor, sparklineZone)
+        }
+
+        // Guard invalid/non-positive totalWPrimeKj cleanly
+        assertNull(
+            viewModel.resolveSparklineZoneThresholds(
+                sensorType = SensorType.W_PRIME_BAL,
+                sportType = BSportType.BIKE,
+                graphColor = "DYNAMIC_ZONE",
+                totalWPrimeKj = 0.0
+            )
+        )
+        assertNull(
+            viewModel.resolveSparklineZoneThresholds(
+                sensorType = SensorType.W_PRIME_BAL,
+                sportType = BSportType.BIKE,
+                graphColor = "DYNAMIC_ZONE",
+                totalWPrimeKj = -10.0
+            )
+        )
+        assertNull(
+            viewModel.resolveSparklineZoneThresholds(
+                sensorType = SensorType.W_PRIME_BAL,
+                sportType = BSportType.BIKE,
+                graphColor = "DYNAMIC_ZONE",
+                totalWPrimeKj = Double.NaN
+            )
+        )
+        assertNull(
+            viewModel.resolveSparklineZoneThresholds(
+                sensorType = SensorType.W_PRIME_BAL,
+                sportType = BSportType.BIKE,
+                graphColor = "DYNAMIC_ZONE",
+                totalWPrimeKj = Double.POSITIVE_INFINITY
+            )
+        )
+
+        // Fixed [0..totalWPrimeKj] Y-axis bounds helper
+        assertEquals(
+            0f to 20f,
+            viewModel.resolveSparklineYAxisBoundsForField(SensorType.W_PRIME_BAL, showGraph = true, totalWPrimeKj = 20.0)
+        )
+        assertEquals(
+            null to null,
+            viewModel.resolveSparklineYAxisBoundsForField(SensorType.W_PRIME_BAL, showGraph = true, totalWPrimeKj = 0.0)
+        )
+        assertEquals(
+            null to null,
+            viewModel.resolveSparklineYAxisBoundsForField(SensorType.W_PRIME_BAL, showGraph = false, totalWPrimeKj = 20.0)
+        )
+        assertEquals(
+            null to null,
+            viewModel.resolveSparklineYAxisBoundsForField(SensorType.POWER, showGraph = true, totalWPrimeKj = 20.0)
+        )
+    }
+
+    @Test
+    fun applySensorData_projectsWPrimeBalDynamicZonesAndFixedYAxisBounds() {
+        // TST-TRK-082 / ATT-9726
+        val dynamicFieldId = 3001L
+        val fixedColorFieldId = 3002L
+        every { banalServiceRepo.getSparklineSamples(dynamicFieldId) } returns listOf(17.2f, 18.0f, 19.0f)
+        every { banalServiceRepo.getSparklineSamples(fixedColorFieldId) } returns listOf(17.2f, 18.0f, 19.0f)
+
+        val dynamicField = SensorFieldState(
+            configHash = Objects.hash(SensorType.W_PRIME_BAL, FilterType.INSTANTANEOUS, 0.0, null),
+            sensorFieldId = dynamicFieldId,
+            rowNr = 0,
+            colNr = 0,
+            viewSize = ViewSize.LARGE,
+            label = "W'bal",
+            filterDescription = "Inst.",
+            value = "19.0",
+            units = "kJ",
+            zoneColor = Color.Transparent,
+            sensorType = SensorType.W_PRIME_BAL,
+            showGraph = true,
+            graphColor = "DYNAMIC_ZONE"
+        )
+        val fixedColorField = dynamicField.copy(
+            sensorFieldId = fixedColorFieldId,
+            rowNr = 1,
+            graphColor = "EMERALD"
+        )
+
+        val result = invokeApplySensorData(
+            currentFields = listOf(dynamicField, fixedColorField),
+            allSensorData = emptyList(),
+            activityType = ActivityType.BIKE_POWER
+        )
+
+        // Dynamic-zone W_PRIME_BAL receives both 5-zone thresholds AND fixed [0..20] Y-axis bounds
+        assertNotNull(result[0].sparklineZoneThresholds)
+        assertEquals(4, result[0].sparklineZoneThresholds!!.cutoffs.size)
+        assertFalse(result[0].sparklineZoneThresholds!!.invertedPolarity)
+        assertEquals(0f, result[0].sparklineYAxisMin!!, 0.001f)
+        assertEquals(20f, result[0].sparklineYAxisMax!!, 0.001f)
+
+        // Fixed-color W_PRIME_BAL has null zoneThresholds but STILL gets fixed [0..20] Y-axis bounds
+        assertNull(result[1].sparklineZoneThresholds)
+        assertEquals(0f, result[1].sparklineYAxisMin!!, 0.001f)
+        assertEquals(20f, result[1].sparklineYAxisMax!!, 0.001f)
     }
 }

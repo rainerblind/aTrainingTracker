@@ -314,4 +314,51 @@ class EditSensorFieldDialogSparklineTest {
         assertEquals(24, samples.size)
         assertTrue(samples.all { it > 0f })
     }
+
+    @Test
+    fun testWPrimeBal_supportsGraphAndDynamicZoneSelection() = runTest {
+        // TST-TRK-082 / ATT-9726 Criterion 3
+        val initialConfig = SensorFieldConfig(
+            sensorFieldId = 9L,
+            rowNr = 5,
+            colNr = 1,
+            viewSize = ViewSize.LARGE,
+            sensorType = SensorType.W_PRIME_BAL,
+            filterType = FilterType.INSTANTANEOUS,
+            filterConstant = 1.0,
+            sourceDeviceId = -1L,
+            showValue = true,
+            showBar = true,
+            showGraph = true,
+            graphHorizonSeconds = 300,
+            graphColor = "GLOBAL_DEFAULT"
+        )
+        every { trackingViewsRepository.getSensorFieldConfig(9L) } returns flowOf(initialConfig)
+
+        val viewModel = EditSensorFieldViewModel(
+            application = application,
+            trackingViewsRepository = trackingViewsRepository,
+            banalServiceRepository = banalServiceRepository,
+            activityType = ActivityType.BIKE_POWER,
+            sensorFieldId = 9L,
+            tabViewId = 10L,
+            rowNr = 5,
+            colNr = 1
+        )
+        viewModel.loadInitialState()
+        advanceUntilIdle()
+
+        assertTrue("W_PRIME_BAL must support graph", viewModel.uiState.value.isGraphSupported)
+        assertTrue("W_PRIME_BAL must support DYNAMIC_ZONE", viewModel.uiState.value.isDynamicZoneSupported)
+
+        viewModel.onGraphColorChanged("DYNAMIC_ZONE")
+        assertEquals("DYNAMIC_ZONE", viewModel.uiState.value.graphColor)
+
+        val previewThresholds = com.atrainingtracker.trainingtracker.ui.tracking.resolvePreviewSparklineZoneThresholds(
+            sensorType = viewModel.uiState.value.selectedSensorType,
+            graphColor = viewModel.uiState.value.graphColor
+        )
+        assertTrue("5-zone preview thresholds must be provided for W_PRIME_BAL", previewThresholds != null && previewThresholds.cutoffs.size == 4)
+        assertFalse("W_PRIME_BAL preview must keep 100% at top", previewThresholds!!.invertedPolarity)
+    }
 }

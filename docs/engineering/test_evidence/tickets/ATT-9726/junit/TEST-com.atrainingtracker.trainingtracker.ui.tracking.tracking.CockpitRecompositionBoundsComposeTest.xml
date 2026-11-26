@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.tracking.CockpitRecompositionBoundsComposeTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-26T06:34:51.893Z" hostname="rainer-HP-EliteBook-850-G5" time="0.881">
+  <properties/>
+  <testcase name="testAutoBrightnessAndLocationObservers_zeroHostRecompositionsAndStrictModeGating_tstUi2800_4" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.CockpitRecompositionBoundsComposeTest" time="0.396"/>
+  <testcase name="testRememberTrackingGridActions_preservesReferentialEqualityAcrossRecompositions_tstUi2800_4" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.CockpitRecompositionBoundsComposeTest" time="0.485"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -29,11 +29,12 @@ import kotlin.math.roundToInt
  * - Battery Fraction = clamp(W'bal / W'total, 0.0, 1.0)
  * - Percentage = round(Battery Fraction * 100)
  *
- * Fatigue thresholds:
- * - >30%: [WPrimeWarningLevel.NORMAL] (Green)
- * - 20%..30%: [WPrimeWarningLevel.LOW] (Amber)
- * - <20%: [WPrimeWarningLevel.CRITICAL] (Red alert border)
- * - <=0%: [WPrimeWarningLevel.DEPLETED] (Red alert border)
+ * 5-Zone anaerobic reserve thresholds (REQ-UI-416.2, ATT-9726):
+ * - 80%..100%: [WPrimeWarningLevel.FULL] (`TTColor.Zone1` Lime — Full / Fresh)
+ * - 50%..79%:  [WPrimeWarningLevel.NORMAL] (`TTColor.Zone2` Green — Healthy Reserve)
+ * - 25%..49%:  [WPrimeWarningLevel.LOW] (`TTColor.Zone3` Orange — Depleting / Burning Matches)
+ * - 10%..24%:  [WPrimeWarningLevel.CRITICAL] (`TTColor.Zone4` Red — Critical; triggers card warning border)
+ * -  0%..9%:   [WPrimeWarningLevel.DEPLETED] (`TTColor.Zone5` Violet — Empty / Exhausted; keeps card warning border)
  *
  * Staleness timeout:
  * If no fresh sample is received for >3000 ms, [WPrimeBatteryState.isStale] becomes true and the gauge dims to 0.35 alpha.
@@ -61,14 +62,16 @@ object WPrimeBatteryMath {
         timestampMs: Long,
         nowMs: Long = System.currentTimeMillis()
     ): WPrimeBatteryState {
+        val isValidTotal = totalKj.isFinite() && totalKj > 0.0
         val isStale = remainingKj == null ||
             !remainingKj.isFinite() ||
+            !isValidTotal ||
             (nowMs - timestampMs > STALE_TIMEOUT_MS)
 
-        if (isStale || totalKj <= 0.0) {
+        if (isStale) {
             return WPrimeBatteryState(
-                remainingKj = remainingKj,
-                totalKj = totalKj.coerceAtLeast(1.0),
+                remainingKj = remainingKj?.takeIf { it.isFinite() },
+                totalKj = if (isValidTotal) totalKj else 1.0,
                 percentage = 0,
                 batteryFraction = null,
                 warningLevel = WPrimeWarningLevel.DEPLETED,
@@ -85,19 +88,22 @@ object WPrimeBatteryMath {
         val percentage = (fraction * 100f).roundToInt().coerceIn(0, 100)
 
         val warningLevel = when {
-            percentage > 30 -> WPrimeWarningLevel.NORMAL
-            percentage >= 20 -> WPrimeWarningLevel.LOW
-            percentage > 0 -> WPrimeWarningLevel.CRITICAL
+            percentage >= 80 -> WPrimeWarningLevel.FULL
+            percentage >= 50 -> WPrimeWarningLevel.NORMAL
+            percentage >= 25 -> WPrimeWarningLevel.LOW
+            percentage >= 10 -> WPrimeWarningLevel.CRITICAL
             else -> WPrimeWarningLevel.DEPLETED
         }
 
         val color = when (warningLevel) {
-            WPrimeWarningLevel.NORMAL -> TTColor.WPrimeBalGreen
+            WPrimeWarningLevel.FULL -> TTColor.Zone1
+            WPrimeWarningLevel.NORMAL -> TTColor.Zone2
             WPrimeWarningLevel.LOW -> TTColor.Zone3
-            WPrimeWarningLevel.CRITICAL, WPrimeWarningLevel.DEPLETED -> TTColor.Zone5
+            WPrimeWarningLevel.CRITICAL -> TTColor.Zone4
+            WPrimeWarningLevel.DEPLETED -> TTColor.Zone5
         }
 
-        val isWarning = percentage < 20
+        val isWarning = percentage < 25
 
         return WPrimeBatteryState(
             remainingKj = clampedRemaining,

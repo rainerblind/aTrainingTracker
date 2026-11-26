@@ -430,11 +430,33 @@ class TrackingViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 settingsDataStore.wPrimeKjFlow.collect { configuredWPrime ->
-                    currentEffectiveWPrimeKj = (configuredWPrime?.takeIf { it > 0.0f } ?: SettingsDataStore.DEFAULT_W_PRIME_KJ).toDouble()
+                    val newWPrimeKj = (configuredWPrime?.takeIf { it.isFinite() && it > 0.0f } ?: SettingsDataStore.DEFAULT_W_PRIME_KJ).toDouble()
+                    if (currentEffectiveWPrimeKj != newWPrimeKj) {
+                        currentEffectiveWPrimeKj = newWPrimeKj
+                        refreshWPrimeFieldsForCapacityChange(newWPrimeKj)
+                    }
                 }
             } catch (t: Throwable) {
                 android.util.Log.w("TrackingViewModel", "Failed to collect wPrimeKjFlow from DataStore", t)
             }
+        }
+    }
+
+    private fun refreshWPrimeFieldsForCapacityChange(newWPrimeKj: Double) {
+        val sportType = banalServiceRepository.activityType.value.sportType
+        val tuning = _tuningConfig.value
+        val nowMs = timeProvider.currentTimeMillis()
+        _uiState.update { current ->
+            val updated = TrackingSparklineResolver.refreshWPrimeFieldsForCapacityChange(
+                fields = current.fields,
+                newWPrimeKj = newWPrimeKj,
+                sportType = sportType,
+                tuningConfig = tuning,
+                nowMs = nowMs,
+                zoneTypeResolver = ::getZoneType,
+                zoneCutoffsResolver = ::resolveZoneCutoffs
+            )
+            if (updated !== current.fields) current.copy(fields = updated) else current
         }
     }
 
@@ -689,6 +711,10 @@ class TrackingViewModel @JvmOverloads constructor(
                                 signalQuality = initialSignalQuality
                             )
                         } else null
+                        val (initialSparklineYMin, initialSparklineYMax) = resolveSparklineYAxisBoundsForField(
+                            sensorType = config.sensorType,
+                            showGraph = config.showGraph
+                        )
                         SensorFieldState(
                             configHash = uniqueHash,
                             sensorFieldId = config.sensorFieldId,
@@ -713,6 +739,8 @@ class TrackingViewModel @JvmOverloads constructor(
                             sparklineSpanSeconds = sparklineSpanSeconds,
                             graphColor = config.graphColor,
                             sparklineZoneThresholds = initialSparklineZoneThresholds,
+                            sparklineYAxisMin = initialSparklineYMin,
+                            sparklineYAxisMax = initialSparklineYMax,
                             colWeight = config.colWeight,
                             dfaA1ThresholdT1 = currentTuning.dfaA1ThresholdT1,
                             dfaA1ThresholdT2 = currentTuning.dfaA1ThresholdT2,
@@ -1003,6 +1031,10 @@ class TrackingViewModel @JvmOverloads constructor(
                             signalQuality = newSignalQuality
                         )
                     } else null
+                    val (newSparklineYMin, newSparklineYMax) = resolveSparklineYAxisBoundsForField(
+                        sensorType = sensorData.sensorType,
+                        showGraph = fieldToUpdate.showGraph
+                    )
 
                     // Check if this specific instance needs an update to avoid unnecessary changes.
                     if (fieldToUpdate.value != newFormattedValue ||
@@ -1015,6 +1047,8 @@ class TrackingViewModel @JvmOverloads constructor(
                         fieldToUpdate.dfaA1ThresholdT2 != tuning.dfaA1ThresholdT2 ||
                         fieldToUpdate.hrvSignalQualityStatus != newSignalQuality ||
                         fieldToUpdate.sparklineZoneThresholds != newSparklineThresholds ||
+                        fieldToUpdate.sparklineYAxisMin != newSparklineYMin ||
+                        fieldToUpdate.sparklineYAxisMax != newSparklineYMax ||
                         (isWPrimeBal && fieldToUpdate.wPrimeBatteryState != fieldWPrimeBatteryState)) {
                         val index = updatedFields.indexOf(fieldToUpdate)
                         if (index != -1) {
@@ -1029,6 +1063,8 @@ class TrackingViewModel @JvmOverloads constructor(
                                 dfaA1ThresholdT2 = tuning.dfaA1ThresholdT2,
                                 hrvSignalQualityStatus = newSignalQuality,
                                 sparklineZoneThresholds = newSparklineThresholds,
+                                sparklineYAxisMin = newSparklineYMin,
+                                sparklineYAxisMax = newSparklineYMax,
                                 wPrimeBatteryState = if (isWPrimeBal) fieldWPrimeBatteryState else fieldToUpdate.wPrimeBatteryState
                             )
                             hasChanged = true
@@ -1039,7 +1075,7 @@ class TrackingViewModel @JvmOverloads constructor(
         }
 
         // REQ-TRK-059.7, ATT-6710, REQ-TRK-059.9, ATT-6695, REQ-TRK-082.2: Unconditionally populate latest sparkline samples,
-        // span seconds, and Dynamic Zone thresholds for all fields with showGraph == true.
+        // span seconds, fixed Y-axis bounds (W_PRIME_BAL), and Dynamic Zone thresholds for all fields with showGraph == true.
         val activeTuning = _tuningConfig.value
         for (i in updatedFields.indices) {
             val field = updatedFields[i]
@@ -1053,14 +1089,22 @@ class TrackingViewModel @JvmOverloads constructor(
                     tuningConfig = activeTuning,
                     signalQuality = field.hrvSignalQualityStatus
                 )
+                val (currentYMin, currentYMax) = resolveSparklineYAxisBoundsForField(
+                    sensorType = field.sensorType,
+                    showGraph = true
+                )
                 if (field.sparklineSamples != currentSamples ||
                     field.sparklineSpanSeconds != currentSpan ||
-                    field.sparklineZoneThresholds != currentThresholds
+                    field.sparklineZoneThresholds != currentThresholds ||
+                    field.sparklineYAxisMin != currentYMin ||
+                    field.sparklineYAxisMax != currentYMax
                 ) {
                     updatedFields[i] = field.copy(
                         sparklineSamples = currentSamples,
                         sparklineSpanSeconds = currentSpan,
-                        sparklineZoneThresholds = currentThresholds
+                        sparklineZoneThresholds = currentThresholds,
+                        sparklineYAxisMin = currentYMin,
+                        sparklineYAxisMax = currentYMax
                     )
                     hasChanged = true
                 }
@@ -1155,93 +1199,33 @@ class TrackingViewModel @JvmOverloads constructor(
             SettingsDataStore.ZoneType.HR_BIKE -> listOf(127, 140, 153, 166)
         }
 
-    /**
-     * Resolves immutable [SparklineZoneThresholds] for Dynamic Zone multi-color sparklines
-     * (REQ-TRK-082.2, ATT-7761).
-     *
-     * - Returns `null` unless [graphColor] is `"DYNAMIC_ZONE"`.
-     * - Explicitly excludes [SensorType.POWER_TO_WEIGHT] from raw Watt [SettingsDataStore.ZoneType.PWR_BIKE] cutoffs.
-     * - Suppresses [SensorType.HRV_DFA_A1] zones when [signalQuality] is [HrvSignalQualityStatus.SMOOTHED_STREAM]
-     *   or [HrvSignalQualityStatus.QUANTIZED_SYNTHETIC].
-     */
+    internal fun resolveSparklineYAxisBoundsForField(
+        sensorType: SensorType?,
+        showGraph: Boolean,
+        totalWPrimeKj: Double = currentEffectiveWPrimeKj
+    ): Pair<Float?, Float?> = TrackingSparklineResolver.resolveSparklineYAxisBoundsForField(
+        sensorType = sensorType,
+        showGraph = showGraph,
+        totalWPrimeKj = totalWPrimeKj
+    )
+
     internal fun resolveSparklineZoneThresholds(
         sensorType: SensorType?,
         sportType: BSportType,
         graphColor: String?,
         tuningConfig: TuningConfig = _tuningConfig.value,
-        signalQuality: HrvSignalQualityStatus? = null
-    ): SparklineZoneThresholds? {
-        if (graphColor != "DYNAMIC_ZONE" || sensorType == null) {
-            return null
-        }
-
-        return when (sensorType) {
-            SensorType.HR -> {
-                val zoneType = getZoneType(SensorType.HR, sportType) ?: return null
-                val cutoffs = resolveZoneCutoffs(zoneType)
-                if (cutoffs.size != 4) return null
-                SparklineZoneThresholds(
-                    cutoffs = cutoffs.map { it.toFloat() },
-                    zoneColors = listOf(
-                        TTColor.Zone1,
-                        TTColor.Zone2,
-                        TTColor.Zone3,
-                        TTColor.Zone4,
-                        TTColor.Zone5
-                    )
-                )
-            }
-            SensorType.POWER,
-            SensorType.NORMALIZED_POWER,
-            SensorType.POWER_5S,
-            SensorType.POWER_1M,
-            SensorType.POWER_5M,
-            SensorType.POWER_20M,
-            SensorType.POWER_PEAK_5S,
-            SensorType.POWER_PEAK_1M,
-            SensorType.POWER_PEAK_5M,
-            SensorType.POWER_PEAK_20M -> {
-                if (sportType != BSportType.BIKE) return null
-                val cutoffs = resolveZoneCutoffs(SettingsDataStore.ZoneType.PWR_BIKE)
-                if (cutoffs.size != 6) return null
-                SparklineZoneThresholds(
-                    cutoffs = cutoffs.map { it.toFloat() },
-                    zoneColors = listOf(
-                        TTColor.Zone1,
-                        TTColor.Zone2,
-                        TTColor.Zone3,
-                        TTColor.Zone4,
-                        TTColor.Zone5,
-                        TTColor.Zone6,
-                        TTColor.Zone7
-                    )
-                )
-            }
-            SensorType.POWER_TO_WEIGHT -> null
-            SensorType.HRV_DFA_A1 -> {
-                if (signalQuality == HrvSignalQualityStatus.SMOOTHED_STREAM ||
-                    signalQuality == HrvSignalQualityStatus.QUANTIZED_SYNTHETIC
-                ) {
-                    return null
-                }
-                val t1 = tuningConfig.dfaA1ThresholdT1
-                val t2 = tuningConfig.dfaA1ThresholdT2
-                if (!t1.isFinite() || !t2.isFinite() || t2 >= t1) {
-                    return null
-                }
-                SparklineZoneThresholds(
-                    cutoffs = listOf(t2, t1),
-                    zoneColors = listOf(
-                        TTColor.Zone4,
-                        TTColor.Zone3,
-                        TTColor.Zone2
-                    ),
-                    invertedPolarity = true
-                )
-            }
-            else -> null
-        }
-    }
+        signalQuality: HrvSignalQualityStatus? = null,
+        totalWPrimeKj: Double = currentEffectiveWPrimeKj
+    ): SparklineZoneThresholds? = TrackingSparklineResolver.resolveSparklineZoneThresholds(
+        sensorType = sensorType,
+        sportType = sportType,
+        graphColor = graphColor,
+        tuningConfig = tuningConfig,
+        signalQuality = signalQuality,
+        totalWPrimeKj = totalWPrimeKj,
+        zoneTypeResolver = ::getZoneType,
+        zoneCutoffsResolver = ::resolveZoneCutoffs
+    )
 
     private fun refreshActiveZoneGaugeVisuals() {
         val tuning = _tuningConfig.value

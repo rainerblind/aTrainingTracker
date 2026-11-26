@@ -251,6 +251,23 @@ object TTColor {
     }
 
     /**
+     * Maps a semantic zone color token ([Zone1]..[Zone7]) to its WCAG 2.1 AA theme-adaptive
+     * stroke/fill token ([Zone1StrokeLight]..[Zone7StrokeDark]) so Lime, Green, Orange, Red,
+     * and Violet remain crisp on Light, Dark, and AMOLED surfaces (`REQ-UI-416.2`, `REQ-TRK-082.2`, `ATT-9726`).
+     * Non-zone colors are returned unchanged.
+     */
+    fun resolveZoneStrokeContrast(color: Color, isDarkTheme: Boolean): Color = when (color) {
+        Zone1 -> zoneStrokeColor(1, isDarkTheme)
+        Zone2 -> zoneStrokeColor(2, isDarkTheme)
+        Zone3 -> zoneStrokeColor(3, isDarkTheme)
+        Zone4 -> zoneStrokeColor(4, isDarkTheme)
+        Zone5 -> zoneStrokeColor(5, isDarkTheme)
+        Zone6 -> zoneStrokeColor(6, isDarkTheme)
+        Zone7 -> zoneStrokeColor(7, isDarkTheme)
+        else -> color
+    }
+
+    /**
      * Color mapping for Borg CR10 RPE scale (1–10) across all 7 physiological zones (REQ-WKO-038 / REQ-UI-529).
      * Maps 1–2 -> Zone1, 3–4 -> Zone2, 5–6 -> Zone3, 7 -> Zone4, 8 -> Zone5, 9 -> Zone6, 10 -> Zone7.
      * Values <= 0 clamp to Zone1; values >= 11 clamp to Zone7.

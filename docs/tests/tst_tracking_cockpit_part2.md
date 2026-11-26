@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.75  
+**Version**: 1.0.77  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1153,28 +1153,30 @@
      • Render `EditSensorFieldDialog` in Light and Dark themes and capture `docs/engineering/walkthroughs/img/ATT-7760_color_picker.png` verifying Rule 8.5 4-point visual checklist.
 
 
-### TST-TRK-082: **Decoupled Multi-Color Dynamic Zone Sparkline Rendering Verification Suite** [Verified]
+### TST-TRK-082: **Decoupled Multi-Color Dynamic Zone Sparkline Rendering Verification Suite (HR, Power, HRV DFA α1 & W'bal)** [Verified]
 - **Target Release**: `V5.0.0`
-- **Tickets**: `ATT-7761`, `ATT-8436`
+- **Tickets**: `ATT-7761`, `ATT-8436`, `ATT-9726`
 - **Requirement(s)**: `REQ-TRK-082` (`REQ-TRK-082.1`..`REQ-TRK-082.4`)
-- **Component**: `SensorSparklineViewTest.kt`, `TrackingViewModelDynamicZoneSparklineTest.kt`, `SensorFieldViewDynamicZoneScreenshotTest.kt`
+- **Component**: `SensorSparklineViewTest.kt`, `TrackingViewModelDynamicZoneSparklineTest.kt`, `EditSensorFieldViewModelTest.kt`, `EditSensorFieldDialogSparklineTest.kt`, `SensorFieldViewDynamicZoneScreenshotTest.kt`
 - **Test Type**: Unit, ViewModel & Compose Screenshot
 - **Verification Method**: Unit
 - **Procedure**:
   1. *Decoupled Sparkline Color Resolution Test (`TST-TRK-082.1`, `SensorSparklineViewTest.kt`)*:
      • Verify `resolveSparklineLineColor` returns `colorScheme.primary` (not `zoneColor`) when `graphColor = "GLOBAL_DEFAULT"` and `sensorType = null` regardless of text zone coloring (`showTextColor` removed from sparkline color resolution).
      • Verify fixed palette tokens, `"THEME_DEFAULT"`, `"GLOBAL_DEFAULT"`, and `"DYNAMIC_ZONE"` resolve deterministically independent of `zoneDisplayOptions.showTextColor`.
-  2. *Threshold Gradient Stop Mapping, Terminal Dot & Fallback Test (`TST-TRK-082.2`, `SensorSparklineViewTest.kt`)*:
+  2. *Threshold Gradient Stop Mapping, Fixed Y-Axis Bounds, Terminal Dot & Fallback Test (`TST-TRK-082.2`, `SensorSparklineViewTest.kt`)*:
      • **HR (4 cutoffs -> Z1..Z5)** and **Power (6 cutoffs -> Z1..Z7)**: verify normalized stops in `[0f, 1f]` are monotonically non-decreasing, aligned to `minVal..maxVal` within canvas vertical padding, and terminal dot color matches `samples.last()` zone.
      • **HRV DFA α1 (inverted polarity & inverted Y-axis, ATT-8436)**: verify `alpha1 < t2` maps to `TTColor.Zone4` (red, top / `stop = 0f`), `t2 <= alpha1 <= t1` maps to `TTColor.Zone3` (orange, middle), and `alpha1 > t1` maps to `TTColor.Zone2` (green, bottom / `stop = 1f`). Verify spatial Y-coordinate inversion renders lower values at `verticalPaddingPx` (top) and higher values at `height - verticalPaddingPx` (bottom) across dynamic and fixed color modes.
+     • **W'bal 5-Zone & Fixed `[0..totalWPrimeKj]` Y-Axis (`ATT-9726`)**: verify `resolveSparklineYAxisBounds` enforces explicit `[0f, 20f]` and guards `<= 0` / non-finite bounds cleanly; verify `86%–95%` (`17.2–19.0 kJ`) plots in the upper chart band (`invertYAxis == false`); verify `buildDynamicZoneVerticalGradientStops` and `resolveSparklineZoneColorForValue` align `18/13/7/3.5/1.0 kJ` to `Zone1..Zone5` with `Zone1StrokeLight..Zone5StrokeDark` contrast across Light and Dark/AMOLED; verify `resolvePreviewSparklineZoneThresholds(W_PRIME_BAL, "DYNAMIC_ZONE")` emits 5-zone preview thresholds.
      • **Dark/AMOLED Zone 7 Contrast**: verify `TTColor.Zone7` (`#000000`) substitutes a high-contrast dark-surface color when `isDarkSurface(colorScheme) == true`.
      • **Edge-Case Fallbacks**: verify graceful fallback to solid `lineColor` (null gradient stops / zero crash) for `samples.size == 1`, `range == 0f` (`minVal == maxVal`), `isPlaceholder == true`, and null/empty thresholds.
-  3. *TrackingViewModel Zone Cutoff Projection & Guard Test (`TST-TRK-082.3`, `TrackingViewModelDynamicZoneSparklineTest.kt`)*:
-     • Verify `TrackingViewModel` projects `HR_RUN`/`HR_BIKE` (4 cutoffs), `PWR_BIKE` (6 cutoffs), and `HRV_DFA_A1` (`t1`, `t2`) sparkline zone specs onto `SensorFieldState` only when `showGraph` and `graphColor == "DYNAMIC_ZONE"` (or resolved global dynamic mode).
+  3. *TrackingViewModel & EditSensorFieldDialog Zone Projection & Guard Test (`TST-TRK-082.3`, `TrackingViewModelDynamicZoneSparklineTest.kt`, `EditSensorFieldViewModelTest.kt`, `EditSensorFieldDialogSparklineTest.kt`)*:
+     • Verify `TrackingViewModel` projects `HR_RUN`/`HR_BIKE` (4 cutoffs), `PWR_BIKE` (6 cutoffs), `HRV_DFA_A1` (`t1`, `t2`), and `W_PRIME_BAL` (`0.10/0.25/0.50/0.80 * totalWPrimeKj`, `Zone5..Zone1`, `invertedPolarity = false`, `useThemeStrokeContrast = true`) sparkline zone specs onto `SensorFieldState` when `showGraph` and `graphColor == "DYNAMIC_ZONE"`, and attaches fixed `sparklineYAxisMin = 0f, sparklineYAxisMax = totalWPrimeKj` for live `W_PRIME_BAL` sparklines (guarded against `<= 0`).
+     • Verify `EditDialogUiState.isDynamicZoneSupported` returns `true` for `SensorType.W_PRIME_BAL`.
      • Verify `SensorType.POWER_TO_WEIGHT` is strictly guarded against receiving raw Watt (`PWR_BIKE`) cutoffs.
      • Verify `HRV_DFA_A1` zone gradient stops are suppressed when `hrvSignalQualityStatus` is `SMOOTHED_STREAM` or `QUANTIZED_SYNTHETIC`.
   4. *Visual Compose Screenshot Verification Test (`TST-TRK-082.4`, `SensorFieldViewDynamicZoneScreenshotTest.kt`)*:
-     • Render `SensorFieldView` / `SensorSparklineView` tiles in Light and Dark/AMOLED themes covering HR (5-zone), Power (7-zone incl. Zone 7 dark contrast), HRV DFA α1 (inverted polarity with aerobic green at bottom and anaerobic red at top), decoupled fixed-color + `showTextColor = true`, and placeholder/flat-line fallbacks; capture `docs/engineering/walkthroughs/img/ATT-7761_dynamic_zone_sparkline.png` and certify against Rule 8.5 4-point visual checklist.
+     • Render `SensorFieldView` / `SensorSparklineView` / `WPrimeBatteryGaugeBar` tiles in Light and Dark/AMOLED themes covering HR (5-zone), Power (7-zone incl. Zone 7 dark contrast), HRV DFA α1 (inverted polarity), W'bal (86–95% fixed Y-axis, 5-zone depletion with warning border, 5-zone battery bars, and `EditSensorFieldDialog` preview), decoupled fixed-color + `showTextColor = true`, and placeholder/flat-line fallbacks; capture `ATT-7761_dynamic_zone_sparkline.png`, `ATT-9726_wprime_sparkline_preview.png`, and live `emulator-5554` `ATT-9726_wprime_sparkline.png` and certify against Rule 8.5 4-point visual checklist.
 
 
 ### TST-TRK-083: **Canonical SensorType Storage, Display & Export Unit Parity Verification Suite** [Verified]
@@ -2579,3 +2581,5 @@
 | `1.0.73` | 2026-11-25 | Lane 1 Author (`ATT-9712`, `--as agent1`) | `ATT-9712` | Stage 6 Bounce 1/5 heal on `TST-FIL-049`: added `KinematicSportTypeDiscriminatorTest#activeExternalWheel_survivesLaggedStationaryCarriageAndValidZeroGnss_tstFil049_1` and extended `SpeedAndLocationDevice_ATTFusedTest#testStationaryCoarseGnssSpikes_neverFlipSportDiscriminatorToBike_andWheelHardwareBypasses_tstFil049_2` for `150 ms`-lagged `STATIONARY` IMU ticks and interleaved valid `0.0 m/s` indoor GNSS fixes during active wheel speed (`103/103` Bounce 1 targeted re-run PASS + `130/130` combined across `11` suites; refreshed `docs/engineering/test_evidence/tickets/ATT-9712/`). |
 | `1.0.74` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Added `[Planned]` `TST-FIL-050` (`.1`–`.3`, symmetric with `REQ-FIL-050`) covering direction-agnostic handling detection (gyro+gravity, gyro-free, rotvec-free), asymmetric handling-gated transition matrix with post-handling settled dwell & `60 s` silent fallback, archived Pixel 10 replay (`2026-11-22_081402` `0.0%` `BIKE_JERSEY_BACK`), and `PhoneCarriageClassifier.kt <= 1,500` LoC / ABI contracts. |
 | `1.0.75` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Promoted `TST-FIL-050` (`.1`–`.3`) to `[Verified]` with verbatim method citations (`111/111` PASS across `6` targeted/contract suites: `PhoneCarriageClassifierTest 25/25`, `OfflineTelemetryReplayHarnessTest 18/18`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `KinematicSportTypeDiscriminatorTest 11/11`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new warnings; live `:app:replayRawTelemetry` on `2026-11-22_081402` `BIKE_JERSEY_BACK = 0.0%` / `BIKE_FRONT_POCKET = 55.0%` / `11` transitions; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9710/`). |
+| `1.0.76` | 2026-11-26 | Lane 2 Author (`ATT-9726`, `--as agent1`) | `ATT-9726` | Expanded & re-verified `TST-TRK-082` (`TST-TRK-082.2/.3/.4`, `[Verified]`) with verbatim method citations (`119/119` PASS across `22` targeted/contract suites: `WPrimeBatteryMathTest 7/7`, `SensorFieldWPrimeBatteryTest 6/6`, `WPrimeBatteryGaugeBarLayoutTest 5/5`, `SensorSparklineViewTest 15/15` [`testWPrimeBalFiveZoneSparkline_fixedYAxisBoundsAndThemeContrast`], `TrackingViewModelDynamicZoneSparklineTest 7/7` [`resolveSparklineZoneThresholds_wPrimeBal_matchesFiveZoneBatteryScaleAndFixedYBounds`, `applySensorData_projectsWPrimeBalDynamicZonesAndFixedYAxisBounds`], `TrackingViewModelSparklineTest 4/4`, `EditSensorFieldViewModelTest 28/28`, `EditSensorFieldDialogSparklineTest 8/8` [`testWPrimeBal_supportsGraphAndDynamicZoneSelection`], `SensorFieldViewDynamicZoneScreenshotTest 2/2` [`testCaptureAtt9726WPrimeFiveZoneAndSparklineScreenshot`], `ThemeColorCentralizationAuditTest 5/5`, `ArchitectureConformanceContractTest 11/11`, plus `11` adjacent W'bal/power/sparkline suites; `Rule 8.5` Light/Dark/AMOLED PNG + live `emulator-5554` `EditSensorFieldDialog` W'bal Dynamic Zone screenshot inspected via `read_file`, `0` crashes; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9726/`). |
+| `1.0.77` | 2026-11-26 | Lane 2 Author (`ATT-9726`, `--as agent1`) | `ATT-9726` | Stage 6 Bounce 1/5 heal on `TST-TRK-082`: added exact cutoff boundary parity assertions (`20.0, 16.0, 10.0, 5.0, 2.0, 0.0 kJ`) and `NaN`/`Infinity` guard tests in `WPrimeBatteryMathTest`, `SensorSparklineViewTest`, and `TrackingViewModelDynamicZoneSparklineTest` (`98/98` targeted re-run PASS; refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9726/`). |

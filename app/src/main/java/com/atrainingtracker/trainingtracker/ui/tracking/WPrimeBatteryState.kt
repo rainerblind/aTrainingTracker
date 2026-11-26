@@ -21,24 +21,25 @@ package com.atrainingtracker.trainingtracker.ui.tracking
 import androidx.compose.ui.graphics.Color
 
 /**
- * Categorical fatigue warning level for remaining W' anaerobic capacity (REQ-UI-416.2).
+ * Categorical 5-zone anaerobic reserve fatigue level for remaining W' capacity (REQ-UI-416.2, ATT-9726).
  *
- * Grounded in Skiba's Critical Power model (Skiba et al., 2012):
- * - NORMAL (>30%): Substantial anaerobic reserve remaining; high power surges sustainable.
- * - LOW (20%..30%): Depleting anaerobic reserve; impending threshold fatigue.
- * - CRITICAL (>0%..<20%): Acute anaerobic exhaustion; severe fatigue and lactate accumulation.
- *   Triggers urgent visual warning alert border on cockpit sensor tile.
- * - DEPLETED (<=0%): Anaerobic battery fully exhausted; power must fall below CP to reconstitute.
+ * Harmonized with the 5-zone physiological strain palette (`TTColor.Zone1..Zone5`):
+ * - [FULL] (`80%..100%`): Full / fresh anaerobic reserve (`TTColor.Zone1` Lime).
+ * - [NORMAL] (`50%..79%`): Healthy reserve (`TTColor.Zone2` Green).
+ * - [LOW] (`25%..49%`): Depleting reserve / burning matches (`TTColor.Zone3` Orange).
+ * - [CRITICAL] (`10%..24%`): Critical anaerobic depletion (`TTColor.Zone4` Red); triggers card warning border.
+ * - [DEPLETED] (`0%..9%`): Empty / exhausted anaerobic tank (`TTColor.Zone5` Violet); keeps card warning border.
  */
 enum class WPrimeWarningLevel {
-    NORMAL,    // > 30%
-    LOW,       // 20% .. 30%
-    CRITICAL,  // > 0% .. < 20%
-    DEPLETED   // <= 0%
+    FULL,      // 80% .. 100% (Zone 1 Lime)
+    NORMAL,    // 50% .. 79%  (Zone 2 Green)
+    LOW,       // 25% .. 49%  (Zone 3 Orange)
+    CRITICAL,  // 10% .. 24%  (Zone 4 Red)
+    DEPLETED   //  0% ..  9%  (Zone 5 Violet)
 }
 
 /**
- * Immutable UI state model representing the real-time W' anaerobic battery gauge (REQ-UI-416.2).
+ * Immutable UI state model representing the real-time W' anaerobic battery gauge (REQ-UI-416.2, ATT-9726).
  *
  * Implements the real-time visualization of the Skiba et al. (2012) W' anaerobic work capacity
  * model. When instantaneous power output exceeds Critical Power (P > CP), the anaerobic work
@@ -46,18 +47,17 @@ enum class WPrimeWarningLevel {
  * W' reconstitutes continuously following exponential kinetics parameterized by recovery time constant tau_W'.
  *
  * In accordance with physiological safety and performance monitoring:
- * - A 20% remaining threshold represents critical anaerobic depletion where neuromuscular failure
- *   and severe metabolic acidosis occur; this triggers [isWarning] = true and card border warning red.
+ * - Dropping below 25% remaining triggers [isWarning] = true ([WPrimeWarningLevel.CRITICAL] / [WPrimeWarningLevel.DEPLETED])
+ *   and highlights the cockpit card border.
  * - Strictly transient in-memory state attached to [SensorFieldState]; never persisted to SQLite.
- *   Preserves SQLite schema stability (DB_VERSION = 13 invariant).
  *
  * @property remainingKj Instantaneous remaining anaerobic work capacity in kJ, or null if telemetry is absent.
  * @property totalKj Total configured anaerobic work capacity in kJ (denominator).
  * @property percentage Clamped remaining capacity percentage [0..100].
  * @property batteryFraction Normalized fill fraction [0.0f..1.0f], or null if stale/absent.
- * @property warningLevel Discrete warning classification based on remaining percentage.
- * @property batteryColor Authoritative theme color for battery fill and gauge elements.
- * @property isWarning True when battery level is critically low (<20%) and telemetry is not stale.
+ * @property warningLevel Discrete 5-zone warning classification based on remaining percentage.
+ * @property batteryColor Semantic 5-zone color token (`TTColor.Zone1..Zone5`) for battery fill and gauge elements.
+ * @property isWarning True when battery level is critically low (<25%) and telemetry is not stale.
  * @property isStale True when telemetry is absent, null, non-finite, or older than 3000 ms.
  * @property timestampMs Telemetry sample epoch timestamp in milliseconds.
  */

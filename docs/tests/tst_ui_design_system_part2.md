@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 2 of 3)
 
 **Document ID**: `DOC-TST-UI-P2`  
-**Version**: 1.0.8  
+**Version**: 1.0.9  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2423,13 +2423,13 @@
   5. *Clean-Room Full Suite Regression Execution (`TST-UI-378.5`)*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% pass rate with zero regressions.
 
-### TST-UI-379: **W' Balance Battery Gauge, Mathematical Normalization, Layout Invariants, and 9-Language Parity Verification Suite** [Verified]
+### TST-UI-379: **W' Balance Battery Gauge, 5-Zone Mathematical Normalization, Layout Invariants, and 9-Language Parity Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-416`
-- **Component**: **W' Balance Battery Gauge, Mathematical Normalization, Layout Invariants, and 9-Language Parity Verification Suite**
-- **Jira**: ``ATT-1296``
+- **Component**: **W' Balance Battery Gauge, 5-Zone Mathematical Normalization, Layout Invariants, and 9-Language Parity Verification Suite**
+- **Jira**: `ATT-1296`, `ATT-9726`
 - **Test Description**:
-  1. *Mathematical Normalization, Clamping & Thresholds Test (`TST-UI-379.1`, `WPrimeBatteryMathTest.kt`)*:
-  • Verify percentage and fraction scaling across Normal, Low, Critical, and Depleted levels.
+  1. *5-Zone Mathematical Normalization, Clamping, Boundaries & Theme Contrast Test (`TST-UI-379.1`, `WPrimeBatteryMathTest.kt`, `SensorFieldWPrimeBatteryTest.kt`)*:
+  • Verify percentage and fraction scaling across all 5 reserve levels (`FULL 80–100% Zone1`, `NORMAL 50–79% Zone2`, `LOW 25–49% Zone3`, `CRITICAL 10–24% Zone4`, `DEPLETED 0–9% Zone5`), warning onset at `<25%` (`CRITICAL` + `DEPLETED`), exact boundary values (`80/79/50/49/25/24/10/9/0%`), and WCAG 2.1 AA `TTColor.resolveZoneStrokeContrast` mapping (`Zone1StrokeLight..Zone5StrokeDark`).
   • Verify boundary clamping to $[0.0f, 1.0f]$ and $[0, 100]$.
   • Verify stale transitions (>3000ms) and mid-session baseline mutation resilience with clamping to $[0.0, W'_{\text{new}}]$.
   2. *Device Hardening & Fallback Test (`TST-UI-379.2`, `CyclingPowerMetricsDeviceTest.kt`)*:
@@ -3198,3 +3198,4 @@
 | `1.0.5` | 2026-11-21 | AI Agent 1 (`ATT-6041`) | `ATT-6041` | Promoted `TST-UI-2789` to `[Verified]` in Stage 5 (Rule 7.5 Fast Path reusing Gate 4 `ATT-9433` @ `2b4277ca`: `277/277` PASS across 61 suites). |
 | `1.0.7` | 2026-11-23 | AI Agent 1 (`ATT-9065`) | `ATT-9065` | Updated `TST-UI-313` for `ATT-9065` Compose dismissal, cold-start hydration, and broadcast suppression verification; promoted to `[Verified]` (`53/53` Tier-1 tests PASS). |
 | `1.0.8` | 2026-11-26 | Lane 3 Author (`ATT-9713`, `--as agent1`) | `ATT-9713` | Updated `TST-UI-371` (`[Verified]`) with `WorkoutDetailTabsConfigFocusUiTest` (`3/3` behavioral Compose & unit tests verifying active-tab focus on open, reopen after tab switch/reorder, and ID mapping with hidden empty tabs) plus live `emulator-5554` screenshot inspection (`ATT-9713_configure_tabs_focused.png`, `Rule 8.5`). |
+| `1.0.9` | 2026-11-26 | Lane 2 Author (`ATT-9726`, `--as agent1`) | `ATT-9726` | Updated `TST-UI-379` (`TST-UI-379.1`, `[Verified]`) with 5-zone W'bal boundary, warning (`<25%`), and Light/Dark `Zone1StrokeLight..Zone5StrokeDark` tests (`WPrimeBatteryMathTest 7/7`, `SensorFieldWPrimeBatteryTest 6/6`, `WPrimeBatteryGaugeBarLayoutTest 5/5`, `WPrimeBatteryLocalizationTest 2/2`) + `Rule 8.5` Light/Dark/AMOLED & live `emulator-5554` screenshots (`docs/engineering/test_evidence/tickets/ATT-9726/`). |

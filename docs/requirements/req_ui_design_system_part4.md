@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 4 of 5)
 
 **Document ID**: `DOC-REQ-UI-P4`  
-**Version**: 1.0.2  
+**Version**: 1.0.3  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2460,22 +2460,22 @@ $$x_{\text{needle}} = \frac{(K - 1) + \text{fraction}_{\text{top}}}{K}$$
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `WPrimeBatteryState.kt`, `WPrimeBatteryMath.kt`, `WPrimeBatteryGaugeBar.kt`, `SensorFieldState.kt`, `SensorFieldView.kt`, `TrackingViewModel.kt`, `CyclingPowerMetricsDevice.java`, `SettingsDataStore.kt`
-- **Rationale**: The system SHALL maintain continuous 1-Hz tracking of remaining $W'$ ($W'_{\text{bal}}$ in kJ) in `CyclingPowerMetricsDevice.java` using Dr. Phil Skiba's differential expenditure and exponential reconstitution model, render a high-visibility, True-Black AMOLED-compliant battery gauge bar with smooth animated fill interpolation inside `SensorFieldView.kt` for `SensorType.W_PRIME_BAL`, display percentage remaining ($0\text{–}100\%$), trigger an immediate color-coded warning alert when $W' < 20\%$, enforce fixed-height layout stability across active and stale states, and preserve progressive disclosure gating (`REQ-UI-409.3`) and 9-language localization parity (ATT-1296, extending `REQ-UI-399` and `REQ-UI-409`):
+- **Implementation**: `Color.kt`, `WPrimeBatteryState.kt`, `WPrimeBatteryMath.kt`, `WPrimeBatteryGaugeBar.kt`, `SensorFieldState.kt`, `SensorFieldView.kt`, `TrackingViewModel.kt`, `TrackingSparklineResolver.kt`, `CyclingPowerMetricsDevice.java`, `SettingsDataStore.kt`
+- **Rationale**: The system SHALL maintain continuous 1-Hz tracking of remaining $W'$ ($W'_{\text{bal}}$ in kJ) in `CyclingPowerMetricsDevice.java` using Dr. Phil Skiba's differential expenditure and exponential reconstitution model, render a high-visibility, True-Black AMOLED-compliant 5-zone battery gauge bar with smooth animated fill interpolation inside `SensorFieldView.kt` for `SensorType.W_PRIME_BAL`, display percentage remaining ($0\text{–}100\%$), trigger an immediate color-coded warning alert when $W' < 25\%$ (unified with the 5-zone HR/Power strain palette `TTColor.Zone1..Zone5` and WCAG 2.1 AA theme-adaptive stroke tokens `Zone1StrokeLight..Zone5StrokeDark` per `ATT-9726`), enforce fixed-height layout stability across active and stale states, and preserve progressive disclosure gating (`REQ-UI-409.3`) and 9-language localization parity (ATT-1296, ATT-9726, extending `REQ-UI-399` and `REQ-UI-409`):
 1. *Skiba W' Balance Differential Algorithm & Device Hardening (`REQ-UI-416.1`)*:
 • In `CyclingPowerMetricsDevice.java`, `calculateMetrics()` SHALL compute $W'_{\text{bal}}$ at 1 Hz based on instantaneous power vs Critical Power ($CP$ in W) and user anaerobic work capacity ($W'$ in kJ), delegating to `PowerPhysiologyCalculator.stepWPrimeBalanceJoules`.
 • `resolveEffectiveCpWatts()` SHALL resolve Critical Power via `mCpProvider.getCpWatts(mContext)`, falling back to `mFtpProvider.getFtp(mContext)`, and falling back to `SettingsDataStore.DEFAULT_CYCLING_FTP` (`200` W) if neither is positive, with multi-tier null-safety.
 • `resetSession()` SHALL invoke `resolveEffectiveCpWatts()` to restore full $W'$ capacity on session reset even when $CP$ is unconfigured and only $FTP$ is present.
 • During recording suspension (paused / auto-paused), $W'_{\text{bal}}$ SHALL continue exponential reconstitution at $P = 0\text{ W}$.
 • *Mid-Session Parameter Change Integrity*: If $CP$ or $W'$ capacity is modified mid-session, the tracking engine SHALL re-evaluate the normalized remaining fraction against the new capacity $W'_{\text{new}}$, clamping remaining balance to $[0.0, W'_{\text{new}}]$ without causing negative values, mathematical underflows, or discontinuous state corruption.
-2. *W' Battery State Model & Mathematical Normalization (`REQ-UI-416.2`)*:
+2. *W' Battery State Model & 5-Zone Mathematical Normalization (`REQ-UI-416.2`, `ATT-9726`)*:
 • `WPrimeBatteryState` SHALL be an immutable data class capturing `val remainingKj: Double?`, `val totalKj: Double`, `val percentage: Int`, `val batteryFraction: Float?`, `val warningLevel: WPrimeWarningLevel`, `val batteryColor: Color`, `val isWarning: Boolean`, `val isStale: Boolean`, and `val timestampMs: Long`.
 • `WPrimeBatteryMath.calculateBatteryState(...)` SHALL normalize remaining energy against an immutable snapshot of total $W'$ capacity, clamping `percentage` to $[0..100]$ and `batteryFraction` to $[0.0f..1.0f]$.
-• `warningLevel` SHALL evaluate to `NORMAL` ($> 30\%$, `TTColor.WPrimeBalGreen`), `LOW` ($20\% \le \text{pct} \le 30\%$, `TTColor.Zone3`), `CRITICAL` ($0\% < \text{pct} < 20\%$, `TTColor.Zone5`), and `DEPLETED` ($\le 0\%$, `TTColor.Zone5`).
-• `isWarning` SHALL evaluate to `true` when `percentage < 20 && !isStale`.
+• `warningLevel` and semantic `batteryColor` SHALL evaluate onto the 5-zone anaerobic reserve scale harmonized with HR/Power `TTColor.Zone1..Zone5`: `FULL` ($80\%\text{–}100\%$, `TTColor.Zone1` Lime), `NORMAL` ($50\%\text{–}79\%$, `TTColor.Zone2` Green), `LOW` ($25\%\text{–}49\%$, `TTColor.Zone3` Orange), `CRITICAL` ($10\%\text{–}24\%$, `TTColor.Zone4` Red), and `DEPLETED` ($0\%\text{–}9\%$, `TTColor.Zone5` Violet).
+• `isWarning` SHALL evaluate to `true` when `percentage < 25 && !isStale` (covering both `CRITICAL` and `DEPLETED`).
 • `isStale` SHALL evaluate to `true` when telemetry data is absent, null, non-finite, or older than `STALE_TIMEOUT_MS = 3000L`. In `TrackingViewModel`, staleness evaluation SHALL be executed via periodic flow/ticker monitoring comparing elapsed time against `timestampMs`, immediately emitting an updated state with `isStale = true` if the delta exceeds $3000\text{ ms}$ without waiting for subsequent telemetry packets.
 3. *Cockpit Battery Gauge Composable & Layout Invariants (`REQ-UI-416.3`)*:
-• `WPrimeBatteryGaugeBar.kt` SHALL render a horizontal battery gauge track with high-contrast outline (`outlineVariant.copy(alpha = 0.6f)`), rounded capsule corners, terminal end-cap nipple, proportional fill animated via `animateFloatAsState(targetValue = fraction, animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing))`, and compact percentage badge when `viewSize >= ViewSize.NORMAL`.
+• `WPrimeBatteryGaugeBar.kt` SHALL render a horizontal battery gauge track with high-contrast outline (`outlineVariant`), rounded capsule corners, terminal end-cap nipple, proportional fill animated via `animateFloatAsState(targetValue = fraction, animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing))` tinted via `TTColor.resolveZoneStrokeContrast(state.batteryColor, isDarkSurface)` (`Zone1StrokeLight..Zone5StrokeDark` for WCAG 2.1 AA contrast across Light, Dark, and AMOLED), and compact percentage badge when `viewSize >= ViewSize.NORMAL`.
 • **Animation Continuity**: `WPrimeBatteryGaugeBar` SHALL support continuous animation updates: if a new `fraction` target is received while an animation is in progress, `animateFloatAsState` SHALL smoothly interpolate from the current animated value to the new target without visual snapping or animation reset.
 • **Boundary Anti-Clipping Padding**: The fill bar SHALL be constrained with `endPadding = 3.dp` from the terminal nipple so at 100% capacity the fill never overlaps or clips the terminal cap, and at 0% renders cleanly as an empty outlined capsule track.
 • **Fixed-Height Container Invariant & Font Scaling Robustness**: The composable container SHALL be constrained to a fixed vertical slot (`Modifier.height(14.dp)`). The percentage badge text SHALL be constrained with `maxLines = 1`, `overflow = TextOverflow.Clip`, and compact typography (`style = MaterialTheme.typography.labelSmall`), ensuring the 14dp height slot is strictly enforced without layout expansion regardless of system accessibility font scaling or active/stale state.
@@ -2483,17 +2483,17 @@ $$x_{\text{needle}} = \frac{(K - 1) + \text{fraction}_{\text{top}}}{K}$$
 4. *Live Cockpit Integration & Color-Coded Warning Alert (`REQ-UI-416.4`)*:
 • In `SensorFieldState.kt`, `val wPrimeBatteryState: WPrimeBatteryState? = null` SHALL be exposed with a default parameter, preserving in-memory backward compatibility.
 • In `SensorFieldView.kt`, `WPrimeBatteryGaugeBar` SHALL be rendered directly beneath the primary value and unit for `SensorType.W_PRIME_BAL` fields when `wPrimeBatteryState != null`.
-• When `isWarning == true` ($W' < 20\%$), the tile's outline border SHALL switch to high-visibility Warning Red (`MaterialTheme.colorScheme.error` / `TTColor.Zone5`), providing immediate biofeedback without touch interaction.
-• In `TrackingViewModel.kt`, `wPrimeBatteryState` SHALL be computed in `applySensorData` using an immutable snapshot of `totalWPrimeKj` per 1-Hz frame, stamped with the frame timestamp.
+• When `isWarning == true` ($W' < 25\%$), the tile's outline border SHALL switch to high-visibility Warning Red (`MaterialTheme.colorScheme.error`), providing immediate biofeedback without touch interaction.
+• In `TrackingViewModel.kt`, `wPrimeBatteryState` SHALL be computed in `applySensorData` using an immutable snapshot of `totalWPrimeKj` per 1-Hz frame, stamped with the frame timestamp, and refreshed immediately when `wPrimeKjFlow` changes mid-session (`TrackingSparklineResolver.refreshWPrimeFieldsForCapacityChange`).
 • Progressive disclosure gating (`REQ-UI-409.3`) SHALL be strictly preserved: when `enableCriticalPowerModel == false`, the entire `W_PRIME_BAL` tile is excluded from `visibleFields` and row height collapses to 0.
 5. *9-Language Localization Parity (`REQ-UI-416.5`)*:
 • All new UI strings (`w_prime_battery_pct` with format `%1$d%%`, `w_prime_warning_low_battery` e.g. `W\' Battery Low (<20%)`) SHALL exist across all 9 application locales (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`).
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement `REQ-UI-416`, extending `REQ-UI-399` (ATT-3862) and `REQ-UI-409` (ATT-3921). Targets `WPrimeBatteryState.kt`, `WPrimeBatteryMath.kt`, `WPrimeBatteryGaugeBar.kt`, `SensorFieldState.kt`, `SensorFieldView.kt`, `TrackingViewModel.kt`, `CyclingPowerMetricsDevice.java`, `SettingsDataStore.kt`, and `values*/strings.xml`.
-2. *Historical Origin & Commit Trace*: `ATT-3862` (`61ccb801dc18`), `ATT-3921` (`a6289096638b`), `ATT-3106` (`REQ-UI-376`), and `ATT-3107` (`REQ-UI-377`).
-3. *Root Reason for Existing Formulation*: While ATT-3862 introduced Skiba mathematical modeling and scalar Aftermath telemetry, the live cockpit tile only rendered scalar kJ numbers without an intuitive visual battery gauge, without percentage capacity, and without a low-battery color-coded warning alert.
-4. *Preservation of Core Invariants*: Preservation of Skiba math formulas, 44-sensor catalog partition, `DB_VERSION = 13`, progressive disclosure gating (`REQ-UI-409.3`), True-Black AMOLED compliance, and 100% clean-room test pass rate.
+1. *Original Requirement ID & Target*: Net-new requirement `REQ-UI-416`, extending `REQ-UI-399` (ATT-3862) and `REQ-UI-409` (ATT-3921); refined in `ATT-9726` for 5-zone scale harmony (`TTColor.Zone1..Zone5` + `Zone1StrokeLight..Zone5StrokeDark`). Targets `Color.kt`, `WPrimeBatteryState.kt`, `WPrimeBatteryMath.kt`, `WPrimeBatteryGaugeBar.kt`, `SensorFieldState.kt`, `SensorFieldView.kt`, `TrackingViewModel.kt`, `TrackingSparklineResolver.kt`, `CyclingPowerMetricsDevice.java`, `SettingsDataStore.kt`, and `values*/strings.xml`.
+2. *Historical Origin & Commit Trace*: `ATT-3862` (`61ccb801dc18`), `ATT-3921` (`a6289096638b`), `ATT-1296`, `ATT-9164` (`REQ-UI-2798.1`), and `ATT-9726`.
+3. *Root Reason for Existing Formulation*: `ATT-1296` originally used 2 thresholds (`30%`/`20%`) leaving `31%–100%` flat green; `ATT-9726` harmonizes W'bal onto the 5-zone `Zone1..Zone5` reserve scale with WCAG 2.1 AA theme-adaptive contrast tokens.
+4. *Preservation of Core Invariants*: Preservation of Skiba math formulas, `STALE_TIMEOUT_MS = 3000L` dimming, fixed `14.dp` height / `3.dp` padding, progressive disclosure gating (`REQ-UI-409.3`), True-Black AMOLED compliance, and 9-locale `REQ-UI-418` parity.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* an active ride with power telemetry above Critical Power ($P > CP$),
@@ -2502,9 +2502,9 @@ $$x_{\text{needle}} = \frac{(K - 1) + \text{fraction}_{\text{top}}}{K}$$
 • *Given* an active ride where power drops below Critical Power or during a pause,
 • *When* 1-Hz metrics are computed,
 • *Then* $W'_{\text{bal}}$ reconstitutes exponentially toward full capacity $W'$.
-• *Given* remaining $W'$ dropping below $20\%$,
-• *When* rendered in `SensorFieldView`,
-• *Then* the battery gauge bar turns Red (`TTColor.Zone5`), and the card's border switches to Warning Red.
+• *Given* $W' = 20.0\text{ kJ}$ and remaining $W'_{\text{bal}}$ dropping through `18 kJ (90%)`, `13 kJ (65%)`, `7 kJ (35%)`, `3.5 kJ (17.5%)`, and `1.0 kJ (5%)`,
+• *When* evaluated by `WPrimeBatteryMath` and rendered in `WPrimeBatteryGaugeBar` / `SensorFieldView`,
+• *Then* the battery tier & color step cleanly across `FULL/Zone1 -> NORMAL/Zone2 -> LOW/Zone3 -> CRITICAL/Zone4 -> DEPLETED/Zone5` (with Light/Dark `Zone1StrokeLight..Zone5StrokeDark` contrast), and the card border activates Warning Red for `<25%` (`CRITICAL` and `DEPLETED`).
 • *Given* telemetry sensor disconnection or missing power samples,
 • *When* `WPrimeBatteryGaugeBar` is rendered,
 • *Then* it maintains its fixed 14.dp height slot with dimmed track opacity (0.35 alpha) and empty fill, with zero layout jumping, transitioning to stale within $\le 3000\text{ ms}$.
@@ -3388,3 +3388,4 @@ $$x_{\text{needle}} = \frac{(K - 1) + \text{fraction}_{\text{top}}}{K}$$
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-18 | AI Agent (`ATT-8206`) | `ATT-8206` | Split oversized shard into compliant sub-shard (<= 4,000 lines, `REQ-PRO-093.4`, `REQ-PRO-127.3`). |
 | `1.0.2` | 2026-11-26 | Lane 3 Author (`ATT-9713`, `--as agent1`) | `ATT-9713` | Amended `REQ-UI-408.5` (`[Verified]`): `WorkoutDetailTabsConfigSheet` opens focused on the currently active Workout Details tab (`initialSelectedTabId` forwarded via `onOpenTabsConfigForTab` from `WorkoutDetailTabbedContent` -> `TrackOnMapScreen`, with `BringIntoViewRequester` scroll-into-view and safe fallback to index `0`), verified by `WorkoutDetailTabsConfigFocusUiTest` and live `emulator-5554` screenshot (`Rule 8.5`). |
+| `1.0.3` | 2026-11-26 | Lane 2 Author (`ATT-9726`, `--as agent1`) | `ATT-9726` | Amended `REQ-UI-416` (`REQ-UI-416.2/.3/.4`, `[Verified]`): upgraded W'bal battery gauge to the 5-zone anaerobic reserve scale (`80/50/25/10%` -> `TTColor.Zone1..Zone5` across `FULL`/`NORMAL`/`LOW`/`CRITICAL`/`DEPLETED`), `isWarning = (percentage < 25) && !isStale`, and WCAG 2.1 AA theme-adaptive stroke mapping (`TTColor.resolveZoneStrokeContrast` -> `Zone1StrokeLight..Zone5StrokeDark`), verified by `119/119 PASS` targeted suites + `Rule 8.5` Light/Dark/AMOLED & live `emulator-5554` screenshots (`docs/engineering/test_evidence/tickets/ATT-9726/`). |

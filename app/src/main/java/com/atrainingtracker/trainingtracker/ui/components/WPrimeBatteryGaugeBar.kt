@@ -48,6 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
 import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryState
 
@@ -90,7 +92,8 @@ fun WPrimeBatteryGaugeBar(
 
     val outlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = trackAlpha)
     val bodyBgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f * trackAlpha)
-    val fillColor = state.batteryColor.copy(alpha = trackAlpha)
+    val isDarkSurface = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
+    val fillColor = TTColor.resolveZoneStrokeContrast(state.batteryColor, isDarkSurface).copy(alpha = trackAlpha)
 
     Row(
         modifier = modifier
