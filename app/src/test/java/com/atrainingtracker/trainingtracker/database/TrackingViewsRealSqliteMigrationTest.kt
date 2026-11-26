@@ -1081,4 +1081,213 @@ class TrackingViewsRealSqliteMigrationTest {
             RealSqliteTestHelper.cleanupDatabase(freshDb, freshDbName)
         }
     }
+
+    /**
+     * TST-UI-372.2 / ATT-9717: Real SQLite verification of V5.0 fresh-install default tabs across
+     * all 4 ActivityType profiles (unified XSMALL Row 1, 5-tab BIKE_POWER with Power W_PRIME_BAL
+     * showValue=0/showBar=1/showGraph=1/DYNAMIC_ZONE and Power+ ShowMmpCurve=1 + Row 4 weights
+     * 1.25f/0.90f/0.85f, compact 2-row Map with ShowLiveClimbs=1, interval Laps) AND non-destructive
+     * upgrade preservation of existing custom user tabs.
+     */
+    @Test
+    fun testOnCreate_v5DefaultCockpitTabsPersistedAcrossAllActivityTypes_andUpgradePreservesCustomTabs() {
+        val freshDbName = "test_tracking_views_v5_defaults.db"
+        context.deleteDatabase(freshDbName)
+        val freshDb = context.openOrCreateDatabase(freshDbName, Context.MODE_PRIVATE, null)
+        try {
+            helper.onCreate(freshDb)
+
+            data class TabRow(
+                val id: Long,
+                val layoutNr: Int,
+                val showLap: Int,
+                val showMap: Int,
+                val showElev: Int,
+                val showSeg: Int,
+                val showClimbs: Int,
+                val showNav: Int,
+                val showBell: Int,
+                val showRadar: Int,
+                val showMmp: Int
+            )
+            data class FieldRow(
+                val rowNr: Int,
+                val colNr: Int,
+                val sensor: String,
+                val viewSize: String,
+                val colWeight: Float,
+                val showValue: Int,
+                val showBar: Int,
+                val showGraph: Int,
+                val horizonS: Int,
+                val graphColor: String
+            )
+
+            fun loadTabs(activityType: String): List<TabRow> {
+                val result = mutableListOf<TabRow>()
+                freshDb.query(
+                    TrackingViewsDbHelper.VIEWS_TABLE,
+                    arrayOf(
+                        TrackingViewsDbHelper.C_ID,
+                        TrackingViewsDbHelper.LAYOUT_NR,
+                        TrackingViewsDbHelper.SHOW_LAP_BUTTON,
+                        TrackingViewsDbHelper.SHOW_MAP,
+                        TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE,
+                        TrackingViewsDbHelper.SHOW_LIVE_SEGMENTS,
+                        TrackingViewsDbHelper.SHOW_LIVE_CLIMBS,
+                        TrackingViewsDbHelper.SHOW_NAVIGATION_HINTS,
+                        TrackingViewsDbHelper.SHOW_BIKE_BELL,
+                        TrackingViewsDbHelper.SHOW_RADAR_LIGHT,
+                        TrackingViewsDbHelper.SHOW_MMP_CURVE
+                    ),
+                    "${TrackingViewsDbHelper.ACTIVITY_TYPE} = ?",
+                    arrayOf(activityType),
+                    null, null,
+                    "${TrackingViewsDbHelper.LAYOUT_NR} ASC"
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        result.add(
+                            TabRow(
+                                c.getLong(0), c.getInt(1), c.getInt(2), c.getInt(3), c.getInt(4),
+                                c.getInt(5), c.getInt(6), c.getInt(7), c.getInt(8), c.getInt(9), c.getInt(10)
+                            )
+                        )
+                    }
+                }
+                return result
+            }
+
+            fun loadFields(viewId: Long): List<FieldRow> {
+                val result = mutableListOf<FieldRow>()
+                freshDb.query(
+                    TrackingViewsDbHelper.ROWS_TABLE,
+                    arrayOf(
+                        TrackingViewsDbHelper.ROW_NR,
+                        TrackingViewsDbHelper.COL_NR,
+                        TrackingViewsDbHelper.SENSOR_TYPE,
+                        TrackingViewsDbHelper.VIEW_SIZE,
+                        TrackingViewsDbHelper.COL_WEIGHT,
+                        TrackingViewsDbHelper.SHOW_VALUE,
+                        TrackingViewsDbHelper.SHOW_BAR,
+                        TrackingViewsDbHelper.SHOW_GRAPH,
+                        TrackingViewsDbHelper.GRAPH_HORIZON_S,
+                        TrackingViewsDbHelper.GRAPH_COLOR
+                    ),
+                    "${TrackingViewsDbHelper.VIEW_ID} = ?",
+                    arrayOf(viewId.toString()),
+                    null, null,
+                    "${TrackingViewsDbHelper.ROW_NR} ASC, ${TrackingViewsDbHelper.COL_NR} ASC"
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        result.add(
+                            FieldRow(
+                                c.getInt(0), c.getInt(1), c.getString(2), c.getString(3), c.getFloat(4),
+                                c.getInt(5), c.getInt(6), c.getInt(7), c.getInt(8), c.getString(9)
+                            )
+                        )
+                    }
+                }
+                return result
+            }
+
+            // 1. Verify tab counts across all 4 ActivityTypes + Unified XSMALL Row 1 on EVERY tab
+            val expectedTabCounts = mapOf(
+                "BIKE_POWER" to 5,
+                "BIKE_SPEED_AND_CADENCE" to 3,
+                "RUN_SPEED_AND_CADENCE" to 3,
+                "GENERIC_HR" to 3
+            )
+            for ((actType, expectedCount) in expectedTabCounts) {
+                val tabs = loadTabs(actType)
+                assertEquals("Tab count mismatch for $actType", expectedCount, tabs.size)
+                for (tab in tabs) {
+                    val row1 = loadFields(tab.id).filter { it.rowNr == 1 }
+                    assertEquals("Unified Row 1 count on $actType layout ${tab.layoutNr}", 3, row1.size)
+                    assertEquals(listOf("TIME_ACTIVE", "DISTANCE_m", "TIME_OF_DAY"), row1.map { it.sensor })
+                    assertTrue("Row 1 must be XSMALL", row1.all { it.viewSize == "XSMALL" && it.colWeight == 1.0f && it.showValue == 1 && it.showBar == 0 && it.showGraph == 0 })
+                }
+            }
+
+            // 2. Deep-verify BIKE_POWER 5 tabs
+            val bpTabs = loadTabs("BIKE_POWER")
+            // Tab 1: Standard
+            assertEquals(1, bpTabs[0].showSeg); assertEquals(1, bpTabs[0].showClimbs); assertEquals(1, bpTabs[0].showNav)
+            assertEquals(1, bpTabs[0].showBell); assertEquals(1, bpTabs[0].showRadar); assertEquals(0, bpTabs[0].showMmp)
+            val bpStdPower = loadFields(bpTabs[0].id).first { it.rowNr == 2 && it.colNr == 1 }
+            assertEquals("POWER", bpStdPower.sensor); assertEquals("HUGE", bpStdPower.viewSize)
+            assertEquals(1, bpStdPower.showValue); assertEquals(1, bpStdPower.showBar); assertEquals(1, bpStdPower.showGraph)
+            assertEquals(300, bpStdPower.horizonS); assertEquals("DYNAMIC_ZONE", bpStdPower.graphColor)
+
+            // Tab 2: Power (W_PRIME_BAL showValue=0, showBar=1, showGraph=1, horizon=300, DYNAMIC_ZONE)
+            assertEquals(0, bpTabs[1].showMmp); assertEquals(1, bpTabs[1].showNav); assertEquals(1, bpTabs[1].showBell); assertEquals(1, bpTabs[1].showRadar)
+            val bpPowerWPrime = loadFields(bpTabs[1].id).first { it.rowNr == 4 && it.colNr == 1 }
+            assertEquals("W_PRIME_BAL", bpPowerWPrime.sensor); assertEquals("NORMAL", bpPowerWPrime.viewSize)
+            assertEquals(0, bpPowerWPrime.showValue); assertEquals(1, bpPowerWPrime.showBar); assertEquals(1, bpPowerWPrime.showGraph)
+            assertEquals(300, bpPowerWPrime.horizonS); assertEquals("DYNAMIC_ZONE", bpPowerWPrime.graphColor)
+
+            // Tab 3: Power+ (ShowMmpCurve=1, Row 4 weights 1.25f / 0.90f / 0.85f)
+            assertEquals(1, bpTabs[2].showMmp); assertEquals(1, bpTabs[2].showNav); assertEquals(1, bpTabs[2].showBell); assertEquals(1, bpTabs[2].showRadar)
+            val bpPlusRow4 = loadFields(bpTabs[2].id).filter { it.rowNr == 4 }
+            assertEquals(listOf("POWER", "CADENCE", "WORK_KJ"), bpPlusRow4.map { it.sensor })
+            assertEquals(1.25f, bpPlusRow4[0].colWeight, 0.001f); assertEquals(1, bpPlusRow4[0].showBar)
+            assertEquals(0.90f, bpPlusRow4[1].colWeight, 0.001f); assertEquals(0, bpPlusRow4[1].showBar)
+            assertEquals(0.85f, bpPlusRow4[2].colWeight, 0.001f); assertEquals(0, bpPlusRow4[2].showBar)
+
+            // Tab 4: Map (compact 2-row header, ShowMap=1, ShowElevationProfile=1, ShowLiveClimbs=1)
+            assertEquals(1, bpTabs[3].showMap); assertEquals(1, bpTabs[3].showElev); assertEquals(1, bpTabs[3].showClimbs); assertEquals(1, bpTabs[3].showNav)
+            assertEquals(2, loadFields(bpTabs[3].id).maxOf { it.rowNr })
+
+            // Tab 5: Laps (ShowLapButton=1, asymmetric weights 1.6/0.6 and 1.4/0.9)
+            assertEquals(1, bpTabs[4].showLap); assertEquals(0, bpTabs[4].showNav)
+            val bpLapRow2 = loadFields(bpTabs[4].id).filter { it.rowNr == 2 }
+            assertEquals(1.6f, bpLapRow2[0].colWeight, 0.001f); assertEquals(0.6f, bpLapRow2[1].colWeight, 0.001f)
+            val bpLapRow3 = loadFields(bpTabs[4].id).filter { it.rowNr == 3 }
+            assertEquals(1.4f, bpLapRow3[0].colWeight, 0.001f); assertEquals(1, bpLapRow3[0].showGraph); assertEquals("DYNAMIC_ZONE", bpLapRow3[0].graphColor)
+            assertEquals(0.9f, bpLapRow3[1].colWeight, 0.001f)
+
+            // 3. Verify GENERIC_HR HR ShowBar=1 and Map ShowLiveClimbs=1
+            val genTabs = loadTabs("GENERIC_HR")
+            assertEquals(1, genTabs[1].showClimbs)
+            val genHr = loadFields(genTabs[0].id).first { it.sensor == "HR" }
+            assertEquals(1, genHr.showBar); assertEquals(1, genHr.showGraph); assertEquals("DYNAMIC_ZONE", genHr.graphColor)
+        } finally {
+            RealSqliteTestHelper.cleanupDatabase(freshDb, freshDbName)
+        }
+
+        // 4. Non-destructive upgrade invariant: upgrading existing user DB preserves custom tabs intact
+        val upgradeDbName = "test_tracking_views_upgrade_preserve_custom.db"
+        context.deleteDatabase(upgradeDbName)
+        val upgradeDb = context.openOrCreateDatabase(upgradeDbName, Context.MODE_PRIVATE, null)
+        try {
+            upgradeDb.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V21)
+            upgradeDb.execSQL(TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V19)
+            upgradeDb.execSQL(TrackingViewsDbHelper.CREATE_SECTION_DIVIDERS_TABLE_V14)
+            val customViewId = upgradeDb.insertOrThrow(TrackingViewsDbHelper.VIEWS_TABLE, null, ContentValues().apply {
+                put(TrackingViewsDbHelper.ACTIVITY_TYPE, "BIKE_POWER")
+                put(TrackingViewsDbHelper.NAME, "My Custom Race Tab")
+                put(TrackingViewsDbHelper.LAYOUT_NR, 1)
+                put(TrackingViewsDbHelper.SHOW_MMP_CURVE, 0)
+            })
+            upgradeDb.insertOrThrow(TrackingViewsDbHelper.ROWS_TABLE, null, ContentValues().apply {
+                put(TrackingViewsDbHelper.VIEW_ID, customViewId)
+                put(TrackingViewsDbHelper.ROW_NR, 1)
+                put(TrackingViewsDbHelper.COL_NR, 1)
+                put(TrackingViewsDbHelper.SENSOR_TYPE, "CADENCE")
+                put(TrackingViewsDbHelper.VIEW_SIZE, "HUGE")
+                put(TrackingViewsDbHelper.SHOW_VALUE, 1)
+                put(TrackingViewsDbHelper.SHOW_BAR, 0)
+                put(TrackingViewsDbHelper.SHOW_GRAPH, 0)
+            })
+            helper.onUpgrade(upgradeDb, 21, TrackingViewsDbHelper.DB_VERSION)
+
+            assertEquals(1L, RealSqliteTestHelper.getRowCount(upgradeDb, TrackingViewsDbHelper.VIEWS_TABLE))
+            assertEquals(1L, RealSqliteTestHelper.getRowCount(upgradeDb, TrackingViewsDbHelper.ROWS_TABLE))
+            upgradeDb.query(TrackingViewsDbHelper.VIEWS_TABLE, arrayOf(TrackingViewsDbHelper.NAME), null, null, null, null, null).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("My Custom Race Tab", c.getString(0))
+            }
+        } finally {
+            RealSqliteTestHelper.cleanupDatabase(upgradeDb, upgradeDbName)
+        }
+    }
 }

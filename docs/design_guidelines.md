@@ -1,9 +1,9 @@
 # aTrainingTracker: UI & Interaction Design Guidelines
 
 **Document ID**: `DOC-STD-DESIGN`  
-**Version**: 1.0.0  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.1  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 
 This document serves as the living source of truth for UI/UX patterns, component selection heuristics, and touch interaction principles across **aTrainingTracker**. All new Jetpack Compose implementations, refactorings, and settings screens should align with these guidelines to ensure visual harmony, intuitive interaction, and brand consistency.
 
@@ -320,19 +320,23 @@ Post-workout analysis combines geographic terrain (Elevation Profile) with conti
 * **Dismissal and Collapse Ergonomics**:
   * The bottom sheet retains swipe gestures (`sheetSwipeEnabled = true`), allowing athletes to manually collapse to peek height or dismiss if they intentionally wish to focus on underlying sensor tiles.
 
-### 5.9 Default Tracking Screens Configuration (Fresh Install)
+### 5.9 Default Tracking Screens Configuration (Fresh Install — V5.0 / ATT-9717)
 * **Purpose-Driven Screen Archetypes**:
-  * On a clean install or database creation (`TrackingViewsDbHelper.onCreate()`), three focused tracking tabs are generated per activity type, each tuned to a distinct athletic perspective:
-    1. **Standard** (`R.string.text_default`): Primary telemetry cockpit. Configured with in-ride intelligence enabled (**Navigation Hints**, **Live Segments**, and **Live Climbs**), without map canvas or lap button clutter.
-    2. **Map** (`R.string.tab_map`): Spatial guidance perspective. Configured with **Map Canvas**, **Elevation Profile**, and **Navigation Hints** enabled; live climb and segment bottom sheets are disabled to preserve an unobstructed map canvas.
-    3. **Laps** (`R.string.tab_laps`): Structured interval perspective. Configured with the **Lap Button** enabled; navigation cues, map, elevation profile, live climbs, and live segments are disabled to keep pure focus on lap splits.
+  * On a clean install or database creation (`TrackingViewsDbHelper.onCreate()`), every default tab starts with a unified `XSMALL` Row 1 (`TIME_ACTIVE` · `DISTANCE_m` · `TIME_OF_DAY`). `BIKE_POWER` seeds 5 zero-scroll tabs (`Standard`, `Power`, `Power+`, `Map`, `Laps`); all other `ActivityType` profiles seed 3 tabs (`Standard`, `Map`, `Laps`):
+    1. **Standard** (`R.string.text_default`): Primary telemetry cockpit with live 5-min sparklines, **Navigation Hints**, **Live Segments**, and **Live Climbs** enabled (plus **Bike Bell** & **Radar Light** for cycling).
+    2. **Power** (`R.string.tab_power`, `BIKE_POWER` only): Three stacked time-aligned 5-min `DYNAMIC_ZONE` traces (`POWER`, `HR`, `W_PRIME_BAL` with `showValue=0`).
+    3. **Power+** (`R.string.tab_power_plus`, `BIKE_POWER` only): Coggan load (`NP`/`IF`/`TSS`), full-width `PEDAL_POWER_BALANCE`, asymmetric Row 4 (`1.25f`/`0.90f`/`0.85f`), and **Live MMP Curve** enabled.
+    4. **Map** (`R.string.tab_map`): Compact 2-row header maximizing spatial guidance with **Map Canvas**, **Elevation Profile**, **Live Climbs**, and **Navigation Hints** enabled.
+    5. **Laps** (`R.string.tab_laps`): Structured interval perspective with **Lap Button** enabled and asymmetric `1.6f`/`0.6f` & `1.4f`/`0.9f` rows.
 * **Canonical Default Toggle Matrix**:
 
-| Tracking Tab | Map Canvas | Elevation Profile | Lap Button | Live Segments | Live Climbs | Navigation Hints |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Standard** (`Layout 1`) | ❌ Off | ❌ Off | ❌ Off | ✅ **On** | ✅ **On** | ✅ **On** |
-| **Map** (`Layout 2`) | ✅ **On** | ✅ **On** | ❌ Off | ❌ Off | ❌ Off | ✅ **On** |
-| **Laps** (`Layout 3`) | ❌ Off | ❌ Off | ✅ **On** | ❌ Off | ❌ Off | ❌ Off |
+| Tracking Tab | Map Canvas | Elevation Profile | Lap Button | Live Segments | Live Climbs | Navigation Hints | Live MMP |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Standard** (`Layout 1`) | ❌ Off | ❌ Off | ❌ Off | ✅ **On** | ✅ **On** | ✅ **On** | ❌ Off |
+| **Power** (`BIKE_POWER` `Layout 2`) | ❌ Off | ❌ Off | ❌ Off | ❌ Off | ❌ Off | ✅ **On** | ❌ Off |
+| **Power+** (`BIKE_POWER` `Layout 3`) | ❌ Off | ❌ Off | ❌ Off | ❌ Off | ❌ Off | ✅ **On** | ✅ **On** |
+| **Map** (`Layout 2` / `4`) | ✅ **On** | ✅ **On** | ❌ Off | ❌ Off | ✅ **On** | ✅ **On** | ❌ Off |
+| **Laps** (`Layout 3` / `5`) | ❌ Off | ❌ Off | ✅ **On** | ❌ Off | ❌ Off | ❌ Off | ❌ Off |
 
 ### 5.10 `WorkoutDetails` & Summary Card Grouped Metric Rows (`AltitudeRow` Pattern)
 * **Canonical Single-Line Grouped Row Layout (ATT-3858, ATT-3930, ATT-4042)**:
@@ -478,3 +482,4 @@ Row(
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-STD-DESIGN` work-product control header and Change History. |
+| `1.0.1` | 2026-11-26 | Lane 2 Author (`ATT-9717`, `--as agent1`) | `ATT-9717` | Updated §5.9 Default Tracking Screens Configuration matrix for V5.0 defaults (unified `XSMALL` Row 1, 5-tab `BIKE_POWER` split `Power`/`Power+` with Live MMP, compact 2-row `Map` with Live Climbs enabled, interval `Laps`). |

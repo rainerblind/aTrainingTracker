@@ -1,0 +1,28 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "bf9635a241fc478d1c69b819dc8b2d6ae7af78ed",
+  "files": {
+    "evidence_summary.json": "6ce07f1c14082b81ee4b89fa8e59f80aa04d5a983715de55888e9217db3575b8",
+    "junit/TEST-com.atrainingtracker.architecture.JavaCoreMigrationStrategyContractTest.xml": "12c2b8fc908209c7701ef8af078d388ac550f3a8c88d9ee1d4afb4070bee23cb",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "43a3e6400a876c21d5a139b7ed86f398a6ff230c8357073a817e3766a41f4cdf",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.SqliteSchemaParityContractTest.xml": "089f1e63e5dc247abe4e99c575cf5b806f85695fd4928f930080f1c69dc88484",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.TrackingViewsDatabaseManagerTest.xml": "42b2da97c5aa1f7202defb702596710b5b49a5eed71cc52bc11c133e6c2e0b42",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.TrackingViewsDbMigrationV19Test.xml": "60ac0352e46a19504718e71189a198390cab319b4d42c0146287b8eaaf184c6b",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.TrackingViewsDbMigrationV20Test.xml": "8c3fbf3704bfef9624b72db128b7358609faec3e3b35709781861b645fa31146",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.TrackingViewsDbMigrationV21Test.xml": "35c71be8ef8d3ff35de871f98611e1e77ef2c220cd70b8c0c880c500ea9d3b2b",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.TrackingViewsDbMigrationV22Test.xml": "9828a04bc7d8360a3646c87ea3b22b09a46ef30867ca12b5e73a414745c656a4",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.TrackingViewsRealSqliteMigrationTest.xml": "619e680c3730a8301d7b23a373fcba85e406bfaaf29fa59750dd09e168c61e9c",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.TrackingViewsSparklineSupportTest.xml": "900f1fea8049fd0563d72aeb5ea53bb7c82bafb6ba1da48cd5b12cf2dd45bfdf",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.DatabaseSchemaRegistryParityContractTest.xml": "1914307712daf2ce7e0e01b3af9709d1c1f4d8ad8ddb5c7abdd6da54a6c3a38f",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.climbs.LiveClimbsBrandingTest.xml": "650b4c7f287e98d8e1cd8c6bca9e4eb4b83a0d2e5f511c03addd7d214389c328",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.BikePowerCockpitDefaultsAndGatingTest.xml": "da420a7f00b8c45ac78ba4f33a4a0faa38b263e203c0297c4d8a0ea0d9d99486",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.TrackingTabLocaleSwitchRobolectricTest.xml": "254998d0d42da8d56449e828646fb9e4102046c9cf1f373386f4ba9e62e187d1",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.TrackingTabTitleResolverTest.xml": "f146de9d417fc5271b27f6639e83167437dfbbc3abfd3e623b4d553bfa1616de",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepositoryTest.xml": "eb158114e0de5b5f801fc84d333fb03af1a2b19e510163c942cbf7362f59c8eb",
+    "screenshots/ATT-9717_power_plus_tab.png": "9c84ecee32d3f484b7773bd4daf92b6c738d212a0e4b4a87c8b77a3ee9e11ec0",
+    "screenshots/ATT-9717_power_tab.png": "c5eff208eabc6d7d9f80e8aa2509570c8df2809594458425e094e6e3ab8245b8"
+  },
+  "run_started_utc": "2026-11-26T08:23:16.744472+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9717"
+}

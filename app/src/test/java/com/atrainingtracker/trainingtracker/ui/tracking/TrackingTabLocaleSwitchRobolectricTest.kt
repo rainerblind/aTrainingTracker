@@ -129,11 +129,11 @@ class TrackingTabLocaleSwitchRobolectricTest {
         val dbManager = TrackingViewsDatabaseManager.getInstance(germanContext)
         dbManager.setDatabaseForTesting(memoryDb)
 
-        // Verify BIKE_POWER seeded in German initially
+        // Verify BIKE_POWER seeded in German initially (5 V5.0 tabs including Leistung+)
         val initialGermanViews = TrackingViewsRepository.getInstance(germanContext)
             .getTrackingViewsFlow(ActivityType.BIKE_POWER)
             .first()
-        assertEquals(listOf("Standard", "Leistung", "Karte", "Runden"), initialGermanViews.map { it.name })
+        assertEquals(listOf("Standard", "Leistung", "Leistung+", "Karte", "Runden"), initialGermanViews.map { it.name })
 
         // Rename Tab 2 ("Leistung") -> custom user title "Race Cockpit" and add a legacy French row
         dbManager.updateNameOfTabView(initialGermanViews[1].tabViewId, "Race Cockpit")
@@ -143,7 +143,7 @@ class TrackingTabLocaleSwitchRobolectricTest {
             ContentValues().apply {
                 put(TrackingViewsDbHelper.ACTIVITY_TYPE, ActivityType.BIKE_POWER.name)
                 put(TrackingViewsDbHelper.NAME, "Tours") // legacy French default for Laps
-                put(TrackingViewsDbHelper.LAYOUT_NR, 5)
+                put(TrackingViewsDbHelper.LAYOUT_NR, 6)
                 put(TrackingViewsDbHelper.SHOW_LAP_BUTTON, 1)
                 put(TrackingViewsDbHelper.SHOW_MAP, 0)
                 put(TrackingViewsDbHelper.SHOW_LIVE_SEGMENTS, 0)
@@ -153,11 +153,11 @@ class TrackingTabLocaleSwitchRobolectricTest {
 
         // 2. Switch locale to Spanish -> Japanese -> Portuguese -> English -> German
         val expectedByLocale = mapOf(
-            "es" to listOf("predeterminado", "Race Cockpit", "Mapa", "Vueltas", "Vueltas"),
-            "ja" to listOf("デフォルト", "Race Cockpit", "マップ", "ラップ", "ラップ"),
-            "pt" to listOf("padrão", "Race Cockpit", "Mapa", "Voltas", "Voltas"),
-            "en" to listOf("default", "Race Cockpit", "Map", "Laps", "Laps"),
-            "de" to listOf("Standard", "Race Cockpit", "Karte", "Runden", "Runden")
+            "es" to listOf("predeterminado", "Race Cockpit", "Potencia+", "Mapa", "Vueltas", "Vueltas"),
+            "ja" to listOf("デフォルト", "Race Cockpit", "パワー+", "マップ", "ラップ", "ラップ"),
+            "pt" to listOf("padrão", "Race Cockpit", "Potência+", "Mapa", "Voltas", "Voltas"),
+            "en" to listOf("default", "Race Cockpit", "Power+", "Map", "Laps", "Laps"),
+            "de" to listOf("Standard", "Race Cockpit", "Leistung+", "Karte", "Runden", "Runden")
         )
 
         for ((lang, expectedNames) in expectedByLocale) {
@@ -171,9 +171,9 @@ class TrackingTabLocaleSwitchRobolectricTest {
 
             // Single-row lookup symmetry
             val singleMapTab = TrackingViewsRepository.getInstance(activeContext)
-                .getTrackingViewInfoFlow(initialGermanViews[2].tabViewId)
+                .getTrackingViewInfoFlow(initialGermanViews[3].tabViewId)
                 .first()
-            assertEquals(expectedNames[2], singleMapTab?.name)
+            assertEquals(expectedNames[3], singleMapTab?.name)
         }
     }
 
