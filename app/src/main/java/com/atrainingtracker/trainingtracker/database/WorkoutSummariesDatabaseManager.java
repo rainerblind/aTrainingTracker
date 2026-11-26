@@ -108,7 +108,8 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             synchronized (WorkoutSummariesDatabaseManager.class) {
                 if (cInstance == null) {
                     // Pass the application context to avoid memory leaks.
-                    cInstance = new WorkoutSummariesDatabaseManager(context.getApplicationContext());
+                    Context appContext = context.getApplicationContext();
+                    cInstance = new WorkoutSummariesDatabaseManager(appContext != null ? appContext : context);
                 }
             }
         }
@@ -117,6 +118,12 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
 
     public static void setInstanceForTesting(@Nullable WorkoutSummariesDatabaseManager instance) {
         synchronized (WorkoutSummariesDatabaseManager.class) {
+            if (cInstance != null && cInstance != instance) {
+                try {
+                    cInstance.closeDatabase();
+                } catch (Throwable ignored) {
+                }
+            }
             cInstance = instance;
         }
     }

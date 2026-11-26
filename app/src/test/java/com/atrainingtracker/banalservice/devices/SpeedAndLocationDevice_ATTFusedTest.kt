@@ -3151,6 +3151,79 @@ class SpeedAndLocationDevice_ATTFusedTest {
         }
     }
 
+    // REQ-FIL-049.2 / TST-FIL-049.2: Coarse indoor GNSS spikes (acc > 20 m) while STATIONARY never flip
+    // sportDiscriminator UNKNOWN -> BIKE, whereas active external wheel speed bypasses STATIONARY cleanly.
+    @Test
+    fun testStationaryCoarseGnssSpikes_neverFlipSportDiscriminatorToBike_andWheelHardwareBypasses_tstFil049_2() {
+        var monoMs = 10_000L
+        var wallMs = 1_760_000_010_000L
+        val device = object : SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager) {
+            override fun currentTimeMillis(): Long = wallMs
+            override fun elapsedRealtimeNanos(): Long = monoMs * 1_000_000L
+            override fun hasActivityRecognitionPermission(): Boolean = true
+        }
+        try {
+            // Phase 1: 12 s quiet indoor standstill with 4.2 m/s coarse GNSS spikes (acc = 45..82 m) + valid 0.0 m/s fixes
+            for (sec in 0 until 12) {
+                for (sub in 0 until 50) {
+                    monoMs = 10_000L + sec * 1_000L + sub * 20L
+                    wallMs = 1_760_000_000_000L + monoMs
+                    val tsNs = monoMs * 1_000_000L
+                    device.onSensorChanged(createSyntheticSensorEvent(Sensor.TYPE_ACCELEROMETER, tsNs, floatArrayOf(0.02f, 0.02f, 9.81f)))
+                    device.onSensorChanged(createSyntheticSensorEvent(Sensor.TYPE_GYROSCOPE, tsNs, floatArrayOf(0.005f, 0.005f, 0.005f)))
+                }
+                val coarseLoc = createMutableLocation(
+                    lat = 48.6567,
+                    lon = 9.0545,
+                    acc = (45.0 + sec * 3.0).toFloat(),
+                    timeMs = wallMs,
+                    hasSpeedFlag = true,
+                    speedMps = 4.2f,
+                    hasBearingFlag = true,
+                    bearingDeg = 90.0f
+                )
+                every { coarseLoc.elapsedRealtimeNanos } returns (monoMs * 1_000_000L)
+                device.onLocationChanged(coarseLoc)
+            }
+            assertEquals(
+                "Coarse indoor GNSS spikes while STATIONARY must never flip sportDiscriminator to BIKE",
+                com.atrainingtracker.banalservice.BSportType.UNKNOWN,
+                device.sportDiscriminator.inferredBSportType
+            )
+            assertEquals("Coasting seconds must remain 0.0 during coarse stationary spikes", 0.0, device.sportDiscriminator.coastingSeconds, 1e-6)
+
+            // Phase 2: Active external bike wheel speed (5.5 m/s) while phone remains quiet/STATIONARY with
+            // 150-ms lagged IMU/GNSS timestamps AND interleaved valid 0.0 m/s indoor GNSS fixes infers BIKE
+            for (sec in 12 until 22) {
+                monoMs = 10_000L + sec * 1_000L
+                wallMs = 1_760_000_000_000L + monoMs
+                device.onWheelMeasurement(5.5, 0.05, wallMs)
+                val laggedTsNs = (monoMs - 150L) * 1_000_000L
+                device.onSensorChanged(createSyntheticSensorEvent(Sensor.TYPE_ACCELEROMETER, laggedTsNs, floatArrayOf(0.02f, 0.02f, 9.81f)))
+                device.onSensorChanged(createSyntheticSensorEvent(Sensor.TYPE_GYROSCOPE, laggedTsNs, floatArrayOf(0.005f, 0.005f, 0.005f)))
+                val indoorZeroLoc = createMutableLocation(
+                    lat = 48.6567,
+                    lon = 9.0545,
+                    acc = 10.0f,
+                    timeMs = wallMs + 50L,
+                    hasSpeedFlag = true,
+                    speedMps = 0.0f,
+                    hasBearingFlag = false,
+                    bearingDeg = 0.0f
+                )
+                every { indoorZeroLoc.elapsedRealtimeNanos } returns ((monoMs + 50L) * 1_000_000L)
+                device.onLocationChanged(indoorZeroLoc)
+            }
+            assertEquals(
+                "Active external wheel sensor speed (5.5 m/s) must still infer BSportType.BIKE despite lagged STATIONARY IMU & valid 0.0 m/s indoor GNSS",
+                com.atrainingtracker.banalservice.BSportType.BIKE,
+                device.sportDiscriminator.inferredBSportType
+            )
+        } finally {
+            device.shutDown()
+        }
+    }
+
     private fun createSyntheticSensorEvent(sensorType: Int, timestampNs: Long, data: FloatArray): SensorEvent {
         val mockSensor = mockk<Sensor>(relaxed = true) {
             every { type } returns sensorType

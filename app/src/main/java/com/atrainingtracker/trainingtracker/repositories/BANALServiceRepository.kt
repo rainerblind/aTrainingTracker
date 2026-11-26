@@ -43,8 +43,6 @@ import com.atrainingtracker.banalservice.devices.MyDevice
 import com.atrainingtracker.banalservice.filters.FilterData
 import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.filters.FilteredSensorData
-import com.atrainingtracker.banalservice.sensor.HrHealthTier
-import com.atrainingtracker.banalservice.sensor.HrModality
 import com.atrainingtracker.banalservice.sensor.PrimaryHrSensorArbitrator
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.tpms.DualWheelTpmsEstimator
@@ -73,6 +71,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -82,52 +81,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-
-
-/**
- * Represents a single lap event, holding the data needed for the summary dialog.
- * Using a data class makes the event self-contained and easy to pass around.
- */
-data class LapEvent(
-    val lapNumber: Int,
-    val lapTime: String?,
-    val lapDistance: String?,
-    val lapSpeed: String?
-)
-
-
-/**
- * Represents the real-time telemetry state of a device.
- * Using data classes ensures that StateFlow correctly detects value changes.
- */
-data class DeviceTelemetry(
-    val deviceId: Long,
-    val mainValue: com.atrainingtracker.banalservice.devices.SimpleSensorData?,
-    val allValues: List<com.atrainingtracker.banalservice.devices.SimpleSensorData>,
-    val batteryPercentage: Int = -1,
-    val hrHealthTier: HrHealthTier? = null,
-    val hrModality: HrModality? = null
-)
-
-
-/**
- * Registration record for a live sparkline buffer in the singleton repository (REQ-TRK-059.6, ATT-6710).
- */
-data class SparklineRegistration(
-    val sensorFieldId: Long,
-    val horizonSeconds: Int,
-    val sensorType: SensorType,
-    val filterType: FilterType,
-    val filterConstant: Double,
-    val sourceDeviceName: String?,
-    val configHash: Int,
-    val buffer: LiveSparklineBuffer,
-    val sourceDeviceId: Long = -1L,
-    val deviceIdHash: Int = if (sourceDeviceId > 0L) {
-        Objects.hash(sensorType, filterType, filterConstant, sourceDeviceId)
-    } else 0
-)
+import kotlinx.coroutines.withTimeoutOrNull
 
 
 /**
@@ -139,6 +95,13 @@ class BANALServiceRepository private constructor(context: Context) {
     private val appContext = context.applicationContext
     internal val repositoryDispatcher: CoroutineDispatcher = dispatcherOverrideForTesting ?: Dispatchers.Default
     private val repositoryScope = CoroutineScope(repositoryDispatcher + SupervisorJob())
+    private val backgroundIoJobs: MutableSet<Job> =
+        java.util.Collections.newSetFromMap(ConcurrentHashMap<Job, Boolean>())
+
+    private fun trackBackgroundIoJob(job: Job) {
+        backgroundIoJobs.add(job)
+        job.invokeOnCompletion { backgroundIoJobs.remove(job) }
+    }
 
     // --- Live Cockpit Sparkline Buffers (REQ-TRK-059.6, ATT-6710) ---
     private val sparklineBuffers = ConcurrentHashMap<Long, SparklineRegistration>()
@@ -994,7 +957,7 @@ class BANALServiceRepository private constructor(context: Context) {
      * Refreshes in-memory wheel position mappings off the main thread (REQ-SEN-030.2, ATT-7753 Finding 1 & 2).
      */
     fun refreshWheelPositionsCache() {
-        repositoryScope.launch(Dispatchers.IO) {
+        trackBackgroundIoJob(repositoryScope.launch(Dispatchers.IO) {
             try {
                 val eqRepo = EquipmentRepository.getInstance(appContext)
                 val equipmentList = eqRepo.equipmentList.filter { !it.isRetired }
@@ -1042,7 +1005,7 @@ class BANALServiceRepository private constructor(context: Context) {
                 } catch (_: Throwable) {
                 }
             }
-        }
+        })
     }
 
     @androidx.annotation.VisibleForTesting
@@ -1291,7 +1254,7 @@ class BANALServiceRepository private constructor(context: Context) {
         if (isRehydrating) return
 
         isRehydrating = true
-        repositoryScope.launch(Dispatchers.IO) {
+        trackBackgroundIoJob(repositoryScope.launch(Dispatchers.IO) {
             try {
                 val activeWorkoutId = TrainingApplication.getActiveWorkoutID()
                 val baseFileName = if (activeWorkoutId > 0) {
@@ -1308,7 +1271,7 @@ class BANALServiceRepository private constructor(context: Context) {
             } finally {
                 isRehydrating = false
             }
-        }
+        })
     }
 
     /**
@@ -1487,10 +1450,34 @@ class BANALServiceRepository private constructor(context: Context) {
 
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: BANALServiceRepository? = null) {
-            INSTANCE?.repositoryScope?.cancel()
-            INSTANCE = newInstance
-            if (newInstance == null) {
-                dispatcherOverrideForTesting = null
+            val previous = synchronized(this) {
+                val prev = INSTANCE
+                INSTANCE = newInstance
+                if (newInstance == null) {
+                    dispatcherOverrideForTesting = null
+                }
+                prev
+            }
+            if (previous != null && previous !== newInstance) {
+                runCatching {
+                    val scope: CoroutineScope? = previous.repositoryScope
+                    val scopeJob = scope?.coroutineContext?.get(Job)
+                    val shouldJoinScope = scopeJob != null && previous.repositoryDispatcher === Dispatchers.Default
+                    scope?.cancel()
+                    val ioJobSet: MutableSet<Job>? = previous.backgroundIoJobs
+                    val ioJobs = ioJobSet?.toList().orEmpty()
+                    ioJobs.forEach { it.cancel() }
+                    if (shouldJoinScope || ioJobs.isNotEmpty()) {
+                        runBlocking {
+                            withTimeoutOrNull(2_000L) {
+                                ioJobs.forEach { it.join() }
+                                if (shouldJoinScope) {
+                                    scopeJob.join()
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -350,6 +350,7 @@ class FilterManagerRebindTest {
             assertNull(filterManager.getFilteredSensorData(filterData)?.value)
         } finally {
             repo.removeSparklineBuffer(fieldId)
+            BANALServiceRepository.resetForTesting(null)
         }
     }
 }

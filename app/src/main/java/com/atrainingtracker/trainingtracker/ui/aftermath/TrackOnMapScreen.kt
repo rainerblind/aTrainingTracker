@@ -123,7 +123,7 @@ fun TrackOnMapScreen(
     val isTabsConfigReady = tabsConfig != null || persistedTabsConfig != null
     val activeTabsConfig = tabsConfig ?: persistedTabsConfig ?: WorkoutDetailTabConfig.DEFAULT_TABS
     val persistedHiddenCharts by preferenceManager.hiddenTelemetryChartsFlow.collectAsState(initial = emptySet())
-    val workoutMapLayerConfig by preferenceManager.workoutMapLayerConfigFlow.collectAsState(initial = WorkoutMapLayerConfig())
+    val persistedChartOrder by preferenceManager.telemetryChartOrderFlow.collectAsState(initial = DEFAULT_TELEMETRY_CHART_ORDER)
     var showFullscreenMap by rememberSaveable(workoutData.id) { mutableStateOf(false) }
     var sharedScrubDistance by rememberSaveable(workoutData.id) { mutableStateOf<Double?>(null) }
     var fullscreenScrubDistance by rememberSaveable(workoutData.id) { mutableStateOf<Double?>(null) }
@@ -137,7 +137,18 @@ fun TrackOnMapScreen(
             preferenceManager.setTelemetryChartVisible(chartKind, nextVisible)
         }
     }
+    val handleChartOrderChange: (List<TelemetryChartKind>) -> Unit = { updatedOrder ->
+        coroutineScope.launch {
+            preferenceManager.setTelemetryChartOrder(updatedOrder)
+        }
+    }
+    val handleResetChartOrder: () -> Unit = {
+        coroutineScope.launch {
+            preferenceManager.resetTelemetryChartOrder()
+        }
+    }
     var showTabsConfigSheet by rememberSaveable { mutableStateOf(false) }
+    var tabsConfigInitialTabId by rememberSaveable { mutableStateOf<String?>(null) }
     var showClusterSelectionDialog by rememberSaveable { mutableStateOf(false) }
     var clusterCandidates by remember { mutableStateOf<List<Pair<WorkoutCluster, Double>>>(emptyList()) }
     var clusterOverride by remember(workoutData.id, workoutData.clusterId, workoutData.clusterName) {
@@ -286,6 +297,7 @@ fun TrackOnMapScreen(
     if (showTabsConfigSheet) {
         WorkoutDetailTabsConfigSheet(
             tabs = activeTabsConfig,
+            initialSelectedTabId = tabsConfigInitialTabId,
             onTabsChange = { updated ->
                 val validated = WorkoutDetailTabConfig.validateConfigs(updated)
                 if (onSaveTabsConfig != null) {
@@ -301,7 +313,10 @@ fun TrackOnMapScreen(
                     coroutineScope.launch { preferenceManager.resetWorkoutDetailTabs() }
                 }
             },
-            onDismiss = { showTabsConfigSheet = false }
+            onDismiss = {
+                showTabsConfigSheet = false
+                tabsConfigInitialTabId = null
+            }
         )
     }
 
@@ -439,6 +454,9 @@ fun TrackOnMapScreen(
         onScrubDistanceChange = { sharedScrubDistance = it },
         hiddenCharts = persistedHiddenCharts,
         onToggleChartVisibility = handleToggleChartVisibility,
+        chartOrder = persistedChartOrder,
+        onChartOrderChange = handleChartOrderChange,
+        onResetChartOrder = handleResetChartOrder,
         onUpdateFtp = effectiveOnUpdateFtp,
         onUpdatePowerThresholds = effectiveOnUpdatePowerThresholds,
         onUpdateHrZones = effectiveOnUpdateHrZones,
@@ -447,7 +465,14 @@ fun TrackOnMapScreen(
         onEditWorkout = onEditWorkout,
         onChangeCluster = effectiveOnChangeCluster,
         headerActions = headerActions,
-        onOpenTabsConfig = { showTabsConfigSheet = true },
+        onOpenTabsConfig = {
+            tabsConfigInitialTabId = null
+            showTabsConfigSheet = true
+        },
+        onOpenTabsConfigForTab = { activeTabId ->
+            tabsConfigInitialTabId = activeTabId
+            showTabsConfigSheet = true
+        },
         initialAutoShareSnapshot = initialAutoShareSnapshot,
         onSnapshotComplete = onSnapshotComplete,
         mapContent = {
@@ -518,20 +543,7 @@ fun TrackOnMapScreen(
             segments = segments,
             routes = routes,
             markers = markers,
-            knownLocations = knownLocations,
-            climbs = climbs,
             lapSegment = lapSegment,
-            layerConfig = workoutMapLayerConfig,
-            onToggleSpatialLayer = { layer ->
-                coroutineScope.launch {
-                    preferenceManager.toggleWorkoutMapSpatialLayer(layer)
-                }
-            },
-            onSelectBaseMapType = { baseType ->
-                coroutineScope.launch {
-                    preferenceManager.setWorkoutMapBaseType(baseType)
-                }
-            },
             onClose = {
                 sharedScrubDistance = fullscreenScrubDistance
                 showFullscreenMap = false

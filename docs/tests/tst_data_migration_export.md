@@ -1,14 +1,14 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.62  
+**Version**: 1.0.65  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 145
+**Total Tests**: 146
 
 ---
 
@@ -2746,10 +2746,29 @@
 
 ---
 
+### TST-EXP-052: `:app:replayRawTelemetry` Runtime Jar Dependency & Live-EKF Barometer Bucketing / Ascent Hysteresis Parity Verification (`ATT-9711`) [Verified]
+- **Requirement(s)**: `REQ-EXP-052`
+- **Component**: `app/build.gradle`, `OfflineReplayModels.kt`, `OfflineTelemetryReplayHarness.kt`
+- **Jira**: `ATT-9711`
+- **Test Code**:
+  - `OfflineReplayCliTest.kt` (`5/5` PASS: `TST-EXP-052.1` Gradle `replayRawTelemetry` `bundleDebugClassesToRuntimeJar` task dependency contract + exclusion of `testDebugUnitTest`)
+  - `OfflineTelemetryReplayHarnessTest.kt` (`17/17` PASS: `TST-EXP-052.2` 13-Hz pocket-jitter bucketing, slew limiting, adaptive `rBaroM2`, discriminative `ReplayConfig.altitudeRBaro` `0.05` vs `25.0` sweep, standstill pinning, `>3 s` gap reset, climb BARO-dropout monotonic `lastAltStepMs` regression, coarse `>20 m` GNSS altitude spike rejection across EKF & ERTS; `TST-EXP-052.3` `2.0 m` anchor hysteresis, `reanchored` reset, `5 s` startup grace, and all 4 archived Pixel 10 sessions verified against `.truth.json`)
+  - `AltitudeAndSlopeDevice_ATTFusedTest.kt` (`26/26` PASS), `KinematicAltitudeSlopeEkfTest.kt` (`19/19` PASS), `ExtendedRtsAltitudeSlopeSmootherTest.kt` (`14/14` PASS), `BarometricAltitudeFilterTest.kt` (`7/7` PASS), `BarometricBucketDispersionTest.kt` (`4/4` PASS)
+- **Verification Evidence**: Verified (`ATT-9711`, `tier-a`, Gate 3 `ATT-9732` PASSED + Stage 6 Bounce 1/5 healed; `92/92` targeted Tier-1 pure-JVM & Robolectric tests PASS across `7` suites — `0` fail, `0` err, `0` skip, `0` new compiler warnings; live `:app:replayRawTelemetry` verified across all 4 archived Pixel 10 sessions with `:app:bundleDebugClassesToRuntimeJar` in task graph and exit `0`: `2026-11-22_081402` EKF `31.0 m` / ERTS `21.4 m`, `2026-11-23_093732` EKF `4.0 m` / ERTS `2.0 m`, `2026-11-23_171814` EKF `12.0 m` / ERTS `4.2 m`, `2026-11-23_182416` EKF `14.2 m` / ERTS `4.3 m`; SHA-256 machine evidence bundle `docs/engineering/test_evidence/tickets/ATT-9711/`).
+- **Test Description**:
+  1. *Gradle Runtime Jar Task Dependency & Live CLI Smoke (`TST-EXP-052.1` — `OfflineReplayCliTest.kt`)*: Verify `app/build.gradle` `replayRawTelemetry` `dependsOn` includes `bundleDebugClassesToRuntimeJar` and never depends on `testDebugUnitTest`; execute live `./gradlew :app:replayRawTelemetry` against all 4 archived Pixel 10 sidecars confirming `:app:bundleDebugClassesToRuntimeJar` executes and CLI exits `0`.
+  2. *13-Hz Barometric Bucketing, Slew Clamping, Standstill Pinning & Coarse-GNSS Gate (`TST-EXP-052.2` — `OfflineTelemetryReplayHarnessTest.kt`)*: Replay synthetic 13-Hz pocket-compression flat walk (±1.2 m jitter), stationary indoor stop, `>3 s` baro gap, custom `ReplayConfig.altitudeRBaro`, and coarse `acc > 20 m` GNSS altitude spikes on pure JVM; assert `0.0 m` phantom EKF/ERTS ascent, slew clamping, zero coarse-altitude leak into ERTS, and bit-exact determinism.
+  3. *2.0 m Hysteresis, Startup Re-Anchor Reset & Archived Pixel 10 Ground-Truth Bounds (`TST-EXP-052.3` — `OfflineTelemetryReplayHarnessTest.kt`)*: Replay synthetic startup `+25 m` QNH offset + `t = 3 s` GNSS re-anchor + ±0.8 m ripples + `+12 m` climb asserting `0.0 m` startup/ripple ascent and accurate climb accumulation; conditionally replay all 4 archived Pixel 10 sessions (`2026-11-22_081402`, `2026-11-23_093732`, `2026-11-23_171814`, `2026-11-23_182416`) verifying `ertsAscentM` within `.truth.json` bounds and causal `ekfAscentM` free of micro-delta inflation.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.65` | 2026-11-26 | Lane 1 Author (`ATT-9711`, `--as agent1`) | `ATT-9711` | Stage 6 Bounce 1/5 heal: guarded monotonic `lastAltStepMs` in `advanceAltitudePredict`, added climb BARO-dropout tail-flush regression test & discriminative `ReplayConfig.altitudeRBaro` (`0.05` vs `25.0`) assertion (`92/92` targeted PASS across `7` suites incl. `OfflineTelemetryReplayHarnessTest` `17/17`; refreshed SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9711/`). |
+| `1.0.64` | 2026-11-26 | Lane 1 Author (`ATT-9711`, `--as agent1`) | `ATT-9711` | Promoted `TST-EXP-052` to `[Verified]` (`91/91` targeted Tier-1 tests PASS across `7` suites incl. `OfflineTelemetryReplayHarnessTest` `16/16`, `OfflineReplayCliTest` `5/5`, `AltitudeAndSlopeDevice_ATTFusedTest` `26/26`, `KinematicAltitudeSlopeEkfTest` `19/19`, `ExtendedRtsAltitudeSlopeSmootherTest` `14/14`, `BarometricAltitudeFilterTest` `7/7`, `BarometricBucketDispersionTest` `4/4`; `0` fail/err/skip, `0` new warnings; live `:app:replayRawTelemetry` PASS on all 4 Pixel 10 sessions; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9711/`). |
+| `1.0.63` | 2026-11-26 | Lane 1 Author (`ATT-9711`, `--as agent1`) | `ATT-9711` | Added `[Planned]` `TST-EXP-052` (`TST-EXP-052.1`–`TST-EXP-052.3`, symmetric with `REQ-EXP-052`) covering `:app:replayRawTelemetry` `bundleDebugClassesToRuntimeJar` dependency, 13-Hz barometric bucketing/slew/adaptive variance/standstill pinning/coarse-GNSS altitude gate, and `2.0 m` ascent/descent hysteresis + re-anchor reset + archived Pixel 10 `.truth.json` verification. |
 | `1.0.62` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Promoted `TST-DAT-051` to `[Verified]` (`106/106` targeted Tier-1 unit, Robolectric SQLite integration & contract tests PASS across `16` suites incl. `WorkoutSummariesRaceResultsMigrationTest` `4/4`, `WorkoutDeletionCascadeIntegrationTest` `6/6`, `BackupMigrationCycleTest` `4/4`, `FitLosslessRoundTripTest` `8/8`, `SqliteSchemaParityContractTest` `6/6`, `DatabaseMigrationIndexTest` `7/7`, `WorkoutSummariesEpicMigrationTest` `4/4`, `DatabaseSchemaRegistryParityContractTest` `2/2`, `RepositoryEngineCleanlinessContractTest` `9/9`, `ArchitectureConformanceContractTest` `11/11`, `DetailedDesignParityContractTest` `3/3`; `0` fail/err/skip, `0` new compiler warnings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9025/`). |
 | `1.0.61` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Added `[Planned]` `TST-DAT-051` (`TST-DAT-051.1`–`TST-DAT-051.4`, symmetric with `REQ-DAT-051`) covering real Robolectric SQLite v32->v33 migration & `onCreate`/`onUpgrade` parity, `WorkoutDeletionCoordinator` single/bulk cascade delete, `WorkoutRepository` CRUD & nullability, full/incremental `.attbackup` preservation, Garmin FIT 2.0 developer fields `9..19` export/parse/import round-trip, and architecture/detailed-design contracts. |
 | `1.0.60` | 2026-11-25 | Lane 3 Author (`ATT-8082`, `--as agent1`) | `ATT-8082` | Promoted `TST-EXP-051` to `[Verified]` (`251/251` targeted Tier-1 unit, Robolectric integration & contract tests PASS across `39` suites incl. `BaseExporterDownloadsTest` `5/5`, `ExportManagerFitTest` `9/9`, `ExportManagerTest` `4/4`, `FitFileWriterTest` `19/19`, `StravaUploaderTest` `11/11`, `StravaPhotoDownloadTest` `12/12`, `StravaUploaderNamingTest` `32/32`, `CloudHealthConnectIntegrationTest` `3/3`, `FitLosslessRoundTripTest` `7/7`; `0` fail/err/skip, `0` new compiler warnings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-8082/`). |

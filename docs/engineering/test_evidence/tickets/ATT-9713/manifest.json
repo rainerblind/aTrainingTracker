@@ -1,0 +1,15 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "2f5a1b995957fd9238f9195cd46122981b948dee",
+  "files": {
+    "evidence_summary.json": "3a157909111accc98ba04330e8f01d6e6c17dfdb72944d27c945d06d05f29d31",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionOrderUiTest.xml": "9cb6e448e73aa62d8092d0b26b59ce64d2e8d026291254429d590f916ed09b70",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabbedContentTest.xml": "1355660dd4d2351191424654a522bb22519d3d6a2b8faf36e5c47e8ffb759d17",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsConfigFocusUiTest.xml": "b8ae9848b509b8596be1bac3a0c4786589bb4b8a64762fabf399b7cf20fea376",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsTest.xml": "c08bc095487c1ace890a5bf20381f654b95236b1e295e7b4c903934c957507bf",
+    "screenshots/ATT-9713_configure_tabs_focused.png": "ac7ea867d7c180945097a3fa84a4c56deb558fb10af57350d1b9fca29c7b4c93"
+  },
+  "run_started_utc": "2026-11-26T01:25:35.893658+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9713"
+}

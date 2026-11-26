@@ -24,6 +24,8 @@
     <string name="charts_visibility_summary">Graphiques visibles (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">Sélectionner les graphiques visibles</string>
     <string name="charts_visibility_none_selected_hint">Tous les graphiques sont masqués. Utilisez le filtre ci-dessus pour les réafficher.</string>
+    <string name="charts_order_config_subtitle">Activez la visibilité ou faites glisser les poignées pour réorganiser les graphiques.</string>
+    <string name="charts_order_reset_defaults">Rétablir l’ordre par défaut</string>
     <string name="chart_overlay_source_gps">GPS</string>
     <string name="chart_overlay_source_google_fused">Google Fused</string>
     <string name="chart_overlay_source_att_fused">ATT Fused</string>
@@ -41,16 +43,6 @@
     <string name="workout_detail_section_activity_carriage_bar">Barre d\'activité et de port</string>
     <string name="workout_map_open_fullscreen">Ouvrir la carte en plein écran</string>
     <string name="workout_map_close_fullscreen">Fermer la carte en plein écran</string>
-    <string name="workout_map_base_type_header">Type de carte</string>
-    <string name="workout_map_base_normal">Normal</string>
-    <string name="workout_map_base_terrain">Relief</string>
-    <string name="workout_map_base_satellite">Satellite</string>
-    <string name="workout_map_base_hybrid">Hybride</string>
-    <string name="workout_map_layers_overlays_header">Couches spatiales</string>
-    <string name="workout_map_layers_technical_tracks_header">Traces techniques</string>
-    <string name="workout_map_layer_primary_track">Trace de la séance</string>
-    <string name="workout_map_layer_markers">Marqueurs et lieux favoris</string>
-    <string name="workout_map_layer_lap_highlights">Surlignage des tours</string>
     <string name="workout_map_scrubber_metric_elevation">Altitude</string>
     <string name="workout_map_scrubber_collapse">Réduire le graphique des métriques</string>
     <string name="workout_map_scrubber_expand">Développer le graphique des métriques</string>

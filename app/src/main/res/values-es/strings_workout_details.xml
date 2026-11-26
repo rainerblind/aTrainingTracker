@@ -24,6 +24,8 @@
     <string name="charts_visibility_summary">Gráficos visibles (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">Seleccionar gráficos visibles</string>
     <string name="charts_visibility_none_selected_hint">Todos los gráficos están ocultos. Usa el filtro superior para mostrarlos de nuevo.</string>
+    <string name="charts_order_config_subtitle">Activa la visibilidad o arrastra los tiradores para reordenar los gráficos.</string>
+    <string name="charts_order_reset_defaults">Restablecer orden predeterminado</string>
     <string name="chart_overlay_source_gps">GPS</string>
     <string name="chart_overlay_source_google_fused">Google Fused</string>
     <string name="chart_overlay_source_att_fused">ATT Fused</string>
@@ -41,16 +43,6 @@
     <string name="workout_detail_section_activity_carriage_bar">Barra de actividad y porte</string>
     <string name="workout_map_open_fullscreen">Abrir mapa a pantalla completa</string>
     <string name="workout_map_close_fullscreen">Cerrar mapa a pantalla completa</string>
-    <string name="workout_map_base_type_header">Tipo de mapa</string>
-    <string name="workout_map_base_normal">Normal</string>
-    <string name="workout_map_base_terrain">Relieve</string>
-    <string name="workout_map_base_satellite">Satélite</string>
-    <string name="workout_map_base_hybrid">Híbrido</string>
-    <string name="workout_map_layers_overlays_header">Capas espaciales</string>
-    <string name="workout_map_layers_technical_tracks_header">Trazas técnicas</string>
-    <string name="workout_map_layer_primary_track">Traza del entrenamiento</string>
-    <string name="workout_map_layer_markers">Marcadores y lugares favoritos</string>
-    <string name="workout_map_layer_lap_highlights">Resaltado de vueltas</string>
     <string name="workout_map_scrubber_metric_elevation">Elevación</string>
     <string name="workout_map_scrubber_collapse">Contraer gráfico de métricas</string>
     <string name="workout_map_scrubber_expand">Expandir gráfico de métricas</string>

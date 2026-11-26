@@ -25,13 +25,18 @@ import androidx.arch.core.executor.TaskExecutor
 import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.routes.GpxRouteImporter
 import com.atrainingtracker.trainingtracker.routes.RouteImportResult
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import android.util.Log
@@ -39,7 +44,6 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkConstructor
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
@@ -72,6 +76,9 @@ class RoutesViewModelTest {
     private val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
     private val mockSegmentsRepo = mockk<SegmentsRepository>(relaxed = true)
     private val mockImporter = mockk<GpxRouteImporter>(relaxed = true)
+    private val mockTuningDataStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+    private val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+    private val mockProFeatureManager = mockk<ProFeatureManager>(relaxed = true)
 
     private var activeViewModel: RoutesViewModel? = null
 
@@ -91,6 +98,10 @@ class RoutesViewModelTest {
         every { Log.w(any<String>(), any<String>(), any()) } returns 0
         every { Log.e(any<String>(), any<String>()) } returns 0
         every { Log.e(any<String>(), any<String>(), any()) } returns 0
+        every { Log.isLoggable(any<String>(), any<Int>()) } returns false
+
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.getStravaAccessToken() } returns null
 
         mockkObject(RoutesRepository.Companion)
         mockkObject(BANALServiceRepository.Companion)
@@ -107,6 +118,11 @@ class RoutesViewModelTest {
         val mockPrefManager = mockk<MyPreferenceManager>(relaxed = true)
         every { mockPrefManager.routeFilterCriteriaFlow } returns MutableStateFlow(RouteFilterCriteria())
         MyPreferenceManager.setInstanceForTesting(mockPrefManager)
+
+        every { mockTuningDataStore.tuningConfigFlow } returns MutableStateFlow(TuningConfig())
+        TuningPreferencesDataStore.setInstanceForTesting(mockTuningDataStore)
+        SettingsDataStore.setInstanceForTesting(mockSettingsDataStore)
+        ProFeatureManager.setInstanceForTesting(mockProFeatureManager)
     }
 
     private fun createViewModel(): RoutesViewModel {
@@ -121,13 +137,19 @@ class RoutesViewModelTest {
 
     @After
     fun tearDown() {
-        activeViewModel?.viewModelScope?.cancel()
-        activeViewModel = null
-        MyPreferenceManager.setInstanceForTesting(null)
-        ArchTaskExecutor.getInstance().setDelegate(null)
-        Dispatchers.resetMain()
-        unmockkStatic(Log::class)
-        unmockkAll()
+        try {
+            activeViewModel?.viewModelScope?.cancel()
+            activeViewModel = null
+            ArchTaskExecutor.getInstance().setDelegate(null)
+        } finally {
+            MyPreferenceManager.setInstanceForTesting(null)
+            TuningPreferencesDataStore.setInstanceForTesting(null)
+            SettingsDataStore.setInstanceForTesting(null)
+            ProFeatureManager.setInstanceForTesting(null)
+            Dispatchers.resetMain()
+            unmockkStatic(Log::class)
+            unmockkAll()
+        }
     }
 
     private fun createRouteData(idStr: String): RouteImportResult {

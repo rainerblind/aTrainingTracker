@@ -19,6 +19,7 @@
 package com.atrainingtracker.banalservice.replay
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -171,5 +172,36 @@ class OfflineReplayCliTest {
         assertEquals(2, exitInvalid)
         assertTrue("Expected invalid provider diagnostic:\n$errText", errText.contains("Invalid --gnss-provider"))
         assertTrue("Expected usage line to document --gnss-provider:\n$errText", errText.contains("--gnss-provider auto|gps|fused"))
+    }
+
+    // REQ-EXP-052.1 / TST-EXP-052.1
+    @Test
+    fun gradleReplayTask_dependsOnBundleDebugClassesToRuntimeJarAndExcludesTestDebugUnitTest_TST_EXP_052_1() {
+        val candidates = listOf(
+            File("app/build.gradle"),
+            File("build.gradle"),
+            File("../app/build.gradle")
+        )
+        val buildGradle = candidates.firstOrNull { it.isFile && it.readText(StandardCharsets.UTF_8).contains("tasks.register(\"replayRawTelemetry\"") }
+        assertTrue(
+            "Could not locate app/build.gradle containing replayRawTelemetry from CWD=${File(".").absolutePath}",
+            buildGradle != null
+        )
+        val text = buildGradle!!.readText(StandardCharsets.UTF_8)
+        val startIdx = text.indexOf("tasks.register(\"replayRawTelemetry\"")
+        val doFirstIdx = text.indexOf("doFirst", startIndex = startIdx)
+        assertTrue("Expected replayRawTelemetry registration before doFirst", startIdx >= 0 && doFirstIdx > startIdx)
+        val taskHeader = text.substring(startIdx, doFirstIdx)
+        val dependsMatch = Regex("dependsOn\\(([^)]*)\\)", RegexOption.DOT_MATCHES_ALL).find(taskHeader)
+        assertTrue("Expected dependsOn(...) block on replayRawTelemetry:\n$taskHeader", dependsMatch != null)
+        val dependsBody = dependsMatch!!.groupValues[1]
+        assertTrue(
+            "replayRawTelemetry must depend on bundleDebugClassesToRuntimeJar so AGP 9.0 runtime jar stays fresh:\n$dependsBody",
+            dependsBody.contains("\"bundleDebugClassesToRuntimeJar\"")
+        )
+        assertFalse(
+            "replayRawTelemetry must NOT depend on testDebugUnitTest:\n$dependsBody",
+            dependsBody.contains("\"testDebugUnitTest\"")
+        )
     }
 }

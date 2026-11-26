@@ -279,7 +279,21 @@ data class WorkoutCluster(
 class WorkoutClusterDatabaseManager private constructor(context: Context) {
 
     private val dbHelper = WorkoutClusterDbHelper(context)
+    @Volatile
     private var mDatabase: SQLiteDatabase? = null
+
+    /**
+     * Closes any cached [SQLiteDatabase] handle and its underlying [WorkoutClusterDbHelper].
+     */
+    @Synchronized
+    fun closeDatabase() {
+        val db = mDatabase
+        if (db != null && db.isOpen) {
+            db.close()
+        }
+        mDatabase = null
+        dbHelper.close()
+    }
 
     companion object {
         private const val TAG = "WorkoutClusterDatabaseManager"
@@ -298,7 +312,13 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
 
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: WorkoutClusterDatabaseManager? = null) {
-            instance = newInstance
+            synchronized(this) {
+                val prev = instance
+                if (prev != null && prev !== newInstance) {
+                    runCatching { prev.closeDatabase() }
+                }
+                instance = newInstance
+            }
         }
 
         @JvmStatic

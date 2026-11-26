@@ -27,12 +27,10 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -46,12 +44,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,13 +59,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -82,14 +73,10 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.trainingtracker.climbs.Climb
-import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
-import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionData
-import com.atrainingtracker.trainingtracker.ui.climbs.getClimbCategoryColors
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMap
 import com.atrainingtracker.trainingtracker.ui.map.FullScreenScrubberMetric
@@ -100,36 +87,28 @@ import com.atrainingtracker.trainingtracker.ui.map.MapSegment
 import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.ui.map.ResolvedFullscreenWorkoutMapContent
 import com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricUtils
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutBaseMapType
-import com.atrainingtracker.trainingtracker.ui.map.WorkoutMapLayerConfig
-import com.atrainingtracker.trainingtracker.ui.map.WorkoutMapSpatialLayer
-import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
-import com.atrainingtracker.trainingtracker.ui.map.offline.MapBaseSource
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapBaseSourceSection
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferences
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapStorage
 import com.atrainingtracker.trainingtracker.ui.map.resolveAvailableScrubberMetrics
 import com.atrainingtracker.trainingtracker.ui.map.resolveDefaultScrubberMetric
 import com.atrainingtracker.trainingtracker.ui.map.resolveFullscreenWorkoutMapContent
+import com.atrainingtracker.trainingtracker.ui.map.resolveOptionalTechnicalTrackTypes
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
-import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * Deterministic semantics test tags for full-screen workout map mode and its layer sheet (`REQ-MAP-069`).
+ * Deterministic semantics test tags for full-screen workout map mode and its optional technical
+ * track-source layers sheet (`REQ-MAP-069`).
  */
 internal object FullScreenWorkoutMapTestTags {
     const val ROOT = "fullscreen_workout_map_root"
     const val CLOSE_BUTTON = "fullscreen_workout_map_close_button"
     const val LAYERS_BUTTON = "fullscreen_workout_map_layers_button"
     const val LAYERS_SHEET = "fullscreen_workout_map_layers_sheet"
-    fun baseMapOption(type: WorkoutBaseMapType): String = "fullscreen_map_base_${type.name}"
-    fun spatialLayerRow(layer: WorkoutMapSpatialLayer): String = "fullscreen_map_layer_${layer.name}"
     fun technicalTrackRow(type: TrackType): String = "fullscreen_map_tech_track_${type.name}"
 }
 
@@ -138,7 +117,9 @@ internal object FullScreenWorkoutMapTestTags {
  *
  * Hosted inside a separate edge-to-edge [Dialog] window so the underlying `WorkoutDetailTabbedContent`
  * retains its `HorizontalPager` tab/scroll state (`Rule 47`) and two Android `SurfaceView` map surfaces
- * never Z-fight. Exposes [bottomOverlay] and scrub pass-throughs for `ATT-9030`.
+ * never Z-fight. Always renders with Workout Details' base-map resolution (`TERRAIN` in light mode,
+ * dark-styled `NORMAL` in dark/AMOLED mode) and spatial overlays, exposing a streamlined track-source
+ * layers sheet strictly when optional technical tracks (`GPS`, `Google Fused`, `ATT Fused`) exist.
  */
 @Composable
 fun FullScreenWorkoutMapDialog(
@@ -151,12 +132,7 @@ fun FullScreenWorkoutMapDialog(
     segments: List<MapSegment>,
     routes: List<MapRoute>,
     markers: List<LocationMarker>,
-    knownLocations: List<KnownLocationItem>,
-    climbs: List<Climb>,
     lapSegment: List<LatLng>,
-    layerConfig: WorkoutMapLayerConfig,
-    onToggleSpatialLayer: (WorkoutMapSpatialLayer) -> Unit,
-    onSelectBaseMapType: (WorkoutBaseMapType) -> Unit,
     onClose: () -> Unit,
     activeScrubPath: List<PathPoint>? = null,
     selectedDistance: Double? = null,
@@ -203,12 +179,7 @@ fun FullScreenWorkoutMapDialog(
             segments = segments,
             routes = routes,
             markers = markers,
-            knownLocations = knownLocations,
-            climbs = climbs,
             lapSegment = lapSegment,
-            layerConfig = layerConfig,
-            onToggleSpatialLayer = onToggleSpatialLayer,
-            onSelectBaseMapType = onSelectBaseMapType,
             onClose = onClose,
             activeScrubPath = activeScrubPath,
             selectedDistance = selectedDistance,
@@ -228,9 +199,10 @@ fun FullScreenWorkoutMapDialog(
 }
 
 /**
- * Pure full-screen workout map layout hosting the map canvas, floating Close (`X`) and Layers controls,
- * modal [WorkoutMapLayersSheet], system Back handling, collapsible metric scrubber panel (`REQ-MAP-070`),
- * and optional [bottomOverlay] slot (`REQ-MAP-069`).
+ * Pure full-screen workout map layout hosting the map canvas, floating Close (`X`) button,
+ * conditional floating Layers button & [WorkoutMapLayersSheet] (shown strictly when optional
+ * technical track sources are available), system Back handling, collapsible metric scrubber panel
+ * (`REQ-MAP-070`), and optional [bottomOverlay] slot (`REQ-MAP-069`).
  */
 @Composable
 internal fun FullScreenWorkoutMapContent(
@@ -243,12 +215,7 @@ internal fun FullScreenWorkoutMapContent(
     segments: List<MapSegment>,
     routes: List<MapRoute>,
     markers: List<LocationMarker>,
-    knownLocations: List<KnownLocationItem>,
-    climbs: List<Climb>,
     lapSegment: List<LatLng>,
-    layerConfig: WorkoutMapLayerConfig,
-    onToggleSpatialLayer: (WorkoutMapSpatialLayer) -> Unit,
-    onSelectBaseMapType: (WorkoutBaseMapType) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     activeScrubPath: List<PathPoint>? = null,
@@ -268,11 +235,25 @@ internal fun FullScreenWorkoutMapContent(
     mapSlot: (@Composable (
         modifier: Modifier,
         baseMapType: WorkoutBaseMapType,
-        resolvedContent: com.atrainingtracker.trainingtracker.ui.map.ResolvedFullscreenWorkoutMapContent,
+        resolvedContent: ResolvedFullscreenWorkoutMapContent,
         mapContentBlock: MapContentScope.() -> Unit
     ) -> Unit)? = null
 ) {
-    var showLayersSheet by rememberSaveable { mutableStateOf(initialShowLayersSheet) }
+    val optionalTechnicalTrackTypes = remember(availableTrackTypes, showTechnicalTracks) {
+        resolveOptionalTechnicalTrackTypes(
+            availableTrackTypes = availableTrackTypes,
+            showTechnicalTracks = showTechnicalTracks
+        )
+    }
+    val hasOptionalTechnicalTracks = optionalTechnicalTrackTypes.isNotEmpty()
+
+    var showLayersSheet by rememberSaveable { mutableStateOf(initialShowLayersSheet && hasOptionalTechnicalTracks) }
+    LaunchedEffect(hasOptionalTechnicalTracks) {
+        if (!hasOptionalTechnicalTracks && showLayersSheet) {
+            showLayersSheet = false
+        }
+    }
+
     var localSelectedDistance by rememberSaveable { mutableStateOf(selectedDistance) }
     LaunchedEffect(selectedDistance) {
         if (onSelectedDistanceChange == null) {
@@ -311,7 +292,7 @@ internal fun FullScreenWorkoutMapContent(
     }
 
     val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val effectiveBaseMapType = layerConfig.effectiveBaseMapType(isDarkTheme)
+    val effectiveBaseMapType = WorkoutBaseMapType.defaultForTheme(isDarkTheme)
     val lapStartMarkerTitle = stringResource(R.string.marker_lap_start)
     val lapEndMarkerTitle = stringResource(R.string.marker_lap_end)
     val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -326,12 +307,9 @@ internal fun FullScreenWorkoutMapContent(
         segments,
         routes,
         markers,
-        knownLocations,
-        climbs,
         lapSegment,
         lapStartMarkerTitle,
         lapEndMarkerTitle,
-        layerConfig,
         enabledTrackTypes,
         showTechnicalTracks
     ) {
@@ -340,12 +318,9 @@ internal fun FullScreenWorkoutMapContent(
             segments = segments,
             routes = routes,
             markers = markers,
-            knownLocations = knownLocations,
-            climbs = climbs,
             lapSegment = lapSegment,
             lapStartMarkerTitle = lapStartMarkerTitle,
             lapEndMarkerTitle = lapEndMarkerTitle,
-            layerConfig = layerConfig,
             enabledTrackTypes = enabledTrackTypes,
             showTechnicalTracks = showTechnicalTracks
         )
@@ -361,12 +336,6 @@ internal fun FullScreenWorkoutMapContent(
         if (resolvedContent.routes.isNotEmpty()) {
             contextualPaths(resolvedContent.routes)
         }
-        if (resolvedContent.knownLocations.isNotEmpty()) {
-            knownLocations(resolvedContent.knownLocations)
-        }
-        if (resolvedContent.climbs.isNotEmpty()) {
-            climbs(resolvedContent.climbs)
-        }
         if (resolvedContent.markers.isNotEmpty()) {
             markers(resolvedContent.markers)
         }
@@ -376,7 +345,7 @@ internal fun FullScreenWorkoutMapContent(
     }
 
     BackHandler(enabled = true) {
-        if (showLayersSheet) {
+        if (showLayersSheet && hasOptionalTechnicalTracks) {
             showLayersSheet = false
         } else {
             onClose()
@@ -405,7 +374,6 @@ internal fun FullScreenWorkoutMapContent(
                 selectedDistance = effectiveSelectedDistance,
                 activeScrubPath = activeScrubPath,
                 activeScrubPoint = resolvedScrubPoint,
-                mapTypeOverride = effectiveBaseMapType.mapType,
                 contentPadding = PaddingValues(bottom = effectiveMapBottomPadding),
                 modifier = Modifier.fillMaxSize(),
                 content = mapContentBlock
@@ -441,40 +409,38 @@ internal fun FullScreenWorkoutMapContent(
             }
         }
 
-        // Floating Top-End Layers Button (REQ-MAP-069.3)
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .zIndex(1f)
-                .statusBarsPadding()
-                .padding(top = 16.dp, end = 16.dp)
-        ) {
-            val hasCustomOverrides = layerConfig.hasCustomOverrides(
-                enabledTrackTypes = enabledTrackTypes,
-                showTechnicalTracks = showTechnicalTracks,
-                isDark = isDarkTheme
-            )
-            Surface(
-                onClick = { showLayersSheet = true },
+        // Floating Top-End Layers Button — shown strictly when optional technical tracks exist (REQ-MAP-069.3)
+        if (hasOptionalTechnicalTracks) {
+            Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .testTag(FullScreenWorkoutMapTestTags.LAYERS_BUTTON),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
-                shadowElevation = 6.dp,
-                tonalElevation = 2.dp
+                    .align(Alignment.TopEnd)
+                    .zIndex(1f)
+                    .statusBarsPadding()
+                    .padding(top = 16.dp, end = 16.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Layers,
-                        contentDescription = stringResource(R.string.map_layers),
-                        modifier = Modifier.size(22.dp),
-                        tint = if (hasCustomOverrides) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        }
-                    )
+                val hasEnabledOptionalTracks = optionalTechnicalTrackTypes.any { it in enabledTrackTypes }
+                Surface(
+                    onClick = { showLayersSheet = true },
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag(FullScreenWorkoutMapTestTags.LAYERS_BUTTON),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
+                    shadowElevation = 6.dp,
+                    tonalElevation = 2.dp
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Layers,
+                            contentDescription = stringResource(R.string.track_layers),
+                            modifier = Modifier.size(22.dp),
+                            tint = if (hasEnabledOptionalTracks) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -515,58 +481,30 @@ internal fun FullScreenWorkoutMapContent(
         bottomOverlay()
     }
 
-    if (showLayersSheet) {
-        val localOpenOfflineMaps = LocalOpenOfflineMaps.current
+    if (showLayersSheet && hasOptionalTechnicalTracks) {
         WorkoutMapLayersSheet(
-            layerConfig = layerConfig,
-            availableTrackTypes = availableTrackTypes,
+            optionalTrackTypes = optionalTechnicalTrackTypes,
             enabledTrackTypes = enabledTrackTypes,
-            showTechnicalTracks = showTechnicalTracks,
-            onToggleSpatialLayer = onToggleSpatialLayer,
             onToggleTrackType = onToggleTrackType,
-            onSelectBaseMapType = onSelectBaseMapType,
-            onOpenOfflineMaps = localOpenOfflineMaps?.let { navigate ->
-                {
-                    showLayersSheet = false
-                    onClose()
-                    navigate()
-                }
-            },
             onDismiss = { showLayersSheet = false }
         )
     }
 }
 
 /**
- * Modal bottom sheet controlling base-map tile source, Google map type, Mapsforge render theme,
- * and spatial overlays for the full-screen workout map (`REQ-MAP-069.3`, `REQ-MAP-073.3`).
+ * Streamlined modal bottom sheet toggling strictly the optional technical track sources
+ * (`GPS`, `Google Fused`, `ATT Fused`) available for the current workout (`REQ-MAP-069.3`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WorkoutMapLayersSheet(
-    layerConfig: WorkoutMapLayerConfig,
-    availableTrackTypes: Set<TrackType>,
+    optionalTrackTypes: List<TrackType>,
     enabledTrackTypes: Set<TrackType>,
-    showTechnicalTracks: Boolean,
-    onToggleSpatialLayer: (WorkoutMapSpatialLayer) -> Unit,
     onToggleTrackType: (TrackType) -> Unit,
-    onSelectBaseMapType: (WorkoutBaseMapType) -> Unit,
-    onOpenOfflineMaps: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
-    val baseSourceFlow = remember(context) { OfflineMapPreferences.observeBaseSource(context) }
-    val baseSource by baseSourceFlow.collectAsStateWithLifecycle()
-    val themeFlow = remember(context) { OfflineMapPreferences.observeRenderTheme(context) }
-    val renderTheme by themeFlow.collectAsStateWithLifecycle()
-    val customThemeFlow = remember(context) { OfflineMapPreferences.observeCustomThemeFileName(context) }
-    val customThemeFileName by customThemeFlow.collectAsStateWithLifecycle()
-    val installedMapCount = remember(context, baseSource) {
-        OfflineMapStorage.listInstalledMapFiles(context).size
-    }
-
     AppModalBottomSheet(
-        title = stringResource(R.string.map_layers),
+        title = stringResource(R.string.track_layers),
         icon = Icons.Default.Layers,
         onDismissRequest = onDismiss,
         showCloseButton = true,
@@ -574,20 +512,9 @@ internal fun WorkoutMapLayersSheet(
         modifier = Modifier.testTag(FullScreenWorkoutMapTestTags.LAYERS_SHEET)
     ) {
         WorkoutMapLayersSheetBody(
-            layerConfig = layerConfig,
-            availableTrackTypes = availableTrackTypes,
+            optionalTrackTypes = optionalTrackTypes,
             enabledTrackTypes = enabledTrackTypes,
-            showTechnicalTracks = showTechnicalTracks,
-            onToggleSpatialLayer = onToggleSpatialLayer,
-            onToggleTrackType = onToggleTrackType,
-            onSelectBaseMapType = onSelectBaseMapType,
-            baseSource = baseSource,
-            onSelectBaseSource = { OfflineMapPreferences.setBaseSource(context, it) },
-            renderTheme = renderTheme,
-            onSelectRenderTheme = { OfflineMapPreferences.setRenderTheme(context, it) },
-            customThemeFileName = customThemeFileName,
-            installedMapCount = installedMapCount,
-            onOpenOfflineMaps = onOpenOfflineMaps
+            onToggleTrackType = onToggleTrackType
         )
     }
 }
@@ -596,133 +523,25 @@ internal fun WorkoutMapLayersSheet(
  * Content column of [WorkoutMapLayersSheet], factored cleanly for both [AppModalBottomSheet] and
  * Light/Dark Compose preview inspection.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WorkoutMapLayersSheetBody(
-    layerConfig: WorkoutMapLayerConfig,
-    availableTrackTypes: Set<TrackType>,
+    optionalTrackTypes: List<TrackType>,
     enabledTrackTypes: Set<TrackType>,
-    showTechnicalTracks: Boolean,
-    onToggleSpatialLayer: (WorkoutMapSpatialLayer) -> Unit,
     onToggleTrackType: (TrackType) -> Unit,
-    onSelectBaseMapType: (WorkoutBaseMapType) -> Unit,
-    modifier: Modifier = Modifier,
-    baseSource: MapBaseSource = MapBaseSource.GOOGLE,
-    onSelectBaseSource: (MapBaseSource) -> Unit = {},
-    renderTheme: OfflineMapRenderTheme = OfflineMapRenderTheme.AUTO,
-    onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit = {},
-    customThemeFileName: String? = null,
-    installedMapCount: Int = 0,
-    onOpenOfflineMaps: (() -> Unit)? = null
+    modifier: Modifier = Modifier
 ) {
-    val technicalTrackTypes = remember(availableTrackTypes, showTechnicalTracks) {
-        if (showTechnicalTracks) {
-            TrackType.entries.filter { it != TrackType.BEST && it in availableTrackTypes }
-        } else {
-            emptyList()
-        }
-    }
-
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Section 1: Orthogonal Binary Base-Map Source (Google Maps vs. Offline OSM, REQ-MAP-073.3)
-        OfflineMapBaseSourceSection(
-            baseSource = baseSource,
-            onSelectBaseSource = onSelectBaseSource,
-            renderTheme = renderTheme,
-            onSelectRenderTheme = onSelectRenderTheme,
-            customThemeFileName = customThemeFileName,
-            installedMapCount = installedMapCount,
-            onOpenOfflineMaps = onOpenOfflineMaps,
-            showManageShortcut = true,
-            compact = false
-        )
-
-        // Section 1b: Google Base-Map Style Selector (preserved orthogonally when GOOGLE is active)
-        if (baseSource == MapBaseSource.GOOGLE) {
-            Text(
-                text = stringResource(R.string.workout_map_base_type_header),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-            val effectiveBaseMapType = layerConfig.effectiveBaseMapType(isDark)
-            val baseMapEntries = WorkoutBaseMapType.entries
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                baseMapEntries.forEachIndexed { index, baseType ->
-                    SegmentedButton(
-                        selected = effectiveBaseMapType == baseType,
-                        onClick = { onSelectBaseMapType(baseType) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = baseMapEntries.size
-                        ),
-                        icon = {},
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                        modifier = Modifier.testTag(FullScreenWorkoutMapTestTags.baseMapOption(baseType))
-                    ) {
-                        Text(
-                            text = getWorkoutBaseMapTypeLabel(baseType),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-        // Section 2: Spatial Overlays
-        Text(
-            text = stringResource(R.string.workout_map_layers_overlays_header),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp)
-        )
-
-        WorkoutMapSpatialLayer.entries.forEach { layer ->
-            val (label, swatchColor) = resolveSpatialLayerPresentation(layer)
+        optionalTrackTypes.forEach { trackType ->
             WorkoutMapLayerToggleRow(
-                label = label,
-                swatchColor = swatchColor,
-                checked = layer in layerConfig.enabledLayers,
-                onToggle = { onToggleSpatialLayer(layer) },
-                testTag = FullScreenWorkoutMapTestTags.spatialLayerRow(layer)
+                label = getTechnicalTrackTypeLabel(trackType),
+                swatchColor = trackType.color,
+                checked = trackType in enabledTrackTypes,
+                onToggle = { onToggleTrackType(trackType) },
+                testTag = FullScreenWorkoutMapTestTags.technicalTrackRow(trackType)
             )
-        }
-
-        // Section 3: Technical Tracks (shown only when available beyond BEST)
-        if (technicalTrackTypes.isNotEmpty()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-            Text(
-                text = stringResource(R.string.workout_map_layers_technical_tracks_header),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-
-            technicalTrackTypes.forEach { trackType ->
-                WorkoutMapLayerToggleRow(
-                    label = getTechnicalTrackTypeLabel(trackType),
-                    swatchColor = trackType.color,
-                    checked = trackType in enabledTrackTypes,
-                    onToggle = { onToggleTrackType(trackType) },
-                    testTag = FullScreenWorkoutMapTestTags.technicalTrackRow(trackType)
-                )
-            }
         }
     }
 }
@@ -771,42 +590,6 @@ private fun WorkoutMapLayerToggleRow(
 }
 
 @Composable
-private fun getWorkoutBaseMapTypeLabel(type: WorkoutBaseMapType): String = when (type) {
-    WorkoutBaseMapType.NORMAL -> stringResource(R.string.workout_map_base_normal)
-    WorkoutBaseMapType.TERRAIN -> stringResource(R.string.workout_map_base_terrain)
-    WorkoutBaseMapType.SATELLITE -> stringResource(R.string.workout_map_base_satellite)
-    WorkoutBaseMapType.HYBRID -> stringResource(R.string.workout_map_base_hybrid)
-}
-
-@Composable
-private fun resolveSpatialLayerPresentation(layer: WorkoutMapSpatialLayer): Pair<String, Color> = when (layer) {
-    WorkoutMapSpatialLayer.PRIMARY_TRACK -> Pair(
-        stringResource(R.string.workout_map_layer_primary_track),
-        TrackType.BEST.color
-    )
-    WorkoutMapSpatialLayer.SEGMENTS -> Pair(
-        stringResource(R.string.map_layer_segments),
-        TTColor.StravaOrange
-    )
-    WorkoutMapSpatialLayer.ROUTES -> Pair(
-        stringResource(R.string.map_layer_routes),
-        TTColor.RouteSelected
-    )
-    WorkoutMapSpatialLayer.MARKERS -> Pair(
-        stringResource(R.string.workout_map_layer_markers),
-        MaterialTheme.colorScheme.tertiary
-    )
-    WorkoutMapSpatialLayer.CLIMBS -> Pair(
-        stringResource(R.string.map_layer_climbs),
-        getClimbCategoryColors(ClimbCategory.CAT_1).first
-    )
-    WorkoutMapSpatialLayer.LAP_HIGHLIGHTS -> Pair(
-        stringResource(R.string.workout_map_layer_lap_highlights),
-        MaterialTheme.colorScheme.primary
-    )
-}
-
-@Composable
 private fun getTechnicalTrackTypeLabel(type: TrackType): String = when (type) {
     TrackType.BEST -> stringResource(R.string.track_type_best)
     TrackType.GPS -> stringResource(R.string.track_type_gps)
@@ -821,16 +604,9 @@ private fun WorkoutMapLayersSheetBodyPreview() {
     ATrainingTrackerTheme {
         Surface(color = MaterialTheme.colorScheme.surface) {
             WorkoutMapLayersSheetBody(
-                layerConfig = WorkoutMapLayerConfig(
-                    enabledLayers = WorkoutMapSpatialLayer.DEFAULT_ENABLED + WorkoutMapSpatialLayer.CLIMBS,
-                    baseMapType = WorkoutBaseMapType.TERRAIN
-                ),
-                availableTrackTypes = setOf(TrackType.BEST, TrackType.GPS, TrackType.FUSED, TrackType.ATT_FUSED),
+                optionalTrackTypes = listOf(TrackType.GPS, TrackType.FUSED, TrackType.ATT_FUSED),
                 enabledTrackTypes = setOf(TrackType.BEST, TrackType.GPS),
-                showTechnicalTracks = true,
-                onToggleSpatialLayer = {},
                 onToggleTrackType = {},
-                onSelectBaseMapType = {},
                 modifier = Modifier.padding(16.dp)
             )
         }
@@ -845,19 +621,14 @@ private fun FullScreenWorkoutMapContentPreview() {
         FullScreenWorkoutMapContent(
             bSportType = BSportType.BIKE,
             tracks = emptyList(),
-            availableTrackTypes = setOf(TrackType.BEST, TrackType.GPS),
+            availableTrackTypes = setOf(TrackType.BEST, TrackType.GPS, TrackType.FUSED, TrackType.ATT_FUSED),
             enabledTrackTypes = setOf(TrackType.BEST),
             onToggleTrackType = {},
             showTechnicalTracks = true,
             segments = emptyList(),
             routes = emptyList(),
             markers = emptyList(),
-            knownLocations = emptyList(),
-            climbs = emptyList(),
             lapSegment = emptyList(),
-            layerConfig = WorkoutMapLayerConfig(),
-            onToggleSpatialLayer = {},
-            onSelectBaseMapType = {},
             onClose = {}
         )
     }

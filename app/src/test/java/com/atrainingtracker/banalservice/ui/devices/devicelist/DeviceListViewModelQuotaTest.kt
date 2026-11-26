@@ -62,6 +62,7 @@ class DeviceListViewModelQuotaTest {
     private val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
     private val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
     private val mockProFeatureManager = mockk<ProFeatureManager>(relaxed = true)
+    private val mockGarageLeagueDetector = mockk<com.atrainingtracker.trainingtracker.monetization.GarageLeagueDetector>(relaxed = true)
 
     private val allDevicesFlow = MutableStateFlow<List<DeviceUiData>>(emptyList())
     private val newlyFoundIdsFlow = MutableStateFlow<List<Long>>(emptyList())
@@ -69,6 +70,8 @@ class DeviceListViewModelQuotaTest {
 
     @Before
     fun setUp() {
+        SettingsDataStore.setInstanceForTesting(mockSettingsDataStore)
+        ProFeatureManager.setInstanceForTesting(mockProFeatureManager)
         SensorQuotaReconciliationManager.setInstanceForTesting(null)
         Dispatchers.setMain(testDispatcher)
         mockkObject(DeviceDataRepository.Companion)
@@ -85,13 +88,19 @@ class DeviceListViewModelQuotaTest {
         every { mockSettingsDataStore.isHrZonesConfigured } returns flowOf(true)
         every { mockSettingsDataStore.isPwrZonesConfigured } returns flowOf(true)
         every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
+        coEvery { mockGarageLeagueDetector.evaluateNudge() } returns null
     }
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
-        unmockkAll()
-        SensorQuotaReconciliationManager.setInstanceForTesting(null)
+        try {
+            SettingsDataStore.setInstanceForTesting(null)
+            ProFeatureManager.setInstanceForTesting(null)
+            SensorQuotaReconciliationManager.setInstanceForTesting(null)
+        } finally {
+            Dispatchers.resetMain()
+            unmockkAll()
+        }
     }
 
     private fun createUiDevice(
@@ -147,7 +156,8 @@ class DeviceListViewModelQuotaTest {
             settingsDataStore = mockSettingsDataStore,
             devicesDBRepository = mockDeviceRepo,
             banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager
+            proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector
         )
 
         // Attempt to pair candidate device 3
@@ -176,7 +186,8 @@ class DeviceListViewModelQuotaTest {
             settingsDataStore = mockSettingsDataStore,
             devicesDBRepository = mockDeviceRepo,
             banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager
+            proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector
         )
 
         viewModel.executeSwapAndPair(unpairDeviceId = 2L, candidateDeviceId = 3L)
@@ -193,7 +204,8 @@ class DeviceListViewModelQuotaTest {
             settingsDataStore = mockSettingsDataStore,
             devicesDBRepository = mockDeviceRepo,
             banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager
+            proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector
         )
 
         viewModel.dismissSwapOrUpgradeDialog()
@@ -216,7 +228,8 @@ class DeviceListViewModelQuotaTest {
             settingsDataStore = mockSettingsDataStore,
             devicesDBRepository = mockDeviceRepo,
             banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager
+            proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector
         )
 
         viewModel.onPairedChanged(3L, true)
@@ -244,6 +257,7 @@ class DeviceListViewModelQuotaTest {
             devicesDBRepository = mockDeviceRepo,
             banalServiceRepository = mockBanalRepo,
             proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector,
             isTrackingProvider = { false }
         )
 
@@ -272,6 +286,7 @@ class DeviceListViewModelQuotaTest {
             devicesDBRepository = mockDeviceRepo,
             banalServiceRepository = mockBanalRepo,
             proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector,
             isTrackingProvider = { true }
         )
 
@@ -296,6 +311,7 @@ class DeviceListViewModelQuotaTest {
             devicesDBRepository = mockDeviceRepo,
             banalServiceRepository = mockBanalRepo,
             proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector,
             isTrackingProvider = { false }
         )
 
@@ -325,6 +341,7 @@ class DeviceListViewModelQuotaTest {
             devicesDBRepository = mockDeviceRepo,
             banalServiceRepository = mockBanalRepo,
             proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector,
             isTrackingProvider = { false }
         )
 
@@ -348,6 +365,7 @@ class DeviceListViewModelQuotaTest {
             devicesDBRepository = mockDeviceRepo,
             banalServiceRepository = mockBanalRepo,
             proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector,
             isTrackingProvider = { false }
         )
 
@@ -377,6 +395,7 @@ class DeviceListViewModelQuotaTest {
             devicesDBRepository = mockDeviceRepo,
             banalServiceRepository = mockBanalRepo,
             proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector,
             isTrackingProvider = { false }
         )
 
@@ -406,6 +425,7 @@ class DeviceListViewModelQuotaTest {
             devicesDBRepository = mockDeviceRepo,
             banalServiceRepository = mockBanalRepo,
             proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector,
             isTrackingProvider = { false }
         )
 

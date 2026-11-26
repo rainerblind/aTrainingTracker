@@ -66,11 +66,13 @@ class HrvRampTestViewModelTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         application = ApplicationProvider.getApplicationContext()
+        BANALServiceRepository.resetForTesting(null)
         banalRepository = BANALServiceRepository.getInstance(application)
     }
 
     @After
     fun tearDown() {
+        BANALServiceRepository.resetForTesting(null)
         Dispatchers.resetMain()
         com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
     }

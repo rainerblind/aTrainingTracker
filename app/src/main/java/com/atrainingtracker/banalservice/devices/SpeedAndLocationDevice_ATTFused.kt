@@ -507,8 +507,8 @@ open class SpeedAndLocationDevice_ATTFused(
             speedForClassifier, validBearing, acc, timestampMs,
             latitude = if (accValid) lat else null, longitude = if (accValid) lon else null
         )
-        publishInferredSportTelemetry(sportDiscriminator.onSpeedSample(speedForClassifier, timestampMs), timestampMs)
         val activeCarriageMode = updateCarriageClassification(timestampMs, forceClassify = true)
+        if (accValid) publishInferredSportTelemetry(sportDiscriminator.onSpeedSample(speedForClassifier, timestampMs, acc), timestampMs)
         val activeProfile = activeCarriageMode.profile
 
         val lastWheelMs = mLastWheelMeasurementMs
@@ -733,7 +733,7 @@ open class SpeedAndLocationDevice_ATTFused(
         mLastWheelMeasurementMs = monoMs
         mLastWheelSpeedMps = speedMps
         carriageClassifier.ingestWheelSpeed(speedMps, monoMs)
-        publishInferredSportTelemetry(sportDiscriminator.onSpeedSample(speedMps, monoMs), monoMs)
+        publishInferredSportTelemetry(sportDiscriminator.onSpeedSample(speedMps, monoMs, isExternalBikeHardware = true), monoMs)
         val isNowMoving = speedMps > SPEED_ZERO_THRESHOLD
         updateCarriageClassification(monoMs, forceClassify = (isNowMoving != wasMoving))
         synchronized(ekf) {

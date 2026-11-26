@@ -24,6 +24,8 @@
     <string name="charts_visibility_summary">Grafici visibili (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">Seleziona i grafici visibili</string>
     <string name="charts_visibility_none_selected_hint">Tutti i grafici sono nascosti. Usa il filtro in alto per mostrarli nuovamente.</string>
+    <string name="charts_order_config_subtitle">Attiva la visibilità o trascina le maniglie per riordinare i grafici.</string>
+    <string name="charts_order_reset_defaults">Ripristina ordine predefinito</string>
     <string name="chart_overlay_source_gps">GPS</string>
     <string name="chart_overlay_source_google_fused">Google Fused</string>
     <string name="chart_overlay_source_att_fused">ATT Fused</string>
@@ -41,16 +43,6 @@
     <string name="workout_detail_section_activity_carriage_bar">Barra attività e trasporto</string>
     <string name="workout_map_open_fullscreen">Apri mappa a schermo intero</string>
     <string name="workout_map_close_fullscreen">Chiudi mappa a schermo intero</string>
-    <string name="workout_map_base_type_header">Tipo di mappa</string>
-    <string name="workout_map_base_normal">Normale</string>
-    <string name="workout_map_base_terrain">Terreno</string>
-    <string name="workout_map_base_satellite">Satellite</string>
-    <string name="workout_map_base_hybrid">Ibrida</string>
-    <string name="workout_map_layers_overlays_header">Livelli spaziali</string>
-    <string name="workout_map_layers_technical_tracks_header">Tracce tecniche</string>
-    <string name="workout_map_layer_primary_track">Traccia allenamento</string>
-    <string name="workout_map_layer_markers">Marcatori e luoghi preferiti</string>
-    <string name="workout_map_layer_lap_highlights">Evidenziazione giri</string>
     <string name="workout_map_scrubber_metric_elevation">Altitudine</string>
     <string name="workout_map_scrubber_collapse">Comprimi grafico metriche</string>
     <string name="workout_map_scrubber_expand">Espandi grafico metriche</string>

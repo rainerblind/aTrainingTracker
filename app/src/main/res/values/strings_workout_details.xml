@@ -24,6 +24,8 @@
     <string name="charts_visibility_summary">Visible Charts (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">Select visible charts</string>
     <string name="charts_visibility_none_selected_hint">All charts hidden. Use the chart filter above to show metrics again.</string>
+    <string name="charts_order_config_subtitle">Toggle visibility or drag handles to reorder telemetry charts.</string>
+    <string name="charts_order_reset_defaults">Reset to Default Order</string>
     <string name="chart_overlay_source_gps">GPS</string>
     <string name="chart_overlay_source_google_fused">Google Fused</string>
     <string name="chart_overlay_source_att_fused">ATT Fused</string>
@@ -41,16 +43,6 @@
     <string name="workout_detail_section_activity_carriage_bar">Activity &amp; Carriage Bar</string>
     <string name="workout_map_open_fullscreen">Open full-screen map</string>
     <string name="workout_map_close_fullscreen">Close full-screen map</string>
-    <string name="workout_map_base_type_header">Map Type</string>
-    <string name="workout_map_base_normal">Normal</string>
-    <string name="workout_map_base_terrain">Terrain</string>
-    <string name="workout_map_base_satellite">Satellite</string>
-    <string name="workout_map_base_hybrid">Hybrid</string>
-    <string name="workout_map_layers_overlays_header">Spatial Overlays</string>
-    <string name="workout_map_layers_technical_tracks_header">Technical Tracks</string>
-    <string name="workout_map_layer_primary_track">Workout Track</string>
-    <string name="workout_map_layer_markers">Markers &amp; Favorite Locations</string>
-    <string name="workout_map_layer_lap_highlights">Lap Highlights</string>
     <string name="workout_map_scrubber_metric_elevation">Elevation</string>
     <string name="workout_map_scrubber_collapse">Collapse metric graph</string>
     <string name="workout_map_scrubber_expand">Expand metric graph</string>

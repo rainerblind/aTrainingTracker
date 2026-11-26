@@ -23,7 +23,6 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +32,6 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -42,8 +40,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
-import com.atrainingtracker.trainingtracker.climbs.Climb
-import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
 import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
@@ -54,8 +50,6 @@ import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.ResolvedFullscreenWorkoutMapContent
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutBaseMapType
-import com.atrainingtracker.trainingtracker.ui.map.WorkoutMapLayerConfig
-import com.atrainingtracker.trainingtracker.ui.map.WorkoutMapSpatialLayer
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
@@ -72,8 +66,8 @@ import java.time.LocalDateTime
 
 /**
  * Behavioral Robolectric Compose UI tests for full-screen workout map mode entry/exit, system
- * BackHandler navigation, and [WorkoutMapLayersSheet] spatial & base-map layer toggling
- * (`REQ-MAP-069`, `TST-MAP-072.2`, `ATT-9029`).
+ * BackHandler navigation, conditional Layers button visibility, and streamlined optional
+ * technical track-source toggling (`REQ-MAP-069`, `TST-MAP-072.2`, `ATT-9029`, `ATT-9716`).
  *
  * Strictly performs zero `src/main` file reads (`REQ-PRO-049.1`).
  */
@@ -127,7 +121,7 @@ class FullScreenWorkoutMapUiTest {
     )
 
     @Test
-    fun expandButtonOpensFullscreen_andCloseButtonExitsCleanly() {
+    fun expandButtonOpensFullscreen_hidesLayersButtonWithoutOptionalTracks_andCloseExitsCleanly() {
         var isFullscreen by mutableStateOf(false)
 
         composeTestRule.setContent {
@@ -146,12 +140,7 @@ class FullScreenWorkoutMapUiTest {
                             segments = emptyList(),
                             routes = emptyList(),
                             markers = emptyList(),
-                            knownLocations = emptyList(),
-                            climbs = emptyList(),
                             lapSegment = emptyList(),
-                            layerConfig = WorkoutMapLayerConfig(),
-                            onToggleSpatialLayer = {},
-                            onSelectBaseMapType = {},
                             onClose = { isFullscreen = false },
                             mapSlot = { mod, _, _, _ -> Box(mod) }
                         )
@@ -166,13 +155,51 @@ class FullScreenWorkoutMapUiTest {
 
         composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.ROOT).assertIsDisplayed()
         composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.CLOSE_BUTTON).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.LAYERS_BUTTON).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.LAYERS_BUTTON).assertDoesNotExist()
 
         composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.CLOSE_BUTTON).performClick()
         composeTestRule.waitForIdle()
 
         assertFalse("Close button must exit full-screen workout map mode", isFullscreen)
         composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.ROOT).assertDoesNotExist()
+    }
+
+    @Test
+    fun layersButton_hiddenWhenTechnicalTracksDisabledOrOnlyFallbackTrackAvailable() {
+        var availableTrackTypes by mutableStateOf(setOf(TrackType.BEST, TrackType.GPS, TrackType.FUSED))
+        var showTechnicalTracks by mutableStateOf(false)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                FullScreenWorkoutMapContent(
+                    bSportType = BSportType.BIKE,
+                    tracks = listOf(MapTrack(1L, TrackType.BEST, BSportType.BIKE, samplePoints())),
+                    availableTrackTypes = availableTrackTypes,
+                    enabledTrackTypes = setOf(TrackType.BEST),
+                    onToggleTrackType = {},
+                    showTechnicalTracks = showTechnicalTracks,
+                    segments = emptyList(),
+                    routes = emptyList(),
+                    markers = emptyList(),
+                    lapSegment = emptyList(),
+                    onClose = {},
+                    mapSlot = { mod, _, _, _ -> Box(mod) }
+                )
+            }
+        }
+
+        // Hidden when showTechnicalTracks = false
+        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.LAYERS_BUTTON).assertDoesNotExist()
+
+        // Shown when showTechnicalTracks = true and optional tracks exist
+        showTechnicalTracks = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.LAYERS_BUTTON).assertIsDisplayed()
+
+        // Hidden when only a single non-BEST fallback track exists
+        availableTrackTypes = setOf(TrackType.GPS)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.LAYERS_BUTTON).assertDoesNotExist()
     }
 
     @Test
@@ -184,20 +211,18 @@ class FullScreenWorkoutMapUiTest {
                 if (isFullscreen) {
                     FullScreenWorkoutMapContent(
                         bSportType = BSportType.BIKE,
-                        tracks = listOf(MapTrack(1L, TrackType.BEST, BSportType.BIKE, samplePoints())),
-                        availableTrackTypes = setOf(TrackType.BEST),
+                        tracks = listOf(
+                            MapTrack(1L, TrackType.BEST, BSportType.BIKE, samplePoints()),
+                            MapTrack(2L, TrackType.GPS, BSportType.BIKE, samplePoints())
+                        ),
+                        availableTrackTypes = setOf(TrackType.BEST, TrackType.GPS),
                         enabledTrackTypes = setOf(TrackType.BEST),
                         onToggleTrackType = {},
-                        showTechnicalTracks = false,
+                        showTechnicalTracks = true,
                         segments = emptyList(),
                         routes = emptyList(),
                         markers = emptyList(),
-                        knownLocations = emptyList(),
-                        climbs = emptyList(),
                         lapSegment = emptyList(),
-                        layerConfig = WorkoutMapLayerConfig(),
-                        onToggleSpatialLayer = {},
-                        onSelectBaseMapType = {},
                         onClose = { isFullscreen = false },
                         mapSlot = { mod, _, _, _ -> Box(mod) }
                     )
@@ -228,10 +253,12 @@ class FullScreenWorkoutMapUiTest {
     }
 
     @Test
-    fun layersSheet_togglesBaseMapSpatialOverlaysAndTechnicalTracksImmediately() {
+    fun layersSheet_onlyTogglesAvailableOptionalTechnicalTracks_andMatchesWorkoutDetailsOverlays() {
+        val context: Context = ApplicationProvider.getApplicationContext()
         val points = samplePoints()
         val bestTrack = MapTrack(1L, TrackType.BEST, BSportType.BIKE, points)
         val gpsTrack = MapTrack(2L, TrackType.GPS, BSportType.BIKE, points)
+        val attFusedTrack = MapTrack(4L, TrackType.ATT_FUSED, BSportType.BIKE, points)
         val segment = MapSegment(10L, "River Sprint", BSportType.BIKE, points)
         val route = MapRoute(
             id = 20L,
@@ -241,23 +268,8 @@ class FullScreenWorkoutMapUiTest {
             path = points
         )
         val marker = LocationMarker(points.first().latLng, R.drawable.control_start, "Start")
-        val climb = Climb(
-            id = 40L,
-            name = "Summit Climb",
-            routeId = 20L,
-            startLat = points.first().latLng.latitude,
-            startLng = points.first().latLng.longitude,
-            endLat = points.last().latLng.latitude,
-            endLng = points.last().latLng.longitude,
-            distanceMeters = 500.0,
-            elevationGainMeters = 35.0,
-            avgGradePercent = 7.0,
-            maxGradePercent = 9.0,
-            category = ClimbCategory.CAT_4,
-            pathPoints = points
-        )
+        val lapSegment = points.map { it.latLng }
 
-        var layerConfig by mutableStateOf(WorkoutMapLayerConfig())
         var enabledTrackTypes by mutableStateOf(setOf(TrackType.BEST))
         var observedBaseType: WorkoutBaseMapType? = null
         var observedContent: ResolvedFullscreenWorkoutMapContent? = null
@@ -266,8 +278,8 @@ class FullScreenWorkoutMapUiTest {
             ATrainingTrackerTheme {
                 FullScreenWorkoutMapContent(
                     bSportType = BSportType.BIKE,
-                    tracks = listOf(bestTrack, gpsTrack),
-                    availableTrackTypes = setOf(TrackType.BEST, TrackType.GPS),
+                    tracks = listOf(bestTrack, gpsTrack, attFusedTrack),
+                    availableTrackTypes = setOf(TrackType.BEST, TrackType.GPS, TrackType.ATT_FUSED),
                     enabledTrackTypes = enabledTrackTypes,
                     onToggleTrackType = { type ->
                         enabledTrackTypes = if (type in enabledTrackTypes) {
@@ -280,21 +292,7 @@ class FullScreenWorkoutMapUiTest {
                     segments = listOf(segment),
                     routes = listOf(route),
                     markers = listOf(marker),
-                    knownLocations = emptyList(),
-                    climbs = listOf(climb),
-                    lapSegment = emptyList(),
-                    layerConfig = layerConfig,
-                    onToggleSpatialLayer = { layer ->
-                        val next = if (layer in layerConfig.enabledLayers) {
-                            layerConfig.enabledLayers - layer
-                        } else {
-                            layerConfig.enabledLayers + layer
-                        }
-                        layerConfig = layerConfig.copy(enabledLayers = next)
-                    },
-                    onSelectBaseMapType = { baseType ->
-                        layerConfig = layerConfig.copy(baseMapType = baseType)
-                    },
+                    lapSegment = lapSegment,
                     onClose = {},
                     mapSlot = { mod, baseMapType, resolved, _ ->
                         observedBaseType = baseMapType
@@ -305,68 +303,54 @@ class FullScreenWorkoutMapUiTest {
             }
         }
 
-        // Initial default state: TERRAIN, Segments ON, Climbs OFF, GPS OFF
+        // Light mode always renders TERRAIN; spatial overlays mirror Workout Details automatically
         assertEquals(WorkoutBaseMapType.TERRAIN, observedBaseType)
-        assertEquals(1, observedContent?.segments?.size)
-        assertEquals(0, observedContent?.climbs?.size)
         assertEquals(listOf(TrackType.BEST), observedContent?.tracks?.map { it.type })
+        assertEquals(1, observedContent?.segments?.size)
+        assertEquals(1, observedContent?.routes?.size)
+        assertEquals(3, observedContent?.markers?.size) // 1 workout marker + 2 lap boundary markers
+        assertEquals(2, observedContent?.lapHighlight?.size)
+        assertTrue(observedContent?.knownLocations?.isEmpty() == true)
+        assertTrue(observedContent?.climbs?.isEmpty() == true)
 
-        // Open Layers sheet
+        // Open Layers sheet -> strictly available optional technical tracks (GPS & ATT Fused only)
         composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.LAYERS_BUTTON).performClick()
         composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.LAYERS_SHEET).assertIsDisplayed()
 
-        // Switch base map to SATELLITE
-        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.baseMapOption(WorkoutBaseMapType.TERRAIN))
-            .assertIsSelected()
-        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.baseMapOption(WorkoutBaseMapType.SATELLITE))
-            .performClick()
-        composeTestRule.waitForIdle()
-        assertEquals(WorkoutBaseMapType.SATELLITE, observedBaseType)
-        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.baseMapOption(WorkoutBaseMapType.SATELLITE))
-            .assertIsSelected()
+        // Primary (BEST) and unavailable FUSED must NOT appear as toggle rows; no spatial/base-map controls
+        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.technicalTrackRow(TrackType.BEST))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.technicalTrackRow(TrackType.FUSED))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.track_type_best)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.map_layer_climbs)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.map_layer_segments)).assertDoesNotExist()
 
-        // Toggle Climbs ON, Segments OFF, GPS Technical Track ON
-        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.spatialLayerRow(WorkoutMapSpatialLayer.CLIMBS))
+        // Toggle GPS and ATT Fused ON
+        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.technicalTrackRow(TrackType.GPS))
+            .assertIsDisplayed()
             .assertIsOff()
             .performClick()
-        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.spatialLayerRow(WorkoutMapSpatialLayer.SEGMENTS))
-            .assertIsOn()
-            .performClick()
-        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.technicalTrackRow(TrackType.GPS))
+        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.technicalTrackRow(TrackType.ATT_FUSED))
+            .assertIsDisplayed()
             .assertIsOff()
             .performClick()
         composeTestRule.waitForIdle()
 
         assertNotNull(observedContent)
-        assertEquals(1, observedContent?.climbs?.size)
-        assertEquals(0, observedContent?.segments?.size)
-        assertEquals(listOf(TrackType.BEST, TrackType.GPS), observedContent?.tracks?.map { it.type })
-    }
-
-    @Test
-    fun layersSheet_omitsTechnicalTracksSectionWhenOnlyBestTrackAvailable() {
-        val context: Context = ApplicationProvider.getApplicationContext()
-
-        composeTestRule.setContent {
-            ATrainingTrackerTheme {
-                WorkoutMapLayersSheetBody(
-                    layerConfig = WorkoutMapLayerConfig(),
-                    availableTrackTypes = setOf(TrackType.BEST),
-                    enabledTrackTypes = setOf(TrackType.BEST),
-                    showTechnicalTracks = true,
-                    onToggleSpatialLayer = {},
-                    onToggleTrackType = {},
-                    onSelectBaseMapType = {}
-                )
-            }
-        }
-
-        composeTestRule.onNodeWithText(context.getString(R.string.workout_map_layers_technical_tracks_header))
-            .assertDoesNotExist()
+        assertEquals(
+            listOf(TrackType.BEST, TrackType.GPS, TrackType.ATT_FUSED),
+            observedContent?.tracks?.map { it.type }
+        )
         composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.technicalTrackRow(TrackType.GPS))
-            .assertDoesNotExist()
-        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.spatialLayerRow(WorkoutMapSpatialLayer.PRIMARY_TRACK))
-            .assertIsDisplayed()
+            .assertIsOn()
+        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.technicalTrackRow(TrackType.ATT_FUSED))
+            .assertIsOn()
+
+        // Even if enabledTrackTypes loses BEST externally, primary recorded track remains always shown
+        enabledTrackTypes = emptySet()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf(TrackType.BEST), observedContent?.tracks?.map { it.type })
     }
 
     @Test
@@ -429,28 +413,26 @@ class FullScreenWorkoutMapUiTest {
     }
 
     @Test
-    fun darkModeUnsetBaseMap_defaultsToNormalAndHonorsExplicitTerrainSelection() {
-        var layerConfig by mutableStateOf(WorkoutMapLayerConfig(baseMapType = null))
+    fun darkMode_matchesWorkoutDetailsDarkThemeBaseMap_andShowsOnlyOptionalTracksInSheet() {
         var observedBaseType: WorkoutBaseMapType? = null
 
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
                 FullScreenWorkoutMapContent(
                     bSportType = BSportType.BIKE,
-                    tracks = listOf(MapTrack(1L, TrackType.BEST, BSportType.BIKE, samplePoints())),
-                    availableTrackTypes = setOf(TrackType.BEST),
-                    enabledTrackTypes = setOf(TrackType.BEST),
+                    tracks = listOf(
+                        MapTrack(1L, TrackType.BEST, BSportType.BIKE, samplePoints()),
+                        MapTrack(2L, TrackType.GPS, BSportType.BIKE, samplePoints()),
+                        MapTrack(3L, TrackType.FUSED, BSportType.BIKE, samplePoints())
+                    ),
+                    availableTrackTypes = setOf(TrackType.BEST, TrackType.GPS, TrackType.FUSED),
+                    enabledTrackTypes = setOf(TrackType.BEST, TrackType.FUSED),
                     onToggleTrackType = {},
-                    showTechnicalTracks = false,
+                    showTechnicalTracks = true,
                     segments = emptyList(),
                     routes = emptyList(),
                     markers = emptyList(),
-                    knownLocations = emptyList(),
-                    climbs = emptyList(),
                     lapSegment = emptyList(),
-                    layerConfig = layerConfig,
-                    onToggleSpatialLayer = {},
-                    onSelectBaseMapType = { layerConfig = layerConfig.copy(baseMapType = it) },
                     onClose = {},
                     mapSlot = { mod, baseMapType, _, _ ->
                         observedBaseType = baseMapType
@@ -460,20 +442,18 @@ class FullScreenWorkoutMapUiTest {
             }
         }
 
-        // Unset base-map in Dark Mode defaults to NORMAL (dark vector tiles, avoiding daytime TERRAIN glare)
+        // Dark Mode matches Workout Details dark-theme handling (NORMAL + DarkMapStyle per REQ-MAP-021)
         assertEquals(WorkoutBaseMapType.NORMAL, observedBaseType)
 
         composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.LAYERS_BUTTON).performClick()
-        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.baseMapOption(WorkoutBaseMapType.NORMAL))
-            .assertIsSelected()
-
-        // Explicit TERRAIN selection in Dark Mode must override the dark-mode NORMAL default
-        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.baseMapOption(WorkoutBaseMapType.TERRAIN))
-            .performClick()
-        composeTestRule.waitForIdle()
-
-        assertEquals(WorkoutBaseMapType.TERRAIN, observedBaseType)
-        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.baseMapOption(WorkoutBaseMapType.TERRAIN))
-            .assertIsSelected()
+        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.LAYERS_SHEET).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.technicalTrackRow(TrackType.GPS))
+            .assertIsDisplayed()
+            .assertIsOff()
+        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.technicalTrackRow(TrackType.FUSED))
+            .assertIsDisplayed()
+            .assertIsOn()
+        composeTestRule.onNodeWithTag(FullScreenWorkoutMapTestTags.technicalTrackRow(TrackType.ATT_FUSED))
+            .assertDoesNotExist()
     }
 }

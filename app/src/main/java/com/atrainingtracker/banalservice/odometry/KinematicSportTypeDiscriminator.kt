@@ -227,6 +227,8 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
 
     private var lastSpeedMps: Double = Double.NaN
     private var lastSpeedTimestampMs: Long = Long.MIN_VALUE
+    private var lastExternalBikeSpeedMps: Double = 0.0
+    private var lastExternalBikeSpeedTimestampMs: Long = Long.MIN_VALUE
     private var lastAccTimestampMs: Long = Long.MIN_VALUE
     private var lastGyroTimestampMs: Long = Long.MIN_VALUE
     private var lastCarriageMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN
@@ -297,15 +299,59 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
 
     @Synchronized
     fun onCarriageMode(mode: PhoneCarriageMode, timestampMs: Long): BSportType {
+        if (timestampMs < 0L) return committedSportType
         lastCarriageMode = mode
+        if (mode == PhoneCarriageMode.STATIONARY && !hasActiveExternalBikeHardware(timestampMs)) {
+            coastingStreakStartMs = Long.MIN_VALUE
+            coastingCreditedInStreak = false
+        }
         return evaluateIfDue(timestampMs)
     }
 
+    @JvmOverloads
     @Synchronized
-    fun onSpeedSample(speedMps: Double, timestampMs: Long): BSportType {
+    fun onSpeedSample(
+        speedMps: Double,
+        timestampMs: Long,
+        accuracyMeters: Double? = null,
+        isExternalBikeHardware: Boolean = false
+    ): BSportType {
         if (!speedMps.isFinite() || speedMps < 0.0 || timestampMs < 0L) return committedSportType
-        lastSpeedMps = speedMps
-        lastSpeedTimestampMs = max(lastSpeedTimestampMs, timestampMs)
+        if (!isExternalBikeHardware && accuracyMeters != null &&
+            (!accuracyMeters.isFinite() || accuracyMeters <= 0.0 || accuracyMeters > UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS)
+        ) {
+            return committedSportType
+        }
+        if (isExternalBikeHardware &&
+            (lastExternalBikeSpeedTimestampMs == Long.MIN_VALUE || timestampMs >= lastExternalBikeSpeedTimestampMs)
+        ) {
+            lastExternalBikeSpeedMps = speedMps
+            lastExternalBikeSpeedTimestampMs = timestampMs
+        }
+        val activeBikeHw = hasActiveExternalBikeHardware(timestampMs)
+        if (!isExternalBikeHardware && activeBikeHw) {
+            return committedSportType
+        }
+        val stationaryWithoutBikeHw = lastCarriageMode == PhoneCarriageMode.STATIONARY && !activeBikeHw
+        if (stationaryWithoutBikeHw) {
+            coastingStreakStartMs = Long.MIN_VALUE
+            coastingCreditedInStreak = false
+            if (speedMps <= MovingSpeedHistogram.MIN_MOVING_SPEED_MPS &&
+                (lastSpeedTimestampMs == Long.MIN_VALUE || timestampMs >= lastSpeedTimestampMs)
+            ) {
+                lastSpeedMps = speedMps
+                lastSpeedTimestampMs = timestampMs
+            }
+            return committedSportType
+        }
+        if (lastSpeedTimestampMs == Long.MIN_VALUE || timestampMs >= lastSpeedTimestampMs) {
+            lastSpeedMps = speedMps
+            lastSpeedTimestampMs = timestampMs
+            if (speedMps <= COASTING_MIN_SPEED_MPS) {
+                coastingStreakStartMs = Long.MIN_VALUE
+                coastingCreditedInStreak = false
+            }
+        }
         movingHistogram.recordThrottled(speedMps, timestampMs)
         return evaluateIfDue(timestampMs)
     }
@@ -329,6 +375,8 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
         stepTimestampsMs.clear()
         lastSpeedMps = Double.NaN
         lastSpeedTimestampMs = Long.MIN_VALUE
+        lastExternalBikeSpeedMps = 0.0
+        lastExternalBikeSpeedTimestampMs = Long.MIN_VALUE
         lastAccTimestampMs = Long.MIN_VALUE
         lastGyroTimestampMs = Long.MIN_VALUE
         lastCarriageMode = PhoneCarriageMode.UNKNOWN
@@ -372,8 +420,10 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
             gyroRingSize >= 5
         val gyroRms = if (gyroFresh) sqrt(gyroMagSqSum / gyroRingSize) else null
 
-        // Stationary or neutral low-speed periods produce zero drift (protects multi-stop errand rides)
-        if (speedMps == null || speedMps <= MovingSpeedHistogram.MIN_MOVING_SPEED_MPS) {
+        // Stationary or neutral low-speed periods produce zero drift (protects multi-stop errand rides; REQ-FIL-049.1)
+        val stationaryWithoutBikeHw = lastCarriageMode == PhoneCarriageMode.STATIONARY &&
+            !hasActiveExternalBikeHardware(timestampMs)
+        if (stationaryWithoutBikeHw || speedMps == null || speedMps <= MovingSpeedHistogram.MIN_MOVING_SPEED_MPS) {
             coastingStreakStartMs = Long.MIN_VALUE
             coastingCreditedInStreak = false
             return committedSportType
@@ -485,6 +535,12 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
         }
         return committedSportType
     }
+
+    private fun hasActiveExternalBikeHardware(nowMs: Long): Boolean =
+        nowMs >= 0L &&
+            lastExternalBikeSpeedTimestampMs != Long.MIN_VALUE &&
+            abs(nowMs - lastExternalBikeSpeedTimestampMs) <= SPEED_STALE_MS &&
+            lastExternalBikeSpeedMps > MovingSpeedHistogram.MIN_MOVING_SPEED_MPS
 
     private fun computeHardwareStepHz(nowMs: Long): Double? {
         if (stepTimestampsMs.size < 3) return null

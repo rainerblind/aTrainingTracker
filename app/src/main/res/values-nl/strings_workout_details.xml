@@ -24,6 +24,8 @@
     <string name="charts_visibility_summary">Zichtbare grafieken (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">Zichtbare grafieken selecteren</string>
     <string name="charts_visibility_none_selected_hint">Alle grafieken zijn verborgen. Gebruik het filter hierboven om ze weer weer te geven.</string>
+    <string name="charts_order_config_subtitle">Schakel zichtbaarheid in of sleep de grepen om grafieken opnieuw te ordenen.</string>
+    <string name="charts_order_reset_defaults">Standaardvolgorde herstellen</string>
     <string name="chart_overlay_source_gps">GPS</string>
     <string name="chart_overlay_source_google_fused">Google Fused</string>
     <string name="chart_overlay_source_att_fused">ATT Fused</string>
@@ -41,16 +43,6 @@
     <string name="workout_detail_section_activity_carriage_bar">Activiteits- en draagbalk</string>
     <string name="workout_map_open_fullscreen">Kaart op volledig scherm openen</string>
     <string name="workout_map_close_fullscreen">Kaart op volledig scherm sluiten</string>
-    <string name="workout_map_base_type_header">Kaarttype</string>
-    <string name="workout_map_base_normal">Standaard</string>
-    <string name="workout_map_base_terrain">Terrein</string>
-    <string name="workout_map_base_satellite">Satelliet</string>
-    <string name="workout_map_base_hybrid">Hybride</string>
-    <string name="workout_map_layers_overlays_header">Kaartlagen</string>
-    <string name="workout_map_layers_technical_tracks_header">Technische tracks</string>
-    <string name="workout_map_layer_primary_track">Trainingstrack</string>
-    <string name="workout_map_layer_markers">Markeringen &amp; favoriete locaties</string>
-    <string name="workout_map_layer_lap_highlights">Rondemarkeringen</string>
     <string name="workout_map_scrubber_metric_elevation">Hoogte</string>
     <string name="workout_map_scrubber_collapse">Metriekgrafiek samenvouwen</string>
     <string name="workout_map_scrubber_expand">Metriekgrafiek uitvouwen</string>

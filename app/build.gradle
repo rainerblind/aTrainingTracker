@@ -428,13 +428,14 @@ afterEvaluate {
         dependsOn("testDebugUnitTest")
     }
 
-    // Pure-JVM offline simulation replay CLI (REQ-EXP-046.4, ATT-9349; zero production APK impact)
+    // Pure-JVM offline simulation replay CLI (REQ-EXP-046.4, REQ-EXP-052.1, ATT-9349, ATT-9711; zero production APK impact)
     tasks.register("replayRawTelemetry", JavaExec) {
         group = "verification"
         description = "Replays recorded .phone_raw.csv.gz and/or .polar_raw.csv.gz sidecars deterministically on pure JVM."
         dependsOn(
             "compileDebugKotlin",
             "compileDebugJavaWithJavac",
+            "bundleDebugClassesToRuntimeJar",
             "compileDebugUnitTestKotlin",
             "compileDebugUnitTestJavaWithJavac",
             "processDebugJavaRes",

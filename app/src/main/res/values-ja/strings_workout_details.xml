@@ -24,6 +24,8 @@
     <string name="charts_visibility_summary">表示するグラフ (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">表示するグラフを選択</string>
     <string name="charts_visibility_none_selected_hint">すべてのグラフが非表示です。上のフィルターから再表示できます。</string>
+    <string name="charts_order_config_subtitle">表示を切り替えるか、ハンドルをドラッグしてグラフの順序を変更します。</string>
+    <string name="charts_order_reset_defaults">デフォルトの順序に戻す</string>
     <string name="chart_overlay_source_gps">GPS</string>
     <string name="chart_overlay_source_google_fused">Google Fused</string>
     <string name="chart_overlay_source_att_fused">ATT Fused</string>
@@ -41,16 +43,6 @@
     <string name="workout_detail_section_activity_carriage_bar">アクティビティと携帯位置バー</string>
     <string name="workout_map_open_fullscreen">全画面マップを開く</string>
     <string name="workout_map_close_fullscreen">全画面マップを閉じる</string>
-    <string name="workout_map_base_type_header">地図の種類</string>
-    <string name="workout_map_base_normal">標準</string>
-    <string name="workout_map_base_terrain">地形</string>
-    <string name="workout_map_base_satellite">航空写真</string>
-    <string name="workout_map_base_hybrid">ハイブリッド</string>
-    <string name="workout_map_layers_overlays_header">空間オーバーレイ</string>
-    <string name="workout_map_layers_technical_tracks_header">テクニカルトラック</string>
-    <string name="workout_map_layer_primary_track">ワークアウトトラック</string>
-    <string name="workout_map_layer_markers">マーカーとお気に入りの場所</string>
-    <string name="workout_map_layer_lap_highlights">ラップのハイライト</string>
     <string name="workout_map_scrubber_metric_elevation">標高</string>
     <string name="workout_map_scrubber_collapse">メトリクスグラフを折りたたむ</string>
     <string name="workout_map_scrubber_expand">メトリクスグラフを展開</string>

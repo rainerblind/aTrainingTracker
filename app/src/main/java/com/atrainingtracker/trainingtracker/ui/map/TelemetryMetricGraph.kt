@@ -149,7 +149,8 @@ fun TelemetryMetricGraph(
     overlaySeries: List<TelemetrySourceSeries> = emptyList(),
     enabledOverlayIds: Set<String> = emptySet(),
     onToggleOverlay: ((String) -> Unit)? = null,
-    clearSelectionOnDragEnd: Boolean = true
+    clearSelectionOnDragEnd: Boolean = true,
+    headerTitle: String? = null
 ) {
     if (pathPoints.isEmpty()) return
 
@@ -578,7 +579,7 @@ fun TelemetryMetricGraph(
             val startPaddingPx = 50.dp.toPx()
             val endPaddingPx = if (isLandscape) 0.dp.toPx() else 52.dp.toPx()
             val bottomPaddingPx = 24.dp.toPx()
-            val topPaddingPx = 10.dp.toPx()
+            val topPaddingPx = 8.dp.toPx()
 
             val rawChartWidthPx = size.width - startPaddingPx - endPaddingPx
             val chartWidthPx = rawChartWidthPx.coerceAtLeast(1f)
@@ -777,9 +778,9 @@ fun TelemetryMetricGraph(
                 val bottomAxisValue = if (isInvertedYAxis) dataMax else dataMin
                 val maxLabel = TelemetryMetricUtils.formatYAxisValue(topAxisValue, metricType, currentLocale)
                 val minLabel = TelemetryMetricUtils.formatYAxisValue(bottomAxisValue, metricType, currentLocale)
-                val topBaselineY = topPaddingPx + 10f
+                val topBaselineY = maxOf(topPaddingPx + 10f, -axisTextPaint.ascent() + 2f)
                 val bottomBaselineY = topPaddingPx + chartHeightPx
-                val minInteriorBaselineY = maxOf(topBaselineY, -axisTextPaint.ascent() + 2f)
+                val minInteriorBaselineY = topBaselineY
 
                 val intermediateAxisValues = when {
                     metricType == TelemetryMetricType.HRV_DFA_A1 ||
@@ -1149,7 +1150,11 @@ fun TelemetryMetricGraph(
     }
 
     val chartCanvas: @Composable () -> Unit = {
-        Spacer(modifier = canvasModifier.drawWithCache(drawCacheBuilder))
+        Spacer(
+            modifier = canvasModifier
+                .testTag("telemetry_chart_canvas_${metricType.name}")
+                .drawWithCache(drawCacheBuilder)
+        )
     }
 
     val freshModelToggleChip: @Composable () -> Unit = {
@@ -1157,7 +1162,7 @@ fun TelemetryMetricGraph(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(end = if (isLandscape) 0.dp else 16.dp, bottom = 4.dp),
+                    .padding(end = if (isLandscape) 4.dp else 16.dp, bottom = 2.dp),
                 horizontalArrangement = Arrangement.End
             ) {
                 FilterChip(
@@ -1182,7 +1187,43 @@ fun TelemetryMetricGraph(
     }
 
     val overlayHeaderControls: @Composable () -> Unit = {
-        if (hasMultiSourceOverlays) {
+        if (headerTitle != null) {
+            ChartHeaderRow(
+                title = headerTitle,
+                isLandscape = isLandscape,
+                hasTrailingActions = hasMultiSourceOverlays,
+                rowTestTag = "telemetry_chart_header_row_${metricType.name}",
+                titleTestTag = "telemetry_chart_header_title_${metricType.name}"
+            ) {
+                if (hasMultiSourceOverlays) {
+                    MultiSensorOverlayLayersButton(
+                        metricType = metricType,
+                        overlaySeries = overlaySeries,
+                        enabledOverlayIds = effectiveEnabledOverlayIds,
+                        activeOverlaySeries = activeOverlaySeries,
+                        onToggleOverlay = handleToggleOverlay,
+                        unit = unit,
+                        paceCeilingMinKm = paceCeilingMinKm,
+                        isDarkSurface = isDarkSurface,
+                        avoidZoneColors = useZoneColoredCurve
+                    )
+                }
+            }
+            if (hasMultiSourceOverlays && activeOverlaySeries.isNotEmpty()) {
+                MultiSensorMeanLegendRow(
+                    metricType = metricType,
+                    overlaySeries = overlaySeries,
+                    activeOverlaySeries = activeOverlaySeries,
+                    unit = unit,
+                    paceCeilingMinKm = paceCeilingMinKm,
+                    isDarkSurface = isDarkSurface,
+                    avoidZoneColors = useZoneColoredCurve,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = if (isLandscape) 4.dp else 16.dp, bottom = 2.dp)
+                )
+            }
+        } else if (hasMultiSourceOverlays) {
             MultiSensorOverlayControls(
                 metricType = metricType,
                 overlaySeries = overlaySeries,
@@ -1200,8 +1241,8 @@ fun TelemetryMetricGraph(
 
     if (isLandscape) {
         Column(modifier = modifier.fillMaxWidth()) {
-            freshModelToggleChip()
             overlayHeaderControls()
+            freshModelToggleChip()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1236,8 +1277,8 @@ fun TelemetryMetricGraph(
         }
     } else {
         Column(modifier = modifier.fillMaxWidth()) {
-            freshModelToggleChip()
             overlayHeaderControls()
+            freshModelToggleChip()
             Box(modifier = Modifier.fillMaxWidth()) {
                 chartCanvas()
             }
@@ -1255,7 +1296,7 @@ fun AlignedMarginalLinearDistribution(
     dataMax: Double,
     metricType: TelemetryMetricType? = null,
     modifier: Modifier = Modifier,
-    topPadding: Dp = 10.dp,
+    topPadding: Dp = 8.dp,
     bottomPadding: Dp = 24.dp
 ) {
     if (bins.isEmpty()) return
@@ -1333,7 +1374,7 @@ fun AlignedMarginalZoneDistribution(
     metricType: TelemetryMetricType,
     modifier: Modifier = Modifier,
     thresholdDashes: List<Double> = emptyList(),
-    topPadding: Dp = 10.dp,
+    topPadding: Dp = 8.dp,
     bottomPadding: Dp = 24.dp
 ) {
     val colorScheme = MaterialTheme.colorScheme

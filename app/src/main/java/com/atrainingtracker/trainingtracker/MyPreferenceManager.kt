@@ -177,6 +177,7 @@ class MyPreferenceManager private constructor(
         val ENABLED_CLUSTER_MARKER_TYPES = stringSetPreferencesKey("enabled_cluster_marker_types")
         val ENABLED_TRACK_TYPES = stringSetPreferencesKey("enabled_track_types")
         val HIDDEN_TELEMETRY_CHARTS = stringSetPreferencesKey("hidden_telemetry_charts")
+        val TELEMETRY_CHARTS_ORDER = stringPreferencesKey("telemetry_charts_order")
         val WORKOUT_FILTER_CRITERIA_JSON = stringPreferencesKey("workout_filter_criteria_json")
         val ROUTE_FILTER_CRITERIA_JSON = stringPreferencesKey("route_filter_criteria_json")
         val SEGMENT_FILTER_CRITERIA_JSON = stringPreferencesKey("segment_filter_criteria_json")
@@ -545,6 +546,37 @@ class MyPreferenceManager private constructor(
             val current = preferences[HIDDEN_TELEMETRY_CHARTS].orEmpty()
             val updated = if (visible) current - chartKind.name else current + chartKind.name
             preferences[HIDDEN_TELEMETRY_CHARTS] = updated
+        }
+    }
+
+    /**
+     * Persisted user-defined vertical order of [TelemetryChartKind]s in Workout Details `CHARTS`
+     * (`REQ-REV-021.2`). Keyed by enum `.name` for upgrade safety and automatically appends newly
+     * introduced future chart kinds in canonical default order. Included automatically in
+     * `.attbackup` backups (`BackupManager` / `MigrationEngine` archive `filesDir/datastore`).
+     */
+    val telemetryChartOrderFlow: Flow<List<TelemetryChartKind>> = dataStore.data.map { preferences ->
+        com.atrainingtracker.trainingtracker.ui.map.decodeTelemetryChartOrder(
+            preferences[TELEMETRY_CHARTS_ORDER]
+        )
+    }
+
+    /**
+     * Persists a custom vertical ordering of [TelemetryChartKind]s (`REQ-REV-021.2`).
+     */
+    suspend fun setTelemetryChartOrder(order: List<TelemetryChartKind>) {
+        dataStore.edit { preferences ->
+            preferences[TELEMETRY_CHARTS_ORDER] =
+                com.atrainingtracker.trainingtracker.ui.map.encodeTelemetryChartOrder(order)
+        }
+    }
+
+    /**
+     * Resets the telemetry chart ordering back to the canonical default (`REQ-REV-021.3`).
+     */
+    suspend fun resetTelemetryChartOrder() {
+        dataStore.edit { preferences ->
+            preferences.remove(TELEMETRY_CHARTS_ORDER)
         }
     }
 

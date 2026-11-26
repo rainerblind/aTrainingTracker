@@ -77,15 +77,17 @@ class BANALServiceRepositoryPauseIsolationTest {
         every { mockContext.applicationContext } returns mockContext
 
         BANALServiceRepository.resetForTesting(null)
+        EquipmentRepository.resetForTesting(null)
         BANALServiceRepository.setDispatcherForTesting(testDispatcher)
         setTrackingMode(TrackingMode.TRACKING)
     }
 
     @After
     fun tearDown() {
+        BANALServiceRepository.resetForTesting(null)
+        EquipmentRepository.resetForTesting(null)
         Dispatchers.resetMain()
         ArchTaskExecutor.getInstance().setDelegate(null)
-        BANALServiceRepository.resetForTesting(null)
         setTrackingMode(TrackingMode.READY)
         unmockkAll()
     }

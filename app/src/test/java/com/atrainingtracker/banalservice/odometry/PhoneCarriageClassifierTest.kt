@@ -31,7 +31,7 @@ import kotlin.math.sin
  * 9 [PhoneCarriageMode] states, transition hysteresis, glance detection, `Zum Bäcker`
  * dismount timeline, and missing-sensor fallback (REQ-FIL-028.1, TST-FIL-028.1, ATT-8890).
  */
-// Linked test specs: TST-FIL-028, TST-FIL-034, TST-FIL-035, TST-FIL-039, TST-FIL-043, TST-FIL-044, TST-FIL-047
+// Linked test specs: TST-FIL-028, TST-FIL-034, TST-FIL-035, TST-FIL-039, TST-FIL-043, TST-FIL-044, TST-FIL-047, TST-FIL-050
 class PhoneCarriageClassifierTest {
 
     private fun quaternionFromEulerXDeg(tiltDeg: Double): FloatArray {
@@ -2333,5 +2333,182 @@ class PhoneCarriageClassifierTest {
             }
         }
         assertEquals(PhoneCarriageMode.WALKING_TRANSITION, walkClf.currentMode)
+    }
+
+    // REQ-FIL-050.1 / TST-FIL-050.1: Direction-agnostic handling detector across gyro+gravity, gyro-free,
+    // rotvec-free devices, cyclic pedaling immunity, negative/backward timestamp guards & reset().
+    @Test
+    fun testHandlingDetector_crossDeviceFallbackCyclicImmunityMonotonicGuardsAndReset_tstFil050_1() {
+        // 1. Steady cyclic front-pocket pedaling (even with gyro up to 4.8 rad/s) must NOT fire handling event
+        val pedalClf = PhoneCarriageClassifier()
+        for (t in 0L..8_000L step 20L) {
+            val phase = 2.0 * PI * 1.35 * (t / 1000.0)
+            pedalClf.ingestRotationVector(quaternionFromEulerXDeg(60.0 + 22.0 * sin(phase)), t)
+            pedalClf.ingestGyro(0.75 * sin(phase), 4.8, t)
+        }
+        assertEquals("Cyclic pedaling must not fire handling event", Long.MIN_VALUE, pedalClf.lastHandlingEventMsForTest())
+
+        // 2. Gyro + gravity stow burst (5 deg handlebar -> 55 deg pocket + 6.2 rad/s gyro) fires handling (0 glances!)
+        val gyroGravClf = PhoneCarriageClassifier()
+        for (t in 0L..5_500L step 20L) {
+            val pitch = if (t < 3_500L) 5.0 else 55.0
+            val gyro = if (t in 3_400L..3_800L) 6.2 else 0.05
+            gyroGravClf.ingestRotationVector(quaternionFromEulerXDeg(pitch), t)
+            gyroGravClf.ingestGyro(0.05, gyro, t)
+        }
+        assertTrue("Stow handling burst must set lastHandlingEventMs", gyroGravClf.lastHandlingEventMsForTest() >= 3_500L)
+        assertFalse("Stow handling burst (5->55 deg) must NOT fire viewing glance", gyroGravClf.isGlanceActive(5_500L))
+        // Negative/backward timestamps must not overwrite lastHandlingEventMs
+        val recorded = gyroGravClf.lastHandlingEventMsForTest()
+        gyroGravClf.ingestRotationVector(quaternionFromEulerXDeg(5.0), -100L)
+        gyroGravClf.ingestGyro(0.0, 9.0, recorded - 500L)
+        assertEquals("Negative/backward timestamps must keep monotonic lastHandlingEventMs", recorded, gyroGravClf.lastHandlingEventMsForTest())
+        gyroGravClf.reset()
+        assertEquals("reset() must clear lastHandlingEventMs", Long.MIN_VALUE, gyroGravClf.lastHandlingEventMsForTest())
+
+        // 3. Gyro-free budget phone (!hasSeenGyro): settled >= 45 deg gravity reorientation fires handling
+        val gyroFreeClf = PhoneCarriageClassifier()
+        for (t in 0L..5_500L step 20L) {
+            val pitch = if (t < 3_500L) 10.0 else 62.0 // 52 deg shift, settled recSdDeg == 0
+            gyroFreeClf.ingestRotationVector(quaternionFromEulerXDeg(pitch), t)
+        }
+        assertTrue("Gyro-free >= 45 deg settled reorientation must fire handling", gyroFreeClf.lastHandlingEventMsForTest() >= 3_500L)
+
+        // 4. Rotvec-free gyro-only phone (!hasSeenRotVec): >= 5.5 rad/s burst fires handling
+        val rotVecFreeClf = PhoneCarriageClassifier()
+        for (t in 0L..2_000L step 20L) {
+            val mag = if (t in 1_000L..1_200L) 6.0 else 0.5
+            rotVecFreeClf.ingestGyro(0.4, mag, t)
+        }
+        assertTrue("Rotvec-free >= 5.5 rad/s gyro burst must fire handling", rotVecFreeClf.lastHandlingEventMsForTest() >= 1_000L)
+    }
+
+    // REQ-FIL-050.2 / REQ-FIL-050.3 / TST-FIL-050.2: Downhill coasting immunity, pre-accumulated coasting + dismount
+    // burst zero instant flash, 4 s post-handling relocation, 6 s intra-run relocation, fast 4 s JERSEY->POCKET
+    // startup upgrade, and 60 s silent-relocation recovery.
+    @Test
+    fun testAsymmetricHandlingGatedTransitions_coastingImmunityPostHandlingDwellStartupUpgradeAndFallback_tstFil050_2() {
+        // 1. Downhill coasting past 10 s startup window (25 s smooth BIKE_JERSEY_BACK signature, no handling burst)
+        //    must stay BIKE_FRONT_POCKET, and a dismount handling burst at t = 36 s must NOT flash BIKE_JERSEY_BACK!
+        val coastClf = PhoneCarriageClassifier()
+        coastClf.setSportContext(SportContextHint.CYCLING)
+        feedWindow50Hz(
+            coastClf, 0L, 11_000L, basePitchDeg = 60.0, pitchAmpDeg = 20.0, oscFreqHz = 1.35,
+            yawAmpRadPerSec = 0.78, baroAmpM = 0.55, speedMps = 7.5, wheelSpeedMps = 7.5
+        )
+        assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET, coastClf.currentMode)
+
+        // Coast 25 s (t = 11..36 s) with quiet thigh (BIKE_JERSEY_BACK features)
+        val afterCoast = feedWindow50Hz(
+            coastClf, 11_020L, 25_000L, basePitchDeg = 48.0, pitchAmpDeg = 3.5, oscFreqHz = 1.1,
+            yawAmpRadPerSec = 0.16, baroAmpM = 0.22, speedMps = 8.0, wheelSpeedMps = 8.0
+        )
+        assertEquals("25 s downhill coasting without handling burst must stay BIKE_FRONT_POCKET", PhoneCarriageMode.BIKE_FRONT_POCKET, afterCoast)
+
+        // Sudden dismount handling burst at t = 36.1..36.6 s (gyro 6.5 rad/s + 50 deg pitch shift) must NOT instantly flip BIKE_JERSEY_BACK
+        for (t in 36_040L..37_500L step 20L) {
+            val pitch = if (t < 36_300L) 48.0 else 0.0
+            val gyro = if (t in 36_100L..36_500L) 6.5 else 0.16
+            coastClf.ingestRotationVector(quaternionFromEulerXDeg(pitch), t)
+            coastClf.ingestGyro(0.16, gyro, t)
+            if (t % 200L == 0L) coastClf.ingestBarometerAltitude(300.0 + 0.22 * sin(PI * (t / 1000.0)), t)
+            if (t % 1_000L == 0L) {
+                coastClf.ingestGnssSpeed(7.5, 90.0, 4.0, t)
+                coastClf.ingestWheelSpeed(7.5, t)
+                assertEquals(
+                    "Pre-accumulated coasting + handling burst must NOT flash BIKE_JERSEY_BACK before 4 s post-handling dwell",
+                    PhoneCarriageMode.BIKE_FRONT_POCKET,
+                    coastClf.classify(t)
+                )
+            }
+        }
+
+        // 2. Genuine mid-ride relocation BIKE_FRONT_POCKET -> BIKE_JERSEY_BACK with handling burst transitions after 4 s settled dwell
+        val relocClf = PhoneCarriageClassifier()
+        relocClf.setSportContext(SportContextHint.CYCLING)
+        feedWindow50Hz(
+            relocClf, 0L, 11_000L, basePitchDeg = 60.0, pitchAmpDeg = 20.0, oscFreqHz = 1.35,
+            yawAmpRadPerSec = 0.78, baroAmpM = 0.55, speedMps = 7.5, wheelSpeedMps = 7.5
+        )
+        assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET, relocClf.currentMode)
+        // Handling burst at t = 11.1..11.8 s (rotate from 60 deg to 10 deg -> > 45 deg, gyro 6.5 rad/s), then settle at jersey 48 deg
+        for (t in 11_020L..12_500L step 20L) {
+            val pitch = if (t < 12_000L) 10.0 else 48.0
+            val gyro = if (t in 11_100L..11_600L) 6.5 else 0.18
+            relocClf.ingestRotationVector(quaternionFromEulerXDeg(pitch), t)
+            relocClf.ingestGyro(0.18, gyro, t)
+            if (t % 200L == 0L) relocClf.ingestBarometerAltitude(300.0 + 0.22 * sin(PI * (t / 1000.0)), t)
+            if (t % 1_000L == 0L) {
+                relocClf.ingestGnssSpeed(7.5, 90.0, 4.0, t)
+                relocClf.ingestWheelSpeed(7.5, t)
+                relocClf.classify(t)
+            }
+        }
+        assertTrue("Relocation burst must be detected", relocClf.lastHandlingEventMsForTest() >= 11_000L)
+        val afterReloc = feedWindow50Hz(
+            relocClf, 12_520L, 10_000L, basePitchDeg = 48.0, pitchAmpDeg = 4.0, oscFreqHz = 1.1,
+            yawAmpRadPerSec = 0.18, baroAmpM = 0.22, speedMps = 7.5, wheelSpeedMps = 7.5
+        )
+        assertEquals("Genuine post-handling relocation must commit BIKE_JERSEY_BACK", PhoneCarriageMode.BIKE_JERSEY_BACK, afterReloc)
+
+        // 3. Asymmetric fast startup upgrade (even past 10 s!): BIKE_JERSEY_BACK -> BIKE_FRONT_POCKET upgrades without handling burst
+        val startupClf = PhoneCarriageClassifier()
+        startupClf.setSportContext(SportContextHint.CYCLING)
+        feedWindow50Hz(
+            startupClf, 0L, 12_000L, basePitchDeg = 48.0, pitchAmpDeg = 4.5, oscFreqHz = 1.1,
+            yawAmpRadPerSec = 0.18, baroAmpM = 0.22, speedMps = 7.5, wheelSpeedMps = 7.5
+        )
+        assertEquals(PhoneCarriageMode.BIKE_JERSEY_BACK, startupClf.currentMode)
+        val upgraded = feedWindow50Hz(
+            startupClf, 12_020L, 9_000L, basePitchDeg = 60.0, pitchAmpDeg = 20.0, oscFreqHz = 1.35,
+            yawAmpRadPerSec = 0.78, baroAmpM = 0.55, speedMps = 7.5, wheelSpeedMps = 7.5
+        )
+        assertEquals("Startup refinement must not require handling burst", Long.MIN_VALUE, startupClf.lastHandlingEventMsForTest())
+        assertEquals("BIKE_JERSEY_BACK -> BIKE_FRONT_POCKET must upgrade rapidly without handling burst", PhoneCarriageMode.BIKE_FRONT_POCKET, upgraded)
+
+        // 4. Silent gentle relocation (zero handling burst, past 10 s) BIKE_FRONT_POCKET -> BIKE_JERSEY_BACK recovers after >= 60 s fallback
+        val silentClf = PhoneCarriageClassifier()
+        silentClf.setSportContext(SportContextHint.CYCLING)
+        feedWindow50Hz(
+            silentClf, 0L, 11_000L, basePitchDeg = 60.0, pitchAmpDeg = 20.0, oscFreqHz = 1.35,
+            yawAmpRadPerSec = 0.78, baroAmpM = 0.55, speedMps = 7.5, wheelSpeedMps = 7.5
+        )
+        assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET, silentClf.currentMode)
+        val midSilent = feedWindow50Hz(
+            silentClf, 11_020L, 45_000L, basePitchDeg = 48.0, pitchAmpDeg = 4.0, oscFreqHz = 1.1,
+            yawAmpRadPerSec = 0.18, baroAmpM = 0.22, speedMps = 7.5, wheelSpeedMps = 7.5
+        )
+        assertEquals("Silent relocation must stay BIKE_FRONT_POCKET at 45 s (< 60 s fallback)", PhoneCarriageMode.BIKE_FRONT_POCKET, midSilent)
+        val recoveredSilent = feedWindow50Hz(
+            silentClf, 56_040L, 25_000L, basePitchDeg = 48.0, pitchAmpDeg = 4.0, oscFreqHz = 1.1,
+            yawAmpRadPerSec = 0.18, baroAmpM = 0.22, speedMps = 7.5, wheelSpeedMps = 7.5
+        )
+        assertEquals("Silent relocation must recover to BIKE_JERSEY_BACK after >= 60 s fallback dwell", PhoneCarriageMode.BIKE_JERSEY_BACK, recoveredSilent)
+
+        // 5. Intra-run unlikely swap (past 10 s) RUN_WAIST_HIP -> RUN_BICEP_ARM blocked without handling (< 60 s), allowed after handling + 6 s
+        val runClf = PhoneCarriageClassifier()
+        runClf.setSportContext(SportContextHint.RUNNING)
+        feedWindow50Hz(
+            runClf, 0L, 11_000L, basePitchDeg = 80.0, pitchAmpDeg = 5.0, oscFreqHz = 2.9,
+            yawAmpRadPerSec = 0.30, baroAmpM = 0.25, speedMps = 3.2, stepFreqHz = 2.9
+        )
+        assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, runClf.currentMode)
+        val noHandleBicep = feedWindow50Hz(
+            runClf, 11_020L, 12_000L, basePitchDeg = 65.0, pitchAmpDeg = 24.0, oscFreqHz = 1.45,
+            yawAmpRadPerSec = 0.38, baroAmpM = 0.20, speedMps = 3.2, stepFreqHz = 2.9
+        )
+        assertEquals("RUN_WAIST_HIP -> RUN_BICEP_ARM without handling burst must hold (< 60 s)", PhoneCarriageMode.RUN_WAIST_HIP, noHandleBicep)
+        for (t in 23_040L..24_200L step 20L) {
+            val pitch = if (t < 23_800L) 15.0 else 65.0
+            val gyro = if (t in 23_100L..23_600L) 6.5 else 0.38
+            runClf.ingestRotationVector(quaternionFromEulerXDeg(pitch), t)
+            runClf.ingestGyro(0.38, gyro, t)
+            if (t % 345L == 0L) runClf.ingestStepEvent(t)
+        }
+        val postHandleBicep = feedWindow50Hz(
+            runClf, 24_220L, 12_000L, basePitchDeg = 65.0, pitchAmpDeg = 24.0, oscFreqHz = 1.45,
+            yawAmpRadPerSec = 0.38, baroAmpM = 0.20, speedMps = 3.2, stepFreqHz = 2.9
+        )
+        assertEquals("RUN_WAIST_HIP -> RUN_BICEP_ARM after handling burst + 6 s dwell must transition", PhoneCarriageMode.RUN_BICEP_ARM, postHandleBicep)
     }
 }

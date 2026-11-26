@@ -23,7 +23,12 @@ import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.trainingtracker.monetization.GarageLeagueDetector
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
+import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -49,6 +54,10 @@ class DeviceListViewModelFilterTest {
     private val mockApplication = mockk<Application>(relaxed = true)
     private val mockDeviceRepo = mockk<DeviceDataRepository>(relaxed = true)
     private val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
+    private val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+    private val mockProFeatureManager = mockk<ProFeatureManager>(relaxed = true)
+    private val mockGarageLeagueDetector = mockk<GarageLeagueDetector>(relaxed = true)
+    private val mockReconciliationManager = mockk<SensorQuotaReconciliationManager>(relaxed = true)
 
     private val allDevicesFlow = MutableStateFlow<List<DeviceUiData>>(emptyList())
     private val newlyFoundIdsFlow = MutableStateFlow<List<Long>>(emptyList())
@@ -57,6 +66,10 @@ class DeviceListViewModelFilterTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        SettingsDataStore.setInstanceForTesting(mockSettingsDataStore)
+        ProFeatureManager.setInstanceForTesting(mockProFeatureManager)
+        SensorQuotaReconciliationManager.setInstanceForTesting(mockReconciliationManager)
+
         mockkObject(DeviceDataRepository.Companion)
         mockkObject(BANALServiceRepository.Companion)
 
@@ -66,15 +79,21 @@ class DeviceListViewModelFilterTest {
         every { mockDeviceRepo.allDevices } returns allDevicesFlow
         every { mockBanalRepo.newlyFoundDevicesIds } returns newlyFoundIdsFlow
         every { mockBanalRepo.allActiveDevicesTelemetry } returns activeTelemetryFlow
-
-        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
+        every { mockReconciliationManager.keepTwoSensorsDialogEvent } returns MutableStateFlow(null)
+        coEvery { mockGarageLeagueDetector.evaluateNudge() } returns null
     }
 
     @After
     fun tearDown() {
-        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
-        Dispatchers.resetMain()
-        unmockkAll()
+        try {
+            SettingsDataStore.setInstanceForTesting(null)
+            ProFeatureManager.setInstanceForTesting(null)
+            SensorQuotaReconciliationManager.setInstanceForTesting(null)
+        } finally {
+            Dispatchers.resetMain()
+            unmockkAll()
+        }
     }
 
     private fun createUiDevice(
@@ -119,7 +138,16 @@ class DeviceListViewModelFilterTest {
 
         allDevicesFlow.value = listOf(dev1, dev2, dev3, dev4)
 
-        val viewModel = DeviceListViewModel(mockApplication)
+        val viewModel = DeviceListViewModel(
+            application = mockApplication,
+            settingsDataStore = mockSettingsDataStore,
+            devicesDBRepository = mockDeviceRepo,
+            banalServiceRepository = mockBanalRepo,
+            proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector,
+            isTrackingProvider = { false },
+            reconciliationManager = mockReconciliationManager
+        )
         val spec = DeviceFilterSpec(DeviceFilterType.ALL_KNOWN, Protocol.ALL, DeviceType.ALL)
 
         // 1. No criteria -> all 4 devices

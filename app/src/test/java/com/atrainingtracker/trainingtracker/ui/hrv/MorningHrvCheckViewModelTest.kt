@@ -92,11 +92,13 @@ class MorningHrvCheckViewModelTest {
         val dbManager = HrvReadinessDatabaseManager.getInstance(application)
         hrvRepository = HrvReadinessRepository(dbManager, testDispatcher)
         HrvReadinessRepository.resetForTesting(hrvRepository)
+        BANALServiceRepository.resetForTesting(null)
         banalRepository = BANALServiceRepository.getInstance(application)
     }
 
     @After
     fun tearDown() {
+        BANALServiceRepository.resetForTesting(null)
         Dispatchers.resetMain()
         application.deleteDatabase(HrvReadinessDbHelper.DB_NAME)
         HrvReadinessDatabaseManager.resetForTesting(null)

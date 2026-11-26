@@ -123,34 +123,53 @@ data class ResolvedFullscreenWorkoutMapContent(
 )
 
 /**
- * Pure, unit-testable resolver filtering all full-screen workout map overlays according to the
- * persisted [WorkoutMapLayerConfig] and technical [enabledTrackTypes] (`REQ-MAP-069.3`).
+ * Resolves the optional technical track sources (`GPS`, `FUSED`, `ATT_FUSED`) available for
+ * toggling in the full-screen workout map layers sheet (`REQ-MAP-069.3`).
+ *
+ * Excludes the always-visible recorded/primary track (`TrackType.BEST`, or the first available
+ * fallback track when `BEST` is absent) and returns empty when [showTechnicalTracks] is false.
+ */
+fun resolveOptionalTechnicalTrackTypes(
+    availableTrackTypes: Set<TrackType>,
+    showTechnicalTracks: Boolean
+): List<TrackType> {
+    if (!showTechnicalTracks) return emptyList()
+    val primaryFallback = if (TrackType.BEST in availableTrackTypes) {
+        TrackType.BEST
+    } else {
+        TrackType.entries.firstOrNull { it in availableTrackTypes }
+    }
+    return TrackType.entries.filter { type ->
+        type != TrackType.BEST && type != primaryFallback && type in availableTrackTypes
+    }
+}
+
+/**
+ * Pure, unit-testable resolver matching Workout Details' spatial overlays (`REQ-MAP-069.3`):
+ * - Always renders the recorded/primary workout track (`TrackType.BEST`, or the first available track).
+ * - Adds enabled optional technical track sources (`GPS`, `FUSED`, `ATT_FUSED`) when [showTechnicalTracks] is true.
+ * - Automatically renders Workout Details overlays (`segments`, `routes`, `markers` + lap start/end markers, `lapHighlight`),
+ *   keeping `knownLocations` and `climbs` empty to match `TrackOnMapScreen` 1:1.
  */
 fun resolveFullscreenWorkoutMapContent(
     tracks: List<MapTrack>,
     segments: List<MapSegment>,
     routes: List<MapRoute>,
     markers: List<LocationMarker>,
-    knownLocations: List<KnownLocationItem>,
-    climbs: List<Climb>,
     lapSegment: List<LatLng>,
     lapStartMarkerTitle: String,
     lapEndMarkerTitle: String,
-    layerConfig: WorkoutMapLayerConfig,
     enabledTrackTypes: Set<TrackType>,
     showTechnicalTracks: Boolean
 ): ResolvedFullscreenWorkoutMapContent {
-    val enabled = layerConfig.enabledLayers
-
     val primaryTrack = tracks.find { it.type == TrackType.BEST } ?: tracks.firstOrNull()
-    val addedPrimaryTrack = if (WorkoutMapSpatialLayer.PRIMARY_TRACK in enabled) primaryTrack else null
     val resolvedTracks = buildList {
-        if (addedPrimaryTrack != null) {
-            add(addedPrimaryTrack)
+        if (primaryTrack != null) {
+            add(primaryTrack)
         }
         if (showTechnicalTracks) {
             tracks.forEach { track ->
-                val alreadyIncluded = addedPrimaryTrack != null && track === addedPrimaryTrack
+                val alreadyIncluded = primaryTrack != null && track === primaryTrack
                 if (!alreadyIncluded && track.type != TrackType.BEST && track.type in enabledTrackTypes) {
                     add(track)
                 }
@@ -158,18 +177,11 @@ fun resolveFullscreenWorkoutMapContent(
         }
     }
 
-    val resolvedSegments = if (WorkoutMapSpatialLayer.SEGMENTS in enabled) segments else emptyList()
-    val resolvedRoutes = if (WorkoutMapSpatialLayer.ROUTES in enabled) routes else emptyList()
-    val resolvedKnownLocations = if (WorkoutMapSpatialLayer.MARKERS in enabled) knownLocations else emptyList()
-    val resolvedClimbs = if (WorkoutMapSpatialLayer.CLIMBS in enabled) climbs else emptyList()
-
-    val showLapHighlight = WorkoutMapSpatialLayer.LAP_HIGHLIGHTS in enabled && lapSegment.isNotEmpty()
+    val showLapHighlight = lapSegment.isNotEmpty()
     val resolvedLapHighlight = if (showLapHighlight) lapSegment else emptyList()
 
     val resolvedMarkers = buildList {
-        if (WorkoutMapSpatialLayer.MARKERS in enabled) {
-            addAll(markers)
-        }
+        addAll(markers)
         if (showLapHighlight) {
             lapSegment.firstOrNull()?.let { startPoint ->
                 add(
@@ -194,11 +206,11 @@ fun resolveFullscreenWorkoutMapContent(
 
     return ResolvedFullscreenWorkoutMapContent(
         tracks = resolvedTracks,
-        segments = resolvedSegments,
-        routes = resolvedRoutes,
+        segments = segments,
+        routes = routes,
         markers = resolvedMarkers,
-        knownLocations = resolvedKnownLocations,
-        climbs = resolvedClimbs,
+        knownLocations = emptyList(),
+        climbs = emptyList(),
         lapHighlight = resolvedLapHighlight
     )
 }

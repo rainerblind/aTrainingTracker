@@ -1,14 +1,14 @@
 # Living Test Specification: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-TST-REVIEWS`  
-**Version**: 1.0.15  
+**Version**: 1.0.16  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Tests**: 21
+**Total Tests**: 22
 
 ---
 
@@ -291,6 +291,27 @@
   3. *Regression, Localization, Theme, Reflection, Architecture & Live Emulator Visual Inspection (`TST-REV-021.3`)*:
   • Execute `RaceHistoryEvaluatorTest` (`7/7`, including sub-km `200 m`/`400 m` custom distance keys, unified PR tie-breaking, flat-domain `yMid` alignment & single-race distinct Overall+AG Y-axis bounds), `RaceHistoryEvaluationUiTest` (`4/4`), `RacesAndEpicsModelsTest`, `RacesAndEpicsUiTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `AndroidViewModelReflectionContractTest`, and `ArchitectureConformanceContractTest` (`51/51 PASS`, `0` new compiler warnings), plus live `emulator-5554` verification capturing 5 Light & Dark screenshots inspected via `read_file` (`Rule 8.5`, `CRASH_COUNT=0`).
 
+### TST-REV-022: **Workout Details Telemetry Chart Ordering, Drag-and-Drop Sheet & Persistence Verification Suite** [Verified]
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-REV-021` (`REQ-REV-021.1`..`REQ-REV-021.4`)
+- **Component**: `TelemetryChartOrder.kt`, `TelemetryChartsConfigSheet.kt`, `MyPreferenceManager.kt`, `TelemetryChartStack.kt`, `MapDetailLayout.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `TelemetryChartOrderAndSheetTest.kt`
+- **Jira**: `ATT-9715` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Pure-JVM Ordering Math, Upgrade/Downgrade Resilience & Subset Preservation (`TST-REV-022.1`, `TelemetryChartOrderAndSheetTest.kt`)*:
+  • Verify `DEFAULT_TELEMETRY_CHART_ORDER` matches canonical `ATT-9355` order (`SPEED_PACE -> SLOPE -> CADENCE -> POWER -> HEART_RATE -> W_PRIME_BAL -> HRV_DFA_A1 -> HRV_RMSSD`).
+  • Verify `decodeTelemetryChartOrder` / `normalizeTelemetryChartOrder` ignores blank/unknown/duplicate tokens and auto-appends missing or future `TelemetryChartKind` entries in canonical default order.
+  • Verify `moveTelemetryChartInOrder` moves visible charts cleanly within a workout subset (e.g., `SPEED_PACE` + `HEART_RATE` only) while preserving the relative positions of absent metrics.
+  2. *DataStore Persistence & Reset Round-Trip (`TST-REV-022.2`, `TelemetryChartOrderAndSheetTest.kt`)*:
+  • Verify `MyPreferenceManager.telemetryChartOrderFlow` defaults to `DEFAULT_TELEMETRY_CHART_ORDER`, persists custom permutations via `setTelemetryChartOrder(...)`, and restores canonical defaults via `resetTelemetryChartOrder()`.
+  3. *Behavioral Robolectric Compose UI Drag-and-Drop, Visibility Toggle, State Retention & Async Anti-Snap-Back (`TST-REV-022.3`, `TelemetryChartOrderAndSheetTest.kt`)*:
+  • Render `TelemetryChartStack` verifying tapping `"charts_visibility_button"` opens `TelemetryChartsConfigSheet` with drag handles (`charts_order_drag_handle_*`), visibility rows (`charts_visibility_menu_item_*`), and Reset button (`charts_order_reset_button`).
+  • Perform a real vertical drag gesture on `charts_order_drag_handle_HEART_RATE`, verifying immediate live reordering of `TelemetryChartStack`, visibility toggle compatibility, and immediate restoration of canonical order upon tapping Reset.
+  • Verify `key(kind)` preserves per-chart `rememberSaveable` multi-sensor overlay selections (`enabledOverlayIds`) across reordering, and verify `pendingOrder` prevents drag-release snap-back while async DataStore emissions are in flight.
+  4. *Regression, Localization, Architecture & Live Emulator Visual Inspection (`TST-REV-022.4`)*:
+  • Execute `TelemetryChartOrderAndSheetTest` (`7/7`), `TelemetryChartStackVisibilityTest` (`9/9`), `WorkoutDetailSectionOrderUiTest` (`5/5`), `MapDetailLayoutOffscreenHeaderUiTest` (`4/4`), `TranslationParityTest` (`11/11`), and `ArchitectureConformanceContractTest` (`11/11`) (`47/47 PASS`, `0` new compiler warnings), plus live `emulator-5554` verification (touchscreen drag + cold restart persistence + Light/Dark screenshots inspected via `read_file`, `Rule 8.5`, zero status-bar overlap, `0` crashes/ANRs).
+
 ---
 
 ## Change History
@@ -313,3 +334,4 @@
 | `1.0.13` | 2026-11-25 | Lane 1 Author (`ATT-9023`, `--as agent1`) | `ATT-9023` | Added and verified `TST-REV-020` (`TST-REV-020.1`..`TST-REV-020.3`): `RacesAndEpicsModelsTest` (`6/6`), `RacesAndEpicsUiTest` (`5/5` Robolectric Compose `v2.createComposeRule`), plus `NavigationDrawerStateTest`, `NavigationDrawerAndDialogContractTest`, `AppNavigationDrawerTest`, `AppNavigationDrawerContractTest`, `SingleActivityNavigationTest`, `AthleteProfileContractAndLocalizationTest`, `AndroidViewModelReflectionContractTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` (`96/96 PASS`, `0` new warnings), plus 6 Light/Dark/Drill-Down `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |
 | `1.0.14` | 2026-11-25 | Lane 1 Author (`ATT-9027`, `--as agent1`) | `ATT-9027` | Added and verified `TST-REV-021` (`TST-REV-021.1`..`TST-REV-021.3`): `RaceHistoryEvaluatorTest` (`5/5` pure-JVM), `RaceHistoryEvaluationUiTest` (`4/4` Robolectric Compose `v2.createComposeRule`), plus `RacesAndEpicsModelsTest` (`6/6`), `RacesAndEpicsUiTest` (`5/5`), `TranslationParityTest` (`11/11`), `ThemeColorCentralizationAuditTest` (`5/5`), `AndroidViewModelReflectionContractTest` (`2/2`), and `ArchitectureConformanceContractTest` (`11/11`) (`49/49 PASS`, `0` new compiler warnings), plus 5 Light/Dark `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`, `CRASH_COUNT=0`). |
 | `1.0.15` | 2026-11-25 | Lane 1 Author (`ATT-9027`, `--as agent1`) | `ATT-9027` | Stage 6 Bounce 1/5 heal: added 2 pure-JVM regression tests in `RaceHistoryEvaluatorTest` (`7/7`; `51/51 PASS` across 8 suites, `0` new warnings) covering `< 1 km` custom distances (`200 m`/`400 m`), unified PR tie-breaking, flat-domain `yMid` alignment & single-race distinct Overall+AG Y-axis bounds, plus recaptured & verified 5 Light/Dark `emulator-5554` screenshots (opaque status-bar scrim, 2-line `M40-44` banner, genuine Dark 10K Time & Placement charts). |
+| `1.0.16` | 2026-11-26 | Lane 3 Author (`ATT-9715`, `--as agent1`) | `ATT-9715` | Added and verified `TST-REV-022` (`TST-REV-022.1`..`TST-REV-022.4`): `TelemetryChartOrderAndSheetTest` (`7/7` pure-JVM + DataStore + Robolectric Compose drag/reset/`key(kind)` overlay preservation/async anti-snap-back), plus `TelemetryChartStackVisibilityTest` (`9/9`), `WorkoutDetailSectionOrderUiTest` (`5/5`), `MapDetailLayoutOffscreenHeaderUiTest` (`4/4`), `TranslationParityTest` (`11/11`), and `ArchitectureConformanceContractTest` (`11/11`) (`47/47 PASS`, `0` new warnings), plus 3 clean Light/Dark live `emulator-5554` screenshots (including live drag + cold-restart persistence, zero status-bar overlap, `0` crashes/ANRs) inspected via `read_file` (`Rule 8.5`). |

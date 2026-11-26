@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -61,6 +63,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.sp
@@ -2089,5 +2092,425 @@ class RadarEdgeOverlayTest {
             "Reconnected 140m target ($reconnected140Top) must reset to 140m scale below latched 140m ($latched140Top)",
             reconnected140Top > latched140Top + 40f
         )
+    }
+
+    /**
+     * TST-TRK-064.2 / REQ-TRK-064.2 (ATT-9718): Full-Screen snoozed RadarStatusBadgePill renders as a
+     * horizontal dual-rim stadium pill with both snooze label ("P", "15m", "U", "!", "M") and approaching
+     * vehicle count strictly unclipped inside badge bounds at 1.0x and 1.3x font scale, routes badge taps
+     * to onBadgeClick, and passes taps outside the badge through to underlying siblings.
+     */
+    @Test
+    fun fullScreenStatusBadge_snoozedAllCodes_renderUnclippedDualRimHorizontalPill() {
+        val snoozeCases = listOf(
+            "P" to RadarAudioSnoozeState(isSnoozed = true, mode = RadarAudioSnoozeMode.NONE, isPelotonSyncActive = true),
+            "15m" to RadarAudioSnoozeState(isSnoozed = true, mode = RadarAudioSnoozeMode.SNOOZE_15M, remainingSeconds = 900),
+            "U" to RadarAudioSnoozeState(isSnoozed = true, mode = RadarAudioSnoozeMode.NONE, isUrbanMuteActive = true),
+            "!" to RadarAudioSnoozeState(isSnoozed = true, mode = RadarAudioSnoozeMode.FAST_ONLY),
+            "M" to RadarAudioSnoozeState(isSnoozed = true, mode = RadarAudioSnoozeMode.REST_OF_RIDE)
+        )
+
+        var activeSnooze by mutableStateOf(snoozeCases.first().second)
+        var targetCount by mutableStateOf(1)
+        var threatLevel by mutableStateOf(ThreatLevel.APPROACHING)
+        var fontScale by mutableStateOf(1.0f)
+        var badgeClicks = 0
+        var backgroundClicks = 0
+
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(baseDensity.density, fontScale = fontScale)
+            ) {
+                ATrainingTrackerTheme {
+                    Box(modifier = Modifier.width(360.dp).height(420.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            if (event.type == PointerEventType.Release) {
+                                                backgroundClicks++
+                                            }
+                                        }
+                                    }
+                                }
+                        )
+                        val targets = (1..targetCount).map { idx ->
+                            RadarTarget(
+                                targetId = idx,
+                                rangeMeters = 85f - idx * 10f,
+                                approachSpeedMps = if (threatLevel == ThreatLevel.FAST_APPROACHING) 22f else 12f,
+                                threatLevel = threatLevel
+                            )
+                        }
+                        RadarEdgeOverlay(
+                            radarState = RadarState(
+                                connectionState = RadarConnectionState.CONNECTED,
+                                overallThreatLevel = threatLevel,
+                                targets = targets,
+                                audioSnoozeState = activeSnooze
+                            ),
+                            edgeSide = RadarEdgeSide.FULL_SCREEN,
+                            onBadgeClick = { badgeClicks++ }
+                        )
+                    }
+                }
+            }
+        }
+
+        for (scale in listOf(1.0f, 1.3f)) {
+            for ((expectedCode, snoozeState) in snoozeCases) {
+                val expectedCount = if (expectedCode == "15m") 3 else 1
+                val expectedThreat = if (expectedCode == "!") ThreatLevel.FAST_APPROACHING else ThreatLevel.APPROACHING
+                composeTestRule.runOnIdle {
+                    fontScale = scale
+                    activeSnooze = snoozeState
+                    targetCount = expectedCount
+                    threatLevel = expectedThreat
+                }
+                composeTestRule.waitForIdle()
+
+                val badgeNode = composeTestRule.onNodeWithTag("RadarStatusBadge")
+                val countNode = composeTestRule.onNodeWithTag("RadarStatusBadgeCount", useUnmergedTree = true)
+                val snoozeNode = composeTestRule.onNodeWithTag("RadarStatusBadgeSnooze", useUnmergedTree = true)
+
+                badgeNode.assertIsDisplayed()
+                countNode.assertIsDisplayed()
+                snoozeNode.assertIsDisplayed()
+                composeTestRule.onNodeWithText("$expectedCount", useUnmergedTree = true).assertIsDisplayed()
+                composeTestRule.onNodeWithText(expectedCode, useUnmergedTree = true).assertIsDisplayed()
+
+                val badgeBounds = badgeNode.getUnclippedBoundsInRoot()
+                val countBounds = countNode.getUnclippedBoundsInRoot()
+                val snoozeBounds = snoozeNode.getUnclippedBoundsInRoot()
+
+                assertTrue(
+                    "FullScreen badge ($expectedCode @ ${scale}x) must be horizontal (width=${badgeBounds.width}, height=${badgeBounds.height})",
+                    badgeBounds.width > badgeBounds.height
+                )
+                assertTrue(
+                    "FullScreen badge ($expectedCode @ ${scale}x) must meet >= 36.dp handlebar height, got ${badgeBounds.height}",
+                    badgeBounds.height >= 36.dp
+                )
+                assertTrue(
+                    "Count '$expectedCount' ($expectedCode @ ${scale}x) must fit strictly inside badge vertical bounds",
+                    countBounds.top.value >= badgeBounds.top.value - 0.5f &&
+                        countBounds.bottom.value <= badgeBounds.bottom.value + 0.5f
+                )
+                assertTrue(
+                    "Count '$expectedCount' ($expectedCode @ ${scale}x) must fit strictly inside badge horizontal bounds",
+                    countBounds.left.value >= badgeBounds.left.value - 0.5f &&
+                        countBounds.right.value <= badgeBounds.right.value + 0.5f
+                )
+                assertTrue(
+                    "Snooze '$expectedCode' (@ ${scale}x) must fit strictly inside badge vertical bounds",
+                    snoozeBounds.top.value >= badgeBounds.top.value - 0.5f &&
+                        snoozeBounds.bottom.value <= badgeBounds.bottom.value + 0.5f
+                )
+                assertTrue(
+                    "Snooze '$expectedCode' (@ ${scale}x) must fit strictly inside badge horizontal bounds",
+                    snoozeBounds.left.value >= badgeBounds.left.value - 0.5f &&
+                        snoozeBounds.right.value <= badgeBounds.right.value + 0.5f
+                )
+                assertTrue(
+                    "Count and snooze label ($expectedCode @ ${scale}x) must not overlap horizontally",
+                    countBounds.right.value < snoozeBounds.left.value
+                )
+            }
+        }
+
+        // Badge tap invokes onBadgeClick; tap outside badge passes through to background sibling
+        composeTestRule.onNodeWithTag("RadarStatusBadge").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, badgeClicks)
+
+        val outsidePx = with(composeTestRule.density) { Offset(40.dp.toPx(), 40.dp.toPx()) }
+        composeTestRule.onRoot().performTouchInput { click(outsidePx) }
+        composeTestRule.waitForIdle()
+        assertEquals("Tap outside badge must pass through to underlying content", 1, backgroundClicks)
+        assertEquals("Tap outside badge must not invoke onBadgeClick", 1, badgeClicks)
+    }
+
+    /**
+     * TST-TRK-064.2 / REQ-TRK-064.2 (ATT-9718): Edge Rail (LEFT & RIGHT) snoozed RadarStatusBadgePill
+     * renders both muted-bell + snooze text (including 3-char "15m") and approaching vehicle count
+     * strictly unclipped at 1.0x and 1.3x system font scale while keeping RadarVerticalRail at 24.dp/30.dp.
+     */
+    @Test
+    fun edgeRailStatusBadge_snoozedAllCodes_renderUnclippedAtNormalAndLargeFontScale() {
+        val snoozeCases = listOf(
+            "P" to RadarAudioSnoozeState(isSnoozed = true, mode = RadarAudioSnoozeMode.NONE, isPelotonSyncActive = true),
+            "15m" to RadarAudioSnoozeState(isSnoozed = true, mode = RadarAudioSnoozeMode.SNOOZE_15M, remainingSeconds = 900),
+            "U" to RadarAudioSnoozeState(isSnoozed = true, mode = RadarAudioSnoozeMode.NONE, isUrbanMuteActive = true),
+            "!" to RadarAudioSnoozeState(isSnoozed = true, mode = RadarAudioSnoozeMode.FAST_ONLY)
+        )
+
+        var activeSnooze by mutableStateOf(snoozeCases.first().second)
+        var edgeSide by mutableStateOf(RadarEdgeSide.RIGHT)
+        var fontScale by mutableStateOf(1.0f)
+        var badgeClicks = 0
+
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(baseDensity.density, fontScale = fontScale)
+            ) {
+                ATrainingTrackerTheme {
+                    Box(modifier = Modifier.width(360.dp).height(420.dp)) {
+                        RadarEdgeOverlay(
+                            radarState = RadarState(
+                                connectionState = RadarConnectionState.CONNECTED,
+                                overallThreatLevel = ThreatLevel.APPROACHING,
+                                targets = listOf(
+                                    RadarTarget(targetId = 1, rangeMeters = 85f, approachSpeedMps = 12f, threatLevel = ThreatLevel.APPROACHING),
+                                    RadarTarget(targetId = 2, rangeMeters = 120f, approachSpeedMps = 10f, threatLevel = ThreatLevel.APPROACHING)
+                                ),
+                                audioSnoozeState = activeSnooze
+                            ),
+                            edgeSide = edgeSide,
+                            clearMode = RadarClearMode.SLIM_RAIL,
+                            onBadgeClick = { badgeClicks++ },
+                            modifier = Modifier.align(
+                                if (edgeSide == RadarEdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        for (side in listOf(RadarEdgeSide.LEFT, RadarEdgeSide.RIGHT)) {
+            for (scale in listOf(1.0f, 1.3f)) {
+                for ((expectedCode, snoozeState) in snoozeCases) {
+                    composeTestRule.runOnIdle {
+                        edgeSide = side
+                        fontScale = scale
+                        activeSnooze = snoozeState
+                    }
+                    composeTestRule.waitForIdle()
+
+                    val badgeNode = composeTestRule.onNodeWithTag("RadarStatusBadge")
+                    val snoozeNode = composeTestRule.onNodeWithTag("RadarStatusBadgeSnooze", useUnmergedTree = true)
+                    val countNode = composeTestRule.onNodeWithTag("RadarStatusBadgeCount", useUnmergedTree = true)
+                    val railNode = composeTestRule.onNodeWithTag("RadarVerticalRail", useUnmergedTree = true)
+
+                    badgeNode.assertIsDisplayed()
+                    snoozeNode.assertIsDisplayed()
+                    countNode.assertIsDisplayed()
+                    composeTestRule.onNodeWithText(expectedCode, useUnmergedTree = true).assertIsDisplayed()
+                    composeTestRule.onNodeWithText("2", useUnmergedTree = true).assertIsDisplayed()
+
+                    val badgeBounds = badgeNode.getUnclippedBoundsInRoot()
+                    val snoozeBounds = snoozeNode.getUnclippedBoundsInRoot()
+                    val countBounds = countNode.getUnclippedBoundsInRoot()
+                    val railBounds = railNode.getUnclippedBoundsInRoot()
+
+                    assertTrue(
+                        "$side @ ${scale}x ($expectedCode): snooze text must fit inside badge vertically " +
+                            "(snooze=${snoozeBounds.top}..${snoozeBounds.bottom}, badge=${badgeBounds.top}..${badgeBounds.bottom})",
+                        snoozeBounds.top.value >= badgeBounds.top.value - 0.5f &&
+                            snoozeBounds.bottom.value <= badgeBounds.bottom.value + 0.5f
+                    )
+                    assertTrue(
+                        "$side @ ${scale}x ($expectedCode): snooze text must fit inside badge horizontally " +
+                            "(snooze=${snoozeBounds.left}..${snoozeBounds.right}, badge=${badgeBounds.left}..${badgeBounds.right})",
+                        snoozeBounds.left.value >= badgeBounds.left.value - 0.5f &&
+                            snoozeBounds.right.value <= badgeBounds.right.value + 0.5f
+                    )
+                    assertTrue(
+                        "$side @ ${scale}x ($expectedCode): vehicle count must fit inside badge vertically " +
+                            "(count=${countBounds.top}..${countBounds.bottom}, badge=${badgeBounds.top}..${badgeBounds.bottom})",
+                        countBounds.top.value >= badgeBounds.top.value - 0.5f &&
+                            countBounds.bottom.value <= badgeBounds.bottom.value + 0.5f
+                    )
+                    assertTrue(
+                        "$side @ ${scale}x ($expectedCode): vehicle count must fit inside badge horizontally",
+                        countBounds.left.value >= badgeBounds.left.value - 0.5f &&
+                            countBounds.right.value <= badgeBounds.right.value + 0.5f
+                    )
+                    assertTrue(
+                        "$side @ ${scale}x ($expectedCode): snooze row must sit cleanly above count row without vertical overlap",
+                        snoozeBounds.bottom.value <= countBounds.top.value + 0.5f
+                    )
+                    assertEquals(
+                        "$side @ ${scale}x ($expectedCode): V1 vertical rail width must stay 24.dp",
+                        24f,
+                        railBounds.width.value,
+                        0.5f
+                    )
+                    assertTrue(
+                        "$side @ ${scale}x ($expectedCode): vertical rail must sit cleanly below snoozed badge",
+                        railBounds.top.value >= badgeBounds.bottom.value + 5.0f
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("RadarStatusBadge").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, badgeClicks)
+    }
+
+    /**
+     * TST-TRK-064.2 / TST-TRK-062.3 / Rule 8.5 (ATT-9718): Captures Light & Dark visual verification PNG
+     * covering Full-Screen Peloton "P" (1 car @ 85m, matching PO screenshot), Full-Screen Fast "15m" (2 cars),
+     * Full-Screen non-snoozed & disconnect, plus Edge Rail "15m" (1.0x & 1.3x) and "P" states at
+     * docs/engineering/walkthroughs/img/ATT-9718_radar_status_badge_preview.png.
+     */
+    @Test
+    fun captureAtt9718StatusBadgePreviewPng() {
+        val pelotonFullScreenState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 1, rangeMeters = 85f, approachSpeedMps = 12f, threatLevel = ThreatLevel.APPROACHING)
+            ),
+            audioSnoozeState = RadarAudioSnoozeState(isSnoozed = true, mode = RadarAudioSnoozeMode.NONE, isPelotonSyncActive = true)
+        )
+        val fastSnooze15mState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 1, rangeMeters = 38f, approachSpeedMps = 22f, threatLevel = ThreatLevel.FAST_APPROACHING),
+                RadarTarget(targetId = 2, rangeMeters = 96f, approachSpeedMps = 12f, threatLevel = ThreatLevel.APPROACHING)
+            ),
+            audioSnoozeState = RadarAudioSnoozeState(isSnoozed = true, mode = RadarAudioSnoozeMode.SNOOZE_15M, remainingSeconds = 900)
+        )
+        val nonSnoozedApproachState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 1, rangeMeters = 70f, approachSpeedMps = 12f, threatLevel = ThreatLevel.APPROACHING)
+            )
+        )
+        val disconnectState = RadarState(
+            connectionState = RadarConnectionState.DISCONNECTED_ERROR,
+            overallThreatLevel = ThreatLevel.NONE,
+            targets = emptyList()
+        )
+
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            Column(
+                modifier = Modifier
+                    .width(760.dp)
+                    .background(TTColor.RadarRailTrack)
+                    .padding(12.dp)
+                    .testTag("Att9718StatusBadgePreviewComposite"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Row 1: Full-Screen Light (Peloton P @ 85m), Full-Screen Dark (Fast 15m), Full-Screen Non-Snoozed & Disconnect
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ATrainingTrackerTheme(darkTheme = false) {
+                        Surface(modifier = Modifier.width(236.dp).height(260.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text("FullScreen Light (Peloton P)", fontSize = 11.sp)
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    RadarEdgeOverlay(
+                                        radarState = pelotonFullScreenState,
+                                        edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        Surface(color = Color.Black, modifier = Modifier.width(236.dp).height(260.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text("FullScreen Dark (Fast 15m)", color = Color.White, fontSize = 11.sp)
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    RadarEdgeOverlay(
+                                        radarState = fastSnooze15mState,
+                                        edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    ATrainingTrackerTheme(darkTheme = false) {
+                        Surface(modifier = Modifier.width(236.dp).height(260.dp)) {
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("FullScreen Badge Variants", fontSize = 11.sp)
+                                RadarStatusBadgePill(pelotonFullScreenState, isDisconnectError = false, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
+                                RadarStatusBadgePill(fastSnooze15mState, isDisconnectError = false, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
+                                RadarStatusBadgePill(nonSnoozedApproachState, isDisconnectError = false, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
+                                RadarStatusBadgePill(disconnectState, isDisconnectError = true, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
+                            }
+                        }
+                    }
+                }
+
+                // Row 2: Edge Rail Light (P @ 1.0x), Edge Rail Light (15m @ 1.3x font scale), Edge Rail Dark (Fast 15m @ 1.0x)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ATrainingTrackerTheme(darkTheme = false) {
+                        Surface(modifier = Modifier.width(236.dp).height(220.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text("Edge Rail Light (Peloton P, 1.0x)", fontSize = 11.sp)
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterEnd) {
+                                    RadarEdgeOverlay(
+                                        radarState = pelotonFullScreenState,
+                                        edgeSide = RadarEdgeSide.RIGHT,
+                                        clearMode = RadarClearMode.SLIM_RAIL
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    ATrainingTrackerTheme(darkTheme = false) {
+                        CompositionLocalProvider(
+                            LocalDensity provides Density(baseDensity.density, fontScale = 1.3f)
+                        ) {
+                            Surface(modifier = Modifier.width(236.dp).height(220.dp)) {
+                                Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                    Text("Edge Rail Light (15m, 1.3x)", fontSize = 10.sp)
+                                    Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterEnd) {
+                                        RadarEdgeOverlay(
+                                            radarState = fastSnooze15mState.copy(overallThreatLevel = ThreatLevel.APPROACHING),
+                                            edgeSide = RadarEdgeSide.RIGHT,
+                                            clearMode = RadarClearMode.SLIM_RAIL
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        Surface(color = Color.Black, modifier = Modifier.width(236.dp).height(220.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text("Edge Rail Dark (Fast 15m, 1.0x)", color = Color.White, fontSize = 11.sp)
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterStart) {
+                                    RadarEdgeOverlay(
+                                        radarState = fastSnooze15mState,
+                                        edgeSide = RadarEdgeSide.LEFT,
+                                        clearMode = RadarClearMode.SLIM_RAIL
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val bmp = composeTestRule.onNodeWithTag("Att9718StatusBadgePreviewComposite")
+            .captureToImage()
+            .asAndroidBitmap()
+
+        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-9718_radar_status_badge_preview.png")
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("ATT-9718 preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0)
     }
 }

@@ -94,7 +94,8 @@ class BANALServiceRepositoryMemoryTest {
         mockContext = mockk(relaxed = true)
         every { mockContext.applicationContext } returns mockContext
 
-        resetSingleton()
+        BANALServiceRepository.resetForTesting(null)
+        EquipmentRepository.resetForTesting(null)
         BANALServiceRepository.setDispatcherForTesting(testDispatcher)
         setTrackingMode(TrackingMode.READY)
     }
@@ -102,20 +103,11 @@ class BANALServiceRepositoryMemoryTest {
     @After
     fun tearDown() {
         BANALServiceRepository.resetForTesting(null)
-        resetSingleton()
+        EquipmentRepository.resetForTesting(null)
         ArchTaskExecutor.getInstance().setDelegate(null)
         Dispatchers.resetMain()
         unmockkAll()
         setTrackingMode(TrackingMode.READY)
-    }
-
-    private fun resetSingleton() {
-        try {
-            val field: Field = BANALServiceRepository::class.java.getDeclaredField("INSTANCE")
-            field.isAccessible = true
-            field.set(null, null)
-        } catch (_: Exception) {
-        }
     }
 
     private fun setTrackingMode(mode: TrackingMode) {

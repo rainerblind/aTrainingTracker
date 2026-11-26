@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Test Specification & Verification Plan (Master Index)
 
 **Document ID**: `DOC-TST-INDEX`  
-**Version**: 1.0.204  
+**Version**: 1.0.210  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -13,20 +13,20 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | Domain Shard | Scope & Functional Areas | Prefixes | Total | Verified | Implemented | Planned / Open |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
 | [Tracking & Live Sensor Cockpit (Part 1)](tests/tst_tracking_cockpit_part1.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 86 | 86 | 0 | 0 |
-| [Tracking & Live Sensor Cockpit (Part 2)](tests/tst_tracking_cockpit_part2.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 114 | 114 | 0 | 0 |
+| [Tracking & Live Sensor Cockpit (Part 2)](tests/tst_tracking_cockpit_part2.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 116 | 116 | 0 | 0 |
 | [Post-Workout Analytics & Periods](tests/tst_aftermath_periods.md) | Post-workout analytics, period statistics, zone distributions, HRV/workout dynamics, radar analytics. | `HRV`, `PER`, `PERF`, `RAD`, `SPT`, `WKO` | 82 | 77 | 5 | 0 |
 | [Maps, Polylines & Navigation](tests/tst_maps_navigation.md) | Map rendering, polylines, climbs, navigation overlays, GPX track follow-me, radar map overlays. | `CLM`, `GEO`, `MAP`, `NAV`, `RAD` | 78 | 77 | 1 | 0 |
-| [Persistence, Migration & Cloud Export](tests/tst_data_migration_export.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX/radar export. | `DAT`, `EXP`, `EXT`, `MIG`, `RAD` | 145 | 145 | 0 | 0 |
+| [Persistence, Migration & Cloud Export](tests/tst_data_migration_export.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX/radar export. | `DAT`, `EXP`, `EXT`, `MIG`, `RAD` | 146 | 146 | 0 | 0 |
 | [Settings, Profiles & Localization](tests/tst_settings_profiles.md) | Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity. | `LOC`, `PRI`, `SET` | 123 | 119 | 4 | 0 |
 | [UI Components & Design System (Part 1)](tests/tst_ui_design_system_part1.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI`, `UNT` | 244 | 226 | 18 | 0 |
 | [UI Components & Design System (Part 2)](tests/tst_ui_design_system_part2.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 154 | 154 | 0 | 0 |
 | [UI Components & Design System (Part 3)](tests/tst_ui_design_system_part3.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 102 | 101 | 1 | 0 |
 | [Engineering Process, Stability & Architecture (Part 1)](tests/tst_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST` | 149 | 141 | 8 | 0 |
 | [Engineering Process, Stability & Architecture (Part 2)](tests/tst_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 104 | 96 | 0 | 8 |
-| [Jubilee Milestones & App Reviews](tests/tst_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 21 | 21 | 0 | 0 |
+| [Jubilee Milestones & App Reviews](tests/tst_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 22 | 22 | 0 | 0 |
 | [Store Presence](tests/tst_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Tests**: 1413 across 13 domain shards.
+**Total Living Tests**: 1417 across 13 domain shards.
 
 ---
 
@@ -125,3 +125,9 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | `1.0.201` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Added & verified (`[Verified]`) `TST-DAT-051` (`RaceResults` SQLite v33 migration, cascade delete, CRUD & backup/FIT persistence) in `tst_data_migration_export.md` (`v1.0.62`) and synchronized master index (`Total=1409`). |
 | `1.0.203` | 2026-11-25 | Lane 1 Author (`ATT-9027`, `--as agent1`) | `ATT-9027` | Added & verified (`[Verified]`) `TST-REV-021` (Race History Evaluation pure-JVM, Robolectric Compose UI, localization/theme/reflection/architecture contracts + 5 Light/Dark `emulator-5554` PNGs) in `tst_aftermath_reviews.md` (`v1.0.14`) and synchronized master index. |
 | `1.0.204` | 2026-11-25 | Lane 3 Author (`ATT-9026`, `--as agent1`) | `ATT-9026` | Added & verified (`[Verified]`) `TST-WKO-040` (`53/53 PASS` targeted + `168/168` sibling suites + live `emulator-5554` Light/Dark PNGs) in `tst_aftermath_periods.md` (`v1.0.52`) and synchronized master index. |
+| `1.0.205` | 2026-11-25 | Lane 1 Author (`ATT-9712`, `--as agent1`) | `ATT-9712` | Added `[Planned]` `TST-FIL-049` (`.1`–`.3`) in `tst_tracking_cockpit_part2.md` (`v1.0.71`) for `KinematicSportTypeDiscriminator` stationary & coarse-GNSS immunity + Pixel 10 replay and synchronized master index (`Total=1414`). |
+| `1.0.206` | 2026-11-25 | Lane 1 Author (`ATT-9712`, `--as agent1`) | `ATT-9712` | Promoted `TST-FIL-049` (`.1`–`.3`) to `[Verified]` in `tst_tracking_cockpit_part2.md` (`v1.0.72`, `127/127` PASS across `10` targeted suites incl. archived Pixel 10 `2026-11-23_182416` & `2026-11-22_081402`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9712/`) and synchronized master index. |
+| `1.0.207` | 2026-11-26 | Lane 1 Author (`ATT-9711`, `--as agent1`) | `ATT-9711` | Added `[Planned]` `TST-EXP-052` (`.1`–`.3`) in `tst_data_migration_export.md` (`v1.0.63`) for `:app:replayRawTelemetry` `bundleDebugClassesToRuntimeJar` dependency and live-EKF barometer bucketing / `2.0 m` ascent hysteresis parity + archived Pixel 10 `.truth.json` verification and synchronized master index (`Total=1415`). |
+| `1.0.208` | 2026-11-26 | Lane 1 Author (`ATT-9711`, `--as agent1`) | `ATT-9711` | Promoted `TST-EXP-052` (`.1`–`.3`) to `[Verified]` in `tst_data_migration_export.md` (`v1.0.64`, `91/91` PASS across `7` targeted suites + live `:app:replayRawTelemetry` PASS on all 4 Pixel 10 sessions, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9711/`) and synchronized master index. |
+| `1.0.209` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Added `[Planned]` `TST-FIL-050` (`.1`–`.3`) in `tst_tracking_cockpit_part2.md` (`v1.0.74`) for asymmetric handling-gated carriage transition priors & direction-agnostic relocation detection in `PhoneCarriageClassifier.kt` and synchronized master index (`Total=1417`). |
+| `1.0.210` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Promoted `TST-FIL-050` (`.1`–`.3`) to `[Verified]` in `tst_tracking_cockpit_part2.md` (`v1.0.75`, `111/111` PASS across `6` targeted/contract suites + live `:app:replayRawTelemetry` `2026-11-22_081402` `BIKE_JERSEY_BACK = 0.0%`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9710/`) and synchronized master index. |

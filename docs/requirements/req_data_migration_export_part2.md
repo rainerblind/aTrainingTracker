@@ -1,14 +1,14 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.63  
+**Version**: 1.0.65  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Requirements**: 44
+**Total Requirements**: 45
 
 ---
 
@@ -1454,10 +1454,42 @@
 
 ---
 
+### REQ-EXP-052: `:app:replayRawTelemetry` Runtime Jar Dependency & Live-EKF Barometer Bucketing / Ascent Hysteresis Parity (`ATT-9711`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-EXP-052`
+- **System Requirement(s)**: `SYSREQ-TRK-010`, `SYSREQ-DEX-001`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `app/build.gradle`, `OfflineReplayModels.kt`, `OfflineTelemetryReplayHarness.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Under AGP 9.0, `:app:replayRawTelemetry` resolves `testDebugUnitTest.classpath` via `runtime_app_classes_jar/debug/bundleDebugClassesToRuntimeJar/classes.jar`, so omitting `bundleDebugClassesToRuntimeJar` runs stale production bytecode; simultaneously, feeding un-bucketed ~13-Hz raw barometer rows and zero-hysteresis micro-delta ascent into `OfflineTelemetryReplayHarness` diverges sharply from live `AltitudeAndSlopeDevice_ATTFused` (`REQ-FIL-020.2`, `REQ-FIL-026.1`, `REQ-FIL-037.1`, `REQ-FIL-040.1`, `REQ-FIL-040.3`), inflating flat-walk ascent 5–15× (`ATT-9711`, refining `REQ-EXP-046`).
+- **Description**:
+  1. *AGP 9.0 Runtime Jar Dependency (`REQ-EXP-052.1`)*: `tasks.register("replayRawTelemetry", JavaExec)` in `app/build.gradle` SHALL depend on `"bundleDebugClassesToRuntimeJar"` alongside existing Kotlin/Java compile and resource tasks so edits in `app/src/main/` are always repackaged before CLI replay executes, while remaining lazy and never depending on `testDebugUnitTest`.
+  2. *1-Hz Barometric Bucketing, Slew Filtering, Adaptive Carriage Variance & Standstill Pinning (`REQ-EXP-052.2`)*: `OfflineTelemetryReplayHarness` SHALL aggregate `PhoneRawChannel.BARO` via pure-Kotlin `BarometricBucketDispersion` (`BARO_AGGREGATION_WINDOW_MS = 950L`, `> 3_000L` ms gap reset, immediate first-sample init, 1-Hz `emitUpToSecond` tail flush), apply adaptive carriage `rBaroM2` (`alpha = 0.35`, floor `0.1`, preserving non-default `ReplayConfig.altitudeRBaro` overrides) + `BarometricAltitudeFilter.filterSlewOnly(...)`, align `ReplayConfig.altitudeRGps` default to `KinematicAltitudeSlopeEkf.DEFAULT_VAR_GPS` (`64.0`), pass `varBaro = effectiveRBaro + max(0.0, dispersionVarM2)` and `isStandstill = currentMode.profile.forceStationaryPinning || speed < altitudeEkf.standstillSpeedThresholdMps` to `altitudeEkf.updateBarometer(...)` (pinning `advanceAltitudePredict` & ERTS speed to `0.0` during `forceStationaryPinning`), feed the 1-Hz slew-filtered baro altitude into ERTS `rawAltitude1Hz`, and gate both `lastGnssAlt` and `altitudeEkf.updateReferenceAltitude(...)` on `accValid && acc <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS && alt.isFinite()`.
+  3. *2.0 m Ascent/Descent Anchor Deadband, Re-Anchor Reset & Startup Grace (`REQ-EXP-052.3`)*: `OfflineTelemetryReplayHarness.recordEkfAltitude()` SHALL defer unanchored 3-state ascent/descent accumulation for `STARTUP_REFERENCE_GRACE_MS = 5_000L`, reset its anchor whenever `updateReferenceAltitude(...)` returns `true` (`reanchored`), and accumulate `ekfAscentM` / `ekfDescentM` strictly via the `2.0 m` anchor hysteresis deadband (`ExtendedRtsAltitudeSlopeSmoother.ASCENT_DESCENT_HYSTERESIS_METERS`).
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Refines `REQ-EXP-046` (`ATT-9349`) across `app/build.gradle` and `OfflineTelemetryReplayHarness.kt`, mirroring `REQ-FIL-020.2`, `REQ-FIL-026.1`, `REQ-FIL-040.1`, and `REQ-FIL-040.3`.
+2. *Historical Origin & Commit Trace*: `0db0b557` (`ATT-9349`), `c812c7fa` (`ATT-9604`), `ad12299e` (`ATT-9602`), `af962a05` (`ATT-9712`).
+3. *Root Reason for Existing Formulation**: Initial replay loop predated `ATT-9602` `BarometricBucketDispersion` and assumed `compileDebugKotlin` populated AGP 9.0 `testDebugUnitTest.classpath`.
+4. *Preservation of Core Invariants*: Pure-JVM execution (`0` Robolectric), bit-exact determinism, `0` `app/src/main/` / APK changes, lazy `:app:replayRawTelemetry` without triggering `testDebugUnitTest`, and intact `ReplayConfig` sweeps & JSON/CSV schemas.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `app/build.gradle` registers `:app:replayRawTelemetry`, *When* executing `:app:replayRawTelemetry` after editing `app/src/main/`, *Then* `:app:bundleDebugClassesToRuntimeJar` runs prior to replay without triggering `testDebugUnitTest`.
+• *Given* a 13-Hz synthetic flat walk with ±1.2 m pocket-compression barometer jitter and stationary indoor stop, *When* replayed via `OfflineTelemetryReplayHarness`, *Then* barometer ingestion runs at ~1 Hz with dispersion variance inflation, slew limiting, and standstill pinning (`0.0 m` phantom EKF/ERTS ascent).
+• *Given* a synthetic startup QNH offset + ±0.8 m ripples + `+12 m` climb and archived Pixel 10 sessions (`2026-11-22_081402`, `2026-11-23_093732`, `2026-11-23_171814`, `2026-11-23_182416`), *When* replayed, *Then* startup re-anchoring and sub-2.0 m ripples add `0.0 m` ascent and all 4 sessions pass `.truth.json` ascent bounds.
+
+**Invariants**: `0` `app/src/main/` edits; pure-JVM (`0` Robolectric); bit-exact determinism; lazy `:app:replayRawTelemetry` (`0` `testDebugUnitTest` execution); `0` UI/`strings*.xml` edits.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.65` | 2026-11-26 | Lane 1 Author (`ATT-9711`, `--as agent1`) | `ATT-9711` | Promoted `REQ-EXP-052` to `[Verified]` after Gate 3 (`ATT-9732`) PASS implementation (`app/build.gradle` `bundleDebugClassesToRuntimeJar`, `OfflineReplayModels.kt` `DEFAULT_VAR_GPS = 64.0`, `OfflineTelemetryReplayHarness.kt` 1-Hz `BarometricBucketDispersion` + `BarometricAltitudeFilter.filterSlewOnly` + adaptive `rBaroM2` + standstill pinning + `acc <= 20 m` GNSS altitude gate + `2.0 m` anchor hysteresis + `reanchored` reset + `5 s` startup grace), `91/91` targeted unit tests PASS across `7` suites (`0` fail/err/skip, `0` new warnings), and live `:app:replayRawTelemetry` PASS across all 4 archived Pixel 10 sessions. |
+| `1.0.64` | 2026-11-26 | Lane 1 Author (`ATT-9711`, `--as agent1`) | `ATT-9711` | Added `[Planned]` `REQ-EXP-052` (`SYSREQ-TRK-010`, `SYSREQ-DEX-001`, `.1`–`.3`) for `:app:replayRawTelemetry` `bundleDebugClassesToRuntimeJar` dependency and live-EKF parity in `OfflineTelemetryReplayHarness` (`BarometricBucketDispersion`, `BarometricAltitudeFilter.filterSlewOnly`, adaptive carriage `rBaroM2`, standstill pinning, coarse-GNSS altitude gate, `2.0 m` ascent/descent anchor hysteresis, re-anchor reset, startup grace, and 1-Hz filtered ERTS baro input; `N/A - 0 string changes`). |
 | `1.0.63` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Promoted `REQ-DAT-051` to `[Verified]` after Gate 3 (`ATT-9709`) PASS implementation (`RaceResultsSchema.kt`, `WorkoutSummaries.db` v33 `RaceResults` table + `idx_race_results_date` + transactional cascade delete, `RaceResult.kt`, `RaceResultsStore.kt`, `WorkoutRepository` CRUD, `ImportEngine.copyRaceResultRow` with SQL `NULL` `sportId` preservation, `FitRaceResultCodec.kt` fields `9..19` + `FitFileWriter` / `FitWorkoutParser` / `LegacyImportEngine`, SWE.2/SWE.3 updates in `docs/architecture.md` & `workout_repository.md`) and `106/106` targeted Tier-1 tests PASS across `16` suites (`0` fail/err/skip, `0` new compiler warnings). |
 | `1.0.62` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Added `[Planned]` `REQ-DAT-051` (`SYSREQ-DEX-001`, `SYSREQ-DEX-002`, `SYSREQ-DEX-005`, `.1`–`.4`) for `WorkoutSummaries.db` v33 `RaceResults` companion table & transactional cascade delete (`RaceResultsSchema.kt`), `RaceResult` DTO & encapsulated `RaceResultsStore`/`WorkoutRepository` CRUD, `.attbackup` backup/incremental merge preservation (`ImportEngine.kt`), and Garmin FIT 2.0 developer fields `9..19` (`FitRaceResultCodec.kt`, `FitFileWriter.kt`, `FitWorkoutParser.kt`, `LegacyImportEngine.kt`; `N/A - 0 string changes`). |
 | `1.0.61` | 2026-11-25 | Lane 3 Author (`ATT-8082`, `--as agent1`) | `ATT-8082` | Promoted `REQ-EXP-051` to `[Verified]` after Gate 3 (`ATT-9703`) PASS implementation (`FileFormat.STRAVA` `.fit`/`application/vnd.ant.fit`, `ExportManager` `FitFileWriter` routing & residual `.tcx` invalidation cleanup, `FitFileWriter.kt` `FileIdMesg.productName` + creator `DeviceInfoMesg` + Strava selective-upload opt-out gating for `HrvMesg`/pedal dynamics/summaries, `StravaUploader.kt` `data_type="fit"` + non-empty `.tcx` queue fallback) and `251/251` targeted Tier-1 tests PASS across `39` suites (`0` fail/err/skip, `0` new compiler warnings). |

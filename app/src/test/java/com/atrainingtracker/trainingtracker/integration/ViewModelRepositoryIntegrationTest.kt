@@ -100,6 +100,7 @@ class ViewModelRepositoryIntegrationTest {
         every { Log.e(any<String>(), any<String>()) } returns 0
         every { Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
 
+        BANALServiceRepository.resetForTesting(null)
         WorkoutRepository.resetForTesting(null)
         workoutRepository = WorkoutRepository.getInstance(application)
         banalServiceRepository = BANALServiceRepository.getInstance(application)
@@ -107,6 +108,7 @@ class ViewModelRepositoryIntegrationTest {
 
     @After
     fun tearDown() {
+        BANALServiceRepository.resetForTesting(null)
         WorkoutRepository.resetForTesting(null)
         cleanupDatabases()
         Dispatchers.resetMain()
