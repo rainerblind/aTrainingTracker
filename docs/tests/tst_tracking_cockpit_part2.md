@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.73  
+**Version**: 1.0.75  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 115
+**Total Tests**: 116
 
 ---
 
@@ -2367,6 +2367,21 @@
 
 ---
 
+### TST-FIL-050: **Asymmetric Handling-Gated Carriage Transition Priors & Relocation Detector Suite for `PhoneCarriageClassifier` (`ATT-9710`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-050` (`REQ-FIL-050.1`–`REQ-FIL-050.3`)
+- **Component**: `PhoneCarriageClassifier.kt`
+- **Jira**: `ATT-9710` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Direction-Agnostic Handling Detector & Cross-Device Fallback (`TST-FIL-050.1` — `PhoneCarriageClassifierTest#testHandlingDetector_crossDeviceFallbackCyclicImmunityMonotonicGuardsAndReset_tstFil050_1`)*:
+     • Verified gyro+gravity stow burst (`>= 5.5 rad/s` + `>= 40°` non-cyclic gravity shift, `0` false viewing glances), gyro-free fallback (`>= 45°` settled gravity shift, `recSdDeg <= 8°`), rotvec-free gyro fallback (`>= 5.5 rad/s`), zero false triggers on cyclic pedaling, monotonic/negative timestamp guards, `reset()` cleanup, and unchanged `detectGlanceShift()` behavior (`PhoneCarriageClassifierTest 25/25` PASS).
+  2. *Asymmetric Transition Matrix, Post-Handling Settled Dwell & Silent Fallback (`TST-FIL-050.2` — `PhoneCarriageClassifierTest#testAsymmetricHandlingGatedTransitions_coastingImmunityPostHandlingDwellStartupUpgradeAndFallback_tstFil050_2`, `PhoneCarriageClassifierTest#testSalomonFrontHipBeltReplayNarrowBicepCornerAndTenSecondDwell_achievesHighWaistShare_tstFil039_3`, `SpeedAndLocationDevice_ATTFusedTest#smartphoneImu_bikeHandlebarSuppressedAndPocketRegistersDynamicCadenceAndCoasts_tstFil029_2`)*:
+     • Verified `25 s` downhill coasting immunity (`BIKE_FRONT_POCKET` stays locked), pre-accumulated coasting + dismount handling burst zero instant flash, `4 s` post-handling `BIKE_FRONT_POCKET -> BIKE_JERSEY_BACK` & `6 s` `RUN_WAIST_HIP -> RUN_BICEP_ARM`, fast `4 s` asymmetric `BIKE_JERSEY_BACK -> BIKE_FRONT_POCKET` startup upgrade, `60 s` silent-relocation recovery, cold-warmup recovery (`10 s` window), and handlebar <-> pocket rigid-mount transitions (`SpeedAndLocationDevice_ATTFusedTest 43/43` PASS).
+  3. *Archived Pixel 10 Replay & Architecture/ABI Contracts (`TST-FIL-050.3` — `OfflineTelemetryReplayHarnessTest#replay_downhillCoastingAndArchivedPixel10Ride_zeroBikeJerseyBackSwapsAndWalksPreserved_tstFil050_3`, `KinematicSportTypeDiscriminatorTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`)*:
+     • Verified synthetic `20 s` downhill-coasting replay + archived Pixel 10 sidecars (`2026-11-22_081402`: `BIKE_JERSEY_BACK == 0.0%`, `BIKE_FRONT_POCKET == 55.0%`, `11` transitions; `2026-11-23_093732`/`_171814`/`_182416` zero regressions), live `:app:replayRawTelemetry` PASS, `PhoneCarriageClassifier.kt = 1,476/1,500` LoC, and unchanged `@JvmOverloads` constructor ABI (`OfflineTelemetryReplayHarnessTest 18/18`, `KinematicSportTypeDiscriminatorTest 11/11`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `111/111` total across `6` suites PASS).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2562,3 +2577,5 @@
 | `1.0.71` | 2026-11-25 | Lane 2 Author (`ATT-9718`, `--as agent1`) | `ATT-9718` | Expanded & re-verified `TST-TRK-064` (`TST-TRK-064.2`) `[Verified]` with verbatim method citations (`70/70` PASS across `4` targeted suites: `RadarEdgeOverlayTest 48/48` [`fullScreenStatusBadge_snoozedAllCodes_renderUnclippedDualRimHorizontalPill`, `edgeRailStatusBadge_snoozedAllCodes_renderUnclippedAtNormalAndLargeFontScale`, `captureAtt9718StatusBadgePreviewPng`], `RadarTopDownVehicleMarkerTest 6/6`, `ThemeColorCentralizationAuditTest 5/5`, `ArchitectureConformanceContractTest 11/11`; `Rule 8.5` Light/Dark/AMOLED `1.0x`/`1.3x` PNG & live `emulator-5554` smoke `0` crashes inspected via `read_file`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9718/`). |
 | `1.0.72` | 2026-11-25 | Lane 1 Author (`ATT-9712`, `--as agent1`) | `ATT-9712` | Added & verified `TST-FIL-049` (`.1`–`.3`, symmetric with `REQ-FIL-049`) with 4 verbatim `TestClass#testMethod` citations (`127/127` PASS across `10` targeted/contract suites: `KinematicSportTypeDiscriminatorTest 10/10`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `SpeedAndLocationDevice_ATTFusedBANALServiceIntegrationTest 4/4`, `OfflineTelemetryReplayHarnessTest 14/14`, `OfflineReplayCliTest 4/4`, `PhoneCarriageClassifierTest 23/23`, `MultisportTransitionDetectorTest 12/12`, `BANALServiceSportInferenceTest 3/3`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new warnings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9712/`). |
 | `1.0.73` | 2026-11-25 | Lane 1 Author (`ATT-9712`, `--as agent1`) | `ATT-9712` | Stage 6 Bounce 1/5 heal on `TST-FIL-049`: added `KinematicSportTypeDiscriminatorTest#activeExternalWheel_survivesLaggedStationaryCarriageAndValidZeroGnss_tstFil049_1` and extended `SpeedAndLocationDevice_ATTFusedTest#testStationaryCoarseGnssSpikes_neverFlipSportDiscriminatorToBike_andWheelHardwareBypasses_tstFil049_2` for `150 ms`-lagged `STATIONARY` IMU ticks and interleaved valid `0.0 m/s` indoor GNSS fixes during active wheel speed (`103/103` Bounce 1 targeted re-run PASS + `130/130` combined across `11` suites; refreshed `docs/engineering/test_evidence/tickets/ATT-9712/`). |
+| `1.0.74` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Added `[Planned]` `TST-FIL-050` (`.1`–`.3`, symmetric with `REQ-FIL-050`) covering direction-agnostic handling detection (gyro+gravity, gyro-free, rotvec-free), asymmetric handling-gated transition matrix with post-handling settled dwell & `60 s` silent fallback, archived Pixel 10 replay (`2026-11-22_081402` `0.0%` `BIKE_JERSEY_BACK`), and `PhoneCarriageClassifier.kt <= 1,500` LoC / ABI contracts. |
+| `1.0.75` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Promoted `TST-FIL-050` (`.1`–`.3`) to `[Verified]` with verbatim method citations (`111/111` PASS across `6` targeted/contract suites: `PhoneCarriageClassifierTest 25/25`, `OfflineTelemetryReplayHarnessTest 18/18`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `KinematicSportTypeDiscriminatorTest 11/11`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new warnings; live `:app:replayRawTelemetry` on `2026-11-22_081402` `BIKE_JERSEY_BACK = 0.0%` / `BIKE_FRONT_POCKET = 55.0%` / `11` transitions; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9710/`). |

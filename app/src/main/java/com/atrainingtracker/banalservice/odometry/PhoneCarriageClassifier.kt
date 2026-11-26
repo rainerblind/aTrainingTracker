@@ -79,6 +79,18 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         private const val GLANCE_DEBOUNCE_MS = 700L
         private const val GLANCE_MEMORY_MS = 15_000L
         private const val GLANCE_ACTIVE_HOLD_MS = 1_200L
+        private const val HANDLING_GYRO_PEAK_RAD_PER_SEC = 5.5
+        private const val HANDLING_GRAVITY_SHIFT_DEG = 40.0
+        private const val HANDLING_GRAVITY_ONLY_SHIFT_DEG = 45.0
+        private const val HANDLING_RIGID_MOUNT_SHIFT_DEG = 52.0
+        private const val HANDLING_RIGID_MOUNT_SD_DEG = 2.5
+        private const val HANDLING_RIGID_MOUNT_MAX_INCLINATION_DEG = 15.0
+        private const val HANDLING_SETTLED_SD_DEG = 8.0
+        private const val HANDLING_BURST_WINDOW_MS = 4_000L
+        private const val HANDLING_DEBOUNCE_MS = 700L
+        private const val HANDLING_MEMORY_MS = 15_000L
+        private const val STARTUP_REFINEMENT_WINDOW_MS = 10_000L
+        const val UNLIKELY_TRANSITION_FALLBACK_DWELL_MS = 60_000L
         private const val STATIONARY_SPEED_MPS = 0.15
         private const val QUIET_IMU_STATIONARY_SPEED_MPS = 1.8
         private const val STATIONARY_FAST_EXIT_SPEED_MPS = 3.2
@@ -137,6 +149,13 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         val mode: PhoneCarriageMode,
         val unambiguousMotionExit: Boolean = false
     )
+    private data class GravityShiftWindow(
+        val deltaDeg: Double,
+        val recInclinationDeg: Double,
+        val prevInclinationDeg: Double,
+        val recSdDeg: Double,
+        val isCyclicOscillation: Boolean
+    )
 
     private val gravitySamples = ArrayDeque<GravitySample>()
     private val gyroSamples = ArrayDeque<GyroSample>()
@@ -169,6 +188,9 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     private var lastEventTimestampMs: Long = Long.MIN_VALUE
 
     private var lastGlanceEventMs: Long = Long.MIN_VALUE
+    private var lastHandlingEventMs: Long = Long.MIN_VALUE
+    private var hasSeenGyro: Boolean = false
+    private var hasSeenRotVec: Boolean = false
     private var committedMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN
     private var candidateMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN
     private var candidateSinceMs: Long = Long.MIN_VALUE
@@ -224,6 +246,9 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         firstSampleTimestampMs = Long.MIN_VALUE
         lastEventTimestampMs = Long.MIN_VALUE
         lastGlanceEventMs = Long.MIN_VALUE
+        lastHandlingEventMs = Long.MIN_VALUE
+        hasSeenGyro = false
+        hasSeenRotVec = false
         committedMode = PhoneCarriageMode.UNKNOWN
         candidateMode = PhoneCarriageMode.UNKNOWN
         candidateSinceMs = Long.MIN_VALUE
@@ -251,11 +276,16 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         val norm = sqrt(gx * gx + gy * gy + gz * gz)
         if (!norm.isFinite() || norm < 1e-6) return
 
+        if (timestampMs >= 0L) hasSeenRotVec = true
         val sample = GravitySample(timestampMs, gx / norm, gy / norm, gz / norm)
         noteTimestamp(timestampMs)
         gravitySamples.addLast(sample)
         pruneWindows(timestampMs)
-        detectGlanceShift(timestampMs)
+        val shift = computeGravityShiftWindow(timestampMs)
+        if (shift != null) {
+            detectGlanceShift(timestampMs, shift)
+            detectHandlingShift(timestampMs, shift)
+        }
     }
 
     @Synchronized
@@ -265,6 +295,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         timestampMs: Long
     ) {
         if (!worldYawRateRadPerSec.isFinite() || !rawGyroMagRadPerSec.isFinite()) return
+        if (timestampMs >= 0L) hasSeenGyro = true
         noteTimestamp(timestampMs)
         val refCourseRate = if (timestampMs - lastGnssBearingTimestampMs <= STALENESS_MS) {
             estimatedGnssYawRateRadPerSec
@@ -272,8 +303,12 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             0.0
         }
         val yawResidual = abs(worldYawRateRadPerSec - refCourseRate)
-        gyroSamples.addLast(GyroSample(timestampMs, yawResidual, abs(rawGyroMagRadPerSec)))
+        val absRawGyro = abs(rawGyroMagRadPerSec)
+        gyroSamples.addLast(GyroSample(timestampMs, yawResidual, absRawGyro))
         pruneWindows(timestampMs)
+        if (absRawGyro >= HANDLING_GYRO_PEAK_RAD_PER_SEC) {
+            detectHandlingShift(timestampMs, null)
+        }
     }
 
     @Synchronized
@@ -377,6 +412,10 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     @VisibleForTesting
     @Synchronized
     internal fun currentEstimatedGnssYawRateRadPerSecForTest(): Double = estimatedGnssYawRateRadPerSec
+
+    @VisibleForTesting
+    @Synchronized
+    internal fun lastHandlingEventMsForTest(): Long = lastHandlingEventMs
 
     @Synchronized
     fun ingestWheelSpeed(wheelSpeedMps: Double, timestampMs: Long) {
@@ -508,12 +547,42 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             return committedMode
         }
 
-        val requiredDwellMs = requiredDwellMs(committedMode, rawCandidate)
-        if (effectiveNowMs - candidateSinceMs >= requiredDwellMs) {
+        val baseDwellMs = requiredDwellMs(committedMode, rawCandidate)
+        val canTransition = if (isUnlikelyDirectSwap(committedMode, rawCandidate)) {
+            val inStartupRefinement = candidateSinceMs - firstSampleTimestampMs <= STARTUP_REFINEMENT_WINDOW_MS
+            val handlingRecent = lastHandlingEventMs > Long.MIN_VALUE &&
+                effectiveNowMs >= lastHandlingEventMs &&
+                (effectiveNowMs - lastHandlingEventMs) <= HANDLING_MEMORY_MS
+            when {
+                inStartupRefinement -> effectiveNowMs - candidateSinceMs >= baseDwellMs
+                handlingRecent -> effectiveNowMs - maxOf(candidateSinceMs, lastHandlingEventMs) >= baseDwellMs
+                else -> effectiveNowMs - candidateSinceMs >= maxOf(baseDwellMs, UNLIKELY_TRANSITION_FALLBACK_DWELL_MS)
+            }
+        } else {
+            effectiveNowMs - candidateSinceMs >= baseDwellMs
+        }
+        if (canTransition) {
             committedMode = rawCandidate
             candidateSinceMs = Long.MIN_VALUE
         }
         return committedMode
+    }
+
+    /**
+     * Identifies physically unlikely direct mid-motion carriage swaps (`REQ-FIL-050.2`, `ATT-9710`)
+     * that require a recent handling/reorientation burst (with post-handling settled dwell) or a
+     * sustained `60 s` fallback dwell. Leaves `BIKE_JERSEY_BACK -> BIKE_FRONT_POCKET` fast for
+     * startup refinement once rhythmic pedaling begins.
+     */
+    private fun isUnlikelyDirectSwap(from: PhoneCarriageMode, to: PhoneCarriageMode): Boolean = when {
+        from == PhoneCarriageMode.BIKE_FRONT_POCKET && to == PhoneCarriageMode.BIKE_JERSEY_BACK -> true
+        from == PhoneCarriageMode.BIKE_FRONT_POCKET && to == PhoneCarriageMode.BIKE_HANDLEBAR -> true
+        from == PhoneCarriageMode.BIKE_HANDLEBAR && to == PhoneCarriageMode.BIKE_FRONT_POCKET -> true
+        from == PhoneCarriageMode.BIKE_JERSEY_BACK && to == PhoneCarriageMode.BIKE_HANDLEBAR -> true
+        from == PhoneCarriageMode.BIKE_HANDLEBAR && to == PhoneCarriageMode.BIKE_JERSEY_BACK -> true
+        from == PhoneCarriageMode.RUN_WAIST_HIP && to == PhoneCarriageMode.RUN_BICEP_ARM -> true
+        from == PhoneCarriageMode.RUN_BICEP_ARM && to == PhoneCarriageMode.RUN_WAIST_HIP -> true
+        else -> false
     }
 
     /**
@@ -1266,89 +1335,108 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         return false
     }
 
-    private fun detectGlanceShift(nowMs: Long) {
-        if (gravitySamples.size < 6) return
-        if (lastGlanceEventMs > Long.MIN_VALUE && (nowMs - lastGlanceEventMs) < GLANCE_DEBOUNCE_MS) return
-
-        var recX = 0.0
-        var recY = 0.0
-        var recZ = 0.0
-        var recN = 0
-        var prevX = 0.0
-        var prevY = 0.0
-        var prevZ = 0.0
-        var prevN = 0
-        var prevMinTs = Long.MAX_VALUE
-        var prevMaxTs = Long.MIN_VALUE
-
+    private fun computeGravityShiftWindow(nowMs: Long): GravityShiftWindow? {
+        if (gravitySamples.size < 6) return null
+        var recX = 0.0; var recY = 0.0; var recZ = 0.0; var recN = 0
+        var prevX = 0.0; var prevY = 0.0; var prevZ = 0.0; var prevN = 0
+        var prevMinTs = Long.MAX_VALUE; var prevMaxTs = Long.MIN_VALUE
         for (s in gravitySamples) {
             val ageMs = nowMs - s.timestampMs
             if (ageMs in 0L..700L) {
-                recX += s.gx
-                recY += s.gy
-                recZ += s.gz
-                recN++
+                recX += s.gx; recY += s.gy; recZ += s.gz; recN++
             } else if (ageMs in GLANCE_PREV_MIN_AGE_MS..GLANCE_PREV_MAX_AGE_MS) {
-                prevX += s.gx
-                prevY += s.gy
-                prevZ += s.gz
-                prevN++
+                prevX += s.gx; prevY += s.gy; prevZ += s.gz; prevN++
                 if (s.timestampMs < prevMinTs) prevMinTs = s.timestampMs
                 if (s.timestampMs > prevMaxTs) prevMaxTs = s.timestampMs
             }
         }
-        if (recN < 2 || prevN < 4 || (prevMaxTs - prevMinTs) < GLANCE_PREV_MIN_SPAN_MS) return
-
+        if (recN < 2 || prevN < 4 || (prevMaxTs - prevMinTs) < GLANCE_PREV_MIN_SPAN_MS) return null
         val rNorm = sqrt(recX * recX + recY * recY + recZ * recZ).coerceAtLeast(1e-6)
         val pNorm = sqrt(prevX * prevX + prevY * prevY + prevZ * prevZ).coerceAtLeast(1e-6)
-        val rmx = recX / rNorm
-        val rmy = recY / rNorm
-        val rmz = recZ / rNorm
-        val pmx = prevX / pNorm
-        val pmy = prevY / pNorm
-        val pmz = prevZ / pNorm
-        val dot = (rmx * pmx + rmy * pmy + rmz * pmz).coerceIn(-1.0, 1.0)
-        val deltaDeg = Math.toDegrees(acos(dot))
-        if (deltaDeg < GLANCE_SHIFT_THRESHOLD_DEG) return
+        val rmx = recX / rNorm; val rmy = recY / rNorm; val rmz = recZ / rNorm
+        val pmx = prevX / pNorm; val pmy = prevY / pNorm; val pmz = prevZ / pNorm
+        val deltaDeg = Math.toDegrees(acos((rmx * pmx + rmy * pmy + rmz * pmz).coerceIn(-1.0, 1.0)))
+        if (deltaDeg < GLANCE_SHIFT_THRESHOLD_DEG) return null
 
-        // Genuine screen-viewing wrist glances tilt toward a readable angle (<= 60 deg from horizontal)
-        // with >= 10 deg drop in inclination; reject vertical-plane belt rolls/slips and stow transitions (REQ-FIL-039.2).
         val recInclinationDeg = Math.toDegrees(acos(abs(rmz).coerceIn(0.0, 1.0)))
         val prevInclinationDeg = Math.toDegrees(acos(abs(pmz).coerceIn(0.0, 1.0)))
-        if (recInclinationDeg > GLANCE_MAX_VIEWING_INCLINATION_DEG ||
-            (prevInclinationDeg - recInclinationDeg) < GLANCE_MIN_INCLINATION_DROP_DEG
-        ) {
-            return
-        }
-
-        // Reject periodic/cyclic thigh oscillation (0.8-1.8 Hz) while preserving genuine wrist glance holds (REQ-FIL-034.2)
-        var recSumSq = 0.0
-        var prevSumSq = 0.0
-        var prevPeakDeg = 0.0
+        var recSumSq = 0.0; var prevSumSq = 0.0; var prevPeakDeg = 0.0
         for (s in gravitySamples) {
             val ageMs = nowMs - s.timestampMs
             if (ageMs in 0L..700L) {
-                val rDot = (s.gx * rmx + s.gy * rmy + s.gz * rmz).coerceIn(-1.0, 1.0)
-                val ang = Math.toDegrees(acos(rDot))
+                val ang = Math.toDegrees(acos((s.gx * rmx + s.gy * rmy + s.gz * rmz).coerceIn(-1.0, 1.0)))
                 recSumSq += ang * ang
             } else if (ageMs in GLANCE_PREV_MIN_AGE_MS..GLANCE_PREV_MAX_AGE_MS) {
-                val pDot = (s.gx * pmx + s.gy * pmy + s.gz * pmz).coerceIn(-1.0, 1.0)
-                val ang = Math.toDegrees(acos(pDot))
+                val ang = Math.toDegrees(acos((s.gx * pmx + s.gy * pmy + s.gz * pmz).coerceIn(-1.0, 1.0)))
                 prevSumSq += ang * ang
                 if (ang > prevPeakDeg) prevPeakDeg = ang
             }
         }
         val recSdDeg = sqrt(recSumSq / recN)
         val prevSdDeg = sqrt(prevSumSq / prevN)
-        if (recSdDeg > GLANCE_REC_OSCILLATING_SD_DEG && deltaDeg < GLANCE_REC_OSCILLATING_DELTA_RATIO * recSdDeg) {
-            return
-        }
-        if (prevSdDeg >= GLANCE_PREV_CYCLIC_SD_DEG && deltaDeg <= GLANCE_PREV_ENVELOPE_RATIO * prevPeakDeg) {
-            return
-        }
+        val isCyclic = (recSdDeg > GLANCE_REC_OSCILLATING_SD_DEG && deltaDeg < GLANCE_REC_OSCILLATING_DELTA_RATIO * recSdDeg) ||
+            (prevSdDeg >= GLANCE_PREV_CYCLIC_SD_DEG && deltaDeg <= GLANCE_PREV_ENVELOPE_RATIO * prevPeakDeg)
+        return GravityShiftWindow(deltaDeg, recInclinationDeg, prevInclinationDeg, recSdDeg, isCyclic)
+    }
 
+    private fun detectGlanceShift(nowMs: Long, shift: GravityShiftWindow) {
+        if (lastGlanceEventMs > Long.MIN_VALUE && (nowMs - lastGlanceEventMs) < GLANCE_DEBOUNCE_MS) return
+        // Genuine screen-viewing wrist glances tilt toward a readable angle (<= 60 deg from horizontal)
+        // with >= 10 deg drop in inclination; reject vertical-plane belt rolls/slips and stow transitions (REQ-FIL-039.2).
+        if (shift.recInclinationDeg > GLANCE_MAX_VIEWING_INCLINATION_DEG ||
+            (shift.prevInclinationDeg - shift.recInclinationDeg) < GLANCE_MIN_INCLINATION_DROP_DEG ||
+            shift.isCyclicOscillation
+        ) {
+            return
+        }
         lastGlanceEventMs = nowMs
         glanceTimestampsMs.addLast(nowMs)
+    }
+
+    private fun maxRecentRawGyroMag(nowMs: Long): Double {
+        var maxMag = 0.0
+        for (s in gyroSamples) {
+            val ageMs = nowMs - s.timestampMs
+            if (ageMs in 0L..HANDLING_BURST_WINDOW_MS && s.rawMagRadPerSec > maxMag) {
+                maxMag = s.rawMagRadPerSec
+            }
+        }
+        return maxMag
+    }
+
+    /**
+     * Direction-agnostic handling/reorientation detector (`REQ-FIL-050.1`, `ATT-9710`) supporting
+     * gyro+gravity, gyro-free gravity-only, and rotvec-free gyro-only devices while rejecting
+     * cyclic pedaling/running oscillations and delayed/negative timestamps.
+     */
+    private fun detectHandlingShift(nowMs: Long, precomputedShift: GravityShiftWindow? = null) {
+        if (nowMs < 0L || nowMs == Long.MIN_VALUE) return
+        if (lastHandlingEventMs > Long.MIN_VALUE &&
+            (nowMs < lastHandlingEventMs || (nowMs - lastHandlingEventMs) < HANDLING_DEBOUNCE_MS)
+        ) {
+            return
+        }
+        val shift = precomputedShift ?: if (hasSeenRotVec) computeGravityShiftWindow(nowMs) else null
+        val fired = when {
+            hasSeenGyro && hasSeenRotVec -> shift != null &&
+                !shift.isCyclicOscillation && (
+                (shift.deltaDeg >= HANDLING_GRAVITY_SHIFT_DEG &&
+                    maxRecentRawGyroMag(nowMs) >= HANDLING_GYRO_PEAK_RAD_PER_SEC) ||
+                    (shift.deltaDeg >= HANDLING_RIGID_MOUNT_SHIFT_DEG &&
+                        shift.recSdDeg <= HANDLING_RIGID_MOUNT_SD_DEG &&
+                        shift.recInclinationDeg <= HANDLING_RIGID_MOUNT_MAX_INCLINATION_DEG)
+                )
+            !hasSeenGyro && hasSeenRotVec -> shift != null &&
+                !shift.isCyclicOscillation &&
+                shift.deltaDeg >= HANDLING_GRAVITY_ONLY_SHIFT_DEG &&
+                shift.recSdDeg <= HANDLING_SETTLED_SD_DEG
+            hasSeenGyro && !hasSeenRotVec -> gyroSamples.size >= 6 &&
+                maxRecentRawGyroMag(nowMs) >= HANDLING_GYRO_PEAK_RAD_PER_SEC
+            else -> false
+        }
+        if (fired) {
+            lastHandlingEventMs = nowMs
+        }
     }
 
     private fun noteTimestamp(timestampMs: Long) {

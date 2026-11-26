@@ -50,7 +50,7 @@ import kotlin.math.sin
  *
  * Intentionally runs on plain JVM without Robolectric to enforce zero Android runtime dependency.
  */
-// Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049
+// Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049, TST-FIL-050
 class OfflineTelemetryReplayHarnessTest {
 
     @get:Rule
@@ -914,6 +914,80 @@ class OfflineTelemetryReplayHarnessTest {
                         sc.ekfAscentM <= maxCausalEkfAscent
                     )
                 }
+            }
+        }
+    }
+
+    // REQ-FIL-050.2 / REQ-FIL-050.3 / TST-FIL-050.3: Synthetic front-pocket ride with 20 s downhill coasting
+    // and archived Pixel 10 ride 2026-11-22_081402 eliminate false BIKE_JERSEY_BACK swaps (0.0%), while
+    // preserving all 3 archived walking/stationary sessions (093732, 171814, 182416).
+    @Test
+    fun replay_downhillCoastingAndArchivedPixel10Ride_zeroBikeJerseyBackSwapsAndWalksPreserved_tstFil050_3() {
+        val baseEpochMs = 1_760_000_000_000L
+        val metersPerDegLat = 111_111.0
+        val synRows = ArrayList<PhoneRawTelemetryRow>(6_000)
+        synRows.add(PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 9.0, BSportType.BIKE.ordinal.toDouble(), -1.0))
+        var lat = 48.1351
+        // 0..15 s: pedaling in front pocket; 15..35 s: 20 s downhill coasting (quiet thigh); 35..50 s: pedaling resumes
+        for (tMs in 0L..50_000L step 20L) {
+            val sec = tMs / 1000.0
+            val tNs = tMs * 1_000_000L
+            val coasting = tMs in 15_000L..35_000L
+            val pitchDeg = if (coasting) 48.0 + 3.0 * sin(2.0 * PI * 1.1 * sec) else 60.0 + 20.0 * sin(2.0 * PI * 1.35 * sec)
+            val halfRad = Math.toRadians(pitchDeg) * 0.5
+            synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ROTVEC, sin(halfRad), 0.0, 0.0, cos(halfRad)))
+            val gyro = if (coasting) 0.16 * sin(2.0 * PI * 1.1 * sec) else 0.78 * sin(2.0 * PI * 1.35 * sec)
+            synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GYRO, gyro, 0.0, 0.0))
+            synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ACC, 0.2, 0.2, 9.81))
+            if (tMs % 200L == 0L) {
+                val baroAmp = if (coasting) 0.22 else 0.55
+                synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.BARO, 954.0, 500.0 + baroAmp * sin(PI * sec)))
+            }
+            if (tMs % 1_000L == 0L) {
+                lat += 7.5 / metersPerDegLat
+                synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS, lat, 11.5820, 500.0, 7.5, 0.0, 4.0))
+            }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(synRows, emptyList(), ReplayConfig(enableErtsSmoothing = false))
+        assertEquals(
+            "Synthetic 20 s downhill coasting must emit 0.0% BIKE_JERSEY_BACK",
+            0.0,
+            synRes.scorecard.carriageModeDistributionPct[PhoneCarriageMode.BIKE_JERSEY_BACK] ?: 0.0,
+            1e-6
+        )
+        assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET, synRes.scorecard.dominantCarriageMode)
+
+        // Conditional archived Pixel 10 field recordings
+        val archiveDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        val bikeFile = File(archiveDir, "2026-11-22_081402.phone_raw.csv.gz")
+        if (bikeFile.isFile) {
+            val bikeRes = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = bikeFile, config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            val jerseyPct = bikeRes.scorecard.carriageModeDistributionPct[PhoneCarriageMode.BIKE_JERSEY_BACK] ?: 0.0
+            assertEquals(
+                "2026-11-22_081402 coasting must produce 0.0% BIKE_JERSEY_BACK (was $jerseyPct%)",
+                0.0,
+                jerseyPct,
+                1e-6
+            )
+            assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET, bikeRes.scorecard.dominantCarriageMode)
+            assertTrue(
+                "2026-11-22_081402 BIKE_FRONT_POCKET share must rise above 53% (was ${bikeRes.scorecard.dominantCarriagePct}%)",
+                bikeRes.scorecard.dominantCarriagePct >= 53.0
+            )
+        }
+        for ((walkName, expectedMode) in listOf(
+            "2026-11-23_093732" to PhoneCarriageMode.WALKING_TRANSITION,
+            "2026-11-23_171814" to PhoneCarriageMode.WALKING_TRANSITION,
+            "2026-11-23_182416" to PhoneCarriageMode.STATIONARY
+        )) {
+            val wf = File(archiveDir, "$walkName.phone_raw.csv.gz")
+            if (wf.isFile) {
+                val wr = OfflineTelemetryReplayHarness.replay(
+                    ReplayInputs(phoneRawFile = wf, config = ReplayConfig(enableErtsSmoothing = false))
+                )
+                assertEquals("$walkName dominant carriage mode must remain $expectedMode", expectedMode, wr.scorecard.dominantCarriageMode)
             }
         }
     }

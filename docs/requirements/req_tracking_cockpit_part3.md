@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.68  
+**Version**: 1.0.70  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 65
+**Total Requirements**: 66
 
 ---
 
@@ -2092,6 +2092,34 @@
 
 ---
 
+### REQ-FIL-050: Asymmetric Handling-Gated Carriage Transition Priors & Direction-Agnostic Relocation Detector in `PhoneCarriageClassifier` (`ATT-9710`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-050`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010` — Enforces physical carriage transition plausibility in `PhoneCarriageClassifier.kt` so downhill coasting never triggers false `BIKE_FRONT_POCKET -> BIKE_JERSEY_BACK` swaps (`REQ-FIL-028`, `REQ-FIL-039`, `REQ-FIL-043`).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PhoneCarriageClassifier.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: In archived Pixel 10 cycling ride `2026-11-22_081402` (`Zum Bäcker #60`, jeans front pocket throughout), stopping pedaling during two `~18 s` downhill coasting segments drops thigh `swingSdDeg` into `BIKE_JERSEY_BACK`'s envelope, causing `PhoneCarriageClassifier` to flip `BIKE_FRONT_POCKET -> BIKE_JERSEY_BACK` (`6.0%` / `35 s`) after `4.0 s` uniform intra-bike dwell and unnecessarily flush `SmartphoneImuCadenceEstimator` buffers (`ATT-9710`).
+- **Description**:
+  1. *Direction-Agnostic Handling / Reorientation Detector (`REQ-FIL-050.1`)*: `PhoneCarriageClassifier` SHALL track monotonic `lastHandlingEventMs` (cleared in `reset()`, `700 ms` debounce, ignoring negative/backward timestamps) distinct from viewing-angle-restricted `detectGlanceShift()` via a shared `GravityShiftWindow` helper (`[0..700 ms]` vs `[1_000..4_500 ms]` with cyclic-oscillation rejection and early `deltaDeg < 15°` short-circuit). A handling event SHALL fire on gyro-equipped devices (`hasSeenGyro && hasSeenRotVec`, set strictly after finite & `timestampMs >= 0L` validation) when trailing `4_000 ms` peak `rawGyroMagRadPerSec >= 5.5 rad/s` AND non-cyclic gravity shift `deltaDeg >= 40.0°` (evaluated from both `ingestRotationVector` and high-gyro `ingestGyro`) OR on unambiguous rigid flat-mount placement (`deltaDeg >= 52.0°`, `recSdDeg <= 2.5°`, `recInclinationDeg <= 15.0°`); on gyro-free devices (`!hasSeenGyro && hasSeenRotVec`) when non-cyclic settled gravity shift `deltaDeg >= 45.0°` with `recSdDeg <= 8.0°`; and on rotvec-free gyro-only devices (`hasSeenGyro && !hasSeenRotVec && gyroSamples.size >= 6`) when trailing `4_000 ms` peak `rawGyroMagRadPerSec >= 5.5 rad/s`.
+  2. *Asymmetric Handling-Gated Transition Matrix & Post-Handling Settled Dwell (`REQ-FIL-050.2`)*: `PhoneCarriageClassifier.classify()` SHALL gate unlikely direct mid-motion swaps (`BIKE_FRONT_POCKET -> BIKE_JERSEY_BACK`, `BIKE_FRONT_POCKET <-> BIKE_HANDLEBAR`, `BIKE_JERSEY_BACK <-> BIKE_HANDLEBAR`, `RUN_WAIST_HIP <-> RUN_BICEP_ARM`): outside the initial cold-warmup refinement window (`candidateSinceMs - firstSampleTimestampMs <= 10_000L` ms), when a handling event occurred within `HANDLING_MEMORY_MS` (`15_000L` ms), transition SHALL require `effectiveNowMs - maxOf(candidateSinceMs, lastHandlingEventMs) >= baseDwellMs` (`4 s` intra-bike; `6 s` intra-run); without a recent handling event, transition SHALL require `maxOf(baseDwellMs, UNLIKELY_TRANSITION_FALLBACK_DWELL_MS)` (`60_000L` ms).
+  3. *Startup Refinement, Dismount/Glance & Monolith Preservation (`REQ-FIL-050.3`)*: Asymmetric startup upgrade `BIKE_JERSEY_BACK -> BIKE_FRONT_POCKET` SHALL remain fast (`4 s`, no handling burst required); `STATIONARY <-> *`, `WALKING_TRANSITION <-> *`, cross-sport `BIKE_* <-> RUN_*`, and glance `RUN_* -> RUN_HANDHELD` SHALL remain invariant; `PhoneCarriageClassifier.kt` SHALL remain `<= 1,500` LoC with unchanged `@JvmOverloads` constructor ABI.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `2026-11-22_081402.phone_raw.csv.gz` replayed through `PhoneCarriageClassifier` / `OfflineTelemetryReplayHarness`, *Then* `BIKE_JERSEY_BACK` drops from `6.0%` to `0.0%` and both riding legs stay continuously in `BIKE_FRONT_POCKET`.
+• *Given* committed `BIKE_FRONT_POCKET` (or `RUN_WAIST_HIP`) undergoing a genuine handling burst (gyro+gravity or gyro-free `>= 45°` settled gravity shift) into `BIKE_JERSEY_BACK`/`BIKE_HANDLEBAR` (or `RUN_BICEP_ARM`), *Then* it transitions after `4 s` (`6 s` intra-run) post-handling settled dwell while a pre-accumulated coasting + dismount handling burst (`< 4 s` post-handling) never flashes `BIKE_JERSEY_BACK`.
+• *Given* (a) `BIKE_JERSEY_BACK -> BIKE_FRONT_POCKET` startup pedaling without handling burst and (b) silent `BIKE_FRONT_POCKET -> BIKE_JERSEY_BACK` relocation without handling burst, *Then* (a) upgrades in `4 s` and (b) holds across `18–30 s` coasting and recovers at `>= 60 s`.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-FIL-050` refining `REQ-FIL-028.1`, `REQ-FIL-034.2`, `REQ-FIL-035.3`, `REQ-FIL-039.2`/`.3`, `REQ-FIL-042.3`, `REQ-FIL-043` in `PhoneCarriageClassifier.kt`.
+2. *Historical Origin & Commit Trace*: `ATT-8890`, `ATT-9062`, `ATT-9157`, `ATT-9347`, `ATT-9600`, `ATT-9469`, `ATT-9694`.
+3. *Root Reason for Existing Formulation*: Uniform `4.0 s` intra-`BIKE` dwell predated real downhill coasting field telemetry (`2026-11-22_081402`).
+4. *Preservation of Core Invariants*: `detectGlanceShift()` invariant; `@JvmOverloads` ABI & `PhoneCarriageClassifier.kt <= 1,500` LoC preserved; fast `STATIONARY`/`WALKING`/glance/startup-refinement transitions preserved.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2268,3 +2296,5 @@
 | `1.0.66` | 2026-11-25 | Lane 1 Author (`ATT-9712`, `--as agent1`) | `ATT-9712` | Added `[Planned]` `REQ-FIL-049` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-030`/`046`/`047`) for coarse-GNSS (`acc > 20 m`) rejection, `STATIONARY` zero-drift/no-histogram/no-leak guards (with active external bike-wheel hardware bypass), interleaved `0.0 m/s` coasting-streak clearing, and carriage-first accuracy-gated wiring in `SpeedAndLocationDevice_ATTFused` (`+0` LoC) & `OfflineTelemetryReplayHarness` (`N/A - 0 string changes`). |
 | `1.0.67` | 2026-11-25 | Lane 1 Author (`ATT-9712`, `--as agent1`) | `ATT-9712` | Promoted `REQ-FIL-049` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9731`) PASS + all 3 watchpoints (monotonic `timestampMs >= lastSpeedTimestampMs` coasting-streak clear, `accValid && acc <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS` + `syncCadenceSportHint` replay parity, `SpeedAndLocationDevice_ATTFused.kt = 1,495/1,500` LoC `+0` net), `KinematicSportTypeDiscriminator.kt = 607/1,500` LoC, `0` new warnings, `127/127` PASS across `10` targeted/contract suites (incl. archived Pixel 10 `2026-11-23_182416` `0` `BIKE` rows & `2026-11-22_081402` `BIKE` preserved), and `docs/engineering/walkthroughs/ATT-9712_walkthrough.md`. |
 | `1.0.68` | 2026-11-25 | Lane 1 Author (`ATT-9712`, `--as agent1`) | `ATT-9712` | Stage 6 Bounce 1/5 heal on `REQ-FIL-049.1`: guarded `onCarriageMode` on `timestampMs >= 0L`, switched `hasActiveExternalBikeHardware(nowMs)` to symmetric `abs(nowMs - lastExternalBikeSpeedTimestampMs) <= SPEED_STALE_MS` for `10–500 ms` cross-sensor lag parity (`SpeedAndLocationDevice_ATTFused.kt:517`), and ignored lower-authority GNSS speed (`!isExternalBikeHardware`) while active wheel hardware is moving (`KinematicSportTypeDiscriminator.kt = 611/1,500`, `SpeedAndLocationDevice_ATTFused.kt = 1,495/1,500`). |
+| `1.0.69` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Added `[Planned]` `REQ-FIL-050` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-028`/`039`/`043`) for direction-agnostic handling/reorientation detection (gyro+gravity, gyro-free, rotvec-free) and asymmetric handling-gated carriage transition priors with post-handling settled dwell & `60 s` silent fallback in `PhoneCarriageClassifier.kt` (`N/A - 0 string changes`). |
+| `1.0.70` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Promoted `REQ-FIL-050` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9733`) PASS + all 3 watchpoints (`PhoneCarriageClassifier.kt = 1,476/1,500` LoC, `0` edits to `SpeedAndLocationDevice_ATTFused.kt`, `STARTUP_REFINEMENT_WINDOW_MS = 10_000L`, rigid flat-mount `>= 52°`/`<= 2.5°`/`<= 15°` clause), `111/111` PASS across `6` targeted/contract suites (`0` new warnings), live `:app:replayRawTelemetry` on `2026-11-22_081402` (`BIKE_JERSEY_BACK = 0.0%`, `BIKE_FRONT_POCKET = 55.0%`, `11` transitions), and `docs/engineering/walkthroughs/ATT-9710_walkthrough.md`. |
