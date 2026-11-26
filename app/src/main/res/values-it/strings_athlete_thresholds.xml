@@ -38,4 +38,5 @@
     <string name="zone_display_threshold_markers">Indicatori di soglia sulla barra</string>
     <string name="zone_threshold_overview_title">Panoramica zone e soglie</string>
     <string name="zone_threshold_markers_cd">Indicatori di soglia: %1$s</string>
+    <string name="w_prime_zone_display_title">Visualizzazione zone W\'bal</string>
 </resources>

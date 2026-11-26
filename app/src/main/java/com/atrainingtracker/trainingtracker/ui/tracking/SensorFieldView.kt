@@ -333,6 +333,7 @@ fun SensorFieldView(
                         .width(6.dp)
                         .fillMaxHeight()
                         .background(fieldState.zoneColor)
+                        .testTag("sensor_field_left_zone_bar")
                 )
             }
             Column(
@@ -481,10 +482,16 @@ fun SensorFieldView(
                         )
                         val isPlaceholder = resolveSparklineIsPlaceholder(hasLiveSamples, screenMode)
                         val sparklineZoneThresholds = if (fieldState.graphColor == "DYNAMIC_ZONE") {
-                            fieldState.sparklineZoneThresholds
+                            if (!hasLiveSamples && !isPlaceholder && fieldState.sensorType == SensorType.W_PRIME_BAL) {
+                                resolvePreviewSparklineZoneThresholds(fieldState.sensorType, fieldState.graphColor)
+                            } else {
+                                fieldState.sparklineZoneThresholds
+                            }
                         } else {
                             null
                         }
+                        val effectiveYAxisMin = if (hasLiveSamples) fieldState.sparklineYAxisMin else null
+                        val effectiveYAxisMax = if (hasLiveSamples) fieldState.sparklineYAxisMax else null
 
                         SensorSparklineView(
                             samples = effectiveSamples,
@@ -493,6 +500,8 @@ fun SensorFieldView(
                             isPlaceholder = isPlaceholder,
                             zoneThresholds = sparklineZoneThresholds,
                             invertYAxis = fieldState.sensorType == SensorType.HRV_DFA_A1 || (sparklineZoneThresholds?.invertedPolarity == true),
+                            yAxisMin = effectiveYAxisMin,
+                            yAxisMax = effectiveYAxisMax,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .then(
@@ -550,6 +559,7 @@ fun SensorFieldView(
                         .width(6.dp)
                         .fillMaxHeight()
                         .background(fieldState.zoneColor)
+                        .testTag("sensor_field_right_zone_bar")
                 )
             }
         }

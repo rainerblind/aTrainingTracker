@@ -63,4 +63,17 @@
     <string name="milestones_empty_epics_title">Aucune sortie épique pour le moment</string>
     <string name="milestones_empty_epics_hint">Marquez vos sorties inoubliables comme Épique dans Modifier la séance pour les retrouver ici.</string>
     <string name="milestones_notes_label">Notes</string>
+    <string name="workout_mmp_card_title">Courbe de puissance (MMP)</string>
+    <string name="workout_mmp_legend_session">Cette sortie</string>
+    <string name="workout_mmp_ref_all_time">PR absolu</string>
+    <string name="workout_mmp_ref_42_days">PR 42 jours</string>
+    <string name="workout_mmp_pr_badge_delta">%1$s PR +%2$d W</string>
+    <string name="workout_mmp_pr_badge_tied">%1$s PR</string>
+    <string name="workout_mmp_watts_format">%1$d W</string>
+    <string name="workout_mmp_w_per_kg_format">%1$.1f W/kg</string>
+    <string name="workout_mmp_pct_format">%1$d%%</string>
+    <string name="workout_mmp_table_pct_all_time_caption" formatted="false">% du PR absolu</string>
+    <string name="workout_mmp_table_pct_42_days_caption" formatted="false">% du PR sur 42 jours</string>
+    <string name="workout_mmp_first_baseline_caption">Première référence de puissance</string>
+    <string name="workout_mmp_no_42d_baseline_caption">Aucune autre sortie avec puissance sur 42 jours</string>
 </resources>

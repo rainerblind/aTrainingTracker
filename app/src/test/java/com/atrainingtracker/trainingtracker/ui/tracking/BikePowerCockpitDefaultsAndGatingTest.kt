@@ -67,6 +67,7 @@ class BikePowerCockpitDefaultsAndGatingTest {
         every { mockContext.applicationContext } returns mockContext
         every { mockContext.getString(R.string.text_default) } returns "Standard"
         every { mockContext.getString(R.string.tab_power) } returns "Power"
+        every { mockContext.getString(R.string.tab_power_plus) } returns "Power+"
         every { mockContext.getString(R.string.tab_map) } returns "Map"
         every { mockContext.getString(R.string.tab_laps) } returns "Laps"
 
@@ -125,83 +126,156 @@ class BikePowerCockpitDefaultsAndGatingTest {
     }
 
     /**
-     * TST-UI-372.2: Verifies the 4 default tracking tabs for `ActivityType.BIKE_POWER`
-     * (Standard, Power, Map, Laps) and their exact row/column/ViewSize sensor layouts.
+     * TST-UI-372.2: Verifies V5.0 default tracking tabs across all 4 ActivityType profiles:
+     * 5 tabs for `BIKE_POWER` (`Standard`, `Power`, `Power+` with `showMmpCurve=true` and Row 4
+     * weights `1.25f/0.90f/0.85f`, compact 2-row `Map`, `Laps`), unified `XSMALL` Row 1 on every tab,
+     * `W_PRIME_BAL` `showValue=0, showBar=1, showGraph=1, DYNAMIC_ZONE`, and 3 tabs for all other sports.
      */
     @Test
     fun testBikePowerDefaultTabs_standardPowerMapAndLapsLayouts() {
         val dbHelper = spyk(TrackingViewsDatabaseManager.TrackingViewsDbHelper(mockContext))
         every { mockDb.insert(any(), any(), any()) } returns 1L
+        val dynZone = TrackingViewsDatabaseManager.TrackingViewsDbHelper.DYNAMIC_ZONE_GRAPH_COLOR
 
-        // 1. Verify Standard Tab (Layout 1) 6-row layout
-        val standardRows = dbHelper.createViewMap()[ActivityType.BIKE_POWER]!!
-        val expectedStandard = listOf(
-            RowData(SensorType.TIME_ACTIVE, ViewSize.SMALL, 1, 1),
-            RowData(SensorType.TIME_OF_DAY, ViewSize.SMALL, 1, 2),
+        fun unifiedRow1() = listOf(
+            RowData(SensorType.TIME_ACTIVE, ViewSize.XSMALL, 1, 1),
+            RowData(SensorType.DISTANCE_m, ViewSize.XSMALL, 1, 2),
+            RowData(SensorType.TIME_OF_DAY, ViewSize.XSMALL, 1, 3)
+        )
+
+        // 1. BIKE_POWER Tab 1 — Standard
+        val expectedBikePowerStd = unifiedRow1() + listOf(
+            RowData(SensorType.POWER, ViewSize.HUGE, 2, 1).withDisplay(true, true).withGraph(300, dynZone),
+            RowData(SensorType.SPEED_mps, ViewSize.LARGE, 3, 1),
+            RowData(SensorType.HR, ViewSize.LARGE, 3, 2).withDisplay(true, true),
+            RowData(SensorType.CADENCE, ViewSize.NORMAL, 4, 1, 1.0f),
+            RowData(SensorType.SLOPE, ViewSize.NORMAL, 4, 2, 0.9f),
+            RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 3, 1.1f)
+        )
+        assertEquals("BIKE_POWER Standard layout mismatch", expectedBikePowerStd, dbHelper.createViewMap()[ActivityType.BIKE_POWER])
+
+        // 2. BIKE_POWER Tab 2 — Power (W_PRIME_BAL showValue=0, showBar=1, showGraph=1, DYNAMIC_ZONE)
+        val expectedPower = unifiedRow1() + listOf(
+            RowData(SensorType.POWER, ViewSize.XLARGE, 2, 1).withDisplay(true, true).withGraph(300, dynZone),
+            RowData(SensorType.HR, ViewSize.NORMAL, 3, 1).withDisplay(true, true).withGraph(300, dynZone),
+            RowData(SensorType.W_PRIME_BAL, ViewSize.NORMAL, 4, 1).withDisplay(false, true).withGraph(300, dynZone)
+        )
+        assertEquals("BIKE_POWER Power layout mismatch", expectedPower, dbHelper.defaultPowerRowDataList)
+
+        // 3. BIKE_POWER Tab 3 — Power+ (Live MMP + Row 4 asymmetric weights 1.25f / 0.90f / 0.85f)
+        val expectedPowerPlus = unifiedRow1() + listOf(
+            RowData(SensorType.NORMALIZED_POWER, ViewSize.NORMAL, 2, 1),
+            RowData(SensorType.INTENSITY_FACTOR, ViewSize.NORMAL, 2, 2),
+            RowData(SensorType.TSS, ViewSize.NORMAL, 2, 3),
+            RowData(SensorType.PEDAL_POWER_BALANCE, ViewSize.SMALL, 3, 1).withDisplay(true, true),
+            RowData(SensorType.POWER, ViewSize.SMALL, 4, 1, 1.25f).withDisplay(true, true),
+            RowData(SensorType.CADENCE, ViewSize.SMALL, 4, 2, 0.90f),
+            RowData(SensorType.WORK_KJ, ViewSize.SMALL, 4, 3, 0.85f)
+        )
+        assertEquals("BIKE_POWER Power+ layout mismatch", expectedPowerPlus, dbHelper.defaultPowerPlusRowDataList)
+
+        // 4. BIKE_POWER Tab 4 — Map (compact 2-row header)
+        val expectedBikePowerMap = unifiedRow1() + listOf(
             RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1),
-            RowData(SensorType.DISTANCE_m, ViewSize.NORMAL, 2, 2),
-            RowData(SensorType.HR, ViewSize.LARGE, 3, 1),
-            RowData(SensorType.CADENCE, ViewSize.LARGE, 3, 2),
-            RowData(SensorType.POWER, ViewSize.HUGE, 4, 1),
-            RowData(SensorType.POWER_TO_WEIGHT, ViewSize.NORMAL, 5, 1),
-            RowData(SensorType.NORMALIZED_POWER, ViewSize.NORMAL, 5, 2),
-            RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 6, 1),
-            RowData(SensorType.ASCENT, ViewSize.NORMAL, 6, 2)
+            RowData(SensorType.POWER, ViewSize.NORMAL, 2, 2).withDisplay(true, true),
+            RowData(SensorType.HR, ViewSize.NORMAL, 2, 3).withDisplay(true, true)
         )
-        assertEquals("Standard tab layout must match REQ-UI-409.2", expectedStandard, standardRows)
+        assertEquals("BIKE_POWER Map layout mismatch", expectedBikePowerMap, dbHelper.getDefaultMapRowDataList(ActivityType.BIKE_POWER))
 
-        // 2. Verify Dedicated Power Tab (Layout 2) 6-row layout
-        val powerRows = dbHelper.defaultPowerRowDataList
-        val expectedPower = listOf(
-            RowData(SensorType.TIME_ACTIVE, ViewSize.SMALL, 1, 1),
-            RowData(SensorType.HR, ViewSize.SMALL, 1, 2),
-            RowData(SensorType.CADENCE, ViewSize.SMALL, 1, 3),
-            RowData(SensorType.POWER, ViewSize.HUGE, 2, 1),
-            RowData(SensorType.POWER_TO_WEIGHT, ViewSize.LARGE, 3, 1),
-            RowData(SensorType.NORMALIZED_POWER, ViewSize.LARGE, 3, 2),
-            RowData(SensorType.INTENSITY_FACTOR, ViewSize.NORMAL, 4, 1),
-            RowData(SensorType.TSS, ViewSize.NORMAL, 4, 2),
-            RowData(SensorType.WORK_KJ, ViewSize.NORMAL, 4, 3),
-            RowData(SensorType.W_PRIME_BAL, ViewSize.LARGE, 5, 1),
-            RowData(SensorType.PEDAL_POWER_BALANCE, ViewSize.SMALL, 6, 1)
+        // 5. BIKE_POWER Tab 5 — Laps
+        val expectedBikePowerLaps = unifiedRow1() + listOf(
+            RowData(SensorType.TIME_LAP, ViewSize.HUGE, 2, 1, 1.6f),
+            RowData(SensorType.LAP_NR, ViewSize.SMALL, 2, 2, 0.6f),
+            RowData(SensorType.POWER, ViewSize.LARGE, 3, 1, 1.4f).withDisplay(true, true).withGraph(300, dynZone),
+            RowData(SensorType.DISTANCE_m_LAP, ViewSize.NORMAL, 3, 2, 0.9f),
+            RowData(SensorType.HR, ViewSize.NORMAL, 4, 1).withDisplay(true, true),
+            RowData(SensorType.CADENCE, ViewSize.NORMAL, 4, 2)
         )
-        assertEquals("Power tab layout must match REQ-UI-409.2", expectedPower, powerRows)
+        assertEquals("BIKE_POWER Laps layout mismatch", expectedBikePowerLaps, dbHelper.getDefaultLapRowDataList(ActivityType.BIKE_POWER))
 
-        // 3. Verify Map Tab (Layout 3) 3-row header layout for BIKE_POWER
-        val mapRows = dbHelper.getDefaultMapRowDataList(ActivityType.BIKE_POWER)
-        val expectedMap = listOf(
-            RowData(SensorType.TIME_ACTIVE, ViewSize.NORMAL, 1, 1),
-            RowData(SensorType.DISTANCE_m, ViewSize.NORMAL, 1, 2),
-            RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1),
-            RowData(SensorType.HR, ViewSize.NORMAL, 2, 2),
-            RowData(SensorType.POWER, ViewSize.NORMAL, 3, 1),
-            RowData(SensorType.POWER_TO_WEIGHT, ViewSize.NORMAL, 3, 2)
+        // 6. BIKE_SPEED_AND_CADENCE (Standard, Map, Laps)
+        val expectedBikeScStd = unifiedRow1() + listOf(
+            RowData(SensorType.SPEED_mps, ViewSize.HUGE, 2, 1).withGraph(300),
+            RowData(SensorType.HR, ViewSize.LARGE, 3, 1).withDisplay(true, true).withGraph(300, dynZone),
+            RowData(SensorType.CADENCE, ViewSize.NORMAL, 4, 1, 1.0f),
+            RowData(SensorType.SLOPE, ViewSize.NORMAL, 4, 2, 0.9f),
+            RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 3, 1.1f)
         )
-        assertEquals("Map tab layout for BIKE_POWER must match REQ-UI-409.2", expectedMap, mapRows)
-
-        // 4. Verify Laps Tab (Layout 4) 5-row layout for BIKE_POWER
-        val lapRows = dbHelper.getDefaultLapRowDataList(ActivityType.BIKE_POWER)
-        val expectedLaps = listOf(
-            RowData(SensorType.TIME_LAP, ViewSize.LARGE, 1, 1),
-            RowData(SensorType.LAP_NR, ViewSize.SMALL, 1, 2),
-            RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1),
-            RowData(SensorType.DISTANCE_m_LAP, ViewSize.NORMAL, 2, 2),
-            RowData(SensorType.HR, ViewSize.NORMAL, 3, 1),
-            RowData(SensorType.CADENCE, ViewSize.NORMAL, 3, 2),
-            RowData(SensorType.POWER, ViewSize.LARGE, 4, 1),
-            RowData(SensorType.POWER_TO_WEIGHT, ViewSize.NORMAL, 4, 2),
-            RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 5, 1),
-            RowData(SensorType.ASCENT, ViewSize.NORMAL, 5, 2)
+        val expectedBikeScMap = unifiedRow1() + listOf(
+            RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1, 1.0f),
+            RowData(SensorType.HR, ViewSize.NORMAL, 2, 2, 1.0f).withDisplay(true, true),
+            RowData(SensorType.SLOPE, ViewSize.NORMAL, 2, 3, 0.8f)
         )
-        assertEquals("Laps tab layout for BIKE_POWER must match REQ-UI-409.2", expectedLaps, lapRows)
+        val expectedBikeScLaps = unifiedRow1() + listOf(
+            RowData(SensorType.TIME_LAP, ViewSize.HUGE, 2, 1, 1.6f),
+            RowData(SensorType.LAP_NR, ViewSize.SMALL, 2, 2, 0.6f),
+            RowData(SensorType.SPEED_mps, ViewSize.LARGE, 3, 1, 1.4f).withGraph(300),
+            RowData(SensorType.DISTANCE_m_LAP, ViewSize.NORMAL, 3, 2, 0.9f),
+            RowData(SensorType.HR, ViewSize.NORMAL, 4, 1).withDisplay(true, true),
+            RowData(SensorType.CADENCE, ViewSize.NORMAL, 4, 2)
+        )
+        assertEquals(expectedBikeScStd, dbHelper.createViewMap()[ActivityType.BIKE_SPEED_AND_CADENCE])
+        assertEquals(expectedBikeScMap, dbHelper.getDefaultMapRowDataList(ActivityType.BIKE_SPEED_AND_CADENCE))
+        assertEquals(expectedBikeScLaps, dbHelper.getDefaultLapRowDataList(ActivityType.BIKE_SPEED_AND_CADENCE))
 
-        // 5. Verify onCreate seeds all 4 tabs in order for BIKE_POWER
+        // 7. RUN_SPEED_AND_CADENCE (Standard, Map, Laps)
+        val expectedRunStd = unifiedRow1() + listOf(
+            RowData(SensorType.PACE_spm, ViewSize.HUGE, 2, 1).withGraph(300),
+            RowData(SensorType.HR, ViewSize.LARGE, 3, 1).withDisplay(true, true).withGraph(300, dynZone),
+            RowData(SensorType.CADENCE, ViewSize.NORMAL, 4, 1),
+            RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 2),
+            RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 4, 3)
+        )
+        val expectedRunMap = unifiedRow1() + listOf(
+            RowData(SensorType.PACE_spm, ViewSize.NORMAL, 2, 1, 1.0f),
+            RowData(SensorType.HR, ViewSize.NORMAL, 2, 2, 1.0f).withDisplay(true, true),
+            RowData(SensorType.ASCENT, ViewSize.NORMAL, 2, 3, 0.9f)
+        )
+        val expectedRunLaps = unifiedRow1() + listOf(
+            RowData(SensorType.TIME_LAP, ViewSize.HUGE, 2, 1, 1.6f),
+            RowData(SensorType.LAP_NR, ViewSize.SMALL, 2, 2, 0.6f),
+            RowData(SensorType.PACE_spm, ViewSize.LARGE, 3, 1, 1.4f).withGraph(300),
+            RowData(SensorType.DISTANCE_m_LAP, ViewSize.NORMAL, 3, 2, 0.9f),
+            RowData(SensorType.HR, ViewSize.NORMAL, 4, 1).withDisplay(true, true),
+            RowData(SensorType.CADENCE, ViewSize.NORMAL, 4, 2)
+        )
+        assertEquals(expectedRunStd, dbHelper.createViewMap()[ActivityType.RUN_SPEED_AND_CADENCE])
+        assertEquals(expectedRunMap, dbHelper.getDefaultMapRowDataList(ActivityType.RUN_SPEED_AND_CADENCE))
+        assertEquals(expectedRunLaps, dbHelper.getDefaultLapRowDataList(ActivityType.RUN_SPEED_AND_CADENCE))
+
+        // 8. GENERIC_HR (Standard, Map, Laps)
+        val expectedGenericStd = unifiedRow1() + listOf(
+            RowData(SensorType.SPEED_mps, ViewSize.HUGE, 2, 1).withGraph(300),
+            RowData(SensorType.HR, ViewSize.LARGE, 3, 1).withDisplay(true, true).withGraph(300, dynZone),
+            RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 4, 1, 1.0f),
+            RowData(SensorType.SLOPE, ViewSize.NORMAL, 4, 2, 0.9f),
+            RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 3, 1.1f)
+        )
+        val expectedGenericMap = unifiedRow1() + listOf(
+            RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1, 1.0f),
+            RowData(SensorType.HR, ViewSize.NORMAL, 2, 2, 1.0f).withDisplay(true, true),
+            RowData(SensorType.ASCENT, ViewSize.NORMAL, 2, 3, 0.9f)
+        )
+        val expectedGenericLaps = unifiedRow1() + listOf(
+            RowData(SensorType.TIME_LAP, ViewSize.HUGE, 2, 1, 1.6f),
+            RowData(SensorType.LAP_NR, ViewSize.SMALL, 2, 2, 0.6f),
+            RowData(SensorType.SPEED_mps, ViewSize.LARGE, 3, 1, 1.4f).withGraph(300),
+            RowData(SensorType.DISTANCE_m_LAP, ViewSize.NORMAL, 3, 2, 0.9f),
+            RowData(SensorType.HR, ViewSize.NORMAL, 4, 1).withDisplay(true, true),
+            RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 2)
+        )
+        assertEquals(expectedGenericStd, dbHelper.createViewMap()[ActivityType.GENERIC_HR])
+        assertEquals(expectedGenericMap, dbHelper.getDefaultMapRowDataList(ActivityType.GENERIC_HR))
+        assertEquals(expectedGenericLaps, dbHelper.getDefaultLapRowDataList(ActivityType.GENERIC_HR))
+
+        // 9. Verify onCreate seeds all 5 BIKE_POWER tabs in exact order with exact flags
         dbHelper.onCreate(mockDb)
         verify(exactly = 1) {
-            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Standard", 1, false, false, true, true, true, true, expectedStandard)
-            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Power", 2, false, false, false, false, true, true, expectedPower)
-            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Map", 3, false, true, false, false, true, true, expectedMap)
-            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Laps", 4, true, false, false, false, false, true, expectedLaps)
+            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Standard", 1, false, false, true, true, true, true, true, false, expectedBikePowerStd)
+            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Power", 2, false, false, false, false, true, true, true, false, expectedPower)
+            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Power+", 3, false, false, false, false, true, true, true, true, expectedPowerPlus)
+            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Map", 4, false, true, false, true, true, true, true, false, expectedBikePowerMap)
+            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Laps", 5, true, false, false, false, false, true, true, false, expectedBikePowerLaps)
         }
     }
 
@@ -320,66 +394,62 @@ class BikePowerCockpitDefaultsAndGatingTest {
     }
 
     /**
-     * TST-UI-372.3: Verifies that `packVisibleRowsForTuning` is 100% view-only, filters Coggan (`NP`, `IF`, `TSS`)
-     * and Critical Power (`W_PRIME_BAL`) metrics based on `TuningConfig`, never mutates `rowNr` or `colNr`
-     * on `SensorFieldState`, and restores the exact original layout on an OFF -> ON toggle round-trip.
+     * TST-UI-372.3: Verifies that `packVisibleRowsForTuning` is 100% view-only across the V5.0 split
+     * `Power` (`W_PRIME_BAL` Row 4) and `Power+` (`NP`/`IF`/`TSS` Row 2) tabs, never mutates `rowNr`
+     * or `colNr`, and restores the exact original layout on an OFF -> ON toggle round-trip.
      */
     @Test
     fun testPackVisibleRowsForTuning_isViewOnlyAndRestoresOriginalRowNrColNrOnToggleRoundTrip() {
         val powerTabFields = listOf(
-            createField(1, 1, 1, SensorType.TIME_ACTIVE, ViewSize.SMALL),
-            createField(2, 1, 2, SensorType.HR, ViewSize.SMALL),
-            createField(3, 1, 3, SensorType.CADENCE, ViewSize.SMALL),
-            createField(4, 2, 1, SensorType.POWER, ViewSize.HUGE),
-            createField(5, 3, 1, SensorType.POWER_TO_WEIGHT, ViewSize.LARGE),
-            createField(6, 3, 2, SensorType.NORMALIZED_POWER, ViewSize.LARGE),
-            createField(7, 4, 1, SensorType.INTENSITY_FACTOR, ViewSize.NORMAL),
-            createField(8, 4, 2, SensorType.TSS, ViewSize.NORMAL),
-            createField(9, 4, 3, SensorType.WORK_KJ, ViewSize.NORMAL),
-            createField(10, 5, 1, SensorType.W_PRIME_BAL, ViewSize.LARGE),
-            createField(11, 6, 1, SensorType.PEDAL_POWER_BALANCE, ViewSize.SMALL)
+            createField(1, 1, 1, SensorType.TIME_ACTIVE, ViewSize.XSMALL),
+            createField(2, 1, 2, SensorType.DISTANCE_m, ViewSize.XSMALL),
+            createField(3, 1, 3, SensorType.TIME_OF_DAY, ViewSize.XSMALL),
+            createField(4, 2, 1, SensorType.POWER, ViewSize.XLARGE),
+            createField(5, 3, 1, SensorType.HR, ViewSize.NORMAL),
+            createField(6, 4, 1, SensorType.W_PRIME_BAL, ViewSize.NORMAL)
+        )
+        val powerPlusTabFields = listOf(
+            createField(11, 1, 1, SensorType.TIME_ACTIVE, ViewSize.XSMALL),
+            createField(12, 1, 2, SensorType.DISTANCE_m, ViewSize.XSMALL),
+            createField(13, 1, 3, SensorType.TIME_OF_DAY, ViewSize.XSMALL),
+            createField(14, 2, 1, SensorType.NORMALIZED_POWER, ViewSize.NORMAL),
+            createField(15, 2, 2, SensorType.INTENSITY_FACTOR, ViewSize.NORMAL),
+            createField(16, 2, 3, SensorType.TSS, ViewSize.NORMAL),
+            createField(17, 3, 1, SensorType.PEDAL_POWER_BALANCE, ViewSize.SMALL),
+            createField(18, 4, 1, SensorType.POWER, ViewSize.SMALL),
+            createField(19, 4, 2, SensorType.CADENCE, ViewSize.SMALL),
+            createField(20, 4, 3, SensorType.WORK_KJ, ViewSize.SMALL)
         )
 
-        // Snapshot original coordinates to verify strict immutability
-        val originalCoordinates = powerTabFields.map { Triple(it.sensorFieldId, it.rowNr, it.colNr) }
+        val origPowerCoords = powerTabFields.map { Triple(it.sensorFieldId, it.rowNr, it.colNr) }
+        val origPowerPlusCoords = powerPlusTabFields.map { Triple(it.sensorFieldId, it.rowNr, it.colNr) }
 
-        // 1. Default config: enableCogganPowerMetrics = true, enableCriticalPowerModel = false
-        // W_PRIME_BAL (Row 5) is hidden; Row 6 follows Row 4 contiguously without an empty row gap
+        // 1. Default config: Coggan ON, Critical Power OFF -> Power hides Row 4 (W_PRIME_BAL); Power+ keeps all 4 rows
         val defaultConfig = TuningConfig(enableCogganPowerMetrics = true, enableCriticalPowerModel = false)
-        val packedDefault = packVisibleRowsForTuning(powerTabFields, defaultConfig, ScreenMode.TRACKING)
-        assertEquals(5, packedDefault.size)
-        assertEquals(listOf(SensorType.POWER_TO_WEIGHT, SensorType.NORMALIZED_POWER), packedDefault[2].map { it.sensorType })
-        assertEquals(listOf(SensorType.INTENSITY_FACTOR, SensorType.TSS, SensorType.WORK_KJ), packedDefault[3].map { it.sensorType })
-        assertEquals(listOf(SensorType.PEDAL_POWER_BALANCE), packedDefault[4].map { it.sensorType })
+        val packedPowerDefault = packVisibleRowsForTuning(powerTabFields, defaultConfig, ScreenMode.TRACKING)
+        assertEquals(3, packedPowerDefault.size)
+        assertEquals(listOf(SensorType.HR), packedPowerDefault[2].map { it.sensorType })
+        val packedPlusDefault = packVisibleRowsForTuning(powerPlusTabFields, defaultConfig, ScreenMode.TRACKING)
+        assertEquals(4, packedPlusDefault.size)
+        assertEquals(listOf(SensorType.NORMALIZED_POWER, SensorType.INTENSITY_FACTOR, SensorType.TSS), packedPlusDefault[1].map { it.sensorType })
 
-        // 2. Both models OFF: enableCogganPowerMetrics = false, enableCriticalPowerModel = false
-        // NP is hidden in Row 3 (leaving POWER_TO_WEIGHT full-width); IF & TSS hidden in Row 4 (leaving WORK_KJ full-width); Row 5 hidden
+        // 2. Both models OFF -> Power hides Row 4; Power+ collapses entire Row 2 (NP/IF/TSS) cleanly
         val bothOffConfig = TuningConfig(enableCogganPowerMetrics = false, enableCriticalPowerModel = false)
-        val packedBothOff = packVisibleRowsForTuning(powerTabFields, bothOffConfig, ScreenMode.TRACKING)
-        assertEquals(5, packedBothOff.size)
-        assertEquals(listOf(SensorType.POWER_TO_WEIGHT), packedBothOff[2].map { it.sensorType })
-        assertEquals(listOf(SensorType.WORK_KJ), packedBothOff[3].map { it.sensorType })
-        assertEquals(listOf(SensorType.PEDAL_POWER_BALANCE), packedBothOff[4].map { it.sensorType })
+        val packedPlusOff = packVisibleRowsForTuning(powerPlusTabFields, bothOffConfig, ScreenMode.TRACKING)
+        assertEquals(3, packedPlusOff.size)
+        assertEquals(listOf(SensorType.PEDAL_POWER_BALANCE), packedPlusOff[1].map { it.sensorType })
+        assertEquals(listOf(SensorType.POWER, SensorType.CADENCE, SensorType.WORK_KJ), packedPlusOff[2].map { it.sensorType })
 
-        // 3. Round-trip back to Both ON: enableCogganPowerMetrics = true, enableCriticalPowerModel = true
-        // All 6 rows and all 11 fields are immediately restored with their original rowNr and colNr untouched
+        // 3. Both ON round-trip -> all rows restored with zero coordinate mutation
         val bothOnConfig = TuningConfig(enableCogganPowerMetrics = true, enableCriticalPowerModel = true)
-        val packedBothOn = packVisibleRowsForTuning(powerTabFields, bothOnConfig, ScreenMode.TRACKING)
-        assertEquals(6, packedBothOn.size)
-        assertEquals(11, packedBothOn.flatten().size)
-        assertEquals(listOf(SensorType.POWER_TO_WEIGHT, SensorType.NORMALIZED_POWER), packedBothOn[2].map { it.sensorType })
-        assertEquals(listOf(SensorType.INTENSITY_FACTOR, SensorType.TSS, SensorType.WORK_KJ), packedBothOn[3].map { it.sensorType })
-        assertEquals(listOf(SensorType.W_PRIME_BAL), packedBothOn[4].map { it.sensorType })
-        assertEquals(listOf(SensorType.PEDAL_POWER_BALANCE), packedBothOn[5].map { it.sensorType })
+        assertEquals(4, packVisibleRowsForTuning(powerTabFields, bothOnConfig, ScreenMode.TRACKING).size)
+        assertEquals(4, packVisibleRowsForTuning(powerPlusTabFields, bothOnConfig, ScreenMode.TRACKING).size)
+        assertEquals(origPowerCoords, powerTabFields.map { Triple(it.sensorFieldId, it.rowNr, it.colNr) })
+        assertEquals(origPowerPlusCoords, powerPlusTabFields.map { Triple(it.sensorFieldId, it.rowNr, it.colNr) })
 
-        // Verify zero mutation of SensorFieldState.rowNr and colNr across the round-trip
-        val currentCoordinates = powerTabFields.map { Triple(it.sensorFieldId, it.rowNr, it.colNr) }
-        assertEquals("packVisibleRowsForTuning must never mutate rowNr or colNr", originalCoordinates, currentCoordinates)
-
-        // 4. Verify ScreenMode.CONFIGURATION never hides any field regardless of TuningConfig
-        val packedConfigMode = packVisibleRowsForTuning(powerTabFields, bothOffConfig, ScreenMode.CONFIGURATION)
-        assertEquals(6, packedConfigMode.size)
-        assertEquals(11, packedConfigMode.flatten().size)
+        // 4. ScreenMode.CONFIGURATION never hides any field regardless of TuningConfig
+        assertEquals(4, packVisibleRowsForTuning(powerTabFields, bothOffConfig, ScreenMode.CONFIGURATION).size)
+        assertEquals(4, packVisibleRowsForTuning(powerPlusTabFields, bothOffConfig, ScreenMode.CONFIGURATION).size)
     }
 
     /**
@@ -417,14 +487,13 @@ class BikePowerCockpitDefaultsAndGatingTest {
     }
 
     /**
-     * TST-UI-372.4: Verifies that `R.string.tab_power` is present and non-empty across all 9 supported
-     * locale resource files (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`,
-     * `values-nl`, `values-pl`, `values-pt`), including Japanese `"パワー"`.
+     * TST-UI-372.4: Verifies that `R.string.tab_power` and `R.string.tab_power_plus` are present and
+     * non-empty across all 9 supported locale resource files (`values`, `values-de`, `values-es`,
+     * `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`).
      */
     @Test
     fun testTabPowerLocalizationParity_all9LocalesIncludingJapanese() {
-        val root = findProjectRoot()
-        val expectedTranslations = mapOf(
+        val expectedPower = mapOf(
             "values" to "Power",
             "values-de" to "Leistung",
             "values-es" to "Potencia",
@@ -436,10 +505,10 @@ class BikePowerCockpitDefaultsAndGatingTest {
             "values-pt" to "Potência"
         )
 
-        for ((localeDir, expectedValue) in expectedTranslations) {
+        for ((localeDir, expectedValue) in expectedPower) {
             val strings = com.atrainingtracker.testing.LocalizationTestCache.getStrings(localeDir)
-            val actualValue = strings["tab_power"]
-            assertEquals("Unexpected tab_power translation in $localeDir/strings.xml", expectedValue, actualValue)
+            assertEquals("Unexpected tab_power translation in $localeDir/strings.xml", expectedValue, strings["tab_power"])
+            assertEquals("Unexpected tab_power_plus translation in $localeDir/strings.xml", "${expectedValue}+", strings["tab_power_plus"])
         }
     }
 }

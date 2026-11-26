@@ -1,0 +1,26 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "76e58a8a57a527c63dbd70b409c1b6c9b3b306f1",
+  "files": {
+    "evidence_summary.json": "afc942e6e09e54239e627f01558196749186ac63f088de8590af960ff844b3f9",
+    "junit/TEST-com.atrainingtracker.architecture.TryWithResourcesCursorAuditTest.xml": "4fcb7dad22ec0237107915bdd3af2f14d5feb25270b217dc1832f051ca3e0fe4",
+    "junit/TEST-com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceMmpTest.xml": "2d6622a05a97d909c29d69c0d3b77ac6aad015f6dfe43a3b4f5060a99a54fc46",
+    "junit/TEST-com.atrainingtracker.trainingtracker.activities.MainActivityLifecycleTest.xml": "4127be3e6166ebb8d3a8e49142a7a90cb1c73854cf8512c4b5dbddcd20590299",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "1c426c81b941fa6b35bb6b1084504431b24178947a8248dc155f65f72f40a5bd",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest.xml": "a45a04c5f968c9c55aa7d442ab82eb9c40b06e52addd16dc0c8b57a3ea0de28f",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManagerTest.xml": "bed9b6c04fd0b2a7da915a064540ca60a2517b0278e2cb31e49835cb67bc9094",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.BackupMigrationCycleTest.xml": "0878898a85d57cc9c7b9b4cb6acf8642386161242b66f31506e143b8508a5da7",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.LegacyImportEngineFitTest.xml": "10aafaf39b042c4461e9d57bcb9561120db226ec85980937e18741f65934dbe8",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.LegacyImportEnginePowerPeakTest.xml": "40c3a37b8c06ea5e088b829a109d2cb53fbf93c333b5518e538eea405db381e8",
+    "junit/TEST-com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculatorTest.xml": "46cf7853d877449e980755d59188da73989af08006d7c3196bcf73997d9e3eae",
+    "junit/TEST-com.atrainingtracker.trainingtracker.physiology.SlidingWindowPowerAccumulatorTest.xml": "9055f0ebfd0c5fa55774c56a1a201d0986a043f4a369b020ea2ed4e13f995e63",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest.xml": "b0027afc0ba6aaf7458046c4ed0df5fd8d65792ee7b9ebf93a9366ec9ed038bd",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.TrackerServiceFinalizationTest.xml": "6b3667953b3c546c194d5d4a9a5a5df2db45bbeb9c1835b589f7b4a867c19ddc",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveChartTest.xml": "d036966c8ad61d813269c8404b21d194a4d6f2a2a08a215eeaf8882b462c887f",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelMmpTest.xml": "593c072b4bcc2d11029a4d87d306d88903129a684c57e0bbffd7dc6a904a865d",
+    "screenshots/ATT-9720_startup_verify.png": "c991968a7149ace91352dbc719c9ecd88773b847b3a0765bd69180476b1816e3"
+  },
+  "run_started_utc": "2026-11-26T08:29:37.364712+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9720"
+}

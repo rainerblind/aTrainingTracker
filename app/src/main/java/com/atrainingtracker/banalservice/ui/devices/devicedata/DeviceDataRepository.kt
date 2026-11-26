@@ -307,6 +307,16 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     }
 
     /**
+     * Checks if at least one smartphone GPS or Google Fused location device is paired (REQ-PRI-007 / ATT-9638).
+     */
+    fun hasPairedLocationDevices(): Boolean {
+        val gpsId = devicesDatabaseManager.speedAndLocationGPSDeviceId
+        if (devicesDatabaseManager.isPaired(gpsId)) return true
+        val fusedId = devicesDatabaseManager.speedAndLocationGoogleFusedDeviceId
+        return devicesDatabaseManager.isPaired(fusedId)
+    }
+
+    /**
      * Retrieves summary information for all remote sensors (REQ-UI-507.5, REQ-UI-511.1).
      */
     val allRemoteSensors: List<SimpleSensorInfo>

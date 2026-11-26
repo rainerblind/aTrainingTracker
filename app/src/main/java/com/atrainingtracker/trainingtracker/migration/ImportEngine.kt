@@ -430,6 +430,18 @@ object ImportEngine {
             if (importedCount > 0) {
                 listener?.onStatus("Updating workout clusters...")
                 WorkoutClusterEngine.getInstance(context).migrateHistory(context)
+                // REQ-DAT-052.4 (ATT-9720): Backfill missing POWER_PEAK_* rows immediately in-session
+                // (incremental merge does not restart the app) and notify UI observers of updated PRs.
+                com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
+                    .backfillHistoricalPowerPeaksAfterIncrementalImport(context) {
+                        try {
+                            com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+                                .getInstance(context)
+                                .notifyHistoricalPowerBenchmarksUpdated()
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Failed to notify WorkoutRepository after incremental power peak backfill", e)
+                        }
+                    }
             }
 
             Log.i(TAG, "Import finished. Imported $importedCount new workouts.")

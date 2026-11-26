@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P1`  
-**Version**: 1.0.26  
+**Version**: 1.0.27  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -3476,8 +3476,8 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `CyclingPowerMetricsDevice.java`, `SlidingWindowPowerAccumulator.kt`, `SensorType.java`, `LiveMmpCurveChart.kt`, `SensorGridScreen.kt`, `TrackingViewModel.kt`, `TrackingViewsDatabaseManager.java`, `TrackingViewsRepository.kt`
-- **Rationale**: Cyclists evaluating high-intensity efforts require real-time pacing feedback and Mean Maximal Power (MMP) benchmarking during active sessions. Calculating rolling means and session peak powers for benchmark durations (5s, 1m, 5m, 20m) and rendering an interactive logarithmic MMP vector curve in the cockpit provides live tactical feedback without degrading CPU or battery performance (ATT-1298, Parent Epic ATT-5908, extending `REQ-TRK-019`, `REQ-TRK-020`, `REQ-TRK-021`, and `REQ-TRK-023`).
+- **Implementation**: `CyclingPowerMetricsDevice.java`, `SlidingWindowPowerAccumulator.kt`, `SensorType.java`, `MmpCurveChartMath.kt`, `MmpSensorFilterHelper.kt`, `LiveMmpCurveChart.kt`, `SensorGridScreen.kt`, `TrackingViewModel.kt`, `TrackingViewsDatabaseManager.java`, `TrackingViewsRepository.kt`, `BANALServiceRepository.kt`
+- **Rationale**: Cyclists evaluating high-intensity efforts require real-time pacing feedback and Mean Maximal Power (MMP) benchmarking during active sessions. Calculating rolling means and session peak powers for benchmark durations (5s, 1m, 5m, 20m) and rendering an interactive logarithmic MMP vector curve in the cockpit provides live tactical feedback without degrading CPU or battery performance (ATT-1298, ATT-6688, ATT-9719, Parent Epic ATT-5908, extending `REQ-TRK-019`, `REQ-TRK-020`, `REQ-TRK-021`, and `REQ-TRK-023`).
 - **Description**:
 1. *O(1) Circular Sliding-Window Benchmark Accumulators (`REQ-TRK-058.1`)*:
 • In `CyclingPowerMetricsDevice.java`, the system SHALL maintain circular ring-buffer sliding window accumulators (`SlidingWindowPowerAccumulator`) for benchmark durations: 5 seconds (Sprint), 1 minute / 60 seconds (Anaerobic Capacity), 5 minutes / 300 seconds (VO2max), and 20 minutes / 1200 seconds (FTP / Threshold benchmark).
@@ -3487,53 +3487,32 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 • In accordance with Rule 52 (`REQ-TRK-038`), virtual metric devices SHALL NOT emit values to `MySensor` before valid power telemetry is received from a connected physical sensor.
 3. *SensorType Registration & 9-Language Localization Parity (`REQ-TRK-058.3`)*:
 • The system SHALL register 8 new `SensorType` entries in `SensorType.java` under `SensorCategory.POWER_AND_PEDALING` with formatters, icons, and 100% 9-language localization parity across EN, DE, ES, FR, IT, JA, NL, PL, PT.
-4. *Live Graphical Vector MMP Curve Cockpit Component (`REQ-TRK-058.4`)*:
-• The tracking cockpit SHALL provide a Jetpack Compose vector chart component (`LiveMmpCurveChart`) rendering the live session power-duration curve on a logarithmic time scale ($1\text{s} \dots 7200\text{s}$).
-• The chart SHALL display visual callout pins for benchmark durations (5s, 1m, 5m, 20m) and visually highlight session breakthrough peaks without snapshot state writes during composition (`Rule 66` / `ATT-4863`).
+4. *Live Graphical Vector MMP Curve Cockpit Component & Shared Log-Scale Math (`REQ-TRK-058.4`, `ATT-9719`)*:
+• Shared pure-Kotlin `MmpCurveChartMath.kt` SHALL provide logarithmic X-axis bounds, tick resolution, and finite Y-axis scaling reusable across Live Cockpit, Fitness & Physiology, and Workout Details charts.
+• `LiveMmpCurveChart` SHALL align its logarithmic X-axis cleanly to the plotted benchmark domain (`5s..20m`, expanding dynamically if wider durations exist, eliminating the empty `20m..2h` dead zone), render single-point rolling/peak/reference markers during the first minute without requiring $\ge 2$ points, clamp edge labels inside plot bounds, and highlight session breakthrough peaks with zero snapshot state writes during composition (`Rule 66`).
 5. *Pause Lifecycle Invariant & Session Reset Parity (`REQ-TRK-058.5`)*:
 • During recording suspension (`isSuspended`), accumulators and peak tracking SHALL freeze without accumulating zero-watt samples or corrupting running sums.
 • In accordance with Rule 51, `resetSession()` SHALL clear all accumulators, ring buffers, and session peak registers to ensure clean-state parity across workout boundaries.
 6. *Cockpit Layout Integration, PR Reference Curve & Breakthrough Notifications (`REQ-TRK-058.6`, `ATT-6688`)*:
-• `TrackingViewsDbHelper.java` (`VIEWS_TABLE`) SHALL support `ShowMmpCurve` integer column (default 0), migrating database schema to DB version 20 via `onUpgrade`.
-• `TrackingViewInfo` and `TrackingViewsRepository` SHALL expose `showMmpCurve: Boolean` and persist user configuration changes.
-• In `SensorGridScreen.kt`, the Cockpit tab configuration screen SHALL provide a `SpatialCockpitToggleCard` for toggling the MMP curve chart (`config_tracking__showMmpCurve`).
-• In `SensorGridScreen.kt` during tracking, when `showMmpCurve == true`, `LiveMmpCurveChart` SHALL render below or alongside cockpit telemetry, streaming `LiveMmpCurveData` from `TrackingViewModel.kt`.
-• `TrackingViewModel.kt` SHALL extract rolling means (`POWER_5S`, `POWER_1M`, `POWER_5M`, `POWER_20M`), session peaks (`POWER_PEAK_5S`, `POWER_PEAK_1M`, `POWER_PEAK_5M`, `POWER_PEAK_20M`), and instantaneous power from `allSensorData` at 1Hz to populate `LiveMmpCurveData`.
-• `LiveMmpCurveChart.kt` SHALL support rendering an optional historical all-time/season PR benchmark reference curve (`referencePoints: Map<Int, Double>`), drawing a dashed reference polyline and pins.
-• When live session peak power at any benchmark duration (`5s`, `1m`, `5m`, `20m`) exceeds the historical reference benchmark, `LiveMmpCurveChart.kt` SHALL render a transient breakthrough notification badge highlighting the new PR.
-• `LiveMmpCurveChartTest.kt` SHALL verify Compose state hygiene and logarithmic curve mathematics using semantic unit and Compose contract assertions without `File.readLines()` source-text grepping (`Rule 5.4`).
+• `TrackingViewsDbHelper.java` (`VIEWS_TABLE`) SHALL support `ShowMmpCurve` integer column (default 0, DB v20), exposed via `TrackingViewInfo` / `TrackingViewsRepository` and toggled in `SensorGridScreen.kt` (`config_tracking__showMmpCurve`).
+• When `showMmpCurve == true`, `SensorGridScreen.kt` SHALL render `LiveMmpCurveChart` streaming `LiveMmpCurveData` from `TrackingViewModel.kt`, overlaying optional historical PR `referencePoints` as a dashed curve and highlighting PR breakthroughs.
+• `LiveMmpCurveChartTest.kt` SHALL verify Compose state hygiene and logarithmic curve mathematics semantically without `File.readLines()` source grepping (`Rule 5.4`).
+7. *Automatic MMP Filter Registration & Reactive PR Benchmark StateFlow (`REQ-TRK-058.7`, `ATT-9719`)*:
+• `TrackingViewsRepository.getAllFilterData()` SHALL append deduplicated instantaneous `FilterData` entries (`deviceName = null`, `FilterType.INSTANTANEOUS`, `1.0`) for all 8 MMP sensors whenever any view has `showMmpCurve == true`, so live curves populate with zero manual MMP tiles in `LayoutRowsTable`.
+• `TrackingViewModel` SHALL proactively register all 8 MMP filters via `banalServiceRepository.createFilter(...)` when `showMmpCurve` is active or toggled ON at runtime, and `BANALServiceRepository` SHALL buffer/replay pending filter registrations across late service binding.
+• `TrackingViewModel` SHALL store historical PR benchmarks in a reactive `MutableStateFlow<Map<Int, Double>>` combined into `loadSensorFieldStates()` so asynchronously loaded or post-workout-refreshed PRs render immediately without waiting for an unrelated sensor tick.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement `REQ-TRK-058`, extending `REQ-TRK-019` (W/kg), `REQ-TRK-020` (NP/IF), `REQ-TRK-021` (Work/TSS), and `REQ-TRK-023` (Warm-Up Window). Refined by `ATT-6688` (Cockpit layout integration, PR reference curve overlay, breakthrough notifications, and semantic test replacement). Targets `CyclingPowerMetricsDevice.java`, `SensorType.java`, `LiveMmpCurveChart.kt`, `SensorGridScreen.kt`, `TrackingViewModel.kt`, `TrackingViewsDbHelper.java`, and `strings*.xml`.
-2. *Historical Origin & Commit Trace*: `ATT-1289` (commit `5eee662f`), `ATT-1290` (commit `4fe4996c`), `ATT-1291`, `ATT-3778`, `ATT-1298`, and `ATT-6688`.
-3. *Root Reason for Existing Formulation*: Prior tickets implemented Coggan summary metrics and $W'_{\text{bal}}$; real-time benchmark durations and live MMP curves were scoped for Epic `ATT-5908`. `ATT-1298` created the standalone chart composable and math, deferring end-to-end Cockpit layout integration and PR benchmark overlays.
-4. *Preservation of Core Invariants*: 1-Hz sampling rate (`REQ-TRK-007`), pause suspension, Rule 40 growing window, Rule 52 sensor-presence gating, zero Compose snapshot state writes during composition (`Rule 66`), and non-blocking main-thread performance are strictly preserved.
+1. *Original Requirement ID & Target*: Net-new requirement `REQ-TRK-058`, extending `REQ-TRK-019`–`REQ-TRK-023`, refined by `ATT-6688` (Cockpit wiring & PR overlay) and `ATT-9719` (auto-filter registration, reactive PR `StateFlow`, `5s..20m` domain & single-point rendering). Targets `CyclingPowerMetricsDevice.java`, `MmpCurveChartMath.kt`, `MmpSensorFilterHelper.kt`, `LiveMmpCurveChart.kt`, `SensorGridScreen.kt`, `TrackingViewModel.kt`, `TrackingViewsRepository.kt`, and `BANALServiceRepository.kt`.
+2. *Historical Origin & Commit Trace*: `ATT-1289` (`5eee662f`), `ATT-1290` (`4fe4996c`), `ATT-1291`, `ATT-3778`, `ATT-1298`, `ATT-6688`, `ATT-9717` (`3496ba95`), and `ATT-9719`.
+3. *Root Reason for Existing Formulation*: `ATT-1298` used a fixed `1s..7200s` axis anticipating longer endurance curves; `ATT-6688` injected synthetic `FilteredSensorData` in tests without exercising `getAllFilterData()`, leaving tabs with `showMmpCurve = 1` and zero manual MMP tiles empty on physical Pixel 10 (`ATT-9719`).
+4. *Preservation of Core Invariants*: 1-Hz sampling (`REQ-TRK-007`), pause freeze, Rule 40 growing window, Rule 52 sensor-presence gating, Rule 66 zero composition state writes, idempotent `FilterManager.createFilter`, and `<= 1,500` LoC monolith ceilings are strictly preserved.
 
 **Acceptance Criteria (Given-When-Then)**:
-• *Given* an existing user upgrading from DB schema v19,
-• *When* the database opens,
-• *Then* `onUpgrade` adds `ShowMmpCurve` (default 0) without data loss or layout corruption.
-• *Given* an active cycling workout with incoming power samples at 1Hz,
-• *When* the first 5 seconds elapse with power [200, 250, 300, 350, 400] W,
-• *Then* `POWER_5S` emits rolling mean 300 W, and `POWER_PEAK_5S` tracks 300 W.
-• *Given* an active workout at $t = 3\text{s}$ before the 5-second window is full,
-• *When* power is received,
-• *Then* `POWER_5S` emits the average of the 3 available samples without blank `"--"` delay (`Rule 40`).
-• *Given* an athlete pauses tracking,
-• *When* paused,
-• *Then* sliding window accumulators freeze without adding 0 W samples, preserving rolling means and session peaks.
-• *Given* `resetSession()` is called,
-• *When* reset executes,
-• *Then* all accumulators and peak registers clear, and sensors emit `null`.
-• *Given* the live MMP curve chart rendered in the cockpit,
-• *When* composing or updating live telemetry,
-• *Then* the chart plots power on a logarithmic duration axis with callout markers for 5s, 1m, 5m, and 20m, producing zero recomposition churn (`Rule 66`).
-• *Given* a Cockpit tab configured with `showMmpCurve == true`,
-• *When* tracking with active cycling power telemetry,
-• *Then* `LiveMmpCurveChart` renders session rolling means, session peak curve, and historical benchmark reference curve, and highlights breakthroughs when session peak exceeds historical benchmark.
-• *Given* `LiveMmpCurveChartTest.kt`,
-• *When* unit tests execute,
-• *Then* logarithmic scaling, benchmark duration calculations, and state hygiene are verified semantically without `File.readLines()` source grepping (`Rule 5.4`).
+• *Given* an existing user upgrading from DB schema v19, *When* the database opens, *Then* `onUpgrade` adds `ShowMmpCurve` (default 0) without data loss.
+• *Given* active cycling power at 1 Hz, *When* the first 5 s elapse with [200, 250, 300, 350, 400] W (and at $t=3\text{s}$), *Then* `POWER_5S` emits growing-window average without blank delay (`Rule 40`) and `POWER_PEAK_5S` tracks 300 W; pause freezes accumulators and `resetSession()` clears all state (`Rule 51`).
+• *Given* a tracking tab with `showMmpCurve = true` and zero manual `POWER_5S..20M` / `POWER_PEAK_5S..20M` tiles in `LayoutRowsTable` (or toggled ON at runtime), *When* power telemetry flows, *Then* all 8 MMP filters auto-register (including across late service binding), `extractMmpCurveData()` populates peaks and rolling means, and `LiveMmpCurveChart` renders single-point and multi-point curves cleanly on the `5s..20m` logarithmic axis without a `20m..2h` dead zone.
+• *Given* historical PR benchmarks loaded asynchronously from `WorkoutSummaries.db`, *When* IO loading or post-workout refresh completes, *Then* `_powerBenchmarks` emits reactively into `_uiState` and `LiveMmpCurveChart` renders the dashed PR curve spanning full chart width and highlights PR breakthroughs (`Rule 66`, `Rule 5.4`).
 
 **Invariants**: Existing power telemetry (`POWER`, `NP`, `IF`, `WORK_KJ`, `TSS`, `W_PRIME_BAL`) preserved; pause freeze integrity; 100% 9-language translation parity; zero composition snapshot state writes.
 

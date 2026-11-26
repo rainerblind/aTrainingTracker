@@ -32,6 +32,7 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataReposit
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.resolveNextStartPermissionStep
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -164,33 +165,24 @@ class ControlTrackingPermissionTest {
     }
 
     private fun evaluateCascade(
+        hasActiveLocationSensor: Boolean = true,
         hasLocation: Boolean,
         hasNotification: Boolean,
         isNotificationDismissed: Boolean = false,
         hasPairedBluetoothSensors: Boolean = false,
         hasBluetoothConnect: Boolean = true,
-        isBluetoothDismissed: Boolean = false,
-        hasBgLocation: Boolean = true,
-        isIgnoringBattery: Boolean = true
+        isBluetoothDismissed: Boolean = false
     ): Pair<RationaleStep, Boolean> {
-        var activeStep = RationaleStep.NONE
-        var started = false
-
-        if (!hasLocation) {
-            activeStep = RationaleStep.FOREGROUND
-        } else if (!hasNotification && !isNotificationDismissed) {
-            activeStep = RationaleStep.NOTIFICATION
-        } else if (hasPairedBluetoothSensors && !hasBluetoothConnect && !isBluetoothDismissed) {
-            activeStep = RationaleStep.BLUETOOTH
-        } else if (!hasBgLocation) {
-            activeStep = RationaleStep.BACKGROUND_LOCATION
-        } else if (!isIgnoringBattery) {
-            activeStep = RationaleStep.BATTERY_OPTIMIZATION
-        } else {
-            activeStep = RationaleStep.NONE
-            started = true
-        }
-        return Pair(activeStep, started)
+        val nextStep = resolveNextStartPermissionStep(
+            hasActiveLocationSensor = hasActiveLocationSensor,
+            hasFineLocation = hasLocation,
+            hasNotification = hasNotification,
+            isNotificationDismissed = isNotificationDismissed,
+            hasPairedBluetoothSensors = hasPairedBluetoothSensors,
+            hasBluetoothConnect = hasBluetoothConnect,
+            isBluetoothDismissed = isBluetoothDismissed
+        )
+        return Pair(nextStep, nextStep == RationaleStep.NONE)
     }
 
     @Test
@@ -198,6 +190,19 @@ class ControlTrackingPermissionTest {
         val (step, started) = evaluateCascade(hasLocation = false, hasNotification = false)
         assertEquals(RationaleStep.FOREGROUND, step)
         assertFalse(started)
+    }
+
+    @Test
+    fun testMinimalCascade_noActiveLocationSensorSkipsLocationRequest() {
+        val (step, started) = evaluateCascade(
+            hasActiveLocationSensor = false,
+            hasLocation = false,
+            hasNotification = true,
+            hasPairedBluetoothSensors = false,
+            hasBluetoothConnect = false
+        )
+        assertEquals(RationaleStep.NONE, step)
+        assertTrue("Indoor / non-GPS setup must start immediately without requesting location or Bluetooth", started)
     }
 
     @Test
@@ -249,45 +254,33 @@ class ControlTrackingPermissionTest {
     }
 
     @Test
-    fun testDecoupledCascade_notificationDismissedNoPairedSensorsBypassesBtRationaleToBgLocation() {
+    fun testMinimalStart1Cascade_defaultSmartphoneSensorsStartsImmediatelyWithoutBtBgOrBatteryDetour() {
         val (step, started) = evaluateCascade(
+            hasActiveLocationSensor = true,
             hasLocation = true,
             hasNotification = false,
             isNotificationDismissed = true,
             hasPairedBluetoothSensors = false,
-            hasBluetoothConnect = false,
-            hasBgLocation = false
+            hasBluetoothConnect = false
         )
-        assertEquals(RationaleStep.BACKGROUND_LOCATION, step)
-        assertFalse(started)
+        assertEquals(RationaleStep.NONE, step)
+        assertTrue(
+            "Default fresh install with Location granted and Notification declined must start Workout #1 without Bluetooth, BG Location, or Battery detours (ATT-9638)",
+            started
+        )
     }
 
     @Test
-    fun testDecoupledCascade_bluetoothDismissedAdvancesToBgLocation() {
+    fun testDecoupledCascade_bluetoothDismissedStartsTrackingWithoutBgOrBatteryDetour() {
         val (step, started) = evaluateCascade(
             hasLocation = true,
             hasNotification = true,
             hasPairedBluetoothSensors = true,
             hasBluetoothConnect = false,
-            isBluetoothDismissed = true,
-            hasBgLocation = false
+            isBluetoothDismissed = true
         )
-        assertEquals(RationaleStep.BACKGROUND_LOCATION, step)
-        assertFalse(started)
-    }
-
-    @Test
-    fun testDecoupledCascade_bgLocationGrantedMissingBatteryTransitionsToBatteryRationale() {
-        val (step, started) = evaluateCascade(
-            hasLocation = true,
-            hasNotification = true,
-            hasPairedBluetoothSensors = true,
-            hasBluetoothConnect = true,
-            hasBgLocation = true,
-            isIgnoringBattery = false
-        )
-        assertEquals(RationaleStep.BATTERY_OPTIMIZATION, step)
-        assertFalse(started)
+        assertEquals(RationaleStep.NONE, step)
+        assertTrue("Dismissing optional Bluetooth prompt must start tracking without BG Location or Battery detour", started)
     }
 
     @Test
@@ -296,12 +289,10 @@ class ControlTrackingPermissionTest {
             hasLocation = true,
             hasNotification = true,
             hasPairedBluetoothSensors = true,
-            hasBluetoothConnect = true,
-            hasBgLocation = true,
-            isIgnoringBattery = true
+            hasBluetoothConnect = true
         )
         assertEquals(RationaleStep.NONE, step)
-        assertTrue("Tracking must start when all permissions and battery exemptions are present", started)
+        assertTrue("Tracking must start when all required foreground permissions are present", started)
     }
 
     @Test

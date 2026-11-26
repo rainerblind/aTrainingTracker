@@ -63,4 +63,17 @@
     <string name="milestones_empty_epics_title">エピック記録はまだありません</string>
     <string name="milestones_empty_epics_hint">ワークアウト編集で思い出の記録に「エピック」をオンにするとここに表示されます。</string>
     <string name="milestones_notes_label">メモ</string>
+    <string name="workout_mmp_card_title">パワーカーブ (MMP)</string>
+    <string name="workout_mmp_legend_session">今回</string>
+    <string name="workout_mmp_ref_all_time">歴代 PR</string>
+    <string name="workout_mmp_ref_42_days">42日間 PR</string>
+    <string name="workout_mmp_pr_badge_delta">%1$s PR +%2$d W</string>
+    <string name="workout_mmp_pr_badge_tied">%1$s PR</string>
+    <string name="workout_mmp_watts_format">%1$d W</string>
+    <string name="workout_mmp_w_per_kg_format">%1$.1f W/kg</string>
+    <string name="workout_mmp_pct_format">%1$d%%</string>
+    <string name="workout_mmp_table_pct_all_time_caption" formatted="false">歴代 PR に対する割合 (%)</string>
+    <string name="workout_mmp_table_pct_42_days_caption" formatted="false">42日間 PR に対する割合 (%)</string>
+    <string name="workout_mmp_first_baseline_caption">初のパワー記録ベースライン</string>
+    <string name="workout_mmp_no_42d_baseline_caption">直近42日間に他のパワー記録はありません</string>
 </resources>

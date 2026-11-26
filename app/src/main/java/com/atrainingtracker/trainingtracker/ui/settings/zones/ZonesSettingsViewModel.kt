@@ -33,6 +33,8 @@ import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
 import com.atrainingtracker.trainingtracker.settings.ZoneProfileState
 import com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository
+import com.atrainingtracker.trainingtracker.ui.settings.ZoneDisplayOptionsDraft
+import com.atrainingtracker.trainingtracker.ui.settings.ZoneProfileTarget
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -77,6 +80,14 @@ class ZonesSettingsViewModel @JvmOverloads constructor(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = TuningConfig()
+        )
+    }
+
+    val wPrimeDisplayOptions: StateFlow<ZoneDisplayOptions> by lazy {
+        dataStore.wPrimeZoneDisplayOptionsFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = ZoneDisplayOptions()
         )
     }
 
@@ -329,6 +340,40 @@ class ZonesSettingsViewModel @JvmOverloads constructor(
         val current = _profiles.value.find { it.type == zoneType } ?: return
         val updated = current.copy(displayOptions = options)
         updateProfile(updated, debounceMs = 0L)
+    }
+
+    /**
+     * Persists W'bal [ZoneDisplayOptions] immediately to [SettingsDataStore] (`REQ-UI-2783`, `ATT-9727`).
+     */
+    fun updateWPrimeDisplayOptions(options: ZoneDisplayOptions) {
+        viewModelScope.launch(ioDispatcher) {
+            dataStore.saveWPrimeZoneDisplayOptions(options)
+        }
+    }
+
+    /**
+     * Atomically applies visual cues from [sourceTarget] across all 5 zone profiles
+     * (`HR_RUN`, `HR_BIKE`, `PWR_BIKE`, `HRV_DFA_A1`, `W_PRIME_BAL`) and refreshes
+     * in-memory profile states (`REQ-UI-2783`, `ATT-9727`).
+     */
+    fun applyZoneDisplayOptionsToAll(sourceTarget: ZoneProfileTarget, sourceOptions: ZoneDisplayOptions) {
+        viewModelScope.launch(ioDispatcher) {
+            val snapshot = dataStore.snapshotFlow.first()
+            val synced = ZoneDisplayOptionsDraft.fromSnapshot(snapshot)
+                .withUpdated(sourceTarget, sourceOptions)
+                .applyToAllFrom(sourceTarget)
+            synced.persistTo(dataStore)
+            _profiles.update { list ->
+                list.map { profile ->
+                    val syncedOpts = when (profile.type) {
+                        ZoneType.HR_RUN -> synced.hrRun
+                        ZoneType.HR_BIKE -> synced.hrBike
+                        ZoneType.PWR_BIKE -> synced.pwrBike
+                    }
+                    profile.copy(displayOptions = syncedOpts).also { saveDraft(it) }
+                }
+            }
+        }
     }
 
     fun getProfile(zoneType: ZoneType): ZoneProfileState? {

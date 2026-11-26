@@ -1148,6 +1148,7 @@
     <string name="tab_map">Mapa</string>
     <string name="tab_laps">Okrążenia</string>
     <string name="tab_power">Moc</string>
+    <string name="tab_power_plus">Moc+</string>
     <string name="tab_workouts">Treningi</string>
     <string name="uploading">Przesyłanie</string>
     <string name="uploaded">Przesłano</string>
@@ -1718,6 +1719,15 @@
     <string name="permission_onboarding_notification_desc">Wyświetla stan aktywnego treningu, czasy okrążeń i poziom naładowania baterii czujników na pasku powiadomień i na ekranie blokady.</string>
     <string name="permission_onboarding_battery_title">Wyłączenie optymalizacji baterii</string>
     <string name="permission_onboarding_battery_desc">Zapobiega nieoczekiwanemu zatrzymaniu rejestracji w tle przez system Android podczas długich treningów przy wyłączonym ekranie.</string>
+    <string name="settings_permissions_reliability_title">Uprawnienia i niezawodność w tle</string>
+    <string name="settings_permissions_reliability_subtitle_ok">Wszystkie niezbędne uprawnienia i ustawienia baterii są skonfigurowane</string>
+    <string name="settings_permissions_reliability_subtitle_action">Sprawdź uprawnienia i niezawodność nagrywania przy wyłączonym ekranie</string>
+    <string name="background_reliability_prompt_title">Zapewnij niezawodne nagrywanie z wyłączonym ekranem</string>
+    <string name="background_reliability_prompt_desc_both">Zezwól na lokalizację w tle i wyłącz optymalizację baterii, aby Android nigdy nie przerywał treningu po wygaszeniu ekranu.</string>
+    <string name="background_reliability_prompt_desc_bg_location">Zezwól na lokalizację w tle, aby GPS rejestrował trasę bez przerw przy zablokowanym ekranie.</string>
+    <string name="background_reliability_prompt_desc_battery">Wyłącz optymalizację baterii, aby Android nie zatrzymywał zapisu podczas długich treningów z wyłączonym ekranem.</string>
+    <string name="background_reliability_prompt_action">Włącz</string>
+    <string name="background_reliability_prompt_dismiss_desc">Zamknij podpowiedź niezawodności w tle</string>
 
     <!-- Forensic Process Kill Diagnosis & Progressive Escalation (ATT-2079 / REQ-STB-012) -->
     <string name="unfinished_workout_title">Trening przerwany</string>

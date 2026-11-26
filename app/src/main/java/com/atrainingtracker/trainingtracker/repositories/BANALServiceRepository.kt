@@ -124,6 +124,9 @@ class BANALServiceRepository private constructor(context: Context) {
 
     // --- Service Connection State ---
     private val _serviceBinder = MutableStateFlow<BANALService.BANALServiceComm?>(null)
+    private val _isServiceConnected = MutableStateFlow(false)
+    val isServiceConnected: StateFlow<Boolean> = _isServiceConnected.asStateFlow()
+    private val pendingFilters = ConcurrentHashMap<String, FilterData>()
     private var isBoundToBanalService = false
     // Guard to prevent multiple simultaneous bind attempts during app startup
     private var isBinding = false
@@ -553,8 +556,12 @@ class BANALServiceRepository private constructor(context: Context) {
 
         repositoryScope.launch {
             _serviceBinder.collectLatest { binder ->
+                _isServiceConnected.value = (binder != null)
                 if (binder != null) {
                     if (DEBUG) Log.i(TAG, "Starting observation loop for binder: $binder")
+                    for (key in pendingFilters.keys.toList()) {
+                        pendingFilters.remove(key)?.let { binder.createFilter(it) }
+                    }
                     while (true) {
                         // --- ACTIVITY TYPE ---
                         val activityType = binder.activityType
@@ -1335,7 +1342,10 @@ class BANALServiceRepository private constructor(context: Context) {
     // --- Helper methods to communicate with BANALService via Binder ---
 
     fun createFilter(filterData: FilterData) {
-        _serviceBinder.value?.createFilter(filterData)
+        _serviceBinder.value?.let { it.createFilter(filterData); return }
+        val key = filterData.hashKey
+        pendingFilters[key] = filterData
+        _serviceBinder.value?.let { live -> pendingFilters.remove(key)?.let { live.createFilter(it) } }
     }
 
     fun setUserSelectedSportType(bSportType: BSportType) {
@@ -1460,6 +1470,7 @@ class BANALServiceRepository private constructor(context: Context) {
             }
             if (previous != null && previous !== newInstance) {
                 runCatching {
+                    previous.pendingFilters.clear()
                     val scope: CoroutineScope? = previous.repositoryScope
                     val scopeJob = scope?.coroutineContext?.get(Job)
                     val shouldJoinScope = scopeJob != null && previous.repositoryDispatcher === Dispatchers.Default

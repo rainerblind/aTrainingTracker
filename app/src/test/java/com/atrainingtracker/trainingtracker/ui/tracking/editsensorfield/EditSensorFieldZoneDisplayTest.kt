@@ -97,6 +97,8 @@ class EditSensorFieldZoneDisplayTest {
         assertEquals(ZoneProfileTarget.HRV_DFA_A1, resolveZoneProfileTarget(SensorType.HRV_DFA_A1, BSportType.RUN))
         assertEquals(ZoneProfileTarget.HRV_DFA_A1, resolveZoneProfileTarget(SensorType.HRV_DFA_A1, BSportType.BIKE))
         assertEquals(ZoneProfileTarget.HRV_DFA_A1, resolveZoneProfileTarget(SensorType.HRV_DFA_A1, BSportType.UNKNOWN))
+        assertEquals(ZoneProfileTarget.W_PRIME_BAL, resolveZoneProfileTarget(SensorType.W_PRIME_BAL, BSportType.BIKE))
+        assertEquals(ZoneProfileTarget.W_PRIME_BAL, resolveZoneProfileTarget(SensorType.W_PRIME_BAL, BSportType.UNKNOWN))
 
         assertNull(resolveZoneProfileTarget(SensorType.HR, BSportType.UNKNOWN))
         assertNull(resolveZoneProfileTarget(SensorType.POWER, BSportType.RUN))
@@ -180,6 +182,14 @@ class EditSensorFieldZoneDisplayTest {
         composeTestRule.onNodeWithText(context.getString(R.string.zone_display_gauge)).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText(context.getString(R.string.zone_display_threshold_markers)).assertDoesNotExist()
         assertEquals(5, composeTestRule.onAllNodes(isToggleable()).fetchSemanticsNodes().size)
+
+        // 2b. W_PRIME_BAL -> shows strictly 4 cue toggles (no gauge toggle, no HR/Power threshold markers)
+        stateFlow.value = stateFlow.value.copy(selectedSensorType = SensorType.W_PRIME_BAL, sportType = BSportType.BIKE)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.w_prime_bal_short)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_display_gauge)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_display_threshold_markers)).assertDoesNotExist()
+        assertEquals(4, composeTestRule.onAllNodes(isToggleable()).fetchSemanticsNodes().size)
 
         // 3. SPEED_mps -> hides Zone Display section completely
         stateFlow.value = stateFlow.value.copy(selectedSensorType = SensorType.SPEED_mps)
@@ -276,6 +286,8 @@ class EditSensorFieldZoneDisplayTest {
         assertTrue(afterSave.hrRunDisplayOptions.showRightBar)
         assertTrue(afterSave.pwrBikeDisplayOptions.showTextColor)
         assertTrue(afterSave.hrvDisplayOptions.showTextColor)
+        assertTrue("W'bal display options must sync on applyToAll", afterSave.wPrimeDisplayOptions.showTextColor)
+        assertFalse("W'bal showBackground must sync false on applyToAll", afterSave.wPrimeDisplayOptions.showBackground)
         assertTrue("HRV showGauge must be preserved across applyToAll", afterSave.hrvDisplayOptions.showGauge)
         assertEquals(customThresholds, afterSave.hrBikeZoneMax)
     }

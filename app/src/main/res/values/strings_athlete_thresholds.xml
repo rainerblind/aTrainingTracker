@@ -38,4 +38,5 @@
     <string name="zone_display_threshold_markers">Threshold markers on bar</string>
     <string name="zone_threshold_overview_title">Zone &amp; Threshold Overview</string>
     <string name="zone_threshold_markers_cd">Threshold markers: %1$s</string>
+    <string name="w_prime_zone_display_title">W\'bal Zone Visualization</string>
 </resources>

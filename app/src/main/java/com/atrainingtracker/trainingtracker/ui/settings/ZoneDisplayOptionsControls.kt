@@ -41,11 +41,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -68,19 +76,21 @@ enum class ZoneProfileTarget(@param:StringRes val labelResId: Int) {
     HR_RUN(R.string.tab_hr_run),
     HR_BIKE(R.string.tab_hr_bike),
     PWR_BIKE(R.string.tab_pwr_bike),
-    HRV_DFA_A1(R.string.tab_hrv_dfa_a1)
+    HRV_DFA_A1(R.string.tab_hrv_dfa_a1),
+    W_PRIME_BAL(R.string.w_prime_bal_short)
 }
 
 /**
  * Maps a `(sensorType, sportType)` pair 1:1 with `TrackingViewModel.resolveDisplayOptions`
  * to its backing [ZoneProfileTarget], or returns `null` when zone display highlighting
- * does not apply (`REQ-UI-2783.2`).
+ * does not apply (`REQ-UI-2783.2`, `ATT-9727`).
  */
 fun resolveZoneProfileTarget(
     sensorType: SensorType?,
     sportType: BSportType
 ): ZoneProfileTarget? = when (sensorType) {
     SensorType.HRV_DFA_A1 -> ZoneProfileTarget.HRV_DFA_A1
+    SensorType.W_PRIME_BAL -> ZoneProfileTarget.W_PRIME_BAL
     SensorType.HR -> when (sportType) {
         BSportType.RUN -> ZoneProfileTarget.HR_RUN
         BSportType.BIKE -> ZoneProfileTarget.HR_BIKE
@@ -105,14 +115,15 @@ fun defaultZoneProfileTarget(activityType: ActivityType): ZoneProfileTarget = wh
 }
 
 /**
- * Immutable draft container holding uncommitted [ZoneDisplayOptions] edits across all four
- * zone profiles (`REQ-UI-2783.2`, `REQ-UI-2783.3`).
+ * Immutable draft container holding uncommitted [ZoneDisplayOptions] edits across all five
+ * zone profiles (`REQ-UI-2783.2`, `REQ-UI-2783.3`, `ATT-9727`).
  */
 data class ZoneDisplayOptionsDraft(
     val hrRun: ZoneDisplayOptions = ZoneDisplayOptions(),
     val hrBike: ZoneDisplayOptions = ZoneDisplayOptions(),
     val pwrBike: ZoneDisplayOptions = ZoneDisplayOptions(),
-    val hrv: ZoneDisplayOptions = ZoneDisplayOptions()
+    val hrv: ZoneDisplayOptions = ZoneDisplayOptions(),
+    val wPrime: ZoneDisplayOptions = ZoneDisplayOptions()
 ) {
     /** Returns the [ZoneDisplayOptions] for [target]. */
     fun optionsFor(target: ZoneProfileTarget): ZoneDisplayOptions = when (target) {
@@ -120,6 +131,7 @@ data class ZoneDisplayOptionsDraft(
         ZoneProfileTarget.HR_BIKE -> hrBike
         ZoneProfileTarget.PWR_BIKE -> pwrBike
         ZoneProfileTarget.HRV_DFA_A1 -> hrv
+        ZoneProfileTarget.W_PRIME_BAL -> wPrime
     }
 
     /** Returns a copy of this draft with [target] replaced by [updated]. */
@@ -129,14 +141,15 @@ data class ZoneDisplayOptionsDraft(
             ZoneProfileTarget.HR_BIKE -> copy(hrBike = updated)
             ZoneProfileTarget.PWR_BIKE -> copy(pwrBike = updated)
             ZoneProfileTarget.HRV_DFA_A1 -> copy(hrv = updated)
+            ZoneProfileTarget.W_PRIME_BAL -> copy(wPrime = updated)
         }
 
     /**
      * Copies `showBackground`, `showLeftBar`, `showRightBar`, and `showTextColor` from
-     * [sourceTarget] to all four zone profiles while preserving `hrv.showGauge` (`REQ-UI-2783`).
+     * [sourceTarget] to all five zone profiles while preserving `hrv.showGauge` (`REQ-UI-2783`, `ATT-9727`).
      * When [sourceTarget] is an HR/Power profile, also copies `showThresholdMarkers` across all
-     * HR/Power profiles (`REQ-SET-137`); when [sourceTarget] is `HRV_DFA_A1`, preserves each
-     * HR/Power profile's existing `showThresholdMarkers`.
+     * HR/Power profiles (`REQ-SET-137`); when [sourceTarget] is `HRV_DFA_A1` or `W_PRIME_BAL`,
+     * preserves each HR/Power profile's existing `showThresholdMarkers`.
      */
     fun applyToAllFrom(sourceTarget: ZoneProfileTarget): ZoneDisplayOptionsDraft {
         val source = optionsFor(sourceTarget)
@@ -148,22 +161,24 @@ data class ZoneDisplayOptionsDraft(
             showGauge = false,
             showThresholdMarkers = false
         )
-        val applyMarkers = (sourceTarget != ZoneProfileTarget.HRV_DFA_A1)
+        val applyMarkers = (sourceTarget != ZoneProfileTarget.HRV_DFA_A1 && sourceTarget != ZoneProfileTarget.W_PRIME_BAL)
         return ZoneDisplayOptionsDraft(
             hrRun = sharedFlags.copy(showThresholdMarkers = if (applyMarkers) source.showThresholdMarkers else hrRun.showThresholdMarkers),
             hrBike = sharedFlags.copy(showThresholdMarkers = if (applyMarkers) source.showThresholdMarkers else hrBike.showThresholdMarkers),
             pwrBike = sharedFlags.copy(showThresholdMarkers = if (applyMarkers) source.showThresholdMarkers else pwrBike.showThresholdMarkers),
-            hrv = sharedFlags.copy(showGauge = hrv.showGauge, showThresholdMarkers = false)
+            hrv = sharedFlags.copy(showGauge = hrv.showGauge, showThresholdMarkers = false),
+            wPrime = sharedFlags.copy(showGauge = false, showThresholdMarkers = false)
         )
     }
 
-    /** Persists all four profile display option sets atomically to [dataStore] without altering thresholds. */
+    /** Persists all five profile display option sets atomically to [dataStore] without altering thresholds. */
     suspend fun persistTo(dataStore: SettingsDataStore) {
         dataStore.saveAllZoneDisplayOptions(
             hrRun = hrRun,
             hrBike = hrBike,
             pwrBike = pwrBike,
-            hrv = hrv
+            hrv = hrv,
+            wPrime = wPrime
         )
     }
 
@@ -174,7 +189,8 @@ data class ZoneDisplayOptionsDraft(
                 hrRun = snapshot.hrRunDisplayOptions,
                 hrBike = snapshot.hrBikeDisplayOptions,
                 pwrBike = snapshot.pwrBikeDisplayOptions,
-                hrv = snapshot.hrvDisplayOptions
+                hrv = snapshot.hrvDisplayOptions,
+                wPrime = snapshot.wPrimeDisplayOptions
             )
 
         /** Persists a single [target] profile's [options] to [dataStore] without altering thresholds. */
@@ -188,6 +204,7 @@ data class ZoneDisplayOptionsDraft(
                 ZoneProfileTarget.HR_BIKE -> dataStore.saveZoneDisplayOptions(SettingsDataStore.ZoneType.HR_BIKE, options)
                 ZoneProfileTarget.PWR_BIKE -> dataStore.saveZoneDisplayOptions(SettingsDataStore.ZoneType.PWR_BIKE, options)
                 ZoneProfileTarget.HRV_DFA_A1 -> dataStore.saveHrvZoneDisplayOptions(options)
+                ZoneProfileTarget.W_PRIME_BAL -> dataStore.saveWPrimeZoneDisplayOptions(options)
             }
         }
     }
@@ -283,18 +300,19 @@ fun ZoneDisplaySwitchRow(
 }
 
 /**
- * 4-profile segmented selector styled per `docs/design_guidelines.md §1 & §5.6` with compact
+ * Profile segmented selector styled per `docs/design_guidelines.md §1 & §5.6` with compact
  * padding, suppressed checkmark icons, and single-line ellipsized labels so German translations
- * fit cleanly without clipping or wrapping (`REQ-UI-2783.3`).
+ * fit cleanly without clipping or wrapping (`REQ-UI-2783.3`, `ATT-9727`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ZoneDisplayProfileSegmentedSelector(
     selectedProfile: ZoneProfileTarget,
     onProfileSelected: (ZoneProfileTarget) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    profiles: List<ZoneProfileTarget> = ZoneProfileTarget.entries
 ) {
-    val profiles = ZoneProfileTarget.entries
+    val horizontalPadding = if (profiles.size >= 5) 4.dp else 6.dp
     SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
         profiles.forEachIndexed { index, target ->
             SegmentedButton(
@@ -302,7 +320,7 @@ fun ZoneDisplayProfileSegmentedSelector(
                 onClick = { onProfileSelected(target) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = profiles.size),
                 icon = {},
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 0.dp)
             ) {
                 Text(
                     text = stringResource(target.labelResId),
@@ -319,8 +337,8 @@ fun ZoneDisplayProfileSegmentedSelector(
 /**
  * Reusable [ZoneDisplayOptions] configuration panel shared by `EditSensorFieldDialog` (single
  * tile-scoped profile when [onProfileSelected] is `null`) and `SensorGridScreen`
- * `ScreenMode.CONFIGURATION` (all 4 profiles selectable when [onProfileSelected] is non-null)
- * (`REQ-UI-2783.2`, `REQ-UI-2783.3`).
+ * `ScreenMode.CONFIGURATION` (selectable profiles when [onProfileSelected] is non-null)
+ * (`REQ-UI-2783.2`, `REQ-UI-2783.3`, `ATT-9727`).
  */
 @Composable
 fun ZoneDisplayConfigSection(
@@ -329,7 +347,8 @@ fun ZoneDisplayConfigSection(
     onUpdateDisplayOptions: (ZoneDisplayOptions) -> Unit,
     onApplyToAll: () -> Unit,
     onProfileSelected: ((ZoneProfileTarget) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    availableProfiles: List<ZoneProfileTarget> = ZoneProfileTarget.entries
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -372,7 +391,8 @@ fun ZoneDisplayConfigSection(
             if (onProfileSelected != null) {
                 ZoneDisplayProfileSegmentedSelector(
                     selectedProfile = selectedProfile,
-                    onProfileSelected = onProfileSelected
+                    onProfileSelected = onProfileSelected,
+                    profiles = availableProfiles
                 )
             }
 
@@ -381,7 +401,7 @@ fun ZoneDisplayConfigSection(
                     displayOptions = displayOptions,
                     onUpdateDisplayOptions = onUpdateDisplayOptions,
                     showGaugeToggle = (selectedProfile == ZoneProfileTarget.HRV_DFA_A1),
-                    showThresholdMarkersToggle = (selectedProfile != ZoneProfileTarget.HRV_DFA_A1),
+                    showThresholdMarkersToggle = (selectedProfile != ZoneProfileTarget.HRV_DFA_A1 && selectedProfile != ZoneProfileTarget.W_PRIME_BAL),
                     dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                 ) { label, checked, onCheckedChange ->
                     ZoneDisplaySwitchRow(
@@ -436,6 +456,69 @@ private fun ZoneDisplayConfigSectionDarkPreview() {
                 onApplyToAll = {},
                 onProfileSelected = null
             )
+        }
+    }
+}
+
+/**
+ * Profile-scoped Zone Display configuration section rendered inside `SensorGridScreen`
+ * `ScreenMode.CONFIGURATION`, persisting immediately to [SettingsDataStore] (`REQ-UI-2783.3`, `ATT-9727`).
+ */
+@Composable
+fun TrackingTabZoneDisplaySection(
+    activityType: ActivityType,
+    enableCriticalPowerModel: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val settingsDataStore = remember(context) { SettingsDataStore.getInstance(context) }
+    val snapshot by settingsDataStore.snapshotFlow.collectAsState(initial = null)
+    val draft = remember(snapshot) {
+        snapshot?.let { ZoneDisplayOptionsDraft.fromSnapshot(it) } ?: ZoneDisplayOptionsDraft()
+    }
+    val availableProfiles = remember(enableCriticalPowerModel) {
+        if (enableCriticalPowerModel) {
+            ZoneProfileTarget.entries
+        } else {
+            ZoneProfileTarget.entries.filter { it != ZoneProfileTarget.W_PRIME_BAL }
+        }
+    }
+    var selectedProfile by remember(activityType) {
+        mutableStateOf(defaultZoneProfileTarget(activityType))
+    }
+    val effectiveProfile = if (selectedProfile in availableProfiles) {
+        selectedProfile
+    } else {
+        defaultZoneProfileTarget(activityType)
+    }
+
+    ZoneDisplayConfigSection(
+        selectedProfile = effectiveProfile,
+        displayOptions = draft.optionsFor(effectiveProfile),
+        onUpdateDisplayOptions = { updated ->
+            scope.launch {
+                ZoneDisplayOptionsDraft.persistTarget(settingsDataStore, effectiveProfile, updated)
+            }
+        },
+        onApplyToAll = {
+            scope.launch {
+                draft.applyToAllFrom(effectiveProfile).persistTo(settingsDataStore)
+            }
+        },
+        onProfileSelected = { selectedProfile = it },
+        availableProfiles = availableProfiles,
+        modifier = modifier
+    )
+}
+
+@Preview(showBackground = true, name = "Config ZoneDisplay Light")
+@Preview(showBackground = true, name = "Config ZoneDisplay Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun TrackingTabZoneDisplaySectionPreview() {
+    ATrainingTrackerTheme {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.padding(12.dp)) {
+            TrackingTabZoneDisplaySection(activityType = ActivityType.BIKE_POWER)
         }
     }
 }

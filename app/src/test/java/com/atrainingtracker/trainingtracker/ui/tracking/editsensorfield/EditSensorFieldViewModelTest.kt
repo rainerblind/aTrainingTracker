@@ -890,6 +890,10 @@ class EditSensorFieldViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         assertTrue(viewModel.uiState.value.isDynamicZoneSupported)
 
+        viewModel.onSensorTypeChanged(SensorType.W_PRIME_BAL)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue("W_PRIME_BAL must support DYNAMIC_ZONE sparklines (ATT-9726)", viewModel.uiState.value.isDynamicZoneSupported)
+
         viewModel.onSensorTypeChanged(SensorType.SPEED_mps)
         testDispatcher.scheduler.advanceUntilIdle()
         assertFalse(viewModel.uiState.value.isDynamicZoneSupported)

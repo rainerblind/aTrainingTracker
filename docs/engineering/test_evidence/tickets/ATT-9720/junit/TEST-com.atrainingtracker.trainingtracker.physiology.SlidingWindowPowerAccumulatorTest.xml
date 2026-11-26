@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.physiology.SlidingWindowPowerAccumulatorTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-26T08:29:29.120Z" hostname="rainer-HP-EliteBook-850-G5" time="0.003">
+  <properties/>
+  <testcase name="slidingWindowEvictionAndMonotonicPeakTracking" classname="com.atrainingtracker.trainingtracker.physiology.SlidingWindowPowerAccumulatorTest" time="0.002"/>
+  <testcase name="invalidWindowSizeThrowsException" classname="com.atrainingtracker.trainingtracker.physiology.SlidingWindowPowerAccumulatorTest" time="0.001"/>
+  <testcase name="emptyAccumulatorReturnsNullAverageAndPeak" classname="com.atrainingtracker.trainingtracker.physiology.SlidingWindowPowerAccumulatorTest" time="0.0"/>
+  <testcase name="resetClearsAllState_Rule51" classname="com.atrainingtracker.trainingtracker.physiology.SlidingWindowPowerAccumulatorTest" time="0.0"/>
+  <testcase name="growingWindowWarmupReturnsImmediateValidAverages_Rule40" classname="com.atrainingtracker.trainingtracker.physiology.SlidingWindowPowerAccumulatorTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

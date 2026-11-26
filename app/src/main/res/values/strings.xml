@@ -447,6 +447,7 @@
     <string name="tab_map">Map</string>
     <string name="tab_laps">Laps</string>
     <string name="tab_power">Power</string>
+    <string name="tab_power_plus">Power+</string>
     <string name="tab_workouts">Workouts</string>
 
 
@@ -1918,6 +1919,15 @@
     <string name="permission_onboarding_notification_desc">Displays active workout status, lap splits, and sensor battery levels in the notification bar and on the lock screen.</string>
     <string name="permission_onboarding_battery_title">Battery Optimization Exemption</string>
     <string name="permission_onboarding_battery_desc">Prevents Android from killing background tracking during long rides or runs when the screen is turned off.</string>
+    <string name="settings_permissions_reliability_title">Permissions &amp; Background Reliability</string>
+    <string name="settings_permissions_reliability_subtitle_ok">All essential permissions and battery settings are configured</string>
+    <string name="settings_permissions_reliability_subtitle_action">Review permissions and screen-off tracking reliability</string>
+    <string name="background_reliability_prompt_title">Keep screen-off tracking reliable</string>
+    <string name="background_reliability_prompt_desc_both">Allow background location and disable battery optimization so Android never pauses your workout when the screen turns off.</string>
+    <string name="background_reliability_prompt_desc_bg_location">Allow background location so GPS continues recording smoothly when your screen is locked.</string>
+    <string name="background_reliability_prompt_desc_battery">Disable battery optimization so Android does not stop tracking during long workouts with the screen off.</string>
+    <string name="background_reliability_prompt_action">Enable</string>
+    <string name="background_reliability_prompt_dismiss_desc">Dismiss background reliability prompt</string>
 
     <!-- Forensic Process Kill Diagnosis & Progressive Escalation (ATT-2079 / REQ-STB-012) -->
     <string name="unfinished_workout_title">Workout Interrupted</string>

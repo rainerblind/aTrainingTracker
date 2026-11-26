@@ -1950,6 +1950,9 @@ class TrackerServiceFinalizationTest {
             every {
                 com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.computePowerTrainingMetrics(any(), any(), any(), any())
             } returns com.atrainingtracker.trainingtracker.physiology.PowerTrainingMetricsResult(225.0, 225.0, 230.0, 1.0, 0.9, 10.0, 5.0, 3.0, 3.1, 3.0)
+            every {
+                com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.computeMmpPeakPowers(any(), any(), any(), any())
+            } returns emptyMap()
 
             val mockApp = mockk<Application>(relaxed = true)
             every { mockApp.applicationContext } returns mockApp

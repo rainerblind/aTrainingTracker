@@ -52,6 +52,7 @@ class TrackingTabTitleResolverTest {
     private val keyMapping = mapOf(
         "text_default" to DefaultTrackingTabKey.DEFAULT,
         "tab_power" to DefaultTrackingTabKey.POWER,
+        "tab_power_plus" to DefaultTrackingTabKey.POWER_PLUS,
         "tab_map" to DefaultTrackingTabKey.MAP,
         "tab_laps" to DefaultTrackingTabKey.LAPS
     )
@@ -81,6 +82,7 @@ class TrackingTabTitleResolverTest {
                 val targetContext = mockk<Context>()
                 every { targetContext.getString(R.string.text_default) } returns targetStrings.getValue("text_default")
                 every { targetContext.getString(R.string.tab_power) } returns targetStrings.getValue("tab_power")
+                every { targetContext.getString(R.string.tab_power_plus) } returns targetStrings.getValue("tab_power_plus")
                 every { targetContext.getString(R.string.tab_map) } returns targetStrings.getValue("tab_map")
                 every { targetContext.getString(R.string.tab_laps) } returns targetStrings.getValue("tab_laps")
 

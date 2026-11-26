@@ -65,6 +65,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
 import com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
@@ -213,6 +214,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
 
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: WorkoutRepository? = null) {
+            INSTANCE?.job?.cancel()
             INSTANCE?.recentHrvThresholdsCache?.evictAll()
             INSTANCE = newInstance
             ClusterWorkoutDataPortRegistry.setTestOverride(newInstance)
@@ -336,8 +338,42 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         summariesManager.getExtremaValue(workoutId, sensorType, extremaType)
     fun getHistoricalPowerBenchmarks(): Map<Int, Double> =
         summariesManager.historicalPowerBenchmarks
+
+    suspend fun getWorkoutMmpSnapshot(workoutId: Long): WorkoutMmpBenchmarkQueries.Snapshot = withContext(Dispatchers.IO) {
+        WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(summariesManager.database, samplesManager.database, workoutId)
+    }
+
+    /**
+     * Emits a post-commit mutation event so observers such as [TrackingViewModel] refresh
+     * historical MMP power PR benchmarks (`REQ-DAT-052.3`, `REQ-DAT-052.4`).
+     */
+    fun notifyHistoricalPowerBenchmarksUpdated(workoutId: Long = -1L) {
+        _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workoutId))
+    }
+
+    /**
+     * Launches the one-time idempotent historical MMP power peak backfill off the main thread
+     * (`REQ-DAT-052.4`). Explicitly invoked from production startup rather than `init` so
+     * Robolectric repository tests remain isolated from background DB/DataStore mutations.
+     */
+    fun triggerHistoricalPowerPeakBackfillIfPending(): Job = launch(Dispatchers.IO) {
+        try {
+            com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
+                .backfillHistoricalPowerPeaksIfPending(application) {
+                    notifyHistoricalPowerBenchmarksUpdated()
+                }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            try {
+                Log.w(TAG, "Error triggering historical power peak backfill", e)
+            } catch (_: Throwable) {
+            }
+        }
+    }
     fun getBaseFileName(workoutId: Long): String? = summariesManager.getBaseFileName(workoutId)
     fun getOldWorkouts(daysToKeep: Int): List<Long> = summariesManager.getOldWorkouts(daysToKeep)
+    fun getFinishedWorkoutCount(): Int = summariesManager.finishedWorkoutCount
     fun getWorkoutTrainingLoadRecords(): List<WorkoutTrainingLoadSample> = summariesManager.workoutTrainingLoadRecords
     fun getCardioPowerDynamicsFitnessTrendSamples(minR2: Double): List<CardioPowerTrendSample> =
         summariesManager.getCardioPowerDynamicsFitnessTrendSamples(minR2)
@@ -1565,20 +1601,35 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         val powerSamples = mutableListOf<Double?>()
         val speedSamples = mutableListOf<Double?>()
         val hrSamples = mutableListOf<Double?>()
+        val timestampsSec = mutableListOf<Long?>()
         if (!samplesManager.existsTable(baseFileName)) {
-            return PowerSpeedHrSamples(emptyList(), emptyList(), emptyList())
+            return PowerSpeedHrSamples(emptyList(), emptyList(), emptyList(), emptyList())
         }
         val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
         try {
-            samplesManager.database.query(tableName, null, null, null, null, null, null).use { cursor ->
+            samplesManager.database.query(
+                tableName,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "${WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.C_ID} ASC"
+            ).use { cursor ->
                 if (cursor != null) {
+                    val timeIdx = cursor.getColumnIndex(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME)
                     val powerIdx = cursor.getColumnIndex(SensorType.POWER.name)
                     val speedIdx = cursor.getColumnIndex(SensorType.SPEED_mps.name)
                     val hrIdx = cursor.getColumnIndex(SensorType.HR.name)
+                    var anchorEpochSec: Long? = null
                     while (cursor.moveToNext()) {
+                        val timeStr = if (timeIdx != -1 && !cursor.isNull(timeIdx)) cursor.getString(timeIdx) else null
+                        val (relSec, nextAnchor) = parseTimestampOffset(timeStr, anchorEpochSec)
+                        anchorEpochSec = nextAnchor
                         val p = if (powerIdx != -1 && !cursor.isNull(powerIdx)) cursor.getDouble(powerIdx) else null
                         val s = if (speedIdx != -1 && !cursor.isNull(speedIdx)) cursor.getDouble(speedIdx) else null
                         val hr = if (hrIdx != -1 && !cursor.isNull(hrIdx)) cursor.getDouble(hrIdx) else null
+                        timestampsSec.add(relSec)
                         powerSamples.add(p)
                         speedSamples.add(s)
                         hrSamples.add(hr)
@@ -1588,7 +1639,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         } catch (e: Exception) {
             Log.w(TAG, "getPowerSpeedHrSamples failed for $baseFileName", e)
         }
-        return PowerSpeedHrSamples(powerSamples, speedSamples, hrSamples)
+        return PowerSpeedHrSamples(powerSamples, speedSamples, hrSamples, timestampsSec)
     }
 
     fun executeCompensatoryImportCleanup(baseFileName: String, workoutId: Long) {

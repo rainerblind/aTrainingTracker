@@ -195,6 +195,8 @@ fun WorkoutClustersScreen(
                 hrZoneDistribution = aftermathUIState.hrZoneDistribution,
                 powerZoneDistribution = aftermathUIState.powerZoneDistribution,
                 gradeZoneDistribution = aftermathUIState.gradeZoneDistribution,
+                workoutMmpSnapshot = aftermathUIState.workoutMmpSnapshot,
+                athleteWeightKg = aftermathUIState.athleteWeightKg,
                 hrZoneThresholds = aftermathUIState.hrThresholds,
                 powerZoneThresholds = aftermathUIState.powerThresholds,
                 recentSessions = aftermathUIState.recentSessions,

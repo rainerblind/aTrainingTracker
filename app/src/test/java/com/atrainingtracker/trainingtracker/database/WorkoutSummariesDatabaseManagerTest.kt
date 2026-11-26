@@ -293,4 +293,24 @@ class WorkoutSummariesDatabaseManagerTest {
             0.0
         )
     }
+
+    @Test
+    fun testGetHistoricalPowerBenchmarks_appliesMaxTypeAndPlausibleWattsSqlFilter_TST_DAT_052_5() {
+        val sqlSlot = slot<String>()
+        val mockCursor = mockk<Cursor>(relaxed = true)
+        every { mockCursor.getColumnIndex(WorkoutSummaries.SENSOR_TYPE) } returns 0
+        every { mockCursor.getColumnIndex("max_val") } returns 1
+        every { mockCursor.moveToNext() } returnsMany listOf(true, true, false)
+        every { mockCursor.getString(0) } returnsMany listOf("POWER_PEAK_5S", "POWER_PEAK_1M")
+        every { mockCursor.isNull(1) } returns false
+        every { mockCursor.getDouble(1) } returnsMany listOf(920.0, 15_126.0)
+        every { mockDb.rawQuery(capture(sqlSlot), isNull()) } returns mockCursor
+
+        val benchmarks = manager.historicalPowerBenchmarks
+
+        assertTrue("SQL must enforce extremumType = 'MAX'", sqlSlot.captured.contains("extremumType = 'MAX'"))
+        assertTrue("SQL must enforce value > 0 AND value <= 2500", sqlSlot.captured.contains("value > 0 AND value <= 2500"))
+        assertEquals(920.0, benchmarks[5]!!, 0.001)
+        assertFalse("Java guard must reject > 2500W spike even if cursor emits it", benchmarks.containsKey(60))
+    }
 }

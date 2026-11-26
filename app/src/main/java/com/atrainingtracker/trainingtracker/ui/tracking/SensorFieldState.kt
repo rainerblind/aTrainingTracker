@@ -25,20 +25,29 @@ import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
 
 /**
  * Immutable zone threshold specification for multi-color Dynamic Zone sparkline rendering
- * (REQ-TRK-082.2, ATT-7761).
+ * (REQ-TRK-082.2, ATT-7761, ATT-9726).
  *
  * @property cutoffs Ascending boundary thresholds (4 HR cutoffs for Zones 1–5, 6 Power cutoffs
- *   for Zones 1–7, or `[t2, t1]` for HRV DFA alpha 1).
+ *   for Zones 1–7, `[t2, t1]` for HRV DFA alpha 1, or `[0.10, 0.25, 0.50, 0.80] * totalWPrimeKj`
+ *   for W'bal).
  * @property zoneColors Zone colors aligned with intervals around [cutoffs] in ascending metric
  *   value order (`zoneColors.size == cutoffs.size + 1`).
  * @property invertedPolarity True for inverted-strain metrics such as HRV DFA alpha 1 where
  *   higher values (`> t1`) correspond to lower strain ([TTColor.Zone2] green) and lower values
  *   (`< t2`) correspond to higher strain ([TTColor.Zone4] red).
+ * @property useThemeStrokeContrast When `true`, resolves semantic [TTColor.Zone1]..[TTColor.Zone7]
+ *   tokens through [TTColor.resolveZoneStrokeContrast] (`Zone1StrokeLight..Zone5StrokeDark`) so
+ *   Lime/Green/Violet remain high-contrast in Light, Dark, and AMOLED modes (`ATT-9726`).
+ * @property exclusiveUpperCutoffs When `true`, boundary comparison uses strict `<` (`value < cutoff`)
+ *   so exact W'bal cutoffs (`10/25/50/80%` = `2.0/5.0/10.0/16.0 kJ`) match `WPrimeBatteryMath`'s
+ *   `>=` tier boundaries 1:1 without shifting one zone more severe (`ATT-9726`).
  */
 data class SparklineZoneThresholds(
     val cutoffs: List<Float>,
     val zoneColors: List<Color>,
-    val invertedPolarity: Boolean = false
+    val invertedPolarity: Boolean = false,
+    val useThemeStrokeContrast: Boolean = false,
+    val exclusiveUpperCutoffs: Boolean = false
 )
 
 /**
@@ -95,6 +104,8 @@ data class SensorFieldState(
     val sparklineSpanSeconds: Int = 0,
     val graphColor: String = "GLOBAL_DEFAULT",
     val sparklineZoneThresholds: SparklineZoneThresholds? = null,
+    val sparklineYAxisMin: Float? = null,
+    val sparklineYAxisMax: Float? = null,
 
     // Proportional horizontal width weight (REQ-UI-437, ATT-4861)
     val colWeight: Float = 1.0f,

@@ -63,4 +63,17 @@
     <string name="milestones_empty_epics_title">Noch keine epischen Einheiten</string>
     <string name="milestones_empty_epics_hint">Markiere unvergessliche Touren unter „Einheit bearbeiten“ als Episch, um sie hier anzuzeigen.</string>
     <string name="milestones_notes_label">Notizen</string>
+    <string name="workout_mmp_card_title">Leistungskurve (MMP)</string>
+    <string name="workout_mmp_legend_session">Diese Fahrt</string>
+    <string name="workout_mmp_ref_all_time">Allzeit-PR</string>
+    <string name="workout_mmp_ref_42_days">42-Tage-PR</string>
+    <string name="workout_mmp_pr_badge_delta">%1$s PR +%2$d W</string>
+    <string name="workout_mmp_pr_badge_tied">%1$s PR</string>
+    <string name="workout_mmp_watts_format">%1$d W</string>
+    <string name="workout_mmp_w_per_kg_format">%1$.1f W/kg</string>
+    <string name="workout_mmp_pct_format">%1$d%%</string>
+    <string name="workout_mmp_table_pct_all_time_caption" formatted="false">% des Allzeit-PR</string>
+    <string name="workout_mmp_table_pct_42_days_caption" formatted="false">% des 42-Tage-PR</string>
+    <string name="workout_mmp_first_baseline_caption">Erste erfasste Leistungsbasis</string>
+    <string name="workout_mmp_no_42d_baseline_caption">Keine anderen Leistungsfahrten in den letzten 42 Tagen</string>
 </resources>

@@ -608,10 +608,28 @@ class TrackingViewsRepository private constructor(private val context: Context) 
     }
 
     /**
-     * Retrieves all filter configurations for views (REQ-UI-507.5, REQ-ARC-009.1).
+     * Retrieves all filter configurations for views (REQ-UI-507.5, REQ-ARC-009.1),
+     * automatically including all 8 instantaneous MMP sensor filters whenever any view has
+     * `showMmpCurve == true` (REQ-TRK-058.7, ATT-9719).
      */
     fun getAllFilterData(): List<FilterData> {
-        return viewsDbManager.getAllFilterData(devicesDbManager)
+        val baseFilters = viewsDbManager.getAllFilterData(devicesDbManager)
+        return MmpSensorFilterHelper.appendMmpFiltersIfNeeded(baseFilters, hasAnyViewWithMmpCurve())
+    }
+
+    private fun hasAnyViewWithMmpCurve(): Boolean {
+        return try {
+            val cursor = viewsDbManager.database.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                arrayOf(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MMP_CURVE}=1",
+                null, null, null, null, "1"
+            )
+            cursor.use { it.moveToFirst() }
+        } catch (e: Exception) {
+            Log.w(TAG, "hasAnyViewWithMmpCurve failed: ${e.message}")
+            false
+        }
     }
 
 

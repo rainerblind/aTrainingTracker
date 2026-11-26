@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationCardComposeUiTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-26T06:33:40.328Z" hostname="rainer-HP-EliteBook-850-G5" time="1.269">
+  <properties/>
+  <testcase name="testNarrow360DpViewport_130PercentFontScale_noOverlapOrOverflow" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationCardComposeUiTest" time="0.561"/>
+  <testcase name="testPreviewMapBounds_are175x120Dp" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationCardComposeUiTest" time="0.15"/>
+  <testcase name="testCaptureLightAndDarkPreviewPng" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationCardComposeUiTest" time="0.385"/>
+  <testcase name="testCardCallbacks_editShowOnMapAndSportStartsDispatch" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationCardComposeUiTest" time="0.172"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

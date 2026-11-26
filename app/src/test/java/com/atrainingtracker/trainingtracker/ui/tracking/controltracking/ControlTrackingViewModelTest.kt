@@ -702,6 +702,39 @@ class ControlTrackingViewModelTest {
         job.cancel()
     }
 
+    @Test
+    fun finishedWorkoutCount_refreshesReactivelyOnTrackingStopAndMutationEvents() = runTest {
+        val trackingModeLiveData = MutableLiveData(TrackingMode.READY)
+        every { mockBanalRepo.trackingMode } returns trackingModeLiveData
+
+        val mutationEvents = kotlinx.coroutines.flow.MutableSharedFlow<com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent>(
+            extraBufferCapacity = 4
+        )
+        var dbCount = 0
+        val reactiveWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+        every { reactiveWorkoutRepo.workoutMutationEvents } returns mutationEvents
+        every { reactiveWorkoutRepo.getFinishedWorkoutCount() } answers { dbCount }
+        WorkoutRepository.resetForTesting(reactiveWorkoutRepo)
+
+        val viewModel = ControlTrackingViewModel(application)
+        viewModel.finishedWorkoutCountDispatcher = testDispatcher
+        viewModel.refreshFinishedWorkoutCount()
+        org.junit.Assert.assertEquals(0, viewModel.finishedWorkoutCount.value)
+
+        // Transition TRACKING -> READY (Workout #1 stopped) immediately refreshes count without Activity resume
+        dbCount = 1
+        trackingModeLiveData.value = TrackingMode.TRACKING
+        trackingModeLiveData.value = TrackingMode.READY
+        org.junit.Assert.assertEquals(1, viewModel.finishedWorkoutCount.value)
+
+        // Emitting a WorkoutMutationEvent also refreshes count reactively
+        dbCount = 0
+        mutationEvents.tryEmit(
+            com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent.Deleted(workoutId = 42L)
+        )
+        org.junit.Assert.assertEquals(0, viewModel.finishedWorkoutCount.value)
+    }
+
     private fun createDeviceUiData(id: Long, deviceType: DeviceType, name: String): DeviceUiData {
         return DeviceUiData(
             id = id,

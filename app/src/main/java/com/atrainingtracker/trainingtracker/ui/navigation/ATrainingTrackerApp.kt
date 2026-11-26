@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.core.content.ContextCompat
-import com.atrainingtracker.trainingtracker.ui.onboarding.permission.PermissionOnboardingSheet
 import com.atrainingtracker.trainingtracker.ui.settings.supporter.GarageUpgradeNudgeDialog
 import com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterScreen
 import androidx.compose.foundation.layout.padding
@@ -201,14 +200,16 @@ fun ATrainingTrackerApp(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val tuningDataStore = remember { TuningPreferencesDataStore.getInstance(context) }
-    val hasCompletedOnboarding by tuningDataStore.hasCompletedPermissionOnboardingFlow.collectAsState(initial = true)
 
-    // Auto-skip on upgraded install if all permissions are already granted (REQ-PRI-007 / ATT-4455)
-    LaunchedEffect(hasCompletedOnboarding) {
-        if (!hasCompletedOnboarding && checkAreAllPermissionsGranted(context)) {
-            tuningDataStore.setHasCompletedPermissionOnboarding(true)
-        }
-    }
+    // Hoist subscription downgrade & modal collision state so post-workout reliability banners
+    // never collide with Jubilee, Quota, or Garage modals (REQ-PRI-007 / ATT-9638).
+    val reconciliationManager = remember { SensorQuotaReconciliationManager.getInstance(context) }
+    val keepTwoSensorsEvent by reconciliationManager.keepTwoSensorsDialogEvent.collectAsState()
+    val proFeatureManager = remember { ProFeatureManager.getInstance(context) }
+    val isProActive by proFeatureManager.isProActive.collectAsState()
+    val isExternalModalActive = activity.firstJubileeCelebrationState != null ||
+        keepTwoSensorsEvent != null ||
+        activity.garageNudgeState != null
 
     // Bind drawerController to Compose DrawerState as Single Source of Truth (REQ-UI-162)
     DisposableEffect(drawerState, scope) {
@@ -361,7 +362,8 @@ fun ATrainingTrackerApp(
                     )
                     TrackingTabsScreen(
                         trackingTabsViewModel = trackingTabsViewModel,
-                        onNavigateToMorningHrv = { navController.navigate(NavRoutes.morningHrv(forceFullHrv = false)) }
+                        onNavigateToMorningHrv = { navController.navigate(NavRoutes.morningHrv(forceFullHrv = false)) },
+                        isExternalModalActive = isExternalModalActive
                     )
                 }
 
@@ -387,7 +389,8 @@ fun ATrainingTrackerApp(
                                 summariesViewModel.clearFilterCriteria()
                                 navController.popBackStack()
                             }
-                        } else null
+                        } else null,
+                        isExternalModalActive = isExternalModalActive
                     )
                 }
 
@@ -913,11 +916,6 @@ fun ATrainingTrackerApp(
     }
 
     // Subscription Downgrade Keep-2-Sensors Reconciliation Bottom Sheet (REQ-SET-084.5)
-    val reconciliationManager = remember { SensorQuotaReconciliationManager.getInstance(context) }
-    val keepTwoSensorsEvent by reconciliationManager.keepTwoSensorsDialogEvent.collectAsState()
-    val proFeatureManager = remember { ProFeatureManager.getInstance(context) }
-    val isProActive by proFeatureManager.isProActive.collectAsState()
-
     LaunchedEffect(isProActive) {
         if (!isProActive) {
             reconciliationManager.checkDowngradeReconciliation()
@@ -993,17 +991,8 @@ fun ATrainingTrackerApp(
             }
         )
     }
-
-    // First-install Permission Onboarding Flow (REQ-PRI-007 / ATT-4455 / Rule 47)
-    if (!hasCompletedOnboarding && !checkAreAllPermissionsGranted(context)) {
-        PermissionOnboardingSheet(
-            onFinish = {
-                scope.launch {
-                    tuningDataStore.setHasCompletedPermissionOnboarding(true)
-                }
-            }
-        )
-    }
+    // Zero-Popup Cold Start (REQ-PRI-007 / ATT-9638): PermissionOnboardingSheet is no longer auto-launched
+    // on cold start and is instead mounted on demand in Settings (AdvancedTuningScreen).
 }
 
 /**

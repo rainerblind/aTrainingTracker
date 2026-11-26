@@ -63,4 +63,17 @@
     <string name="milestones_empty_epics_title">Nessun allenamento epico ancora</string>
     <string name="milestones_empty_epics_hint">Contrassegna le uscite indimenticabili come Epico in Modifica allenamento per mostrarle qui.</string>
     <string name="milestones_notes_label">Note</string>
+    <string name="workout_mmp_card_title">Curva di potenza (MMP)</string>
+    <string name="workout_mmp_legend_session">Questa uscita</string>
+    <string name="workout_mmp_ref_all_time">PR assoluto</string>
+    <string name="workout_mmp_ref_42_days">PR 42 giorni</string>
+    <string name="workout_mmp_pr_badge_delta">%1$s PR +%2$d W</string>
+    <string name="workout_mmp_pr_badge_tied">%1$s PR</string>
+    <string name="workout_mmp_watts_format">%1$d W</string>
+    <string name="workout_mmp_w_per_kg_format">%1$.1f W/kg</string>
+    <string name="workout_mmp_pct_format">%1$d%%</string>
+    <string name="workout_mmp_table_pct_all_time_caption" formatted="false">% del PR assoluto</string>
+    <string name="workout_mmp_table_pct_42_days_caption" formatted="false">% del PR ultimi 42 giorni</string>
+    <string name="workout_mmp_first_baseline_caption">Primo riferimento di potenza</string>
+    <string name="workout_mmp_no_42d_baseline_caption">Nessun altro allenamento con potenza negli ultimi 42 giorni</string>
 </resources>

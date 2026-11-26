@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 3 of 5)
 
 **Document ID**: `DOC-REQ-UI-P3`  
-**Version**: 1.0.2  
+**Version**: 1.0.3  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2777,49 +2777,33 @@ c. Smoothly auto-scroll the `LazyListState` to index 0 (`scrollState.animateScro
 - **Type**: Functional
 - **Verification Method**: Unit
 - **Implementation**: `TrackingViewsDatabaseManager.java`
-- **Rationale**: The system SHALL configure purposeful default feature toggles for the three standard tracking tabs generated per `ActivityType` upon clean application installation or initial database creation (`TrackingViewsDbHelper.onCreate()`), preventing unsolicited visual clutter and aligning with Design Guidelines §5.9 (ATT-3177):
+- **Rationale**: The system SHALL configure purposeful default feature toggles for the tracking tabs generated per `ActivityType` upon clean application installation or initial database creation (`TrackingViewsDbHelper.onCreate()`), preventing unsolicited visual clutter while exposing V5.0 Live Climbs on Map and Live MMP on `BIKE_POWER` `Power+` (ATT-3177, amended by ATT-9717, aligned with `REQ-UI-409` and Design Guidelines §5.9):
 1. *Standard Tab (`layoutNr = 1`, `R.string.text_default`)*:
-• `SHOW_NAVIGATION_HINTS = 1` (Enabled)
-• `SHOW_LIVE_SEGMENTS = 1` (Enabled)
-• `SHOW_LIVE_CLIMBS = 1` (Enabled)
-• `SHOW_MAP = 0` (Disabled)
-• `SHOW_ELEVATION_PROFILE = 0` (Disabled)
-• `SHOW_LAP_BUTTON = 0` (Disabled)
-2. *Map Tab (`layoutNr = 2`, `R.string.tab_map`)*:
-• `SHOW_NAVIGATION_HINTS = 1` (Enabled)
-• `SHOW_LIVE_SEGMENTS = 0` (Disabled)
-• `SHOW_LIVE_CLIMBS = 0` (Disabled)
-• `SHOW_MAP = 1` (Enabled)
-• `SHOW_ELEVATION_PROFILE = 1` (Enabled)
-• `SHOW_LAP_BUTTON = 0` (Disabled)
-3. *Laps Tab (`layoutNr = 3`, `R.string.tab_laps`)*:
-• `SHOW_NAVIGATION_HINTS = 0` (Disabled)
-• `SHOW_LIVE_SEGMENTS = 0` (Disabled)
-• `SHOW_LIVE_CLIMBS = 0` (Disabled)
-• `SHOW_MAP = 0` (Disabled)
-• `SHOW_ELEVATION_PROFILE = 0` (Disabled)
-• `SHOW_LAP_BUTTON = 1` (Enabled)
-4. *API Signature Extension (`TrackingViewsDatabaseManager.java`)*:
-• `TrackingViewsDbHelper.addDefaultTab(...)` SHALL accept explicit booleans for `showLiveClimbs` and `showNavigationHints`, replacing the unconditionally hardcoded `1` values.
-5. *Preservation of System Invariants*:
-• User customization sovereignty via `ConfigTrackingTabsActivity` remains 100% intact.
-• Database schema version remains at 12; no migration of existing user databases or mutation of existing custom views.
-• Sensor filter defaults (`REQ-UI-198`) and view size seeding (`REQ-UI-253`) remain strictly intact.
+• `SHOW_NAVIGATION_HINTS = 1`, `SHOW_LIVE_SEGMENTS = 1`, `SHOW_LIVE_CLIMBS = 1`, `SHOW_MAP = 0`, `SHOW_ELEVATION_PROFILE = 0`, `SHOW_LAP_BUTTON = 0`, `SHOW_MMP_CURVE = 0` (`SHOW_BIKE_BELL = 1`, `SHOW_RADAR_LIGHT = 1` for cycling).
+2. *`BIKE_POWER` Power & Power+ Tabs (`layoutNr = 2` `R.string.tab_power`, `layoutNr = 3` `R.string.tab_power_plus`)*:
+• `Power`: `SHOW_NAVIGATION_HINTS = 1`, `SHOW_BIKE_BELL = 1`, `SHOW_RADAR_LIGHT = 1`, `SHOW_MMP_CURVE = 0`, all other overlays `0`.
+• `Power+`: `SHOW_MMP_CURVE = 1`, `SHOW_NAVIGATION_HINTS = 1`, `SHOW_BIKE_BELL = 1`, `SHOW_RADAR_LIGHT = 1`, all other overlays `0`.
+3. *Map Tab (`layoutNr = 4` for `BIKE_POWER`, `2` for others, `R.string.tab_map`)*:
+• `SHOW_NAVIGATION_HINTS = 1`, `SHOW_MAP = 1`, `SHOW_ELEVATION_PROFILE = 1`, `SHOW_LIVE_CLIMBS = 1`, `SHOW_LIVE_SEGMENTS = 0`, `SHOW_LAP_BUTTON = 0`, `SHOW_MMP_CURVE = 0`.
+4. *Laps Tab (`layoutNr = 5` for `BIKE_POWER`, `3` for others, `R.string.tab_laps`)*:
+• `SHOW_LAP_BUTTON = 1`, `SHOW_NAVIGATION_HINTS = 0`, `SHOW_LIVE_SEGMENTS = 0`, `SHOW_LIVE_CLIMBS = 0`, `SHOW_MAP = 0`, `SHOW_ELEVATION_PROFILE = 0`, `SHOW_MMP_CURVE = 0`.
+5. *API Signature Extension (`TrackingViewsDatabaseManager.java`)*:
+• `TrackingViewsDbHelper.addDefaultTab(...)` SHALL accept explicit booleans for `showLiveClimbs`, `showNavigationHints`, `showBikeBell`, `showRadarLight`, and `showMmpCurve`, preserving backward-compatible overloads.
+6. *Preservation of System Invariants*:
+• User customization sovereignty via `ConfigTrackingTabsActivity` remains 100% intact; `DB_VERSION = 22` unchanged; zero mutation of existing custom views on `onUpgrade()`; sensor filter defaults (`REQ-UI-198`) and view size seeding (`REQ-UI-253`) remain strictly intact.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement only (`REQ-UI-344`). No existing requirements modified.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-3177`, sprint `2026-41.9`, target release `V4.9.39`, Epic `ATT-355` (*Good and consistent UI*). Live Climbs and Navigation Hints were added to `VIEWS_TABLE` in V12 (`ATT-2360`, commit `f731522a`) where `SHOW_LIVE_CLIMBS = 1` and `SHOW_NAVIGATION_HINTS = 1` were temporarily hardcoded.
-3. *Root Reason for Existing Formulation*: Setting them to `1` across all default tabs was a convenient prototype default. Field testing showed unsolicited climb bottom sheets on the Map tab and turn cues on the Laps tab created visual distraction.
-4. *Preservation of Core Invariants*: Linking `SHOW_ELEVATION_PROFILE` to `showMap ? 1 : 0` (`REQ-UI-009`), sensor filter presets (`REQ-UI-198`), view size seeding (`REQ-UI-253`), and user customization sovereignty remain strictly preserved.
+1. *Original Requirement ID & Target*: Amends `REQ-UI-344` (`ATT-3177`, amended by `ATT-9717`) targeting `TrackingViewsDatabaseManager.java`.
+2. *Historical Origin & Commit Trace*: Ticket `ATT-3177` (sprint `2026-41.9`) introduced the initial toggle matrix; `ATT-3921`/`ATT-9717` extended `BIKE_POWER` to 5 tabs and enabled `SHOW_LIVE_CLIMBS = 1` on the compact 2-row Map tab.
+3. *Root Reason for Existing Formulation*: Originally `SHOW_LIVE_CLIMBS` was off on Map when the 3-row header squeezed the canvas; V5.0 shrinks the Map header to 2 compact rows so Live Climbs surfaces naturally during route climbs.
+4. *Preservation of Core Invariants*: Linking `SHOW_ELEVATION_PROFILE` to `showMap ? 1 : 0` (`REQ-UI-009`), sensor filter presets (`REQ-UI-198`), view size seeding (`REQ-UI-253`), non-destructive upgrades, and user customization sovereignty remain strictly preserved.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* a fresh app installation or clean database creation (`onCreate`),
-• *When* default tracking views are generated for any activity type (e.g. `GENERIC_HR`, `RUN`, `BIKE`, `BIKE_POWER`),
-• *Then* the Standard tab (`layoutNr = 1`) SHALL have `SHOW_NAVIGATION_HINTS = 1`, `SHOW_LIVE_SEGMENTS = 1`, `SHOW_LIVE_CLIMBS = 1`, and `SHOW_MAP = 0`, `SHOW_ELEVATION_PROFILE = 0`, `SHOW_LAP_BUTTON = 0`.
-• *And* the Map tab (`layoutNr = 2`) SHALL have `SHOW_NAVIGATION_HINTS = 1`, `SHOW_MAP = 1`, `SHOW_ELEVATION_PROFILE = 1`, and `SHOW_LIVE_SEGMENTS = 0`, `SHOW_LIVE_CLIMBS = 0`, `SHOW_LAP_BUTTON = 0`.
-• *And* the Laps tab (`layoutNr = 3`) SHALL have `SHOW_LAP_BUTTON = 1`, and `SHOW_NAVIGATION_HINTS = 0`, `SHOW_LIVE_SEGMENTS = 0`, `SHOW_LIVE_CLIMBS = 0`, `SHOW_MAP = 0`, `SHOW_ELEVATION_PROFILE = 0`.
+• *When* default tracking views are generated for all 4 `ActivityType` profiles,
+• *Then* Standard (`layoutNr = 1`) enables `SHOW_NAVIGATION_HINTS`, `SHOW_LIVE_SEGMENTS`, `SHOW_LIVE_CLIMBS`; Map enables `SHOW_MAP`, `SHOW_ELEVATION_PROFILE`, `SHOW_LIVE_CLIMBS`, `SHOW_NAVIGATION_HINTS` (with `SHOW_LIVE_SEGMENTS = 0`, `SHOW_LAP_BUTTON = 0`); Laps enables `SHOW_LAP_BUTTON` only (plus cycling bell/radar); and `BIKE_POWER` additionally seeds `Power` (`layoutNr = 2`) and `Power+` (`layoutNr = 3`, `SHOW_MMP_CURVE = 1`).
 
-**Invariants**: Custom layout editing, existing user databases, schema version 12, and 100% clean-room test pass rate MUST NOT be broken.
+**Invariants**: Custom layout editing, existing user databases, `DB_VERSION = 22`, and 100% clean-room test pass rate MUST NOT be broken.
 
 ### REQ-UI-345: Workout Recovery Dialog Layout Visibility, Start Interception Guard & Sticky Tracking State Synchronization [Verified]
 - **Tests**: `TST-UI-305`
@@ -3361,3 +3345,4 @@ c. Smoothly auto-scroll the `LazyListState` to index 0 (`scrollState.animateScro
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-18 | AI Agent (`ATT-8206`) | `ATT-8206` | Split oversized shard into compliant sub-shard (<= 4,000 lines, `REQ-PRO-093.4`, `REQ-PRO-127.3`). |
 | `1.0.2` | 2026-11-23 | AI Agent 1 (`ATT-9065`) | `ATT-9065` | Refined `REQ-UI-353` for durable outer-scope DataStore suppression, synchronous dismissal guard, and cold-start hydration gate; promoted to `[Verified]`. |
+| `1.0.3` | 2026-11-26 | Lane 2 Author (`ATT-9717`, `--as agent1`) | `ATT-9717` | Amended `REQ-UI-344` (`[Verified]`): updated fresh-install default tab toggle matrix (`SHOW_LIVE_CLIMBS = 1` on compact 2-row `Map`, `SHOW_MMP_CURVE = 1` on `BIKE_POWER` `Power+`, `DB_VERSION = 22` non-destructive upgrade preservation), verified by `102/102 PASS` targeted suites + live `emulator-5554` verification (`docs/engineering/tickets/ATT-9717.md`). |

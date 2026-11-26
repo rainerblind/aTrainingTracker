@@ -381,8 +381,8 @@ object TelemetryMetricUtils {
     }
 
     /**
-     * Formats the `Ø`-prefixed entire-workout average Y-axis label for [metricType]
-     * (e.g., `Ø155`, `Ø8:15`, `Ø0,83`, `Ø235`, `Ø1%`) (`REQ-UI-2797.2` / `ATT-9170`).
+     * Formats the `Ø `-prefixed entire-workout average Y-axis label for [metricType]
+     * (e.g., `Ø 155`, `Ø 8:15`, `Ø 0,83`, `Ø 235`, `Ø 1%`) (`REQ-UI-2797.2` / `ATT-9170`, `ATT-9744`).
      */
     fun formatAverageYAxisLabel(
         value: Double,
@@ -396,7 +396,7 @@ object TelemetryMetricUtils {
             locale = locale,
             roundIntegerMetrics = true
         )
-        return if (formatted.isEmpty()) "" else "$AVERAGE_SYMBOL$formatted"
+        return if (formatted.isEmpty()) "" else "$AVERAGE_SYMBOL $formatted"
     }
 
     /**

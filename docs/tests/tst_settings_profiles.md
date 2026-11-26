@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.59  
+**Version**: 1.0.60  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -798,32 +798,29 @@
   4. *Clean-Room Full Suite Regression Execution (`TST-SET-079.4`)*:
   • Verify `./gradlew testDebugUnitTest` runs with 100% pass rate across the full project test suite.
 
-### TST-PRI-006: **Abortable First-Install Permission Onboarding Flow, DataStore Persistence, Upgrade Auto-Skip & 9-Language Localization Verification Suite** [Verified]
+### TST-PRI-006: **Zero-Friction First Launch, Minimal Start #1 Cascade, Settings On-Demand Onboarding, Post-Workout Reliability Prompt & 9-Language Localization Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-PRI-007`
-- **Component**: **Abortable First-Install Permission Onboarding Flow, DataStore Persistence, Upgrade Auto-Skip & 9-Language Localization Verification Suite**
-- **Jira**: ``ATT-4455``
+- **Component**: **Zero-Friction First Launch, Minimal Start #1 Cascade, Settings On-Demand Onboarding, Post-Workout Reliability Prompt & 9-Language Localization Verification Suite**
+- **Jira**: `ATT-4455`, `ATT-9638`
 - **Test Description**:
   1. *DataStore Preference Flow & Persistence Unit Tests (`TST-PRI-006.1`, `TuningPreferencesDataStoreOnboardingTest.kt`)*:
-  • Verify default value of `hasCompletedPermissionOnboardingFlow` is `false` (`DEFAULT_HAS_COMPLETED_PERMISSION_ONBOARDING`).
-  • Verify calling `setHasCompletedPermissionOnboarding(true)` persists `true` and updates `hasCompletedPermissionOnboardingFlow`.
-  • Verify calling `setHasCompletedPermissionOnboarding(false)` resets flag to `false`.
-  2. *Host App Launch & Upgrade Auto-Skip Integration Tests (`TST-PRI-006.2`, `PermissionOnboardingLaunchContractTest.kt`)*:
-  • Test clean-install scenario: when `hasCompletedPermissionOnboardingFlow` is `false` and permissions are missing, verify `PermissionOnboardingSheet` is scheduled for display.
-  • Test upgraded-install scenario: when `hasCompletedPermissionOnboardingFlow` is `false` but all permissions (`ACCESS_FINE_LOCATION`, Bluetooth on API 31+, Notifications on API 33+, Battery optimization) are already granted, verify `checkAreAllPermissionsGranted` returns `true`, `setHasCompletedPermissionOnboarding(true)` is invoked immediately, and onboarding UI is suppressed.
-  • Test returning user scenario: when `hasCompletedPermissionOnboardingFlow` is `true`, verify onboarding UI is bypassed on cold start (`REQ-PRI-003`).
-  3. *PermissionOnboardingSheet Navigation, Step Sequencing & Abortability Unit Tests (`TST-PRI-006.3`, `PermissionOnboardingSheetContractTest.kt`)*:
-  • Step Progression: verify Step 1 (Location) advances to Step 2 (Bluetooth on API 31+), Step 3 (Notifications on API 33+), and Step 4 (Battery Optimization).
-  • Step Skipping: verify clicking "Skip this step" advances to the subsequent step without launching permission requests.
-  • Total Abortability: verify clicking "Skip Setup" or dismissing the sheet at any step invokes `onFinish` / `onDismiss` with `true`, marking onboarding complete.
-  • UI Constraints: verify `PermissionOnboardingSheet.kt` file length is strictly `< 400` lines.
-  4. *Preservation of Just-in-Time Fallback Invariants (`TST-PRI-006.4`, `ControlTrackingPermissionTest.kt` / `DevicesTabbedPermissionContractTest.kt`)*:
-  • Verify that an athlete who skipped onboarding steps still receives contextual JIT permission prompts when tapping Start on `ControlTrackingScreen` or scanning sensors on `DevicesTabbedScreen` (`REQ-PRI-006`).
-  5. *9-Language Localization & Positional Specifier Parity Audit (`TST-PRI-006.5`, `TranslationParityTest.kt`)*:
-  • Verify all 15 onboarding string keys exist across all 9 canonical locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
-  • Verify `permission_onboarding_step_format` contains matching indexed specifiers (`%1$d`, `%2$d`).
-  • Verify zero literal `"+ "` prefixes.
-  6. *Clean-Room Full Suite Regression Execution (`TST-PRI-006.6`)*:
-  • Execute `./gradlew testDebugUnitTest` verifying 100% pass rate across the full project test suite.
+  • Verify default value of `hasCompletedPermissionOnboardingFlow` is `false` (`DEFAULT_HAS_COMPLETED_PERMISSION_ONBOARDING`) and updates reactively.
+  • Verify default value of `hasDismissedBackgroundReliabilityPromptFlow` is `false` (`DEFAULT_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT`), `KEY_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT` is registered in `ALL_KEYS`, and `setHasDismissedBackgroundReliabilityPrompt(true)` persists across reads and resets cleanly via `resetToDefaults()`.
+  2. *Zero-Popup Cold Start & Settings On-Demand Launch Tests (`TST-PRI-006.2`, `PermissionOnboardingLaunchContractTest.kt`)*:
+  • Verify `ATrainingTrackerAppKt` does not reference or auto-launch `PermissionOnboardingSheet` on clean-install cold start (`REQ-PRI-007.1`).
+  • Render `AdvancedTuningScreen` via Robolectric `createComposeRule()`: verify `settings_permissions_reliability_card` is displayed, `PermissionOnboardingSheet` is closed initially, tapping the card opens `PermissionOnboardingSheet` on Step 1, and tapping *Skip Setup* closes it cleanly while keeping `AdvancedTuningScreen` mounted.
+  3. *PermissionOnboardingSheet Modularity & Step Contract Tests (`TST-PRI-006.3`, `PermissionOnboardingSheetContractTest.kt`)*:
+  • Verify `OnboardingStep` maintains all 4 canonical steps (`LOCATION`, `BLUETOOTH`, `NOTIFICATION`, `BATTERY_OPTIMIZATION`) with valid non-zero drawable/string resources and `PermissionOnboardingSheet.kt` remains strictly `< 400` lines.
+  4. *Minimal Start #1 Cascade & Contextual BLE JIT Tests (`TST-PRI-006.4`, `ControlTrackingPermissionTest.kt` / `DevicesTabbedPermissionContractTest.kt` / `BackgroundReliabilityPromptTest.kt`)*:
+  • Verify `resolveNextStartPermissionStep(...)` requests strictly Location (only when `hasActiveLocationSensor == true`), Notification (API 33+, non-blocking if declined), and Bluetooth (ONLY when `hasPairedBluetoothSensors == true`, non-blocking if declined) — starting Workout #1 with ZERO Bluetooth, Background Location, or Battery Optimization System Settings detours on default smartphone installs.
+  • Verify `DevicesTabbedScreen` contextual BLE scan/pairing JIT remains intact (`REQ-PRI-006.3`).
+  5. *Post-Workout Deferred Reliability Prompt & Modal Non-Collision Tests (`TST-PRI-006.5`, `BackgroundReliabilityPromptTest.kt`)*:
+  • Verify `shouldShowPostWorkoutReliabilityPrompt(...)` suppresses on Day-0 (`finishedWorkoutCount == 0`), during DataStore loading (`hasDismissedPrompt == null`), after persisted dismissal (`hasDismissedPrompt == true`), whenever Jubilee/Quota/Garage modals are active, and when both Background Location and Battery Optimization are granted.
+  • Render `ControlTrackingScreen` via `createComposeRule()`: verify Day-0 shows zero reliability/battery banners and minimal Location-only rationale on Start; verify `finishedWorkoutCount == 1` displays `BackgroundReliabilityPromptCard` with dismiss callback; verify `isExternalModalActive == true` suppresses the card.
+  6. *9-Language Localization Parity Audit (`TST-PRI-006.6`, `PermissionOnboardingLocalizationTest.kt` / `TranslationParityTest.kt`)*:
+  • Verify all 24 onboarding, Settings entry, and background reliability string keys exist across all 9 canonical locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with matching format specifiers (`%1$d`, `%2$d`) and zero inline emojis or literal `"+ "` prefixes.
+  7. *Live Emulator Verification (`TST-PRI-006.7`)*:
+  • Verify live on `emulator-5554` (`Rule 8.5` / `Rule 9.3`) that cold launch opens directly into the main cockpit with zero blocking permission sheet, Settings *Permissions & Background Reliability* opens `PermissionOnboardingSheet` on demand, `logcat` reports zero crashes, and captured PNG screenshots pass the 4-point Visual Self-Inspection Checklist via `read_file`.
 
 ---
 

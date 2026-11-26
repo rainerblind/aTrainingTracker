@@ -51,7 +51,16 @@ class PermissionOnboardingLocalizationTest {
         "permission_onboarding_notification_title",
         "permission_onboarding_notification_desc",
         "permission_onboarding_battery_title",
-        "permission_onboarding_battery_desc"
+        "permission_onboarding_battery_desc",
+        "settings_permissions_reliability_title",
+        "settings_permissions_reliability_subtitle_ok",
+        "settings_permissions_reliability_subtitle_action",
+        "background_reliability_prompt_title",
+        "background_reliability_prompt_desc_both",
+        "background_reliability_prompt_desc_bg_location",
+        "background_reliability_prompt_desc_battery",
+        "background_reliability_prompt_action",
+        "background_reliability_prompt_dismiss_desc"
     )
 
     private lateinit var resDir: File

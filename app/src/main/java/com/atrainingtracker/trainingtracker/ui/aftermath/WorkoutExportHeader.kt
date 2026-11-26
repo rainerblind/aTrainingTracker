@@ -123,5 +123,6 @@ data class WorkoutDuplicateMetadata(
 data class PowerSpeedHrSamples(
     val powerSamples: List<Double?>,
     val speedSamples: List<Double?>,
-    val hrSamples: List<Double?>
+    val hrSamples: List<Double?>,
+    val timestampsSec: List<Long?> = emptyList()
 )

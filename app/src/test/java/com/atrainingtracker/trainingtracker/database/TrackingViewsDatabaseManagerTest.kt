@@ -321,63 +321,34 @@ class TrackingViewsDatabaseManagerTest {
 
         for (activityType in nonPowerActivities) {
             val isCycling = activityType == com.atrainingtracker.banalservice.ActivityType.BIKE_SPEED_AND_CADENCE
-            // Standard Tab: layoutNr 1, live segments, live climbs, nav hints, showBikeBell = isCycling
+            // Standard Tab: layoutNr 1, live segments, live climbs, nav hints, bike bell & radar light = isCycling
             verify(atLeast = 1) {
                 dbHelper.addDefaultTab(
-                    mockDb,
-                    activityType,
-                    any(),
-                    1,
-                    false,
-                    false,
-                    true,
-                    true,
-                    true,
-                    isCycling,
-                    any()
+                    mockDb, activityType, any(), 1, false, false, true, true, true, isCycling, isCycling, false, any()
                 )
             }
-            // Map Tab: layoutNr 2, map, elevation profile, nav hints, no live climbs or segments, showBikeBell = isCycling
+            // Map Tab: layoutNr 2, map, elevation profile, live climbs, nav hints, bike bell & radar light = isCycling
             verify(atLeast = 1) {
                 dbHelper.addDefaultTab(
-                    mockDb,
-                    activityType,
-                    any(),
-                    2,
-                    false,
-                    true,
-                    false,
-                    false,
-                    true,
-                    isCycling,
-                    any()
+                    mockDb, activityType, any(), 2, false, true, false, true, true, isCycling, isCycling, false, any()
                 )
             }
-            // Laps Tab: layoutNr 3, lap button only, no live climbs, nav hints, or segments, showBikeBell = isCycling
+            // Laps Tab: layoutNr 3, lap button only, bike bell & radar light = isCycling
             verify(atLeast = 1) {
                 dbHelper.addDefaultTab(
-                    mockDb,
-                    activityType,
-                    any(),
-                    3,
-                    true,
-                    false,
-                    false,
-                    false,
-                    false,
-                    isCycling,
-                    any()
+                    mockDb, activityType, any(), 3, true, false, false, false, false, isCycling, isCycling, false, any()
                 )
             }
         }
 
-        // BIKE_POWER (REQ-UI-409.2): 4 tabs (1 = Standard, 2 = Power, 3 = Map, 4 = Laps), all have showBikeBell = true
+        // BIKE_POWER (REQ-UI-409.2, ATT-9717): 5 tabs (1=Standard, 2=Power, 3=Power+ [showMmpCurve=true], 4=Map, 5=Laps)
         val bikePower = com.atrainingtracker.banalservice.ActivityType.BIKE_POWER
         verify(atLeast = 1) {
-            dbHelper.addDefaultTab(mockDb, bikePower, any(), 1, false, false, true, true, true, true, any())
-            dbHelper.addDefaultTab(mockDb, bikePower, any(), 2, false, false, false, false, true, true, any())
-            dbHelper.addDefaultTab(mockDb, bikePower, any(), 3, false, true, false, false, true, true, any())
-            dbHelper.addDefaultTab(mockDb, bikePower, any(), 4, true, false, false, false, false, true, any())
+            dbHelper.addDefaultTab(mockDb, bikePower, any(), 1, false, false, true, true, true, true, true, false, any())
+            dbHelper.addDefaultTab(mockDb, bikePower, any(), 2, false, false, false, false, true, true, true, false, any())
+            dbHelper.addDefaultTab(mockDb, bikePower, any(), 3, false, false, false, false, true, true, true, true, any())
+            dbHelper.addDefaultTab(mockDb, bikePower, any(), 4, false, true, false, true, true, true, true, false, any())
+            dbHelper.addDefaultTab(mockDb, bikePower, any(), 5, true, false, false, false, false, true, true, false, any())
         }
     }
 
@@ -1056,6 +1027,42 @@ class TrackingViewsDatabaseManagerTest {
                 "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID}=?",
                 any()
             )
+        }
+    }
+
+    @Test
+    fun testAddDefaultTab_persistsShowMmpCurveAndPerRowDisplayAndGraphFlags() {
+        val dbHelper = TrackingViewsDatabaseManager.TrackingViewsDbHelper(mockContext)
+        every { mockDb.insert(any(), any(), any()) } returns 7L
+
+        val wPrimeRow = TrackingViewsDatabaseManager.TrackingViewsDbHelper.RowData(
+            SensorType.W_PRIME_BAL, ViewSize.NORMAL, 4, 1, 1.25f
+        ).withDisplay(false, true).withGraph(300, TrackingViewsDatabaseManager.TrackingViewsDbHelper.DYNAMIC_ZONE_GRAPH_COLOR)
+
+        dbHelper.addDefaultTab(
+            mockDb,
+            com.atrainingtracker.banalservice.ActivityType.BIKE_POWER,
+            "Power+",
+            3,
+            false,
+            false,
+            false,
+            false,
+            true,
+            true,
+            true,
+            true,
+            listOf(wPrimeRow)
+        )
+
+        verify {
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MMP_CURVE, 1)
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_VALUE, 0)
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_BAR, 1)
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.COL_WEIGHT, 1.25f)
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_GRAPH, 1)
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_HORIZON_S, 300)
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_COLOR, "DYNAMIC_ZONE")
         }
     }
 }

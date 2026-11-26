@@ -592,4 +592,63 @@ class TrackingViewsRepositoryTest {
             )
         }
     }
+
+    /**
+     * TST-TRK-058.7 (ATT-9719): getAllFilterData appends deduplicated instantaneous MMP filters
+     * whenever any view has ShowMmpCurve = 1, and omits them when no view enables ShowMmpCurve.
+     */
+    @Test
+    fun getAllFilterData_appendsDeduplicatedMmpFiltersWhenAnyViewHasShowMmpCurve() {
+        val repository = TrackingViewsRepository.getInstance(mockContext)
+        val existingFilters = listOf(
+            com.atrainingtracker.banalservice.filters.FilterData(null, SensorType.POWER, FilterType.MOVING_AVERAGE_TIME, 3.0),
+            com.atrainingtracker.banalservice.filters.FilterData(null, SensorType.POWER_5S, FilterType.INSTANTANEOUS, 1.0)
+        )
+        every { mockViewsDbManager.getAllFilterData(mockDevicesDbManager) } returns existingFilters
+
+        val mmpCursor = mockk<Cursor>(relaxed = true)
+        every { mmpCursor.moveToFirst() } returns true
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                arrayOf(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MMP_CURVE}=1",
+                null, null, null, null, "1"
+            )
+        } returns mmpCursor
+
+        val result = repository.getAllFilterData()
+
+        // 2 existing + 7 missing MMP sensors (POWER_5S deduplicated) = 9 total
+        assertEquals(9, result.size)
+        val mmpInstantaneous = result.filter {
+            it.deviceName == null && it.filterType == FilterType.INSTANTANEOUS && it.sensorType in MmpSensorFilterHelper.MMP_SENSOR_TYPES
+        }
+        assertEquals(8, mmpInstantaneous.size)
+        assertEquals(MmpSensorFilterHelper.MMP_SENSOR_TYPES.toSet(), mmpInstantaneous.map { it.sensorType }.toSet())
+    }
+
+    @Test
+    fun getAllFilterData_omitsMmpFiltersWhenNoViewHasShowMmpCurve() {
+        val repository = TrackingViewsRepository.getInstance(mockContext)
+        val existingFilters = listOf(
+            com.atrainingtracker.banalservice.filters.FilterData(null, SensorType.POWER, FilterType.INSTANTANEOUS, 1.0)
+        )
+        every { mockViewsDbManager.getAllFilterData(mockDevicesDbManager) } returns existingFilters
+
+        val emptyCursor = mockk<Cursor>(relaxed = true)
+        every { emptyCursor.moveToFirst() } returns false
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                arrayOf(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MMP_CURVE}=1",
+                null, null, null, null, "1"
+            )
+        } returns emptyCursor
+
+        val result = repository.getAllFilterData()
+        assertEquals(1, result.size)
+        assertEquals(SensorType.POWER, result[0].sensorType)
+    }
 }

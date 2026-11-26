@@ -67,6 +67,7 @@ data class SettingsSnapshot(
     val hrBikeDisplayOptions: ZoneDisplayOptions,
     val pwrBikeDisplayOptions: ZoneDisplayOptions,
     val hrvDisplayOptions: ZoneDisplayOptions = ZoneDisplayOptions(),
+    val wPrimeDisplayOptions: ZoneDisplayOptions = ZoneDisplayOptions(),
     val isRadarV1OnlyOverrideEnabled: Boolean = false,
     val hrRest: Int? = null,
     val hrMax: Int? = null,
@@ -91,6 +92,7 @@ data class SettingsSnapshot(
             hrBikeDisplayOptions = ZoneDisplayOptions(),
             pwrBikeDisplayOptions = ZoneDisplayOptions(),
             hrvDisplayOptions = ZoneDisplayOptions(),
+            wPrimeDisplayOptions = ZoneDisplayOptions(),
             isRadarV1OnlyOverrideEnabled = false
         )
     }
@@ -217,6 +219,11 @@ class SettingsDataStore private constructor(
         private val HRV_DFA_A1_ZONE_SHOW_TEXT_COLOR = booleanPreferencesKey("hrv_dfa_a1_zone_show_text_color")
         private val HRV_DFA_A1_ZONE_SHOW_GAUGE = booleanPreferencesKey("hrv_dfa_a1_zone_show_gauge")
 
+        private val W_PRIME_ZONE_SHOW_BACKGROUND = booleanPreferencesKey("w_prime_zone_show_background")
+        private val W_PRIME_ZONE_SHOW_LEFT_BAR = booleanPreferencesKey("w_prime_zone_show_left_bar")
+        private val W_PRIME_ZONE_SHOW_RIGHT_BAR = booleanPreferencesKey("w_prime_zone_show_right_bar")
+        private val W_PRIME_ZONE_SHOW_TEXT_COLOR = booleanPreferencesKey("w_prime_zone_show_text_color")
+
         // Automated Zone Calculation (ATT-3188, REQ-UI-373)
         const val CURRENT_ZONE_CALC_VERSION = 1
 
@@ -260,6 +267,8 @@ class SettingsDataStore private constructor(
         val KEY_ATHLETE_WEIGHT_KG = floatPreferencesKey("athlete_weight_kg")
         val KEY_ATHLETE_METRICS_SEEDED = booleanPreferencesKey("athlete_metrics_seeded")
         val KEY_SPORT_HR_MAX_SEEDED = booleanPreferencesKey("sport_hr_max_seeded")
+        // Historical MMP Power Peak Backfill Completion Flag (ATT-9720 / REQ-DAT-052.4)
+        val KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1 = booleanPreferencesKey("historical_power_peak_backfill_v1")
         val KEY_CYCLING_CP_WATTS = intPreferencesKey("cycling_cp_watts")
         val KEY_CYCLING_W_PRIME_KJ = floatPreferencesKey("cycling_w_prime_kj")
         val KEY_HR_MAX_RUN = intPreferencesKey("hr_max_run")
@@ -947,6 +956,13 @@ class SettingsDataStore private constructor(
             showGauge = prefs[HRV_DFA_A1_ZONE_SHOW_GAUGE] ?: false
         )
 
+        val wPrimeDisplay = ZoneDisplayOptions(
+            showBackground = prefs[W_PRIME_ZONE_SHOW_BACKGROUND] ?: true,
+            showLeftBar = prefs[W_PRIME_ZONE_SHOW_LEFT_BAR] ?: true,
+            showRightBar = prefs[W_PRIME_ZONE_SHOW_RIGHT_BAR] ?: true,
+            showTextColor = prefs[W_PRIME_ZONE_SHOW_TEXT_COLOR] ?: false
+        )
+
         return SettingsSnapshot(
             hrRunZoneMax = listOf(hrRunZ1, hrRunZ2, hrRunZ3, hrRunZ4),
             hrBikeZoneMax = listOf(hrBikeZ1, hrBikeZ2, hrBikeZ3, hrBikeZ4),
@@ -959,6 +975,7 @@ class SettingsDataStore private constructor(
             hrBikeDisplayOptions = hrBikeDisplay,
             pwrBikeDisplayOptions = pwrBikeDisplay,
             hrvDisplayOptions = hrvDisplay,
+            wPrimeDisplayOptions = wPrimeDisplay,
             isRadarV1OnlyOverrideEnabled = prefs[KEY_RADAR_V1_ONLY_OVERRIDE] ?: false,
             hrRest = prefs[KEY_HR_REST]?.takeIf { it > 0 },
             hrMax = resolveEffectiveHrMax(prefs),
@@ -1006,6 +1023,10 @@ class SettingsDataStore private constructor(
 
     fun getHrvZoneDisplayOptionsSync(): ZoneDisplayOptions {
         return snapshotStateFlow.value.hrvDisplayOptions
+    }
+
+    fun getWPrimeZoneDisplayOptionsSync(): ZoneDisplayOptions {
+        return snapshotStateFlow.value.wPrimeDisplayOptions
     }
 
     fun getFtpSync(): Int? = snapshotStateFlow.value.ftp
@@ -1370,12 +1391,36 @@ class SettingsDataStore private constructor(
         }
     }
 
-    /** Atomically persists [ZoneDisplayOptions] across all 4 zone profiles in one DataStore edit (`REQ-UI-2783`). */
+    val wPrimeZoneDisplayOptionsFlow: Flow<ZoneDisplayOptions> = dataStore.data.map { prefs ->
+        ZoneDisplayOptions(
+            showBackground = prefs[W_PRIME_ZONE_SHOW_BACKGROUND] ?: true,
+            showLeftBar = prefs[W_PRIME_ZONE_SHOW_LEFT_BAR] ?: true,
+            showRightBar = prefs[W_PRIME_ZONE_SHOW_RIGHT_BAR] ?: true,
+            showTextColor = prefs[W_PRIME_ZONE_SHOW_TEXT_COLOR] ?: false
+        )
+    }
+
+    suspend fun saveWPrimeZoneDisplayOptions(options: ZoneDisplayOptions) {
+        dataStore.edit { prefs ->
+            prefs[W_PRIME_ZONE_SHOW_BACKGROUND] = options.showBackground
+            prefs[W_PRIME_ZONE_SHOW_LEFT_BAR] = options.showLeftBar
+            prefs[W_PRIME_ZONE_SHOW_RIGHT_BAR] = options.showRightBar
+            prefs[W_PRIME_ZONE_SHOW_TEXT_COLOR] = options.showTextColor
+        }
+    }
+
+    /** Atomically persists [ZoneDisplayOptions] across all 5 zone profiles in one DataStore edit (`REQ-UI-2783`, `ATT-9727`). */
     suspend fun saveAllZoneDisplayOptions(
         hrRun: ZoneDisplayOptions,
         hrBike: ZoneDisplayOptions,
         pwrBike: ZoneDisplayOptions,
-        hrv: ZoneDisplayOptions
+        hrv: ZoneDisplayOptions,
+        wPrime: ZoneDisplayOptions = ZoneDisplayOptions(
+            showBackground = pwrBike.showBackground,
+            showLeftBar = pwrBike.showLeftBar,
+            showRightBar = pwrBike.showRightBar,
+            showTextColor = pwrBike.showTextColor
+        )
     ) {
         dataStore.edit { prefs ->
             listOf(
@@ -1396,6 +1441,28 @@ class SettingsDataStore private constructor(
             prefs[HRV_DFA_A1_ZONE_SHOW_RIGHT_BAR] = hrv.showRightBar
             prefs[HRV_DFA_A1_ZONE_SHOW_TEXT_COLOR] = hrv.showTextColor
             prefs[HRV_DFA_A1_ZONE_SHOW_GAUGE] = hrv.showGauge
+            prefs[W_PRIME_ZONE_SHOW_BACKGROUND] = wPrime.showBackground
+            prefs[W_PRIME_ZONE_SHOW_LEFT_BAR] = wPrime.showLeftBar
+            prefs[W_PRIME_ZONE_SHOW_RIGHT_BAR] = wPrime.showRightBar
+            prefs[W_PRIME_ZONE_SHOW_TEXT_COLOR] = wPrime.showTextColor
+        }
+    }
+
+    /**
+     * Returns whether the one-time historical MMP power peak backfill (`REQ-DAT-052.4`) has completed.
+     */
+    suspend fun isHistoricalPowerPeakBackfillCompleted(): Boolean {
+        return dataStore.data
+            .catch { emit(emptyPreferences()) }
+            .first()[KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1] ?: false
+    }
+
+    /**
+     * Persists completion status of the one-time historical MMP power peak backfill (`REQ-DAT-052.4`).
+     */
+    suspend fun setHistoricalPowerPeakBackfillCompleted(completed: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1] = completed
         }
     }
 }

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" tests="18" skipped="0" failures="0" errors="0" timestamp="2026-11-26T13:07:08.525Z" hostname="rainer-HP-EliteBook-850-G5" time="1.328">
+  <properties/>
+  <testcase name="testWorkoutSummary_telemetryGraphOrdering_speedPrecedesHeartRate" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.087"/>
+  <testcase name="testHasPowerData_validation" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.0"/>
+  <testcase name="testBoundaryLabels_rendersStartAndEnd" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.134"/>
+  <testcase name="testUniversalMarginalHistogram_REQ_UI_446_contract" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.001"/>
+  <testcase name="testFormatPaceMinutes_standardAndEdgeCases" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.0"/>
+  <testcase name="testHasHeartRateData_validation" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.001"/>
+  <testcase name="testExtractMetricValue_paceStoppedThreshold" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.0"/>
+  <testcase name="testHasSpeedData_validation" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.0"/>
+  <testcase name="testExtractMetricValue_speedAndPace" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.035"/>
+  <testcase name="testExtractMetricValue_heartRateAndPower" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.0"/>
+  <testcase name="testTelemetryMetricGraph_paceYAxisLabelsAreMmSs" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.0"/>
+  <testcase name="testLayoutInvariants_matchesElevationProfilePadding" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.0"/>
+  <testcase name="testComputeLinearMarginalHistogram_functionalValidation" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.013"/>
+  <testcase name="testMapDetailLayout_integrationContracts" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.099"/>
+  <testcase name="testTelemetryMetricGraph_zoomedCoordinateMappingAndScrubbing" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.027"/>
+  <testcase name="testXAxisMilestoneDecimation_preventsLabelCollisions" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.0"/>
+  <testcase name="testMilestoneLabelFormatting_omitsRedundantUnit" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.001"/>
+  <testcase name="testFormatValue_paceFormattingMetricAndImperial" classname="com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest" time="0.928"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

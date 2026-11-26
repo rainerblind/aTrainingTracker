@@ -349,6 +349,7 @@
     <string name="tab_map">Carte</string>
     <string name="tab_laps">Tours</string>
     <string name="tab_power">Puissance</string>
+    <string name="tab_power_plus">Puissance+</string>
     <string name="tab_workouts">Historique</string>
 
     <!-- layouts -->
@@ -1718,6 +1719,15 @@
     <string name="permission_onboarding_notification_desc">Affiche le statut de l\'entraînement en cours, les temps au tour et l\'état de la batterie des capteurs dans la barre de notifications et sur l\'écran de verrouillage.</string>
     <string name="permission_onboarding_battery_title">Exemption d\'optimisation de batterie</string>
     <string name="permission_onboarding_battery_desc">Empêche Android d\'interrompre le suivi en arrière-plan pendant les longues sorties lorsque l\'écran est éteint.</string>
+    <string name="settings_permissions_reliability_title">Autorisations et fiabilité en arrière-plan</string>
+    <string name="settings_permissions_reliability_subtitle_ok">Toutes les autorisations essentielles et options de batterie sont configurées</string>
+    <string name="settings_permissions_reliability_subtitle_action">Vérifier les autorisations et la fiabilité écran éteint</string>
+    <string name="background_reliability_prompt_title">Fiabiliser l\'enregistrement écran éteint</string>
+    <string name="background_reliability_prompt_desc_both">Autorisez la localisation en arrière-plan et désactivez l\'optimisation de la batterie afin qu\'Android n\'interrompe jamais votre séance écran éteint.</string>
+    <string name="background_reliability_prompt_desc_bg_location">Autorisez la localisation en arrière-plan afin que le GPS continue d\'enregistrer sans coupure lorsque l\'écran est verrouillé.</string>
+    <string name="background_reliability_prompt_desc_battery">Désactivez l\'optimisation de la batterie afin qu\'Android n\'arrête pas l\'enregistrement lors des longues séances écran éteint.</string>
+    <string name="background_reliability_prompt_action">Activer</string>
+    <string name="background_reliability_prompt_dismiss_desc">Fermer l\'invite de fiabilité en arrière-plan</string>
 
     <!-- Forensic Process Kill Diagnosis & Progressive Escalation (ATT-2079 / REQ-STB-012) -->
     <string name="unfinished_workout_title">Entraînement interrompu</string>

@@ -133,6 +133,38 @@ fun resolveSparklineEffectiveSpanSeconds(liveSamples: List<Float>, liveSpanSecon
     if (liveSamples.isNotEmpty()) liveSpanSeconds else (if (graphHorizonSeconds > 0) graphHorizonSeconds else 300)
 
 /**
+ * Resolves the effective Y-axis `[minVal, maxVal]` range for [SensorSparklineView] (REQ-TRK-082.2, ATT-9726).
+ *
+ * When both [yAxisMin] and [yAxisMax] are finite and satisfy `yAxisMax > yAxisMin` (e.g., `[0f, totalWPrimeKj]`
+ * for `SensorType.W_PRIME_BAL`), returns the explicit fixed bounds so curve height reflects absolute tank level.
+ * Otherwise auto-scales to the finite `[min, max]` of [samples], returning `null` if no finite samples exist.
+ */
+fun resolveSparklineYAxisBounds(
+    samples: List<Float>,
+    yAxisMin: Float? = null,
+    yAxisMax: Float? = null
+): Pair<Float, Float>? {
+    if (samples.none { it.isFinite() }) {
+        return null
+    }
+    if (yAxisMin != null && yAxisMax != null &&
+        yAxisMin.isFinite() && yAxisMax.isFinite() &&
+        yAxisMax > yAxisMin
+    ) {
+        return yAxisMin to yAxisMax
+    }
+    var minVal = Float.MAX_VALUE
+    var maxVal = -Float.MAX_VALUE
+    for (v in samples) {
+        if (v.isFinite()) {
+            if (v < minVal) minVal = v
+            if (v > maxVal) maxVal = v
+        }
+    }
+    return minVal to maxVal
+}
+
+/**
  * Calculates the canvas Y coordinate for [value] spanning `[minVal, maxVal]` within
  * `[verticalPaddingPx, height - verticalPaddingPx]` (REQ-TRK-082.2, ATT-8436).
  *
@@ -150,6 +182,9 @@ fun computeSparklineY(
     verticalPaddingPx: Float,
     invertYAxis: Boolean = false
 ): Float {
+    if (!value.isFinite() || !minVal.isFinite() || !maxVal.isFinite()) {
+        return height / 2f
+    }
     val usableHeight = (height - 2f * verticalPaddingPx).coerceAtLeast(1f)
     val range = maxVal - minVal
     if (range <= 0f || !range.isFinite()) {
@@ -175,6 +210,8 @@ fun computeSparklineY(
  * @param isPlaceholder Whether to render the sparkline in subtle standby/placeholder mode with dashed curve, dimmed opacity, and suppressed terminal dot.
  * @param zoneThresholds Optional zone threshold specification for multi-color Dynamic Zone gradient rendering (REQ-TRK-082.2).
  * @param invertYAxis Whether to invert the vertical Y-axis so lower values render near the top and higher values near the bottom (REQ-TRK-082.2, ATT-8436).
+ * @param yAxisMin Optional explicit fixed lower Y-axis bound (e.g., `0f` for `SensorType.W_PRIME_BAL`); ignored unless paired with a valid [yAxisMax] (`yAxisMax > yAxisMin`).
+ * @param yAxisMax Optional explicit fixed upper Y-axis bound (e.g., `totalWPrimeKj` for `SensorType.W_PRIME_BAL`); ignored unless paired with a valid [yAxisMin] (`yAxisMax > yAxisMin`).
  */
 @Composable
 fun SensorSparklineView(
@@ -185,7 +222,9 @@ fun SensorSparklineView(
     fillGradient: Boolean = true,
     isPlaceholder: Boolean = false,
     zoneThresholds: SparklineZoneThresholds? = null,
-    invertYAxis: Boolean = false
+    invertYAxis: Boolean = false,
+    yAxisMin: Float? = null,
+    yAxisMax: Float? = null
 ) {
     if (samples.isEmpty()) {
         return
@@ -194,13 +233,15 @@ fun SensorSparklineView(
     val effectiveInvertY = invertYAxis || (zoneThresholds?.invertedPolarity == true)
     val colorScheme = MaterialTheme.colorScheme
     val fallbackLineColor = resolveSparklineZoneContrastColor(lineColor, colorScheme)
-    val resolvedStyling = remember(samples, isPlaceholder, zoneThresholds, colorScheme, fallbackLineColor) {
+    val resolvedStyling = remember(samples, isPlaceholder, zoneThresholds, colorScheme, fallbackLineColor, yAxisMin, yAxisMax) {
         resolveSparklineDynamicStyling(
             samples = samples,
             isPlaceholder = isPlaceholder,
             zoneThresholds = zoneThresholds,
             colorScheme = colorScheme,
-            fallbackLineColor = fallbackLineColor
+            fallbackLineColor = fallbackLineColor,
+            yAxisMin = yAxisMin,
+            yAxisMax = yAxisMax
         )
     }
 
@@ -217,28 +258,37 @@ fun SensorSparklineView(
 
             val strokeWidthPx = 1.75.dp.toPx()
             val verticalPaddingPx = 3.dp.toPx()
-            val usableHeight = (size.height - 2f * verticalPaddingPx).coerceAtLeast(1f)
+            val bounds = resolveSparklineYAxisBounds(samples, yAxisMin, yAxisMax) ?: return@Canvas
+            val hasExplicitBounds = yAxisMin != null && yAxisMax != null &&
+                yAxisMin.isFinite() && yAxisMax.isFinite() &&
+                yAxisMax > yAxisMin
 
             if (samples.size == 1) {
-                // Single point: render a centered dot (suppressed for placeholder curves)
+                // Single point: plot at fixed Y bound when explicit bounds are set, else centered (suppressed for placeholder curves)
                 if (!isPlaceholder) {
+                    val dotY = if (hasExplicitBounds) {
+                        computeSparklineY(
+                            value = samples[0],
+                            minVal = bounds.first,
+                            maxVal = bounds.second,
+                            height = size.height,
+                            verticalPaddingPx = verticalPaddingPx,
+                            invertYAxis = effectiveInvertY
+                        )
+                    } else {
+                        size.height / 2f
+                    }
                     drawCircle(
                         color = resolvedStyling.terminalDotColor,
                         radius = 2.5.dp.toPx(),
-                        center = Offset(size.width / 2f, size.height / 2f)
+                        center = Offset(size.width / 2f, dotY)
                     )
                 }
                 return@Canvas
             }
 
-            var minVal = Float.MAX_VALUE
-            var maxVal = -Float.MAX_VALUE
-            for (v in samples) {
-                if (v < minVal) minVal = v
-                if (v > maxVal) maxVal = v
-            }
-
-            val range = maxVal - minVal
+            val minVal = bounds.first
+            val maxVal = bounds.second
             val stepX = size.width / (samples.size - 1).toFloat()
 
             val strokePath = Path()
@@ -458,19 +508,28 @@ internal data class SparklineDynamicStyling(
 )
 
 /**
- * Substitutes a high-contrast dark-surface color when [TTColor.Zone7] (`#000000`) is rendered
- * on dark or AMOLED tiles (REQ-TRK-082.3, ATT-7761).
+ * Substitutes a high-contrast surface-adapted color for sparkline zone strokes:
+ * - [TTColor.Zone7] (`#000000`) substitutes [ColorScheme.onSurface] on dark/AMOLED tiles (`REQ-TRK-082.3`, `ATT-7761`).
+ * - When [useThemeStrokeContrast] is `true`, maps [TTColor.Zone1]..[TTColor.Zone5] through
+ *   [TTColor.resolveZoneStrokeContrast] (`Zone1StrokeLight..Zone5StrokeDark`) so Lime/Green/Violet
+ *   remain crisp in bright sunlight and AMOLED dark mode (`ATT-9726`).
  */
-fun resolveSparklineZoneContrastColor(color: Color, colorScheme: ColorScheme): Color =
-    if (color == TTColor.Zone7 && TelemetryGraphColor.isDarkSurface(colorScheme)) {
-        colorScheme.onSurface
-    } else {
-        color
+fun resolveSparklineZoneContrastColor(
+    color: Color,
+    colorScheme: ColorScheme,
+    useThemeStrokeContrast: Boolean = false
+): Color {
+    val isDark = TelemetryGraphColor.isDarkSurface(colorScheme)
+    return when {
+        color == TTColor.Zone7 && isDark -> colorScheme.onSurface
+        useThemeStrokeContrast -> TTColor.resolveZoneStrokeContrast(color, isDark)
+        else -> color
     }
+}
 
 /**
  * Resolves the zone [Color] for a single telemetry [value] given [thresholds] and [colorScheme]
- * (REQ-TRK-082.2, REQ-TRK-082.3, ATT-7761).
+ * (REQ-TRK-082.2, REQ-TRK-082.3, ATT-7761, ATT-9726).
  */
 fun resolveSparklineZoneColorForValue(
     value: Float,
@@ -491,14 +550,23 @@ fun resolveSparklineZoneColorForValue(
     } else {
         var idx = thresholds.cutoffs.size
         for (i in thresholds.cutoffs.indices) {
-            if (value <= thresholds.cutoffs[i]) {
+            val belowCutoff = if (thresholds.exclusiveUpperCutoffs) {
+                value < thresholds.cutoffs[i]
+            } else {
+                value <= thresholds.cutoffs[i]
+            }
+            if (belowCutoff) {
                 idx = i
                 break
             }
         }
         idx
     }
-    return resolveSparklineZoneContrastColor(thresholds.zoneColors[index], colorScheme)
+    return resolveSparklineZoneContrastColor(
+        color = thresholds.zoneColors[index],
+        colorScheme = colorScheme,
+        useThemeStrokeContrast = thresholds.useThemeStrokeContrast
+    )
 }
 
 /**
@@ -540,8 +608,8 @@ fun buildDynamicZoneVerticalGradientStops(
             val cutoff = thresholds.cutoffs[i]
             if (cutoff > minVal && cutoff < maxVal) {
                 val fraction = ((cutoff - minVal) / range).coerceIn(0f, 1f)
-                val upperColor = resolveSparklineZoneContrastColor(thresholds.zoneColors[i], colorScheme)
-                val lowerColor = resolveSparklineZoneContrastColor(thresholds.zoneColors[i + 1], colorScheme)
+                val upperColor = resolveSparklineZoneContrastColor(thresholds.zoneColors[i], colorScheme, thresholds.useThemeStrokeContrast)
+                val lowerColor = resolveSparklineZoneContrastColor(thresholds.zoneColors[i + 1], colorScheme, thresholds.useThemeStrokeContrast)
                 val upperStop = (fraction - GRADIENT_STOP_TRANSITION_EPSILON).coerceIn(lastStop, 1f)
                 val lowerStop = (fraction + GRADIENT_STOP_TRANSITION_EPSILON).coerceIn(upperStop, 1f)
                 stops.add(upperStop to upperColor)
@@ -561,8 +629,8 @@ fun buildDynamicZoneVerticalGradientStops(
             val cutoff = thresholds.cutoffs[i]
             if (cutoff > minVal && cutoff < maxVal) {
                 val fraction = ((maxVal - cutoff) / range).coerceIn(0f, 1f)
-                val upperColor = resolveSparklineZoneContrastColor(thresholds.zoneColors[i + 1], colorScheme)
-                val lowerColor = resolveSparklineZoneContrastColor(thresholds.zoneColors[i], colorScheme)
+                val upperColor = resolveSparklineZoneContrastColor(thresholds.zoneColors[i + 1], colorScheme, thresholds.useThemeStrokeContrast)
+                val lowerColor = resolveSparklineZoneContrastColor(thresholds.zoneColors[i], colorScheme, thresholds.useThemeStrokeContrast)
                 val upperStop = (fraction - GRADIENT_STOP_TRANSITION_EPSILON).coerceIn(lastStop, 1f)
                 val lowerStop = (fraction + GRADIENT_STOP_TRANSITION_EPSILON).coerceIn(upperStop, 1f)
                 stops.add(upperStop to upperColor)
@@ -580,7 +648,9 @@ internal fun resolveSparklineDynamicStyling(
     isPlaceholder: Boolean,
     zoneThresholds: SparklineZoneThresholds?,
     colorScheme: ColorScheme,
-    fallbackLineColor: Color
+    fallbackLineColor: Color,
+    yAxisMin: Float? = null,
+    yAxisMax: Float? = null
 ): SparklineDynamicStyling {
     if (isPlaceholder || zoneThresholds == null || samples.isEmpty()) {
         return SparklineDynamicStyling(
@@ -600,17 +670,11 @@ internal fun resolveSparklineDynamicStyling(
         )
     }
 
-    var minVal = Float.MAX_VALUE
-    var maxVal = -Float.MAX_VALUE
-    for (v in samples) {
-        if (v < minVal) minVal = v
-        if (v > maxVal) maxVal = v
-    }
-
+    val bounds = resolveSparklineYAxisBounds(samples, yAxisMin, yAxisMax)
     val terminalColor = resolveSparklineZoneColorForValue(samples.last(), zoneThresholds, colorScheme)
         ?: fallbackLineColor
 
-    if (!minVal.isFinite() || !maxVal.isFinite() || maxVal <= minVal) {
+    if (bounds == null || !bounds.first.isFinite() || !bounds.second.isFinite() || bounds.second <= bounds.first) {
         return SparklineDynamicStyling(
             gradientStops = null,
             solidColor = terminalColor,
@@ -618,7 +682,7 @@ internal fun resolveSparklineDynamicStyling(
         )
     }
 
-    val stops = buildDynamicZoneVerticalGradientStops(minVal, maxVal, zoneThresholds, colorScheme)
+    val stops = buildDynamicZoneVerticalGradientStops(bounds.first, bounds.second, zoneThresholds, colorScheme)
     return SparklineDynamicStyling(
         gradientStops = stops,
         solidColor = terminalColor,
@@ -628,7 +692,7 @@ internal fun resolveSparklineDynamicStyling(
 
 /**
  * Provides representative preview [SparklineZoneThresholds] scaled to [DEFAULT_PREVIEW_SPARKLINE_SAMPLES]
- * (`130..171`) when `"DYNAMIC_ZONE"` is selected in [EditSensorFieldDialog] (REQ-TRK-082.2, ATT-7761).
+ * (`130..171`) when `"DYNAMIC_ZONE"` is selected in [EditSensorFieldDialog] (REQ-TRK-082.2, ATT-7761, ATT-9726).
  */
 fun resolvePreviewSparklineZoneThresholds(
     sensorType: SensorType?,
@@ -667,6 +731,20 @@ fun resolvePreviewSparklineZoneThresholds(
             cutoffs = listOf(143f, 158f),
             zoneColors = listOf(TTColor.Zone4, TTColor.Zone3, TTColor.Zone2),
             invertedPolarity = true
+        )
+        SensorType.W_PRIME_BAL -> SparklineZoneThresholds(
+            // 10% / 25% / 50% / 80% scaled across DEFAULT_PREVIEW_SPARKLINE_SAMPLES (130..171, span 41)
+            cutoffs = listOf(134.1f, 140.25f, 150.5f, 162.8f),
+            zoneColors = listOf(
+                TTColor.Zone5,
+                TTColor.Zone4,
+                TTColor.Zone3,
+                TTColor.Zone2,
+                TTColor.Zone1
+            ),
+            invertedPolarity = false,
+            useThemeStrokeContrast = true,
+            exclusiveUpperCutoffs = true
         )
         else -> null
     }

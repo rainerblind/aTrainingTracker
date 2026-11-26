@@ -186,7 +186,8 @@ data class EditDialogUiState(
             SensorType.POWER_PEAK_5M,
             SensorType.POWER_PEAK_20M,
             SensorType.POWER_TO_WEIGHT,
-            SensorType.HRV_DFA_A1 -> true
+            SensorType.HRV_DFA_A1,
+            SensorType.W_PRIME_BAL -> true
             else -> false
         }
 

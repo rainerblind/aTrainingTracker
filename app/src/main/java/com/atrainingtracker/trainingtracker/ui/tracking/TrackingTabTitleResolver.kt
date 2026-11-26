@@ -31,6 +31,7 @@ import com.atrainingtracker.R
 enum class DefaultTrackingTabKey(@StringRes val titleResId: Int) {
     DEFAULT(R.string.text_default),
     POWER(R.string.tab_power),
+    POWER_PLUS(R.string.tab_power_plus),
     MAP(R.string.tab_map),
     LAPS(R.string.tab_laps)
 }
@@ -64,6 +65,17 @@ object TrackingTabTitleResolver {
         "Vermogen" to DefaultTrackingTabKey.POWER,
         "Moc" to DefaultTrackingTabKey.POWER,
         "Potência" to DefaultTrackingTabKey.POWER,
+
+        // R.string.tab_power_plus across en, de, es, fr, it, ja, nl, pl, pt
+        "Power+" to DefaultTrackingTabKey.POWER_PLUS,
+        "Leistung+" to DefaultTrackingTabKey.POWER_PLUS,
+        "Potencia+" to DefaultTrackingTabKey.POWER_PLUS,
+        "Puissance+" to DefaultTrackingTabKey.POWER_PLUS,
+        "Potenza+" to DefaultTrackingTabKey.POWER_PLUS,
+        "パワー+" to DefaultTrackingTabKey.POWER_PLUS,
+        "Vermogen+" to DefaultTrackingTabKey.POWER_PLUS,
+        "Moc+" to DefaultTrackingTabKey.POWER_PLUS,
+        "Potência+" to DefaultTrackingTabKey.POWER_PLUS,
 
         // R.string.tab_map across en, de, es, fr, it, ja, nl, pl, pt
         "Map" to DefaultTrackingTabKey.MAP,

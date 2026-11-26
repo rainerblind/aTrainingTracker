@@ -306,6 +306,10 @@ object MigrationEngine {
                         Log.w(TAG, "Failed to reset climbs_workout_backfill_v1 pref after restore", e)
                     }
                 }
+
+                // REQ-DAT-052.4 (ATT-9720): Re-verify historical MMP power peaks after full restore without clobbering restored DataStore
+                com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
+                    .markHistoricalPowerPeakBackfillRequiredAfterRestore(context)
             } catch (swapError: Exception) {
                 Log.e(TAG, "Error during atomic swap, attempting immediate recovery from staging trash", swapError)
                 if (dbTrash.exists()) {

@@ -1,0 +1,65 @@
+{
+  "android_test_summary": {
+    "details": "142 Android unit tests passed (15 JUnit XML; executed in 2 Gradle batches to avoid 292-class Gradle 9.6 fan-out timeout).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 142
+  },
+  "checks": [
+    {
+      "details": "Android: 142 Android unit tests passed (15 JUnit XML; executed in 2 Gradle batches to avoid 292-class Gradle 9.6 fan-out timeout). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (14126 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "76e58a8a57a527c63dbd70b409c1b6c9b3b306f1",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.architecture.TryWithResourcesCursorAuditTest.xml",
+    "junit/TEST-com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceMmpTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.activities.MainActivityLifecycleTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManagerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.BackupMigrationCycleTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.LegacyImportEngineFitTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.LegacyImportEnginePowerPeakTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculatorTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.physiology.SlidingWindowPowerAccumulatorTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.TrackerServiceFinalizationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveChartTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelMmpTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "Skipped (--skip-tests).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-11-26T08:29:37.364712+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/ATT-9720_startup_verify.png"
+  ],
+  "ticket_key": "ATT-9720",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

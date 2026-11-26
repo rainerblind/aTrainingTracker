@@ -353,6 +353,7 @@
     <string name="tab_map">Karte</string>
     <string name="tab_laps">Runden</string>
     <string name="tab_power">Leistung</string>
+    <string name="tab_power_plus">Leistung+</string>
     <string name="tab_workouts">Einheiten</string>
 
 
@@ -1804,6 +1805,15 @@
     <string name="permission_onboarding_notification_desc">Zeigt den aktiven Trainingsstatus, Rundenzeiten und Sensor-Akkustände in der Benachrichtigungsleiste und auf dem Sperrbildschirm an.</string>
     <string name="permission_onboarding_battery_title">Akku-Optimierungsausnahme</string>
     <string name="permission_onboarding_battery_desc">Verhindert, dass das Android-System die Aufzeichnung während langer Einheiten im Hintergrund oder bei ausgeschaltetem Bildschirm unerwartet beendet.</string>
+    <string name="settings_permissions_reliability_title">Berechtigungen &amp; Hintergrund-Zuverlässigkeit</string>
+    <string name="settings_permissions_reliability_subtitle_ok">Alle wichtigen Berechtigungen und Akku-Einstellungen sind eingerichtet</string>
+    <string name="settings_permissions_reliability_subtitle_action">Berechtigungen und Aufzeichnung bei ausgeschaltetem Bildschirm prüfen</string>
+    <string name="background_reliability_prompt_title">Zuverlässige Aufzeichnung bei gesperrtem Bildschirm</string>
+    <string name="background_reliability_prompt_desc_both">Erlaube den Standortzugriff im Hintergrund und deaktiviere die Akku-Optimierung, damit Android dein Training bei ausgeschaltetem Bildschirm nicht unterbricht.</string>
+    <string name="background_reliability_prompt_desc_bg_location">Erlaube den Standortzugriff im Hintergrund, damit GPS auch bei gesperrtem Bildschirm lückenlos aufzeichnet.</string>
+    <string name="background_reliability_prompt_desc_battery">Deaktiviere die Akku-Optimierung, damit Android die Aufzeichnung bei langen Einheiten mit ausgeschaltetem Bildschirm nicht beendet.</string>
+    <string name="background_reliability_prompt_action">Aktivieren</string>
+    <string name="background_reliability_prompt_dismiss_desc">Hinweis zur Hintergrund-Zuverlässigkeit schließen</string>
 
     <!-- Forensic Process Kill Diagnosis & Progressive Escalation (ATT-2079 / REQ-STB-012) -->
     <string name="unfinished_workout_title">Training unterbrochen</string>

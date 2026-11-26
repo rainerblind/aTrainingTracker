@@ -70,6 +70,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.SectionDividerInfo
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveData
+import com.atrainingtracker.trainingtracker.ui.tracking.MmpSensorFilterHelper
 import com.atrainingtracker.trainingtracker.ui.tracking.HrvZoneIndicator
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -244,6 +245,7 @@ class TrackingViewModel @JvmOverloads constructor(
     val tuningConfig: StateFlow<TuningConfig> = _tuningConfig.asStateFlow()
     private val zoneDisplayOptionsMap = mutableMapOf<SettingsDataStore.ZoneType, ZoneDisplayOptions>()
     private var hrvDisplayOptions: ZoneDisplayOptions = ZoneDisplayOptions()
+    private var wPrimeDisplayOptions: ZoneDisplayOptions = ZoneDisplayOptions()
     private var latestSettingsSnapshot: SettingsSnapshot = SettingsSnapshot.DEFAULT
     private val cachedThresholdMarkersMap = mutableMapOf<SettingsDataStore.ZoneType, List<ZoneThresholdMarker>>()
     @Volatile private var zoneVisualsVersion: Int = 0
@@ -276,9 +278,10 @@ class TrackingViewModel @JvmOverloads constructor(
         )
     }
 
-    @Volatile
-    private var cachedPowerBenchmarks: Map<Int, Double> = emptyMap()
+    private val _powerBenchmarks = MutableStateFlow<Map<Int, Double>>(emptyMap())
     private val latestArtifactRateByDevice: MutableMap<String?, Double?> = mutableMapOf()
+    @Volatile
+    private var mmpCurveActive: Boolean = false
 
     init {
         loadHistoricalPowerBenchmarks()
@@ -289,6 +292,7 @@ class TrackingViewModel @JvmOverloads constructor(
         observeMapState()
         // Load both the main UI state and the activity type
         loadSensorFieldStates()
+        observeMmpFilterRegistration()
         observeSparklineUpdates()
         observeWPrimeFreshness()
         observeElevationPathPoints()
@@ -312,9 +316,35 @@ class TrackingViewModel @JvmOverloads constructor(
 
     private fun refreshHistoricalPowerBenchmarks() {
         try {
-            cachedPowerBenchmarks = workoutRepository.getHistoricalPowerBenchmarks()
+            _powerBenchmarks.value = workoutRepository.getHistoricalPowerBenchmarks()
         } catch (_: Throwable) {
             // Keep existing benchmarks in isolated test environments
+        }
+    }
+
+    /**
+     * Proactively registers all 8 MMP filters whenever `showMmpCurve` is active or toggled ON,
+     * and replays registration on late `BANALService` binding/reconnect (REQ-TRK-058.7, ATT-9719).
+     */
+    private fun observeMmpFilterRegistration() {
+        viewModelScope.launch {
+            trackingViewsRepository.getTrackingViewInfoFlow(viewId)
+                .map { it?.showMmpCurve ?: false }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    mmpCurveActive = enabled
+                    if (enabled) MmpSensorFilterHelper.registerMmpFilters(banalServiceRepository)
+                }
+        }
+        val connectedFlow = try { banalServiceRepository.isServiceConnected } catch (_: Throwable) { null } ?: return
+        viewModelScope.launch {
+            try {
+                connectedFlow.collect { connected ->
+                    if (connected && mmpCurveActive) MmpSensorFilterHelper.registerMmpFilters(banalServiceRepository)
+                }
+            } catch (_: Throwable) {
+                // Ignore unstubbed relaxed mocks in isolated JVM tests
+            }
         }
     }
 
@@ -387,6 +417,7 @@ class TrackingViewModel @JvmOverloads constructor(
                     zoneDisplayOptionsMap[SettingsDataStore.ZoneType.HR_BIKE] = snapshot.hrBikeDisplayOptions
                     zoneDisplayOptionsMap[SettingsDataStore.ZoneType.PWR_BIKE] = snapshot.pwrBikeDisplayOptions
                     hrvDisplayOptions = snapshot.hrvDisplayOptions
+                    wPrimeDisplayOptions = snapshot.wPrimeDisplayOptions
                     zoneCutoffsMap[SettingsDataStore.ZoneType.HR_RUN] = snapshot.hrRunZoneMax
                     zoneCutoffsMap[SettingsDataStore.ZoneType.HR_BIKE] = snapshot.hrBikeZoneMax
                     zoneCutoffsMap[SettingsDataStore.ZoneType.PWR_BIKE] = snapshot.pwrBikeZoneMax
@@ -430,7 +461,11 @@ class TrackingViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 settingsDataStore.wPrimeKjFlow.collect { configuredWPrime ->
-                    currentEffectiveWPrimeKj = (configuredWPrime?.takeIf { it > 0.0f } ?: SettingsDataStore.DEFAULT_W_PRIME_KJ).toDouble()
+                    val newWPrimeKj = (configuredWPrime?.takeIf { it.isFinite() && it > 0.0f } ?: SettingsDataStore.DEFAULT_W_PRIME_KJ).toDouble()
+                    if (currentEffectiveWPrimeKj != newWPrimeKj) {
+                        currentEffectiveWPrimeKj = newWPrimeKj
+                        refreshWPrimeFieldsForCapacityChange(newWPrimeKj)
+                    }
                 }
             } catch (t: Throwable) {
                 android.util.Log.w("TrackingViewModel", "Failed to collect wPrimeKjFlow from DataStore", t)
@@ -438,14 +473,35 @@ class TrackingViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun refreshWPrimeFieldsForCapacityChange(newWPrimeKj: Double) {
+        val sportType = banalServiceRepository.activityType.value.sportType
+        val tuning = _tuningConfig.value
+        val nowMs = timeProvider.currentTimeMillis()
+        _uiState.update { current ->
+            val updated = TrackingSparklineResolver.refreshWPrimeFieldsForCapacityChange(
+                fields = current.fields,
+                newWPrimeKj = newWPrimeKj,
+                sportType = sportType,
+                tuningConfig = tuning,
+                nowMs = nowMs,
+                zoneTypeResolver = ::getZoneType,
+                zoneCutoffsResolver = ::resolveZoneCutoffs
+            )
+            if (updated !== current.fields) current.copy(fields = updated) else current
+        }
+    }
+
     private fun markWPrimeBalFieldsStale() {
         _uiState.update { current ->
             var changed = false
             val updatedFields = current.fields.map { field ->
-                if (field.sensorType == SensorType.W_PRIME_BAL && field.wPrimeBatteryState?.isStale == false) {
+                if (field.sensorType == SensorType.W_PRIME_BAL &&
+                    (field.wPrimeBatteryState?.isStale == false || field.zoneColor != defaultZoneColor)
+                ) {
                     changed = true
                     field.copy(
-                        wPrimeBatteryState = field.wPrimeBatteryState.copy(
+                        zoneColor = defaultZoneColor,
+                        wPrimeBatteryState = field.wPrimeBatteryState?.copy(
                             isStale = true,
                             batteryFraction = null,
                             isWarning = false
@@ -593,8 +649,9 @@ class TrackingViewModel @JvmOverloads constructor(
                 trackingViewsRepository.getSensorFieldConfigsForView(viewId),
                 banalServiceRepository.allFilteredSensorData,
                 trackingViewsRepository.getTrackingViewInfoFlow(viewId),
-                trackingViewsRepository.getSectionDividersFlow(viewId)
-            ) { configs, allSensorData, viewInfo, sectionDividers ->
+                trackingViewsRepository.getSectionDividersFlow(viewId),
+                _powerBenchmarks
+            ) { configs, allSensorData, viewInfo, sectionDividers, powerBenchmarks ->
                 // --- Step 1: Create or reuse the base state from the latest configurations ---
                 val currentActivity = banalServiceRepository.activityType.value
                 val currentZoneVisualsVersion = zoneVisualsVersion
@@ -689,6 +746,10 @@ class TrackingViewModel @JvmOverloads constructor(
                                 signalQuality = initialSignalQuality
                             )
                         } else null
+                        val (initialSparklineYMin, initialSparklineYMax) = resolveSparklineYAxisBoundsForField(
+                            sensorType = config.sensorType,
+                            showGraph = config.showGraph
+                        )
                         SensorFieldState(
                             configHash = uniqueHash,
                             sensorFieldId = config.sensorFieldId,
@@ -713,6 +774,8 @@ class TrackingViewModel @JvmOverloads constructor(
                             sparklineSpanSeconds = sparklineSpanSeconds,
                             graphColor = config.graphColor,
                             sparklineZoneThresholds = initialSparklineZoneThresholds,
+                            sparklineYAxisMin = initialSparklineYMin,
+                            sparklineYAxisMax = initialSparklineYMax,
                             colWeight = config.colWeight,
                             dfaA1ThresholdT1 = currentTuning.dfaA1ThresholdT1,
                             dfaA1ThresholdT2 = currentTuning.dfaA1ThresholdT2,
@@ -737,9 +800,9 @@ class TrackingViewModel @JvmOverloads constructor(
                 val showMmp = viewInfo?.showMmpCurve ?: false
                 val currentPoints = if (showElevation) _uiState.value.pathPoints else emptyList()
                 val mmpData = if (showMmp) {
-                    extractMmpCurveData(allSensorData, cachedPowerBenchmarks)
+                    MmpSensorFilterHelper.extractMmpCurveData(allSensorData, powerBenchmarks)
                 } else {
-                    LiveMmpCurveData(referencePoints = cachedPowerBenchmarks)
+                    LiveMmpCurveData(referencePoints = powerBenchmarks)
                 }
                 TrackingScreenState(
                     fields = finalFields,
@@ -758,7 +821,7 @@ class TrackingViewModel @JvmOverloads constructor(
                     elevationProfileLookahead = viewInfo?.elevationProfileLookahead ?: 2000,
                     pathPoints = currentPoints,
                     mmpCurveData = mmpData,
-                    mmpReferencePoints = cachedPowerBenchmarks
+                    mmpReferencePoints = powerBenchmarks
                 )
             }.collect { newState ->
                 _uiState.value = newState
@@ -833,7 +896,7 @@ class TrackingViewModel @JvmOverloads constructor(
                 .collect {
                     scheduleWPrimeStaleCheck()
                     val current = _uiState.value
-                    if (current.fields.any { it.sensorType == SensorType.W_PRIME_BAL && it.wPrimeBatteryState?.isStale == true }) {
+                    if (current.fields.any { it.sensorType == SensorType.W_PRIME_BAL && (it.wPrimeBatteryState?.isStale == true || it.zoneColor == defaultZoneColor) }) {
                         val latestData = banalServiceRepository.allFilteredSensorData.value
                         val currentActivity = banalServiceRepository.activityType.value
                         val refreshedFields = applySensorData(current.fields, latestData, currentActivity)
@@ -936,10 +999,24 @@ class TrackingViewModel @JvmOverloads constructor(
                 } else {
                     sensorData.stringValue ?: "--"
                 }
-                val newZoneColor = calculateZoneColor(sensorData, activityType)
+                val numericValue = (sensorData.value as? Number)?.toDouble()
+                val isWPrimeBal = (sensorData.sensorType == SensorType.W_PRIME_BAL)
+                val newWPrimeBatteryState = if (isWPrimeBal) {
+                    val nowMs = timeProvider.currentTimeMillis()
+                    WPrimeBatteryMath.calculateBatteryState(
+                        remainingKj = numericValue,
+                        totalKj = currentEffectiveWPrimeKj,
+                        timestampMs = nowMs,
+                        nowMs = nowMs
+                    ).also { if (!it.isStale) scheduleWPrimeStaleCheck() else cancelWPrimeStaleCheck() }
+                } else null
+                val newZoneColor = if (isWPrimeBal) {
+                    if (newWPrimeBatteryState?.isStale == false) newWPrimeBatteryState.batteryColor else defaultZoneColor
+                } else {
+                    calculateZoneColor(sensorData, activityType)
+                }
                 val zoneType = getZoneType(sensorData.sensorType, activityType.sportType)
                 val displayOptions = resolveDisplayOptions(sensorData.sensorType, activityType.sportType)
-                val numericValue = (sensorData.value as? Number)?.toDouble()
 
                 val isDfaA1 = (sensorData.sensorType == SensorType.HRV_DFA_A1)
                 val tuning = _tuningConfig.value
@@ -962,22 +1039,6 @@ class TrackingViewModel @JvmOverloads constructor(
                             )?.latestArtifactRatePercent
                 } else null
                 val isArtifactGated = isDfaA1 && numericValue == null && ((effectiveArtifactRate ?: 0.0) > tuning.hrvArtifactGateThresholdPercent.toDouble())
-
-                val isWPrimeBal = (sensorData.sensorType == SensorType.W_PRIME_BAL)
-                val newWPrimeBatteryState = if (isWPrimeBal) {
-                    val remainingKj = numericValue
-                    val state = WPrimeBatteryMath.calculateBatteryState(
-                        remainingKj = remainingKj,
-                        totalKj = currentEffectiveWPrimeKj,
-                        timestampMs = timeProvider.currentTimeMillis()
-                    )
-                    if (!state.isStale) {
-                        scheduleWPrimeStaleCheck()
-                    } else {
-                        cancelWPrimeStaleCheck()
-                    }
-                    state
-                } else null
 
                 // 3. Iterate through every field that needs this update.
                 val isBike = (activityType.sportType == BSportType.BIKE)
@@ -1003,6 +1064,10 @@ class TrackingViewModel @JvmOverloads constructor(
                             signalQuality = newSignalQuality
                         )
                     } else null
+                    val (newSparklineYMin, newSparklineYMax) = resolveSparklineYAxisBoundsForField(
+                        sensorType = sensorData.sensorType,
+                        showGraph = fieldToUpdate.showGraph
+                    )
 
                     // Check if this specific instance needs an update to avoid unnecessary changes.
                     if (fieldToUpdate.value != newFormattedValue ||
@@ -1015,6 +1080,8 @@ class TrackingViewModel @JvmOverloads constructor(
                         fieldToUpdate.dfaA1ThresholdT2 != tuning.dfaA1ThresholdT2 ||
                         fieldToUpdate.hrvSignalQualityStatus != newSignalQuality ||
                         fieldToUpdate.sparklineZoneThresholds != newSparklineThresholds ||
+                        fieldToUpdate.sparklineYAxisMin != newSparklineYMin ||
+                        fieldToUpdate.sparklineYAxisMax != newSparklineYMax ||
                         (isWPrimeBal && fieldToUpdate.wPrimeBatteryState != fieldWPrimeBatteryState)) {
                         val index = updatedFields.indexOf(fieldToUpdate)
                         if (index != -1) {
@@ -1029,6 +1096,8 @@ class TrackingViewModel @JvmOverloads constructor(
                                 dfaA1ThresholdT2 = tuning.dfaA1ThresholdT2,
                                 hrvSignalQualityStatus = newSignalQuality,
                                 sparklineZoneThresholds = newSparklineThresholds,
+                                sparklineYAxisMin = newSparklineYMin,
+                                sparklineYAxisMax = newSparklineYMax,
                                 wPrimeBatteryState = if (isWPrimeBal) fieldWPrimeBatteryState else fieldToUpdate.wPrimeBatteryState
                             )
                             hasChanged = true
@@ -1039,7 +1108,7 @@ class TrackingViewModel @JvmOverloads constructor(
         }
 
         // REQ-TRK-059.7, ATT-6710, REQ-TRK-059.9, ATT-6695, REQ-TRK-082.2: Unconditionally populate latest sparkline samples,
-        // span seconds, and Dynamic Zone thresholds for all fields with showGraph == true.
+        // span seconds, fixed Y-axis bounds (W_PRIME_BAL), and Dynamic Zone thresholds for all fields with showGraph == true.
         val activeTuning = _tuningConfig.value
         for (i in updatedFields.indices) {
             val field = updatedFields[i]
@@ -1053,14 +1122,22 @@ class TrackingViewModel @JvmOverloads constructor(
                     tuningConfig = activeTuning,
                     signalQuality = field.hrvSignalQualityStatus
                 )
+                val (currentYMin, currentYMax) = resolveSparklineYAxisBoundsForField(
+                    sensorType = field.sensorType,
+                    showGraph = true
+                )
                 if (field.sparklineSamples != currentSamples ||
                     field.sparklineSpanSeconds != currentSpan ||
-                    field.sparklineZoneThresholds != currentThresholds
+                    field.sparklineZoneThresholds != currentThresholds ||
+                    field.sparklineYAxisMin != currentYMin ||
+                    field.sparklineYAxisMax != currentYMax
                 ) {
                     updatedFields[i] = field.copy(
                         sparklineSamples = currentSamples,
                         sparklineSpanSeconds = currentSpan,
-                        sparklineZoneThresholds = currentThresholds
+                        sparklineZoneThresholds = currentThresholds,
+                        sparklineYAxisMin = currentYMin,
+                        sparklineYAxisMax = currentYMax
                     )
                     hasChanged = true
                 }
@@ -1155,93 +1232,33 @@ class TrackingViewModel @JvmOverloads constructor(
             SettingsDataStore.ZoneType.HR_BIKE -> listOf(127, 140, 153, 166)
         }
 
-    /**
-     * Resolves immutable [SparklineZoneThresholds] for Dynamic Zone multi-color sparklines
-     * (REQ-TRK-082.2, ATT-7761).
-     *
-     * - Returns `null` unless [graphColor] is `"DYNAMIC_ZONE"`.
-     * - Explicitly excludes [SensorType.POWER_TO_WEIGHT] from raw Watt [SettingsDataStore.ZoneType.PWR_BIKE] cutoffs.
-     * - Suppresses [SensorType.HRV_DFA_A1] zones when [signalQuality] is [HrvSignalQualityStatus.SMOOTHED_STREAM]
-     *   or [HrvSignalQualityStatus.QUANTIZED_SYNTHETIC].
-     */
+    internal fun resolveSparklineYAxisBoundsForField(
+        sensorType: SensorType?,
+        showGraph: Boolean,
+        totalWPrimeKj: Double = currentEffectiveWPrimeKj
+    ): Pair<Float?, Float?> = TrackingSparklineResolver.resolveSparklineYAxisBoundsForField(
+        sensorType = sensorType,
+        showGraph = showGraph,
+        totalWPrimeKj = totalWPrimeKj
+    )
+
     internal fun resolveSparklineZoneThresholds(
         sensorType: SensorType?,
         sportType: BSportType,
         graphColor: String?,
         tuningConfig: TuningConfig = _tuningConfig.value,
-        signalQuality: HrvSignalQualityStatus? = null
-    ): SparklineZoneThresholds? {
-        if (graphColor != "DYNAMIC_ZONE" || sensorType == null) {
-            return null
-        }
-
-        return when (sensorType) {
-            SensorType.HR -> {
-                val zoneType = getZoneType(SensorType.HR, sportType) ?: return null
-                val cutoffs = resolveZoneCutoffs(zoneType)
-                if (cutoffs.size != 4) return null
-                SparklineZoneThresholds(
-                    cutoffs = cutoffs.map { it.toFloat() },
-                    zoneColors = listOf(
-                        TTColor.Zone1,
-                        TTColor.Zone2,
-                        TTColor.Zone3,
-                        TTColor.Zone4,
-                        TTColor.Zone5
-                    )
-                )
-            }
-            SensorType.POWER,
-            SensorType.NORMALIZED_POWER,
-            SensorType.POWER_5S,
-            SensorType.POWER_1M,
-            SensorType.POWER_5M,
-            SensorType.POWER_20M,
-            SensorType.POWER_PEAK_5S,
-            SensorType.POWER_PEAK_1M,
-            SensorType.POWER_PEAK_5M,
-            SensorType.POWER_PEAK_20M -> {
-                if (sportType != BSportType.BIKE) return null
-                val cutoffs = resolveZoneCutoffs(SettingsDataStore.ZoneType.PWR_BIKE)
-                if (cutoffs.size != 6) return null
-                SparklineZoneThresholds(
-                    cutoffs = cutoffs.map { it.toFloat() },
-                    zoneColors = listOf(
-                        TTColor.Zone1,
-                        TTColor.Zone2,
-                        TTColor.Zone3,
-                        TTColor.Zone4,
-                        TTColor.Zone5,
-                        TTColor.Zone6,
-                        TTColor.Zone7
-                    )
-                )
-            }
-            SensorType.POWER_TO_WEIGHT -> null
-            SensorType.HRV_DFA_A1 -> {
-                if (signalQuality == HrvSignalQualityStatus.SMOOTHED_STREAM ||
-                    signalQuality == HrvSignalQualityStatus.QUANTIZED_SYNTHETIC
-                ) {
-                    return null
-                }
-                val t1 = tuningConfig.dfaA1ThresholdT1
-                val t2 = tuningConfig.dfaA1ThresholdT2
-                if (!t1.isFinite() || !t2.isFinite() || t2 >= t1) {
-                    return null
-                }
-                SparklineZoneThresholds(
-                    cutoffs = listOf(t2, t1),
-                    zoneColors = listOf(
-                        TTColor.Zone4,
-                        TTColor.Zone3,
-                        TTColor.Zone2
-                    ),
-                    invertedPolarity = true
-                )
-            }
-            else -> null
-        }
-    }
+        signalQuality: HrvSignalQualityStatus? = null,
+        totalWPrimeKj: Double = currentEffectiveWPrimeKj
+    ): SparklineZoneThresholds? = TrackingSparklineResolver.resolveSparklineZoneThresholds(
+        sensorType = sensorType,
+        sportType = sportType,
+        graphColor = graphColor,
+        tuningConfig = tuningConfig,
+        signalQuality = signalQuality,
+        totalWPrimeKj = totalWPrimeKj,
+        zoneTypeResolver = ::getZoneType,
+        zoneCutoffsResolver = ::resolveZoneCutoffs
+    )
 
     private fun refreshActiveZoneGaugeVisuals() {
         val tuning = _tuningConfig.value
@@ -1256,9 +1273,10 @@ class TrackingViewModel @JvmOverloads constructor(
         _uiState.update { cur ->
             if (cur.fields.isEmpty()) return@update cur
             val updated = cur.fields.map { f ->
-                val zType = f.sensorType?.let { getZoneType(it, sportType) } ?: return@map f
-                val opts = resolveDisplayOptions(f.sensorType, sportType)
-                val gauge = if (f.showBar && f.zoneGaugeState != null) {
+                val sType = f.sensorType ?: return@map f
+                val zType = getZoneType(sType, sportType)
+                val opts = resolveDisplayOptions(sType, sportType)
+                val gauge = if (zType != null && f.showBar && f.zoneGaugeState != null) {
                     f.zoneGaugeState.copy(thresholdMarkers = cachedThresholdMarkersMap[zType].orEmpty())
                 } else f.zoneGaugeState
                 if (opts != f.zoneDisplayOptions || gauge != f.zoneGaugeState) f.copy(zoneDisplayOptions = opts, zoneGaugeState = gauge) else f
@@ -1281,12 +1299,10 @@ class TrackingViewModel @JvmOverloads constructor(
      * Resolves the [ZoneDisplayOptions] for a sensor field. Dedicated HRV display options are returned
      * for [SensorType.HRV_DFA_A1] across all sport types (REQ-TRK-061.3).
      */
-    private fun resolveDisplayOptions(sensorType: SensorType, sportType: BSportType): ZoneDisplayOptions {
-        if (sensorType == SensorType.HRV_DFA_A1) {
-            return hrvDisplayOptions
-        }
-        val zoneType = getZoneType(sensorType, sportType)
-        return zoneType?.let { zoneDisplayOptionsMap[it] } ?: ZoneDisplayOptions()
+    private fun resolveDisplayOptions(sensorType: SensorType, sportType: BSportType): ZoneDisplayOptions = when (sensorType) {
+        SensorType.HRV_DFA_A1 -> hrvDisplayOptions
+        SensorType.W_PRIME_BAL -> wPrimeDisplayOptions
+        else -> getZoneType(sensorType, sportType)?.let { zoneDisplayOptionsMap[it] } ?: ZoneDisplayOptions()
     }
 
     /**
@@ -1416,9 +1432,9 @@ class TrackingViewModel @JvmOverloads constructor(
     }
 
     fun onUpdateShowMmpCurve(show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowMmpCurve(viewId, show)
-        }
+        mmpCurveActive = show
+        if (show) MmpSensorFilterHelper.registerMmpFilters(banalServiceRepository)
+        viewModelScope.launch { trackingViewsRepository.updateShowMmpCurve(viewId, show) }
     }
 
     fun onUpdateShowRadarLight(show: Boolean) {
@@ -1433,35 +1449,8 @@ class TrackingViewModel @JvmOverloads constructor(
      */
     fun extractMmpCurveData(
         allSensorData: List<FilteredSensorData<*>>,
-        referencePoints: Map<Int, Double> = cachedPowerBenchmarks
-    ): LiveMmpCurveData {
-        val rolling = mutableMapOf<Int, Double>()
-        val peaks = mutableMapOf<Int, Double>()
-        var instant: Double? = null
-
-        for (data in allSensorData) {
-            val num = (data.value as? Number)?.toDouble() ?: continue
-            when (data.sensorType) {
-                SensorType.POWER -> if (instant == null) instant = num
-                SensorType.POWER_5S -> rolling[5] = num
-                SensorType.POWER_1M -> rolling[60] = num
-                SensorType.POWER_5M -> rolling[300] = num
-                SensorType.POWER_20M -> rolling[1200] = num
-                SensorType.POWER_PEAK_5S -> peaks[5] = num
-                SensorType.POWER_PEAK_1M -> peaks[60] = num
-                SensorType.POWER_PEAK_5M -> peaks[300] = num
-                SensorType.POWER_PEAK_20M -> peaks[1200] = num
-                else -> {}
-            }
-        }
-
-        return LiveMmpCurveData(
-            rollingMeans = rolling,
-            peakPowers = peaks,
-            instantaneousPower = instant,
-            referencePoints = referencePoints
-        )
-    }
+        referencePoints: Map<Int, Double> = _powerBenchmarks.value
+    ): LiveMmpCurveData = MmpSensorFilterHelper.extractMmpCurveData(allSensorData, referencePoints)
 
     fun onSetSectionDivider(rowNr: Int, title: String?) {
         viewModelScope.launch {

@@ -38,4 +38,5 @@
     <string name="zone_display_threshold_markers">Marcadores de limiar na barra</string>
     <string name="zone_threshold_overview_title">Visão geral de zonas e limiares</string>
     <string name="zone_threshold_markers_cd">Marcadores de limiar: %1$s</string>
+    <string name="w_prime_zone_display_title">Visualização de zonas W\'bal</string>
 </resources>

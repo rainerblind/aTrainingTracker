@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.59  
+**Version**: 1.0.60  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1409,63 +1409,61 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 
 **Invariants**: Zero behavioral or sensor metric regression, 100% clean-room test suite pass rate, strict mockkStatic compatibility, thread safety, scope bounding (ATT-1250), and parent ticket human decision gate MUST NOT be broken.
 
-### REQ-PRI-007: Abortable First-Install Permission Onboarding Flow and Upgrade Auto-Skip Architecture [Verified]
+### REQ-PRI-007: Zero-Friction First Launch, Minimal Just-In-Time Start Cascade, Settings On-Demand Permission Wizard, and Post-Workout Deferred Reliability Prompt [Verified]
 - **Tests**: `TST-PRI-006`
 - **Priority**: Critical
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Implementation**: `PermissionOnboardingSheet.kt`, `ATrainingTrackerApp.kt`, `TuningPreferencesDataStore.kt`, `strings.xml` (all 9 locales)
-- **Rationale**: The system SHALL provide a welcoming, educational, and abortable/skippable first-launch permission onboarding flow (`PermissionOnboardingSheet`) on initial application launch (`savedInstanceState == null`), guiding new athletes step-by-step through essential runtime permissions (Location & Background Location, Nearby Bluetooth Sensors on Android 12+, Notifications on Android 13+) and battery optimization exemption, SHALL allow skipping individual steps or aborting the entire flow at any point without blocking app access, SHALL persist onboarding completion/dismissal in `TuningPreferencesDataStore`, SHALL automatically auto-skip onboarding on upgraded installs when all essential permissions are already held, SHALL maintain 100% 9-language localization parity, and SHALL strictly preserve existing Just-in-Time fallback rationale sheets on `ControlTrackingScreen` and `DevicesTabbedScreen` (ATT-4455, refining `REQ-PRI-003` and `REQ-PRI-006`):
-1. *First-Launch Detection & Upgraded Install Auto-Skip (`ATrainingTrackerApp.kt`, `TuningPreferencesDataStore.kt`, `REQ-PRI-007.1`)*:
-• `TuningPreferencesDataStore` SHALL define `KEY_HAS_COMPLETED_PERMISSION_ONBOARDING: Preferences.Key<Boolean>`, defaulting to `false` (`DEFAULT_HAS_COMPLETED_PERMISSION_ONBOARDING`), with reactive flow `hasCompletedPermissionOnboardingFlow: Flow<Boolean>` and persistence mutator `suspend fun setHasCompletedPermissionOnboarding(completed: Boolean)`.
-• In `ATrainingTrackerApp.kt`, `hasCompletedPermissionOnboardingFlow` SHALL be collected safely with initial value `true` to avoid transient UI flashes while DataStore initializes.
-• Startup helper `checkAreAllPermissionsGranted(context)` SHALL evaluate: (a) `ACCESS_FINE_LOCATION` granted; (b) on Android 12+ (API 31+), `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` granted; (c) on Android 13+ (API 33+), `POST_NOTIFICATIONS` granted; (d) `PowerManager.isIgnoringBatteryOptimizations` granted.
-• If `hasCompletedPermissionOnboardingFlow` emits `false` and `checkAreAllPermissionsGranted` is `true` (upgraded install or backup restore), the system SHALL immediately invoke `setHasCompletedPermissionOnboarding(true)` without presenting the onboarding UI.
-• If `hasCompletedPermissionOnboardingFlow` emits `false` and permissions are missing, the system SHALL present the `PermissionOnboardingSheet` overlay.
-2. *Step-by-Step Educational Onboarding Wizard (`PermissionOnboardingSheet.kt`, `REQ-PRI-007.2`)*:
-• `PermissionOnboardingSheet.kt` SHALL be implemented as a modular Material 3 `ModalBottomSheet` strictly `< 400` lines.
-• The wizard SHALL guide the athlete across 4 discrete setup categories:
-a. Step 1 (`OnboardingStep.LOCATION`): Location and background GPS tracking (`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`).
-b. Step 2 (`OnboardingStep.BLUETOOTH`): Nearby Bluetooth sensors (`BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT` on Android 12+; skipped on API < 31).
-c. Step 3 (`OnboardingStep.NOTIFICATION`): Workout foreground service status, lap splits, and battery alerts (`POST_NOTIFICATIONS` on Android 13+; skipped on API < 33).
-d. Step 4 (`OnboardingStep.BATTERY_OPTIMIZATION`): Doze mode background survival exemption (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`).
-• The header SHALL render a step progress counter ("Step %1$d of %2$d") and an abort action button ("Skip Setup" / `permission_onboarding_skip_setup`).
-3. *Total Abortability & Non-Blocking Navigation (`REQ-PRI-007.3`)*:
-• The athlete SHALL be able to skip any individual step via a secondary "Skip this step" action (`permission_onboarding_skip_step`), advancing immediately to the subsequent step without requesting or granting the permission.
-• Tapping "Skip Setup" (`permission_onboarding_skip_setup`) or dismissing the bottom sheet scrim at any point SHALL dismiss the flow immediately and persist `setHasCompletedPermissionOnboarding(true)`, allowing immediate access to the app cockpit without modal locks or unskippable walls.
-4. *Preservation of Just-in-Time Fallback Invariants (`REQ-PRI-007.4`)*:
-• All existing Just-in-Time permission checks in `ControlTrackingScreen.kt` (`handleStartClick`, `proceedAfterPermissions`) and `DevicesTabbedScreen.kt` (`checkHasBluetoothScan`) SHALL remain completely intact.
-• If an athlete skips any permission during onboarding, the corresponding contextual JIT rationale sheet SHALL still be presented when they subsequently trigger an action requiring that capability (e.g. tapping Start or scanning for sensors).
+- **Implementation**: `ATrainingTrackerApp.kt`, `PermissionOnboardingSheet.kt`, `BackgroundReliabilityPromptCard.kt`, `ControlTrackingScreen.kt`, `ControlTrackingViewModel.kt`, `PermissionRationaleSheet.kt`, `TrackingTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `AdvancedTuningScreen.kt`, `TuningPreferencesDataStore.kt`, `WorkoutRepository.kt`, `DeviceDataRepository.kt`, `strings.xml` (all 9 locales)
+- **Rationale**: The system SHALL provide a zero-popup cold start on clean installs so new athletes can explore the app immediately without an upfront blocking permission wizard, SHALL keep `PermissionOnboardingSheet` reachable on demand in Settings, SHALL streamline tapping *Start* on Workout #1 to request strictly what is needed right now (zero Bluetooth dialog when no BLE sensors are paired and zero Background Location / Battery Optimization System Settings detours blocking Workout #1), SHALL preserve contextual BLE Just-In-Time gating in `DevicesTabbedScreen.kt`, SHALL surface a single non-blocking dismissible screen-off reliability prompt once `finishedWorkoutCount >= 1` when Background Location or Battery Optimization exemption is still missing (non-colliding with Jubilee/Quota/Garage modals and persisted across restarts), and SHALL maintain 100% 9-language localization parity (ATT-4455, amended by ATT-9638, refining `REQ-PRI-003`, `REQ-PRI-005`, and `REQ-PRI-006`):
+1. *Zero-Popup Cold Start & Settings On-Demand Mounting (`ATrainingTrackerApp.kt`, `AdvancedTuningScreen.kt`, `PermissionOnboardingSheet.kt`, `REQ-PRI-007.1`)*:
+• `ATrainingTrackerApp.kt` SHALL NOT automatically mount `PermissionOnboardingSheet` on cold launch even when `hasCompletedPermissionOnboardingFlow == false` and runtime permissions are ungranted.
+• `AdvancedTuningScreen.kt` SHALL expose a *Permissions & Background Reliability* action card (`settings_permissions_reliability_card`) showing live readiness status via `checkAreAllPermissionsGranted(context)` and `checkHasBackgroundLocationPermission(context)` and mounting `PermissionOnboardingSheet` on demand (zero dead Composable islands per `Rule 81`), alongside `BatteryOptimizationWarningBanner` when battery exemption is missing.
+• `PermissionOnboardingSheet.kt` SHALL remain a modular Material 3 `ModalBottomSheet` strictly `< 400` lines preserving all 4 `OnboardingStep` entries (`LOCATION`, `BLUETOOTH`, `NOTIFICATION`, `BATTERY_OPTIMIZATION`) and total abortability (`permission_onboarding_skip_setup`, `permission_onboarding_skip_step`).
+2. *Minimal Just-In-Time Start Cascade (`BackgroundReliabilityPromptCard.kt`, `ControlTrackingScreen.kt`, `ControlTrackingViewModel.kt`, `PermissionRationaleSheet.kt`, `REQ-PRI-007.2`)*:
+• `resolveNextStartPermissionStep(...)` SHALL evaluate strictly the foreground prerequisites needed to begin recording right now:
+  a. Precise Location (`RationaleStep.FOREGROUND`, `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION`): ONLY when an active smartphone GPS/Fused sensor is paired (`hasActiveLocationSensor == true` via `ControlTrackingViewModel.hasPairedLocationSensors` / `DeviceDataRepository.hasPairedLocationDevices()`) and fine location is missing (`REQ-PRI-004`).
+  b. Notifications (`RationaleStep.NOTIFICATION`, `POST_NOTIFICATIONS` on Android 13+): requested cleanly when missing and not dismissed; declining is non-blocking.
+  c. Bluetooth (`RationaleStep.BLUETOOTH`, `BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN` on Android 12+): ONLY when paired BLE remote sensors exist (`hasPairedBluetoothSensors == true`) and permission is missing; declining is non-blocking. On a clean install with default smartphone sensors (GPS + Barometer), ZERO Bluetooth dialog is requested on cold start or Start #1.
+  d. Background Location (`ACCESS_BACKGROUND_LOCATION`) and Battery Optimization (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) SHALL NOT block tapping *Start* or force an Android System Settings detour before Workout #1 begins.
+• `PermissionRationaleSheet.kt` (`RationaleType.FOREGROUND`) SHALL show the Location value card and omit the Bluetooth value card when `showBluetoothRationaleCard == false`.
+3. *Contextual BLE JIT Preservation (`DevicesTabbedScreen.kt`, `REQ-PRI-007.3`)*:
+• `DevicesTabbedScreen.kt` SHALL keep its contextual Bluetooth Just-In-Time permission request (`checkHasBluetoothScan`, `bluetoothScanLauncher`, `bluetooth_permission_scan_required` banner) and decoupled pairing teardown intact (`REQ-PRI-006.3`).
+4. *Post-Workout Deferred Screen-Off Reliability Prompt & Persistent Dismissal (`BackgroundReliabilityPromptCard.kt`, `TuningPreferencesDataStore.kt`, `WorkoutRepository.kt`, `TrackingTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `REQ-PRI-007.4`)*:
+• `TuningPreferencesDataStore` SHALL retain `KEY_HAS_COMPLETED_PERMISSION_ONBOARDING` (`DEFAULT_HAS_COMPLETED_PERMISSION_ONBOARDING = false`) and define `KEY_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT` (`tuning_has_dismissed_background_reliability_prompt`, `DEFAULT_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT = false`, registered in `ALL_KEYS`) with `hasDismissedBackgroundReliabilityPromptFlow: Flow<Boolean>` and `suspend fun setHasDismissedBackgroundReliabilityPrompt(dismissed: Boolean)`.
+• `WorkoutRepository` SHALL expose encapsulated `getFinishedWorkoutCount(): Int` (never exposing `*DatabaseManager` to UI/ViewModels).
+• `shouldShowPostWorkoutReliabilityPrompt(...)` SHALL return `true` strictly when: `finishedWorkoutCount >= 1`, `hasDismissedPrompt == false` (collected with `initial = null` per `Rule 82` to eliminate Frame-0 flash), no Jubilee / Sensor Quota / Garage upgrade modal is active (`!isJubileeModalActive && !isQuotaModalActive && !isGarageNudgeActive`), AND `(!hasBackgroundLocation || !isIgnoringBatteryOptimizations)`.
+• When eligible, `PostWorkoutReliabilityBannerHost` SHALL render a single calm, non-blocking, dismissible Material 3 `BackgroundReliabilityPromptCard` on Start (`ControlTrackingScreen.kt`) and Aftermath (`WorkoutSummariesTabbedScreen.kt`) inviting the athlete to enable Background Location or Battery Optimization exemption via direct user-initiated system intents (`REQ-PRI-005`), persisting dismissal to `TuningPreferencesDataStore` so it never nags repeatedly.
 5. *100% 9-Language Localization Parity (`REQ-PRI-007.5`)*:
-• All user-facing onboarding strings (`permission_onboarding_title`, `permission_onboarding_step_format`, `permission_onboarding_skip_setup`, `permission_onboarding_skip_step`, `permission_onboarding_grant`, `permission_onboarding_continue`, `permission_onboarding_finish`, `permission_onboarding_location_title`, `permission_onboarding_location_desc`, `permission_onboarding_bluetooth_title`, `permission_onboarding_bluetooth_desc`, `permission_onboarding_notification_title`, `permission_onboarding_notification_desc`, `permission_onboarding_battery_title`, `permission_onboarding_battery_desc`) SHALL exist across all 9 canonical locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with indexed positional format specifiers (`%1$d`, `%2$d`) and zero literal `"+ "` prefixes.
+• All 15 onboarding string keys (`permission_onboarding_*`) plus all 9 new reliability & settings string keys (`settings_permissions_reliability_title`, `settings_permissions_reliability_subtitle_ok`, `settings_permissions_reliability_subtitle_action`, `background_reliability_prompt_title`, `background_reliability_prompt_desc_both`, `background_reliability_prompt_desc_bg_location`, `background_reliability_prompt_desc_battery`, `background_reliability_prompt_action`, `background_reliability_prompt_dismiss_desc`) SHALL exist across all 9 canonical locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with zero inline Unicode emojis (`ATT-5400`) and zero literal `"+ "` prefixes (`Rule 49`).
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Refines and amends `REQ-PRI-003` (*Contextual Just-in-Time Permission Flow, Zero-Friction Cold Start, Background Location Escalation, Battery Optimization Exemption & Graceful Settings Return Handling*) and `REQ-PRI-006` (*Decoupled Multi-Permission Cascade for Workout Start*). Targets `ATrainingTrackerApp.kt`, `TuningPreferencesDataStore.kt`, `PermissionOnboardingSheet.kt`, `ControlTrackingScreen.kt`, and `DevicesTabbedScreen.kt`.
-2. *Historical Origin & Commit Trace*: `ATT-2075` (Sprint 2026-40.16) retired eager cold-start dialogs; `ATT-2621` (Sprint 2026-41.2) decoupled battery optimization warnings; `ATT-3998` (Sprint 2026-43.3) decoupled start cascade; usability friction identified during clean-install verification of `ATT-3387` where first-time athletes experienced 4 consecutive educational rationale sheets and 3 system dialogs upon first tapping Start.
-3. *Root Reason for Existing Formulation*: Pure JIT moved 100% of permission requests to user actions (tapping Start or searching sensors), which prevented cold-start popups for returning athletes, but concentrated the cumulative setup burden at the moment the athlete was ready to start recording.
-4. *Preservation of Core Invariants*: Returning athletes experience zero cold-start popups (`REQ-PRI-003`); strict fine location requirement (`REQ-PRI-004`); Android 11+ two-step background location cascade; fail-safe platform intent handling (`REQ-PRI-005`); JIT fallback safety preserved for skipped permissions (`REQ-PRI-006`); non-blocking app exploration; 100% full test suite pass rate.
+1. *Original Requirement ID & Target*: Amends `REQ-PRI-007` (*Abortable First-Install Permission Onboarding Flow and Upgrade Auto-Skip Architecture*) and refines `REQ-PRI-003`, `REQ-PRI-005`, and `REQ-PRI-006`. Targets `ATrainingTrackerApp.kt`, `PermissionOnboardingSheet.kt`, `BackgroundReliabilityPromptCard.kt`, `ControlTrackingScreen.kt`, `ControlTrackingViewModel.kt`, `PermissionRationaleSheet.kt`, `TrackingTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `AdvancedTuningScreen.kt`, `TuningPreferencesDataStore.kt`, `WorkoutRepository.kt`, and `DeviceDataRepository.kt`.
+2. *Historical Origin & Commit Trace*: `ATT-2075` (Sprint 2026-40.16) retired eager cold-start dialogs in favor of pure JIT; `ATT-2621` (Sprint 2026-41.2, `REQ-PRI-005`) added proactive battery optimization warnings; `ATT-3998` (Sprint 2026-43.3, refined by `ATT-4449`, `REQ-PRI-006`) decoupled Location, Notification, and Bluetooth checks and wired BLE JIT in `DevicesTabbedScreen`; `ATT-3387` clean-install testing exposed a 4-rationale-sheet + 3-system-dialog Start cascade; `ATT-4455` (`REQ-PRI-007`) moved the 4-step `PermissionOnboardingSheet` to cold start; `ATT-9638` resolves both failure modes simultaneously.
+3. *Root Reason for Existing Formulation*: Pure JIT (`ATT-2075`/`ATT-3998`) bunched Location, Notification, Bluetooth, Background Location, and Battery Optimization onto Start #1 (`ATT-3387`). Moving that 4-step wizard to cold start (`ATT-4455`) reduced Start #1 friction but interrogated brand-new Play Store athletes with a 4-step modal before they had seen the app cockpit. Simply deleting the cold-start wizard without trimming Start #1 would recreate the `ATT-3387` cascade.
+4. *Preservation of Core Invariants*: Zero cold-start popups (`REQ-PRI-003`); strict fine location enforcement & dynamic `checkOrInitializeLocationDevices()` (`REQ-PRI-004`); Google Play user-initiated 3-tier fail-safe `launchBatteryOptimizationIntent` (`REQ-PRI-005`); contextual BLE JIT scanning/pairing in `DevicesTabbedScreen.kt` (`REQ-PRI-006.3`); `PermissionOnboardingSheet.kt` `< 400` lines with live Settings caller (`Rule 81`); `TuningSection` (12 entries) and `AppNavigationDrawer` item structure preserved; 9-locale translation parity.
 
 **Acceptance Criteria (Given-When-Then)**:
-• *Given* a clean app install where `hasCompletedPermissionOnboardingFlow` is false and permissions are missing,
-• *When* the app is launched on cold start (`savedInstanceState == null`),
-• *Then* `PermissionOnboardingSheet` is presented, displaying Step 1 (Location & GPS Tracking) with a "Skip Setup" button.
-• *Given* an active `PermissionOnboardingSheet`,
-• *When* the user taps "Skip Setup" or dismisses the bottom sheet,
-• *Then* the sheet closes, `setHasCompletedPermissionOnboarding(true)` is persisted, and the main cockpit is accessible immediately without granting permissions.
-• *Given* an active `PermissionOnboardingSheet` on Step 1,
-• *When* the user taps "Skip this step",
-• *Then* the wizard advances to Step 2 without requesting location permission.
-• *Given* an upgraded install or backup restore where all essential permissions are already granted,
-• *When* the app is launched and DataStore emits `hasCompletedPermissionOnboardingFlow == false`,
-• *Then* `checkAreAllPermissionsGranted()` evaluates to true, `setHasCompletedPermissionOnboarding(true)` is persisted, and no onboarding sheet is displayed.
-• *Given* a user who completed or skipped the onboarding flow without granting location permission,
-• *When* they subsequently tap Start on `ControlTrackingScreen`,
-• *Then* the standard JIT rationale cascade (`RationaleStep.FOREGROUND`) is presented.
-• *Given* all 15 onboarding string keys,
-• *When* verified by `TranslationParityTest`,
+• *Given* a clean install with zero granted runtime permissions,
+• *When* the athlete launches the app,
+• *Then* the main app UI renders immediately with zero permission dialogs, bottom sheets, or Day-0 battery warning banners blocking exploration.
+• *Given* a clean install with default paired sensors (Smartphone GPS + Barometer, zero BLE sensors),
+• *When* the athlete taps *Start* for the first time,
+• *Then* only Location (and Notification on Android 13+, non-blocking if declined) is requested; neither Bluetooth nor Background Location / Battery Optimization System Settings interrupts starting Workout #1.
+• *Given* Bluetooth permission has not yet been granted on Android 12+,
+• *When* the athlete opens BLE sensor scanning in `DevicesTabbedScreen`,
+• *Then* the contextual Bluetooth rationale and permission request are triggered cleanly right at scan time.
+• *Given* an athlete has completed their first workout (`finishedWorkoutCount >= 1`) and still lacks Background Location or Battery Optimization exemption,
+• *When* returning to the Aftermath or Start screen with no Jubilee, Sensor Quota, or Garage modal active,
+• *Then* a single non-blocking, dismissible `BackgroundReliabilityPromptCard` offers to enable background reliability, and dismissing it persists `KEY_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT = true` to prevent repeat nagging.
+• *Given* an athlete opens *Advanced Settings* (`AdvancedTuningScreen`),
+• *When* tapping the *Permissions & Background Reliability* card,
+• *Then* `PermissionOnboardingSheet` opens on demand to review and configure all 4 permission steps.
+• *Given* all 24 onboarding and background reliability string keys,
+• *When* verified by `PermissionOnboardingLocalizationTest` and `TranslationParityTest`,
 • *Then* all 9 locales pass with 100% translation parity and matching format specifiers.
 
-**Invariants**: Zero cold-start regressions for returning users (`REQ-PRI-003`), non-blocking app exploration (total abortability), preservation of all JIT fallbacks (`REQ-PRI-006`), strict fine location requirement (`REQ-PRI-004`), fail-safe battery intent handling (`REQ-PRI-005`), UI file length `< 400` lines, 100% clean-room test pass rate.
+**Invariants**: Zero cold-start popups (`REQ-PRI-003`), strict fine location gating (`REQ-PRI-004`), fail-safe user-initiated battery intent handling (`REQ-PRI-005`), contextual BLE JIT (`REQ-PRI-006.3`), zero dead Composable islands (`Rule 81`), `PermissionOnboardingSheet.kt` `< 400` lines, 9-locale parity, and 100% unit/UI test pass rate.
 
 ### REQ-LOC-002: Locale Hygiene, Translation Completeness, and ExtraTranslation De-duplication [Verified]
 - **Tests**: `TST-STR-019`

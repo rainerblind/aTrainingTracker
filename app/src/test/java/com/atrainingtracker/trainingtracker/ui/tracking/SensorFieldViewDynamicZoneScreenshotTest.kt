@@ -119,6 +119,178 @@ class SensorFieldViewDynamicZoneScreenshotTest {
         assertTrue("Screenshot size must be > 0", outFile.length() > 0)
     }
 
+    /**
+     * Rule 8.5 Visual Compose Screenshot verification for ATT-9726 (TST-UI-379, TST-TRK-082):
+     * Captures Light and Dark/AMOLED rendering of:
+     * 1. W'bal at 86%-95% (17.2-19.0 kJ / 20.0 kJ) with fixed 0-100% Y-axis (trace in upper band, Zone1 Lime)
+     * 2. W'bal full 5-zone depletion (19 -> 13 -> 7 -> 3.5 -> 1.0 kJ) showing Zone1..Zone5 + warning border
+     * 3. All 5 WPrimeBatteryGaugeBar tiers (90% Lime, 65% Green, 35% Orange, 18% Red, 5% Violet)
+     * 4. EditSensorFieldDialog DYNAMIC_ZONE 5-zone preview sparkline for W_PRIME_BAL
+     */
+    @Test
+    fun testCaptureAtt9726WPrimeFiveZoneAndSparklineScreenshot() {
+        // TST-TRK-082 / TST-UI-379 / ATT-9726
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .width(720.dp)
+                    .background(Color(0xFF888888))
+                    .padding(8.dp)
+                    .testTag("att_9726_wprime_comparison"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.background,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        WPrimeFiveZoneColumn(title = "Light Theme — W'bal 5-Zone & Fixed Y")
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(
+                        color = Color.Black,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        WPrimeFiveZoneColumn(title = "Dark / AMOLED — W'bal 5-Zone & Fixed Y")
+                    }
+                }
+            }
+        }
+
+        val bmp = composeTestRule.onNodeWithTag("att_9726_wprime_comparison")
+            .captureToImage()
+            .asAndroidBitmap()
+
+        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-9726_wprime_sparkline_preview.png")
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+
+        assertTrue("ATT-9726 screenshot must exist", outFile.exists())
+        assertTrue("ATT-9726 screenshot size must be > 0", outFile.length() > 0)
+    }
+
+    @Composable
+    private fun WPrimeFiveZoneColumn(title: String) {
+        val wPrimeThresholds = SparklineZoneThresholds(
+            cutoffs = listOf(2.0f, 5.0f, 10.0f, 16.0f),
+            zoneColors = listOf(TTColor.Zone5, TTColor.Zone4, TTColor.Zone3, TTColor.Zone2, TTColor.Zone1),
+            invertedPolarity = false,
+            useThemeStrokeContrast = true,
+            exclusiveUpperCutoffs = true
+        )
+        val plainOptions = ZoneDisplayOptions(
+            showBackground = false,
+            showLeftBar = false,
+            showRightBar = false,
+            showTextColor = false
+        )
+        val now = 10_000L
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            // 1. Fixed 0-100% Y-axis: 86%-95% stays near the TOP (not touching bottom!)
+            SensorFieldView(
+                fieldState = SensorFieldState(
+                    configHash = 101,
+                    sensorFieldId = 101,
+                    rowNr = 0,
+                    colNr = 0,
+                    viewSize = ViewSize.NORMAL,
+                    label = "W'bal (86–95% Fixed Y)",
+                    filterDescription = "Inst.",
+                    value = "17.2",
+                    units = "kJ",
+                    zoneColor = Color.Transparent,
+                    zoneDisplayOptions = plainOptions,
+                    wPrimeBatteryState = WPrimeBatteryMath.calculateBatteryState(17.2, 20.0, now, now),
+                    sensorType = SensorType.W_PRIME_BAL,
+                    showBar = true,
+                    showGraph = true,
+                    sparklineSamples = listOf(19.0f, 18.8f, 18.5f, 18.2f, 17.8f, 17.5f, 17.2f),
+                    sparklineSpanSeconds = 300,
+                    graphColor = "DYNAMIC_ZONE",
+                    sparklineZoneThresholds = wPrimeThresholds,
+                    sparklineYAxisMin = 0f,
+                    sparklineYAxisMax = 20f
+                ),
+                screenMode = ScreenMode.TRACKING,
+                modifier = Modifier.height(150.dp)
+            )
+
+            // 2. Full 5-zone depletion (95% -> 5%) + warning border (<25%)
+            SensorFieldView(
+                fieldState = SensorFieldState(
+                    configHash = 102,
+                    sensorFieldId = 102,
+                    rowNr = 1,
+                    colNr = 0,
+                    viewSize = ViewSize.NORMAL,
+                    label = "W'bal (5-Zone Depletion)",
+                    filterDescription = "Inst.",
+                    value = "1.0",
+                    units = "kJ",
+                    zoneColor = Color.Transparent,
+                    zoneDisplayOptions = plainOptions,
+                    wPrimeBatteryState = WPrimeBatteryMath.calculateBatteryState(1.0, 20.0, now, now),
+                    sensorType = SensorType.W_PRIME_BAL,
+                    showBar = true,
+                    showGraph = true,
+                    sparklineSamples = listOf(19.0f, 16.5f, 13.0f, 9.5f, 7.0f, 4.5f, 3.0f, 1.5f, 1.0f),
+                    sparklineSpanSeconds = 300,
+                    graphColor = "DYNAMIC_ZONE",
+                    sparklineZoneThresholds = wPrimeThresholds,
+                    sparklineYAxisMin = 0f,
+                    sparklineYAxisMax = 20f
+                ),
+                screenMode = ScreenMode.TRACKING,
+                modifier = Modifier.height(150.dp)
+            )
+
+            // 3. All 5 Battery Gauge Bar Tiers (90%, 65%, 35%, 18%, 5%)
+            Text(
+                text = "5-Zone Battery Scale (Z1..Z5)",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            listOf(18.0, 13.0, 7.0, 3.5, 1.0).forEach { kj ->
+                com.atrainingtracker.trainingtracker.ui.components.WPrimeBatteryGaugeBar(
+                    state = WPrimeBatteryMath.calculateBatteryState(kj, 20.0, now, now),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            // 4. EditSensorFieldDialog 5-Zone Preview Sparkline
+            Text(
+                text = "EditSensorFieldDialog Preview (DYNAMIC_ZONE)",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            SensorSparklineView(
+                samples = DEFAULT_PREVIEW_SPARKLINE_SAMPLES,
+                spanSeconds = 300,
+                zoneThresholds = resolvePreviewSparklineZoneThresholds(SensorType.W_PRIME_BAL, "DYNAMIC_ZONE"),
+                invertYAxis = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            )
+        }
+    }
+
     @Composable
     private fun DynamicZoneTileColumn(title: String) {
         val hrThresholds = SparklineZoneThresholds(

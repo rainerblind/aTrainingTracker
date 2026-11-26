@@ -1258,6 +1258,7 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
         public static final String GRAPH_HORIZON_S = "GraphHorizonS"; // new in version 19 (ATT-1294)
         public static final String GRAPH_COLOR = "GraphColor"; // new in version 22 (ATT-7760)
         public static final String DEFAULT_GRAPH_COLOR = "GLOBAL_DEFAULT";
+        public static final String DYNAMIC_ZONE_GRAPH_COLOR = "DYNAMIC_ZONE";
         // protected static final int SMALL = 20;                 removed in version 8
         // protected static final int MEDIUM = 25;                removed in version 8
         // protected static final int LARGE = 30;                 removed in version 8
@@ -1611,20 +1612,22 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
             EnumMap<ActivityType, List<RowData>> viewMap = createViewMap();
             for (ActivityType activityType : viewMap.keySet()) {
                 boolean isCycling = activityType == ActivityType.BIKE_SPEED_AND_CADENCE || activityType == ActivityType.BIKE_POWER;
-                // Standard Tab: layoutNr 1, live segments, live climbs, nav hints, bike bell for cycling
-                addDefaultTab(db, activityType, mContext.getString(R.string.text_default), 1, false, false, true, true, true, isCycling, viewMap.get(activityType));
+                // Standard Tab: layoutNr 1, live segments, live climbs, nav hints, bike bell & radar light for cycling
+                addDefaultTab(db, activityType, mContext.getString(R.string.text_default), 1, false, false, true, true, true, isCycling, isCycling, false, viewMap.get(activityType));
                 if (activityType == ActivityType.BIKE_POWER) {
-                    // Dedicated Power Tab: layoutNr 2, nav hints only (REQ-UI-409.2), bike bell enabled
-                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_power), 2, false, false, false, false, true, true, getDefaultPowerRowDataList());
-                    // Map Tab: layoutNr 3, map, elevation profile, nav hints, bike bell enabled
-                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_map), 3, false, true, false, false, true, true, getDefaultMapRowDataList(activityType));
-                    // Laps Tab: layoutNr 4, lap button only, bike bell enabled
-                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_laps), 4, true, false, false, false, false, true, getDefaultLapRowDataList(activityType));
+                    // Tab 2 — Power: zero-scroll 3 stacked 5-min traces (REQ-UI-409.2, ATT-9717)
+                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_power), 2, false, false, false, false, true, true, true, false, getDefaultPowerRowDataList());
+                    // Tab 3 — Power+: Load, Balance & Live MMP Curve (REQ-UI-409.2, ATT-9717)
+                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_power_plus), 3, false, false, false, false, true, true, true, true, getDefaultPowerPlusRowDataList());
+                    // Tab 4 — Map: compact 2-row header, map, elevation profile, live climbs, nav hints
+                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_map), 4, false, true, false, true, true, true, true, false, getDefaultMapRowDataList(activityType));
+                    // Tab 5 — Laps: lap button, interval layout
+                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_laps), 5, true, false, false, false, false, true, true, false, getDefaultLapRowDataList(activityType));
                 } else {
-                    // Map Tab: layoutNr 2, map, elevation profile, nav hints
-                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_map), 2, false, true, false, false, true, isCycling, getDefaultMapRowDataList(activityType));
+                    // Map Tab: layoutNr 2, compact 2-row header, map, elevation profile, live climbs, nav hints
+                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_map), 2, false, true, false, true, true, isCycling, isCycling, false, getDefaultMapRowDataList(activityType));
                     // Laps Tab: layoutNr 3, lap button only
-                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_laps), 3, true, false, false, false, false, isCycling, getDefaultLapRowDataList(activityType));
+                    addDefaultTab(db, activityType, mContext.getString(R.string.tab_laps), 3, true, false, false, false, false, isCycling, isCycling, false, getDefaultLapRowDataList(activityType));
                 }
             }
             if (DEBUG) Log.d(TAG, "filled db");
@@ -1756,6 +1759,25 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                 boolean showRadarLight,
                 List<RowData> rowDataList
         ) {
+            return addDefaultTab(db, activityType, name, layoutNr, showLapButton, showMap, showLiveSegments,
+                    showLiveClimbs, showNavigationHints, showBikeBell, showRadarLight, false, rowDataList);
+        }
+
+        public long addDefaultTab(
+                @NonNull SQLiteDatabase db,
+                @NonNull ActivityType activityType,
+                String name,
+                int layoutNr,
+                boolean showLapButton,
+                boolean showMap,
+                boolean showLiveSegments,
+                boolean showLiveClimbs,
+                boolean showNavigationHints,
+                boolean showBikeBell,
+                boolean showRadarLight,
+                boolean showMmpCurve,
+                List<RowData> rowDataList
+        ) {
             if (DEBUG)
                 Log.i(TAG, "addDefaultActivity: activityType=" + activityType + ", layoutNr=" + layoutNr);
             long newViewId = -1;
@@ -1779,7 +1801,7 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
             values.put(ELEVATION_PROFILE_SCOPE, 0);
             values.put(ELEVATION_PROFILE_LOOKAHEAD, 2000);
             values.put(SHOW_BIKE_BELL, showBikeBell ? 1 : 0);
-            values.put(SHOW_MMP_CURVE, 0);
+            values.put(SHOW_MMP_CURVE, showMmpCurve ? 1 : 0);
             values.put(SHOW_RADAR_LIGHT, showRadarLight ? 1 : 0);
             newViewId = db.insert(VIEWS_TABLE, null, values);
 
@@ -1797,12 +1819,12 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                 DefaultFilterConfig filterConfig = SensorFilterDefaults.getDefaultFilterConfig(rowData.sensorType);
                 values.put(FILTER_TYPE, filterConfig.getFilterType().name());
                 values.put(FILTER_CONSTANT, filterConfig.getFilterConstant());
-                values.put(SHOW_VALUE, 1);
-                values.put(SHOW_BAR, isBarSupported(rowData.sensorType, activityType) ? 1 : 0);
-                values.put(COL_WEIGHT, rowData.colWeight());
-                values.put(SHOW_GRAPH, 0);
-                values.put(GRAPH_HORIZON_S, 300);
-                values.put(GRAPH_COLOR, DEFAULT_GRAPH_COLOR);
+                values.put(SHOW_VALUE, rowData.showValue ? 1 : 0);
+                values.put(SHOW_BAR, rowData.resolveShowBar(activityType) ? 1 : 0);
+                values.put(COL_WEIGHT, rowData.colWeight > 0f ? rowData.colWeight : 1.0f);
+                values.put(SHOW_GRAPH, rowData.showGraph ? 1 : 0);
+                values.put(GRAPH_HORIZON_S, rowData.graphHorizonS);
+                values.put(GRAPH_COLOR, rowData.graphColor != null ? rowData.graphColor : DEFAULT_GRAPH_COLOR);
                 db.insert(ROWS_TABLE, null, values);
             }
 
@@ -2284,196 +2306,157 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
          ******************************************************************************************/
 
         @NonNull
-        public List<RowData> getDefaultStartRowDataList(ActivityType activityType) {
-            List<RowData> rowDataList = new LinkedList<>();
-            rowDataList.add(new RowData(SensorType.TIME_ACTIVE, ViewSize.SMALL, 1, 1));
-            rowDataList.add(new RowData(SensorType.TIME_OF_DAY, ViewSize.SMALL, 1, 2));
-            if (activityType == ActivityType.RUN_SPEED_AND_CADENCE) {
-                rowDataList.add(new RowData(SensorType.PACE_spm, ViewSize.NORMAL, 2, 1));
-            }
-            else {
-                rowDataList.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1));
-            }
-            rowDataList.add(new RowData(SensorType.DISTANCE_m, ViewSize.NORMAL, 2, 2));
-            rowDataList.add(new RowData(SensorType.HR, ViewSize.LARGE, 3, 1));
+        private static List<RowData> createUnifiedRow1() {
+            List<RowData> rows = new LinkedList<>();
+            rows.add(new RowData(SensorType.TIME_ACTIVE, ViewSize.XSMALL, 1, 1));
+            rows.add(new RowData(SensorType.DISTANCE_m, ViewSize.XSMALL, 1, 2));
+            rows.add(new RowData(SensorType.TIME_OF_DAY, ViewSize.XSMALL, 1, 3));
+            return rows;
+        }
 
-            return rowDataList;
+        @NonNull
+        public List<RowData> getDefaultStartRowDataList(ActivityType activityType) {
+            List<RowData> rows = createUnifiedRow1();
+            if (activityType == ActivityType.BIKE_POWER) {
+                rows.add(new RowData(SensorType.POWER, ViewSize.HUGE, 2, 1).withDisplay(true, true).withGraph(300, DYNAMIC_ZONE_GRAPH_COLOR));
+                rows.add(new RowData(SensorType.SPEED_mps, ViewSize.LARGE, 3, 1));
+                rows.add(new RowData(SensorType.HR, ViewSize.LARGE, 3, 2).withDisplay(true, true));
+                rows.add(new RowData(SensorType.CADENCE, ViewSize.NORMAL, 4, 1, 1.0f));
+                rows.add(new RowData(SensorType.SLOPE, ViewSize.NORMAL, 4, 2, 0.9f));
+                rows.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 3, 1.1f));
+                return rows;
+            }
+            SensorType primary = activityType == ActivityType.RUN_SPEED_AND_CADENCE ? SensorType.PACE_spm : SensorType.SPEED_mps;
+            rows.add(new RowData(primary, ViewSize.HUGE, 2, 1).withGraph(300));
+            rows.add(new RowData(SensorType.HR, ViewSize.LARGE, 3, 1).withDisplay(true, true).withGraph(300, DYNAMIC_ZONE_GRAPH_COLOR));
+            if (activityType == ActivityType.RUN_SPEED_AND_CADENCE) {
+                rows.add(new RowData(SensorType.CADENCE, ViewSize.NORMAL, 4, 1));
+                rows.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 2));
+                rows.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 4, 3));
+            } else if (activityType == ActivityType.BIKE_SPEED_AND_CADENCE) {
+                rows.add(new RowData(SensorType.CADENCE, ViewSize.NORMAL, 4, 1, 1.0f));
+                rows.add(new RowData(SensorType.SLOPE, ViewSize.NORMAL, 4, 2, 0.9f));
+                rows.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 3, 1.1f));
+            } else {
+                rows.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 4, 1, 1.0f));
+                rows.add(new RowData(SensorType.SLOPE, ViewSize.NORMAL, 4, 2, 0.9f));
+                rows.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 3, 1.1f));
+            }
+            return rows;
         }
 
         /**
-         * Builds the dedicated Power tab sensor grid layout for {@link ActivityType#BIKE_POWER} (REQ-UI-409.2).
-         *
-         * @return Ordered list of {@link RowData} entries for the Power tab.
+         * Builds Tab 2 (Power) zero-scroll 3 time-aligned 5-min traces for {@link ActivityType#BIKE_POWER} (REQ-UI-409.2, ATT-9717).
          */
         @NonNull
         public List<RowData> getDefaultPowerRowDataList() {
-            List<RowData> rowDataList = new LinkedList<>();
-            // Row 1: TIME_ACTIVE (SMALL, col 1), HR (SMALL, col 2), CADENCE (SMALL, col 3)
-            rowDataList.add(new RowData(SensorType.TIME_ACTIVE, ViewSize.SMALL, 1, 1));
-            rowDataList.add(new RowData(SensorType.HR, ViewSize.SMALL, 1, 2));
-            rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.SMALL, 1, 3));
-            // Row 2: POWER (HUGE, col 1)
-            rowDataList.add(new RowData(SensorType.POWER, ViewSize.HUGE, 2, 1));
-            // Row 3: POWER_TO_WEIGHT (LARGE, col 1), NORMALIZED_POWER (LARGE, col 2)
-            rowDataList.add(new RowData(SensorType.POWER_TO_WEIGHT, ViewSize.LARGE, 3, 1));
-            rowDataList.add(new RowData(SensorType.NORMALIZED_POWER, ViewSize.LARGE, 3, 2));
-            // Row 4: INTENSITY_FACTOR (NORMAL, col 1), TSS (NORMAL, col 2), WORK_KJ (NORMAL, col 3)
-            rowDataList.add(new RowData(SensorType.INTENSITY_FACTOR, ViewSize.NORMAL, 4, 1));
-            rowDataList.add(new RowData(SensorType.TSS, ViewSize.NORMAL, 4, 2));
-            rowDataList.add(new RowData(SensorType.WORK_KJ, ViewSize.NORMAL, 4, 3));
-            // Row 5: W_PRIME_BAL (LARGE, col 1)
-            rowDataList.add(new RowData(SensorType.W_PRIME_BAL, ViewSize.LARGE, 5, 1));
-            // Row 6: PEDAL_POWER_BALANCE (SMALL, col 1) — spans full width for balance bar
-            rowDataList.add(new RowData(SensorType.PEDAL_POWER_BALANCE, ViewSize.SMALL, 6, 1));
-            return rowDataList;
+            List<RowData> rows = createUnifiedRow1();
+            rows.add(new RowData(SensorType.POWER, ViewSize.XLARGE, 2, 1).withDisplay(true, true).withGraph(300, DYNAMIC_ZONE_GRAPH_COLOR));
+            rows.add(new RowData(SensorType.HR, ViewSize.NORMAL, 3, 1).withDisplay(true, true).withGraph(300, DYNAMIC_ZONE_GRAPH_COLOR));
+            rows.add(new RowData(SensorType.W_PRIME_BAL, ViewSize.NORMAL, 4, 1).withDisplay(false, true).withGraph(300, DYNAMIC_ZONE_GRAPH_COLOR));
+            return rows;
         }
 
         /**
-         * Builds the default Map tab sensor grid header for the given {@link ActivityType} (REQ-UI-409.2).
-         *
-         * @param activityType Activity type profile.
-         * @return Ordered list of {@link RowData} entries for the Map tab.
+         * Builds Tab 3 (Power+) zero-scroll Load, Balance & Live MMP layout for {@link ActivityType#BIKE_POWER} (REQ-UI-409.2, ATT-9717).
+         */
+        @NonNull
+        public List<RowData> getDefaultPowerPlusRowDataList() {
+            List<RowData> rows = createUnifiedRow1();
+            rows.add(new RowData(SensorType.NORMALIZED_POWER, ViewSize.NORMAL, 2, 1));
+            rows.add(new RowData(SensorType.INTENSITY_FACTOR, ViewSize.NORMAL, 2, 2));
+            rows.add(new RowData(SensorType.TSS, ViewSize.NORMAL, 2, 3));
+            rows.add(new RowData(SensorType.PEDAL_POWER_BALANCE, ViewSize.SMALL, 3, 1).withDisplay(true, true));
+            rows.add(new RowData(SensorType.POWER, ViewSize.SMALL, 4, 1, 1.25f).withDisplay(true, true));
+            rows.add(new RowData(SensorType.CADENCE, ViewSize.SMALL, 4, 2, 0.90f));
+            rows.add(new RowData(SensorType.WORK_KJ, ViewSize.SMALL, 4, 3, 0.85f));
+            return rows;
+        }
+
+        /**
+         * Builds the compact 2-row default Map tab header for the given {@link ActivityType} (REQ-UI-409.2, ATT-9717).
          */
         @NonNull
         public List<RowData> getDefaultMapRowDataList(ActivityType activityType) {
+            List<RowData> rows = createUnifiedRow1();
             if (activityType == ActivityType.BIKE_POWER) {
-                List<RowData> rowDataList = new LinkedList<>();
-                // Row 1: TIME_ACTIVE (NORMAL, col 1), DISTANCE_m (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.TIME_ACTIVE, ViewSize.NORMAL, 1, 1));
-                rowDataList.add(new RowData(SensorType.DISTANCE_m, ViewSize.NORMAL, 1, 2));
-                // Row 2: SPEED_mps (NORMAL, col 1), HR (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1));
-                rowDataList.add(new RowData(SensorType.HR, ViewSize.NORMAL, 2, 2));
-                // Row 3: POWER (NORMAL, col 1), POWER_TO_WEIGHT (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.POWER, ViewSize.NORMAL, 3, 1));
-                rowDataList.add(new RowData(SensorType.POWER_TO_WEIGHT, ViewSize.NORMAL, 3, 2));
-                return rowDataList;
+                rows.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1));
+                rows.add(new RowData(SensorType.POWER, ViewSize.NORMAL, 2, 2).withDisplay(true, true));
+                rows.add(new RowData(SensorType.HR, ViewSize.NORMAL, 2, 3).withDisplay(true, true));
+            } else if (activityType == ActivityType.BIKE_SPEED_AND_CADENCE) {
+                rows.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1, 1.0f));
+                rows.add(new RowData(SensorType.HR, ViewSize.NORMAL, 2, 2, 1.0f).withDisplay(true, true));
+                rows.add(new RowData(SensorType.SLOPE, ViewSize.NORMAL, 2, 3, 0.8f));
+            } else {
+                SensorType primary = activityType == ActivityType.RUN_SPEED_AND_CADENCE ? SensorType.PACE_spm : SensorType.SPEED_mps;
+                rows.add(new RowData(primary, ViewSize.NORMAL, 2, 1, 1.0f));
+                rows.add(new RowData(SensorType.HR, ViewSize.NORMAL, 2, 2, 1.0f).withDisplay(true, true));
+                rows.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 2, 3, 0.9f));
             }
-            return getDefaultStartRowDataList(activityType);
+            return rows;
         }
 
         @NonNull
         public List<RowData> getDefaultLapRowDataList(ActivityType activityType) {
+            List<RowData> rows = createUnifiedRow1();
+            rows.add(new RowData(SensorType.TIME_LAP, ViewSize.HUGE, 2, 1, 1.6f));
+            rows.add(new RowData(SensorType.LAP_NR, ViewSize.SMALL, 2, 2, 0.6f));
             if (activityType == ActivityType.BIKE_POWER) {
-                List<RowData> rowDataList = new LinkedList<>();
-                // Row 1: TIME_LAP (LARGE, col 1), LAP_NR (SMALL, col 2)
-                rowDataList.add(new RowData(SensorType.TIME_LAP, ViewSize.LARGE, 1, 1));
-                rowDataList.add(new RowData(SensorType.LAP_NR, ViewSize.SMALL, 1, 2));
-                // Row 2: SPEED_mps (NORMAL, col 1), DISTANCE_m_LAP (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1));
-                rowDataList.add(new RowData(SensorType.DISTANCE_m_LAP, ViewSize.NORMAL, 2, 2));
-                // Row 3: HR (NORMAL, col 1), CADENCE (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.HR, ViewSize.NORMAL, 3, 1));
-                rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.NORMAL, 3, 2));
-                // Row 4: POWER (LARGE, col 1), POWER_TO_WEIGHT (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.POWER, ViewSize.LARGE, 4, 1));
-                rowDataList.add(new RowData(SensorType.POWER_TO_WEIGHT, ViewSize.NORMAL, 4, 2));
-                // Row 5: ALTITUDE (NORMAL, col 1), ASCENT (NORMAL, col 2)
-                rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 5, 1));
-                rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 5, 2));
-                return rowDataList;
+                rows.add(new RowData(SensorType.POWER, ViewSize.LARGE, 3, 1, 1.4f).withDisplay(true, true).withGraph(300, DYNAMIC_ZONE_GRAPH_COLOR));
+            } else {
+                SensorType primary = activityType == ActivityType.RUN_SPEED_AND_CADENCE ? SensorType.PACE_spm : SensorType.SPEED_mps;
+                rows.add(new RowData(primary, ViewSize.LARGE, 3, 1, 1.4f).withGraph(300));
             }
-
-            List<RowData> rowDataList = new LinkedList<>();
-            rowDataList.add(new RowData(SensorType.TIME_LAP, ViewSize.SMALL, 1, 1));
-            rowDataList.add(new RowData(SensorType.LAP_NR, ViewSize.SMALL, 1, 2));
-            if (activityType == ActivityType.RUN_SPEED_AND_CADENCE) {
-                rowDataList.add(new RowData(SensorType.PACE_spm, ViewSize.NORMAL, 2, 1));
-            }
-            else {
-                rowDataList.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1));
-            }
-            rowDataList.add(new RowData(SensorType.DISTANCE_m_LAP, ViewSize.NORMAL, 2, 2));
-            rowDataList.add(new RowData(SensorType.HR, ViewSize.LARGE, 3, 1));
-
-            switch (activityType) {
-                case GENERIC_HR -> {
-                    rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 4, 1));
-                    rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 2));
-                }
-                case RUN_SPEED_AND_CADENCE -> {
-                    rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.LARGE, 4, 1));
-                    rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 5, 1));
-                    rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 5, 2));
-                }
-                case BIKE_SPEED_AND_CADENCE -> {
-                    rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.LARGE, 4, 1));
-                    rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 5, 1));
-                    rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 5, 2));
-                }
-                case BIKE_POWER -> {
-                    // Handled above
-                }
-            }
-
-            return rowDataList;
+            rows.add(new RowData(SensorType.DISTANCE_m_LAP, ViewSize.NORMAL, 3, 2, 0.9f));
+            rows.add(new RowData(SensorType.HR, ViewSize.NORMAL, 4, 1).withDisplay(true, true));
+            rows.add(new RowData(activityType == ActivityType.GENERIC_HR ? SensorType.ASCENT : SensorType.CADENCE, ViewSize.NORMAL, 4, 2));
+            return rows;
         }
 
         @NonNull
         public EnumMap<ActivityType, List<RowData>> createViewMap() {
             if (DEBUG) Log.d(TAG, "createViewMap");
             EnumMap<ActivityType, List<RowData>> viewMap = new EnumMap<>(ActivityType.class);
-            List<RowData> rowDataList;
-
-            // GENERIC_HR
-            rowDataList = getDefaultStartRowDataList(ActivityType.GENERIC_HR);
-            rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 4, 1));
-            rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 4, 2));
-            if (mHavePressureSensor) {
-                // TODO: add slope and VAM when this is working properly
+            for (ActivityType type : ActivityType.values()) {
+                viewMap.put(type, getDefaultStartRowDataList(type));
             }
-            viewMap.put(ActivityType.GENERIC_HR, rowDataList);
-
-            // RUN_SPEED_AND_CADENCE
-            rowDataList = getDefaultStartRowDataList(ActivityType.RUN_SPEED_AND_CADENCE);
-            rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.LARGE, 4, 1));
-            rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 5, 1));
-            rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 5, 2));
-            if (mHavePressureSensor) {
-                // TODO: add slope and VAM when this is working properly
-            }
-            viewMap.put(ActivityType.RUN_SPEED_AND_CADENCE, rowDataList);
-
-            // BIKE_SPEED_AND_CADENCE
-            rowDataList = getDefaultStartRowDataList(ActivityType.BIKE_SPEED_AND_CADENCE);
-            rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.LARGE, 4, 1));
-            rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 5, 1));
-            rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 5, 2));
-            if (mHavePressureSensor) {
-                // TODO: add slope and VAM when this is working properly
-            }
-            viewMap.put(ActivityType.BIKE_SPEED_AND_CADENCE, rowDataList);
-
-            // BIKE_POWER (REQ-UI-409.2 — 6-row Standard layout)
-            rowDataList = new LinkedList<>();
-            // Row 1: TIME_ACTIVE (SMALL, col 1), TIME_OF_DAY (SMALL, col 2)
-            rowDataList.add(new RowData(SensorType.TIME_ACTIVE, ViewSize.SMALL, 1, 1));
-            rowDataList.add(new RowData(SensorType.TIME_OF_DAY, ViewSize.SMALL, 1, 2));
-            // Row 2: SPEED_mps (NORMAL, col 1), DISTANCE_m (NORMAL, col 2)
-            rowDataList.add(new RowData(SensorType.SPEED_mps, ViewSize.NORMAL, 2, 1));
-            rowDataList.add(new RowData(SensorType.DISTANCE_m, ViewSize.NORMAL, 2, 2));
-            // Row 3: HR (LARGE, col 1), CADENCE (LARGE, col 2)
-            rowDataList.add(new RowData(SensorType.HR, ViewSize.LARGE, 3, 1));
-            rowDataList.add(new RowData(SensorType.CADENCE, ViewSize.LARGE, 3, 2));
-            // Row 4: POWER (HUGE, col 1)
-            rowDataList.add(new RowData(SensorType.POWER, ViewSize.HUGE, 4, 1));
-            // Row 5: POWER_TO_WEIGHT (NORMAL, col 1), NORMALIZED_POWER (NORMAL, col 2)
-            rowDataList.add(new RowData(SensorType.POWER_TO_WEIGHT, ViewSize.NORMAL, 5, 1));
-            rowDataList.add(new RowData(SensorType.NORMALIZED_POWER, ViewSize.NORMAL, 5, 2));
-            // Row 6: ALTITUDE (NORMAL, col 1), ASCENT (NORMAL, col 2)
-            rowDataList.add(new RowData(SensorType.ALTITUDE, ViewSize.NORMAL, 6, 1));
-            rowDataList.add(new RowData(SensorType.ASCENT, ViewSize.NORMAL, 6, 2));
-            if (mHavePressureSensor) {
-                // TODO: add slope and VAM when this is working properly
-            }
-            viewMap.put(ActivityType.BIKE_POWER, rowDataList);
-
             return viewMap;
         }
 
-        public record RowData(SensorType sensorType, ViewSize viewSize, int row, int col, float colWeight) {
+        public record RowData(
+                SensorType sensorType,
+                ViewSize viewSize,
+                int row,
+                int col,
+                float colWeight,
+                boolean showValue,
+                @Nullable Boolean showBar,
+                boolean showGraph,
+                int graphHorizonS,
+                @NonNull String graphColor
+        ) {
             public RowData(SensorType sensorType, ViewSize viewSize, int row, int col) {
-                this(sensorType, viewSize, row, col, 1.0f);
+                this(sensorType, viewSize, row, col, 1.0f, true, null, false, 300, DEFAULT_GRAPH_COLOR);
+            }
+
+            public RowData(SensorType sensorType, ViewSize viewSize, int row, int col, float colWeight) {
+                this(sensorType, viewSize, row, col, colWeight, true, null, false, 300, DEFAULT_GRAPH_COLOR);
+            }
+
+            public boolean resolveShowBar(@NonNull ActivityType activityType) {
+                return showBar != null ? showBar : isBarSupported(sensorType, activityType);
+            }
+
+            public RowData withDisplay(boolean showValue, @Nullable Boolean showBar) {
+                return new RowData(sensorType, viewSize, row, col, colWeight, showValue, showBar, showGraph, graphHorizonS, graphColor);
+            }
+
+            public RowData withGraph(int horizonS, @NonNull String color) {
+                return new RowData(sensorType, viewSize, row, col, colWeight, showValue, showBar, true, horizonS, color);
+            }
+
+            public RowData withGraph(int horizonS) {
+                return withGraph(horizonS, DEFAULT_GRAPH_COLOR);
             }
         }
 

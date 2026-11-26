@@ -392,4 +392,116 @@ class SensorSparklineViewTest {
         // Zero-range buildDynamicZoneVerticalGradientStops returns null safely
         assertNull(buildDynamicZoneVerticalGradientStops(150f, 150f, hrThresholds, lightScheme))
     }
+
+    /**
+     * TST-TRK-082 / ATT-9726: Fixed [0..totalWPrimeKj] Y-axis bounds keep 86%-95% samples in the
+     * upper band (invertYAxis == false), guard invalid/non-positive bounds cleanly, and align
+     * 5-zone W_PRIME_BAL vertical gradient stops with high-contrast Light/Dark stroke tokens.
+     */
+    @Test
+    fun testWPrimeBalFiveZoneSparkline_fixedYAxisBoundsAndThemeContrast() {
+        // TST-TRK-082
+        val lightScheme = lightColorScheme(primary = Color.Blue, surface = Color.White)
+        val darkScheme = darkColorScheme(primary = Color.Cyan, surface = Color.Black, onSurface = Color.White)
+
+        // 1. Fixed Y-axis bounds resolution and invalid-bound guards
+        val samples = listOf(17.2f, 18.1f, 19.0f) // 86%..95% of 20.0 kJ
+        assertEquals(0f to 20f, resolveSparklineYAxisBounds(samples, yAxisMin = 0f, yAxisMax = 20f))
+        assertEquals(17.2f to 19.0f, resolveSparklineYAxisBounds(samples, yAxisMin = null, yAxisMax = null))
+        assertEquals(17.2f to 19.0f, resolveSparklineYAxisBounds(samples, yAxisMin = 0f, yAxisMax = 0f))
+        assertEquals(17.2f to 19.0f, resolveSparklineYAxisBounds(samples, yAxisMin = 0f, yAxisMax = -5f))
+        assertEquals(17.2f to 19.0f, resolveSparklineYAxisBounds(samples, yAxisMin = 0f, yAxisMax = Float.NaN))
+
+        // 2. Criterion 2: 86%-95% on [0..20] plots in the upper ~86%-95% band (NOT touching bottom)
+        val height = 100f
+        val padding = 10f // usableHeight = 80f, top=10f (100%), bottom=90f (0%)
+        val y86 = computeSparklineY(17.2f, 0f, 20f, height, padding, invertYAxis = false)
+        val y95 = computeSparklineY(19.0f, 0f, 20f, height, padding, invertYAxis = false)
+        assertEquals(90f - 0.86f * 80f, y86, 0.01f) // 21.2f (near top, far from bottom 90f)
+        assertEquals(90f - 0.95f * 80f, y95, 0.01f) // 14.0f (above 86%, 100% at top)
+        assertTrue("95% must sit higher on canvas (smaller Y) than 86%", y95 < y86)
+        assertTrue("86% must stay in upper quartile, not near bottom", y86 < height * 0.25f)
+
+        // 3. 5-zone W_PRIME_BAL gradient stops & terminal dot contrast across Light and Dark/AMOLED
+        val wPrimeThresholds = SparklineZoneThresholds(
+            cutoffs = listOf(2f, 5f, 10f, 16f),
+            zoneColors = listOf(TTColor.Zone5, TTColor.Zone4, TTColor.Zone3, TTColor.Zone2, TTColor.Zone1),
+            invertedPolarity = false,
+            useThemeStrokeContrast = true,
+            exclusiveUpperCutoffs = true
+        )
+
+        val lightStops = buildDynamicZoneVerticalGradientStops(0f, 20f, wPrimeThresholds, lightScheme)
+        assertNotNull(lightStops)
+        assertEquals(TTColor.Zone1StrokeLight, lightStops!!.first().second) // Top 100% -> Zone1StrokeLight
+        assertEquals(TTColor.Zone5StrokeLight, lightStops.last().second)    // Bottom 0% -> Zone5StrokeLight
+        for (i in 1 until lightStops.size) {
+            assertTrue("Stops must be non-decreasing", lightStops[i].first >= lightStops[i - 1].first)
+        }
+
+        val darkStops = buildDynamicZoneVerticalGradientStops(0f, 20f, wPrimeThresholds, darkScheme)
+        assertNotNull(darkStops)
+        assertEquals(TTColor.Zone1StrokeDark, darkStops!!.first().second)
+        assertEquals(TTColor.Zone5StrokeDark, darkStops.last().second)
+
+        // Criterion 1 + Exact Cutoff Boundary Parity (20.0, 16.0, 10.0, 5.0, 2.0, 0.0 kJ & interior points)
+        assertEquals(TTColor.Zone1StrokeDark, resolveSparklineZoneColorForValue(20.0f, wPrimeThresholds, darkScheme))
+        assertEquals(TTColor.Zone1StrokeDark, resolveSparklineZoneColorForValue(18.0f, wPrimeThresholds, darkScheme))
+        assertEquals(TTColor.Zone1StrokeDark, resolveSparklineZoneColorForValue(16.0f, wPrimeThresholds, darkScheme))
+        assertEquals(TTColor.Zone2StrokeDark, resolveSparklineZoneColorForValue(13.0f, wPrimeThresholds, darkScheme))
+        assertEquals(TTColor.Zone2StrokeDark, resolveSparklineZoneColorForValue(10.0f, wPrimeThresholds, darkScheme))
+        assertEquals(TTColor.Zone3StrokeDark, resolveSparklineZoneColorForValue(7.0f, wPrimeThresholds, darkScheme))
+        assertEquals(TTColor.Zone3StrokeDark, resolveSparklineZoneColorForValue(5.0f, wPrimeThresholds, darkScheme))
+        assertEquals(TTColor.Zone4StrokeDark, resolveSparklineZoneColorForValue(3.5f, wPrimeThresholds, darkScheme))
+        assertEquals(TTColor.Zone4StrokeDark, resolveSparklineZoneColorForValue(2.0f, wPrimeThresholds, darkScheme))
+        assertEquals(TTColor.Zone5StrokeDark, resolveSparklineZoneColorForValue(1.0f, wPrimeThresholds, darkScheme))
+        assertEquals(TTColor.Zone5StrokeDark, resolveSparklineZoneColorForValue(0.0f, wPrimeThresholds, darkScheme))
+
+        // NaN / Infinity safety guards in resolveSparklineYAxisBounds and computeSparklineY (ATT-9726 Bounce 1)
+        assertNull(
+            "All-non-finite samples must return null even when explicit bounds are set",
+            resolveSparklineYAxisBounds(listOf(Float.NaN, Float.POSITIVE_INFINITY), yAxisMin = 0f, yAxisMax = 20f)
+        )
+        assertEquals(
+            50f,
+            computeSparklineY(Float.NaN, 0f, 20f, height = 100f, verticalPaddingPx = 10f, invertYAxis = false),
+            0.001f
+        )
+        assertEquals(
+            50f,
+            computeSparklineY(Float.POSITIVE_INFINITY, 0f, 20f, height = 100f, verticalPaddingPx = 10f, invertYAxis = false),
+            0.001f
+        )
+        assertEquals(
+            50f,
+            computeSparklineY(10f, Float.NaN, 20f, height = 100f, verticalPaddingPx = 10f, invertYAxis = false),
+            0.001f
+        )
+
+        // Flat line at 90% (18.0 kJ) with explicit [0..20] bounds preserves gradient stops and Zone1 terminal dot
+        val flatFixed = resolveSparklineDynamicStyling(
+            samples = listOf(18.0f, 18.0f, 18.0f),
+            isPlaceholder = false,
+            zoneThresholds = wPrimeThresholds,
+            colorScheme = lightScheme,
+            fallbackLineColor = Color.Blue,
+            yAxisMin = 0f,
+            yAxisMax = 20f
+        )
+        assertNotNull("Fixed bounds keep full 0-100% gradient stops even on flat samples", flatFixed.gradientStops)
+        assertEquals(TTColor.Zone1StrokeLight, flatFixed.terminalDotColor)
+
+        // 4. Criterion 3: Preview thresholds in EditSensorFieldDialog for W_PRIME_BAL
+        val preview = resolvePreviewSparklineZoneThresholds(SensorType.W_PRIME_BAL, "DYNAMIC_ZONE")
+        assertNotNull("W_PRIME_BAL must provide 5-zone preview thresholds", preview)
+        assertEquals(4, preview!!.cutoffs.size)
+        assertEquals(
+            listOf(TTColor.Zone5, TTColor.Zone4, TTColor.Zone3, TTColor.Zone2, TTColor.Zone1),
+            preview.zoneColors
+        )
+        assertFalse(preview.invertedPolarity)
+        assertTrue(preview.useThemeStrokeContrast)
+        assertTrue(preview.exclusiveUpperCutoffs)
+        assertNull(resolvePreviewSparklineZoneThresholds(SensorType.W_PRIME_BAL, "EMERALD"))
+    }
 }

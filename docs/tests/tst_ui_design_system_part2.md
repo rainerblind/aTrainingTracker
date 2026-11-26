@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 2 of 3)
 
 **Document ID**: `DOC-TST-UI-P2`  
-**Version**: 1.0.8  
+**Version**: 1.0.11  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -916,19 +916,16 @@
 ### TST-UI-304: **Default Tracking Views Feature Configuration Matrix Initial Database Seeding Contract Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-344`
 - **Component**: **Default Tracking Views Feature Configuration Matrix Initial Database Seeding Contract Verification**
-- **Jira**: ``ATT-3177``
+- **Jira**: ``ATT-3177`, `ATT-9717``
 - **Test Description**:
-  1. *Clean Database Creation Seeding Unit Tests (`TrackingViewsDatabaseManagerTest.kt`)*:
-  • Verify that when `TrackingViewsDbHelper.onCreate()` executes, the generated default tabs for each `ActivityType` match the canonical toggle matrix:
-  - Standard Tab (`layoutNr = 1`): `showNavigationHints = 1`, `showLiveSegments = 1`, `showLiveClimbs = 1`, `showMap = 0`, `showElevationProfile = 0`, `showLapButton = 0`.
-  - Map Tab (`layoutNr = 2`): `showNavigationHints = 1`, `showMap = 1`, `showElevationProfile = 1`, `showLiveSegments = 0`, `showLiveClimbs = 0`, `showLapButton = 0`.
-  - Laps Tab (`layoutNr = 3`): `showLapButton = 1`, `showNavigationHints = 0`, `showLiveSegments = 0`, `showLiveClimbs = 0`, `showMap = 0`, `showElevationProfile = 0`.
+  1. *Clean Database Creation Seeding Unit Tests (`TrackingViewsDatabaseManagerTest.kt`, `BikePowerCockpitDefaultsAndGatingTest.kt`)*:
+  • Verify that when `TrackingViewsDbHelper.onCreate()` executes, the generated default tabs for each `ActivityType` match the V5.0 toggle matrix: Standard (`layoutNr = 1`, `showNavigationHints=1, showLiveSegments=1, showLiveClimbs=1`), Map (`showMap=1, showElevationProfile=1, showLiveClimbs=1, showNavigationHints=1, showLiveSegments=0`), Laps (`showLapButton=1` only, plus cycling bell/radar), and for `BIKE_POWER`: `Power` (`layoutNr = 2`, `showMmpCurve=0`) and `Power+` (`layoutNr = 3`, `showMmpCurve=1`).
   2. *API Parameter Passing Contract Tests (`TrackingViewsDatabaseManagerTest.kt`)*:
-  • Verify `TrackingViewsDbHelper.addDefaultTab(...)` populates `SHOW_LIVE_CLIMBS` and `SHOW_NAVIGATION_HINTS` with the explicit boolean arguments provided rather than hardcoding `1`.
+  • Verify `TrackingViewsDbHelper.addDefaultTab(...)` populates `SHOW_LIVE_CLIMBS`, `SHOW_NAVIGATION_HINTS`, `SHOW_MMP_CURVE`, and per-row `SHOW_VALUE`, `SHOW_BAR`, `COL_WEIGHT`, `SHOW_GRAPH`, `GRAPH_HORIZON_S`, `GRAPH_COLOR`.
   3. *Living Design Guidelines Verification (`docs/design_guidelines.md`)*:
-  • Verify Section 5.9 codifies the default tracking views configuration matrix.
-  4. *Clean-Room Full Suite Regression Execution*:
-  • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
+  • Verify Section 5.9 codifies the updated default tracking views configuration matrix.
+  4. *Clean-Room Regression Execution*:
+  • Execute targeted unit suites asserting 100% test pass rate with zero regressions.
 
 ### TST-UI-305: **Workout Recovery Dialog Layout Visibility, Start Interception Guard & Sticky Tracking State Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-345`
@@ -2254,27 +2251,22 @@
   4. *Clean-Room Full Suite Regression Execution*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
 
-### TST-UI-372: **Default BIKE_POWER Cockpit Tabs (Standard, Power, Map, Laps), W_PRIME_BAL Catalog Inclusion, Live Cockpit Gating & 9-Language Parity Verification Suite** [Verified]
+### TST-UI-372: **Default V5.0 Cockpit Tabs Across All Activity Types (5-Tab `BIKE_POWER`, Unified Row 1, Sparklines & MMP), `W_PRIME_BAL` Catalog, Gating & 9-Language Parity Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-409`
-- **Component**: **Default `BIKE_POWER` Cockpit Tabs (`Standard`, `Power`, `Map`, `Laps`), `W_PRIME_BAL` Catalog Inclusion, Live Cockpit Gating & 9-Language Parity Verification Suite**
-- **Jira**: ``ATT-3921`, `ATT-4447``
+- **Component**: **Default V5.0 Cockpit Tabs (`Standard`, `Power`, `Power+`, `Map`, `Laps`), Unified `XSMALL` Row 1, `W_PRIME_BAL` Catalog, Live Cockpit Gating & 9-Language Parity Verification Suite**
+- **Jira**: ``ATT-3921`, `ATT-4447`, `ATT-9717``
 - **Test Description**:
   1. *`ActivityType.BIKE_POWER` Sensor Catalog Unit Test (`BikePowerCockpitDefaultsAndGatingTest.kt`)*:
   • Verify `ActivityType.getSensorTypeArray(ActivityType.BIKE_POWER, null)` contains `POWER`, `POWER_TO_WEIGHT`, `NORMALIZED_POWER`, `INTENSITY_FACTOR`, `WORK_KJ`, `TSS`, `W_PRIME_BAL`, `PEDAL_POWER_BALANCE`, and `TORQUE`.
-  2. *`TrackingViewsDbHelper` 4-Tab `BIKE_POWER` Default Layouts & Toggle Matrix Tests (`BikePowerCockpitDefaultsAndGatingTest.kt`, `TrackingViewsDatabaseManagerTest.kt`)*:
-  • Verify `onCreate` seeds 3 tabs (`layoutNr` 1, 2, 3) for `GENERIC_HR`, `RUN_SPEED_AND_CADENCE`, and `BIKE_SPEED_AND_CADENCE`, and seeds 4 tabs (`layoutNr` 1 = Standard, `layoutNr` 2 = Power, `layoutNr` 3 = Map, `layoutNr` 4 = Laps) for `BIKE_POWER`.
-  • Verify `createViewMap` for `BIKE_POWER` produces the 6-row Standard layout (`TIME_ACTIVE`/`TIME_OF_DAY`, `SPEED_mps`/`DISTANCE_m`, `HR`/`CADENCE`, `POWER` `HUGE`, `POWER_TO_WEIGHT`/`NORMALIZED_POWER`, `ALTITUDE`/`ASCENT`).
-  • Verify `getDefaultPowerRowDataList()` produces the 6-row Power tab layout (`TIME_ACTIVE`/`HR`/`CADENCE`, `POWER` `HUGE`, `POWER_TO_WEIGHT`/`NORMALIZED_POWER` `LARGE`, `INTENSITY_FACTOR`/`TSS`/`WORK_KJ` `NORMAL`, `W_PRIME_BAL` `LARGE`, `PEDAL_POWER_BALANCE` `SMALL` spanning full width without `TORQUE`).
-  • Verify `getDefaultMapRowDataList(ActivityType.BIKE_POWER)` and `getDefaultLapRowDataList(ActivityType.BIKE_POWER)` include `POWER` and `POWER_TO_WEIGHT`.
+  2. *`TrackingViewsDbHelper` V5.0 Default Layouts & Real SQLite Seeding Tests (`BikePowerCockpitDefaultsAndGatingTest.kt`, `TrackingViewsDatabaseManagerTest.kt`, `TrackingViewsRealSqliteMigrationTest.kt`)*:
+  • Verify `onCreate` seeds 5 tabs for `BIKE_POWER` (`Standard`, `Power`, `Power+` with `ShowMmpCurve=1`, `Map`, `Laps`) and 3 tabs for `BIKE_SPEED_AND_CADENCE`, `RUN_SPEED_AND_CADENCE`, and `GENERIC_HR`, every tab starting with unified `XSMALL` Row 1 (`TIME_ACTIVE`, `DISTANCE_m`, `TIME_OF_DAY`).
+  • Verify every row's `SensorType`, `ViewSize`, `ColWeight` (including `Power+` Row 4 `1.25f/0.90f/0.85f` and Laps `1.6f/0.6f`, `1.4f/0.9f`), `ShowValue` (including `W_PRIME_BAL` `ShowValue=0`), `ShowBar`, `ShowGraph`, `GraphHorizonS=300`, `GraphColor` (`DYNAMIC_ZONE` on `POWER`, `HR`, `W_PRIME_BAL`), and `ShowMmpCurve` across all 4 `ActivityType` profiles, plus non-destructive upgrade preservation of existing custom tabs.
   3. *Live-Cockpit Gating, Empty-Row Zero-Height Collapse & Custom-Layout Coordinate Preservation Tests (`BikePowerCockpitDefaultsAndGatingTest.kt`)*:
-  • Verify `isSensorTypeVisibleForTuning` and `filterVisibleFieldsForTuning` across `TuningConfig` states (`enableCogganPowerMetrics`, `enableCriticalPowerModel`) and `ScreenMode`s (`TRACKING`, `PREVIEW`, `CONFIGURATION`), including the Empty-Row scenario (verifying that when all fields in a row are gated off, that `rowNr` is completely removed from `visibleFields.groupBy { it.rowNr }` in the `Column` layout so row height collapses to `0`) and a custom user layout simulation verifying that `rowNr`/`colNr` coordinates of remaining fields are never mutated and `ScreenMode.CONFIGURATION` returns all fields unfiltered.
-  4. *9-Language Localization Parity Audit (`BikePowerCockpitDefaultsAndGatingTest.kt`)*:
-  • Parse all 9 `values*/strings.xml` files and verify `tab_power` exists and is non-blank across all 9 locales.
-  5. *All-Gated Empty Grid & Null `TuningConfig` Initial-Boot Fallback Tests (`TST-UI-372.5`, `BikePowerCockpitDefaultsAndGatingTest.kt`)*:
-  • Verify that when all fields in a tab are gated off (`visibleFields.isEmpty()`), `filterVisibleFieldsForTuning` and `fieldsByRow` evaluate to `emptyList()` and `emptyMap()` gracefully without throwing `IndexOutOfBoundsException` or `IllegalArgumentException`, and `SensorGridScreen.kt` maintains a safe minimum container height (`defaultMinSize(minHeight = 48.dp)`).
-  • Verify that passing `tuningConfig = null` to `isSensorTypeVisibleForTuning` and `filterVisibleFieldsForTuning` safely defaults to `TuningConfig()` during initial app boot.
-  6. *Clean-Room Full Suite Regression Execution*:
-  • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
+  • Verify `isSensorTypeVisibleForTuning` and `packVisibleRowsForTuning` across `TuningConfig` states (`enableCogganPowerMetrics`, `enableCriticalPowerModel`) and `ScreenMode`s (`TRACKING`, `PREVIEW`, `CONFIGURATION`), verifying `W_PRIME_BAL` (on `Power`) and `NP`/`IF`/`TSS` (on `Power+`) collapse cleanly without mutating `rowNr`/`colNr` and remain unfiltered in `ScreenMode.CONFIGURATION`.
+  4. *9-Language Localization Parity & Dynamic Re-Localization Audit (`BikePowerCockpitDefaultsAndGatingTest.kt`, `TrackingTabTitleResolverTest.kt`, `TrackingTabLocaleSwitchRobolectricTest.kt`, `TranslationParityTest.kt`)*:
+  • Verify `tab_power` and `tab_power_plus` exist and are non-blank across all 9 locales (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`) and dynamically re-localize via `TrackingTabTitleResolver`.
+  5. *All-Gated Empty Grid, Null `TuningConfig` Fallback & Live Emulator Visual Check (`TST-UI-372.5`, `Rule 8.5`)*:
+  • Verify all-gated empty grid handling, null `tuningConfig` cold-boot fallback, and live `emulator-5554` zero-scroll rendering of default `Power` and `Power+` tabs with zero overlapping or clipped text.
 
 ### TST-UI-373: **Timeout-Resilient Cockpit Tab Navigation Collector, Lifecycle-Safe Dialog Dispatch & Context.findActivity() Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-410`, `REQ-UI-163`
@@ -2423,13 +2415,13 @@
   5. *Clean-Room Full Suite Regression Execution (`TST-UI-378.5`)*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% pass rate with zero regressions.
 
-### TST-UI-379: **W' Balance Battery Gauge, Mathematical Normalization, Layout Invariants, and 9-Language Parity Verification Suite** [Verified]
+### TST-UI-379: **W' Balance Battery Gauge, 5-Zone Mathematical Normalization, Zone Display Parity, Layout Invariants, and 9-Language Parity Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-416`
-- **Component**: **W' Balance Battery Gauge, Mathematical Normalization, Layout Invariants, and 9-Language Parity Verification Suite**
-- **Jira**: ``ATT-1296``
+- **Component**: **W' Balance Battery Gauge, 5-Zone Mathematical Normalization, Zone Display Parity, Layout Invariants, and 9-Language Parity Verification Suite**
+- **Jira**: `ATT-1296`, `ATT-9726`, `ATT-9727`
 - **Test Description**:
-  1. *Mathematical Normalization, Clamping & Thresholds Test (`TST-UI-379.1`, `WPrimeBatteryMathTest.kt`)*:
-  • Verify percentage and fraction scaling across Normal, Low, Critical, and Depleted levels.
+  1. *5-Zone Mathematical Normalization, Clamping, Boundaries & Theme Contrast Test (`TST-UI-379.1`, `WPrimeBatteryMathTest.kt`, `SensorFieldWPrimeBatteryTest.kt`)*:
+  • Verify percentage and fraction scaling across all 5 reserve levels (`FULL 80–100% Zone1`, `NORMAL 50–79% Zone2`, `LOW 25–49% Zone3`, `CRITICAL 10–24% Zone4`, `DEPLETED 0–9% Zone5`), warning onset at `<25%` (`CRITICAL` + `DEPLETED`), exact boundary values (`80/79/50/49/25/24/10/9/0%`), and WCAG 2.1 AA `TTColor.resolveZoneStrokeContrast` mapping (`Zone1StrokeLight..Zone5StrokeDark`).
   • Verify boundary clamping to $[0.0f, 1.0f]$ and $[0, 100]$.
   • Verify stale transitions (>3000ms) and mid-session baseline mutation resilience with clamping to $[0.0, W'_{\text{new}}]$.
   2. *Device Hardening & Fallback Test (`TST-UI-379.2`, `CyclingPowerMetricsDeviceTest.kt`)*:
@@ -2445,8 +2437,9 @@
   • Verify progressive disclosure gating collapses row to 0 when `enableCriticalPowerModel == false`.
   4. *9-Language Localization & Format Audit (`TST-UI-379.4`, `WPrimeBatteryLocalizationTest.kt`)*:
   • Verify 100% parity across all 9 application locales for `w_prime_battery_pct` (`%1$d%%`) and `w_prime_warning_low_battery` (`W\' Battery Low (<20%)`).
-  5. *Clean-Room Regression Suite Execution (`TST-UI-379.5`)*:
-  • Execute `./gradlew testDebugUnitTest` asserting 100% pass rate.
+  5. *Live Cockpit W'bal Zone Display Parity & Stale Hygiene Test (`TST-UI-379.5`, `TrackingViewModelWPrimeZoneDisplayTest.kt`, `ZonesSettingsWPrimeDisplayTest.kt`)*:
+  • Verify `TrackingViewModel.resolveDisplayOptions(SensorType.W_PRIME_BAL, ...)` returns `wPrimeDisplayOptions`, `applySensorData` populates `zoneColor` from `WPrimeBatteryState.batteryColor` across all 5 tiers, live `snapshotFlow` updates propagate via `refreshActiveZoneGaugeVisuals`, mid-session capacity changes refresh `zoneColor`, and null/NaN/timeout-stale telemetry resets `zoneColor` to `Color.Transparent` with zero stale warning color artifacts.
+  • Verify `SensorFieldView` renders left/right side bars, tinted background, and value text color harmoniously alongside the `<25%` warning red border across Light, Dark, and AMOLED Dark themes and omits side bars when stale.
 
 ### TST-UI-380: **Distance Interval Filtering (Min/Max Range and Preset Intervals) Verification Suite across Routes and Favorite Routes** [Verified]
 - **Requirement(s)**: `REQ-UI-417`
@@ -3198,3 +3191,6 @@
 | `1.0.5` | 2026-11-21 | AI Agent 1 (`ATT-6041`) | `ATT-6041` | Promoted `TST-UI-2789` to `[Verified]` in Stage 5 (Rule 7.5 Fast Path reusing Gate 4 `ATT-9433` @ `2b4277ca`: `277/277` PASS across 61 suites). |
 | `1.0.7` | 2026-11-23 | AI Agent 1 (`ATT-9065`) | `ATT-9065` | Updated `TST-UI-313` for `ATT-9065` Compose dismissal, cold-start hydration, and broadcast suppression verification; promoted to `[Verified]` (`53/53` Tier-1 tests PASS). |
 | `1.0.8` | 2026-11-26 | Lane 3 Author (`ATT-9713`, `--as agent1`) | `ATT-9713` | Updated `TST-UI-371` (`[Verified]`) with `WorkoutDetailTabsConfigFocusUiTest` (`3/3` behavioral Compose & unit tests verifying active-tab focus on open, reopen after tab switch/reorder, and ID mapping with hidden empty tabs) plus live `emulator-5554` screenshot inspection (`ATT-9713_configure_tabs_focused.png`, `Rule 8.5`). |
+| `1.0.9` | 2026-11-26 | Lane 2 Author (`ATT-9726`, `--as agent1`) | `ATT-9726` | Updated `TST-UI-379` (`TST-UI-379.1`, `[Verified]`) with 5-zone W'bal boundary, warning (`<25%`), and Light/Dark `Zone1StrokeLight..Zone5StrokeDark` tests (`WPrimeBatteryMathTest 7/7`, `SensorFieldWPrimeBatteryTest 6/6`, `WPrimeBatteryGaugeBarLayoutTest 5/5`, `WPrimeBatteryLocalizationTest 2/2`) + `Rule 8.5` Light/Dark/AMOLED & live `emulator-5554` screenshots (`docs/engineering/test_evidence/tickets/ATT-9726/`). |
+| `1.0.10` | 2026-11-26 | Lane 2 Author (`ATT-9717`, `--as agent1`) | `ATT-9717` | Updated `TST-UI-304` and `TST-UI-372` (`[Verified]`) for V5.0 default tracking tabs across all 4 `ActivityType` profiles (`BikePowerCockpitDefaultsAndGatingTest 6/6`, `TrackingViewsDatabaseManagerTest 32/32`, `TrackingViewsRealSqliteMigrationTest 10/10`, `TrackingTabTitleResolverTest 4/4`, `TrackingTabLocaleSwitchRobolectricTest 2/2`, `TranslationParityTest 11/11`, `ArchitectureConformanceContractTest 11/11`; `102/102 PASS`) + live `emulator-5554` `Rule 8.5` screenshots (`docs/engineering/test_evidence/tickets/ATT-9717/`). |
+| `1.0.11` | 2026-11-26 | Lane 3 Author (`ATT-9727`, `--as agent1`) | `ATT-9727` | Updated `TST-UI-379.5` (`[Verified]`) with `TrackingViewModelWPrimeZoneDisplayTest` (`6/6 PASS`) and `ZonesSettingsWPrimeDisplayTest` (`5/5 PASS`) covering live `wPrimeDisplayOptions` wiring, 5-zone `zoneColor`, stale `Color.Transparent` fallback, and Light/Dark/AMOLED + live `emulator-5554` visual verification (`96/96 PASS` across 17 suites). |

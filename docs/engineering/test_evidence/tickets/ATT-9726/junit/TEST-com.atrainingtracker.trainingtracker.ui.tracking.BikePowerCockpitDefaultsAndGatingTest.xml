@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.BikePowerCockpitDefaultsAndGatingTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-26T06:34:20.009Z" hostname="rainer-HP-EliteBook-850-G5" time="8.369">
+  <properties/>
+  <testcase name="testBikePowerSensorCatalog_containsWPrimeBalAndAllPowerMetrics" classname="com.atrainingtracker.trainingtracker.ui.tracking.BikePowerCockpitDefaultsAndGatingTest" time="1.797"/>
+  <testcase name="testEnsurePowerTabExistsForBikePower_selectsBeforeNonDestructiveInsert" classname="com.atrainingtracker.trainingtracker.ui.tracking.BikePowerCockpitDefaultsAndGatingTest" time="1.81"/>
+  <testcase name="testAllGatedState_rendersEmptyPackedRowsAndPreservesMinSizeWithoutCrashing" classname="com.atrainingtracker.trainingtracker.ui.tracking.BikePowerCockpitDefaultsAndGatingTest" time="1.238"/>
+  <testcase name="testTabPowerLocalizationParity_all9LocalesIncludingJapanese" classname="com.atrainingtracker.trainingtracker.ui.tracking.BikePowerCockpitDefaultsAndGatingTest" time="1.099"/>
+  <testcase name="testPackVisibleRowsForTuning_isViewOnlyAndRestoresOriginalRowNrColNrOnToggleRoundTrip" classname="com.atrainingtracker.trainingtracker.ui.tracking.BikePowerCockpitDefaultsAndGatingTest" time="1.044"/>
+  <testcase name="testBikePowerDefaultTabs_standardPowerMapAndLapsLayouts" classname="com.atrainingtracker.trainingtracker.ui.tracking.BikePowerCockpitDefaultsAndGatingTest" time="1.38"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

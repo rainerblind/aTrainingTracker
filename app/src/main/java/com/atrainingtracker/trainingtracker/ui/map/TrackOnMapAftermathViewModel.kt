@@ -46,10 +46,12 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionD
 import com.atrainingtracker.trainingtracker.zones.HrvSessionThreshold
 import com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository
 import com.atrainingtracker.trainingtracker.database.AthleteMetricType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -84,6 +86,8 @@ data class AftermathMapUIState(
     val isSmoothedHrvStream: Boolean = false,
     val loadedWorkoutId: Long? = null,
     val activityCarriageTimeline: ActivityCarriageTimeline? = null,
+    val workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null,
+    val athleteWeightKg: Double? = null,
     val isLoading: Boolean = false
 )
 
@@ -367,6 +371,28 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
             val powerThresholds = telemetry?.powerThresholds ?: TelemetryZoneMath.loadPowerThresholds(getApplication())
             val recentHrvSessions = workoutRepository.getRecentHrvSessionThresholds(workoutId)
             val isSmoothedHrv = workoutRepository.isWorkoutHrvSmoothed(workoutId)
+            val mmpSnapshot = try {
+                workoutRepository.getWorkoutMmpSnapshot(workoutId).takeIf { it.hasSessionPeaks }
+            } catch (_: Throwable) {
+                null
+            }
+            val effectiveWeightKg = if (mmpSnapshot != null && Build.VERSION.SDK_INT != 0) {
+                try {
+                    val startMs = workoutData.startTimeS.takeIf { it > 0L }?.let { it * 1000L }
+                    val resolved = SettingsDataStoreJavaHelper.resolveEffectiveWeightKgAt(getApplication(), startMs).toDouble()
+                    if (resolved > 0.0) {
+                        resolved
+                    } else {
+                        SettingsDataStore.getInstance(getApplication()).athleteWeightKgFlow.firstOrNull()
+                            ?.toDouble()
+                            ?.takeIf { it > 0.0 }
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
+            } else {
+                null
+            }
             withContext(Dispatchers.Main) {
                 _uiState.update { current ->
                     current.copy(
@@ -377,6 +403,8 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                         powerThresholds = powerThresholds,
                         recentSessions = recentHrvSessions,
                         isSmoothedHrvStream = isSmoothedHrv,
+                        workoutMmpSnapshot = mmpSnapshot,
+                        athleteWeightKg = effectiveWeightKg,
                         isLoading = false
                     )
                 }

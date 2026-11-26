@@ -399,4 +399,11 @@ class MainActivityLifecycleTest {
         // Controller navigate must have been invoked for workouts
         verify { readyController.navigate(eq(com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes.WORKOUTS), any<androidx.navigation.NavOptionsBuilder.() -> Unit>()) }
     }
+
+    @Test
+    fun testOnCreate_triggersHistoricalPowerPeakBackfillOffMainThread_TST_DAT_052_4() {
+        val controller = createActivity()
+        verify(atLeast = 1) { workoutRepoMock.triggerHistoricalPowerPeakBackfillIfPending() }
+        controller.destroy()
+    }
 }

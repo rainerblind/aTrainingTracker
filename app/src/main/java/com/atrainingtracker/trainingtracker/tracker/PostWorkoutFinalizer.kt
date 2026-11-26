@@ -269,6 +269,16 @@ object PostWorkoutFinalizer {
                         repository.updateExtremaValue(workoutId, SensorType.POWER_TO_WEIGHT, ExtremaType.MAX, maxWPerKg, null)
                         finalizedPowerAndLineSensors.add(SensorType.POWER_TO_WEIGHT)
                     }
+
+                    // REQ-DAT-052.2 (ATT-9720): Persist full-window spike-filtered MMP peak benchmarks (5s, 1m, 5m, 20m)
+                    val mmpPeaks = PowerPhysiologyCalculator.computeMmpPeakPowers(
+                        powerSamplesWatts = powerSamples,
+                        timestampsSec = samples.timestampsSec
+                    )
+                    for ((peakSensor, peakWatts) in mmpPeaks) {
+                        repository.updateExtremaValue(workoutId, peakSensor, ExtremaType.MAX, peakWatts, null)
+                        finalizedPowerAndLineSensors.add(peakSensor)
+                    }
                 }
             }
         } catch (t: Throwable) {
