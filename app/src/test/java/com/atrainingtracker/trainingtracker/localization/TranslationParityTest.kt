@@ -520,5 +520,70 @@ class TranslationParityTest {
             }
         }
     }
+
+    /**
+     * TST-LOC-003.1 (REQ-LOC-003.1, REQ-LOC-003.4): Verify 100% parity between
+     * res/xml/locales_config.xml, AndroidManifest.xml android:localeConfig, and the 9 supported
+     * values* locale directories.
+     */
+    @Test
+    fun testLocaleConfig_matchesManifestAndSupportedValuesDirectories_TST_LOC_003_1() {
+        val localesConfigFile = File(resDir, "xml/locales_config.xml")
+        assertTrue("res/xml/locales_config.xml must exist", localesConfigFile.exists())
+
+        val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+        val builder = factory.newDocumentBuilder()
+
+        // 1. Verify AndroidManifest.xml references @xml/locales_config on <application>
+        val manifestFile = File(resDir.parentFile, "AndroidManifest.xml")
+        assertTrue("AndroidManifest.xml must exist at ${manifestFile.path}", manifestFile.exists())
+        val manifestDoc = builder.parse(manifestFile)
+        val appNodes = manifestDoc.getElementsByTagName("application")
+        assertTrue("<application> must exist in AndroidManifest.xml", appNodes.length > 0)
+        val appElem = appNodes.item(0) as Element
+        assertEquals(
+            "AndroidManifest.xml <application> must declare android:localeConfig=\"@xml/locales_config\"",
+            "@xml/locales_config",
+            appElem.getAttributeNS("http://schemas.android.com/apk/res/android", "localeConfig")
+        )
+
+        // 2. Parse <locale android:name="..."/> entries from res/xml/locales_config.xml
+        val configDoc = builder.parse(localesConfigFile)
+        val localeNodes = configDoc.getElementsByTagName("locale")
+        val declaredLocales = mutableListOf<String>()
+        for (i in 0 until localeNodes.length) {
+            val elem = localeNodes.item(i) as Element
+            val name = elem.getAttributeNS("http://schemas.android.com/apk/res/android", "name")
+            assertTrue("locale entry must have non-empty android:name", name.isNotBlank())
+            declaredLocales.add(name)
+        }
+        assertEquals(
+            "locales_config.xml must not contain duplicate locale entries",
+            declaredLocales.size,
+            declaredLocales.toSet().size
+        )
+
+        // 3. Compare with supported values* locale directories (values -> en, values-<loc> -> <loc>)
+        val expectedLocales = (listOf("en") + locales).toSet()
+        val discoveredStringLocaleDirs = resDir.listFiles { dir ->
+            dir.isDirectory &&
+                dir.name.startsWith("values") &&
+                dir.name != "values-night" &&
+                getXmlFiles(dir, "strings").isNotEmpty()
+        }?.map { dir ->
+            if (dir.name == "values") "en" else dir.name.removePrefix("values-")
+        }?.toSet() ?: emptySet()
+
+        assertEquals(
+            "values* locale directories must match expected 9 supported locales",
+            expectedLocales,
+            discoveredStringLocaleDirs
+        )
+        assertEquals(
+            "locales_config.xml must declare strictly the 9 supported locales",
+            expectedLocales,
+            declaredLocales.toSet()
+        )
+    }
 }
 

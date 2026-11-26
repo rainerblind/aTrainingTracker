@@ -2516,4 +2516,8 @@
     <string name="notification_post_processing_stage_recompute">Przeliczanie HRV i parametrów trasy…</string>
     <string name="notification_post_processing_stage_export">Finalizowanie eksportu treningu…</string>
     <string name="notification_post_processing_failed">Przetwarzanie w tle zakończone z ostrzeżeniami</string>
+    <!-- Per-App Language Settings (REQ-LOC-003 / ATT-9737) -->
+    <string name="settings_app_language_title">Język aplikacji</string>
+    <string name="settings_app_language_subtitle">Wybierz preferowany język dla tej aplikacji</string>
+    <string name="settings_app_language_unavailable">Ustawienia języka dla aplikacji nie są dostępne na tym urządzeniu</string>
 </resources>

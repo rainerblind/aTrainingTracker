@@ -2515,4 +2515,8 @@
     <string name="notification_post_processing_stage_recompute">Ricalcolo metriche HRV e traccia…</string>
     <string name="notification_post_processing_stage_export">Finalizzazione esportazioni allenamento…</string>
     <string name="notification_post_processing_failed">Elaborazione in background completata con avvisi</string>
+    <!-- Per-App Language Settings (REQ-LOC-003 / ATT-9737) -->
+    <string name="settings_app_language_title">Lingua dell\'app</string>
+    <string name="settings_app_language_subtitle">Scegli la lingua preferita per questa app</string>
+    <string name="settings_app_language_unavailable">Le impostazioni della lingua per app non sono disponibili su questo dispositivo</string>
 </resources>

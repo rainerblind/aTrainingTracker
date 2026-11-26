@@ -1,14 +1,14 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.61  
+**Version**: 1.0.62  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Tests**: 124
+**Total Tests**: 125
 
 ---
 
@@ -1866,6 +1866,17 @@
 
 ---
 
+### TST-LOC-003: **Android 13+ Per-App Language Configuration & Settings Entry Suite (`ATT-9737`)** [Verified]
+- **Requirement(s)**: `REQ-LOC-003`
+- **Component**: `locales_config.xml`, `AndroidManifest.xml`, `values*/strings.xml`, `AppLanguageSettingsHelper.kt`, `AdvancedTuningScreen.kt`
+- **Test Description**:
+  1. *Manifest & `locales_config.xml` 9-Locale Parity (`TST-LOC-003.1`, `TranslationParityTest#testLocaleConfig_matchesManifestAndSupportedValuesDirectories_TST_LOC_003_1`, `ManifestAndBuildConfigContractTest`)*: Parse `app/src/main/res/xml/locales_config.xml`, `app/src/main/AndroidManifest.xml`, and `app/src/main/res/values*` directories; assert `android:localeConfig="@xml/locales_config"` on `<application>` and exact set equality `{"en", "de", "es", "fr", "it", "ja", "nl", "pl", "pt"}` with zero extra/missing locales.
+  2. *API 33+ Gating, Intent Dispatch & `ActivityNotFoundException` Guard (`TST-LOC-003.2`, `AppLanguageSettingsContractTest#apiGating_returnsFalseBelowTiramisuAndTrueAtAndAboveTiramisu_TST_LOC_003_2`, `AppLanguageSettingsContractTest#appLanguageCard_hiddenBelowApi33_andDispatchesIntentOnApi33Plus_TST_LOC_003_2`, `AppLanguageSettingsContractTest#advancedTuningScreen_displaysAppLanguageCardAndLaunchesActionAppLocaleSettings_TST_LOC_003_2`, `AppLanguageSettingsContractTest#launchAppLanguageSettings_catchesActivityNotFoundExceptionAndShowsToast_TST_LOC_003_2`)*: Verify `isAppLanguageSettingsSupported(32)` returns `false` and `isAppLanguageSettingsSupported(33)` returns `true`; verify `AdvancedTuningScreen` hides `settings_app_language_card` on API `< 33` and renders + dispatches `Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", packageName, null))` on API 33+, gracefully catching `ActivityNotFoundException` with localized Toast fallback.
+  3. *German/Polish Layout & Regression Parity (`TST-LOC-003.3`, `AppLanguageSettingsContractTest#advancedTuningScreen_rendersAppLanguageCardCleanlyInGerman_TST_LOC_003_3`, `AppLanguageSettingsContractTest#advancedTuningScreen_rendersAppLanguageCardCleanlyInPolish_TST_LOC_003_3`, `TrackingTabLocaleSwitchRobolectricTest`)*: Render `AdvancedTuningScreen` under German (`de`) and Polish (`pl`) qualifiers verifying card visibility and zero crashes; verify `TrackingTabLocaleSwitchRobolectricTest` and `ManifestAndBuildConfigContractTest` stay 100% green.
+- **Verification Evidence**: Automated gate (`auto_gate.py --ticket ATT-9737 --tier tier-b --write-bundle`) + targeted `:app:testDebugUnitTest --rerun` (`TranslationParityTest` `12/12`, `ManifestAndBuildConfigContractTest` `7/7`, `AppLanguageSettingsContractTest` `6/6`, `TrackingTabLocaleSwitchRobolectricTest` `2/2`); live `emulator-5554` (`Pixel_8_Android_15`, API 35) `installDebug` + Expert Settings -> `App Language` -> Android App Languages picker (9 locales) -> switch to `de-DE` (`App-Sprache`) -> restore system default (`CRASH_LOGCAT_CLEAN`, 4 screenshots inspected via `read_file`); evidence bundle `docs/engineering/test_evidence/tickets/ATT-9737/` and `docs/engineering/tickets/ATT-9737.md`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1928,3 +1939,4 @@
 | `1.0.58` | 2026-11-25 | Lane 1 Author (`ATT-9627`, `--as agent1`) | `ATT-9627` | Promoted `TST-SET-136` to `[Verified]` with verbatim `TestClass#testMethod` citations (`101/101 PASS` across 14 targeted suites, `0` production warnings, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_COUNT=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9627/`). |
 | `1.0.59` | 2026-11-25 | Lane 1 Author (`ATT-9626`, `--as agent1`) | `ATT-9626` | Added and verified `TST-SET-137` (`[Verified]`, `.1`–`.4`, symmetric `REQ-SET-137`) with verbatim `TestClass#testMethod` citations (`100/100 PASS` across 16 targeted suites including `ZoneThresholdMarkersUiTest` `5/5`, `ZoneGaugeMathTest` `12/12`, `TranslationParityTest` `11/11`, `ArchitectureConformanceContractTest` `11/11`, `0` production warnings, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_COUNT=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9626/`). |
 | `1.0.61` | 2026-11-26 | Lane 2 Author (`ATT-9721`, `--as agent1`) | `ATT-9721` | Added and verified `TST-SET-138` (`[Verified]`, `.1`–`.4`, symmetric `REQ-SET-138`) with verbatim `TestClass#testMethod` citations (`105/105 PASS` across 18 targeted suites including `AthleteMmpBenchmarkQueriesTest` `3/3`, `AthleteMmpMathTest` `4/4`, `AthleteMmpCurveCardTest` `4/4`, `MmpCurveChartMathTest` `7/7`, `SingleActivityNavigationTest` `16/16`, `TranslationParityTest` `11/11`, `ThemeColorCentralizationAuditTest` `5/5`, `ArchitectureConformanceContractTest` `11/11`, `TryWithResourcesCursorAuditTest` `5/5`; `0` new production warnings; live `emulator-5554` verification + tap-to-workout detail & `Rule 8.5` visual inspection PASS, `CRASH_LOG_LEN=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9721/`). |
+| `1.0.62` | 2026-11-26 | Lane 2 Author (`ATT-9737`, `--as agent1`) | `ATT-9737` | Added and verified `TST-LOC-003` (`[Verified]`, `.1`–`.3`, symmetric `REQ-LOC-003`) covering `locales_config.xml`/Manifest/values* parity, API 33+ gating & `ACTION_APP_LOCALE_SETTINGS` Intent/fallback guard, German/Polish layout, and live `emulator-5554` verification. |

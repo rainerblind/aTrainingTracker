@@ -2514,4 +2514,8 @@
     <string name="notification_post_processing_stage_recompute">Recalcul de la VFC et de la trace…</string>
     <string name="notification_post_processing_stage_export">Finalisation des exports d\'entraînement…</string>
     <string name="notification_post_processing_failed">Traitement en arrière-plan terminé avec des avertissements</string>
+    <!-- Per-App Language Settings (REQ-LOC-003 / ATT-9737) -->
+    <string name="settings_app_language_title">Langue de l\'application</string>
+    <string name="settings_app_language_subtitle">Choisir la langue préférée pour cette application</string>
+    <string name="settings_app_language_unavailable">Les paramètres de langue par application ne sont pas disponibles sur cet appareil</string>
 </resources>

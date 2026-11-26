@@ -111,6 +111,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/full_backup_content"
         android:enableOnBackInvokedCallback="true"
+        android:localeConfig="@xml/locales_config"
         android:resizeableActivity="true"
         tools:targetApi="tiramisu">
         <!-- REQ-EXP-020.2 / REQ-BLD-003.6 / ATT-5561: Google Maps SDK runtime (dynamite_mapsdynamite)

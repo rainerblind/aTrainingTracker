@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonitorHeart
@@ -48,6 +49,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -78,6 +80,7 @@ import com.atrainingtracker.trainingtracker.ui.onboarding.permission.checkHasBac
 import com.atrainingtracker.trainingtracker.ui.onboarding.permission.checkIsIgnoringBatteryOptimizationsSafe
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.BatteryOptimizationWarningBanner
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.launchBatteryOptimizationIntent
+import com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsHelper
 import com.atrainingtracker.trainingtracker.ui.settings.radar.RadarSettingsSection
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.AftermathAnalysisSection
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.AmoledBatterySaverSection
@@ -341,60 +344,22 @@ fun AdvancedTuningScreen(
             TuningWarningNotice()
 
             // On-Demand Permissions & Background Reliability Setup (REQ-PRI-007 / ATT-9638 / Rule 81)
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_permissions_reliability_card"),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showPermissionOnboardingSheet = true }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Security,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_permissions_reliability_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = stringResource(
-                                if (areAllPermissionsReady) {
-                                    R.string.settings_permissions_reliability_subtitle_ok
-                                } else {
-                                    R.string.settings_permissions_reliability_subtitle_action
-                                }
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            SettingsActionCard(
+                title = stringResource(R.string.settings_permissions_reliability_title),
+                subtitle = stringResource(
+                    if (areAllPermissionsReady) {
+                        R.string.settings_permissions_reliability_subtitle_ok
+                    } else {
+                        R.string.settings_permissions_reliability_subtitle_action
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
+                ),
+                icon = Icons.Default.Security,
+                testTag = "settings_permissions_reliability_card",
+                onClick = { showPermissionOnboardingSheet = true }
+            )
+
+            // Android 13+ Per-App Language Picker Entry (REQ-LOC-003 / ATT-9737)
+            AppLanguageSettingsCard()
 
             BatteryOptimizationWarningBanner(
                 visible = !isIgnoringBatteryOptimizations && !isBatteryBannerDismissed,
@@ -672,5 +637,93 @@ fun AdvancedTuningScreen(
                 }
             }
         )
+    }
+}
+
+/**
+ * Android 13+ (API 33+) per-app language settings card (`REQ-LOC-003`).
+ */
+@Composable
+internal fun AppLanguageSettingsCard(
+    sdkInt: Int = android.os.Build.VERSION.SDK_INT,
+    onLaunch: (() -> Unit)? = null
+) {
+    if (!AppLanguageSettingsHelper.isAppLanguageSettingsSupported(sdkInt)) {
+        return
+    }
+    val context = LocalContext.current
+    SettingsActionCard(
+        title = stringResource(R.string.settings_app_language_title),
+        subtitle = stringResource(R.string.settings_app_language_subtitle),
+        icon = Icons.Default.Language,
+        testTag = "settings_app_language_card",
+        onClick = {
+            if (onLaunch != null) {
+                onLaunch()
+            } else {
+                AppLanguageSettingsHelper.launchAppLanguageSettings(context, sdkInt)
+            }
+        }
+    )
+}
+
+/**
+ * Shared action card row for top-level entries in [AdvancedTuningScreen].
+ */
+@Composable
+private fun SettingsActionCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp)
+            )
+        }
     }
 }
