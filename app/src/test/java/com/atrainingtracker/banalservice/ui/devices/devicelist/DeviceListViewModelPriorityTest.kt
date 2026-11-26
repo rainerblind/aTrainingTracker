@@ -25,8 +25,12 @@ import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.trainingtracker.monetization.GarageLeagueDetector
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
+import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.DeviceTelemetry
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,6 +57,10 @@ class DeviceListViewModelPriorityTest {
     private lateinit var mockApplication: Application
     private lateinit var mockDeviceDataRepository: DeviceDataRepository
     private lateinit var mockBanalServiceRepository: BANALServiceRepository
+    private lateinit var mockSettingsDataStore: SettingsDataStore
+    private lateinit var mockProFeatureManager: ProFeatureManager
+    private lateinit var mockGarageLeagueDetector: GarageLeagueDetector
+    private lateinit var mockReconciliationManager: SensorQuotaReconciliationManager
 
     private val allDevicesFlow = MutableStateFlow<List<DeviceUiData>>(emptyList())
     private val telemetryFlow = MutableStateFlow<List<DeviceTelemetry>>(emptyList())
@@ -104,6 +112,10 @@ class DeviceListViewModelPriorityTest {
         mockApplication = mockk(relaxed = true)
         mockDeviceDataRepository = mockk(relaxed = true)
         mockBanalServiceRepository = mockk(relaxed = true)
+        mockSettingsDataStore = mockk(relaxed = true)
+        mockProFeatureManager = mockk(relaxed = true)
+        mockGarageLeagueDetector = mockk(relaxed = true)
+        mockReconciliationManager = mockk(relaxed = true)
 
         mockkObject(DeviceDataRepository.Companion)
         every { DeviceDataRepository.getInstance(any()) } returns mockDeviceDataRepository
@@ -113,16 +125,39 @@ class DeviceListViewModelPriorityTest {
         every { BANALServiceRepository.getInstance(any()) } returns mockBanalServiceRepository
         every { mockBanalServiceRepository.allActiveDevicesTelemetry } returns telemetryFlow
         every { mockBanalServiceRepository.newlyFoundDevicesIds } returns newlyFoundFlow
+        every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
+        every { mockReconciliationManager.keepTwoSensorsDialogEvent } returns MutableStateFlow(null)
+        coEvery { mockGarageLeagueDetector.evaluateNudge() } returns null
 
-        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        SettingsDataStore.setInstanceForTesting(mockSettingsDataStore)
+        ProFeatureManager.setInstanceForTesting(mockProFeatureManager)
+        SensorQuotaReconciliationManager.setInstanceForTesting(mockReconciliationManager)
     }
 
     @After
     fun tearDown() {
-        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
-        ArchTaskExecutor.getInstance().setDelegate(null)
-        Dispatchers.resetMain()
-        unmockkAll()
+        try {
+            SettingsDataStore.setInstanceForTesting(null)
+            ProFeatureManager.setInstanceForTesting(null)
+            SensorQuotaReconciliationManager.setInstanceForTesting(null)
+        } finally {
+            ArchTaskExecutor.getInstance().setDelegate(null)
+            Dispatchers.resetMain()
+            unmockkAll()
+        }
+    }
+
+    private fun createViewModel(): DeviceListViewModel {
+        return DeviceListViewModel(
+            application = mockApplication,
+            settingsDataStore = mockSettingsDataStore,
+            devicesDBRepository = mockDeviceDataRepository,
+            banalServiceRepository = mockBanalServiceRepository,
+            proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector,
+            isTrackingProvider = { false },
+            reconciliationManager = mockReconciliationManager
+        )
     }
 
     @Test
@@ -142,7 +177,7 @@ class DeviceListViewModelPriorityTest {
         // Newly found order: 3L found first, then 4L found second
         newlyFoundFlow.value = listOf(3L, 4L)
 
-        val viewModel = DeviceListViewModel(mockApplication)
+        val viewModel = createViewModel()
         val spec = DeviceFilterSpec(DeviceFilterType.ALL_KNOWN, Protocol.ALL, DeviceType.ALL)
 
         val resultList = viewModel.getFilteredDevices(spec).first()
@@ -183,7 +218,7 @@ class DeviceListViewModelPriorityTest {
         )
         newlyFoundFlow.value = emptyList()
 
-        val viewModel = DeviceListViewModel(mockApplication)
+        val viewModel = createViewModel()
         val spec = DeviceFilterSpec(DeviceFilterType.ALL_KNOWN, Protocol.ALL, DeviceType.ALL)
 
         val initialList = viewModel.getFilteredDevices(spec).first()
@@ -231,7 +266,7 @@ class DeviceListViewModelPriorityTest {
         allDevicesFlow.value = listOf(devKnown1, devKnown2, devNew1, devNew2)
         newlyFoundFlow.value = listOf(300L, 400L) // 400L is newer
 
-        val viewModel = DeviceListViewModel(mockApplication)
+        val viewModel = createViewModel()
         val spec = DeviceFilterSpec(DeviceFilterType.ALL_KNOWN, Protocol.ALL, DeviceType.ALL)
 
         // Across all 4 sort orders, newly discovered sensors must be pinned at indices 0 and 1 (400L then 300L)
@@ -254,7 +289,7 @@ class DeviceListViewModelPriorityTest {
         allDevicesFlow.value = listOf(devHigh, devLow, devUnknown)
         newlyFoundFlow.value = emptyList()
 
-        val viewModel = DeviceListViewModel(mockApplication)
+        val viewModel = createViewModel()
         val spec = DeviceFilterSpec(DeviceFilterType.ALL_KNOWN, Protocol.ALL, DeviceType.ALL)
 
         val result = viewModel.getFilteredDevices(spec, sortOrder = DeviceSortOrder.BATTERY_LEVEL).first()
@@ -272,7 +307,7 @@ class DeviceListViewModelPriorityTest {
         allDevicesFlow.value = listOf(devOld, devNew, devMid)
         newlyFoundFlow.value = emptyList()
 
-        val viewModel = DeviceListViewModel(mockApplication)
+        val viewModel = createViewModel()
         val spec = DeviceFilterSpec(DeviceFilterType.ALL_KNOWN, Protocol.ALL, DeviceType.ALL)
 
         val result = viewModel.getFilteredDevices(spec, sortOrder = DeviceSortOrder.FIRST_SEEN).first()

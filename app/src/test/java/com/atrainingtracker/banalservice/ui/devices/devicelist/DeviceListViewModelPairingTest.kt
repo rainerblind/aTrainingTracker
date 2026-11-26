@@ -23,6 +23,9 @@ import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.trainingtracker.monetization.GarageLeagueDetector
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
+import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import io.mockk.coEvery
@@ -38,7 +41,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -57,12 +59,14 @@ import org.junit.Test
 class DeviceListViewModelPairingTest {
 
     private val testDispatcher = StandardTestDispatcher()
-    private val testScope = TestScope(testDispatcher)
 
     private val mockApplication = mockk<Application>(relaxed = true)
     private val mockDeviceRepo = mockk<DeviceDataRepository>(relaxed = true)
     private val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
     private val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+    private val mockProFeatureManager = mockk<ProFeatureManager>(relaxed = true)
+    private val mockGarageLeagueDetector = mockk<GarageLeagueDetector>(relaxed = true)
+    private val mockReconciliationManager = mockk<SensorQuotaReconciliationManager>(relaxed = true)
 
     private val allDevicesFlow = MutableStateFlow<List<DeviceUiData>>(emptyList())
     private val newlyFoundIdsFlow = MutableStateFlow<List<Long>>(emptyList())
@@ -71,6 +75,10 @@ class DeviceListViewModelPairingTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        SettingsDataStore.setInstanceForTesting(mockSettingsDataStore)
+        ProFeatureManager.setInstanceForTesting(mockProFeatureManager)
+        SensorQuotaReconciliationManager.setInstanceForTesting(mockReconciliationManager)
+
         mockkObject(DeviceDataRepository.Companion)
         mockkObject(BANALServiceRepository.Companion)
 
@@ -80,12 +88,32 @@ class DeviceListViewModelPairingTest {
         every { mockDeviceRepo.allDevices } returns allDevicesFlow
         every { mockBanalRepo.newlyFoundDevicesIds } returns newlyFoundIdsFlow
         every { mockBanalRepo.allActiveDevicesTelemetry } returns activeTelemetryFlow
+        every { mockProFeatureManager.isDevicePairingAllowed(any()) } returns true
+        every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
+        every { mockReconciliationManager.keepTwoSensorsDialogEvent } returns MutableStateFlow(null)
+        coEvery { mockGarageLeagueDetector.evaluateNudge() } returns null
     }
 
     @After
     fun tearDown() {
+        SettingsDataStore.setInstanceForTesting(null)
+        ProFeatureManager.setInstanceForTesting(null)
+        SensorQuotaReconciliationManager.setInstanceForTesting(null)
         Dispatchers.resetMain()
         unmockkAll()
+    }
+
+    private fun createViewModel(): DeviceListViewModel {
+        return DeviceListViewModel(
+            application = mockApplication,
+            settingsDataStore = mockSettingsDataStore,
+            devicesDBRepository = mockDeviceRepo,
+            banalServiceRepository = mockBanalRepo,
+            proFeatureManager = mockProFeatureManager,
+            garageLeagueDetector = mockGarageLeagueDetector,
+            isTrackingProvider = { false },
+            reconciliationManager = mockReconciliationManager
+        )
     }
 
     private fun createUiDevice(
@@ -126,12 +154,7 @@ class DeviceListViewModelPairingTest {
         every { mockDeviceRepo.getDeviceSnapshotById(deviceId) } returns device
         every { mockSettingsDataStore.isHrZonesConfigured } returns flowOf(false)
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo
-        )
+        val viewModel = createViewModel()
 
         val events = mutableListOf<ZoneOnboardingEvent>()
         val job = backgroundScope.launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) {
@@ -156,12 +179,7 @@ class DeviceListViewModelPairingTest {
         every { mockDeviceRepo.getDeviceSnapshotById(deviceId) } returns device
         every { mockSettingsDataStore.isHrZonesConfigured } returns flowOf(true)
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo
-        )
+        val viewModel = createViewModel()
 
         val events = mutableListOf<ZoneOnboardingEvent>()
         val job = backgroundScope.launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) {
@@ -184,12 +202,7 @@ class DeviceListViewModelPairingTest {
         every { mockDeviceRepo.getDeviceSnapshotById(deviceId) } returns device
         every { mockSettingsDataStore.isPwrZonesConfigured } returns flowOf(false)
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo
-        )
+        val viewModel = createViewModel()
 
         val events = mutableListOf<ZoneOnboardingEvent>()
         val job = backgroundScope.launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) {
@@ -214,12 +227,7 @@ class DeviceListViewModelPairingTest {
         every { mockDeviceRepo.getDeviceSnapshotById(deviceId) } returns device
         every { mockSettingsDataStore.isPwrZonesConfigured } returns flowOf(true)
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo
-        )
+        val viewModel = createViewModel()
 
         val events = mutableListOf<ZoneOnboardingEvent>()
         val job = backgroundScope.launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) {
@@ -253,12 +261,7 @@ class DeviceListViewModelPairingTest {
             every { mockSettingsDataStore.isHrZonesConfigured } returns flowOf(false)
             every { mockSettingsDataStore.isPwrZonesConfigured } returns flowOf(false)
 
-            val viewModel = DeviceListViewModel(
-                application = mockApplication,
-                settingsDataStore = mockSettingsDataStore,
-                devicesDBRepository = mockDeviceRepo,
-                banalServiceRepository = mockBanalRepo
-            )
+            val viewModel = createViewModel()
 
             val events = mutableListOf<ZoneOnboardingEvent>()
             val job = backgroundScope.launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) {
@@ -280,12 +283,7 @@ class DeviceListViewModelPairingTest {
         every { mockDeviceRepo.getDeviceSnapshotById(deviceId) } returns device
         every { mockSettingsDataStore.isHrZonesConfigured } returns flowOf(false)
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo
-        )
+        val viewModel = createViewModel()
 
         val events = mutableListOf<ZoneOnboardingEvent>()
         val job = backgroundScope.launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) {
@@ -313,12 +311,7 @@ class DeviceListViewModelPairingTest {
         val autoPairedDevice = createUiDevice(deviceId, DeviceType.BIKE_SPEED_AND_CADENCE, isPaired = true)
         every { mockDeviceRepo.getDeviceSnapshotById(deviceId) } returns autoPairedDevice
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo
-        )
+        val viewModel = createViewModel()
 
         viewModel.onPairedChanged(deviceId, false)
         advanceUntilIdle()
