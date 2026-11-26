@@ -1,0 +1,53 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "fb5e450bb18c88143750d66bdca967b2c1dd67a7",
+  "files": {
+    "evidence_summary.json": {
+      "sha256": "2205872261ef93694b5164e3696745669cb510fd6edade67f17da84c03720dd3",
+      "size_bytes": 2209
+    },
+    "junit/TEST-com.atrainingtracker.banalservice.devices.DeviceManagerRrSourceTest.xml": {
+      "sha256": "27bd0be4ad9baa2fa85d564c9163409f386068255c4b21b82d3c0abcd2aff94b",
+      "size_bytes": 1607
+    },
+    "junit/TEST-com.atrainingtracker.banalservice.devices.DeviceManagerTeardownTest.xml": {
+      "sha256": "0d169cc6a076567a464f22423c292e6e701bb9060584fd261a81b58d7b2a3920",
+      "size_bytes": 1996
+    },
+    "junit/TEST-com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOnlineStreamingBridgeTest.xml": {
+      "sha256": "eb6c18d1f85f59148ea3705cd157a07971e8989e1f325f19d394fe22acdd83e3",
+      "size_bytes": 119203
+    },
+    "junit/TEST-com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarPmdStreamCoordinatorTest.xml": {
+      "sha256": "48fc9ce16aff01df7d86192fc098614f5acb966b8596127b4e98f47652d15264",
+      "size_bytes": 3686
+    },
+    "junit/TEST-com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorderTest.xml": {
+      "sha256": "6f63991976766d98f7f4987ecf12375fe6532b5635a1c94ac9d814ad57cd0f63",
+      "size_bytes": 4446
+    },
+    "junit/TEST-com.atrainingtracker.banalservice.sensor.MySensorManagerCadenceArbitrationTest.xml": {
+      "sha256": "a1ff0224a608303889fd1a67ece43b0edc7842b40883ca9538a70202789a4ba7",
+      "size_bytes": 2875
+    },
+    "junit/TEST-com.atrainingtracker.banalservice.ui.devices.polar.PolarPmdStreamWarningEffectTest.xml": {
+      "sha256": "ff6f2ae3df6a414e62f0b8d9eddcd7b564831185131d04576f52af94508bfd47",
+      "size_bytes": 2083
+    },
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest.xml": {
+      "sha256": "fc6496961095ae9bf8b97934546267cb2985fc8ab0790b020496883266612441",
+      "size_bytes": 743
+    },
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml": {
+      "sha256": "96a608a25903b62e9d5f65f85ca9fcc7c9242b2b3efee3e92b28b264067e8958",
+      "size_bytes": 1366
+    },
+    "screenshots/ATT-9739_emulator_smoke.png": {
+      "sha256": "57c0d268c00cb86250e98ccf7c2137e305e7aa5a3484b8af2c830ceeeb9ac0a1",
+      "size_bytes": 111061
+    }
+  },
+  "run_started_utc": "2026-11-26T18:22:22.166385+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9739"
+}

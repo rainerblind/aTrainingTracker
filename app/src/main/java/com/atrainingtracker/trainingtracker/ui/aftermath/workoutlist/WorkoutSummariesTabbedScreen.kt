@@ -88,6 +88,7 @@ fun WorkoutSummariesTabbedScreen(
     viewModel: WorkoutSummariesViewModel = viewModel(),
     trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(),
     isPushed: Boolean = false,
+    initialWorkoutId: Long? = null,
     onMenuClick: (() -> Unit)? = null,
     onBackClick: (() -> Unit)? = null,
     isExternalModalActive: Boolean = false,
@@ -261,7 +262,7 @@ fun WorkoutSummariesTabbedScreen(
         }
     }
 
-    var selectedWorkoutIdForDetails by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedWorkoutIdForDetails by rememberSaveable(initialWorkoutId) { mutableStateOf<Long?>(initialWorkoutId) }
     var selectedWorkoutIdForEdit by rememberSaveable { mutableStateOf<Long?>(null) }
     var autoShareSnapshotOnOpen by rememberSaveable { mutableStateOf(false) }
     var initialDetailSection by rememberSaveable { mutableStateOf<WorkoutDetailSectionType?>(null) }
@@ -276,7 +277,7 @@ fun WorkoutSummariesTabbedScreen(
     }
 
     val selectedWorkoutForDetails = selectedWorkoutIdForDetails?.let { id ->
-        workouts.find { it.id == id }
+        workouts.find { it.id == id } ?: allWorkouts.find { it.id == id }
     }
 
     // Process-death and configuration change restoration (REQ-UI-427.2)
@@ -378,9 +379,13 @@ fun WorkoutSummariesTabbedScreen(
 
                 // 4. Handle System Back Button
                 BackHandler {
-                    selectedWorkoutIdForDetails = null
-                    autoShareSnapshotOnOpen = false
-                    initialDetailSection = null
+                    if (initialWorkoutId != null && isPushed && onBackClick != null) {
+                        onBackClick()
+                    } else {
+                        selectedWorkoutIdForDetails = null
+                        autoShareSnapshotOnOpen = false
+                        initialDetailSection = null
+                    }
                 }
             } else {
                 if (isPushed && onBackClick != null && selectedWorkoutIdForEdit == null) {

@@ -50,6 +50,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -808,9 +809,12 @@ class MorningHrvCheckViewModelTest {
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.isHrSensorAvailable)
+        assertFalse(viewModel.uiState.value.isRrStreamAvailable)
+        assertEquals(MorningHrvSensorReadiness.NO_HR_SENSOR, viewModel.uiState.value.sensorReadiness)
         assertFalse(viewModel.uiState.value.canStartMeasurement)
 
-        // 1. Connect HR sensor via BANALServiceRepository.activeSensors + live HR sample
+        // 1. Connect HR sensor via BANALServiceRepository.activeSensors + live HR sample WITHOUT RR beats
+        // REQ-HRV-052 (ATT-9738): HR BPM alone must report HR_CONNECTED_NO_RR and keep start blocked
         activeSensorsFlow.value = setOf(SensorType.HR)
         filteredDataFlow.value = listOf(
             FilteredSensorData(SensorType.HR, 58, "58", null, FilterType.INSTANTANEOUS, 1.0)
@@ -818,8 +822,21 @@ class MorningHrvCheckViewModelTest {
         advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.isHrSensorAvailable)
-        assertTrue(viewModel.uiState.value.canStartMeasurement)
+        assertFalse(viewModel.uiState.value.isRrStreamAvailable)
+        assertEquals(MorningHrvSensorReadiness.HR_CONNECTED_NO_RR, viewModel.uiState.value.sensorReadiness)
+        assertFalse("HR BPM without live RR/PPI intervals must block startMeasurement", viewModel.uiState.value.canStartMeasurement)
         assertEquals(58, viewModel.uiState.value.currentHeartRateBpm)
+
+        // Live HR BPM refreshes while waiting for RR/PPI
+        filteredDataFlow.value = listOf(
+            FilteredSensorData(SensorType.HR, 61, "61", null, FilterType.INSTANTANEOUS, 1.0)
+        )
+        advanceUntilIdle()
+        assertEquals(61, viewModel.uiState.value.currentHeartRateBpm)
+
+        // Defense-in-depth blocks startMeasurement when only HR BPM is present
+        viewModel.startMeasurement()
+        assertEquals(MorningHrvPhase.READY, viewModel.uiState.value.phase)
 
         // 2. Sensor disconnects in READY -> availability and stale HR clear immediately
         activeSensorsFlow.value = emptySet()
@@ -827,6 +844,8 @@ class MorningHrvCheckViewModelTest {
         advanceUntilIdle()
 
         assertFalse("Disconnect must clear isHrSensorAvailable", viewModel.uiState.value.isHrSensorAvailable)
+        assertFalse("Disconnect must clear isRrStreamAvailable", viewModel.uiState.value.isRrStreamAvailable)
+        assertEquals(MorningHrvSensorReadiness.NO_HR_SENSOR, viewModel.uiState.value.sensorReadiness)
         assertFalse("Disconnect must disable canStartMeasurement", viewModel.uiState.value.canStartMeasurement)
         assertNull("Disconnect in READY must clear stale currentHeartRateBpm", viewModel.uiState.value.currentHeartRateBpm)
         assertFalse(viewModel.uiState.value.isOpticalPpiSession)
@@ -835,24 +854,163 @@ class MorningHrvCheckViewModelTest {
         viewModel.startMeasurement()
         assertEquals(MorningHrvPhase.READY, viewModel.uiState.value.phase)
 
-        // 3. Reconnect via RR_INTERVAL -> enables startMeasurement and transitions to STABILIZING
-        activeSensorsFlow.value = setOf(SensorType.RR_INTERVAL)
+        // 3. Reconnect via RR_INTERVAL active sensor alone (still no live beats yet) -> still HR_CONNECTED_NO_RR
+        activeSensorsFlow.value = setOf(SensorType.HR, SensorType.RR_INTERVAL)
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.isHrSensorAvailable)
+        assertFalse(viewModel.uiState.value.isRrStreamAvailable)
+        assertEquals(MorningHrvSensorReadiness.HR_CONNECTED_NO_RR, viewModel.uiState.value.sensorReadiness)
+        assertFalse(viewModel.uiState.value.canStartMeasurement)
+
+        // Live valid RR beat arrives -> transitions to RR_READY and enables startMeasurement
+        viewModel.handleRrBeat(RrBeatEvent(1000L, 980.0, 1, ProtocolType.BLE))
+        assertTrue(viewModel.uiState.value.isRrStreamAvailable)
+        assertEquals(MorningHrvSensorReadiness.RR_READY, viewModel.uiState.value.sensorReadiness)
         assertTrue(viewModel.uiState.value.canStartMeasurement)
 
         viewModel.setStabilizationDurationSec(2)
         viewModel.setDurationSec(5)
         viewModel.startMeasurement()
         assertEquals(MorningHrvPhase.STABILIZING, viewModel.uiState.value.phase)
+        assertFalse(viewModel.uiState.value.isRrSignalLostDuringMeasurement)
 
-        // 4. Disconnect mid-measurement + cancel -> READY with stale HR/optical cleared
+        // 4. Disconnect mid-measurement -> immediate live signal-lost state + cancel clears stale HR/optical
         activeSensorsFlow.value = emptySet()
-        advanceUntilIdle()
+        runCurrent()
+        assertEquals(MorningHrvPhase.STABILIZING, viewModel.uiState.value.phase)
+        assertTrue(viewModel.uiState.value.isRrSignalLostDuringMeasurement)
         viewModel.cancelMeasurement()
         assertEquals(MorningHrvPhase.READY, viewModel.uiState.value.phase)
         assertFalse(viewModel.uiState.value.isHrSensorAvailable)
+        assertFalse(viewModel.uiState.value.isRrStreamAvailable)
+        assertEquals(MorningHrvSensorReadiness.NO_HR_SENSOR, viewModel.uiState.value.sensorReadiness)
         assertNull(viewModel.uiState.value.currentHeartRateBpm)
+    }
+
+    @Test
+    fun testHrConnectedWithoutRr_stalenessWindowRecoveryAndStandaloneWellness_TST_HRV_052() = runTest(testDispatcher) {
+        // REQ-HRV-052.1 / REQ-HRV-052.2 / REQ-HRV-052.3 (ATT-9738): 3-state transitions, ARTIFACT_GAP rejection, RR staleness & recovery
+        val activeSensorsFlow = MutableStateFlow<Set<SensorType>>(setOf(SensorType.HR))
+        val filteredDataFlow = MutableStateFlow<List<FilteredSensorData<*>>>(
+            listOf(FilteredSensorData(SensorType.HR, 59, "59", null, FilterType.INSTANTANEOUS, 1.0))
+        )
+        val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
+        every { mockBanalRepo.activeSensors } returns activeSensorsFlow
+        every { mockBanalRepo.allFilteredSensorData } returns filteredDataFlow
+
+        val viewModel = MorningHrvCheckViewModel(
+            application = application,
+            banalServiceRepository = mockBanalRepo,
+            hrvReadinessRepository = hrvRepository,
+            dispatcher = testDispatcher
+        )
+        advanceUntilIdle()
+
+        // State 2: HR connected, no RR/PPI beats yet
+        assertEquals(MorningHrvSensorReadiness.HR_CONNECTED_NO_RR, viewModel.uiState.value.sensorReadiness)
+        assertFalse(viewModel.uiState.value.canStartMeasurement)
+        assertEquals(59, viewModel.uiState.value.currentHeartRateBpm)
+
+        // Hardware-blocked optical PPI ARTIFACT_GAP sample must NOT unlock RR_READY
+        viewModel.handleRrBeat(
+            RrBeatEvent(1000L, 960.0, 1, ProtocolType.BLE, artifactFlag = RrBeatEvent.ARTIFACT_GAP, isOpticalPpi = true)
+        )
+        assertEquals(MorningHrvSensorReadiness.HR_CONNECTED_NO_RR, viewModel.uiState.value.sensorReadiness)
+        assertFalse(viewModel.uiState.value.canStartMeasurement)
+        assertFalse(viewModel.uiState.value.isOpticalPpiSession)
+
+        // Standalone Morning Sleep & Wellness saving stays enabled in HR_CONNECTED_NO_RR
+        viewModel.setWellnessTogglesForTesting(enableMorningSleepAndWellness = true)
+        val rowId = viewModel.saveStandaloneWellness()
+        advanceUntilIdle()
+        assertTrue("Standalone wellness must save in HR_CONNECTED_NO_RR", rowId > 0)
+        assertTrue(viewModel.uiState.value.isWellnessSaved)
+
+        // State 3: Clean optical PPI beat arrives -> RR_READY
+        viewModel.handleRrBeat(
+            RrBeatEvent(2000L, 950.0, 2, ProtocolType.BLE, artifactFlag = RrBeatEvent.ARTIFACT_NORMAL, isOpticalPpi = true)
+        )
+        assertEquals(MorningHrvSensorReadiness.RR_READY, viewModel.uiState.value.sensorReadiness)
+        assertTrue(viewModel.uiState.value.canStartMeasurement)
+        assertTrue(viewModel.uiState.value.isOpticalPpiSession)
+
+        // RR/PPI stream stops while HR BPM remains connected -> staleness window degrades back to HR_CONNECTED_NO_RR
+        advanceTimeBy(MorningHrvCheckViewModel.RR_STREAM_STALE_TIMEOUT_MS + 1L)
+        advanceUntilIdle()
+        assertEquals(MorningHrvSensorReadiness.HR_CONNECTED_NO_RR, viewModel.uiState.value.sensorReadiness)
+        assertTrue(viewModel.uiState.value.isHrSensorAvailable)
+        assertFalse(viewModel.uiState.value.isRrStreamAvailable)
+        assertFalse(viewModel.uiState.value.canStartMeasurement)
+        assertFalse("Stale RR in READY clears optical PPI guidance", viewModel.uiState.value.isOpticalPpiSession)
+
+        // Defense-in-depth blocks startMeasurement after RR staleness
+        viewModel.startMeasurement()
+        assertEquals(MorningHrvPhase.READY, viewModel.uiState.value.phase)
+
+        // Subsequent clean beat immediately restores RR_READY
+        viewModel.handleRrBeat(RrBeatEvent(8000L, 940.0, 3, ProtocolType.BLE, isOpticalPpi = true))
+        assertEquals(MorningHrvSensorReadiness.RR_READY, viewModel.uiState.value.sensorReadiness)
+        assertTrue(viewModel.uiState.value.canStartMeasurement)
+    }
+
+    @Test
+    fun testMidMeasurementRrDropout_surfacesLiveSignalLostAndRecovers_TST_HRV_052() = runTest(testDispatcher) {
+        // REQ-HRV-052.4 / TST-HRV-052.1 (ATT-9738): Live RR dropout detection during STABILIZING and MEASURING
+        val activeSensorsFlow = MutableStateFlow<Set<SensorType>>(setOf(SensorType.HR))
+        val filteredDataFlow = MutableStateFlow<List<FilteredSensorData<*>>>(
+            listOf(FilteredSensorData(SensorType.HR, 56, "56", null, FilterType.INSTANTANEOUS, 1.0))
+        )
+        val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
+        every { mockBanalRepo.activeSensors } returns activeSensorsFlow
+        every { mockBanalRepo.allFilteredSensorData } returns filteredDataFlow
+
+        val viewModel = MorningHrvCheckViewModel(
+            application = application,
+            banalServiceRepository = mockBanalRepo,
+            hrvReadinessRepository = hrvRepository,
+            dispatcher = testDispatcher
+        )
+        advanceUntilIdle()
+
+        viewModel.handleRrBeat(RrBeatEvent(1000L, 1000.0, 1, ProtocolType.BLE))
+        viewModel.setStabilizationDurationSec(8)
+        viewModel.setDurationSec(10)
+        viewModel.startMeasurement()
+        assertEquals(MorningHrvPhase.STABILIZING, viewModel.uiState.value.phase)
+        assertFalse(viewModel.uiState.value.isRrSignalLostDuringMeasurement)
+
+        // No RR beats arrive for > RR_STREAM_STALE_TIMEOUT_MS during STABILIZING -> live dropout flag turns true
+        advanceTimeBy(MorningHrvCheckViewModel.RR_STREAM_STALE_TIMEOUT_MS + 100L)
+        assertEquals(MorningHrvPhase.STABILIZING, viewModel.uiState.value.phase)
+        assertTrue(
+            "RR stall during STABILIZING must surface live signal-lost guidance",
+            viewModel.uiState.value.isRrSignalLostDuringMeasurement
+        )
+        assertEquals(MorningHrvSensorReadiness.HR_CONNECTED_NO_RR, viewModel.uiState.value.sensorReadiness)
+
+        // Fresh beat arrives -> live dropout clears immediately
+        viewModel.handleRrBeat(RrBeatEvent(6500L, 990.0, 2, ProtocolType.BLE))
+        assertFalse(viewModel.uiState.value.isRrSignalLostDuringMeasurement)
+
+        // Transition into MEASURING
+        advanceTimeBy(3000L)
+        assertEquals(MorningHrvPhase.MEASURING, viewModel.uiState.value.phase)
+        viewModel.handleRrBeat(RrBeatEvent(9500L, 980.0, 3, ProtocolType.BLE))
+        assertFalse(viewModel.uiState.value.isRrSignalLostDuringMeasurement)
+
+        // RR beats drop out mid-MEASURING -> live dropout surfaces before countdown expires
+        advanceTimeBy(MorningHrvCheckViewModel.RR_STREAM_STALE_TIMEOUT_MS + 100L)
+        assertEquals(MorningHrvPhase.MEASURING, viewModel.uiState.value.phase)
+        assertTrue(
+            "RR stall during MEASURING must surface live signal-lost guidance",
+            viewModel.uiState.value.isRrSignalLostDuringMeasurement
+        )
+
+        // Recovery beat clears warning again
+        viewModel.handleRrBeat(RrBeatEvent(15000L, 985.0, 4, ProtocolType.BLE))
+        assertFalse(viewModel.uiState.value.isRrSignalLostDuringMeasurement)
+
+        viewModel.cancelMeasurement()
     }
 
     @Test
@@ -931,5 +1089,85 @@ class MorningHrvCheckViewModelTest {
         assertFalse(state.isHrSensorAvailable)
         assertFalse(state.canStartMeasurement)
         assertEquals(com.atrainingtracker.R.string.morning_hrv_error_no_rr, state.errorMessageResId)
+    }
+
+    @Test
+    fun testConcurrentMultiThreadedRrBeatBurst_andGenerationGuardPreventStaleClobber_TST_HRV_052() = runTest(testDispatcher) {
+        // REQ-HRV-052.1 / TST-HRV-052.1 (ATT-9738 Stage 6 Bounce 1 heal):
+        // Verifies AtomicReference + AtomicLong generation guard on rrStalenessJob across concurrent BLE/ANT+ threads
+        val activeSensorsFlow = MutableStateFlow<Set<SensorType>>(setOf(SensorType.HR))
+        val filteredDataFlow = MutableStateFlow<List<FilteredSensorData<*>>>(
+            listOf(FilteredSensorData(SensorType.HR, 60, "60", null, FilterType.INSTANTANEOUS, 1.0))
+        )
+        val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
+        every { mockBanalRepo.activeSensors } returns activeSensorsFlow
+        every { mockBanalRepo.allFilteredSensorData } returns filteredDataFlow
+
+        val viewModel = MorningHrvCheckViewModel(
+            application = application,
+            banalServiceRepository = mockBanalRepo,
+            hrvReadinessRepository = hrvRepository,
+            dispatcher = testDispatcher
+        )
+        advanceUntilIdle()
+
+        // Blast concurrent handleRrBeat() calls from 8 worker threads without crashing or losing freshness
+        val threadCount = 8
+        val beatsPerThread = 25
+        val startLatch = java.util.concurrent.CountDownLatch(1)
+        val doneLatch = java.util.concurrent.CountDownLatch(threadCount)
+        val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+
+        val workers = (0 until threadCount).map { t ->
+            Thread {
+                try {
+                    startLatch.await()
+                    for (i in 0 until beatsPerThread) {
+                        viewModel.handleRrBeat(
+                            RrBeatEvent(
+                                beatTimestampMs = 10_000L + t * 1000L + i * 10L,
+                                rrMs = 950.0 + (i % 5) * 5.0,
+                                rawCounter = t * beatsPerThread + i,
+                                protocol = ProtocolType.BLE
+                            )
+                        )
+                    }
+                } catch (e: Throwable) {
+                    errors.add(e)
+                } finally {
+                    doneLatch.countDown()
+                }
+            }.also { it.start() }
+        }
+        startLatch.countDown()
+        assertTrue("Worker threads must complete within timeout", doneLatch.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        workers.forEach { it.join(1000) }
+        assertTrue("Concurrent handleRrBeat() must throw zero exceptions: $errors", errors.isEmpty())
+
+        assertEquals(MorningHrvSensorReadiness.RR_READY, viewModel.uiState.value.sensorReadiness)
+        assertTrue(viewModel.uiState.value.isRrStreamAvailable)
+        assertTrue(viewModel.uiState.value.canStartMeasurement)
+
+        // Advance just below timeout (4.5s), then fire a fresh beat -> prior queued watchdog must NOT clobber RR_READY
+        advanceTimeBy(MorningHrvCheckViewModel.RR_STREAM_STALE_TIMEOUT_MS - 500L)
+        viewModel.handleRrBeat(RrBeatEvent(20_000L, 960.0, 999, ProtocolType.BLE))
+        advanceTimeBy(1_000L) // crosses old 5s deadline, still 4s left on new generation
+        assertEquals(
+            "Stale prior-generation watchdog must never clobber a newer beat's RR_READY state",
+            MorningHrvSensorReadiness.RR_READY,
+            viewModel.uiState.value.sensorReadiness
+        )
+        assertTrue(viewModel.uiState.value.isRrStreamAvailable)
+
+        // Advance past the new generation's full timeout -> degrades cleanly to HR_CONNECTED_NO_RR
+        advanceTimeBy(MorningHrvCheckViewModel.RR_STREAM_STALE_TIMEOUT_MS)
+        assertEquals(MorningHrvSensorReadiness.HR_CONNECTED_NO_RR, viewModel.uiState.value.sensorReadiness)
+        assertFalse(viewModel.uiState.value.isRrStreamAvailable)
+        assertFalse(viewModel.uiState.value.canStartMeasurement)
+
+        // Verify onCleared() cleanly cancels watchdog and bumps generation without errors
+        viewModel.handleRrBeat(RrBeatEvent(30_000L, 960.0, 1000, ProtocolType.BLE))
+        viewModel.onCleared()
+        advanceTimeBy(MorningHrvCheckViewModel.RR_STREAM_STALE_TIMEOUT_MS + 1000L)
     }
 }

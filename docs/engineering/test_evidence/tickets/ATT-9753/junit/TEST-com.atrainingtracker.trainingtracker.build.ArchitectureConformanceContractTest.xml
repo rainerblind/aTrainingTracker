@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-26T19:44:43.154Z" hostname="rainer-HP-EliteBook-850-G5" time="2.315">
+  <properties/>
+  <testcase name="testUiLayer_noUnallowlistedDatabaseManagerReferences" classname="com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest" time="2.315"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

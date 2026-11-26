@@ -103,6 +103,7 @@ import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry
 import com.atrainingtracker.trainingtracker.database.AthleteMetricType
+import com.atrainingtracker.trainingtracker.database.MmpTimeWindow
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvReadinessTrendCard
@@ -145,6 +146,7 @@ fun AthleteProfileScreen(
     onOpenDrawer: (() -> Unit)? = null,
     onNavigateToMorningHrv: (() -> Unit)? = null,
     onNavigateToZones: ((Int) -> Unit)? = null,
+    onNavigateToWorkoutDetail: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -156,6 +158,7 @@ fun AthleteProfileScreen(
         onSelectPmcTimeRange = viewModel::selectTimeRange,
         onSelectCardioMetric = viewModel::selectCardioTrendMetric,
         onSelectCardioTimeRange = viewModel::selectTimeRange,
+        onSelectMmpTimeWindow = viewModel::selectMmpTimeWindow,
         onSelectHistoryFilter = viewModel::selectHistoryFilter,
         onAddEntry = viewModel::addEntry,
         onUpdateEntry = viewModel::updateEntry,
@@ -167,6 +170,7 @@ fun AthleteProfileScreen(
         onOpenDrawer = onOpenDrawer,
         onNavigateToMorningHrv = onNavigateToMorningHrv,
         onNavigateToZones = onNavigateToZones,
+        onNavigateToWorkoutDetail = onNavigateToWorkoutDetail,
         initialTab = initialTab,
         modifier = modifier
     )
@@ -190,6 +194,7 @@ fun AthleteProfileContent(
     onSelectPmcTimeRange: (MetricsTimeRange) -> Unit = onSelectTimeRange,
     onSelectCardioMetric: (CardioTrendMetric) -> Unit = {},
     onSelectCardioTimeRange: (MetricsTimeRange) -> Unit = onSelectTimeRange,
+    onSelectMmpTimeWindow: (MmpTimeWindow) -> Unit = {},
     onSelectHistoryFilter: (AthleteMetricType?) -> Unit,
     onAddEntry: (AthleteMetricType, Double, Long) -> Unit,
     onUpdateEntry: (Long, AthleteMetricType, Double, Long) -> Unit,
@@ -201,6 +206,7 @@ fun AthleteProfileContent(
     onOpenDrawer: (() -> Unit)? = null,
     onNavigateToMorningHrv: (() -> Unit)? = null,
     onNavigateToZones: ((Int) -> Unit)? = null,
+    onNavigateToWorkoutDetail: ((Long) -> Unit)? = null,
     initialTab: Int = 0,
     modifier: Modifier = Modifier
 ) {
@@ -645,6 +651,24 @@ fun AthleteProfileContent(
                                 )
                             }
                         }
+                    }
+                }
+
+                // 2b. Interactive Mean-Maximal Power (MMP) Curve Card (REQ-SET-138, ATT-9721)
+                // Cleanly hidden when the athlete has zero power workouts with MMP benchmarks.
+                if (uiState.hasMmpBenchmarks) {
+                    item(key = "athlete_mmp_curve_card") {
+                        AthleteMmpCurveCard(
+                            selectedWindow = uiState.selectedMmpTimeWindow,
+                            selectedBenchmarks = uiState.selectedMmpBenchmarks,
+                            allTimeBenchmarks = uiState.allTimeMmpBenchmarks,
+                            athleteWeightKg = uiState.latestWeightEntry?.value,
+                            enableCriticalPowerModel = uiState.enableCriticalPowerModel,
+                            cpWatts = uiState.latestCpEntry?.value,
+                            wPrimeKj = uiState.latestWPrimeEntry?.value,
+                            onSelectWindow = onSelectMmpTimeWindow,
+                            onBenchmarkClick = { workoutId -> onNavigateToWorkoutDetail?.invoke(workoutId) }
+                        )
                     }
                 }
 

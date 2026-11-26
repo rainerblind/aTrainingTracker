@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,14 +62,15 @@ import com.google.maps.android.compose.MapType
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.MapsComposeExperimentalApi
 import com.google.maps.android.compose.Marker
-import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.TileOverlay
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberTileOverlayState
+import com.google.maps.android.compose.rememberUpdatedMarkerState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import kotlin.math.floor
 
 /**
  * The primary Map Singleton for the application, providing a high-level DSL for rendering athletic data.
@@ -164,6 +166,19 @@ fun resolveOfflineAwareMapProperties(
  */
 private class ViewportBoundsHolder(var bounds: MapViewportBounds? = null)
 
+/**
+ * Quantizes camera zoom to `0.25f` steps for Compose map layer rendering (`REQ-STB-027.1`).
+ *
+ * Isolates high-frequency (60–120 FPS) `FOLLOW_ME` pan/bearing/micro-zoom camera animations from
+ * triggering full `ATrainingTrackerMap` recompositions while preserving every `MapLayers` threshold
+ * (`13f`, `14f`, `15f`, `15.5f`, `16f`, `17f`), `steppedZoom = zoom.toInt()`, and
+ * `resolveRadarPassZoomBucket(zoom)` (`14.5f`..`18.5f`).
+ */
+internal fun quantizeMapZoomForLayers(zoom: Float): Float {
+    if (!zoom.isFinite()) return 0f
+    return floor(zoom * 4f) / 4f
+}
+
 @OptIn(MapsComposeExperimentalApi::class)
 @Composable
 fun ATrainingTrackerMap(
@@ -247,7 +262,11 @@ fun ATrainingTrackerMap(
     }
     val contentRevision = scope.collect(content)
 
-    val currentZoom = cameraPositionState.position.zoom
+    // REQ-STB-027.1: Isolate high-frequency Follow-Me camera animations via derivedStateOf so
+    // constant-zoom pan/bearing frames never trigger ATrainingTrackerMap recompositions.
+    val currentZoom by remember(cameraPositionState) {
+        derivedStateOf { quantizeMapZoomForLayers(cameraPositionState.position.zoom) }
+    }
     MapBoundsController(
         tracks = scope.tracks,
         markers = scope.markers.toList(),
@@ -382,26 +401,37 @@ fun ATrainingTrackerMap(
                 }
 
                 // Resolve hysteresis-buffered viewport bounds only when zoomed-in radar pass icons are active
-                // (REQ-RAD-006 / ATT-8735), preserving zero recomposition overhead on non-radar or zoomed-out maps.
+                // (REQ-RAD-006 / ATT-8735, REQ-STB-027.1), via derivedStateOf so Compose only recomposes
+                // scope.Render when the buffered hysteresis viewport actually changes.
                 val hasRadarPassMarkers = scope.markers.any { it.radarPass != null }
                 val radarZoomBucket = resolveRadarPassZoomBucket(currentZoom)
                 val viewportBoundsHolder = remember { ViewportBoundsHolder() }
-                val visibleBounds = if (hasRadarPassMarkers && radarZoomBucket != null) {
-                    remember(cameraPositionState.position, cameraPositionState.isMoving, isMapLoaded, radarZoomBucket) {
-                        val currentVisible = runCatching {
-                            cameraPositionState.projection?.visibleRegion?.latLngBounds?.toMapViewportBounds()
-                        }.getOrNull()
-                        val buffered = resolveBufferedViewportBounds(
-                            previousBuffered = viewportBoundsHolder.bounds,
-                            currentVisible = currentVisible,
-                            marginFraction = 0.15
-                        )
-                        viewportBoundsHolder.bounds = buffered
-                        buffered
+                val visibleBounds by remember(hasRadarPassMarkers, radarZoomBucket, isMapLoaded, cameraPositionState) {
+                    derivedStateOf {
+                        if (hasRadarPassMarkers && radarZoomBucket != null) {
+                            // Read camera state inside derivedStateOf so Compose tracks pan/settle
+                            // without recomposing GoogleMap content on every animation frame.
+                            val cameraPos = cameraPositionState.position
+                            val isMoving = cameraPositionState.isMoving
+                            val currentVisible = if (cameraPos.zoom.isFinite() || isMoving) {
+                                runCatching {
+                                    cameraPositionState.projection?.visibleRegion?.latLngBounds?.toMapViewportBounds()
+                                }.getOrNull()
+                            } else {
+                                null
+                            }
+                            val buffered = resolveBufferedViewportBounds(
+                                previousBuffered = viewportBoundsHolder.bounds,
+                                currentVisible = currentVisible,
+                                marginFraction = 0.15
+                            )
+                            viewportBoundsHolder.bounds = buffered
+                            buffered
+                        } else {
+                            viewportBoundsHolder.bounds = null
+                            null
+                        }
                     }
-                } else {
-                    viewportBoundsHolder.bounds = null
-                    null
                 }
 
                 // Render the DSL content with monotonic contentRevision so Compose Strong Skipping
@@ -423,8 +453,10 @@ fun ATrainingTrackerMap(
                 )
 
                 currentLocation?.let { loc ->
+                    // REQ-STB-027.2: Mutate marker position in place across 1-Hz GPS ticks instead
+                    // of recreating MarkerState (and native Google Maps Marker nodes) every second.
                     Marker(
-                        state = remember(loc) { MarkerState(position = loc) },
+                        state = rememberUpdatedMarkerState(position = loc),
                         icon = locationIcon,
                         rotation = if (zoomFocus == MapZoomFocus.FOLLOW_ME) filteredBearing else userBearing,
                         flat = true,

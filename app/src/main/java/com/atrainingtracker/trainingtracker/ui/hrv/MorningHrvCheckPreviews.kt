@@ -1,0 +1,249 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+ */
+
+package com.atrainingtracker.trainingtracker.ui.hrv
+
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.tooling.preview.Preview
+import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessResult
+import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+
+@Preview(name = "Pure Wellness - Light Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckPureWellnessPreviewLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                showMorningCheckOnStartScreen = false,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true,
+                enableMuscleSoreness = true,
+                enableContextTags = false
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "Pure Wellness - Dark Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckPureWellnessPreviewDark() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                showMorningCheckOnStartScreen = false,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true,
+                isWellnessSaved = true
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "Pure Wellness - AMOLED Dark Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckPureWellnessPreviewAmoled() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                showMorningCheckOnStartScreen = false,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "No HR Sensor - Light Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckNoSensorPreviewLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                showMorningCheckOnStartScreen = true,
+                enableMorningSleepAndWellness = true,
+                isHrSensorAvailable = false,
+                isRrStreamAvailable = false
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "No HR Sensor - Dark Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckNoSensorPreviewDark() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                showMorningCheckOnStartScreen = true,
+                enableMorningSleepAndWellness = true,
+                isHrSensorAvailable = false,
+                isRrStreamAvailable = false
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "HR Connected Without RR/PPI - Light Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckHrNoRrPreviewLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                showMorningCheckOnStartScreen = true,
+                enableMorningSleepAndWellness = true,
+                currentHeartRateBpm = 58,
+                isHrSensorAvailable = true,
+                isRrStreamAvailable = false
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "HR Connected Without RR/PPI - Dark Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckHrNoRrPreviewDark() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                showMorningCheckOnStartScreen = true,
+                enableMorningSleepAndWellness = true,
+                currentHeartRateBpm = 58,
+                isHrSensorAvailable = true,
+                isRrStreamAvailable = false
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "Measuring RR Dropout - Dark Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckRrDropoutPreviewDark() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.MEASURING,
+                remainingSec = 38,
+                currentHeartRateBpm = 56,
+                beatCount = 14,
+                isHrSensorAvailable = true,
+                isRrStreamAvailable = false
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "Full HRV + Wellness - Light Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckFullPreviewLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                showMorningCheckOnStartScreen = true,
+                enableMorningSleepAndWellness = true,
+                currentHeartRateBpm = 54
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "Forced Full HRV (HRV Tab Override) - Light Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckForceFullPreviewLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                showMorningCheckOnStartScreen = false,
+                enableMorningSleepAndWellness = true,
+                currentHeartRateBpm = 54
+            ),
+            onNavigateBack = {},
+            forceFullHrv = true
+        )
+    }
+}
+
+@Preview(name = "Measuring HRV - Dark Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckScreenPreviewDark() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.MEASURING,
+                remainingSec = 45,
+                currentHeartRateBpm = 52,
+                beatCount = 18
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "Result Card - AMOLED Dark Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckScreenPreviewAmoled() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        Surface {
+            ReadinessResultCard(
+                entry = HrvReadinessEntry(
+                    timestampMs = 1731222000000L,
+                    dateIso = "2026-11-10",
+                    timezoneId = "UTC",
+                    restingHrBpm = 48,
+                    rmssdMs = 62.5,
+                    lnRmssd = 4.135,
+                    hrvScore100 = 82.7,
+                    sdnnMs = 74.0,
+                    artifactRatePct = 1.2,
+                    durationSec = 60,
+                    posture = HrvPosture.SUPINE
+                ),
+                readinessResult = HrvReadinessResult(
+                    targetDateIso = "2026-11-10",
+                    posture = HrvPosture.SUPINE,
+                    status = ReadinessStatus.OPTIMAL,
+                    mu7d = 4.12,
+                    n7d = 7,
+                    mu60d = 4.08,
+                    sigma60d = 0.15,
+                    n60d = 42,
+                    swcLower = 4.005,
+                    swcUpper = 4.155,
+                    calibrationDaysCount = 42,
+                    calibrationProgressMessage = "Calibration complete",
+                    todayEntry = null
+                )
+            )
+        }
+    }
+}

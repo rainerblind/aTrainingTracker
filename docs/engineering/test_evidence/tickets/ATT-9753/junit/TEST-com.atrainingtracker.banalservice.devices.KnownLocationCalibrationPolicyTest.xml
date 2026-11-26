@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicyTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-26T19:44:11.136Z" hostname="rainer-HP-EliteBook-850-G5" time="0.371">
+  <properties/>
+  <testcase name="testMidWorkoutDriftEnvelope_andUncalibratedReadyBypasses_tstFil051_1" classname="com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicyTest" time="0.014"/>
+  <testcase name="testAltitudePhysicalBounds_tstFil051_1" classname="com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicyTest" time="0.326"/>
+  <testcase name="testHaversineDistanceMeters_matchesGeodesicAndGuardsNonFinite_tstFil051_1" classname="com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicyTest" time="0.018"/>
+  <testcase name="testProximityBoundaries_tightRadiusAndSmallGeofenceCap_tstFil051_1" classname="com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicyTest" time="0.001"/>
+  <testcase name="testEmpiricalThreePixel10SessionsReplay_zeroRimCalibrationsAndCenterPreserved_tstFil051_3" classname="com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicyTest" time="0.0"/>
+  <testcase name="testGnssAccuracyBoundaries_trustedVsCoarseNullZeroNan_tstFil051_1" classname="com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicyTest" time="0.001"/>
+  <testcase name="testUnlockedDemConsistencyGuard_vsLockedManualUserAuthority_tstFil051_1" classname="com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicyTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

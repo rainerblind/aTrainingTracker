@@ -30,15 +30,21 @@ import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
+import com.atrainingtracker.trainingtracker.elevation.ElevationResult
+import com.atrainingtracker.trainingtracker.elevation.ElevationService
+import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,7 +58,7 @@ import org.junit.Test
  * Unit tests verifying null-safe barometric altitude sensor initialization,
  * raw altitude fallback, and correction dispatch (REQ-CON-013, TST-CON-004, ATT-1353).
  */
-// Linked test specs: TST-CON-002, TST-BUG-007
+// Linked test specs: TST-CON-002, TST-BUG-007, TST-FIL-051, TST-FIL-051.2, TST-FIL-051.3
 class AltitudeFromPressureDeviceTest {
 
     private lateinit var mockContext: Context
@@ -64,6 +70,7 @@ class AltitudeFromPressureDeviceTest {
 
     private lateinit var latSensor: MySensor<Number>
     private lateinit var lngSensor: MySensor<Number>
+    private lateinit var accuracySensor: MySensor<Number>
 
     private val intentExtras = mutableMapOf<String, Any>()
 
@@ -126,8 +133,10 @@ class AltitudeFromPressureDeviceTest {
 
         latSensor = MySensor(mockk(relaxed = true), SensorType.LATITUDE)
         lngSensor = MySensor(mockk(relaxed = true), SensorType.LONGITUDE)
+        accuracySensor = MySensor(mockk(relaxed = true), SensorType.ACCURACY)
         every { mockSensorManager.getSensor(SensorType.LATITUDE) } returns latSensor
         every { mockSensorManager.getSensor(SensorType.LONGITUDE) } returns lngSensor
+        every { mockSensorManager.getSensor(SensorType.ACCURACY) } returns accuracySensor
     }
 
     @After
@@ -299,9 +308,10 @@ class AltitudeFromPressureDeviceTest {
         // Arrange
         val device = AltitudeFromPressureDevice(mockContext, mockSensorManager)
 
-        // GPS coordinates already available
+        // GPS coordinates already available with trusted accuracy (<= 15 m)
         latSensor.newValue(48.65)
         lngSensor.newValue(9.06)
+        accuracySensor.newValue(5.0)
 
         // Known location found at (48.65, 9.06) with reference altitude 520.0m
         val mockLocation = KnownLocationsDatabaseManager.MyLocation(
@@ -354,6 +364,7 @@ class AltitudeFromPressureDeviceTest {
 
         latSensor.newValue(48.65)
         lngSensor.newValue(9.06)
+        accuracySensor.newValue(5.0)
 
         // No known location found
         every { mockKnownLocationsDbManager.getMyLocation(any<LatLng>()) } returns null
@@ -523,5 +534,270 @@ class AltitudeFromPressureDeviceTest {
         assertEquals(-20.2, deviceAfter.altitudeCorrection, 0.05)
         assertEquals(430.6, (deviceAfter.altitudeSensor.value as Number).toDouble(), 0.05)
         verify(exactly = 0) { mockContext.sendBroadcast(any()) }
+    }
+
+    private fun offsetLatNorth(lat: Double, metersNorth: Double): Double = lat + (metersNorth / 111194.9266)
+
+    /**
+     * TST-FIL-051.2: RAM-first GNSS accuracy pre-gate defers initPressureSensor() during coarse/indoor
+     * startup with ZERO SQLite getMyLocation() calls and leaves isPressureSensorInitialized == false,
+     * then initializes cleanly on the first trusted (<= 15 m) fix.
+     */
+    @Test
+    fun testColdIndoorUntrustedAccuracy_defersInitWithZeroSqliteQueriesUntilTrustedFix_tstFil051_2() {
+        val device = AltitudeFromPressureDevice(mockContext, mockSensorManager)
+        val homeLat = 48.655000
+        val homeLon = 9.060000
+        latSensor.newValue(offsetLatNorth(homeLat, 2.8))
+        lngSensor.newValue(homeLon)
+
+        val homeLoc = KnownLocationsDatabaseManager.MyLocation(
+            1L, homeLat, homeLon, "Zu Hause", 438.0, 300, 40, true, ElevationSource.MANUAL_USER
+        )
+        every { mockKnownLocationsDbManager.getMyLocation(any<LatLng>()) } returns homeLoc
+
+        val testPressure = 960.0f
+        every { SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, testPressure) } returns 418.0f
+
+        // 15 pressure events across untrusted accuracies (null, 25 m, 0 m, NaN) -> 0 SQLite queries, uninitialized
+        for (badAcc in listOf<Double?>(null, 25.0, 25.0, 25.0, 0.0, Double.NaN, 15.1, 40.0)) {
+            accuracySensor.newValue(badAcc)
+            device.handlePressureMeasurement(testPressure)
+        }
+        assertFalse("Must stay uninitialized during untrusted indoor fixes", device.isPressureSensorInitialized)
+        assertFalse(device.isCalibrated)
+        verify(exactly = 0) { mockKnownLocationsDbManager.getMyLocation(any<LatLng>()) }
+        verify(exactly = 0) { mockContext.sendBroadcast(any()) }
+
+        // User steps outside -> GNSS accuracy tightens to 5.0 m -> single-shot init & calibration!
+        accuracySensor.newValue(5.0)
+        device.handlePressureMeasurement(testPressure)
+
+        assertTrue(device.isPressureSensorInitialized)
+        assertTrue(device.isCalibrated)
+        assertEquals(20.0, device.altitudeCorrection, 0.05)
+        assertEquals(438.0, (device.altitudeSensor.value as Number).toDouble(), 0.05)
+        verify(exactly = 1) { mockKnownLocationsDbManager.getMyLocation(any<LatLng>()) }
+
+        // Subsequent pressure events must NOT re-query SQLite
+        repeat(5) { device.handlePressureMeasurement(testPressure) }
+        verify(exactly = 1) { mockKnownLocationsDbManager.getMyLocation(any<LatLng>()) }
+        device.shutDown()
+    }
+
+    /**
+     * TST-FIL-051.2: Warmup at the outer 198.5 m rim of an unlocked KnownLocation must NOT calibrate
+     * to the center's 452 m altitude and must NOT call upsertLocationByGeofence (which would overwrite
+     * the KnownLocation in DB), instead using read-only DEM baseline (435 m).
+     */
+    @Test
+    fun testOuterRimWarmup_suppressesKnownLocationUsesReadOnlyDemBaselineWithoutDbOverwrite_tstFil051_2() {
+        val mockElevationService = mockk<ElevationService>()
+        mockkObject(ElevationService.Companion)
+        every { ElevationService.getInstance() } returns mockElevationService
+
+        val demDone = CountDownLatch(1)
+        every { mockElevationService.fetchElevation(any(), any()) } answers {
+            ElevationResult.Success(435.0, firstArg(), secondArg())
+        }
+
+        val device = AltitudeFromPressureDevice(mockContext, mockSensorManager)
+        val centerLat = 48.660000
+        val centerLon = 9.070000
+        latSensor.newValue(offsetLatNorth(centerLat, 198.5))
+        lngSensor.newValue(centerLon)
+        accuracySensor.newValue(5.0)
+
+        val hillsideLoc = KnownLocationsDatabaseManager.MyLocation(
+            2L, centerLat, centerLon, "Straße Ohne Straßennamen, Schönaich", 452.0, 200, 2, false, ElevationSource.INTERNET_DEM
+        )
+        every { mockKnownLocationsDbManager.getMyLocation(any<LatLng>()) } returns hillsideLoc
+
+        val broadcastDeltas = mutableListOf<Double>()
+        every { mockContext.sendBroadcast(any()) } answers {
+            val intent = firstArg<Intent>()
+            broadcastDeltas.add(intent.getDoubleExtra(AltitudeFromPressureDevice.ALTITUDE_CORRECTION_VALUE, 0.0))
+            demDone.countDown()
+        }
+
+        val testPressure = 960.0f
+        every { SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, testPressure) } returns 421.0f
+
+        device.handlePressureMeasurement(testPressure)
+        assertTrue("Read-only DEM baseline must complete", demDone.await(3, TimeUnit.SECONDS))
+
+        assertTrue(device.isPressureSensorInitialized)
+        assertTrue(device.isCalibrated)
+        // Anchored to read-only DEM (435 - 421 = +14 m), NEVER to distant center (452 - 421 = +31 m)
+        assertEquals(14.0, device.altitudeCorrection, 0.1)
+        assertEquals(1, broadcastDeltas.size)
+        assertEquals(14.0, broadcastDeltas[0], 0.1)
+        verify(exactly = 0) {
+            mockKnownLocationsDbManager.upsertLocationByGeofence(any(), any(), any(), any(), any(), any())
+        }
+        device.shutDown()
+    }
+
+    /**
+     * TST-FIL-051.2: A slow async DEM callback finishing after an intervening manual or center
+     * calibration must be ignored by applyAsyncDemBaselineIfUncalibrated (0 overwrite, 0 extra broadcast).
+     */
+    @Test
+    fun testStaleAsyncDemCompletion_afterInterveningCalibration_isIgnoredWithoutOverwriteOrBroadcast_tstFil051_2() {
+        val mockElevationService = mockk<ElevationService>()
+        mockkObject(ElevationService.Companion)
+        every { ElevationService.getInstance() } returns mockElevationService
+
+        val demStarted = CountDownLatch(1)
+        val releaseDem = CountDownLatch(1)
+        val demFinished = CountDownLatch(1)
+        every { mockElevationService.fetchElevation(any(), any()) } answers {
+            demStarted.countDown()
+            releaseDem.await(3, TimeUnit.SECONDS)
+            ElevationResult.Success(420.0, firstArg(), secondArg())
+        }
+
+        val device = AltitudeFromPressureDevice(mockContext, mockSensorManager)
+        val centerLat = 48.660000
+        val centerLon = 9.070000
+        latSensor.newValue(offsetLatNorth(centerLat, 198.5))
+        lngSensor.newValue(centerLon)
+        accuracySensor.newValue(5.0)
+        every { mockKnownLocationsDbManager.getMyLocation(any<LatLng>()) } returns KnownLocationsDatabaseManager.MyLocation(
+            2L, centerLat, centerLon, "Rim", 452.0, 200, 1, false, ElevationSource.INTERNET_DEM
+        )
+
+        val testPressure = 960.0f
+        every { SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, testPressure) } returns 415.0f
+
+        val broadcastDeltas = mutableListOf<Double>()
+        every { mockContext.sendBroadcast(any()) } answers {
+            broadcastDeltas.add(firstArg<Intent>().getDoubleExtra(AltitudeFromPressureDevice.ALTITUDE_CORRECTION_VALUE, 0.0))
+        }
+
+        // Kick off rim read-only async DEM fetch
+        device.handlePressureMeasurement(testPressure)
+        assertTrue("Async DEM fetch must start", demStarted.await(3, TimeUnit.SECONDS))
+
+        // Intervening manual/center calibration arrives BEFORE slow DEM finishes
+        assertTrue(device.calibrate(445.0))
+        assertEquals(30.0, device.altitudeCorrection, 0.1)
+        assertEquals(1, broadcastDeltas.size)
+
+        // Release slow DEM response (420 m) and wait briefly for executor task to drain
+        releaseDem.countDown()
+        // Direct synchronous verification + executor drain via second task
+        device.applyAsyncDemBaselineIfUncalibrated(420.0)
+        demFinished.await(150, TimeUnit.MILLISECONDS)
+
+        // Must retain 445.0 m (+30 m correction) with ZERO overwrite and ZERO second broadcast
+        assertEquals(30.0, device.altitudeCorrection, 0.1)
+        assertEquals(1, broadcastDeltas.size)
+        device.shutDown()
+    }
+
+    /**
+     * TST-FIL-051.2: Unlocked KnownLocation disagreeing > 15 m with local cached DEM is rejected
+     * even within 10 m, while locked/MANUAL_USER stays authoritative.
+     */
+    @Test
+    fun testUnlockedDemMismatchRejected_vsLockedManualUserAllowed_tstFil051_2() {
+        val mockElevationService = mockk<ElevationService>()
+        mockkObject(ElevationService.Companion)
+        every { ElevationService.getInstance() } returns mockElevationService
+        every { mockElevationService.fetchElevation(any(), any()) } returns ElevationResult.NetworkError("offline")
+
+        val testPressure = 960.0f
+        every { SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, testPressure) } returns 420.0f
+
+        // 1. Unlocked AUTO_LEARNED 452 m vs local DEM 435 m (17 m diff) at d = 10 m -> rejected
+        val unlockedDevice = AltitudeFromPressureDevice(mockContext, mockSensorManager)
+        unlockedDevice.setLocalDemLookupForTesting { _, _ -> 435.0 }
+        latSensor.newValue(offsetLatNorth(48.660000, 10.0))
+        lngSensor.newValue(9.070000)
+        accuracySensor.newValue(5.0)
+        every { mockKnownLocationsDbManager.getMyLocation(any<LatLng>()) } returns KnownLocationsDatabaseManager.MyLocation(
+            10L, 48.660000, 9.070000, "Stale Unlocked", 452.0, 200, 1, false, ElevationSource.AUTO_LEARNED
+        )
+        unlockedDevice.handlePressureMeasurement(testPressure)
+        assertFalse("Unlocked >15m DEM mismatch must not calibrate to stale KnownLocation", unlockedDevice.isCalibrated)
+        verify(exactly = 0) { mockContext.sendBroadcast(any()) }
+        unlockedDevice.shutDown()
+
+        // 2. Locked MANUAL_USER 452 m vs local DEM 435 m at d = 10 m -> authoritative, allowed
+        val lockedDevice = AltitudeFromPressureDevice(mockContext, mockSensorManager)
+        lockedDevice.setLocalDemLookupForTesting { _, _ -> 435.0 }
+        every { mockKnownLocationsDbManager.getMyLocation(any<LatLng>()) } returns KnownLocationsDatabaseManager.MyLocation(
+            11L, 48.660000, 9.070000, "Surveyed Peak", 452.0, 200, 5, true, ElevationSource.MANUAL_USER
+        )
+        lockedDevice.handlePressureMeasurement(testPressure)
+        assertTrue("Locked MANUAL_USER must calibrate authoritatively", lockedDevice.isCalibrated)
+        assertEquals(32.0, lockedDevice.altitudeCorrection, 0.1)
+        lockedDevice.shutDown()
+
+        // 3. Guard against null myLocation.latLng / null source (Java interop safety)
+        val nullFieldsDevice = AltitudeFromPressureDevice(mockContext, mockSensorManager)
+        val mockBrokenLoc = mockk<KnownLocationsDatabaseManager.MyLocation>(relaxed = true)
+        every { mockKnownLocationsDbManager.getMyLocation(any<LatLng>()) } returns mockBrokenLoc
+        nullFieldsDevice.handlePressureMeasurement(testPressure)
+        assertTrue(nullFieldsDevice.isPressureSensorInitialized)
+        assertFalse(nullFieldsDevice.isCalibrated)
+        nullFieldsDevice.shutDown()
+    }
+
+    /**
+     * TST-FIL-051.3: Replays all 4 rim points from the 3 Pixel 10 sessions through
+     * AltitudeFromPressureDevice warmup verifying zero spurious KnownLocation calibrations,
+     * while Zu Hause center (d = 2.8 m) calibrates accurately to 438.0 m.
+     */
+    @Test
+    fun testEmpiricalPixel10RimWarmupSessions_zeroSpuriousKnownLocationCalibrations_tstFil051_3() {
+        val mockElevationService = mockk<ElevationService>()
+        mockkObject(ElevationService.Companion)
+        every { ElevationService.getInstance() } returns mockElevationService
+        every { mockElevationService.fetchElevation(any(), any()) } returns ElevationResult.NetworkError("offline")
+
+        val testPressure = 960.0f
+        every { SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, testPressure) } returns 421.0f
+
+        data class RimCase(val name: String, val distM: Double, val radiusM: Int, val centerAlt: Double)
+        val rimCases = listOf(
+            RimCase("Straße Ohne Straßennamen, Schönaich", 198.5, 200, 452.0),
+            RimCase("Silcherstraße, Schönaich", 199.7, 200, 441.0),
+            RimCase("Böblinger Straße", 197.4, 200, 435.0),
+            RimCase("Bahnhofstraße", 199.6, 200, 448.0),
+            RimCase("Zu Hause Rim", 295.0, 300, 438.0)
+        )
+
+        val rimDevices = mutableListOf<AltitudeFromPressureDevice>()
+        for (c in rimCases) {
+            val device = AltitudeFromPressureDevice(mockContext, mockSensorManager)
+            latSensor.newValue(offsetLatNorth(48.660000, c.distM))
+            lngSensor.newValue(9.070000)
+            accuracySensor.newValue(5.0)
+            every { mockKnownLocationsDbManager.getMyLocation(any<LatLng>()) } returns KnownLocationsDatabaseManager.MyLocation(
+                100L, 48.660000, 9.070000, c.name, c.centerAlt, c.radiusM, 1, false, ElevationSource.INTERNET_DEM
+            )
+            device.handlePressureMeasurement(testPressure)
+            assertFalse("Rim case ${c.name} at ${c.distM}m must NOT calibrate", device.isCalibrated)
+            assertEquals(0.0, device.altitudeCorrection, 0.001)
+            rimDevices.add(device)
+        }
+        verify(exactly = 0) { mockContext.sendBroadcast(any()) }
+        rimDevices.forEach { it.shutDown() }
+
+        // Zu Hause center (d = 2.8 m) calibrates accurately to 438.0 m
+        val homeDevice = AltitudeFromPressureDevice(mockContext, mockSensorManager)
+        latSensor.newValue(offsetLatNorth(48.655000, 2.8))
+        lngSensor.newValue(9.060000)
+        accuracySensor.newValue(4.5)
+        every { mockKnownLocationsDbManager.getMyLocation(any<LatLng>()) } returns KnownLocationsDatabaseManager.MyLocation(
+            1L, 48.655000, 9.060000, "Zu Hause", 438.0, 300, 50, true, ElevationSource.MANUAL_USER
+        )
+        homeDevice.handlePressureMeasurement(testPressure)
+        assertTrue(homeDevice.isCalibrated)
+        assertEquals(17.0, homeDevice.altitudeCorrection, 0.1)
+        assertEquals(438.0, (homeDevice.altitudeSensor.value as Number).toDouble(), 0.1)
+        homeDevice.shutDown()
     }
 }

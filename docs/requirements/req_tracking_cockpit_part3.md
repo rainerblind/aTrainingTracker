@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.70  
+**Version**: 1.0.73  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 66
+**Total Requirements**: 67
 
 ---
 
@@ -2120,6 +2120,35 @@
 
 ---
 
+### REQ-FIL-051: Proximity- & Accuracy-Gated Automatic KnownLocation Barometric Altimeter Calibration (`ATT-9753`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-051`
+- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-008` — Separates location-naming geofence radius (`200–300 m`) from tight barometric calibration proximity (`<= 30 m`) and GNSS accuracy gating (`<= 15 m`) across `KnownLocationCalibrationPolicy.kt`, `TrackingTabsViewModel.kt`, `BANALServiceRepository.kt`, and `AltitudeFromPressureDevice.java` (`REQ-UI-199`, `REQ-CON-017`).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `KnownLocationCalibrationPolicy.kt`, `BANALServiceRepository.kt`, `TrackingTabsViewModel.kt`, `AltitudeFromPressureDevice.java`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Across three Pixel 10 field sessions (`2026-11-26_162202`, `2026-11-25_223826`, `2026-11-26_060303`), grazing the outer `200–300 m` geofence rim of Known Locations on hilly terrain triggered `calibrateAltimeter` (`TrackingTabsViewModel.kt:188`) and could also trigger `initPressureSensor` (`AltitudeFromPressureDevice.java:161`), injecting `+30.2 m`, `-10.0 m`, and `±3.5 m` retroactive linear elevation ramps into barometric and ERTS altitude profiles (`ATT-9753`).
+- **Description**:
+  1. *Shared Pure-JVM Calibration Eligibility Policy (`REQ-FIL-051.1`)*: `KnownLocationCalibrationPolicy` SHALL gate automatic KnownLocation barometric calibration strictly on: (a) tight proximity `0.0 <= distanceMeters <= min(geofenceRadiusMeters, 30.0)` with `geofenceRadiusMeters > 0`; (b) trusted GNSS horizontal accuracy `accuracyMeters != null && accuracyMeters.isFinite() && accuracyMeters > 0.0 && accuracyMeters <= 15.0`; (c) valid physical reference altitude `(-500.0, 9000.0) m`; (d) unlocked-location DEM consistency (`|referenceAltitude - localDemAltitude| <= 15.0 m` when finite `localDemAltitude != null` and `!isLocked && source != MANUAL_USER`, treating `null` source as non-manual, while locked/`MANUAL_USER` benchmarks remain authoritative per `REQ-DAT-007`); and (e) mid-workout already-calibrated drift-envelope guard (`|referenceAltitude - currentCalibratedAltitude| <= min(30.0, 10.0 + 15.0 * elapsedHours)` during active `TRACKING`/`PAUSED` once already calibrated; bypassed on uncalibrated startup, `READY`, and manual user calibration).
+  2. *Dual-Entrypoint Wiring, RAM-First Accuracy Pre-Gate & Stale Async DEM Guard (`REQ-FIL-051.2`)*: `BANALServiceRepository` SHALL expose `currentLocationAccuracy: StateFlow<Double?>` from its 1-Hz `SensorType.ACCURACY` poll (`<= 1,500` LoC, zero signature drift). `TrackingTabsViewModel.locationCalibrationStatus` SHALL preserve `dist < item.radius` geofence recognition using `KnownLocationCalibrationPolicy.haversineDistanceMeters(...)`, subscribe `currentLocationAccuracy` in `combine(...)` (`Rule 39`), maintain nullable `lastAutoCalibrationTimestampMs: Long? = null` (seeded on `isCalibrated` rising edge and cleared on `!isCalibrated`, clearing `lastCalibratedLocationId` on `isCalibrated` falling edge), dispatch `dispatched = calibrateAltimeter(closestItem.altitude)` strictly when `KnownLocationCalibrationPolicy.evaluate(...)` approves and `(closestItem.id != lastCalibratedLocationId || !isCalibrated)`, update `lastCalibratedLocationId` only when `dispatched || !isCalibrated` (and `lastAutoCalibrationTimestampMs` when `dispatched`, mirrored in manual `calibrateAltitude`), and emit `LocationCalibrationStatus.isCalibrated = isCalibrated && (lastCalibratedLocationId == closestItem.id)` so uncalibrated rim passes display `"erkannt"` standby. `AltitudeFromPressureDevice.initPressureSensor()` SHALL be `synchronized`, return immediately when `mPressureSensorInitialized` is `true`, and check `KnownLocationCalibrationPolicy.isTrustedGnssAccuracy(accuracyMeters)` in RAM **before** querying SQLite `getMyLocation()` and **before** latching `mPressureSensorInitialized = true` (`0` SQLite queries at `12.6 Hz` while untrusted, initializing cleanly on the first trusted `<= 15 m` fix); on the first trusted evaluation it SHALL latch `mPressureSensorInitialized = true`, guard `myLocation.latLng != null`, evaluate the shared policy via Haversine + guarded optional cached DEM, and on geofence-rim rejection (`myLocation != null && !eligible`) suppress `myLocation.altitude` and `upsertLocationByGeofence` (falling back strictly to read-only `fetchDemBaselineOnlyAsync`). Both `fetchDemBaselineOnlyAsync` and `fetchDemOrFallbackAsync` SHALL apply async DEM results solely via a `synchronized` helper checking `if (mIsCalibrated) return;` before `setAltitudeCorrection(demAlt)` to prevent stale async DEM callbacks from overwriting intervening calibrations.
+  3. *Empirical 3-Session Pixel 10 Replay Immunity (`REQ-FIL-051.3`)*: Replaying `2026-11-26_162202`, `2026-11-25_223826`, and `2026-11-26_060303` SHALL trigger accurate calibration at `'Zu Hause'` center (`d = 2.8 m`, `438.0 m`) and emit zero calibration calls or retroactive linear ramps on all rim grazes (`198.5 m`, `199.7 m`, `197.4 m`, `199.6 m`, `'Zu Hause'` `295 m` re-entry).
+  4. *Geofence Naming, Manual Calibration, LoC Ceilings & ABI Preservation (`REQ-FIL-051.4`)*: `KnownLocationsDatabaseManager.getMyLocation(LatLng)` (`200–300 m` naming/clustering/hitCount), manual `calibrateAltitude()` (`REQ-TRK-047`), idempotent `0.5 m` tolerance (`REQ-CON-017`), `reanchorSilently` (`REQ-STB-025.3`), `<= 1,500` LoC ceilings, UI DB-boundary rules, and pinned ABI signatures MUST remain intact.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `'Straße Ohne Straßennamen'` (`radius = 200 m`, `alt = 452.0 m`, rim `DEM = 435.0 m`), *When* an active workout passes at `d = 198.5 m` (`acc = 5.0 m`), *Then* `0` `calibrateAltimeter` / `ALTITUDE_CORRECTION_INTENT` calls fire and `LocationCalibrationStatus` reports `isCalibrated = false` (standby).
+• *Given* `'Zu Hause'` (`radius = 300 m`, `alt = 438.0 m`) at `d = 2.8 m`, *When* `acc` tightens from `25.0 m` to `5.0 m`, *Then* calibration stays suppressed at `25.0 m` and triggers once accurately at `5.0 m` (`isCalibrated = true`).
+• *Given* all 3 Pixel 10 sessions (`2026-11-26_162202`, `2026-11-25_223826`, `2026-11-26_060303`), *When* replayed, *Then* `0` spurious rim calibrations and `0` unlocked-location DB overwrites occur.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-FIL-051` refining `REQ-UI-199` (Clause 2) and `REQ-CON-017` across `TrackingTabsViewModel.kt`, `BANALServiceRepository.kt`, and `AltitudeFromPressureDevice.java`.
+2. *Historical Origin & Commit Trace*: `ab294b1a` (`ATT-1617`), `1fd77522` (`ATT-1810`), `31553134` (`ATT-4845`).
+3. *Root Reason for Existing Formulation*: `ATT-1617`/`ATT-1810` reused the `200–300 m` naming geofence as the calibration trigger before `ATT-4845` retroactive linear ramping exposed hillside rim distortions.
+4. *Preservation of Core Invariants*: `200–300 m` naming geofence (`KnownLocationsDatabaseManager.getMyLocation`), center-start auto-calibration (`<= 30 m`, `acc <= 15 m`), manual `calibrateAltitude()` override, `0.5 m` idempotency, `reanchorSilently`, and LoC/ABI pins remain intact.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2298,3 +2327,6 @@
 | `1.0.68` | 2026-11-25 | Lane 1 Author (`ATT-9712`, `--as agent1`) | `ATT-9712` | Stage 6 Bounce 1/5 heal on `REQ-FIL-049.1`: guarded `onCarriageMode` on `timestampMs >= 0L`, switched `hasActiveExternalBikeHardware(nowMs)` to symmetric `abs(nowMs - lastExternalBikeSpeedTimestampMs) <= SPEED_STALE_MS` for `10–500 ms` cross-sensor lag parity (`SpeedAndLocationDevice_ATTFused.kt:517`), and ignored lower-authority GNSS speed (`!isExternalBikeHardware`) while active wheel hardware is moving (`KinematicSportTypeDiscriminator.kt = 611/1,500`, `SpeedAndLocationDevice_ATTFused.kt = 1,495/1,500`). |
 | `1.0.69` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Added `[Planned]` `REQ-FIL-050` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-028`/`039`/`043`) for direction-agnostic handling/reorientation detection (gyro+gravity, gyro-free, rotvec-free) and asymmetric handling-gated carriage transition priors with post-handling settled dwell & `60 s` silent fallback in `PhoneCarriageClassifier.kt` (`N/A - 0 string changes`). |
 | `1.0.70` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Promoted `REQ-FIL-050` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9733`) PASS + all 3 watchpoints (`PhoneCarriageClassifier.kt = 1,476/1,500` LoC, `0` edits to `SpeedAndLocationDevice_ATTFused.kt`, `STARTUP_REFINEMENT_WINDOW_MS = 10_000L`, rigid flat-mount `>= 52°`/`<= 2.5°`/`<= 15°` clause), `111/111` PASS across `6` targeted/contract suites (`0` new warnings), live `:app:replayRawTelemetry` on `2026-11-22_081402` (`BIKE_JERSEY_BACK = 0.0%`, `BIKE_FRONT_POCKET = 55.0%`, `11` transitions), and `docs/engineering/walkthroughs/ATT-9710_walkthrough.md`. |
+| `1.0.71` | 2026-11-26 | Lane 1 Author (`ATT-9753`, `--as agent1`) | `ATT-9753` | Added `[Planned]` `REQ-FIL-051` (`.1`–`.4`, linked to `SYSREQ-TRK-004`, `SYSREQ-TRK-008`, refining `REQ-UI-199` & `REQ-CON-017`) for tight proximity (`<= 30 m`), trusted GNSS accuracy (`<= 15 m`), unlocked DEM consistency (`<= 15 m`), and mid-workout drift-envelope gating across `KnownLocationCalibrationPolicy.kt`, `BANALServiceRepository.kt`, `TrackingTabsViewModel.kt`, and `AltitudeFromPressureDevice.java` (`N/A - 0 string changes`). |
+| `1.0.72` | 2026-11-26 | Lane 1 Author (`ATT-9753`, `--as agent1`) | `ATT-9753` | Gate 3 (`ATT-9766`) revision on `[Planned]` `REQ-FIL-051.1`/`.2`: made `initPressureSensor()` `synchronized` with RAM-first `isTrustedGnssAccuracy` pre-gate before SQLite & latching `mPressureSensorInitialized`, added `synchronized applyAsyncDemBaselineIfUncalibrated` stale-DEM race guard, specified nullable `lastAutoCalibrationTimestampMs: Long?` rising-edge seed + `if (dispatched || !isCalibrated)` guard, pinned `@JvmStatic @JvmOverloads` `evaluate(...)` signature with nullable `elevationSource` & `latLng` guard, and unified `haversineDistanceMeters` across both entry points. |
+| `1.0.73` | 2026-11-26 | Lane 1 Author (`ATT-9753`, `--as agent1`) | `ATT-9753` | Promoted `REQ-FIL-051` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-9766`) PASS, Stage 4 implementation (`KnownLocationCalibrationPolicy.kt` `222/1,500`, `BANALServiceRepository.kt` `1,498/1,500`, `TrackingTabsViewModel.kt` `677/1,500`, `AltitudeFromPressureDevice.java` `543/1,500`; `0` new warnings, `0` string edits), `74/74` Tier-1 unit & contract tests PASS across 7 suites, live `emulator-5554` cold-launch smoke (`0` crashes, `ATT-9753_emulator_smoke.png` inspected via `read_file`), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9753/`, and `docs/engineering/walkthroughs/ATT-9753_walkthrough.md`. |

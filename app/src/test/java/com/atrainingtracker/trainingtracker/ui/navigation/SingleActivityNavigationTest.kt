@@ -78,13 +78,15 @@ class SingleActivityNavigationTest {
         // REQ-UI-517.1, TST-UI-517.1 (ATT-7313)
         assertEquals("workouts", NavRoutes.workouts(pushed = false))
         assertEquals("workouts?pushed=true", NavRoutes.workouts(pushed = true))
+        assertEquals("workouts?pushed=true&workoutId=42", NavRoutes.workouts(pushed = true, workoutId = 42L))
 
         assertEquals("locations", NavRoutes.locations(null))
         assertEquals("locations?clusterId=42", NavRoutes.locations(42L))
 
-        assertEquals("workouts?pushed={pushed}", NavRoutes.WORKOUTS_PATTERN)
+        assertEquals("workouts?pushed={pushed}&workoutId={workoutId}", NavRoutes.WORKOUTS_PATTERN)
         assertEquals("locations?clusterId={clusterId}", NavRoutes.LOCATIONS_PATTERN)
         assertEquals("pushed", NavRoutes.ARG_PUSHED)
+        assertEquals("workoutId", NavRoutes.ARG_WORKOUT_ID)
 
         // Drawer ID mapping resilience for parameterized routes
         assertEquals(R.id.drawer_workouts, NavRoutes.toDrawerItemId("workouts?pushed=true"))

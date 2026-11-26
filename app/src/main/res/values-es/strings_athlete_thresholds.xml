@@ -39,4 +39,15 @@
     <string name="zone_threshold_overview_title">Resumen de zonas y umbrales</string>
     <string name="zone_threshold_markers_cd">Marcadores de umbral: %1$s</string>
     <string name="w_prime_zone_display_title">Visualización de zonas W\'bal</string>
+    <!-- Fitness & Physiology Interactive MMP Curve Card (ATT-9721 / REQ-SET-138) -->
+    <string name="athlete_profile_mmp_title">Curva de potencia (MMP)</string>
+    <string name="athlete_profile_mmp_window_42d">42d</string>
+    <string name="athlete_profile_mmp_window_ytd">Año</string>
+    <string name="athlete_profile_mmp_window_12m">12m</string>
+    <string name="athlete_profile_mmp_window_all">Todo</string>
+    <string name="athlete_profile_mmp_legend_all_time">Récord total</string>
+    <string name="athlete_profile_mmp_legend_cp_model">CP/W\' (%1$d W / %2$.1f kJ)</string>
+    <string name="athlete_profile_mmp_period_empty">Sin salidas con potencia en este periodo — mostrando récord total.</string>
+    <string name="athlete_profile_mmp_tap_hint">Toca una marca para abrir el entrenamiento récord.</string>
+    <string name="athlete_profile_mmp_benchmark_cd">Máximo %1$s %2$d W, %3$s</string>
 </resources>

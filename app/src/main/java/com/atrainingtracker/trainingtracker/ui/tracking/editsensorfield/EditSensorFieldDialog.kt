@@ -264,15 +264,16 @@ fun EditSensorFieldDialog(
                 )
                 Spacer(Modifier.height(4.dp))
                 val weights = listOf(1f to "1x", 2f to "2x", 3f to "3x")
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     weights.forEach { (w, label) ->
                         FilterChip(
                             selected = (uiState.colWeight == w),
                             onClick = { viewModel.onColWeightChanged(w) },
-                            label = { Text(label) }
+                            label = { Text(label, maxLines = 1, softWrap = false) }
                         )
                     }
                 }
@@ -289,27 +290,46 @@ fun EditSensorFieldDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(4.dp))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     FilterChip(
                         selected = uiState.showValue,
                         onClick = { viewModel.onShowValueChanged(!uiState.showValue) },
-                        label = { Text(stringResource(R.string.sensor_field_show_value)) }
+                        label = {
+                            Text(
+                                text = stringResource(R.string.sensor_field_show_value),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     )
                     if (uiState.isBarSupported) {
                         FilterChip(
                             selected = uiState.showBar,
                             onClick = { viewModel.onShowBarChanged(!uiState.showBar) },
-                            label = { Text(stringResource(R.string.sensor_field_show_bar)) }
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.sensor_field_show_bar),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         )
                     }
                     if (uiState.isGraphSupported) {
                         FilterChip(
                             selected = uiState.showGraph,
                             onClick = { viewModel.onShowGraphChanged(!uiState.showGraph) },
-                            label = { Text(stringResource(R.string.sensor_field_show_graph)) }
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.sensor_field_show_graph),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         )
                     }
                 }

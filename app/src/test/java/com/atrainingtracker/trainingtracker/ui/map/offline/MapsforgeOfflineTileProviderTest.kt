@@ -330,4 +330,184 @@ class MapsforgeOfflineTileProviderTest {
         )
         assertNull("Corrupt/empty/missing files must gracefully yield null engine without throwing", engine)
     }
+
+    // Linked test specs: TST-STB-027, TST-STB-027.3
+    @Test
+    fun trimMemory_withActiveEngine_evictsTileCacheOnlyAndNeverClearsResourceMemoryCache() {
+        val resourceClears = AtomicInteger(0)
+        val fakeEngine = FakeTileEngine(loadedMapCount = 1, tagByte = 0x55)
+        val provider = MapsforgeOfflineTileProvider(
+            maxCacheBytes = 16 * 1024,
+            engineFactory = { _, _, _, _ -> fakeEngine },
+            resourceCacheClearer = { resourceClears.incrementAndGet() }
+        )
+
+        provider.reload(listOf(File("bavaria.map")))
+        val firstTile = provider.getTile(100, 200, 14)
+        assertEquals(4, firstTile.data?.size ?: 0)
+        assertEquals(1, provider.cacheEntryCount())
+        assertEquals(4, provider.cacheSizeBytes())
+        assertTrue(provider.hasActiveEngine())
+
+        val clearedResources = provider.trimMemory()
+        assertFalse("Must NEVER clear Mapsforge RESOURCE_BITMAPS while activeEngine holds RenderThemeFuture", clearedResources)
+        assertEquals(0, resourceClears.get())
+        assertEquals(0, provider.cacheEntryCount())
+        assertEquals(0, provider.cacheSizeBytes())
+        assertTrue(provider.hasActiveEngine())
+        assertEquals(1, provider.installedMapCount)
+
+        // Live rendering remains fully functional after trimMemory() (zero NO_TILE corruption).
+        val postTrimTile = provider.getTile(100, 200, 14)
+        assertEquals(4, postTrimTile.data?.size ?: 0)
+        assertEquals(2, fakeEngine.renderCalls.get())
+
+        // close() safely clears Mapsforge resource cache after releasing RenderThemeFuture.
+        provider.close()
+        assertEquals(1, resourceClears.get())
+        assertFalse(provider.hasActiveEngine())
+    }
+
+    // Linked test specs: TST-STB-027, TST-STB-027.3
+    @Test
+    fun trimMemory_whenIdleEngine_evictsCacheAndClearsResourceMemoryCacheAtomically() {
+        val resourceClears = AtomicInteger(0)
+        val provider = MapsforgeOfflineTileProvider(
+            maxCacheBytes = 16 * 1024,
+            engineFactory = { _, _, _, _ -> null },
+            resourceCacheClearer = { resourceClears.incrementAndGet() }
+        )
+
+        assertFalse(provider.hasActiveEngine())
+        assertEquals(0, provider.installedMapCount)
+
+        val clearedResources = provider.trimMemory()
+        assertTrue("Idle provider with zero open maps may safely clear Mapsforge resource cache", clearedResources)
+        assertEquals(1, resourceClears.get())
+        assertEquals(0, provider.cacheSizeBytes())
+    }
+
+    // Linked test specs: TST-STB-027, TST-STB-027.3
+    @Test
+    fun concurrentTrimMemoryReloadAndGetTile_neverClearsResourceCacheWhileEngineIsLive() {
+        val activeEngineLive = java.util.concurrent.atomic.AtomicBoolean(false)
+        val clearedWhileLive = java.util.concurrent.atomic.AtomicBoolean(false)
+        val provider = MapsforgeOfflineTileProvider(
+            maxCacheBytes = 16 * 1024,
+            engineFactory = { files, _, _, _ ->
+                if (files.isEmpty()) {
+                    activeEngineLive.set(false)
+                    null
+                } else {
+                    activeEngineLive.set(true)
+                    FakeTileEngine(loadedMapCount = files.size, tagByte = 0x33)
+                }
+            },
+            resourceCacheClearer = {
+                if (activeEngineLive.get()) {
+                    clearedWhileLive.set(true)
+                }
+            }
+        )
+        val pool = Executors.newFixedThreadPool(3)
+        val failure = AtomicReference<Throwable?>(null)
+        try {
+            val mapFile = listOf(File("region.map"))
+            val f1 = pool.submit {
+                try {
+                    repeat(60) { i ->
+                        provider.reload(if (i % 2 == 0) mapFile else emptyList())
+                    }
+                } catch (t: Throwable) {
+                    failure.compareAndSet(null, t)
+                }
+            }
+            val f2 = pool.submit {
+                try {
+                    repeat(120) {
+                        provider.trimMemory()
+                    }
+                } catch (t: Throwable) {
+                    failure.compareAndSet(null, t)
+                }
+            }
+            val f3 = pool.submit {
+                try {
+                    repeat(120) { i ->
+                        provider.getTile(100 + (i % 4), 200, 14)
+                    }
+                } catch (t: Throwable) {
+                    failure.compareAndSet(null, t)
+                }
+            }
+            f1.get(10, TimeUnit.SECONDS)
+            f2.get(10, TimeUnit.SECONDS)
+            f3.get(10, TimeUnit.SECONDS)
+        } finally {
+            pool.shutdownNow()
+            provider.close()
+        }
+
+        assertNull("Zero exceptions expected under concurrent trimMemory/reload/getTile", failure.get())
+        assertFalse(
+            "resourceCacheClearer must never execute concurrently with an active engine",
+            clearedWhileLive.get()
+        )
+    }
+
+    // Linked test specs: TST-STB-027, TST-STB-027.3
+    @Test
+    fun trimMemory_returnsImmediatelyAndEvictsTileCacheWhileBackgroundGetTileHoldsReadLock() {
+        val enteredRenderLatch = java.util.concurrent.CountDownLatch(1)
+        val releaseRenderLatch = java.util.concurrent.CountDownLatch(1)
+        val resourceClears = AtomicInteger(0)
+        val blockingEngine = object : OfflineVectorTileEngine {
+            override val loadedMapCount: Int = 1
+            override fun supportsTile(x: Int, y: Int, zoom: Int): Boolean = true
+            override fun renderTilePng(x: Int, y: Int, zoom: Int): ByteArray {
+                if (x == 999) {
+                    enteredRenderLatch.countDown()
+                    releaseRenderLatch.await(10, TimeUnit.SECONDS)
+                }
+                return byteArrayOf(0x11, 0x22, 0x33, 0x44)
+            }
+            override fun close() {}
+        }
+        val provider = MapsforgeOfflineTileProvider(
+            maxCacheBytes = 16 * 1024,
+            engineFactory = { _, _, _, _ -> blockingEngine },
+            resourceCacheClearer = { resourceClears.incrementAndGet() }
+        )
+        provider.reload(listOf(File("bavaria.map")))
+
+        // Populate tileCache first so we can prove non-blocking eviction while render is blocked.
+        val cachedTile = provider.getTile(100, 200, 14)
+        assertEquals(4, cachedTile.data?.size ?: 0)
+        assertEquals(4, provider.cacheSizeBytes())
+
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val bgFuture = pool.submit<com.google.android.gms.maps.model.Tile> {
+                provider.getTile(999, 200, 14)
+            }
+            assertTrue("Background getTile must enter renderTilePng holding stateLock.readLock()", enteredRenderLatch.await(5, TimeUnit.SECONDS))
+
+            val startNs = System.nanoTime()
+            val clearedResources = provider.trimMemory()
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs)
+
+            assertFalse("Must skip resource cache clear when stateLock is contended", clearedResources)
+            assertTrue("trimMemory() must not block Main Thread while getTile holds readLock (took ${elapsedMs}ms)", elapsedMs < 500L)
+            assertEquals("tileCache must be evicted immediately without waiting for render lock", 0, provider.cacheSizeBytes())
+            assertEquals(0, resourceClears.get())
+
+            releaseRenderLatch.countDown()
+            val rendered = bgFuture.get(5, TimeUnit.SECONDS)
+            assertEquals(4, rendered.data?.size ?: 0)
+        } finally {
+            releaseRenderLatch.countDown()
+            pool.shutdownNow()
+            provider.close()
+        }
+    }
 }

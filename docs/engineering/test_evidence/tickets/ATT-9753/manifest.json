@@ -1,0 +1,18 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "cde9868ea1ec3649a964458e649e085d122070d4",
+  "files": {
+    "evidence_summary.json": "5af0cc75d04d108035641f1c523d9985589d9423b680e65fcd38762e818f0990",
+    "junit/TEST-com.atrainingtracker.banalservice.devices.AltitudeFromPressureDeviceTest.xml": "ed4c85fa32da89df9bf417a534b82515538332127764ddf0565b9cc0b532e423",
+    "junit/TEST-com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicyTest.xml": "7b4ae87353de582348e236a4abbd04581209f256e6f689555a71a6341086a0df",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "c3ae0b28af68896754338e356bbe76c00e694c6e18af9e1267b1c02720d29073",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml": "d7d2d24ee4d386d2bc0320b5c15a8f9391b7707f56af188a6e41a3e482c412eb",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManagerTest.xml": "58b2a56c554e1178a7157fcf3058b5fc92977d7ad74be61e760aa5dfbf7fdaa1",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest.xml": "8163b9162fadf4f9be7b2ddf99953d83df3823f289a56ed1518de04becb1ac09",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelTest.xml": "68ad6e3af85a9837218474a5d7a610b71c63abe9c57e33e849f2a816b86d4314",
+    "screenshots/ATT-9753_emulator_smoke.png": "1924a968f88f419d907661ab955eac316f4bc5d0a51bd5f40cea656888cbdc41"
+  },
+  "run_started_utc": "2026-11-26T19:51:01.860577+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9753"
+}

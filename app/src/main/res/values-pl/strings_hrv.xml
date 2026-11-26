@@ -71,6 +71,11 @@
     <string name="morning_hrv_state_ready">Gotowy do pomiaru</string>
     <string name="morning_hrv_state_no_sensor">Brak podłączonego czujnika tętna</string>
     <string name="morning_hrv_no_sensor_hint">Podłącz kompatybilny czujnik tętna (pasek piersiowy EKG lub optyczny czujnik PPI), aby rozpocząć pomiar HRV.</string>
+    <string name="morning_hrv_state_no_rr">Brak sygnału RR/PPI</string>
+    <string name="morning_hrv_rr_waiting_short">Oczekiwanie na interwały RR/PPI…</string>
+    <string name="morning_hrv_no_rr_hint">Czujnik tętna połączony, ale nie docierają jeszcze interwały RR/PPI. Poczekaj na odczyt optyczny/EKG, sprawdź kontakt ze skórą lub użyj czujnika z obsługą HRV.</string>
+    <string name="morning_hrv_rr_dropout_title">Brak interwałów RR/PPI</string>
+    <string name="morning_hrv_rr_dropout_hint">Interwały między uderzeniami zostały przerwane. Pozostań nieruchomo, sprawdź kontakt czujnika lub anuluj i poczekaj na stabilny sygnał HRV.</string>
     <string name="morning_hrv_state_stabilizing">Stabilizacja: %1$ds</string>
     <string name="morning_hrv_state_measuring">Pomiar: %1$ds / %2$ds</string>
     <string name="morning_hrv_state_completed">Pomiar ukończony</string>

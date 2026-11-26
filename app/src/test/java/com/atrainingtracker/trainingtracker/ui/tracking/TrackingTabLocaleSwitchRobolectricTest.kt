@@ -23,23 +23,31 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.res.Configuration
 import android.database.sqlite.SQLiteDatabase
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.ActivityType
+import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.TrackingViewsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.TrackingViewsDatabaseManager.TrackingViewsDbHelper
@@ -278,5 +286,77 @@ class TrackingTabLocaleSwitchRobolectricTest {
         composeTestRule.onNodeWithText("Mapa").assertIsDisplayed()
         composeTestRule.onNodeWithText("Voltas").assertIsDisplayed()
         composeTestRule.onNodeWithText("Intervalle").assertIsDisplayed()
+    }
+
+    @Test
+    fun composeUi_trackingTabHeadersAndScrollableTabs_singleLineZeroOverflowAcrossStressLocales_TST_LOC_004_2() {
+        val defaultTabKeys = listOf(
+            "default" to R.string.text_default,
+            "power" to R.string.tab_power,
+            "power_plus" to R.string.tab_power_plus,
+            "map" to R.string.tab_map,
+            "laps" to R.string.tab_laps
+        )
+        val retainedGermanSeeds = listOf("Standard", "Leistung", "Leistung+", "Karte", "Runden")
+
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeTestRule,
+            baseContext = baseContext,
+            content = { _, _ ->
+                ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                    Column {
+                        PrimaryScrollableTabRow(
+                            selectedTabIndex = 0,
+                            modifier = Modifier.testTag("tracking_stress_tab_row")
+                        ) {
+                            retainedGermanSeeds.forEachIndexed { idx, seedName ->
+                                val key = defaultTabKeys[idx].first
+                                Tab(
+                                    selected = idx == 0,
+                                    onClick = {},
+                                    text = {
+                                        Text(
+                                            text = resolveTrackingTabTitle(seedName),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("tracking_stress_tab_$key")
+                                )
+                            }
+                        }
+                        Box(modifier = Modifier.testTag("tracking_stress_preview_header")) {
+                            TrackingTabPreviewHeader(
+                                viewInfo = TrackingViewInfo(
+                                    tabViewId = 2L,
+                                    name = "Karte",
+                                    showMap = true,
+                                    showLapButton = false,
+                                    showLiveSegments = false,
+                                    showElevationProfile = true
+                                ),
+                                onToggleMode = {},
+                                onExitConfig = {}
+                            )
+                        }
+                    }
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                defaultTabKeys.forEach { (key, resId) ->
+                    StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                        node = composeTestRule.onNodeWithTag("tracking_stress_tab_$key"),
+                        label = "$localeTag/tab/$key",
+                        expectedText = localizedContext.getString(resId)
+                    )
+                }
+                val expectedMapTitle = localizedContext.getString(R.string.tab_map)
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeTestRule.onNodeWithTag("tracking_stress_preview_header"),
+                    label = "$localeTag/previewHeader/map",
+                    expectedText = expectedMapTitle
+                )
+            }
+        )
     }
 }

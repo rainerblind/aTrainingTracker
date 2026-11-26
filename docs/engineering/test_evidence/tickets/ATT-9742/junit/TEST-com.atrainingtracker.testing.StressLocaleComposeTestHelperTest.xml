@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.testing.StressLocaleComposeTestHelperTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-26T20:11:28.456Z" hostname="rainer-HP-EliteBook-850-G5" time="18.337">
+  <properties/>
+  <testcase name="positiveTest_flowRowWithFourLocalizedFilterChips_passesAcrossAllStressLocalesAt360dpFontScale1_3" classname="com.atrainingtracker.testing.StressLocaleComposeTestHelperTest" time="17.151"/>
+  <testcase name="positiveTest_segmentedButtonsPassSingleLineAcrossStressLocales" classname="com.atrainingtracker.testing.StressLocaleComposeTestHelperTest" time="0.53"/>
+  <testcase name="negativeTest_fixedRowWithFourLocalizedFilterChips_failsDeterministicallyInDePlAt360dp" classname="com.atrainingtracker.testing.StressLocaleComposeTestHelperTest" time="0.309"/>
+  <testcase name="helperAssertsSegmentedButtonAndTabOverflowDetectionsDeterministically" classname="com.atrainingtracker.testing.StressLocaleComposeTestHelperTest" time="0.34"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

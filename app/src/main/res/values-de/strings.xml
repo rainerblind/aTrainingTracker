@@ -2600,4 +2600,8 @@
     <string name="notification_post_processing_stage_recompute">HRV- und Streckendaten werden neu berechnet…</string>
     <string name="notification_post_processing_stage_export">Trainingsexporte werden abgeschlossen…</string>
     <string name="notification_post_processing_failed">Nachbearbeitung des Trainings mit Warnungen beendet</string>
+    <!-- Per-App Language Settings (REQ-LOC-003 / ATT-9737) -->
+    <string name="settings_app_language_title">App-Sprache</string>
+    <string name="settings_app_language_subtitle">Bevorzugte Sprache für diese App wählen</string>
+    <string name="settings_app_language_unavailable">App-spezifische Spracheinstellungen sind auf diesem Gerät nicht verfügbar</string>
 </resources>

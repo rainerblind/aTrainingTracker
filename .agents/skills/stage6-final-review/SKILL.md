@@ -42,11 +42,14 @@ A freshly spawned **Cold Reviewer** — with **zero shared conversational histor
      5. Inspect `adb -s emulator-5554 logcat -d` to verify zero crashes, zero self-cancelling coroutine exceptions (`ForgottenCoroutineScopeException`), zero ANRs, and zero multi-second UI stalls when a sensor is disconnected.
      6. Capture a live verification screenshot (`adb -s emulator-5554 exec-out screencap -p > /tmp/stage6_<KEY>_verify.png`) and inspect it with `read_file`.
      *(`--merge-ticket` acquires `/tmp/att_build_merge.lock` strictly after `final-review-verdict PASS`).*
-   - **Mandatory `read_file` Visual Critique of All Screenshots & Images (`Rule 8.5`)**:
+   - **Mandatory `read_file` Visual Critique of All Screenshots & Images (`Rule 8.5`, `ATT-9743`)**:
      - Call `read_file` on **every** `.png`/`.jpg` asset created, modified, or referenced by the ticket (`docs/engineering/walkthroughs/img/*.png`, `docs/guide/img/*.png`, `docs/store_presence/screenshots/*.png`, and `/tmp/stage6_<KEY>_verify.png`).
+     - Verify the 4-point Visual Self-Inspection Checklist: (1) *Orientation & Geometry*, (2) *Color Mapping & M3 Track/Stop-Dot Artifacts*, (3) *Typography & Wrapping/Ellipsizing* (explicitly treating **mid-word wrapping / awkward single-character orphan breaks** such as `"Ruheta / g"` [`ATT-9741`] on chips, segmented buttons, or buttons as a defect), and (4) *Touch Ergonomics & Finger Occlusion*.
+     - For UI tickets touching multi-option chips, segmented buttons, or tab rows, verify that at least one **stress locale (`de` or `pl`)** was inspected in addition to `en` (or the Robolectric multi-locale overflow helper ran and passed) and that long cards/screens were scrolled so below-the-fold controls are visually checked.
      - Execute `BOUNCE` immediately if:
        * Any screenshot does not match its caption/section heading (swapped images or legacy V4 XML views).
        * Any screenshot shows an idle/unstarted workout (`"Nicht gestartet"`, `0,0 km/h`, `-- bpm`), a zoomed-out world map (zoom level 0), or scrolled content overlapping the Android status bar.
+       * Any chip, segmented button, or button shows mid-word wrapping / single-character orphan breaks (`"Ruheta / g"`), clipping, or unintended ellipsizing, or below-the-fold controls on long cards were left uninspected / unverified in a stress locale (`de` or `pl`).
        * Badges, icons, or text are illegible at phone scale, or chart axes violate domain/physiological semantics (e.g., inverted effort direction).
    - **4-Point Real-Device Failure-Mode Audit**:
      1. *Self-Cancelling Composable Scopes*: Never launch an async action on a `rememberCoroutineScope()` inside a conditional Composable (`if (showBanner)`) that disappears when clicked (must use `viewModelScope` or screen-level scope).
@@ -85,7 +88,7 @@ For each ticket in `Final Review (Agent)`, trace the implementation across all 6
    - **Mandatory `docs/design_guidelines.md` Bounce Triggers** (execute `BOUNCE` immediately if any of these appear in the diff):
      - **Binary / 3-Way Exclusive Choices**: Using `FilterChip` instead of `SingleChoiceSegmentedButtonRow` / `SegmentedButton(..., icon = {})` (or `TuningSegmentedButtonRow`).
      - **Expert Settings (`ui/settings/tuning/categories/`)**: Using raw unscaled `Switch(`, raw `Slider(`, raw `FilterChip(`, custom `titleSmall` headings, or nested `ElevatedCard(` inside an `ExpertCategoryCard` instead of the standardized components in `TuningFormControls.kt` (`TuningToggleItem`, `TuningSliderItem`, `TuningSegmentedButtonRow`, `TuningDropdownRow`).
-     - **Side-by-Side Action Buttons & German String Length**: Side-by-side `Row` buttons where longer German labels (e.g., *"Messung speichern"*) wrap onto two lines on phone screens, or where a warning/discard recommendation still highlights the "Save" button as the filled primary CTA instead of swapping primary/secondary emphasis.
+     - **Side-by-Side Action Buttons & Stress-Locale (`de`/`pl`) Chip/Button Wrapping (`ATT-9743`)**: Side-by-side `Row` buttons where longer German labels (e.g., *"Messung speichern"*) wrap onto two lines on phone screens, multi-option chips / segmented buttons / tab rows exhibiting mid-word wrapping or single-character orphan breaks (e.g., `"Ruheta / g"`, `ATT-9741`) in stress locales (`de`/`pl`) or missing stress-locale / scrolled below-the-fold verification, or where a warning/discard recommendation still highlights the "Save" button as the filled primary CTA instead of swapping primary/secondary emphasis.
 6. **Test Authenticity & Hygiene Verification**:
    - Inspect `git diff sprint/<SPRINT_NAME>...feature/<KEY> -- app/src/test/`. Do the unit tests instantiate and exercise the **real production class/method**, or do they test a tautological mock / local copy that would pass even if the production code were deleted?
    - Are there any cross-ticket collateral files accidentally included in `feature/<KEY>`?

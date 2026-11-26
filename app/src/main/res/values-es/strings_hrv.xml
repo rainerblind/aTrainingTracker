@@ -71,6 +71,11 @@
     <string name="morning_hrv_state_ready">Listo para medir</string>
     <string name="morning_hrv_state_no_sensor">Ningún sensor de FC conectado</string>
     <string name="morning_hrv_no_sensor_hint">Conecta un sensor de frecuencia cardíaca compatible (banda pectoral ECG o sensor óptico PPI) para iniciar la medición de VFC.</string>
+    <string name="morning_hrv_state_no_rr">Sin señal RR/PPI</string>
+    <string name="morning_hrv_rr_waiting_short">Esperando intervalos RR/PPI…</string>
+    <string name="morning_hrv_no_rr_hint">Sensor de FC conectado, pero aún no llegan intervalos RR/PPI latido a latido. Espera la captura óptica/ECG, revisa el contacto o usa un sensor compatible con VFC.</string>
+    <string name="morning_hrv_rr_dropout_title">Sin intervalos RR/PPI</string>
+    <string name="morning_hrv_rr_dropout_hint">Intervalos latido a latido interrumpidos. Quédate quieto, revisa el contacto del sensor o cancela y espera una señal VFC estable.</string>
     <string name="morning_hrv_state_stabilizing">Estabilizando: %1$ds</string>
     <string name="morning_hrv_state_measuring">Midiendo: %1$ds / %2$ds</string>
     <string name="morning_hrv_state_completed">Medición completada</string>

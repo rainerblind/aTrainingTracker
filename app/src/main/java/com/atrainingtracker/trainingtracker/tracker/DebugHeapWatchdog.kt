@@ -54,6 +54,9 @@ class DebugHeapWatchdog(
     private val samplingIntervalMs: Long = DEFAULT_SAMPLING_INTERVAL_MS,
     private val hprofHeapRatio: Double = DEFAULT_HPROF_HEAP_RATIO,
     private val consecutiveHighWaterRequired: Int = DEFAULT_CONSECUTIVE_HIGH_WATER_REQUIRED,
+    private val sawtoothHeapRatio: Double = DEFAULT_SAWTOOTH_HEAP_RATIO,
+    private val sawtoothWindowSize: Int = DEFAULT_SAWTOOTH_WINDOW_SIZE,
+    private val sawtoothHighWaterRequired: Int = DEFAULT_SAWTOOTH_HIGH_WATER_REQUIRED,
     private val minFreeSpaceBytes: Long = DEFAULT_MIN_FREE_SPACE_BYTES,
     private val maxHeapCsvFiles: Int = DEFAULT_MAX_HEAP_CSV_FILES,
     private val maxHprofFiles: Int = DEFAULT_MAX_HPROF_FILES,
@@ -86,6 +89,7 @@ class DebugHeapWatchdog(
     private var sessionStartWallMs: Long = 0L
     private var lastSampleWallMs: Long = Long.MIN_VALUE
     private var consecutiveHighWaterCount: Int = 0
+    private val recentNearHighWaterWindow = ArrayDeque<Boolean>()
     private var hasDumpedHprofThisSession: Boolean = false
     private var sessionGeneration: Long = 0L
 
@@ -103,6 +107,7 @@ class DebugHeapWatchdog(
                 sessionStartWallMs = nowMs
                 lastSampleWallMs = Long.MIN_VALUE
                 consecutiveHighWaterCount = 0
+                recentNearHighWaterWindow.clear()
                 hasDumpedHprofThisSession = false
             }
         } catch (t: Throwable) {
@@ -146,6 +151,7 @@ class DebugHeapWatchdog(
                     sessionStartWallMs = nowMs
                     lastSampleWallMs = Long.MIN_VALUE
                     consecutiveHighWaterCount = 0
+                    recentNearHighWaterWindow.clear()
                     hasDumpedHprofThisSession = false
                 }
                 if (lastSampleWallMs != Long.MIN_VALUE && (nowMs - lastSampleWallMs) < samplingIntervalMs) {
@@ -177,6 +183,7 @@ class DebugHeapWatchdog(
                 activeFileBaseName = null
                 lastSampleWallMs = Long.MIN_VALUE
                 consecutiveHighWaterCount = 0
+                recentNearHighWaterWindow.clear()
                 hasDumpedHprofThisSession = false
             }
         } catch (t: Throwable) {
@@ -196,6 +203,7 @@ class DebugHeapWatchdog(
                 activeFileBaseName = null
                 lastSampleWallMs = Long.MIN_VALUE
                 consecutiveHighWaterCount = 0
+                recentNearHighWaterWindow.clear()
                 hasDumpedHprofThisSession = false
                 toShutdown = ownedExecutor
                 ownedExecutor = null
@@ -296,13 +304,25 @@ class DebugHeapWatchdog(
         val shouldAttemptDump: Boolean
         synchronized(lock) {
             if (capturedGeneration != sessionGeneration) return
-            consecutiveHighWaterCount = if (ratio >= hprofHeapRatio) {
+            val isHighWater = ratio >= hprofHeapRatio
+            consecutiveHighWaterCount = if (isHighWater) {
                 consecutiveHighWaterCount + 1
             } else {
                 0
             }
+            if (sawtoothWindowSize > 0) {
+                if (recentNearHighWaterWindow.size >= sawtoothWindowSize) {
+                    recentNearHighWaterWindow.removeFirst()
+                }
+                recentNearHighWaterWindow.addLast(ratio >= sawtoothHeapRatio)
+            }
+            val nearHighWaterCount = recentNearHighWaterWindow.count { it }
+            val meetsConsecutiveTrigger = consecutiveHighWaterCount >= consecutiveHighWaterRequired
+            val meetsSawtoothTrigger = isHighWater &&
+                sawtoothHighWaterRequired > 0 &&
+                nearHighWaterCount >= sawtoothHighWaterRequired
             shouldAttemptDump = !hasDumpedHprofThisSession &&
-                consecutiveHighWaterCount >= consecutiveHighWaterRequired
+                (meetsConsecutiveTrigger || meetsSawtoothTrigger)
         }
         if (!shouldAttemptDump) return
 
@@ -401,6 +421,9 @@ class DebugHeapWatchdog(
         const val DEFAULT_SAMPLING_INTERVAL_MS = 30_000L
         const val DEFAULT_HPROF_HEAP_RATIO = 0.70
         const val DEFAULT_CONSECUTIVE_HIGH_WATER_REQUIRED = 2
+        const val DEFAULT_SAWTOOTH_HEAP_RATIO = 0.68
+        const val DEFAULT_SAWTOOTH_WINDOW_SIZE = 10
+        const val DEFAULT_SAWTOOTH_HIGH_WATER_REQUIRED = 3
         const val DEFAULT_MIN_FREE_SPACE_BYTES = 1_073_741_824L // 1 GB
         const val DEFAULT_MAX_HEAP_CSV_FILES = 20
         const val DEFAULT_MAX_HPROF_FILES = 2

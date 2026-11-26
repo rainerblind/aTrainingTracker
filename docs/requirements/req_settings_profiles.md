@@ -1,14 +1,14 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.60  
+**Version**: 1.0.63  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Requirements**: 134
+**Total Requirements**: 137
 
 ---
 
@@ -3252,6 +3252,87 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 
 ---
 
+### REQ-SET-138: Fitness & Physiology Interactive Mean-Maximal Power (MMP) Curve Card (`ATT-9721`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SET-138`
+- **System Requirement(s)**: `Derived (SW-only)` — Longitudinal SQLite aggregation and Material 3 Compose Canvas visualization over persisted `POWER_PEAK_5S/1M/5M/20M` rows (`REQ-DAT-052`, `REQ-TRK-058.4`, `REQ-UI-391`, `REQ-UI-2803.3`) without hardware, HAL, SQLite schema, or cloud API changes.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `AthleteMmpBenchmarkQueries.kt`, `WorkoutRepository.kt`, `AthleteMmpCurveCard.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `WorkoutSummariesTabbedScreen.kt`
+- **Localization Parity**: `9/9` locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) in `strings_athlete_thresholds.xml` (`Rule 9.4`).
+- **Rationale**: Athletes recording cycling power need a native, offline longitudinal MMP profiling card in *Fitness & Physiology* to compare recent form (`42d`, `YTD`, `12m`) against lifetime PRs, validate their Critical Power (`CP`/`W'`) hyperbola against actual peak efforts, and jump straight to record-setting workouts.
+- **Description**:
+  1. *Time-Windowed MMP SQLite Query & Deterministic Attribution (`REQ-SET-138.1`)*: `AthleteMmpBenchmarkQueries.queryBenchmarks(...)` (exposed via `WorkoutRepository.getAthleteMmpBenchmarks(...)` without exposing `*DatabaseManager` or adding `.ui.*` imports in `database/`) SHALL query `ExtremumValues` joined with `WorkoutSummaries` for `POWER_PEAK_5S`, `POWER_PEAK_1M`, `POWER_PEAK_5M`, and `POWER_PEAK_20M` (`extremumType = 'MAX' AND 0 < value <= 2500`), returning peak Watts, `workoutId`, workout name, and start timestamp across `LAST_42_DAYS` (`42d`), `YEAR_TO_DATE` (`YTD`), `LAST_12_MONTHS` (`12m`), and `ALL_TIME` (`All-Time`) with deterministic tie-breaking (highest Watts -> latest workout -> highest `workoutId`) and `.use {}` cursor closure.
+  2. *Interactive Logarithmic MMP Curve & Period vs. All-Time Comparison (`REQ-SET-138.2`)*: `AthleteMmpCurveCard` SHALL reuse `MmpCurveChartMath.kt` (zero duplicated log-axis math), render inside *Fitness & Physiology* Tab 0 (*Body & Thresholds*) styled consistently with `PerformanceManagementChartCard` and `CardioPowerTrendsCard`, switch instantaneously between `42d`, `YTD`, `12m`, and `All-Time` via an isolated `AthleteProfileViewModel.mmpUiState` flow (triggering `0` PMC recomputations per `REQ-UI-2803.3`), plot the selected period as a solid primary curve + gradient fill overlaid on the dashed *All-Time PR* curve (omitting the redundant dashed duplicate when `All-Time` is selected), and hide the entire card cleanly when the athlete has zero power workouts with MMP benchmarks.
+  3. *Optional Plot-Clipped CP / W' Theoretical Hyperbola Overlay (`REQ-SET-138.3`)*: When `enableCriticalPowerModel == true` and valid finite `CP > 0` (Watts) and `W' > 0` (kJ) are configured, `AthleteMmpMath.sampleCpHyperbolaCurve(...)` SHALL evaluate $P(t) = \text{CP} + (W'_{\text{kJ}} \times 1000) / t$ across the exact shared logarithmic X-axis and draw a smooth dashed overlay clipped cleanly inside plot bounds (`clipRect`) without distorting athlete Y-axis scaling; when CP/W' is disabled or unset, the overlay and its legend item SHALL be cleanly omitted.
+  4. *4-Column Benchmark Strip, Tap-to-Workout Navigation & 9-Locale Parity (`REQ-SET-138.4`)*: `AthleteMmpCurveCard` SHALL display a 4-column benchmark attribution strip (`5s`, `1m`, `5m`, `20m`) with Watts, optional `W/kg` (when finite weight `> 0`), and short date. Tapping any populated benchmark entry (`workoutId > 0`) SHALL navigate directly via backwards-compatible `NavRoutes.workouts(pushed = true, workoutId = id)` -> `WorkoutSummariesTabbedScreen(initialWorkoutId = id)` to `TrackOnMapScreen` and pop cleanly back to *Fitness & Physiology* on Back press. All new strings SHALL achieve 9/9 locale parity in `strings_athlete_thresholds.xml`.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* an athlete with historical power workouts spanning `42d`, `YTD`, `12m`, and `All-Time`, *When* opening *Fitness & Physiology* and switching between `42d`, `YTD`, `12m`, and `All-Time`, *Then* the MMP card plots the selected period curve against the dashed All-Time PR curve (without duplicating dashed lines on `All-Time`) with exact Watts and `W/kg` values while rejecting `> 2500 W` spikes.
+• *Given* `enableCriticalPowerModel == true` with valid `CP` and `W'` values, *When* the MMP card renders, *Then* the theoretical `P(t) = CP + (W'_kJ * 1000) / t` hyperbola renders cleanly clipped on the shared logarithmic axis (and is cleanly omitted when CP/W' is disabled or unset).
+• *Given* a displayed PR benchmark with an associated `workoutId`, *When* tapping the benchmark entry, *Then* the app navigates directly to that workout's detail screen (`TrackOnMapScreen`); for athletes with zero power workouts, the card is cleanly hidden.
+
+**Invariants**: Zero SQLite schema changes (`DB_VERSION` unchanged); `WorkoutSummariesDatabaseManager.java` untouched (`<= 3,148` LoC); `WorkoutRepository.kt <= 5,117` LoC; zero `.ui.*` imports in `database/`; zero `*DatabaseManager` references in `ui/athleteprofile/`; `.use {}` cursor closure; zero hardcoded `Color(0x...)`; `9/9` locale parity.
+
+---
+
+### REQ-LOC-003: Android 13+ Per-App Language Configuration (`android:localeConfig`) & Settings Entry (`ATT-9737`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-LOC-003`
+- **System Requirement(s)**: `Derived (SW-only)` — Android manifest per-app language metadata and Settings UI entry extending `REQ-LOC-001` and `REQ-LOC-002` without hardware, HAL, SQLite schema, or cloud API changes.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `app/src/main/res/xml/locales_config.xml`, `app/src/main/AndroidManifest.xml`, `app/src/main/res/values*/strings.xml`, `AppLanguageSettingsHelper.kt`, `AdvancedTuningScreen.kt`
+- **Localization Parity**: `9/9` locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) in `strings.xml`
+- **Rationale**: Supporting Android 13+ (API 33+) per-app language selection allows athletes to run `aTrainingTracker` in any of its 9 supported languages independently of the device system language, without pulling unintended transitive library locales via AGP auto-generation.
+- **Description**:
+  1. *Explicit 9-Locale Configuration & Manifest Registration (`REQ-LOC-003.1`)*: `app/src/main/res/xml/locales_config.xml` SHALL declare strictly the 9 supported locales (`en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`) inside `<locale-config xmlns:android="http://schemas.android.com/apk/res/android">`, and `app/src/main/AndroidManifest.xml` SHALL declare `android:localeConfig="@xml/locales_config"` on `<application>` without enabling AGP `generateLocaleConfig = true` (preserving safe no-op behavior on API `< 33` and `ManifestAndBuildConfigContractTest`).
+  2. *API 33+ Gated In-App "App Language" Settings Card (`REQ-LOC-003.2`)*: `AdvancedTuningScreen.kt` SHALL render a `"settings_app_language_card"` row matching `settings_permissions_reliability_card` (`docs/design_guidelines.md`) strictly when `isAppLanguageSettingsSupported(sdkInt)` (`sdkInt >= Build.VERSION_CODES.TIRAMISU`), launching `Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", context.packageName, null))` guarded against `ActivityNotFoundException` / `SecurityException` with a localized fallback `Toast` (`settings_app_language_unavailable`), with 9/9 `strings.xml` parity and clean German/Polish layout.
+  3. *Automated Parity & Notification/Tab Hygiene Audit (`REQ-LOC-003.3`)*: `TranslationParityTest.kt` SHALL enforce 100% set equality between `res/xml/locales_config.xml`, `res/values*` locale directories (`en` + 8 `values-*`), and `AndroidManifest.xml`'s `android:localeConfig="@xml/locales_config"`, alongside behavioral Compose/Intent tests (`AppLanguageSettingsContractTest.kt`) and `TrackingTabLocaleSwitchRobolectricTest` (noting `TrainingTracker` notification title is `translatable="false"` and `TrainingApplication.notifyTrackingStateChanged()` already refreshes summary/actions via `getString()`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Extends `REQ-LOC-001` (`ATT-4026`), `REQ-LOC-002` (`ATT-4029`), and `REQ-TRK-097` (`TrackingTabLocaleSwitchRobolectricTest`) across `locales_config.xml`, `AndroidManifest.xml`, `values*/strings.xml`, `AppLanguageSettingsHelper.kt`, `AdvancedTuningScreen.kt`, and `TranslationParityTest.kt`.
+  2. *Historical Origin & Commit Trace*: `REQ-LOC-001`/`REQ-LOC-002` established 9-locale parity; `ATT-8145` (`REQ-TRK-097`) added dynamic tracking tab re-localization.
+  3. *Root Reason for Existing Formulation*: Prior to API 33 `android:localeConfig`, the app followed only the system locale and exposed no per-app language selector.
+  4. *Preservation of Core Invariants*: Zero third-party library locales leaked into Android App Languages picker; safe no-op on API 26–32; `ManifestAndBuildConfigContractTest`, `TrackingTabLocaleSwitchRobolectricTest`, and 9/9 `strings.xml` parity preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* an Android 13+ (API 33+) device with `aTrainingTracker` installed, *When* inspecting Android's *App Languages* settings or tapping *"App Language"* in `AdvancedTuningScreen`, *Then* `Settings.ACTION_APP_LOCALE_SETTINGS` opens showing strictly the 9 supported locales (`en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`), and switching to German updates UI strings cleanly with zero crashes.
+• *Given* an API `< 33` runtime (`sdkInt < 33`) or a device lacking `ACTION_APP_LOCALE_SETTINGS`, *When* rendering `AdvancedTuningScreen` or invoking `launchAppLanguageSettings()`, *Then* the card is hidden for `< 33` and missing-activity targets show a localized `Toast` without crashing.
+• *Given* `TranslationParityTest` and `ManifestAndBuildConfigContractTest`, *When* executed, *Then* `locales_config.xml`, `AndroidManifest.xml`, and `res/values*` locale directories satisfy 100% parity.
+
+**Invariants**: Strictly 9 locales in `res/xml/locales_config.xml`; AGP `generateLocaleConfig` disabled; safe API `< 33` & `ActivityNotFoundException` handling; 9/9 `strings.xml` parity.
+
+---
+
+### REQ-LOC-004: Static Chip-Row Wrapping Audit & Multi-Locale Compact-Width Overflow Guard (`ATT-9742`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-LOC-004`
+- **System Requirement(s)**: `Derived (SW-only)` — static Compose layout contract guard, UI wrapping hygiene, and Robolectric multi-locale overflow verification extending `REQ-LOC-001`, `REQ-LOC-002`, and `REQ-PRO-049.2` without hardware, HAL, SQLite schema, or cloud API changes.
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Inspection
+- **Implementation**: `docs/design_guidelines.md`, `EditRouteScreen.kt`, `SportingJourneyComponents.kt`, `EditSensorFieldDialog.kt`, `SensorGridScreen.kt`, `WorkoutClusterTrendChartCard.kt`, `ChipRowWrappingAuditContractTest.kt`, `SourceTextReadingAuditContractTest.kt`, `StressLocaleComposeTestHelper.kt`
+- **Localization Parity**: `N/A - 0 string changes` (verifies rendering across `de`, `pl`, `es`, `fr` without modifying `values*/strings*.xml`)
+- **Rationale**: XML translation parity tests (`REQ-LOC-001`, `REQ-LOC-002`) do not detect non-wrapping `Row` containers or mid-word chip/button/tab wrapping (e.g., German `"Ruheta / g"` in `ATT-9741`) at compact phone widths (`360.dp`) and `1.3x` font scaling.
+- **Description**:
+  1. *Design Guideline & Static Chip-Row Wrapping Audit (`REQ-LOC-004.1`)*: `docs/design_guidelines.md` (`v1.0.3`, §5.13) SHALL mandate `FlowRow` (or horizontally scrollable `LazyRow` / `Row(Modifier.horizontalScroll(...))`) with `maxLines = 1, softWrap = false` for multi-chip groups (`FilterChip`/`AssistChip`/`InputChip`). All `app/src/main/` Compose screens (`EditRouteScreen.kt`, `SportingJourneyComponents.kt`, `EditSensorFieldDialog.kt`, `SensorGridScreen.kt`, `WorkoutClusterTrendChartCard.kt`) SHALL comply (`MorningHrvCheckScreen.kt` untouched), enforced by `ChipRowWrappingAuditContractTest` (registered in `SourceTextReadingAuditContractTest.LEGITIMATE_GOVERNANCE_GUARDS`, `<= 22` ceiling) with deterministic negative self-tests.
+  2. *Reusable Robolectric Multi-Locale & Font-Scale Overflow Helper (`REQ-LOC-004.2`)*: `StressLocaleComposeTestHelper.runAcrossStressLocales` SHALL render Compose UIs at `360.dp` width and `fontScale = 1.3f` across `de`, `pl`, `es`, and `fr`, asserting single-line zero-overflow rendering (`GetTextLayoutResult` `lineCount == 1`, zero `didOverflowWidth`/`didOverflowHeight`, zero `isLineEllipsized`, full visible characters, and container bounds containment) on chips, segmented buttons, and tabs, verified across `StressLocaleComposeTestHelperTest` (including a negative fixed-`Row` 4-chip test), `OfflineMapLayerSwitcherUiTest`, `TrackingTabLocaleSwitchRobolectricTest`, and `MorningHrvCheckScreenTest`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-LOC-004` extending `REQ-LOC-001`, `REQ-LOC-002`, and `REQ-PRO-049.2`.
+  2. *Historical Origin & Commit Trace*: `ATT-4372` (`Design Guidelines §5.13`), `ATT-9741` (`MorningHrvCheckScreen` `FlowRow` fix), and `ATT-6731` (`SourceTextReadingAuditContractTest`).
+  3. *Root Reason for Existing Formulation*: Existing localization tests validated XML keys/specifiers only, missing layout-level overflow under verbose locales (`de`, `pl`, `es`, `fr`).
+  4. *Preservation of Core Invariants*: `SourceTextReadingAuditContractTest` `<= 22` guard ceiling preserved; `MorningHrvCheckScreen.kt` untouched; `0` `strings*.xml` edits.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `app/src/main/` Compose sources or a synthetic fixed `Row` containing 4 localized `FilterChip`s, *When* `ChipRowWrappingAuditContractTest` runs, *Then* production sources report 0 violations and the synthetic fixed `Row` fails deterministically.
+• *Given* a fixed `Row` containing 4 localized `FilterChip`s (`Krank`, `Alkohol`, `Reise`, `Ruhetag`) vs. compliant `FlowRow`/segmented/tab components, *When* `StressLocaleComposeTestHelper.runAcrossStressLocales` executes at `360.dp` and `fontScale = 1.3f` (`de`, `pl`, `es`, `fr`), *Then* the fixed `Row` fails deterministically while `OfflineMapLayerSwitcherUiTest`, `TrackingTabLocaleSwitchRobolectricTest`, and `MorningHrvCheckScreenTest` pass with zero overflow.
+
+**Invariants**: `SourceTextReadingAuditContractTest` `<= 22` ceiling; `MorningHrvCheckScreen.kt` untouched; `0` `strings*.xml` edits; zero test regressions.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3313,3 +3394,6 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.57` | 2026-11-25 | Lane 1 Author (`ATT-9627`, `--as agent1`) | `ATT-9627` | Added `REQ-SET-136` (`[Planned]`, `.1`–`.5`, `Derived (SW-only)`) for Unified Expert-Gated Physiological Threshold Editor in Zones Tabs (`PhysiologicalThresholdsCard`, decoupled persistence, 4-model HR + Coggan Power recalculation with `zone_history` snapshots, Option 1 Fitness & Physiology separation with direct **"Edit in Zones"** navigation, and 9-locale parity). |
 | `1.0.58` | 2026-11-25 | Lane 1 Author (`ATT-9627`, `--as agent1`) | `ATT-9627` | Promoted `REQ-SET-136` to `[Verified]` following construction & verification (`101/101 PASS` across 14 targeted unit/Compose/contract/localization suites, `0` production warnings, `ZoneSettingsScreen.kt` `793`, `PhysiologicalThresholdsCard.kt` `609`, `AthleteProfileScreen.kt` `1,735/1,975`, `SettingsDataStore.kt` `1,386/1,500` LoC, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_COUNT=0`). |
 | `1.0.59` | 2026-11-25 | Lane 1 Author (`ATT-9626`, `--as agent1`) | `ATT-9626` | Added and verified `REQ-SET-137` (`[Verified]`, `.1`–`.4`, `Derived (SW-only)`) for per-profile `ZoneDisplayOptions.showThresholdMarkers`, pure-JVM Expert-gated `ZoneGaugeMath` marker placement & collision-free layout, AMOLED-safe `ZoneGaugeBar` threshold ticks, always-visible `ZoneThresholdOverviewBar`, Live Preview & Cockpit `TrackingViewModel` wiring, and 9-locale parity (`100/100 PASS` across 16 targeted suites, `0` production warnings, `SettingsDataStore.kt` `1,400/1,500`, `TrackingViewModel.kt` `1,484/1,500`, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_COUNT=0`). |
+| `1.0.61` | 2026-11-26 | Lane 2 Author (`ATT-9721`, `--as agent1`) | `ATT-9721` | Added and verified `REQ-SET-138` (`[Verified]`, `.1`–`.4`, `Derived (SW-only)`) for time-windowed MMP SQLite benchmark queries (`AthleteMmpBenchmarkQueries.kt` `202` LoC), 2-line `WorkoutRepository.kt` facade (`5,108/5,117` LoC, `WorkoutSummariesDatabaseManager.java` untouched at `3,142/3,148` LoC), Fitness & Physiology Interactive MMP Curve Card (`AthleteMmpCurveCard.kt` `832` LoC reusing `MmpCurveChartMath.kt`), plot-clipped CP/W' theoretical hyperbola overlay, 4-column benchmark strip with direct tap-to-workout detail navigation (`NavRoutes.workouts`), and 9-locale parity (`105/105 PASS` across 18 targeted suites, `0` new production warnings, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_LOG_LEN=0`). |
+| `1.0.62` | 2026-11-26 | Lane 2 Author (`ATT-9737`, `--as agent1`) | `ATT-9737` | Added and verified `REQ-LOC-003` (`[Verified]`, `.1`–`.3`, `Derived (SW-only)`) for Android 13+ per-app `android:localeConfig` (`locales_config.xml`), API 33+ gated Settings entry (`AdvancedTuningScreen`), 9/9 `strings.xml` parity, and `TranslationParityTest` parity enforcement. |
+| `1.0.63` | 2026-11-26 | Lane 2 Author (`ATT-9742`, `--as agent1`) | `ATT-9742` | Added and verified `REQ-LOC-004` (`[Verified]`, `.1`–`.2`, `Derived (SW-only)`) for `docs/design_guidelines.md` (`v1.0.3` §5.13 multi-chip `FlowRow` + `maxLines = 1, softWrap = false`), `ChipRowWrappingAuditContractTest` (registered in `SourceTextReadingAuditContractTest.LEGITIMATE_GOVERNANCE_GUARDS`, `22/22`), `Row` -> `FlowRow` fixes across 5 production Compose files (`EditRouteScreen.kt`, `SportingJourneyComponents.kt`, `EditSensorFieldDialog.kt`, `SensorGridScreen.kt`, `WorkoutClusterTrendChartCard.kt`), and `StressLocaleComposeTestHelper` (`360.dp`, `fontScale = 1.3f`, `de`/`pl`/`es`/`fr`, `62/62 PASS` across 11 targeted suites + live `emulator-5554` verification & `Rule 8.5` screenshot PASS). |

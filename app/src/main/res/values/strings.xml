@@ -2717,4 +2717,8 @@
     <string name="notification_post_processing_stage_recompute">Recomputing HRV and track metrics…</string>
     <string name="notification_post_processing_stage_export">Finalizing workout exports…</string>
     <string name="notification_post_processing_failed">Background workout processing finished with warnings</string>
+    <!-- Per-App Language Settings (REQ-LOC-003 / ATT-9737) -->
+    <string name="settings_app_language_title">App Language</string>
+    <string name="settings_app_language_subtitle">Choose your preferred language for this app</string>
+    <string name="settings_app_language_unavailable">Per-app language settings are not available on this device</string>
 </resources>

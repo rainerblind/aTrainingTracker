@@ -28,6 +28,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.banalservice.ActivityType
+import com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicy
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.trainingtracker.TrackingMode
@@ -154,46 +155,82 @@ class TrackingTabsViewModel(
 
     private val knownLocationsRepo: com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository? = knownLocationsRepository
     private var lastCalibratedLocationId: Long? = null
+    private var lastAutoCalibrationTimestampMs: Long? = null
+    private var wasAltimeterCalibrated: Boolean = false
 
     val locationCalibrationStatus: StateFlow<LocationCalibrationStatus?> = if (knownLocationsRepo == null) {
         MutableStateFlow(null)
     } else {
         kotlinx.coroutines.flow.combine(
             banalServiceRepository.currentLocation,
+            banalServiceRepository.currentLocationAccuracy,
             knownLocationsRepo.locationsFlow,
             banalServiceRepository.isAltimeterCalibrated
-        ) { location, knownLocations, isCalibrated ->
+        ) { location, accuracyMeters, knownLocations, isCalibrated ->
+            // Seed timestamp on rising edge (e.g. DEM-started ride) and clear on reset (REQ-FIL-051.2)
+            if (!wasAltimeterCalibrated && isCalibrated) {
+                if (lastAutoCalibrationTimestampMs == null) {
+                    lastAutoCalibrationTimestampMs = timeProvider()
+                }
+            } else if (!isCalibrated) {
+                lastAutoCalibrationTimestampMs = null
+                if (wasAltimeterCalibrated) {
+                    lastCalibratedLocationId = null
+                }
+            }
+            wasAltimeterCalibrated = isCalibrated
+
             if (location == null) {
                 lastCalibratedLocationId = null
                 null
             } else {
                 var closestItem: com.atrainingtracker.trainingtracker.repositories.KnownLocationItem? = null
-                var minDistance = Float.MAX_VALUE
-                val results = FloatArray(1)
+                var minDistance = Double.MAX_VALUE
                 for (item in knownLocations) {
-                    android.location.Location.distanceBetween(
+                    val dist = KnownLocationCalibrationPolicy.haversineDistanceMeters(
                         location.latitude, location.longitude,
-                        item.latLng.latitude, item.latLng.longitude,
-                        results
+                        item.latLng.latitude, item.latLng.longitude
                     )
-                    val dist = results[0]
                     if (dist < item.radius && dist < minDistance) {
                         minDistance = dist
                         closestItem = item
                     }
                 }
                 if (closestItem != null) {
-                    // Trigger altimeter calibration with reference altitude on geofence transition or when uncalibrated (REQ-UI-199, REQ-CON-017)
-                    if (closestItem.id != lastCalibratedLocationId || !isCalibrated) {
-                        banalServiceRepository.calibrateAltimeter(closestItem.altitude)
-                        lastCalibratedLocationId = closestItem.id
+                    val mode = banalServiceRepository.trackingMode.value
+                    val isActiveWorkout = mode == TrackingMode.TRACKING || mode == TrackingMode.PAUSED
+                    val elapsedMs = lastAutoCalibrationTimestampMs?.let {
+                        (timeProvider() - it).coerceAtLeast(0L)
+                    } ?: -1L
+                    val decision = KnownLocationCalibrationPolicy.evaluate(
+                        distanceMeters = minDistance,
+                        geofenceRadiusMeters = closestItem.radius,
+                        accuracyMeters = accuracyMeters,
+                        referenceAltitudeMeters = closestItem.altitude,
+                        isLocked = closestItem.isLocked,
+                        elevationSource = closestItem.source,
+                        localDemAltitudeMeters = null,
+                        isActiveWorkout = isActiveWorkout,
+                        isAlreadyCalibrated = isCalibrated,
+                        currentCalibratedAltitudeMeters = banalServiceRepository.currentAltitude.value,
+                        elapsedSinceLastCalibrationMs = elapsedMs
+                    )
+                    // Gate automatic calibration on tight proximity, trusted GNSS accuracy & drift envelope (REQ-FIL-051, REQ-UI-199, REQ-CON-017)
+                    if (decision.shouldCalibrate && (closestItem.id != lastCalibratedLocationId || !isCalibrated)) {
+                        val dispatched = banalServiceRepository.calibrateAltimeter(closestItem.altitude)
+                        if (dispatched || !isCalibrated) {
+                            lastCalibratedLocationId = closestItem.id
+                        }
+                        if (dispatched) {
+                            lastAutoCalibrationTimestampMs = timeProvider()
+                        }
                     }
 
                     LocationCalibrationStatus(
                         locationId = closestItem.id,
                         locationName = closestItem.name,
                         referenceAltitude = closestItem.altitude,
-                        isCalibrated = isCalibrated,
+                        isCalibrated = isCalibrated && (lastCalibratedLocationId == closestItem.id),
                         source = closestItem.source
                     )
                 } else {
@@ -602,7 +639,13 @@ class TrackingTabsViewModel(
                 }
             }
         }
-        banalServiceRepository.calibrateAltimeter(referenceAltitudeMeters)
+        val dispatched = banalServiceRepository.calibrateAltimeter(referenceAltitudeMeters)
+        if (dispatched) {
+            lastAutoCalibrationTimestampMs = timeProvider()
+        }
+        if (matched != null && (dispatched || !banalServiceRepository.isAltimeterCalibrated.value)) {
+            lastCalibratedLocationId = matched.locationId
+        }
     }
 }
 

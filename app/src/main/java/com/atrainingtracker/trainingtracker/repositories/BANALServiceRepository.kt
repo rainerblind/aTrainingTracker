@@ -189,9 +189,11 @@ class BANALServiceRepository private constructor(context: Context) {
     private val _allActiveDevicesTelemetry = MutableStateFlow<List<DeviceTelemetry>>(emptyList())
     val allActiveDevicesTelemetry: StateFlow<List<DeviceTelemetry>> = _allActiveDevicesTelemetry.asStateFlow()
 
-    // StateFlow for the current location
+    // StateFlow for the current location & GNSS horizontal accuracy (REQ-FIL-051.2)
     private val _currentLocation = MutableStateFlow<LatLng?>(null)
     val currentLocation: StateFlow<LatLng?> = _currentLocation.asStateFlow()
+    private val _currentLocationAccuracy = MutableStateFlow<Double?>(null)
+    val currentLocationAccuracy: StateFlow<Double?> = _currentLocationAccuracy.asStateFlow()
 
     // Current speed (mps)
     private val _currentSpeed = MutableStateFlow<Double?>(null)
@@ -253,7 +255,6 @@ class BANALServiceRepository private constructor(context: Context) {
     val isAltimeterCalibrated: StateFlow<Boolean> = _isAltimeterCalibrated.asStateFlow()
 
     // --- Tracking Mode and Lifecycle Events ---
-    
     private val _wasAutoPaused = MutableStateFlow(false)
     val wasAutoPaused: StateFlow<Boolean> = _wasAutoPaused.asStateFlow()
 
@@ -628,6 +629,9 @@ class BANALServiceRepository private constructor(context: Context) {
                             }
                         }
 
+                        val currentAccuracy = (binder.getBestSensorData(SensorType.ACCURACY)?.value as? Number)?.toDouble()
+                        _currentLocationAccuracy.value = currentAccuracy
+
                         // --- PRIMARY METRICS ---
                         val currentSpeed = binder.getBestSensorData(SensorType.SPEED_mps)?.value as? Double
                         val currentAltitude = binder.getBestSensorData(SensorType.ALTITUDE)?.value as? Double
@@ -702,12 +706,11 @@ class BANALServiceRepository private constructor(context: Context) {
                             } ?: emptyList()
 
                             if (wheelDevices.isNotEmpty()) {
-                                val acc = (binder.getBestSensorData(SensorType.ACCURACY)?.value as? Number)?.toDouble()
                                 val currentYawRate = (binder.getBestSensorData(SensorType.WORLD_YAW_RATE_radps)?.value as? Number)?.toDouble() ?: 0.0
                                 processItpmsTelemetryTick(
                                     wheelDevices = wheelDevices,
                                     location = location,
-                                    accuracyMeters = acc,
+                                    accuracyMeters = currentAccuracy,
                                     bearingDeg = _currentBearing.value,
                                     speedMps = currentSpeed,
                                     altitudeMeters = currentAltitude,

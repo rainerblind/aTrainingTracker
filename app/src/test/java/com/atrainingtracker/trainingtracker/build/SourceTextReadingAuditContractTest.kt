@@ -53,6 +53,7 @@ class SourceTextReadingAuditContractTest {
             "com/atrainingtracker/trainingtracker/build/ArchitectureConformanceContractTest.kt",
             "com/atrainingtracker/testing/LocalizationTestCache.kt",
             "com/atrainingtracker/trainingtracker/localization/TranslationParityTest.kt",
+            "com/atrainingtracker/trainingtracker/localization/ChipRowWrappingAuditContractTest.kt",
             "com/atrainingtracker/trainingtracker/ui/theme/ThemeColorCentralizationAuditTest.kt",
             "com/atrainingtracker/trainingtracker/ui/RepositoryEngineCleanlinessContractTest.kt",
             "com/atrainingtracker/trainingtracker/ui/RepositoryUiCleanlinessContractTest.kt",

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.MappablePathMemoizationTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-26T18:37:42.023Z" hostname="rainer-HP-EliteBook-850-G5" time="0.033">
+  <properties/>
+  <testcase name="mappablePathImplementations_preserveReferentialLatLngsIdentityAcrossAccesses_TST_UNT_010" classname="com.atrainingtracker.trainingtracker.ui.map.MappablePathMemoizationTest" time="0.033"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

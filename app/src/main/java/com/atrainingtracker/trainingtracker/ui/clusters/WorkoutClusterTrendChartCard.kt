@@ -134,15 +134,15 @@ fun WorkoutClusterTrendChartCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Header: Time Range Filter Chips & Metric Toggle (REQ-UI-490.3)
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 // Time Range Filter Chips
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     ClusterTrendTimeRange.values().forEach { range ->
                         val isSelected = selectedTimeRange == range
@@ -152,7 +152,9 @@ fun WorkoutClusterTrendChartCard(
                             label = {
                                 Text(
                                     text = stringResource(range.stringResId),
-                                    style = MaterialTheme.typography.labelSmall
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             },
                             modifier = Modifier.height(28.dp),
@@ -176,7 +178,9 @@ fun WorkoutClusterTrendChartCard(
                         label = {
                             Text(
                                 text = stringResource(R.string.cluster_trend_duration),
-                                style = MaterialTheme.typography.labelSmall
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         },
                         modifier = Modifier.height(28.dp),
@@ -198,7 +202,9 @@ fun WorkoutClusterTrendChartCard(
                         label = {
                             Text(
                                 text = velocityLabel,
-                                style = MaterialTheme.typography.labelSmall
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         },
                         modifier = Modifier.height(28.dp),

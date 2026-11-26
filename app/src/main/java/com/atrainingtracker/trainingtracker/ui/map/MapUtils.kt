@@ -425,11 +425,17 @@ fun createTextMarkerBitmap(
     canvas.drawText(fullText, textX, baseline, shadowPaint)
 
     iconBitmap?.let {
-        val glowPaint = Paint().apply {
-            colorFilter = PorterDuffColorFilter(android.graphics.Color.WHITE, PorterDuff.Mode.SRC_IN)
+        try {
+            val glowPaint = Paint().apply {
+                colorFilter = PorterDuffColorFilter(android.graphics.Color.WHITE, PorterDuff.Mode.SRC_IN)
+            }
+            canvas.drawBitmap(it, 2f, (height - iconSize) / 2f, glowPaint)
+            canvas.drawBitmap(it, 0f, (height - iconSize) / 2f, null)
+        } finally {
+            // REQ-STB-027.1: Recycle intermediate icon bitmap after compositing onto resultImage
+            // (never recycle resultImage, which is handed asynchronously to BitmapDescriptorFactory).
+            it.recycle()
         }
-        canvas.drawBitmap(it, 2f, (height - iconSize) / 2f, glowPaint)
-        canvas.drawBitmap(it, 0f, (height - iconSize) / 2f, null)
     }
 
     canvas.drawText(fullText, textX, baseline, paint)

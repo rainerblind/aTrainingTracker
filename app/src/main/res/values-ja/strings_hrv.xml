@@ -71,6 +71,11 @@
     <string name="morning_hrv_state_ready">測定準備完了</string>
     <string name="morning_hrv_state_no_sensor">心拍センサー未接続</string>
     <string name="morning_hrv_no_sensor_hint">HRV測定を開始するには、対応する心拍センサー（ECG胸部ストラップまたは光学式PPIセンサー）を接続してください。</string>
+    <string name="morning_hrv_state_no_rr">RR/PPI信号なし</string>
+    <string name="morning_hrv_rr_waiting_short">拍動間隔（RR/PPI）を待機中…</string>
+    <string name="morning_hrv_no_rr_hint">心拍センサーは接続されていますが、RR/PPI拍動間隔が受信されていません。光学/ECGロックを待つか、装着状態を確認するか、HRV対応センサーを使用してください。</string>
+    <string name="morning_hrv_rr_dropout_title">RR/PPI間隔を受信できません</string>
+    <string name="morning_hrv_rr_dropout_hint">拍動間隔が途絶えています。静止してセンサーの密着を確認するか、キャンセルして安定したHRV信号を待ってください。</string>
     <string name="morning_hrv_state_stabilizing">安静安定化中: %1$ds</string>
     <string name="morning_hrv_state_measuring">測定中: %1$ds / %2$ds</string>
     <string name="morning_hrv_state_completed">測定完了</string>

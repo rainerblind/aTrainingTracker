@@ -2514,4 +2514,8 @@
     <string name="notification_post_processing_stage_recompute">HRV- en routegegevens herberekenen…</string>
     <string name="notification_post_processing_stage_export">Trainingsexports afronden…</string>
     <string name="notification_post_processing_failed">Achtergrondverwerking voltooid met waarschuwingen</string>
+    <!-- Per-App Language Settings (REQ-LOC-003 / ATT-9737) -->
+    <string name="settings_app_language_title">App-taal</string>
+    <string name="settings_app_language_subtitle">Kies de voorkeurstaal voor deze app</string>
+    <string name="settings_app_language_unavailable">Taalinstellingen per app zijn niet beschikbaar op dit apparaat</string>
 </resources>

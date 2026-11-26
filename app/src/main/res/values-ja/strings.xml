@@ -2494,4 +2494,8 @@
     <string name="notification_post_processing_stage_recompute">HRV とトラック指標を再計算中…</string>
     <string name="notification_post_processing_stage_export">ワークアウトのエクスポートを完了中…</string>
     <string name="notification_post_processing_failed">バックグラウンド処理が警告付きで完了しました</string>
+    <!-- Per-App Language Settings (REQ-LOC-003 / ATT-9737) -->
+    <string name="settings_app_language_title">アプリの言語</string>
+    <string name="settings_app_language_subtitle">このアプリで使用する言語を選択します</string>
+    <string name="settings_app_language_unavailable">このデバイスではアプリごとの言語設定を利用できません</string>
 </resources>

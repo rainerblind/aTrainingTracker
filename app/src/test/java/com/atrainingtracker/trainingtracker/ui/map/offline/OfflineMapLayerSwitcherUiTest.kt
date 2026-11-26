@@ -25,11 +25,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
 import com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutBaseMapType
@@ -246,5 +249,59 @@ class OfflineMapLayerSwitcherUiTest {
             .performScrollTo()
             .performClick()
         assertTrue(clearThemeClicked)
+    }
+
+    @Test
+    fun offlineMapBaseSourceAndThemeSegmentedButtons_singleLineZeroOverflowAcrossStressLocales_TST_LOC_004_2() {
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeRule,
+            baseContext = context,
+            content = { _, _ ->
+                ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                    OfflineMapBaseSourceSection(
+                        baseSource = MapBaseSource.OFFLINE_OSM,
+                        onSelectBaseSource = {},
+                        renderTheme = OfflineMapRenderTheme.AUTO,
+                        onSelectRenderTheme = {},
+                        customThemeFileName = "elevate_v5.xml",
+                        installedMapCount = 2,
+                        onOpenOfflineMaps = {}
+                    )
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                val baseRowBounds = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.BASE_SOURCE_ROW)
+                    .getUnclippedBoundsInRoot()
+                val sourceLabels = mapOf(
+                    MapBaseSource.GOOGLE to localizedContext.getString(R.string.offline_map_source_google),
+                    MapBaseSource.OFFLINE_OSM to localizedContext.getString(R.string.offline_map_source_osm)
+                )
+                sourceLabels.forEach { (source, expectedLabel) ->
+                    StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                        node = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.baseSourceOption(source)),
+                        label = "$localeTag/baseSource/$source",
+                        expectedText = expectedLabel,
+                        containerBounds = baseRowBounds
+                    )
+                }
+
+                val themeRowBounds = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW)
+                    .getUnclippedBoundsInRoot()
+                val themeLabels = mapOf(
+                    OfflineMapRenderTheme.AUTO to localizedContext.getString(R.string.offline_map_theme_auto),
+                    OfflineMapRenderTheme.OUTDOOR_CYCLING_TOPO to localizedContext.getString(R.string.offline_map_theme_cycling),
+                    OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK to localizedContext.getString(R.string.offline_map_theme_dark),
+                    OfflineMapRenderTheme.CUSTOM to localizedContext.getString(R.string.offline_map_theme_custom)
+                )
+                themeLabels.forEach { (theme, expectedLabel) ->
+                    StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                        node = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(theme)),
+                        label = "$localeTag/theme/$theme",
+                        expectedText = expectedLabel,
+                        containerBounds = themeRowBounds
+                    )
+                }
+            }
+        )
     }
 }

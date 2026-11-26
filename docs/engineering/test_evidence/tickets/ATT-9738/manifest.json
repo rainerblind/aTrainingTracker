@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "5f1f1a752cf9a52ff7a6ac27e1065453931f0bd8",
+  "files": {
+    "evidence_summary.json": "285b058e70f24148ac9ef09f4ce12793d3980bacb57687061a12ee51a879fa0b",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest.xml": "c6cc274dae4e1694519a3b5c8aa432ec3bc98f93856ece0ffd9c338b6e78efd1",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckViewModelTest.xml": "24a89a6f6c31f2b70d27e4814b9e2d2afc2a6372319a06a2c15ea048e4d6de78",
+    "screenshots/ATT-9738_emulator_de_scrolled.png": "c495402ef39b455b3464a85c4df33a8c1bb209b6308804948b9f4e3ebab5a14c",
+    "screenshots/ATT-9738_emulator_de_top.png": "e62306f440bbc52eb8d0ae3368261e6510b77d320edd18ec36faa97c6569d8a3",
+    "screenshots/ATT-9738_emulator_en_scrolled.png": "0a262cf45b203a6b6a65ddd482818b55e70dee753b850a8e0c50020cdf48c020",
+    "screenshots/ATT-9738_emulator_en_top.png": "9afec5dd301955a9e733c75d2d2177ebf9cbf8e62a9a0a8bb29934006d7dec0e",
+    "screenshots/ATT-9738_rr_readiness_states_light_dark.png": "d34e407610ed31c9ceb6cfcf6325b88dc04559e422563983f17db816badb3d72"
+  },
+  "run_started_utc": "2026-11-26T19:51:37.036953+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9738"
+}

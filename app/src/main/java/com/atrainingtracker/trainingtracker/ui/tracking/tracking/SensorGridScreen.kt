@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -819,16 +820,23 @@ fun SensorGridScreen(
                                 )
                             }
                             if (state.elevationProfileScope == ElevationProfileScope.ROLLING_WINDOW) {
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     listOf(500 to "500m", 1000 to "1km", 2000 to "2km", 5000 to "5km", 10000 to "10km").forEach { (meters, label) ->
                                         FilterChip(
                                             selected = state.elevationProfileLookahead == meters,
                                             onClick = { tabToggleActions.onUpdateElevationProfileLookahead(meters) },
-                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                            label = {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
                                         )
                                     }
                                 }
@@ -1649,30 +1657,25 @@ fun EditSectionDividerDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                // 2 rows of preset chips for fast tap-selection
-                Row(
+                // Wrapping preset chips for fast tap-selection across narrow AlertDialog widths
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    presetChips.take(3).forEach { resId ->
+                    presetChips.forEach { resId ->
                         val chipLabel = stringResource(resId)
                         FilterChip(
                             selected = titleText.equals(chipLabel, ignoreCase = true),
                             onClick = { titleText = chipLabel },
-                            label = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    presetChips.drop(3).forEach { resId ->
-                        val chipLabel = stringResource(resId)
-                        FilterChip(
-                            selected = titleText.equals(chipLabel, ignoreCase = true),
-                            onClick = { titleText = chipLabel },
-                            label = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) }
+                            label = {
+                                Text(
+                                    text = chipLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         )
                     }
                 }
