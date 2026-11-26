@@ -19,6 +19,7 @@
 package com.atrainingtracker.banalservice.replay
 
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
 import com.atrainingtracker.banalservice.odometry.SportSpeedPriors
 import java.io.File
@@ -63,8 +64,8 @@ data class ReplayConfig(
     val altitude3StateEnabled: Boolean = true,
     val altitudeQg: Double = 1e-4,
     val altitudeQh: Double = 1e-3,
-    val altitudeRBaro: Double = 0.25,
-    val altitudeRGps: Double = 9.0,
+    val altitudeRBaro: Double = KinematicAltitudeSlopeEkf.DEFAULT_VAR_BARO,
+    val altitudeRGps: Double = KinematicAltitudeSlopeEkf.DEFAULT_VAR_GPS,
     val gnssMaxAccuracyM: Double = 50.0,
     val enableErtsSmoothing: Boolean = true,
     val gnssSource: ReplayGnssSource = ReplayGnssSource.AUTO,

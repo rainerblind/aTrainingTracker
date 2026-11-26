@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "1c6717f64590b46dc4e3664518d213f71230c263",
+  "files": {
+    "evidence_summary.json": "c38b0bf82389dab21cbc5cd125e3c06e544cc36b266340355e5d088e0ba8220b",
+    "junit/TEST-com.atrainingtracker.banalservice.replay.OfflineReplayCliTest.xml": "0cec3ee6ba9f344d0994ec36c5fcc0989ba4652290c525e2e8de9ae1ba2e7f5e",
+    "junit/TEST-com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest.xml": "4a1597964b51c891da72aabf1f702cfad70b444f38e5f67ac2d2ce613302c88d"
+  },
+  "run_started_utc": "2026-11-26T01:07:49.730993+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9711"
+}

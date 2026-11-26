@@ -50,7 +50,7 @@ import kotlin.math.sin
  *
  * Intentionally runs on plain JVM without Robolectric to enforce zero Android runtime dependency.
  */
-// Linked test specs: TST-EXP-046, TST-EXP-047, TST-FIL-046, TST-FIL-047
+// Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049
 class OfflineTelemetryReplayHarnessTest {
 
     @get:Rule
@@ -706,6 +706,215 @@ class OfflineTelemetryReplayHarnessTest {
             assertEquals("Cycling 2026-11-22_081402 must still infer BSportType.BIKE", BSportType.BIKE, bikeRes.scorecard.inferredSport)
             assertEquals("Cycling 2026-11-22_081402 must still establish BSportType.BIKE", BSportType.BIKE, bikeRes.scorecard.multisportEstablishedSport)
             assertEquals("Cycling 2026-11-22_081402 must emit 0 multisport transitions", 0, bikeRes.scorecard.multisportTransitionCount)
+        }
+    }
+
+    // REQ-EXP-052.2 / TST-EXP-052.2: 13-Hz pocket-compression jitter flat walk + stationary indoor stop
+    // + >3 s baro gap + coarse >20 m indoor GNSS altitude spike rejection + custom altitudeRBaro sweep override.
+    @Test
+    fun replay_thirteenHzPocketJitterAndStationaryStopWithCoarseGnssSpikes_zeroPhantomAscent_tstExp052_2() {
+        val baseEpochMs = 1_760_000_000_000L
+        val rows = ArrayList<PhoneRawTelemetryRow>(12_000)
+        var lat = 48.1351
+        val lon = 11.5820
+        val metersPerDegLat = 111_111.0
+        val flatAltM = 500.0
+        // 0..60 s: flat walk @ 1.3 m/s with 13-Hz (~77 ms) +/-1.2 m cyclic pocket-compression baro jitter
+        // 60..66 s: >3 s barometer gap
+        // 66..120 s: stationary indoor stop with 13-Hz baro drift/jitter + coarse acc=45 m GNSS alt spikes (+40 m)
+        for (tMs in 0L..120_000L step 77L) {
+            val tNs = tMs * 1_000_000L
+            val tSec = tMs / 1000.0
+            val isStop = tMs >= 66_000L
+            val inBaroGap = tMs in 60_500L..65_500L
+            if (!inBaroGap) {
+                val jitterM = if (isStop) 0.9 * sin(2.0 * PI * 1.1 * tSec) else 1.2 * sin(2.0 * PI * 1.8 * tSec)
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.BARO, 954.0, flatAltM + jitterM))
+            }
+            // Quiet ACC/GYRO during stop so PhoneCarriageClassifier enters STATIONARY (forceStationaryPinning = true)
+            if (isStop) {
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ACC, 0.01, 0.01, 9.81))
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GYRO, 0.002, 0.002, 0.002))
+            } else {
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ACC, 0.3, 9.81 + 2.0 * sin(2.0 * PI * 1.75 * tSec), 0.3))
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GYRO, 0.4 * sin(2.0 * PI * 0.875 * tSec), 0.1, 0.1))
+            }
+        }
+        for (sec in 0..120) {
+            val tMs = sec * 1_000L
+            val tNs = tMs * 1_000_000L
+            val isStop = sec >= 66
+            val spd = if (isStop) 0.0 else 1.3
+            if (!isStop) lat += spd / metersPerDegLat
+            val gnssAlt = if (isStop && sec % 5 == 0) flatAltM + 40.0 else flatAltM
+            val gnssAcc = if (isStop && sec % 5 == 0) 45.0 else 4.0
+            rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS, lat, lon, gnssAlt, spd, 0.0, gnssAcc))
+        }
+
+        val run1 = OfflineTelemetryReplayHarness.replayParsed(rows, emptyList())
+        val run2 = OfflineTelemetryReplayHarness.replayParsed(rows, emptyList())
+        assertEquals("Replays must remain bit-exact deterministic", run1.scorecard, run2.scorecard)
+        assertEquals("Flat pocket-jitter walk + indoor stop must emit 0.0 m EKF ascent", 0.0, run1.scorecard.ekfAscentM, 1e-6)
+        assertEquals("Flat pocket-jitter walk + indoor stop must emit 0.0 m EKF descent", 0.0, run1.scorecard.ekfDescentM, 1e-6)
+        assertNotNull(run1.scorecard.ertsAscentM)
+        assertEquals("Flat pocket-jitter walk + indoor stop must emit 0.0 m ERTS ascent", 0.0, run1.scorecard.ertsAscentM!!, 1e-6)
+        assertTrue(
+            "Coarse acc=45 m indoor GNSS +40 m altitude spikes must be rejected (max EKF alt=${run1.series.maxOf { it.ekfAltitudeM }})",
+            run1.series.maxOf { it.ekfAltitudeM } < flatAltM + 2.0
+        )
+        assertTrue(
+            "Coarse acc=45 m indoor GNSS +40 m spikes must not leak into ERTS (max ERTS alt=${run1.series.mapNotNull { it.ertsAltitudeM }.maxOrNull()})",
+            (run1.series.mapNotNull { it.ertsAltitudeM }.maxOrNull() ?: flatAltM) < flatAltM + 2.0
+        )
+
+        // Custom ReplayConfig.altitudeRBaro override must measurably change EKF weighting on diverging BARO vs GNSS
+        val sweepRows = ArrayList<PhoneRawTelemetryRow>(120)
+        var sweepLat = 48.1351
+        for (sec in 0..30) {
+            val tMs = sec * 1_000L
+            val tNs = tMs * 1_000_000L
+            // BARO ramps steadily +0.30 m/s (+9 m over 30 s, well below slew clamp) while GNSS stays flat at 500 m
+            val baroRampAlt = flatAltM + sec * 0.30
+            sweepRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.BARO, 954.0, baroRampAlt))
+            sweepLat += 3.0 / metersPerDegLat
+            sweepRows.add(PhoneRawTelemetryRow(tNs + 50_000_000L, baseEpochMs + tMs + 50L, PhoneRawChannel.GNSS, sweepLat, lon, flatAltM, 3.0, 0.0, 4.0))
+        }
+        val lowRBaro = OfflineTelemetryReplayHarness.replayParsed(
+            sweepRows,
+            emptyList(),
+            ReplayConfig(altitudeRBaro = 0.05, altitudeRGps = 4.0, enableErtsSmoothing = false)
+        )
+        val highRBaro = OfflineTelemetryReplayHarness.replayParsed(
+            sweepRows,
+            emptyList(),
+            ReplayConfig(altitudeRBaro = 25.0, altitudeRGps = 4.0, enableErtsSmoothing = false)
+        )
+        val lowEndAlt = lowRBaro.series.last().ekfAltitudeM
+        val highEndAlt = highRBaro.series.last().ekfAltitudeM
+        assertTrue(
+            "Lower custom altitudeRBaro (0.05) must track BARO ramp much more tightly than high altitudeRBaro (25.0): low=$lowEndAlt vs high=$highEndAlt",
+            lowEndAlt > highEndAlt + 1.0
+        )
+    }
+
+    // REQ-EXP-052.2 / TST-EXP-052.2 (Bounce 1/5): Tail-bucket flush in emitUpToSecond() with flushTimestampMs < lastAltStepMs
+    // during a 1-3 s barometer dropout on a steady climb must NEVER rewind lastAltStepMs or double-predict dt.
+    @Test
+    fun replay_climbWithBaroDropoutTailFlush_preservesMonotonicLastAltStepWithoutDoublePredict_tstExp052_2() {
+        val baseEpochMs = 1_760_000_000_000L
+        val metersPerDegLat = 111_111.0
+        val speedMps = 4.0
+        val grade = 0.10 // +10% climb -> +0.40 m/s
+        val baseAltM = 500.0
+
+        fun buildClimbRows(withDropouts: Boolean): List<PhoneRawTelemetryRow> {
+            val out = ArrayList<PhoneRawTelemetryRow>(2_000)
+            var lat = 48.1351
+            for (sec in 0..80) {
+                val tMs = sec * 1_000L
+                val tNs = tMs * 1_000_000L
+                val trueAlt = baseAltM + sec * speedMps * grade
+                // Drop BARO for 2.2 s across multiple windows (leaving a pending mid-second sample at +400 ms before dropout)
+                // so GNSS advances lastAltStepMs past lastBaroBucketMs right before emitUpToSecond() flushes the tail bucket.
+                val inDropout = withDropouts && (sec in 21..22 || sec in 41..42 || sec in 61..62)
+                if (!inDropout) {
+                    val isPreDropoutSec = withDropouts && (sec == 20 || sec == 40 || sec == 60)
+                    val maxSub = if (isPreDropoutSec) 4 else 9
+                    for (k in 0..maxSub) {
+                        val subMs = tMs + k * 100L
+                        val subAlt = baseAltM + (subMs / 1000.0) * speedMps * grade
+                        out.add(PhoneRawTelemetryRow(subMs * 1_000_000L, baseEpochMs + subMs, PhoneRawChannel.BARO, 954.0, subAlt))
+                    }
+                }
+                lat += speedMps / metersPerDegLat
+                out.add(PhoneRawTelemetryRow(tNs + 900_000_000L, baseEpochMs + tMs + 900L, PhoneRawChannel.GNSS, lat, 11.5820, trueAlt, speedMps, 0.0, 4.0))
+            }
+            return out
+        }
+
+        val continuous = OfflineTelemetryReplayHarness.replayParsed(buildClimbRows(withDropouts = false), emptyList(), ReplayConfig(enableErtsSmoothing = false))
+        val withDropouts = OfflineTelemetryReplayHarness.replayParsed(buildClimbRows(withDropouts = true), emptyList(), ReplayConfig(enableErtsSmoothing = false))
+
+        val expectedEndAlt = baseAltM + 80 * speedMps * grade // 532.0 m
+        val dropoutEndAlt = withDropouts.series.last().ekfAltitudeM
+        val continuousEndAlt = continuous.series.last().ekfAltitudeM
+        assertTrue(
+            "Climb with 2.2 s BARO dropouts must not double-predict altitude (dropout=$dropoutEndAlt, continuous=$continuousEndAlt, expected=$expectedEndAlt)",
+            kotlin.math.abs(dropoutEndAlt - continuousEndAlt) < 0.8 && kotlin.math.abs(dropoutEndAlt - expectedEndAlt) < 1.5
+        )
+        assertTrue(
+            "Climb ascent with BARO dropouts must stay closely aligned with continuous climb (dropout=${withDropouts.scorecard.ekfAscentM}, continuous=${continuous.scorecard.ekfAscentM})",
+            kotlin.math.abs(withDropouts.scorecard.ekfAscentM - continuous.scorecard.ekfAscentM) <= 2.5
+        )
+    }
+
+    // REQ-EXP-052.3 / TST-EXP-052.3: Startup QNH +25 m offset re-anchor reset + 5 s grace + +/-0.8 m ripple rejection
+    // + real +12 m climb accuracy + conditional archived Pixel 10 .truth.json ground-truth bounds across all 4 sessions.
+    @Test
+    fun replay_startupReanchorResetHysteresisAndArchivedPixel10TruthBounds_tstExp052_3() {
+        val baseEpochMs = 1_760_000_000_000L
+        val rows = ArrayList<PhoneRawTelemetryRow>(2_000)
+        var lat = 48.1351
+        val lon = 11.5820
+        val metersPerDegLat = 111_111.0
+        val qnhOffsetM = 25.0
+        // 0..3 s: unanchored baro reads 525 m (+25 m QNH offset); GNSS locks at t=3 s at true 500 m (re-anchor!)
+        // 3..43 s: flat section @ 500 m with +/-0.8 m ripples (< 2.0 m deadband)
+        // 43..103 s: steady +12.0 m climb (+0.20 m/s @ 3.0 m/s) to 512.0 m
+        for (sec in 0..103) {
+            val tMs = sec * 1_000L
+            val tNs = tMs * 1_000_000L
+            val trueAlt = when {
+                sec <= 43 -> 500.0 + if (sec > 3) 0.8 * sin(2.0 * PI * (sec / 6.0)) else 0.0
+                else -> 500.0 + (sec - 43) * 0.2
+            }
+            val baroAlt = trueAlt + qnhOffsetM
+            // Emit 13-Hz BARO samples within each second
+            for (k in 0 until 13) {
+                val subMs = tMs + k * 76L
+                rows.add(PhoneRawTelemetryRow(subMs * 1_000_000L, baseEpochMs + subMs, PhoneRawChannel.BARO, 954.0, baroAlt))
+            }
+            if (sec >= 3) {
+                lat += 3.0 / metersPerDegLat
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS, lat, lon, trueAlt, 3.0, 0.0, 4.0))
+            }
+        }
+        val res = OfflineTelemetryReplayHarness.replayParsed(rows, emptyList(), ReplayConfig(enableErtsSmoothing = false))
+        assertTrue(
+            "Startup +25 m QNH re-anchor + +/-0.8 m ripples + 12 m climb must yield 10..14 m EKF ascent (got ${res.scorecard.ekfAscentM})",
+            res.scorecard.ekfAscentM in 9.5..14.0
+        )
+        assertTrue(
+            "Startup +25 m QNH re-anchor must NOT inflate EKF descent (got ${res.scorecard.ekfDescentM})",
+            res.scorecard.ekfDescentM < 2.0
+        )
+
+        // Conditional verification of all 4 archived Pixel 10 field sessions + .truth.json sidecars
+        val archiveDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        val sessions = listOf("2026-11-22_081402", "2026-11-23_093732", "2026-11-23_171814", "2026-11-23_182416")
+        for (name in sessions) {
+            val rawFile = File(archiveDir, "$name.phone_raw.csv.gz")
+            val truthFile = File(archiveDir, "$name.truth.json")
+            if (rawFile.isFile && truthFile.isFile) {
+                val spec = OfflineReplayGroundTruth.parseFile(truthFile)
+                val replayRes = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = rawFile))
+                val sc = replayRes.scorecard
+                spec.expectedAscentM?.let { expAsc ->
+                    val ertsAsc = sc.ertsAscentM ?: sc.ekfAscentM
+                    val ertsErr = kotlin.math.abs(ertsAsc - expAsc)
+                    assertTrue(
+                        "$name ERTS ascent $ertsAsc m outside $expAsc +/- ${spec.ascentToleranceM} m (EKF=${sc.ekfAscentM})",
+                        ertsErr <= spec.ascentToleranceM
+                    )
+                    // Causal live EKF has small real-time lag vs non-causal ERTS, but must never exhibit
+                    // pre-ATT-9711 5-15x raw 13-Hz micro-delta inflation.
+                    val maxCausalEkfAscent = expAsc + spec.ascentToleranceM + 5.0
+                    assertTrue(
+                        "$name causal EKF ascent ${sc.ekfAscentM} m exceeds ceiling $maxCausalEkfAscent m (ERTS=${sc.ertsAscentM})",
+                        sc.ekfAscentM <= maxCausalEkfAscent
+                    )
+                }
+            }
         }
     }
 

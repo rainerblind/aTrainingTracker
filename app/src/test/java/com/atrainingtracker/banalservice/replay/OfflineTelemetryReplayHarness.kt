@@ -19,6 +19,7 @@
 package com.atrainingtracker.banalservice.replay
 
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.BarometricAltitudeFilter
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10RunningDynamicsEstimator
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarLiveRunningCadenceEstimator
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawSession
@@ -28,6 +29,7 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.RawTelemetry
 import com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel
 import com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryReader
 import com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow
+import com.atrainingtracker.banalservice.odometry.BarometricBucketDispersion
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmoother
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother
 import com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf
@@ -57,6 +59,11 @@ import kotlin.math.sqrt
  * (REQ-EXP-046.2, REQ-EXP-046.3, ATT-9349).
  */
 object OfflineTelemetryReplayHarness {
+
+    // Pure-JVM mirror constants matching live AltitudeAndSlopeDevice_ATTFused (REQ-EXP-052.2, REQ-EXP-052.3).
+    private const val BARO_AGGREGATION_WINDOW_MS = 950L
+    private const val STARTUP_REFERENCE_GRACE_MS = 5_000L
+    private const val ASCENT_DESCENT_HYSTERESIS_METERS = ExtendedRtsAltitudeSlopeSmoother.ASCENT_DESCENT_HYSTERESIS_METERS
 
     private sealed interface ReplayEvent {
         val tRelMs: Long
@@ -238,13 +245,21 @@ object OfflineTelemetryReplayHarness {
         var lastGnssAcc: Double? = null
         var lastWheelSpeed: Double? = null
         var lastBaroAltM: Double = Double.NaN
+        var lastFilteredBaroAltM: Double = Double.NaN
+        val baroBucket = BarometricBucketDispersion()
+        val baroFilter = BarometricAltitudeFilter()
+        var firstBaroMs = -1L
+        var lastBaroEmitMs = -1L
+        var lastBaroBucketMs = -1L
+        val useAdaptiveCarriageRBaro = config.altitudeRBaro == KinematicAltitudeSlopeEkf.DEFAULT_VAR_BARO
+        var effectiveRBaro = config.altitudeRBaro
 
         var prevEkfEast = 0.0
         var prevEkfNorth = 0.0
         var hasPrevEkfPos = false
         var ekfTotalDistanceM = 0.0
         var lastAltStepMs = Long.MIN_VALUE
-        var prevEkfAlt = Double.NaN
+        var ekfAscentDescentAnchorAlt = Double.NaN
         var ekfAscentM = 0.0
         var ekfDescentM = 0.0
         var ekfMinSlopePct = Double.POSITIVE_INFINITY
@@ -282,9 +297,104 @@ object OfflineTelemetryReplayHarness {
         var lastAcceptedGnssLat = Double.NaN
         var lastAcceptedGnssLon = Double.NaN
 
+        fun advanceAltitudePredict(tMs: Long) {
+            if (!altitudeEkf.isInitialized) return
+            if (lastAltStepMs != Long.MIN_VALUE && tMs > lastAltStepMs) {
+                val dt = (tMs - lastAltStepMs) / 1000.0
+                if (dt in 0.001..10.0) {
+                    val v = if (currentMode.profile.forceStationaryPinning) {
+                        0.0
+                    } else {
+                        odometryEkf.speedMps.coerceAtLeast(0.0)
+                    }
+                    altitudeEkf.predict(dt, v, v * dt)
+                }
+            }
+            if (lastAltStepMs == Long.MIN_VALUE || tMs > lastAltStepMs) {
+                lastAltStepMs = tMs
+            }
+        }
+
+        fun recordEkfAltitude(tMs: Long) {
+            if (!altitudeEkf.isInitialized) return
+            if (lastAltStepMs == Long.MIN_VALUE) lastAltStepMs = tMs
+            // Mirror live AltitudeAndSlopeDevice_ATTFused startup reference grace (REQ-FIL-040.3, REQ-EXP-052.3).
+            if (altitudeEkf.is3StateMode &&
+                !altitudeEkf.hasReferenceAnchor &&
+                firstBaroMs >= 0L &&
+                (tMs - firstBaroMs) in 0L until STARTUP_REFERENCE_GRACE_MS
+            ) {
+                return
+            }
+            val curAlt = altitudeEkf.altitude
+            if (!curAlt.isFinite()) return
+            // Mirror live 2.0 m anchor-based elevation hysteresis deadband (REQ-FIL-020.2, REQ-EXP-052.3).
+            if (ekfAscentDescentAnchorAlt.isNaN()) {
+                ekfAscentDescentAnchorAlt = curAlt
+            } else {
+                val deltaFromAnchor = curAlt - ekfAscentDescentAnchorAlt
+                if (deltaFromAnchor >= ASCENT_DESCENT_HYSTERESIS_METERS) {
+                    ekfAscentM += deltaFromAnchor
+                    ekfAscentDescentAnchorAlt = curAlt
+                } else if (deltaFromAnchor <= -ASCENT_DESCENT_HYSTERESIS_METERS) {
+                    ekfDescentM += -deltaFromAnchor
+                    ekfAscentDescentAnchorAlt = curAlt
+                }
+            }
+        }
+
+        fun ingestFilteredBaro(repAltM: Double, tMs: Long, dispersionVarM2: Double) {
+            val profile = currentMode.profile
+            if (useAdaptiveCarriageRBaro) {
+                effectiveRBaro += 0.35 * (profile.rBaroM2 - effectiveRBaro)
+                if (abs(profile.rBaroM2 - effectiveRBaro) < 0.01) {
+                    effectiveRBaro = profile.rBaroM2
+                }
+                effectiveRBaro = max(0.1, effectiveRBaro)
+            }
+            baroFilter.setFilterParameters(profile.baroMaxSlewRateMps, profile.baroMedianWindowSize)
+            val speed = if (profile.forceStationaryPinning) 0.0 else odometryEkf.speedMps.coerceAtLeast(0.0)
+            val slewSpeed = if (dispersionVarM2 > 0.0) 0.0 else speed
+            val slewAlt = baroFilter.filterSlewOnly(repAltM, tMs, slewSpeed)
+            lastFilteredBaroAltM = slewAlt
+            val isStandstill = profile.forceStationaryPinning || speed < altitudeEkf.standstillSpeedThresholdMps
+            val varBaro = effectiveRBaro + max(0.0, dispersionVarM2)
+            advanceAltitudePredict(tMs)
+            altitudeEkf.updateBarometer(
+                baroAltM = slewAlt,
+                varBaro = varBaro,
+                isStandstill = isStandstill,
+                speedMps = speed
+            )
+            recordEkfAltitude(tMs)
+        }
+
         fun emitUpToSecond(targetSec: Long) {
             while (nextEmitSec <= targetSec) {
                 val secMs = nextEmitSec * 1_000L
+                // Mirror live AltitudeAndSlopeDevice_ATTFused.calculateMetrics tail-bucket flush (REQ-EXP-052.2).
+                if (!baroBucket.isBucketEmpty &&
+                    lastBaroEmitMs >= 0L &&
+                    secMs - lastBaroEmitMs >= BARO_AGGREGATION_WINDOW_MS
+                ) {
+                    val flushTimestampMs = lastBaroBucketMs
+                    if (secMs - lastBaroBucketMs > BarometricBucketDispersion.MULTI_SECOND_WINDOW_MS) {
+                        baroBucket.reset()
+                        lastBaroEmitMs = secMs
+                    } else {
+                        val flushSpeed = if (currentMode.profile.forceStationaryPinning) {
+                            0.0
+                        } else {
+                            odometryEkf.speedMps.coerceAtLeast(0.0)
+                        }
+                        val flushed = baroBucket.flushBucket(flushTimestampMs, flushSpeed)
+                        lastBaroEmitMs = secMs
+                        if (flushed != null) {
+                            ingestFilteredBaro(flushed.representativeAltitudeM, flushTimestampMs, flushed.dispersionVarM2)
+                        }
+                    }
+                }
+
                 val speed = odometryEkf.speedMps.coerceAtLeast(0.0)
                 val slopePct = if (altitudeEkf.isInitialized) altitudeEkf.slope * 100.0 else 0.0
                 val altM = if (altitudeEkf.isInitialized) altitudeEkf.altitude else (lastGnssAlt ?: 0.0)
@@ -315,18 +425,21 @@ object OfflineTelemetryReplayHarness {
                 )
 
                 val altInput = when {
+                    lastFilteredBaroAltM.isFinite() -> lastFilteredBaroAltM
                     lastBaroAltM.isFinite() -> lastBaroAltM
                     lastGnssAlt != null -> lastGnssAlt!!
                     else -> Double.NaN
                 }
                 if (altInput.isFinite()) {
+                    val pinned = currentMode.profile.forceStationaryPinning
+                    val altSpeed = if (pinned) 0.0 else speed
                     rawAltitude1Hz.add(
                         RawAltitudeSample(
                             timestampMs = secMs,
                             rawAltitudeM = altInput,
                             referenceAltitudeM = lastGnssAlt,
-                            smoothedSpeedMps = speed,
-                            isStandstill = speed < 0.3,
+                            smoothedSpeedMps = altSpeed,
+                            isStandstill = pinned || altSpeed < 0.3,
                             carriageMode = currentMode
                         )
                     )
@@ -401,29 +514,6 @@ object OfflineTelemetryReplayHarness {
             }
         }
 
-        fun advanceAltitudePredict(tMs: Long) {
-            if (!altitudeEkf.isInitialized) return
-            if (lastAltStepMs != Long.MIN_VALUE && tMs > lastAltStepMs) {
-                val dt = (tMs - lastAltStepMs) / 1000.0
-                if (dt in 0.001..10.0) {
-                    val v = odometryEkf.speedMps.coerceAtLeast(0.0)
-                    altitudeEkf.predict(dt, v, v * dt)
-                }
-            }
-            lastAltStepMs = tMs
-        }
-
-        fun recordEkfAltitude(tMs: Long) {
-            if (!altitudeEkf.isInitialized) return
-            if (lastAltStepMs == Long.MIN_VALUE) lastAltStepMs = tMs
-            val curAlt = altitudeEkf.altitude
-            if (prevEkfAlt.isFinite() && curAlt.isFinite()) {
-                val delta = curAlt - prevEkfAlt
-                if (delta > 0.0) ekfAscentM += delta else ekfDescentM += -delta
-            }
-            if (curAlt.isFinite()) prevEkfAlt = curAlt
-        }
-
         fun noteMotion(tMs: Long) {
             if (firstDetectedMotionMs == null && odometryEkf.speedMps >= config.motionSpeedThresholdMps) {
                 firstDetectedMotionMs = tMs
@@ -486,15 +576,37 @@ object OfflineTelemetryReplayHarness {
                             if (altM.isFinite()) {
                                 lastBaroAltM = altM
                                 classifier.ingestBarometerAltitude(altM, tMs)
-                                advanceAltitudePredict(tMs)
-                                val speed = odometryEkf.speedMps.coerceAtLeast(0.0)
-                                altitudeEkf.updateBarometer(
-                                    baroAltM = altM,
-                                    varBaro = config.altitudeRBaro,
-                                    isStandstill = speed < 0.3 && hasPrevEkfPos,
-                                    speedMps = speed
-                                )
-                                recordEkfAltitude(tMs)
+                                if (firstBaroMs < 0L || tMs < firstBaroMs) {
+                                    firstBaroMs = tMs
+                                }
+                                val bucketSpeed = if (currentMode.profile.forceStationaryPinning) {
+                                    0.0
+                                } else {
+                                    odometryEkf.speedMps.coerceAtLeast(0.0)
+                                }
+                                if (lastBaroEmitMs < 0L || !altitudeEkf.isInitialized || tMs < lastBaroEmitMs) {
+                                    baroBucket.reset()
+                                    baroBucket.addSample(altM, tMs)
+                                    val flushed = baroBucket.flushBucket(tMs, bucketSpeed)
+                                    lastBaroEmitMs = tMs
+                                    lastBaroBucketMs = tMs
+                                    if (flushed != null) {
+                                        ingestFilteredBaro(flushed.representativeAltitudeM, tMs, flushed.dispersionVarM2)
+                                    }
+                                } else {
+                                    if (tMs - lastBaroEmitMs > BarometricBucketDispersion.MULTI_SECOND_WINDOW_MS) {
+                                        baroBucket.reset()
+                                    }
+                                    baroBucket.addSample(altM, tMs)
+                                    lastBaroBucketMs = tMs
+                                    if (tMs - lastBaroEmitMs >= BARO_AGGREGATION_WINDOW_MS) {
+                                        val flushed = baroBucket.flushBucket(tMs, bucketSpeed)
+                                        lastBaroEmitMs = tMs
+                                        if (flushed != null) {
+                                            ingestFilteredBaro(flushed.representativeAltitudeM, tMs, flushed.dispersionVarM2)
+                                        }
+                                    }
+                                }
                             }
                         }
                         PhoneRawChannel.STEP -> {
@@ -531,9 +643,13 @@ object OfflineTelemetryReplayHarness {
                             val spd = r.v3
                             val brg = r.v4
                             val acc = r.v5
+                            val accValid = acc > 0.0 && acc <= config.gnssMaxAccuracyM
+                            val gnssAltValid = accValid && acc <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS && alt.isFinite()
                             lastGnssLat = lat
                             lastGnssLon = lon
-                            lastGnssAlt = alt
+                            if (gnssAltValid) {
+                                lastGnssAlt = alt
+                            }
                             lastGnssSpeed = spd
                             lastGnssBearing = brg
                             lastGnssAcc = acc
@@ -541,7 +657,6 @@ object OfflineTelemetryReplayHarness {
                             if (spd >= config.motionSpeedThresholdMps && firstMotionCueMs == null) {
                                 firstMotionCueMs = tMs
                             }
-                            val accValid = acc > 0.0 && acc <= config.gnssMaxAccuracyM
                             classifier.ingestGnssSpeed(
                                 speedMps = spd,
                                 bearingDeg = if (brg.isFinite()) brg else null,
@@ -590,9 +705,12 @@ object OfflineTelemetryReplayHarness {
                                 }
                                 noteMotion(tMs)
                             }
-                            if (alt.isFinite()) {
+                            if (gnssAltValid) {
                                 advanceAltitudePredict(tMs)
-                                altitudeEkf.updateReferenceAltitude(alt, config.altitudeRGps)
+                                val reanchored = altitudeEkf.updateReferenceAltitude(alt, config.altitudeRGps)
+                                if (reanchored) {
+                                    ekfAscentDescentAnchorAlt = Double.NaN
+                                }
                                 recordEkfAltitude(tMs)
                             }
                         }
@@ -688,8 +806,10 @@ object OfflineTelemetryReplayHarness {
             }
             if (rawAltitude1Hz.size >= 2) {
                 val updatedAltInputs = rawAltitude1Hz.map { s ->
-                    val sSpeed = ertsSpeedBySec[s.timestampMs / 1_000L] ?: s.smoothedSpeedMps
-                    s.copy(smoothedSpeedMps = sSpeed, isStandstill = sSpeed < 0.3)
+                    val rawSpeed = ertsSpeedBySec[s.timestampMs / 1_000L] ?: s.smoothedSpeedMps
+                    val pinned = s.carriageMode.profile.forceStationaryPinning
+                    val sSpeed = if (pinned) 0.0 else rawSpeed
+                    s.copy(smoothedSpeedMps = sSpeed, isStandstill = pinned || sSpeed < 0.3)
                 }
                 val smoothedAlt = ExtendedRtsAltitudeSlopeSmoother.smooth(updatedAltInputs)
                 if (smoothedAlt.isNotEmpty()) {
