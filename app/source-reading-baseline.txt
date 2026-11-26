@@ -4,7 +4,6 @@
 
 com/atrainingtracker/banalservice/devices/FreshInstallLocationInitTest.kt
 com/atrainingtracker/banalservice/devices/bluetooth_le/search_new/BTSearchForNewDevicesEngineTest.kt
-com/atrainingtracker/trainingtracker/activities/PermissionOnboardingLaunchContractTest.kt
 com/atrainingtracker/trainingtracker/cloud/healthconnect/HealthConnectHrvImporterTest.kt
 com/atrainingtracker/trainingtracker/database/WorkoutClusterApexMigrationTest.kt
 com/atrainingtracker/trainingtracker/database/WorkoutClusterMapperTest.kt
