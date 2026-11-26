@@ -137,6 +137,9 @@ class PostWorkoutFinalizerTest {
             maxPowerToWeight = 6.2,
             npPowerToWeight = 3.2
         )
+        every {
+            PowerPhysiologyCalculator.computeMmpPeakPowers(any(), any(), any(), any())
+        } returns emptyMap()
 
         mockkStatic(PowerHrDynamicsCalculator::class)
         every { PowerHrDynamicsCalculator.calculate(any(), any(), any(), any()) } returns mockk<CardioPowerDynamicsRecord>(relaxed = true)
@@ -403,5 +406,55 @@ class PostWorkoutFinalizerTest {
         every { mockRepo.getExtremaValue(4L, SensorType.LINE_DISTANCE_m, ExtremaType.END) } returns 50.0
         PostWorkoutFinalizer.guessCommuteAndTrainer(mockRepo, 4L)
         verify(exactly = 0) { mockRepo.setCommuteAndTrainer(4L, any(), any()) }
+    }
+
+    @Test
+    fun finalizeLiveSession_persistsMmpPeakPowersAndAccumulatedSensorsForFullWindowsOnly_TST_DAT_052_2() {
+        // Use real computeMmpPeakPowers for this verification
+        every {
+            PowerPhysiologyCalculator.computeMmpPeakPowers(any(), any(), any(), any())
+        } answers { callOriginal() }
+
+        // 1. 25-min (1500s) cycling power workout -> persists all 4 POWER_PEAK_* (MAX) + AccumulatedSensors
+        val power25m = List(1500) { 280.0 }
+        every { mockRepo.getPowerSpeedHrSamples("w_25m") } returns PowerSpeedHrSamples(
+            powerSamples = power25m,
+            speedSamples = List(1500) { 8.0 },
+            hrSamples = List(1500) { 150.0 },
+            timestampsSec = List(1500) { it.toLong() }
+        )
+        PostWorkoutFinalizer.finalizeLiveSession(createInput().copy(workoutId = 101L, baseFileName = "w_25m"))
+        verify(exactly = 1) { mockRepo.updateExtremaValue(101L, SensorType.POWER_PEAK_5S, ExtremaType.MAX, 280.0, null) }
+        verify(exactly = 1) { mockRepo.updateExtremaValue(101L, SensorType.POWER_PEAK_1M, ExtremaType.MAX, 280.0, null) }
+        verify(exactly = 1) { mockRepo.updateExtremaValue(101L, SensorType.POWER_PEAK_5M, ExtremaType.MAX, 280.0, null) }
+        verify(exactly = 1) { mockRepo.updateExtremaValue(101L, SensorType.POWER_PEAK_20M, ExtremaType.MAX, 280.0, null) }
+        verify {
+            mockRepo.addAccumulatedSensorTypes(
+                101L,
+                match {
+                    it.containsAll(
+                        listOf(
+                            SensorType.POWER_PEAK_5S,
+                            SensorType.POWER_PEAK_1M,
+                            SensorType.POWER_PEAK_5M,
+                            SensorType.POWER_PEAK_20M
+                        )
+                    )
+                }
+            )
+        }
+
+        // 2. 10-min (600s) ride -> persists 5s/1m/5m only, omits POWER_PEAK_20M
+        every { mockRepo.getPowerSpeedHrSamples("w_10m") } returns PowerSpeedHrSamples(
+            powerSamples = List(600) { 260.0 },
+            speedSamples = emptyList(),
+            hrSamples = emptyList(),
+            timestampsSec = List(600) { it.toLong() }
+        )
+        PostWorkoutFinalizer.finalizeLiveSession(createInput().copy(workoutId = 102L, baseFileName = "w_10m"))
+        verify(exactly = 1) { mockRepo.updateExtremaValue(102L, SensorType.POWER_PEAK_5S, ExtremaType.MAX, 260.0, null) }
+        verify(exactly = 1) { mockRepo.updateExtremaValue(102L, SensorType.POWER_PEAK_1M, ExtremaType.MAX, 260.0, null) }
+        verify(exactly = 1) { mockRepo.updateExtremaValue(102L, SensorType.POWER_PEAK_5M, ExtremaType.MAX, 260.0, null) }
+        verify(exactly = 0) { mockRepo.updateExtremaValue(102L, SensorType.POWER_PEAK_20M, any(), any(), any()) }
     }
 }

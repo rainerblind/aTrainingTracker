@@ -312,7 +312,9 @@ class TrackingViewModel @JvmOverloads constructor(
 
     private fun refreshHistoricalPowerBenchmarks() {
         try {
-            cachedPowerBenchmarks = workoutRepository.getHistoricalPowerBenchmarks()
+            val updated = workoutRepository.getHistoricalPowerBenchmarks()
+            cachedPowerBenchmarks = updated
+            _uiState.update { it.copy(mmpReferencePoints = updated, mmpCurveData = it.mmpCurveData.copy(referencePoints = updated)) }
         } catch (_: Throwable) {
             // Keep existing benchmarks in isolated test environments
         }

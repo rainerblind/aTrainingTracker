@@ -260,6 +260,8 @@ class SettingsDataStore private constructor(
         val KEY_ATHLETE_WEIGHT_KG = floatPreferencesKey("athlete_weight_kg")
         val KEY_ATHLETE_METRICS_SEEDED = booleanPreferencesKey("athlete_metrics_seeded")
         val KEY_SPORT_HR_MAX_SEEDED = booleanPreferencesKey("sport_hr_max_seeded")
+        // Historical MMP Power Peak Backfill Completion Flag (ATT-9720 / REQ-DAT-052.4)
+        val KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1 = booleanPreferencesKey("historical_power_peak_backfill_v1")
         val KEY_CYCLING_CP_WATTS = intPreferencesKey("cycling_cp_watts")
         val KEY_CYCLING_W_PRIME_KJ = floatPreferencesKey("cycling_w_prime_kj")
         val KEY_HR_MAX_RUN = intPreferencesKey("hr_max_run")
@@ -1396,6 +1398,24 @@ class SettingsDataStore private constructor(
             prefs[HRV_DFA_A1_ZONE_SHOW_RIGHT_BAR] = hrv.showRightBar
             prefs[HRV_DFA_A1_ZONE_SHOW_TEXT_COLOR] = hrv.showTextColor
             prefs[HRV_DFA_A1_ZONE_SHOW_GAUGE] = hrv.showGauge
+        }
+    }
+
+    /**
+     * Returns whether the one-time historical MMP power peak backfill (`REQ-DAT-052.4`) has completed.
+     */
+    suspend fun isHistoricalPowerPeakBackfillCompleted(): Boolean {
+        return dataStore.data
+            .catch { emit(emptyPreferences()) }
+            .first()[KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1] ?: false
+    }
+
+    /**
+     * Persists completion status of the one-time historical MMP power peak backfill (`REQ-DAT-052.4`).
+     */
+    suspend fun setHistoricalPowerPeakBackfillCompleted(completed: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1] = completed
         }
     }
 }

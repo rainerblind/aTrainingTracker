@@ -893,16 +893,19 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
     }
 
     /**
-     * Retrieves the athlete's historical peak power PR benchmarks (5s, 1m, 5m, 20m) across all past workouts (REQ-TRK-058.6).
+     * Retrieves the athlete's historical peak power PR benchmarks (5s, 1m, 5m, 20m) across all past workouts (REQ-TRK-058.6, REQ-DAT-052.5).
      *
      * @return Map of duration in seconds (5, 60, 300, 1200) to historical peak power in Watts.
      */
     @NonNull
     public Map<Integer, Double> getHistoricalPowerBenchmarks() {
         Map<Integer, Double> benchmarks = new HashMap<>();
+        double maxWatts = com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS;
         String sql = "SELECT " + WorkoutSummaries.SENSOR_TYPE + ", MAX(" + WorkoutSummaries.VALUE + ") AS max_val "
                 + "FROM " + WorkoutSummaries.TABLE_EXTREMA_VALUES + " "
                 + "WHERE " + WorkoutSummaries.SENSOR_TYPE + " IN ('POWER_PEAK_5S', 'POWER_PEAK_1M', 'POWER_PEAK_5M', 'POWER_PEAK_20M') "
+                + "AND " + WorkoutSummaries.EXTREMA_TYPE + " = '" + ExtremaType.MAX.name() + "' "
+                + "AND " + WorkoutSummaries.VALUE + " > 0 AND " + WorkoutSummaries.VALUE + " <= " + ((int) maxWatts) + " "
                 + "GROUP BY " + WorkoutSummaries.SENSOR_TYPE;
         try (Cursor cursor = getDatabase().rawQuery(sql, null)) {
             if (cursor != null) {
@@ -910,8 +913,9 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 int valIdx = cursor.getColumnIndex("max_val");
                 while (cursor.moveToNext()) {
                     String sensorTypeStr = cursor.getString(typeIdx);
+                    if (cursor.isNull(valIdx)) continue;
                     double val = cursor.getDouble(valIdx);
-                    if (val > 0.0) {
+                    if (Double.isFinite(val) && val > 0.0 && val <= maxWatts) {
                         if (SensorType.POWER_PEAK_5S.name().equals(sensorTypeStr)) {
                             benchmarks.put(5, val);
                         } else if (SensorType.POWER_PEAK_1M.name().equals(sensorTypeStr)) {
@@ -1707,13 +1711,23 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      * inside a transaction ({@code REQ-TRK-084.3}).
      */
     public synchronized void saveAccumulatedSensorTypes(long workoutId, @NonNull Iterable<SensorType> sensorTypes) {
+        saveAccumulatedSensorTypes(getDatabase(), workoutId, sensorTypes);
+    }
+
+    /**
+     * Explicit-{@link SQLiteDatabase} overload binding {@code AccumulatedSensors} upserts directly
+     * to {@code summariesDb} (joining an active caller transaction when present, {@code REQ-DAT-052.4}).
+     */
+    public synchronized void saveAccumulatedSensorTypes(@NonNull SQLiteDatabase summariesDb, long workoutId, @NonNull Iterable<SensorType> sensorTypes) {
         if (DEBUG) Log.i(TAG, "saveAccumulatedSensors for workoutId: " + workoutId);
         if (workoutId <= 0 || !sensorTypes.iterator().hasNext()) {
             return;
         }
 
-        SQLiteDatabase summariesDb = getDatabase();
-        summariesDb.beginTransaction();
+        boolean manageTransaction = !summariesDb.inTransaction();
+        if (manageTransaction) {
+            summariesDb.beginTransaction();
+        }
         try {
             Set<String> existingSensorNames = new HashSet<>();
             try (Cursor cursor = summariesDb.query(
@@ -1748,9 +1762,13 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 values.put(WorkoutSummaries.SENSOR_TYPE, sensorName);
                 summariesDb.insert(WorkoutSummaries.TABLE_ACCUMULATED_SENSORS, null, values);
             }
-            summariesDb.setTransactionSuccessful();
+            if (manageTransaction) {
+                summariesDb.setTransactionSuccessful();
+            }
         } finally {
-            summariesDb.endTransaction();
+            if (manageTransaction) {
+                summariesDb.endTransaction();
+            }
         }
     }
 

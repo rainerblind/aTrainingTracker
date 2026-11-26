@@ -37,6 +37,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -86,6 +87,8 @@ class BackupMigrationCycleTest {
         EquipmentDbHelper.resetForTesting(null)
         com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager.resetForTesting(null)
         setStaticField(com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager::class.java, "cInstance", null)
+        com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
+            .getPowerPeakBackfillAfterRestoreMarkerFile(context)?.delete()
         cleanupDatabases()
     }
 
@@ -113,6 +116,8 @@ class BackupMigrationCycleTest {
         setStaticField(TrainingApplication::class.java, "cAppContext", null)
         setStaticField(TrainingApplication::class.java, "cSharedPreferences", null)
         File(context.filesDir, "backups").deleteRecursively()
+        com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
+            .getPowerPeakBackfillAfterRestoreMarkerFile(context)?.delete()
         val dataDir = File(context.applicationInfo.dataDir)
         File(dataDir, "shared_prefs").deleteRecursively()
         File(dataDir, "restore_staging").deleteRecursively()
@@ -344,5 +349,116 @@ class BackupMigrationCycleTest {
             context.deleteDatabase("legacy_pre_v33_src.db")
         }
         WorkoutRepository.resetForTesting(null)
+    }
+
+    @Test
+    fun testFullRestoreAndIncrementalImport_preservesRestoredPrefsAndBackfillsPowerPeaksInSession_TST_DAT_052_4() {
+        val summariesMgr = WorkoutSummariesDatabaseManager.getInstance(context)
+        val samplesMgr = WorkoutSamplesDatabaseManager.getInstance(context)
+        val baseName = "2026-10-05_08-00-00"
+        val workoutId = insertSampleWorkout(summariesMgr.database, baseName, "Legacy Power Ride")
+        summariesMgr.updateExtremaValue(
+            summariesMgr.database,
+            workoutId,
+            com.atrainingtracker.banalservice.sensor.SensorType.POWER,
+            com.atrainingtracker.trainingtracker.database.ExtremaType.MAX,
+            400.0,
+            null
+        )
+        samplesMgr.createNewTable(baseName, listOf(com.atrainingtracker.banalservice.sensor.SensorType.POWER))
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseName)
+        val samplesDb = samplesMgr.database
+        val startEpoch = 1_760_000_000L
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(java.time.ZoneOffset.UTC)
+        samplesDb.beginTransaction()
+        try {
+            for (i in 0 until 60) {
+                val row = ContentValues().apply {
+                    put(WorkoutSamplesDbHelper.TIME, fmt.format(java.time.Instant.ofEpochSecond(startEpoch + i)))
+                    put(com.atrainingtracker.banalservice.sensor.SensorType.POWER.name, 340.0)
+                }
+                samplesDb.insertOrThrow(tableName, null, row)
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+        LapsDatabaseManager.getInstance(context).database
+        SportTypeDatabaseManager.getInstance(context).database
+        EquipmentDbHelper(context).writableDatabase.close()
+
+        // Seed a restored preference file in backup to verify full restore does not clobber restored prefs
+        // and does not inject any power-peak marker key into SharedPreferences XML.
+        val userPrefs = context.getSharedPreferences("cycle_power_prefs", Context.MODE_PRIVATE)
+        assertTrue(userPrefs.edit().putString("restored_metric_key", "metric_v2").commit())
+
+        val backupFile = BackupManager.createBackup(context)!!
+        val fullRestoreArchive = File(context.cacheDir, "power_full_restore.attbackup")
+        val incrementalArchive = File(context.cacheDir, "power_incremental.attbackup")
+        backupFile.copyTo(fullRestoreArchive, overwrite = true)
+        backupFile.copyTo(incrementalArchive, overwrite = true)
+
+        // 1. Mutate live in-memory prefs to stale value before full restore
+        assertTrue(userPrefs.edit().putString("restored_metric_key", "stale_pre_restore").commit())
+        DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
+        cleanupDatabases()
+        File(context.applicationInfo.dataDir, "shared_prefs").deleteRecursively()
+
+        MigrationEngine.appRestarter = {}
+        assertTrue(MigrationEngine.performFullRestore(context, fullRestoreArchive))
+
+        val markerFile = com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
+            .getPowerPeakBackfillAfterRestoreMarkerFile(context)
+        assertNotNull(markerFile)
+        assertTrue("Full restore must synchronously persist dedicated marker file in filesDir", markerFile!!.exists())
+
+        val sharedPrefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
+        val restoredUserPrefsXml = File(sharedPrefsDir, "cycle_power_prefs.xml")
+        assertTrue("Restored shared_prefs XML must exist", restoredUserPrefsXml.exists())
+        val xmlText = restoredUserPrefsXml.readText(Charsets.UTF_8)
+        assertTrue("Restored shared_prefs XML must preserve backup value", xmlText.contains("metric_v2"))
+        assertTrue("Restored shared_prefs XML must not be clobbered by stale value", !xmlText.contains("stale_pre_restore"))
+        val defaultPrefsXml = File(sharedPrefsDir, "${context.packageName}_preferences.xml")
+        if (defaultPrefsXml.exists()) {
+            assertTrue(
+                "Default shared_prefs XML must not contain any power-peak backfill marker key",
+                !defaultPrefsXml.readText(Charsets.UTF_8).contains("power_peak_backfill")
+            )
+        }
+
+        // 2. Wipe local summaries/samples and perform incremental merge (no app restart)
+        summariesMgr.database.delete(WorkoutSummaries.TABLE_EXTREMA_VALUES, null, null)
+        summariesMgr.database.delete(WorkoutSummaries.TABLE_ACCUMULATED_SENSORS, null, null)
+        summariesMgr.database.delete(WorkoutSummaries.TABLE, null, null)
+        samplesMgr.deleteWorkout(baseName)
+        markerFile.delete()
+
+        val repo = WorkoutRepository.getInstance(context)
+        val emittedEvents = java.util.concurrent.CopyOnWriteArrayList<com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent>()
+        val collectJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            repo.workoutMutationEvents.collect { emittedEvents.add(it) }
+        }
+        try {
+            val imported = ImportEngine.performIncrementalImport(
+                context = context,
+                backupFile = incrementalArchive,
+                sportTypeMapping = emptyMap(),
+                equipmentMapping = emptyMap()
+            )
+            assertEquals("Legacy power workout must merge incrementally", 1, imported)
+
+            val benchmarks = summariesMgr.historicalPowerBenchmarks
+            assertNotNull("5s PR must be backfilled immediately in-session", benchmarks[5])
+            assertEquals("5s PR must be backfilled immediately in-session", 340.0, benchmarks[5]!!, 0.01)
+            assertEquals("1m PR must be backfilled immediately in-session", 340.0, benchmarks[60]!!, 0.01)
+            assertTrue(
+                "Incremental merge backfill must emit WorkoutMutationEvent.Finalized for live cockpit refresh",
+                emittedEvents.any { it is com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent.Finalized }
+            )
+            assertTrue("Marker file must be cleared after clean in-session backfill", !markerFile.exists())
+        } finally {
+            collectJob.cancel()
+            WorkoutRepository.resetForTesting(null)
+        }
     }
 }

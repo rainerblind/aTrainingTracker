@@ -954,6 +954,19 @@ object LegacyImportEngine {
                     workoutRepo.updateExtremaValue(workoutId, SensorType.POWER_TO_WEIGHT, ExtremaType.MAX, maxWPerKg, null)
                 }
 
+                // REQ-DAT-052.3 (ATT-9720): Persist full-window spike-filtered MMP peak benchmarks (5s, 1m, 5m, 20m)
+                val mmpPeaks = com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.computeMmpPeakPowers(
+                    powerSamplesWatts = powerSamples,
+                    timestampsSec = samples.timestampsSec
+                )
+                if (mmpPeaks.isNotEmpty()) {
+                    for ((peakSensor, peakWatts) in mmpPeaks) {
+                        workoutRepo.updateExtremaValue(workoutId, peakSensor, ExtremaType.MAX, peakWatts, null)
+                    }
+                    workoutRepo.addAccumulatedSensorTypes(workoutId, mmpPeaks.keys)
+                    workoutRepo.notifyHistoricalPowerBenchmarksUpdated(workoutId)
+                }
+
                 // REQ-REV-009.2 (ATT-3904): 1st-order dynamical Power-HR identification
                 val dynamics = com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator.calculate(
                     powerSamples = powerSamples,

@@ -168,4 +168,19 @@ class TrackingViewModelMmpTest {
         }
         assertEquals(updatedPRs, viewModel.extractMmpCurveData(emptyList()).referencePoints)
     }
+
+    @Test
+    fun workoutFinalizedBackfillEvent_immediatelyUpdatesUiStateReferencePoints_TST_DAT_052_4() {
+        val backfilledPRs = mapOf(5 to 850.0, 60 to 460.0, 300 to 340.0, 1200 to 290.0)
+        every { workoutRepo.getHistoricalPowerBenchmarks() } returns backfilledPRs
+
+        assertTrue(mutationEvents.tryEmit(com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent.Finalized(workoutId = -1L)))
+
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (System.currentTimeMillis() < deadline && viewModel.uiState.value.mmpReferencePoints != backfilledPRs) {
+            Thread.sleep(20L)
+        }
+        assertEquals(backfilledPRs, viewModel.uiState.value.mmpReferencePoints)
+        assertEquals(backfilledPRs, viewModel.uiState.value.mmpCurveData.referencePoints)
+    }
 }

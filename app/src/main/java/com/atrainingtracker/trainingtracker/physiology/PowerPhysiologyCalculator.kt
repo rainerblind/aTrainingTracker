@@ -1,6 +1,7 @@
 package com.atrainingtracker.trainingtracker.physiology
 
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.SensorType
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -203,6 +204,21 @@ object PowerPhysiologyCalculator {
 
     /** Rolling window size in seconds ($30\text{ s}$) for Dr. Andrew Coggan's Normalized Power (NP) algorithm. */
     const val NP_ROLLING_WINDOW_SECONDS: Int = 30
+
+    /** Maximum physiologically plausible cycling power sample in Watts (spike rejection ceiling, `REQ-DAT-052.1`). */
+    const val MAX_PLAUSIBLE_POWER_WATTS: Double = 2500.0
+
+    /** Maximum contiguous timestamp gap in seconds before splitting MMP integration segments (`REQ-DAT-052.1`). */
+    const val DEFAULT_MMP_MAX_GAP_SECONDS: Long = 15L
+
+    /** Canonical Mean Maximal Power (MMP) benchmark durations persisted in `ExtremumValues` (`REQ-DAT-052.1`). */
+    @JvmField
+    val MMP_BENCHMARK_WINDOWS: List<Pair<SensorType, Int>> = listOf(
+        SensorType.POWER_PEAK_5S to 5,
+        SensorType.POWER_PEAK_1M to 60,
+        SensorType.POWER_PEAK_5M to 300,
+        SensorType.POWER_PEAK_20M to 1200
+    )
 
     /** Chronic Training Load (Fitness) EWMA time constant $\tau_{\text{CTL}} = 42.0$ days (`REQ-UI-401.1`). */
     const val CTL_TAU_DAYS: Double = 42.0
@@ -876,6 +892,179 @@ object PowerPhysiologyCalculator {
             maxPowerToWeight = maxWPerKg,
             npPowerToWeight = npWPerKg
         )
+    }
+
+    /**
+     * Computes full-duration, spike-filtered Mean Maximal Power (MMP) benchmark peaks
+     * (`POWER_PEAK_5S`, `POWER_PEAK_1M`, `POWER_PEAK_5M`, `POWER_PEAK_20M`) (`REQ-DAT-052.1`).
+     *
+     * Preserves timeline slots across `null`, negative, non-finite, and `> 2500 W` glitch samples
+     * (replacing invalid slots with `0.0 W` in-place rather than compacting via `mapNotNull`) so
+     * non-adjacent sprints can never be stitched across dropouts into fake PRs. When [timestampsSec]
+     * is supplied, partitions contiguous segments across auto-pause or corrupt gaps (`dt > maxGapSec`)
+     * in $O(N)$ time/space and evaluates exact two-pointer time-weighted sliding windows for variable-
+     * interval recordings (e.g., Garmin Smart Recording 3–9 s intervals). Only emits windows whose
+     * full duration was reached with at least one valid positive sample and `0 < peak <= 2500 W`.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun computeMmpPeakPowers(
+        powerSamplesWatts: List<Double?>,
+        sampleIntervalSec: Double = 1.0,
+        timestampsSec: List<Long?> = emptyList(),
+        maxGapSec: Long = DEFAULT_MMP_MAX_GAP_SECONDS
+    ): Map<SensorType, Double> {
+        val n = powerSamplesWatts.size
+        if (n == 0) return emptyMap()
+
+        val useTimestamps = timestampsSec.size == n && maxGapSec > 0L && timestampsSec.count { it != null } >= 2
+        return if (useTimestamps) {
+            computeMmpPeakPowersTimestampAware(powerSamplesWatts, timestampsSec, maxGapSec)
+        } else {
+            computeMmpPeakPowersFixedRate(powerSamplesWatts, sampleIntervalSec)
+        }
+    }
+
+    private fun computeMmpPeakPowersFixedRate(
+        powerSamplesWatts: List<Double?>,
+        sampleIntervalSec: Double
+    ): Map<SensorType, Double> {
+        if (!sampleIntervalSec.isFinite() || sampleIntervalSec <= 0.0) return emptyMap()
+        val n = powerSamplesWatts.size
+        val sumPrefix = DoubleArray(n + 1)
+        val posPrefix = IntArray(n + 1)
+        for (i in 0 until n) {
+            val raw = powerSamplesWatts[i]
+            val validPower = if (raw != null && raw.isFinite() && raw >= 0.0 && raw <= MAX_PLAUSIBLE_POWER_WATTS) raw else null
+            sumPrefix[i + 1] = sumPrefix[i] + (validPower ?: 0.0)
+            posPrefix[i + 1] = posPrefix[i] + if (validPower != null && validPower > 0.0) 1 else 0
+        }
+        if (posPrefix[n] == 0) return emptyMap()
+
+        val result = LinkedHashMap<SensorType, Double>(MMP_BENCHMARK_WINDOWS.size)
+        for ((sensorType, durationSec) in MMP_BENCHMARK_WINDOWS) {
+            val windowSamples = maxOf(1, (durationSec.toDouble() / sampleIntervalSec).roundToInt())
+            if (n < windowSamples) continue
+            var best = 0.0
+            for (end in windowSamples..n) {
+                val start = end - windowSamples
+                if (posPrefix[end] - posPrefix[start] <= 0) continue
+                val mean = (sumPrefix[end] - sumPrefix[start]) / windowSamples.toDouble()
+                if (mean > best) best = mean
+            }
+            if (best.isFinite() && best > 0.0 && best <= MAX_PLAUSIBLE_POWER_WATTS) {
+                result[sensorType] = best
+            }
+        }
+        return result
+    }
+
+    private fun computeMmpPeakPowersTimestampAware(
+        powerSamplesWatts: List<Double?>,
+        timestampsSec: List<Long?>,
+        maxGapSec: Long
+    ): Map<SensorType, Double> {
+        val n = powerSamplesWatts.size
+        val bestPerSensor = DoubleArray(MMP_BENCHMARK_WINDOWS.size)
+
+        val segT = ArrayList<Long>()
+        val segP = ArrayList<Double>()
+        val segPos = ArrayList<Boolean>()
+
+        fun flushSegment() {
+            val m = segT.size
+            if (m == 0) return
+            val cumT = DoubleArray(m + 1)
+            val cumE = DoubleArray(m + 1)
+            val cumPos = IntArray(m + 1)
+            for (k in 0 until m) {
+                val dt = if (k == 0) 1.0 else (segT[k] - segT[k - 1]).toDouble()
+                cumT[k + 1] = cumT[k] + dt
+                cumE[k + 1] = cumE[k] + segP[k] * dt
+                cumPos[k + 1] = cumPos[k] + if (segPos[k]) 1 else 0
+            }
+            if (cumPos[m] > 0) {
+                val totalDuration = cumT[m]
+                for (bIdx in MMP_BENCHMARK_WINDOWS.indices) {
+                    val w = MMP_BENCHMARK_WINDOWS[bIdx].second.toDouble()
+                    if (totalDuration + 1e-9 < w) continue
+                    var best = bestPerSensor[bIdx]
+
+                    // Family 1: right-aligned windows [endTime - w, endTime]
+                    var l = 0
+                    for (r in 0 until m) {
+                        val endTime = cumT[r + 1]
+                        if (endTime + 1e-9 < w) continue
+                        val startTime = (endTime - w).coerceAtLeast(0.0)
+                        while (l < r && cumT[l + 1] <= startTime) l++
+                        if (cumPos[r + 1] - cumPos[l] <= 0) continue
+                        val startEnergy = cumE[l] + (startTime - cumT[l]) * segP[l]
+                        val mean = (cumE[r + 1] - startEnergy) / w
+                        if (mean > best) best = mean
+                    }
+
+                    // Family 2: left-aligned windows [startTime, startTime + w]
+                    var r = 0
+                    for (lIdx in 0 until m) {
+                        val startTime = cumT[lIdx]
+                        val endTime = startTime + w
+                        if (endTime > totalDuration + 1e-9) break
+                        val clampedEnd = endTime.coerceAtMost(totalDuration)
+                        while (r < m - 1 && cumT[r + 1] < clampedEnd) r++
+                        if (cumPos[r + 1] - cumPos[lIdx] <= 0) continue
+                        val endEnergy = cumE[r] + (clampedEnd - cumT[r]) * segP[r]
+                        val mean = (endEnergy - cumE[lIdx]) / w
+                        if (mean > best) best = mean
+                    }
+
+                    bestPerSensor[bIdx] = best
+                }
+            }
+            segT.clear()
+            segP.clear()
+            segPos.clear()
+        }
+
+        for (i in 0 until n) {
+            val t = timestampsSec[i]
+            val raw = powerSamplesWatts[i]
+            val validPower = if (raw != null && raw.isFinite() && raw >= 0.0 && raw <= MAX_PLAUSIBLE_POWER_WATTS) raw else null
+            val p = validPower ?: 0.0
+            val pos = validPower != null && validPower > 0.0
+
+            if (t == null) {
+                flushSegment()
+                continue
+            }
+            if (segT.isNotEmpty()) {
+                val prevT = segT[segT.size - 1]
+                val dt = t - prevT
+                if (dt == 0L) {
+                    // Duplicate timestamp row: preserve higher valid reading without splitting segment
+                    if (p > segP[segP.size - 1]) {
+                        segP[segP.size - 1] = p
+                        if (pos) segPos[segPos.size - 1] = true
+                    }
+                    continue
+                }
+                if (dt < 0L || dt > maxGapSec) {
+                    flushSegment()
+                }
+            }
+            segT.add(t)
+            segP.add(p)
+            segPos.add(pos)
+        }
+        flushSegment()
+
+        val result = LinkedHashMap<SensorType, Double>(MMP_BENCHMARK_WINDOWS.size)
+        for (bIdx in MMP_BENCHMARK_WINDOWS.indices) {
+            val best = bestPerSensor[bIdx]
+            if (best.isFinite() && best > 0.0 && best <= MAX_PLAUSIBLE_POWER_WATTS) {
+                result[MMP_BENCHMARK_WINDOWS[bIdx].first] = best
+            }
+        }
+        return result
     }
 
     /**

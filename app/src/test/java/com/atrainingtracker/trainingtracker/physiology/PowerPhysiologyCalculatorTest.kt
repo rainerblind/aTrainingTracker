@@ -692,5 +692,77 @@ class PowerPhysiologyCalculatorTest {
         )
         assertEquals(100.0, pmc.dailyPoints.last().dailyTss, 1e-6)
     }
+
+    @Test
+    fun computeMmpPeakPowers_enforcesFullWindowCompletenessSpikeRejectionAndNoGapStitching_TST_DAT_052_1() {
+        // 1. Shorter than 5s -> empty
+        assertTrue(PowerPhysiologyCalculator.computeMmpPeakPowers(listOf(500.0, 500.0, 500.0, 500.0)).isEmpty())
+
+        // 2. All-zero coasting -> empty
+        assertTrue(PowerPhysiologyCalculator.computeMmpPeakPowers(List(1200) { 0.0 }).isEmpty())
+
+        // 3. 10-min (600s) ride starting with 1s 1000W sprint + 599s @ 250W -> 5s/1m/5m present, 20m omitted, early sprint never locks long windows
+        val ride10m = listOf(1000.0) + List(599) { 250.0 }
+        val peaks10m = PowerPhysiologyCalculator.computeMmpPeakPowers(ride10m)
+        assertEquals(3, peaks10m.size)
+        assertEquals(400.0, peaks10m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S]!!, 1e-6)
+        assertEquals((1000.0 + 59 * 250.0) / 60.0, peaks10m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_1M]!!, 1e-6)
+        assertEquals((1000.0 + 299 * 250.0) / 300.0, peaks10m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5M]!!, 1e-6)
+        assertNull(peaks10m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_20M])
+
+        // 4. 25-min (1500s) ride with embedded 1m 400W effort + 5s 800W sprint -> all 4 monotonic
+        val ride25m = List(100) { 200.0 } + List(5) { 800.0 } + List(55) { 400.0 } + List(1340) { 250.0 }
+        val peaks25m = PowerPhysiologyCalculator.computeMmpPeakPowers(ride25m)
+        assertEquals(4, peaks25m.size)
+        val p5s = peaks25m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S]!!
+        val p1m = peaks25m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_1M]!!
+        val p5m = peaks25m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5M]!!
+        val p20m = peaks25m[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_20M]!!
+        assertEquals(800.0, p5s, 1e-6)
+        assertTrue("Monotonic MMP ordering violated: $p5s >= $p1m >= $p5m >= $p20m", p5s >= p1m && p1m >= p5m && p5m >= p20m)
+
+        // 5. No gap-stitching across null / negative / NaN / >2500W glitches (slots preserved as 0W in-place)
+        val separatedSprints = listOf(800.0, 800.0, 800.0, null, 15126.0, -50.0, Double.NaN, 800.0, 800.0, 800.0)
+        val separatedPeaks = PowerPhysiologyCalculator.computeMmpPeakPowers(separatedSprints)
+        assertEquals(480.0, separatedPeaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S]!!, 1e-6)
+
+        // 6. Boundary: 2500.0 W accepted, 2500.1 W rejected
+        val atBound = PowerPhysiologyCalculator.computeMmpPeakPowers(List(5) { 2500.0 })
+        assertEquals(2500.0, atBound[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S]!!, 1e-6)
+        assertTrue(PowerPhysiologyCalculator.computeMmpPeakPowers(List(5) { 2500.1 }).isEmpty())
+    }
+
+    @Test
+    fun computeMmpPeakPowers_handlesSmartRecordingAutoPauseAndCorruptTimestamps_TST_DAT_052_1() {
+        // 1. Variable-interval Garmin Smart Recording (alternating 3s and 7s steps over 1300s @ 300W -> all 4 benchmarks exact)
+        val smartTs = mutableListOf<Long?>()
+        val smartPwr = mutableListOf<Double?>()
+        var t = 1_700_000_000L
+        var stepIdx = 0
+        while (t <= 1_700_001_300L) {
+            smartTs.add(t)
+            smartPwr.add(300.0)
+            t += if (stepIdx % 2 == 0) 3L else 7L
+            stepIdx++
+        }
+        val smartPeaks = PowerPhysiologyCalculator.computeMmpPeakPowers(smartPwr, timestampsSec = smartTs)
+        assertEquals(4, smartPeaks.size)
+        assertEquals(300.0, smartPeaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S]!!, 1e-6)
+        assertEquals(300.0, smartPeaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_1M]!!, 1e-6)
+        assertEquals(300.0, smartPeaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5M]!!, 1e-6)
+        assertEquals(300.0, smartPeaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_20M]!!, 1e-6)
+
+        // 2. Auto-pause gap (dt > 15s) splits segments: two 3s 900W sprints 10 min apart MUST NOT stitch into a 5s PR
+        val pausedTs = listOf<Long?>(100L, 101L, 102L, 700L, 701L, 702L)
+        val pausedPwr = listOf<Double?>(900.0, 900.0, 900.0, 900.0, 900.0, 900.0)
+        assertTrue(PowerPhysiologyCalculator.computeMmpPeakPowers(pausedPwr, timestampsSec = pausedTs).isEmpty())
+
+        // 3. Corrupt backward + 20-year timestamp jump runs in O(N) without OOM and preserves valid 5s segment
+        val corruptTs = listOf<Long?>(1000L, 1001L, 500L, 700_000_000L, 700_000_001L, 700_000_002L, 700_000_003L, 700_000_004L)
+        val corruptPwr = listOf<Double?>(200.0, 200.0, 200.0, 400.0, 400.0, 400.0, 400.0, 400.0)
+        val corruptPeaks = PowerPhysiologyCalculator.computeMmpPeakPowers(corruptPwr, timestampsSec = corruptTs)
+        assertEquals(1, corruptPeaks.size)
+        assertEquals(400.0, corruptPeaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S]!!, 1e-6)
+    }
 }
 
