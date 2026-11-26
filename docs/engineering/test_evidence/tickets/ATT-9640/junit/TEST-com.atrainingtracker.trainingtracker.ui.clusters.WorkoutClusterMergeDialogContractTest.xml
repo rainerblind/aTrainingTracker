@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterMergeDialogContractTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-26T01:37:17.562Z" hostname="rainer-HP-EliteBook-850-G5" time="0.193">
+  <properties/>
+  <testcase name="testTwoStepDialogTransition_cancelConfirmationResetsStateCleanly" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterMergeDialogContractTest" time="0.002"/>
+  <testcase name="testMergeStrings_existAcrossAll9LocalesWithZeroEmojisAndValidSpecifiers" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterMergeDialogContractTest" time="0.186"/>
+  <testcase name="testLegacyCoupledStateTrap_demonstratesWhyOldLogicFailedOnFirstTap" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterMergeDialogContractTest" time="0.003"/>
+  <testcase name="testTwoStepDialogTransition_firstTapOpensConfirmationDialogImmediately" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterMergeDialogContractTest" time="0.001"/>
+  <testcase name="testTwoStepDialogTransition_dismissWithoutSelectionDoesNotTriggerConfirmation" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterMergeDialogContractTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

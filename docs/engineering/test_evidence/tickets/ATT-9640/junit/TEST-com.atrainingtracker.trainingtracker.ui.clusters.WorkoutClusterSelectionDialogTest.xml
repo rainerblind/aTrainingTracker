@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSelectionDialogTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-26T01:36:45.737Z" hostname="rainer-HP-EliteBook-850-G5" time="1.239">
+  <properties/>
+  <testcase name="testWorkoutClusterSelectionDialog_whenCandidateSelected_triggersSelect" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSelectionDialogTest" time="0.42"/>
+  <testcase name="testWorkoutClusterSelectionDialog_whenCallbacksNull_optionalActionsHidden" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSelectionDialogTest" time="0.331"/>
+  <testcase name="testWorkoutClusterSelectionDialog_whenOnUnassignProvided_triggersCallbackAndDismisses" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSelectionDialogTest" time="0.303"/>
+  <testcase name="testLeaveUnclusteredStrings_existAcrossAll9Locales" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSelectionDialogTest" time="0.185"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
