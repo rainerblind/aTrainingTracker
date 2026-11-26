@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.59  
+**Version**: 1.0.60  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1591,13 +1591,13 @@
   4. *Governance Verifier Compatibility (`TST-PRO-134.5`, `tools/test_verify_requirement_governance.py`, `tools/hoechstmass/tools/test_hoechstmass_tools.py`)*:
      • *Given* `N/A (0 merged tickets in sprint)` and `1 / 1` low-completion QA audit markdown fixtures alongside under-sampled `N >= 2` fixtures, *When* `_validate_single_qa_audit()` runs, *Then* valid low/zero-merged audits pass while under-sampled `N >= 2` audits still fail (`Localization Parity: N/A - Python tooling only`). Tag tests with `TST-PRO-134.5`.
 
-### TST-PRO-135: **Weekly & Pre-Release Multi-OS and 9-Language Emulator Sweep Suite (ATT-8222, ATT-9319)** [Verified]
+### TST-PRO-135: **Weekly & Pre-Release Multi-OS and 9-Language Emulator Sweep Suite (ATT-8222, ATT-9319, ATT-9743)** [Verified]
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Integration / Review
 - **Requirement(s)**: `REQ-PRO-135` (`REQ-PRO-135.1`–`REQ-PRO-135.5`)
 - **Component**: `tools/run_multi_os_emulator_sweep.py`, `tools/test_run_multi_os_emulator_sweep.py`, `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `app/src/androidTest/`, `docs/management/qa_plan.md`, `docs/management/cm_plan.md`, `.agents/skills/release-manager/SKILL.md`
-- **Jira**: `ATT-8222`, `ATT-9319`
+- **Jira**: `ATT-8222`, `ATT-9319`, `ATT-9743`
 - **Test Description**:
   1. *Serial Multi-OS, `--test-apk`, Foreground Capture & API-Aware Locale Execution (`TST-PRO-135.1`, `tools/test_run_multi_os_emulator_sweep.py`)*:
      • *Given* mocked `avdmanager`/`emulator`/`adb` subprocesses across `3+` AVDs (including API < 33 `Pixel_5_Android_12` and API >= 33 `Pixel_8_Android_15`/`Pixel_7_Android_36`), `--apk`, `--test-apk`, and all `9` locales (`en..pt`), *When* `run_sweep()` executes, *Then* `--apk` & `--test-apk` install sequentially, `set_app_locale()` uses `cmd locale set-app-locales`/`get-app-locales` on API >= 33 and `adb root` (`uid=0`) + `persist.sys.locale` + `system_locales` + runtime restart + `am force-stop` on API < 33 (failing transparently on non-rootable API < 33), `am instrument` passes with `OK (`, `am start -W` brings App UI to foreground prior to non-empty non-launcher `uiautomator dump` + non-empty PNG `screencap`, `adb emu kill` runs in `finally` on failure, and `YYYY-MM-DD_sweep.md` is written cleanly. Tag with `TST-PRO-135.1`.
@@ -1608,7 +1608,7 @@
   4. *Weekly Cadence, 4-Pillar `ensure_weekly_reviews()`, QA Plan & Release Gate (`TST-PRO-135.4`, `tools/test_jira_accounts.py`, ATT-9567)*:
      • *Given* offline mocked Jira API responses, `docs/engineering/emulator_sweeps/` fixtures (`empty`, `>= 6 days` with `develop` commits vs fresh `5 days < 6d`), and updated `test_ensure_weekly_reviews_coordinates_both_pillars` (mocking all 4 pillars), *When* `is_weekly_emulator_sweep_overdue()`, `ensure_weekly_emulator_sweep_ticket()`, and `ensure_weekly_reviews()` execute, *Then* overdue sweeps check local overdue first and create deduplicated `rank_top=True` tickets under `ATT-232`, and `qa_plan.md` + `release-manager/SKILL.md` currency gate checks pass (`Localization Parity: N/A - no UI strings`). Tag with `TST-PRO-135.4`.
   5. *Instrumented Click-Through & Local `emulator-5554` Smoke Execution (`TST-PRO-135.5`, `app/src/androidTest/` & `tools/run_multi_os_emulator_sweep.py`)*:
-     • *Given* `MultiLocaleUiSweepAndroidTest.kt` and a booted local `emulator-5554` AVD (`REQ-TST-004`, never physical `66020DLCR002FL`), *When* `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest` and a targeted smoke run of `run_multi_os_emulator_sweep.py` with `--apk` and `--test-apk` execute against `emulator-5554`, *Then* `am instrument` passes with `OK (`, `uiautomator dump` confirms target app package UI (not launcher), and captured PNG screenshot renders active App UI. Tag with `TST-PRO-135.5`.
+     • *Given* `MultiLocaleUiSweepAndroidTest.kt` and a booted local `emulator-5554` AVD (`REQ-TST-004`, never physical `66020DLCR002FL`), *When* `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest` and a targeted smoke run of `run_multi_os_emulator_sweep.py` with `--apk` and `--test-apk` execute against `emulator-5554` (explicitly scrolling scrollable screens such as `MorningHrvCheckScreen`, `Settings`, `EditEquipmentDialog`, etc. when inspecting `de`/`pl`/`es`/`fr`/`pt` per `ATT-9743`), *Then* `am instrument` passes with `OK (`, `uiautomator dump` confirms target app package UI (not launcher), and captured PNG screenshots render active App UI including below-the-fold chip/button rows without mid-word orphan breaks. Tag with `TST-PRO-135.5`.
 
 ### TST-STB-022: **Headless Debug Heap Watchdog, Backup Exclusions & Device Hygiene Verification Suite (ATT-9352)** [Verified]
 - **Priority**: Medium
@@ -1832,3 +1832,4 @@
 | `1.0.56` | 2026-11-22 | Lane 1 Author (`ATT-9498`, `--as agent1`) | `ATT-9498` | Added `[Planned]` `TST-PRO-138` (`TST-PRO-138.1`, strictly symmetric `REQ-PRO-138`, `N/A - Python tooling only`) verifying `tools/baseline_manager.py` surfaces latest `FAIL`/unknown emulator sweeps as `Open Release Deviations` and clears them on newer `PASS` sweeps. |
 | `1.0.57` | 2026-11-22 | Lane 1 Author (`ATT-9498`, `--as agent1`) | `ATT-9498` | Promoted `TST-PRO-138` (`TST-PRO-138.1`) to `[Verified]` with verbatim `tools/test_baseline_manager.py` citations (`7/7` PASS, `47/47` total Python tooling tests PASS, governance `exit 0`). |
 | `1.0.58` | 2026-11-23 | Sprint Coordinator (`ATT-9648`) | `ATT-9648` | Tier-2 evidence grounding: updated `TST-STB-024` citation to `LegacyPackageDecommissioningTest.kt` following Pebble subsystem decommissioning (`ATT-8130`, `TST-PRO-101`). |
+| `1.0.60` | 2026-11-26 | Lane 2 Author (`ATT-9743`, `--as agent1`) | `ATT-9743` | Updated `TST-PRO-135.5` Weekly 9-Language Emulator Sweep Protocol to mandate scrolling scrollable screens (`MorningHrvCheckScreen`, `Settings`, `EditEquipmentDialog`, etc.) when inspecting `de`/`pl`/`es`/`fr`/`pt` so below-the-fold chip/button rows and mid-word orphan breaks are caught. |

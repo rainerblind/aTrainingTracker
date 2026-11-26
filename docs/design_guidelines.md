@@ -1,7 +1,7 @@
 # aTrainingTracker: UI & Interaction Design Guidelines
 
 **Document ID**: `DOC-STD-DESIGN`  
-**Version**: 1.0.1  
+**Version**: 1.0.2  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -466,6 +466,16 @@ Row(
 * **Authentic `aTrainingTracker` Identity (No Raw HTML Prototypes or Strava Clones)**:
   * Never port LLM-generated HTML/Tailwind prototypes verbatim into Compose with OS emoji confetti (`🌲`, `📡`, `🔁`, `🔒`), internal technical jargon (*"SQLite"*), AI marketing prose, Strava gamification terminology (*"Local Legend" / "Lokale Legende"*, *"Wrapped"*), hardcoded `String.format(Locale.US, ...)` numbers (which mix `.` and `,` in German UI), or fabricated divisor heuristics (`ritualCount / 20`). Always use Material 3 surfaces, clean vector icons, `Locale.getDefault()` + user unit preferences, and genuine sensor/database telemetry.
 
+### 5.21 Visual Self-Inspection Checklist (`Rule 8.5` — `ATT-9743`)
+Every UI/Compose/Icon ticket MUST capture PNG screenshots and inspect them via `read_file` against the 4-point Visual Self-Inspection Checklist:
+1. **Orientation & Geometry**: Verify exact padding, card radii, border parity, chart axis bounds, icon aspect ratios, and drag-handle/bottom-inset alignment.
+2. **Color Mapping & M3 Track/Stop-Dot Artifacts**: Verify Light, Dark, and AMOLED theme tokens, zone/semantic container colors, and absence of stray Material 3 slider stop-dots or inverted gradients.
+3. **Typography & Wrapping/Ellipsizing**: Explicitly reject **mid-word wrapping / awkward single-character orphan breaks** (e.g., `"Ruheta / g"` on `FilterChip` in `ATT-9741`, `"Suppor / t"`, `"Abbreche / n"`), clipped glyphs, and unintended ellipsizing (`"Standard (An..."`).
+4. **Touch Ergonomics & Finger Occlusion**: Verify adequate tap targets, clean spacing between interactive controls, and unobstructed status labels during drag gestures.
+* **Mandatory Stress-Locale & Below-the-Fold Scroll Checks**:
+  * UI tickets touching multi-option chips (`FilterChip` / `SuggestionChip` / `InputChip`), segmented buttons (`SingleChoiceSegmentedButtonRow` / `TuningSegmentedButtonRow`), or tab rows **MUST** inspect at least one **stress locale (`de` or `pl`)** in addition to `en` (or run the Robolectric multi-locale overflow helper) at compact phone width (`360.dp`).
+  * Long cards and scrollable screens/dialogs (`MorningHrvCheckScreen`, `Settings`, `EditEquipmentDialog`, etc.) **MUST** be scrolled so all below-the-fold controls (e.g., context-tag rows and bottom action bars) are captured and visually inspected via `read_file`.
+
 ---
 
 ## 6. Map Viewport & Camera Guidelines
@@ -483,3 +493,4 @@ Row(
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-STD-DESIGN` work-product control header and Change History. |
 | `1.0.1` | 2026-11-26 | Lane 2 Author (`ATT-9717`, `--as agent1`) | `ATT-9717` | Updated §5.9 Default Tracking Screens Configuration matrix for V5.0 defaults (unified `XSMALL` Row 1, 5-tab `BIKE_POWER` split `Power`/`Power+` with Live MMP, compact 2-row `Map` with Live Climbs enabled, interval `Laps`). |
+| `1.0.2` | 2026-11-26 | Lane 2 Author (`ATT-9743`, `--as agent1`) | `ATT-9743` | Added §5.21 Visual Self-Inspection Checklist (`Rule 8.5`) explicitly flagging mid-word wrapping / single-character orphan breaks (e.g., `"Ruheta / g"`) as defects under Point 3 and requiring stress-locale (`de`/`pl` or Robolectric multi-locale overflow helper) + scrolled below-the-fold verification for multi-option chips, segmented buttons, tab rows, and long cards. |
