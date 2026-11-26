@@ -1,0 +1,11 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "d2a1eba875bc726bf231088ef93f7ce7bd4fa527",
+  "files": {
+    "evidence_summary.json": "4d4a1a0daf5709164cb16848de964a8c5b606d58a235ef2f5aed8c0114beeeec",
+    "screenshots/ATT-9745_navbar_inset_fix.png": "083ef2e5aab9812a61a017d61d28cb05ef0e5a586c1085072ebf9faf33ab3ba7"
+  },
+  "run_started_utc": "2026-11-26T13:21:44.137714+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9745"
+}
