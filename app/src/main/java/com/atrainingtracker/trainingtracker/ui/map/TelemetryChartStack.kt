@@ -47,7 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
@@ -249,8 +248,9 @@ fun TelemetryChartStack(
             return@Column
         }
 
-        for (kind in visibleKinds) {
+        visibleKinds.forEachIndexed { index, kind ->
             key(kind) {
+                val showTopSpacer = index > 0
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -262,6 +262,7 @@ fun TelemetryChartStack(
                             metricType = if (isRunning) TelemetryMetricType.PACE else TelemetryMetricType.SPEED,
                             headingRes = if (isRunning) R.string.graph_heading_pace else R.string.graph_heading_speed,
                             overlaySeries = multiSensorOverlays[TelemetryMetricType.SPEED].orEmpty(),
+                            showTopSpacer = showTopSpacer,
                             paceCeilingMinKm = tuningConfig.paceCeilingMinKm,
                             unit = unit,
                             speedFormatter = speedFormatter,
@@ -272,6 +273,7 @@ fun TelemetryChartStack(
                             metricType = TelemetryMetricType.SLOPE,
                             headingRes = R.string.graph_heading_slope,
                             overlaySeries = multiSensorOverlays[TelemetryMetricType.SLOPE].orEmpty(),
+                            showTopSpacer = showTopSpacer,
                             paceCeilingMinKm = tuningConfig.paceCeilingMinKm,
                             unit = unit
                         )
@@ -280,6 +282,7 @@ fun TelemetryChartStack(
                             metricType = TelemetryMetricType.CADENCE,
                             headingRes = R.string.graph_heading_cadence,
                             overlaySeries = multiSensorOverlays[TelemetryMetricType.CADENCE].orEmpty(),
+                            showTopSpacer = showTopSpacer,
                             unit = unit
                         )
                         TelemetryChartKind.POWER -> OverlayTelemetryChartSection(
@@ -287,6 +290,7 @@ fun TelemetryChartStack(
                             metricType = TelemetryMetricType.POWER,
                             headingRes = R.string.graph_heading_power,
                             overlaySeries = multiSensorOverlays[TelemetryMetricType.POWER].orEmpty(),
+                            showTopSpacer = showTopSpacer,
                             powerZoneThresholds = powerThresholds,
                             zoneDistribution = powerZoneDistribution,
                             zoneDisplayMode = powerZoneDisplayMode,
@@ -297,6 +301,7 @@ fun TelemetryChartStack(
                             metricType = TelemetryMetricType.HEART_RATE,
                             headingRes = R.string.graph_heading_heart_rate,
                             overlaySeries = multiSensorOverlays[TelemetryMetricType.HEART_RATE].orEmpty(),
+                            showTopSpacer = showTopSpacer,
                             hrZoneThresholds = hrThresholds,
                             zoneDistribution = hrZoneDistribution,
                             zoneDisplayMode = hrZoneDisplayMode,
@@ -308,12 +313,14 @@ fun TelemetryChartStack(
                             viewport = viewport,
                             metricType = TelemetryMetricType.W_PRIME_BAL,
                             heading = stringResource(R.string.w_prime_bal),
+                            showTopSpacer = showTopSpacer,
                             valueFormatter = { pt -> pt.wPrimeBalKj?.let { String.format(currentLocale, "%.1f kJ", it) } }
                         )
                         TelemetryChartKind.HRV_DFA_A1 -> StandardScalarChartSection(
                             viewport = viewport,
                             metricType = TelemetryMetricType.HRV_DFA_A1,
                             heading = stringResource(R.string.hrv_dfa_a1),
+                            showTopSpacer = showTopSpacer,
                             valueFormatter = { pt -> pt.hrvDfaA1?.let { String.format(currentLocale, "%.2f", it) } },
                             dfaA1ThresholdT1 = tuningConfig.dfaA1ThresholdT1,
                             dfaA1ThresholdT2 = tuningConfig.dfaA1ThresholdT2
@@ -322,6 +329,7 @@ fun TelemetryChartStack(
                             viewport = viewport,
                             metricType = TelemetryMetricType.HRV_RMSSD,
                             heading = stringResource(R.string.hrv_rmssd),
+                            showTopSpacer = showTopSpacer,
                             valueFormatter = { pt -> pt.hrvRmssd?.let { String.format(currentLocale, "%.1f ms", it) } }
                         )
                     }
@@ -403,6 +411,7 @@ private fun OverlayTelemetryChartSection(
     metricType: TelemetryMetricType,
     headingRes: Int,
     overlaySeries: List<TelemetrySourceSeries>,
+    showTopSpacer: Boolean = true,
     paceCeilingMinKm: Float = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM,
     unit: MyUnits = MyUnits.METRIC,
     speedFormatter: SpeedFormatter? = null,
@@ -414,7 +423,9 @@ private fun OverlayTelemetryChartSection(
     cardioPowerDynamics: CardioPowerDynamicsRecord? = null,
     enableCardioPowerDynamics: Boolean = true
 ) {
-    Spacer(modifier = Modifier.height(8.dp))
+    if (showTopSpacer) {
+        Spacer(modifier = Modifier.height(4.dp))
+    }
     var enabledOverlayIds by rememberSaveable(metricType.name, overlaySeries.map { it.columnName }) {
         mutableStateOf(emptySet<String>())
     }
@@ -471,15 +482,6 @@ private fun OverlayTelemetryChartSection(
             }
         }
     )
-    if (viewport.showHeader) {
-        Text(
-            text = headerText,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp)
-        )
-    }
     TelemetryMetricGraph(
         pathPoints = viewport.path,
         metricType = metricType,
@@ -504,6 +506,7 @@ private fun OverlayTelemetryChartSection(
         onToggleOverlay = { col ->
             enabledOverlayIds = if (col in enabledOverlayIds) enabledOverlayIds - col else enabledOverlayIds + col
         },
+        headerTitle = if (viewport.showHeader) headerText else null,
         modifier = viewport.chartModifier
     )
 }
@@ -514,10 +517,13 @@ private fun StandardScalarChartSection(
     metricType: TelemetryMetricType,
     heading: String,
     valueFormatter: (PathPoint) -> String?,
+    showTopSpacer: Boolean = true,
     dfaA1ThresholdT1: Float = 0.75f,
     dfaA1ThresholdT2: Float = 0.50f
 ) {
-    Spacer(modifier = Modifier.height(8.dp))
+    if (showTopSpacer) {
+        Spacer(modifier = Modifier.height(4.dp))
+    }
     val activePoint = viewport.selectedDistance?.let {
         TelemetryMetricUtils.findNearestPoint(
             points = viewport.path,
@@ -526,15 +532,7 @@ private fun StandardScalarChartSection(
         )
     }
     val formattedVal = activePoint?.let(valueFormatter)
-    if (viewport.showHeader) {
-        Text(
-            text = if (formattedVal != null) "$heading: $formattedVal" else heading,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp)
-        )
-    }
+    val headerText = if (formattedVal != null) "$heading: $formattedVal" else heading
     TelemetryMetricGraph(
         pathPoints = viewport.path,
         metricType = metricType,
@@ -549,6 +547,7 @@ private fun StandardScalarChartSection(
         dfaA1ThresholdT1 = dfaA1ThresholdT1,
         dfaA1ThresholdT2 = dfaA1ThresholdT2,
         enableGestures = viewport.enableGestures,
+        headerTitle = if (viewport.showHeader) headerText else null,
         modifier = viewport.chartModifier
     )
 }

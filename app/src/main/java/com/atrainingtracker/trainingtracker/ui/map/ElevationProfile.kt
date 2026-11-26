@@ -269,6 +269,7 @@ fun ElevationProfile(
     enabledOverlayIds: Set<String> = emptySet(),
     onToggleOverlay: ((String) -> Unit)? = null,
     clearSelectionOnDragEnd: Boolean = true,
+    headerTitle: String? = null,
     modifier: Modifier = Modifier
 ) {
     val decodedData = remember(encodedAltitudes, encodedDistances) {
@@ -306,6 +307,7 @@ fun ElevationProfile(
         enabledOverlayIds = enabledOverlayIds,
         onToggleOverlay = onToggleOverlay,
         clearSelectionOnDragEnd = clearSelectionOnDragEnd,
+        headerTitle = headerTitle,
         modifier = modifier
     )
 }
@@ -340,7 +342,8 @@ fun ElevationProfile(
     overlaySeries: List<TelemetrySourceSeries> = emptyList(),
     enabledOverlayIds: Set<String> = emptySet(),
     onToggleOverlay: ((String) -> Unit)? = null,
-    clearSelectionOnDragEnd: Boolean = true
+    clearSelectionOnDragEnd: Boolean = true,
+    headerTitle: String? = null
 ) {
     if (pathPoints.size < 2 && showEmptyState) {
         ElevationProfileEmptyState(
@@ -483,9 +486,12 @@ fun ElevationProfile(
         }
     }
 
-    val topPadding = if (showZoomControls) 24.dp else 16.dp
+    val topPadding = if (showZoomControls) {
+        if (showScrubbingBadge) 24.dp else 8.dp
+    } else {
+        16.dp
+    }
     val bottomPadding = if (fixedHeight != null) 18.dp else 24.dp
-    val totalCanvasHeight = fixedHeight ?: if (showZoomControls) cachedData.adaptiveHeight + 8.dp else cachedData.adaptiveHeight
 
     val density = LocalDensity.current
     val cachedClimbs = remember(climbs) { precomputeClimbDrawData(climbs) }
@@ -495,11 +501,6 @@ fun ElevationProfile(
     val requiredClimbTopClearance: Dp = ElevationProfileZoomMath.calculateRequiredClimbTopClearance(
         badgeTextSizeDp = badgeTextSizeDp.value
     ).dp
-    val climbBadgeTopPadding: Dp = if (!isTimeDomain && climbs.isNotEmpty()) {
-        (requiredClimbTopClearance - topPadding).coerceAtLeast(0.dp)
-    } else {
-        0.dp
-    }
     val effectiveTopPadding: Dp = ElevationProfileZoomMath.calculateEffectiveTopPadding(
         fixedHeightDp = fixedHeight?.value,
         baseTopPaddingDp = topPadding.value,
@@ -508,6 +509,9 @@ fun ElevationProfile(
         isTimeDomain = isTimeDomain,
         hasClimbs = climbs.isNotEmpty()
     ).dp
+    // Preserve exact net curve plotting height (adaptiveHeight - 40dp) while removing dead top gap
+    // above the plot when the inline header hosts Layers + (i) and no summit climb badges require 24dp headroom.
+    val totalCanvasHeight = fixedHeight ?: (cachedData.adaptiveHeight - 16.dp + effectiveTopPadding)
 
     val altitudeHistogram = remember(pathPoints, cachedData.minAlt, cachedData.maxAlt, alignWithTelemetryCharts) {
         if (!alignWithTelemetryCharts || pathPoints.isEmpty() || cachedData.maxAlt <= cachedData.minAlt) {
@@ -537,19 +541,93 @@ fun ElevationProfile(
         }
     }.mapValues { (_, stringRes) -> stringResource(stringRes) }
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    val renderElevationTrailingActions: @Composable RowScope.() -> Unit = {
         if (hasMultiSourceOverlays) {
-            MultiSensorOverlayControls(
+            MultiSensorOverlayLayersButton(
                 metricType = TelemetryMetricType.ALTITUDE,
                 overlaySeries = overlaySeries,
                 enabledOverlayIds = effectiveEnabledOverlayIds,
                 activeOverlaySeries = activeOverlaySeries,
                 onToggleOverlay = handleToggleOverlay,
-                isLandscape = isLandscape,
                 unit = unit
             )
         }
-        Box(modifier = if (fillParentHeight) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth()) {
+        if (showZoomControls) {
+            IconButton(
+                onClick = { showLegend = !showLegend },
+                modifier = Modifier
+                    .size(CHART_HEADER_ACTION_BUTTON_SIZE)
+                    .testTag("elevation_profile_legend_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = stringResource(R.string.legend),
+                    modifier = Modifier.size(CHART_HEADER_ACTION_ICON_SIZE),
+                    tint = if (showLegend) colorScheme.primary else colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (headerTitle != null) {
+            ChartHeaderRow(
+                title = headerTitle,
+                isLandscape = isLandscape,
+                hasTrailingActions = hasMultiSourceOverlays || showZoomControls,
+                rowTestTag = "elevation_profile_header_row",
+                titleTestTag = "elevation_profile_header_title",
+                maxTitleLines = 1,
+                trailingActions = renderElevationTrailingActions
+            )
+            if (hasMultiSourceOverlays && activeOverlaySeries.isNotEmpty()) {
+                MultiSensorMeanLegendRow(
+                    metricType = TelemetryMetricType.ALTITUDE,
+                    overlaySeries = overlaySeries,
+                    activeOverlaySeries = activeOverlaySeries,
+                    unit = unit,
+                    paceCeilingMinKm = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM,
+                    isDarkSurface = false,
+                    avoidZoneColors = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = if (isLandscape) 4.dp else 16.dp, bottom = 2.dp)
+                )
+            }
+        } else if (hasMultiSourceOverlays || showZoomControls) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = if (isLandscape) 4.dp else 8.dp)
+                    .testTag("elevation_profile_header_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (hasMultiSourceOverlays && activeOverlaySeries.isNotEmpty()) {
+                    MultiSensorMeanLegendRow(
+                        metricType = TelemetryMetricType.ALTITUDE,
+                        overlaySeries = overlaySeries,
+                        activeOverlaySeries = activeOverlaySeries,
+                        unit = unit,
+                        paceCeilingMinKm = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM,
+                        isDarkSurface = false,
+                        avoidZoneColors = false,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                    content = renderElevationTrailingActions
+                )
+            }
+        }
+        Box(
+            modifier = (if (fillParentHeight) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth())
+                .testTag("elevation_profile_canvas_container")
+        ) {
         val baseCanvasModifier = if (fillParentHeight) {
             Modifier
                 .fillMaxWidth()
@@ -983,17 +1061,8 @@ fun ElevationProfile(
             }
         }
 
-        if (showZoomControls) {
-            IconButton(
-                onClick = { showLegend = !showLegend },
-                modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp).size(24.dp)
-            ) {
-                Icon(Icons.Default.Info, contentDescription = stringResource(R.string.legend), modifier = Modifier.size(16.dp), tint = colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium))
-            }
-
-            if (showLegend) {
-                GradeLegend(modifier = Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 4.dp))
-            }
+        if (showZoomControls && showLegend) {
+            GradeLegend(modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = if (isLandscape) 4.dp else 8.dp))
         }
         }
     }

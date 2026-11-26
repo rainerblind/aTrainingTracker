@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
@@ -240,6 +242,108 @@ internal fun formatMeanForMetric(
     }
 }
 
+internal val CHART_HEADER_ACTION_BUTTON_SIZE = 36.dp
+internal val CHART_HEADER_ACTION_ICON_SIZE = 20.dp
+
+/**
+ * Shared single-row header for [ElevationProfile] and [TelemetryMetricGraph] (`ATT-9714`).
+ * Aligns the heading text on the left with compact trailing action icon(s) (`Layers`, `(i)`)
+ * vertically centered on the same horizontal row, keeping right-edge glyph alignment at `16.dp`
+ * in Portrait (`8.dp` row end padding + `8.dp` button inset around `20.dp` icon inside `36.dp` target).
+ */
+@Composable
+internal fun ChartHeaderRow(
+    title: String,
+    isLandscape: Boolean,
+    hasTrailingActions: Boolean,
+    modifier: Modifier = Modifier,
+    rowTestTag: String? = null,
+    titleTestTag: String? = null,
+    maxTitleLines: Int = 2,
+    trailingActions: @Composable RowScope.() -> Unit = {}
+) {
+    val rowModifier = modifier
+        .fillMaxWidth()
+        .padding(
+            start = 16.dp,
+            end = if (isLandscape) 4.dp else 8.dp,
+            top = if (hasTrailingActions) 0.dp else 4.dp,
+            bottom = 0.dp
+        )
+        .let { if (rowTestTag != null) it.testTag(rowTestTag) else it }
+    Row(
+        modifier = rowModifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = maxTitleLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+                .let { if (titleTestTag != null) it.testTag(titleTestTag) else it }
+        )
+        if (hasTrailingActions) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+                content = trailingActions
+            )
+        }
+    }
+}
+
+@Composable
+internal fun MultiSensorOverlayLayersButton(
+    metricType: TelemetryMetricType,
+    overlaySeries: List<TelemetrySourceSeries>,
+    enabledOverlayIds: Set<String>,
+    activeOverlaySeries: List<TelemetrySourceSeries>,
+    onToggleOverlay: (String) -> Unit,
+    unit: MyUnits = MyUnits.METRIC,
+    paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM,
+    isDarkSurface: Boolean = false,
+    avoidZoneColors: Boolean = false
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { menuExpanded = true },
+            modifier = Modifier
+                .size(CHART_HEADER_ACTION_BUTTON_SIZE)
+                .testTag("multi_source_layers_button_${metricType.name}")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Layers,
+                contentDescription = stringResource(R.string.chart_overlay_layers_cd),
+                tint = if (activeOverlaySeries.isNotEmpty()) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(CHART_HEADER_ACTION_ICON_SIZE)
+            )
+        }
+        MultiSensorOverlayDropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            metricType = metricType,
+            overlaySeries = overlaySeries,
+            enabledOverlayIds = enabledOverlayIds,
+            onToggleOverlay = onToggleOverlay,
+            unit = unit,
+            paceCeilingMinKm = paceCeilingMinKm,
+            isDarkSurface = isDarkSurface,
+            avoidZoneColors = avoidZoneColors
+        )
+    }
+}
+
 @Composable
 internal fun MultiSensorOverlayControls(
     metricType: TelemetryMetricType,
@@ -253,11 +357,10 @@ internal fun MultiSensorOverlayControls(
     isDarkSurface: Boolean = false,
     avoidZoneColors: Boolean = false
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = if (isLandscape) 4.dp else 16.dp, bottom = 2.dp),
+            .padding(start = 16.dp, end = if (isLandscape) 4.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -276,43 +379,23 @@ internal fun MultiSensorOverlayControls(
             Spacer(modifier = Modifier.weight(1f))
         }
 
-        Box {
-            IconButton(
-                onClick = { menuExpanded = true },
-                modifier = Modifier
-                    .size(32.dp)
-                    .testTag("multi_source_layers_button_${metricType.name}")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Layers,
-                    contentDescription = stringResource(R.string.chart_overlay_layers_cd),
-                    tint = if (activeOverlaySeries.isNotEmpty()) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            MultiSensorOverlayDropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                metricType = metricType,
-                overlaySeries = overlaySeries,
-                enabledOverlayIds = enabledOverlayIds,
-                onToggleOverlay = onToggleOverlay,
-                unit = unit,
-                paceCeilingMinKm = paceCeilingMinKm,
-                isDarkSurface = isDarkSurface,
-                avoidZoneColors = avoidZoneColors
-            )
-        }
+        MultiSensorOverlayLayersButton(
+            metricType = metricType,
+            overlaySeries = overlaySeries,
+            enabledOverlayIds = enabledOverlayIds,
+            activeOverlaySeries = activeOverlaySeries,
+            onToggleOverlay = onToggleOverlay,
+            unit = unit,
+            paceCeilingMinKm = paceCeilingMinKm,
+            isDarkSurface = isDarkSurface,
+            avoidZoneColors = avoidZoneColors
+        )
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MultiSensorMeanLegendRow(
+internal fun MultiSensorMeanLegendRow(
     metricType: TelemetryMetricType,
     overlaySeries: List<TelemetrySourceSeries>,
     activeOverlaySeries: List<TelemetrySourceSeries>,

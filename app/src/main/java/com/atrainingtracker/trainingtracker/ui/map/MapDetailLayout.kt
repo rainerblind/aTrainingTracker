@@ -135,7 +135,10 @@ interface MapDetailLowerContentScope {
     fun ActivityCarriageBarSection(modifier: Modifier = Modifier)
 
     @Composable
-    fun ElevationProfileSection(modifier: Modifier = Modifier)
+    fun ElevationProfileSection(
+        modifier: Modifier = Modifier,
+        applyLandscapeToolbarTopPadding: Boolean = false
+    )
 
     @Composable
     fun TelemetryChartsSection(
@@ -252,11 +255,14 @@ private fun MapDetailLowerViewport(
         Box(modifier = modifier) {
             Column(modifier = Modifier.fillMaxSize()) {
                 if (hasZoomToolbar && !isLandscape) {
-                    MapDetailZoomToolbar(
-                        zoomState = zoomState,
-                        isLandscape = false,
-                        touchModifier = zoomToolbarTouchModifier
-                    )
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        MapDetailZoomToolbar(
+                            zoomState = zoomState,
+                            isLandscape = false,
+                            touchModifier = zoomToolbarTouchModifier
+                        )
+                        scrubbingOverlay()
+                    }
                 }
                 lowerColumn(
                     Modifier
@@ -280,16 +286,21 @@ private fun MapDetailLowerViewport(
                     modifier = Modifier.align(Alignment.TopEnd)
                 )
             }
-            scrubbingOverlay()
+            if (!hasZoomToolbar || isLandscape) {
+                scrubbingOverlay()
+            }
         }
     } else {
         Column(modifier = modifier.wrapContentHeight()) {
             if (hasZoomToolbar && !isLandscape) {
-                MapDetailZoomToolbar(
-                    zoomState = zoomState,
-                    isLandscape = false,
-                    touchModifier = zoomToolbarTouchModifier
-                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    MapDetailZoomToolbar(
+                        zoomState = zoomState,
+                        isLandscape = false,
+                        touchModifier = zoomToolbarTouchModifier
+                    )
+                    scrubbingOverlay()
+                }
             }
             Box(
                 modifier = Modifier
@@ -309,7 +320,9 @@ private fun MapDetailLowerViewport(
                         modifier = Modifier.align(Alignment.TopEnd)
                     )
                 }
-                scrubbingOverlay()
+                if (!hasZoomToolbar || isLandscape) {
+                    scrubbingOverlay()
+                }
             }
         }
     }
@@ -875,23 +888,21 @@ fun MapDetailLayout(
             }
         }
 
-        val renderElevationProfileSection: @Composable (Modifier) -> Unit = { sectionModifier ->
+        val renderElevationProfileSection: @Composable (Modifier, Boolean) -> Unit = { sectionModifier, applyLandscapeToolbarTopPadding ->
             if (showElevationProfile) {
                 activeScrubPath?.let { path ->
                     Column(
                         modifier = sectionModifier
                             .fillMaxWidth()
                             .testTag("workout_detail_section_ELEVATION")
-                    ) {
-                        if (showZoomControls) {
-                            Text(
-                                text = stringResource(R.string.graph_heading_elevation),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp)
+                            .then(
+                                if (hasZoomToolbar && isLandscape && applyLandscapeToolbarTopPadding) {
+                                    Modifier.padding(top = GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT)
+                                } else {
+                                    Modifier
+                                }
                             )
-                        }
+                    ) {
                         ElevationProfile(
                             pathPoints = path,
                             currentDistance = selectedDistance,
@@ -922,8 +933,10 @@ fun MapDetailLayout(
                                     enabledAltitudeOverlayIds + col
                                 }
                             },
+                            headerTitle = if (showZoomControls) stringResource(R.string.graph_heading_elevation) else null,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(top = if (showZoomControls) 4.dp else 0.dp)
                                 .chartInteractiveTouchDetector(
                                     density = density,
                                     isLandscape = isLandscape,
@@ -1011,8 +1024,11 @@ fun MapDetailLayout(
                     }
 
                     @Composable
-                    override fun ElevationProfileSection(modifier: Modifier) {
-                        renderElevationProfileSection(modifier)
+                    override fun ElevationProfileSection(
+                        modifier: Modifier,
+                        applyLandscapeToolbarTopPadding: Boolean
+                    ) {
+                        renderElevationProfileSection(modifier, applyLandscapeToolbarTopPadding)
                     }
 
                     @Composable
@@ -1059,7 +1075,7 @@ fun MapDetailLayout(
                             }) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     renderActivityCarriageBarSection(Modifier)
-                                    renderElevationProfileSection(Modifier)
+                                    renderElevationProfileSection(Modifier, !hasActivityCarriageBar)
                                     renderTelemetryChartsSection(Modifier, !showElevationProfile && !hasActivityCarriageBar)
                                 }
                             }

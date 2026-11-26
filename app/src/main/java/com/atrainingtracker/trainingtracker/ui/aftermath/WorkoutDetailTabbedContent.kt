@@ -1257,7 +1257,8 @@ private fun RenderWorkoutDetailCardSections(
             }
             WorkoutDetailSectionType.ELEVATION -> {
                 lowerContentScope?.ElevationProfileSection(
-                    modifier = lowerScopePositionModifier(section)
+                    modifier = lowerScopePositionModifier(section),
+                    applyLandscapeToolbarTopPadding = (index == 0)
                 )
             }
             WorkoutDetailSectionType.CHARTS -> {
