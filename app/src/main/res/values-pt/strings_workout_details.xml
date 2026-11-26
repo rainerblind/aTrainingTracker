@@ -24,6 +24,8 @@
     <string name="charts_visibility_summary">Gráficos visíveis (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">Selecionar gráficos visíveis</string>
     <string name="charts_visibility_none_selected_hint">Todos os gráficos estão ocultos. Use o filtro acima para exibi-los novamente.</string>
+    <string name="charts_order_config_subtitle">Ative a visibilidade ou arraste as alças para reordenar os gráficos.</string>
+    <string name="charts_order_reset_defaults">Restaurar ordem padrão</string>
     <string name="chart_overlay_source_gps">GPS</string>
     <string name="chart_overlay_source_google_fused">Google Fused</string>
     <string name="chart_overlay_source_att_fused">ATT Fused</string>

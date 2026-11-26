@@ -24,6 +24,8 @@
     <string name="charts_visibility_summary">Zichtbare grafieken (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">Zichtbare grafieken selecteren</string>
     <string name="charts_visibility_none_selected_hint">Alle grafieken zijn verborgen. Gebruik het filter hierboven om ze weer weer te geven.</string>
+    <string name="charts_order_config_subtitle">Schakel zichtbaarheid in of sleep de grepen om grafieken opnieuw te ordenen.</string>
+    <string name="charts_order_reset_defaults">Standaardvolgorde herstellen</string>
     <string name="chart_overlay_source_gps">GPS</string>
     <string name="chart_overlay_source_google_fused">Google Fused</string>
     <string name="chart_overlay_source_att_fused">ATT Fused</string>

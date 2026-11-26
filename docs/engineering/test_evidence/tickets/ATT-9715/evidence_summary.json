@@ -1,0 +1,58 @@
+{
+  "android_test_summary": {
+    "details": "Bundled 6 authentic JUnit XML reports from targeted incremental Gradle run (47/47 PASS, 0 failures; Bounce 1/5 healed).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 47
+  },
+  "checks": [
+    {
+      "details": "Android: 47/47 PASS across 6 targeted suites (bundled from fresh targeted Gradle JUnit XMLs). | Python: N/A.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (13848 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "a1423471aebb53a57b845bbd371debc472579c86",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.localization.TranslationParityTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionOrderUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutOffscreenHeaderUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryChartOrderAndSheetTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryChartStackVisibilityTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "Skipped (--skip-tests).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-11-26T00:57:58.506512+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/ATT-9715_charts_order_sheet_light.png",
+    "screenshots/ATT-9715_charts_order_sheet_dark.png",
+    "screenshots/ATT-9715_reordered_charts_light.png"
+  ],
+  "ticket_key": "ATT-9715",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

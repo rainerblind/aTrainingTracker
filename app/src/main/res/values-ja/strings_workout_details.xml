@@ -24,6 +24,8 @@
     <string name="charts_visibility_summary">表示するグラフ (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">表示するグラフを選択</string>
     <string name="charts_visibility_none_selected_hint">すべてのグラフが非表示です。上のフィルターから再表示できます。</string>
+    <string name="charts_order_config_subtitle">表示を切り替えるか、ハンドルをドラッグしてグラフの順序を変更します。</string>
+    <string name="charts_order_reset_defaults">デフォルトの順序に戻す</string>
     <string name="chart_overlay_source_gps">GPS</string>
     <string name="chart_overlay_source_google_fused">Google Fused</string>
     <string name="chart_overlay_source_att_fused">ATT Fused</string>

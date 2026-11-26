@@ -24,6 +24,8 @@
     <string name="charts_visibility_summary">Widoczne wykresy (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">Wybierz widoczne wykresy</string>
     <string name="charts_visibility_none_selected_hint">Wszystkie wykresy są ukryte. Użyj filtra powyżej, aby ponownie je wyświetlić.</string>
+    <string name="charts_order_config_subtitle">Przełącz widoczność lub przeciągnij uchwyty, aby zmienić kolejność wykresów.</string>
+    <string name="charts_order_reset_defaults">Przywróć domyślną kolejność</string>
     <string name="chart_overlay_source_gps">GPS</string>
     <string name="chart_overlay_source_google_fused">Google Fused</string>
     <string name="chart_overlay_source_att_fused">ATT Fused</string>

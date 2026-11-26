@@ -24,6 +24,8 @@
     <string name="charts_visibility_summary">Sichtbare Diagramme (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">Sichtbare Diagramme auswählen</string>
     <string name="charts_visibility_none_selected_hint">Alle Diagramme ausgeblendet. Über den Filter oben kannst du sie wieder einblenden.</string>
+    <string name="charts_order_config_subtitle">Sichtbarkeit umschalten oder an den Griffen ziehen, um Diagramme neu anzuordnen.</string>
+    <string name="charts_order_reset_defaults">Standardreihenfolge wiederherstellen</string>
     <string name="chart_overlay_source_gps">GPS</string>
     <string name="chart_overlay_source_google_fused">Google Fused</string>
     <string name="chart_overlay_source_att_fused">ATT Fused</string>

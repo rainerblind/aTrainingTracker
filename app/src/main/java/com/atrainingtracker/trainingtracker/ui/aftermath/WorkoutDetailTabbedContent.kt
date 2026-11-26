@@ -37,6 +37,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -152,6 +153,9 @@ fun WorkoutDetailTabbedContent(
     multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>> = emptyMap(),
     hiddenCharts: Set<TelemetryChartKind> = emptySet(),
     onToggleChartVisibility: ((TelemetryChartKind) -> Unit)? = null,
+    chartOrder: List<TelemetryChartKind> = DEFAULT_TELEMETRY_CHART_ORDER,
+    onChartOrderChange: ((List<TelemetryChartKind>) -> Unit)? = null,
+    onResetChartOrder: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     activityCarriageTimeline: ActivityCarriageTimeline? = null,
     initialSection: WorkoutDetailSectionType? = null,
@@ -374,6 +378,7 @@ fun WorkoutDetailTabbedContent(
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (useStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
+                .clipToBounds()
                 .nestedScroll(connection)
                 .pointerInput(density) {
                     awaitEachGesture {
@@ -587,6 +592,9 @@ fun WorkoutDetailTabbedContent(
                             multiSensorOverlays = multiSensorOverlays,
                             hiddenCharts = hiddenCharts,
                             onToggleChartVisibility = onToggleChartVisibility,
+                            chartOrder = chartOrder,
+                            onChartOrderChange = onChartOrderChange,
+                            onResetChartOrder = onResetChartOrder,
                             mapContent = mapContent,
                             overlay = mapOverlay,
                             topEndActions = mapTopEndActions,
@@ -642,6 +650,9 @@ fun WorkoutDetailTabbedContent(
                                 multiSensorOverlays = multiSensorOverlays,
                                 hiddenCharts = hiddenCharts,
                                 onToggleChartVisibility = onToggleChartVisibility,
+                                chartOrder = chartOrder,
+                                onChartOrderChange = onChartOrderChange,
+                                onResetChartOrder = onResetChartOrder,
                                 metadataContent = null,
                                 analyticsContent = null,
                                 activityCarriageTimeline = activityCarriageTimeline,

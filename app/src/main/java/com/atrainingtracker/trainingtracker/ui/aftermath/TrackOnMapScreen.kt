@@ -123,6 +123,7 @@ fun TrackOnMapScreen(
     val isTabsConfigReady = tabsConfig != null || persistedTabsConfig != null
     val activeTabsConfig = tabsConfig ?: persistedTabsConfig ?: WorkoutDetailTabConfig.DEFAULT_TABS
     val persistedHiddenCharts by preferenceManager.hiddenTelemetryChartsFlow.collectAsState(initial = emptySet())
+    val persistedChartOrder by preferenceManager.telemetryChartOrderFlow.collectAsState(initial = DEFAULT_TELEMETRY_CHART_ORDER)
     var showFullscreenMap by rememberSaveable(workoutData.id) { mutableStateOf(false) }
     var sharedScrubDistance by rememberSaveable(workoutData.id) { mutableStateOf<Double?>(null) }
     var fullscreenScrubDistance by rememberSaveable(workoutData.id) { mutableStateOf<Double?>(null) }
@@ -134,6 +135,16 @@ fun TrackOnMapScreen(
         val nextVisible = chartKind in persistedHiddenCharts
         coroutineScope.launch {
             preferenceManager.setTelemetryChartVisible(chartKind, nextVisible)
+        }
+    }
+    val handleChartOrderChange: (List<TelemetryChartKind>) -> Unit = { updatedOrder ->
+        coroutineScope.launch {
+            preferenceManager.setTelemetryChartOrder(updatedOrder)
+        }
+    }
+    val handleResetChartOrder: () -> Unit = {
+        coroutineScope.launch {
+            preferenceManager.resetTelemetryChartOrder()
         }
     }
     var showTabsConfigSheet by rememberSaveable { mutableStateOf(false) }
@@ -438,6 +449,9 @@ fun TrackOnMapScreen(
         onScrubDistanceChange = { sharedScrubDistance = it },
         hiddenCharts = persistedHiddenCharts,
         onToggleChartVisibility = handleToggleChartVisibility,
+        chartOrder = persistedChartOrder,
+        onChartOrderChange = handleChartOrderChange,
+        onResetChartOrder = handleResetChartOrder,
         onUpdateFtp = effectiveOnUpdateFtp,
         onUpdatePowerThresholds = effectiveOnUpdatePowerThresholds,
         onUpdateHrZones = effectiveOnUpdateHrZones,

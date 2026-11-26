@@ -1,0 +1,19 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "a1423471aebb53a57b845bbd371debc472579c86",
+  "files": {
+    "evidence_summary.json": "a8b2b796123d316272d8b16ad5ea553b99104cb4e702ba5bb2f59498d7dd6c42",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "83073174405710e175c3447beac314812f48a2cd42d0bd4942dbe73a107226d9",
+    "junit/TEST-com.atrainingtracker.trainingtracker.localization.TranslationParityTest.xml": "d54521c28b78d0e2cf5f92d2a125f98bee692298d3bc2e8ead9842ad00786934",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionOrderUiTest.xml": "ad54f6b1aae1c6965c0e8f14dcef2d4307923059c806f9ddf90874a116d4a729",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutOffscreenHeaderUiTest.xml": "d0ce971f512628d779417668fb7cbbd3799ed9c04df727a3b94b8cefda9ec440",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryChartOrderAndSheetTest.xml": "05767c38f69a49d15a7d693139a7f6c5baf724b041b26366380edf0b15e10d57",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryChartStackVisibilityTest.xml": "bb1b8a54d21b45ccf8b2704a1cc4fccbefcc5c72263db7888996a6d136df092a",
+    "screenshots/ATT-9715_charts_order_sheet_dark.png": "49596fc3f520ca4ce201702d682e3754a940ff02f9300305b9933ad3612a225b",
+    "screenshots/ATT-9715_charts_order_sheet_light.png": "a713ff1438427c132512eba45a1a652e7ef2a4f2dfddea5ceb4fa188a74e7e5d",
+    "screenshots/ATT-9715_reordered_charts_light.png": "3ddf3d0724a7bc2435ce1082fbb45d82b5f6047557db81939a9b04c25d82b37b"
+  },
+  "run_started_utc": "2026-11-26T00:57:58.506512+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9715"
+}

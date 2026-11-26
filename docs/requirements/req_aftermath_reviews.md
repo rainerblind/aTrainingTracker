@@ -1,14 +1,14 @@
 # Living Requirements: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-REQ-REVIEWS`  
-**Version**: 1.0.14  
+**Version**: 1.0.15  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Requirements**: 20
+**Total Requirements**: 21
 
 ---
 
@@ -587,6 +587,27 @@
   • *Given* races include overall and/or age-group placements (with some missing finisher denominators), *When* toggling **Top %** vs. **Rank #** and tapping a linked race entry, *Then* both raw rank and Top-% trends plot cleanly (gracefully omitting missing denominators in Top-% mode), and tapping opens full Workout Detail.
 - **Invariants**: Preserves `RacesAndEpicsModelsTest`, `RacesAndEpicsUiTest` (including custom `racesHeaderExtensionSlot` override), `AndroidViewModelReflectionContractTest`, `ThemeColorCentralizationAuditTest`, `TranslationParityTest`, `ArchitectureConformanceContractTest`, and `beyondViewportPageCount = 0`.
 
+### REQ-REV-021: User-Customizable Drag-and-Drop Ordering of Telemetry Charts with Persistence (`ATT-9715`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-REV-022`
+- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` (Post-workout telemetry chart presentation & athlete-customizable inspection layout)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `TelemetryChartOrder.kt`, `TelemetryChartsConfigSheet.kt`, `MyPreferenceManager.kt`, `TelemetryChartStack.kt`, `MapDetailLayout.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `values*/strings_workout_details.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_workout_details.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
+- **Rationale**: While `ATT-9355` establishes an intuitive canonical default chart order (`SPEED_PACE -> SLOPE -> CADENCE -> POWER -> HEART_RATE -> W_PRIME_BAL -> HRV_DFA_A1 -> HRV_RMSSD`), different athletes prioritize different physiological metrics during post-workout analysis. Upgrading the `"Visible Charts"` / `"Sichtbare Diagramme"` control to a Material 3 drag-and-drop configuration bottom sheet lets athletes both toggle chart visibility and reorder charts persistently without cluttering Settings.
+- **Description**:
+  1. *Drag-and-Drop Configuration Bottom Sheet (`REQ-REV-021.1`)*: Tapping `"Visible Charts"` / `"Sichtbare Diagramme"` (`testTag = "charts_visibility_button"`) in `TelemetryChartStack` SHALL open an `AppModalBottomSheet` (`TelemetryChartsConfigSheet`, fully expanded by default) listing each `TelemetryChartKind` available for the current workout in its active custom order. Each row SHALL display an isolated `44.dp` drag handle (`ReorderDragHandle` reusing `WorkoutDetailTabsConfigComponents.kt`, `testTag = "charts_order_drag_handle_${kind.name}"`), a visibility `Checkbox`, and the localized chart label (preserving `testTag = "charts_visibility_menu_item_${kind.name}"` on the clickable checkbox+label sub-row). The header button SHALL tint in `MaterialTheme.colorScheme.primary` whenever any chart is hidden OR a non-default chart order is active.
+  2. *Immediate Reordering, Subset-Safe Permutation & DataStore Persistence (`REQ-REV-021.2`)*: Dragging any row vertically via its drag handle SHALL reorder the chart stack immediately in real time and persist the full normalized `TelemetryChartKind` permutation to `MyPreferenceManager` DataStore (`TELEMETRY_CHARTS_ORDER` as comma-separated `TelemetryChartKind.name` tokens). Reordering within a workout that only exposes a subset of charts (`moveTelemetryChartInOrder`) SHALL preserve the relative order of absent metrics. Deserialization (`decodeTelemetryChartOrder` / `normalizeTelemetryChartOrder`) SHALL remain upgrade/downgrade safe by ignoring unknown/duplicate tokens and automatically appending any newly introduced `TelemetryChartKind` values in canonical default order. Because `BackupManager` and `MigrationEngine` archive and restore `filesDir/datastore/`, custom chart order is automatically included in `.attbackup` backups.
+  3. *Reset to Default & Consistent Application Across Workout Detail Surfaces (`REQ-REV-021.3`)*: `TelemetryChartsConfigSheet` SHALL provide a full-width **Reset to Default** (`OutlinedButton` with `Icons.Default.RestartAlt`, `testTag = "charts_order_reset_button"`) that immediately restores the canonical default order (`SPEED_PACE -> SLOPE -> CADENCE -> POWER -> HEART_RATE -> W_PRIME_BAL -> HRV_DFA_A1 -> HRV_RMSSD`) and clears `TELEMETRY_CHARTS_ORDER`. `TrackOnMapScreen` SHALL collect `MyPreferenceManager.telemetryChartOrderFlow` and thread `chartOrder`, `onChartOrderChange`, and `onResetChartOrder` through `WorkoutDetailTabbedContent` and `MapDetailLayout` so custom order applies consistently across *Karte & Diagramme* (`MODE_B_SPLIT_MAP`), customized *Übersicht* tabs embedding `CHARTS` (`MODE_A_CARD_SCROLL`), and standalone `TrackOnMapScreen`.
+  4. *Theme Parity, Modular Architecture & 9-Language Localization (`REQ-REV-021.4`)*: All colors SHALL use `MaterialTheme.colorScheme` tokens (`0` hardcoded colors), `availableTelemetryChartKinds` canonical ordering (`ATT-9355`) SHALL remain unchanged, `MapDetailLayout.kt` SHALL remain below `1,500` LoC, and all new strings (`charts_order_config_subtitle`, `charts_order_reset_defaults`) SHALL maintain 100% 9-locale parity in `values*/strings_workout_details.xml` with zero inline Unicode emojis (`ATT-5400`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a workout with multiple telemetry metrics (e.g., Pace, Slope, Cadence, Power, Heart Rate), *When* tapping `"Visible Charts"` in Workout Details, *Then* `TelemetryChartsConfigSheet` opens showing each available chart with a drag handle, visibility checkbox, and **Reset to Default Order** button.
+  • *Given* `TelemetryChartsConfigSheet` is open, *When* dragging `Heart Rate` to the top, dismissing the sheet, and cold-restarting the app, *Then* `Heart Rate` renders first in `TelemetryChartStack` across *Map & Graphs*, customized *Overview* tabs with `CHARTS`, and `TrackOnMapScreen`, and the `"Visible Charts"` button tints in `primary`.
+  • *Given* a custom chart order is active, *When* tapping **Reset to Default Order**, *Then* charts immediately revert to the canonical default order (`SPEED_PACE -> SLOPE -> CADENCE -> POWER -> HEART_RATE -> W_PRIME_BAL -> HRV_DFA_A1 -> HRV_RMSSD`) and persist across restart.
+- **Invariants**: Preserves `availableTelemetryChartKinds` (`ATT-9355`), `TelemetryChartStackVisibilityTest`, `WorkoutDetailSectionOrderUiTest`, `MapDetailLayoutOffscreenHeaderUiTest`, `TranslationParityTest`, and `ArchitectureConformanceContractTest` (`MapDetailLayout.kt < 1,500` LoC).
+
 ---
 
 ## Change History
@@ -608,3 +629,4 @@
 | `1.0.12` | 2026-11-24 | Lane 2 Author (`ATT-9022`, `--as agent1`) | `ATT-9022` | Added and verified `REQ-REV-018` (`REQ-REV-018.1`..`REQ-REV-018.4`): two-tier Routine vs Special classification UI in `EditWorkoutScreen.kt`, prominent `Epic` badge in `WorkoutHeader.kt`, `isEpic` filter in `WorkoutFilterCriteria.kt`/`WorkoutFilterBottomSheet.kt`/`ActiveFilterChipsRow.kt`, centralized `TTColor` Epic tokens, 9-language localization parity, `72/72` targeted unit/Compose UI tests PASS (`0` new warnings), and live `emulator-5554` Light & Dark visual verification (`Rule 8.5`). |
 | `1.0.13` | 2026-11-25 | Lane 1 Author (`ATT-9023`, `--as agent1`) | `ATT-9023` | Added and verified `REQ-REV-019` (`REQ-REV-019.1`..`REQ-REV-019.4`): dedicated *Races & Epics* showcase destination (`drawer_races_epics` -> `NavRoutes.RACES_EPICS`, `RacesAndEpicsViewModel`, `RacesAndEpicsScreen`, `MilestoneShowcaseComponents`), Hall-of-Fame aggregates, differentiated Race vs Epic showcase cards with `WorkoutPathPreviewMap` & notes, `ATT-9027` Races extension slot, Back tab retention, 9-language localization parity, `96/96` targeted unit/Compose/contract tests PASS (`0` new warnings), and 6 Light/Dark `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |
 | `1.0.14` | 2026-11-25 | Lane 1 Author (`ATT-9027`, `--as agent1`) | `ATT-9027` | Added and verified `REQ-REV-020` (`REQ-REV-020.1`..`REQ-REV-020.4`): Race History Evaluation view integrated into **Races & Epics -> Races** (`List` / `History & Trends` switcher, `RaceHistoryEvaluator`, `RaceHistoryCharts`, `RaceHistoryEvaluationView`), Career Race Summary, unit-aware official time/pace/speed & Overall/Age-Group placement/Top-% Canvas trend charts, optional custom-distance filter, workout drill-down, 9-locale `strings_race_history.xml` parity, `49/49` targeted unit/Compose/contract tests PASS (`0` new warnings), and 5 Light/Dark `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |
+| `1.0.15` | 2026-11-26 | Lane 3 Author (`ATT-9715`, `--as agent1`) | `ATT-9715` | Added and verified `REQ-REV-021` (`REQ-REV-021.1`..`REQ-REV-021.4`): drag-and-drop telemetry chart ordering in Workout Details (`TelemetryChartOrder.kt`, `TelemetryChartsConfigSheet.kt` reusing `WorkoutDetailTabsConfigComponents` with `pendingOrder` anti-snap-back, `MyPreferenceManager.TELEMETRY_CHARTS_ORDER` DataStore persistence + automatic `.attbackup` coverage, Reset to Default, `key(kind)` chart state preservation in `TelemetryChartStack`, threaded through `TrackOnMapScreen`/`WorkoutDetailTabbedContent`/`MapDetailLayout`, 9-locale `strings_workout_details.xml` parity), `47/47` targeted unit/Compose/contract tests PASS (`0` new warnings), and 3 clean Light/Dark live `emulator-5554` screenshots (zero status-bar overlap, `0` crashes/ANRs) inspected via `read_file` (`Rule 8.5`). |
