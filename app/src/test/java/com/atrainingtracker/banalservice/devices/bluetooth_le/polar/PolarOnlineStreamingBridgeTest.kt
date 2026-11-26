@@ -4090,4 +4090,545 @@ class PolarOnlineStreamingBridgeTest {
             bridge.shutDown()
         }
     }
+
+    @Test
+    fun testRecoverHrStream_inReadyAndIdle_restartsVerityPpiAfterSettleDelayAndRecoversAlreadyInState_TST_HRV_053_1() = runTest {
+        // Verifies REQ-HRV-053 / TST-HRV-053
+        val verityMac = "AA:BB:CC:DD:EE:A1"
+        val verityPolarId = "24825632"
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "Polar Verity Sense $verityPolarId", "Polar Electro", 90, true
+        )
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val veritySetting = PolarSensorSetting(mapOf(PolarSensorSetting.SettingType.SAMPLE_RATE to 52))
+        val alreadyInState = BleControlPointCommandError(
+            "pmd cp command REQUEST_MEASUREMENT_START error: ERROR_ALREADY_IN_STATE",
+            PmdControlPointResponse.PmdControlPointResponseCode.ERROR_ALREADY_IN_STATE
+        )
+        coEvery { mockApi.getAvailableOnlineStreamDataTypes(verityPolarId) } returns setOf(
+            PolarBleApi.PolarDeviceDataType.ACC,
+            PolarBleApi.PolarDeviceDataType.GYRO,
+            PolarBleApi.PolarDeviceDataType.PPI
+        )
+        coEvery { mockApi.requestStreamSettings(verityPolarId, any()) } returns veritySetting
+        every { mockApi.startHrStreaming(verityPolarId) } returns flow { awaitCancellation() }
+        every { mockApi.startAccStreaming(verityPolarId, any()) } returns flow { awaitCancellation() }
+        every { mockApi.startGyroStreaming(verityPolarId, any()) } returns flow { awaitCancellation() }
+
+        var ppiStarts = 0
+        every { mockApi.startPpiStreaming(verityPolarId) } answers {
+            val attempt = ++ppiStarts
+            flow {
+                when (attempt) {
+                    1 -> emit(
+                        PolarPpiData(
+                            listOf(PolarPpiData.PolarPpiSample(659, 91, 10, false, true, true, 0uL))
+                        )
+                    )
+                    2 -> throw alreadyInState // Transient firmware settle race on first post-recovery restart
+                    else -> emit(
+                        PolarPpiData(
+                            listOf(PolarPpiData.PolarPpiSample(812, 74, 10, false, true, true, 0uL))
+                        )
+                    )
+                }
+                awaitCancellation()
+            }
+        }
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = verityId,
+            macAddress = verityMac,
+            dispatcher = StandardTestDispatcher(testScheduler),
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN },
+            apiFactory = { _, _ -> mockApi }
+        )
+        val receivedBeats = mutableListOf<RrBeatEvent>()
+        bridge.addRrBeatListener(RrBeatListener { receivedBeats.add(it) })
+
+        try {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.startSearching()
+            val cb = bridge.getSdkCallbackForTesting()
+            cb.deviceConnected(PolarDeviceInfo(verityPolarId, verityMac, -55, "Polar Verity Sense $verityPolarId", true))
+            cb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+            cb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+            testScheduler.runCurrent()
+
+            assertTrue(bridge.isPpiStreamingForTesting())
+            assertEquals(659, bridge.getSensor(SensorType.RR_INTERVAL)?.value)
+            assertEquals(1, ppiStarts)
+
+            // Feed valid HR at t=1_000ms, then trigger >15s staleness recovery in READY
+            bridge.processHrData(
+                PolarHrData(listOf(PolarHrData.PolarHrSample(72, 72, 0, emptyList(), emptyList(), true, true, false))),
+                packetArrivalMs = 1_000L
+            )
+            bridge.triggerHrStalenessCheckForTesting(nowMs = 17_000L)
+            testScheduler.runCurrent()
+
+            verify(exactly = 1) { mockApi.stopStreaming(verityPolarId, PmdMeasurementType.PPI) }
+            verify(exactly = 2) { mockApi.startHrStreaming(verityPolarId) }
+            assertNull("Latched RR must clear immediately on HR recovery", bridge.getSensor(SensorType.RR_INTERVAL)?.value)
+            assertFalse("PPI must wait settle delay before restarting", bridge.isPpiStreamingForTesting())
+            assertTrue("Delayed PPI recovery job must be armed", bridge.getVerityPpiRecoveryJobForTesting()?.isActive == true)
+
+            // 499ms: still settling
+            testScheduler.advanceTimeBy(499L)
+            testScheduler.runCurrent()
+            assertEquals(1, ppiStarts)
+
+            // 501ms: restart fires, hits ERROR_ALREADY_IN_STATE on attempt 2 -> recovers after 500ms backoff on attempt 3
+            testScheduler.advanceTimeBy(2L)
+            testScheduler.runCurrent()
+            assertEquals(2, ppiStarts)
+            verify(exactly = 2) { mockApi.stopStreaming(verityPolarId, PmdMeasurementType.PPI) }
+
+            testScheduler.advanceTimeBy(501L)
+            testScheduler.runCurrent()
+            assertEquals(3, ppiStarts)
+            assertTrue("Resting READY recovery must restore Verity PPI stream", bridge.isPpiStreamingForTesting())
+            assertEquals("Fresh PPI sample must repopulate RR_INTERVAL", 812, bridge.getSensor(SensorType.RR_INTERVAL)?.value)
+            assertTrue("RrBeatListener must receive post-recovery optical PPI beat", receivedBeats.any { it.rrMs.roundToInt() == 812 })
+
+            // Verify IDLE mode also restarts Verity PPI after cooldown expires (+60s)
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.IDLE)
+            bridge.triggerHrStalenessCheckForTesting(nowMs = 80_000L)
+            testScheduler.runCurrent()
+            assertTrue("IDLE mode recovery must arm delayed PPI restart", bridge.getVerityPpiRecoveryJobForTesting()?.isActive == true)
+            testScheduler.advanceTimeBy(501L)
+            testScheduler.runCurrent()
+            assertEquals(4, ppiStarts)
+            assertTrue(bridge.isPpiStreamingForTesting())
+        } finally {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.shutDown()
+        }
+    }
+
+    @Test
+    fun testRecoverHrStream_fromInCollectorProcessHrDataFlatline_survivesHrSlotSelfCancelAndRestartsPpi_TST_HRV_053_1() = runTest {
+        // Verifies REQ-HRV-053 / TST-HRV-053
+        val verityMac = "AA:BB:CC:DD:EE:A2"
+        val verityPolarId = "24825633"
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "Polar Verity Sense $verityPolarId", "Polar Electro", 90, true
+        )
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val veritySetting = PolarSensorSetting(mapOf(PolarSensorSetting.SettingType.SAMPLE_RATE to 52))
+        val hrFlows = mutableListOf<MutableSharedFlow<PolarHrData>>()
+        coEvery { mockApi.getAvailableOnlineStreamDataTypes(verityPolarId) } returns setOf(PolarBleApi.PolarDeviceDataType.PPI)
+        coEvery { mockApi.requestStreamSettings(verityPolarId, any()) } returns veritySetting
+        every { mockApi.startAccStreaming(verityPolarId, any()) } returns flow { awaitCancellation() }
+        every { mockApi.startGyroStreaming(verityPolarId, any()) } returns flow { awaitCancellation() }
+        every { mockApi.startHrStreaming(verityPolarId) } answers {
+            MutableSharedFlow<PolarHrData>(extraBufferCapacity = 64).also { hrFlows.add(it) }
+        }
+        var ppiStarts = 0
+        every { mockApi.startPpiStreaming(verityPolarId) } answers {
+            ppiStarts++
+            flow {
+                emit(PolarPpiData(listOf(PolarPpiData.PolarPpiSample(790, 76, 10, false, true, true, 0uL))))
+                awaitCancellation()
+            }
+        }
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = verityId,
+            macAddress = verityMac,
+            dispatcher = StandardTestDispatcher(testScheduler),
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN },
+            apiFactory = { _, _ -> mockApi }
+        )
+
+        try {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.startSearching()
+            val cb = bridge.getSdkCallbackForTesting()
+            cb.deviceConnected(PolarDeviceInfo(verityPolarId, verityMac, -55, "Polar Verity Sense $verityPolarId", true))
+            cb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+            cb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+            testScheduler.runCurrent()
+
+            assertEquals(1, hrFlows.size)
+            assertEquals(1, ppiStarts)
+
+            // Saturate optical artifact rate to 100% via blocked PPI beats so flatline triggers recoverHrStream() in READY
+            val baseNow = System.currentTimeMillis()
+            val blockedSample = PolarPpiData.PolarPpiSample(800, 75, 10, true, true, true, 0uL)
+            for (i in 0 until 25) {
+                bridge.processPpiData(PolarPpiData(listOf(blockedSample)), packetArrivalMs = baseNow - 30_000L + i * 800L)
+            }
+            bridge.getPerDeviceHrvController().calculateMetrics()
+
+            // Prime 60s flatline (30 samples spaced over 60s), then deliver the triggering 31st sample INSIDE the live HR flow collector
+            val flatSample = PolarHrData(listOf(PolarHrData.PolarHrSample(79, 79, 0, emptyList(), emptyList(), true, true, false)))
+            for (i in 0 until 30) {
+                bridge.processHrData(flatSample, packetArrivalMs = baseNow - 60_500L + i * 2_000L)
+            }
+            assertEquals("Flatline must not have triggered recovery yet", 1, hrFlows.size)
+
+            // Emitting into live HR flow executes recoverHrStream() inside StreamSlot.HR's own collector coroutine (self-cancel!)
+            hrFlows[0].tryEmit(flatSample)
+            testScheduler.runCurrent()
+
+            assertEquals("In-collector flatline recovery must restart StreamSlot.HR", 2, hrFlows.size)
+            assertTrue("Sibling YieldAwareDelayedRestart must survive HR slot self-cancellation", bridge.getVerityPpiRecoveryJobForTesting()?.isActive == true)
+
+            testScheduler.advanceTimeBy(501L)
+            testScheduler.runCurrent()
+            assertEquals("Sibling delayed PPI restart must launch after 500ms settle", 2, ppiStarts)
+            assertTrue(bridge.isPpiStreamingForTesting())
+            assertEquals(790, bridge.getSensor(SensorType.RR_INTERVAL)?.value)
+        } finally {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.shutDown()
+        }
+    }
+
+    @Test
+    fun testRecoverHrStream_inTrackingPausedH10PrePmdAndStaleCallback_neverRestartsPpi_TST_HRV_053_2() = runTest {
+        // Verifies REQ-HRV-053 / TST-HRV-053
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityMac = "AA:BB:CC:DD:EE:A3"
+        val verityPolarId = "24825634"
+        val verityId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "Polar Verity Sense $verityPolarId", "Polar Electro", 90, true
+        )
+        val h10Mac = "AA:BB:CC:DD:EE:A4"
+        val h10PolarId = "99887755"
+        val h10Id = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, h10Mac, "Polar H10 $h10PolarId", "Polar Electro", 90, true
+        )
+
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val setting = PolarSensorSetting(mapOf(PolarSensorSetting.SettingType.SAMPLE_RATE to 52))
+        coEvery { mockApi.getAvailableOnlineStreamDataTypes(any()) } returns setOf(PolarBleApi.PolarDeviceDataType.PPI)
+        coEvery { mockApi.requestStreamSettings(any(), any()) } returns setting
+        every { mockApi.startHrStreaming(any()) } returns flow { awaitCancellation() }
+        every { mockApi.startAccStreaming(any(), any()) } returns flow { awaitCancellation() }
+        every { mockApi.startGyroStreaming(any(), any()) } returns flow { awaitCancellation() }
+        every { mockApi.startPpiStreaming(any()) } returns flow { awaitCancellation() }
+
+        val verityBridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = verityId, macAddress = verityMac,
+            dispatcher = StandardTestDispatcher(testScheduler), sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }
+        )
+        val h10Bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = h10Id, macAddress = h10Mac,
+            dispatcher = StandardTestDispatcher(testScheduler), sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }
+        )
+
+        try {
+            // A. Verity Sense in PAUSED & TRACKING: recoverHrStream() stops orphaned firmware PPI, restarts HR, NEVER restarts PPI
+            val verityInfo = PolarDeviceInfo(verityPolarId, verityMac, -55, "Polar Verity Sense $verityPolarId", true)
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.PAUSED)
+            verityBridge.startSearching()
+            val vcb = verityBridge.getSdkCallbackForTesting()
+            vcb.deviceConnected(verityInfo)
+            vcb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+            vcb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+            testScheduler.runCurrent()
+
+            verityBridge.processHrData(
+                PolarHrData(listOf(PolarHrData.PolarHrSample(120, 120, 0, emptyList(), emptyList(), true, true, false))),
+                packetArrivalMs = 1_000L
+            )
+            verityBridge.triggerHrStalenessCheckForTesting(nowMs = 17_000L)
+            testScheduler.runCurrent()
+            assertNull("PAUSED recovery must not arm PPI restart", verityBridge.getVerityPpiRecoveryJobForTesting())
+
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+            verityBridge.triggerHrStalenessCheckForTesting(nowMs = 80_000L)
+            testScheduler.runCurrent()
+            assertNull("TRACKING recovery must not arm PPI restart", verityBridge.getVerityPpiRecoveryJobForTesting())
+            testScheduler.advanceTimeBy(5_000L)
+            testScheduler.runCurrent()
+            verify(exactly = 0) { mockApi.startPpiStreaming(verityPolarId) }
+
+            // B. Disconnect + stale post-disconnect FEATURE_POLAR_ONLINE_STREAMING callback must NOT poison onlineStreamingReady on next connect
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            vcb.deviceDisconnected(verityInfo)
+            vcb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING) // stale while disconnected
+            vcb.deviceConnected(verityInfo)
+            vcb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR) // PMD not ready yet
+            testScheduler.runCurrent()
+
+            verityBridge.processHrData(
+                PolarHrData(listOf(PolarHrData.PolarHrSample(70, 70, 0, emptyList(), emptyList(), true, true, false))),
+                packetArrivalMs = 100_000L
+            )
+            verityBridge.triggerHrStalenessCheckForTesting(nowMs = 117_000L)
+            testScheduler.runCurrent()
+            assertNull("Pre-PMD recovery after stale post-disconnect callback must NOT arm PPI restart", verityBridge.getVerityPpiRecoveryJobForTesting())
+            testScheduler.advanceTimeBy(1_000L)
+            testScheduler.runCurrent()
+            verify(exactly = 0) { mockApi.startPpiStreaming(verityPolarId) }
+
+            // C. Polar H10 in READY: recoverHrStream() restarts HR only, 0 PPI calls
+            val h10Info = PolarDeviceInfo(h10PolarId, h10Mac, -50, "Polar H10 $h10PolarId", true)
+            h10Bridge.startSearching()
+            val hcb = h10Bridge.getSdkCallbackForTesting()
+            hcb.deviceConnected(h10Info)
+            hcb.bleSdkFeatureReady(h10PolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+            hcb.bleSdkFeatureReady(h10PolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+            testScheduler.runCurrent()
+
+            h10Bridge.processHrData(
+                PolarHrData(listOf(PolarHrData.PolarHrSample(65, 65, 0, listOf(920), listOf(920), true, true, true))),
+                packetArrivalMs = 1_000L
+            )
+            h10Bridge.triggerHrStalenessCheckForTesting(nowMs = 17_000L)
+            testScheduler.runCurrent()
+            testScheduler.advanceTimeBy(1_000L)
+            testScheduler.runCurrent()
+            assertNull(h10Bridge.getVerityPpiRecoveryJobForTesting())
+            verify(exactly = 0) { mockApi.startPpiStreaming(h10PolarId) }
+            verify(exactly = 0) { mockApi.stopStreaming(h10PolarId, PmdMeasurementType.PPI) }
+        } finally {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            verityBridge.shutDown()
+            h10Bridge.shutDown()
+        }
+    }
+
+    @Test
+    fun testRecoverHrStream_midSettleDelayModeFlipDisconnectBtOffShutdownAndSupersede_cancelsPendingPpi_TST_HRV_053_2() = runTest {
+        // Verifies REQ-HRV-053 / TST-HRV-053
+        val verityMac = "AA:BB:CC:DD:EE:A5"
+        val verityPolarId = "24825635"
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "Polar Verity Sense $verityPolarId", "Polar Electro", 90, true
+        )
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val setting = PolarSensorSetting(mapOf(PolarSensorSetting.SettingType.SAMPLE_RATE to 52))
+        coEvery { mockApi.getAvailableOnlineStreamDataTypes(verityPolarId) } returns setOf(PolarBleApi.PolarDeviceDataType.PPI)
+        coEvery { mockApi.requestStreamSettings(verityPolarId, any()) } returns setting
+        every { mockApi.startHrStreaming(verityPolarId) } returns flow { awaitCancellation() }
+        every { mockApi.startAccStreaming(verityPolarId, any()) } returns flow { awaitCancellation() }
+        every { mockApi.startGyroStreaming(verityPolarId, any()) } returns flow { awaitCancellation() }
+        var ppiStarts = 0
+        every { mockApi.startPpiStreaming(verityPolarId) } answers {
+            ppiStarts++
+            flow { awaitCancellation() }
+        }
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = verityId, macAddress = verityMac,
+            dispatcher = StandardTestDispatcher(testScheduler), sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }
+        )
+        val info = PolarDeviceInfo(verityPolarId, verityMac, -55, "Polar Verity Sense $verityPolarId", true)
+
+        try {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.startSearching()
+            val cb = bridge.getSdkCallbackForTesting()
+            cb.deviceConnected(info)
+            cb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+            cb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+            testScheduler.runCurrent()
+            assertEquals(1, ppiStarts)
+
+            // 1. Broadcast READY -> TRACKING mid-delay cancels timer immediately
+            bridge.processHrData(
+                PolarHrData(listOf(PolarHrData.PolarHrSample(70, 70, 0, emptyList(), emptyList(), true, true, false))),
+                packetArrivalMs = 1_000L
+            )
+            bridge.triggerHrStalenessCheckForTesting(nowMs = 17_000L)
+            testScheduler.runCurrent()
+            assertTrue(bridge.getVerityPpiRecoveryJobForTesting()?.isActive == true)
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+            bridge.syncVerityPpiForTrackingModeForTesting()
+            assertNull("Workout entry must cancel pending PPI recovery timer immediately", bridge.getVerityPpiRecoveryJobForTesting())
+            testScheduler.advanceTimeBy(1_000L)
+            testScheduler.runCurrent()
+            assertEquals(1, ppiStarts)
+
+            // 2. Silent TOCTOU flip READY -> TRACKING (no broadcast) before timer elapses still blocks restart
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.triggerHrStalenessCheckForTesting(nowMs = 80_000L)
+            testScheduler.runCurrent()
+            assertTrue(bridge.getVerityPpiRecoveryJobForTesting()?.isActive == true)
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING) // no broadcast
+            testScheduler.advanceTimeBy(1_000L)
+            testScheduler.runCurrent()
+            assertEquals("Silent TRACKING flip mid-delay must block PPI restart on elapsed", 1, ppiStarts)
+
+            // 3. Repeated recoverHrStream() supersedes prior timer (only 1 restart fires)
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.triggerHrStalenessCheckForTesting(nowMs = 145_000L)
+            testScheduler.advanceTimeBy(300L)
+            testScheduler.runCurrent()
+            bridge.triggerHrStalenessCheckForTesting(nowMs = 210_000L) // supersedes first timer
+            testScheduler.advanceTimeBy(300L) // 600ms since first, 300ms since second -> must NOT fire yet
+            testScheduler.runCurrent()
+            assertEquals("Superseded first timer must not fire early", 1, ppiStarts)
+            testScheduler.advanceTimeBy(205L)
+            testScheduler.runCurrent()
+            assertEquals("Only superseded second timer may fire", 2, ppiStarts)
+
+            // 4. deviceDisconnected mid-delay cancels pending timer
+            bridge.triggerHrStalenessCheckForTesting(nowMs = 275_000L)
+            testScheduler.runCurrent()
+            assertTrue(bridge.getVerityPpiRecoveryJobForTesting()?.isActive == true)
+            cb.deviceDisconnected(info)
+            assertNull(bridge.getVerityPpiRecoveryJobForTesting())
+            testScheduler.advanceTimeBy(1_000L)
+            testScheduler.runCurrent()
+            assertEquals(2, ppiStarts)
+
+            // 5. Reconnect + blePowerStateChanged(false) mid-delay cancels pending timer
+            cb.deviceConnected(info)
+            cb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+            cb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+            testScheduler.runCurrent()
+            assertEquals(3, ppiStarts)
+            bridge.processHrData(
+                PolarHrData(listOf(PolarHrData.PolarHrSample(72, 72, 0, emptyList(), emptyList(), true, true, false))),
+                packetArrivalMs = 300_000L
+            )
+            bridge.triggerHrStalenessCheckForTesting(nowMs = 317_000L)
+            testScheduler.runCurrent()
+            assertTrue(bridge.getVerityPpiRecoveryJobForTesting()?.isActive == true)
+            cb.blePowerStateChanged(false)
+            assertNull(bridge.getVerityPpiRecoveryJobForTesting())
+            testScheduler.advanceTimeBy(1_000L)
+            testScheduler.runCurrent()
+            assertEquals(3, ppiStarts)
+
+            // 6. Reconnect + shutDown() mid-delay cancels pending timer
+            cb.blePowerStateChanged(true)
+            cb.deviceConnected(info)
+            cb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+            cb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+            testScheduler.runCurrent()
+            assertEquals(4, ppiStarts)
+            bridge.processHrData(
+                PolarHrData(listOf(PolarHrData.PolarHrSample(72, 72, 0, emptyList(), emptyList(), true, true, false))),
+                packetArrivalMs = 400_000L
+            )
+            bridge.triggerHrStalenessCheckForTesting(nowMs = 417_000L)
+            testScheduler.runCurrent()
+            assertTrue(bridge.getVerityPpiRecoveryJobForTesting()?.isActive == true)
+            bridge.shutDown()
+            assertNull(bridge.getVerityPpiRecoveryJobForTesting())
+            testScheduler.advanceTimeBy(1_000L)
+            testScheduler.runCurrent()
+            assertEquals(4, ppiStarts)
+        } finally {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.shutDown()
+        }
+    }
+
+    @Test
+    fun testRecoverHrStream_midSettleDelayOfflineGattYield_defersAndResumesRestingOrSuppressesIfTrackingOrDisconnected_TST_HRV_053_2() = runTest {
+        // Verifies REQ-HRV-053 / TST-HRV-053
+        val verityMac = "AA:BB:CC:DD:EE:A6"
+        val verityPolarId = "24825636"
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "Polar Verity Sense $verityPolarId", "Polar Electro", 90, true
+        )
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val setting = PolarSensorSetting(mapOf(PolarSensorSetting.SettingType.SAMPLE_RATE to 52))
+        coEvery { mockApi.getAvailableOnlineStreamDataTypes(verityPolarId) } returns setOf(PolarBleApi.PolarDeviceDataType.PPI)
+        coEvery { mockApi.requestStreamSettings(verityPolarId, any()) } returns setting
+        every { mockApi.startHrStreaming(verityPolarId) } returns flow { awaitCancellation() }
+        every { mockApi.startAccStreaming(verityPolarId, any()) } returns flow { awaitCancellation() }
+        every { mockApi.startGyroStreaming(verityPolarId, any()) } returns flow { awaitCancellation() }
+        var ppiStarts = 0
+        every { mockApi.startPpiStreaming(verityPolarId) } answers {
+            ppiStarts++
+            flow { awaitCancellation() }
+        }
+        PolarOfflineGattCoordinator.deviceManagerProvider = { null }
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = verityId, macAddress = verityMac,
+            dispatcher = StandardTestDispatcher(testScheduler), sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }
+        )
+        val info = PolarDeviceInfo(verityPolarId, verityMac, -55, "Polar Verity Sense $verityPolarId", true)
+
+        try {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.startSearching()
+            val cb = bridge.getSdkCallbackForTesting()
+            cb.deviceConnected(info)
+            cb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+            cb.bleSdkFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+            testScheduler.runCurrent()
+            assertEquals(1, ppiStarts)
+
+            // Part A: Offline yield starts mid-delay -> 0 PPI during yield -> resumes cleanly post-yield while still READY
+            bridge.processHrData(
+                PolarHrData(listOf(PolarHrData.PolarHrSample(71, 71, 0, emptyList(), emptyList(), true, true, false))),
+                packetArrivalMs = 1_000L
+            )
+            bridge.triggerHrStalenessCheckForTesting(nowMs = 17_000L)
+            testScheduler.runCurrent()
+            assertTrue(bridge.getVerityPpiRecoveryJobForTesting()?.isActive == true)
+
+            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+                context = context, macAddress = verityMac, polarId = verityPolarId,
+                features = setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING),
+                timeoutMs = 30_000L, disconnectOnExit = false
+            ) {
+                assertNull("Offline yield must cancel pending PPI timer", bridge.getVerityPpiRecoveryJobForTesting())
+                testScheduler.advanceTimeBy(2_000L)
+                testScheduler.runCurrent()
+                assertEquals("Zero PPI restarts permitted while offline GATT is yielded", 1, ppiStarts)
+            }
+            testScheduler.runCurrent()
+            assertEquals("Post-yield resume in READY must restore Verity PPI", 2, ppiStarts)
+            assertTrue(bridge.isPpiStreamingForTesting())
+
+            // Part B: Yield starts mid-delay, TRACKING starts during yield -> post-yield resume MUST NOT start PPI
+            bridge.triggerHrStalenessCheckForTesting(nowMs = 80_000L)
+            testScheduler.runCurrent()
+            assertTrue(bridge.getVerityPpiRecoveryJobForTesting()?.isActive == true)
+            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+                context = context, macAddress = verityMac, polarId = verityPolarId,
+                features = setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING),
+                timeoutMs = 30_000L, disconnectOnExit = false
+            ) {
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+            }
+            testScheduler.runCurrent()
+            assertEquals("Post-yield resume in TRACKING must suppress Verity PPI", 2, ppiStarts)
+            assertFalse(bridge.isPpiStreamingForTesting())
+
+            // Part C: Yield starts mid-delay, bridge disconnects during yield -> disconnected branch clears deferred restart
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.triggerHrStalenessCheckForTesting(nowMs = 145_000L)
+            testScheduler.runCurrent()
+            assertTrue(bridge.getVerityPpiRecoveryJobForTesting()?.isActive == true)
+            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+                context = context, macAddress = verityMac, polarId = verityPolarId,
+                features = setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING),
+                timeoutMs = 30_000L, disconnectOnExit = false
+            ) {
+                cb.deviceDisconnected(info)
+            }
+            testScheduler.runCurrent()
+            assertEquals("Disconnected post-yield resume must not start PPI", 2, ppiStarts)
+            assertNull(bridge.getVerityPpiRecoveryJobForTesting())
+        } finally {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.shutDown()
+        }
+    }
 }

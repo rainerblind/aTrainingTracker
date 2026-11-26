@@ -89,16 +89,18 @@ class PolarPmdStreamCoordinator(
         fun currentJob(): Job? = synchronized(lock) { job }
 
         fun schedule(delayMs: Long, shouldArm: () -> Boolean = { true }, onElapsed: () -> Unit) {
+            var launched: Job? = null
             val previous = synchronized(lock) {
                 val existing = job
                 if (!shouldArm()) {
                     job = null
                 } else {
-                    job = scope.launch {
+                    val created = scope.launch(start = CoroutineStart.LAZY) {
+                        val myJob = coroutineContext[Job]
                         try {
                             delay(delayMs)
                             val isActiveOwner = synchronized(lock) {
-                                if (coroutineContext[Job] === job) {
+                                if (myJob === job) {
                                     job = null
                                     true
                                 } else {
@@ -109,16 +111,20 @@ class PolarPmdStreamCoordinator(
                                 onElapsed()
                             }
                         } finally {
-                            synchronized(lock) { if (coroutineContext[Job] === job) job = null }
+                            synchronized(lock) { if (myJob === job) job = null }
                         }
                     }
+                    job = created
+                    launched = created
                 }
                 existing
             }
             previous?.cancel()
+            launched?.start()
         }
 
-        fun cancel(onLockedCancel: () -> Unit = {}) {
+        /** Atomically cancels any pending timer and returns `true` if a timer job was cleared. */
+        fun cancelAndReportActive(onLockedCancel: () -> Unit = {}): Boolean {
             val previous = synchronized(lock) {
                 val existing = job
                 job = null
@@ -126,12 +132,116 @@ class PolarPmdStreamCoordinator(
                 existing
             }
             previous?.cancel()
+            return previous != null
+        }
+
+        fun cancel(onLockedCancel: () -> Unit = {}) {
+            cancelAndReportActive(onLockedCancel)
+        }
+    }
+
+    /**
+     * Single-flight cancellable delayed restart with Dekker-linearizable offline-GATT-yield
+     * deferral (`ATT-9739`, `REQ-HRV-053.1`, `REQ-HRV-053.2`).
+     *
+     * Lock ordering: `gattActionLock -> OneShotTimer.lock -> offlineYieldLock` (strictly acyclic).
+     */
+    class YieldAwareDelayedRestart(scope: CoroutineScope) {
+        private val timer = OneShotTimer(scope)
+        private val resumeAfterYield = AtomicBoolean(false)
+
+        fun currentJob(): Job? = timer.currentJob()
+
+        fun isDeferredForYield(): Boolean = resumeAfterYield.get()
+
+        fun schedule(
+            delayMs: Long,
+            isEligible: () -> Boolean,
+            isYielded: () -> Boolean,
+            onRestart: () -> Unit
+        ) {
+            if (!isEligible()) {
+                cancel()
+                return
+            }
+            resumeAfterYield.set(false)
+            for (attempt in 0 until MAX_YIELD_DEKKER_ATTEMPTS) {
+                timer.schedule(
+                    delayMs = delayMs,
+                    shouldArm = {
+                        when {
+                            !isEligible() -> {
+                                resumeAfterYield.set(false)
+                                false
+                            }
+                            isYielded() -> {
+                                resumeAfterYield.set(true)
+                                false
+                            }
+                            else -> true
+                        }
+                    },
+                    onElapsed = { runRestart(isEligible, isYielded, onRestart) }
+                )
+                if (isYielded() && timer.cancelAndReportActive() && isEligible()) {
+                    resumeAfterYield.set(true)
+                }
+                if (resumeAfterYield.get() && !isYielded()) {
+                    if (resumeAfterYield.compareAndSet(true, false)) {
+                        if (!isEligible()) return
+                        continue
+                    }
+                }
+                return
+            }
+        }
+
+        fun pauseForYield() {
+            if (timer.cancelAndReportActive()) {
+                resumeAfterYield.set(true)
+            }
+        }
+
+        fun resumeAfterYield(
+            isEligible: () -> Boolean,
+            isYielded: () -> Boolean,
+            onRestart: () -> Unit
+        ) {
+            if (!resumeAfterYield.getAndSet(false)) return
+            runRestart(isEligible, isYielded, onRestart)
+        }
+
+        fun cancel() {
+            resumeAfterYield.set(false)
+            timer.cancel()
+        }
+
+        private fun runRestart(
+            isEligible: () -> Boolean,
+            isYielded: () -> Boolean,
+            onRestart: () -> Unit
+        ) {
+            for (attempt in 0 until MAX_YIELD_DEKKER_ATTEMPTS) {
+                if (!isEligible()) {
+                    resumeAfterYield.set(false)
+                    return
+                }
+                if (isYielded()) {
+                    resumeAfterYield.set(true)
+                    if (isYielded()) return
+                    if (!resumeAfterYield.compareAndSet(true, false)) return
+                    continue
+                }
+                onRestart()
+                return
+            }
         }
     }
 
     companion object {
         private const val TAG = "PolarOnlineImuBridge"
         private const val MAX_CAUSE_DEPTH = 6
+        private const val MAX_YIELD_DEKKER_ATTEMPTS = 3
         const val MAX_ALREADY_IN_STATE_RETRIES = 3
         /** Bounded drop-oldest flow buffer capacity for Polar BLE streams (`REQ-STB-023.3`). */
         const val PMD_STREAM_BUFFER_CAPACITY = 64
@@ -538,10 +648,14 @@ class PolarPmdStreamCoordinator(
         sessionId: String,
         stopStreaming: () -> Unit,
         streamFactory: () -> Flow<T>,
+        shouldContinue: () -> Boolean = { true },
         onSample: (T) -> Unit
     ) {
         var retryAttempt = 0
         while (true) {
+            if (isShutDownProvider() || !isConnectedProvider() || !shouldContinue()) {
+                return
+            }
             val streamError = try {
                 collectBounded(streamFactory()) { sample ->
                     retryAttempt = 0
@@ -560,7 +674,7 @@ class PolarPmdStreamCoordinator(
                 Log.w(TAG, "${pmdType.name} stream error on $sessionId: ${streamError.message}")
                 return
             }
-            if (isShutDownProvider() || !isConnectedProvider()) {
+            if (isShutDownProvider() || !isConnectedProvider() || !shouldContinue()) {
                 return
             }
             if (retryAttempt < MAX_ALREADY_IN_STATE_RETRIES) {
@@ -577,7 +691,7 @@ class PolarPmdStreamCoordinator(
                     Log.w(TAG, "stopStreaming(${pmdType.name}) failed on $sessionId during recovery: ${err.message}")
                 }
                 delayFn(backoffMs)
-                if (isShutDownProvider() || !isConnectedProvider()) {
+                if (isShutDownProvider() || !isConnectedProvider() || !shouldContinue()) {
                     return
                 }
             } else {

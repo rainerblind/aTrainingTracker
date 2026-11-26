@@ -862,4 +862,200 @@ class PolarPmdStreamCoordinatorTest {
             PolarOfflineCapabilityStore.resetForTesting()
         }
     }
+
+    @Test
+    fun testOneShotTimer_cancelAndReportActive_reportsTrueOnlyWhenPending_TST_HRV_053_2() = runTest {
+        // Verifies REQ-HRV-053 / TST-HRV-053
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val timer = PolarPmdStreamCoordinator.OneShotTimer(scope)
+        val fired = AtomicInteger(0)
+
+        assertFalse("Idle timer cancelAndReportActive must return false", timer.cancelAndReportActive())
+
+        timer.schedule(delayMs = 500L) { fired.incrementAndGet() }
+        assertTrue("Pending timer cancelAndReportActive must return true", timer.cancelAndReportActive())
+        assertFalse("Second cancelAndReportActive must return false", timer.cancelAndReportActive())
+        testScheduler.advanceTimeBy(1_000L)
+        testScheduler.runCurrent()
+        assertEquals("Cancelled timer must never fire", 0, fired.get())
+
+        // CoroutineStart.LAZY guarantees job identity even on Dispatchers.Unconfined with delayMs=0
+        val unconfinedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        try {
+            val unconfinedTimer = PolarPmdStreamCoordinator.OneShotTimer(unconfinedScope)
+            val unconfinedFired = AtomicInteger(0)
+            unconfinedTimer.schedule(delayMs = 0L) { unconfinedFired.incrementAndGet() }
+            assertEquals("Zero-delay unconfined timer must still fire cleanly", 1, unconfinedFired.get())
+            assertNull(unconfinedTimer.currentJob())
+        } finally {
+            unconfinedScope.cancel()
+        }
+    }
+
+    @Test
+    fun testYieldAwareDelayedRestart_dekkerRacesPauseResumeAndCancel_TST_HRV_053_2() = runTest {
+        // Verifies REQ-HRV-053 / TST-HRV-053
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val restart = PolarPmdStreamCoordinator.YieldAwareDelayedRestart(scope)
+        val restarts = AtomicInteger(0)
+        val eligible = AtomicBoolean(true)
+        val yielded = AtomicBoolean(false)
+
+        // 1. Normal settle fires after 500ms
+        restart.schedule(500L, { eligible.get() }, { yielded.get() }) { restarts.incrementAndGet() }
+        testScheduler.advanceTimeBy(499L)
+        testScheduler.runCurrent()
+        assertEquals(0, restarts.get())
+        testScheduler.advanceTimeBy(2L)
+        testScheduler.runCurrent()
+        assertEquals(1, restarts.get())
+
+        // 2. pauseForYield cancels pending timer & defers; resumeAfterYield triggers once eligible
+        restart.schedule(500L, { eligible.get() }, { yielded.get() }) { restarts.incrementAndGet() }
+        testScheduler.advanceTimeBy(200L)
+        yielded.set(true)
+        restart.pauseForYield()
+        assertNull(restart.currentJob())
+        assertTrue(restart.isDeferredForYield())
+        testScheduler.advanceTimeBy(1_000L)
+        testScheduler.runCurrent()
+        assertEquals("Zero restarts permitted while yielded", 1, restarts.get())
+        yielded.set(false)
+        restart.resumeAfterYield({ eligible.get() }, { yielded.get() }) { restarts.incrementAndGet() }
+        assertEquals("resumeAfterYield must invoke restart when eligible", 2, restarts.get())
+        assertFalse(restart.isDeferredForYield())
+
+        // 3. Ineligible on resume (e.g. TRACKING started during yield) suppresses restart
+        restart.schedule(500L, { eligible.get() }, { yielded.get() }) { restarts.incrementAndGet() }
+        yielded.set(true)
+        restart.pauseForYield()
+        eligible.set(false)
+        yielded.set(false)
+        restart.resumeAfterYield({ eligible.get() }, { yielded.get() }) { restarts.incrementAndGet() }
+        assertEquals("Ineligible resumeAfterYield must not restart", 2, restarts.get())
+        assertFalse(restart.isDeferredForYield())
+
+        // 4. Dekker Race A: yielded=true during schedule() defers cleanly without arming timer
+        eligible.set(true)
+        yielded.set(true)
+        restart.schedule(500L, { eligible.get() }, { yielded.get() }) { restarts.incrementAndGet() }
+        assertNull(restart.currentJob())
+        assertTrue(restart.isDeferredForYield())
+        yielded.set(false)
+        restart.resumeAfterYield({ eligible.get() }, { yielded.get() }) { restarts.incrementAndGet() }
+        assertEquals(3, restarts.get())
+
+        // 5. Dekker Race B: yield ends right after shouldArm sees yielded=true -> bounded retry re-arms automatically
+        val transientYieldChecks = AtomicInteger(0)
+        restart.schedule(
+            delayMs = 500L,
+            isEligible = { true },
+            isYielded = { transientYieldChecks.incrementAndGet() == 1 },
+            onRestart = { restarts.incrementAndGet() }
+        )
+        assertNotNull("Bounded Dekker retry must re-arm when yield ends mid-schedule", restart.currentJob())
+        assertFalse(restart.isDeferredForYield())
+        testScheduler.advanceTimeBy(501L)
+        testScheduler.runCurrent()
+        assertEquals(4, restarts.get())
+
+        // 6. Dekker Race C: yield active at onElapsed defers cleanly; cancel() clears deferred state
+        val onElapsedYieldChecks = AtomicInteger(0)
+        restart.schedule(
+            delayMs = 500L,
+            isEligible = { true },
+            isYielded = { onElapsedYieldChecks.incrementAndGet() >= 3 },
+            onRestart = { restarts.incrementAndGet() }
+        )
+        testScheduler.advanceTimeBy(501L)
+        testScheduler.runCurrent()
+        assertEquals("onElapsed seeing yielded=true must defer instead of invoking onRestart", 4, restarts.get())
+        assertTrue(restart.isDeferredForYield())
+        restart.cancel()
+        assertFalse("cancel() must clear deferred yield flag", restart.isDeferredForYield())
+    }
+
+    @Test
+    fun testCollectPmdAlreadyInStateRecovery_abortsOnShouldContinueAtLoopEntryPreRetryAndPostBackoff_TST_HRV_053_2() = runTest {
+        // Verifies REQ-HRV-053 / TST-HRV-053
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val allow = AtomicBoolean(false)
+        val observedDelays = mutableListOf<Long>()
+        val coordinator = PolarPmdStreamCoordinator(
+            scope = scope,
+            deviceId = 18L,
+            deviceNameProvider = { "Polar Verity Sense 24825632" },
+            polarIdProvider = { "24825632" },
+            macAddress = "24:AC:AC:24:82:56",
+            isConnectedProvider = { true },
+            isShutDownProvider = { false },
+            delayFn = { observedDelays.add(it) }
+        )
+        val alreadyInState = BleControlPointCommandError(
+            "pmd cp command REQUEST_MEASUREMENT_START error: ERROR_ALREADY_IN_STATE",
+            PmdControlPointResponse.PmdControlPointResponseCode.ERROR_ALREADY_IN_STATE
+        )
+
+        // 1. Loop-entry abort: shouldContinue=false -> 0 factory calls, 0 stopStreaming calls
+        val entryFactories = AtomicInteger(0)
+        val entryStops = AtomicInteger(0)
+        coordinator.collectPmdWithAlreadyInStateRecovery(
+            pmdType = PmdMeasurementType.PPI,
+            sessionId = "24825632",
+            stopStreaming = { entryStops.incrementAndGet() },
+            streamFactory = { entryFactories.incrementAndGet(); flow<Int> { emit(1) } },
+            shouldContinue = { allow.get() },
+            onSample = {}
+        )
+        assertEquals(0, entryFactories.get())
+        assertEquals(0, entryStops.get())
+
+        // 2. Pre-retry abort: error occurs and shouldContinue flips false -> 0 stopStreaming, 0 delays
+        allow.set(true)
+        val preRetryStops = AtomicInteger(0)
+        coordinator.collectPmdWithAlreadyInStateRecovery(
+            pmdType = PmdMeasurementType.PPI,
+            sessionId = "24825632",
+            stopStreaming = { preRetryStops.incrementAndGet() },
+            streamFactory = {
+                flow<Int> {
+                    allow.set(false)
+                    throw alreadyInState
+                }
+            },
+            shouldContinue = { allow.get() },
+            onSample = {}
+        )
+        assertEquals(0, preRetryStops.get())
+        assertTrue(observedDelays.isEmpty())
+
+        // 3. Post-backoff abort: shouldContinue flips false during backoff delay -> 1 stopStreaming, 1 factory call only
+        val postBackoffAllow = AtomicBoolean(true)
+        val postBackoffFactories = AtomicInteger(0)
+        val postBackoffStops = AtomicInteger(0)
+        val postBackoffCoord = PolarPmdStreamCoordinator(
+            scope = scope,
+            deviceId = 19L,
+            deviceNameProvider = { "Polar Verity Sense 24825632" },
+            polarIdProvider = { "24825632" },
+            macAddress = "24:AC:AC:24:82:56",
+            isConnectedProvider = { true },
+            isShutDownProvider = { false },
+            delayFn = { postBackoffAllow.set(false) }
+        )
+        postBackoffCoord.collectPmdWithAlreadyInStateRecovery(
+            pmdType = PmdMeasurementType.PPI,
+            sessionId = "24825632",
+            stopStreaming = { postBackoffStops.incrementAndGet() },
+            streamFactory = {
+                postBackoffFactories.incrementAndGet()
+                flow<Int> { throw alreadyInState }
+            },
+            shouldContinue = { postBackoffAllow.get() },
+            onSample = {}
+        )
+        assertEquals("Must not re-invoke streamFactory when shouldContinue flipped false during backoff", 1, postBackoffFactories.get())
+        assertEquals(1, postBackoffStops.get())
+        assertNull(PolarPmdStreamCoordinator.streamWarning.value)
+    }
 }

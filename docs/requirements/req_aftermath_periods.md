@@ -1,14 +1,14 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.47  
+**Version**: 1.0.49  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 76
+**Total Requirements**: 77
 
 ---
 
@@ -2286,6 +2286,33 @@
 
 ---
 
+### REQ-HRV-053: Polar Verity Sense Resting Optical PPI Recovery After `recoverHrStream()` (`ATT-9739`) [Verified]
+- **System Requirement(s)**: `SYSREQ-TRK-002`, `SYSREQ-TRK-012` (BLE sensor stream health recovery and Polar Verity Sense resting optical PPI continuity for Morning HRV Check)
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-HRV-053`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PolarOnlineStreamingBridge.kt`, `PolarPmdStreamCoordinator.kt`, `my_btle_device.md`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Observed live on Pixel 10 (`2026-11-26`) with Polar Verity Sense (`24825632`), `PolarOnlineStreamingBridge.recoverHrStream()` stopped optical PPI (`forceStopFirmwarePpi = true`) and restarted only `StreamSlot.HR`, permanently leaving Verity Sense without beat-to-beat PPI intervals in resting `READY`/`IDLE` mode so Morning HRV Check failed with zero beats (`ATT-9739`).
+- **Description**:
+  1. *Delayed Resting Verity Sense PPI Restart (`REQ-HRV-053.1`)*: After `recoverHrStream()` stops Verity Sense PPI and restarts `startHrCollection()` on a connected, non-yielded Verity Sense (`isVeritySense == true`) in resting mode (`PolarHrStreamHealthMonitor.shouldStreamVerityPpi(true, TrainingApplication.getTrackingMode()) == true`) with PMD online streaming ready (`onlineStreamingReady || findReadySessionIdentifier(api, FEATURE_POLAR_ONLINE_STREAMING) != null`, with `onlineStreamingReady.set(true)` guarded on `!isShutDown.get() && isConnectedFlag.get()`), `PolarOnlineStreamingBridge` SHALL schedule a single-flight cancellable sibling-coroutine settle restart via `PolarPmdStreamCoordinator.YieldAwareDelayedRestart` (default `500 ms` matching `RETRY_BACKOFF_MS[0]`) that restarts `startPpiCollection(api)` — surviving self-cancellation when triggered from inside `StreamSlot.HR`'s `processHrData()` collector and reusing `collectPmdWithAlreadyInStateRecovery()` on transient `ERROR_ALREADY_IN_STATE`.
+  2. *Strict Workout Isolation, Dekker Yield Coexistence & Teardown Cancellation (`REQ-HRV-053.2`)*: `PolarOnlineStreamingBridge` MUST NEVER schedule or invoke `startPpiCollection(api)` in `TRACKING`/`PAUSED`, on Polar H10 (`!isVeritySense`), when `isShutDown`/`!isConnectedFlag`, or while `isOfflineGattYielded()` is `true`. `YieldAwareDelayedRestart` MUST close offline-yield Dekker races on both `schedule()` and `onElapsed()`; `stopVerityPpiAndClearLatchedRr()`, `detachBridgeSessionState()`, `shutDown()`, and the disconnected branch of `resumeAfterOfflineSync()` MUST atomically cancel pending restarts and clear `resumeAfterYield`; `pauseForOfflineSync()` SHALL delegate to `pauseForYield()` and connected `resumeAfterOfflineSync()` to `resumeAfterYield(...)` (re-checking `shouldStreamVerityPpi`). `startPpiCollection()` and `PolarPmdStreamCoordinator.collectPmdWithAlreadyInStateRecovery(shouldContinue = ...)` (checked at loop entry, pre-retry, and post-backoff) MUST abort immediately if `shouldStreamVerityPpi` turns `false` or offline GATT yield activates.
+  3. *Monolith Ceilings, Lock DAG, Public Signature Pin & Detailed Design (`REQ-HRV-053.3`)*: Keep `PolarOnlineStreamingBridge.kt <= 1,490 / 1,500` LoC with zero public JVM signature drift (`InterfaceSignatureDriftContractTest`); `PolarPmdStreamCoordinator.kt <= 1,500` LoC; preserve acyclic lock DAG `gattActionLock -> OneShotTimer.lock -> offlineYieldLock` (zero reverse edges); `0` edits to `PolarHrStreamHealthMonitor.kt`, `DeviceManager.java`, `TrackerService.java`, `MyBTLEDevice.java`, and `PolarVeritySenseOfflineController.kt`; update `docs/architecture/detailed_design/my_btle_device.md` (`REQ-PRO-114`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-SET-126.1` / `REQ-SET-126.2` (`PolarOnlineStreamingBridge.kt`) and `REQ-HRV-051.2` (`PolarOnlineStreamingBridge.kt`).
+  2. *Historical Origin & Commit Trace*: `32ca4857` (`ATT-9176`) and `36e2f833` (`ATT-9345`).
+  3. *Root Reason for Existing Formulation*: `ATT-9345` added `stopVerityPpiAndClearLatchedRr(forceStopFirmwarePpi = true)` inside `recoverHrStream()` to prevent optical PPG pipeline stalls during active workouts (`TRACKING`/`PAUSED`), without restarting PPI when recovery occurred in resting `READY`/`IDLE` mode.
+  4. *Preservation of Core Invariants*: Preserves `REQ-SET-126.1` workout PPI suppression and orphaned firmware `stopStreaming(PPI)`, `REQ-HRV-051.2` H10 non-PPI guarantee, acyclic `gattActionLock`/`offlineYieldLock` DAG (`REQ-SET-129.1`), and `PolarOnlineStreamingBridge` LoC/signature ceilings.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a connected Verity Sense in `READY`/`IDLE` streaming HR + PPI, *When* `recoverHrStream()` triggers (via HR silence or flatline), *Then* `stopStreaming(PPI)` clears latched RR, `startHrCollection()` restarts immediately, and after `500 ms` `startPpiStreaming()` restarts (recovering from `ERROR_ALREADY_IN_STATE`) and delivers fresh `RrBeatEvent`s & `RR_INTERVAL`.
+  • *Given* Verity Sense in `TRACKING`/`PAUSED`, OR a mid-delay flip to `TRACKING`, disconnect, BT power off, or `shutDown()` during the `500 ms` window, *When* virtual time advances past `500 ms`, *Then* `0` `startPpiStreaming()` calls execute.
+  • *Given* `pauseForOfflineSync()` fires during the `500 ms` window in `READY`, *When* offline yield completes while still connected and resting, *Then* `0` PPI calls run during yield and resting PPI resumes cleanly post-yield (or stays suppressed if workout started during yield).
+- **Invariants**: `REQ-SET-126.1` workout PPI suppression preserved; `PolarOnlineStreamingBridge.kt <= 1,490/1,500` LoC with unchanged public JVM signatures; acyclic lock DAG `gattActionLock -> OneShotTimer.lock -> offlineYieldLock`; `0` string changes.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2338,3 +2365,5 @@
 | `1.0.45` | 2026-11-24 | Lane 1 Author (`ATT-9323`, `--as agent1`) | `ATT-9323` | Promoted `REQ-HRV-052` to `[Verified]` following Stage 4/5 implementation (`MorningHrvCheckScreen.kt` `1,460/1,500` LoC, `MorningHrvCheckViewModel.kt` `655/1,500` LoC, 9/9 `strings_hrv.xml`), `58/58` PASS across 5 targeted/localization/contract suites (`0` new warnings), live `emulator-5554` Light/Dark PNG verification (`Rule 8.5`, `0` crashes/ANRs), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9323/`). |
 | `1.0.46` | 2026-11-25 | Lane 3 Author (`ATT-9026`, `--as agent1`) | `ATT-9026` | Added and verified (`[Verified]`) `REQ-WKO-040` (`.1`–`.4`) for expandable Official Race Result form in `EditWorkoutScreen`, non-destructive `Race` untoggle & atomic `WorkoutRepository.saveWorkoutWithRaceResult`, Workout Detail `OfficialRaceResultSummaryCard`, and 9-locale `strings_race_results.xml` (`74/74` PASS across 11 suites, `0` new warnings, Light/Dark `emulator-5554` screenshots inspected via `read_file`). |
 | `1.0.47` | 2026-11-26 | Lane 3 Author (`ATT-9714`, `--as agent1`) | `ATT-9714` | Refined `REQ-PER-044.3` (`[Verified]`) to align `ElevationProfile` (`Höhenprofil` + `Layers` + `(i)`) and `TelemetryMetricGraph` (`Heading` + `Layers`) header actions inline on one shared `ChartHeaderRow` (`20.dp` icons, `36.dp` targets, consistent tint & right-edge alignment) with tightened vertical gap above graphs while preserving climb-badge clearance and `Rule 64` plot bounds. |
+| `1.0.48` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Added `REQ-HRV-053` (`[Planned]`, `.1`–`.3`, linked to `SYSREQ-TRK-002`/`SYSREQ-TRK-012`) for delayed, cancellable resting Verity Sense optical PPI restart after `recoverHrStream()` while preserving `REQ-SET-126.1` workout isolation, offline GATT yield deferral, and `PolarOnlineStreamingBridge.kt <= 1,495/1,500` LoC (`N/A - 0 string changes`). |
+| `1.0.49` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Promoted `REQ-HRV-053` to `[Verified]` following Stage 4/5 implementation (`PolarPmdStreamCoordinator.kt` `718/1,500` LoC with `YieldAwareDelayedRestart` & `shouldContinue`, `PolarOnlineStreamingBridge.kt` `1,483/1,500` LoC, `my_btle_device.md` `v1.0.17`), `102/102` PASS across 6 Tier-1/contract suites (`0` new warnings), clean `emulator-5554` smoke (`CRASH_LOG_LEN=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9739/`). |

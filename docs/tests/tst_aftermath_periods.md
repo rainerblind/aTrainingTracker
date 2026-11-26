@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.53  
+**Version**: 1.0.55  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 82
+**Total Tests**: 83
 
 ---
 
@@ -1511,6 +1511,29 @@
 
 ---
 
+### TST-HRV-053: **Polar Verity Sense Resting Optical PPI Recovery After `recoverHrStream()` Verification Suite** (`ATT-9739`) [Verified]
+- **Requirement(s)**: `REQ-HRV-053` (`REQ-HRV-053.1`..`REQ-HRV-053.3`)
+- **Component**: `PolarOnlineStreamingBridge.kt`, `PolarPmdStreamCoordinator.kt`, `PolarOnlineStreamingBridgeTest.kt`, `PolarPmdStreamCoordinatorTest.kt`, `PolarHrStreamHealthMonitorTest.kt`, `ArchitectureConformanceContractTest.kt`, `InterfaceSignatureDriftContractTest.kt`, `DetailedDesignParityContractTest.kt`
+- **Jira**: `ATT-9739`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Localization Parity**: `N/A - 0 string changes`
+- **Test Description**:
+  1. *Resting `READY`/`IDLE` Delayed Verity Sense PPI Recovery & `ERROR_ALREADY_IN_STATE` Resilience (`TST-HRV-053.1`, `PolarOnlineStreamingBridgeTest#testRecoverHrStream_inReadyAndIdle_restartsVerityPpiAfterSettleDelayAndRecoversAlreadyInState_TST_HRV_053_1`, `PolarOnlineStreamingBridgeTest#testRecoverHrStream_fromInCollectorProcessHrDataFlatline_survivesHrSlotSelfCancelAndRestartsPpi_TST_HRV_053_1`)*:
+     • Verify `recoverHrStream()` triggered in `READY`/`IDLE` via both `evaluateHrStaleness` (>15 s silence) and in-collector `processHrData` flatline stops PPI (`stopStreaming(PPI)`), clears latched `RR_INTERVAL`, immediately restarts `startHrStreaming`, waits the `500 ms` settle delay, restarts `startPpiStreaming` (recovering cleanly when attempt 1 throws `ERROR_ALREADY_IN_STATE`), and delivers fresh `RrBeatEvent`s & `RR_INTERVAL`.
+     • Verify Polar H10 (`!isVeritySense`), Verity Sense prior to `FEATURE_POLAR_ONLINE_STREAMING` readiness, and stale post-disconnect `FEATURE_POLAR_ONLINE_STREAMING` callbacks never poison readiness or schedule/launch PPI on `recoverHrStream()`.
+  2. *Workout Isolation, Mid-Delay Cancellation, Dekker Yield Deferral & Coordinator Guards (`TST-HRV-053.2`, `PolarOnlineStreamingBridgeTest#testRecoverHrStream_inTrackingPausedH10PrePmdAndStaleCallback_neverRestartsPpi_TST_HRV_053_2`, `PolarOnlineStreamingBridgeTest#testRecoverHrStream_midSettleDelayModeFlipDisconnectBtOffShutdownAndSupersede_cancelsPendingPpi_TST_HRV_053_2`, `PolarOnlineStreamingBridgeTest#testRecoverHrStream_midSettleDelayOfflineGattYield_defersAndResumesRestingOrSuppressesIfTrackingOrDisconnected_TST_HRV_053_2`, `PolarPmdStreamCoordinatorTest#testOneShotTimer_cancelAndReportActive_reportsTrueOnlyWhenPending_TST_HRV_053_2`, `PolarPmdStreamCoordinatorTest#testYieldAwareDelayedRestart_dekkerRacesPauseResumeAndCancel_TST_HRV_053_2`, `PolarPmdStreamCoordinatorTest#testCollectPmdAlreadyInStateRecovery_abortsOnShouldContinueAtLoopEntryPreRetryAndPostBackoff_TST_HRV_053_2`)*:
+     • Verify `recoverHrStream()` in `TRACKING`/`PAUSED` force-stops orphaned firmware PPI and restarts HR while scheduling `0` PPI restarts (`0` `startPpiStreaming` calls).
+     • Verify mid-delay `READY -> TRACKING` (both broadcast `syncVerityPpiForTrackingMode` and silent mode flip TOCTOU), `deviceDisconnected`, `blePowerStateChanged(false)`, `shutDown()`, disconnected `resumeAfterOfflineSync()` cleanup, and repeated `recoverHrStream()` cancel/supersede pending PPI restart cleanly (`0` late `startPpiStreaming` calls).
+     • Verify `pauseForOfflineSync()` mid-delay suppresses PPI during yield and `resumeAfterOfflineSync()` resumes resting PPI post-yield (or stays suppressed if `TrackingMode` became `TRACKING` or bridge disconnected during yield).
+     • Verify `PolarPmdStreamCoordinator.YieldAwareDelayedRestart` Dekker races (yield flipping during `schedule()`, yield ending mid-`schedule()`/`onElapsed()`, `pauseForYield` + `resumeAfterYield`), `OneShotTimer.cancelAndReportActive()`, and `collectPmdWithAlreadyInStateRecovery(shouldContinue)` abort cleanly at loop entry, pre-retry, and post-backoff.
+  3. *Monolith Ceilings, Lock DAG, Public Signature Pin & Detailed Design Parity (`TST-HRV-053.3`, `PolarHrStreamHealthMonitorTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`)*:
+     • Verify `PolarOnlineStreamingBridge.kt <= 1,490/1,500` LoC (`1,483/1,500`), `PolarPmdStreamCoordinator.kt <= 1,500` LoC (`718/1,500`), zero public JVM signature drift, `my_btle_device.md` (`v1.0.17`) parity & `gattActionLock -> OneShotTimer.lock -> offlineYieldLock` DAG documentation PASS, and zero regressions in `REQ-SET-126`/`REQ-HRV-051` tests.
+- **Verification Evidence**: `102/102` PASS (`0` fail, `0` err, `0` skip, `0` new Kotlin compiler warnings) across 6 Tier-1 & contract suites (`PolarOnlineStreamingBridgeTest` `63/63`, `PolarPmdStreamCoordinatorTest` `15/15`, `PolarHrStreamHealthMonitorTest` `7/7`, `ArchitectureConformanceContractTest` `11/11`, `InterfaceSignatureDriftContractTest` `3/3`, `DetailedDesignParityContractTest` `3/3`); `:app:assembleDebug` PASS + live `emulator-5554` (`Pixel_8_Android_15`) install & smoke launch (`CRASH_LOG_LEN=0`, `ATT-9739_emulator_smoke.png` visually audited via `read_file`); SHA-256 evidence bundle at `docs/engineering/test_evidence/tickets/ATT-9739/`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1569,3 +1592,5 @@
 | `1.0.51` | 2026-11-24 | Lane 1 Author (`ATT-9323`, `--as agent1`) | `ATT-9323` | Stage 6 Bounce 1/5 heal: added `testMidMeasurementDisconnect_zeroBeatCompleteMeasurementClearsStaleHrOpticalAndRemainingSec_TST_HRV_052` (`MorningHrvCheckViewModelTest` `21/21`, `59/59` total PASS across 5 suites, `0` new warnings) verifying 0-beat `completeMeasurement()` clears `remainingSec`, stale BPM, and optical PPI flag alongside `MeasurementPacingCard` `!isSensorMissingInReady` pulse-scale guard. |
 | `1.0.52` | 2026-11-25 | Lane 3 Author (`ATT-9026`, `--as agent1`) | `ATT-9026` | Added and verified (`[Verified]`) `TST-WKO-040` (`.1`–`.4`) with verbatim `RaceResultFormStateTest` (`6/6`), `EditWorkoutRaceResultViewModelTest` (`4/4`), `OfficialRaceResultUiTest` (`3/3`), sibling/governance contracts (`74/74` PASS across 11 suites, `0` new warnings), and live `emulator-5554` Light/Dark PNG verification (`Rule 8.5`, `0` crashes/ANRs). |
 | `1.0.53` | 2026-11-26 | Lane 3 Author (`ATT-9714`, `--as agent1`) | `ATT-9714` | Refined `TST-PER-052` / `TST-PER-052.3` (`[Verified]`) to cite `ChartHeaderInlineAlignmentUiTest.kt` & `WorkoutDetailTabbedContent.kt` verifying inline single-row `ElevationProfile`/`TelemetryMetricGraph` header icon alignment, compact vertical gap, German long-label non-overlap, Portrait scrubbing clearance, and Landscape `GlobalTelemetryZoomToolbar` clearance. |
+| `1.0.54` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Added `TST-HRV-053` (`[Planned]`, `.1`–`.3`, symmetric `REQ-HRV-053`) covering delayed resting Verity Sense PPI restart after `recoverHrStream()`, `TRACKING`/`PAUSED` & mid-delay cancellation/offline-yield deferral, `OneShotTimer.cancelAndReportActive()` + `collectPmdWithAlreadyInStateRecovery(shouldContinue)`, and monolith/signature/detailed-design contracts (`N/A - 0 string changes`). |
+| `1.0.55` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Promoted `TST-HRV-053` to `[Verified]` with verbatim `TestClass#testMethod` citations (`102/102` PASS across 6 suites, `0` new warnings, `PolarOnlineStreamingBridge.kt = 1,483/1,500`, `PolarPmdStreamCoordinator.kt = 718/1,500`, `emulator-5554` smoke `CRASH_LOG_LEN=0`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9739/`). |

@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Test Specification & Verification Plan (Master Index)
 
 **Document ID**: `DOC-TST-INDEX`  
-**Version**: 1.0.213  
+**Version**: 1.0.215  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -14,7 +14,7 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
 | [Tracking & Live Sensor Cockpit (Part 1)](tests/tst_tracking_cockpit_part1.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 86 | 86 | 0 | 0 |
 | [Tracking & Live Sensor Cockpit (Part 2)](tests/tst_tracking_cockpit_part2.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 116 | 116 | 0 | 0 |
-| [Post-Workout Analytics & Periods](tests/tst_aftermath_periods.md) | Post-workout analytics, period statistics, zone distributions, HRV/workout dynamics, radar analytics. | `HRV`, `PER`, `PERF`, `RAD`, `SPT`, `WKO` | 82 | 77 | 5 | 0 |
+| [Post-Workout Analytics & Periods](tests/tst_aftermath_periods.md) | Post-workout analytics, period statistics, zone distributions, HRV/workout dynamics, radar analytics. | `HRV`, `PER`, `PERF`, `RAD`, `SPT`, `WKO` | 83 | 78 | 5 | 0 |
 | [Maps, Polylines & Navigation](tests/tst_maps_navigation.md) | Map rendering, polylines, climbs, navigation overlays, GPX track follow-me, radar map overlays. | `CLM`, `GEO`, `MAP`, `NAV`, `RAD` | 78 | 77 | 1 | 0 |
 | [Persistence, Migration & Cloud Export](tests/tst_data_migration_export.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX/radar export. | `DAT`, `EXP`, `EXT`, `MIG`, `RAD` | 147 | 147 | 0 | 0 |
 | [Settings, Profiles & Localization](tests/tst_settings_profiles.md) | Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity. | `LOC`, `PRI`, `SET` | 124 | 120 | 4 | 0 |
@@ -26,7 +26,7 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | [Jubilee Milestones & App Reviews](tests/tst_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 23 | 23 | 0 | 0 |
 | [Store Presence](tests/tst_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Tests**: 1420 across 13 domain shards.
+**Total Living Tests**: 1421 across 13 domain shards.
 
 ---
 
@@ -132,3 +132,5 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | `1.0.209` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Added `[Planned]` `TST-FIL-050` (`.1`–`.3`) in `tst_tracking_cockpit_part2.md` (`v1.0.74`) for asymmetric handling-gated carriage transition priors & direction-agnostic relocation detection in `PhoneCarriageClassifier.kt` and synchronized master index (`Total=1417`). |
 | `1.0.210` | 2026-11-26 | Lane 1 Author (`ATT-9710`, `--as agent1`) | `ATT-9710` | Promoted `TST-FIL-050` (`.1`–`.3`) to `[Verified]` in `tst_tracking_cockpit_part2.md` (`v1.0.75`, `111/111` PASS across `6` targeted/contract suites + live `:app:replayRawTelemetry` `2026-11-22_081402` `BIKE_JERSEY_BACK = 0.0%`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9710/`) and synchronized master index. |
 | `1.0.212` | 2026-11-26 | Lane 1 Author (`ATT-9722`, `--as agent1`) | `ATT-9722` | Added and verified `TST-REV-023` (`.1`–`.4`) in `tst_aftermath_reviews.md` (`v1.0.17`, `63/63` PASS across `9` targeted unit/Compose/contract suites + Light/Dark preview & live `emulator-5554` PNGs) and synchronized master index (`Total=1419`, `Verified=23` in `tst_aftermath_reviews.md`). |
+| `1.0.214` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Added `[Planned]` `TST-HRV-053` (`.1`–`.3`) in `tst_aftermath_periods.md` (`v1.0.54`) for delayed resting Verity Sense optical PPI recovery after `recoverHrStream()` and synchronized master index (`Total=1421`, `Planned=9`). |
+| `1.0.215` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Promoted `TST-HRV-053` (`.1`–`.3`) to `[Verified]` in `tst_aftermath_periods.md` (`v1.0.55`, `102/102` PASS across 6 suites, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9739/`) and synchronized master index (`Total=1421`, `Verified=1376`, `Planned=8`). |

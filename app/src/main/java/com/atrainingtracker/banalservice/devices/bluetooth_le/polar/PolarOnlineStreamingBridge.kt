@@ -191,6 +191,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     private val isConnectedFlag = AtomicBoolean(false)
     private val hasConnectedInSession = AtomicBoolean(false)
     private val sessionOpenPendingFeatures = AtomicBoolean(false)
+    private val onlineStreamingReady = AtomicBoolean(false)
     private val reconnectLock = Any()
     private val gattActionLock = Any()
     private val streamCoordinator = PolarPmdStreamCoordinator(
@@ -315,6 +316,8 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
 
     private val hrHealthMonitor = PolarHrStreamHealthMonitor(isOpticalSensorProvider = { isVeritySense })
     private val hrStalenessTimer = PolarPmdStreamCoordinator.OneShotTimer(scope)
+    private val verityPpiRecovery = PolarPmdStreamCoordinator.YieldAwareDelayedRestart(scope)
+    @VisibleForTesting internal var verityPpiRecoveryRestartDelayMs: Long = PolarPmdStreamCoordinator.RETRY_BACKOFF_MS[0]
 
     override fun getHrHealthTier(nowMs: Long): HrHealthTier = hrHealthMonitor.getHrHealthTier(nowMs)
 
@@ -349,6 +352,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         cancelSearchTimeoutWatchdog()
         cancelSilentHrWatchdog(resetState = true)
         cancelHrStalenessTimer()
+        verityPpiRecovery.pauseForYield()
         if (PolarPmdStreamCoordinator.StreamSlot.ACC in streamCoordinator.cancelAllRenegotiations()) {
             resumeAccAfterOfflineSync.set(true)
         }
@@ -368,11 +372,13 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
                 if (!streamCoordinator.isActive(PolarPmdStreamCoordinator.StreamSlot.ACC)) polarApi?.let(::startAccCollection)
                 else syncCadenceSensorRegistration()
             }
+            verityPpiRecovery.resumeAfterYield(::canRestartVerityPpi, ::isOfflineGattYielded, ::restartVerityPpiAfterRecovery)
             scheduleNextHrStalenessCheck(System.currentTimeMillis())
             return
         }
         resumeSilentWatchdogAfterOfflineSync.set(false)
         resumeAccAfterOfflineSync.set(false)
+        verityPpiRecovery.cancel()
         polarApi?.let { syncAlreadyOpenSessionIfReady(it) }
         if (isConnectedFlag.get()) {
             resumeSearchAfterOfflineSync.set(false)
@@ -390,10 +396,10 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     }
 
     private fun detachBridgeSessionState() {
-        sessionOpenPendingFeatures.set(false)
+        sessionOpenPendingFeatures.set(false); onlineStreamingReady.set(false)
         resumeAccAfterOfflineSync.set(false)
         isConnectedFlag.set(false)
-        cancelHrStalenessTimer()
+        cancelHrStalenessTimer(); verityPpiRecovery.cancel()
         activeBridges.remove(this@PolarOnlineStreamingBridge)
         cancelActiveStreamJobs()
         streamCoordinator.resetSessionWarningState(polarId, activeSdkStreamId, macAddress)
@@ -438,6 +444,17 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         }
     }
 
+    private fun isOnlineStreamingReady(): Boolean = polarApi?.let { api ->
+        onlineStreamingReady.get() || findReadySessionIdentifier(api, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING) != null
+    } ?: false
+
+    private fun canRestartVerityPpi(): Boolean = !isShutDown.get() && isConnectedFlag.get() && isVeritySense &&
+        PolarHrStreamHealthMonitor.shouldStreamVerityPpi(true, TrainingApplication.getTrackingMode()) && isOnlineStreamingReady()
+
+    private fun restartVerityPpiAfterRecovery() {
+        if (canRestartVerityPpi() && !isOfflineGattYielded()) polarApi?.let(::startPpiCollection)
+    }
+
     private fun recoverHrStream() {
         if (isShutDown.get() || !isConnectedFlag.get() || isOfflineGattYielded()) return
         Log.w(TAG, "Recovering degraded/stale Polar HR stream on $sdkSessionId")
@@ -445,27 +462,18 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         streamCoordinator.cancelSlot(PolarPmdStreamCoordinator.StreamSlot.HR)
         if (isShutDown.get() || !isConnectedFlag.get() || isOfflineGattYielded()) return
         startHrCollection()
+        if (canRestartVerityPpi()) {
+            verityPpiRecovery.schedule(verityPpiRecoveryRestartDelayMs, ::canRestartVerityPpi, ::isOfflineGattYielded, ::restartVerityPpiAfterRecovery)
+        }
     }
 
-    @VisibleForTesting
-    internal fun triggerHrStalenessCheckForTesting(nowMs: Long) = evaluateHrStaleness(nowMs)
-
-    @VisibleForTesting
-    internal fun getHrStalenessJobForTesting(): Job? = hrStalenessTimer.currentJob()
-
-    @VisibleForTesting
-    internal fun syncVerityPpiForTrackingModeForTesting() = syncVerityPpiForTrackingMode()
-
-    @VisibleForTesting
-    internal fun getSilentHrWatchdogGenerationForTesting(): Long = silentHrWatchdog.getGeneration()
-
-    @VisibleForTesting
-    internal fun getSilentHrWatchdogJobForTesting(): Job? = silentHrWatchdogTimer.currentJob()
-
-    @VisibleForTesting
-    internal fun triggerSilentHrWatchdogTimeoutForTesting(expectedGeneration: Long) {
-        onSilentHrWatchdogTimeout(expectedGeneration)
-    }
+    @VisibleForTesting internal fun getVerityPpiRecoveryJobForTesting(): Job? = verityPpiRecovery.currentJob()
+    @VisibleForTesting internal fun triggerHrStalenessCheckForTesting(nowMs: Long) = evaluateHrStaleness(nowMs)
+    @VisibleForTesting internal fun getHrStalenessJobForTesting(): Job? = hrStalenessTimer.currentJob()
+    @VisibleForTesting internal fun syncVerityPpiForTrackingModeForTesting() = syncVerityPpiForTrackingMode()
+    @VisibleForTesting internal fun getSilentHrWatchdogGenerationForTesting(): Long = silentHrWatchdog.getGeneration()
+    @VisibleForTesting internal fun getSilentHrWatchdogJobForTesting(): Job? = silentHrWatchdogTimer.currentJob()
+    @VisibleForTesting internal fun triggerSilentHrWatchdogTimeoutForTesting(expectedGeneration: Long) = onSilentHrWatchdogTimeout(expectedGeneration)
 
     private fun armSilentHrWatchdog() {
         val generation = silentHrWatchdog.armOnConnected()
@@ -783,7 +791,10 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
                         hasPmdService = true,
                         hasPftpService = PolarOfflineCapabilityStore.hasPftpService(mContext, macAddress)
                     )
-                    startImuCollection()
+                    if (!isShutDown.get() && isConnectedFlag.get()) {
+                        onlineStreamingReady.set(true)
+                        startImuCollection()
+                    }
                 }
                 PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_H10_EXERCISE_RECORDING -> {
                     recordPolarDeviceCapability(PolarOfflineCapabilityStore.PolarDeviceType.H10, identifier)
@@ -959,6 +970,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
             startHrCollection()
         }
         if (streamingReadyId != null) {
+            onlineStreamingReady.set(true)
             PolarOfflineCapabilityStore.recordGattServiceCapabilities(
                 mContext,
                 macAddress,
@@ -1008,7 +1020,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         }
     }
 
-    /** Starts Verity Sense optical PPI streaming only in resting modes (`REQ-HRV-051.2`, `REQ-CON-053`, `REQ-SET-126.1`). */
+    /** Starts Verity Sense optical PPI streaming only in resting modes (`REQ-HRV-051.2`, `REQ-CON-053`, `REQ-SET-126.1`, `REQ-HRV-053`). */
     private fun startPpiCollection(api: PolarBleApi) {
         if (!isVeritySense) return
         if (!PolarHrStreamHealthMonitor.shouldStreamVerityPpi(true, TrainingApplication.getTrackingMode())) {
@@ -1017,17 +1029,15 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
             return
         }
         val sessionId = sdkSessionId
-        streamCoordinator.launchStream(
-            slot = PolarPmdStreamCoordinator.StreamSlot.PPI,
-            preAcquire = { PolarHrStreamHealthMonitor.shouldStreamVerityPpi(isVeritySense, TrainingApplication.getTrackingMode()) }
-        ) {
-            if (!api.getAvailableOnlineStreamDataTypes(sessionId).contains(PolarBleApi.PolarDeviceDataType.PPI)) return@launchStream
-            if (!PolarHrStreamHealthMonitor.shouldStreamVerityPpi(isVeritySense, TrainingApplication.getTrackingMode())) return@launchStream
+        val shouldStreamPpi = { !isShutDown.get() && isConnectedFlag.get() && !isOfflineGattYielded() && PolarHrStreamHealthMonitor.shouldStreamVerityPpi(isVeritySense, TrainingApplication.getTrackingMode()) }
+        streamCoordinator.launchStream(slot = PolarPmdStreamCoordinator.StreamSlot.PPI, preAcquire = shouldStreamPpi) {
+            if (!api.getAvailableOnlineStreamDataTypes(sessionId).contains(PolarBleApi.PolarDeviceDataType.PPI) || !shouldStreamPpi()) return@launchStream
             streamCoordinator.collectPmdWithAlreadyInStateRecovery(
                 pmdType = PmdMeasurementType.PPI,
                 sessionId = sessionId,
                 stopStreaming = { api.stopStreaming(sessionId, PmdMeasurementType.PPI) },
                 streamFactory = { api.startPpiStreaming(sessionId) },
+                shouldContinue = shouldStreamPpi,
                 onSample = { processPpiData(it, System.currentTimeMillis()) }
             )
         }
@@ -1043,6 +1053,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     }
 
     private fun stopVerityPpiAndClearLatchedRr(forceStopFirmwarePpi: Boolean = false) {
+        verityPpiRecovery.cancel()
         val wasStreamingPpi = streamCoordinator.isActive(PolarPmdStreamCoordinator.StreamSlot.PPI) ||
             streamCoordinator.isJobActive(PolarPmdStreamCoordinator.StreamSlot.PPI)
         streamCoordinator.cancelSlot(PolarPmdStreamCoordinator.StreamSlot.PPI)
@@ -1413,12 +1424,12 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         resumeSearchAfterOfflineSync.set(false)
         resumeSilentWatchdogAfterOfflineSync.set(false)
         resumeAccAfterOfflineSync.set(false)
-        sessionOpenPendingFeatures.set(false)
+        sessionOpenPendingFeatures.set(false); onlineStreamingReady.set(false)
         hasConnectedInSession.set(false)
         cancelSearchTimeoutWatchdog()
         cancelReconnectJob()
         cancelSilentHrWatchdog(resetState = true)
-        cancelHrStalenessTimer()
+        cancelHrStalenessTimer(); verityPpiRecovery.cancel()
         hrHealthMonitor.reset()
         isConnectedFlag.set(false)
 
