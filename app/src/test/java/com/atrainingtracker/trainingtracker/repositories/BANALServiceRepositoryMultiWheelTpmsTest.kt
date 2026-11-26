@@ -73,26 +73,19 @@ class BANALServiceRepositoryMultiWheelTpmsTest {
         mockContext = mockk(relaxed = true)
         every { mockContext.applicationContext } returns mockContext
 
-        resetSingleton()
+        BANALServiceRepository.resetForTesting(null)
+        EquipmentRepository.resetForTesting(null)
+        BANALServiceRepository.setDispatcherForTesting(testDispatcher)
         repository = BANALServiceRepository.getInstance(mockContext)
     }
 
     @After
     fun tearDown() {
-        EquipmentRepository.resetForTesting(null)
         BANALServiceRepository.resetForTesting(null)
+        EquipmentRepository.resetForTesting(null)
         ArchTaskExecutor.getInstance().setDelegate(null)
         Dispatchers.resetMain()
         unmockkAll()
-    }
-
-    private fun resetSingleton() {
-        try {
-            val field: Field = BANALServiceRepository::class.java.getDeclaredField("INSTANCE")
-            field.isAccessible = true
-            field.set(null, null)
-        } catch (_: Exception) {
-        }
     }
 
     @Test

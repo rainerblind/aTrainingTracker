@@ -1481,9 +1481,12 @@ class MeasuredNfrBenchmarkTest {
         })
 
         var scopeRef: CoroutineScope? = null
+        var repoRef: BANALServiceRepository? = null
         try {
             BANALServiceRepository.resetForTesting(null)
+            BANALServiceRepository.setDispatcherForTesting(testDispatcher)
             val repo = BANALServiceRepository.getInstance(context)
+            repoRef = repo
             val scopeField = BANALServiceRepository::class.java.getDeclaredField("repositoryScope").apply {
                 isAccessible = true
             }
@@ -1518,7 +1521,8 @@ class MeasuredNfrBenchmarkTest {
                 }
             }
 
-            // Connect binder via ServiceConnection on main TestDispatcher
+            // Bind via public API so bindReferenceCount > 0 before onServiceConnected (ATT-8126 connectionLock guard)
+            repo.bindToBANALService()
             val connField = BANALServiceRepository::class.java.getDeclaredField("banalServiceConnection").apply {
                 isAccessible = true
             }
@@ -1555,8 +1559,11 @@ class MeasuredNfrBenchmarkTest {
             )
             assertTrue("Expected 1..5 UI emissions in 5.0 s, got $emissionCount", passed)
         } finally {
+            repoRef?.forceUnbindFromBANALService()
             scopeRef?.cancel()
             BANALServiceRepository.resetForTesting(null)
+            Dispatchers.resetMain()
+            ArchTaskExecutor.getInstance().setDelegate(null)
         }
     }
 }

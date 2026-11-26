@@ -1,0 +1,60 @@
+{
+  "android_test_summary": {
+    "details": "Stage 6 Bounce 1/5 heal re-verification: 79 Android unit tests passed across 12 fresh JUnit XML suites in a single JVM worker (MeasuredNfrBenchmarkTest 11/11 incl. REQ-NFR-014=5 emissions/5s PASS, NonFunctionalRequirementsContractTest 3/3, ArchitectureConformanceContractTest 11/11, all 8 BANALServiceRepository*Test suites 45/45, KnownLocationsRepositoryTest 9/9 with 0 leaked exceptions; 0 Kotlin warnings in BANALServiceRepository.kt at 1,484 LoC <= 1,500; prior full 18-suite run passed 139/139).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 79
+  },
+  "checks": [
+    {
+      "details": "Android: Stage 6 Bounce 1/5 heal re-verification: 79 Android unit tests passed across 12 fresh JUnit XML suites in a single JVM worker (MeasuredNfrBenchmarkTest 11/11 incl. REQ-NFR-014=5 emissions/5s PASS, NonFunctionalRequirementsContractTest 3/3, ArchitectureConformanceContractTest 11/11, all 8 BANALServiceRepository*Test suites 45/45, KnownLocationsRepositoryTest 9/9 with 0 leaked exceptions; 0 Kotlin warnings in BANALServiceRepository.kt at 1,484 LoC <= 1,500; prior full 18-suite run passed 139/139). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (13962 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "96a8c138133279c421d713803d7bef6d5d7e631c",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.NonFunctionalRequirementsContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryItpmsWiringTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryMemoryTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryMultiWheelTpmsTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryPauseIsolationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositorySparklineTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryTrackingModeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepositoryTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "Skipped (--skip-tests).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-11-26T03:20:47.417021+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [],
+  "ticket_key": "ATT-9639",
+  "ui_touching": false,
+  "verdict": "PASS"
+}

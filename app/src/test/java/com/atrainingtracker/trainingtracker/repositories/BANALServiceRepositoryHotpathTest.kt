@@ -109,6 +109,8 @@ class BANALServiceRepositoryHotpathTest {
     fun tearDown() {
         BANALServiceRepository.resetForTesting(null)
         EquipmentRepository.resetForTesting(null)
+        SportTypesRepository.resetForTesting(null)
+        WorkoutRepository.resetForTesting(null)
         ArchTaskExecutor.getInstance().setDelegate(null)
         Dispatchers.resetMain()
         unmockkAll()
@@ -377,5 +379,30 @@ class BANALServiceRepositoryHotpathTest {
         repo.applyRetroactiveAltitudeCorrection(deltaOffset = 15.0)
         assertEquals(515.0, repo.currentPathPoints.value[0].altitude!!, 0.001)
         assertEquals(525.0, repo.currentPathPoints.value[1].altitude!!, 0.001)
+    }
+
+    @Test
+    fun testResetForTesting_cancelsAndDrainsDefaultDispatcherBeforeUnmockkAll_att9639() {
+        // Construct repository on production off-main Dispatchers.Default (no test dispatcher override)
+        val repo = BANALServiceRepository.getInstance(mockContext)
+        assertEquals(Dispatchers.Default, repo.repositoryDispatcher)
+
+        val scopeField = BANALServiceRepository::class.java.getDeclaredField("repositoryScope").apply {
+            isAccessible = true
+        }
+        val scope = scopeField.get(repo) as kotlinx.coroutines.CoroutineScope
+        val scopeJob = scope.coroutineContext[kotlinx.coroutines.Job]!!
+
+        // resetForTesting(null) must cancel AND synchronously drain Dispatchers.Default / IO jobs
+        BANALServiceRepository.resetForTesting(null)
+        assertTrue("repositoryScope job must be cancelled after resetForTesting(null)", scopeJob.isCancelled)
+        assertTrue("repositoryScope job must be completed after resetForTesting(null)", scopeJob.isCompleted)
+        assertNull("dispatcherOverrideForTesting must be cleared on resetForTesting(null)", BANALServiceRepository.dispatcherOverrideForTesting)
+
+        // Unmocking Log immediately after resetForTesting(null) must leak zero uncaught exceptions into subsequent runTest
+        unmockkAll()
+        runTest {
+            assertEquals(true, true)
+        }
     }
 }
