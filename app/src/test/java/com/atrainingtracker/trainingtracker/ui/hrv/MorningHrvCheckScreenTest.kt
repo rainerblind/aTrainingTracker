@@ -27,10 +27,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -41,12 +46,16 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import kotlin.math.abs
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -663,5 +672,175 @@ class MorningHrvCheckScreenTest {
             "Cancel button (${cancelBounds.bottom}) must sit above Wellness card (${wellnessBounds.top})",
             cancelBounds.bottom <= wellnessBounds.top
         )
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun testContextTagChips_singleLineNoMidWordWrap_de_360dp_ATT_9741() {
+        assertContextTagChipsSingleLineAtCompactWidth(
+            localeTag = "de",
+            expectedRestLabel = "Ruhetag"
+        )
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "pl-w360dp-h800dp-xhdpi")
+    fun testContextTagChips_singleLineNoMidWordWrap_pl_360dp_ATT_9741() {
+        assertContextTagChipsSingleLineAtCompactWidth(
+            localeTag = "pl",
+            expectedRestLabel = "Odpoczynek"
+        )
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "es-w360dp-h800dp-xhdpi")
+    fun testContextTagChips_singleLineNoMidWordWrap_es_360dp_ATT_9741() {
+        assertContextTagChipsSingleLineAtCompactWidth(
+            localeTag = "es",
+            expectedRestLabel = "Descanso"
+        )
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "pt-w360dp-h800dp-xhdpi")
+    fun testContextTagChips_singleLineNoMidWordWrap_pt_360dp_ATT_9741() {
+        assertContextTagChipsSingleLineAtCompactWidth(
+            localeTag = "pt",
+            expectedRestLabel = "Descanso"
+        )
+    }
+
+    private fun assertContextTagChipsSingleLineAtCompactWidth(
+        localeTag: String,
+        expectedRestLabel: String
+    ) {
+        val contextTags = listOf(
+            "Sick" to R.string.morning_hrv_tag_sick,
+            "Alcohol" to R.string.morning_hrv_tag_alcohol,
+            "Travel" to R.string.morning_hrv_tag_travel,
+            "Rest" to R.string.morning_hrv_tag_rest
+        )
+        assertEquals(
+            "Expected localized Rest tag for locale '$localeTag'",
+            expectedRestLabel,
+            context.getString(R.string.morning_hrv_tag_rest)
+        )
+
+        var selectedTags by mutableStateOf(emptySet<String>())
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                MorningHrvCheckContent(
+                    uiState = MorningHrvUiState(
+                        phase = MorningHrvPhase.READY,
+                        showMorningCheckOnStartScreen = false,
+                        enableMorningSleepAndWellness = true,
+                        enableSleepDurationAndQuality = true,
+                        enableMorningEnergy = true,
+                        enableMuscleSoreness = true,
+                        enableContextTags = true,
+                        selectedContextTags = selectedTags
+                    ),
+                    onNavigateBack = {},
+                    onToggleContextTag = { key ->
+                        selectedTags = if (selectedTags.contains(key)) {
+                            selectedTags - key
+                        } else {
+                            selectedTags + key
+                        }
+                    }
+                )
+            }
+        }
+
+        val flowRowBounds = composeTestRule.onNodeWithTag("morning_hrv_context_tags_flow_row")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+
+        fun assertAllTagsSingleLine(stateLabel: String) {
+            val chipHeights = mutableListOf<Float>()
+            for ((tagKey, strRes) in contextTags) {
+                val expectedText = context.getString(strRes)
+                val chipNodeInteraction = composeTestRule
+                    .onNodeWithTag("morning_hrv_context_tag_$tagKey")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+
+                val chipBounds = chipNodeInteraction.getUnclippedBoundsInRoot()
+                assertTrue(
+                    "[$localeTag/$stateLabel] Chip '$expectedText' left (${chipBounds.left}) must sit within FlowRow left (${flowRowBounds.left})",
+                    chipBounds.left >= flowRowBounds.left - 1.dp
+                )
+                assertTrue(
+                    "[$localeTag/$stateLabel] Chip '$expectedText' right (${chipBounds.right}) must not overflow FlowRow right (${flowRowBounds.right})",
+                    chipBounds.right <= flowRowBounds.right + 1.dp
+                )
+                val chipNode = chipNodeInteraction.fetchSemanticsNode()
+                chipHeights.add(chipNode.boundsInRoot.height)
+
+                val textLayoutAction = chipNode.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
+                assertNotNull(
+                    "[$localeTag/$stateLabel] Chip '$expectedText' must expose GetTextLayoutResult",
+                    textLayoutAction
+                )
+                val layoutResults = mutableListOf<TextLayoutResult>()
+                assertTrue(
+                    "[$localeTag/$stateLabel] GetTextLayoutResult failed for '$expectedText'",
+                    textLayoutAction?.invoke(layoutResults) == true && layoutResults.isNotEmpty()
+                )
+                val layout = layoutResults.first()
+                assertEquals(
+                    "[$localeTag/$stateLabel] Rendered text mismatch for tag '$tagKey'",
+                    expectedText,
+                    layout.layoutInput.text.text
+                )
+                assertEquals(
+                    "[$localeTag/$stateLabel] Chip '$expectedText' at 360dp must render on strictly 1 line (zero mid-word wrap)",
+                    1,
+                    layout.lineCount
+                )
+                val lineWidth = layout.getLineRight(0) - layout.getLineLeft(0)
+                assertTrue(
+                    "[$localeTag/$stateLabel] Chip '$expectedText' rendered width ($lineWidth px) must fit within maxWidth (${layout.layoutInput.constraints.maxWidth} px)",
+                    lineWidth <= layout.layoutInput.constraints.maxWidth + 1f
+                )
+                assertTrue(
+                    "[$localeTag/$stateLabel] Chip '$expectedText' rendered width ($lineWidth px) must fit within layout width (${layout.size.width} px)",
+                    lineWidth <= layout.size.width + 1f
+                )
+                assertFalse(
+                    "[$localeTag/$stateLabel] Chip '$expectedText' must not overflow height",
+                    layout.didOverflowHeight
+                )
+                assertFalse(
+                    "[$localeTag/$stateLabel] Chip '$expectedText' must not ellipsize",
+                    layout.isLineEllipsized(0)
+                )
+                assertEquals(
+                    "[$localeTag/$stateLabel] All characters of '$expectedText' must be visible",
+                    expectedText.length,
+                    layout.getLineEnd(0, visibleEnd = true)
+                )
+            }
+
+            val baselineHeight = chipHeights.first()
+            chipHeights.forEachIndexed { idx, h ->
+                assertTrue(
+                    "[$localeTag/$stateLabel] All 4 context-tag chips must keep uniform single-line height: $chipHeights (idx=$idx)",
+                    abs(h - baselineHeight) <= 2f
+                )
+            }
+        }
+
+        // Verify unselected state
+        assertAllTagsSingleLine("unselected")
+
+        // Toggle the Rest chip and verify selection callback + single-line stability when selected
+        composeTestRule.onNodeWithTag("morning_hrv_context_tag_Rest")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertTrue("[$localeTag] Clicking Rest chip must toggle selection", selectedTags.contains("Rest"))
+        assertAllTagsSingleLine("rest-selected")
     }
 }

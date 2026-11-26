@@ -32,6 +32,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -499,24 +500,43 @@ private fun PostureAndDurationCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 FilterChip(
                     selected = selectedPosture == HrvPosture.SUPINE,
                     onClick = { onPostureSelected(HrvPosture.SUPINE) },
-                    label = { Text(stringResource(R.string.morning_hrv_posture_supine)) }
+                    label = {
+                        Text(
+                            text = stringResource(R.string.morning_hrv_posture_supine),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 )
                 FilterChip(
                     selected = selectedPosture == HrvPosture.SEATED,
                     onClick = { onPostureSelected(HrvPosture.SEATED) },
-                    label = { Text(stringResource(R.string.morning_hrv_posture_seated)) }
+                    label = {
+                        Text(
+                            text = stringResource(R.string.morning_hrv_posture_seated),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 )
                 FilterChip(
                     selected = selectedPosture == HrvPosture.STANDING,
                     onClick = { onPostureSelected(HrvPosture.STANDING) },
-                    label = { Text(stringResource(R.string.morning_hrv_posture_standing)) }
+                    label = {
+                        Text(
+                            text = stringResource(R.string.morning_hrv_posture_standing),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 )
             }
 
@@ -1297,9 +1317,12 @@ private fun MorningWellnessInputCard(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("morning_hrv_context_tags_flow_row")
                     ) {
                         val tags = listOf(
                             "Sick" to R.string.morning_hrv_tag_sick,
@@ -1311,7 +1334,14 @@ private fun MorningWellnessInputCard(
                             FilterChip(
                                 selected = uiState.selectedContextTags.contains(tagKey),
                                 onClick = { onToggleContextTag(tagKey) },
-                                label = { Text(stringResource(strRes)) }
+                                label = {
+                                    Text(
+                                        text = stringResource(strRes),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                },
+                                modifier = Modifier.testTag("morning_hrv_context_tag_$tagKey")
                             )
                         }
                     }
