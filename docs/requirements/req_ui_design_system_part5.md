@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 5 of 6)
 
 **Document ID**: `DOC-REQ-UI-P5`  
-**Version**: 1.0.38  
+**Version**: 1.0.39  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2322,8 +2322,8 @@
      - For `HRV_DFA_A1` and `HRV_RMSSD`, high-artifact samples (`hrvArtifactRate > 5.0`) SHALL be excluded when clean samples exist (with fallback to all valid finite samples otherwise).
      - The average anchor SHALL remain constant across Workout Details zoom/pan interactions and SHALL be cleanly hidden via `resolveVisibleAverageValue` whenever no valid finite average exists or when it falls outside `[dataMin, dataMax]`. `ElevationProfile` SHALL remain completely untouched.
   2. *`Ø` Y-Axis Label Gutter Placement, Auto-Fit & Strict Collision Priority (`REQ-UI-2797.2`)*:
-     - `TelemetryMetricUtils.formatAverageYAxisLabel` SHALL prefix the metric's standard Y-axis formatter with `Ø` (`U+00D8`, e.g., `Ø155`, `Ø8:15`, `Ø0,83`, `Ø235`, `Ø1%`, `Ø0%` with `-0%` suppression) honoring `currentLocale`.
-     - `TelemetryMetricGraph` SHALL right-align the `Ø` label inside the `50.dp` left gutter (`startPaddingPx - 4.dp`) using `computeFittedGutterTextSize` and `computeRightAlignedGutterX` so neither compact nor wide labels clip into the plot area across any screen density.
+     - `TelemetryMetricUtils.formatAverageYAxisLabel` SHALL prefix the metric's standard Y-axis formatter with `Ø ` (`U+00D8` followed by a single space, e.g., `Ø 155`, `Ø 8:15`, `Ø 0,83`, `Ø 235`, `Ø 1%`, `Ø 0%` with `-0%` suppression) honoring `currentLocale` (`ATT-9744`).
+     - `TelemetryMetricGraph` SHALL right-align the `Ø ` label inside the `50.dp` left gutter (`startPaddingPx - 4.dp`) using `computeFittedGutterTextSize` and `computeRightAlignedGutterX` so neither compact nor wide spaced labels (e.g., `Ø 10:45`, `Ø 0,83`) clip into the plot area across any screen density.
      - `resolveTelemetryYAxisLabels` SHALL resolve vertical gutter labels in strict priority order (`Y_AXIS_PRIORITY_AVERAGE > Y_AXIS_PRIORITY_THRESHOLD > Y_AXIS_PRIORITY_EXTREMA`) using tight numeric glyph extents so the `Ø` label ALWAYS takes visual priority over colliding min/max extrema, `DFA α1` threshold labels, or future `ATT-9164` zone boundaries while preserving well-separated non-colliding labels.
   3. *Distinct Dotted Grey Horizontal Reference Line & Narrow-Canvas Guard (`REQ-UI-2797.3`)*:
      - `drawAverageReferenceLine` SHALL render a horizontal dotted grey line across `[startPaddingPx, startPaddingPx + rawChartWidthPx]` at `y = valueToY(visibleAverageValue)` using `colorScheme.onSurfaceVariant.copy(alpha = 0.60f)`, `strokeWidth = 1.5.dp`, `StrokeCap.Round`, and `PathEffect.dashPathEffect(floatArrayOf(0.5.dp, 5.dp), 0f)`, remaining clearly distinct from existing `6.dp / 6.dp` dashed guidelines in Light, Dark, and AMOLED themes, and cleanly no-oping when `plotWidth <= 0f`.
@@ -2476,3 +2476,4 @@
 | `1.0.34` | 2026-11-22 | Lane 3 Author (`ATT-8126`, `--as agent1`) | `ATT-8126` | Added `REQ-UI-2800` (`[Planned]`, `.1`–`.4`) for background repository scopes (`BANALServiceRepository`, `WorkoutRepository`, `EquipmentRepository`, `SportTypesRepository`), structural `FilteredSensorData` `StateFlow` conflation & unbind-before-connect leak closure, `O(N)` `RrArtifactFilter` local-median/scratch-buffer precomputation, single-push `ProxySensor`/`FilterManager` + `deviceId` filter keying, and cockpit 1-Hz recomposition bounds (`TrackingTabGridContent`, `TrackingTabsScreen`). |
 | `1.0.35` | 2026-11-22 | Lane 3 Author (`ATT-8126`, `--as agent1`) | `ATT-8126` | Gate 3 (`ATT-9635`) revision on `REQ-UI-2800`: added decoupled `_sparklineTick`/`_wPrimeTelemetryHeartbeat` liveness + NaN-safe `FilteredSensorData` equality, method-local `QD_WINDOW_SIZE + 1` (92) scratch buffers & `DoubleArray` `computeDifferences`, end-to-end `deviceId` rename survival (`TrackingViewModel`/sparklines/`MyFilter`), full `itpmsLock`/`trackLock`/`connectionLock` coverage, `ProxySensor` post-register re-check, and `DisplayBrightnessMode.SYSTEM`/`CUSTOM`/`AUTO` code-grounding. |
 | `1.0.36` | 2026-11-22 | Lane 3 Author (`ATT-8126`, `--as agent1`) | `ATT-8126` | Promoted `REQ-UI-2800` to `[Verified]` after Stage 4–5 implementation & verification (`128/128` PASS across 20 targeted suites, `0` new compiler warnings, `DeviceManager.java` `1,679 <= 1,708`, live `emulator-5554` smoke & cockpit grid PNGs verified `0` crashes, `docs/engineering/test_evidence/tickets/ATT-8126/`). |
+| `1.0.39` | 2026-11-26 | Lane 3 Author (`ATT-9744`, `--as agent1`) | `ATT-9744` | Refined `REQ-UI-2797.2` (`[Verified]`) to insert a single space between `Ø` and the formatted average value (`"$AVERAGE_SYMBOL $formatted"`, e.g. `Ø 155`, `Ø 8:15`, `Ø 0,83`, `Ø 235`, `Ø 1%`) per `ATT-9170` PO review follow-up. |

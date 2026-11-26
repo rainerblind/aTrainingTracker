@@ -19,6 +19,8 @@
 package com.atrainingtracker.trainingtracker.ui.map
 
 import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -79,7 +81,7 @@ class TelemetryMetricGraphAverageLineTest {
     private companion object {
         val ORIGIN = LatLng(48.52, 9.05)
         const val SCREENSHOT_REL_PATH =
-            "docs/engineering/test_evidence/tickets/ATT-9170/screenshots/att9170_telemetry_average_line_light_dark.png"
+            "docs/engineering/walkthroughs/img/ATT-9744_avg_label_spacing.png"
     }
 
     private fun resolveScreenshotFile(): File {
@@ -110,7 +112,7 @@ class TelemetryMetricGraphAverageLineTest {
         val expectedMetricPace = (1000.0 / expectedMeanSpeedMps) / 60.0
         assertEquals(expectedMetricPace, metricPace!!, 1e-4)
         assertTrue("Speed-derived average pace must stay well below skewed arithmetic mean 6.50", metricPace < 5.6)
-        assertEquals("Ø5:27", TelemetryMetricUtils.formatAverageYAxisLabel(metricPace, TelemetryMetricType.PACE, Locale.US))
+        assertEquals("Ø 5:27", TelemetryMetricUtils.formatAverageYAxisLabel(metricPace, TelemetryMetricType.PACE, Locale.US))
 
         val imperialPace = TelemetryMetricUtils.computeWorkoutAverage(points, TelemetryMetricType.PACE, MyUnits.IMPERIAL)
         assertNotNull(imperialPace)
@@ -183,17 +185,18 @@ class TelemetryMetricGraphAverageLineTest {
 
     @Test
     fun formatAverageYAxisLabel_matchesMetricStandardFormatsAndLocales() {
-        // TST-UI-2797.2: Ø-prefix formatting parity across metrics and locales
-        assertEquals("Ø155", TelemetryMetricUtils.formatAverageYAxisLabel(154.8, TelemetryMetricType.HEART_RATE, Locale.GERMAN))
-        assertEquals("Ø8:15", TelemetryMetricUtils.formatAverageYAxisLabel(8.25, TelemetryMetricType.PACE, Locale.US))
-        assertEquals("Ø0,83", TelemetryMetricUtils.formatAverageYAxisLabel(0.83, TelemetryMetricType.HRV_DFA_A1, Locale.GERMAN))
-        assertEquals("Ø0.83", TelemetryMetricUtils.formatAverageYAxisLabel(0.83, TelemetryMetricType.HRV_DFA_A1, Locale.US))
-        assertEquals("Ø235", TelemetryMetricUtils.formatAverageYAxisLabel(235.2, TelemetryMetricType.POWER, Locale.US))
-        assertEquals("Ø1%", TelemetryMetricUtils.formatAverageYAxisLabel(0.8, TelemetryMetricType.SLOPE, Locale.US))
-        assertEquals("Ø0%", TelemetryMetricUtils.formatAverageYAxisLabel(-0.2, TelemetryMetricType.SLOPE, Locale.US))
-        assertEquals("Ø-3%", TelemetryMetricUtils.formatAverageYAxisLabel(-2.7, TelemetryMetricType.SLOPE, Locale.US))
-        assertEquals("Ø42", TelemetryMetricUtils.formatAverageYAxisLabel(42.0, TelemetryMetricType.HRV_RMSSD, Locale.US))
-        assertEquals("Ø4,2", TelemetryMetricUtils.formatAverageYAxisLabel(4.2, TelemetryMetricType.HRV_RMSSD, Locale.GERMAN))
+        // TST-UI-2797.2: Ø-prefix with single space formatting parity across metrics and locales (ATT-9744)
+        assertEquals("Ø 155", TelemetryMetricUtils.formatAverageYAxisLabel(154.8, TelemetryMetricType.HEART_RATE, Locale.GERMAN))
+        assertEquals("Ø 8:15", TelemetryMetricUtils.formatAverageYAxisLabel(8.25, TelemetryMetricType.PACE, Locale.US))
+        assertEquals("Ø 10:45", TelemetryMetricUtils.formatAverageYAxisLabel(10.75, TelemetryMetricType.PACE, Locale.US))
+        assertEquals("Ø 0,83", TelemetryMetricUtils.formatAverageYAxisLabel(0.83, TelemetryMetricType.HRV_DFA_A1, Locale.GERMAN))
+        assertEquals("Ø 0.83", TelemetryMetricUtils.formatAverageYAxisLabel(0.83, TelemetryMetricType.HRV_DFA_A1, Locale.US))
+        assertEquals("Ø 235", TelemetryMetricUtils.formatAverageYAxisLabel(235.2, TelemetryMetricType.POWER, Locale.US))
+        assertEquals("Ø 1%", TelemetryMetricUtils.formatAverageYAxisLabel(0.8, TelemetryMetricType.SLOPE, Locale.US))
+        assertEquals("Ø 0%", TelemetryMetricUtils.formatAverageYAxisLabel(-0.2, TelemetryMetricType.SLOPE, Locale.US))
+        assertEquals("Ø -3%", TelemetryMetricUtils.formatAverageYAxisLabel(-2.7, TelemetryMetricType.SLOPE, Locale.US))
+        assertEquals("Ø 42", TelemetryMetricUtils.formatAverageYAxisLabel(42.0, TelemetryMetricType.HRV_RMSSD, Locale.US))
+        assertEquals("Ø 4,2", TelemetryMetricUtils.formatAverageYAxisLabel(4.2, TelemetryMetricType.HRV_RMSSD, Locale.GERMAN))
         assertEquals("", TelemetryMetricUtils.formatAverageYAxisLabel(Double.NaN, TelemetryMetricType.HEART_RATE, Locale.US))
     }
 
@@ -217,9 +220,9 @@ class TelemetryMetricGraphAverageLineTest {
         val descent = 6f
         val gap = 4f
 
-        // Case A: Ø155 collides with simulated ATT-9164 HR zone boundary 157 (within 4px), while 130/143/170 stay clear
+        // Case A: Ø 155 collides with simulated ATT-9164 HR zone boundary 157 (within 4px), while 130/143/170 stay clear
         val hrCandidates = listOf(
-            TelemetryYAxisLabelCandidate("avg", "Ø155", baselineY = 92f, priority = Y_AXIS_PRIORITY_AVERAGE, alignment = TelemetryYAxisLabelAlignment.RIGHT_GUTTER),
+            TelemetryYAxisLabelCandidate("avg", "Ø 155", baselineY = 92f, priority = Y_AXIS_PRIORITY_AVERAGE, alignment = TelemetryYAxisLabelAlignment.RIGHT_GUTTER),
             TelemetryYAxisLabelCandidate("zone_130", "130", baselineY = 175f, priority = Y_AXIS_PRIORITY_THRESHOLD),
             TelemetryYAxisLabelCandidate("zone_143", "143", baselineY = 135f, priority = Y_AXIS_PRIORITY_THRESHOLD),
             TelemetryYAxisLabelCandidate("zone_157", "157", baselineY = 88f, priority = Y_AXIS_PRIORITY_THRESHOLD),
@@ -230,7 +233,7 @@ class TelemetryMetricGraphAverageLineTest {
         val hrPlaced = resolveTelemetryYAxisLabels(hrCandidates, ascent = ascent, descent = descent, minVerticalGapPx = gap)
         val hrIds = hrPlaced.map { it.id }.toSet()
         assertTrue("Ø average must always be placed", "avg" in hrIds)
-        assertFalse("Colliding zone boundary 157 near Ø155 must be suppressed", "zone_157" in hrIds)
+        assertFalse("Colliding zone boundary 157 near Ø 155 must be suppressed", "zone_157" in hrIds)
         assertFalse("Colliding top extrema 173 near zone 170 must be suppressed", "top" in hrIds)
         assertTrue("Non-colliding zone 130 remains visible", "zone_130" in hrIds)
         assertTrue("Non-colliding zone 143 remains visible", "zone_143" in hrIds)
@@ -241,7 +244,7 @@ class TelemetryMetricGraphAverageLineTest {
         // Case B: Ø near top extrema suppresses top label
         val nearTop = resolveTelemetryYAxisLabels(
             candidates = listOf(
-                TelemetryYAxisLabelCandidate("avg", "Ø170", baselineY = 34f, priority = Y_AXIS_PRIORITY_AVERAGE, alignment = TelemetryYAxisLabelAlignment.RIGHT_GUTTER),
+                TelemetryYAxisLabelCandidate("avg", "Ø 170", baselineY = 34f, priority = Y_AXIS_PRIORITY_AVERAGE, alignment = TelemetryYAxisLabelAlignment.RIGHT_GUTTER),
                 TelemetryYAxisLabelCandidate("top", "175", baselineY = 30f, priority = Y_AXIS_PRIORITY_EXTREMA),
                 TelemetryYAxisLabelCandidate("bottom", "110", baselineY = 170f, priority = Y_AXIS_PRIORITY_EXTREMA)
             ),
@@ -255,7 +258,7 @@ class TelemetryMetricGraphAverageLineTest {
         // Case C: Ø near bottom extrema suppresses bottom label
         val nearBottom = resolveTelemetryYAxisLabels(
             candidates = listOf(
-                TelemetryYAxisLabelCandidate("avg", "Ø0%", baselineY = 166f, priority = Y_AXIS_PRIORITY_AVERAGE, alignment = TelemetryYAxisLabelAlignment.RIGHT_GUTTER),
+                TelemetryYAxisLabelCandidate("avg", "Ø 0%", baselineY = 166f, priority = Y_AXIS_PRIORITY_AVERAGE, alignment = TelemetryYAxisLabelAlignment.RIGHT_GUTTER),
                 TelemetryYAxisLabelCandidate("top", "12%", baselineY = 30f, priority = Y_AXIS_PRIORITY_EXTREMA),
                 TelemetryYAxisLabelCandidate("bottom", "0%", baselineY = 170f, priority = Y_AXIS_PRIORITY_EXTREMA)
             ),
@@ -278,6 +281,36 @@ class TelemetryMetricGraphAverageLineTest {
         // Right-aligned X stays within [gutterLeftPx, gutterRightPx - width]
         assertEquals(32f, computeRightAlignedGutterX(textWidthPx = 60f, gutterLeftPx = 4f, gutterRightPx = 92f), 1e-4f)
         assertEquals(4f, computeRightAlignedGutterX(textWidthPx = 120f, gutterLeftPx = 4f, gutterRightPx = 92f), 1e-4f)
+
+        // ATT-9744: Verify wide spaced labels (Ø 10:45, Ø 0,83, Ø 155, Ø 1%) fit cleanly inside 50.dp gutter
+        // (gutterLeft = 2.dp, gutterRight = 46.dp) across xhdpi (2f), xxhdpi (3f), xxxhdpi (4f) without clipping into plot
+        val paint = Paint().apply {
+            textSize = 28f
+            isAntiAlias = true
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val labels = listOf("Ø 10:45", "Ø 0,83", "Ø 155", "Ø 1%", "Ø -3%")
+        for (density in listOf(2f, 3f, 4f)) {
+            val gutterLeftPx = 2f * density
+            val gutterRightPx = 46f * density
+            val maxGutterWidthPx = gutterRightPx - gutterLeftPx
+            for (label in labels) {
+                paint.textSize = 28f
+                val rawWidth = paint.measureText(label)
+                val fittedSize = computeFittedGutterTextSize(28f, rawWidth, maxGutterWidthPx)
+                paint.textSize = fittedSize
+                val fittedWidth = paint.measureText(label)
+                val labelX = computeRightAlignedGutterX(fittedWidth, gutterLeftPx, gutterRightPx)
+                assertTrue(
+                    "Label '$label' at density $density must start >= gutterLeft ($labelX vs $gutterLeftPx)",
+                    labelX >= gutterLeftPx - 0.5f
+                )
+                assertTrue(
+                    "Label '$label' at density $density must not clip past gutterRight (${labelX + fittedWidth} vs $gutterRightPx)",
+                    labelX + fittedWidth <= gutterRightPx + 0.5f
+                )
+            }
+        }
     }
 
     @Test
@@ -400,7 +433,7 @@ class TelemetryMetricGraphAverageLineTest {
             ) {
                 ATrainingTrackerTheme(darkTheme = false, amoled = false, setWindowColors = false) {
                     AverageLineShowcaseColumn(
-                        title = "Light Mode — ATT-9170 Average Line & Ø Label",
+                        title = "Light Mode — ATT-9744 Spaced Ø Average Label",
                         hrPoints = hrPoints,
                         pacePoints = pacePoints,
                         slopePoints = slopePoints,
@@ -413,7 +446,7 @@ class TelemetryMetricGraphAverageLineTest {
                 }
                 ATrainingTrackerTheme(darkTheme = true, amoled = true, setWindowColors = false) {
                     AverageLineShowcaseColumn(
-                        title = "Dark / AMOLED — ATT-9170 Average Line & Ø Label",
+                        title = "Dark / AMOLED — ATT-9744 Spaced Ø Average Label",
                         hrPoints = hrPoints,
                         pacePoints = pacePoints,
                         slopePoints = slopePoints,
@@ -467,7 +500,7 @@ class TelemetryMetricGraphAverageLineTest {
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "Heart Rate (Zones + Ø155)",
+                text = "Heart Rate (Zones + Ø 155)",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -498,7 +531,7 @@ class TelemetryMetricGraphAverageLineTest {
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
             Text(
-                text = "Slope (Dashed 0% vs Dotted Ø1%)",
+                text = "Slope (Dashed 0% vs Dotted Ø 1%)",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -512,7 +545,7 @@ class TelemetryMetricGraphAverageLineTest {
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
             Text(
-                text = "DFA α1 (Collision: Ø0.74 suppresses 0.75)",
+                text = "DFA α1 (Collision: Ø 0.74 suppresses 0.75)",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -528,7 +561,7 @@ class TelemetryMetricGraphAverageLineTest {
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
             Text(
-                text = "Heart Rate — Zoomed 2.5x (Constant Ø155 Anchor)",
+                text = "Heart Rate — Zoomed 2.5x (Constant Ø 155 Anchor)",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

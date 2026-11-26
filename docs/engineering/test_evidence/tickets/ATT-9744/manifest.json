@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "f5573537c9829ab61e0711c77d3247ad715802f9",
+  "files": {
+    "evidence_summary.json": "e0fc970fa49fd5bd62e5480eaf203be29acf64290c7472018ba3b2b9d6b06068",
+    "junit/TEST-com.atrainingtracker.trainingtracker.climbs.ClimbNormalizationTest.xml": "118c400a5c486fa3a5856db580e759d88892b05d281783a1183387951516767a",
+    "junit/TEST-com.atrainingtracker.trainingtracker.helpers.SpeedConversionContractTest.xml": "35f0618dcb1ff1a830dba0faa56a7a02294237ea12b8624a0f90ad7f9455229e",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.ScrubMarkerLayerResolutionTest.xml": "d7f1b5ec4f0b183571f0d2e731337272880e6a0805f90cff264a3b9b12c263b8",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryChartCanvasHelpersTest.xml": "6d8d9a93001f5e3a3762a45d761ce4f4cbed831fcb67541456a799689dd24f2f",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryChartGesturesAndCacheTest.xml": "ec8b6adb30039102f8e40f878a7f8dd72e4f5bb478571d8c48faf2eb48145b8f",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphAverageLineTest.xml": "1dfa6a1bffd57b4a47b5213ee21bcc3d6e51437b1b8d88e564d36c5b6e60effa",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphHrvTest.xml": "39db1a5819a8d167633b4e1165f66be17e1426f81cd60c884285c9101eef2a0f",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphPaceCeilingTest.xml": "ae7caeba679dfc9b0528e14e8c0789255d802713b8b67fa312b81bf4c73e5e48",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphTest.xml": "049924d3949dc26670a3f3ba113f17fd697e1f8b35d903b99e8f3f7139920684",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphZoneTest.xml": "c0d844356e30d3dfaebb8a9df4850c99cbf05e94c475d82d7873777c4a7ae5cc",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricUtilsTest.xml": "0fe8847213a3deb7557c62b0803824f12e81ec22bc76b7c62010d5637666522c",
+    "screenshots/ATT-9744_avg_label_spacing.png": "dd4e1abcd537aaa4678daf0291bdabebc45adf63cac3243fa902fb7303ea8ae1"
+  },
+  "run_started_utc": "2026-11-26T13:04:28.248228+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9744"
+}

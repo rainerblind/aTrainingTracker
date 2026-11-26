@@ -394,7 +394,7 @@ internal fun resolveTelemetryYAxisLabels(
 }
 
 /**
- * Computes an auto-fitted text size so wide `Ø`-prefixed labels (e.g., `Ø10:45`, `Ø0,83`) never
+ * Computes an auto-fitted text size so wide `Ø `-prefixed labels (e.g., `Ø 10:45`, `Ø 0,83`) never
  * overflow the `50.dp` left gutter or clip into the plot area across any screen density (`REQ-UI-2797.2`).
  */
 internal fun computeFittedGutterTextSize(
