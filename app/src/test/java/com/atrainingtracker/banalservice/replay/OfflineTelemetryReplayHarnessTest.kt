@@ -992,6 +992,72 @@ class OfflineTelemetryReplayHarnessTest {
         }
     }
 
+    // REQ-FIL-052.3 / TST-FIL-052.3: Synthetic waist-belt tilt-drift running sidecar and archived Pixel 10
+    // run 2026-11-26_162202 drop false RUN_HANDHELD bursts from 29.5% to < 3% while preserving WALKING_TRANSITION.
+    @Test
+    fun replay_waistBeltTiltDriftAndArchivedPixel10Run_eliminatesPhantomRunHandheldBursts_tstFil052_3() {
+        val baseEpochMs = 1_760_000_000_000L
+        val metersPerDegLat = 111_111.0
+        val synRows = ArrayList<PhoneRawTelemetryRow>(12_000)
+        synRows.add(PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 1.0, BSportType.RUN.ordinal.toDouble(), -1.0))
+        var lat = 48.1351
+        var nextStepMs = 360L
+        // 0..60 s waist-belt run with two slow tilt-drift / uphill-lean episodes (78->55 deg at 15..22 s, 75->42 deg+-7 at 35..42 s)
+        for (tMs in 0L..60_000L step 20L) {
+            val sec = tMs / 1000.0
+            val tNs = tMs * 1_000_000L
+            val stridePhase = 2.0 * PI * 1.38 * sec
+            val stepPhase = 2.0 * PI * 2.75 * sec
+            val basePitch = when {
+                tMs in 15_000L..22_000L -> 55.0
+                tMs in 35_000L..42_000L -> 42.0
+                else -> 78.0
+            }
+            val pitchAmp = if (tMs in 35_000L..42_000L) 7.0 else 5.0
+            val halfRad = Math.toRadians(basePitch + pitchAmp * sin(stridePhase)) * 0.5
+            synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ROTVEC, sin(halfRad), 0.0, 0.0, cos(halfRad)))
+            // Typical waist-belt gyro (~3.1 rad/s magnitude, pelvic yaw ~0.9 rad/s)
+            synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GYRO, 2.8 * sin(stridePhase), 1.1 * cos(stridePhase), 0.92 * sin(stridePhase)))
+            synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ACC, 0.4 * sin(stridePhase), 0.3 * cos(stridePhase), 9.81 + 3.8 * sin(stepPhase)))
+            if (tMs % 200L == 0L) {
+                synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.BARO, 954.0, 450.0 + 0.30 * sin(PI * sec)))
+            }
+            if (tMs >= nextStepMs) {
+                synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.STEP))
+                nextStepMs += 364L
+            }
+            if (tMs % 1_000L == 0L) {
+                lat += 2.9 / metersPerDegLat
+                synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS, lat, 11.5820, 450.0, 2.9, 0.0, 4.0))
+            }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(synRows, emptyList(), ReplayConfig(enableErtsSmoothing = false))
+        val synHandheldPct = synRes.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_HANDHELD] ?: 0.0
+        assertEquals("Synthetic waist-belt tilt-drift run must emit 0.0% RUN_HANDHELD", 0.0, synHandheldPct, 1e-6)
+        assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, synRes.scorecard.dominantCarriageMode)
+
+        // Gate 3 Watchpoint 1: Probe both local Dropbox raw_sensor and archive directories conditionally
+        val pixel10RunFile = listOf(
+            File("/home/rainer/Dropbox/apps/Workouts/raw_sensor/2026-11-26_162202.phone_raw.csv.gz"),
+            File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry/2026-11-26_162202.phone_raw.csv.gz")
+        ).firstOrNull { it.isFile }
+        if (pixel10RunFile != null) {
+            val runRes = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = pixel10RunFile, config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            val handheldPct = runRes.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_HANDHELD] ?: 0.0
+            assertTrue(
+                "2026-11-26_162202 false RUN_HANDHELD share must drop from 29.5% to < 3.0% (was $handheldPct%, transitions=${runRes.scorecard.carriageTransitionCount})",
+                handheldPct < 3.0
+            )
+            assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, runRes.scorecard.dominantCarriageMode)
+            val walkSeg1Count = runRes.series.count { it.elapsedSec in 1375L..1623L && it.carriageMode == PhoneCarriageMode.WALKING_TRANSITION }
+            val walkSeg2Count = runRes.series.count { it.elapsedSec in 2540L..2586L && it.carriageMode == PhoneCarriageMode.WALKING_TRANSITION }
+            assertTrue("Walking interval 1375..1623 s must preserve WALKING_TRANSITION (count=$walkSeg1Count)", walkSeg1Count >= 60)
+            assertTrue("Walking interval 2540..2586 s must preserve WALKING_TRANSITION (count=$walkSeg2Count)", walkSeg2Count >= 15)
+        }
+    }
+
     companion object {
         /**
          * Generates a realistic synthetic running workout `.phone_raw.csv.gz` containing all 8 channels:

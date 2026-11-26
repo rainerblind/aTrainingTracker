@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.73  
+**Version**: 1.0.75  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 67
+**Total Requirements**: 68
 
 ---
 
@@ -2149,6 +2149,34 @@
 
 ---
 
+### REQ-FIL-052: Hardened Waist-Belt-Immune `detectGlanceShift()` Geometry & Dual-Path Viewing Corroboration in `PhoneCarriageClassifier` (`ATT-9751`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-052`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010` — Hardens `PhoneCarriageClassifier.detectGlanceShift()` against waist-belt tilt drift causing `21 s` phantom `RUN_HANDHELD` bursts while preserving genuine screen glances (`REQ-FIL-039.2`).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PhoneCarriageClassifier.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: In Pixel 10 waist-belt running session `2026-11-26_162202` (`Kurze Runde var 2 #55`), natural belt sag across `60°` triggered `50` false `detectGlanceShift()` events (`delta = 15.0–23.2°`, `maxGyro = 2.2–4.6 rad/s`, plus one `t = 718.3 s` uphill lean at `recIncl = 41.5–44.8°`, `recSd = 4.4–5.6°`, `maxGyro = 3.11 rad/s`), causing `66` carriage transitions and `762 s` (`29.5%`) of phantom `21 s` (`15 s` `GLANCE_MEMORY_MS` + `6 s` `INTRA_RUN_HYSTERESIS_MIN_MS`) `RUN_HANDHELD` bursts (`ATT-9751`).
+- **Description**:
+  1. *Hardened Viewing-Geometry & Dual-Path Corroborated `detectGlanceShift()` Guard (`REQ-FIL-052.1`)*: `PhoneCarriageClassifier.detectGlanceShift()` (sharing `GravityShiftWindow` with `detectHandlingShift()` via `GLANCE_SHIFT_THRESHOLD_DEG = 24.0`) SHALL ignore `nowMs < 0L`, `nowMs == Long.MIN_VALUE`, `nowMs < lastGlanceEventMs`, and `< GLANCE_DEBOUNCE_MS` (`700L`), and SHALL fire strictly when `shift.deltaDeg >= 24.0°`, `shift.recInclinationDeg <= 45.0°`, `(shift.prevInclinationDeg - shift.recInclinationDeg) >= 20.0°`, `!shift.isCyclicOscillation`, AND either (a) deliberate wrist-rotation gyro burst (`hasSeenGyro && maxRecentRawGyroMag(nowMs, 2_500L) >= 4.5 rad/s`) OR (b) settled flat viewing hold (`shift.recInclinationDeg <= 36.0° && shift.recSdDeg <= 3.5°`).
+  2. *Waist-Belt Tilt-Drift Immunity & Genuine Glance Preservation (`REQ-FIL-052.2`)*: Slow waist-belt/hip-pocket tilt drift across `37°–60°` (`recSd >= 4.4°`, `maxGyro < 4.5 rad/s`) SHALL trigger `0` false glances and `0` phantom `21 s` `RUN_HANDHELD` bursts, while dynamic wrist-rotation glances (`<= 45°`, `>= 4.5 rad/s`) and calm settled flat viewing holds (`<= 36°`, `recSd <= 3.5°`, with or without gyro) SHALL preserve `0 ms` `RUN_HANDHELD` transition and `isGlanceActive()` yaw-spike gating.
+  3. *Replay Accuracy, Cross-Sport Zero Regression & Monolith/ABI Invariants (`REQ-FIL-052.3`)*: Replaying `2026-11-26_162202.phone_raw.csv.gz` SHALL reduce false `RUN_HANDHELD` share from `29.5%` to `< 3%` while preserving `WALKING_TRANSITION` (`1375–1623 s`, `2540–2586 s`). All existing `PhoneCarriageClassifierTest`, `SpeedAndLocationDevice_ATTFusedTest`, and archived Pixel 10 cycling/walking replays (`2026-11-22_081402`, `2026-11-23_*`) MUST pass unchanged with `PhoneCarriageClassifier.kt <= 1,500` LoC and unchanged `@JvmOverloads` constructor ABI.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* Pixel 10 running replay `2026-11-26_162202.phone_raw.csv.gz` (and synthetic waist-belt tilt drift across `37°–60°`), *When* classified by `PhoneCarriageClassifier`, *Then* false `RUN_HANDHELD` drops from `29.5%` (`762 s`, `66` transitions) to `< 3%` with zero periodic `21 s` belt-sag bursts while `1375–1623 s` and `2540–2586 s` remain `WALKING_TRANSITION`.
+• *Given* a runner performing either a dynamic wrist glance (`<= 45°`, `delta >= 24°`, `drop >= 20°`, `gyro >= 4.5 rad/s`) or a settled flat viewing hold (`<= 36°`, `recSd <= 3.5°`, gyro or gyro-free), *When* evaluated by `detectGlanceShift()`, *Then* `isGlanceActive()` fires and `RUN_WAIST_HIP -> RUN_HANDHELD` commits in `0 ms`.
+• *Given* existing `PhoneCarriageClassifierTest`, `SpeedAndLocationDevice_ATTFusedTest`, and archived cycling/walking replays (`2026-11-22_081402`, `2026-11-23_*`), *When* executed, *Then* all assertions pass unchanged and `PhoneCarriageClassifier.kt <= 1,500` LoC.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-FIL-052` refining `REQ-FIL-039.2` (`PhoneCarriageClassifier.detectGlanceShift()`), preserving `REQ-FIL-028.1`, `REQ-FIL-034.2`, `REQ-FIL-035.3`, and `REQ-FIL-050.1`.
+2. *Historical Origin & Commit Trace*: `fee3e805` (`ATT-8890`), `0210b827` (`ATT-9062`), `828309ce` (`ATT-9347`), `fb010da7` (`ATT-9710`).
+3. *Root Reason for Existing Formulation*: `REQ-FIL-039.2` (`<= 60°`, `drop >= 10°`) rejected vertical lateral belt rolls before waist-belt forward-sag telemetry (`2026-11-26_162202`) showed low-gyro `37°–60°` drift.
+4. *Preservation of Core Invariants*: Preserves all `7` legacy glance tests (`18°–35°`, `55° -> 30°`, gyro-free `70° -> 35°`), `0 ms` genuine glance transition, `isGlanceActive()` yaw gating, `detectHandlingShift()`, `@JvmOverloads` ABI, and `<= 1,500` LoC cap.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2330,3 +2358,5 @@
 | `1.0.71` | 2026-11-26 | Lane 1 Author (`ATT-9753`, `--as agent1`) | `ATT-9753` | Added `[Planned]` `REQ-FIL-051` (`.1`–`.4`, linked to `SYSREQ-TRK-004`, `SYSREQ-TRK-008`, refining `REQ-UI-199` & `REQ-CON-017`) for tight proximity (`<= 30 m`), trusted GNSS accuracy (`<= 15 m`), unlocked DEM consistency (`<= 15 m`), and mid-workout drift-envelope gating across `KnownLocationCalibrationPolicy.kt`, `BANALServiceRepository.kt`, `TrackingTabsViewModel.kt`, and `AltitudeFromPressureDevice.java` (`N/A - 0 string changes`). |
 | `1.0.72` | 2026-11-26 | Lane 1 Author (`ATT-9753`, `--as agent1`) | `ATT-9753` | Gate 3 (`ATT-9766`) revision on `[Planned]` `REQ-FIL-051.1`/`.2`: made `initPressureSensor()` `synchronized` with RAM-first `isTrustedGnssAccuracy` pre-gate before SQLite & latching `mPressureSensorInitialized`, added `synchronized applyAsyncDemBaselineIfUncalibrated` stale-DEM race guard, specified nullable `lastAutoCalibrationTimestampMs: Long?` rising-edge seed + `if (dispatched || !isCalibrated)` guard, pinned `@JvmStatic @JvmOverloads` `evaluate(...)` signature with nullable `elevationSource` & `latLng` guard, and unified `haversineDistanceMeters` across both entry points. |
 | `1.0.73` | 2026-11-26 | Lane 1 Author (`ATT-9753`, `--as agent1`) | `ATT-9753` | Promoted `REQ-FIL-051` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-9766`) PASS, Stage 4 implementation (`KnownLocationCalibrationPolicy.kt` `222/1,500`, `BANALServiceRepository.kt` `1,498/1,500`, `TrackingTabsViewModel.kt` `677/1,500`, `AltitudeFromPressureDevice.java` `543/1,500`; `0` new warnings, `0` string edits), `74/74` Tier-1 unit & contract tests PASS across 7 suites, live `emulator-5554` cold-launch smoke (`0` crashes, `ATT-9753_emulator_smoke.png` inspected via `read_file`), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9753/`, and `docs/engineering/walkthroughs/ATT-9753_walkthrough.md`. |
+| `1.0.74` | 2026-11-26 | Lane 1 Author (`ATT-9751`, `--as agent1`) | `ATT-9751` | Added `[Planned]` `REQ-FIL-052` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-039.2`) hardening `PhoneCarriageClassifier.detectGlanceShift()` (`delta >= 24°`, `recIncl <= 45°`, `drop >= 20°`, dual-path wrist gyro `>= 4.5 rad/s` OR settled flat hold `<= 36°` / `recSd <= 3.5°`, monotonic guard) against waist-belt tilt drift (`N/A - 0 string changes`). |
+| `1.0.75` | 2026-11-26 | Lane 1 Author (`ATT-9751`, `--as agent1`) | `ATT-9751` | Promoted `REQ-FIL-052` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9769`) PASS, Stage 4 implementation (`PhoneCarriageClassifier.kt` `1,491/1,500` LoC, symmetric `allowGlanceTerm` & cycling prior guard, `0` edits to `SpeedAndLocationDevice_ATTFused.kt`, `0` new warnings, `0` string edits), Tier-1 dependent/contract tests (`115/115` PASS across 6 suites; `112/112` in 5 `auto_gate.py` JUnit XMLs + `3/3` `InterfaceSignatureDriftContractTest`), live `:app:replayRawTelemetry` on `2026-11-26_162202.phone_raw.csv.gz` (`RUN_HANDHELD` `29.5% -> 1.3%`, `RUN_WAIST_HIP = 91.0%`, `WALKING_TRANSITION = 6.8%`, transitions `66 -> 19`), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9751/`, and `docs/engineering/walkthroughs/ATT-9751_walkthrough.md`. |

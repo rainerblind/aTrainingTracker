@@ -73,9 +73,13 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         private const val STALENESS_MS = 6_000L
         private const val WHEEL_STALENESS_MS = 3_000L
         private const val STEP_ACTIVE_TIMEOUT_MS = 2_200L
-        private const val GLANCE_SHIFT_THRESHOLD_DEG = 15.0
-        private const val GLANCE_MAX_VIEWING_INCLINATION_DEG = 60.0
-        private const val GLANCE_MIN_INCLINATION_DROP_DEG = 10.0
+        private const val GLANCE_SHIFT_THRESHOLD_DEG = 24.0
+        private const val GLANCE_MAX_VIEWING_INCLINATION_DEG = 45.0
+        private const val GLANCE_MIN_INCLINATION_DROP_DEG = 20.0
+        private const val GLANCE_GYRO_WINDOW_MS = 2_500L
+        private const val GLANCE_MIN_GYRO_PEAK_RAD_PER_SEC = 4.5
+        private const val GLANCE_SETTLED_VIEWING_INCLINATION_DEG = 36.0
+        private const val GLANCE_SETTLED_MAX_SD_DEG = 3.5
         private const val GLANCE_DEBOUNCE_MS = 700L
         private const val GLANCE_MEMORY_MS = 15_000L
         private const val GLANCE_ACTIVE_HOLD_MS = 1_200L
@@ -416,6 +420,10 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     @VisibleForTesting
     @Synchronized
     internal fun lastHandlingEventMsForTest(): Long = lastHandlingEventMs
+
+    @VisibleForTesting
+    @Synchronized
+    internal fun lastGlanceEventMsForTest(): Long = lastGlanceEventMs
 
     @Synchronized
     fun ingestWheelSpeed(wheelSpeedMps: Double, timestampMs: Long) {
@@ -792,7 +800,8 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
                         confirmedNoFootstrikes && effectiveSpeed >= CONFIRMED_NO_FOOTSTRIKE_BIKE_PRIOR_SPEED_MPS -> {
                             cyclingPrior += 1.5
                         }
-                        !confirmedNoFootstrikes && effectiveSpeed in 2.2..4.6 && wheelSpeed == null -> {
+                        !confirmedNoFootstrikes && sportHint != SportContextHint.CYCLING &&
+                            effectiveSpeed in 2.2..4.6 && wheelSpeed == null -> {
                             runningPrior += 0.6
                         }
                     }
@@ -834,14 +843,14 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             Double.NEGATIVE_INFINITY
         } else {
             runningPrior + scoreRunWaistHip(
-                orientationStats, yawResidualRms, baroStepRms, effectiveRunStepFreqHz, glanceCount
+                orientationStats, yawResidualRms, baroStepRms, effectiveRunStepFreqHz, glanceCount, allowHandheldGlanceBonus
             )
         }
         val sRunBicep = if (suppressRunningForNoFootstrikes) {
             Double.NEGATIVE_INFINITY
         } else {
             runningPrior + scoreRunBicepArm(
-                orientationStats, yawResidualRms, baroStepRms, dominantFreqHz, effectiveRunStepFreqHz, glanceCount
+                orientationStats, yawResidualRms, baroStepRms, dominantFreqHz, effectiveRunStepFreqHz, glanceCount, allowHandheldGlanceBonus
             )
         }
         val sRunHandheld = if (suppressRunningForNoFootstrikes) {
@@ -956,7 +965,8 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         yawResidualRms: Double?,
         baroStepRms: Double?,
         stepFreqHz: Double?,
-        glanceCount: Int
+        glanceCount: Int,
+        allowGlanceTerm: Boolean
     ): Double {
         var score = 0.0
         if (o != null) {
@@ -987,7 +997,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         if (stepFreqHz != null && stepFreqHz >= EASY_RUN_MIN_STEP_HZ) {
             score += 0.8
         }
-        score += if (glanceCount == 0) 1.4 else -1.8
+        if (allowGlanceTerm) score += if (glanceCount == 0) 1.4 else -1.8
         return score
     }
 
@@ -997,7 +1007,8 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         baroStepRms: Double?,
         dominantFreqHz: Double?,
         stepFreqHz: Double?,
-        glanceCount: Int
+        glanceCount: Int,
+        allowGlanceTerm: Boolean
     ): Double {
         var score = 0.0
         if (o != null) {
@@ -1023,7 +1034,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         } else if (dominantFreqHz != null && dominantFreqHz in 1.1..1.85) {
             score += 0.8
         }
-        if (glanceCount == 0) score += 0.8 else score -= 2.2
+        if (allowGlanceTerm) score += if (glanceCount == 0) 0.8 else -2.2
         return score
     }
 
@@ -1380,24 +1391,28 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     }
 
     private fun detectGlanceShift(nowMs: Long, shift: GravityShiftWindow) {
-        if (lastGlanceEventMs > Long.MIN_VALUE && (nowMs - lastGlanceEventMs) < GLANCE_DEBOUNCE_MS) return
-        // Genuine screen-viewing wrist glances tilt toward a readable angle (<= 60 deg from horizontal)
-        // with >= 10 deg drop in inclination; reject vertical-plane belt rolls/slips and stow transitions (REQ-FIL-039.2).
-        if (shift.recInclinationDeg > GLANCE_MAX_VIEWING_INCLINATION_DEG ||
+        if (nowMs < 0L) return
+        if (lastGlanceEventMs > Long.MIN_VALUE &&
+            (nowMs < lastGlanceEventMs || (nowMs - lastGlanceEventMs) < GLANCE_DEBOUNCE_MS)
+        ) return
+        // Hardened viewing-angle & dual-path corroborated glance guard (REQ-FIL-039.2, REQ-FIL-052.1).
+        if (shift.deltaDeg < GLANCE_SHIFT_THRESHOLD_DEG ||
+            shift.recInclinationDeg > GLANCE_MAX_VIEWING_INCLINATION_DEG ||
             (shift.prevInclinationDeg - shift.recInclinationDeg) < GLANCE_MIN_INCLINATION_DROP_DEG ||
             shift.isCyclicOscillation
-        ) {
-            return
-        }
+        ) return
+        val corroborated = (hasSeenGyro && maxRecentRawGyroMag(nowMs, GLANCE_GYRO_WINDOW_MS) >= GLANCE_MIN_GYRO_PEAK_RAD_PER_SEC) ||
+            (shift.recInclinationDeg <= GLANCE_SETTLED_VIEWING_INCLINATION_DEG && shift.recSdDeg <= GLANCE_SETTLED_MAX_SD_DEG)
+        if (!corroborated) return
         lastGlanceEventMs = nowMs
         glanceTimestampsMs.addLast(nowMs)
     }
 
-    private fun maxRecentRawGyroMag(nowMs: Long): Double {
+    private fun maxRecentRawGyroMag(nowMs: Long, windowMs: Long = HANDLING_BURST_WINDOW_MS): Double {
         var maxMag = 0.0
         for (s in gyroSamples) {
             val ageMs = nowMs - s.timestampMs
-            if (ageMs in 0L..HANDLING_BURST_WINDOW_MS && s.rawMagRadPerSec > maxMag) {
+            if (ageMs in 0L..windowMs && s.rawMagRadPerSec > maxMag) {
                 maxMag = s.rawMagRadPerSec
             }
         }

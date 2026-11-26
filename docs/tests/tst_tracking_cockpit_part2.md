@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.80  
+**Version**: 1.0.82  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 117
+**Total Tests**: 118
 
 ---
 
@@ -2399,6 +2399,21 @@
 
 ---
 
+### TST-FIL-052: **Hardened Waist-Belt-Immune `detectGlanceShift()` & Pixel 10 Running Replay Verification Suite (`ATT-9751`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-052` (`REQ-FIL-052.1`–`REQ-FIL-052.3`)
+- **Component**: `PhoneCarriageClassifier.kt`
+- **Jira**: `ATT-9751` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Waist-Belt Tilt-Drift Immunity & Monotonic Timestamp Guard (`TST-FIL-052.1` — `PhoneCarriageClassifierTest#testWaistBeltTiltDriftRejectedAndMonotonicGlanceGuard_tstFil052_1`)*:
+     • Verify slow waist-belt tilt drift (`80°->55°`, `68°->48°`, and uphill lean `75°->42°` with `recSd ~5°` & `gyro = 3.2 rad/s`) triggers `0` glances and keeps `PhoneCarriageClassifier` locked in `RUN_WAIST_HIP` with zero `21 s` `RUN_HANDHELD` bursts; verify negative and backward timestamps (`nowMs < 0L`, `nowMs < lastGlanceEventMs`) are ignored cleanly.
+  2. *Genuine Wrist-Glance Dual-Path Preservation (`TST-FIL-052.2` — `PhoneCarriageClassifierTest#testGenuineWristGlances_gyroBurstAndSettledHoldPathsPreserved_tstFil052_2`)*:
+     • Verify Path A dynamic wrist-rotation pull-out (`75°->40°`, `recSd ~7°`, `gyro = 5.2 rad/s`) and Path B calm settled flat viewing hold (`70°->30°`, `recSd <= 2°`, both gyro-equipped and gyro-free) trigger `isGlanceActive()` and transition `RUN_WAIST_HIP -> RUN_HANDHELD` in `0 ms`, while all `7` legacy glance tests (`TST-FIL-028.3`, `TST-FIL-034.2`, `TST-FIL-035.3`, `TST-FIL-039.2`, `TST-FIL-039.3`, `TST-FIL-044.2`) pass unchanged.
+  3. *Synthetic & Archived Pixel 10 Running/Cycling/Walking Replay + Monolith/ABI Contracts (`TST-FIL-052.3` — `OfflineTelemetryReplayHarnessTest#replay_waistBeltTiltDriftAndArchivedPixel10Run_eliminatesPhantomRunHandheldBursts_tstFil052_3`, `SpeedAndLocationDevice_ATTFusedTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`)*:
+     • Verify synthetic waist-belt tilt-drift replay and conditional Pixel 10 `2026-11-26_162202.phone_raw.csv.gz` drop false `RUN_HANDHELD` from `29.5%` to `< 3%` with `WALKING_TRANSITION` preserved (`1375–1623 s`, `2540–2586 s`), archived cycling/walking replays (`2026-11-22_081402`, `2026-11-23_*`) pass with `0` regressions, and `PhoneCarriageClassifier.kt <= 1,500` LoC with unchanged `@JvmOverloads` constructor ABI.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2601,3 +2616,5 @@
 | `1.0.78` | 2026-11-26 | Lane 1 Author (`ATT-9753`, `--as agent1`) | `ATT-9753` | Added `[Planned]` `TST-FIL-051` (`.1`–`.4`, symmetric with `REQ-FIL-051`) covering pure-JVM `KnownLocationCalibrationPolicy` boundaries, dual-entrypoint wiring in `TrackingTabsViewModel` + `BANALServiceRepository` + `AltitudeFromPressureDevice`, empirical 3-session Pixel 10 replay (`2026-11-26_162202`, `2026-11-25_223826`, `2026-11-26_060303`), and `200–300 m` geofence naming / LoC / ABI contracts. |
 | `1.0.79` | 2026-11-26 | Lane 1 Author (`ATT-9753`, `--as agent1`) | `ATT-9753` | Gate 3 (`ATT-9766`) revision on `[Planned]` `TST-FIL-051.2`: added RAM-first accuracy pre-gate deferral (`0` SQLite queries & `isPressureSensorInitialized == false` while coarse/null), stale async DEM completion race immunity (`applyAsyncDemBaselineIfUncalibrated`), `lastAutoCalibrationTimestampMs: Long?` rising-edge seed & `dispatched` return guard, and null `latLng`/`source` safety assertions. |
 | `1.0.80` | 2026-11-26 | Lane 1 Author (`ATT-9753`, `--as agent1`) | `ATT-9753` | Promoted `TST-FIL-051` (`.1`–`.4`, symmetric with `REQ-FIL-051`) to `[Verified]` with verbatim method citations (`74/74` PASS across 7 suites: `KnownLocationCalibrationPolicyTest 7/7`, `TrackingTabsViewModelLocationTest 14/14`, `AltitudeFromPressureDeviceTest 18/18`, `TrackingTabsViewModelTest 13/13`, `KnownLocationsDatabaseManagerTest 18/18`, `ArchitectureConformanceContractTest#testUiLayer_noUnallowlistedDatabaseManagerReferences 1/1`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new warnings; live `emulator-5554` cold-launch smoke `0` crashes & `ATT-9753_emulator_smoke.png` inspected via `read_file`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9753/`). |
+| `1.0.81` | 2026-11-26 | Lane 1 Author (`ATT-9751`, `--as agent1`) | `ATT-9751` | Added `[Planned]` `TST-FIL-052` (`.1`–`.3`, symmetric with `REQ-FIL-052`) covering waist-belt tilt-drift immunity & monotonic glance guard, dual-path wrist-glance preservation (gyro burst & settled flat hold / gyro-free), synthetic + Pixel 10 `2026-11-26_162202` running replay (`RUN_HANDHELD < 3%`), archived cycling/walking zero regressions, and `PhoneCarriageClassifier.kt <= 1,500` LoC / ABI contracts. |
+| `1.0.82` | 2026-11-26 | Lane 1 Author (`ATT-9751`, `--as agent1`) | `ATT-9751` | Promoted `TST-FIL-052` (`.1`–`.3`, symmetric with `REQ-FIL-052`) to `[Verified]` with verbatim method citations (`115/115` PASS across 6 suites: `PhoneCarriageClassifierTest 27/27`, `OfflineTelemetryReplayHarnessTest 19/19`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new warnings; live `:app:replayRawTelemetry` on `2026-11-26_162202` `RUN_HANDHELD = 1.3%`, `RUN_WAIST_HIP = 91.0%`, `WALKING_TRANSITION = 6.8%`, `19` transitions; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9751/` with `112/112` across 5 JUnit XMLs). |

@@ -31,7 +31,7 @@ import kotlin.math.sin
  * 9 [PhoneCarriageMode] states, transition hysteresis, glance detection, `Zum Bäcker`
  * dismount timeline, and missing-sensor fallback (REQ-FIL-028.1, TST-FIL-028.1, ATT-8890).
  */
-// Linked test specs: TST-FIL-028, TST-FIL-034, TST-FIL-035, TST-FIL-039, TST-FIL-043, TST-FIL-044, TST-FIL-047, TST-FIL-050
+// Linked test specs: TST-FIL-028, TST-FIL-034, TST-FIL-035, TST-FIL-039, TST-FIL-043, TST-FIL-044, TST-FIL-047, TST-FIL-050, TST-FIL-052
 class PhoneCarriageClassifierTest {
 
     private fun quaternionFromEulerXDeg(tiltDeg: Double): FloatArray {
@@ -2510,5 +2510,159 @@ class PhoneCarriageClassifierTest {
             yawAmpRadPerSec = 0.38, baroAmpM = 0.20, speedMps = 3.2, stepFreqHz = 2.9
         )
         assertEquals("RUN_WAIST_HIP -> RUN_BICEP_ARM after handling burst + 6 s dwell must transition", PhoneCarriageMode.RUN_BICEP_ARM, postHandleBicep)
+    }
+
+    // REQ-FIL-052.1 / REQ-FIL-052.2 / TST-FIL-052.1: Waist-belt tilt drift across 37-60 deg (including
+    // uphill torso lean with low gyro < 4.5 rad/s & running bounce recSd > 3.5 deg) triggers 0 false glances
+    // and 0 phantom 21 s RUN_HANDHELD bursts, while negative/backward timestamps are ignored cleanly.
+    @Test
+    fun testWaistBeltTiltDriftRejectedAndMonotonicGlanceGuard_tstFil052_1() {
+        val clf = PhoneCarriageClassifier()
+        clf.setSportContext(SportContextHint.RUNNING)
+        clf.setStepDetectorRegistered(true)
+
+        var lastStepMs = -400L
+        var falseGlances = 0
+        var handheldSeconds = 0
+        // 0..8 s: steady waist belt ~80 deg
+        // 8..16 s: belt sag 80 -> 55 deg (delta=25, recIncl=55 > 45)
+        // 16..24 s: recover 70 deg -> belt sag 68 -> 48 deg (delta=20 < 24, recIncl=48 > 45)
+        // 24..36 s: recover 75 deg -> uphill lean 75 -> 42 deg with +-7 deg bounce (recSd ~5 deg > 3.5) & 3.2 rad/s gyro (< 4.5)
+        // 36..48 s: recover 78 deg & confirm zero 21 s phantom bursts
+        for (t in 0L..48_000L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * 1.38 * sec
+            val basePitch = when {
+                t < 8_000L -> 80.0
+                t < 15_000L -> 55.0
+                t < 20_000L -> 68.0
+                t < 25_000L -> 48.0
+                t < 31_000L -> 75.0
+                t < 37_000L -> 42.0
+                else -> 78.0
+            }
+            val pitchAmp = if (t in 31_000L..37_000L) 7.0 else 5.0
+            clf.ingestRotationVector(quaternionFromEulerXDeg(basePitch + pitchAmp * sin(phase)), t)
+            clf.ingestGyro(0.92 * sin(phase), 3.2, t)
+            clf.ingestAccelerometer(0.3, 0.2, 9.81 + 3.8 * sin(2.0 * PI * 2.75 * sec), t)
+            if (t % 200L == 0L) clf.ingestBarometerAltitude(450.0 + 0.30 * sin(PI * sec), t)
+            if (t - lastStepMs >= 364L) {
+                clf.ingestStepEvent(t)
+                lastStepMs = t
+            }
+            if (clf.isGlanceActive(t)) falseGlances++
+            if (t % 1_000L == 0L) {
+                clf.ingestGnssSpeed(2.8, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                val mode = clf.classify(t)
+                if (mode == PhoneCarriageMode.RUN_HANDHELD) handheldSeconds++
+            }
+        }
+        assertEquals("Waist-belt tilt drift & uphill lean must trigger 0 false glances", 0, falseGlances)
+        assertEquals("lastGlanceEventMs must remain Long.MIN_VALUE after waist-belt drift", Long.MIN_VALUE, clf.lastGlanceEventMsForTest())
+        assertEquals("Waist-belt tilt drift must emit 0 s of phantom RUN_HANDHELD", 0, handheldSeconds)
+        assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, clf.currentMode)
+
+        // Gate 3 Watchpoint 2: Pre-glance negative timestamps (-5000..-100 & Long.MIN_VALUE) and
+        // post-glance backward timestamps (< lastGlanceEventMs) must never corrupt lastGlanceEventMs.
+        val guardClf = PhoneCarriageClassifier()
+        for (t in -5_000L..-100L step 20L) {
+            val pitch = if (t < -1_500L) 75.0 else 20.0
+            guardClf.ingestRotationVector(quaternionFromEulerXDeg(pitch), t)
+            guardClf.ingestGyro(0.5, 6.0, t)
+        }
+        guardClf.ingestRotationVector(quaternionFromEulerXDeg(20.0), Long.MIN_VALUE)
+        assertEquals("Pre-glance negative/Long.MIN_VALUE timestamps must be ignored", Long.MIN_VALUE, guardClf.lastGlanceEventMsForTest())
+        assertFalse("Pre-glance negative timestamp must not activate isGlanceActive", guardClf.isGlanceActive(-100L))
+
+        // Establish valid positive glance, then inject post-glance backward timestamp (< recorded)
+        guardClf.reset()
+        for (t in 0L..4_500L step 20L) {
+            val pitch = if (t < 3_200L) 75.0 else 20.0
+            guardClf.ingestRotationVector(quaternionFromEulerXDeg(pitch), t)
+            guardClf.ingestGyro(0.5, if (t in 3_100L..3_600L) 5.5 else 0.5, t)
+        }
+        val recorded = guardClf.lastGlanceEventMsForTest()
+        assertTrue("Valid positive glance must set lastGlanceEventMs >= 3_200", recorded >= 3_200L)
+        guardClf.ingestGyro(0.5, 6.5, recorded - 500L)
+        guardClf.ingestRotationVector(quaternionFromEulerXDeg(15.0), recorded - 500L)
+        assertEquals("Post-glance backward timestamp must not overwrite lastGlanceEventMs", recorded, guardClf.lastGlanceEventMsForTest())
+        guardClf.reset()
+        assertEquals("reset() must clear lastGlanceEventMs", Long.MIN_VALUE, guardClf.lastGlanceEventMsForTest())
+    }
+
+    // REQ-FIL-052.1 / REQ-FIL-052.2 / TST-FIL-052.2: Genuine screen glances preserved via BOTH
+    // Path A (dynamic wrist-rotation gyro burst >= 4.5 rad/s at <= 45 deg even with recSd > 3.5 deg)
+    // and Path B (settled flat viewing hold <= 36 deg, recSd <= 3.5 deg on gyro-equipped & gyro-free phones).
+    @Test
+    fun testGenuineWristGlances_gyroBurstAndSettledHoldPathsPreserved_tstFil052_2() {
+        // 1. Path A: Dynamic wrist glance 75 -> 40 deg +- 8 deg bounce (recIncl ~40 > 36, recSd ~5.6 > 3.5)
+        //    with deliberate 5.2 rad/s wrist-rotation gyro burst -> fires & switches RUN_HANDHELD in 0 ms.
+        val dynClf = PhoneCarriageClassifier()
+        dynClf.setSportContext(SportContextHint.RUNNING)
+        dynClf.setStepDetectorRegistered(true)
+        var stepMs = -400L
+        for (t in 0L..5_500L step 20L) {
+            val sec = t / 1000.0
+            dynClf.ingestRotationVector(quaternionFromEulerXDeg(75.0 + 4.0 * sin(2.0 * PI * 1.4 * sec)), t)
+            dynClf.ingestGyro(0.95 * sin(2.0 * PI * 1.4 * sec), 2.5, t)
+            if (t % 200L == 0L) dynClf.ingestBarometerAltitude(450.0 + 0.30 * sin(PI * sec), t)
+            if (t - stepMs >= 365L) { dynClf.ingestStepEvent(t); stepMs = t }
+            if (t % 500L == 0L) {
+                dynClf.ingestGnssSpeed(2.9, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                dynClf.classify(t)
+            }
+        }
+        assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, dynClf.currentMode)
+        for (t in 5_520L..6_800L step 20L) {
+            val sec = t / 1000.0
+            dynClf.ingestRotationVector(quaternionFromEulerXDeg(40.0 + 8.0 * sin(2.0 * PI * 1.4 * sec)), t)
+            val rawGyro = if (t in 5_520L..5_900L) 5.2 else 2.2
+            dynClf.ingestGyro(1.45 * sin(2.0 * PI * 1.4 * sec), rawGyro, t)
+            if (t % 200L == 0L) dynClf.ingestBarometerAltitude(450.0 + 0.55 * sin(PI * sec), t)
+            if (t - stepMs >= 365L) { dynClf.ingestStepEvent(t); stepMs = t }
+            if (t % 250L == 0L) {
+                dynClf.ingestGnssSpeed(2.9, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                dynClf.classify(t)
+            }
+        }
+        assertTrue("Path A dynamic wrist-rotation glance (<= 45 deg, gyro >= 4.5) must fire", dynClf.lastGlanceEventMsForTest() >= 5_520L)
+        assertEquals("Path A dynamic wrist glance must switch to RUN_HANDHELD immediately", PhoneCarriageMode.RUN_HANDHELD, dynClf.currentMode)
+
+        // 2. Path B: Settled flat viewing hold (70 -> 30 deg, recSd <= 2 deg) works on BOTH gyro-equipped (low 1.0 rad/s) & gyro-free phones
+        for (withGyro in listOf(true, false)) {
+            val calmClf = PhoneCarriageClassifier()
+            calmClf.setSportContext(SportContextHint.RUNNING)
+            calmClf.setStepDetectorRegistered(true)
+            var cStepMs = -400L
+            for (t in 0L..5_500L step 20L) {
+                val sec = t / 1000.0
+                calmClf.ingestRotationVector(quaternionFromEulerXDeg(70.0 + 5.0 * sin(2.0 * PI * 1.4 * sec)), t)
+                if (withGyro) calmClf.ingestGyro(0.85 * sin(2.0 * PI * 1.4 * sec), 1.0, t)
+                if (t % 200L == 0L) calmClf.ingestBarometerAltitude(450.0 + 0.30 * sin(PI * sec), t)
+                if (t - cStepMs >= 365L) { calmClf.ingestStepEvent(t); cStepMs = t }
+                if (t % 500L == 0L) {
+                    calmClf.ingestGnssSpeed(2.9, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                    calmClf.classify(t)
+                }
+            }
+            assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, calmClf.currentMode)
+            for (t in 5_520L..7_000L step 20L) {
+                val sec = t / 1000.0
+                calmClf.ingestRotationVector(quaternionFromEulerXDeg(30.0), t)
+                if (withGyro) calmClf.ingestGyro(0.95 * sin(2.0 * PI * 1.4 * sec), 1.0, t)
+                if (t % 200L == 0L) calmClf.ingestBarometerAltitude(450.0 + 0.55 * sin(PI * sec), t)
+                if (t - cStepMs >= 365L) { calmClf.ingestStepEvent(t); cStepMs = t }
+                if (t % 250L == 0L) {
+                    calmClf.ingestGnssSpeed(2.9, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                    calmClf.classify(t)
+                }
+            }
+            assertTrue("Path B settled flat viewing hold (withGyro=$withGyro) must fire glance", calmClf.isGlanceActive(7_000L))
+            assertEquals(
+                "Path B settled flat viewing hold (withGyro=$withGyro) must switch to RUN_HANDHELD immediately",
+                PhoneCarriageMode.RUN_HANDHELD,
+                calmClf.currentMode
+            )
+        }
     }
 }
