@@ -333,6 +333,7 @@ fun SensorFieldView(
                         .width(6.dp)
                         .fillMaxHeight()
                         .background(fieldState.zoneColor)
+                        .testTag("sensor_field_left_zone_bar")
                 )
             }
             Column(
@@ -558,6 +559,7 @@ fun SensorFieldView(
                         .width(6.dp)
                         .fillMaxHeight()
                         .background(fieldState.zoneColor)
+                        .testTag("sensor_field_right_zone_bar")
                 )
             }
         }

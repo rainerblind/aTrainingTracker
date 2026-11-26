@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 2 of 3)
 
 **Document ID**: `DOC-TST-UI-P2`  
-**Version**: 1.0.10  
+**Version**: 1.0.11  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2415,10 +2415,10 @@
   5. *Clean-Room Full Suite Regression Execution (`TST-UI-378.5`)*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% pass rate with zero regressions.
 
-### TST-UI-379: **W' Balance Battery Gauge, 5-Zone Mathematical Normalization, Layout Invariants, and 9-Language Parity Verification Suite** [Verified]
+### TST-UI-379: **W' Balance Battery Gauge, 5-Zone Mathematical Normalization, Zone Display Parity, Layout Invariants, and 9-Language Parity Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-416`
-- **Component**: **W' Balance Battery Gauge, 5-Zone Mathematical Normalization, Layout Invariants, and 9-Language Parity Verification Suite**
-- **Jira**: `ATT-1296`, `ATT-9726`
+- **Component**: **W' Balance Battery Gauge, 5-Zone Mathematical Normalization, Zone Display Parity, Layout Invariants, and 9-Language Parity Verification Suite**
+- **Jira**: `ATT-1296`, `ATT-9726`, `ATT-9727`
 - **Test Description**:
   1. *5-Zone Mathematical Normalization, Clamping, Boundaries & Theme Contrast Test (`TST-UI-379.1`, `WPrimeBatteryMathTest.kt`, `SensorFieldWPrimeBatteryTest.kt`)*:
   • Verify percentage and fraction scaling across all 5 reserve levels (`FULL 80–100% Zone1`, `NORMAL 50–79% Zone2`, `LOW 25–49% Zone3`, `CRITICAL 10–24% Zone4`, `DEPLETED 0–9% Zone5`), warning onset at `<25%` (`CRITICAL` + `DEPLETED`), exact boundary values (`80/79/50/49/25/24/10/9/0%`), and WCAG 2.1 AA `TTColor.resolveZoneStrokeContrast` mapping (`Zone1StrokeLight..Zone5StrokeDark`).
@@ -2437,8 +2437,9 @@
   • Verify progressive disclosure gating collapses row to 0 when `enableCriticalPowerModel == false`.
   4. *9-Language Localization & Format Audit (`TST-UI-379.4`, `WPrimeBatteryLocalizationTest.kt`)*:
   • Verify 100% parity across all 9 application locales for `w_prime_battery_pct` (`%1$d%%`) and `w_prime_warning_low_battery` (`W\' Battery Low (<20%)`).
-  5. *Clean-Room Regression Suite Execution (`TST-UI-379.5`)*:
-  • Execute `./gradlew testDebugUnitTest` asserting 100% pass rate.
+  5. *Live Cockpit W'bal Zone Display Parity & Stale Hygiene Test (`TST-UI-379.5`, `TrackingViewModelWPrimeZoneDisplayTest.kt`, `ZonesSettingsWPrimeDisplayTest.kt`)*:
+  • Verify `TrackingViewModel.resolveDisplayOptions(SensorType.W_PRIME_BAL, ...)` returns `wPrimeDisplayOptions`, `applySensorData` populates `zoneColor` from `WPrimeBatteryState.batteryColor` across all 5 tiers, live `snapshotFlow` updates propagate via `refreshActiveZoneGaugeVisuals`, mid-session capacity changes refresh `zoneColor`, and null/NaN/timeout-stale telemetry resets `zoneColor` to `Color.Transparent` with zero stale warning color artifacts.
+  • Verify `SensorFieldView` renders left/right side bars, tinted background, and value text color harmoniously alongside the `<25%` warning red border across Light, Dark, and AMOLED Dark themes and omits side bars when stale.
 
 ### TST-UI-380: **Distance Interval Filtering (Min/Max Range and Preset Intervals) Verification Suite across Routes and Favorite Routes** [Verified]
 - **Requirement(s)**: `REQ-UI-417`
@@ -3192,3 +3193,4 @@
 | `1.0.8` | 2026-11-26 | Lane 3 Author (`ATT-9713`, `--as agent1`) | `ATT-9713` | Updated `TST-UI-371` (`[Verified]`) with `WorkoutDetailTabsConfigFocusUiTest` (`3/3` behavioral Compose & unit tests verifying active-tab focus on open, reopen after tab switch/reorder, and ID mapping with hidden empty tabs) plus live `emulator-5554` screenshot inspection (`ATT-9713_configure_tabs_focused.png`, `Rule 8.5`). |
 | `1.0.9` | 2026-11-26 | Lane 2 Author (`ATT-9726`, `--as agent1`) | `ATT-9726` | Updated `TST-UI-379` (`TST-UI-379.1`, `[Verified]`) with 5-zone W'bal boundary, warning (`<25%`), and Light/Dark `Zone1StrokeLight..Zone5StrokeDark` tests (`WPrimeBatteryMathTest 7/7`, `SensorFieldWPrimeBatteryTest 6/6`, `WPrimeBatteryGaugeBarLayoutTest 5/5`, `WPrimeBatteryLocalizationTest 2/2`) + `Rule 8.5` Light/Dark/AMOLED & live `emulator-5554` screenshots (`docs/engineering/test_evidence/tickets/ATT-9726/`). |
 | `1.0.10` | 2026-11-26 | Lane 2 Author (`ATT-9717`, `--as agent1`) | `ATT-9717` | Updated `TST-UI-304` and `TST-UI-372` (`[Verified]`) for V5.0 default tracking tabs across all 4 `ActivityType` profiles (`BikePowerCockpitDefaultsAndGatingTest 6/6`, `TrackingViewsDatabaseManagerTest 32/32`, `TrackingViewsRealSqliteMigrationTest 10/10`, `TrackingTabTitleResolverTest 4/4`, `TrackingTabLocaleSwitchRobolectricTest 2/2`, `TranslationParityTest 11/11`, `ArchitectureConformanceContractTest 11/11`; `102/102 PASS`) + live `emulator-5554` `Rule 8.5` screenshots (`docs/engineering/test_evidence/tickets/ATT-9717/`). |
+| `1.0.11` | 2026-11-26 | Lane 3 Author (`ATT-9727`, `--as agent1`) | `ATT-9727` | Updated `TST-UI-379.5` (`[Verified]`) with `TrackingViewModelWPrimeZoneDisplayTest` (`6/6 PASS`) and `ZonesSettingsWPrimeDisplayTest` (`5/5 PASS`) covering live `wPrimeDisplayOptions` wiring, 5-zone `zoneColor`, stale `Color.Transparent` fallback, and Light/Dark/AMOLED + live `emulator-5554` visual verification (`96/96 PASS` across 17 suites). |

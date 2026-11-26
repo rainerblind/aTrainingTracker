@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.50  
+**Version**: 1.0.51  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1517,23 +1517,24 @@
      - Execute `./gradlew :app:testDebugUnitTest --tests "com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.*" --tests "com.atrainingtracker.trainingtracker.ui.tracking.TrackingTabsPolishContractTest" --tests "com.atrainingtracker.trainingtracker.ui.components.core.ModalBottomSheetDialogsIntegrityTest"` and `python3 tools/verify_requirement_governance.py`.
      - Assert 100% pass rate.
 
-### TST-UI-2783: ZoneDisplayOptions Removal from Expert Settings & Tile/Tab Config Verification [Verified]
+### TST-UI-2783: ZoneDisplayOptions Removal from Expert Settings, Tile/Tab Config & W'bal Parity Verification [Verified]
 - **Target Release**: `V5.0.0`
 - **Requirement(s)**: `REQ-UI-2783` (`REQ-UI-2783.1`, `REQ-UI-2783.2`, `REQ-UI-2783.3`)
-- **Component**: `ZoneDisplayOptionsControls.kt`, `EditSensorFieldDialog.kt`, `EditSensorFieldViewModel.kt`, `SensorGridScreen.kt`, `ZonesSettingsActivity.kt`, `EditSensorFieldZoneDisplayTest.kt`, `TrackingTabConfigZoneDisplayTest.kt`
-- **Jira**: `ATT-8498`
+- **Component**: `ZoneDisplayOptionsControls.kt`, `SettingsDataStore.kt`, `EditSensorFieldDialog.kt`, `EditSensorFieldViewModel.kt`, `SensorGridScreen.kt`, `ZoneSettingsScreen.kt`, `ZonesSettingsViewModel.kt`, `EditSensorFieldZoneDisplayTest.kt`, `TrackingTabConfigZoneDisplayTest.kt`, `ZonesSettingsWPrimeDisplayTest.kt`, `SettingsDataStoreZoneAtomicTest.kt`
+- **Jira**: `ATT-8498`, `ATT-9727`
 - **Test Description**:
   1. *Expert Settings Removal & Contract Guards (`TST-UI-2783.1`)*:
      - Verify `AdvancedTuningScreen`, `AdvancedTuningDialog`, and `CockpitTypographySection` no longer render `zone_display_title` / `zone_display_apply_all` (`AdvancedTuningScreenTest` / Compose test).
-     - Verify `CockpitPreviewTileContractTest`, `AdvancedTuningModularityTest`, `TuningDesignGuidelinesContractTest`, `HrvDfaA1SettingsContractTest` (aligned with `REQ-TRK-087` / `TST-TRK-087` for `ZonesSettingsActivity` 4-toggle parity), and `SourceTextReadingAuditContractTest` (zero `src/main` file reads in new/modified tests) pass 100%.
+     - Verify `CockpitPreviewTileContractTest`, `AdvancedTuningModularityTest`, `TuningDesignGuidelinesContractTest`, `HrvDfaA1SettingsContractTest`, and `SourceTextReadingAuditContractTest` (zero `src/main` file reads in new/modified tests) pass 100%.
   2. *Tile Long-Press `EditSensorFieldDialog` & ViewModel Verification (`TST-UI-2783.2`, `EditSensorFieldZoneDisplayTest.kt`)*:
-     - Verify profile mapping matches `TrackingViewModel.resolveDisplayOptions`: `(HR, RUN) -> HR_RUN`, `(HR, BIKE) -> HR_BIKE`, `(POWER, BIKE) -> PWR_BIKE`, `(HRV_DFA_A1, *) -> HRV_DFA_A1`, and non-zone / unmapped metrics (`SPEED`, `HR` in `UNKNOWN`, `POWER` in `RUN`) hide the Zone Display section.
-     - Verify `zone_display_gauge` is shown strictly for `HRV_DFA_A1`, `zone_display_apply_all` preserves `HRV.showGauge`, **Cancel** discards changes, and **Save** (`saveChanges()`) persists to `SettingsDataStore` without altering zone thresholds.
-  3. *Tracking Tabs Config `SensorGridScreen` Verification (`TST-UI-2783.3`, `TrackingTabConfigZoneDisplayTest.kt`)*:
-     - Verify `SensorGridScreen` in `ScreenMode.CONFIGURATION` renders the Zone Display section with `SingleChoiceSegmentedButtonRow` pre-selected from `ActivityType`, `ZoneDisplayOptionsToggleList`, and `zone_display_apply_all`, persisting toggles immediately to `SettingsDataStore`.
-  4. *9-Locale Parity & Rule 8.5 Light/Dark Visual Verification (`TST-UI-2783.4`)*:
-     - Verify `ZoneDisplayLocalizationTest` and `TranslationParityTest` pass across all 9 locales (`values`..`values-pt`).
-     - Capture combined Light & Dark Compose screenshot `docs/engineering/walkthroughs/img/ATT-8498_zone_display_tile_and_tabs.png` and inspect via `read_file`.
+     - Verify profile mapping matches `TrackingViewModel.resolveDisplayOptions`: `(HR, RUN) -> HR_RUN`, `(HR, BIKE) -> HR_BIKE`, `(POWER, BIKE) -> PWR_BIKE`, `(HRV_DFA_A1, *) -> HRV_DFA_A1`, `(W_PRIME_BAL, *) -> W_PRIME_BAL`, and non-zone / unmapped metrics (`SPEED`, `HR` in `UNKNOWN`, `POWER` in `RUN`) hide the Zone Display section.
+     - Verify `zone_display_gauge` is shown strictly for `HRV_DFA_A1`, `W_PRIME_BAL` exposes strictly the 4 cue toggles (no gauge, no HR/Power threshold markers), `zone_display_apply_all` atomically synchronizes all 5 profiles while preserving `HRV.showGauge` & HR/Power `showThresholdMarkers`, **Cancel** discards changes, and **Save** (`saveChanges()`) persists to `SettingsDataStore` without altering zone thresholds.
+  3. *Tracking Tabs Config `SensorGridScreen` & `Power (Bike)` Zones Settings W'bal Verification (`TST-UI-2783.3`, `TrackingTabConfigZoneDisplayTest.kt`, `ZonesSettingsWPrimeDisplayTest.kt`, `SettingsDataStoreZoneAtomicTest.kt`)*:
+     - Verify `SensorGridScreen` in `ScreenMode.CONFIGURATION` hides `W'bal` when `enableCriticalPowerModel == false` and discloses `W'bal` (4 cue toggles) when `enableCriticalPowerModel == true`, persisting toggles and 5-profile *"Apply to all"* immediately to `SettingsDataStore`.
+     - Verify `ZoneProfileTabContent(ZoneType.PWR_BIKE)` hides `WPrimeZoneDisplaySection` when `enableCriticalPowerModel == false`, renders the 4 cue toggles + *"Apply to all"* + live 5-zone W'bal preview when `enableCriticalPowerModel == true`, and persists/syncs cleanly in `SettingsDataStore`.
+  4. *9-Locale Parity & Rule 8.5 Light/Dark/AMOLED Visual Verification (`TST-UI-2783.4`)*:
+     - Verify `ZoneDisplayLocalizationTest` and `TranslationParityTest` pass across all 9 locales (`values`..`values-pt`, including `w_prime_zone_display_title`).
+     - Capture Light/Dark/AMOLED Compose & live `emulator-5554` PNG screenshots (`ATT-9727_wprime_cockpit_and_settings_preview.png`, `ATT-9727_wprime_zone_options.png`) and inspect via `read_file`.
 
 ### TST-UI-2784: RadarTrafficSummaryCard Canonical Speed Unit Verification [Verified]
 - **Target Release**: `V5.0.0`
@@ -2071,3 +2072,4 @@
 | `1.0.46` | 2026-11-23 | Lane 1 Author (`ATT-8721`, `--as agent1`) | `ATT-8721` | Added `TST-UI-2805` (`[Planned]`, `.1`–`.3`) for dynamic section-to-tab resolution unit tests, `WorkoutSummary` & `WorkoutDetailTabbedContent` Compose UI navigation/fallback/single-page tests, and live `emulator-5554` verification. |
 | `1.0.47` | 2026-11-23 | Lane 1 Author (`ATT-8721`, `--as agent1`) | `ATT-8721` | Promoted `TST-UI-2805` to `[Verified]` (`79/79` targeted/adjacent/contract tests PASS across `13` suites; live `emulator-5554` PNGs `ATT-8721_emulator_smoke.png` & `ATT-8721_emulator_map_tab.png` inspected via `read_file` with `0` crashes in `logcat -b crash -d`). |
 | `1.0.48` | 2026-11-25 | Lane 1 Author (`ATT-8101`, `--as agent1`) | `ATT-8101` | Added and verified `TST-UI-2806` (`[Verified]`, `.1`–`.3`, extending `TST-UI-528.3`) covering `SettingsDataStore` persistence & invalid-token fallback, real `DevicesTabbedViewModel` + `InMemoryPreferencesDataStore` restart tests, `DataStoreHotPathContractTest` (`0` `runBlocking`), `60/60` PASS across `7` suites, and live `emulator-5554` cold-restart verification (`0` crashes). |
+| `1.0.51` | 2026-11-26 | Lane 3 Author (`ATT-9727`, `--as agent1`) | `ATT-9727` | Updated `TST-UI-2783` (`TST-UI-2783.2/.3/.4`, `[Verified]`) with 5-profile W'bal DataStore persistence & atomic Apply-to-All tests (`SettingsDataStoreZoneAtomicTest 12/12`), tile long-press & tracking-tab config CP-gating tests (`EditSensorFieldZoneDisplayTest 6/6`, `TrackingTabConfigZoneDisplayTest 4/4`), `Power (Bike)` Zones Settings Compose UI + Light/Dark/AMOLED preview (`ZonesSettingsWPrimeDisplayTest 5/5`), 9-locale `TranslationParityTest 11/11`, `ArchitectureConformanceContractTest 11/11`, and live `emulator-5554` verification (`96/96 PASS` across 17 suites). |

@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 4 of 5)
 
 **Document ID**: `DOC-REQ-UI-P4`  
-**Version**: 1.0.4  
+**Version**: 1.0.5  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2456,7 +2456,7 @@ $$x_{\text{needle}} = \frac{(K - 1) + \text{fraction}_{\text{top}}}{K}$$
 • `WorkoutDetails` SHALL render a subtle `HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))` immediately preceding any visible domain row after the initial Time/Distance row:
 - Preceding `AltitudeRow` when `data.ascentMeters > 0
 
-### REQ-UI-416: Real-time W' Balance (W-Prime Battery) Expenditure, Reconstitution, Battery Gauge Bar, and Warning Alert [Verified]
+### REQ-UI-416: Real-time W' Balance (W-Prime Battery) Expenditure, Reconstitution, Battery Gauge Bar, Zone Display Parity, and Warning Alert [Verified]
 - **Tests**: `TST-UI-379`
 - **Priority**: Medium
 - **Type**: Functional
@@ -2481,11 +2481,11 @@ $$x_{\text{needle}} = \frac{(K - 1) + \text{fraction}_{\text{top}}}{K}$$
 • **Boundary Anti-Clipping Padding**: The fill bar SHALL be constrained with `endPadding = 3.dp` from the terminal nipple so at 100% capacity the fill never overlaps or clips the terminal cap, and at 0% renders cleanly as an empty outlined capsule track.
 • **Fixed-Height Container Invariant & Font Scaling Robustness**: The composable container SHALL be constrained to a fixed vertical slot (`Modifier.height(14.dp)`). The percentage badge text SHALL be constrained with `maxLines = 1`, `overflow = TextOverflow.Clip`, and compact typography (`style = MaterialTheme.typography.labelSmall`), ensuring the 14dp height slot is strictly enforced without layout expansion regardless of system accessibility font scaling or active/stale state.
 • **Stale State UI Contract**: When telemetry is stale, the gauge SHALL remain rendered with dimmed track opacity (`alpha = 0.35f`) and empty fill, rather than collapsing or hiding.
-4. *Live Cockpit Integration & Color-Coded Warning Alert (`REQ-UI-416.4`)*:
+4. *Live Cockpit Integration, Zone Display Parity & Color-Coded Warning Alert (`REQ-UI-416.4`, `ATT-9727`)*:
 • In `SensorFieldState.kt`, `val wPrimeBatteryState: WPrimeBatteryState? = null` SHALL be exposed with a default parameter, preserving in-memory backward compatibility.
-• In `SensorFieldView.kt`, `WPrimeBatteryGaugeBar` SHALL be rendered directly beneath the primary value and unit for `SensorType.W_PRIME_BAL` fields when `wPrimeBatteryState != null`.
-• When `isWarning == true` ($W' < 25\%$), the tile's outline border SHALL switch to high-visibility Warning Red (`MaterialTheme.colorScheme.error`), providing immediate biofeedback without touch interaction.
-• In `TrackingViewModel.kt`, `wPrimeBatteryState` SHALL be computed in `applySensorData` using an immutable snapshot of `totalWPrimeKj` per 1-Hz frame, stamped with the frame timestamp, and refreshed immediately when `wPrimeKjFlow` changes mid-session (`TrackingSparklineResolver.refreshWPrimeFieldsForCapacityChange`).
+• In `SensorFieldView.kt`, `WPrimeBatteryGaugeBar` SHALL be rendered directly beneath the primary value and unit for `SensorType.W_PRIME_BAL` fields when `wPrimeBatteryState != null`, and `SensorFieldView` SHALL render tinted background (`showBackground`), left/right 6dp accent strips (`showLeftBar`/`showRightBar`), and colored metric text (`showTextColor` when `showValue == true`) driven by `SensorFieldState.zoneColor` and `wPrimeDisplayOptions`.
+• When `isWarning == true` ($W' < 25\%$), the tile's outline border SHALL switch to high-visibility Warning Red (`MaterialTheme.colorScheme.error`), working harmoniously alongside side bars, background tint, and text color across Light, Dark, and AMOLED Dark themes without touch interaction.
+• In `TrackingViewModel.kt`, `wPrimeBatteryState` SHALL be computed in `applySensorData` using an immutable snapshot of `totalWPrimeKj` per 1-Hz frame, stamped with the frame timestamp, and refreshed immediately when `wPrimeKjFlow` changes mid-session (`TrackingSparklineResolver.refreshWPrimeFieldsForCapacityChange`). `TrackingViewModel` SHALL observe `snapshot.wPrimeDisplayOptions`, return it from `resolveDisplayOptions(SensorType.W_PRIME_BAL, ...)` (updating live tiles immediately via `refreshActiveZoneGaugeVisuals`), populate `SensorFieldState.zoneColor` from `WPrimeBatteryState.batteryColor` when fresh (`!isStale`), and reset `zoneColor` cleanly to `defaultZoneColor` (`Color.Transparent`) when telemetry is null, non-finite, or times out stale (`markWPrimeBalFieldsStale`) with zero stale warning color artifacts.
 • Progressive disclosure gating (`REQ-UI-409.3`) SHALL be strictly preserved: when `enableCriticalPowerModel == false`, the entire `W_PRIME_BAL` tile is excluded from `visibleFields` and row height collapses to 0.
 5. *9-Language Localization Parity (`REQ-UI-416.5`)*:
 • All new UI strings (`w_prime_battery_pct` with format `%1$d%%`, `w_prime_warning_low_battery` e.g. `W\' Battery Low (<20%)`) SHALL exist across all 9 application locales (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`).
@@ -3391,3 +3391,4 @@ $$x_{\text{needle}} = \frac{(K - 1) + \text{fraction}_{\text{top}}}{K}$$
 | `1.0.2` | 2026-11-26 | Lane 3 Author (`ATT-9713`, `--as agent1`) | `ATT-9713` | Amended `REQ-UI-408.5` (`[Verified]`): `WorkoutDetailTabsConfigSheet` opens focused on the currently active Workout Details tab (`initialSelectedTabId` forwarded via `onOpenTabsConfigForTab` from `WorkoutDetailTabbedContent` -> `TrackOnMapScreen`, with `BringIntoViewRequester` scroll-into-view and safe fallback to index `0`), verified by `WorkoutDetailTabsConfigFocusUiTest` and live `emulator-5554` screenshot (`Rule 8.5`). |
 | `1.0.3` | 2026-11-26 | Lane 2 Author (`ATT-9726`, `--as agent1`) | `ATT-9726` | Amended `REQ-UI-416` (`REQ-UI-416.2/.3/.4`, `[Verified]`): upgraded W'bal battery gauge to the 5-zone anaerobic reserve scale (`80/50/25/10%` -> `TTColor.Zone1..Zone5` across `FULL`/`NORMAL`/`LOW`/`CRITICAL`/`DEPLETED`), `isWarning = (percentage < 25) && !isStale`, and WCAG 2.1 AA theme-adaptive stroke mapping (`TTColor.resolveZoneStrokeContrast` -> `Zone1StrokeLight..Zone5StrokeDark`), verified by `119/119 PASS` targeted suites + `Rule 8.5` Light/Dark/AMOLED & live `emulator-5554` screenshots (`docs/engineering/test_evidence/tickets/ATT-9726/`). |
 | `1.0.4` | 2026-11-26 | Lane 2 Author (`ATT-9717`, `--as agent1`) | `ATT-9717` | Amended `REQ-UI-409` (`REQ-UI-409.2/.4`, `[Verified]`): upgraded V5.0 fresh-install default cockpit tabs across all 4 `ActivityType` profiles (unified `XSMALL` Row 1, 5-tab `BIKE_POWER` split `Power` [`W_PRIME_BAL` `showValue=0, showBar=1, showGraph=1, DYNAMIC_ZONE`] / `Power+` [`showMmpCurve=1`, Row 4 weights `1.25f/0.90f/0.85f`], compact 2-row `Map`, interval `Laps`, 9-locale `tab_power_plus` + `TrackingTabTitleResolver`), verified by `102/102 PASS` targeted suites + live `emulator-5554` `Rule 8.5` screenshots (`docs/engineering/test_evidence/tickets/ATT-9717/`). |
+| `1.0.5` | 2026-11-26 | Lane 3 Author (`ATT-9727`, `--as agent1`) | `ATT-9727` | Amended `REQ-UI-416.4` (`[Verified]`): wired `snapshot.wPrimeDisplayOptions` (`w_prime_zone_show_*`) and 5-zone `WPrimeBatteryState.batteryColor` into `TrackingViewModel` (`resolveDisplayOptions`, `applySensorData`, `refreshActiveZoneGaugeVisuals`, `markWPrimeBalFieldsStale`, mid-session capacity refresh) and `SensorFieldView`, preserving `<25%` warning red border harmony across Light/Dark/AMOLED and strict `Color.Transparent` stale fallback (`96/96 PASS` across 17 targeted suites + `Rule 8.5` Light/Dark/AMOLED & live `emulator-5554` screenshots). |

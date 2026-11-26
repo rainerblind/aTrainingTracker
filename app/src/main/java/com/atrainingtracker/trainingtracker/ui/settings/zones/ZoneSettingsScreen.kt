@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.settings.zones
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.Configuration
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -49,6 +50,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceListViewModel
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore.ZoneType
@@ -60,9 +62,14 @@ import com.atrainingtracker.trainingtracker.ui.settings.ZoneCalculatorStateHolde
 import com.atrainingtracker.trainingtracker.ui.settings.ZoneDisplayOptionsToggleList
 import com.atrainingtracker.trainingtracker.ui.settings.ZoneHistoryDialog
 import com.atrainingtracker.trainingtracker.ui.settings.ZoneOnboardingBanner
+import com.atrainingtracker.trainingtracker.ui.settings.ZoneProfileTarget
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldState
 import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
+import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryMath
 import com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeMath
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -333,7 +340,8 @@ fun SettingsScreenContent(
     onUpdateZone6Max: (Int) -> Unit = {},
     onUpdateDisplayOptions: (ZoneDisplayOptions) -> Unit = {},
     thresholdsSection: (@Composable () -> Unit)? = null,
-    thresholdMarkers: List<com.atrainingtracker.trainingtracker.ui.tracking.ZoneThresholdMarker> = emptyList()
+    thresholdMarkers: List<com.atrainingtracker.trainingtracker.ui.tracking.ZoneThresholdMarker> = emptyList(),
+    wPrimeDisplaySection: (@Composable () -> Unit)? = null
 ) {
     // Load Colors from resources
     val zone1Color = colorResource(id = R.color.zone_1)
@@ -582,7 +590,177 @@ fun SettingsScreenContent(
 
         ZoneLivePreviewTileCard(fieldState = previewFieldState)
 
+        if (wPrimeDisplaySection != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            wPrimeDisplaySection()
+        }
+
         Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+/**
+ * W'bal cockpit zone display options & live 5-zone preview section rendered inside the
+ * `Power (Bike)` Zones Settings tab when Critical Power / W' model is enabled
+ * (`REQ-UI-2783.3`, `REQ-UI-416.4`, `ATT-9727`).
+ *
+ * Exposes the 4 visual cue toggles (Background, Left Bar, Right Bar, Text Color), atomic
+ * *"Apply to all"* sync across all 5 zone profiles, and an interactive 5-zone W'bal preview tile.
+ * Omits the obsolete global gauge toggle since per-field `showBar` governs the battery gauge.
+ */
+@Composable
+fun WPrimeZoneDisplaySection(
+    displayOptions: ZoneDisplayOptions,
+    onUpdateDisplayOptions: (ZoneDisplayOptions) -> Unit,
+    onApplyToAll: () -> Unit,
+    totalWPrimeKj: Double = SettingsDataStore.DEFAULT_W_PRIME_KJ.toDouble(),
+    modifier: Modifier = Modifier
+) {
+    val safeTotalKj = totalWPrimeKj.takeIf { it.isFinite() && it > 0.0 }
+        ?: SettingsDataStore.DEFAULT_W_PRIME_KJ.toDouble()
+    val previewTiers = remember {
+        listOf(
+            90 to TTColor.Zone1,
+            65 to TTColor.Zone2,
+            35 to TTColor.Zone3,
+            18 to TTColor.Zone4,
+            5 to TTColor.Zone5
+        )
+    }
+    var selectedTierIndex by rememberSaveable { mutableIntStateOf(1) } // Default to 65% (Zone 2)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("WPrimeZoneDisplaySection"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+        Text(
+            text = stringResource(R.string.w_prime_zone_display_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+            )
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                ZoneDisplayOptionsToggleList(
+                    displayOptions = displayOptions,
+                    onUpdateDisplayOptions = onUpdateDisplayOptions,
+                    showGaugeToggle = false,
+                    showThresholdMarkersToggle = false
+                ) { label, checked, onCheckedChange ->
+                    ZoneDisplayToggleRow(
+                        label = label,
+                        checked = checked,
+                        onCheckedChange = onCheckedChange
+                    )
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = onApplyToAll,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("w_prime_zone_display_apply_all")
+        ) {
+            Text(
+                text = stringResource(R.string.zone_display_apply_all),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Text(
+            text = stringResource(R.string.zone_display_preview_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            previewTiers.forEachIndexed { index, (pct, zoneColor) ->
+                ZonePreviewPill(
+                    label = stringResource(R.string.w_prime_battery_pct, pct),
+                    zoneColor = zoneColor,
+                    selected = (selectedTierIndex == index),
+                    onClick = { selectedTierIndex = index },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        val safeIndex = selectedTierIndex.coerceIn(0, previewTiers.lastIndex)
+        val previewPct = previewTiers[safeIndex].first
+        val previewRemainingKj = safeTotalKj * (previewPct / 100.0)
+        val previewBatteryState = WPrimeBatteryMath.calculateBatteryState(
+            remainingKj = previewRemainingKj,
+            totalKj = safeTotalKj,
+            timestampMs = 1_000L,
+            nowMs = 1_000L
+        )
+        val previewFieldState = SensorFieldState(
+            configHash = 0,
+            sensorFieldId = 0,
+            rowNr = 0,
+            colNr = 0,
+            viewSize = ViewSize.NORMAL,
+            label = stringResource(R.string.w_prime_bal_short),
+            filterDescription = "",
+            value = String.format(Locale.getDefault(), "%.1f", previewRemainingKj),
+            units = "kJ",
+            zoneColor = previewBatteryState.batteryColor,
+            zoneDisplayOptions = displayOptions,
+            wPrimeBatteryState = previewBatteryState,
+            sensorType = SensorType.W_PRIME_BAL,
+            showValue = true,
+            showBar = true
+        )
+
+        ZoneLivePreviewTileCard(fieldState = previewFieldState)
+    }
+}
+
+@Preview(name = "WPrimeZoneDisplaySection Light", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_NO)
+@Composable
+private fun WPrimeZoneDisplaySectionLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.padding(16.dp)) {
+            WPrimeZoneDisplaySection(
+                displayOptions = ZoneDisplayOptions(),
+                onUpdateDisplayOptions = {},
+                onApplyToAll = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "WPrimeZoneDisplaySection Dark AMOLED", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun WPrimeZoneDisplaySectionDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.padding(16.dp)) {
+            WPrimeZoneDisplaySection(
+                displayOptions = ZoneDisplayOptions(showTextColor = true),
+                onUpdateDisplayOptions = {},
+                onApplyToAll = {}
+            )
+        }
     }
 }
 
@@ -620,11 +798,12 @@ fun ZoneProfileTabContent(
     viewModel: ZonesSettingsViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    val dataStore = remember { SettingsDataStore.getInstance(context) }
+    val dataStore = viewModel.dataStore
     val scope = rememberCoroutineScope()
 
     val allProfiles by viewModel.allProfiles.collectAsState()
     val tuningConfig by viewModel.tuningConfigFlow.collectAsState()
+    val wPrimeDisplayOptions by viewModel.wPrimeDisplayOptions.collectAsState()
     val currentProfile = allProfiles.find { it.type == zoneType }
 
     val isCustomized by dataStore.isZoneCustomizedFlow(zoneType).collectAsState(initial = false)
@@ -729,7 +908,26 @@ fun ZoneProfileTabContent(
                     onOpenRecalculateDialog = onOpenCalculatorDialog
                 )
             },
-            thresholdMarkers = liveThresholdMarkers
+            thresholdMarkers = liveThresholdMarkers,
+            wPrimeDisplaySection = if (zoneType == ZoneType.PWR_BIKE && tuningConfig.enableCriticalPowerModel) {
+                {
+                    WPrimeZoneDisplaySection(
+                        displayOptions = wPrimeDisplayOptions,
+                        onUpdateDisplayOptions = { updated ->
+                            viewModel.updateWPrimeDisplayOptions(updated)
+                        },
+                        onApplyToAll = {
+                            viewModel.applyZoneDisplayOptionsToAll(
+                                ZoneProfileTarget.W_PRIME_BAL,
+                                wPrimeDisplayOptions
+                            )
+                        },
+                        totalWPrimeKj = (storedWPrime ?: SettingsDataStore.DEFAULT_W_PRIME_KJ).toDouble()
+                    )
+                }
+            } else {
+                null
+            }
         )
     }
 

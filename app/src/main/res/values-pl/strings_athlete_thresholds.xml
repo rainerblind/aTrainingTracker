@@ -38,4 +38,5 @@
     <string name="zone_display_threshold_markers">Znaczniki progów na pasku</string>
     <string name="zone_threshold_overview_title">Przegląd stref i progów</string>
     <string name="zone_threshold_markers_cd">Znaczniki progów: %1$s</string>
+    <string name="w_prime_zone_display_title">Wizualizacja stref W\'bal</string>
 </resources>

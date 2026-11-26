@@ -146,7 +146,11 @@ class TrackingTabConfigZoneDisplayTest {
         val afterApplyAll = runBlocking { dataStore.snapshotFlow.first() }
         assertTrue(afterApplyAll.hrBikeDisplayOptions.showTextColor)
         assertTrue(afterApplyAll.hrvDisplayOptions.showTextColor)
+        assertTrue("W'bal showTextColor must sync on Apply to all", afterApplyAll.wPrimeDisplayOptions.showTextColor)
         assertTrue("HRV showGauge must stay preserved", afterApplyAll.hrvDisplayOptions.showGauge)
+
+        // Progressive disclosure: W'bal segment is hidden when enableCriticalPowerModel == false
+        composeTestRule.onNodeWithText(context.getString(R.string.w_prime_bal_short)).assertDoesNotExist()
 
         // Switch segmented tab to HRV DFA a1 -> 5th gauge toggle appears and persists
         composeTestRule.onNodeWithText(context.getString(R.string.tab_hrv_dfa_a1)).performScrollTo().performClick()
@@ -157,6 +161,57 @@ class TrackingTabConfigZoneDisplayTest {
             runBlocking { !dataStore.snapshotFlow.first().hrvDisplayOptions.showGauge }
         }
         assertFalse(runBlocking { dataStore.snapshotFlow.first().hrvDisplayOptions.showGauge })
+    }
+
+    @Test
+    fun testSensorGridConfigurationMode_withCriticalPowerEnabled_exposesAndPersistsWPrimeProfile_ATT_9727() {
+        val dataStore = SettingsDataStore.getInstance(context)
+        runBlocking {
+            ZoneDisplayOptionsDraft().persistTo(dataStore)
+        }
+        val gridActions = object : GridActions {
+            override fun onEditField(fieldState: SensorFieldState) {}
+            override fun onDeleteField(fieldState: SensorFieldState) {}
+            override fun onAddRow(beforeRow: Int) {}
+            override fun onAddCol(atRow: Int, beforeCol: Int) {}
+        }
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                SensorGridScreen(
+                    state = TrackingScreenState(
+                        tuningConfig = com.atrainingtracker.trainingtracker.settings.TuningConfig(
+                            enableCriticalPowerModel = true
+                        )
+                    ),
+                    screenMode = ScreenMode.CONFIGURATION,
+                    gridActions = gridActions,
+                    currentLocationFlow = MutableStateFlow<LatLng?>(null),
+                    liveSegments = MutableStateFlow<List<LiveSegment>>(emptyList()),
+                    activityType = ActivityType.BIKE_POWER
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // W'bal segment is disclosed when enableCriticalPowerModel == true
+        composeTestRule.onNodeWithText(context.getString(R.string.w_prime_bal_short))
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        // Strictly 4 cue toggles (no gauge toggle, no HR/Power threshold markers)
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_display_gauge)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_display_threshold_markers)).assertDoesNotExist()
+        assertEquals(4, composeTestRule.onAllNodes(isToggleable()).fetchSemanticsNodes().size)
+
+        // Toggle Text Color -> persists immediately to wPrimeDisplayOptions
+        composeTestRule.onAllNodes(isToggleable())[3].performScrollTo().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            runBlocking { dataStore.snapshotFlow.first().wPrimeDisplayOptions.showTextColor }
+        }
+        assertTrue(runBlocking { dataStore.snapshotFlow.first().wPrimeDisplayOptions.showTextColor })
     }
 
     /**

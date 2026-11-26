@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking.tracking
 
+import androidx.compose.ui.graphics.Color
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
 import com.atrainingtracker.banalservice.sensor.SensorType
@@ -215,13 +216,29 @@ internal object TrackingSparklineResolver {
                     showGraph = field.showGraph,
                     totalWPrimeKj = newWPrimeKj
                 )
+                val updatedZoneColor = when {
+                    updatedBattery != null -> if (!updatedBattery.isStale) updatedBattery.batteryColor else Color.Transparent
+                    field.zoneColor != Color.Transparent -> {
+                        val parsedKj = field.value.replace(',', '.').toDoubleOrNull()
+                        val recomputed = WPrimeBatteryMath.calculateBatteryState(
+                            remainingKj = parsedKj,
+                            totalKj = newWPrimeKj,
+                            timestampMs = nowMs,
+                            nowMs = nowMs
+                        )
+                        if (!recomputed.isStale) recomputed.batteryColor else Color.Transparent
+                    }
+                    else -> field.zoneColor
+                }
                 if (field.wPrimeBatteryState != updatedBattery ||
+                    field.zoneColor != updatedZoneColor ||
                     field.sparklineZoneThresholds != updatedThresholds ||
                     field.sparklineYAxisMin != yMin ||
                     field.sparklineYAxisMax != yMax
                 ) {
                     changed = true
                     field.copy(
+                        zoneColor = updatedZoneColor,
                         wPrimeBatteryState = updatedBattery,
                         sparklineZoneThresholds = updatedThresholds,
                         sparklineYAxisMin = yMin,

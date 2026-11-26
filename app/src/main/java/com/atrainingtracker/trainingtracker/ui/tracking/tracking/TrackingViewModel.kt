@@ -244,6 +244,7 @@ class TrackingViewModel @JvmOverloads constructor(
     val tuningConfig: StateFlow<TuningConfig> = _tuningConfig.asStateFlow()
     private val zoneDisplayOptionsMap = mutableMapOf<SettingsDataStore.ZoneType, ZoneDisplayOptions>()
     private var hrvDisplayOptions: ZoneDisplayOptions = ZoneDisplayOptions()
+    private var wPrimeDisplayOptions: ZoneDisplayOptions = ZoneDisplayOptions()
     private var latestSettingsSnapshot: SettingsSnapshot = SettingsSnapshot.DEFAULT
     private val cachedThresholdMarkersMap = mutableMapOf<SettingsDataStore.ZoneType, List<ZoneThresholdMarker>>()
     @Volatile private var zoneVisualsVersion: Int = 0
@@ -389,6 +390,7 @@ class TrackingViewModel @JvmOverloads constructor(
                     zoneDisplayOptionsMap[SettingsDataStore.ZoneType.HR_BIKE] = snapshot.hrBikeDisplayOptions
                     zoneDisplayOptionsMap[SettingsDataStore.ZoneType.PWR_BIKE] = snapshot.pwrBikeDisplayOptions
                     hrvDisplayOptions = snapshot.hrvDisplayOptions
+                    wPrimeDisplayOptions = snapshot.wPrimeDisplayOptions
                     zoneCutoffsMap[SettingsDataStore.ZoneType.HR_RUN] = snapshot.hrRunZoneMax
                     zoneCutoffsMap[SettingsDataStore.ZoneType.HR_BIKE] = snapshot.hrBikeZoneMax
                     zoneCutoffsMap[SettingsDataStore.ZoneType.PWR_BIKE] = snapshot.pwrBikeZoneMax
@@ -466,10 +468,13 @@ class TrackingViewModel @JvmOverloads constructor(
         _uiState.update { current ->
             var changed = false
             val updatedFields = current.fields.map { field ->
-                if (field.sensorType == SensorType.W_PRIME_BAL && field.wPrimeBatteryState?.isStale == false) {
+                if (field.sensorType == SensorType.W_PRIME_BAL &&
+                    (field.wPrimeBatteryState?.isStale == false || field.zoneColor != defaultZoneColor)
+                ) {
                     changed = true
                     field.copy(
-                        wPrimeBatteryState = field.wPrimeBatteryState.copy(
+                        zoneColor = defaultZoneColor,
+                        wPrimeBatteryState = field.wPrimeBatteryState?.copy(
                             isStale = true,
                             batteryFraction = null,
                             isWarning = false
@@ -863,7 +868,7 @@ class TrackingViewModel @JvmOverloads constructor(
                 .collect {
                     scheduleWPrimeStaleCheck()
                     val current = _uiState.value
-                    if (current.fields.any { it.sensorType == SensorType.W_PRIME_BAL && it.wPrimeBatteryState?.isStale == true }) {
+                    if (current.fields.any { it.sensorType == SensorType.W_PRIME_BAL && (it.wPrimeBatteryState?.isStale == true || it.zoneColor == defaultZoneColor) }) {
                         val latestData = banalServiceRepository.allFilteredSensorData.value
                         val currentActivity = banalServiceRepository.activityType.value
                         val refreshedFields = applySensorData(current.fields, latestData, currentActivity)
@@ -966,10 +971,24 @@ class TrackingViewModel @JvmOverloads constructor(
                 } else {
                     sensorData.stringValue ?: "--"
                 }
-                val newZoneColor = calculateZoneColor(sensorData, activityType)
+                val numericValue = (sensorData.value as? Number)?.toDouble()
+                val isWPrimeBal = (sensorData.sensorType == SensorType.W_PRIME_BAL)
+                val newWPrimeBatteryState = if (isWPrimeBal) {
+                    val nowMs = timeProvider.currentTimeMillis()
+                    WPrimeBatteryMath.calculateBatteryState(
+                        remainingKj = numericValue,
+                        totalKj = currentEffectiveWPrimeKj,
+                        timestampMs = nowMs,
+                        nowMs = nowMs
+                    ).also { if (!it.isStale) scheduleWPrimeStaleCheck() else cancelWPrimeStaleCheck() }
+                } else null
+                val newZoneColor = if (isWPrimeBal) {
+                    if (newWPrimeBatteryState?.isStale == false) newWPrimeBatteryState.batteryColor else defaultZoneColor
+                } else {
+                    calculateZoneColor(sensorData, activityType)
+                }
                 val zoneType = getZoneType(sensorData.sensorType, activityType.sportType)
                 val displayOptions = resolveDisplayOptions(sensorData.sensorType, activityType.sportType)
-                val numericValue = (sensorData.value as? Number)?.toDouble()
 
                 val isDfaA1 = (sensorData.sensorType == SensorType.HRV_DFA_A1)
                 val tuning = _tuningConfig.value
@@ -992,22 +1011,6 @@ class TrackingViewModel @JvmOverloads constructor(
                             )?.latestArtifactRatePercent
                 } else null
                 val isArtifactGated = isDfaA1 && numericValue == null && ((effectiveArtifactRate ?: 0.0) > tuning.hrvArtifactGateThresholdPercent.toDouble())
-
-                val isWPrimeBal = (sensorData.sensorType == SensorType.W_PRIME_BAL)
-                val newWPrimeBatteryState = if (isWPrimeBal) {
-                    val remainingKj = numericValue
-                    val state = WPrimeBatteryMath.calculateBatteryState(
-                        remainingKj = remainingKj,
-                        totalKj = currentEffectiveWPrimeKj,
-                        timestampMs = timeProvider.currentTimeMillis()
-                    )
-                    if (!state.isStale) {
-                        scheduleWPrimeStaleCheck()
-                    } else {
-                        cancelWPrimeStaleCheck()
-                    }
-                    state
-                } else null
 
                 // 3. Iterate through every field that needs this update.
                 val isBike = (activityType.sportType == BSportType.BIKE)
@@ -1242,9 +1245,10 @@ class TrackingViewModel @JvmOverloads constructor(
         _uiState.update { cur ->
             if (cur.fields.isEmpty()) return@update cur
             val updated = cur.fields.map { f ->
-                val zType = f.sensorType?.let { getZoneType(it, sportType) } ?: return@map f
-                val opts = resolveDisplayOptions(f.sensorType, sportType)
-                val gauge = if (f.showBar && f.zoneGaugeState != null) {
+                val sType = f.sensorType ?: return@map f
+                val zType = getZoneType(sType, sportType)
+                val opts = resolveDisplayOptions(sType, sportType)
+                val gauge = if (zType != null && f.showBar && f.zoneGaugeState != null) {
                     f.zoneGaugeState.copy(thresholdMarkers = cachedThresholdMarkersMap[zType].orEmpty())
                 } else f.zoneGaugeState
                 if (opts != f.zoneDisplayOptions || gauge != f.zoneGaugeState) f.copy(zoneDisplayOptions = opts, zoneGaugeState = gauge) else f
@@ -1267,12 +1271,10 @@ class TrackingViewModel @JvmOverloads constructor(
      * Resolves the [ZoneDisplayOptions] for a sensor field. Dedicated HRV display options are returned
      * for [SensorType.HRV_DFA_A1] across all sport types (REQ-TRK-061.3).
      */
-    private fun resolveDisplayOptions(sensorType: SensorType, sportType: BSportType): ZoneDisplayOptions {
-        if (sensorType == SensorType.HRV_DFA_A1) {
-            return hrvDisplayOptions
-        }
-        val zoneType = getZoneType(sensorType, sportType)
-        return zoneType?.let { zoneDisplayOptionsMap[it] } ?: ZoneDisplayOptions()
+    private fun resolveDisplayOptions(sensorType: SensorType, sportType: BSportType): ZoneDisplayOptions = when (sensorType) {
+        SensorType.HRV_DFA_A1 -> hrvDisplayOptions
+        SensorType.W_PRIME_BAL -> wPrimeDisplayOptions
+        else -> getZoneType(sensorType, sportType)?.let { zoneDisplayOptionsMap[it] } ?: ZoneDisplayOptions()
     }
 
     /**

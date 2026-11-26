@@ -38,4 +38,5 @@
     <string name="zone_display_threshold_markers">Repères de seuil sur la barre</string>
     <string name="zone_threshold_overview_title">Aperçu des zones et seuils</string>
     <string name="zone_threshold_markers_cd">Repères de seuil : %1$s</string>
+    <string name="w_prime_zone_display_title">Affichage des zones W\'bal</string>
 </resources>

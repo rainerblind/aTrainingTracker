@@ -344,6 +344,60 @@ class SettingsDataStoreZoneAtomicTest {
     }
 
     /**
+     * TST-UI-2783 / ATT-9727: Dedicated W'bal ZoneDisplayOptions defaults, independent persistence,
+     * and atomic 5-profile saveAllZoneDisplayOptions sync (both to and from W_PRIME_BAL).
+     */
+    @Test
+    fun dataStore_wPrimeZoneDisplayOptions_defaultsPersistsAndSyncsAtomically_ATT_9727() = runTest(testDispatcher) {
+        val defaultWPrime = dataStore.wPrimeZoneDisplayOptionsFlow.first()
+        assertTrue("W'bal showBackground must default to true", defaultWPrime.showBackground)
+        assertTrue("W'bal showLeftBar must default to true", defaultWPrime.showLeftBar)
+        assertTrue("W'bal showRightBar must default to true", defaultWPrime.showRightBar)
+        assertFalse("W'bal showTextColor must default to false", defaultWPrime.showTextColor)
+        assertFalse("W'bal showGauge must default to false", defaultWPrime.showGauge)
+        assertFalse("W'bal showThresholdMarkers must default to false", defaultWPrime.showThresholdMarkers)
+
+        val customWPrime = ZoneDisplayOptions(
+            showBackground = false,
+            showLeftBar = true,
+            showRightBar = false,
+            showTextColor = true
+        )
+        dataStore.saveWPrimeZoneDisplayOptions(customWPrime)
+        advanceUntilIdle()
+
+        val loadedWPrime = dataStore.wPrimeZoneDisplayOptionsFlow.first()
+        assertEquals(customWPrime, loadedWPrime)
+        val snapAfterSingle = dataStore.snapshotFlow.first { it.wPrimeDisplayOptions == customWPrime }
+        assertEquals(customWPrime, snapAfterSingle.wPrimeDisplayOptions)
+        assertTrue("PWR_BIKE must remain untouched on W'bal save", snapAfterSingle.pwrBikeDisplayOptions.showBackground)
+
+        // Apply-to-all FROM W_PRIME_BAL syncs all 5 profiles while preserving HRV.showGauge and HR/Power showThresholdMarkers
+        dataStore.saveZoneDisplayOptions(ZoneType.PWR_BIKE, ZoneDisplayOptions(showThresholdMarkers = true))
+        dataStore.saveHrvZoneDisplayOptions(ZoneDisplayOptions(showGauge = true))
+        advanceUntilIdle()
+        val beforeApply = dataStore.snapshotFlow.first { it.pwrBikeDisplayOptions.showThresholdMarkers && it.hrvDisplayOptions.showGauge }
+
+        val syncedFromWPrime = com.atrainingtracker.trainingtracker.ui.settings.ZoneDisplayOptionsDraft
+            .fromSnapshot(beforeApply)
+            .applyToAllFrom(com.atrainingtracker.trainingtracker.ui.settings.ZoneProfileTarget.W_PRIME_BAL)
+        syncedFromWPrime.persistTo(dataStore)
+        advanceUntilIdle()
+
+        val afterApply = dataStore.snapshotFlow.first { it.hrRunDisplayOptions.showTextColor && !it.hrRunDisplayOptions.showBackground }
+        assertFalse(afterApply.hrRunDisplayOptions.showBackground)
+        assertTrue(afterApply.hrRunDisplayOptions.showLeftBar)
+        assertFalse(afterApply.hrRunDisplayOptions.showRightBar)
+        assertTrue(afterApply.hrRunDisplayOptions.showTextColor)
+        assertFalse(afterApply.hrBikeDisplayOptions.showBackground)
+        assertTrue(afterApply.pwrBikeDisplayOptions.showTextColor)
+        assertTrue("PWR_BIKE showThresholdMarkers must be preserved when applying from W_PRIME_BAL", afterApply.pwrBikeDisplayOptions.showThresholdMarkers)
+        assertTrue(afterApply.hrvDisplayOptions.showTextColor)
+        assertTrue("HRV showGauge must be preserved when applying from W_PRIME_BAL", afterApply.hrvDisplayOptions.showGauge)
+        assertEquals(customWPrime, afterApply.wPrimeDisplayOptions)
+    }
+
+    /**
      * TST-SET-123.2: Verifies centralized SettingsDataStore default zone constants match
      * SettingsSnapshot.DEFAULT, getDefaultValue, and resetToDefaults across HR_RUN, HR_BIKE, PWR_BIKE.
      */

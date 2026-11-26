@@ -38,4 +38,5 @@
     <string name="zone_display_threshold_markers">バー上の閾値マーカー</string>
     <string name="zone_threshold_overview_title">ゾーンと閾値の概要</string>
     <string name="zone_threshold_markers_cd">閾値マーカー: %1$s</string>
+    <string name="w_prime_zone_display_title">W\'bal ゾーン表示</string>
 </resources>
