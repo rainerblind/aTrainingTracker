@@ -19,33 +19,37 @@
 package com.atrainingtracker.trainingtracker.ui.routes
 
 import android.app.Application
+import android.util.Log
 import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.arch.core.executor.TaskExecutor
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
+import com.atrainingtracker.trainingtracker.routes.GpxRouteImporter
 import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.google.android.gms.maps.model.LatLng
 import androidx.lifecycle.viewModelScope
-import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
-import io.mockk.just
 import io.mockk.mockk
-import io.mockk.mockkConstructor
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -73,6 +77,10 @@ class RoutesViewModelFilterTest {
     private val mockRoutesRepo = mockk<RoutesRepository>(relaxed = true)
     private val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
     private val mockSegmentsRepo = mockk<SegmentsRepository>(relaxed = true)
+    private val mockGpxRouteImporter = mockk<GpxRouteImporter>(relaxed = true)
+    private val mockTuningDataStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+    private val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+    private val mockProFeatureManager = mockk<ProFeatureManager>(relaxed = true)
 
     private val allRoutesFlow = MutableStateFlow<List<RouteWithPath>>(emptyList())
     private val currentLocationFlow = MutableStateFlow<LatLng?>(null)
@@ -112,6 +120,18 @@ class RoutesViewModelFilterTest {
             override fun isMainThread(): Boolean = true
         })
 
+        mockkStatic(Log::class)
+        every { Log.d(any<String>(), any<String>()) } returns 0
+        every { Log.i(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>(), any()) } returns 0
+        every { Log.e(any<String>(), any<String>()) } returns 0
+        every { Log.e(any<String>(), any<String>(), any()) } returns 0
+        every { Log.isLoggable(any<String>(), any<Int>()) } returns false
+
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.getStravaAccessToken() } returns null
+
         mockkObject(RoutesRepository.Companion)
         mockkObject(BANALServiceRepository.Companion)
         mockkObject(SegmentsRepository.Companion)
@@ -121,6 +141,7 @@ class RoutesViewModelFilterTest {
         every { SegmentsRepository.getInstance(any()) } returns mockSegmentsRepo
 
         every { mockRoutesRepo.allRoutes } returns allRoutesFlow
+        every { mockRoutesRepo.activeNavigatedRouteId } returns MutableStateFlow(null)
         every { mockBanalRepo.currentLocation } returns currentLocationFlow
         every { mockSegmentsRepo.allSegmentsWithPath } returns allSegmentsFlow
 
@@ -133,22 +154,39 @@ class RoutesViewModelFilterTest {
             routeFilterCriteriaFlow.value = RouteFilterCriteria()
         }
         MyPreferenceManager.setInstanceForTesting(mockPrefManager)
+
+        every { mockTuningDataStore.tuningConfigFlow } returns MutableStateFlow(TuningConfig())
+        TuningPreferencesDataStore.setInstanceForTesting(mockTuningDataStore)
+        SettingsDataStore.setInstanceForTesting(mockSettingsDataStore)
+        ProFeatureManager.setInstanceForTesting(mockProFeatureManager)
     }
 
     private var activeViewModel: RoutesViewModel? = null
 
     private fun createViewModel(): RoutesViewModel {
-        return RoutesViewModel(mockApplication).also { activeViewModel = it }
+        return RoutesViewModel(
+            application = mockApplication,
+            routesRepository = mockRoutesRepo,
+            banalServiceRepository = mockBanalRepo,
+            segmentsRepository = mockSegmentsRepo,
+            gpxRouteImporter = mockGpxRouteImporter
+        ).also { activeViewModel = it }
     }
 
     @After
     fun tearDown() {
-        activeViewModel?.viewModelScope?.cancel()
-        activeViewModel = null
-        MyPreferenceManager.setInstanceForTesting(null)
-        ArchTaskExecutor.getInstance().setDelegate(null)
-        Dispatchers.resetMain()
-        unmockkAll()
+        try {
+            activeViewModel?.viewModelScope?.cancel()
+            activeViewModel = null
+            ArchTaskExecutor.getInstance().setDelegate(null)
+        } finally {
+            MyPreferenceManager.setInstanceForTesting(null)
+            TuningPreferencesDataStore.setInstanceForTesting(null)
+            SettingsDataStore.setInstanceForTesting(null)
+            ProFeatureManager.setInstanceForTesting(null)
+            Dispatchers.resetMain()
+            unmockkAll()
+        }
     }
 
     @Test
