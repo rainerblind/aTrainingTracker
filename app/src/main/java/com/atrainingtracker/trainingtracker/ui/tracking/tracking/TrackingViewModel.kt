@@ -70,6 +70,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.SectionDividerInfo
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveData
+import com.atrainingtracker.trainingtracker.ui.tracking.MmpSensorFilterHelper
 import com.atrainingtracker.trainingtracker.ui.tracking.HrvZoneIndicator
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -277,9 +278,10 @@ class TrackingViewModel @JvmOverloads constructor(
         )
     }
 
-    @Volatile
-    private var cachedPowerBenchmarks: Map<Int, Double> = emptyMap()
+    private val _powerBenchmarks = MutableStateFlow<Map<Int, Double>>(emptyMap())
     private val latestArtifactRateByDevice: MutableMap<String?, Double?> = mutableMapOf()
+    @Volatile
+    private var mmpCurveActive: Boolean = false
 
     init {
         loadHistoricalPowerBenchmarks()
@@ -290,6 +292,7 @@ class TrackingViewModel @JvmOverloads constructor(
         observeMapState()
         // Load both the main UI state and the activity type
         loadSensorFieldStates()
+        observeMmpFilterRegistration()
         observeSparklineUpdates()
         observeWPrimeFreshness()
         observeElevationPathPoints()
@@ -313,11 +316,35 @@ class TrackingViewModel @JvmOverloads constructor(
 
     private fun refreshHistoricalPowerBenchmarks() {
         try {
-            val updated = workoutRepository.getHistoricalPowerBenchmarks()
-            cachedPowerBenchmarks = updated
-            _uiState.update { it.copy(mmpReferencePoints = updated, mmpCurveData = it.mmpCurveData.copy(referencePoints = updated)) }
+            _powerBenchmarks.value = workoutRepository.getHistoricalPowerBenchmarks()
         } catch (_: Throwable) {
             // Keep existing benchmarks in isolated test environments
+        }
+    }
+
+    /**
+     * Proactively registers all 8 MMP filters whenever `showMmpCurve` is active or toggled ON,
+     * and replays registration on late `BANALService` binding/reconnect (REQ-TRK-058.7, ATT-9719).
+     */
+    private fun observeMmpFilterRegistration() {
+        viewModelScope.launch {
+            trackingViewsRepository.getTrackingViewInfoFlow(viewId)
+                .map { it?.showMmpCurve ?: false }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    mmpCurveActive = enabled
+                    if (enabled) MmpSensorFilterHelper.registerMmpFilters(banalServiceRepository)
+                }
+        }
+        val connectedFlow = try { banalServiceRepository.isServiceConnected } catch (_: Throwable) { null } ?: return
+        viewModelScope.launch {
+            try {
+                connectedFlow.collect { connected ->
+                    if (connected && mmpCurveActive) MmpSensorFilterHelper.registerMmpFilters(banalServiceRepository)
+                }
+            } catch (_: Throwable) {
+                // Ignore unstubbed relaxed mocks in isolated JVM tests
+            }
         }
     }
 
@@ -622,8 +649,9 @@ class TrackingViewModel @JvmOverloads constructor(
                 trackingViewsRepository.getSensorFieldConfigsForView(viewId),
                 banalServiceRepository.allFilteredSensorData,
                 trackingViewsRepository.getTrackingViewInfoFlow(viewId),
-                trackingViewsRepository.getSectionDividersFlow(viewId)
-            ) { configs, allSensorData, viewInfo, sectionDividers ->
+                trackingViewsRepository.getSectionDividersFlow(viewId),
+                _powerBenchmarks
+            ) { configs, allSensorData, viewInfo, sectionDividers, powerBenchmarks ->
                 // --- Step 1: Create or reuse the base state from the latest configurations ---
                 val currentActivity = banalServiceRepository.activityType.value
                 val currentZoneVisualsVersion = zoneVisualsVersion
@@ -772,9 +800,9 @@ class TrackingViewModel @JvmOverloads constructor(
                 val showMmp = viewInfo?.showMmpCurve ?: false
                 val currentPoints = if (showElevation) _uiState.value.pathPoints else emptyList()
                 val mmpData = if (showMmp) {
-                    extractMmpCurveData(allSensorData, cachedPowerBenchmarks)
+                    MmpSensorFilterHelper.extractMmpCurveData(allSensorData, powerBenchmarks)
                 } else {
-                    LiveMmpCurveData(referencePoints = cachedPowerBenchmarks)
+                    LiveMmpCurveData(referencePoints = powerBenchmarks)
                 }
                 TrackingScreenState(
                     fields = finalFields,
@@ -793,7 +821,7 @@ class TrackingViewModel @JvmOverloads constructor(
                     elevationProfileLookahead = viewInfo?.elevationProfileLookahead ?: 2000,
                     pathPoints = currentPoints,
                     mmpCurveData = mmpData,
-                    mmpReferencePoints = cachedPowerBenchmarks
+                    mmpReferencePoints = powerBenchmarks
                 )
             }.collect { newState ->
                 _uiState.value = newState
@@ -1404,9 +1432,9 @@ class TrackingViewModel @JvmOverloads constructor(
     }
 
     fun onUpdateShowMmpCurve(show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowMmpCurve(viewId, show)
-        }
+        mmpCurveActive = show
+        if (show) MmpSensorFilterHelper.registerMmpFilters(banalServiceRepository)
+        viewModelScope.launch { trackingViewsRepository.updateShowMmpCurve(viewId, show) }
     }
 
     fun onUpdateShowRadarLight(show: Boolean) {
@@ -1421,35 +1449,8 @@ class TrackingViewModel @JvmOverloads constructor(
      */
     fun extractMmpCurveData(
         allSensorData: List<FilteredSensorData<*>>,
-        referencePoints: Map<Int, Double> = cachedPowerBenchmarks
-    ): LiveMmpCurveData {
-        val rolling = mutableMapOf<Int, Double>()
-        val peaks = mutableMapOf<Int, Double>()
-        var instant: Double? = null
-
-        for (data in allSensorData) {
-            val num = (data.value as? Number)?.toDouble() ?: continue
-            when (data.sensorType) {
-                SensorType.POWER -> if (instant == null) instant = num
-                SensorType.POWER_5S -> rolling[5] = num
-                SensorType.POWER_1M -> rolling[60] = num
-                SensorType.POWER_5M -> rolling[300] = num
-                SensorType.POWER_20M -> rolling[1200] = num
-                SensorType.POWER_PEAK_5S -> peaks[5] = num
-                SensorType.POWER_PEAK_1M -> peaks[60] = num
-                SensorType.POWER_PEAK_5M -> peaks[300] = num
-                SensorType.POWER_PEAK_20M -> peaks[1200] = num
-                else -> {}
-            }
-        }
-
-        return LiveMmpCurveData(
-            rollingMeans = rolling,
-            peakPowers = peaks,
-            instantaneousPower = instant,
-            referencePoints = referencePoints
-        )
-    }
+        referencePoints: Map<Int, Double> = _powerBenchmarks.value
+    ): LiveMmpCurveData = MmpSensorFilterHelper.extractMmpCurveData(allSensorData, referencePoints)
 
     fun onSetSectionDivider(rowNr: Int, title: String?) {
         viewModelScope.launch {

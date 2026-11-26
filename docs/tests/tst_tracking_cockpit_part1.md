@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 1 of 2)
 
 **Document ID**: `DOC-TST-TRK-P1`  
-**Version**: 1.0.127  
+**Version**: 1.0.128  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1721,8 +1721,8 @@
 
 ### TST-TRK-058: **Live Mean Maximal Power (MMP) & Rolling/Peak Duration Test Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-058`
-- **Component**: `CyclingPowerMetricsDevice.java`, `SlidingWindowPowerAccumulator.kt`, `SensorType.java`, `LiveMmpCurveChart.kt`, `SensorGridScreen.kt`, `TrackingViewModel.kt`, `TrackingViewsDatabaseManager.java`, `TrackingViewsRepository.kt`
-- **Jira**: `ATT-1298`, `ATT-6688`
+- **Component**: `CyclingPowerMetricsDevice.java`, `SlidingWindowPowerAccumulator.kt`, `SensorType.java`, `MmpCurveChartMath.kt`, `MmpSensorFilterHelper.kt`, `LiveMmpCurveChart.kt`, `SensorGridScreen.kt`, `TrackingViewModel.kt`, `TrackingViewsDatabaseManager.java`, `TrackingViewsRepository.kt`, `BANALServiceRepository.kt`
+- **Jira**: `ATT-1298`, `ATT-6688`, `ATT-9719`
 - **Test Description**:
   1. *Sliding Window Accumulator & Growing Window Unit Test (`TST-TRK-058.1`, `SlidingWindowPowerAccumulatorTest.kt`)*:
   • Verify $O(1)$ ring-buffer sliding window accumulator computes correct sum and average across 5s, 60s, 300s, and 1200s windows.
@@ -1737,16 +1737,19 @@
   3. *SensorType & 9-Language Localization Audit (`TST-TRK-058.3`, `SensorTypeMmpTest.kt`)*:
   • Verify all 8 new `SensorType` entries (`POWER_5S`, `POWER_1M`, `POWER_5M`, `POWER_20M`, `POWER_PEAK_5S`, `POWER_PEAK_1M`, `POWER_PEAK_5M`, `POWER_PEAK_20M`) are registered under `SensorCategory.POWER_AND_PEDALING`.
   • Verify full 9-language string parity across EN, DE, ES, FR, IT, JA, NL, PL, PT.
-  4. *Live MMP Curve Chart Contract & Gesture Test (`TST-TRK-058.4`, `LiveMmpCurveChartTest.kt`)*:
-  • Verify vector curve mapping on logarithmic duration axis ($1\text{s} \dots 7200\text{s}$).
-  • Verify benchmark duration callout pins (5s, 1m, 5m, 20m) render at expected logarithmic coordinates.
-  • Verify zero Compose `MutableState` snapshot writes occur inside composition (`Rule 66`).
+  4. *Live MMP Curve Chart Math, Geometry & Compose Visual Test (`TST-TRK-058.4`, `MmpCurveChartMathTest.kt`, `LiveMmpCurveChartTest.kt`, `ATT-9719`)*:
+  • Verify shared `MmpCurveChartMath` logarithmic mapping on default `5s..20m` domain (`5s -> 0.0`, `20m -> 1.0`, eliminating the `20m..2h` dead zone) and dynamic domain expansion for extended durations (`1s`, `1h`, `2h`).
+  • Verify single-point rolling/peak/reference marker mapping, finite Y-axis bounds under `NaN`/infinite inputs, and Compose Light/Dark rendering without snapshot state writes (`Rule 66`, `Rule 8.5`).
   5. *Clean-Room Targeted Test Suite Execution (`TST-TRK-058.5`)*:
   • Execute targeted package tests (`com.atrainingtracker.banalservice.devices.*`, `com.atrainingtracker.banalservice.sensor.*`, `com.atrainingtracker.trainingtracker.ui.tracking.*`) asserting 100% pass rate.
   6. *Cockpit Layout Integration, PR Reference Curve & Semantic Test Suite (`TST-TRK-058.6`, `TrackingViewsDbMigrationV20Test.kt`, `LiveMmpCurveChartTest.kt`, `TrackingViewModelMmpTest.kt`, `ATT-6688`)*:
   • Verify SQLite schema migration from version 19 to 20 adds `ShowMmpCurve` column to `VIEWS_TABLE` with default 0.
   • Verify `LiveMmpCurveChartTest.kt` validates logarithmic duration mapping, reference curve overlay, breakthrough callout pin assertions, and state immutability without source-text `File.readLines()` grepping (`Rule 5.4`).
   • Verify `TrackingViewModel` aggregates 1-Hz MMP rolling means, session peaks, and instantaneous power into `LiveMmpCurveData` and detects breakthrough events when session peaks exceed reference benchmarks.
+  7. *Automatic MMP Filter Registration, Late Binding & Reactive PR StateFlow (`TST-TRK-058.7`, `TrackingViewsRepositoryTest.kt`, `TrackingViewModelMmpTest.kt`, `ATT-9719`)*:
+  • Verify `TrackingViewsRepository.getAllFilterData()` automatically appends all 8 instantaneous MMP `FilterData` entries (deduplicated by `hashKey`) whenever any view has `ShowMmpCurve = 1`, and omits them when all views have `ShowMmpCurve = 0`.
+  • Verify `TrackingViewModel` proactively calls `banalServiceRepository.createFilter(...)` for all 8 MMP sensors when `showMmpCurve` is active, toggled ON at runtime, or after late `BANALService` binding/rebind, populating `LiveMmpCurveData` with zero manual MMP tiles in `LayoutRowsTable`.
+  • Verify `_powerBenchmarks` `StateFlow` emits asynchronously loaded and post-workout-refreshed PR benchmarks into `TrackingViewModel.uiState` immediately without waiting for an unrelated sensor tick.
 
 ### TST-TRK-059: **Live Sparkline Graph Cockpit Tiles & Database Migration Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-059`
