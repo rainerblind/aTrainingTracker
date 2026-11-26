@@ -140,6 +140,7 @@ fun WorkoutDetailTabbedContent(
     onChangeCluster: (() -> Unit)? = null,
     headerActions: @Composable RowScope.() -> Unit,
     onOpenTabsConfig: () -> Unit,
+    onOpenTabsConfigForTab: ((activeTabId: String) -> Unit)? = null,
     mapContent: MapContentScope.() -> Unit,
     mapOverlay: @Composable BoxScope.() -> Unit,
     mapTopEndActions: (@Composable ColumnScope.() -> Unit)? = null,
@@ -742,7 +743,9 @@ fun WorkoutDetailTabbedContent(
                     onClusterClick = onClusterClick,
                     onEditWorkout = onEditWorkout?.let { edit -> { edit(workoutData.id) } },
                     onShareWorkout = { showShareModeSheet = true },
-                    onOpenTabsConfig = onOpenTabsConfig,
+                    onOpenTabsConfig = {
+                        onOpenTabsConfigForTab?.invoke(activeTab.id) ?: onOpenTabsConfig()
+                    },
                     onChangeCluster = onChangeCluster,
                     onSyncHealthConnect = if (HealthConnectManager.isAvailable(context)) {
                         { HealthConnectManager.syncWorkoutAsync(context, workoutData, force = true) }

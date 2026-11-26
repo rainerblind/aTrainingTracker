@@ -148,6 +148,7 @@ fun TrackOnMapScreen(
         }
     }
     var showTabsConfigSheet by rememberSaveable { mutableStateOf(false) }
+    var tabsConfigInitialTabId by rememberSaveable { mutableStateOf<String?>(null) }
     var showClusterSelectionDialog by rememberSaveable { mutableStateOf(false) }
     var clusterCandidates by remember { mutableStateOf<List<Pair<WorkoutCluster, Double>>>(emptyList()) }
     var clusterOverride by remember(workoutData.id, workoutData.clusterId, workoutData.clusterName) {
@@ -296,6 +297,7 @@ fun TrackOnMapScreen(
     if (showTabsConfigSheet) {
         WorkoutDetailTabsConfigSheet(
             tabs = activeTabsConfig,
+            initialSelectedTabId = tabsConfigInitialTabId,
             onTabsChange = { updated ->
                 val validated = WorkoutDetailTabConfig.validateConfigs(updated)
                 if (onSaveTabsConfig != null) {
@@ -311,7 +313,10 @@ fun TrackOnMapScreen(
                     coroutineScope.launch { preferenceManager.resetWorkoutDetailTabs() }
                 }
             },
-            onDismiss = { showTabsConfigSheet = false }
+            onDismiss = {
+                showTabsConfigSheet = false
+                tabsConfigInitialTabId = null
+            }
         )
     }
 
@@ -460,7 +465,14 @@ fun TrackOnMapScreen(
         onEditWorkout = onEditWorkout,
         onChangeCluster = effectiveOnChangeCluster,
         headerActions = headerActions,
-        onOpenTabsConfig = { showTabsConfigSheet = true },
+        onOpenTabsConfig = {
+            tabsConfigInitialTabId = null
+            showTabsConfigSheet = true
+        },
+        onOpenTabsConfigForTab = { activeTabId ->
+            tabsConfigInitialTabId = activeTabId
+            showTabsConfigSheet = true
+        },
         initialAutoShareSnapshot = initialAutoShareSnapshot,
         onSnapshotComplete = onSnapshotComplete,
         mapContent = {

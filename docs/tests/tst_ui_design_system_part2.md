@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 2 of 3)
 
 **Document ID**: `DOC-TST-UI-P2`  
-**Version**: 1.0.7  
+**Version**: 1.0.8  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2236,7 +2236,7 @@
 ### TST-UI-371: **Individually Configurable Workout Detail Tabs, Conflict-Free Layout Modes, Smart Gesture Isolation, Auto-Hiding Empty Tabs & 9-Language Parity Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-408`
 - **Component**: **Individually Configurable Workout Detail Tabs, Conflict-Free Layout Modes, Smart Gesture Isolation, Auto-Hiding Empty Tabs & 9-Language Parity Verification Suite**
-- **Jira**: `ATT-3920`, `ATT-5483`, `ATT-5655`
+- **Jira**: `ATT-3920`, `ATT-5483`, `ATT-5655`, `ATT-9713`
 - **Test Description**:
   1. *Domain Model, Default 4-Tab Archetype & Serialization Unit Tests (`WorkoutDetailTabsTest.kt`)*:
   • Verify `WorkoutDetailSectionType.entries.size == 11`, `WorkoutSectionType.entries.size == 10`, and `WorkoutDetailTabConfig.DEFAULT_TABS` defines the 4 default tabs (`OVERVIEW`: `[DETAILS, PHOTOS, DESCRIPTION, EXTREMA, EXPORT_STATUS]`, `MAP_AND_GRAPHS`: `[MAP, ELEVATION, CHARTS]`, `ZONES`: `[ZONES]`, `LAPS_AND_SEGMENTS`: `[LAPS, STRAVA]`).
@@ -2246,8 +2246,9 @@
   • Verify `requiresHorizontalGestureIsolation` returns `true` for tabs containing active `MAP`, `ELEVATION`, or `CHARTS` and `false` for card-only tabs.
   • Verify `filterVisibleWorkoutDetailTabs` hides tabs with zero available sections for the current workout while keeping at least 1 tab.
   • Verify `addCustomTab`, `renameTab`, `moveTab`, `deleteTab` (min 1 tab), `toggleSectionInTab`, and `moveSectionInTab` (`MAP` pinned at index `0`).
-  3. *UI Integration, Tuning Modularity (`< 400` lines) & 9-Language Parity Audit (`WorkoutDetailTabsTest.kt`)*:
+  3. *UI Integration, Active-Tab Focus, Tuning Modularity (`< 400` lines) & 9-Language Parity Audit (`WorkoutDetailTabsTest.kt`, `WorkoutDetailTabsConfigFocusUiTest.kt`)*:
   • Verify `TrackOnMapScreen.kt` routes to `WorkoutDetailTabbedContent` and `WorkoutDetailTabsConfigSheet` while preserving legacy `MapDetailLayout` fallback contracts, `MyPreferenceManager.kt` exposes `workoutDetailTabsOrderFlow`, and every `.kt` file under `ui/settings/tuning/` has `< 400` lines.
+  • Verify (`ATT-9713`, `WorkoutDetailTabsConfigFocusUiTest.kt`) that `resolveInitialSelectedTabIndex` maps active tab IDs cleanly (falling back to `0` on null/unknown/empty), `WorkoutDetailTabsConfigSheet` opens pre-selected on `initialSelectedTabId` and re-focuses on each newly active tab after dismiss/reopen/reorder, and `WorkoutDetailTabbedContent` forwards `activeTab.id` accurately even when empty tabs (`tab_hrv`) are hidden.
   • Verify that in `WorkoutDetailTabbedContent`, clicking a lap in `WorkoutDetailSectionType.LAPS` propagates `onLapClick(lap)`, triggering `LapEditBottomSheet` as a modal overlay alongside tabbed content without unmounting or resetting the active tab (`Rule 47`).
   • Verify all new `workout_detail_tab_*`, `workout_detail_section_*`, and `workout_detail_tabs_config_*` string resources exist and are non-blank across all 9 locales (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`).
   4. *Clean-Room Full Suite Regression Execution*:
@@ -3196,3 +3197,4 @@
 | `1.0.4` | 2026-11-21 | AI Agent 1 (`ATT-6041`) | `ATT-6041` | Promoted `TST-UI-2789` to `[Implemented]` in Stage 4 (`TelemetryChartCanvasHelpersTest.kt`, `ClusterThumbnailPathPreviewDelegationTest.kt`). |
 | `1.0.5` | 2026-11-21 | AI Agent 1 (`ATT-6041`) | `ATT-6041` | Promoted `TST-UI-2789` to `[Verified]` in Stage 5 (Rule 7.5 Fast Path reusing Gate 4 `ATT-9433` @ `2b4277ca`: `277/277` PASS across 61 suites). |
 | `1.0.7` | 2026-11-23 | AI Agent 1 (`ATT-9065`) | `ATT-9065` | Updated `TST-UI-313` for `ATT-9065` Compose dismissal, cold-start hydration, and broadcast suppression verification; promoted to `[Verified]` (`53/53` Tier-1 tests PASS). |
+| `1.0.8` | 2026-11-26 | Lane 3 Author (`ATT-9713`, `--as agent1`) | `ATT-9713` | Updated `TST-UI-371` (`[Verified]`) with `WorkoutDetailTabsConfigFocusUiTest` (`3/3` behavioral Compose & unit tests verifying active-tab focus on open, reopen after tab switch/reorder, and ID mapping with hidden empty tabs) plus live `emulator-5554` screenshot inspection (`ATT-9713_configure_tabs_focused.png`, `Rule 8.5`). |

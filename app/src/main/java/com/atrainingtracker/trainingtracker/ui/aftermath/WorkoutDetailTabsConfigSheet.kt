@@ -23,6 +23,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -37,7 +39,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -60,16 +65,38 @@ fun resolveWorkoutDetailTabTitle(tab: WorkoutDetailTabConfig): String {
 }
 
 /**
- * Interactive modal bottom sheet for configuring Workout Detail tabs (`REQ-UI-408.5` / `ATT-3920`).
+ * Deterministic semantics test tags for [WorkoutDetailTabsConfigSheet] (`REQ-UI-408.5`, `ATT-9713`).
+ */
+object WorkoutDetailTabsConfigTestTags {
+    const val RENAME_FIELD = "tabs_config_rename_field"
+    fun tabPill(tabId: String): String = "tabs_config_pill_$tabId"
+}
+
+/**
+ * Resolves the initial tab index to focus inside [WorkoutDetailTabsConfigSheet] from the active
+ * Workout Details tab ID (`REQ-UI-408.5`, `ATT-9713`), falling back safely to index `0`.
+ */
+internal fun resolveInitialSelectedTabIndex(
+    tabs: List<WorkoutDetailTabConfig>,
+    initialSelectedTabId: String?
+): Int {
+    if (tabs.isEmpty() || initialSelectedTabId.isNullOrBlank()) return 0
+    val match = tabs.indexOfFirst { it.id == initialSelectedTabId }
+    return if (match >= 0) match else 0
+}
+
+/**
+ * Interactive modal bottom sheet for configuring Workout Detail tabs (`REQ-UI-408.5` / `ATT-3920`, `ATT-9713`).
  *
  * Supports:
+ * - Opening pre-focused on the currently active Workout Details tab ([initialSelectedTabId])
  * - Adding custom tabs (`addCustomTab`)
  * - Renaming tabs (`renameTab`)
  * - Reordering tabs (`moveTab`)
  * - Deleting tabs (`deleteTab`, minimum 1 tab enforced)
  * - Toggling and reordering the 10 [WorkoutDetailSectionType] sections per tab (`toggleSectionInTab`, `moveSectionInTab`),
  *   keeping [WorkoutDetailSectionType.MAP] pinned at index `0` whenever enabled
- * - Resetting to the canonical 4 default tabs ([WorkoutDetailTabConfig.DEFAULT_TABS])
+ * - Resetting to the canonical default tabs ([WorkoutDetailTabConfig.DEFAULT_TABS])
  *
  * Note: Hosted inside [AppModalBottomSheet] which provides its own outer vertical scroll (`scrollable = true`),
  * avoiding nested `verticalScroll` containers (Rule 23 Section 5.8).
@@ -80,13 +107,23 @@ fun WorkoutDetailTabsConfigSheet(
     tabs: List<WorkoutDetailTabConfig>,
     onTabsChange: (List<WorkoutDetailTabConfig>) -> Unit,
     onResetDefaults: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    initialSelectedTabId: String? = null
 ) {
     val effectiveTabs = remember(tabs) { tabs.ifEmpty { WorkoutDetailTabConfig.DEFAULT_TABS } }
-    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    var selectedTabIndex by rememberSaveable(initialSelectedTabId) {
+        mutableIntStateOf(resolveInitialSelectedTabIndex(effectiveTabs, initialSelectedTabId))
+    }
     val safeIndex = selectedTabIndex.coerceIn(0, (effectiveTabs.size - 1).coerceAtLeast(0))
     val currentTab = effectiveTabs[safeIndex]
     val defaultTitleForCurrent = stringResource(currentTab.preset.defaultTitleRes)
+    val initialTabBringIntoViewRequester = remember(initialSelectedTabId) { BringIntoViewRequester() }
+
+    LaunchedEffect(initialSelectedTabId) {
+        if (!initialSelectedTabId.isNullOrBlank()) {
+            initialTabBringIntoViewRequester.bringIntoView()
+        }
+    }
 
     AppModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -130,7 +167,16 @@ fun WorkoutDetailTabsConfigSheet(
                             null
                         },
                         modifier = Modifier
+                            .then(
+                                if (tab.id == initialSelectedTabId) {
+                                    Modifier.bringIntoViewRequester(initialTabBringIntoViewRequester)
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .clip(RoundedCornerShape(8.dp))
+                            .semantics { selected = isSelected }
+                            .testTag(WorkoutDetailTabsConfigTestTags.tabPill(tab.id))
                             .clickable { selectedTabIndex = index }
                     ) {
                         Text(
@@ -191,7 +237,9 @@ fun WorkoutDetailTabsConfigSheet(
                     label = { Text(stringResource(R.string.workout_detail_tabs_rename_tab)) },
                     placeholder = { Text(defaultTitleForCurrent) },
                     singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(WorkoutDetailTabsConfigTestTags.RENAME_FIELD)
                 )
 
                 IconButton(

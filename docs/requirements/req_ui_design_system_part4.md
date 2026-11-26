@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 4 of 5)
 
 **Document ID**: `DOC-REQ-UI-P4`  
-**Version**: 1.0.1  
+**Version**: 1.0.2  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2095,8 +2095,8 @@ $$x_{\text{needle}} = \frac{(K - 1) + \text{fraction}_{\text{top}}}{K}$$
 • `filterVisibleWorkoutDetailTabs(...)` SHALL hide any tab where zero assigned sections have available data for the current workout (retaining at least 1 fallback tab).
 5. *Interactive Tab Configuration Sheet & Dual Entry Points (`REQ-UI-408.5`)*:
 • `WorkoutDetailTabsConfigSheet.kt` SHALL support adding, renaming, reordering, and deleting tabs (minimum 1 tab), toggling and reordering the 10 sections per tab (`MAP` pinned at index `0`), and resetting to `DEFAULT_TABS`.
-• Entry Point 1: Compact `IconButton` in `WorkoutHeader` (`TrackOnMapScreen.kt` / `WorkoutDetailTabbedContent.kt`).
-• Entry Point 2: Action row/button in `WorkoutMasksAndCardsSection.kt` in Advanced Settings (keeping every `.kt` file in `ui/settings/tuning/` strictly `< 400` lines).
+• Entry Point 1: Compact `IconButton` in `WorkoutHeader` (`TrackOnMapScreen.kt` / `WorkoutDetailTabbedContent.kt`). When invoked from Workout Details, `WorkoutDetailTabbedContent` SHALL forward the currently active tab's stable `id` (`activeTab.id`, mapping accurately even when empty tabs are hidden) as `initialSelectedTabId` so `WorkoutDetailTabsConfigSheet` opens pre-selected/focused on the active tab (bringing its pill into view via `BringIntoViewRequester` if needed) rather than defaulting to index `0`, and re-focuses on the newly active tab on every subsequent reopen (`ATT-9713`).
+• Entry Point 2: Action row/button in `WorkoutMasksAndCardsSection.kt` in Advanced Settings (keeping every `.kt` file in `ui/settings/tuning/` strictly `< 400` lines, defaulting `initialSelectedTabId = null` -> index `0`).
 6. *9-Language Localization Parity (`REQ-UI-408.6`)*:
 • All new `workout_detail_tab_*`, `workout_detail_section_*`, and `workout_detail_tabs_config_*` string resources SHALL exist across all 9 supported application locales.
 
@@ -3387,3 +3387,4 @@ $$x_{\text{needle}} = \frac{(K - 1) + \text{fraction}_{\text{top}}}{K}$$
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-18 | AI Agent (`ATT-8206`) | `ATT-8206` | Split oversized shard into compliant sub-shard (<= 4,000 lines, `REQ-PRO-093.4`, `REQ-PRO-127.3`). |
+| `1.0.2` | 2026-11-26 | Lane 3 Author (`ATT-9713`, `--as agent1`) | `ATT-9713` | Amended `REQ-UI-408.5` (`[Verified]`): `WorkoutDetailTabsConfigSheet` opens focused on the currently active Workout Details tab (`initialSelectedTabId` forwarded via `onOpenTabsConfigForTab` from `WorkoutDetailTabbedContent` -> `TrackOnMapScreen`, with `BringIntoViewRequester` scroll-into-view and safe fallback to index `0`), verified by `WorkoutDetailTabsConfigFocusUiTest` and live `emulator-5554` screenshot (`Rule 8.5`). |
