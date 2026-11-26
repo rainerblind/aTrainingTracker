@@ -1046,4 +1046,74 @@ class MorningHrvCheckScreenTest {
         assertTrue("[$localeTag] Clicking Rest chip must toggle selection", selectedTags.contains("Rest"))
         assertAllTagsSingleLine("rest-selected")
     }
+
+    @Test
+    fun testContextTagAndPostureChips_stressLocales_360dp_fontScale1_3_ATT_9742() {
+        val contextTags = listOf(
+            "Sick" to R.string.morning_hrv_tag_sick,
+            "Alcohol" to R.string.morning_hrv_tag_alcohol,
+            "Travel" to R.string.morning_hrv_tag_travel,
+            "Rest" to R.string.morning_hrv_tag_rest
+        )
+        val postureLabelIds = listOf(
+            R.string.morning_hrv_posture_supine,
+            R.string.morning_hrv_posture_seated,
+            R.string.morning_hrv_posture_standing
+        )
+
+        com.atrainingtracker.testing.StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeTestRule,
+            baseContext = context,
+            content = { _, _ ->
+                ATrainingTrackerTheme(darkTheme = false) {
+                    MorningHrvCheckContent(
+                        uiState = MorningHrvUiState(
+                            phase = MorningHrvPhase.READY,
+                            showMorningCheckOnStartScreen = true,
+                            enableMorningSleepAndWellness = true,
+                            enableSleepDurationAndQuality = true,
+                            enableMorningEnergy = true,
+                            enableMuscleSoreness = true,
+                            enableContextTags = true
+                        ),
+                        onNavigateBack = {}
+                    )
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                val flowRowBounds = composeTestRule.onNodeWithTag("morning_hrv_context_tags_flow_row")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+
+                val chipNodes = contextTags.map { (tagKey, strRes) ->
+                    val node = composeTestRule.onNodeWithTag("morning_hrv_context_tag_$tagKey")
+                        .performScrollTo()
+                        .assertIsDisplayed()
+                    com.atrainingtracker.testing.StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                        node = node,
+                        label = "$localeTag/contextTag/$tagKey",
+                        expectedText = localizedContext.getString(strRes),
+                        containerBounds = flowRowBounds
+                    )
+                }
+                com.atrainingtracker.testing.StressLocaleComposeTestHelper.assertNodesUniformSingleLineHeight(
+                    nodes = chipNodes,
+                    label = "$localeTag/contextTags"
+                )
+
+                postureLabelIds.forEach { postureRes ->
+                    val expectedLabel = localizedContext.getString(postureRes)
+                    val postureNode = composeTestRule.onNodeWithText(expectedLabel)
+                        .performScrollTo()
+                        .assertIsDisplayed()
+                    com.atrainingtracker.testing.StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                        node = postureNode,
+                        label = "$localeTag/posture/$expectedLabel",
+                        expectedText = expectedLabel
+                    )
+                }
+            }
+        )
+    }
 }

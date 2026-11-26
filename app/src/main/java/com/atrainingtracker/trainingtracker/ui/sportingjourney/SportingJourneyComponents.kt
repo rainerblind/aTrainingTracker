@@ -143,24 +143,43 @@ fun SportingJourneyFilters(
         }
 
         // Sport filter chips
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             FilterChip(
                 selected = sportFilter == SportingSportFilter.ALL,
                 onClick = { onSelectSport(SportingSportFilter.ALL) },
-                label = { Text(text = stringResource(R.string.sporting_journey_sport_all)) }
+                label = {
+                    Text(
+                        text = stringResource(R.string.sporting_journey_sport_all),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             )
             FilterChip(
                 selected = sportFilter == SportingSportFilter.CYCLING,
                 onClick = { onSelectSport(SportingSportFilter.CYCLING) },
-                label = { Text(text = stringResource(R.string.sporting_journey_sport_cycling)) }
+                label = {
+                    Text(
+                        text = stringResource(R.string.sporting_journey_sport_cycling),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             )
             FilterChip(
                 selected = sportFilter == SportingSportFilter.RUNNING,
                 onClick = { onSelectSport(SportingSportFilter.RUNNING) },
-                label = { Text(text = stringResource(R.string.sporting_journey_sport_running)) }
+                label = {
+                    Text(
+                        text = stringResource(R.string.sporting_journey_sport_running),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             )
         }
     }

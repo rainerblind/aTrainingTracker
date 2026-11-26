@@ -1,7 +1,7 @@
 # aTrainingTracker: UI & Interaction Design Guidelines
 
 **Document ID**: `DOC-STD-DESIGN`  
-**Version**: 1.0.2  
+**Version**: 1.0.3  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -402,10 +402,11 @@ Row(
   * Do not wrap a Material `Button`/`ElevatedButton` with its own `onClick` handler inside a parent `Box(Modifier.pointerInput { detectTapGestures(...) })`, which causes pointer event contention and swallows clicks.
   * When a button supports both single-tap (`onClick`) and press-and-hold / long-press actions (such as `BikeBellButton`'s continuous `"Brriiiing!"` roll), never delete the long-press capability to fix click contention; instead observe `PressInteraction.Press` / `Release` / `Cancel` on the button's `MutableInteractionSource` (or use a `Surface` with `combinedClickable`) so both single-tap and press-and-hold work reliably.
 
-### 5.13 Dialog Width Budgets, Multi-Chip `FlowRow` Wrapping & Long-Locale (`de`) Verification (Rule 54 — ATT-4372)
-* **No Non-Wrapping 3+ Chip `Row` Inside `AlertDialog`**:
-  * Standard Material 3 `AlertDialog` containers have a narrow horizontal width (`~280.dp–320.dp`). Placing 3 or more `FilterChip`s (e.g., `Cycling`, `Running`, `Other` / `Radfahren`, `Laufen`, `Andere`) inside a single non-wrapping `Row(Modifier.fillMaxWidth())` crushes the trailing chip into a 1-character-per-line vertical stack (`A / n / d / e / r / e`).
-  * Multi-chip selectors inside dialogs **MUST** use `FlowRow` (so chips wrap cleanly as intact horizontal pills) or `AppModalBottomSheet`.
+### 5.13 Dialog Width Budgets, Multi-Chip `FlowRow` Wrapping & Long-Locale (`de`) Verification (Rule 54 — ATT-4372, ATT-9742)
+* **No Non-Wrapping Multi-Chip `Row` (Screens, Cards, Sheets & Dialogs — `ATT-9742`)**:
+  * Multi-chip groups (`FilterChip` / `AssistChip` / `InputChip`, whether $\ge 3$ discrete chips or iterated chip collections) with localized labels **MUST** use `FlowRow` (or horizontally scrollable `LazyRow` / `Row(Modifier.horizontalScroll(...))`), **never** a fixed non-wrapping `Row`.
+  * Standard Material 3 `AlertDialog` containers (`~280.dp–320.dp`) and compact `360.dp` phone viewports at `1.3x` font scale crush trailing chips in fixed `Row`s into mid-word or single-character wraps (`"Ruheta / g"`, `"A / n / d / e / r / e"`).
+  * Every chip label inside multi-chip groups **MUST** set `maxLines = 1` and `softWrap = false` so chips wrap cleanly onto the next `FlowRow` line as intact horizontal pills (enforced statically by `ChipRowWrappingAuditContractTest` and dynamically across `de`, `pl`, `es`, `fr` via `StressLocaleComposeTestHelper.runAcrossStressLocales`).
 * **Verbose Locale (`de`) Segmented Button Width Check**:
   * Avoid squeezing long multi-word labels (`"Auf alle anwenden"`) into a 2-button `SingleChoiceSegmentedButtonRow` inside a narrow `AlertDialog` where labels truncate mid-word (`"Auf alle anwen"`). Prefer concise localized labels, stacked radio/card rows, or a full-width `AppModalBottomSheet`.
 
@@ -494,3 +495,4 @@ Every UI/Compose/Icon ticket MUST capture PNG screenshots and inspect them via `
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-STD-DESIGN` work-product control header and Change History. |
 | `1.0.1` | 2026-11-26 | Lane 2 Author (`ATT-9717`, `--as agent1`) | `ATT-9717` | Updated §5.9 Default Tracking Screens Configuration matrix for V5.0 defaults (unified `XSMALL` Row 1, 5-tab `BIKE_POWER` split `Power`/`Power+` with Live MMP, compact 2-row `Map` with Live Climbs enabled, interval `Laps`). |
 | `1.0.2` | 2026-11-26 | Lane 2 Author (`ATT-9743`, `--as agent1`) | `ATT-9743` | Added §5.21 Visual Self-Inspection Checklist (`Rule 8.5`) explicitly flagging mid-word wrapping / single-character orphan breaks (e.g., `"Ruheta / g"`) as defects under Point 3 and requiring stress-locale (`de`/`pl` or Robolectric multi-locale overflow helper) + scrolled below-the-fold verification for multi-option chips, segmented buttons, tab rows, and long cards. |
+| `1.0.3` | 2026-11-26 | Lane 2 Author (`ATT-9742`, `--as agent1`) | `ATT-9742` | Updated §5.13 to mandate `FlowRow` (or horizontally scrollable `LazyRow` / `Row(Modifier.horizontalScroll(...))`) with `maxLines = 1, softWrap = false` for all multi-chip groups (`FilterChip`/`AssistChip`/`InputChip`), never a fixed non-wrapping `Row`. |

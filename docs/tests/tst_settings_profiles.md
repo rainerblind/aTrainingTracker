@@ -1,14 +1,14 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.62  
+**Version**: 1.0.63  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Tests**: 125
+**Total Tests**: 126
 
 ---
 
@@ -1877,6 +1877,17 @@
 
 ---
 
+### TST-LOC-004: Static Chip-Row Wrapping Audit & Multi-Locale Compact-Width Overflow Verification (`ATT-9742`) [Verified]
+- **Requirement(s)**: `REQ-LOC-004`
+- **Component**: `ChipRowWrappingAuditContractTest`, `SourceTextReadingAuditContractTest`, `StressLocaleComposeTestHelper`, `StressLocaleComposeTestHelperTest`, `OfflineMapLayerSwitcherUiTest`, `TrackingTabLocaleSwitchRobolectricTest`, `MorningHrvCheckScreenTest`
+- **Priority**: Medium | **Type**: Non-Functional | **Verification Method**: Unit, Inspection
+- **Test Description**:
+  1. *Static Chip-Row Wrapping Contract & Negative Self-Tests (`TST-LOC-004.1`, `ChipRowWrappingAuditContractTest`)*: Scan all `app/src/main/` `.kt` files asserting 0 multi-chip groups (`FilterChip`/`AssistChip`/`InputChip` >= 3 or iterated) inside fixed non-wrapping `Row` containers (exempting `horizontalScroll` rows, `FlowRow`, and `LazyRow`), and prove via negative self-tests that synthetic fixed `Row` snippets with 4 localized `FilterChip`s or `forEach` loops fail deterministically while `FlowRow`/`LazyRow`/`horizontalScroll` pass.
+  2. *Reusable Multi-Locale Compact-Width Overflow Helper & Wired UI Suites (`TST-LOC-004.2`, `StressLocaleComposeTestHelperTest`, `OfflineMapLayerSwitcherUiTest`, `TrackingTabLocaleSwitchRobolectricTest`, `MorningHrvCheckScreenTest`)*: Execute `StressLocaleComposeTestHelper.runAcrossStressLocales` at `360.dp` width and `fontScale = 1.3f` across `de`, `pl`, `es`, `fr` asserting single-line zero-overflow `GetTextLayoutResult` and bounds on chips, segmented buttons, and tracking tabs, and prove deterministically that a fixed `Row` with 4 localized `FilterChip`s (`Krank`, `Alkohol`, `Reise`, `Ruhetag` / `de`, `pl`) fails the overflow assertion.
+- **Verification Evidence**: Tier-1 targeted `:app:testDebugUnitTest --rerun` `62/62 PASS` (`0` fail, `0` err, `0` skip) across 11 suites (`ChipRowWrappingAuditContractTest` `4/4`, `StressLocaleComposeTestHelperTest` `4/4`, `MorningHrvCheckScreenTest` `20/20`, `OfflineMapLayerSwitcherUiTest` `5/5`, `TrackingTabLocaleSwitchRobolectricTest` `3/3`, `SourceTextReadingAuditContractTest` `6/6`, `UiReflectionOnlyTestAuditContractTest` `4/4`, `SportingJourneyComponentsTest` `3/3`, `WorkoutClusterTrendCardPolishTest` `4/4`, `WorkoutClusterTrendLayoutAndVisibilityTest` `5/5`, `EditSensorFieldDialogOrderTest` `4/4`); live `emulator-5554` (`Pixel_8_Android_15`) `:app:installDebug` + `EditSensorFieldDialog` `FlowRow` verification (`docs/engineering/walkthroughs/img/ATT-9742_emulator_flowrow_ui.png`, `0` crashes in `logcat -b crash -d`) inspected via `read_file`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-9742/` and `docs/engineering/tickets/ATT-9742.md`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1940,3 +1951,4 @@
 | `1.0.59` | 2026-11-25 | Lane 1 Author (`ATT-9626`, `--as agent1`) | `ATT-9626` | Added and verified `TST-SET-137` (`[Verified]`, `.1`–`.4`, symmetric `REQ-SET-137`) with verbatim `TestClass#testMethod` citations (`100/100 PASS` across 16 targeted suites including `ZoneThresholdMarkersUiTest` `5/5`, `ZoneGaugeMathTest` `12/12`, `TranslationParityTest` `11/11`, `ArchitectureConformanceContractTest` `11/11`, `0` production warnings, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_COUNT=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9626/`). |
 | `1.0.61` | 2026-11-26 | Lane 2 Author (`ATT-9721`, `--as agent1`) | `ATT-9721` | Added and verified `TST-SET-138` (`[Verified]`, `.1`–`.4`, symmetric `REQ-SET-138`) with verbatim `TestClass#testMethod` citations (`105/105 PASS` across 18 targeted suites including `AthleteMmpBenchmarkQueriesTest` `3/3`, `AthleteMmpMathTest` `4/4`, `AthleteMmpCurveCardTest` `4/4`, `MmpCurveChartMathTest` `7/7`, `SingleActivityNavigationTest` `16/16`, `TranslationParityTest` `11/11`, `ThemeColorCentralizationAuditTest` `5/5`, `ArchitectureConformanceContractTest` `11/11`, `TryWithResourcesCursorAuditTest` `5/5`; `0` new production warnings; live `emulator-5554` verification + tap-to-workout detail & `Rule 8.5` visual inspection PASS, `CRASH_LOG_LEN=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9721/`). |
 | `1.0.62` | 2026-11-26 | Lane 2 Author (`ATT-9737`, `--as agent1`) | `ATT-9737` | Added and verified `TST-LOC-003` (`[Verified]`, `.1`–`.3`, symmetric `REQ-LOC-003`) covering `locales_config.xml`/Manifest/values* parity, API 33+ gating & `ACTION_APP_LOCALE_SETTINGS` Intent/fallback guard, German/Polish layout, and live `emulator-5554` verification. |
+| `1.0.63` | 2026-11-26 | Lane 2 Author (`ATT-9742`, `--as agent1`) | `ATT-9742` | Added and verified `TST-LOC-004` (`[Verified]`, `.1`–`.2`, symmetric `REQ-LOC-004`): `62/62 PASS` across 11 targeted suites (`ChipRowWrappingAuditContractTest` `4/4`, `StressLocaleComposeTestHelperTest` `4/4`, `MorningHrvCheckScreenTest` `20/20`, `OfflineMapLayerSwitcherUiTest` `5/5`, `TrackingTabLocaleSwitchRobolectricTest` `3/3`, `SourceTextReadingAuditContractTest` `6/6`, `UiReflectionOnlyTestAuditContractTest` `4/4`, `SportingJourneyComponentsTest` `3/3`, `WorkoutClusterTrendCardPolishTest` `4/4`, `WorkoutClusterTrendLayoutAndVisibilityTest` `5/5`, `EditSensorFieldDialogOrderTest` `4/4`) + live `emulator-5554` verification & `Rule 8.5` screenshot (`ATT-9742_emulator_flowrow_ui.png`), evidence bundle `docs/engineering/test_evidence/tickets/ATT-9742/`. |
