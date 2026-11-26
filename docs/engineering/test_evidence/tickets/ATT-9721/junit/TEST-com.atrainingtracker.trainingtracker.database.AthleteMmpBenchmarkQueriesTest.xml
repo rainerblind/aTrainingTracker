@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-26T15:40:35.542Z" hostname="rainer-HP-EliteBook-850-G5" time="10.217">
+  <properties/>
+  <testcase name="queryBenchmarks_breaksExactWattTiesDeterministicallyByLatestWorkoutThenId_TST_SET_138_1" classname="com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest" time="9.965"/>
+  <testcase name="queryBenchmarks_filtersWindows42dYtd12mAllTime_andEnforcesSpikeGuard_TST_SET_138_1" classname="com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest" time="0.127"/>
+  <testcase name="queryBenchmarks_emptyDbAndClosedDbReturnEmptyCleanly_TST_SET_138_1" classname="com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest" time="0.118"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

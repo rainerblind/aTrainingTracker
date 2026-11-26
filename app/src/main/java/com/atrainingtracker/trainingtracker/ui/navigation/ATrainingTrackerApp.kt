@@ -373,16 +373,22 @@ fun ATrainingTrackerApp(
                         navArgument(NavRoutes.ARG_PUSHED) {
                             type = NavType.BoolType
                             defaultValue = false
+                        },
+                        navArgument(NavRoutes.ARG_WORKOUT_ID) {
+                            type = NavType.LongType
+                            defaultValue = -1L
                         }
                     )
                 ) { backStackEntry ->
                     val isPushed = backStackEntry.arguments?.getBoolean(NavRoutes.ARG_PUSHED) == true
+                    val initialWorkoutId = backStackEntry.arguments?.getLong(NavRoutes.ARG_WORKOUT_ID)?.takeIf { it > 0L }
                     val summariesViewModel: WorkoutSummariesViewModel = viewModel(activity)
                     val trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(activity)
                     WorkoutSummariesTabbedScreen(
                         viewModel = summariesViewModel,
                         trackOnMapViewModel = trackOnMapViewModel,
                         isPushed = isPushed,
+                        initialWorkoutId = initialWorkoutId,
                         onMenuClick = if (isPushed) null else { { drawerController.openDrawer() } },
                         onBackClick = if (isPushed) {
                             {
@@ -660,12 +666,19 @@ fun ATrainingTrackerApp(
 
                 composable(NavRoutes.ATHLETE_PROFILE) {
                     val athleteProfileViewModel: com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModel = viewModel(activity)
+                    val summariesViewModel: WorkoutSummariesViewModel = viewModel(activity)
                     com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileScreen(
                         viewModel = athleteProfileViewModel,
                         onOpenDrawer = { activity.openDrawer() },
                         onNavigateToMorningHrv = { navController.navigate(NavRoutes.morningHrv(forceFullHrv = true)) },
                         onNavigateToZones = { tabIndex ->
                             navController.navigate(NavRoutes.trainingZones(initialTab = tabIndex, pushed = true))
+                        },
+                        onNavigateToWorkoutDetail = { workoutId ->
+                            if (workoutId > 0L) {
+                                summariesViewModel.clearFilterCriteria()
+                                navController.navigate(NavRoutes.workouts(pushed = true, workoutId = workoutId))
+                            }
                         }
                     )
                 }

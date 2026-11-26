@@ -39,4 +39,15 @@
     <string name="zone_threshold_overview_title">ゾーンと閾値の概要</string>
     <string name="zone_threshold_markers_cd">閾値マーカー: %1$s</string>
     <string name="w_prime_zone_display_title">W\'bal ゾーン表示</string>
+    <!-- Fitness & Physiology Interactive MMP Curve Card (ATT-9721 / REQ-SET-138) -->
+    <string name="athlete_profile_mmp_title">最大平均パワー曲線 (MMP)</string>
+    <string name="athlete_profile_mmp_window_42d">42日</string>
+    <string name="athlete_profile_mmp_window_ytd">今年</string>
+    <string name="athlete_profile_mmp_window_12m">12ヶ月</string>
+    <string name="athlete_profile_mmp_window_all">全期間</string>
+    <string name="athlete_profile_mmp_legend_all_time">自己ベスト</string>
+    <string name="athlete_profile_mmp_legend_cp_model">CP/W\' (%1$d W / %2$.1f kJ)</string>
+    <string name="athlete_profile_mmp_period_empty">この期間のパワー記録がありません — 自己ベストを表示中。</string>
+    <string name="athlete_profile_mmp_tap_hint">記録をタップすると該当ワークアウトを開きます。</string>
+    <string name="athlete_profile_mmp_benchmark_cd">%1$s 最高 %2$d W、%3$s</string>
 </resources>

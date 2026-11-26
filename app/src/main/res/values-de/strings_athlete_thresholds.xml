@@ -39,4 +39,15 @@
     <string name="zone_threshold_overview_title">Zonen- &amp; Schwellenübersicht</string>
     <string name="zone_threshold_markers_cd">Schwellenmarker: %1$s</string>
     <string name="w_prime_zone_display_title">W\'bal-Zonendarstellung</string>
+    <!-- Fitness & Physiology Interactive MMP Curve Card (ATT-9721 / REQ-SET-138) -->
+    <string name="athlete_profile_mmp_title">Leistungskurve (MMP)</string>
+    <string name="athlete_profile_mmp_window_42d">42T</string>
+    <string name="athlete_profile_mmp_window_ytd">Jahr</string>
+    <string name="athlete_profile_mmp_window_12m">12M</string>
+    <string name="athlete_profile_mmp_window_all">Gesamt</string>
+    <string name="athlete_profile_mmp_legend_all_time">Allzeit-PR</string>
+    <string name="athlete_profile_mmp_legend_cp_model">CP/W\' (%1$d W / %2$.1f kJ)</string>
+    <string name="athlete_profile_mmp_period_empty">Keine Leistungsfahrten in diesem Zeitraum — Allzeit-PR wird angezeigt.</string>
+    <string name="athlete_profile_mmp_tap_hint">Wert antippen, um das Rekord-Workout zu öffnen.</string>
+    <string name="athlete_profile_mmp_benchmark_cd">%1$s Bestwert %2$d W, %3$s</string>
 </resources>

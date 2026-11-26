@@ -39,4 +39,15 @@
     <string name="zone_threshold_overview_title">Zone &amp; Threshold Overview</string>
     <string name="zone_threshold_markers_cd">Threshold markers: %1$s</string>
     <string name="w_prime_zone_display_title">W\'bal Zone Visualization</string>
+    <!-- Fitness & Physiology Interactive MMP Curve Card (ATT-9721 / REQ-SET-138) -->
+    <string name="athlete_profile_mmp_title">Mean Maximal Power (MMP)</string>
+    <string name="athlete_profile_mmp_window_42d">42d</string>
+    <string name="athlete_profile_mmp_window_ytd">YTD</string>
+    <string name="athlete_profile_mmp_window_12m">12m</string>
+    <string name="athlete_profile_mmp_window_all">All-Time</string>
+    <string name="athlete_profile_mmp_legend_all_time">All-Time PR</string>
+    <string name="athlete_profile_mmp_legend_cp_model">CP/W\' (%1$d W / %2$.1f kJ)</string>
+    <string name="athlete_profile_mmp_period_empty">No power rides in this period — showing All-Time PR.</string>
+    <string name="athlete_profile_mmp_tap_hint">Tap a benchmark to open the record workout.</string>
+    <string name="athlete_profile_mmp_benchmark_cd">%1$s peak %2$d W, %3$s</string>
 </resources>

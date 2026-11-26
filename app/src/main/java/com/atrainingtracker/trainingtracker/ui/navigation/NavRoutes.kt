@@ -40,7 +40,8 @@ enum class SettingsBottomSheetType {
 object NavRoutes {
     const val START_TRACKING = "start_tracking"
     const val WORKOUTS = "workouts"
-    const val WORKOUTS_PATTERN = "workouts?pushed={pushed}"
+    const val ARG_WORKOUT_ID = "workoutId"
+    const val WORKOUTS_PATTERN = "workouts?pushed={pushed}&workoutId={workoutId}"
     const val RACES_EPICS = "races_epics"
     const val ARG_PUSHED = "pushed"
     const val PERIODS = "periods"
@@ -136,10 +137,18 @@ object NavRoutes {
         if (forceFullHrv) "$MORNING_HRV?$ARG_FORCE_FULL_HRV=true" else MORNING_HRV
 
     /**
-     * Builds a navigation route to the Workouts destination, optionally marking it as pushed contextual navigation.
+     * Builds a navigation route to the Workouts destination, optionally marking it as pushed contextual navigation
+     * and optionally opening a specific [workoutId] directly in Workout Details (`REQ-SET-138.4`).
      */
-    fun workouts(pushed: Boolean = false): String =
-        if (pushed) "$WORKOUTS?$ARG_PUSHED=true" else WORKOUTS
+    fun workouts(pushed: Boolean = false, workoutId: Long? = null): String {
+        val validWorkoutId = workoutId?.takeIf { it > 0L }
+        return when {
+            pushed && validWorkoutId != null -> "$WORKOUTS?$ARG_PUSHED=true&$ARG_WORKOUT_ID=$validWorkoutId"
+            validWorkoutId != null -> "$WORKOUTS?$ARG_WORKOUT_ID=$validWorkoutId"
+            pushed -> "$WORKOUTS?$ARG_PUSHED=true"
+            else -> WORKOUTS
+        }
+    }
 
     /**
      * Builds a navigation route to the central map, optionally parameterized with a target location ID.

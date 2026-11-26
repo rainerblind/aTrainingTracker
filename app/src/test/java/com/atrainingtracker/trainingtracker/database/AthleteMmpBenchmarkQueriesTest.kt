@@ -1,0 +1,178 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+ */
+
+package com.atrainingtracker.trainingtracker.database
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.Instant
+import java.time.ZoneOffset
+
+/**
+ * Real-SQLite Robolectric verification for [AthleteMmpBenchmarkQueries] (`REQ-SET-138.1`, `TST-SET-138.1`, `ATT-9721`).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class AthleteMmpBenchmarkQueriesTest {
+
+    private lateinit var context: Context
+    private lateinit var dbManager: WorkoutSummariesDatabaseManager
+    private lateinit var db: SQLiteDatabase
+
+    private val fixedNowMs: Long = Instant.parse("2026-08-15T12:00:00Z").toEpochMilli()
+    private val utcZone = ZoneOffset.UTC
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        context.deleteDatabase("WorkoutSummaries.db")
+        dbManager = WorkoutSummariesDatabaseManager.getInstance(context)
+        db = dbManager.database
+    }
+
+    @After
+    fun tearDown() {
+        try {
+            if (db.isOpen) db.close()
+        } catch (_: Exception) {
+        }
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        context.deleteDatabase("WorkoutSummaries.db")
+    }
+
+    private fun insertWorkout(id: Long, name: String, timeStartUtc: String) {
+        val values = ContentValues().apply {
+            put(WorkoutSummaries.C_ID, id)
+            put(WorkoutSummaries.WORKOUT_NAME, name)
+            put(WorkoutSummaries.FILE_BASE_NAME, "workout_$id")
+            put(WorkoutSummaries.TIME_START, timeStartUtc)
+            put(WorkoutSummaries.FINISHED, 1)
+        }
+        db.insertOrThrow(WorkoutSummaries.TABLE, null, values)
+    }
+
+    private fun insertPeak(
+        workoutId: Long,
+        sensorType: SensorType,
+        watts: Double,
+        extremaType: ExtremaType = ExtremaType.MAX
+    ) {
+        val values = ContentValues().apply {
+            put(WorkoutSummaries.WORKOUT_ID, workoutId)
+            put(WorkoutSummaries.SENSOR_TYPE, sensorType.name)
+            put(WorkoutSummaries.EXTREMA_TYPE, extremaType.name)
+            put(WorkoutSummaries.VALUE, watts)
+        }
+        db.insertOrThrow(WorkoutSummaries.TABLE_EXTREMA_VALUES, null, values)
+    }
+
+    @Test
+    fun queryBenchmarks_filtersWindows42dYtd12mAllTime_andEnforcesSpikeGuard_TST_SET_138_1() {
+        // 1. Inside 42d, YTD, 12m, ALL_TIME (14 days before 2026-08-15)
+        insertWorkout(10L, "Summer Tempo", "2026-08-01 10:00:00")
+        insertPeak(10L, SensorType.POWER_PEAK_5S, 690.0)
+        insertPeak(10L, SensorType.POWER_PEAK_1M, 410.0)
+        insertPeak(10L, SensorType.POWER_PEAK_5M, 320.0)
+        insertPeak(10L, SensorType.POWER_PEAK_20M, 275.0)
+
+        // 2. Inside YTD, 12m, ALL_TIME (outside 42d)
+        insertWorkout(20L, "Spring Climb", "2026-03-10 08:30:00")
+        insertPeak(20L, SensorType.POWER_PEAK_5S, 740.0)
+        insertPeak(20L, SensorType.POWER_PEAK_1M, 435.0)
+        insertPeak(20L, SensorType.POWER_PEAK_5M, 330.0)
+        insertPeak(20L, SensorType.POWER_PEAK_20M, 285.0)
+
+        // 3. Inside 12m, ALL_TIME (outside YTD and 42d)
+        insertWorkout(30L, "Autumn TT", "2025-10-20 09:00:00")
+        insertPeak(30L, SensorType.POWER_PEAK_5S, 760.0)
+        insertPeak(30L, SensorType.POWER_PEAK_1M, 450.0)
+        insertPeak(30L, SensorType.POWER_PEAK_5M, 340.0)
+        insertPeak(30L, SensorType.POWER_PEAK_20M, 292.0)
+
+        // 4. ALL_TIME only (> 12m ago)
+        insertWorkout(40L, "Alpine Peak", "2024-06-05 07:00:00")
+        insertPeak(40L, SensorType.POWER_PEAK_5S, 810.0)
+        insertPeak(40L, SensorType.POWER_PEAK_1M, 470.0)
+        insertPeak(40L, SensorType.POWER_PEAK_5M, 355.0)
+        insertPeak(40L, SensorType.POWER_PEAK_20M, 305.0)
+
+        // 5. Invalid/corrupt spike rows within 42d that MUST be rejected
+        insertWorkout(50L, "Corrupt Sensor Ride", "2026-08-10 11:00:00")
+        insertPeak(50L, SensorType.POWER_PEAK_5S, 2501.0) // > 2500 W spike guard
+        insertPeak(50L, SensorType.POWER_PEAK_1M, 999.0, extremaType = ExtremaType.AVG) // non-MAX
+        insertPeak(50L, SensorType.POWER_PEAK_5M, 0.0) // <= 0
+        insertPeak(50L, SensorType.POWER_PEAK_20M, -50.0) // negative
+
+        val last42 = AthleteMmpBenchmarkQueries.queryBenchmarks(db, MmpTimeWindow.LAST_42_DAYS, fixedNowMs, utcZone)
+        assertEquals(listOf(5, 60, 300, 1200), last42.map { it.durationSeconds })
+        assertEquals(listOf(690.0, 410.0, 320.0, 275.0), last42.map { it.peakWatts })
+        assertTrue(last42.all { it.workoutId == 10L && it.workoutName == "Summer Tempo" })
+        assertEquals(Instant.parse("2026-08-01T10:00:00Z").toEpochMilli(), last42.first().timestampMs)
+
+        val ytd = AthleteMmpBenchmarkQueries.queryBenchmarks(db, MmpTimeWindow.YEAR_TO_DATE, fixedNowMs, utcZone)
+        assertEquals(listOf(740.0, 435.0, 330.0, 285.0), ytd.map { it.peakWatts })
+        assertTrue(ytd.all { it.workoutId == 20L && it.workoutName == "Spring Climb" })
+
+        val last12m = AthleteMmpBenchmarkQueries.queryBenchmarks(db, MmpTimeWindow.LAST_12_MONTHS, fixedNowMs, utcZone)
+        assertEquals(listOf(760.0, 450.0, 340.0, 292.0), last12m.map { it.peakWatts })
+        assertTrue(last12m.all { it.workoutId == 30L && it.workoutName == "Autumn TT" })
+
+        val allTime = AthleteMmpBenchmarkQueries.queryBenchmarks(db, MmpTimeWindow.ALL_TIME, fixedNowMs, utcZone)
+        assertEquals(listOf(810.0, 470.0, 355.0, 305.0), allTime.map { it.peakWatts })
+        assertTrue(allTime.all { it.workoutId == 40L && it.workoutName == "Alpine Peak" })
+    }
+
+    @Test
+    fun queryBenchmarks_breaksExactWattTiesDeterministicallyByLatestWorkoutThenId_TST_SET_138_1() {
+        insertWorkout(100L, "Older Equal PR", "2026-07-10 08:00:00")
+        insertPeak(100L, SensorType.POWER_PEAK_5M, 330.0)
+
+        insertWorkout(101L, "Newer Equal PR A", "2026-08-05 08:00:00")
+        insertPeak(101L, SensorType.POWER_PEAK_5M, 330.0)
+
+        insertWorkout(105L, "Newer Equal PR B", "2026-08-05 08:00:00")
+        insertPeak(105L, SensorType.POWER_PEAK_5M, 330.0)
+
+        val results = AthleteMmpBenchmarkQueries.queryBenchmarks(db, MmpTimeWindow.ALL_TIME, fixedNowMs, utcZone)
+        assertEquals(1, results.size)
+        assertEquals(300, results[0].durationSeconds)
+        assertEquals(330.0, results[0].peakWatts, 0.001)
+        assertEquals(105L, results[0].workoutId)
+        assertEquals("Newer Equal PR B", results[0].workoutName)
+    }
+
+    @Test
+    fun queryBenchmarks_emptyDbAndClosedDbReturnEmptyCleanly_TST_SET_138_1() {
+        assertTrue(AthleteMmpBenchmarkQueries.queryBenchmarks(db, MmpTimeWindow.ALL_TIME, fixedNowMs, utcZone).isEmpty())
+        db.close()
+        assertTrue(AthleteMmpBenchmarkQueries.queryBenchmarks(db, MmpTimeWindow.LAST_42_DAYS, fixedNowMs, utcZone).isEmpty())
+    }
+}

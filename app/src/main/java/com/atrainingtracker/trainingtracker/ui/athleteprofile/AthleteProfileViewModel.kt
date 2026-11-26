@@ -26,7 +26,9 @@ import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry
 import com.atrainingtracker.trainingtracker.database.AthleteMetricType
+import com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmark
 import com.atrainingtracker.trainingtracker.database.CardioPowerTrendSample
+import com.atrainingtracker.trainingtracker.database.MmpTimeWindow
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
@@ -246,7 +248,11 @@ data class AthleteProfileUiState(
     val selectedHrvPosture: HrvPosture = HrvPosture.SUPINE,
     val selectedHrvMetricMode: HrvTrendMetricMode = HrvTrendMetricMode.LN_RMSSD,
     val showHrvTrainingLoad: Boolean = false,
-    val hasHrvReadings: Boolean = false
+    val hasHrvReadings: Boolean = false,
+    val selectedMmpTimeWindow: MmpTimeWindow = MmpTimeWindow.LAST_42_DAYS,
+    val selectedMmpBenchmarks: List<AthleteMmpBenchmark> = emptyList(),
+    val allTimeMmpBenchmarks: List<AthleteMmpBenchmark> = emptyList(),
+    val hasMmpBenchmarks: Boolean = false
 )
 
 /**
@@ -308,7 +314,17 @@ data class AthleteCardioTabUiState(
 )
 
 /**
- * ViewModel driving [AthleteProfileScreen] (`REQ-UI-391.5`, `REQ-UI-399.1`, `REQ-UI-401.3`, `REQ-UI-403`, `REQ-REV-011`, `REQ-UI-2803.3`).
+ * Isolated UI state for the Fitness & Physiology Interactive MMP Curve Card (`REQ-SET-138`, `REQ-UI-2803.3`).
+ */
+data class AthleteMmpUiState(
+    val selectedMmpTimeWindow: MmpTimeWindow = MmpTimeWindow.LAST_42_DAYS,
+    val selectedMmpBenchmarks: List<AthleteMmpBenchmark> = emptyList(),
+    val allTimeMmpBenchmarks: List<AthleteMmpBenchmark> = emptyList(),
+    val hasMmpBenchmarks: Boolean = false
+)
+
+/**
+ * ViewModel driving [AthleteProfileScreen] (`REQ-UI-391.5`, `REQ-UI-399.1`, `REQ-UI-401.3`, `REQ-UI-403`, `REQ-REV-011`, `REQ-UI-2803.3`, `REQ-SET-138`).
  *
  * Exposes 4 independent tab-specific [StateFlow]s ([bodyUiState], [pmcUiState], [hrvUiState],
  * [cardioUiState]) so UI interactions on one tab never trigger recomputation of unrelated tabs
@@ -344,6 +360,9 @@ class AthleteProfileViewModel @JvmOverloads constructor(
     private val _selectedHrvPosture = MutableStateFlow<HrvPosture?>(null)
     private val _selectedHrvMetricMode = MutableStateFlow(HrvTrendMetricMode.LN_RMSSD)
     private val _showHrvTrainingLoad = MutableStateFlow(false)
+
+    private val _selectedMmpTimeWindow = MutableStateFlow(MmpTimeWindow.LAST_42_DAYS)
+    private val _mmpBenchmarksByWindow = MutableStateFlow<Map<MmpTimeWindow, List<AthleteMmpBenchmark>>>(emptyMap())
 
     private val enableCriticalPowerFlow = tuningDataStore.tuningConfigFlow
         .map { it.enableCriticalPowerModel }
@@ -564,16 +583,36 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         initialValue = AthleteCardioTabUiState()
     )
 
+    /** Isolated MMP Curve state flow (`REQ-SET-138`, `REQ-UI-2803.3`) — switching windows triggers zero PMC recomputation. */
+    val mmpUiState: StateFlow<AthleteMmpUiState> = combine(
+        _selectedMmpTimeWindow,
+        _mmpBenchmarksByWindow
+    ) { selectedWindow, benchmarksByWindow ->
+        val allTime = benchmarksByWindow[MmpTimeWindow.ALL_TIME].orEmpty()
+        val selected = benchmarksByWindow[selectedWindow].orEmpty()
+        AthleteMmpUiState(
+            selectedMmpTimeWindow = selectedWindow,
+            selectedMmpBenchmarks = selected,
+            allTimeMmpBenchmarks = allTime,
+            hasMmpBenchmarks = allTime.isNotEmpty()
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = AthleteMmpUiState()
+    )
+
     /**
-     * Unified read-only projection assembling the 4 precomputed tab-specific [StateFlow]s with
-     * zero cross-tab recomputation (`REQ-UI-2803.3`).
+     * Unified read-only projection assembling the 5 precomputed isolated [StateFlow]s with
+     * zero cross-tab recomputation (`REQ-UI-2803.3`, `REQ-SET-138`).
      */
     val uiState: StateFlow<AthleteProfileUiState> = combine(
         bodyUiState,
         pmcUiState,
         hrvUiState,
-        cardioUiState
-    ) { body, pmc, hrv, cardio ->
+        cardioUiState,
+        mmpUiState
+    ) { body, pmc, hrv, cardio, mmp ->
         AthleteProfileUiState(
             latestWeightEntry = body.latestWeightEntry,
             latestHrRestEntry = body.latestHrRestEntry,
@@ -608,7 +647,11 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             selectedHrvPosture = hrv.selectedHrvPosture,
             selectedHrvMetricMode = hrv.selectedHrvMetricMode,
             showHrvTrainingLoad = hrv.showHrvTrainingLoad,
-            hasHrvReadings = hrv.hasHrvReadings
+            hasHrvReadings = hrv.hasHrvReadings,
+            selectedMmpTimeWindow = mmp.selectedMmpTimeWindow,
+            selectedMmpBenchmarks = mmp.selectedMmpBenchmarks,
+            allTimeMmpBenchmarks = mmp.allTimeMmpBenchmarks,
+            hasMmpBenchmarks = mmp.hasMmpBenchmarks
         )
     }.stateIn(
         scope = viewModelScope,
@@ -691,6 +734,15 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             emptyList()
         }
         _workoutLoadSamples.value = loadSamples
+        val nowMs = System.currentTimeMillis()
+        val mmpMap = MmpTimeWindow.entries.associateWith { window ->
+            try {
+                workoutRepository.getAthleteMmpBenchmarks(window, nowMs)
+            } catch (_: Throwable) {
+                emptyList()
+            }
+        }
+        _mmpBenchmarksByWindow.value = mmpMap
     }
 
     fun loadHrvData() {
@@ -753,6 +805,10 @@ class AthleteProfileViewModel @JvmOverloads constructor(
 
     fun selectPlotMetric(metric: PlotMetricType) {
         _selectedPlotMetric.value = metric
+    }
+
+    fun selectMmpTimeWindow(window: MmpTimeWindow) {
+        _selectedMmpTimeWindow.value = window
     }
 
     fun selectTimeRange(range: MetricsTimeRange) {

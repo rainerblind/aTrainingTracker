@@ -1,14 +1,14 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.60  
+**Version**: 1.0.61  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Requirements**: 134
+**Total Requirements**: 135
 
 ---
 
@@ -3252,6 +3252,31 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 
 ---
 
+### REQ-SET-138: Fitness & Physiology Interactive Mean-Maximal Power (MMP) Curve Card (`ATT-9721`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SET-138`
+- **System Requirement(s)**: `Derived (SW-only)` — Longitudinal SQLite aggregation and Material 3 Compose Canvas visualization over persisted `POWER_PEAK_5S/1M/5M/20M` rows (`REQ-DAT-052`, `REQ-TRK-058.4`, `REQ-UI-391`, `REQ-UI-2803.3`) without hardware, HAL, SQLite schema, or cloud API changes.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `AthleteMmpBenchmarkQueries.kt`, `WorkoutRepository.kt`, `AthleteMmpCurveCard.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `WorkoutSummariesTabbedScreen.kt`
+- **Localization Parity**: `9/9` locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) in `strings_athlete_thresholds.xml` (`Rule 9.4`).
+- **Rationale**: Athletes recording cycling power need a native, offline longitudinal MMP profiling card in *Fitness & Physiology* to compare recent form (`42d`, `YTD`, `12m`) against lifetime PRs, validate their Critical Power (`CP`/`W'`) hyperbola against actual peak efforts, and jump straight to record-setting workouts.
+- **Description**:
+  1. *Time-Windowed MMP SQLite Query & Deterministic Attribution (`REQ-SET-138.1`)*: `AthleteMmpBenchmarkQueries.queryBenchmarks(...)` (exposed via `WorkoutRepository.getAthleteMmpBenchmarks(...)` without exposing `*DatabaseManager` or adding `.ui.*` imports in `database/`) SHALL query `ExtremumValues` joined with `WorkoutSummaries` for `POWER_PEAK_5S`, `POWER_PEAK_1M`, `POWER_PEAK_5M`, and `POWER_PEAK_20M` (`extremumType = 'MAX' AND 0 < value <= 2500`), returning peak Watts, `workoutId`, workout name, and start timestamp across `LAST_42_DAYS` (`42d`), `YEAR_TO_DATE` (`YTD`), `LAST_12_MONTHS` (`12m`), and `ALL_TIME` (`All-Time`) with deterministic tie-breaking (highest Watts -> latest workout -> highest `workoutId`) and `.use {}` cursor closure.
+  2. *Interactive Logarithmic MMP Curve & Period vs. All-Time Comparison (`REQ-SET-138.2`)*: `AthleteMmpCurveCard` SHALL reuse `MmpCurveChartMath.kt` (zero duplicated log-axis math), render inside *Fitness & Physiology* Tab 0 (*Body & Thresholds*) styled consistently with `PerformanceManagementChartCard` and `CardioPowerTrendsCard`, switch instantaneously between `42d`, `YTD`, `12m`, and `All-Time` via an isolated `AthleteProfileViewModel.mmpUiState` flow (triggering `0` PMC recomputations per `REQ-UI-2803.3`), plot the selected period as a solid primary curve + gradient fill overlaid on the dashed *All-Time PR* curve (omitting the redundant dashed duplicate when `All-Time` is selected), and hide the entire card cleanly when the athlete has zero power workouts with MMP benchmarks.
+  3. *Optional Plot-Clipped CP / W' Theoretical Hyperbola Overlay (`REQ-SET-138.3`)*: When `enableCriticalPowerModel == true` and valid finite `CP > 0` (Watts) and `W' > 0` (kJ) are configured, `AthleteMmpMath.sampleCpHyperbolaCurve(...)` SHALL evaluate $P(t) = \text{CP} + (W'_{\text{kJ}} \times 1000) / t$ across the exact shared logarithmic X-axis and draw a smooth dashed overlay clipped cleanly inside plot bounds (`clipRect`) without distorting athlete Y-axis scaling; when CP/W' is disabled or unset, the overlay and its legend item SHALL be cleanly omitted.
+  4. *4-Column Benchmark Strip, Tap-to-Workout Navigation & 9-Locale Parity (`REQ-SET-138.4`)*: `AthleteMmpCurveCard` SHALL display a 4-column benchmark attribution strip (`5s`, `1m`, `5m`, `20m`) with Watts, optional `W/kg` (when finite weight `> 0`), and short date. Tapping any populated benchmark entry (`workoutId > 0`) SHALL navigate directly via backwards-compatible `NavRoutes.workouts(pushed = true, workoutId = id)` -> `WorkoutSummariesTabbedScreen(initialWorkoutId = id)` to `TrackOnMapScreen` and pop cleanly back to *Fitness & Physiology* on Back press. All new strings SHALL achieve 9/9 locale parity in `strings_athlete_thresholds.xml`.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* an athlete with historical power workouts spanning `42d`, `YTD`, `12m`, and `All-Time`, *When* opening *Fitness & Physiology* and switching between `42d`, `YTD`, `12m`, and `All-Time`, *Then* the MMP card plots the selected period curve against the dashed All-Time PR curve (without duplicating dashed lines on `All-Time`) with exact Watts and `W/kg` values while rejecting `> 2500 W` spikes.
+• *Given* `enableCriticalPowerModel == true` with valid `CP` and `W'` values, *When* the MMP card renders, *Then* the theoretical `P(t) = CP + (W'_kJ * 1000) / t` hyperbola renders cleanly clipped on the shared logarithmic axis (and is cleanly omitted when CP/W' is disabled or unset).
+• *Given* a displayed PR benchmark with an associated `workoutId`, *When* tapping the benchmark entry, *Then* the app navigates directly to that workout's detail screen (`TrackOnMapScreen`); for athletes with zero power workouts, the card is cleanly hidden.
+
+**Invariants**: Zero SQLite schema changes (`DB_VERSION` unchanged); `WorkoutSummariesDatabaseManager.java` untouched (`<= 3,148` LoC); `WorkoutRepository.kt <= 5,117` LoC; zero `.ui.*` imports in `database/`; zero `*DatabaseManager` references in `ui/athleteprofile/`; `.use {}` cursor closure; zero hardcoded `Color(0x...)`; `9/9` locale parity.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3313,3 +3338,4 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.57` | 2026-11-25 | Lane 1 Author (`ATT-9627`, `--as agent1`) | `ATT-9627` | Added `REQ-SET-136` (`[Planned]`, `.1`–`.5`, `Derived (SW-only)`) for Unified Expert-Gated Physiological Threshold Editor in Zones Tabs (`PhysiologicalThresholdsCard`, decoupled persistence, 4-model HR + Coggan Power recalculation with `zone_history` snapshots, Option 1 Fitness & Physiology separation with direct **"Edit in Zones"** navigation, and 9-locale parity). |
 | `1.0.58` | 2026-11-25 | Lane 1 Author (`ATT-9627`, `--as agent1`) | `ATT-9627` | Promoted `REQ-SET-136` to `[Verified]` following construction & verification (`101/101 PASS` across 14 targeted unit/Compose/contract/localization suites, `0` production warnings, `ZoneSettingsScreen.kt` `793`, `PhysiologicalThresholdsCard.kt` `609`, `AthleteProfileScreen.kt` `1,735/1,975`, `SettingsDataStore.kt` `1,386/1,500` LoC, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_COUNT=0`). |
 | `1.0.59` | 2026-11-25 | Lane 1 Author (`ATT-9626`, `--as agent1`) | `ATT-9626` | Added and verified `REQ-SET-137` (`[Verified]`, `.1`–`.4`, `Derived (SW-only)`) for per-profile `ZoneDisplayOptions.showThresholdMarkers`, pure-JVM Expert-gated `ZoneGaugeMath` marker placement & collision-free layout, AMOLED-safe `ZoneGaugeBar` threshold ticks, always-visible `ZoneThresholdOverviewBar`, Live Preview & Cockpit `TrackingViewModel` wiring, and 9-locale parity (`100/100 PASS` across 16 targeted suites, `0` production warnings, `SettingsDataStore.kt` `1,400/1,500`, `TrackingViewModel.kt` `1,484/1,500`, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_COUNT=0`). |
+| `1.0.61` | 2026-11-26 | Lane 2 Author (`ATT-9721`, `--as agent1`) | `ATT-9721` | Added and verified `REQ-SET-138` (`[Verified]`, `.1`–`.4`, `Derived (SW-only)`) for time-windowed MMP SQLite benchmark queries (`AthleteMmpBenchmarkQueries.kt` `202` LoC), 2-line `WorkoutRepository.kt` facade (`5,108/5,117` LoC, `WorkoutSummariesDatabaseManager.java` untouched at `3,142/3,148` LoC), Fitness & Physiology Interactive MMP Curve Card (`AthleteMmpCurveCard.kt` `832` LoC reusing `MmpCurveChartMath.kt`), plot-clipped CP/W' theoretical hyperbola overlay, 4-column benchmark strip with direct tap-to-workout detail navigation (`NavRoutes.workouts`), and 9-locale parity (`105/105 PASS` across 18 targeted suites, `0` new production warnings, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_LOG_LEN=0`). |

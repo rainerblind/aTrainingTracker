@@ -1,14 +1,14 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.60  
+**Version**: 1.0.61  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Tests**: 123
+**Total Tests**: 124
 
 ---
 
@@ -1854,6 +1854,18 @@
 
 ---
 
+### TST-SET-138: Fitness & Physiology Interactive Mean-Maximal Power (MMP) Curve Card (`ATT-9721`) [Verified]
+- **Requirement(s)**: `REQ-SET-138`
+- **Component**: `AthleteMmpBenchmarkQueries`, `WorkoutRepository`, `AthleteMmpCurveCard`, `AthleteMmpMath`, `AthleteProfileViewModel`, `AthleteProfileScreen`, `NavRoutes`, `ATrainingTrackerApp`, `WorkoutSummariesTabbedScreen`
+- **Test Description**:
+  1. *Real-SQLite Time-Windowed MMP Query, Spike Filtering & Tie-Breaking (`TST-SET-138.1`, `AthleteMmpBenchmarkQueriesTest#queryBenchmarks_filtersWindows42dYtd12mAllTime_andEnforcesSpikeGuard_TST_SET_138_1`, `AthleteMmpBenchmarkQueriesTest#queryBenchmarks_breaksExactWattTiesDeterministicallyByLatestWorkoutThenId_TST_SET_138_1`, `AthleteMmpBenchmarkQueriesTest#queryBenchmarks_emptyDbAndClosedDbReturnEmptyCleanly_TST_SET_138_1`)*: Verify `42d`, `YTD`, `12m`, and `ALL_TIME` window cutoffs against real SQLite `WorkoutSummaries` + `ExtremumValues`, `0 < value <= 2500 W` spike & `MAX`-only filtering, deterministic tie-breaking (latest workout then highest `workoutId`), and clean empty/closed DB handling.
+  2. *Pure-JVM CP/W' Hyperbola Unit Conversion, Omission & Overlay Guards (`TST-SET-138.2`, `AthleteMmpMathTest#computeCpHyperbolaWatts_usesKilojoulesToJoulesConversion_TST_SET_138_2`, `AthleteMmpMathTest#sampleCpHyperbolaCurve_omitsWhenDisabledOrUnset_andSamplesMonotonicallyWhenValid_TST_SET_138_2`, `AthleteMmpMathTest#computeBenchmarkWPerKg_andAllTimeOverlayGuard_TST_SET_138_2`, `AthleteMmpCurveCardTest#athleteMmpCurveCard_omitsCpLegendWhenDisabledOrUnset_andOmitsDuplicateAllTimeLegendOnAllTime_TST_SET_138_2`)*: Verify $P(t) = \text{CP} + (W'_{\text{kJ}} \times 1000)/t$ unit math, non-finite/non-positive guards, clean omission when CP/W' is disabled or unset, `W/kg` calculation, and suppression of duplicate dashed All-Time curves when `ALL_TIME` is selected.
+  3. *Behavioral Compose UI, Empty-State Hiding, Window Switching & Tap-to-Workout Attribution (`TST-SET-138.3`, `AthleteMmpCurveCardTest#athleteProfileContent_hidesMmpCardWhenNoPowerWorkouts_TST_SET_138_3`, `AthleteMmpCurveCardTest#athleteProfileContent_showsMmpCardAndHandlesWindowSwitchAndTapToWorkout_TST_SET_138_3`)*: Verify `AthleteMmpCurveCard` is hidden when zero power workouts exist, renders 4 time-window pills + legend + 4 benchmark tiles when populated, dispatches window selection cleanly, and invokes `onNavigateToWorkoutDetail(workoutId)` on benchmark tap.
+  4. *Navigation Backwards Compatibility, 9-Locale Parity & Contract/Visual Verification (`TST-SET-138.4`, `AthleteMmpMathTest#navRoutesWorkouts_preservesBackwardsCompatibilityAndEncodesWorkoutId_TST_SET_138_4`, `AthleteMmpCurveCardTest#rendersLightDarkAndAmoledPreviewPngForVisualInspection_TST_SET_138_4`, `SingleActivityNavigationTest`, `WorkoutSummariesTabbedScreenTest`, `AthleteProfileTabFlowIsolationTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`, `TryWithResourcesCursorAuditTest`)*: Verify backwards-compatible `NavRoutes.workouts(...)`, 9/9 locale parity in `strings_athlete_thresholds.xml`, zero architectural/color/cursor violations, Light/Dark/AMOLED Compose preview PNG, and live `emulator-5554` verification (`Rule 8.5`).
+- **Verification Evidence**: Tier-1 targeted `:app:testDebugUnitTest --rerun` `105/105 PASS` (`0` fail, `0` err, `0` skip) across 18 suites (`AthleteMmpBenchmarkQueriesTest` `3/3`, `AthleteMmpMathTest` `4/4`, `AthleteMmpCurveCardTest` `4/4`, `MmpCurveChartMathTest` `7/7`, `AthleteProfileContractAndLocalizationTest` `8/8`, `AthleteProfileTabFlowIsolationTest` `4/4`, `AthleteProfileThresholdsSeparationTest` `3/3`, `AthleteProfileViewModelCardioPowerTest` `6/6`, `AthleteProfileViewModelHrvTest` `5/5`, `AthleteProfileViewModelPmcDeletionTest` `6/6`, `SingleActivityNavigationTest` `16/16`, `WorkoutSummariesTabbedScreenTest` `5/5`, `TranslationParityTest` `11/11`, `ThemeColorCentralizationAuditTest` `5/5`, `ArchitectureConformanceContractTest` `11/11`, `TryWithResourcesCursorAuditTest` `5/5`, `HrvRampTestScreenTest` `1/1`, `PhysiologyModelsVisibilityContractTest` `1/1`; `0` new production compiler warnings); live `emulator-5554` (`Pixel_8_Android_15`) `:app:installDebug` + Fitness & Physiology interactive MMP Curve Card (`ATT-9721_athlete_mmp_card.png`) + Light/Dark/AMOLED Compose preview (`ATT-9721_athlete_mmp_card_preview.png`) verified via `read_file` + live `All-Time` window switch & tap-to-workout detail (`Interval PR Ride` -> Back to `Fitness & Physiology`, `CRASH_LOG_LEN=0`); evidence bundle `docs/engineering/test_evidence/tickets/ATT-9721/` and `docs/engineering/tickets/ATT-9721.md`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1915,3 +1927,4 @@
 | `1.0.57` | 2026-11-25 | Lane 1 Author (`ATT-9627`, `--as agent1`) | `ATT-9627` | Added `TST-SET-136` (`[Planned]`, `.1`–`.5`, symmetric `REQ-SET-136`) covering Expert-gated Zones threshold card visibility & 2-Point Estimator, decoupled threshold persistence & invariants, 4-model HR + Coggan Power recalculation & `zone_history` snapshots, Fitness & Physiology Option 1 separation & direct **"Edit in Zones"** navigation, and 9-locale/visual/contract verification. |
 | `1.0.58` | 2026-11-25 | Lane 1 Author (`ATT-9627`, `--as agent1`) | `ATT-9627` | Promoted `TST-SET-136` to `[Verified]` with verbatim `TestClass#testMethod` citations (`101/101 PASS` across 14 targeted suites, `0` production warnings, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_COUNT=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9627/`). |
 | `1.0.59` | 2026-11-25 | Lane 1 Author (`ATT-9626`, `--as agent1`) | `ATT-9626` | Added and verified `TST-SET-137` (`[Verified]`, `.1`–`.4`, symmetric `REQ-SET-137`) with verbatim `TestClass#testMethod` citations (`100/100 PASS` across 16 targeted suites including `ZoneThresholdMarkersUiTest` `5/5`, `ZoneGaugeMathTest` `12/12`, `TranslationParityTest` `11/11`, `ArchitectureConformanceContractTest` `11/11`, `0` production warnings, live `emulator-5554` verification & `Rule 8.5` visual inspection PASS, `CRASH_COUNT=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9626/`). |
+| `1.0.61` | 2026-11-26 | Lane 2 Author (`ATT-9721`, `--as agent1`) | `ATT-9721` | Added and verified `TST-SET-138` (`[Verified]`, `.1`–`.4`, symmetric `REQ-SET-138`) with verbatim `TestClass#testMethod` citations (`105/105 PASS` across 18 targeted suites including `AthleteMmpBenchmarkQueriesTest` `3/3`, `AthleteMmpMathTest` `4/4`, `AthleteMmpCurveCardTest` `4/4`, `MmpCurveChartMathTest` `7/7`, `SingleActivityNavigationTest` `16/16`, `TranslationParityTest` `11/11`, `ThemeColorCentralizationAuditTest` `5/5`, `ArchitectureConformanceContractTest` `11/11`, `TryWithResourcesCursorAuditTest` `5/5`; `0` new production warnings; live `emulator-5554` verification + tap-to-workout detail & `Rule 8.5` visual inspection PASS, `CRASH_LOG_LEN=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9721/`). |

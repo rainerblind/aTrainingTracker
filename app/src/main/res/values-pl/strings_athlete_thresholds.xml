@@ -39,4 +39,15 @@
     <string name="zone_threshold_overview_title">Przegląd stref i progów</string>
     <string name="zone_threshold_markers_cd">Znaczniki progów: %1$s</string>
     <string name="w_prime_zone_display_title">Wizualizacja stref W\'bal</string>
+    <!-- Fitness & Physiology Interactive MMP Curve Card (ATT-9721 / REQ-SET-138) -->
+    <string name="athlete_profile_mmp_title">Krzywa mocy (MMP)</string>
+    <string name="athlete_profile_mmp_window_42d">42d</string>
+    <string name="athlete_profile_mmp_window_ytd">Rok</string>
+    <string name="athlete_profile_mmp_window_12m">12m</string>
+    <string name="athlete_profile_mmp_window_all">Wszyst.</string>
+    <string name="athlete_profile_mmp_legend_all_time">Rekord życiowy</string>
+    <string name="athlete_profile_mmp_legend_cp_model">CP/W\' (%1$d W / %2$.1f kJ)</string>
+    <string name="athlete_profile_mmp_period_empty">Brak jazd z mocą w tym okresie — wyświetlany rekord życiowy.</string>
+    <string name="athlete_profile_mmp_tap_hint">Dotknij wyniku, aby otworzyć rekordowy trening.</string>
+    <string name="athlete_profile_mmp_benchmark_cd">Szczyt %1$s %2$d W, %3$s</string>
 </resources>
