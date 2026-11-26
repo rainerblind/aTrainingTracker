@@ -387,12 +387,22 @@ object RadarPassMarkerIconCache {
         return cache.putIfAbsent(key, descriptor) ?: descriptor
     }
 
+    /**
+     * Evicts all cached radar pass marker [BitmapDescriptor] entries under memory pressure
+     * (`REQ-STB-027.3`). Safe to call from any thread; entries regenerate lazily on next render.
+     */
+    fun clear() {
+        synchronized(this) {
+            cache.clear()
+            cachedDensityDpi = -1
+        }
+    }
+
     @VisibleForTesting
     internal fun size(): Int = cache.size
 
     @VisibleForTesting
     internal fun clearForTesting() {
-        cache.clear()
-        cachedDensityDpi = -1
+        clear()
     }
 }

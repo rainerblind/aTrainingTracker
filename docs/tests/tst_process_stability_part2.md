@@ -1,16 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.60  
+**Version**: 1.0.63  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 104
-
-**Total Tests**: 100
+**Total Tests**: 105
 
 ---
 
@@ -1767,6 +1765,26 @@
      • Verified via `TestBaselineManager#test_tst_pro_138_1_malformed_missing_verdict_sweep_fails_closed`: malformed latest sweep lacking `**Verdict**:` fails closed as an `Open Release Deviation`.
      • Verified via `TestBaselineManager#test_tst_pro_138_1_newer_pass_sweep_supersedes_older_fail_and_ignores_non_sweep_files`: newer `2026-11-22_sweep.md` (`PASS`) supersedes older `FAIL` yielding `0` deviations while non-matching `README.md` / `img/` entries are ignored.
 
+### TST-STB-027: **Live Map Recomposition Isolation, Memory-Pressure Cache Trimming & Sawtooth Heap Watchdog Suite** [Verified]
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-027`
+- **Component**: `ATrainingTrackerMap.kt`, `MapLayers.kt`, `MapUtils.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `RadarPassMarkerMath.kt`, `MapMemoryTrimHelper.kt`, `TrainingApplication.java`, `TrackingTabsScreen.kt`, `DebugHeapWatchdog.kt`, `MapMemoryChurnAndZoomIsolationTest.kt`, `MapsforgeOfflineTileProviderTest.kt`, `MapMemoryTrimHelperTest.kt`, `TrackingTabsScreenWakeupIsolationTest.kt`, `DebugHeapWatchdogTest.kt`
+- **Jira**: `ATT-9734`
+- **Test Description**:
+  1. *Quantized Zoom Isolation & Decoration Memoization (`TST-STB-027.1`, `MapMemoryChurnAndZoomIsolationTest.kt`)*:
+     • Verify `quantizeMapZoomForLayers(zoom)` emits `0` changes across constant-zoom pan/bearing frames, preserves all `MapLayers` zoom thresholds (`13f`/`14f`/`15f`/`15.5f`/`16f`/`17f`) and `resolveRadarPassZoomBucket`, and memoized route/segment decoration builders reuse computed geometry without per-frame reallocation.
+  2. *In-Place User Location Marker Updates (`TST-STB-027.2`, `MapMemoryChurnAndZoomIsolationTest.kt`)*:
+     • Verify sequential 1-Hz GPS updates mutate user-location marker position in place (`rememberUpdatedMarkerState`) without recreating marker state instances and without triggering camera-pan `contentRevision` churn.
+  3. *Safe Non-Blocking Memory-Pressure Cache Trimming (`TST-STB-027.3`, `MapsforgeOfflineTileProviderTest.kt`, `MapMemoryTrimHelperTest.kt`)*:
+     • Verify `MapsforgeOfflineTileProvider.trimMemory()` evicts `tileCache` immediately without blocking the Android Main Thread (returns in `< 500 ms` via non-blocking `stateLock.writeLock().tryLock()` even while a background `getTile()` thread holds `stateLock.readLock()`), preserves singleton identity (`===`), open map count, and live `RenderThemeFuture` (`0` `AndroidGraphicFactory.clearResourceMemoryCache()` invocations while `activeEngine != null`), and clears resource bitmaps ONLY on `close()` or when idle (`activeEngine == null && installedMapCount == 0`).
+     • Verify `MapMemoryTrimHelper.trimMemory(level)` and `onLowMemory()` safely evict tile & marker caches (`MapUtils.clearSensorMarkerCache()`, `RadarPassMarkerIconCache.clear()` in `RadarPassMarkerMath.kt:351`) on `TRIM_MEMORY_RUNNING_LOW`/`TRIM_MEMORY_RUNNING_CRITICAL`/`TRIM_MEMORY_UI_HIDDEN`/`TRIM_MEMORY_BACKGROUND` with zero JVM/uninitialized crashes.
+  4. *Cockpit Live-Segment Wakeup Isolation (`TST-STB-027.4`, `TrackingTabsScreenWakeupIsolationTest.kt`)*:
+     • Verify via `createComposeRule()` that `ObserveLiveSegmentWakeup` triggers `batterySaverController.onWakeupEvent()` on transitions into `APPROACHING`, `ON_SEGMENT`, and `FINISHED` while 60 consecutive 1-Hz `liveSegments` emissions cause `0` extra parent recompositions.
+  5. *Sawtooth-Aware Heap Watchdog Capture (`TST-STB-027.5`, `DebugHeapWatchdogTest.kt`)*:
+     • Replay the `2026-11-25_204623.heap.csv` sawtooth (`69.4%` -> `45.9%` -> `70.3%` -> `52.2%` -> `70.2%`) and assert exactly `1` `.hprof` dump on the 3rd crossing (`>= 70%`), verify all 4 reset paths (`startSession`, `stopSession`, `shutdown`, and `activeFileBaseName != safeName` auto-rebind) clear the 10-sample deque, and assert existing `TST-STB-022.3` (`70.3%` -> `48.8%` -> `70.3%` = `0` dumps) and all 1-per-session / disk / release guards pass unchanged.
+
 ---
 
 ## Change History
@@ -1833,3 +1851,6 @@
 | `1.0.57` | 2026-11-22 | Lane 1 Author (`ATT-9498`, `--as agent1`) | `ATT-9498` | Promoted `TST-PRO-138` (`TST-PRO-138.1`) to `[Verified]` with verbatim `tools/test_baseline_manager.py` citations (`7/7` PASS, `47/47` total Python tooling tests PASS, governance `exit 0`). |
 | `1.0.58` | 2026-11-23 | Sprint Coordinator (`ATT-9648`) | `ATT-9648` | Tier-2 evidence grounding: updated `TST-STB-024` citation to `LegacyPackageDecommissioningTest.kt` following Pebble subsystem decommissioning (`ATT-8130`, `TST-PRO-101`). |
 | `1.0.60` | 2026-11-26 | Lane 2 Author (`ATT-9743`, `--as agent1`) | `ATT-9743` | Updated `TST-PRO-135.5` Weekly 9-Language Emulator Sweep Protocol to mandate scrolling scrollable screens (`MorningHrvCheckScreen`, `Settings`, `EditEquipmentDialog`, etc.) when inspecting `de`/`pl`/`es`/`fr`/`pt` so below-the-fold chip/button rows and mid-word orphan breaks are caught. |
+| `1.0.61` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Added `[Planned]` `TST-STB-027` (`TST-STB-027.1`–`.5`) verifying quantized map zoom isolation, decoration memoization, in-place user-location marker updates, `onTrimMemory`/`onLowMemory` tile & marker cache eviction, `ObserveLiveSegmentWakeup` Compose isolation, and sawtooth `DebugHeapWatchdog` `.hprof` capture. |
+| `1.0.62` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Promoted `TST-STB-027` (`TST-STB-027.1`–`.5`) to `[Verified]` (`69/69` PASS across 13 suites: `MapMemoryChurnAndZoomIsolationTest` `4/4`, `MapMemoryTrimHelperTest` `3/3`, `MapsforgeOfflineTileProviderTest` `11/11`, `TrackingTabsScreenWakeupIsolationTest` `1/1`, `DebugHeapWatchdogTest` `10/10`, 5 adjacent map/radar suites `19/19`, 3 contract suites `21/21`, live `emulator-5554` smoke + SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9734/`). |
+| `1.0.63` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Stage 6 Bounce 1/5 heal: made `MapsforgeOfflineTileProvider.trimMemory()` non-blocking (`tileCache.evictAll()` + `stateLock.writeLock().tryLock()`) and `OfflineMapTileProviderManager.trimMemory()` lock-free (`@Volatile providerInstance`), added non-blocking read-lock contention test (`MapsforgeOfflineTileProviderTest` `12/12`, `70/70` total), and removed non-existent test-file citation (`Rule 8.7`). |

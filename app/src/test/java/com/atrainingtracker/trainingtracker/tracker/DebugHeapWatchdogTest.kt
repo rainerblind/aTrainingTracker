@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Unit tests for [DebugHeapWatchdog] (REQ-STB-022, TST-STB-022, ATT-9352).
  */
-// Linked test specs: TST-STB-022, TST-STB-022.1, TST-STB-022.2, TST-STB-022.3
+// Linked test specs: TST-STB-022, TST-STB-022.1, TST-STB-022.2, TST-STB-022.3, TST-STB-027, TST-STB-027.5
 class DebugHeapWatchdogTest {
 
     @get:Rule
@@ -374,5 +374,113 @@ class DebugHeapWatchdogTest {
         verify(exactly = 3) { mockBanal.activeDevicesIncludingSpeedAndLocationDevices }
         val csvFile = File(File(rootDir, DebugHeapWatchdog.DEBUG_HEAP_DIR), "2026-11-21_033000.heap.csv")
         assertEquals(4, csvFile.readLines().size) // header + t=0, 30, 60
+    }
+
+    // Linked test specs: TST-STB-027, TST-STB-027.5
+    @Test
+    fun sawtoothCapture_replays20261125SpikeSequence_dumpsOnceOnThirdCrossing() {
+        val rootDir = tempFolder.newFolder("sawtooth_20261125")
+        var nowMs = 1_764_103_610_000L
+        val maxMb = 512.0
+        // Real 2026-11-25_204623.heap.csv Phase 5 sawtooth (4053 s .. 4297 s):
+        // 69.4% -> 45.9% -> 54.8% -> 60.2% -> 70.3% -> 52.2% -> 62.6% -> 70.2% -> 52.9%
+        val javaUsedMbSequence = listOf(355.38, 234.87, 280.60, 308.40, 359.68, 267.36, 320.51, 359.25, 270.72)
+        var sampleIndex = 0
+        val dumpedPaths = mutableListOf<String>()
+
+        val watchdog = DebugHeapWatchdog(
+            filesDirProvider = { rootDir },
+            isDebug = true,
+            clock = { nowMs },
+            memorySnapshotProvider = {
+                val usedBytes = (javaUsedMbSequence[sampleIndex] * 1024.0 * 1024.0).toLong()
+                DebugHeapWatchdog.HeapSnapshot(usedBytes, (maxMb * 1024.0 * 1024.0).toLong(), mb(235))
+            },
+            diskSpaceProvider = { 2L * 1024L * 1024L * 1024L },
+            hprofDumper = { path ->
+                File(path).writeText("sawtooth-hprof")
+                dumpedPaths.add(path)
+            },
+            executorOverride = directExecutor
+        )
+
+        watchdog.startSession("2026-11-25_204623")
+        for (idx in javaUsedMbSequence.indices) {
+            sampleIndex = idx
+            watchdog.onTick("2026-11-25_204623", 9)
+            if (idx < 7) {
+                assertEquals("Must not dump before 3rd crossing at idx=$idx", 0, dumpedPaths.size)
+            } else {
+                assertEquals("Must dump exactly once on 3rd crossing (>= 70%) at idx=$idx", 1, dumpedPaths.size)
+            }
+            nowMs += 30_000L
+        }
+        assertTrue(dumpedPaths[0].endsWith("2026-11-25_204623_359MB.hprof"))
+    }
+
+    // Linked test specs: TST-STB-027, TST-STB-027.5
+    @Test
+    fun sawtoothWindow_clearsAcrossAllFourResetPathsAndAgesOutBeyond10Samples() {
+        val rootDir = tempFolder.newFolder("sawtooth_resets")
+        var nowMs = 1_764_100_000_000L
+        var usedMb = 360L // 70.3%
+        val dumpedPaths = mutableListOf<String>()
+
+        val watchdog = DebugHeapWatchdog(
+            filesDirProvider = { rootDir },
+            isDebug = true,
+            clock = { nowMs },
+            memorySnapshotProvider = { DebugHeapWatchdog.HeapSnapshot(mb(usedMb), mb(512), mb(30)) },
+            diskSpaceProvider = { 2L * 1024L * 1024L * 1024L },
+            hprofDumper = { path ->
+                File(path).writeText("hprof")
+                dumpedPaths.add(path)
+            },
+            executorOverride = directExecutor
+        )
+
+        fun tickAt(session: String, mbValue: Long) {
+            usedMb = mbValue
+            watchdog.onTick(session, 5)
+            nowMs += 30_000L
+        }
+
+        // 1. Aging out beyond 10-sample window: crossing 1 at t=0, crossing 2 at t=2, then 8 low samples -> crossing 1 aged out!
+        watchdog.startSession("session_ageout")
+        tickAt("session_ageout", 360L) // window: [T]
+        tickAt("session_ageout", 200L) // window: [T, F]
+        tickAt("session_ageout", 360L) // window: [T, F, T] (2 crossings -> 0 dumps)
+        repeat(8) { tickAt("session_ageout", 200L) } // first crossing aged out; only 1 crossing remains
+        tickAt("session_ageout", 360L) // only 2 crossings in last 10 -> 0 dumps
+        assertEquals(0, dumpedPaths.size)
+
+        // 2. startSession resets window (2 crossings before startSession + 1 after -> 0 dumps)
+        watchdog.startSession("session_start_reset_1")
+        tickAt("session_start_reset_1", 360L)
+        tickAt("session_start_reset_1", 200L)
+        tickAt("session_start_reset_1", 360L)
+        watchdog.startSession("session_start_reset_2")
+        tickAt("session_start_reset_2", 360L)
+        assertEquals(0, dumpedPaths.size)
+
+        // 3. stopSession resets window
+        tickAt("session_start_reset_2", 200L)
+        tickAt("session_start_reset_2", 360L)
+        watchdog.stopSession()
+        tickAt("session_stop_reset", 360L)
+        assertEquals(0, dumpedPaths.size)
+
+        // 4. auto-rebind (activeFileBaseName != safeName) resets window
+        tickAt("session_stop_reset", 200L)
+        tickAt("session_stop_reset", 360L)
+        tickAt("session_rebind_reset", 360L)
+        assertEquals(0, dumpedPaths.size)
+
+        // 5. shutdown resets window
+        tickAt("session_rebind_reset", 200L)
+        tickAt("session_rebind_reset", 360L)
+        watchdog.shutdown()
+        tickAt("session_shutdown_reset", 360L)
+        assertEquals(0, dumpedPaths.size)
     }
 }

@@ -292,7 +292,8 @@ class MapsforgeOfflineTileProvider internal constructor(
     val tileSize: Int = DEFAULT_TILE_SIZE,
     val textScale: Float = DEFAULT_TEXT_SCALE,
     maxCacheBytes: Int = DEFAULT_MAX_CACHE_BYTES,
-    private val engineFactory: (List<File>, XmlRenderTheme, Int, Float) -> OfflineVectorTileEngine?
+    private val engineFactory: (List<File>, XmlRenderTheme, Int, Float) -> OfflineVectorTileEngine?,
+    private val resourceCacheClearer: () -> Unit = ::clearAndroidGraphicFactoryResourceCacheSafely
 ) : TileProvider, Closeable {
 
     constructor(
@@ -305,7 +306,8 @@ class MapsforgeOfflineTileProvider internal constructor(
         maxCacheBytes = maxCacheBytes,
         engineFactory = { files, theme, size, scale ->
             MapsforgeVectorTileEngine.open(files, theme, size, scale)
-        }
+        },
+        resourceCacheClearer = ::clearAndroidGraphicFactoryResourceCacheSafely
     )
 
     private val stateLock = ReentrantReadWriteLock()
@@ -413,6 +415,41 @@ class MapsforgeOfflineTileProvider internal constructor(
     }
 
     /**
+     * Evicts cached PNG tiles from the bounded `16 MiB` LRU without blocking the Android Main
+     * Thread, without closing open `.map` handles, and without breaking singleton identity
+     * (`REQ-STB-027.3`).
+     *
+     * Calls `tileCache.evictAll()` immediately (O(1), internally synchronized, never contends on
+     * `stateLock` or `renderLock`). Attempts non-blocking `stateLock.writeLock().tryLock()` to
+     * check whether the engine is idle (`activeEngine == null && installedMapCount == 0`); if
+     * acquired while idle, clears Mapsforge resource bitmaps atomically, and if any background
+     * `getTile()`/`reload()` holds `stateLock`, skips idle resource-cache clearing instead of
+     * blocking Main Thread `onTrimMemory()`/`onLowMemory()`.
+     *
+     * Strictly NEVER invokes `AndroidGraphicFactory.clearResourceMemoryCache()` while an
+     * [activeEngine] holds a live `RenderThemeFuture`.
+     *
+     * @return `true` iff Mapsforge resource memory cache was also cleared (idle engine only).
+     */
+    fun trimMemory(): Boolean {
+        tileCache.evictAll()
+        val writeLock = stateLock.writeLock()
+        if (!writeLock.tryLock()) {
+            return false
+        }
+        return try {
+            if (activeEngine == null && _installedMapCount.value == 0) {
+                resourceCacheClearer()
+                true
+            } else {
+                false
+            }
+        } finally {
+            writeLock.unlock()
+        }
+    }
+
+    /**
      * Thread-safely closes open `.map` handles and clears the bounded PNG cache. Subsequent
      * [getTile] calls return [TileProvider.NO_TILE].
      */
@@ -434,8 +471,12 @@ class MapsforgeOfflineTileProvider internal constructor(
                     safeLogWarn("Error closing offline tile engine", t)
                 }
             }
+            // Safe post-close cleanup: activeEngine is null and RenderThemeFuture has been released.
+            resourceCacheClearer()
         }
     }
+
+    internal fun hasActiveEngine(): Boolean = stateLock.read { activeEngine != null }
 
     internal fun cacheSizeBytes(): Int = tileCache.sizeBytes()
 
@@ -486,6 +527,15 @@ class MapsforgeOfflineTileProvider internal constructor(
         @JvmStatic
         fun packTileKey(x: Int, y: Int, zoom: Int): Long =
             (zoom.toLong() shl 48) or (x.toLong() shl 24) or y.toLong()
+
+        private fun clearAndroidGraphicFactoryResourceCacheSafely() {
+            if (!OfflineMapGraphicInitializer.isInitialized()) return
+            try {
+                AndroidGraphicFactory.clearResourceMemoryCache()
+            } catch (t: Throwable) {
+                safeLogWarn("Failed to clear Mapsforge resource memory cache", t)
+            }
+        }
 
         private fun safeLogWarn(message: String, t: Throwable) {
             try {

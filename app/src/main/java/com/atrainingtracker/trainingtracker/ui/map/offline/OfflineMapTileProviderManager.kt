@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.Build
 import androidx.annotation.VisibleForTesting
@@ -216,6 +217,34 @@ object OfflineMapTileProviderManager {
         context: Context?,
         sdkInt: Int = Build.VERSION.SDK_INT
     ): StateFlow<Long> = getOrCreateProvider(context, sdkInt).revisionFlow
+
+    /**
+     * Evicts cached PNG tiles from the shared [MapsforgeOfflineTileProvider] under process memory
+     * pressure without blocking the Android Main Thread (`REQ-STB-027.3`).
+     *
+     * Reads `@Volatile` [providerInstance] directly (never contending on `synchronized(this)` with
+     * background `reload()` / `OfflineMapDownloadWorker` disk I/O) and delegates to
+     * `provider.trimMemory()`, which evicts `tileCache` immediately and uses non-blocking
+     * `stateLock.writeLock().tryLock()` for idle resource-cache cleanup.
+     * Never creates a provider or touches `AndroidGraphicFactory` when no provider exists.
+     */
+    @Suppress("DEPRECATION")
+    fun trimMemory(level: Int): Boolean {
+        val shouldTrim = level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        if (!shouldTrim) return false
+
+        val provider = providerInstance ?: return false
+        provider.trimMemory()
+        return true
+    }
+
+    /**
+     * Handles [android.app.Application.onLowMemory] by evicting cached offline tiles safely (`REQ-STB-027.3`).
+     */
+    @Suppress("DEPRECATION")
+    fun onLowMemory(): Boolean = trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
 
     private fun ensureGraphicsInitialized(context: Context?, sdkInt: Int) {
         if (OfflineMapGraphicInitializer.isInitialized() || context == null) return

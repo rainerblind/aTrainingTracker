@@ -376,7 +376,6 @@ fun TrackingTabsScreen(
     }
 
     val activityType by trackingTabsViewModel.activityType.collectAsState()
-    val liveSegments by trackingTabsViewModel.liveSegments.collectAsState()
 
     // REQ-UI-2800.4: Gate 1-Hz telemetry collection strictly to DisplayBrightnessMode.AUTO inside LaunchedEffect
     // so SYSTEM/CUSTOM modes skip collection entirely and root TrackingTabsScreen never recomposes at 1 Hz.
@@ -394,28 +393,12 @@ fun TrackingTabsScreen(
         routeSelectorViewModel.setTrackingActive(isTracking)
     }
 
-    var lastActiveSegmentStatus by remember { mutableStateOf<Map<Long, LiveSegmentStatus>>(emptyMap()) }
-    LaunchedEffect(liveSegments) {
-        val currentStatusMap: Map<Long, LiveSegmentStatus> = liveSegments.associate { 
-            it.staticData.summary.stravaId to it.liveData.segmentStatus 
-        }
-        var hasRelevantTransition = false
-        for ((id, status) in currentStatusMap) {
-            val previous = lastActiveSegmentStatus[id]
-            if (previous != status) {
-                if (status == LiveSegmentStatus.APPROACHING ||
-                    status == LiveSegmentStatus.ON_SEGMENT ||
-                    status == LiveSegmentStatus.FINISHED) {
-                    hasRelevantTransition = true
-                    break
-                }
-            }
-        }
-        lastActiveSegmentStatus = currentStatusMap
-        if (hasRelevantTransition) {
-            batterySaverController.onWakeupEvent()
-        }
-    }
+    // REQ-STB-027.4: Isolate 1-Hz liveSegments status observation inside LaunchedEffect so root
+    // TrackingTabsScreen never recomposes every second solely to trigger battery-saver wakeups.
+    ObserveLiveSegmentWakeup(
+        liveSegmentsFlow = trackingTabsViewModel.liveSegments,
+        batterySaverController = batterySaverController
+    )
 
     val navRepo = remember { TurnByTurnNavigationRepository.getInstance(context) }
     val navState by navRepo.navigationState.collectAsState()
@@ -1471,6 +1454,36 @@ internal fun ObserveAutoBrightnessTelemetry(
                     isCycling = isCycling
                 )
             )
+        }
+    }
+}
+
+/**
+ * Observes 1-Hz live segment status transitions inside [LaunchedEffect] to trigger
+ * [BatterySaverController.onWakeupEvent] without recomposing root [TrackingTabsScreen] (`REQ-STB-027.4`).
+ */
+@Composable
+internal fun ObserveLiveSegmentWakeup(
+    liveSegmentsFlow: kotlinx.coroutines.flow.StateFlow<List<com.atrainingtracker.trainingtracker.segments.LiveSegment>>,
+    batterySaverController: BatterySaverController
+) {
+    LaunchedEffect(liveSegmentsFlow, batterySaverController) {
+        var lastActiveSegmentStatus: Map<Long, LiveSegmentStatus> = emptyMap()
+        liveSegmentsFlow.collect { liveSegments ->
+            val currentStatusMap = liveSegments.associate {
+                it.staticData.summary.stravaId to it.liveData.segmentStatus
+            }
+            val hasRelevantTransition = currentStatusMap.any { (id, status) ->
+                lastActiveSegmentStatus[id] != status && (
+                    status == LiveSegmentStatus.APPROACHING ||
+                        status == LiveSegmentStatus.ON_SEGMENT ||
+                        status == LiveSegmentStatus.FINISHED
+                    )
+            }
+            lastActiveSegmentStatus = currentStatusMap
+            if (hasRelevantTransition) {
+                batterySaverController.onWakeupEvent()
+            }
         }
     }
 }

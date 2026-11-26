@@ -1,16 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.66  
+**Version**: 1.0.68  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 104
-
-**Total Requirements**: 102
+**Total Requirements**: 105
 
 ---
 
@@ -3396,6 +3394,41 @@
   • *Given* a newer `2026-11-22_sweep.md` with `**Verdict**: \`PASS\`` alongside an older `2026-11-21_sweep.md` (`FAIL`), or an absent `emulator_sweeps/` directory, *When* `generate_baseline_manifest()` runs, *Then* zero emulator-sweep deviations are added.
 - **Invariants**: Python 3 stdlib-only (`TST-PRO-005.6`); existing `REQ-PRO-119` manifest schema and offline tests preserved; `Localization Parity: N/A - Python tooling only`.
 
+### REQ-STB-027: Live Map Camera-Animation Recomposition Isolation, Memory-Pressure Cache Trimming & Sawtooth Heap Watchdog (`ATT-9734`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-027`
+- **System Requirement(s)**: Derived (SW-only) — Internal map recomposition isolation, `onTrimMemory`/`onLowMemory` cache eviction, and sawtooth heap watchdog hardening enforcing `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, and `SYSREQ-TRK-010` without external protocol, FGS, or UI string changes.
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Implementation**: `ATrainingTrackerMap.kt`, `MapLayers.kt`, `MapUtils.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `RadarPassMarkerMath.kt`, `MapMemoryTrimHelper.kt`, `TrainingApplication.java`, `TrackingTabsScreen.kt`, `DebugHeapWatchdog.kt`
+- **Rationale**: Forensic analysis of Pixel 10 9-sensor workout heap telemetry (`2026-11-25_204623.heap.csv`, `ATT-9734`) revealed a sustained `8.1 min` transient spike to `359.7 MB` (`70.3%`) Java heap and `236.4 MB` native heap with instantaneous `-79.6 MB` Java / `-33.6 MB` native drop upon unmounting the Live Map tab and `+20–28 MB` retained post-unmount floor. Root causes: 60–120 FPS `FOLLOW_ME` camera animations recomposing `ATrainingTrackerMap` via direct `cameraPositionState.position.zoom` reads, 1-Hz user-location `MarkerState` recreation, zero `onTrimMemory`/`onLowMemory` eviction hooks for Mapsforge/marker caches, 1-Hz root `TrackingTabsScreen` `liveSegments` recomposition, and a GC-sawtooth blind spot in `DebugHeapWatchdog` (`REQ-STB-022.3`).
+- **Description**:
+  1. *Quantized Zoom Isolation & Map Layer Memoization (`REQ-STB-027.1`)*:
+     • `ATrainingTrackerMap` SHALL read camera zoom via a `derivedStateOf`-backed quantized helper (`quantizeMapZoomForLayers(zoom)`, `0.25f` steps) rather than directly reading `cameraPositionState.position.zoom` in composition, eliminating constant-zoom Follow-Me animation recomposition storms while preserving `MapLayers` thresholds (`13f`/`14f`/`15f`/`15.5f`/`16f`/`17f`), `steppedZoom`, and `resolveRadarPassZoomBucket`.
+     • `ActiveRouteDecorations` and `SegmentDecorations` SHALL memoize (`remember`) windowed arrow coordinates/bearings and orthogonal start/finish lines; `MapUtils.createTextMarkerBitmap` SHALL recycle intermediate `iconBitmap` after drawing onto `resultImage` and SHALL NEVER recycle bitmaps handed to `BitmapDescriptorFactory.fromBitmap()`.
+  2. *In-Place User Location Marker Updates (`REQ-STB-027.2`)*:
+     • `ATrainingTrackerMap` SHALL update the live user-location `Marker` in place via `rememberUpdatedMarkerState(position = loc)` instead of recreating `MarkerState` per 1-Hz GPS fix.
+  3. *Safe Process Memory-Pressure Cache Trimming (`REQ-STB-027.3`)*:
+     • `MapsforgeOfflineTileProvider.trimMemory()` SHALL evict ONLY `ByteBoundedTileLruCache` (`tileCache.evictAll()`) without closing open `MultiMapDataStore` handles or breaking singleton identity (`===`), and SHALL NEVER invoke `AndroidGraphicFactory.clearResourceMemoryCache()` while `activeEngine != null` holds a live `RenderThemeFuture`.
+     • `AndroidGraphicFactory.clearResourceMemoryCache()` SHALL ONLY run (guarded by `OfflineMapGraphicInitializer.isInitialized()` + `runCatching`) when no live `RenderThemeFuture` exists (`MapsforgeOfflineTileProvider.close()` under `stateLock.write` after `previous.close()`, or `OfflineMapTileProviderManager.trimMemory(level)` when `activeEngine == null && installedMapCount == 0`).
+     • Kotlin `MapMemoryTrimHelper` (`@JvmStatic trimMemory(level)` / `onLowMemory()`, encapsulating `@Suppress("DEPRECATION")` for `TRIM_MEMORY_RUNNING_LOW`/`CRITICAL`) called from `TrainingApplication.onTrimMemory(int)` and `onLowMemory()` SHALL dispatch trimming to `OfflineMapTileProviderManager`, `MapUtils.clearSensorMarkerCache()`, and `RadarPassMarkerIconCache.clear()` (`RadarPassMarkerMath.kt:351`) within `TrainingApplication.java <= 2,050` LoC.
+  4. *Cockpit Live-Segment Wakeup Isolation (`REQ-STB-027.4`)*:
+     • `TrackingTabsScreen` SHALL isolate `liveSegments` battery-saver wakeup observation (calling `batterySaverController.onWakeupEvent()` on transitions into `APPROACHING`, `ON_SEGMENT`, or `FINISHED`) into a `LaunchedEffect`-backed observer (`ObserveLiveSegmentWakeup`) without root `collectAsState()`, preserving `REQ-UI-2800.4` and `TrackingTabsScreen.kt <= 1,500` LoC.
+  5. *Sawtooth-Aware Heap Watchdog Capture (`REQ-STB-027.5`)*:
+     • `DebugHeapWatchdog` SHALL retain `>= 2` consecutive `>= 70%` capture (`REQ-STB-022.3`) AND trigger one-shot `.hprof` capture when the current sample is `>= 70%` and `>= 3` samples in a bounded 10-sample (`5 min`) rolling `ArrayDeque` are `>= 68%`, clearing the deque on all 4 reset paths (`startSession`, `stopSession`, `shutdown`, and `activeFileBaseName != safeName` auto-rebind in `onTickWithCountProvider`), preserving 1-dump-per-workout cap, `>= 1 GB` free space, latest-2 prune, `Throwable` isolation, and release no-op.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-STB-027` refining `REQ-STB-022.3` (`DebugHeapWatchdog.kt`) and preserving `REQ-MAP-051`, `REQ-MAP-071.2`, `REQ-UI-2793`, `REQ-UI-2800.4`.
+  2. *Historical Origin & Commit Trace*: `ATT-9352` (`c4035319`), `ATT-8175`, `ATT-9553`, `ATT-8126`.
+  3. *Root Reason for Existing Formulation*: Consecutive high-water gating avoided false dumps on isolated spikes; `contentRevision` guaranteed layer toggles rendered at constant zoom; persistent `16 MiB` tile cache prevented 1-Hz re-renders.
+  4. *Preservation of Core Invariants*: Existing `TST-STB-022.3` (2 isolated spikes separated by a trough = `0` dumps), `REQ-UI-2793` layer toggle freshness, live `RenderThemeFuture` `RESOURCE_BITMAPS` integrity, and `REQ-MAP-071.2` singleton stability remain strictly intact.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `FOLLOW_ME` panning at constant zoom `16.0f`, *When* camera frames animate, *Then* `quantizeMapZoomForLayers` emits `0` zoom updates and `rememberUpdatedMarkerState` updates marker position in place.
+  • *Given* populated tile and marker caches with a live offline engine, *When* `MapMemoryTrimHelper.trimMemory(TRIM_MEMORY_RUNNING_LOW | TRIM_MEMORY_UI_HIDDEN)` or `onLowMemory()` fires, *Then* tile cache bytes drop to `0` while singleton identity, map count, and live `RenderThemeFuture` stay intact (`0` `clearResourceMemoryCache()` calls while `activeEngine != null`).
+  • *Given* `ObserveLiveSegmentWakeup` and 1-Hz `liveSegments` emissions, *When* segments transition into `APPROACHING`/`ON_SEGMENT`/`FINISHED`, *Then* `batterySaverController.onWakeupEvent()` fires with `0` extra parent recompositions.
+  • *Given* a 10-sample sawtooth (`69.4%` -> `45.9%` -> `70.3%` -> `52.2%` -> `70.2%`), *When* the 3rd crossing hits `>= 70%`, *Then* `DebugHeapWatchdog` dumps exactly `1` `.hprof` while preserving `TST-STB-022.3` and clearing the deque on all 4 reset paths.
+- **Invariants**: Never call `AndroidGraphicFactory.clearResourceMemoryCache()` while `activeEngine != null`; never recycle bitmaps passed to `BitmapDescriptorFactory.fromBitmap()`; `TrackingTabsScreen.kt <= 1,500` LoC; `TrainingApplication.java <= 2,050` LoC; `Localization Parity: N/A - no UI strings`.
+
 ---
 
 ## Change History
@@ -3468,3 +3501,5 @@
 | `1.0.63` | 2026-11-22 | Lane 1 Author (`ATT-9498`, `--as agent1`) | `ATT-9498` | Added `[Planned]` `REQ-PRO-138` (`REQ-PRO-138.1`–`.2`, `N/A - Python tooling only`) to surface a latest `FAIL`/unknown emulator sweep in `docs/engineering/emulator_sweeps/` as an explicit `Open Release Deviation` in `tools/baseline_manager.py` manifests. |
 | `1.0.64` | 2026-11-22 | Lane 1 Author (`ATT-9498`, `--as agent1`) | `ATT-9498` | Promoted `REQ-PRO-138` (`REQ-PRO-138.1`–`.2`) to `[Verified]` (`tools/baseline_manager.py` strict `^\d{4}-\d{2}-\d{2}_sweep\.md$` filter & `_collect_latest_emulator_sweep_deviation()`; `tools/test_baseline_manager.py` `7/7` PASS, total `47/47` Python tests PASS). |
 | `1.0.66` | 2026-11-26 | Lane 2 Author (`ATT-9743`, `--as agent1`) | `ATT-9743` | Refined `REQ-PRO-135.1` Weekly 9-Language Emulator Sweep Protocol so scrollable screens (`MorningHrvCheckScreen`, `Settings`, `EditEquipmentDialog`, etc.) are explicitly scrolled when inspecting `de`/`pl`/`es`/`fr`/`pt` to catch below-the-fold chip/button rows and mid-word orphan breaks (`ATT-9741`). |
+| `1.0.67` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Added `[Planned]` `REQ-STB-027` (`REQ-STB-027.1`–`.5`, `Derived (SW-only)`) for quantized map zoom isolation, layer memoization, in-place location marker updates, `onTrimMemory`/`onLowMemory` Mapsforge & marker cache eviction, `ObserveLiveSegmentWakeup` isolation, and sawtooth-aware `DebugHeapWatchdog` `.hprof` capture. |
+| `1.0.68` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Promoted `REQ-STB-027` (`REQ-STB-027.1`–`.5`) to `[Verified]` after Stage 5 verification (`69/69` PASS across 13 targeted JVM/Compose/contract suites, `0` new compiler warnings, `TrackingTabsScreen.kt = 1,489/1,500` LoC, `TrainingApplication.java = 1,987/2,050` LoC, live `emulator-5554` `RUNNING_LOW`/`RUNNING_CRITICAL` smoke `0` crashes + inspected PNG). |

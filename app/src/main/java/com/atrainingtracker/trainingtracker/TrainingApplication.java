@@ -1974,6 +1974,15 @@ public class TrainingApplication extends Application {
         notificationManager.createNotificationChannel(channel);
     }
 
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        com.atrainingtracker.trainingtracker.ui.map.MapMemoryTrimHelper.trimMemory(level);
+    }
 
-
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        com.atrainingtracker.trainingtracker.ui.map.MapMemoryTrimHelper.onLowMemory();
+    }
 }

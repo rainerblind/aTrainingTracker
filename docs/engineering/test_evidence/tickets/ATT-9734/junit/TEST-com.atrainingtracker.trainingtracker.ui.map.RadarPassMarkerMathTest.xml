@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-26T18:35:23.954Z" hostname="rainer-HP-EliteBook-850-G5" time="11.514">
+  <properties/>
+  <testcase name="resolveStandardMarkerIdentityKey_preventsDuplicateTitleCollisionAndKeepsDragStable" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="7.602"/>
+  <testcase name="cullRadarPassMarkers_1500SyntheticPasses_emitsZeroWhenZoomedOutAndCullsToViewportWhenZoomedIn" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="0.091"/>
+  <testcase name="resolveRadarPassColorCategory_enforcesStrictPriorityAndThresholdBoundaries" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="0.154"/>
+  <testcase name="renderRadarPassMarkerBitmap_allColorsAndVehicleShapes_rendersCrispIconsAndExportsVisualPreviewPng" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="0.64"/>
+  <testcase name="resolveRadarPassZoomBucket_hidesBelowThresholdAndScalesMonotonicallyHalfRoadWidth" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="0.093"/>
+  <testcase name="radarPassMarkerIconCache_1500PassesAcrossAllZooms_strictlyBoundedO1WithInstanceReuse" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="2.794"/>
+  <testcase name="resolveBufferedViewportBounds_preservesIdentityOnMinorPanAndUpdatesOnEdgeOrZoomIn" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="0.14"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[WARNING: A Java agent has been loaded dynamically (/home/rainer/.gradle/caches/modules-2/files-2.1/net.bytebuddy/byte-buddy-agent/1.18.2/62f38a6faf7f069d661b79a07d566f504b0b20c4/byte-buddy-agent-1.18.2.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+]]></system-err>
+</testsuite>

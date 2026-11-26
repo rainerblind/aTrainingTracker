@@ -113,6 +113,66 @@ fun MappablePathLayer(
  * Specialized decorations for actively navigated routes: Directional chevrons along polyline.
  * (REQ-MAP-023 / ATT-1841)
  */
+/**
+ * Precomputed midpoint + bearing placement for route and segment direction chevrons (`REQ-STB-027.1`).
+ */
+internal data class DirectionArrowPlacement(
+    val position: LatLng,
+    val bearing: Float
+)
+
+/**
+ * Pure geometry builder for route/segment direction arrows so Compose can `remember` placements
+ * across recompositions instead of allocating `windowed()` lists and bearings every frame (`REQ-STB-027.1`).
+ */
+internal fun computeDirectionArrows(path: List<PathPoint>, step: Int): List<DirectionArrowPlacement> {
+    if (path.size < 2 || step <= 0) return emptyList()
+    val result = ArrayList<DirectionArrowPlacement>((path.size / step) + 1)
+    var index = 0
+    while (index + 1 < path.size) {
+        val p1 = path[index].latLng
+        val p2 = path[index + 1].latLng
+        result.add(
+            DirectionArrowPlacement(
+                position = LatLng(
+                    (p1.latitude + p2.latitude) / 2.0,
+                    (p1.longitude + p2.longitude) / 2.0
+                ),
+                bearing = calculateBearing(p1, p2).toFloat()
+            )
+        )
+        index += step
+    }
+    return result
+}
+
+/**
+ * Precomputed orthogonal start and finish gate polylines for a Strava segment (`REQ-STB-027.1`).
+ */
+internal data class SegmentEndLines(
+    val startPoint: LatLng,
+    val endPoint: LatLng,
+    val startLine: List<LatLng>,
+    val endLine: List<LatLng>
+)
+
+/**
+ * Pure geometry builder for segment start/finish orthogonal lines (`REQ-STB-027.1`).
+ */
+internal fun computeSegmentEndLines(path: List<PathPoint>): SegmentEndLines? {
+    if (path.size < 6) return null
+    val startPt = path[0].latLng
+    val startNext = path[5].latLng
+    val endPt = path.last().latLng
+    val endPrev = path[path.size - 6].latLng
+    return SegmentEndLines(
+        startPoint = startPt,
+        endPoint = endPt,
+        startLine = calculateOrthogonalLine(startPt, startNext),
+        endLine = calculateOrthogonalLine(endPt, endPrev)
+    )
+}
+
 @Composable
 private fun ActiveRouteDecorations(
     route: MapRoute,
@@ -133,18 +193,12 @@ private fun ActiveRouteDecorations(
             else -> 40
         }
 
-        route.path.windowed(2, step).forEach { pair ->
-            val p1 = pair[0].latLng
-            val p2 = pair[1].latLng
-            val midPos = LatLng(
-                (p1.latitude + p2.latitude) / 2.0,
-                (p1.longitude + p2.longitude) / 2.0
-            )
-            val bearing = calculateBearing(p1, p2).toFloat()
+        val arrows = remember(route.path, step) { computeDirectionArrows(route.path, step) }
+        arrows.forEach { arrow ->
             Marker(
-                state = remember(midPos) { MarkerState(position = midPos) },
+                state = remember(arrow.position) { MarkerState(position = arrow.position) },
                 icon = arrowIcon,
-                rotation = bearing,
+                rotation = arrow.bearing,
                 flat = true,
                 anchor = Offset(0.5f, 0.5f),
                 alpha = alpha,
@@ -175,15 +229,12 @@ private fun SegmentDecorations(
             else -> directionIcons.first
         }
 
-        segment.path.windowed(2, 20).forEach { pair ->
-            val midPos = LatLng(
-                (pair[0].latLng.latitude + pair[1].latLng.latitude) / 2.0,
-                (pair[0].latLng.longitude + pair[1].latLng.longitude) / 2.0
-            )
+        val arrows = remember(segment.path) { computeDirectionArrows(segment.path, 20) }
+        arrows.forEach { arrow ->
             Marker(
-                state = remember(midPos) { MarkerState(position = midPos) },
+                state = remember(arrow.position) { MarkerState(position = arrow.position) },
                 icon = arrowIcon,
-                rotation = calculateBearing(pair[0].latLng, pair[1].latLng).toFloat(),
+                rotation = arrow.bearing,
                 flat = true,
                 anchor = Offset(0.5f, 0.5f),
                 alpha = alpha,
@@ -193,20 +244,16 @@ private fun SegmentDecorations(
     }
 
     // 2. Start / Finish Lines and Labels
-    if (segment.path.size >= 6) {
-        val startPt = segment.path[0].latLng
-        val startNext = segment.path[5].latLng
-        val endPt = segment.path.last().latLng
-        val endPrev = segment.path[segment.path.size - 6].latLng
-
+    val endLines = remember(segment.path) { computeSegmentEndLines(segment.path) }
+    if (endLines != null) {
         Polyline(
-            points = calculateOrthogonalLine(startPt, startNext),
+            points = endLines.startLine,
             color = TTColor.StravaOrange.copy(alpha = alpha),
             width = style.segmentWidth,
             zIndex = style.segmentZIndex
         )
         Polyline(
-            points = calculateOrthogonalLine(endPt, endPrev),
+            points = endLines.endLine,
             color = TTColor.StravaOrange.copy(alpha = alpha),
             width = style.segmentWidth,
             zIndex = style.segmentZIndex
@@ -221,7 +268,7 @@ private fun SegmentDecorations(
             val sportIcon = if (segment.bSportType == BSportType.RUN) R.drawable.bsport_run else R.drawable.bsport_bike
 
             Marker(
-                state = remember(startPt) { MarkerState(position = startPt) },
+                state = remember(endLines.startPoint) { MarkerState(position = endLines.startPoint) },
                 icon = remember(segment.name, textSize) {
                     createTextMarkerBitmap(context, segment.name, "🚩", textSize, sportIcon)
                 },
@@ -230,7 +277,7 @@ private fun SegmentDecorations(
             )
 
             Marker(
-                state = remember(endPt) { MarkerState(position = endPt) },
+                state = remember(endLines.endPoint) { MarkerState(position = endLines.endPoint) },
                 icon = remember(segment.name, textSize) {
                     createTextMarkerBitmap(context, segment.name, "🏁", textSize, sportIcon)
                 },
