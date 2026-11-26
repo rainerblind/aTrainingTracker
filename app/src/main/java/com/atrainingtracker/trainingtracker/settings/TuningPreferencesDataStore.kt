@@ -310,6 +310,9 @@ object TuningPreferencesDefaults {
     /** First-install permission onboarding flow completion default (REQ-PRI-007 / ATT-4455). */
     const val DEFAULT_HAS_COMPLETED_PERMISSION_ONBOARDING = false
 
+    /** Post-workout screen-off background reliability prompt dismissal default (REQ-PRI-007 / ATT-9638). */
+    const val DEFAULT_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT = false
+
     const val DEFAULT_AUTO_PAUSE_BIKE_ENABLED = true
     const val DEFAULT_AUTO_PAUSE_RUN_ENABLED = false
     const val DEFAULT_AUTO_PAUSE_OTHER_ENABLED = false
@@ -665,6 +668,7 @@ class TuningPreferencesDataStore private constructor(
         val KEY_CLUSTER_ASK_ON_NEW_DURING_IMPORT: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_cluster_ask_on_new_during_import")
         val KEY_HAS_SEEN_STOP_TRACKING_HINT: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_has_seen_stop_tracking_hint")
         val KEY_HAS_COMPLETED_PERMISSION_ONBOARDING: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_has_completed_permission_onboarding")
+        val KEY_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_has_dismissed_background_reliability_prompt")
         val KEY_AUTO_PAUSE_BIKE_ENABLED: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_auto_pause_bike_enabled")
         val KEY_AUTO_PAUSE_RUN_ENABLED: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_auto_pause_run_enabled")
         val KEY_AUTO_PAUSE_OTHER_ENABLED: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_auto_pause_other_enabled")
@@ -853,6 +857,7 @@ class TuningPreferencesDataStore private constructor(
             KEY_CLUSTER_ASK_ON_NEW_DURING_IMPORT,
             KEY_HAS_SEEN_STOP_TRACKING_HINT,
             KEY_HAS_COMPLETED_PERMISSION_ONBOARDING,
+            KEY_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT,
             KEY_AUTO_PAUSE_BIKE_ENABLED,
             KEY_AUTO_PAUSE_RUN_ENABLED,
             KEY_AUTO_PAUSE_OTHER_ENABLED,
@@ -2181,6 +2186,23 @@ data class AutoPausePreferences(
     suspend fun setHasCompletedPermissionOnboarding(completed: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_HAS_COMPLETED_PERMISSION_ONBOARDING] = completed
+        }
+    }
+
+    /**
+     * Reactive flow emitting whether the post-workout background reliability prompt has been dismissed (REQ-PRI-007 / ATT-9638).
+     */
+    val hasDismissedBackgroundReliabilityPromptFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT]
+            ?: TuningPreferencesDefaults.DEFAULT_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT
+    }
+
+    /**
+     * Atomically persists whether the post-workout background reliability prompt has been dismissed (REQ-PRI-007 / ATT-9638).
+     */
+    suspend fun setHasDismissedBackgroundReliabilityPrompt(dismissed: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT] = dismissed
         }
     }
 

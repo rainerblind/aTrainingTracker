@@ -50,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -63,7 +64,9 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRetrySyncCoordinator
 import com.atrainingtracker.trainingtracker.exporter.ExportStatusChangedBroadcaster
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.PostWorkoutReliabilityBannerHost
 import com.atrainingtracker.trainingtracker.ui.theme.getBatterySnackbarColors
 import com.atrainingtracker.trainingtracker.ui.aftermath.DeletionProgress
 import com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreen
@@ -87,10 +90,13 @@ fun WorkoutSummariesTabbedScreen(
     isPushed: Boolean = false,
     onMenuClick: (() -> Unit)? = null,
     onBackClick: (() -> Unit)? = null,
+    isExternalModalActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val tuningDataStore = remember(context) { TuningPreferencesDataStore.getInstance(context) }
+    val hasDismissedReliabilityPrompt: Boolean? by tuningDataStore.hasDismissedBackgroundReliabilityPromptFlow.collectAsState(initial = null)
 
     val isPlayAvailable = remember(context) {
         GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
@@ -441,6 +447,23 @@ fun WorkoutSummariesTabbedScreen(
                     availableClusters = availableClusters,
                     workoutCardPreferences = workoutCardPreferences,
                     workoutSectionsOrder = workoutSectionsOrder
+                )
+
+                // Post-Workout Deferred Screen-Off Background Reliability Prompt (REQ-PRI-007 / ATT-9638)
+                val finishedWorkoutCount = allWorkouts.count { it.finished }
+                PostWorkoutReliabilityBannerHost(
+                    finishedWorkoutCount = finishedWorkoutCount,
+                    hasDismissedPrompt = hasDismissedReliabilityPrompt,
+                    isExternalModalActive = isExternalModalActive,
+                    onDismissPersist = {
+                        scope.launch {
+                            tuningDataStore.setHasDismissedBackgroundReliabilityPrompt(true)
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 )
             }
 

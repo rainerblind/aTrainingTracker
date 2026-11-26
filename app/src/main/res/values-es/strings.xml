@@ -1719,6 +1719,15 @@
     <string name="permission_onboarding_notification_desc">Muestra el estado del entrenamiento activo, tiempos por vuelta y niveles de batería de los sensores en la barra de notificaciones y en la pantalla de bloqueo.</string>
     <string name="permission_onboarding_battery_title">Exención de optimización de batería</string>
     <string name="permission_onboarding_battery_desc">Evita que Android detenga el seguimiento en segundo plano durante recorridos largos o carreras cuando la pantalla está apagada.</string>
+    <string name="settings_permissions_reliability_title">Permisos y fiabilidad en segundo plano</string>
+    <string name="settings_permissions_reliability_subtitle_ok">Todos los permisos esenciales y ajustes de batería están configurados</string>
+    <string name="settings_permissions_reliability_subtitle_action">Revisar permisos y fiabilidad de grabación con pantalla apagada</string>
+    <string name="background_reliability_prompt_title">Mantén fiable el registro con pantalla apagada</string>
+    <string name="background_reliability_prompt_desc_both">Permite la ubicación en segundo plano y desactiva la optimización de batería para que Android no detenga tu entrenamiento al apagar la pantalla.</string>
+    <string name="background_reliability_prompt_desc_bg_location">Permite la ubicación en segundo plano para que el GPS siga registrando sin cortes con la pantalla bloqueada.</string>
+    <string name="background_reliability_prompt_desc_battery">Desactiva la optimización de batería para que Android no interrumpa el registro en entrenamientos largos con la pantalla apagada.</string>
+    <string name="background_reliability_prompt_action">Activar</string>
+    <string name="background_reliability_prompt_dismiss_desc">Descartar aviso de fiabilidad en segundo plano</string>
 
     <!-- Forensic Process Kill Diagnosis & Progressive Escalation (ATT-2079 / REQ-STB-012) -->
     <string name="unfinished_workout_title">Entrenamiento interrumpido</string>

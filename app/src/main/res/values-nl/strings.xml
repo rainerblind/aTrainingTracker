@@ -1715,6 +1715,15 @@
     <string name="permission_onboarding_notification_desc">Toont de actieve trainingsstatus, rondetijden en batterijniveaus van sensoren in de meldingsbalk en op het vergrendelscherm.</string>
     <string name="permission_onboarding_battery_title">Uitzondering batterij-optimalisatie</string>
     <string name="permission_onboarding_battery_desc">Voorkomt dat Android de registratie op de achtergrond beëindigt tijdens lange ritten of lopen wanneer het scherm is uitgeschakeld.</string>
+    <string name="settings_permissions_reliability_title">Machtigingen &amp; achtergrondbetrouwbaarheid</string>
+    <string name="settings_permissions_reliability_subtitle_ok">Alle essentiële machtigingen en batterij-instellingen zijn geconfigureerd</string>
+    <string name="settings_permissions_reliability_subtitle_action">Machtigingen en betrouwbaarheid bij uitgeschakeld scherm controleren</string>
+    <string name="background_reliability_prompt_title">Houd opnames met scherm uit betrouwbaar</string>
+    <string name="background_reliability_prompt_desc_both">Sta locatie op de achtergrond toe en schakel batterij-optimalisatie uit zodat Android je training nooit stopt wanneer het scherm uitgaat.</string>
+    <string name="background_reliability_prompt_desc_bg_location">Sta locatie op de achtergrond toe zodat GPS ononderbroken blijft opnemen met een vergrendeld scherm.</string>
+    <string name="background_reliability_prompt_desc_battery">Schakel batterij-optimalisatie uit zodat Android de opname niet stopt tijdens lange trainingen met het scherm uit.</string>
+    <string name="background_reliability_prompt_action">Inschakelen</string>
+    <string name="background_reliability_prompt_dismiss_desc">Melding voor achtergrondbetrouwbaarheid sluiten</string>
 
     <!-- Forensic Process Kill Diagnosis & Progressive Escalation (ATT-2079 / REQ-STB-012) -->
     <string name="unfinished_workout_title">Training onderbroken</string>

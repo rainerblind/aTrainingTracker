@@ -1715,6 +1715,15 @@
     <string name="permission_onboarding_notification_desc">Exibe o status do treino ativo, tempos de volta e níveis de bateria dos sensores na barra de notificações e na tela de bloqueio.</string>
     <string name="permission_onboarding_battery_title">Isenção de otimização de bateria</string>
     <string name="permission_onboarding_battery_desc">Impede que o Android interrompa a gravação em segundo plano durante treinos longos quando a tela estiver desligada.</string>
+    <string name="settings_permissions_reliability_title">Permissões e confiabilidade em segundo plano</string>
+    <string name="settings_permissions_reliability_subtitle_ok">Todas as permissões essenciais e definições de bateria estão configuradas</string>
+    <string name="settings_permissions_reliability_subtitle_action">Revisar permissões e confiabilidade com tela desligada</string>
+    <string name="background_reliability_prompt_title">Mantenha o registro confiável com a tela desligada</string>
+    <string name="background_reliability_prompt_desc_both">Permita a localização em segundo plano e desative a otimização de bateria para que o Android nunca interrompa seu treino com a tela desligada.</string>
+    <string name="background_reliability_prompt_desc_bg_location">Permita a localização em segundo plano para que o GPS continue gravando sem falhas com a tela bloqueada.</string>
+    <string name="background_reliability_prompt_desc_battery">Desative a otimização de bateria para que o Android não encerre o rastreamento em treinos longos com a tela desligada.</string>
+    <string name="background_reliability_prompt_action">Ativar</string>
+    <string name="background_reliability_prompt_dismiss_desc">Dispensar aviso de confiabilidade em segundo plano</string>
 
     <!-- Forensic Process Kill Diagnosis & Progressive Escalation (ATT-2079 / REQ-STB-012) -->
     <string name="unfinished_workout_title">Treino interrompido</string>

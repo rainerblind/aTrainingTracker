@@ -137,6 +137,32 @@ class ControlTrackingViewModel @JvmOverloads constructor(
         )
 
     /**
+     * Emits `true` if at least one smartphone GPS or Google Fused location device is paired
+     * (REQ-PRI-007 / ATT-9638).
+     */
+    val hasPairedLocationSensors: StateFlow<Boolean> = allDevicesFromDb
+        .map { devices ->
+            if (devices.isEmpty()) {
+                runCatching { devicesRepository.hasPairedLocationDevices() }.getOrDefault(true)
+            } else {
+                devices.any {
+                    it.isPaired && (
+                        it.deviceType == DeviceType.SPEED_AND_LOCATION_GPS ||
+                            it.deviceType == DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED
+                        )
+                }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = runCatching { devicesRepository.hasPairedLocationDevices() }.getOrDefault(true)
+        )
+
+    private val _finishedWorkoutCount = MutableStateFlow(0)
+    val finishedWorkoutCount: StateFlow<Int> = _finishedWorkoutCount.asStateFlow()
+
+    /**
      * Emits `true` if at least one paired Heart Rate (HRM) device
      * exists in the database, false otherwise (ATT-7532 / REQ-UI-525.2).
      * Seeded synchronously from SQLite on cold start to prevent UI flicker.
@@ -154,8 +180,60 @@ class ControlTrackingViewModel @JvmOverloads constructor(
     private val _todayMorningCheckCompleted = MutableStateFlow(false)
     val todayMorningCheckCompleted: StateFlow<Boolean> = _todayMorningCheckCompleted.asStateFlow()
 
+    @androidx.annotation.VisibleForTesting
+    internal var finishedWorkoutCountDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO
+
     init {
         refreshMorningCheckStatus()
+        refreshFinishedWorkoutCount()
+        observeFinishedWorkoutCountUpdates()
+    }
+
+    private fun observeFinishedWorkoutCountUpdates() {
+        viewModelScope.launch {
+            runCatching {
+                workoutRepository.workoutMutationEvents.collect {
+                    refreshFinishedWorkoutCount()
+                }
+            }
+        }
+        viewModelScope.launch {
+            runCatching {
+                var previousMode: TrackingMode? = null
+                trackingMode.asFlow().collect { mode ->
+                    if ((previousMode == TrackingMode.TRACKING || previousMode == TrackingMode.PAUSED) &&
+                        (mode == TrackingMode.READY || mode == TrackingMode.IDLE)
+                    ) {
+                        refreshFinishedWorkoutCount()
+                    }
+                    previousMode = mode
+                }
+            }
+        }
+    }
+
+    /**
+     * Refreshes the count of finished workouts for post-workout background reliability gating (REQ-PRI-007 / ATT-9638).
+     */
+    fun refreshFinishedWorkoutCount() {
+        viewModelScope.launch(finishedWorkoutCountDispatcher) {
+            try {
+                _finishedWorkoutCount.value = workoutRepository.getFinishedWorkoutCount()
+            } catch (e: Throwable) {
+                if (DEBUG) runCatching { Log.e(TAG, "Error querying finished workout count", e) }
+            }
+        }
+    }
+
+    /**
+     * Persists dismissal of the post-workout background reliability prompt so it never nags repeatedly (REQ-PRI-007 / ATT-9638).
+     */
+    fun dismissBackgroundReliabilityPrompt() {
+        viewModelScope.launch {
+            runCatching {
+                tuningPreferencesDataStore.setHasDismissedBackgroundReliabilityPrompt(true)
+            }
+        }
     }
 
     /**

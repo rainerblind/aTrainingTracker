@@ -174,7 +174,8 @@ private val DEBUG = BuildConfig.DEBUG
 @Composable
 fun TrackingTabsScreen(
     trackingTabsViewModel: TrackingTabsViewModel,
-    onNavigateToMorningHrv: () -> Unit = {}
+    onNavigateToMorningHrv: () -> Unit = {},
+    isExternalModalActive: Boolean = false
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -304,6 +305,8 @@ fun TrackingTabsScreen(
     val bSportType by controlViewModel.bSportType.collectAsState()
     val hasPairedRemoteDevices by controlViewModel.hasPairedRemoteDevices.collectAsState()
     val hasPairedBluetoothSensors by controlViewModel.hasPairedBluetoothSensors.collectAsState()
+    val hasPairedLocationSensors by controlViewModel.hasPairedLocationSensors.collectAsState()
+    val finishedWorkoutCount by controlViewModel.finishedWorkoutCount.collectAsState()
     val isMorningCheckVisible by controlViewModel.isMorningHrvCheckVisible.collectAsState()
     val locationCalibrationStatus by trackingTabsViewModel.locationCalibrationStatus.collectAsState()
 
@@ -318,6 +321,7 @@ fun TrackingTabsScreen(
 
     // Battery Saver Telemetry & Event Subscriptions
     val tuningDataStore = remember { com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.getInstance(context) }
+    val hasDismissedReliabilityPrompt: Boolean? by tuningDataStore.hasDismissedBackgroundReliabilityPromptFlow.collectAsState(initial = null)
     val tuningConfig by tuningDataStore.tuningConfigFlow.collectAsState(
         initial = com.atrainingtracker.trainingtracker.settings.TuningConfig()
     )
@@ -539,6 +543,7 @@ fun TrackingTabsScreen(
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 trackingTabsViewModel.onResume()
                 controlViewModel.refreshMorningCheckStatus()
+                controlViewModel.refreshFinishedWorkoutCount()
                 cockpitThemeMode = TrainingApplication.getCockpitThemeMode()
                 brightnessMode = TrainingApplication.getDisplayBrightnessMode()
                 customBrightness = TrainingApplication.getCustomDisplayBrightness()
@@ -909,6 +914,11 @@ fun TrackingTabsScreen(
                                 onStop = { controlViewModel.onStopTracking() },
                                 showResearchButton = hasPairedRemoteDevices,
                                 hasPairedBluetoothSensors = hasPairedBluetoothSensors,
+                                hasActiveLocationSensor = hasPairedLocationSensors,
+                                finishedWorkoutCount = finishedWorkoutCount,
+                                hasDismissedBackgroundReliabilityPrompt = hasDismissedReliabilityPrompt,
+                                onDismissBackgroundReliabilityPrompt = { controlViewModel.dismissBackgroundReliabilityPrompt() },
+                                isExternalModalActive = isExternalModalActive,
                                 locationCalibrationStatus = locationCalibrationStatus,
                                 onPairSensor = { (activity as? MainActivityWithNavigation)?.navigateToDrawerItem(R.id.drawer_my_sensors) },
                                 bottomContent = {

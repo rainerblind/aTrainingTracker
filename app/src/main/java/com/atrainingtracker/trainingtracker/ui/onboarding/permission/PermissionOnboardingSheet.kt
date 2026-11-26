@@ -54,8 +54,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,6 +72,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
@@ -110,7 +115,7 @@ val OnboardingStep.descRes: Int get() = when (this) {
 fun isStepPermissionGranted(context: Context, step: OnboardingStep): Boolean = when (step) {
     OnboardingStep.LOCATION -> ContextCompat.checkSelfPermission(
         context, Manifest.permission.ACCESS_FINE_LOCATION
-    ) == PackageManager.PERMISSION_GRANTED
+    ) == PackageManager.PERMISSION_GRANTED && checkHasBackgroundLocationPermission(context)
     OnboardingStep.BLUETOOTH -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
@@ -118,15 +123,11 @@ fun isStepPermissionGranted(context: Context, step: OnboardingStep): Boolean = w
     OnboardingStep.NOTIFICATION -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     } else true
-    OnboardingStep.BATTERY_OPTIMIZATION -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
-    } else true
+    OnboardingStep.BATTERY_OPTIMIZATION -> checkIsIgnoringBatteryOptimizationsSafe(context)
 }
 
 /**
- * Modal bottom sheet presenting an educational, multi-step onboarding wizard for first-time app launch.
- * Enables athletes to configure Location, Bluetooth, Notifications, and Battery Optimization exemption (REQ-PRI-007 / ATT-4455).
+ * On-demand Material 3 multi-step permission & background reliability wizard (REQ-PRI-007 / ATT-4455, ATT-9638).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,44 +137,56 @@ fun PermissionOnboardingSheet(
     onFinish: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val steps = remember { listOf(OnboardingStep.LOCATION, OnboardingStep.BLUETOOTH, OnboardingStep.NOTIFICATION, OnboardingStep.BATTERY_OPTIMIZATION) }
     var currentStepIndex by rememberSaveable { mutableIntStateOf(0) }
     val currentStep = steps[currentStepIndex.coerceIn(0, steps.lastIndex)]
-
-    var isCurrentGranted by remember(currentStepIndex) {
-        mutableStateOf(isStepPermissionGranted(context, currentStep))
-    }
+    var isCurrentGranted by remember(currentStepIndex) { mutableStateOf(isStepPermissionGranted(context, currentStep)) }
+    var lastBgLaunchMs by remember { mutableLongStateOf(0L) }
 
     fun advanceOrFinish() {
-        if (currentStepIndex < steps.lastIndex) {
-            currentStepIndex++
-        } else {
-            onFinish()
-        }
+        if (currentStepIndex < steps.lastIndex) currentStepIndex++ else onFinish()
+    }
+
+    val bgLocationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val complete = isStepPermissionGranted(context, OnboardingStep.LOCATION)
+        isCurrentGranted = complete
+        if (complete) advanceOrFinish()
+        else if (!granted && (android.os.SystemClock.elapsedRealtime() - lastBgLaunchMs) < 500L) openAppPermissionSettings(context)
     }
 
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val fineGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        isCurrentGranted = fineGranted
-        if (fineGranted) advanceOrFinish()
+        if (fineGranted && !checkHasBackgroundLocationPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            lastBgLaunchMs = android.os.SystemClock.elapsedRealtime()
+            bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        } else {
+            isCurrentGranted = isStepPermissionGranted(context, OnboardingStep.LOCATION)
+            if (isCurrentGranted) advanceOrFinish()
+        }
     }
 
     val bluetoothLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        val granted = isStepPermissionGranted(context, OnboardingStep.BLUETOOTH)
-        isCurrentGranted = granted
-        if (granted) advanceOrFinish()
+        isCurrentGranted = isStepPermissionGranted(context, OnboardingStep.BLUETOOTH)
+        if (isCurrentGranted) advanceOrFinish()
     }
 
     val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        val granted = isStepPermissionGranted(context, OnboardingStep.NOTIFICATION)
-        isCurrentGranted = granted
-        if (granted) advanceOrFinish()
+        isCurrentGranted = isStepPermissionGranted(context, OnboardingStep.NOTIFICATION)
+        if (isCurrentGranted) advanceOrFinish()
     }
 
     val batteryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        val granted = isStepPermissionGranted(context, OnboardingStep.BATTERY_OPTIMIZATION)
-        isCurrentGranted = granted
-        if (granted) advanceOrFinish()
+        isCurrentGranted = isStepPermissionGranted(context, OnboardingStep.BATTERY_OPTIMIZATION)
+        if (isCurrentGranted) advanceOrFinish()
+    }
+
+    DisposableEffect(lifecycleOwner, currentStep) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) isCurrentGranted = isStepPermissionGranted(context, currentStep)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     ModalBottomSheet(
@@ -190,9 +203,15 @@ fun PermissionOnboardingSheet(
             isCurrentStepGranted = isCurrentGranted,
             onGrant = {
                 when (currentStep) {
-                    OnboardingStep.LOCATION -> locationLauncher.launch(
-                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-                    )
+                    OnboardingStep.LOCATION -> {
+                        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        if (!hasFine) {
+                            locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        } else if (!checkHasBackgroundLocationPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            lastBgLaunchMs = android.os.SystemClock.elapsedRealtime()
+                            bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                        } else advanceOrFinish()
+                    }
                     OnboardingStep.BLUETOOTH -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             bluetoothLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT))
@@ -349,48 +368,24 @@ fun PermissionOnboardingContent(
 
 @Preview(name = "Light Mode - Location Step", showBackground = true)
 @Composable
-private fun PreviewPermissionOnboardingLight() {
-    ATrainingTrackerTheme {
-        Surface {
-            PermissionOnboardingContent(
-                currentStep = OnboardingStep.LOCATION,
-                totalSteps = 4,
-                currentStepIndex = 0,
-                isCurrentStepGranted = false,
-                onGrant = {}, onContinue = {}, onSkipStep = {}, onSkipSetup = {}
-            )
-        }
+private fun PreviewPermissionOnboardingLight() = ATrainingTrackerTheme {
+    Surface {
+        PermissionOnboardingContent(OnboardingStep.LOCATION, 4, 0, false, {}, {}, {}, {})
     }
 }
 
 @Preview(name = "Dark Mode - Bluetooth Step", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
 @Composable
-private fun PreviewPermissionOnboardingDark() {
-    ATrainingTrackerTheme {
-        Surface {
-            PermissionOnboardingContent(
-                currentStep = OnboardingStep.BLUETOOTH,
-                totalSteps = 4,
-                currentStepIndex = 1,
-                isCurrentStepGranted = true,
-                onGrant = {}, onContinue = {}, onSkipStep = {}, onSkipSetup = {}
-            )
-        }
+private fun PreviewPermissionOnboardingDark() = ATrainingTrackerTheme(darkTheme = true) {
+    Surface {
+        PermissionOnboardingContent(OnboardingStep.BLUETOOTH, 4, 1, true, {}, {}, {}, {})
     }
 }
 
 @Preview(name = "AMOLED Dark Mode - Battery Step", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
 @Composable
-private fun PreviewPermissionOnboardingAmoled() {
-    ATrainingTrackerTheme {
-        Surface {
-            PermissionOnboardingContent(
-                currentStep = OnboardingStep.BATTERY_OPTIMIZATION,
-                totalSteps = 4,
-                currentStepIndex = 3,
-                isCurrentStepGranted = false,
-                onGrant = {}, onContinue = {}, onSkipStep = {}, onSkipSetup = {}
-            )
-        }
+private fun PreviewPermissionOnboardingAmoled() = ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+    Surface {
+        PermissionOnboardingContent(OnboardingStep.BATTERY_OPTIMIZATION, 4, 3, false, {}, {}, {}, {})
     }
 }

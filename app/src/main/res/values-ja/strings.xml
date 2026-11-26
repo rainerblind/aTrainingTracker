@@ -1695,6 +1695,15 @@
     <string name="permission_onboarding_notification_desc">通知バーおよびロック画面に、アクティブなトレーニング状況、ラップタイム、センサーのバッテリー残量を表示します。</string>
     <string name="permission_onboarding_battery_title">バッテリー最適化の除外</string>
     <string name="permission_onboarding_battery_desc">画面がオフになっている長時間のライドやランニング中に、Androidシステムがバックグラウンド記録を強制停止するのを防ぎます。</string>
+    <string name="settings_permissions_reliability_title">権限とバックグラウンド記録の安定性</string>
+    <string name="settings_permissions_reliability_subtitle_ok">必要な権限とバッテリー設定はすべて完了しています</string>
+    <string name="settings_permissions_reliability_subtitle_action">権限と画面オフ時の記録安定性を確認する</string>
+    <string name="background_reliability_prompt_title">画面オフ時も安定して記録する</string>
+    <string name="background_reliability_prompt_desc_both">画面を消してもAndroidがトレーニング記録を停止しないよう、バックグラウンド位置情報の許可とバッテリー最適化の除外を設定してください。</string>
+    <string name="background_reliability_prompt_desc_bg_location">画面ロック中もGPSが途切れず記録できるよう、バックグラウンドでの位置情報を許可してください。</string>
+    <string name="background_reliability_prompt_desc_battery">長時間の画面オフ記録中にAndroidが強制停止しないよう、バッテリー最適化を無効にしてください。</string>
+    <string name="background_reliability_prompt_action">有効にする</string>
+    <string name="background_reliability_prompt_dismiss_desc">バックグラウンド安定性の案内を閉じる</string>
 
     <!-- Forensic Process Kill Diagnosis & Progressive Escalation (ATT-2079 / REQ-STB-012) -->
     <string name="unfinished_workout_title">トレーニングが中断されました</string>

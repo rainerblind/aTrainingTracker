@@ -338,6 +338,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         summariesManager.historicalPowerBenchmarks
     fun getBaseFileName(workoutId: Long): String? = summariesManager.getBaseFileName(workoutId)
     fun getOldWorkouts(daysToKeep: Int): List<Long> = summariesManager.getOldWorkouts(daysToKeep)
+    fun getFinishedWorkoutCount(): Int = summariesManager.finishedWorkoutCount
     fun getWorkoutTrainingLoadRecords(): List<WorkoutTrainingLoadSample> = summariesManager.workoutTrainingLoadRecords
     fun getCardioPowerDynamicsFitnessTrendSamples(minR2: Double): List<CardioPowerTrendSample> =
         summariesManager.getCardioPowerDynamicsFitnessTrendSamples(minR2)

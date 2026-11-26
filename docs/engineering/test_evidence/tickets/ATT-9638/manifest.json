@@ -1,0 +1,14 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "86af61662855375c32ed672f975076b0bf4e1123",
+  "files": {
+    "evidence_summary.json": "91a900b4c4673d69b384a3e139fa66c1e4cddea7d0f847d0868dc8b4501a8a91",
+    "screenshots/ATT-9638_bounce1_declined_notif_started.png": "1e68fc9c624b9513867f9c6e0d9138c7c6b1609e84468b18781feec8615c27c7",
+    "screenshots/ATT-9638_settings_permissions_card.png": "98755771ff3e82575be65330f47698270a155d857c3b84baf4b68552a1738bb1",
+    "screenshots/ATT-9638_settings_permissions_on_demand.png": "3f2cf5c0b511c6fdf19c692c80be5d88666e3a57bb4b0a7970c02f3d7403b6bc",
+    "screenshots/ATT-9638_zero_friction_launch.png": "f8aba05f85c3924f949b5d9ed65fadfcaba61f2e2c7d0f3dd1757f3588e12a8e"
+  },
+  "run_started_utc": "2026-11-26T07:09:33.538384+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9638"
+}

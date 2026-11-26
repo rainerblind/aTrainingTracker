@@ -61,6 +61,8 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrackingMode
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.PostWorkoutReliabilityBannerHost
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.resolveNextStartPermissionStep
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -79,6 +81,11 @@ fun ControlTrackingScreen(
     onStop: () -> Unit,
     showResearchButton: Boolean = true,
     hasPairedBluetoothSensors: Boolean = false,
+    hasActiveLocationSensor: Boolean = true,
+    finishedWorkoutCount: Int = 0,
+    hasDismissedBackgroundReliabilityPrompt: Boolean? = null,
+    onDismissBackgroundReliabilityPrompt: () -> Unit = {},
+    isExternalModalActive: Boolean = false,
     locationCalibrationStatus: com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.LocationCalibrationStatus? = null,
     modifier: Modifier = Modifier,
     onPairSensor: () -> Unit = {},
@@ -138,17 +145,6 @@ fun ControlTrackingScreen(
         }
     }
 
-    val checkHasBackgroundLocation = {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                context,
-                android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-    }
-
     val checkIsIgnoringBatteryOptimizations = {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
             val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
@@ -173,16 +169,10 @@ fun ControlTrackingScreen(
     var isIgnoringBatteryOptimizations by remember {
         mutableStateOf(checkIsIgnoringBatteryOptimizations())
     }
-    var isBatteryBannerDismissed by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(false)
-    }
     var isNotificationDismissed by androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf(false)
     }
     var isBluetoothDismissed by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(false)
-    }
-    var pendingStartAfterBatteryExemption by androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf(false)
     }
 
@@ -192,33 +182,47 @@ fun ControlTrackingScreen(
     var isPermanentlyDenied by remember { mutableStateOf(false) }
 
     val proceedAfterPermissions: () -> Unit = {
-        if (!checkHasNotification() && !isNotificationDismissed) {
-            isPermanentlyDenied = false
-            rationaleStep = RationaleStep.NOTIFICATION
-        } else if (hasPairedBluetoothSensors && !checkHasBluetoothConnect() && !isBluetoothDismissed) {
-            isPermanentlyDenied = false
-            rationaleStep = RationaleStep.BLUETOOTH
-        } else if (!checkHasBackgroundLocation()) {
-            val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
-            val hasRequestedBg = prefs.getBoolean("pref_has_requested_bg_perms", false)
-            val activity = context as? android.app.Activity
-            if (activity != null && hasRequestedBg) {
-                val showRationale = androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
-                    activity,
-                    android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
-                )
-                isPermanentlyDenied = !showRationale && !checkHasBackgroundLocation()
-            } else {
-                isPermanentlyDenied = false
+        val nextStep = resolveNextStartPermissionStep(
+            hasActiveLocationSensor = hasActiveLocationSensor,
+            hasFineLocation = checkHasLocation(),
+            hasNotification = checkHasNotification(),
+            isNotificationDismissed = isNotificationDismissed,
+            hasPairedBluetoothSensors = hasPairedBluetoothSensors,
+            hasBluetoothConnect = checkHasBluetoothConnect(),
+            isBluetoothDismissed = isBluetoothDismissed
+        )
+        when (nextStep) {
+            RationaleStep.FOREGROUND -> {
+                val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
+                val hasRequestedForeground = prefs.getBoolean("pref_has_requested_foreground_perms", false)
+                val activity = context as? android.app.Activity
+                isCoarseOnly = checkIsCoarseOnly()
+                if (activity != null && hasRequestedForeground) {
+                    val showRationale = androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
+                        activity,
+                        android.Manifest.permission.ACCESS_FINE_LOCATION
+                    )
+                    isPermanentlyDenied = !showRationale && !hasLocationPermission
+                } else {
+                    isPermanentlyDenied = false
+                }
+                rationaleStep = RationaleStep.FOREGROUND
             }
-            rationaleStep = RationaleStep.BACKGROUND_LOCATION
-        } else if (!checkIsIgnoringBatteryOptimizations()) {
-            isPermanentlyDenied = false
-            rationaleStep = RationaleStep.BATTERY_OPTIMIZATION
-        } else {
-            isPermanentlyDenied = false
-            rationaleStep = RationaleStep.NONE
-            onStart()
+            RationaleStep.NOTIFICATION -> {
+                isPermanentlyDenied = false
+                rationaleStep = RationaleStep.NOTIFICATION
+            }
+            RationaleStep.BLUETOOTH -> {
+                isPermanentlyDenied = false
+                rationaleStep = RationaleStep.BLUETOOTH
+            }
+            RationaleStep.NONE,
+            RationaleStep.BACKGROUND_LOCATION,
+            RationaleStep.BATTERY_OPTIMIZATION -> {
+                isPermanentlyDenied = false
+                rationaleStep = RationaleStep.NONE
+                onStart()
+            }
         }
     }
 
@@ -249,14 +253,22 @@ fun ControlTrackingScreen(
     val notificationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
-        hasNotificationPermission = granted || checkHasNotification()
+        val hasNotif = granted || checkHasNotification()
+        hasNotificationPermission = hasNotif
+        if (!hasNotif) {
+            isNotificationDismissed = true
+        }
         proceedAfterPermissions()
     }
 
     val bluetoothPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        hasBluetoothPermission = checkHasBluetoothConnect()
+        val hasBt = (results[android.Manifest.permission.BLUETOOTH_CONNECT] == true) || checkHasBluetoothConnect()
+        hasBluetoothPermission = hasBt
+        if (!hasBt) {
+            isBluetoothDismissed = true
+        }
         proceedAfterPermissions()
     }
 
@@ -281,31 +293,6 @@ fun ControlTrackingScreen(
         }
     }
 
-    val bgLocationLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
-        prefs.edit().putBoolean("pref_has_requested_bg_perms", true).apply()
-        if (granted || checkHasBackgroundLocation()) {
-            isPermanentlyDenied = false
-            if (!checkIsIgnoringBatteryOptimizations()) {
-                rationaleStep = RationaleStep.BATTERY_OPTIMIZATION
-            } else {
-                rationaleStep = RationaleStep.NONE
-                onStart()
-            }
-        } else {
-            val activity = context as? android.app.Activity
-            if (activity != null) {
-                val showRationale = androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
-                    activity,
-                    android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
-                )
-                isPermanentlyDenied = !showRationale
-            }
-        }
-    }
-
     // Observe lifecycle changes to re-check when user returns to the app (e.g. from Settings)
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -315,8 +302,7 @@ fun ControlTrackingScreen(
                 isCoarseOnly = checkIsCoarseOnly()
                 hasNotificationPermission = checkHasNotification()
                 hasBluetoothPermission = checkHasBluetoothConnect()
-                val batteryExempt = checkIsIgnoringBatteryOptimizations()
-                isIgnoringBatteryOptimizations = batteryExempt
+                isIgnoringBatteryOptimizations = checkIsIgnoringBatteryOptimizations()
                 if (permitted) {
                     com.atrainingtracker.banalservice.BANALService.checkOrInitializeLocationDevices()
                 }
@@ -329,13 +315,6 @@ fun ControlTrackingScreen(
                 } else if (hasBluetoothPermission && rationaleStep == RationaleStep.BLUETOOTH) {
                     isPermanentlyDenied = false
                     proceedAfterPermissions()
-                } else if (checkHasBackgroundLocation() && rationaleStep == RationaleStep.BACKGROUND_LOCATION) {
-                    isPermanentlyDenied = false
-                    proceedAfterPermissions()
-                } else if (batteryExempt && (rationaleStep == RationaleStep.BATTERY_OPTIMIZATION || pendingStartAfterBatteryExemption)) {
-                    pendingStartAfterBatteryExemption = false
-                    rationaleStep = RationaleStep.NONE
-                    onStart()
                 }
             }
         }
@@ -346,27 +325,8 @@ fun ControlTrackingScreen(
     }
 
     val handleStartClick = {
-        if (!checkHasLocation()) {
-            val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
-            val hasRequestedForeground = prefs.getBoolean("pref_has_requested_foreground_perms", false)
-            val activity = context as? android.app.Activity
-            isCoarseOnly = checkIsCoarseOnly()
-            if (activity != null && hasRequestedForeground) {
-                val showRationale = androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
-                    activity,
-                    android.Manifest.permission.ACCESS_FINE_LOCATION
-                )
-                isPermanentlyDenied = !showRationale && !hasLocationPermission
-            } else {
-                isPermanentlyDenied = false
-            }
-            rationaleStep = RationaleStep.FOREGROUND
-        } else {
-            proceedAfterPermissions()
-        }
+        proceedAfterPermissions()
     }
-
-    val showBatteryBanner = !isIgnoringBatteryOptimizations && !isBatteryBannerDismissed
 
     // Scrollable container with min-height matching viewport prevents bottomContent (RouteSelectionButton)
     // and SportTypeSelector from being crushed to zero-height (0, 0, 0, 0) bounds when stacked banners
@@ -398,11 +358,12 @@ fun ControlTrackingScreen(
                         modifier = if (locationCalibrationStatus != null) Modifier.padding(bottom = 8.dp) else Modifier
                     )
 
-                    BatteryOptimizationWarningBanner(
-                        visible = showBatteryBanner,
-                        onFixClick = { launchBatteryOptimizationIntent(context) },
-                        onDismissClick = { isBatteryBannerDismissed = true },
-                        modifier = if (showBatteryBanner) Modifier.padding(bottom = 8.dp) else Modifier
+                    PostWorkoutReliabilityBannerHost(
+                        finishedWorkoutCount = finishedWorkoutCount,
+                        hasDismissedPrompt = hasDismissedBackgroundReliabilityPrompt,
+                        isExternalModalActive = isExternalModalActive,
+                        onDismissPersist = onDismissBackgroundReliabilityPrompt,
+                        visibleBottomSpacing = 8.dp
                     )
 
                     // Status banner when actively searching for sensors (REQ-UI-301, ATT-2479)
@@ -492,8 +453,9 @@ fun ControlTrackingScreen(
                         modifier = Modifier.fillMaxWidth(),
                         mode = trackingMode,
                         enabled = true,
-                        hasPermissionWarning = !hasLocationPermission || !isIgnoringBatteryOptimizations ||
-                            (hasPairedBluetoothSensors && !hasBluetoothPermission),
+                        hasPermissionWarning = (hasActiveLocationSensor && !hasLocationPermission) ||
+                            (hasPairedBluetoothSensors && !hasBluetoothPermission) ||
+                            (finishedWorkoutCount >= 1 && !isIgnoringBatteryOptimizations),
                         onStart = handleStartClick,
                         onPause = onPause,
                         onResume = onResume,
@@ -550,6 +512,7 @@ fun ControlTrackingScreen(
             rationaleType = rationaleType,
             isPermanentlyDenied = isPermanentlyDenied,
             isCoarseOnly = isCoarseOnly,
+            showBluetoothRationaleCard = hasPairedBluetoothSensors,
             onContinue = {
                 when (rationaleStep) {
                     RationaleStep.FOREGROUND -> {
@@ -576,25 +539,10 @@ fun ControlTrackingScreen(
                             proceedAfterPermissions()
                         }
                     }
-                    RationaleStep.BACKGROUND_LOCATION -> {
-                        if (isPermanentlyDenied) {
-                            openSettingsAction()
-                        } else {
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                                val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
-                                prefs.edit().putBoolean("pref_has_requested_bg_perms", true).apply()
-                                bgLocationLauncher.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                            } else {
-                                proceedAfterPermissions()
-                            }
-                        }
-                    }
-                    RationaleStep.BATTERY_OPTIMIZATION -> {
-                        pendingStartAfterBatteryExemption = true
-                        launchBatteryOptimizationIntent(context)
+                    else -> {
                         rationaleStep = RationaleStep.NONE
+                        onStart()
                     }
-                    RationaleStep.NONE -> {}
                 }
             },
             onOpenSettings = openSettingsAction,
@@ -611,22 +559,9 @@ fun ControlTrackingScreen(
                         isBluetoothDismissed = true
                         proceedAfterPermissions()
                     }
-                    RationaleStep.BACKGROUND_LOCATION -> {
-                        // User chose "Not now" for background location; proceed gracefully
-                        if (!checkIsIgnoringBatteryOptimizations()) {
-                            rationaleStep = RationaleStep.BATTERY_OPTIMIZATION
-                        } else {
-                            rationaleStep = RationaleStep.NONE
-                            onStart()
-                        }
-                    }
-                    RationaleStep.BATTERY_OPTIMIZATION -> {
-                        // User chose "Not now" for battery optimization; start tracking
-                        pendingStartAfterBatteryExemption = false
+                    else -> {
                         rationaleStep = RationaleStep.NONE
-                        onStart()
                     }
-                    RationaleStep.NONE -> {}
                 }
             }
         )

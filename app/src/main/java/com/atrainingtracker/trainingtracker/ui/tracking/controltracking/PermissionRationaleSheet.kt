@@ -76,6 +76,7 @@ fun PermissionRationaleSheet(
     rationaleType: RationaleType = RationaleType.FOREGROUND,
     isPermanentlyDenied: Boolean = false,
     isCoarseOnly: Boolean = false,
+    showBluetoothRationaleCard: Boolean = false,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     onContinue: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -92,6 +93,7 @@ fun PermissionRationaleSheet(
             rationaleType = rationaleType,
             isPermanentlyDenied = isPermanentlyDenied,
             isCoarseOnly = isCoarseOnly,
+            showBluetoothRationaleCard = showBluetoothRationaleCard,
             onContinue = onContinue,
             onOpenSettings = onOpenSettings,
             onDismissRequest = onDismissRequest
@@ -105,6 +107,7 @@ fun PermissionRationaleContent(
     rationaleType: RationaleType = RationaleType.FOREGROUND,
     isPermanentlyDenied: Boolean = false,
     isCoarseOnly: Boolean = false,
+    showBluetoothRationaleCard: Boolean = false,
     onContinue: () -> Unit,
     onOpenSettings: () -> Unit,
     onDismissRequest: () -> Unit
@@ -185,30 +188,22 @@ fun PermissionRationaleContent(
 
         when (rationaleType) {
             RationaleType.FOREGROUND -> {
-                // Card 1: GPS & Location
+                // Card 1: GPS & Location (minimal foreground request; Notification & Bluetooth have dedicated steps per REQ-PRI-007 / ATT-9638)
                 RationaleValueItem(
                     iconRes = R.drawable.ic_location,
                     title = stringResource(id = R.string.permission_rationale_location_title),
                     description = stringResource(id = R.string.permission_rationale_location_desc)
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                if (showBluetoothRationaleCard) {
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                // Card 2: Bluetooth & Sensors
-                RationaleValueItem(
-                    iconRes = R.drawable.ic_my_paired_devices,
-                    title = stringResource(id = R.string.permission_rationale_bluetooth_title),
-                    description = stringResource(id = R.string.permission_rationale_bluetooth_desc)
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Card 3: Workout Controls & Notifications
-                RationaleValueItem(
-                    iconRes = R.drawable.ic_lap_timer,
-                    title = stringResource(id = R.string.permission_rationale_notification_title),
-                    description = stringResource(id = R.string.permission_rationale_notification_desc)
-                )
+                    RationaleValueItem(
+                        iconRes = R.drawable.ic_my_paired_devices,
+                        title = stringResource(id = R.string.permission_rationale_bluetooth_title),
+                        description = stringResource(id = R.string.permission_rationale_bluetooth_desc)
+                    )
+                }
             }
             RationaleType.NOTIFICATION -> {
                 RationaleValueItem(
