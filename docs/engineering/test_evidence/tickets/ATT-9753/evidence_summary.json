@@ -1,0 +1,58 @@
+{
+  "android_test_summary": {
+    "details": "Tier-1 targeted & contract suite: 74/74 PASS across 7 suites (0 failed, 0 errors, 0 skipped; 0 new compiler warnings).",
+    "failed": 0,
+    "failing_tests": [],
+    "passed": true,
+    "ran": 74
+  },
+  "checks": [
+    {
+      "details": "Android: 74/74 PASS (7 freshly-run Tier-1 suites) | Python: N/A (0 Python files changed).",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (14282 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "cde9868ea1ec3649a964458e649e085d122070d4",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.banalservice.devices.AltitudeFromPressureDeviceTest.xml",
+    "junit/TEST-com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicyTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManagerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "Skipped (--skip-tests).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-11-26T19:51:01.860577+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/ATT-9753_emulator_smoke.png"
+  ],
+  "ticket_key": "ATT-9753",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

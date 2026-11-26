@@ -26,9 +26,11 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.os.Build;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import androidx.core.content.ContextCompat;
 import com.atrainingtracker.util.LifecycleUtils;
@@ -84,6 +86,25 @@ public class AltitudeFromPressureDevice extends MyDevice
     private boolean mIsCalibrated = false;
     private long mLastCalibrationTimeMs = -1L;
     private final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
+    @FunctionalInterface
+    interface LocalDemLookup {
+        @Nullable
+        Double lookup(double latitude, double longitude);
+    }
+
+    @Nullable
+    private LocalDemLookup mLocalDemLookup = (lat, lon) -> {
+        if (Build.VERSION.SDK_INT == 0) {
+            return null;
+        }
+        try {
+            return com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManager
+                    .getInstance(mContext)
+                    .getElevation(lat, lon, 2);
+        } catch (Throwable t) {
+            return null;
+        }
+    };
     private final BroadcastReceiver mGPSProviderEnabledReceiver = new BroadcastReceiver() {
         public void onReceive(Context context, Intent intent) {
             AltitudeFromPressureDevice.this.initPressureSensor();
@@ -135,41 +156,83 @@ public class AltitudeFromPressureDevice extends MyDevice
 
 
     /**
-     * assumes that GPS and Pressure Sensor are ready
+     * Assumes that GPS and Pressure Sensor are ready.
+     * Enforces RAM-first GNSS accuracy pre-gating before querying SQLite or latching
+     * {@link #mPressureSensorInitialized}, and delegates KnownLocation calibration eligibility
+     * to {@link KnownLocationCalibrationPolicy} (REQ-FIL-051.2).
      */
-    private void initPressureSensor() {
+    private synchronized void initPressureSensor() {
         if (DEBUG) Log.d(TAG, "initPressureSensor");
+        if (mPressureSensorInitialized) {
+            return;
+        }
 
         double baseAltitude = !Double.isNaN(mFilteredRawAltitude) ? mFilteredRawAltitude : mLastRawAltitude;
-        if (!Double.isNaN(baseAltitude)
-                && mMySensorManager.getSensor(SensorType.LATITUDE) != null
-                && mMySensorManager.getSensor(SensorType.LONGITUDE) != null
-                && mMySensorManager.getSensor(SensorType.LATITUDE).getValue() != null
-                && mMySensorManager.getSensor(SensorType.LONGITUDE).getValue() != null
-                && mAltitudeSensor != null) {
+        MySensor<?> latSensor = mMySensorManager.getSensor(SensorType.LATITUDE);
+        MySensor<?> lonSensor = mMySensorManager.getSensor(SensorType.LONGITUDE);
+        if (Double.isNaN(baseAltitude)
+                || latSensor == null
+                || lonSensor == null
+                || latSensor.getValue() == null
+                || lonSensor.getValue() == null
+                || mAltitudeSensor == null) {
+            return;
+        }
 
-            mPressureSensorInitialized = true;
+        // REQ-FIL-051.2: RAM-first GNSS accuracy check BEFORE SQLite query & BEFORE latching mPressureSensorInitialized
+        MySensor<?> accuracySensor = mMySensorManager.getSensor(SensorType.ACCURACY);
+        Double accuracyMeters = (accuracySensor != null && accuracySensor.getValue() instanceof Number)
+                ? ((Number) accuracySensor.getValue()).doubleValue()
+                : null;
+        if (!KnownLocationCalibrationPolicy.isTrustedGnssAccuracy(accuracyMeters)) {
+            if (DEBUG) Log.d(TAG, "Deferring initPressureSensor: untrusted GNSS accuracy=" + accuracyMeters);
+            return;
+        }
 
-            double latitude = ((Number) mMySensorManager.getSensor(SensorType.LATITUDE).getValue()).doubleValue();
-            double longitude = ((Number) mMySensorManager.getSensor(SensorType.LONGITUDE).getValue()).doubleValue();
-            LatLng currentLatLng = new LatLng(latitude, longitude);
-            KnownLocationsDatabaseManager knownLocationsDb = KnownLocationsDatabaseManager.getInstance(mContext);
-            KnownLocationsDatabaseManager.MyLocation myLocation = knownLocationsDb.getMyLocation(currentLatLng);
+        mPressureSensorInitialized = true;
 
-            if (myLocation != null) {
-                if (DEBUG) Log.i(TAG, "Location found: " + myLocation.name + " (Reference Alt: " + myLocation.altitude + "m, source: " + myLocation.source + ")");
-                setAltitudeCorrection(myLocation.altitude);
-                mAltitudeSensor.newValue(myLocation.altitude);
+        double latitude = ((Number) latSensor.getValue()).doubleValue();
+        double longitude = ((Number) lonSensor.getValue()).doubleValue();
+        LatLng currentLatLng = new LatLng(latitude, longitude);
+        KnownLocationsDatabaseManager knownLocationsDb = KnownLocationsDatabaseManager.getInstance(mContext);
+        KnownLocationsDatabaseManager.MyLocation myLocation = knownLocationsDb.getMyLocation(currentLatLng);
 
-                if (myLocation.source == ElevationSource.LEGACY_RAW && !myLocation.isLocked) {
-                    healLocationAsync(myLocation);
-                    knownLocationsDb.healLegacyLocationsAsync();
+        if (myLocation != null) {
+            if (myLocation.latLng != null) {
+                double distanceMeters = KnownLocationCalibrationPolicy.haversineDistanceMeters(
+                        latitude, longitude, myLocation.latLng.latitude, myLocation.latLng.longitude);
+                Double localDemAlt = mLocalDemLookup != null ? mLocalDemLookup.lookup(latitude, longitude) : null;
+                KnownLocationCalibrationPolicy.Decision decision = KnownLocationCalibrationPolicy.evaluate(
+                        distanceMeters,
+                        myLocation.radius,
+                        accuracyMeters,
+                        myLocation.altitude,
+                        myLocation.isLocked,
+                        myLocation.source,
+                        localDemAlt,
+                        false,
+                        mIsCalibrated,
+                        null,
+                        -1L);
+                if (decision.getShouldCalibrate()) {
+                    if (DEBUG) Log.i(TAG, "Location found within calibration proximity (" + distanceMeters + "m): " + myLocation.name + " (Reference Alt: " + myLocation.altitude + "m, source: " + myLocation.source + ")");
+                    setAltitudeCorrection(myLocation.altitude);
+                    mAltitudeSensor.newValue(myLocation.altitude);
+
+                    if (myLocation.source == ElevationSource.LEGACY_RAW && !myLocation.isLocked) {
+                        healLocationAsync(myLocation);
+                        knownLocationsDb.healLegacyLocationsAsync();
+                    }
+                    // ATT-1447 / REQ-DAT-015: Altimeter calibration operates strictly read-only on sensor warmup.
+                    // Workout starts are recorded authoritatively in TrackerService on START_NORMAL.
+                    return;
                 }
-                // ATT-1447 / REQ-DAT-015: Altimeter calibration operates strictly read-only on sensor warmup.
-                // Workout starts are recorded authoritatively in TrackerService on START_NORMAL.
-            } else {
-                fetchDemOrFallbackAsync(latitude, longitude);
+                if (DEBUG) Log.i(TAG, "Suppressing KnownLocation rim/guarded calibration for '" + myLocation.name + "' (d=" + distanceMeters + "m, reason=" + decision.getReason() + ")");
             }
+            // REQ-FIL-051.2: Geofence rim rejection -> read-only DEM baseline (never mutate KnownLocation DB)
+            fetchDemBaselineOnlyAsync(latitude, longitude);
+        } else {
+            fetchDemOrFallbackAsync(latitude, longitude);
         }
     }
 
@@ -207,11 +270,47 @@ public class AltitudeFromPressureDevice extends MyDevice
                 String resolvedName = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, latitude, longitude);
                 db.upsertLocationByGeofence(new LatLng(latitude, longitude), demAlt, resolvedName,
                         ExtremaType.START, ElevationSource.INTERNET_DEM, false);
-                setAltitudeCorrection(demAlt);
+                applyAsyncDemBaselineIfUncalibrated(demAlt);
             } else {
                 if (DEBUG) Log.d(TAG, "DEM lookup unsuccessful (" + result + "), maintaining default/GPS fallback.");
             }
         });
+    }
+
+    /**
+     * Fetches a read-only DEM baseline for the athlete's actual position without mutating
+     * {@code StartLocation2Altitude.db} (REQ-FIL-051.2).
+     */
+    private void fetchDemBaselineOnlyAsync(double latitude, double longitude) {
+        mExecutor.execute(() -> {
+            ElevationResult result = ElevationService.getInstance().fetchElevation(latitude, longitude);
+            if (result instanceof ElevationResult.Success success) {
+                double demAlt = success.getElevationMeters();
+                if (DEBUG) Log.i(TAG, "Fetched read-only DEM baseline: " + demAlt + "m for (" + latitude + ", " + longitude + ")");
+                applyAsyncDemBaselineIfUncalibrated(demAlt);
+            } else {
+                if (DEBUG) Log.d(TAG, "Read-only DEM lookup unsuccessful (" + result + "), maintaining uncalibrated fallback.");
+            }
+        });
+    }
+
+    /**
+     * Applies an asynchronous DEM baseline strictly when the altimeter is still uncalibrated,
+     * preventing slow background DEM responses from overwriting intervening manual or center
+     * calibrations or injecting spurious retroactive ramps (REQ-FIL-051.2).
+     */
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    synchronized void applyAsyncDemBaselineIfUncalibrated(double demAlt) {
+        if (mIsCalibrated) {
+            if (DEBUG) Log.d(TAG, "Skipping stale async DEM baseline (" + demAlt + "m): altimeter already calibrated.");
+            return;
+        }
+        setAltitudeCorrection(demAlt);
+    }
+
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    void setLocalDemLookupForTesting(@Nullable LocalDemLookup lookup) {
+        mLocalDemLookup = lookup;
     }
 
 
