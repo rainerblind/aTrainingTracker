@@ -358,7 +358,7 @@ object OfflineTelemetryReplayHarness {
             val slewAlt = baroFilter.filterSlewOnly(repAltM, tMs, slewSpeed)
             lastFilteredBaroAltM = slewAlt
             val isStandstill = profile.forceStationaryPinning || speed < altitudeEkf.standstillSpeedThresholdMps
-            val varBaro = effectiveRBaro + max(0.0, dispersionVarM2)
+            val varBaro = effectiveRBaro + BarometricBucketDispersion.ekfEffectiveDispersionVarM2(dispersionVarM2)
             advanceAltitudePredict(tMs)
             altitudeEkf.updateBarometer(
                 baroAltM = slewAlt,

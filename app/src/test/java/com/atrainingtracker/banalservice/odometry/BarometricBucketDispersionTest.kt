@@ -183,4 +183,30 @@ class BarometricBucketDispersionTest {
         assertTrue("Delayed flush representative altitude must be finite", delayed.representativeAltitudeM.isFinite())
         assertEquals(440.0, delayed.representativeAltitudeM, 1e-9)
     }
+
+    // REQ-FIL-054.2 / TST-FIL-054.2: Trimmed-mean EKF dispersion variance scaling keeps waist-belt running trusted
+    // (<= 16 m^2) while keeping 80 m jeans-pocket waves heavily down-weighted (>> 16 m^2) and raw dispersionVarM2 intact.
+    @Test
+    fun ekfEffectiveDispersionVarM2_scalesPositiveFiniteAndGuardsNonFinite_tstFil054_2() {
+        assertEquals(0.15, BarometricBucketDispersion.TRIMMED_MEAN_VAR_SCALE, 1e-9)
+        assertEquals(0.0, BarometricBucketDispersion.ekfEffectiveDispersionVarM2(0.0), 1e-9)
+        assertEquals(0.0, BarometricBucketDispersion.ekfEffectiveDispersionVarM2(-10.0), 1e-9)
+        assertEquals(0.0, BarometricBucketDispersion.ekfEffectiveDispersionVarM2(Double.NaN), 1e-9)
+        assertEquals(0.0, BarometricBucketDispersion.ekfEffectiveDispersionVarM2(Double.POSITIVE_INFINITY), 1e-9)
+        assertEquals(0.0, BarometricBucketDispersion.ekfEffectiveDispersionVarM2(Double.NEGATIVE_INFINITY), 1e-9)
+
+        val waistBeltRunningEff = BarometricBucketDispersion.ekfEffectiveDispersionVarM2(63.4)
+        assertEquals(63.4 * 0.15, waistBeltRunningEff, 1e-9)
+        assertTrue(
+            "Waist-belt running scaled dispersion must stay <= 16.0 m^2 trust threshold (was $waistBeltRunningEff)",
+            waistBeltRunningEff <= KinematicAltitudeSlopeEkf.DEM_BARO_TRUST_VAR_THRESHOLD
+        )
+
+        val pocketWaveEff = BarometricBucketDispersion.ekfEffectiveDispersionVarM2(BarometricBucketDispersion.MAX_DISPERSION_VAR_M2)
+        assertEquals(375.0, pocketWaveEff, 1e-9)
+        assertTrue(
+            "80 m jeans-pocket wave scaled dispersion must remain >> 16.0 m^2 (was $pocketWaveEff)",
+            pocketWaveEff > KinematicAltitudeSlopeEkf.DEM_BARO_TRUST_VAR_THRESHOLD * 10.0
+        )
+    }
 }

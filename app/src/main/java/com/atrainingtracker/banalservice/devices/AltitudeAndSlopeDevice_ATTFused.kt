@@ -365,7 +365,7 @@ open class AltitudeAndSlopeDevice_ATTFused @JvmOverloads constructor(
         val slewSpeed = if (dispersionVarM2 > 0.0) 0.0 else speed
         val slewAlt = baroFilter.filterSlewOnly(rawAltM, timestampMs, slewSpeed)
         val isStandstill = mode.profile.forceStationaryPinning || speed < ekf.standstillSpeedThresholdMps
-        val varBaro = mEffectiveRBaro + max(0.0, dispersionVarM2)
+        val varBaro = mEffectiveRBaro + BarometricBucketDispersion.ekfEffectiveDispersionVarM2(dispersionVarM2)
 
         ekf.setMode(isEffectiveDem || isEffectiveGps)
         ekf.updateBarometer(slewAlt, varBaro = varBaro, isStandstill = isStandstill, speedMps = speed)

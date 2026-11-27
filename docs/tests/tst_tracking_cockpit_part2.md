@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.85  
+**Version**: 1.0.88  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 119
+**Total Tests**: 120
 
 ---
 
@@ -2429,6 +2429,21 @@
 
 ---
 
+### TST-FIL-054: **Live EKF Physical DEM Tile-Edge Jump Gating, Chatter Memory & Trimmed-Mean Dispersion Verification Suite (`ATT-9749`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-054` (`REQ-FIL-054.1`–`REQ-FIL-054.3`)
+- **Component**: `BarometricBucketDispersion.kt`, `KinematicAltitudeSlopeEkf.kt`, `AltitudeAndSlopeDevice_ATTFused.kt`
+- **Jira**: `ATT-9749` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Physical DEM Self-Step Gate, Repeated-Jump Chatter Memory & Unified Barometer-Present Slope Decoupling (`TST-FIL-054.1` — `KinematicAltitudeSlopeEkfTest#testPhysicalDemSelfStepGateChatterMemoryAndAnchorUpgrades_tstFil054_1`)*:
+     • Verified under elevated barometer dispersion (`varBaro = 64.0 m²`, `<= 100.0 m²`), repeated `±8..21 m` DEM jumps (`437->422->437->426`, `413->434`, `434->442->434->442`) trigger baro-independent physical self-step gating (`|Δref| > 3.0 + 0.35 * distSinceLastRefM`) and repeated-jump `demChatterVarM2` hysteresis (`demJumpScore >= 1.3`, `decay = 0.96`, `max = 2,500 m²`), keep paired `k1Eff == 0.0` + datum-invariant `k2` blend active (`|slopePercent| < 5%`, zero `+29–31%` spikes and zero `-35%` tug-of-war), maintain `assertSymmetricSpd3x3(ekf)` on every tick, clear chatter cleanly on `reset()`/`setMode()`/`reanchorOnResume()`/`varRef <= 1.0`/`isAccuracyUpgrade`, verify `Baro-before-Ref` `500 m` pre-anchor travel -> initial DEM lock resets `distSinceLastRefM = 0.0` so an immediate `-15 m` jump is gated, verify initial coarse GPS (`varRef = 64.0`) -> DEM upgrade (`varRef = 25.0`, `-15 m`) leaves `demJumpScore == 0.0` & `demChatterVarM2 == 0.0`, and preserve barometer-free (`!hasBarometerSample`) DEM-only climb slope estimation.
+  2. *Trimmed-Mean EKF Dispersion Scaling, Pocket-Wave Immunity & `10–30 m` Weather-Offset Convergence (`TST-FIL-054.2` — `BarometricBucketDispersionTest#ekfEffectiveDispersionVarM2_scalesPositiveFiniteAndGuardsNonFinite_tstFil054_2`, `KinematicAltitudeSlopeEkfTest#testWeatherOffset10To30m_convergesBaroBiasUnder3mWithin30To60s_tstFil054_2`, `AltitudeAndSlopeDevice_ATTFusedTest`)*:
+     • Verified `BarometricBucketDispersion.ekfEffectiveDispersionVarM2()` scales positive finite variance by `TRIMMED_MEAN_VAR_SCALE = 0.15` (returning `0.0` for `<= 0.0`/`NaN`/`±Inf`, keeping waist-belt `63.4 -> 9.51 m² <= 16.0` trusted and 80 m pocket wave `2,500 -> 375.0 m² >> 16.0` untrusted) while leaving raw `dispersionVarM2` unchanged (`TST-FIL-040.1` `> 100 m²`, flat `<= 2.0 m`, loop `48..72 m` with `0.07 m` closure); verified `TST-FIL-040.2` (`varBaro = 1,000 m²` flat DEM `<= 1.5 m`), `TST-FIL-022` `gpsBeforeDem` (`<= 1.0 m`), and `10/25/30 m` offset convergence to `< 3.0 m` within `60 s`.
+  3. *Synthetic & Archived Pixel 10 Running Replay (`2026-11-26_162202`) + Cross-Sport/LoC/ABI Contracts (`TST-FIL-054.3` — `AltitudeAndSlopeDevice_ATTFusedTest#testWaistBeltRunningWithDemTileEdgeJumps_suppressesAscentInflationAndSlopeSpikes_tstFil054_3`, `OfflineTelemetryReplayHarnessTest#replay_pixel10Run20261126DemJumpsAndCrossSportReplays_suppressesAscentInflationAndSlopeSpikes_tstFil054_3`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`)*:
+     • Verified synthetic `RUN_WAIST_HIP` + `±14..21 m` DEM-chatter loop and real Pixel 10 `2026-11-26_162202` replay keep live ascent/descent in `56..84 m` (`78.8/79.8 m`), eliminate all `|slope| >= 15%` DEM-chatter spikes (`0` s), close loop altitude `< 3.0 m`, preserve `2026-11-26_060303`, `2026-11-25_223826`, `2026-11-22_081402`, and `2026-11-23_*` (`89/89` PASS across 6 suites), and keep all production files `<= 1,500` LoC with unchanged `@JvmOverloads` ABI.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2636,3 +2651,6 @@
 | `1.0.83` | 2026-11-27 | Lane 1 Author (`ATT-9750`, `--as agent1`) | `ATT-9750` | Added `[Planned]` `TST-FIL-053` (`.1`–`.3`, symmetric with `REQ-FIL-053`) covering active-walk indoor multipath speed rejection, `UNKNOWN` gap dwell reset / canopy hold / wheel bypass / null-accuracy compatibility, synthetic + Pixel 10 `2026-11-25_223826` replay (`0 s` `BIKE_FRONT_POCKET`), archived zero regressions, and `PhoneCarriageClassifier.kt <= 1,500` LoC / ABI contracts. |
 | `1.0.84` | 2026-11-27 | Lane 1 Author (`ATT-9750`, `--as agent1`) | `ATT-9750` | Gate 3 (`ATT-9779`) revision on `[Planned]` `TST-FIL-053.1`/`.2`: added active `TYPE_STEP_DETECTOR` slow doorway steps (`~0.80 Hz < 1.15 Hz`) under `acc = 39.8 m` (both `UNKNOWN` & `RUNNING`) and `< 2 s` post-multipath trusted `1.5–1.65 m/s` walk resumption proving `gnssSpeedSamples.clear()`. |
 | `1.0.85` | 2026-11-27 | Lane 1 Author (`ATT-9750`, `--as agent1`) | `ATT-9750` | Promoted `TST-FIL-053` (`.1`–`.3`, symmetric with `REQ-FIL-053`) to `[Verified]` with verbatim method citations (`118/118` PASS across 6 suites: `PhoneCarriageClassifierTest 29/29`, `OfflineTelemetryReplayHarnessTest 20/20`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new warnings; live `:app:replayRawTelemetry` on `2026-11-25_223826` `WALKING_TRANSITION = 99.3%`, `0.0%` `BIKE_FRONT_POCKET`, `0.0%` `RUN_HANDHELD`, `0 s` `BIKE_*`/`RUN_*` in `1658–1669 s`, `4` transitions; archived `2026-11-23_171814`/`093732`/`182416`/`2026-11-22_081402`/`2026-11-26_162202` zero regressions; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9750/`). |
+| `1.0.86` | 2026-11-27 | Lane 1 Author (`ATT-9749`, `--as agent1`) | `ATT-9749` | Added `[Planned]` `TST-FIL-054` (`.1`–`.3`, symmetric with `REQ-FIL-054`) covering baro-independent physical DEM self-step gate & repeated-jump chatter memory, barometer-present `k1Eff = 0` + datum-invariant `k2` blend, trimmed-mean EKF dispersion scaling (`0.12`), `10–30 m` offset convergence (`< 3 m` over `30–60 s`), synthetic + Pixel 10 `2026-11-26_162202` replay (`56..84 m`, `0` `+29–31%` spikes), cross-sport zero regressions, and `<= 1,500` LoC / ABI contracts (`N/A - 0 string changes`). |
+| `1.0.87` | 2026-11-27 | Lane 1 Author (`ATT-9749`, `--as agent1`) | `ATT-9749` | Gate 3 (`ATT-9780`) revision on `[Planned]` `TST-FIL-054.1`: added explicit assertions for `Baro-before-Ref` `500 m` pre-anchor travel -> initial DEM lock -> immediate `-15 m` jump gating and coarse GPS (`64.0`) -> DEM (`25.0`, `-15 m`) accuracy upgrade leaving `demJumpScore == 0.0` & `demChatterVarM2 == 0.0`. |
+| `1.0.88` | 2026-11-27 | Lane 1 Author (`ATT-9749`, `--as agent1`) | `ATT-9749` | Promoted `TST-FIL-054` (`.1`–`.3`, symmetric with `REQ-FIL-054`) to `[Verified]` with verbatim method citations (`89/89` PASS across 6 suites: `BarometricBucketDispersionTest 5/5`, `KinematicAltitudeSlopeEkfTest 21/21`, `AltitudeAndSlopeDevice_ATTFusedTest 27/27`, `OfflineTelemetryReplayHarnessTest 22/22`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new warnings; Pixel 10 `2026-11-26_162202` `78.8/79.8 m` & `0` spikes `>= 15%`, `2026-11-22_081402` `30.7 m <= 33.0 m`, `2026-11-26_060303`/`2026-11-25_223826`/`2026-11-23_*` `0` regressions; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9749/`). |

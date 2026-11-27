@@ -53,7 +53,7 @@ import kotlin.math.sin
  *
  * Intentionally runs on plain JVM without Robolectric to enforce zero Android runtime dependency.
  */
-// Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049, TST-FIL-050
+// Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049, TST-FIL-050, TST-FIL-054
 class OfflineTelemetryReplayHarnessTest {
 
     @get:Rule
@@ -1475,5 +1475,212 @@ class OfflineTelemetryReplayHarnessTest {
             result.scorecard.polarVerityCadence.sampleCount > 10
         )
         assertNotNull("H10 vertical oscillation must be computed from isolated H10 stream", result.scorecard.h10MeanVerticalOscillationCm)
+    }
+
+    // REQ-FIL-054.3 / TST-FIL-054.3: Pixel 10 run 2026-11-26_162202 (86 DEM jumps >= 5 m, up to 21 m) keeps live
+    // ascent/descent within +/-20% of ~70 m (56..84 m) with zero +29..31% slope spikes, while 2026-11-26_060303 and
+    // 2026-11-25_223826 stay regression-free.
+    @Test
+    fun replay_pixel10Run20261126DemJumpsAndCrossSportReplays_suppressesAscentInflationAndSlopeSpikes_tstFil054_3() {
+        // 1. Always-on synthetic RUN_WAIST_HIP replay with ~7.5 m IQR waist-belt baro swings + repeated +/-18 m GNSS/ref jumps
+        val baseEpochMs = 1_760_000_000_000L
+        val metersPerDegLat = 111_111.0
+        val synRows = ArrayList<PhoneRawTelemetryRow>(6_000)
+        synRows.add(PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 1.0, BSportType.RUN.ordinal.toDouble(), -1.0))
+        var lat = 48.6567
+        var nextStepMs = 360L
+        for (tMs in 0L..90_000L step 20L) {
+            val sec = tMs / 1000.0
+            val tNs = tMs * 1_000_000L
+            val stridePhase = 2.0 * PI * 1.40 * sec
+            val stepPhase = 2.0 * PI * 2.80 * sec
+            val halfRad = Math.toRadians(78.0 + 4.0 * sin(stridePhase)) * 0.5
+            synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ROTVEC, sin(halfRad), 0.0, 0.0, cos(halfRad)))
+            synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GYRO, 2.4 * sin(stridePhase), 1.0 * cos(stridePhase), 0.8 * sin(stridePhase)))
+            synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ACC, 0.4 * sin(stridePhase), 0.3 * cos(stridePhase), 9.81 + 3.6 * sin(stepPhase)))
+            if (tMs % 80L == 0L) {
+                val baroAlt = 440.0 + 5.5 * sin(stepPhase)
+                synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.BARO, 962.0, baroAlt))
+            }
+            if (tMs >= nextStepMs) {
+                synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.STEP))
+                nextStepMs += 357L
+            }
+            if (tMs % 1_000L == 0L) {
+                val sInt = (tMs / 1_000L).toInt()
+                lat += 2.4 / metersPerDegLat
+                val refJump = when (sInt) {
+                    25, 27, 45, 47, 65, 67 -> 18.0
+                    26, 46, 66 -> -15.0
+                    else -> 0.0
+                }
+                synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS, lat, 9.0543, 440.0 + refJump, 2.4, 0.0, 4.5))
+            }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(synRows, emptyList(), ReplayConfig(enableErtsSmoothing = false))
+        assertTrue(
+            "Synthetic flat waist-belt run with +/-18 m reference jumps must keep ascent <= 4.0 m (was ${synRes.scorecard.ekfAscentM} m)",
+            synRes.scorecard.ekfAscentM <= 4.0
+        )
+        assertTrue(
+            "Synthetic flat waist-belt run must keep |slope| < 10% (min=${synRes.scorecard.ekfMinSlopePct}%, max=${synRes.scorecard.ekfMaxSlopePct}%)",
+            kotlin.math.max(kotlin.math.abs(synRes.scorecard.ekfMinSlopePct), kotlin.math.abs(synRes.scorecard.ekfMaxSlopePct)) < 10.0
+        )
+
+        // 2. Conditional full Pixel 10 CSV-DEM + phone_raw BARO replay for 2026-11-26_162202, 2026-11-26_060303, 2026-11-25_223826
+        val workoutsDir = File("/home/rainer/Dropbox/apps/Workouts")
+        val runCsv = File(workoutsDir, "CSV/2026-11-26_162202.csv")
+        val runRaw = File(workoutsDir, "raw_sensor/2026-11-26_162202.phone_raw.csv.gz")
+        if (runCsv.isFile && runRaw.isFile) {
+            val stats = replayCsvDemWithRawBaro(runCsv, runRaw)
+            assertTrue(
+                "2026-11-26_162202 live ascent must stay in 56..84 m (was ${stats.ascentM} m)",
+                stats.ascentM in 56.0..84.0
+            )
+            assertTrue(
+                "2026-11-26_162202 live descent must stay in 56..84 m (was ${stats.descentM} m)",
+                stats.descentM in 56.0..84.0
+            )
+            assertEquals(
+                "2026-11-26_162202 must eliminate spurious |slope| >= 15% DEM-chatter spikes (min=${stats.minSlopePct}%, max=${stats.maxSlopePct}%)",
+                0,
+                stats.slopeGe15Count
+            )
+            assertTrue(
+                "2026-11-26_162202 closing altitude must stay within < 3.0 m of final DEM ${stats.finalDemM} m (got ${stats.finalAltM} m)",
+                kotlin.math.abs(stats.finalAltM - stats.finalDemM) < 3.0
+            )
+        }
+        for (session in listOf("2026-11-26_060303", "2026-11-25_223826")) {
+            val csvFile = File(workoutsDir, "CSV/$session.csv")
+            val rawFile = File(workoutsDir, "raw_sensor/$session.phone_raw.csv.gz")
+            if (csvFile.isFile && rawFile.isFile) {
+                val st = replayCsvDemWithRawBaro(csvFile, rawFile)
+                assertEquals("$session must emit 0 s with |slope| >= 15% (min=${st.minSlopePct}%, max=${st.maxSlopePct}%)", 0, st.slopeGe15Count)
+                assertTrue("$session closing altitude must stay within < 3.0 m of final DEM (alt=${st.finalAltM}, dem=${st.finalDemM})", kotlin.math.abs(st.finalAltM - st.finalDemM) < 3.0)
+            }
+        }
+    }
+
+    private data class LiveDemReplayStats(
+        val ascentM: Double,
+        val descentM: Double,
+        val minSlopePct: Double,
+        val maxSlopePct: Double,
+        val slopeGe15Count: Int,
+        val finalAltM: Double,
+        val finalDemM: Double
+    )
+
+    private fun replayCsvDemWithRawBaro(csvFile: File, rawFile: File): LiveDemReplayStats {
+        val baroEvents = ArrayList<Pair<Long, Double>>()
+        var firstEpochMs = -1L
+        java.util.zip.GZIPInputStream(rawFile.inputStream()).bufferedReader(StandardCharsets.UTF_8).use { reader ->
+            reader.lineSequence().forEach { line ->
+                if (line.startsWith("#") || line.startsWith("elapsed")) return@forEach
+                val parts = line.split(",")
+                if (parts.size < 5) return@forEach
+                val epochMs = parts[1].toLongOrNull() ?: return@forEach
+                if (firstEpochMs < 0L) firstEpochMs = epochMs
+                if (parts[2] == "BARO") {
+                    val alt = parts[4].toDoubleOrNull()
+                    if (alt != null && alt.isFinite()) baroEvents.add((epochMs - firstEpochMs) to alt)
+                }
+            }
+        }
+
+        val csvLines = csvFile.readLines(StandardCharsets.UTF_8)
+        val header = csvLines.first().split(",").map { it.trim().trim('"') }
+        val demIdx = header.indexOf("ALTITUDE (Topografische Höhe (DEM))")
+        val spdIdx = header.indexOf("SPEED_mps_att_fused").takeIf { it >= 0 } ?: header.indexOf("SPEED_mps")
+        val modeIdx = header.indexOf("ACTIVITY_AND_CARRIAGE_MODE_att_fused").takeIf { it >= 0 }
+            ?: header.indexOf("ACTIVITY_AND_CARRIAGE_MODE")
+
+        val bucket = com.atrainingtracker.banalservice.odometry.BarometricBucketDispersion()
+        val baroFilter = com.atrainingtracker.banalservice.devices.BarometricAltitudeFilter()
+        val ekf = com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf(is3StateMode = true)
+        var effR = com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf.DEFAULT_VAR_BARO
+        var lastEmit = -1L
+        var firstBaro = -1L
+        var bi = 0
+        var anchor = Double.NaN
+        var asc = 0.0
+        var desc = 0.0
+        var minSlope = 0.0
+        var maxSlope = 0.0
+        var slopeGe15 = 0
+        var lastDem = Double.NaN
+
+        for (sec in 0 until csvLines.size - 1) {
+            val cols = csvLines[sec + 1].split(",").map { it.trim().trim('"') }
+            val modeCode = cols.getOrNull(modeIdx)?.toDoubleOrNull()?.toInt()
+            val mode = PhoneCarriageMode.fromCode(modeCode)
+            val profile = mode.profile
+            val rawSpd = cols.getOrNull(spdIdx)?.toDoubleOrNull() ?: 0.0
+            val spd = if (profile.forceStationaryPinning) 0.0 else kotlin.math.max(0.0, rawSpd)
+            val dem = cols.getOrNull(demIdx)?.toDoubleOrNull()
+            val tMs = sec * 1_000L
+
+            while (bi < baroEvents.size && baroEvents[bi].first <= tMs + 1_000L) {
+                val (bt, balt) = baroEvents[bi++]
+                if (firstBaro < 0L) firstBaro = bt
+                val flushed = if (lastEmit < 0L || !ekf.isInitialized) {
+                    bucket.reset()
+                    bucket.addSample(balt, bt)
+                    lastEmit = bt
+                    bucket.flushBucket(bt, spd)
+                } else {
+                    if (bt - lastEmit > com.atrainingtracker.banalservice.odometry.BarometricBucketDispersion.MULTI_SECOND_WINDOW_MS) {
+                        bucket.reset()
+                    }
+                    bucket.addSample(balt, bt)
+                    if (bt - lastEmit >= 950L) {
+                        lastEmit = bt
+                        bucket.flushBucket(bt, spd)
+                    } else {
+                        null
+                    }
+                }
+                if (flushed != null) {
+                    effR += 0.35 * (profile.rBaroM2 - effR)
+                    if (kotlin.math.abs(profile.rBaroM2 - effR) < 0.01) effR = profile.rBaroM2
+                    effR = kotlin.math.max(0.1, effR)
+                    baroFilter.setFilterParameters(profile.baroMaxSlewRateMps, profile.baroMedianWindowSize)
+                    val slewSpeed = if (flushed.dispersionVarM2 > 0.0) 0.0 else spd
+                    val slewAlt = baroFilter.filterSlewOnly(flushed.representativeAltitudeM, bt, slewSpeed)
+                    val varBaro = effR + com.atrainingtracker.banalservice.odometry.BarometricBucketDispersion.ekfEffectiveDispersionVarM2(flushed.dispersionVarM2)
+                    ekf.updateBarometer(slewAlt, varBaro = varBaro, isStandstill = profile.forceStationaryPinning || spd < ekf.standstillSpeedThresholdMps, speedMps = spd)
+                }
+            }
+            if (dem != null && dem.isFinite()) {
+                lastDem = dem
+                if (ekf.updateReferenceAltitude(dem, com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)) {
+                    anchor = Double.NaN
+                }
+            }
+            ekf.predict(1.0, spd)
+            if (ekf.isInitialized && !(ekf.is3StateMode && !ekf.hasReferenceAnchor && firstBaro >= 0L && (tMs - firstBaro) < 5_000L)) {
+                val curAlt = ekf.altitude
+                if (anchor.isNaN()) {
+                    anchor = curAlt
+                } else {
+                    val delta = curAlt - anchor
+                    if (delta >= 2.0) {
+                        asc += delta
+                        anchor = curAlt
+                    } else if (delta <= -2.0) {
+                        desc += -delta
+                        anchor = curAlt
+                    }
+                }
+                if (spd >= 0.5) {
+                    val sl = ekf.slopePercent
+                    minSlope = kotlin.math.min(minSlope, sl)
+                    maxSlope = kotlin.math.max(maxSlope, sl)
+                    if (kotlin.math.abs(sl) >= 15.0) slopeGe15++
+                }
+            }
+        }
+        return LiveDemReplayStats(asc, desc, minSlope, maxSlope, slopeGe15, ekf.altitude, lastDem)
     }
 }

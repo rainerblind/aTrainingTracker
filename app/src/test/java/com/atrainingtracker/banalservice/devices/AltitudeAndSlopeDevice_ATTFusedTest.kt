@@ -1221,4 +1221,96 @@ class AltitudeAndSlopeDevice_ATTFusedTest {
         assertEquals(435.0, (resumeDevice.mAltitudeSensor?.value as Number).toDouble(), 0.1)
         assertEquals(0.0, resumeDevice.baroDispersionVarForTest(), 1e-9)
     }
+
+    // REQ-FIL-054.3 / TST-FIL-054.3: Synthetic Pixel 10 RUN_WAIST_HIP loop (~70 m true gain) combining 12.6 Hz
+    // ~7.5 m IQR waist-belt footstrike pressure swings with repeated +/-14..21 m DEM tile-edge jumps & 15-30 s plateaus
+    // keeps live ascent/descent within +/-20% (56..84 m), eliminates +29..31% DEM slope spikes, and closes within < 3 m.
+    @Test
+    fun testWaistBeltRunningWithDemTileEdgeJumps_suppressesAscentInflationAndSlopeSpikes_tstFil054_3() {
+        val speedSensor = mockk<com.atrainingtracker.banalservice.sensor.MySensor<Number>>(relaxed = true)
+        every { speedSensor.value } returns 2.3
+        every { mockSensorManager.getSensor(SensorType.SPEED_mps) } returns speedSensor
+
+        val carriageSensor = mockk<com.atrainingtracker.banalservice.sensor.MySensor<Number>>(relaxed = true)
+        every { carriageSensor.value } returns PhoneCarriageMode.RUN_WAIST_HIP.code
+        every {
+            mockSensorManager.getSensorForDeviceType(SensorType.ACTIVITY_AND_CARRIAGE_MODE, DeviceType.SPEED_AND_LOCATION_ATT_FUSED)
+        } returns carriageSensor
+
+        var demAlt = 438.0
+        var demTs = 1_000L
+        val demSensor = mockk<com.atrainingtracker.banalservice.sensor.MySensor<Number>>(relaxed = true)
+        every { demSensor.value } answers { demAlt }
+        every { demSensor.lastUpdateTimestamp } answers { demTs }
+        every {
+            mockSensorManager.getSensorForDeviceType(SensorType.ALTITUDE, DeviceType.ALTITUDE_FROM_POSITION)
+        } returns demSensor
+
+        val device = AltitudeAndSlopeDevice_ATTFused(mockContext, mockSensorManager, autoStartScheduler = false)
+        device.refreshCachedPreferences()
+        device.handleReferenceAltitude(438.0, isDem = true, nowMs = 1_000L)
+
+        var maxAbsSlopePct = 0
+        var baroTsMs = 2_000L
+        // 720 s closed loop: +35 m climb, -15 m dip, +35 m climb, -55 m descent => 70 m true ascent & 70 m true descent
+        for (sec in 2..721) {
+            val idx = sec - 2
+            val trueAlt = when {
+                idx < 60 -> 438.0
+                idx < 210 -> 438.0 + 35.0 * ((idx - 60) / 150.0)
+                idx < 290 -> 473.0 - 15.0 * ((idx - 210) / 80.0)
+                idx < 440 -> 458.0 + 35.0 * ((idx - 290) / 150.0)
+                idx < 660 -> 493.0 - 55.0 * ((idx - 440) / 220.0)
+                else -> 438.0
+            }
+            // Repeated single-second +/-14..21 m DEM tile-edge bounces & 15-30 s hillside plateaus matching 2026-11-26_162202
+            val demArtifact = when {
+                idx == 100 || idx == 102 -> -15.0
+                idx in 103..116 -> -14.0
+                idx in 230..258 -> 21.0
+                idx == 260 || idx == 262 || idx == 264 -> 18.0
+                idx == 380 || idx == 382 -> -14.0
+                idx in 383..396 -> -14.0
+                idx == 510 || idx == 512 -> 16.0
+                else -> 0.0
+            }
+            demAlt = trueAlt + demArtifact
+            demTs = sec * 1_000L
+
+            // ~12.6 Hz (79 ms) waist-belt running footstrike pouch pressure oscillation (~7.5 m IQR, 2.8 Hz) + +25 m QNH offset
+            val secEndMs = (sec + 1) * 1_000L
+            while (baroTsMs < secEndMs) {
+                val tSec = baroTsMs / 1000.0
+                val footstrikeWave = 5.5 * kotlin.math.sin(2.0 * Math.PI * 2.8 * tSec)
+                val baroAlt = trueAlt + 25.0 + footstrikeWave
+                val p = SensorManager.PRESSURE_STANDARD_ATMOSPHERE *
+                    Math.pow(1.0 - baroAlt / 44330.0, 5.255).toFloat()
+                device.handlePressureMeasurement(p, baroTsMs)
+                baroTsMs += 79L
+            }
+            device.calculateMetrics(sec * 1_000L)
+            if (idx >= 15) {
+                maxAbsSlopePct = maxOf(maxAbsSlopePct, kotlin.math.abs(device.mSlopeSensor?.value ?: 0))
+            }
+        }
+
+        val totalAscent = (device.mAscentSensor?.value as? Number)?.toDouble() ?: 0.0
+        val totalDescent = (device.mDescentSensor?.value as? Number)?.toDouble() ?: 0.0
+        assertTrue(
+            "Waist-belt running live ascent with DEM jumps must stay within 56..84 m (was $totalAscent m)",
+            totalAscent in 56.0..84.0
+        )
+        assertTrue(
+            "Waist-belt running live descent with DEM jumps must stay within 56..84 m (was $totalDescent m)",
+            totalDescent in 56.0..84.0
+        )
+        assertTrue(
+            "Spurious +29..31% DEM-chatter slope spikes must be eliminated (max |slope| was $maxAbsSlopePct%)",
+            maxAbsSlopePct <= 16
+        )
+        assertTrue(
+            "Closed-loop altitude must remain within < 3.0 m of 438.0 m (was ${device.ekf.altitude} m)",
+            kotlin.math.abs(device.ekf.altitude - 438.0) < 3.0
+        )
+    }
 }
