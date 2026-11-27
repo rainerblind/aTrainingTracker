@@ -63,6 +63,7 @@
     <string name="milestones_empty_epics_title">Brak epickich treningów</string>
     <string name="milestones_empty_epics_hint">Oznacz niezapomniane treningi jako Epicki w Edytuj trening, aby wyświetlić je tutaj.</string>
     <string name="milestones_notes_label">Notatki</string>
+    <string name="workout_detail_tab_power_curve">Krzywa mocy</string>
     <string name="workout_mmp_card_title">Krzywa mocy (MMP)</string>
     <string name="workout_mmp_legend_session">Ta jazda</string>
     <string name="workout_mmp_ref_all_time">PR ogólny</string>

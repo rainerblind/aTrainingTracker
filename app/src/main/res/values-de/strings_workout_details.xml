@@ -63,6 +63,7 @@
     <string name="milestones_empty_epics_title">Noch keine epischen Einheiten</string>
     <string name="milestones_empty_epics_hint">Markiere unvergessliche Touren unter „Einheit bearbeiten“ als Episch, um sie hier anzuzeigen.</string>
     <string name="milestones_notes_label">Notizen</string>
+    <string name="workout_detail_tab_power_curve">Leistungskurve</string>
     <string name="workout_mmp_card_title">Leistungskurve (MMP)</string>
     <string name="workout_mmp_legend_session">Diese Fahrt</string>
     <string name="workout_mmp_ref_all_time">Allzeit-PR</string>

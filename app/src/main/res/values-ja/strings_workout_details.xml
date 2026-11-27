@@ -63,6 +63,7 @@
     <string name="milestones_empty_epics_title">エピック記録はまだありません</string>
     <string name="milestones_empty_epics_hint">ワークアウト編集で思い出の記録に「エピック」をオンにするとここに表示されます。</string>
     <string name="milestones_notes_label">メモ</string>
+    <string name="workout_detail_tab_power_curve">パワーカーブ</string>
     <string name="workout_mmp_card_title">パワーカーブ (MMP)</string>
     <string name="workout_mmp_legend_session">今回</string>
     <string name="workout_mmp_ref_all_time">歴代 PR</string>

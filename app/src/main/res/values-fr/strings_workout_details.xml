@@ -63,6 +63,7 @@
     <string name="milestones_empty_epics_title">Aucune sortie épique pour le moment</string>
     <string name="milestones_empty_epics_hint">Marquez vos sorties inoubliables comme Épique dans Modifier la séance pour les retrouver ici.</string>
     <string name="milestones_notes_label">Notes</string>
+    <string name="workout_detail_tab_power_curve">Courbe de puissance</string>
     <string name="workout_mmp_card_title">Courbe de puissance (MMP)</string>
     <string name="workout_mmp_legend_session">Cette sortie</string>
     <string name="workout_mmp_ref_all_time">PR absolu</string>

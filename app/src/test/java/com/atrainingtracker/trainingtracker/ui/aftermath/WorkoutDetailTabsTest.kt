@@ -37,12 +37,12 @@ import java.lang.reflect.Modifier
 class WorkoutDetailTabsTest {
 
     /**
-     * TST-UI-371.1: Default 5-Tab Preset & Bidirectional Section Enum Mapping (ATT-7756 / REQ-UI-527.1).
+     * TST-UI-371.1: Default 6-Tab Preset & Bidirectional Section Enum Mapping (ATT-7756 / REQ-UI-527.1 / ATT-9765 / REQ-REV-023).
      */
     @Test
     fun `TST-UI-371_1 default 4-tab preset and bidirectional section enum mapping`() {
         val defaults = WorkoutDetailTabConfig.DEFAULT_TABS
-        assertEquals(5, defaults.size)
+        assertEquals(6, defaults.size)
 
         // Tab 1: Overview (REQ-UI-408.1 / ATT-5655 / REQ-WKO-037)
         assertEquals("tab_overview", defaults[0].id)
@@ -83,31 +83,42 @@ class WorkoutDetailTabsTest {
             defaults[2].sections
         )
 
-        // Tab 4: HRV (REQ-UI-527.1 / ATT-7756)
-        assertEquals("tab_hrv", defaults[3].id)
-        assertEquals(R.string.workout_detail_tab_hrv, defaults[3].preset.defaultTitleRes)
+        // Tab 4: Power Curve (REQ-REV-023 / ATT-9765)
+        assertEquals("tab_power_curve", defaults[3].id)
+        assertEquals(R.string.workout_detail_tab_power_curve, defaults[3].preset.defaultTitleRes)
         assertEquals(
             listOf(
-                WorkoutDetailSectionType.HRV
+                WorkoutDetailSectionType.POWER_CURVE
             ),
             defaults[3].sections
         )
 
-        // Tab 5: Laps & Segments
-        assertEquals("tab_laps_segments", defaults[4].id)
-        assertEquals(R.string.workout_detail_tab_laps_segments, defaults[4].preset.defaultTitleRes)
+        // Tab 5: HRV (REQ-UI-527.1 / ATT-7756)
+        assertEquals("tab_hrv", defaults[4].id)
+        assertEquals(R.string.workout_detail_tab_hrv, defaults[4].preset.defaultTitleRes)
+        assertEquals(
+            listOf(
+                WorkoutDetailSectionType.HRV
+            ),
+            defaults[4].sections
+        )
+
+        // Tab 6: Laps & Segments
+        assertEquals("tab_laps_segments", defaults[5].id)
+        assertEquals(R.string.workout_detail_tab_laps_segments, defaults[5].preset.defaultTitleRes)
         assertEquals(
             listOf(
                 WorkoutDetailSectionType.LAPS,
                 WorkoutDetailSectionType.STRAVA
             ),
-            defaults[4].sections
+            defaults[5].sections
         )
 
         // Verify bidirectional enum mapping (WorkoutDetailSectionType <-> WorkoutSectionType, REQ-UI-499.1 / REQ-UI-527.1)
         assertEquals(WorkoutSectionType.DETAILS, WorkoutDetailSectionType.DETAILS.toWorkoutSectionTypeOrNull())
         assertEquals(WorkoutSectionType.HRV, WorkoutDetailSectionType.HRV.toWorkoutSectionTypeOrNull())
         assertEquals(WorkoutDetailSectionType.HRV, WorkoutSectionType.HRV.toWorkoutDetailSectionType())
+        assertNull(WorkoutDetailSectionType.POWER_CURVE.toWorkoutSectionTypeOrNull())
         for (legacyType in WorkoutSectionType.values()) {
             val detailType = legacyType.toWorkoutDetailSectionType()
             assertEquals(legacyType, detailType.toWorkoutSectionTypeOrNull())
@@ -145,8 +156,8 @@ class WorkoutDetailTabsTest {
 
         val serialized = WorkoutDetailTabConfig.serializeTabs(customTabs)
         assertTrue(
-            "Serialized payload must start with version prefix v4|",
-            serialized.startsWith("v4|")
+            "Serialized payload must start with version prefix v5|",
+            serialized.startsWith("v5|")
         )
 
         val deserialized = WorkoutDetailTabConfig.deserializeTabs(serialized)
@@ -197,7 +208,7 @@ class WorkoutDetailTabsTest {
     fun `TST-UI-371_2b legacy v1 wire migration auto-injects PHOTOS into overview`() {
         val legacyV1Payload = "v1|tab_overview:OVERVIEW::DETAILS,DESCRIPTION,EXTREMA,EXPORT_STATUS;tab_map_graphs:MAP_AND_GRAPHS::MAP,ELEVATION,CHARTS;tab_zones:ZONES::ZONES;tab_laps_segments:LAPS_AND_SEGMENTS::LAPS,STRAVA"
         val migrated = WorkoutDetailTabConfig.deserializeTabs(legacyV1Payload)
-        assertEquals(5, migrated.size)
+        assertEquals(6, migrated.size)
         assertEquals(
             listOf(
                 WorkoutDetailSectionType.RPE_AND_FEEL,
@@ -234,22 +245,24 @@ class WorkoutDetailTabsTest {
 
         // Add tab
         tabs = WorkoutDetailTabConfig.addCustomTab(tabs, "Custom Analysis")
-        assertEquals(6, tabs.size)
+        assertEquals(7, tabs.size)
         assertEquals("Custom Analysis", tabs.last().customTitle)
         assertEquals(listOf(WorkoutDetailSectionType.DETAILS), tabs.last().sections)
 
         // Rename tab
         val customId = tabs.last().id
-        tabs = WorkoutDetailTabConfig.renameTab(tabs, 5, "Climbing Focus")
+        tabs = WorkoutDetailTabConfig.renameTab(tabs, 6, "Climbing Focus")
         assertEquals("Climbing Focus", tabs.last().customTitle)
 
         // Move tab up
-        tabs = WorkoutDetailTabConfig.moveTab(tabs, 5, 4)
-        assertEquals(customId, tabs[4].id)
-        assertEquals("tab_laps_segments", tabs[5].id)
+        tabs = WorkoutDetailTabConfig.moveTab(tabs, 6, 5)
+        assertEquals(customId, tabs[5].id)
+        assertEquals("tab_laps_segments", tabs[6].id)
 
         // Delete tabs down to minimum 1 tab guard
-        tabs = WorkoutDetailTabConfig.deleteTab(tabs, 4)
+        tabs = WorkoutDetailTabConfig.deleteTab(tabs, 5)
+        assertEquals(6, tabs.size)
+        tabs = WorkoutDetailTabConfig.deleteTab(tabs, 5)
         assertEquals(5, tabs.size)
         tabs = WorkoutDetailTabConfig.deleteTab(tabs, 4)
         assertEquals(4, tabs.size)
@@ -490,6 +503,7 @@ class WorkoutDetailTabsTest {
             hasCharts = true,
             hasZones = true,
             hasGradeDistribution = true,
+            hasPowerCurve = true,
             hasHrv = true,
             hasLaps = true,
             hasStrava = true,
@@ -534,7 +548,7 @@ class WorkoutDetailTabsTest {
     fun `TST-UI-453_4b grade distribution auto-migration into tab_zones when missing from wire string`() {
         val legacyWire = "v2|tab_overview:OVERVIEW::DETAILS,PHOTOS,DESCRIPTION,EXTREMA,EXPORT_STATUS;tab_zones:ZONES::ZONES"
         val migrated = WorkoutDetailTabConfig.deserializeTabs(legacyWire)
-        assertEquals(3, migrated.size)
+        assertEquals(4, migrated.size)
         val zonesTab = migrated[1]
         assertEquals(
             listOf(WorkoutDetailSectionType.ZONES, WorkoutDetailSectionType.GRADE_DISTRIBUTION),
@@ -549,7 +563,7 @@ class WorkoutDetailTabsTest {
     fun `TST-UI-453_4c rpe and feel auto-migration into tab_overview when missing from wire string`() {
         val legacyWire = "v2|tab_overview:OVERVIEW::DETAILS,PHOTOS,DESCRIPTION,EXTREMA,EXPORT_STATUS;tab_zones:ZONES::ZONES,GRADE_DISTRIBUTION"
         val migrated = WorkoutDetailTabConfig.deserializeTabs(legacyWire)
-        assertEquals(3, migrated.size)
+        assertEquals(4, migrated.size)
         val overviewTab = migrated[0]
         assertEquals(WorkoutDetailSectionType.RPE_AND_FEEL, overviewTab.sections.first())
         assertEquals(
@@ -699,18 +713,22 @@ class WorkoutDetailTabsTest {
     }
 
     /**
-     * TST-UI-527.1: Dedicated 5-Tab Preset, Sizing, and Bidirectional Enum Mapping (REQ-UI-527.1).
+     * TST-UI-527.1: Dedicated Tab Preset, Sizing, and Bidirectional Enum Mapping (REQ-UI-527.1 / ATT-9765).
      */
     @Test
     fun `TST-UI-527_1 dedicated 5-tab preset, sizing, and bidirectional enum mapping`() {
         val defaults = WorkoutDetailTabConfig.DEFAULT_TABS
-        assertEquals(5, defaults.size)
-        assertEquals("tab_hrv", defaults[3].id)
-        assertEquals(WorkoutDetailTabPreset.HRV, defaults[3].preset)
-        assertEquals(listOf(WorkoutDetailSectionType.HRV), defaults[3].sections)
-        assertEquals(15, WorkoutDetailSectionType.entries.size)
+        assertEquals(6, defaults.size)
+        assertEquals("tab_power_curve", defaults[3].id)
+        assertEquals(WorkoutDetailTabPreset.POWER_CURVE, defaults[3].preset)
+        assertEquals(listOf(WorkoutDetailSectionType.POWER_CURVE), defaults[3].sections)
+        assertEquals("tab_hrv", defaults[4].id)
+        assertEquals(WorkoutDetailTabPreset.HRV, defaults[4].preset)
+        assertEquals(listOf(WorkoutDetailSectionType.HRV), defaults[4].sections)
+        assertEquals(16, WorkoutDetailSectionType.entries.size)
         assertEquals(14, WorkoutSectionType.entries.size)
         assertNull(WorkoutDetailSectionType.ACTIVITY_CARRIAGE_BAR.toWorkoutSectionTypeOrNull())
+        assertNull(WorkoutDetailSectionType.POWER_CURVE.toWorkoutSectionTypeOrNull())
         assertEquals(WorkoutSectionType.HRV, WorkoutDetailSectionType.HRV.toWorkoutSectionTypeOrNull())
         assertEquals(WorkoutDetailSectionType.HRV, WorkoutSectionType.HRV.toWorkoutDetailSectionType())
     }
@@ -722,13 +740,16 @@ class WorkoutDetailTabsTest {
     fun `TST-UI-527_2 wire migration injects tab_hrv after tab_zones when missing from wire string`() {
         val legacyWire = "v2|tab_overview:OVERVIEW::DETAILS,PHOTOS,DESCRIPTION,EXTREMA,EXPORT_STATUS;tab_zones:ZONES::ZONES,GRADE_DISTRIBUTION;tab_laps_segments:LAPS_AND_SEGMENTS::LAPS,STRAVA"
         val migrated = WorkoutDetailTabConfig.deserializeTabs(legacyWire)
-        assertEquals(4, migrated.size)
+        assertEquals(5, migrated.size)
         assertEquals("tab_overview", migrated[0].id)
         assertEquals("tab_zones", migrated[1].id)
-        assertEquals("tab_hrv", migrated[2].id)
-        assertEquals(WorkoutDetailTabPreset.HRV, migrated[2].preset)
-        assertEquals(listOf(WorkoutDetailSectionType.HRV), migrated[2].sections)
-        assertEquals("tab_laps_segments", migrated[3].id)
+        assertEquals("tab_power_curve", migrated[2].id)
+        assertEquals(WorkoutDetailTabPreset.POWER_CURVE, migrated[2].preset)
+        assertEquals(listOf(WorkoutDetailSectionType.POWER_CURVE), migrated[2].sections)
+        assertEquals("tab_hrv", migrated[3].id)
+        assertEquals(WorkoutDetailTabPreset.HRV, migrated[3].preset)
+        assertEquals(listOf(WorkoutDetailSectionType.HRV), migrated[3].sections)
+        assertEquals("tab_laps_segments", migrated[4].id)
     }
 
     /**
@@ -778,10 +799,10 @@ class WorkoutDetailTabsTest {
         edited = WorkoutDetailTabConfig.deleteTab(edited, hrvIdx)
 
         val serialized = WorkoutDetailTabConfig.serializeTabs(edited)
-        assertTrue("Serialized payload must use v4| prefix", serialized.startsWith("v4|"))
+        assertTrue("Serialized payload must use v5| prefix", serialized.startsWith("v5|"))
 
         val roundTripped = WorkoutDetailTabConfig.deserializeTabs(serialized)
-        assertEquals(4, roundTripped.size)
+        assertEquals(5, roundTripped.size)
         assertFalse(
             "Unchecked RPE_AND_FEEL must stay absent after v3 deserialize",
             roundTripped.any { WorkoutDetailSectionType.RPE_AND_FEEL in it.sections }
@@ -877,5 +898,135 @@ class WorkoutDetailTabsTest {
         // Null target or empty tab list falls back safely to 0
         assertEquals(0, WorkoutDetailTabConfig.resolveTabIndexForSection(visible, null, availability))
         assertEquals(0, WorkoutDetailTabConfig.resolveTabIndexForSection(emptyList(), WorkoutDetailSectionType.ZONES, availability))
+    }
+
+    /**
+     * TST-REV-023.5: Backward-compatible v4| -> v5| migration for custom user tab layouts and v5| removal persistence (REQ-REV-023 / ATT-9765).
+     */
+    @Test
+    fun `TST-REV-023_5 v4 custom layout migration appends power curve cleanly and v5 preserves user removal`() {
+        // Case A: Saved v4| layout with standard tab_zones (and deliberate removal of tab_hrv & ACTIVITY_CARRIAGE_BAR)
+        val v4WithZones = "v4|tab_overview:OVERVIEW:My+Summary:DETAILS,DESCRIPTION;tab_map_graphs:MAP_AND_GRAPHS::MAP,ELEVATION,CHARTS;tab_zones:ZONES::ZONES;tab_laps_segments:LAPS_AND_SEGMENTS::LAPS"
+        val migratedWithZones = WorkoutDetailTabConfig.deserializeTabs(v4WithZones)
+        assertEquals(
+            listOf("tab_overview", "tab_map_graphs", "tab_zones", "tab_power_curve", "tab_laps_segments"),
+            migratedWithZones.map { it.id }
+        )
+        assertEquals("My Summary", migratedWithZones[0].customTitle)
+        assertEquals(listOf(WorkoutDetailSectionType.POWER_CURVE), migratedWithZones[3].sections)
+        assertEquals(WorkoutDetailTabPreset.POWER_CURVE, migratedWithZones[3].preset)
+        // Must NOT re-inject previously deleted HRV or ACTIVITY_CARRIAGE_BAR
+        assertFalse(migratedWithZones.any { it.id == "tab_hrv" || WorkoutDetailSectionType.HRV in it.sections })
+        assertFalse(migratedWithZones.any { WorkoutDetailSectionType.ACTIVITY_CARRIAGE_BAR in it.sections })
+
+        // Case B: Completely custom v4| layout with no tab_zones or tab_laps_segments -> appends tab_power_curve at end without dropping any custom tab
+        val v4PureCustom = "v4|custom_a:CUSTOM:Ride+Notes:DETAILS,PHOTOS;custom_b:CUSTOM:Telemetry:MAP,CHARTS"
+        val migratedCustom = WorkoutDetailTabConfig.deserializeTabs(v4PureCustom)
+        assertEquals(
+            listOf("custom_a", "custom_b", "tab_power_curve"),
+            migratedCustom.map { it.id }
+        )
+        assertEquals("Ride Notes", migratedCustom[0].customTitle)
+        assertEquals("Telemetry", migratedCustom[1].customTitle)
+        assertEquals(listOf(WorkoutDetailSectionType.POWER_CURVE), migratedCustom[2].sections)
+
+        // Case C: v4| layout with tab_laps_segments but no tab_zones -> inserts tab_power_curve right before tab_laps_segments
+        val v4WithLapsOnly = "v4|tab_overview:OVERVIEW::DETAILS;tab_laps_segments:LAPS_AND_SEGMENTS::LAPS"
+        val migratedLapsOnly = WorkoutDetailTabConfig.deserializeTabs(v4WithLapsOnly)
+        assertEquals(
+            listOf("tab_overview", "tab_power_curve", "tab_laps_segments"),
+            migratedLapsOnly.map { it.id }
+        )
+
+        // Case D: Moving POWER_CURVE into another tab and deleting tab_power_curve persists cleanly under v5| without re-injection
+        val withPowerInOverview = WorkoutDetailTabConfig.toggleSectionInTab(
+            migratedCustom,
+            0,
+            WorkoutDetailSectionType.POWER_CURVE
+        )
+        val withoutDedicatedTab = WorkoutDetailTabConfig.deleteTab(withPowerInOverview, 2)
+        val wireV5 = WorkoutDetailTabConfig.serializeTabs(withoutDedicatedTab)
+        assertTrue("Expected v5| wire prefix", wireV5.startsWith("v5|"))
+        val roundTrippedMoved = WorkoutDetailTabConfig.deserializeTabs(wireV5)
+        assertEquals(2, roundTrippedMoved.size)
+        assertTrue(WorkoutDetailSectionType.POWER_CURVE in roundTrippedMoved[0].sections)
+        assertFalse(roundTrippedMoved.any { it.id == "tab_power_curve" })
+
+        // Case E: Deliberately deleting tab_power_curve completely in v5| stays absent on reload
+        val deletedAllPower = WorkoutDetailTabConfig.deleteTab(migratedCustom, 2)
+        val wireDeletedV5 = WorkoutDetailTabConfig.serializeTabs(deletedAllPower)
+        val roundTrippedDeleted = WorkoutDetailTabConfig.deserializeTabs(wireDeletedV5)
+        assertEquals(2, roundTrippedDeleted.size)
+        assertFalse(roundTrippedDeleted.any { WorkoutDetailSectionType.POWER_CURVE in it.sections })
+    }
+
+    /**
+     * TST-REV-023.6: Availability filtering hides tab_power_curve on non-power workouts and shows it on power workouts (REQ-REV-023 / ATT-9765).
+     */
+    @Test
+    fun `TST-REV-023_6 availability filtering hides power curve tab for non-power workouts and shows for power workouts`() {
+        val defaults = WorkoutDetailTabConfig.DEFAULT_TABS
+        val nonPowerAvailability = WorkoutDetailSectionAvailability(
+            hasDetails = true,
+            hasMap = true,
+            hasElevation = true,
+            hasCharts = true,
+            hasZones = true,
+            hasPowerCurve = false,
+            hasLaps = true
+        )
+        val visibleNonPower = WorkoutDetailTabConfig.filterVisibleWorkoutDetailTabs(defaults, nonPowerAvailability)
+        assertFalse(
+            "tab_power_curve must be hidden when hasPowerCurve is false",
+            visibleNonPower.any { it.id == "tab_power_curve" }
+        )
+
+        val powerAvailability = nonPowerAvailability.copy(hasPowerCurve = true)
+        val visiblePower = WorkoutDetailTabConfig.filterVisibleWorkoutDetailTabs(defaults, powerAvailability)
+        assertTrue(
+            "tab_power_curve must be visible when hasPowerCurve is true",
+            visiblePower.any { it.id == "tab_power_curve" }
+        )
+        val zonesIdx = visiblePower.indexOfFirst { it.id == "tab_zones" }
+        val powerCurveIdx = visiblePower.indexOfFirst { it.id == "tab_power_curve" }
+        assertEquals("tab_power_curve must sit directly after tab_zones", zonesIdx + 1, powerCurveIdx)
+
+        // Power Curve tab must never lock horizontal pager swiping
+        val powerCurveTab = defaults.first { it.id == "tab_power_curve" }
+        assertFalse(
+            powerCurveTab.requiresHorizontalGestureIsolation(
+                availability = powerAvailability,
+                isTouchingInteractiveCanvas = true,
+                touchXDp = 180f,
+                screenWidthDp = 360f
+            )
+        )
+    }
+
+    /**
+     * TST-REV-023.7: 9-language localization parity for dedicated Power Curve tab & section keys (REQ-REV-023 / ATT-9765).
+     */
+    @Test
+    fun `TST-REV-023_7 9-language localization parity for workout_detail_tab_power_curve`() {
+        val localeDirs = listOf(
+            "values",
+            "values-de",
+            "values-es",
+            "values-fr",
+            "values-it",
+            "values-ja",
+            "values-nl",
+            "values-pl",
+            "values-pt"
+        )
+        for (dir in localeDirs) {
+            val strings = LocalizationTestCache.getStrings(dir, "strings_workout_details.xml")
+            val tabTitle = strings["workout_detail_tab_power_curve"]
+            val sectionLabel = strings["workout_mmp_card_title"]
+            assertNotNull("Missing workout_detail_tab_power_curve in $dir/strings_workout_details.xml", tabTitle)
+            assertTrue("Blank workout_detail_tab_power_curve in $dir", tabTitle!!.isNotBlank())
+            assertNotNull("Missing workout_mmp_card_title in $dir/strings_workout_details.xml", sectionLabel)
+            assertTrue("Blank workout_mmp_card_title in $dir", sectionLabel!!.isNotBlank())
+        }
     }
 }

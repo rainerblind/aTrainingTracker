@@ -203,7 +203,7 @@ class HrvThresholdSummaryCardTest {
     @Test
     fun `TST-UI-527_4 card mounting under HRV section and preset mapping`() {
         // Tab preset and default tab configuration for HRV
-        val hrvTab = WorkoutDetailTabConfig.DEFAULT_TABS[3]
+        val hrvTab = WorkoutDetailTabConfig.DEFAULT_TABS[4]
         assertEquals("tab_hrv", hrvTab.id)
         assertEquals(WorkoutDetailTabPreset.HRV, hrvTab.preset)
         assertEquals(listOf(WorkoutDetailSectionType.HRV), hrvTab.sections)
