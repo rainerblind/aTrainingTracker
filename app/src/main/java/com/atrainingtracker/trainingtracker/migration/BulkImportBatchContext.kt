@@ -78,7 +78,9 @@ internal suspend fun reconcileBulkImportBatch(
     logTag: String = "BulkImportBatch"
 ) {
     try {
-        WorkoutRepository.getInstance(context).loadAllWorkouts()
+        val workoutRepo = WorkoutRepository.getInstance(context)
+        workoutRepo.loadAllWorkouts()
+        workoutRepo.notifyHistoricalPowerBenchmarksUpdated(-1L)
         WorkoutClusterRepository.getInstance(context).refreshClusters()
         if (refreshClimbs) {
             LiveClimbsRepository.getInstance(context).refreshClimbs()

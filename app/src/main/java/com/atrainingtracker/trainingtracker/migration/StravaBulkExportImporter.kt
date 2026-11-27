@@ -40,7 +40,8 @@ data class StravaImportResult(
     val skippedCount: Int,
     val failedCount: Int,
     val totalScanned: Int,
-    val lastImportedWorkoutId: Long? = null
+    val lastImportedWorkoutId: Long? = null,
+    val mergedCount: Int = 0
 )
 
 /**
@@ -94,6 +95,7 @@ object StravaBulkExportImporter {
         listener: LegacyImportEngine.ProgressListener? = null
     ): StravaImportResult = withContext(Dispatchers.IO) {
         var importedCount = 0
+        var mergedCount = 0
         var skippedCount = 0
         var failedCount = 0
         var lastWorkoutId: Long? = null
@@ -164,7 +166,8 @@ object StravaBulkExportImporter {
                 }
 
                 val baseFileName = resolveBaseFileName(filename, row.activityId)
-                if (existingSnapshot.isDuplicate(baseFileName, row.activityId)) {
+                val incomingSource = WorkoutParser.forFormat(filename)?.workoutSource
+                if (existingSnapshot.canFastSkip(baseFileName, incomingSource, row.activityId)) {
                     if (com.atrainingtracker.trainingtracker.TrainingApplication.getDebug(true)) {
                         Log.d(TAG, "Fast-forwarding duplicate Strava activity: $baseFileName (id: ${row.activityId})")
                     }
@@ -250,7 +253,7 @@ object StravaBulkExportImporter {
                     when (importResult.status) {
                         LegacyImportEngine.ImportStatus.SUCCESS -> {
                             importedCount++
-                            existingSnapshot.register(baseFileName, row.activityId)
+                            existingSnapshot.register(baseFileName, row.activityId, source)
                             if (importResult.workoutId != null) {
                                 lastWorkoutId = importResult.workoutId
                                 if (row.media.isNotEmpty()) {
@@ -265,9 +268,16 @@ object StravaBulkExportImporter {
                                 }
                             }
                         }
+                        LegacyImportEngine.ImportStatus.MERGED -> {
+                            mergedCount++
+                            existingSnapshot.register(baseFileName, row.activityId, source)
+                            if (importResult.workoutId != null) {
+                                lastWorkoutId = importResult.workoutId
+                            }
+                        }
                         LegacyImportEngine.ImportStatus.DUPLICATE_SKIPPED -> {
                             skippedCount++
-                            existingSnapshot.register(baseFileName, row.activityId)
+                            existingSnapshot.register(baseFileName, row.activityId, source)
                         }
                         LegacyImportEngine.ImportStatus.FAILED -> {
                             failedCount++
@@ -287,7 +297,8 @@ object StravaBulkExportImporter {
                 skippedCount = skippedCount,
                 failedCount = failedCount,
                 totalScanned = totalScanned,
-                lastImportedWorkoutId = lastWorkoutId
+                lastImportedWorkoutId = lastWorkoutId,
+                mergedCount = mergedCount
             )
         }
     }

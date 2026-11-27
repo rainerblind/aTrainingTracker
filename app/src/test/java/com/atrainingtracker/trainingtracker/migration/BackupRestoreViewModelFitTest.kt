@@ -251,18 +251,28 @@ class BackupRestoreViewModelFitTest {
 
     @Test
     fun importFitFiles_skipsExistingFilesWithoutCopyingToCacheDir() = runTest(testDispatcher) {
-        val uriExisting = mockk<Uri>(relaxed = true)
-        val uris = listOf(uriExisting)
+        // Multi-file batch fast-skip (REQ-MIG-050 + REQ-MIG-063.1): single-file explicit imports
+        // bypass fast-skip to allow same-format sensor merging, whereas multi-file batches fast-skip
+        // already-stored same-format files without opening or copying streams to cacheDir.
+        val uriExisting1 = mockk<Uri>(relaxed = true)
+        val uriExisting2 = mockk<Uri>(relaxed = true)
+        val uris = listOf(uriExisting1, uriExisting2)
 
-        val cursorExisting = mockk<android.database.Cursor>(relaxed = true) {
+        val cursor1 = mockk<android.database.Cursor>(relaxed = true) {
             every { moveToFirst() } returns true
             every { getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME) } returns 0
-            every { getString(0) } returns "existing_ride.fit"
+            every { getString(0) } returns "existing_ride_1.fit"
         }
-        every { mockContentResolver.query(uriExisting, any(), any(), any(), any()) } returns cursorExisting
+        val cursor2 = mockk<android.database.Cursor>(relaxed = true) {
+            every { moveToFirst() } returns true
+            every { getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME) } returns 0
+            every { getString(0) } returns "existing_ride_2.fit"
+        }
+        every { mockContentResolver.query(uriExisting1, any(), any(), any(), any()) } returns cursor1
+        every { mockContentResolver.query(uriExisting2, any(), any(), any(), any()) } returns cursor2
 
-        // Mock snapshot to indicate existing_ride is already present in DB
-        every { mockSummaryDb.allFileBaseNames } returns setOf("existing_ride")
+        // Mock snapshot to indicate both rides are already present in DB
+        every { mockSummaryDb.allFileBaseNames } returns setOf("existing_ride_1", "existing_ride_2")
 
         mockkObject(LegacyImportEngine)
 
@@ -270,9 +280,9 @@ class BackupRestoreViewModelFitTest {
         val job = viewModel.importFitFiles(mockContext, uris, testDispatcher)
         job.join()
 
-        // Verify openInputStream was NEVER called for the duplicate file!
+        // Verify openInputStream was NEVER called for the duplicate batch files!
         verify(exactly = 0) {
-            mockContentResolver.openInputStream(uriExisting)
+            mockContentResolver.openInputStream(any())
         }
 
         // Verify importFromFitResult was NEVER called!
@@ -281,9 +291,9 @@ class BackupRestoreViewModelFitTest {
         }
 
         val state = viewModel.uiState.value
-        assertTrue("State should be Success when duplicate skipped", state is BackupRestoreViewModel.UiState.Success)
+        assertTrue("State should be Success when duplicates skipped", state is BackupRestoreViewModel.UiState.Success)
         val msg = (state as BackupRestoreViewModel.UiState.Success).message
-        assertTrue(msg.contains("1 duplicates skipped"))
+        assertTrue("Expected '2 duplicates skipped' in '$msg'", msg.contains("2 duplicates skipped"))
     }
 
     @Test

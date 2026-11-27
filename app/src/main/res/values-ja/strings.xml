@@ -1737,6 +1737,13 @@
     <string name="import_strava_archive_progress">Stravaアーカイブをインポート中 (%1$d / %2$d)…</string>
     <string name="import_strava_archive_summary_success">%1$d 件のStravaワークアウトを正常にインポートしました (%2$d 件の重複をスキップ)。</string>
     <string name="import_strava_archive_summary_with_errors">%1$d 件のStravaワークアウトをインポート、%2$d 件の重複をスキップ、%3$d 件失敗。</string>
+    <string name="import_single_merged_success">不足しているセンサーデータを既存のワークアウトに統合しました。</string>
+    <string name="import_fit_summary_with_merged">%1$d 件インポート、%2$d 件統合、%3$d 件スキップ。</string>
+    <string name="import_fit_summary_with_merged_and_errors">%1$d 件インポート、%2$d 件統合、%3$d 件スキップ、%4$d 件失敗。</string>
+    <string name="import_strava_archive_summary_with_merged">Stravaワークアウトを %1$d 件インポート、%2$d 件統合、%3$d 件スキップ。</string>
+    <string name="import_strava_archive_summary_with_merged_and_errors">Stravaワークアウトを %1$d 件インポート、%2$d 件統合、%3$d 件スキップ、%4$d 件失敗。</string>
+    <string name="legacy_import__finished_with_merged">インポート完了: %4$d ファイル中 %1$d 件インポート、%2$d 件統合、%3$d 件スキップ。</string>
+    <string name="legacy_import__finished_with_merged_and_failed">インポート完了: %5$d ファイル中 %1$d 件インポート、%2$d 件統合、%3$d 件スキップ、%4$d 件失敗。</string>
     <!-- TCX & GPX Importer (ATT-2623 / REQ-UI-293) -->
     <string name="import_tcx_title">TCXファイルをインポート</string>
     <string name="import_tcx_description">Training Center XMLファイル（.tcx）からワークアウトをインポートします。</string>

@@ -74,6 +74,7 @@ object LegacyImportEngine {
 
     enum class ImportStatus {
         SUCCESS,
+        MERGED,
         DUPLICATE_SKIPPED,
         FAILED
     }
@@ -117,7 +118,8 @@ object LegacyImportEngine {
         val importedCount: Int,
         val skippedCount: Int,
         val failedCount: Int,
-        val totalScanned: Int
+        val totalScanned: Int,
+        val mergedCount: Int = 0
     )
 
     /**
@@ -207,6 +209,7 @@ object LegacyImportEngine {
         tempDir.mkdirs()
 
         val importedCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val mergedCount = java.util.concurrent.atomic.AtomicInteger(0)
         val skippedCount = java.util.concurrent.atomic.AtomicInteger(0)
         val failedCount = java.util.concurrent.atomic.AtomicInteger(0)
         val processedCount = java.util.concurrent.atomic.AtomicInteger(0)
@@ -231,7 +234,9 @@ object LegacyImportEngine {
 
                                 val isZipArchive = entry.name.endsWith(".zip", ignoreCase = true)
                                 val baseFileName = CloudWorkoutSourceScanner.normalizeBaseFileName(entry.name)
-                                if (!isZipArchive && existingSnapshot.containsFileBaseName(baseFileName)) {
+                                val entryIncomingSource = WorkoutParser.forFormat(entry.name)?.workoutSource
+                                    ?: resolveSourceFromFormatHint(format)
+                                if (!isZipArchive && existingSnapshot.canFastSkip(baseFileName, entryIncomingSource)) {
                                     if (TrainingApplication.getDebug(true)) Log.d(TAG, "Skipping $baseFileName: Workout already exists.")
                                     skippedCount.incrementAndGet()
                                     continue
@@ -261,7 +266,9 @@ object LegacyImportEngine {
                                     for (workoutFile in filesToImport) {
                                         coroutineContext.ensureActive()
                                         val workoutBaseName = CloudWorkoutSourceScanner.normalizeBaseFileName(workoutFile.name)
-                                        if (isZipArchive && existingSnapshot.containsFileBaseName(workoutBaseName)) {
+                                        val fileIncomingSource = WorkoutParser.forFormat(workoutFile.name)?.workoutSource
+                                            ?: resolveSourceFromFormatHint(format)
+                                        if (isZipArchive && existingSnapshot.canFastSkip(workoutBaseName, fileIncomingSource)) {
                                             skippedCount.incrementAndGet()
                                             continue
                                         }
@@ -269,11 +276,15 @@ object LegacyImportEngine {
                                         val status = dispatchLocalFileInternal(context, workoutFile, format, listener, uploadToStrava)
                                         when (status) {
                                             ImportStatus.SUCCESS -> {
-                                                existingSnapshot.register(workoutBaseName)
+                                                existingSnapshot.register(workoutBaseName, source = fileIncomingSource)
                                                 importedCount.incrementAndGet()
                                             }
+                                            ImportStatus.MERGED -> {
+                                                existingSnapshot.register(workoutBaseName, source = fileIncomingSource)
+                                                mergedCount.incrementAndGet()
+                                            }
                                             ImportStatus.DUPLICATE_SKIPPED -> {
-                                                existingSnapshot.register(workoutBaseName)
+                                                existingSnapshot.register(workoutBaseName, source = fileIncomingSource)
                                                 skippedCount.incrementAndGet()
                                             }
                                             ImportStatus.FAILED -> failedCount.incrementAndGet()
@@ -307,8 +318,18 @@ object LegacyImportEngine {
             importedCount = importedCount.get(),
             skippedCount = skippedCount.get(),
             failedCount = failedCount.get(),
-            totalScanned = entries.size
+            totalScanned = entries.size,
+            mergedCount = mergedCount.get()
         )
+    }
+
+    internal fun resolveSourceFromFormatHint(formatHint: String?): WorkoutSource? {
+        return when (formatHint?.trim()?.lowercase(Locale.ROOT)) {
+            "fit" -> WorkoutSource.FIT
+            "tcx" -> WorkoutSource.TCX
+            "gpx" -> WorkoutSource.GPX
+            else -> null
+        }
     }
 
     private suspend fun dispatchLocalFileInternal(
@@ -345,16 +366,15 @@ object LegacyImportEngine {
         try {
             val baseFileName = file.nameWithoutExtension.removeSuffix("-TMP").removeSuffix("~")
 
-            // ATT-314: Early exit if workout already exists to prevent redundant processing
-            if (!baseFileName.startsWith("legacy_import", ignoreCase = true) &&
-                WorkoutRepository.getInstance(context).isWorkoutExisting(baseFileName)
-            ) {
-                if (TrainingApplication.getDebug(true)) Log.d(TAG, "Skipping $baseFileName: Workout already exists.")
-                return ImportResult(ImportStatus.DUPLICATE_SKIPPED)
-            }
-
+            // REQ-MIG-063.1: Do not skip by filename prior to parsing so duplicate files can be
+            // evaluated for missing sensor streams and RR intervals inside persistParsedWorkout.
             val parseResult = parser.parse(file, context)
             if (parseResult.isFailure) {
+                if (!baseFileName.startsWith("legacy_import") &&
+                    WorkoutRepository.getInstance(context).isWorkoutExisting(baseFileName)
+                ) {
+                    return ImportResult(ImportStatus.DUPLICATE_SKIPPED)
+                }
                 Log.e(TAG, "Failed to parse ${parser.formatExtension.uppercase(Locale.ROOT)}: ${parseResult.exceptionOrNull()?.message}")
                 return ImportResult(ImportStatus.FAILED)
             }
@@ -465,6 +485,12 @@ object LegacyImportEngine {
 
         // Fail-fast if workout has no valid start time to avoid orphan database rows (REQ-MIG-043)
         if (firstTime == null) {
+            if (!effectiveBaseFileName.startsWith("legacy_import", ignoreCase = true) &&
+                WorkoutRepository.getInstance(context).isWorkoutExisting(effectiveBaseFileName)
+            ) {
+                if (TrainingApplication.getDebug(true)) Log.d(TAG, "Skipping empty/stub duplicate $effectiveBaseFileName: Workout already exists.")
+                return ImportResult(ImportStatus.DUPLICATE_SKIPPED)
+            }
             Log.w(TAG, "Cannot import workout without valid start time: $baseFileName")
             return ImportResult(ImportStatus.FAILED)
         }
@@ -473,12 +499,28 @@ object LegacyImportEngine {
         val exportStatusRepo = ExportStatusRepository.getInstance(context)
         var workoutId = -1L
 
-        // Mutex-guarded multi-dimensional deduplication and atomic insertion (REQ-MIG-031, REQ-MIG-043)
-        val isDuplicate = try {
+        // Mutex-guarded multi-dimensional deduplication, missing-sensor merge, and atomic insertion (REQ-MIG-031, REQ-MIG-043, REQ-MIG-063)
+        val duplicateOutcome: ImportResult? = try {
             importMutex.withLock {
+                val matchedTarget = try {
+                    com.atrainingtracker.trainingtracker.repositories.WorkoutSensorMergeRepository
+                        .getInstance(context)
+                        .findMatchingWorkout(effectiveBaseFileName, firstTime, parsedWorkout.bSportType)
+                } catch (_: Throwable) {
+                    null
+                }
+                if (matchedTarget != null) {
+                    return@withLock WorkoutSensorMergeEngine.mergeIntoExistingWorkout(
+                        context = context,
+                        target = matchedTarget,
+                        parsedWorkout = parsedWorkout,
+                        listener = listener
+                    )
+                }
+
                 if (workoutRepo.isWorkoutExisting(effectiveBaseFileName, firstTime, parsedWorkout.bSportType)) {
                     if (TrainingApplication.getDebug(true)) Log.d(TAG, "Skipping $effectiveBaseFileName: Workout already exists.")
-                    return@withLock true
+                    return@withLock ImportResult(ImportStatus.DUPLICATE_SKIPPED)
                 }
 
                 workoutId = workoutRepo.getWorkoutIdByBaseFileName(effectiveBaseFileName)
@@ -567,7 +609,7 @@ object LegacyImportEngine {
                         throw t
                     }
                 }
-                false
+                null
             }
         } catch (ce: CancellationException) {
             throw ce
@@ -576,8 +618,8 @@ object LegacyImportEngine {
             return ImportResult(ImportStatus.FAILED)
         }
 
-        if (isDuplicate) {
-            return ImportResult(ImportStatus.DUPLICATE_SKIPPED)
+        if (duplicateOutcome != null) {
+            return duplicateOutcome
         }
 
         try {
@@ -607,28 +649,12 @@ object LegacyImportEngine {
             val hasBeats = (parsedWorkout.parsedRrBeats.isNotEmpty() || parsedWorkout.rawRrIntervals.isNotEmpty())
             if (hasBeats && workoutId > 0) {
                 try {
-                    val startMs = parseTimeToMs(firstTime)
-                    val reconstructor = com.atrainingtracker.trainingtracker.database.hrv.RrBeatTimestampReconstructor(startMs)
-                    val beatsToProcess = if (parsedWorkout.parsedRrBeats.isNotEmpty()) {
-                        parsedWorkout.parsedRrBeats
-                    } else {
-                        parsedWorkout.rawRrIntervals.map { com.atrainingtracker.trainingtracker.migration.parsers.FitRrBeat(it, startMs) }
-                    }
-                    val rrEntities = ArrayList<com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrInterval>(beatsToProcess.size)
-                    for ((idx, beatInfo) in beatsToProcess.withIndex()) {
-                        val anchorMs = if (beatInfo.anchorTimestampMs > 0L) beatInfo.anchorTimestampMs else startMs
-                        val beat = reconstructor.reconstruct(anchorMs, beatInfo.rrMs)
-                        rrEntities.add(
-                            com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrInterval(
-                                workoutId = workoutId,
-                                beatIndex = idx,
-                                beatTimestampMs = beat.beatTimestampMs,
-                                rrMs = beatInfo.rrMs.toFloat(),
-                                artifactFlag = beat.artifactFlag,
-                                gapBeats = beat.gapBeats
-                            )
-                        )
-                    }
+                    val rrEntities = WorkoutSensorMergeEngine.reconstructRrIntervals(
+                        workoutId = workoutId,
+                        firstTime = firstTime,
+                        parsedRrBeats = parsedWorkout.parsedRrBeats,
+                        rawRrIntervals = parsedWorkout.rawRrIntervals
+                    )
                     com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository.getInstance(context).insertIntervalsBlocking(rrEntities)
                     com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRecomputer.recomputeWorkout(context, workoutId)
                 } catch (t: Throwable) {
@@ -646,26 +672,6 @@ object LegacyImportEngine {
             workoutRepo.executeCompensatoryImportCleanup(effectiveBaseFileName, workoutId)
             return ImportResult(ImportStatus.FAILED)
         }
-    }
-
-    private fun parseTimeToMs(timeStr: String?): Long {
-        if (timeStr == null) return System.currentTimeMillis()
-        val formats = listOf(
-            "yyyy-MM-dd HH:mm:ss",
-            "yyyy-MM-dd'T'HH:mm:ss",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd_HHmmss"
-        )
-        for (f in formats) {
-            try {
-                val sdf = SimpleDateFormat(f, Locale.US).apply {
-                    timeZone = java.util.TimeZone.getTimeZone("UTC")
-                }
-                val d = sdf.parse(timeStr)
-                if (d != null) return d.time
-            } catch (_: Exception) {}
-        }
-        return System.currentTimeMillis()
     }
 
     /**

@@ -21,8 +21,10 @@ package com.atrainingtracker.trainingtracker.migration
 import android.content.Context
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectWorkoutSyncWorker
+import com.atrainingtracker.trainingtracker.migration.parsers.WorkoutParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,9 +57,10 @@ object AutoImportManager {
         val importedCount: Int,
         val skippedCount: Int,
         val failedCount: Int,
-        val errorMessage: String? = null
+        val errorMessage: String? = null,
+        val mergedCount: Int = 0
     ) {
-        val totalProcessed: Int get() = importedCount + skippedCount + failedCount
+        val totalProcessed: Int get() = importedCount + mergedCount + skippedCount + failedCount
         val isSuccess: Boolean get() = errorMessage == null
     }
 
@@ -206,8 +209,8 @@ object AutoImportManager {
                     )
                 }
 
-                // 3. Post-import reconciliation (single pass for the whole sync batch, REQ-STB-021.3)
-                if (counters.imported > 0) {
+                // 3. Post-import reconciliation (single pass for the whole sync batch, REQ-STB-021.3, REQ-MIG-063.4)
+                if (counters.imported > 0 || counters.merged > 0) {
                     reconcileBulkImportBatch(
                         context = appContext,
                         refreshClimbs = batch?.hasPersistedClimbs == true,
@@ -217,24 +220,54 @@ object AutoImportManager {
             }
 
             TrainingApplication.setAutoImportLastSyncTime(System.currentTimeMillis())
-            val summary = "${counters.imported} imported, ${counters.skipped} skipped"
+            val summary = formatAutoImportSummary(appContext, counters.imported, counters.merged, counters.skipped)
             TrainingApplication.setAutoImportLastSyncResult(summary)
 
-            return@withContext SyncResult(counters.imported, counters.skipped, counters.failed)
+            return@withContext SyncResult(
+                importedCount = counters.imported,
+                skippedCount = counters.skipped,
+                failedCount = counters.failed,
+                mergedCount = counters.merged
+            )
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             Log.e(TAG, "Incremental auto-import failed", e)
             val errorMsg = e.message ?: "Unknown error"
             TrainingApplication.setAutoImportLastSyncResult("Failed: $errorMsg")
-            return@withContext SyncResult(counters.imported, counters.skipped, counters.failed, errorMsg)
+            return@withContext SyncResult(
+                importedCount = counters.imported,
+                skippedCount = counters.skipped,
+                failedCount = counters.failed,
+                errorMessage = errorMsg,
+                mergedCount = counters.merged
+            )
         } finally {
             tempDir.deleteRecursively()
         }
     }
 
+    internal fun formatAutoImportSummary(context: Context, imported: Int, merged: Int, skipped: Int): String {
+        val localized = try {
+            if (merged > 0) {
+                context.getString(R.string.auto_import_status_success_with_merged, imported, merged, skipped)
+            } else {
+                context.getString(R.string.auto_import_status_success, imported, skipped)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+        if (!localized.isNullOrBlank()) return localized
+        return if (merged > 0) {
+            "$imported imported, $merged merged, $skipped skipped"
+        } else {
+            "$imported imported, $skipped skipped"
+        }
+    }
+
     private class SyncCounters(
         var imported: Int = 0,
+        var merged: Int = 0,
         var skipped: Int = 0,
         var failed: Int = 0,
         var jobCounter: Int = 0
@@ -255,7 +288,9 @@ object AutoImportManager {
         for (entry in entries) {
             val isZipArchive = entry.name.endsWith(".zip", ignoreCase = true)
             val entryBaseName = CloudWorkoutSourceScanner.normalizeBaseFileName(entry.name)
-            if (!isZipArchive && existingSnapshot.containsFileBaseName(entryBaseName)) {
+            val entryIncomingSource = WorkoutParser.forFormat(entry.name)?.workoutSource
+                ?: LegacyImportEngine.resolveSourceFromFormatHint(format)
+            if (!isZipArchive && existingSnapshot.canFastSkip(entryBaseName, entryIncomingSource)) {
                 counters.skipped++
                 continue
             }
@@ -284,7 +319,9 @@ object AutoImportManager {
 
                 for (workoutFile in filesToImport) {
                     val workoutBaseName = CloudWorkoutSourceScanner.normalizeBaseFileName(workoutFile.name)
-                    if (isZipArchive && existingSnapshot.containsFileBaseName(workoutBaseName)) {
+                    val fileIncomingSource = WorkoutParser.forFormat(workoutFile.name)?.workoutSource
+                        ?: LegacyImportEngine.resolveSourceFromFormatHint(format)
+                    if (isZipArchive && existingSnapshot.canFastSkip(workoutBaseName, fileIncomingSource)) {
                         counters.skipped++
                         continue
                     }
@@ -292,7 +329,7 @@ object AutoImportManager {
                     val importResult = importLocalFileNonInteractively(context, workoutFile, format, uploadToStrava)
                     when (importResult.status) {
                         LegacyImportEngine.ImportStatus.SUCCESS -> {
-                            existingSnapshot.register(workoutBaseName)
+                            existingSnapshot.register(workoutBaseName, source = fileIncomingSource)
                             counters.imported++
                             importResult.workoutId?.let { workoutId ->
                                 if (syncHealthConnect) {
@@ -300,8 +337,13 @@ object AutoImportManager {
                                 }
                             }
                         }
+                        LegacyImportEngine.ImportStatus.MERGED -> {
+                            // Do not re-enqueue HealthConnectWorkoutSyncWorker on MERGED to avoid duplicate sessions (REQ-MIG-063.4)
+                            existingSnapshot.register(workoutBaseName, source = fileIncomingSource)
+                            counters.merged++
+                        }
                         LegacyImportEngine.ImportStatus.DUPLICATE_SKIPPED -> {
-                            existingSnapshot.register(workoutBaseName)
+                            existingSnapshot.register(workoutBaseName, source = fileIncomingSource)
                             counters.skipped++
                         }
                         LegacyImportEngine.ImportStatus.FAILED -> counters.failed++

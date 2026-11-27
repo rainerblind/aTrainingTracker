@@ -19,26 +19,33 @@
 package com.atrainingtracker.trainingtracker.migration
 
 import android.content.Context
+import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
+import com.atrainingtracker.trainingtracker.repositories.WorkoutSensorMergeRepository
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Thread-safe in-memory snapshot of existing workout identifiers (REQ-MIG-050.1).
+ * Thread-safe in-memory snapshot of existing workout identifiers and source provenance
+ * (`REQ-MIG-050.1`, `REQ-MIG-063.1`).
  *
  * Pre-loaded before executing bulk import batches (Strava export ZIPs, local SAF multi-file imports,
- * Dropbox/Google Drive cloud recovery) to enable zero-I/O upstream deduplication in O(1) time
- * without stream parsing, GZIP decompression, or temporary file copying.
+ * Dropbox/Google Drive cloud recovery, incremental auto-import) to enable zero-I/O O(1) upstream
+ * fast-skipping for identical-format duplicates while allowing cross-format duplicates (e.g., `.fit`
+ * over stored `TCX`/`GPX`/`TRACKED`) through for missing-sensor merge evaluation.
  */
 class ExistingWorkoutsSnapshot(
     initialBaseNames: Set<String> = emptySet(),
-    initialStravaIds: Set<String> = emptySet()
+    initialStravaIds: Set<String> = emptySet(),
+    initialBaseNameSources: Map<String, WorkoutSource> = emptyMap(),
+    initialStravaIdSources: Map<String, WorkoutSource> = emptyMap()
 ) {
-    // Thread-safe concurrent sets for safe access across concurrent coroutine workers
     private val baseNames: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val stravaIds: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private val baseNameSources: ConcurrentHashMap<String, WorkoutSource> = ConcurrentHashMap()
+    private val stravaIdSources: ConcurrentHashMap<String, WorkoutSource> = ConcurrentHashMap()
 
     init {
         initialBaseNames.forEach { name ->
@@ -46,9 +53,23 @@ class ExistingWorkoutsSnapshot(
                 baseNames.add(normalizeBaseName(name))
             }
         }
+        initialBaseNameSources.forEach { (name, source) ->
+            if (name.isNotBlank()) {
+                val norm = normalizeBaseName(name)
+                baseNames.add(norm)
+                baseNameSources[norm] = source
+            }
+        }
         initialStravaIds.forEach { id ->
             if (id.isNotBlank()) {
                 stravaIds.add(id.trim())
+            }
+        }
+        initialStravaIdSources.forEach { (id, source) ->
+            if (id.isNotBlank()) {
+                val trimmed = id.trim()
+                stravaIds.add(trimmed)
+                stravaIdSources[trimmed] = source
             }
         }
     }
@@ -79,14 +100,67 @@ class ExistingWorkoutsSnapshot(
     }
 
     /**
-     * Registers a newly imported workout's identifiers into the snapshot.
+     * Format-aware O(1) bulk fast-skip check (`REQ-MIG-063.1`).
+     *
+     * Returns `true` ONLY when the matching existing workout was stored with the exact same
+     * [WorkoutSource] as [incomingSource] (or when the snapshot was constructed via the legacy
+     * sourceless constructor in unit tests). Cross-format duplicates (e.g., incoming [WorkoutSource.FIT]
+     * over stored [WorkoutSource.TCX]/[WorkoutSource.GPX]/[WorkoutSource.TRACKED]) return `false`
+     * so they proceed to `WorkoutSensorMergeEngine`.
      */
-    fun register(baseFileName: String?, stravaActivityId: String? = null) {
+    fun canFastSkip(
+        baseFileName: String?,
+        incomingSource: WorkoutSource?,
+        stravaActivityId: String? = null
+    ): Boolean {
         if (!baseFileName.isNullOrBlank()) {
-            baseNames.add(normalizeBaseName(baseFileName))
+            val norm = normalizeBaseName(baseFileName)
+            if (baseNames.contains(norm)) {
+                val storedSource = baseNameSources[norm]
+                if (storedSource == null) {
+                    return true
+                }
+                if (incomingSource != null && storedSource == incomingSource) {
+                    return true
+                }
+            }
         }
         if (!stravaActivityId.isNullOrBlank()) {
-            stravaIds.add(stravaActivityId.trim())
+            val trimmed = stravaActivityId.trim()
+            if (stravaIds.contains(trimmed)) {
+                val storedSource = stravaIdSources[trimmed]
+                if (storedSource == null) {
+                    return true
+                }
+                if (incomingSource != null && storedSource == incomingSource) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /**
+     * Registers a newly imported or merged workout's identifiers and optional source provenance.
+     */
+    fun register(
+        baseFileName: String?,
+        stravaActivityId: String? = null,
+        source: WorkoutSource? = null
+    ) {
+        if (!baseFileName.isNullOrBlank()) {
+            val norm = normalizeBaseName(baseFileName)
+            baseNames.add(norm)
+            if (source != null) {
+                baseNameSources[norm] = source
+            }
+        }
+        if (!stravaActivityId.isNullOrBlank()) {
+            val trimmed = stravaActivityId.trim()
+            stravaIds.add(trimmed)
+            if (source != null) {
+                stravaIdSources[trimmed] = source
+            }
         }
     }
 
@@ -100,12 +174,43 @@ class ExistingWorkoutsSnapshot(
         fun normalizeBaseName(name: String): String = name.trim().lowercase(Locale.ROOT)
 
         /**
-         * Factory method to load an [ExistingWorkoutsSnapshot] from persistence in a single pass.
+         * Factory method to load a format-aware [ExistingWorkoutsSnapshot] from persistence in a
+         * single pass (`REQ-MIG-050.1`, `REQ-MIG-063.1`).
          */
         fun create(context: Context): ExistingWorkoutsSnapshot {
-            val summaryDb = WorkoutSummariesDatabaseManager.getInstance(context)
-            val stravaDb = StravaUploadDbHelper.getInstance(context)
-            return create(summaryDb, stravaDb)
+            return try {
+                val mergeRepo = WorkoutSensorMergeRepository.getInstance(context)
+                val baseNameSources = mergeRepo.loadBaseNameSources()
+                val fallbackBaseNames = if (baseNameSources.isEmpty()) {
+                    try {
+                        WorkoutSummariesDatabaseManager.getInstance(context).allFileBaseNames
+                    } catch (_: Throwable) {
+                        emptySet()
+                    }
+                } else {
+                    baseNameSources.keys
+                }
+                val stravaIdSources = try {
+                    mergeRepo.loadStravaActivitySources(baseNameSources)
+                } catch (_: Throwable) {
+                    emptyMap()
+                }
+                val stravaIds = try {
+                    StravaUploadDbHelper.getInstance(context).allActivityIds
+                } catch (_: Throwable) {
+                    stravaIdSources.keys
+                }
+                ExistingWorkoutsSnapshot(
+                    initialBaseNames = fallbackBaseNames,
+                    initialStravaIds = stravaIds,
+                    initialBaseNameSources = baseNameSources,
+                    initialStravaIdSources = stravaIdSources
+                )
+            } catch (_: Throwable) {
+                val summaryDb = WorkoutSummariesDatabaseManager.getInstance(context)
+                val stravaDb = StravaUploadDbHelper.getInstance(context)
+                create(summaryDb, stravaDb)
+            }
         }
 
         fun create(

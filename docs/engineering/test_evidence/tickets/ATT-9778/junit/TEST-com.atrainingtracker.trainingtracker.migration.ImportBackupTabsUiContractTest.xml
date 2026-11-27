@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.ImportBackupTabsUiContractTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-27T06:27:02.434Z" hostname="rainer-HP-EliteBook-850-G5" time="23.159">
+  <properties/>
+  <testcase name="testAutoImportFormatSegmentedButtons_germanLocaleSingleLineOnPhoneWidths" classname="com.atrainingtracker.trainingtracker.migration.ImportBackupTabsUiContractTest" time="16.276"/>
+  <testcase name="testPositiveImportUiAlignment_omitsLegacyOrRecoveryTerminology_TST_MIG_016" classname="com.atrainingtracker.trainingtracker.migration.ImportBackupTabsUiContractTest" time="1.137"/>
+  <testcase name="testDropboxRestoreConfirmation_showsAlertDialogAndBlocksRestoreUntilConfirmed_TST_MIG_004" classname="com.atrainingtracker.trainingtracker.migration.ImportBackupTabsUiContractTest" time="3.83"/>
+  <testcase name="testInformativeDashboardLabels_rendersBackupAndRestoreDescriptions_TST_MIG_005" classname="com.atrainingtracker.trainingtracker.migration.ImportBackupTabsUiContractTest" time="0.232"/>
+  <testcase name="testAutoImportFormatSegmentedButtons_renderSingleLineWithUniformHeightOnPhoneWidths" classname="com.atrainingtracker.trainingtracker.migration.ImportBackupTabsUiContractTest" time="0.878"/>
+  <testcase name="testTabbedNavigation_rendersFourTabsAndSwitchesBetweenImportBackupRestore_TST_MIG_008" classname="com.atrainingtracker.trainingtracker.migration.ImportBackupTabsUiContractTest" time="0.805"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

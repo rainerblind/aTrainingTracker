@@ -1846,6 +1846,13 @@
     <string name="import_strava_archive_progress">Strava-Archiv wird importiert (%1$d von %2$d)…</string>
     <string name="import_strava_archive_summary_success">%1$d Strava-Workouts erfolgreich importiert (%2$d Duplikate übersprungen).</string>
     <string name="import_strava_archive_summary_with_errors">%1$d Strava-Workouts importiert, %2$d Duplikate übersprungen, %3$d fehlgeschlagen.</string>
+    <string name="import_single_merged_success">Fehlende Sensordaten in bestehendes Workout zusammengeführt.</string>
+    <string name="import_fit_summary_with_merged">%1$d importiert, %2$d zusammengeführt, %3$d übersprungen.</string>
+    <string name="import_fit_summary_with_merged_and_errors">%1$d importiert, %2$d zusammengeführt, %3$d übersprungen, %4$d fehlgeschlagen.</string>
+    <string name="import_strava_archive_summary_with_merged">%1$d importiert, %2$d zusammengeführt, %3$d Strava-Workouts übersprungen.</string>
+    <string name="import_strava_archive_summary_with_merged_and_errors">%1$d importiert, %2$d zusammengeführt, %3$d übersprungen, %4$d Strava-Workouts fehlgeschlagen.</string>
+    <string name="legacy_import__finished_with_merged">Import abgeschlossen: %1$d importiert, %2$d zusammengeführt, %3$d übersprungen von %4$d gescannten Dateien.</string>
+    <string name="legacy_import__finished_with_merged_and_failed">Import abgeschlossen: %1$d importiert, %2$d zusammengeführt, %3$d übersprungen, %4$d fehlgeschlagen von %5$d gescannten Dateien.</string>
     <!-- TCX & GPX Importer (ATT-2623 / REQ-UI-293) -->
     <string name="import_tcx_title">TCX-Dateien importieren</string>
     <string name="import_tcx_description">Aktivitäten aus Training Center XML-Dateien importieren (.tcx).</string>

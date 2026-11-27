@@ -1960,6 +1960,13 @@
     <string name="import_strava_archive_progress">Importing Strava archive (%1$d of %2$d)…</string>
     <string name="import_strava_archive_summary_success">Successfully imported %1$d Strava workouts (%2$d duplicates skipped).</string>
     <string name="import_strava_archive_summary_with_errors">Imported %1$d Strava workouts, %2$d duplicates skipped, %3$d failed.</string>
+    <string name="import_single_merged_success">Merged missing sensor data into existing workout.</string>
+    <string name="import_fit_summary_with_merged">Imported %1$d, merged %2$d, skipped %3$d.</string>
+    <string name="import_fit_summary_with_merged_and_errors">Imported %1$d, merged %2$d, skipped %3$d, failed %4$d.</string>
+    <string name="import_strava_archive_summary_with_merged">Imported %1$d, merged %2$d, skipped %3$d Strava workouts.</string>
+    <string name="import_strava_archive_summary_with_merged_and_errors">Imported %1$d, merged %2$d, skipped %3$d, failed %4$d Strava workouts.</string>
+    <string name="legacy_import__finished_with_merged">Import finished: %1$d imported, %2$d merged, %3$d skipped out of %4$d files scanned.</string>
+    <string name="legacy_import__finished_with_merged_and_failed">Import finished: %1$d imported, %2$d merged, %3$d skipped, %4$d failed out of %5$d files scanned.</string>
     <!-- TCX & GPX Importer (ATT-2623 / REQ-UI-293) -->
     <string name="import_tcx_title">Import TCX files</string>
     <string name="import_tcx_description">Import workouts from Training Center XML files (.tcx).</string>

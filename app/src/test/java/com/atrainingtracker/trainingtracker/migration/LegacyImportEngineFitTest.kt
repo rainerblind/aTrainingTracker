@@ -327,7 +327,9 @@ class LegacyImportEngineFitTest {
 
         assertEquals(2, insertedSamples.size)
         val s1 = insertedSamples[0]
-        val expectedTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(1696327200000L))
+        val expectedTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.format(Date(1696327200000L))
         assertEquals(expectedTime, s1["time"])
         assertEquals(135, s1[SensorType.HR.name])
         assertEquals(190.0, (s1[SensorType.POWER.name] as Number).toDouble(), 0.001)
