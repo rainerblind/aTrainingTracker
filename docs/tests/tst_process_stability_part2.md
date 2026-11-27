@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.63  
+**Version**: 1.0.64  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1729,8 +1729,8 @@
 ### TST-SIM-003: Developer Workout Replay BLE HRV & Radar Verification Suite (`tools/test_replay_workout.py`) [Verified]
 - **Requirement(s)**: `REQ-SIM-003`
 - **Component**: `tools/replay_workout.py`, `tools/test_replay_workout.py`
-- **Jira**: `ATT-6677`
-- **Test Description**: Verifies BLE 0x2A37 Bit 4 RR packing & Auto-HRV intensity mapping (`TST-SIM-003.1`, `.2`), Garmin Varia UUIDs & payload serialization (`TST-SIM-003.3`), 5 Hz kinematics presets & overtake removal (`TST-SIM-003.4`), and CLI argument parsing & stdlib compliance (`TST-SIM-003.5`).
+- **Jira**: `ATT-6677`, `ATT-9795`
+- **Test Description**: Verifies BLE 0x2A37 Bit 4 RR packing & Auto-HRV intensity mapping (`TST-SIM-003.1`, `.2`), Garmin Varia UUIDs & payload serialization, legacy `6a4e3202` write/notify, RearVue 820 `6a4e2f11`/`6a4e2f14` write/indicate/notify, `0x2A24` hardware profiles (`rtl515`, `rtl516` StVZO clamping, `rearvue820`, `rvr315` omission), bidirectional simulator mode push, transition history recording & headless event log formatting (`TST-SIM-003.3`), 5 Hz kinematics presets & overtake removal (`TST-SIM-003.4`), and PyQt6 visual light GUI controls, CLI argument parsing & stdlib compliance (`TST-SIM-003.5`).
 
 ---
 
@@ -1854,3 +1854,4 @@
 | `1.0.61` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Added `[Planned]` `TST-STB-027` (`TST-STB-027.1`–`.5`) verifying quantized map zoom isolation, decoration memoization, in-place user-location marker updates, `onTrimMemory`/`onLowMemory` tile & marker cache eviction, `ObserveLiveSegmentWakeup` Compose isolation, and sawtooth `DebugHeapWatchdog` `.hprof` capture. |
 | `1.0.62` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Promoted `TST-STB-027` (`TST-STB-027.1`–`.5`) to `[Verified]` (`69/69` PASS across 13 suites: `MapMemoryChurnAndZoomIsolationTest` `4/4`, `MapMemoryTrimHelperTest` `3/3`, `MapsforgeOfflineTileProviderTest` `11/11`, `TrackingTabsScreenWakeupIsolationTest` `1/1`, `DebugHeapWatchdogTest` `10/10`, 5 adjacent map/radar suites `19/19`, 3 contract suites `21/21`, live `emulator-5554` smoke + SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9734/`). |
 | `1.0.63` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Stage 6 Bounce 1/5 heal: made `MapsforgeOfflineTileProvider.trimMemory()` non-blocking (`tileCache.evictAll()` + `stateLock.writeLock().tryLock()`) and `OfflineMapTileProviderManager.trimMemory()` lock-free (`@Volatile providerInstance`), added non-blocking read-lock contention test (`MapsforgeOfflineTileProviderTest` `12/12`, `70/70` total), and removed non-existent test-file citation (`Rule 8.7`). |
+| `1.0.64` | 2026-11-27 | Lane 1 Author (`ATT-9795`, `--as agent1`) | `ATT-9795` | Updated and verified `TST-SIM-003` (`72/72` `tools/test_replay_workout.py`, `9/9` `tools/test_ble_radar_simulator.py`) covering legacy `6a4e3202` write/notify, RearVue 820 `6a4e2f11`/`6a4e2f14`, `0x2A24` hardware profiles (`rtl515`, `rtl516`, `rearvue820`, `rvr315`), bidirectional simulator push, PyQt6 thread-safe visual light display & log, and headless CLI light-event logging. |

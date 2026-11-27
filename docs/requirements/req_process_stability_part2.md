@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.68  
+**Version**: 1.0.69  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -3347,6 +3347,7 @@
 - **Type**: Functional
 - **Verification Method**: Unit
 - **Jira**: `ATT-6677`
+- **Refinement (`REQ-SIM-003.3`, `ATT-9795`)**: `BleReplayServer`, `ReplayGuiWindow`, and `--headless` CLI SHALL additionally support legacy `6a4e3202` `'notify'` (`StartNotify`/`StopNotify`), Garmin RearVue 820 Control Service `6a4e2f00` (`6a4e2f11` CCCD-gated write/indicate + `6a4e2f14` notify) synchronized with `6a4e3202`, Device Info Model Number `0x2A24` with selectable profiles (`--radar-profile rtl515|rtl516|rearvue820|rvr315`, including `rtl516` StVZO clamping and `rvr315` light-control omission), thread-safe `pyqtSignal(int, str, bool)` color-coded/animated tail-light display & scrollable transition log, bidirectional `Sim -> Phone` mode buttons, and timestamped headless CLI light-change event logging.
 
 ---
 
@@ -3503,3 +3504,4 @@
 | `1.0.66` | 2026-11-26 | Lane 2 Author (`ATT-9743`, `--as agent1`) | `ATT-9743` | Refined `REQ-PRO-135.1` Weekly 9-Language Emulator Sweep Protocol so scrollable screens (`MorningHrvCheckScreen`, `Settings`, `EditEquipmentDialog`, etc.) are explicitly scrolled when inspecting `de`/`pl`/`es`/`fr`/`pt` to catch below-the-fold chip/button rows and mid-word orphan breaks (`ATT-9741`). |
 | `1.0.67` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Added `[Planned]` `REQ-STB-027` (`REQ-STB-027.1`–`.5`, `Derived (SW-only)`) for quantized map zoom isolation, layer memoization, in-place location marker updates, `onTrimMemory`/`onLowMemory` Mapsforge & marker cache eviction, `ObserveLiveSegmentWakeup` isolation, and sawtooth-aware `DebugHeapWatchdog` `.hprof` capture. |
 | `1.0.68` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Promoted `REQ-STB-027` (`REQ-STB-027.1`–`.5`) to `[Verified]` after Stage 5 verification (`69/69` PASS across 13 targeted JVM/Compose/contract suites, `0` new compiler warnings, `TrackingTabsScreen.kt = 1,489/1,500` LoC, `TrainingApplication.java = 1,987/2,050` LoC, live `emulator-5554` `RUNNING_LOW`/`RUNNING_CRITICAL` smoke `0` crashes + inspected PNG). |
+| `1.0.69` | 2026-11-27 | Lane 1 Author (`ATT-9795`, `--as agent1`) | `ATT-9795` | Refined and verified `REQ-SIM-003` (`tools/replay_workout.py`): added legacy `6a4e3202` `'notify'`, RearVue 820 Service `6a4e2f00` (`6a4e2f11`/`6a4e2f14`), `0x2A24` profiles (`rtl515`, `rtl516` StVZO, `rearvue820`, `rvr315`), thread-safe `pyqtSignal` color-coded/animated light display & transition log, Sim->Phone push buttons, and headless CLI light event logging (`72/72` `tools/test_replay_workout.py`, `9/9` `tools/test_ble_radar_simulator.py`). |
