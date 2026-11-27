@@ -350,7 +350,9 @@ fun MorningHrvCheckContent(
                     modifier = Modifier.testTag("morning_hrv_pacing_card")
                 )
 
-                if (uiState.highArtifactWarning) {
+                if (uiState.highArtifactWarning &&
+                    (uiState.phase == MorningHrvPhase.MEASURING || uiState.phase == MorningHrvPhase.COMPLETED)
+                ) {
                     ArtifactWarningCard(
                         artifactRatePct = uiState.artifactRatePct ?: 0.0,
                         isOpticalPpi = uiState.isOpticalPpiSession

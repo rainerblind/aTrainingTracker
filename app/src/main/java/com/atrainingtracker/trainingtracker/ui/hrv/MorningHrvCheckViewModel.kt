@@ -457,10 +457,15 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                 phase = MorningHrvPhase.READY,
                 remainingSec = 0,
                 beatCount = 0,
+                artifactRatePct = null,
+                highArtifactWarning = false,
                 currentHeartRateBpm = if (it.isHrSensorAvailable) it.currentHeartRateBpm else null,
                 isOpticalPpiSession = if (it.isRrStreamAvailable) it.isOpticalPpiSession else false,
                 signalQualityStatus = HrvSignalQualityStatus.INSUFFICIENT_DATA,
                 signalQualityResult = null,
+                computedEntry = null,
+                readinessResult = null,
+                isSaved = false,
                 errorMessageResId = null,
                 errorMessage = null
             )
@@ -545,7 +550,19 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             val causalResult = artifactFilter.filterLiveCausal(currentBeats)
             val (rate, isHigh) = if (causalResult.totalCount > 0) {
                 val pct = causalResult.artifactRatePercent
-                Pair(pct, pct > ARTIFACT_THRESHOLD_PCT)
+                val evaluatedInputCount = if (causalResult.inputArtifactFlags.isNotEmpty()) {
+                    causalResult.inputArtifactFlags.size
+                } else {
+                    causalResult.totalCount
+                }
+                val flaggedInputCount = if (causalResult.inputArtifactFlags.isNotEmpty()) {
+                    causalResult.inputArtifactFlags.count { it != RrBeatEvent.ARTIFACT_NORMAL }
+                } else {
+                    causalResult.artifactCount
+                }
+                val meetsWarmupGate = evaluatedInputCount >= LIVE_ARTIFACT_WARNING_MIN_BEATS &&
+                    flaggedInputCount >= LIVE_ARTIFACT_WARNING_MIN_COUNT
+                Pair(pct, meetsWarmupGate && pct > ARTIFACT_THRESHOLD_PCT)
             } else {
                 Pair(_uiState.value.artifactRatePct, _uiState.value.highArtifactWarning)
             }
@@ -744,6 +761,8 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
 
     companion object {
         const val ARTIFACT_THRESHOLD_PCT = 5.0
+        const val LIVE_ARTIFACT_WARNING_MIN_BEATS = 20
+        const val LIVE_ARTIFACT_WARNING_MIN_COUNT = 2
         const val DEFAULT_STABILIZATION_SEC = 15
         const val DURATION_STANDARD_SEC = 60
         const val DURATION_EXTENDED_SEC = 120

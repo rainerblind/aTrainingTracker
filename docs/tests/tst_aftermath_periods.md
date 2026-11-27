@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.56  
+**Version**: 1.0.58  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -637,7 +637,7 @@
 ### TST-PER-040: **Guided Morning Resting HRV Measurement & Waking Protocol Suite** [Verified]
 - **Requirement(s)**: `REQ-PER-032` (`REQ-PER-032.1`..`REQ-PER-032.6`)
 - **Component**: `MorningHrvCheckViewModelTest.kt`, `MorningHrvCheckScreenTest.kt`, `HrvReadinessRepositoryTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`
-- **Jira**: `ATT-3556`, `ATT-6719`
+- **Jira**: `ATT-3556`, `ATT-6719`, `ATT-9797`
 - **Test Description**:
   1. *Measurement Lifecycle State Machine & UI Ergonomics (`TST-PER-040.1`, `MorningHrvCheckViewModelTest.kt`)*:
   • Verify transition lifecycle: `READY` -> `STABILIZING` (15–30s countdown) -> `MEASURING` (60s/120s countdown) -> `COMPLETED`.
@@ -651,8 +651,9 @@
   • Verify that `onCleared()` detaches `rrBeatListener` without calling `unbindFromBANALService()`.
   • Verify zero workout generation in `WorkoutSummaries.db`.
   4. *Live Causal Filtering & Post-Hoc Centered Filter Test (`TST-PER-040.4`, `MorningHrvCheckViewModelTest.kt`)*:
-  • Verify that `handleRrBeat` evaluates `RrArtifactFilter.filterLiveCausal` live during `STABILIZING` and `MEASURING`, surfacing artifact percentage and amber warning if artifact rate $> 5.0\%$.
-  • Verify that completed measurement runs post-hoc `RrArtifactFilter.filterBidirectional` as the single source of truth for persisted metrics.
+  • Verify that `handleRrBeat` evaluates `RrArtifactFilter.filterLiveCausal` live during `MEASURING`, surfacing `artifactRatePct` while suppressing `highArtifactWarning` below warmup (`< 20` evaluated input beats or `< 2` flagged input artifacts), transitioning cleanly at the exact `19 -> 20` evaluated-beat threshold (`>= 2` artifacts, `> 5.0%`), clearing when cumulative rate drops `<= 5.0%`, and emitting post-warmup warnings on sustained physiological outliers (`testLiveArtifactWarningWarmupGate_suppressesBelowWarmupAndTransitionsAtExactThreshold_TST_PER_040_4`, `testLiveArtifactWarningWarmupGate_singleArtifactAtThresholdStaysSuppressed_andPostWarmupOutliersTrigger_TST_PER_040_4`).
+  • Verify that completed measurement runs post-hoc `RrArtifactFilter.filterBidirectional` and `HrvSignalQualityAnalyzer` unconditionally as the single source of truth for persisted metrics and final quality verdicts (`highArtifactWarning`, `HrvSignalQualityStatus`), even on `< 20`-beat high-artifact sessions, while clean full sessions with an early RSA fluctuation finish `VALID` (`testLiveArtifactWarningWarmupGate_preservesFinalMeasurementQualityVerdict_TST_PER_040_4`).
+  • Verify that `cancelMeasurement()` and `resetMeasurement()` (discard) clear `highArtifactWarning`, `artifactRatePct`, `computedEntry`, `readinessResult`, and `isSaved` on transition back to `MorningHrvPhase.READY` (`testCancelAndResetMeasurement_clearsHighArtifactWarningAndResults_TST_PER_040_4`).
   5. *Pre-Save In-Memory Readiness Preview & Persistence Test (`TST-PER-040.5`, `MorningHrvCheckViewModelTest.kt`)*:
   • Verify that completion view previews `ReadinessStatus` calculated in-memory with the newly measured entry combined with existing historical records before saving.
   • Verify that saving persists `HrvReadinessEntry` into `HrvReadinessRepository` (`HrvReadiness.db`).
@@ -1595,3 +1596,5 @@
 | `1.0.54` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Added `TST-HRV-053` (`[Planned]`, `.1`–`.3`, symmetric `REQ-HRV-053`) covering delayed resting Verity Sense PPI restart after `recoverHrStream()`, `TRACKING`/`PAUSED` & mid-delay cancellation/offline-yield deferral, `OneShotTimer.cancelAndReportActive()` + `collectPmdWithAlreadyInStateRecovery(shouldContinue)`, and monolith/signature/detailed-design contracts (`N/A - 0 string changes`). |
 | `1.0.55` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Promoted `TST-HRV-053` to `[Verified]` with verbatim `TestClass#testMethod` citations (`102/102` PASS across 6 suites, `0` new warnings, `PolarOnlineStreamingBridge.kt = 1,483/1,500`, `PolarPmdStreamCoordinator.kt = 718/1,500`, `emulator-5554` smoke `CRASH_LOG_LEN=0`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9739/`). |
 | `1.0.56` | 2026-11-26 | Lane 3 Author (`ATT-9738`, `--as agent1`) | `ATT-9738` | Refined `TST-HRV-052` (`[Verified]`, `.1`–`.3`) with verbatim `MorningHrvCheckViewModelTest` (`23/23`) and `MorningHrvCheckScreenTest` (`22/22`, incl. `de` `360.dp` overflow check & Light/Dark PNG) citations (`70/70` PASS across 5 suites, `0` new warnings), live `emulator-5554` `en`/`de` scrolled verification (`0` crashes/ANRs, all 5 PNGs inspected via `read_file`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9738/`). |
+| `1.0.57` | 2026-11-27 | Lane 3 Author (`ATT-9797`, `--as agent1`) | `ATT-9797` | Refined `TST-PER-040.4` (`[Verified]`) with verbatim `MorningHrvCheckViewModelTest` (`27/27`) citations covering below-warmup suppression (`< 20` evaluated input beats / `< 2` artifacts), exact `19 -> 20` boundary transition, post-warmup sustained outlier emission & clean recovery, and unconditional post-hoc `completeMeasurement()` quality verdict preservation (`92/92` PASS across 8 `*MorningHrvCheck*` / `*HrvReadiness*` suites). |
+| `1.0.58` | 2026-11-27 | Lane 3 Author (`ATT-9797`, `--as agent1`) | `ATT-9797` | Stage 6 Bounce 1/5 heal: added `testCancelAndResetMeasurement_clearsHighArtifactWarningAndResults_TST_PER_040_4` verifying cancel/discard cleanup in `MorningHrvCheckViewModelTest` alongside `MorningHrvCheckScreen` `MEASURING`/`COMPLETED` phase guard. |
