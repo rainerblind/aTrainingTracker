@@ -1387,4 +1387,120 @@ class MorningHrvCheckViewModelTest {
         assertNull("resetMeasurement() must clear readinessResult", afterDiscard.readinessResult)
         assertFalse("resetMeasurement() must clear isSaved", afterDiscard.isSaved)
     }
+
+    @Test
+    fun testAlcoholPortions_toggleDefaultAdjustClearAndPersistence_TST_HRV_054_2() = runTest(testDispatcher) {
+        val viewModel = MorningHrvCheckViewModel(
+            application = application,
+            banalServiceRepository = banalRepository,
+            hrvReadinessRepository = hrvRepository,
+            dispatcher = testDispatcher
+        )
+        viewModel.setWellnessTogglesForTesting(
+            enableMorningSleepAndWellness = true,
+            enableContextTags = true
+        )
+
+        // Initially unselected -> null alcoholPortions, setAlcoholPortions ignored
+        assertNull(viewModel.uiState.value.alcoholPortions)
+        assertNull(viewModel.uiState.value.effectiveAlcoholPortions)
+        viewModel.setAlcoholPortions(3)
+        assertNull("setAlcoholPortions must be ignored while Alcohol is unselected", viewModel.uiState.value.alcoholPortions)
+
+        // Selecting Alcohol defaults to 1 portion
+        viewModel.toggleContextTag("Alcohol")
+        assertTrue(viewModel.uiState.value.selectedContextTags.contains("Alcohol"))
+        assertEquals(1, viewModel.uiState.value.alcoholPortions)
+        assertEquals(1, viewModel.uiState.value.effectiveAlcoholPortions)
+
+        // Selecting 2 portions and combining with Travel
+        viewModel.setAlcoholPortions(2)
+        viewModel.toggleContextTag("Travel")
+        assertEquals(2, viewModel.uiState.value.alcoholPortions)
+
+        // Persisting standalone wellness encodes "Alcohol:2,Travel" cleanly into SQLite
+        val standaloneId = viewModel.saveStandaloneWellness()
+        advanceUntilIdle()
+        val persistedStandalone = hrvRepository.getEntryById(standaloneId)
+        assertNotNull(persistedStandalone)
+        assertEquals("Alcohol:2,Travel", persistedStandalone!!.contextTags)
+        assertEquals(2, persistedStandalone.alcoholPortions)
+
+        // Selecting 4+ (and out-of-range clamping)
+        viewModel.setAlcoholPortions(9)
+        assertEquals(4, viewModel.uiState.value.alcoholPortions)
+        viewModel.setAlcoholPortions(0)
+        assertEquals(1, viewModel.uiState.value.alcoholPortions)
+        viewModel.setAlcoholPortions(4)
+
+        // Deselecting Alcohol clears portion state back to null; re-selecting resets to default 1
+        viewModel.toggleContextTag("Alcohol")
+        assertFalse(viewModel.uiState.value.selectedContextTags.contains("Alcohol"))
+        assertNull(viewModel.uiState.value.alcoholPortions)
+        assertNull(viewModel.uiState.value.effectiveAlcoholPortions)
+
+        // Ensure wellness & context tags toggles remain enabled after async DataStore initial emission
+        viewModel.setWellnessTogglesForTesting(
+            enableMorningSleepAndWellness = true,
+            enableContextTags = true
+        )
+
+        val clearedId = viewModel.saveStandaloneWellness()
+        advanceUntilIdle()
+        val persistedCleared = hrvRepository.getEntryById(clearedId)
+        assertEquals("Travel", persistedCleared!!.contextTags)
+        assertNull(persistedCleared.alcoholPortions)
+
+        viewModel.toggleContextTag("Alcohol")
+        assertEquals("Re-selecting Alcohol must default back to 1", 1, viewModel.uiState.value.alcoholPortions)
+    }
+
+    @Test
+    fun testSaveReading_persistsAlcoholPortionsWithHrvMetrics_TST_HRV_054_2() = runTest(testDispatcher) {
+        val viewModel = MorningHrvCheckViewModel(
+            application = application,
+            banalServiceRepository = banalRepository,
+            hrvReadinessRepository = hrvRepository,
+            dispatcher = testDispatcher
+        )
+        viewModel.setWellnessTogglesForTesting(
+            enableMorningSleepAndWellness = true,
+            enableContextTags = true
+        )
+
+        viewModel.handleRrBeat(RrBeatEvent(500L, 950.0, 0, ProtocolType.BLE))
+        viewModel.setStabilizationDurationSec(1)
+        viewModel.setDurationSec(2)
+        viewModel.startMeasurement()
+        advanceTimeBy(1001L)
+
+        var ts = 1000L
+        for (i in 0 until 32) {
+            val rr = 920.0 + (i % 3) * 15.0
+            ts += rr.toLong()
+            viewModel.handleRrBeat(RrBeatEvent(ts, rr, i, ProtocolType.BLE))
+        }
+        viewModel.toggleContextTag("Alcohol")
+        viewModel.setAlcoholPortions(4)
+
+        advanceTimeBy(3000L)
+        advanceUntilIdle()
+
+        // Ensure wellness & context tags toggles remain enabled after async DataStore initial emission
+        viewModel.setWellnessTogglesForTesting(
+            enableMorningSleepAndWellness = true,
+            enableContextTags = true
+        )
+
+        val rowId = viewModel.saveReading()
+        advanceUntilIdle()
+        assertTrue(rowId > 0)
+
+        val saved = hrvRepository.getEntryById(rowId)
+        assertNotNull(saved)
+        assertEquals("Alcohol:4+", saved!!.contextTags)
+        assertEquals(4, saved.alcoholPortions)
+        assertTrue(saved.parsedContextTags.first().isPlus)
+        assertEquals("Alcohol:4+", viewModel.uiState.value.computedEntry?.contextTags)
+    }
 }

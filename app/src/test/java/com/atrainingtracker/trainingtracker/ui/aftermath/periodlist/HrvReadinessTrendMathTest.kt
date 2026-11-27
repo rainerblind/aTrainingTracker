@@ -361,4 +361,27 @@ class HrvReadinessTrendMathTest {
             tiedSeries.sensorModality
         )
     }
+
+    @Test
+    fun calculateTrendSeries_preservesQuantifiedAndLegacyContextTagsOnPoints_TST_HRV_054_1() {
+        val entries = listOf(
+            createEntry(id = 1L, dateIso = "2026-11-25", posture = HrvPosture.SUPINE)
+                .copy(contextTags = "Alcohol:2,Travel"),
+            createEntry(id = 2L, dateIso = "2026-11-26", posture = HrvPosture.SUPINE)
+                .copy(contextTags = "Alcohol"),
+            createEntry(id = 3L, dateIso = "2026-11-27", posture = HrvPosture.SUPINE)
+                .copy(contextTags = null)
+        )
+
+        val series = HrvReadinessTrendMath.calculateTrendSeries(
+            entries = entries,
+            selectedPosture = HrvPosture.SUPINE,
+            metricMode = HrvTrendMetricMode.LN_RMSSD
+        )
+
+        assertEquals(3, series.points.size)
+        assertEquals("Alcohol:2,Travel", series.points[0].contextTags)
+        assertEquals("Alcohol", series.points[1].contextTags)
+        assertNull(series.points[2].contextTags)
+    }
 }

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" tests="27" skipped="0" failures="0" errors="0" timestamp="2026-11-27T10:57:41.278Z" hostname="rainer-HP-EliteBook-850-G5" time="29.938">
+  <properties/>
+  <testcase name="testMeasuringPhaseLayoutOrder_keepsCancelButtonAboveWellnessCard_ATT_9318" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="17.705"/>
+  <testcase name="testHrSensorAvailable_enablesStartAndHidesDisconnectedGuidance_TST_HRV_052" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="1.087"/>
+  <testcase name="testActiveMeasurement_keepsHrvLayoutEvenIfStartToggleFalse_TST_HRV_043" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.367"/>
+  <testcase name="testHrSensorConnectedWithoutRrIntervals_disablesStartShowsAmberGuidanceAndKeepsWellnessEnabled_TST_HRV_052" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.538"/>
+  <testcase name="testEnabledHrvMode_keepsFullHrvAndWellnessLayout_TST_HRV_043" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.402"/>
+  <testcase name="testMidMeasurementRrDropout_showsLiveGuidanceInStabilizingAndMeasuring_TST_HRV_052" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.29"/>
+  <testcase name="testContextTagChips_singleLineNoMidWordWrap_es_360dp_ATT_9741" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.465"/>
+  <testcase name="testForceFullHrvWithWellnessDisabled_showsFullHrvWithoutWellnessCard_TST_HRV_045" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.209"/>
+  <testcase name="testCaptureForceFullHrvLightAndDarkScreenshot_TST_HRV_045" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="1.395"/>
+  <testcase name="testHrConnectedNoRrAndDropout_compactGerman360dp_noMidWordWrapOrOverflow_ATT_9738" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.335"/>
+  <testcase name="testContextTagAndPostureChips_stressLocales_360dp_fontScale1_3_ATT_9742" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="1.152"/>
+  <testcase name="testAthleteProfileHrvHistoryRow_displaysQuantifiedAndLegacyAlcoholTags_TST_HRV_054_3" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="1.025"/>
+  <testcase name="testContextTagHistoryBadgesAndTrendTooltip_quantifiedAndLegacyAlcohol_TST_HRV_054_3" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.278"/>
+  <testcase name="testForceFullHrvWithWellnessEnabled_preservesFullHrvUiAndOpensInfoSheet_TST_HRV_045" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.983"/>
+  <testcase name="testCapturePureWellnessModeLightAndDarkScreenshot_TST_HRV_043" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.498"/>
+  <testcase name="testContextTagChips_singleLineNoMidWordWrap_pl_360dp_ATT_9741" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.258"/>
+  <testcase name="testFullHrvLayoutOrder_keepsHrvBlockCohesiveAboveMorningWellnessSection_ATT_9318" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.233"/>
+  <testcase name="testDirectProfileFallback_keepsHrvLayoutWhenBothTogglesFalse_TST_HRV_043" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.217"/>
+  <testcase name="testContextTagChips_singleLineNoMidWordWrap_pt_360dp_ATT_9741" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.266"/>
+  <testcase name="testContextTagChips_singleLineNoMidWordWrap_de_360dp_ATT_9741" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.232"/>
+  <testcase name="testPureWellnessMode_savedStateAndEmptyHint_TST_HRV_043" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.122"/>
+  <testcase name="testStartScreenEntry_forceFullHrvFalseRetainsPureWellnessMode_TST_HRV_045" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.2"/>
+  <testcase name="testCaptureHrNoRrAndDropoutLightDarkScreenshot_ATT_9738" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.556"/>
+  <testcase name="testPureWellnessMode_hidesHrvCardsAndPromotesSaveWellness_TST_HRV_043" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.158"/>
+  <testcase name="testAlcoholPortionSelector_progressiveDisclosureSelectionAndDeselectClear_TST_HRV_054_3" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.349"/>
+  <testcase name="testNoHrSensorConnected_disablesStartShowsGuidanceAndKeepsStandaloneWellnessEnabled_TST_HRV_052" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.222"/>
+  <testcase name="testAlcoholPortionSelector_stressLocales_360dp_fontScale1_3_TST_HRV_054_3" classname="com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest" time="0.392"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

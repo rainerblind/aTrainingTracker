@@ -34,6 +34,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager
+import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessCalculator
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
@@ -123,10 +124,22 @@ data class MorningHrvUiState(
     val morningEnergy1To5: Int = 3,
     val muscleSoreness1To5: Int = 1,
     val selectedContextTags: Set<String> = emptySet(),
+    val alcoholPortions: Int? = null,
     val isOpticalPpiSession: Boolean = false,
     val isHrSensorAvailable: Boolean = currentHeartRateBpm != null,
     val isRrStreamAvailable: Boolean = currentHeartRateBpm != null && isHrSensorAvailable
 ) {
+    /**
+     * Effective alcohol portion count (`1..4`, where `4` represents `4+`) when the `Alcohol`
+     * context tag is active, or `null` when `Alcohol` is deselected (`REQ-HRV-054`).
+     */
+    val effectiveAlcoholPortions: Int?
+        get() = if (HrvContextTagCodec.TAG_ALCOHOL in selectedContextTags) {
+            (alcoholPortions ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS)
+                .coerceIn(HrvContextTagCodec.MIN_ALCOHOL_PORTIONS, HrvContextTagCodec.MAX_ALCOHOL_PORTIONS)
+        } else {
+            null
+        }
     /**
      * Three-state live HR / RR-PPI sensor readiness classification (`REQ-HRV-052.1`).
      */
@@ -320,16 +333,47 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Toggles inclusion of a context tag (`REQ-HRV-038`, `REQ-HRV-040`).
+     * Toggles inclusion of a context tag (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-054`).
+     *
+     * Selecting `Alcohol` initializes [MorningHrvUiState.alcoholPortions] to `1`;
+     * deselecting `Alcohol` clears it back to `null`.
      */
     fun toggleContextTag(tag: String) {
         _uiState.update { state ->
-            val updated = if (state.selectedContextTags.contains(tag)) {
+            val wasSelected = state.selectedContextTags.contains(tag)
+            val updatedTags = if (wasSelected) {
                 state.selectedContextTags - tag
             } else {
                 state.selectedContextTags + tag
             }
-            state.copy(selectedContextTags = updated)
+            val updatedPortions = when {
+                tag == HrvContextTagCodec.TAG_ALCOHOL && wasSelected -> null
+                tag == HrvContextTagCodec.TAG_ALCOHOL && !wasSelected -> HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS
+                else -> state.alcoholPortions
+            }
+            state.copy(
+                selectedContextTags = updatedTags,
+                alcoholPortions = updatedPortions
+            )
+        }
+    }
+
+    /**
+     * Sets the consumed alcohol portion count (`1..4`, where `4` represents `4+`) while the
+     * `Alcohol` context tag is selected (`REQ-HRV-054`). Ignored when `Alcohol` is deselected.
+     */
+    fun setAlcoholPortions(portions: Int) {
+        _uiState.update { state ->
+            if (HrvContextTagCodec.TAG_ALCOHOL !in state.selectedContextTags) {
+                state
+            } else {
+                state.copy(
+                    alcoholPortions = portions.coerceIn(
+                        HrvContextTagCodec.MIN_ALCOHOL_PORTIONS,
+                        HrvContextTagCodec.MAX_ALCOHOL_PORTIONS
+                    )
+                )
+            }
         }
     }
 
@@ -683,7 +727,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         val dateIso = LocalDate.now().toString()
         val timezoneId = ZoneId.systemDefault().id
         val tagsString = if (state.enableContextTags && state.selectedContextTags.isNotEmpty()) {
-            state.selectedContextTags.sorted().joinToString(",")
+            HrvContextTagCodec.encode(state.selectedContextTags, state.effectiveAlcoholPortions)
         } else null
 
         val entry = HrvReadinessEntry(
@@ -722,7 +766,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         val baseEntry = _uiState.value.computedEntry ?: return -1L
         val state = _uiState.value
         val tagsString = if (state.enableContextTags && state.selectedContextTags.isNotEmpty()) {
-            state.selectedContextTags.sorted().joinToString(",")
+            HrvContextTagCodec.encode(state.selectedContextTags, state.effectiveAlcoholPortions)
         } else null
 
         val entry = if (state.enableMorningSleepAndWellness) {

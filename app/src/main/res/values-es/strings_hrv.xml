@@ -314,6 +314,8 @@
     <string name="morning_hrv_context_tags_label">Etiquetas de contexto</string>
     <string name="morning_hrv_tag_sick">Enfermo</string>
     <string name="morning_hrv_tag_alcohol">Alcohol</string>
+    <string name="morning_hrv_tag_alcohol_with_portions">Alcohol (%1$s)</string>
+    <string name="morning_hrv_alcohol_portions_label">Bebidas estándar</string>
     <string name="morning_hrv_tag_travel">Viaje</string>
     <string name="morning_hrv_tag_rest">Descanso</string>
     <string name="morning_hrv_btn_save_wellness">Guardar bienestar matutino</string>

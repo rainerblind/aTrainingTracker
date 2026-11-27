@@ -1,14 +1,14 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.52  
+**Version**: 1.0.53  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 77
+**Total Requirements**: 78
 
 ---
 
@@ -2319,6 +2319,33 @@
 
 ---
 
+### REQ-HRV-054: Morning HRV Check Consumed Alcohol Portions Alongside the Alcohol Context Tag (`ATT-9796`) [Verified]
+- **System Requirement(s)**: Derived (SW-only) extending `SYSREQ-TRK-012` (morning HRV wellness context quantification)
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-HRV-054`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `HrvContextTagCodec.kt`, `HrvReadinessEntry.kt`, `MorningHrvCheckViewModel.kt`, `MorningHrvContextComponents.kt`, `MorningHrvCheckScreen.kt`, `AthleteProfileScreen.kt`, `HrvReadinessTrendMath.kt`, `HrvReadinessTrendCard.kt`, `values*/strings_hrv.xml`
+- **Localization Parity**: `9/9 locales (values*/strings_hrv.xml: morning_hrv_tag_alcohol_with_portions, morning_hrv_alcohol_portions_label)`
+- **Rationale**: In `MorningHrvCheckScreen`, a binary on/off `Alcohol` context tag cannot distinguish 1 drink from 3–4+ drinks when interpreting morning resting HRV (`rMSSD` / resting HR). Revealing a progressive inline portion selector strictly when `Alcohol` is toggled on adds actionable context with zero clutter when off (`ATT-9796`).
+- **Description**:
+  1. *Backward-Compatible `context_tags` Persistence Codec (`REQ-HRV-054.1`)*: `HrvContextTagCodec` SHALL encode quantified alcohol portions inside the existing nullable `HrvReadinessEntry.contextTags` (`context_tags TEXT`) column as `Alcohol:1`, `Alcohol:2`, `Alcohol:3`, or `Alcohol:4+` alongside alphabetically sorted sibling tags (e.g. `Alcohol:2,Travel`) with zero SQLite schema migration (`HrvReadinessDbHelper.DB_VERSION` remains `3`). `HrvContextTagCodec.parse()` and `HrvReadinessEntry` (`parsedContextTags`, `alcoholPortions`) SHALL parse both quantified tokens (`Alcohol:2`, `Alcohol:4+`, arbitrary `Alcohol:N`) and pre-existing legacy plain `"Alcohol"` / custom tags without regression or exceptions on malformed tokens.
+  2. *ViewModel State Lifecycle & Persistence (`REQ-HRV-054.2`)*: `MorningHrvCheckViewModel` (`MorningHrvUiState.alcoholPortions`, `effectiveAlcoholPortions`) SHALL initialize `alcoholPortions = 1` when `Alcohol` is toggled ON, clamp `setAlcoholPortions(Int)` to `1..4` (ignored while `Alcohol` is unselected), clear `alcoholPortions = null` when `Alcohol` is deselected (re-defaulting to `1` on re-selection), and persist encoded context tags via `HrvContextTagCodec.encode(...)` in both `saveStandaloneWellness()` and `saveReading()`.
+  3. *Progressive Inline UI Selector, Chip Readout & Modular Extraction (`REQ-HRV-054.3`)*: `MorningWellnessInputCard` and shared tag UI (`MorningHrvContextComponents.kt`, keeping `MorningHrvCheckScreen.kt <= 1,500` LoC) SHALL render a compact inline Material 3 `SingleChoiceSegmentedButtonRow` (`1 / 2 / 3 / 4+`, `design_guidelines.md §1.4`) directly beneath the context tags `FlowRow` via `AnimatedVisibility` strictly when `Alcohol` is selected, reflect the selected count on the chip readout (e.g., `Alcohol (2)` / `Alkohol (4+)`), hide and clear the selector when deselected, and maintain single-line zero-overflow layout across stress locales (`de`, `pl`, `es`, `pt`) at `360.dp` width & `1.3x` font scale.
+  4. *History & Trend Tooltip Display & 9-Locale Parity (`REQ-HRV-054.4`)*: `HrvContextTagFormatter` and `HrvContextTagBadgesRow` SHALL display localized context tags with portion counts (and legacy plain `Alcohol` without synthetic counts) in `AthleteProfileScreen` (`HrvHistoryEntryRow`), `MorningHrvCheckScreen` (`ReadinessResultCard`), and `HrvReadinessTrendCard` scrubbing tooltips (`HrvTrendPoint.contextTags`), with 100% 9-language localization parity (`EN, DE, ES, FR, IT, JA, NL, PL, PT`) and zero decorative Unicode emojis (`ATT-5400`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Extends `REQ-HRV-039`, `REQ-HRV-040`, `REQ-HRV-041`, `REQ-PER-032`, and `REQ-PER-033`.
+  2. *Historical Origin & Commit Trace*: `ATT-7034` introduced `context_tags TEXT` and binary context chips; `ATT-9741`/`ATT-9742` hardened `FlowRow` single-line wrapping across compact stress locales.
+  3. *Root Reason for Existing Formulation*: Comma-separated `context_tags TEXT` enabled flexible wellness tagging without schema join tables.
+  4. *Preservation of Core Invariants*: Zero SQLite schema bump (`DB_VERSION = 3` untouched, `.attbackup` compatible), legacy plain `"Alcohol"` and custom tags parse and display cleanly, `MorningHrvCheckScreen.kt` reduced to `1,291/1,500` LoC, `AthleteProfileScreen.kt` `1,768/1,975` LoC, and zero `FilterChip` usage for exclusive portion choices.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* the user selects the `Alcohol` (`Alkohol`) context tag in `MorningHrvCheckScreen`, *When* choosing a portion count (e.g. `2` or `4+`) and saving, *Then* `Alcohol:2` / `Alcohol:4+` persists across app restarts and displays as `Alcohol (2)` / `Alkohol (2)` in saved readiness history entries and trend tooltips, while deselecting `Alcohol` hides and clears the portion selector.
+  • *Given* pre-existing readiness entries containing legacy plain `"Alcohol"` without a count, *When* loaded and displayed in HRV history or trend tooltips, *Then* they continue to parse (`alcoholPortions == null`) and display cleanly as `Alcohol` / `Alkohol` without regression.
+- **Invariants**: `0` DB schema migrations (`DB_VERSION = 3`); `MorningHrvCheckScreen.kt <= 1,500` LoC (`1,291/1,500`); `SingleChoiceSegmentedButtonRow` for exclusive `1 / 2 / 3 / 4+`; `9/9` locale parity with zero inline emojis.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2376,3 +2403,4 @@
 | `1.0.50` | 2026-11-26 | Lane 3 Author (`ATT-9738`, `--as agent1`) | `ATT-9738` | Refined `REQ-HRV-052` (`[Verified]`, `.1`–`.5`, 4-field Chesterton's Fence Audit) to distinguish 3 live readiness states (`NO_HR_SENSOR`, `HR_CONNECTED_NO_RR`, `RR_READY`) with `5s` non-gap RR/PPI freshness watchdog, semantic amber `MeasurementPacingCard` guidance + start gating when HR has no RR/PPI beats, live mid-measurement RR dropout banner during `STABILIZING`/`MEASURING`, 9/9 localization parity, and `MorningHrvCheckPreviews.kt` extraction (`MorningHrvCheckScreen.kt` `1,461/1,500` LoC). |
 | `1.0.51` | 2026-11-27 | Lane 3 Author (`ATT-9797`, `--as agent1`) | `ATT-9797` | Refined `REQ-PER-032.4` (`[Verified]`) to add minimum live causal warmup gate (`LIVE_ARTIFACT_WARNING_MIN_BEATS = 20` evaluated input beats and `LIVE_ARTIFACT_WARNING_MIN_COUNT = 2` flagged input artifacts) before raising live `highArtifactWarning` during `MEASURING`, while preserving unconditional post-hoc `completeMeasurement()` (`filterBidirectionalBeats`) and `HrvSignalQualityAnalyzer` verdicts. |
 | `1.0.52` | 2026-11-27 | Lane 3 Author (`ATT-9797`, `--as agent1`) | `ATT-9797` | Stage 6 Bounce 1/5 heal: grounded `REQ-PER-032.4` to `causalResult.inputArtifactFlags` (`totalCount`/`artifactCount` fallback), mandated `cancelMeasurement()`/`resetMeasurement()` cleanup (`highArtifactWarning`, `artifactRatePct`, `computedEntry`, `readinessResult`, `isSaved`), and gated `ArtifactWarningCard` in `MorningHrvCheckScreen.kt` strictly to `MEASURING`/`COMPLETED`. |
+| `1.0.53` | 2026-11-27 | Lane 3 Author (`ATT-9796`, `--as agent1`) | `ATT-9796` | Added and verified (`[Verified]`) `REQ-HRV-054` (`.1`–`.4`) for progressive inline alcohol portion tracking (`1 / 2 / 3 / 4+`) alongside the `Alcohol` context tag in `MorningHrvCheckScreen`, backward-compatible `HrvContextTagCodec` (`Alcohol:2`, `Alcohol:4+` + legacy plain `Alcohol`), `MorningHrvContextComponents.kt` extraction (`MorningHrvCheckScreen.kt` `1,291/1,500` LoC), HRV history & trend tooltip display, and `9/9` locale parity (`128/128` PASS across 12 suites, live `emulator-5554` EN Light & DE Dark PNGs verified). |

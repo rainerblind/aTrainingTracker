@@ -314,6 +314,8 @@
     <string name="morning_hrv_context_tags_label">Contextlabels</string>
     <string name="morning_hrv_tag_sick">Ziek</string>
     <string name="morning_hrv_tag_alcohol">Alcohol</string>
+    <string name="morning_hrv_tag_alcohol_with_portions">Alcohol (%1$s)</string>
+    <string name="morning_hrv_alcohol_portions_label">Standaardglazen</string>
     <string name="morning_hrv_tag_travel">Reizen</string>
     <string name="morning_hrv_tag_rest">Rust</string>
     <string name="morning_hrv_btn_save_wellness">Ochtendwelzijn opslaan</string>
