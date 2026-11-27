@@ -443,17 +443,23 @@ def collect_sys5_summary(repo_root: str, tag: str) -> Dict[str, Any]:
             if res != "PASS":
                 deviations.append(f"SYS.5 test case non-pass: '{ec}' has result '{res}' (expected PASS).")
 
-    # 3. Check Formal Sign-Off
+    # 3. Check Formal Sign-Off (both distinct roles with valid signer + YYYY-MM-DD date)
     has_signoff = False
-    signoff_lines = [
+    sve_lines = [
         l for l in content.splitlines()
-        if "System Verification Engineer" in l or "Quality Gatekeeper" in l
+        if re.search(r"\*\*[^*]*System Verification Engineer[^*]*\*\*:", l, re.IGNORECASE)
     ]
-    if len(signoff_lines) >= 2:
-        # Check if placeholders exist
-        has_blank_placeholder = any("______" in l for l in signoff_lines)
-        if has_blank_placeholder:
-            deviations.append("SYS.5 formal sign-off incomplete: Protocol contains blank signature/date placeholders.")
+    gk_lines = [
+        l for l in content.splitlines()
+        if re.search(r"\*\*[^*]*Quality Gatekeeper[^*]*\*\*:", l, re.IGNORECASE)
+    ]
+    if sve_lines and gk_lines:
+        sve_signed = all(_is_signed_authorization_line(l) for l in sve_lines)
+        gk_signed = all(_is_signed_authorization_line(l) for l in gk_lines)
+        if not (sve_signed and gk_signed):
+            deviations.append(
+                "SYS.5 formal sign-off incomplete: Protocol contains blank, template, or awaiting/pending signature/date placeholders."
+            )
         else:
             has_signoff = True
     else:
@@ -791,6 +797,219 @@ def generate_release_verification_summary(
     return target_out, len(deviations) == 0
 
 
+def _is_signed_authorization_line(line: str) -> bool:
+    """Return True iff a formal sign-off line contains a concrete signer name and YYYY-MM-DD date."""
+    if re.search(r"(\[AWAITING|\[PENDING|_{2,}|<[^>]+>|YYYY-MM-DD|\b(?:TBD|TODO)\b)", line, re.IGNORECASE):
+        return False
+    match = re.search(r"\*\*[^*]+\*\*:\s*(.+?)\s+Date:\s*(.+)$", line, re.IGNORECASE)
+    if not match:
+        return False
+    signer = match.group(1).strip().strip("_*`[] ")
+    signed_date = match.group(2).strip().strip("_*`[] ")
+    if not signer or not re.search(r"[A-Za-z]", signer):
+        return False
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", signed_date):
+        return False
+    return True
+
+
+def _extract_deviation_items(text: str) -> Tuple[List[str], List[str]]:
+    """Extract normalized unchecked and checked DEVIATION messages from summary markdown."""
+    unchecked = [
+        " ".join(m.split())
+        for m in re.findall(r"^- \[ \]\s*\*\*DEVIATION\*\*:\s*(.+)$", text, re.MULTILINE)
+    ]
+    checked = [
+        " ".join(m.split())
+        for m in re.findall(r"^- \[[xX]\]\s*\*\*DEVIATION\*\*:\s*(.+)$", text, re.MULTILINE)
+    ]
+    return unchecked, checked
+
+
+def _verify_commit_binding(
+    repo_root: str,
+    recorded_commit: str,
+    expected_commit: str,
+    allow_docs_only_ancestor: bool = False,
+) -> Tuple[bool, str]:
+    """
+    Validate >=7-char hex SHA match, or (when allow_docs_only_ancestor is True) verify
+    recorded_commit is a Git ancestor of expected_commit with ONLY docs/releases/ changes.
+    """
+    hex_pat = re.compile(r"^[0-9a-fA-F]{7,40}$")
+    rec = recorded_commit.strip().lower()
+    exp = expected_commit.strip().lower()
+    if not hex_pat.fullmatch(rec) or not hex_pat.fullmatch(exp):
+        return False, (
+            f"invalid commit SHA format (requires >=7 hex chars): "
+            f"recorded='{recorded_commit}', expected='{expected_commit}'"
+        )
+
+    if rec == exp or rec.startswith(exp) or exp.startswith(rec):
+        return True, ""
+
+    if not allow_docs_only_ancestor:
+        return False, f"baseline commit '{recorded_commit}' does not match expected '{expected_commit}'"
+
+    anc_proc = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", rec, exp],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if anc_proc.returncode != 0:
+        return False, f"baseline commit '{recorded_commit}' is not an ancestor of '{expected_commit}'"
+
+    diff_proc = subprocess.run(
+        ["git", "diff", "--name-only", rec, exp],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if diff_proc.returncode != 0:
+        return False, f"unable to inspect git diff between '{recorded_commit}' and '{expected_commit}'"
+
+    changed = [line.strip().replace("\\", "/") for line in diff_proc.stdout.splitlines() if line.strip()]
+    non_release = [p for p in changed if not p.startswith("docs/releases/")]
+    if non_release:
+        return False, (
+            f"non-release-dossier changes exist between '{recorded_commit}' and '{expected_commit}': "
+            f"{', '.join(non_release[:5])}"
+        )
+    return True, ""
+
+
+def check_release_gate(
+    repo_root: str,
+    tag: str,
+    summary_path: Optional[str] = None,
+    expected_commit: Optional[str] = None,
+    require_signed_deviations: bool = False,
+    fresh_summary_path: Optional[str] = None,
+) -> Tuple[bool, List[str]]:
+    """
+    Strictly verifies that docs/releases/<dossier_tag>/verification_summary.md exists
+    and reports PASS (READY FOR RELEASE) with zero unapproved deviations, or carries
+    explicit human-signed deviation approval (all deviations checked [x] and Section 7
+    signed by QA Gatekeeper + second release approver). When require_signed_deviations
+    is True, PASS summaries are rejected and committed ancestor sign-offs are accepted
+    only if all changes since Baseline Commit are strictly under docs/releases/ and
+    every deviation in fresh_summary_path (if supplied) is checked [x].
+    Implements SWER-05 / REQ-PRO-074.
+    """
+    _, dossier_tag, _ = normalize_release_tag(tag, repo_root=repo_root)
+    target_summary = summary_path or os.path.join(
+        repo_root, "docs", "releases", dossier_tag, "verification_summary.md"
+    )
+    rel_path = os.path.relpath(target_summary, repo_root)
+
+    if not os.path.isfile(target_summary):
+        return False, [
+            f"Release gate failed: '{rel_path}' does not exist (SWER-05 / REQ-PRO-074)."
+        ]
+
+    try:
+        with open(target_summary, "r", encoding="utf-8") as f:
+            content = f.read()
+    except Exception as e:
+        return False, [f"Release gate failed: Could not read '{rel_path}': {e}"]
+
+    if not content.strip():
+        return False, [f"Release gate failed: '{rel_path}' is empty."]
+
+    if expected_commit:
+        commit_match = re.search(r"\*\*Baseline Commit\*\*:\s*`([^`]+)`", content)
+        if not commit_match:
+            return False, [
+                f"Release gate failed: '{rel_path}' is missing Baseline Commit metadata."
+            ]
+        recorded_commit = commit_match.group(1).strip()
+        commit_ok, commit_err = _verify_commit_binding(
+            repo_root=repo_root,
+            recorded_commit=recorded_commit,
+            expected_commit=expected_commit,
+            allow_docs_only_ancestor=require_signed_deviations,
+        )
+        if not commit_ok:
+            return False, [f"Release gate failed: '{rel_path}' {commit_err}."]
+
+    status_match = re.search(r"\*\*Overall Verification Status\*\*:\s*\*\*([^*]+)\*\*", content)
+    if not status_match:
+        return False, [
+            f"Release gate failed: '{rel_path}' is missing Overall Verification Status."
+        ]
+
+    overall_status = status_match.group(1).strip()
+    unchecked_devs, checked_devs = _extract_deviation_items(content)
+
+    if overall_status == "PASS (READY FOR RELEASE)":
+        if require_signed_deviations:
+            return False, [
+                f"Release gate failed: '{rel_path}' reports PASS, but --require-signed-deviations "
+                f"rejects stale/non-deviation PASS summaries after a failed release-commit check."
+            ]
+        if unchecked_devs:
+            return False, [
+                f"Release gate failed: '{rel_path}' reports PASS (READY FOR RELEASE) "
+                f"but contains {len(unchecked_devs)} unapproved deviation(s)."
+            ]
+        return True, [f"Release gate passed: '{rel_path}' reports PASS (READY FOR RELEASE)."]
+
+    unapproved_fresh: List[str] = []
+    if fresh_summary_path is not None:
+        if not os.path.isfile(fresh_summary_path):
+            return False, [
+                f"Release gate failed: fresh summary '{fresh_summary_path}' does not exist."
+            ]
+        try:
+            with open(fresh_summary_path, "r", encoding="utf-8") as ff:
+                fresh_content = ff.read()
+        except Exception as e:
+            return False, [
+                f"Release gate failed: Could not read fresh summary '{fresh_summary_path}': {e}"
+            ]
+        fresh_unchecked, fresh_checked = _extract_deviation_items(fresh_content)
+        live_devs = fresh_unchecked + fresh_checked
+        checked_set = set(checked_devs)
+        unapproved_fresh = [d for d in live_devs if d not in checked_set]
+
+    sec7_match = re.search(r"##\s*7\.\s*Release Authorization.*$", content, re.DOTALL | re.IGNORECASE)
+    signed_roles: List[str] = []
+    if sec7_match:
+        for line in sec7_match.group(0).splitlines():
+            for role in ("Release Manager", "Quality Assurance Gatekeeper", "Process Owner"):
+                if re.search(rf"\*\*[^*]*{re.escape(role)}[^*]*\*\*:", line, re.IGNORECASE) and _is_signed_authorization_line(line):
+                    signed_roles.append(role)
+
+    qa_signed = "Quality Assurance Gatekeeper" in signed_roles
+    has_human_signoff = qa_signed and len(set(signed_roles)) >= 2
+
+    if not unchecked_devs and checked_devs and has_human_signoff and not unapproved_fresh:
+        return True, [
+            f"Release gate passed via explicit human-signed deviation approval "
+            f"({len(checked_devs)} approved deviation(s), signed by {', '.join(sorted(set(signed_roles)))}) in '{rel_path}'."
+        ]
+
+    reasons: List[str] = []
+    if unchecked_devs:
+        reasons.append(f"{len(unchecked_devs)} unapproved deviation(s)")
+    elif not checked_devs:
+        reasons.append("no human-approved deviation items")
+    if unapproved_fresh:
+        reasons.append(
+            f"{len(unapproved_fresh)} fresh deviation(s) not covered by [x] approval ({'; '.join(unapproved_fresh[:2])})"
+        )
+    if not has_human_signoff:
+        reasons.append(
+            "missing Section 7 human authorization sign-off (Quality Assurance Gatekeeper + second approver required)"
+        )
+    return False, [
+        f"Release gate failed: '{rel_path}' status is '{overall_status}' ({'; '.join(reasons)})."
+    ]
+
+
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Generate release verification summary per release tag (ASPICE SWE.6 BP5 / REQ-PRO-074)."
@@ -860,11 +1079,41 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Exit with non-zero status code if any deviations are detected.",
     )
+    parser.add_argument(
+        "--check-release-gate",
+        action="store_true",
+        help="Read-only release gate check: fail unless verification_summary.md exists and is PASS (or has explicit human-signed deviations).",
+    )
+    parser.add_argument(
+        "--require-signed-deviations",
+        action="store_true",
+        help="With --check-release-gate, reject PASS summaries and require explicit human-signed deviation approval.",
+    )
+    parser.add_argument(
+        "--fresh-summary",
+        type=str,
+        default=None,
+        help="With --check-release-gate, verify every live deviation in this fresh summary is checked [x] in the committed summary.",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
+    if args.check_release_gate:
+        root = args.repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        ok, messages = check_release_gate(
+            repo_root=root,
+            tag=args.tag,
+            summary_path=args.out,
+            expected_commit=args.commit,
+            require_signed_deviations=args.require_signed_deviations,
+            fresh_summary_path=args.fresh_summary,
+        )
+        for msg in messages:
+            print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
     _, passed = generate_release_verification_summary(
         tag=args.tag,
         commit_sha=args.commit,

@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.65  
+**Version**: 1.0.66  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -468,18 +468,18 @@
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-074`
 - **Component**: `tools/generate_release_verification_summary.py`, `tools/test_generate_release_verification_summary.py`, `.agents/skills/release-manager/SKILL.md`, `docs/releases/README.md`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseManagerSystemEvidenceContractTest.kt`
-- **Jira**: `ATT-6138`, `ATT-8157`, `ATT-8200`
+- **Jira**: `ATT-6138`, `ATT-8157`, `ATT-8200`, `ATT-9495`
 - **Test Description**:
   1. *CLI Argument Parsing, Tag Normalization & Default Output Path Test (`TST-PRO-074.1` [Verified (ATT-8200)], test_generate_release_verification_summary.py)*:
-  • Verify CLI accepts `--tag`, `--commit`, `--out`, and coverage threshold flags, normalizing canonical `V<versionName>__<versionCode>` tags (e.g. `V5.0.0__273`) to dossier directory `docs/releases/V5.0.0/` (unless `docs/releases/<raw_tag>/` explicitly exists) while recording raw tag, `versionCode`, and dossier path in the generated summary header.
+  • Verify CLI accepts `--tag`, `--commit`, `--out`, `--check-release-gate`, and coverage threshold flags, normalizing canonical `V<versionName>__<versionCode>` tags (e.g. `V5.0.0__273`) to dossier directory `docs/releases/V5.0.0/` (unless `docs/releases/<raw_tag>/` explicitly exists) while recording raw tag, `versionCode`, and dossier path in the generated summary header.
   2. *Unit Test Report Parsing & Raw/Normalized Archival Link Test (`TST-PRO-074.2` [Verified (ATT-8200)], test_generate_release_verification_summary.py)*:
   • Verify parsing of JUnit XML reports and versioned archive lookup checking raw-tag `build-evidence/junit-test-results-<raw_tag>.zip` first with fallback to `build-evidence/junit-test-results-<dossier_tag>.zip`.
   3. *Coverage JSON Key Parity, `ERROR:`/`FAIL:` Gate Detection & Subprocess Fallback Test (`TST-PRO-074.3` [Verified (ATT-8200)], test_generate_release_verification_summary.py)*:
   • Verify `collect_coverage_summary()` catches `"ERROR: Gate violated: ..."` diagnostics (and non-empty fallback when `gate_ok=False`), parses `stdout` JSON even on non-zero subprocess exit, extracts exact non-zero `category_3_code_tags_without_spec` and `category_4_tsts_not_cited_back` dicts, renders `[ FAIL ]` / `BLOCKED`, and returns exit code `1` under `--fail-on-deviations`.
-  4. *SYS.5 Normalized Dossier Gate & Non-Blocking Legacy Simulator Summary Test (`TST-PRO-074.4` [Verified (ATT-8200)], test_generate_release_verification_summary.py)*:
-  • Verify `collect_sys5_summary()` and `collect_sys4_summary()` resolve `docs/releases/V5.0.0/` cleanly when invoked with `--tag V5.0.0__273`, while missing/legacy `system_integration_results.json` raises zero blocking deviations.
-  5. *End-to-End Markdown Summary Generation, Contract & Governance Parity Test (`TST-PRO-074.5` [Verified (ATT-8200)], test_generate_release_verification_summary.py, ReleaseManagerSystemEvidenceContractTest.kt & tools/verify_requirement_governance.py)*:
-  • Verify end-to-end generation of `verification_summary.md` under normalized tag, `ReleaseManagerSystemEvidenceContractTest` (`README.md` / `TEMPLATE.md` invariants), and 100% living documentation governance parity (`Localization Parity: N/A - no UI strings`).
+  4. *SYS.5 Normalized Dossier Gate, QA Sign-Off Placeholder Rejection & Non-Blocking Legacy Simulator Summary Test (`TST-PRO-074.4` [Verified (ATT-9495)], test_generate_release_verification_summary.py)*:
+  • Verify `collect_sys5_summary()` and `collect_sys4_summary()` resolve `docs/releases/V5.0.0/` cleanly when invoked with `--tag V5.0.0__273`, while missing/legacy `system_integration_results.json` raises zero blocking deviations; verify both distinct formal QA roles (`System Verification Engineer` and `Quality Gatekeeper`) require concrete signer names + `YYYY-MM-DD` dates, rejecting blank, short-underscore, missing-`Date:`, template, duplicate-role, `[AWAITING...]`, and case-insensitive `[PENDING...]` lines with `has_signoff=False`.
+  5. *End-to-End Markdown Summary Generation, `--check-release-gate`, Contract & Governance Parity Test (`TST-PRO-074.5` [Verified (ATT-9495)], test_generate_release_verification_summary.py, ReleaseManagerSystemEvidenceContractTest.kt & tools/verify_requirement_governance.py)*:
+  • Verify end-to-end generation of `verification_summary.md` under normalized tag, `--check-release-gate` (including `>=7`-char hex `--commit` validation, `docs/releases/`-only ancestor sign-off diffs vs non-dossier code-change rejection, `--fresh-summary` live-deviation `[x]` coverage, unchecked-deviation rejection on `PASS`, `--require-signed-deviations` rejecting stale `PASS` summaries, and anchored Section 7 role matching), `ReleaseManagerSystemEvidenceContractTest` (`README.md` / `TEMPLATE.md` invariants), and 100% living documentation governance parity (`Localization Parity: N/A - no UI strings`).
 
 ### TST-PRO-075: **Requirement Tests Field Format & Traceability Governance Verifier Test Suite** [Verified]
 - **Priority**: High
@@ -1877,3 +1877,4 @@
 | `1.0.63` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Stage 6 Bounce 1/5 heal: made `MapsforgeOfflineTileProvider.trimMemory()` non-blocking (`tileCache.evictAll()` + `stateLock.writeLock().tryLock()`) and `OfflineMapTileProviderManager.trimMemory()` lock-free (`@Volatile providerInstance`), added non-blocking read-lock contention test (`MapsforgeOfflineTileProviderTest` `12/12`, `70/70` total), and removed non-existent test-file citation (`Rule 8.7`). |
 | `1.0.64` | 2026-11-27 | Lane 1 Author (`ATT-9795`, `--as agent1`) | `ATT-9795` | Updated and verified `TST-SIM-003` (`72/72` `tools/test_replay_workout.py`, `9/9` `tools/test_ble_radar_simulator.py`) covering legacy `6a4e3202` write/notify, RearVue 820 `6a4e2f11`/`6a4e2f14`, `0x2A24` hardware profiles (`rtl515`, `rtl516`, `rearvue820`, `rvr315`), bidirectional simulator push, PyQt6 thread-safe visual light display & log, and headless CLI light-event logging. |
 | `1.0.65` | 2026-11-27 | Lane 3 Author (`ATT-9800`, `--as agent1`) | `ATT-9800` | Added `[Implemented]` `TST-PRO-139` (`TST-PRO-139.1`–`.3`) covering `close-retro` allow/deny matrix, `Rule 3.1` preservation, `ensure-retro` bare-title normalization, anchored ceremony detection, and governance/skill alignment. |
+| `1.0.66` | 2026-11-27 | Lane 2 Author (`ATT-9495`, `--as agent1`) | `ATT-9495` | Updated `TST-PRO-074.1`/`.4`/`.5` covering case-insensitive `[AWAITING`/`[PENDING` QA sign-off placeholder rejection (`test_collect_sys5_summary_awaiting_and_pending_qa_signoff_blocked`) and `--check-release-gate` validation (`test_check_release_gate_modes`). |

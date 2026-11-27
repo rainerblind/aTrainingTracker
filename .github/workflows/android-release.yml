@@ -160,7 +160,24 @@ jobs:
       - name: Verify release candidate verification summary & SYS.5 evidence (ASPICE SWE.6 & SYS.5)
         run: |
           TAG_NAME="${GITHUB_REF_NAME:-release}"
-          python3 tools/generate_release_verification_summary.py --tag "${TAG_NAME}" --fail-on-deviations
+          FRESH_SUMMARY="build-evidence/verification_summary-${TAG_NAME}.md"
+          mkdir -p build-evidence
+          if python3 tools/generate_release_verification_summary.py --tag "${TAG_NAME}" --commit "${GITHUB_SHA}" --out "${FRESH_SUMMARY}" --fail-on-deviations; then
+            python3 tools/generate_release_verification_summary.py --tag "${TAG_NAME}" --commit "${GITHUB_SHA}" --out "${FRESH_SUMMARY}" --check-release-gate
+            python3 tools/generate_release_verification_summary.py --tag "${TAG_NAME}" --commit "${GITHUB_SHA}" --fail-on-deviations
+          else
+            echo "Fresh release summary for ${GITHUB_SHA} has open deviations; checking committed summary for ${GITHUB_SHA} explicit human-signed deviation approval..."
+            python3 tools/generate_release_verification_summary.py --tag "${TAG_NAME}" --commit "${GITHUB_SHA}" --fresh-summary "${FRESH_SUMMARY}" --check-release-gate --require-signed-deviations
+          fi
+
+      - name: Upload Release Verification Summary
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-verification-summary
+          path: |
+            build-evidence/verification_summary-*.md
+            docs/releases/*/verification_summary.md
 
       - name: Run custom safety linters
         run: |
