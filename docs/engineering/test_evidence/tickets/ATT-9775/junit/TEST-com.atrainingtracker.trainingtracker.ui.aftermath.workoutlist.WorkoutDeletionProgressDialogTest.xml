@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutDeletionProgressDialogTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-27T00:19:17.602Z" hostname="rainer-HP-EliteBook-850-G5" time="18.921">
+  <properties/>
+  <testcase name="testCaptureCompositeVisualEvidence_deLocaleLightAndDark_rule85" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutDeletionProgressDialogTest" time="17.261"/>
+  <testcase name="testDeletingState_heightAndVerticalPositionInvariantAcrossLineCounts_en" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutDeletionProgressDialogTest" time="0.602"/>
+  <testcase name="testFontScale130Percent_heightInvariantAcrossDeletingResyncingAndInProgress" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutDeletionProgressDialogTest" time="0.432"/>
+  <testcase name="testDeletingAndResyncing_heightAndVerticalPositionInvariant_deLocale" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutDeletionProgressDialogTest" time="0.455"/>
+  <testcase name="testIdleState_doesNotRenderDialog" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutDeletionProgressDialogTest" time="0.164"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
