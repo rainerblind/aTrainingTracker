@@ -35,7 +35,13 @@
 
 ---
 
-## 4. Proposed Architectural Changes
+## 4. Proposed Architectural Changes & Target LoC Budgets
+
+* **Living Detailed Design Impact (`docs/architecture/detailed_design/`)**: `None` / `[tracker_service.md | banal_service.md | my_btle_device.md | fusion_ekf.md | persistence_managers.md | workout_repository.md]` (reference and update living SWE.3 docs instead of duplicating them)
+
+| File | Current LoC | Budget / Cap | Action |
+| :--- | :---: | :---: | :--- |
+| `[ExampleFile.kt]` | `0` | `<= 300` | `[Create / Update]` |
 
 ### Component 1: [Component Name]
 <!-- Description of layer, interfaces, classes modified or created -->

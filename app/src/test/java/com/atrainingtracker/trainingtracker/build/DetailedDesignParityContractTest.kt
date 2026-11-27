@@ -83,6 +83,8 @@ class DetailedDesignParityContractTest {
             "docs/architecture/detailed_design/tracker_service.md",
             "docs/architecture/detailed_design/banal_service.md",
             "docs/architecture/detailed_design/my_btle_device.md",
+            "docs/architecture/detailed_design/fusion_ekf.md",
+            "docs/architecture/detailed_design/persistence_managers.md",
             "docs/architecture/detailed_design/workout_repository.md"
         )
         val requiredSections = listOf(
@@ -91,6 +93,7 @@ class DetailedDesignParityContractTest {
             "Interfaces",
             "Threading",
             "Error Handling",
+            "Resource Constraints",
             "Verification"
         )
 
@@ -109,7 +112,8 @@ class DetailedDesignParityContractTest {
             for (block in mermaidBlocks) {
                 val body = block.groupValues[1]
                 assertTrue("$path stateDiagram-v2 must define transitions (-->)", body.contains("-->"))
-                assertFalse("$path stateDiagram-v2 must not contain HTML tags", Regex("""</?[a-zA-Z]+>""").containsMatchIn(body))
+                val hasHtmlTag = Regex("""</?[a-zA-Z]+>""").containsMatchIn(body)
+                assertFalse("$path stateDiagram-v2 must not contain HTML tags", hasHtmlTag)
             }
         }
     }
@@ -123,9 +127,28 @@ class DetailedDesignParityContractTest {
         val trackerDesign = findRepoRootFile("docs/architecture/detailed_design/tracker_service.md").readText()
         val banalDesign = findRepoRootFile("docs/architecture/detailed_design/banal_service.md").readText()
         val btleDesign = findRepoRootFile("docs/architecture/detailed_design/my_btle_device.md").readText()
+        val fusionDesign = findRepoRootFile("docs/architecture/detailed_design/fusion_ekf.md").readText()
+        val persistDesign = findRepoRootFile("docs/architecture/detailed_design/persistence_managers.md").readText()
         val workoutDesign = findRepoRootFile("docs/architecture/detailed_design/workout_repository.md").readText()
 
-        // 1. Enum constants from compiled production classes must all appear in detailed-design docs
+        assertEnumStatesDocumented(trackerDesign, banalDesign, btleDesign, fusionDesign)
+        assertTrackerSymbols(trackerDesign)
+        assertBanalSymbols(banalDesign)
+        assertBtleSymbols(btleDesign)
+        assertWorkoutSymbols(workoutDesign)
+        assertFusionSymbols(fusionDesign)
+        assertPersistenceSymbols(persistDesign)
+        assertCitedTestsExist(
+            listOf(trackerDesign, banalDesign, btleDesign, fusionDesign, persistDesign, workoutDesign)
+        )
+    }
+
+    private fun assertEnumStatesDocumented(
+        trackerDesign: String,
+        banalDesign: String,
+        btleDesign: String,
+        fusionDesign: String
+    ) {
         for (mode in enumConstantNames("com.atrainingtracker.trainingtracker.TrackingMode")) {
             assertTrue("tracker_service.md must document TrackingMode.$mode", trackerDesign.contains(mode))
         }
@@ -135,8 +158,18 @@ class DetailedDesignParityContractTest {
         for (startType in enumConstantNames("com.atrainingtracker.trainingtracker.tracker.TrackerService\$StartType")) {
             assertTrue("tracker_service.md must document StartType.$startType", trackerDesign.contains(startType))
         }
-        for (btleState in enumConstantNames("com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice\$State")) {
+        val btleStateFqcn = "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice\$State"
+        for (btleState in enumConstantNames(btleStateFqcn)) {
             assertTrue("my_btle_device.md must document MyBTLEDevice.State.$btleState", btleDesign.contains(btleState))
+        }
+        for (carriageMode in enumConstantNames("com.atrainingtracker.banalservice.odometry.PhoneCarriageMode")) {
+            assertTrue(
+                "fusion_ekf.md must document PhoneCarriageMode.$carriageMode",
+                fusionDesign.contains(carriageMode)
+            )
+        }
+        for (sportHint in enumConstantNames("com.atrainingtracker.banalservice.odometry.SportContextHint")) {
+            assertTrue("fusion_ekf.md must document SportContextHint.$sportHint", fusionDesign.contains(sportHint))
         }
 
         // Honest negative guard: BANALService declares no SearchingState enum in production bytecode
@@ -149,8 +182,9 @@ class DetailedDesignParityContractTest {
             "banal_service.md must explicitly clarify absence of SearchingState enum",
             banalDesign.contains("**no** standalone `SearchingState` enum")
         )
+    }
 
-        // 2. Key fields, flags, inner classes, and methods cited in each doc must exist via reflection
+    private fun assertTrackerSymbols(trackerDesign: String) {
         val trackerMembers = collectDeclaredMembers(
             "com.atrainingtracker.trainingtracker.tracker.TrackerService"
         )
@@ -164,11 +198,17 @@ class DetailedDesignParityContractTest {
             "runOnMainThread"
         )
         assertSymbolsInDesignAndMembers("tracker_service.md", trackerDesign, trackerSymbols, trackerMembers)
+    }
 
+    private fun assertBanalSymbols(banalDesign: String) {
         val banalMembers = collectDeclaredMembers(
             "com.atrainingtracker.banalservice.BANALService",
             "com.atrainingtracker.banalservice.devices.DeviceManager",
-            "com.atrainingtracker.banalservice.devices.MyRemoteDevice"
+            "com.atrainingtracker.banalservice.devices.MyDevice",
+            "com.atrainingtracker.banalservice.devices.MyRemoteDevice",
+            "com.atrainingtracker.banalservice.devices.ant_plus.MyANTDevice",
+            "com.atrainingtracker.banalservice.sensor.ProxySensor",
+            "com.atrainingtracker.banalservice.filters.FilterManager"
         )
         val banalSymbols = listOf(
             "cServiceContext", "cSensorManager", "cDeviceManager", "cFilterManager",
@@ -179,10 +219,17 @@ class DetailedDesignParityContractTest {
             "mAntAsyncSearchEngine", "mBTSearchForNewDevicesEngine",
             "startSearchForPairedDevices", "searchForNextRemoteDevice", "isSearchingForARemoteDevice",
             "startSearchForNewRemoteDevices", "stopSearchForNewRemoteDevices",
-            "mSearching", "notifyStartSearching", "notifyStopSearching"
+            "mSearching", "notifyStartSearching", "notifyStopSearching",
+            "mSourceSensor", "mSourceLock", "MAX_LISTENER_ATTACH_RETRIES", "getSourceSensor",
+            "getBestSensor", "setSourceSensor", "isAccumulatorBacked",
+            "myFilterMap", "mMapFilter2Sensor", "mAccumulatorFilters", "createFilter",
+            "resolveSensor", "resetAllFilters",
+            "mAntDeviceNumber", "pccReleaseHandle", "requestAccess", "releaseAccess", "onDeviceStateChangeHandler"
         )
         assertSymbolsInDesignAndMembers("banal_service.md", banalDesign, banalSymbols, banalMembers)
+    }
 
+    private fun assertBtleSymbols(btleDesign: String) {
         val btleMembers = collectDeclaredMembers(
             "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice"
         )
@@ -198,7 +245,9 @@ class DetailedDesignParityContractTest {
             "obtainSnapshotCharacteristic", "isRandomStaticAddress", "isMidSessionOrWorkoutActive"
         )
         assertSymbolsInDesignAndMembers("my_btle_device.md", btleDesign, btleSymbols, btleMembers)
+    }
 
+    private fun assertWorkoutSymbols(workoutDesign: String) {
         val workoutMembers = collectDeclaredMembers(
             "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository",
             "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository\$Companion"
@@ -214,21 +263,79 @@ class DetailedDesignParityContractTest {
             "markWorkoutFinishedBlocking", "getLaps"
         )
         assertSymbolsInDesignAndMembers("workout_repository.md", workoutDesign, workoutSymbols, workoutMembers)
+    }
 
-        // 3. Every cited test class in the four detailed-design docs must exist under app/src/test
+    private fun assertFusionSymbols(fusionDesign: String) {
+        val fusionMembers = collectDeclaredMembers(
+            "com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFused",
+            "com.atrainingtracker.banalservice.devices.AltitudeAndSlopeDevice_ATTFused",
+            "com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifier",
+            "com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf",
+            "com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf\$Companion",
+            "com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf",
+            "com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf\$Companion",
+            "com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother",
+            "com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmoother"
+        )
+        val fusionSymbols = listOf(
+            "UnicycleOdometryEkf", "KinematicAltitudeSlopeEkf", "PhoneCarriageClassifier",
+            "ExtendedRtsOdometrySmoother", "ExtendedRtsAltitudeSlopeSmoother",
+            "MAX_SNAPSHOTS", "MAX_GNSS_ACCURACY_METERS", "MIN_DOPPLER_SPEED_MPS",
+            "BARO_AGGREGATION_WINDOW_MS", "STARTUP_REFERENCE_GRACE_MS", "DEM_STALENESS_THRESHOLD_MS",
+            "STANDSTILL_SLOPE_CLEAR_DELAY_MS", "is3StateMode", "isInitialized", "hasReferenceAnchor",
+            "reanchorOnResume", "updateBarometer", "updateReferenceAltitude", "updateGnssPosition",
+            "updateDopplerHeading", "handlePressureMeasurement", "calculateMetrics",
+            "ingestAccelerometer", "ingestGyro", "ingestRotationVector", "ingestGnssSpeed"
+        )
+        assertSymbolsInDesignAndMembers("fusion_ekf.md", fusionDesign, fusionSymbols, fusionMembers)
+    }
+
+    private fun assertPersistenceSymbols(persistDesign: String) {
+        val persistMembers = collectDeclaredMembers(
+            "com.atrainingtracker.database.BaseDatabaseManager",
+            "com.atrainingtracker.trainingtracker.migration.DatabaseConnectionManager",
+            "com.atrainingtracker.database.SqliteSchemaUtils",
+            "com.atrainingtracker.trainingtracker.migration.DatabaseSchemaRegistry",
+            "com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager",
+            "com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager\$WorkoutSummariesDbHelper",
+            "com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager",
+            "com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager\$WorkoutSamplesDbHelper",
+            "com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager",
+            "com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager\$Companion",
+            "com.atrainingtracker.banalservice.database.DevicesDatabaseManager",
+            "com.atrainingtracker.banalservice.database.DevicesDatabaseManager\$DevicesDbHelper"
+        )
+        val persistSymbols = listOf(
+            "BaseDatabaseManager", "getDatabase", "closeDatabase", "isDatabaseOpen",
+            "DatabaseConnectionManager", "quiesceAllDatabases", "checkpointWithRetry",
+            "SqliteSchemaUtils", "DatabaseSchemaRegistry", "getMaxSupportedVersion",
+            "WorkoutSummariesDatabaseManager", "WorkoutSummariesDbHelper", "updateWorkoutData",
+            "WorkoutSamplesDatabaseManager", "WorkoutSamplesDbHelper", "createNewTable",
+            "getTableName", "makeColumns", "patchMissingHeartRateSamples",
+            "WorkoutClusterDatabaseManager", "mapCursorToCluster", "fromCursorBatchKeys",
+            "DevicesDatabaseManager", "DevicesDbHelper", "getAllDevicesForCache"
+        )
+        assertSymbolsInDesignAndMembers("persistence_managers.md", persistDesign, persistSymbols, persistMembers)
+    }
+
+    private fun assertCitedTestsExist(designDocs: List<String>) {
         val testSrcDir = findRepoRootFile("app/src/test")
         val testClassNames = testSrcDir.walkTopDown()
             .filter { it.isFile && (it.extension == "kt" || it.extension == "java") }
             .map { it.nameWithoutExtension }
             .toSet()
 
+        val allDesignText = designDocs.joinToString("\n")
         val citedTests = Regex("""`([A-Za-z0-9_]+Test)`""")
-            .findAll(trackerDesign + "\n" + banalDesign + "\n" + btleDesign + "\n" + workoutDesign)
+            .findAll(allDesignText)
             .map { it.groupValues[1] }
             .toSet()
-        assertTrue("Detailed design docs must cite unit/characterisation tests", citedTests.size >= 10)
+        assertTrue("Detailed design docs must cite unit/characterisation tests", citedTests.size >= 20)
         for (testClass in citedTests) {
-            assertTrue("Cited test class '$testClass' must exist under app/src/test", testClassNames.contains(testClass))
+            assertTrue(
+                "Cited test class '$testClass' must exist under app/src/test",
+                testClassNames.contains(testClass)
+            )
         }
     }
 
@@ -251,19 +358,39 @@ class DetailedDesignParityContractTest {
     @Test
     fun testSwe2CrossReferenceAndStage3GovernanceRule() {
         val archText = findRepoRootFile("docs/architecture.md").readText()
-        assertTrue("docs/architecture.md must reference docs/architecture/detailed_design/", archText.contains("docs/architecture/detailed_design/"))
-        assertTrue("docs/architecture.md must link tracker_service.md", archText.contains("detailed_design/tracker_service.md"))
-        assertTrue("docs/architecture.md must link banal_service.md", archText.contains("detailed_design/banal_service.md"))
-        assertTrue("docs/architecture.md must link my_btle_device.md", archText.contains("detailed_design/my_btle_device.md"))
-        assertTrue("docs/architecture.md must link workout_repository.md", archText.contains("detailed_design/workout_repository.md"))
-        assertTrue("docs/architecture.md must reference DetailedDesignParityContractTest", archText.contains("DetailedDesignParityContractTest"))
+        val requiredArchitectureLinks = listOf(
+            "docs/architecture/detailed_design/",
+            "detailed_design/tracker_service.md",
+            "detailed_design/banal_service.md",
+            "detailed_design/my_btle_device.md",
+            "detailed_design/fusion_ekf.md",
+            "detailed_design/persistence_managers.md",
+            "detailed_design/workout_repository.md",
+            "DetailedDesignParityContractTest"
+        )
+        for (token in requiredArchitectureLinks) {
+            assertTrue("docs/architecture.md must reference $token", archText.contains(token))
+        }
 
         val stage3Skill = findRepoRootFile(".agents/skills/stage3-impl-plan/SKILL.md").readText()
         assertTrue("Stage 3 skill must reference REQ-PRO-114", stage3Skill.contains("REQ-PRO-114"))
-        assertTrue("Stage 3 skill must mandate updating docs/architecture/detailed_design/", stage3Skill.contains("docs/architecture/detailed_design/"))
         assertTrue(
-            "Stage 3 skill must cover TrackerService, BANALService, and MyBTLEDevice",
-            stage3Skill.contains("TrackerService") && stage3Skill.contains("BANALService") && stage3Skill.contains("MyBTLEDevice")
+            "Stage 3 skill must mandate updating docs/architecture/detailed_design/",
+            stage3Skill.contains("docs/architecture/detailed_design/")
+        )
+        val requiredComponents = listOf(
+            "TrackerService",
+            "BANALService",
+            "MyBTLEDevice",
+            "fusion_ekf.md",
+            "persistence_managers.md"
+        )
+        for (component in requiredComponents) {
+            assertTrue("Stage 3 skill must cover $component", stage3Skill.contains(component))
+        }
+        assertTrue(
+            "Stage 3 skill must require deterministic LoC budget enforcement via tooling",
+            stage3Skill.contains("auto_gate.py") && stage3Skill.contains("ArchitectureConformanceContractTest")
         )
     }
 }

@@ -1,9 +1,9 @@
 # ADR-003: Sensor Ingestion Bus Architecture (`BANALService` & `BANALServiceRepository`)
 
 - **Document ID**: `DOC-ARC-ADR003`
-- **Version**: 1.0.0
-- **Status**: Approved
-- **Approver**: Rainer Blind (PO)
+- **Version**: 1.0.1
+- **Status**: Reviewed
+- **Approver**: Pending PO Sign-Off
 - **Deciders**: Architecture Board, Product Owner (Pending Sign-Off)
 - **Date**: 2026-11-17
 - **Target Release**: `5.1.0` (Active Sprint: `2026-11-17_01_Früh`)
@@ -20,7 +20,7 @@ Hardware sensors (ANT+, Bluetooth LE, GPS, Google Fused Location, Barometer) del
 
 ## 2. Decision Drivers & Evaluated Alternatives
 
-Key selection criteria: (1) `< 25 ms` sensor dispatch latency (`REQ-NFR-007`), (2) `<= 3.5 s` failover between competing sources (`REQ-NFR-008`), (3) zero Android `BroadcastReceiver` / Context leaks across Compose UI recompositions, and (4) clean boundary separation (`IF-SWE-01`, `IF-SWE-02`, `IF-SWE-03`).
+Key selection criteria: (1) `< 25 ms` sensor dispatch latency (`REQ-NFR-007`), (2) `<= 3.5 s` radar watchdog timeout (`WATCHDOG_TIMEOUT_MS = 3500L`, `REQ-NFR-008`) and event-driven `MySensorManager` priority failover via `ProxySensor#setSourceSensor()`, (3) zero Android `BroadcastReceiver` / Context leaks across Compose UI recompositions, and (4) clean boundary separation (`IF-SWE-01`, `IF-SWE-02`, `IF-SWE-03`).
 
 ### Alternative 1: Global Static Singleton EventBus / Unbounded Callback Lists
 - **Description**: Expose hardware streams via a static singleton pub-sub event bus directly subscribed by Fragments, Composables, and `TrackerService`.
@@ -43,7 +43,7 @@ Key selection criteria: (1) `< 25 ms` sensor dispatch latency (`REQ-NFR-007`), (
 ### Positive Consequences
 - **Zero-Copy Telemetry Sharing**: `TrackerService` polls `BANALServiceComm` directly in-process without AIDL marshaling overhead.
 - **UI Lifecycle Safety**: Compose screens observe conflated `StateFlow` streams in `BANALServiceRepository` with zero direct `ServiceConnection` management.
-- **Centralized Arbitration**: `ProxySensor` and `MySensorManager` enforce deterministic source failover across ANT+, BLE, and internal sensors.
+- **Centralized Arbitration**: `MySensorManager` enforces deterministic source failover across ANT+, BLE, and internal sensors by rebinding pass-through `ProxySensor` via `setSourceSensor()`, while `FilterManager` performs downstream smoothing.
 
 ### Negative / Mitigated Consequences
 - **Static Context Holders in Legacy Java Core**: `BANALService` retains static manager fields (`cServiceContext`, `cSensorManager`, `cDeviceManager`, `cFilterManager`); mitigated by explicit null guards (`if (mBanalComm != null)`) and `BANALServiceArbitrationCharacterisationTest`.
@@ -55,3 +55,4 @@ Key selection criteria: (1) `< 25 ms` sensor dispatch latency (`REQ-NFR-007`), (
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8161`, `ATT-8164`) | `ATT-8161`, `ATT-8164` | Retrospective ADR baseline with standardized `DOC-ARC-ADR003` control header. |
+| `1.0.1` | 2026-11-27 | Lane 2 Author (`ATT-9523`, `--as agent1`) | `ATT-9523` | Clarified `MySensorManager` arbitration vs `ProxySensor` pass-through and radar `3500 ms` watchdog (`REQ-NFR-008`). |
