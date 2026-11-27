@@ -36,6 +36,7 @@ import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepositor
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
+import com.google.android.gms.maps.model.LatLng
 import java.util.EnumSet
 
 /**
@@ -372,6 +373,8 @@ object PostWorkoutFinalizer {
                 val maxAltValue = if (minAltPos != null && maxAltPos != null) {
                     repository.getExtremaValue(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
                 } else null
+                val workoutPolyline = resolveWorkoutPolyline(liveSession, repository, workoutId)
+                val scoreThreshold = TrainingApplication.getClusterScoreThreshold().toDouble()
                 val suggestion = engine.suggestCluster(
                     startPosRaw,
                     endPosRaw,
@@ -382,8 +385,8 @@ object PostWorkoutFinalizer {
                     minAltPos,
                     maxAltPos,
                     null,
-                    1.2,
-                    null,
+                    scoreThreshold,
+                    workoutPolyline,
                     minAltValue,
                     maxAltValue
                 )
@@ -538,5 +541,16 @@ object PostWorkoutFinalizer {
         if (commute xor trainer) {
             repository.setCommuteAndTrainer(workoutId, commute, trainer)
         }
+    }
+
+    private fun resolveWorkoutPolyline(
+        liveSession: LiveWorkoutSession,
+        repository: WorkoutRepository,
+        workoutId: Long
+    ): List<LatLng>? {
+        val sampled = liveSession.sampledLatLngs
+        if (!sampled.isNullOrEmpty()) return sampled
+        return StreamSummaryCalculator.decodePolylineOrNull(repository.getWorkoutPolyline(workoutId))
+            ?: liveSession.rawLatLngs?.takeIf { it.isNotEmpty() }
     }
 }

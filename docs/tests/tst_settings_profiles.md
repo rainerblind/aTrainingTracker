@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.69  
+**Version**: 1.0.70  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1071,8 +1071,8 @@
 
 ### TST-SET-097: **Point-to-Point Route Corridor Discrimination & Bipolar Product Apex Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-097`
-- **Component**: `WorkoutClusterEngine.kt`, `TrackerService.java`, `WorkoutClusterCorridorDetector.kt`, `WorkoutRepository.kt`, `WorkoutClustersViewModel.kt`, `WorkoutClusterHeatmapScreen.kt`, `MapScreenWithTrack.kt`
-- **Jira**: `ATT-5899`, `ATT-6686`, `ATT-7315`
+- **Component**: `WorkoutClusterEngine.kt`, `PostWorkoutFinalizer.kt`, `EditWorkoutViewModel.kt`, `WorkoutClusterRepository.kt`, `StreamSummaryCalculator.kt`, `TrackerService.java`, `WorkoutClusterCorridorDetector.kt`, `WorkoutRepository.kt`, `WorkoutClustersViewModel.kt`, `WorkoutClusterHeatmapScreen.kt`, `MapScreenWithTrack.kt`
+- **Jira**: `ATT-5899`, `ATT-6686`, `ATT-7315`, `ATT-9790`
 - **Test Description**:
   1. *Bipolar Product Apex Calculation Unit Tests (`TST-SET-097.1`, `WorkoutClusterPointToPointApexTest.kt`)*:
   • Verify that for an A -> B route with lateral deflection (e.g. northern arc between Sindelfingen and Schönaich), the apex is located at the point of maximum $d(\text{start}, P) \times d(P, \text{end})$, separated from `end` by > 1.5 km.
@@ -1091,6 +1091,10 @@
   • Verify that `TranslationParityTest` passes across all 9 localized languages for string resource `route_apex`.
   5. *Clean-Room Targeted Regression Execution (`TST-SET-097.4`)*:
   • Run targeted unit tests (`com.atrainingtracker.trainingtracker.clusters.*`, `com.atrainingtracker.trainingtracker.database.WorkoutCluster*`, `com.atrainingtracker.trainingtracker.ui.clusters.*`) ensuring zero regressions.
+  6. *Caller Polyline & Configured Score Threshold Wiring (`TST-SET-097.6`, `ATT-9790`)*:
+  • Verify `PostWorkoutFinalizer` passes `liveSession.sampledLatLngs` (falling back to decoded `repository.getWorkoutPolyline(workoutId)`) as `workoutPolyline` and `TrainingApplication.getClusterScoreThreshold().toDouble()` as `scoreThreshold` into `suggestCluster()`, discriminating ~185 m mid-route detours sharing start/end/apex.
+  • Verify `EditWorkoutViewModel.fetchClusterSuggestions()`, `WorkoutClusterRepository.getCandidateClustersForWorkout()`, and `WorkoutClusterEngine.learnFromWorkout()` / `migrateHistory()` forward decoded `workoutPolyline` coordinates for corridor discrimination while safely returning `null` for blank/malformed polylines.
+  - **Verification Evidence**: Verified (`ATT-9790`, SHA `87e54551`, `auto_gate.py` `630/630` PASS across `98` JUnit XML suites + `185/185` PASS across 19 targeted suites): `PostWorkoutFinalizerTest.kt` (`finalizeLiveSession_discriminatesDetourViaPolylineAndPersistedFallback_TST_SET_097`, `finalizeLiveSession_respectsConfiguredClusterScoreThreshold_TST_SET_097`), `EditWorkoutClusteringTest.kt` (`fetchClusterSuggestions_decodesWorkoutPolylineToDiscriminateMidRouteDetour_TST_SET_097`), `TrackOnMapClusterActionViewModelTest.kt` (`getCandidateClustersForWorkout_forwardsDecodedPolylineToClusterScoring_TST_SET_097`), and `WorkoutClusterEngineTest.kt` (`learnFromWorkout_withoutOverride_discriminatesMidRouteDetourViaPolyline_TST_SET_097`, `migrateHistory_forwardsDecodedWorkoutPolylineToSuggestCluster_TST_SET_097`).
 
 ### TST-SET-098: **Equipment Lookup Normalization, Strava Ingestion & Deduplication Reconciliation Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-098`, `REQ-SET-002`
@@ -1970,3 +1974,4 @@
 | `1.0.67` | 2026-11-27 | Lane 1 Author (`ATT-9637`, `--as agent1`) | `ATT-9637` | Promoted `TST-SET-086` and `TST-SET-117` to `[Verified]` with `99/99 PASS` across 16 suites (`SupporterOfferSelectorTest` `6/6`, `SupporterBillingClientTest` `5/5`, `SupporterPlanCardHierarchyTest` `8/8`, `SupporterCopyContractTest` `7/7`, `SupporterTrialUiTest` `4/4`, `SupporterCardsScreenshotTest` `2/2`, `SwapOrUpgradeDialogContractTest` `3/3`, `ProFeatureManagerTest` `8/8`, `TranslationParityTest` `12/12`, plus 7 architecture/manifest/wrapping contract suites `44/44`), `:app:checkDebugDuplicateClasses` PASS, `Rule 8.5` EN/DE `360.dp` + live `emulator-5554` verification, and evidence bundle `docs/engineering/test_evidence/tickets/ATT-9637/`. |
 | `1.0.68` | 2026-11-27 | Lane 1 Author (`ATT-9791`, `--as agent1`) | `ATT-9791` | Updated `TST-SET-052` (`[Verified]`) with `6/6` verbatim `WorkoutClusterEngineTest` methods covering `MIN_VERTICAL_RELIEF_M = 25.0` flat-route gating (`10 m` / `24.9 m` / *Zum Bäcker* vs 1-hit detour), `>= 25.0 m` 3D discrimination, `NaN`/partial-null/inverted/sentinel altitude guards, bounded (`<= 0.06`, `hitCount > 5`, `baseScore < 0.85`) tie-breaking, and outlier-clamped (`±35%`) EWMA (`alpha >= 0.10`) `refDistance` robustness (`356/356 PASS` across 62 targeted suites, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9791/`). |
 | `1.0.69` | 2026-11-27 | Lane 1 Author (`ATT-9791`, `--as agent1`) | `ATT-9791` | Stage 6 Bounce 2/5 heal: added 7th verbatim test method `WorkoutClusterEngineTest#learnFromWorkout_withFlatReliefAndNoOverride_forwardsAltitudeBoundsToSuggestCluster_TST_SET_052` (`7/7`), extracted `EXACT_NAME_MATCH_MULTIPLIER`, added `@Suppress("UnusedPrivateMember")` on `WorkoutClusterEngine.normalizeName` (`1,635/1,635` LoC), and synced post-heal counts (`674/674 PASS` across `111` JUnit XML suites via `auto_gate.py` + `WorkoutClusterAutoNamingTest` `8/8`, `ArchitectureConformanceContractTest` `11/11`, `InterfaceSignatureDriftContractTest` `3/3`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9791/`). |
+| `1.0.70` | 2026-11-27 | Lane 1 Author (`ATT-9790`, `--as agent1`) | `ATT-9790` | Updated `TST-SET-097` (`TST-SET-097.6`, `[Verified]`) with `6` verbatim test methods across `PostWorkoutFinalizerTest`, `EditWorkoutClusteringTest`, `TrackOnMapClusterActionViewModelTest`, and `WorkoutClusterEngineTest` verifying ~185 m detour discrimination, persisted polyline fallback, and configured `TrainingApplication.getClusterScoreThreshold()` (`630/630 PASS` across `98` JUnit XML suites via `auto_gate.py` + `185/185 PASS` across `19` targeted suites, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9790/`). |

@@ -94,6 +94,18 @@ object StreamSummaryCalculator {
     }
 
     /**
+     * Safely decodes an encoded Google [polyline] into non-empty [LatLng] points, returning
+     * `null` when [polyline] is null, blank, malformed, or decodes to an empty list.
+     */
+    @JvmStatic
+    fun decodePolylineOrNull(polyline: String?): List<LatLng>? {
+        if (polyline.isNullOrBlank()) return null
+        return runCatching { PolyUtil.decode(polyline) }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
      * Computes cumulative positive and negative altitude deltas across non-null adjacent samples
      * (matches {@code WorkoutSummariesDatabaseManager.shiftAltitudeData} Case A & Case B).
      */

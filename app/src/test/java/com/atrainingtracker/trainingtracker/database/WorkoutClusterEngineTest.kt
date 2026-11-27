@@ -18,10 +18,13 @@ package com.atrainingtracker.trainingtracker.database
 import android.content.Context
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
+import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.PolyUtil
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -464,6 +467,104 @@ class WorkoutClusterEngineTest {
         } finally {
             KnownLocationsRepository.resetForTesting(null)
             WorkoutClusterRepository.resetForTesting(null)
+            SportTypesRepository.resetForTesting(null)
+        }
+    }
+
+    @Test
+    fun learnFromWorkout_withoutOverride_discriminatesMidRouteDetourViaPolyline_TST_SET_097() {
+        val mockSportTypesRepo = mockk<SportTypesRepository>(relaxed = true)
+        every { mockSportTypesRepo.getBSportType(1L) } returns BSportType.BIKE
+        SportTypesRepository.resetForTesting(mockSportTypesRepo)
+        val mockClusterRepo = mockk<WorkoutClusterRepository>(relaxed = true)
+        WorkoutClusterRepository.resetForTesting(mockClusterRepo)
+        val mockLocationsRepo = mockk<KnownLocationsRepository>(relaxed = true)
+        KnownLocationsRepository.resetForTesting(mockLocationsRepo)
+        try {
+            val start = LatLng(48.6900, 9.0100)
+            val end = LatLng(48.6901, 9.0101)
+            val apex = LatLng(48.6980, 9.0100)
+            val directPath = listOf(start, LatLng(48.6925, 9.0100), LatLng(48.6950, 9.0100), apex, end)
+            val detourPath = listOf(start, LatLng(48.6925, 9.0125), LatLng(48.6950, 9.0125), apex, end)
+            val directCluster = cluster(
+                id = 10L, name = "Zum Bäcker", start = start, end = end, apex = apex,
+                refDistance = 1900.0, hitCount = 1, minAltPos = null, maxAltPos = null
+            ).copy(previewPaths = listOf(PolyUtil.encode(directPath)))
+            val detourCluster = directCluster.copy(
+                id = 11L, name = "Bäcker und Bank", previewPaths = listOf(PolyUtil.encode(detourPath))
+            )
+
+            val learnedId = engine.learnFromWorkout(
+                start = start, end = end, apex = apex, distance = 1900.0,
+                userSpecifiedName = "Morning Ride", userSportId = 1L, clusterIdOverride = -1L,
+                cachedClusters = mutableListOf(detourCluster, directCluster),
+                workoutPolyline = directPath
+            )
+            assertEquals(directCluster.id, learnedId)
+        } finally {
+            KnownLocationsRepository.resetForTesting(null)
+            WorkoutClusterRepository.resetForTesting(null)
+            SportTypesRepository.resetForTesting(null)
+        }
+    }
+
+    @Test
+    fun migrateHistory_forwardsDecodedWorkoutPolylineToSuggestCluster_TST_SET_097() {
+        val mockSportTypesRepo = mockk<SportTypesRepository>(relaxed = true)
+        every { mockSportTypesRepo.getBSportType(1L) } returns BSportType.BIKE
+        SportTypesRepository.resetForTesting(mockSportTypesRepo)
+        val mockRoutesRepo = mockk<RoutesRepository>(relaxed = true)
+        every { mockRoutesRepo.getAllRoutesFromDb() } returns emptyList()
+        every { mockRoutesRepo.runInTransaction(any<() -> Unit>()) } answers { firstArg<() -> Unit>().invoke() }
+        RoutesRepository.resetForTesting(mockRoutesRepo)
+        val mockClusterRepo = mockk<WorkoutClusterRepository>(relaxed = true)
+        every { mockClusterRepo.runInTransaction(any<() -> Unit>()) } answers { firstArg<() -> Unit>().invoke() }
+        WorkoutClusterRepository.resetForTesting(mockClusterRepo)
+        val mockLocationsRepo = mockk<KnownLocationsRepository>(relaxed = true)
+        KnownLocationsRepository.resetForTesting(mockLocationsRepo)
+        EquipmentAndSportTypeDiscoveryManager.resetForTesting(mockk(relaxed = true))
+        val mockPort = mockk<ClusterWorkoutDataPort>(relaxed = true)
+        every { mockPort.runInTransaction(any<() -> Any?>()) } answers { firstArg<() -> Any?>().invoke() }
+        ClusterWorkoutDataPortRegistry.setTestOverride(mockPort)
+        io.mockk.mockkConstructor(android.content.ContentValues::class)
+        every { anyConstructed<android.content.ContentValues>().put(any<String>(), any<Long>()) } returns Unit
+        every { anyConstructed<android.content.ContentValues>().put(any<String>(), any<String>()) } returns Unit
+        try {
+            val start = LatLng(48.6900, 9.0100)
+            val end = LatLng(48.6901, 9.0101)
+            val apex = LatLng(48.6980, 9.0100)
+            val directPath = listOf(start, LatLng(48.6925, 9.0100), LatLng(48.6950, 9.0100), apex, end)
+            val detourPath = listOf(start, LatLng(48.6925, 9.0125), LatLng(48.6950, 9.0125), apex, end)
+            val directCluster = cluster(
+                id = 10L, name = "Zum Bäcker", start = start, end = end, apex = apex,
+                refDistance = 1900.0, hitCount = 1, minAltPos = null, maxAltPos = null
+            ).copy(previewPaths = listOf(PolyUtil.encode(directPath)))
+            val detourCluster = directCluster.copy(
+                id = 11L, name = "Bäcker und Bank", previewPaths = listOf(PolyUtil.encode(detourPath))
+            )
+            every { mockClusterRepo.getAllClustersSync() } returns listOf(detourCluster, directCluster)
+            every { mockClusterRepo.getClusterByIdSync(directCluster.id) } returns directCluster
+            every { mockPort.forEachWorkoutAscWithProgress(any()) } answers {
+                firstArg<(ClusterWorkoutCandidateDto, Int, Int) -> Unit>()
+                    .invoke(ClusterWorkoutCandidateDto(77L, null, "file_77", 1L, 1900.0), 1, 1)
+            }
+            every { mockPort.getWorkoutClusterId(77L) } returns -1L
+            every { mockPort.getExtremaPosition(77L, SensorType.LATITUDE, ExtremaType.START) } returns start
+            every { mockPort.getExtremaPosition(77L, SensorType.LATITUDE, ExtremaType.END) } returns end
+            every { mockPort.getExtremaPosition(77L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns apex
+            every { mockPort.getWorkoutPolyline(77L) } returns PolyUtil.encode(directPath)
+            every { mockPort.getWorkoutRouteBounds(77L) } returns WorkoutBoundsDto(null, null, null, null)
+
+            val expectedId = directCluster.id
+            engine.migrateHistory(mockContext)
+            io.mockk.verify { mockPort.getWorkoutPolyline(77L) }
+            io.mockk.verify { mockClusterRepo.updateClusterSync(match { it.id == expectedId }) }
+        } finally {
+            EquipmentAndSportTypeDiscoveryManager.resetForTesting(null)
+            ClusterWorkoutDataPortRegistry.resetForTesting()
+            KnownLocationsRepository.resetForTesting(null)
+            WorkoutClusterRepository.resetForTesting(null)
+            RoutesRepository.resetForTesting(null)
             SportTypesRepository.resetForTesting(null)
         }
     }

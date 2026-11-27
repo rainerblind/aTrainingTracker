@@ -26,6 +26,7 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 
@@ -192,14 +193,12 @@ class WorkoutClusterEngine private constructor(context: Context) {
      */
     @JvmOverloads
     fun learnFromWorkout(
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        userSpecifiedName: String, userSportId: Long, 
-        clusterIdOverride: Long = -1,
-        minLat: Double? = null, minLng: Double? = null,
-        maxLat: Double? = null, maxLng: Double? = null,
+        start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        userSpecifiedName: String, userSportId: Long, clusterIdOverride: Long = -1,
+        minLat: Double? = null, minLng: Double? = null, maxLat: Double? = null, maxLng: Double? = null,
         minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
         cachedClusters: MutableList<WorkoutCluster>? = null,
-        minAltValue: Double? = null, maxAltValue: Double? = null
+        minAltValue: Double? = null, maxAltValue: Double? = null, workoutPolyline: List<LatLng>? = null
     ): Long {
         synchronized(clusterLock) {
             val workoutSportType = SportTypesRepository.getInstance(appContext).getBSportType(userSportId)
@@ -210,7 +209,7 @@ class WorkoutClusterEngine private constructor(context: Context) {
                 (suggestCluster(
                     start, end, apex, distance, userSpecifiedName,
                     workoutSportType, minAltPos, maxAltPos, cachedClusters,
-                    minAltValue = minAltValue, maxAltValue = maxAltValue
+                    workoutPolyline = workoutPolyline, minAltValue = minAltValue, maxAltValue = maxAltValue
                 )
                     ?: cachedClusters?.find { it.name.trim() == normalizedInputName }
                     ?: dbManager.getClusterByName(normalizedInputName))
@@ -593,8 +592,8 @@ class WorkoutClusterEngine private constructor(context: Context) {
             val distance = route.summary.distance
             
             var minLat = 90.0; var maxLat = -90.0; var minLng = 180.0; var maxLng = -180.0
-            val apex = findApexFromPoints(start, path.map { it.latLng }, end)
-            
+            val pathPoints = path.map { it.latLng }
+            val apex = findApexFromPoints(start, pathPoints, end)
             path.forEach { point ->
                 val lat = point.latLng.latitude
                 val lon = point.latLng.longitude
@@ -603,11 +602,10 @@ class WorkoutClusterEngine private constructor(context: Context) {
                 if (lon < minLng) minLng = lon
                 if (lon > maxLng) maxLng = lon
             }
-            
             val sportId = SportTypesRepository.getSportTypeId(route.summary.bSportType)
             return learnFromWorkout(
                 start, end, apex, distance, route.summary.name, sportId,
-                minLat = minLat, minLng = minLng, maxLat = maxLat, maxLng = maxLng
+                minLat = minLat, minLng = minLng, maxLat = maxLat, maxLng = maxLng, workoutPolyline = pathPoints
             )
         }
     }
@@ -669,15 +667,17 @@ class WorkoutClusterEngine private constructor(context: Context) {
                         val normalizedName = if (!isDefault) stripHitCount(workoutName) else null
                         val workoutSportType = SportTypesRepository.getInstance(context).getBSportType(sportId)
                         
+                        val workoutPolyline = StreamSummaryCalculator.decodePolylineOrNull(
+                            workoutRepo.getWorkoutPolyline(workoutId)
+                        )
                         val match = suggestCluster(
                             start, end, apex, distance, normalizedName, workoutSportType,
-                            minAltPos, maxAltPos, localClusters, minAltValue = minAltVal, maxAltValue = maxAltVal
+                            minAltPos, maxAltPos, localClusters, workoutPolyline = workoutPolyline,
+                            minAltValue = minAltVal, maxAltValue = maxAltVal
                         )
                         val wBounds = workoutRepo.getWorkoutRouteBounds(workoutId)
-                        val wMinLat = wBounds.minLat
-                        val wMinLng = wBounds.minLng
-                        val wMaxLat = wBounds.maxLat
-                        val wMaxLng = wBounds.maxLng
+                        val wMinLat = wBounds.minLat; val wMinLng = wBounds.minLng
+                        val wMaxLat = wBounds.maxLat; val wMaxLng = wBounds.maxLng
 
                         if (match != null) {
                             val rawName = normalizedName ?: match.name
@@ -723,7 +723,7 @@ class WorkoutClusterEngine private constructor(context: Context) {
                                 minLat = wMinLat, minLng = wMinLng, maxLat = wMaxLat, maxLng = wMaxLng,
                                 minAltPos = minAltPos, maxAltPos = maxAltPos,
                                 cachedClusters = localClusters,
-                                minAltValue = minAltVal, maxAltValue = maxAltVal
+                                minAltValue = minAltVal, maxAltValue = maxAltVal, workoutPolyline = workoutPolyline
                             )
                             assignClusterToWorkout(context, workoutId, newId)
                             val refreshed = dbManager.getClusterById(newId)

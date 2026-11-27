@@ -1125,7 +1125,8 @@ object LegacyImportEngine {
                                 val newId = clusterEngine.learnFromWorkout(
                                     start, end, apex, totalDistance, customName, sportId, -1L,
                                     minAltPos = minAltPos, maxAltPos = maxAltPos,
-                                    minAltValue = minAltValue, maxAltValue = maxAltValue
+                                    minAltValue = minAltValue, maxAltValue = maxAltValue,
+                                    workoutPolyline = points
                                 )
                                 clusterEngine.assignClusterToWorkout(context, workoutId, newId, true, customWorkoutName)
                             } else if (!customWorkoutName.isNullOrBlank()) {

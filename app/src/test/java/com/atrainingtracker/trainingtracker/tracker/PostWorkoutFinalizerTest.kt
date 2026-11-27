@@ -23,12 +23,18 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BANALService.BANALServiceComm
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
+import com.atrainingtracker.trainingtracker.database.ClusterWorkoutDataPort
+import com.atrainingtracker.trainingtracker.database.ClusterWorkoutDataPortRegistry
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.MilestoneAutoNamingManager
 import com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelper
+import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.physiology.AerobicEfficiencyResult
 import com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
@@ -41,6 +47,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.PowerSpeedHrSamples
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
 import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.PolyUtil
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -151,8 +158,10 @@ class PostWorkoutFinalizerTest {
         mockkStatic(WorkoutAutoNamingHelper::class)
         every { WorkoutAutoNamingHelper.generateWorkoutName(any(), any(), any(), any(), any(), any()) } returns "Home Round Trip"
 
-        mockkObject(SettingsDataStore.Companion)
-        every { SettingsDataStore.getInstance(any()) } returns mockk(relaxed = true)
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.getClusterScoreThreshold() } returns 1.2f
+
+        SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
 
         mockkStatic(MilestoneAutoNamingManager::class)
         every { MilestoneAutoNamingManager.evaluateAndApplyMilestone(any(), any(), any(), any(), any()) } returns
@@ -168,6 +177,11 @@ class PostWorkoutFinalizerTest {
 
     @After
     fun tearDown() {
+        ClusterWorkoutDataPortRegistry.resetForTesting()
+        WorkoutClusterRepository.resetForTesting(null)
+        SportTypesRepository.resetForTesting(null)
+        WorkoutClusterEngine.resetForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
         com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
         unmockkAll()
     }
@@ -460,5 +474,105 @@ class PostWorkoutFinalizerTest {
         verify(exactly = 1) { mockRepo.updateExtremaValue(102L, SensorType.POWER_PEAK_1M, ExtremaType.MAX, 260.0, null) }
         verify(exactly = 1) { mockRepo.updateExtremaValue(102L, SensorType.POWER_PEAK_5M, ExtremaType.MAX, 260.0, null) }
         verify(exactly = 0) { mockRepo.updateExtremaValue(102L, SensorType.POWER_PEAK_20M, any(), any(), any()) }
+    }
+
+    private fun buildDetourDiscriminationSetup(): List<LatLng> {
+        val start = LatLng(48.6900, 9.0100)
+        val end = LatLng(48.6901, 9.0101)
+        val apex = LatLng(48.6980, 9.0100)
+        val directPath = listOf(
+            start, LatLng(48.6925, 9.0100), LatLng(48.6950, 9.0100), apex,
+            LatLng(48.6950, 9.0102), LatLng(48.6925, 9.0102), end
+        )
+        // Mid-route ~185 m eastward detour sharing identical start, end, and apex
+        val detourPath = listOf(
+            start, LatLng(48.6925, 9.0125), LatLng(48.6950, 9.0125), apex,
+            LatLng(48.6950, 9.0102), LatLng(48.6925, 9.0102), end
+        )
+        val directCluster = WorkoutCluster(
+            id = 10L, name = "Zum Bäcker", probableSportId = 2L,
+            startLat = start.latitude, startLng = start.longitude,
+            endLat = end.latitude, endLng = end.longitude,
+            maxDispLat = apex.latitude, maxDispLng = apex.longitude,
+            refDistance = 1900.0, hitCount = 1, bSportType = BSportType.BIKE,
+            previewPaths = listOf(PolyUtil.encode(directPath))
+        )
+        val detourCluster = directCluster.copy(
+            id = 11L, name = "Bäcker und Bank", previewPaths = listOf(PolyUtil.encode(detourPath))
+        )
+        every { TrainingApplication.useSportTypeForClustering() } returns true
+        every { TrainingApplication.useAltitudePosForClustering() } returns false
+        every { TrainingApplication.getClusterTolEndpoints() } returns 200f
+        every { TrainingApplication.getClusterTolApex() } returns 400f
+        every { TrainingApplication.getClusterTolDistance() } returns 0.20f
+
+        val mockClusterRepo = mockk<WorkoutClusterRepository>(relaxed = true)
+        every { mockClusterRepo.getAllClustersSync() } returns listOf(detourCluster, directCluster)
+        WorkoutClusterRepository.resetForTesting(mockClusterRepo)
+        val mockPort = mockk<ClusterWorkoutDataPort>(relaxed = true)
+        every { mockPort.getWorkoutCountsForAllClusters() } returns mapOf(10L to 1, 11L to 1)
+        ClusterWorkoutDataPortRegistry.setTestOverride(mockPort)
+
+        io.mockk.unmockkObject(WorkoutClusterEngine.Companion)
+        WorkoutClusterEngine.resetForTesting(null)
+        every { mockRepo.getExtremaPosition(42L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns apex
+        every { mockRepo.getExtremaPosition(42L, SensorType.ALTITUDE, ExtremaType.MIN) } returns null
+        every { mockRepo.getExtremaPosition(42L, SensorType.ALTITUDE, ExtremaType.MAX) } returns null
+        every { mockRepo.getWorkoutMethod(42L) } returns null
+        every { mockRepo.getPowerSpeedHrSamples("2026-11-22_test") } returns PowerSpeedHrSamples(
+            emptyList(), emptyList(), emptyList()
+        )
+        return directPath
+    }
+
+    @Test
+    fun finalizeLiveSession_discriminatesDetourViaPolylineAndPersistedFallback_TST_SET_097() {
+        val directPath = buildDetourDiscriminationSetup()
+
+        // (a) Live sampledLatLngs path discriminates ~185 m detour sharing start/end/apex
+        val liveWithPoints = LiveWorkoutSession(42L, TrackerService.IMPORTANT_SENSOR_TYPES).apply {
+            rehydrateStreams(directPath, null, null)
+            setStartLatLng(directPath.first())
+            setLastLatLng(directPath.last())
+        }
+        PostWorkoutFinalizer.finalizeLiveSession(
+            createInput(liveSession = liveWithPoints).copy(effectiveDistanceTotalM = 1900.0)
+        )
+        verify(exactly = 1) { mockRepo.updateWorkoutClusterId(42L, 10L) }
+
+        // (b) When sampledLatLngs is empty, falls back to decoded persisted repository polyline
+        every { mockRepo.getWorkoutPolyline(42L) } returns PolyUtil.encode(directPath)
+        val liveWithoutPoints = LiveWorkoutSession(42L, TrackerService.IMPORTANT_SENSOR_TYPES).apply {
+            setStartLatLng(directPath.first())
+            setLastLatLng(directPath.last())
+        }
+        PostWorkoutFinalizer.finalizeLiveSession(
+            createInput(liveSession = liveWithoutPoints).copy(effectiveDistanceTotalM = 1900.0)
+        )
+        verify(exactly = 2) { mockRepo.updateWorkoutClusterId(42L, 10L) }
+    }
+
+    @Test
+    fun finalizeLiveSession_respectsConfiguredClusterScoreThreshold_TST_SET_097() {
+        val directPath = buildDetourDiscriminationSetup()
+        val liveSession = LiveWorkoutSession(42L, TrackerService.IMPORTANT_SENSOR_TYPES).apply {
+            rehydrateStreams(directPath, null, null)
+            setStartLatLng(directPath.first())
+            setLastLatLng(directPath.last())
+        }
+
+        // Distance 2400 m vs ref 1900 m -> score ~0.33; strict threshold 0.25 must reject
+        every { TrainingApplication.getClusterScoreThreshold() } returns 0.25f
+        PostWorkoutFinalizer.finalizeLiveSession(
+            createInput(liveSession = liveSession).copy(effectiveDistanceTotalM = 2400.0)
+        )
+        verify(exactly = 0) { mockRepo.updateWorkoutClusterId(42L, any()) }
+
+        // Configured threshold 0.60 accepts the exact same workout
+        every { TrainingApplication.getClusterScoreThreshold() } returns 0.60f
+        PostWorkoutFinalizer.finalizeLiveSession(
+            createInput(liveSession = liveSession).copy(effectiveDistanceTotalM = 2400.0)
+        )
+        verify(exactly = 1) { mockRepo.updateWorkoutClusterId(42L, 10L) }
     }
 }

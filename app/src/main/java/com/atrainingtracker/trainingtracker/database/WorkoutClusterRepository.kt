@@ -35,6 +35,7 @@ import com.atrainingtracker.trainingtracker.ui.util.MigrationStatus
 import com.atrainingtracker.trainingtracker.ui.util.ProgressPhase
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
 import com.google.maps.android.PolyUtil
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -944,6 +945,7 @@ class WorkoutClusterRepository internal constructor(
                     workoutSportType = workout.bSportType,
                     minAltPos = workout.minAltitudeLatLng,
                     maxAltPos = workout.maxAltitudeLatLng,
+                    workoutPolyline = StreamSummaryCalculator.decodePolylineOrNull(workout.mapPolyline),
                     minAltValue = workout.minAltitude,
                     maxAltValue = workout.maxAltitude
                 )

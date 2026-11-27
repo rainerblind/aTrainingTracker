@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutClusterMapperTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-11-27T20:15:25.205Z" hostname="rainer-HP-EliteBook-850-G5" time="1.242">
+  <properties/>
+  <testcase name="testWorkoutClusterRepository_fromCursorBatchKeys" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterMapperTest" time="0.128"/>
+  <testcase name="testEquipmentDataProvider_delegatesToWorkoutEquipmentDto" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterMapperTest" time="0.132"/>
+  <testcase name="testClusterWorkoutCandidateDto_fromCursor_extractsAllFields" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterMapperTest" time="0.121"/>
+  <testcase name="testClusterWorkoutCandidateDto_fromCursor_handlesNullStrings" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterMapperTest" time="0.124"/>
+  <testcase name="testWorkoutEquipmentDto_fromCursor_extractsSportAndEquipmentId" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterMapperTest" time="0.123"/>
+  <testcase name="testWorkoutBoundsDto_fromCursor_extractsNonNullCoordinates" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterMapperTest" time="0.126"/>
+  <testcase name="testSourceCodeContract_zeroManualCursorExtractionsInTargetClasses" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterMapperTest" time="0.124"/>
+  <testcase name="testWorkoutCluster_fromCursor_extractsAllFields" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterMapperTest" time="0.132"/>
+  <testcase name="testWorkoutBoundsDto_fromCursor_handlesNullCoordinates" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterMapperTest" time="0.116"/>
+  <testcase name="testWorkoutBatchKey_fromCursor_singleRowSymmetry" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterMapperTest" time="0.115"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

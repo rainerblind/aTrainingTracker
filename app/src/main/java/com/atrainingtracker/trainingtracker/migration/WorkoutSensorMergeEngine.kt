@@ -840,7 +840,8 @@ object WorkoutSensorMergeEngine {
                     start, end, apex, totalDistance,
                     uniqueName, target.sportId, -1L,
                     minAltPos = minAltPos, maxAltPos = maxAltPos,
-                    minAltValue = minAltValue, maxAltValue = maxAltValue
+                    minAltValue = minAltValue, maxAltValue = maxAltValue,
+                    workoutPolyline = points
                 )
             }
 
