@@ -2,8 +2,8 @@
 
 **Release Tag**: `V5.0.0`  
 **Release Dossier**: `docs/releases/V5.0.0/`  
-**Baseline Commit**: `316dfac945708ef5a7f66a40543327b4d4545b2e`  
-**Generation Timestamp**: `2026-11-27 09:17:14 UTC`  
+**Baseline Commit**: `d4858b880e35218cd5d88ce5354d74395ee1d9f5`  
+**Generation Timestamp**: `2026-11-27 13:16:42 UTC`  
 **Overall Verification Status**: **BLOCKED / REQUIRES HUMAN APPROVAL**  
 
 ---
@@ -16,7 +16,7 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 | :--- | :--- | :--- | :--- | :--- |
 | **Unit & Regression Tests** | ASPICE SWE.6 BP3, BP4 | `build-evidence/junit-test-results-V5.0.0.zip` | 0/0 passed (0 failed) | [ FAIL ] |
 | **Traceability Coverage** | ASPICE SWE.1, SWE.6 | `tools/verify_requirement_governance.py` | REQ-TST: 100.0%, TST-Code: 96.9% | [ PASS ] |
-| **Legacy Simulator Record (Non-Gating)** | Developer Simulators (Informational) | `docs/releases/V5.0.0/system_integration_results.json` | 6/6 simulator checks (non-gating) | [ INFO / SIMULATOR-ONLY ] |
+| **System Interface Integration (SYS.4)** | ASPICE SYS.4 BP1–BP5 | `docs/releases/V5.0.0/system_integration_results.json` | 6/6 real APK interface checks (emulator) | [ PASS — APK SYS.4 ] |
 | **System Protocol (SYS.5)** | ASPICE SYS.5 BP5, BP6 | `docs/releases/V5.0.0/sys_verification_record.md` | Verdict: OPEN, Sign-off: Incomplete | [ FAIL ] |
 
 ---
@@ -32,33 +32,35 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 
 | Category | Traceability Dimension | Covered / Total | Coverage % | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Category 1** | REQs citing at least one TST in living docs | 1424 / 1424 | 100.00% | PASS |
-| **Category 2** | TSTs backed by executable test code | 1388 / 1432 | 96.93% | PASS |
-| **Category 3** | Code test tags matching living doc specification | 1388 / 1388 | 100.00% | PASS |
-| **Category 4** | Bidirectional citations (TST cited back by REQ) | 1432 / 1432 | 100.00% | PASS |
+| **Category 1** | REQs citing at least one TST in living docs | 1427 / 1427 | 100.00% | PASS |
+| **Category 2** | TSTs backed by executable test code | 1391 / 1435 | 96.93% | PASS |
+| **Category 3** | Code test tags matching living doc specification | 1391 / 1391 | 100.00% | PASS |
+| **Category 4** | Bidirectional citations (TST cited back by REQ) | 1435 / 1435 | 100.00% | PASS |
 
 * **Gate Diagnostics**: PASS: Coverage calculated successfully (no thresholds configured).
 
 ---
 
-## 4. Legacy Simulator Self-Test Record (Informational / Non-Gating, REQ-PRO-112)
+## 4. System Interface Integration Verification Record (ASPICE SYS.4, REQ-PRO-140)
 
 > [!NOTE]
-> **Informational Simulator Artifact Only**: This legacy artifact reflects pure-Python simulator checks only (zero Android APK/emulator execution) and is **not** an ASPICE SYS.4 release gate.
+> **Real APK SYS.4 Evidence**: Real APK SYS.4 system interface integration verification (SYS-INT-001..006) executed on emulator via SystemInterfaceIntegrationAndroidTest (REQ-PRO-140).
 
 * **Artifact**: [`docs/releases/V5.0.0/system_integration_results.json`](../../../docs/releases/V5.0.0/system_integration_results.json)
-* **Execution Timestamp**: `2026-11-13T13:28:34.975878`
-* **Baseline Commit**: `9a3b72d90754f9230620977939c8cdae60e7fe18`
-* **Recorded Simulator Status**: **PASS** (6/6 simulator checks; non-gating)
+* **Execution Timestamp**: `2026-11-27T13:05:22Z`
+* **Baseline Commit**: `d4858b880e35218cd5d88ce5354d74395ee1d9f5`
+* **Target Emulator**: `emulator-5554 (model=sdk_gphone64_x86_64, Android 15 / API 35)`
+* **Logcat Clean**: `True`
+* **Recorded SYS.4 Status**: **PASS** (6/6 APK interface measures)
 
-| Check ID | Description / Simulator Scope | Recorded Simulator Result |
-| :--- | :--- | :--- |
-| `SYS-INT-001` | BLE Heart Rate & RR Interval Integration | [ SIMULATOR PASS ] |
-| `SYS-INT-002` | BLE Cycling Power & Cadence Integration | [ SIMULATOR PASS ] |
-| `SYS-INT-003` | BLE Garmin Varia Radar Integration | [ SIMULATOR PASS ] |
-| `SYS-INT-004` | ANT+ Radio IPC Integration | [ SIMULATOR PASS ] |
-| `SYS-INT-005` | Multi-Source GNSS Positioning Integration | [ SIMULATOR PASS ] |
-| `SYS-INT-006` | Cloud Synchronization & Rate Governance | [ SIMULATOR PASS ] |
+| Measure ID | Interface | Description | Result |
+| :--- | :--- | :--- | :--- |
+| `SYS-INT-001` | `SYS-IF-01` | BLE GATT Telemetry, Radar Threat Stream & Watchdog Integration | [ PASS ] |
+| `SYS-INT-002` | `SYS-IF-02` | ANT+ Wireless IPC Radar Decoding & Bike Light Control Integration | [ PASS ] |
+| `SYS-INT-003` | `SYS-IF-03` | GNSS Location Provider Acquisition & Null-Island Rejection Integration | [ PASS ] |
+| `SYS-INT-004` | `SYS-IF-04` | Platform Lifecycle, Foreground Service, Barometer & Safety Audio Integration | [ PASS ] |
+| `SYS-INT-005` | `SYS-IF-05` | Cloud REST (Strava Upload/Rate-Limit & Open-Meteo DEM) Mocked Endpoint Integration | [ PASS ] |
+| `SYS-INT-006` | `SYS-IF-06` | Persistent Storage, SQLite VFS, Multi-Format Export & Backup Security Integration | [ PASS ] |
 
 ---
 

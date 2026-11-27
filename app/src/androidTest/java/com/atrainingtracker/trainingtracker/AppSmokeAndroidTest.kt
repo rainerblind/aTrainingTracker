@@ -40,6 +40,11 @@ import org.junit.runner.RunWith
  * Instrumented smoke test verifying application context bootstrap, package id,
  * Activity launch, and non-destructive tracking start/stop lifecycle under AndroidJUnit4
  * on an Android runtime / emulator (REQ-PRO-051.2, TST-PRO-051.3, ATT-6737).
+ *
+ * ASPICE SYS.4 Interface & System Requirement Traceability (ATT-9520, REQ-PRO-140.2):
+ * - System Interfaces: SYS-IF-04, SYS-IF-06
+ * - SYS.4 Measure: SYS-INT-004
+ * - System Requirements: SYSREQ-TRK-005, SYSREQ-TRK-006, SYSREQ-TRK-013
  */
 @RunWith(AndroidJUnit4::class)
 class AppSmokeAndroidTest {

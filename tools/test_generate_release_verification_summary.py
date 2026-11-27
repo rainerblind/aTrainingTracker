@@ -234,9 +234,114 @@ class TestGenerateReleaseVerificationSummary(unittest.TestCase):
         res = collect_sys4_summary(self.test_dir, self.tag)
         self.assertTrue(res["available"])
         self.assertFalse(res["blocking"])
+        self.assertFalse(res["executes_android_app"])
         self.assertEqual(res["overall_status"], "PASS")
         self.assertEqual(res["passed_cases"], 6)
         self.assertEqual(len(res["deviations"]), 0)
+
+    def test_collect_sys4_summary_real_apk_evidence_distinguished(self):
+        """TST-PRO-140.4: Real APK SYS.4 JSON (executes_android_app=True) is recognized distinctly."""
+        rel_dir = os.path.join(self.test_dir, "docs", "releases", self.tag)
+        os.makedirs(rel_dir, exist_ok=True)
+        sys4_file = os.path.join(rel_dir, "system_integration_results.json")
+        data = {
+            "classification": "sys4-apk-emulator-integration",
+            "executes_android_app": True,
+            "overall_status": "PASS",
+            "total_test_cases": 6,
+            "passed_test_cases": 6,
+            "failed_test_cases": 0,
+            "timestamp_utc": "2026-11-27T12:00:00Z",
+            "git_commit": "1234567890abcdef",
+            "test_results": {
+                f"SYS-INT-{i:03d}": {"sys_if": f"SYS-IF-{i:02d}", "passed": True}
+                for i in range(1, 7)
+            },
+        }
+        with open(sys4_file, "w") as f:
+            json.dump(data, f)
+
+        res = collect_sys4_summary(self.test_dir, self.tag)
+        self.assertTrue(res["available"])
+        self.assertTrue(res["executes_android_app"])
+        self.assertEqual(res["passed_cases"], 6)
+        self.assertIn("Real APK SYS.4", res["note"])
+
+    def test_render_markdown_summary_real_apk_sys4_vs_legacy_simulator(self):
+        """TST-PRO-140.4: render_markdown_summary distinguishes real APK SYS.4 from legacy simulator records."""
+        unit_stub = {"available": True, "passed_tests": 10, "total_tests": 10, "failed_tests": 0, "deviations": []}
+        cov_stub = {
+            "available": True,
+            "summary": {
+                "req_tst_coverage_pct": 100.0,
+                "tst_code_coverage_pct": 95.0,
+                "bidirectional_coverage_pct": 100.0,
+            },
+            "diagnostics": ["OK"],
+            "deviations": [],
+        }
+        sys5_stub = {
+            "available": True,
+            "path": "docs/releases/V5.0.0/sys_verification_record.md",
+            "overall_verdict": "PASS",
+            "has_signoff": True,
+            "has_po_attestation": True,
+            "deviations": [],
+            "cases": {},
+        }
+
+        real_sys4 = {
+            "available": True,
+            "blocking": False,
+            "executes_android_app": True,
+            "path": "docs/releases/V5.0.0/system_integration_results.json",
+            "overall_status": "PASS",
+            "total_cases": 6,
+            "passed_cases": 6,
+            "failed_cases": 0,
+            "timestamp": "2026-11-27T12:25:32Z",
+            "git_commit": "fd46badc",
+            "target_device": {"serial": "emulator-5554", "model": "sdk_gphone64_x86_64", "android_version": "15", "api_level": "35"},
+            "logcat_clean": True,
+            "note": "Real APK SYS.4 system interface integration verification (SYS-INT-001..006).",
+            "test_results": {
+                "SYS-INT-001": {"sys_if": "SYS-IF-01", "name": "BLE GATT", "passed": True},
+            },
+            "deviations": [],
+        }
+        md_real = render_markdown_summary(
+            self.tag, "fd46badc", unit_stub, cov_stub, real_sys4, sys5_stub, [], "PASS (READY FOR RELEASE)"
+        )
+        self.assertIn("[ PASS — APK SYS.4 ]", md_real)
+        self.assertIn("System Interface Integration Verification Record (ASPICE SYS.4, REQ-PRO-140)", md_real)
+        self.assertIn(real_sys4["note"], md_real)
+        self.assertIn("emulator-5554", md_real)
+        self.assertIn("| `SYS-INT-001` | `SYS-IF-01` | BLE GATT | [ PASS ] |", md_real)
+        self.assertNotIn("INFO / SIMULATOR-ONLY", md_real)
+        self.assertNotIn("[ SIMULATOR PASS ]", md_real)
+
+        legacy_sys4 = {
+            "available": True,
+            "blocking": False,
+            "executes_android_app": False,
+            "path": "docs/releases/V5.0.0/system_integration_results.json",
+            "overall_status": "PASS",
+            "total_cases": 6,
+            "passed_cases": 6,
+            "failed_cases": 0,
+            "timestamp": "2026-11-13T13:28:34",
+            "git_commit": "9a3b72d9",
+            "test_results": {
+                "SYS-INT-001": {"name": "BLE HR Sim", "passed": True},
+            },
+            "deviations": [],
+        }
+        md_legacy = render_markdown_summary(
+            self.tag, "9a3b72d9", unit_stub, cov_stub, legacy_sys4, sys5_stub, [], "PASS (READY FOR RELEASE)"
+        )
+        self.assertIn("[ INFO / SIMULATOR-ONLY ]", md_legacy)
+        self.assertIn("[ SIMULATOR PASS ]", md_legacy)
+        self.assertNotIn("[ PASS — APK SYS.4 ]", md_legacy)
 
     def test_collect_sys4_summary_legacy_failing_is_non_blocking(self):
         """TST-PRO-074.4 / TST-PRO-112.2: Legacy simulator JSON never acts as a blocking release gate."""

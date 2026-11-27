@@ -310,6 +310,15 @@ class TestSystemAndReleaseDocContracts(unittest.TestCase):
         for i in range(1, 9):
             self.assertIn(f"SYSREQ-DEX-{i:03d}", content)
 
+        # TST-PRO-140.3: Section 4 Verification Method must cite SYS-INT / SYS-VRF, never doc-lint ContractTest
+        sec4 = content.split("## 4. Complete System Requirements Traceability Matrix", 1)[1]
+        sysreq_rows = [ln for ln in sec4.splitlines() if ln.strip().startswith("| `SYSREQ-")]
+        self.assertEqual(21, len(sysreq_rows))
+        for row in sysreq_rows:
+            self.assertIn("SYS-INT-", row, f"SYSREQ row missing SYS-INT- measure: {row}")
+            self.assertIn("SYS-VRF-", row, f"SYSREQ row missing SYS-VRF- measure: {row}")
+            self.assertNotIn("RequirementsContractTest", row, f"SYSREQ row still cites doc-lint: {row}")
+
         refs = set(re.findall(r"`([A-Za-z0-9_]+\.(?:kt|java|xml))`", content)) - {"auth_credentials_prefs.xml"}
         disk_names = set()
         for root, _, files in os.walk(REPO_ROOT):
@@ -325,17 +334,20 @@ class TestSystemAndReleaseDocContracts(unittest.TestCase):
             self.assertIn(tok, req_all)
 
     def test_system_integration_test_contracts(self):
-        """TST-PRO-068 / TST-PRO-112 / REQ-PRO-068 / REQ-PRO-112."""
+        """TST-PRO-068 / TST-PRO-112 / TST-PRO-140 / REQ-PRO-068 / REQ-PRO-112 / REQ-PRO-140."""
         content = _read_repo_file("docs/system/sys_integration_tests.md")
         for tok in (
-            "REQ-PRO-068", "TST-PRO-068", "REQ-PRO-112", "```mermaid", "graph TD",
+            "REQ-PRO-068", "TST-PRO-068", "REQ-PRO-112", "REQ-PRO-140", "TST-PRO-140",
+            "```mermaid", "graph TD",
             "Environment A", "Environment B", "Android APK", "INT-SWE-01..08",
+            "SYS-INT-001", "SYS-INT-002", "SYS-INT-003", "SYS-INT-004", "SYS-INT-005", "SYS-INT-006",
             "SIM-HR-001", "SIM-PWR-001", "SIM-RDR-001", "SIM-GPS-001", "SIM-RPL-001",
-            "SYS-IF-01", "SYS-IF-02", "SYS-IF-03", "SYS-IF-05",
+            "SYS-IF-01", "SYS-IF-02", "SYS-IF-03", "SYS-IF-04", "SYS-IF-05", "SYS-IF-06",
             "0x180D", "0x1818", "6a4e3200", "com.dsi.ant.plugins.antplus",
             "LocationManager.GPS_PROVIDER", "Strava",
             "SYSREQ-TRK-001", "SYSREQ-DEX-001", "SYS-EL-01", "SYS-EL-05",
-            "blocking release gate",
+            "blocking release gate", "SystemInterfaceIntegrationAndroidTest.kt",
+            "tools/run_sys4_apk_integration.py",
         ):
             self.assertIn(tok, content)
         for bad in ("run_system_integration_tests.py", "docs/releases/<tag>/system_integration_results.json"):
@@ -344,15 +356,34 @@ class TestSystemAndReleaseDocContracts(unittest.TestCase):
         for tool_rel in (
             "tools/run_simulator_self_tests.py",
             "tools/test_simulator_self_tests.py",
+            "tools/run_sys4_apk_integration.py",
+            "tools/test_sys4_apk_integration.py",
             "tools/ble_hr_simulator.py",
             "tools/ble_power_simulator.py",
             "tools/ble_radar_simulator.py",
             "tools/fake_gps.py",
             "tools/replay_workout.py",
+            "app/src/androidTest/java/com/atrainingtracker/trainingtracker/SystemInterfaceIntegrationAndroidTest.kt",
         ):
             self.assertTrue(os.path.isfile(_repo_path(tool_rel)), f"Missing {tool_rel}")
         self.assertFalse(os.path.exists(_repo_path("tools/run_system_integration_tests.py")))
         self.assertFalse(os.path.exists(_repo_path("tools/test_system_integration_tests.py")))
+
+        # TST-PRO-140.2: Every INT-SWE suite & androidTest integration suite must carry SYS-IF-* and SYSREQ-* tags
+        int_dir = _repo_path("app/src/test/java/com/atrainingtracker/trainingtracker/integration")
+        int_files = sorted(f for f in os.listdir(int_dir) if f.endswith(".kt"))
+        self.assertGreaterEqual(len(int_files), 9)
+        for fn in int_files:
+            txt = _read_repo_file(f"app/src/test/java/com/atrainingtracker/trainingtracker/integration/{fn}")
+            self.assertRegex(txt, r"SYS-IF-0[1-6]", f"{fn} missing SYS-IF-* tag (TST-PRO-140.2)")
+            self.assertRegex(txt, r"SYSREQ-(?:TRK|DEX)-\d{3}", f"{fn} missing SYSREQ-* tag (TST-PRO-140.2)")
+
+        apk_txt = _read_repo_file(
+            "app/src/androidTest/java/com/atrainingtracker/trainingtracker/SystemInterfaceIntegrationAndroidTest.kt"
+        )
+        for i in range(1, 7):
+            self.assertIn(f"SYS-INT-{i:03d}", apk_txt)
+            self.assertIn(f"SYS-IF-{i:02d}", apk_txt)
 
 
 if __name__ == "__main__":

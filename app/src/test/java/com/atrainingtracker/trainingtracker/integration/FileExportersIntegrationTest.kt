@@ -65,6 +65,11 @@ import javax.xml.parsers.DocumentBuilderFactory
  * Software Integration Verification Test: Repository/ExportManager to File Exporters (ASPICE SWE.5,
  * INT-SWE-07, IF-SWE-07, REQ-PRO-111.3, TST-INT-015, ATT-8156).
  *
+ * ASPICE SYS.4 Interface & System Requirement Traceability (ATT-9520, REQ-PRO-140.2):
+ * - System Interfaces: SYS-IF-06
+ * - SYS.4 Measure: SYS-INT-006
+ * - System Requirements: SYSREQ-DEX-001, SYSREQ-DEX-002, SYSREQ-TRK-011
+ *
  * Verifies real SQLite -> WorkoutRepository -> FitFileWriter / GPXFileWriter / TCXFileWriter
  * and ExportManager -> ExportStatusDatabaseManager status transitions on real disk storage.
  */

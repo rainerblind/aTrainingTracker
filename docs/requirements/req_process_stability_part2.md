@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.73  
+**Version**: 1.0.74  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 106
+**Total Requirements**: 107
 
 ---
 
@@ -3459,6 +3459,30 @@
 
 ---
 
+### REQ-PRO-140: Real APK ASPICE SYS.4 System Interface Integration Verification (`SYS-IF-01`..`SYS-IF-06`, `ATT-9520`) [Verified]
+- **Tests**: `TST-PRO-140`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Integration / Review
+- **Implementation**: `app/src/androidTest/java/com/atrainingtracker/trainingtracker/SystemInterfaceIntegrationAndroidTest.kt`, `tools/run_sys4_apk_integration.py`, `tools/test_sys4_apk_integration.py`, `docs/system/sys_integration_tests.md`, `docs/system_requirements.md`, `docs/system/sysreq_live_tracking.md`, `docs/system/sysreq_data_exchange.md`, `docs/system/system_architecture.md`, `docs/engineering/test_evidence/sys4_integration_results.json`
+- **Rationale**: Resolves Independent ASPICE 4.0 Audit Finding `C-06` (`SYS-03`, `SYS-04`, `B5`, `E5`, `ATT-9520`): previously `SYS.4` was rated `P- (CL0)` because `docs/system/sys_integration_tests.md` specified only pure-Python simulator self-tests (`executes_android_app: false`), `SYS-IF-04` and `SYS-IF-06` had no integration measure, `INT-SWE` suites carried zero `SYS-IF-*`/`SYSREQ-*` traceability tags, ID schemes conflicted (`SYS-INT-001..006` vs `SIM-*`), and all 21 `SYSREQ-*` Verification Method fields cited doc-lint `System*RequirementsContractTest` classes.
+- **Description**:
+  1. *Per-Interface Real APK SYS.4 Measures (`REQ-PRO-140.1`)*: `SystemInterfaceIntegrationAndroidTest.kt` SHALL execute 6 real AndroidJUnit4 integration verification measures (`SYS-INT-001`..`SYS-INT-006`, mapped 1:1 to `SYS-IF-01`..`SYS-IF-06`) directly inside `com.atrainingtracker.debug` on `emulator-5554` with quantified pass/fail criteria covering BLE GATT telemetry & radar watchdog, ANT+ radar IPC & bike light control, GNSS location provider & null-island rejection, Foreground Service/barometer/audio lifecycle, mocked Strava/Open-Meteo cloud REST endpoints, and Android SQLite/FIT/TCX/GPX/CSV export/`.attbackup` credential-exclusion & Zip Slip defense.
+  2. *INT Traceability & Commit-Bound SYS.4 Evidence (`REQ-PRO-140.2`)*: All `INT-SWE` integration tests (`app/src/test/.../integration/*.kt`) and Android integration suites (`AppSmokeAndroidTest.kt`, `SystemInterfaceIntegrationAndroidTest.kt`) SHALL carry explicit `SYS-IF-*` and `SYSREQ-*` traceability IDs; `tools/run_sys4_apk_integration.py` SHALL execute `SystemInterfaceIntegrationAndroidTest` on `emulator-5554` under `agent_emulator.py exec --ensure`, verify clean logcat + simulator wire parity, and archive commit-SHA & UTC-timestamp-bound JSON evidence (`executes_android_app: true`) at `docs/engineering/test_evidence/sys4_integration_results.json`.
+  3. *Authentic SYSREQ Verification Methods (`REQ-PRO-140.3`)*: `docs/system_requirements.md`, `docs/system/sysreq_live_tracking.md`, `docs/system/sysreq_data_exchange.md`, and `docs/system/system_architecture.md` SHALL specify real `SYS.4` (`SYS-INT-*`) and `SYS.5` (`SYS-VRF-*`) measures in every `SYSREQ-*` Verification Method field—never doc-lint `System*RequirementsContractTest` classes—enforced by updated contract tests.
+  4. *Unified ID Scheme (`REQ-PRO-140.4`)*: `SYS-INT-001`..`SYS-INT-006` SHALL denote exclusively the 6 real-APK SYS.4 system interface measures (`SYS-IF-01`..`SYS-IF-06`) across `docs/system/sys_integration_tests.md`, code/tests, and evidence JSON, while `SIM-HR/PWR/RDR/GPS/RPL-001` denote exclusively non-gating pure-Python developer simulator self-tests (`tools/run_simulator_self_tests.py`, `executes_android_app: false`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-140` (`REQ-PRO-140.1`–`REQ-PRO-140.4`) building upon `REQ-PRO-054`, `REQ-PRO-055`, `REQ-PRO-056`, `REQ-PRO-068`, and `REQ-PRO-112`.
+  2. *Historical Origin & Commit Trace*: `ATT-6160`/`6161`/`6164`/`6166`, `ATT-8157` (`1750ab64`, `REQ-PRO-112`), and `ATT-9502` (`2026-11-21` Claude ASPICE audit Finding `C-06`).
+  3. *Root Reason for Existing Formulation*: `ATT-8157` honestly reclassified pure-Python simulator checks as non-gating `SIM-*` (`executes_android_app: false`), leaving real APK SYS.4 execution unimplemented and `SYSREQ-*` verification methods citing doc-lint contract tests.
+  4. *Preservation of Core Invariants*: Preserves `tools/run_simulator_self_tests.py` honesty (`executes_android_app: false`, `release_gate: false`), 100% bidirectional `SYS.2` $\leftrightarrow$ `SYS.3` set equality (`21 == 21`), zero production source-text reading (`ATT-6186`), zero `app/src/main/` modifications, and untouched `ANT-Android-SDKs`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `com.atrainingtracker.debug` on `emulator-5554`, *When* `tools/run_sys4_apk_integration.py` executes `SystemInterfaceIntegrationAndroidTest`, *Then* all 6 measures (`SYS-INT-001`..`SYS-INT-006`) pass on Android ART with clean logcat and write commit-SHA-bound JSON (`executes_android_app: true`) to `docs/engineering/test_evidence/sys4_integration_results.json`.
+  • *Given* `docs/system_requirements.md`, `sysreq_live_tracking.md`, `sysreq_data_exchange.md`, `system_architecture.md`, `sys_integration_tests.md`, and `app/src/test/.../integration/*.kt`, *When* contract tests run, *Then* all 21 `SYSREQ-*` Verification Methods point to `SYS-INT-*`/`SYS-VRF-*` (zero doc-lint citations), all INT suites carry `SYS-IF-*` & `SYSREQ-*` tags, and the unified `SYS-INT-001..006` vs `SIM-*` ID scheme has zero conflicts.
+- **Invariants**: Zero `app/src/main/` modifications; non-destructive emulator cleanup via `WorkoutDeletionHelper`; `ANT-Android-SDKs` untouched; `Localization Parity: N/A - Test harness, tooling & system docs only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3536,3 +3560,4 @@
 | `1.0.71` | 2026-11-27 | Lane 2 Author (`ATT-9495`, `--as agent1`) | `ATT-9495` | Updated `REQ-PRO-074.4`/`.5` for case-insensitive `[AWAITING`/`[PENDING` QA sign-off placeholder rejection in `collect_sys5_summary()` (Finding K1-R), regenerated `docs/releases/V5.0.0/verification_summary.md`, and added `--check-release-gate` strict check mode (`SWER-05`) wired into `.github/workflows/android-release.yml` and `.agents/skills/release-manager/SKILL.md`. |
 | `1.0.72` | 2026-11-27 | Lane 2 Author (`ATT-9500`, `--as agent1`) | `ATT-9500` | Hardened `REQ-PRO-119.2` (`baseline_manager.py manifest` resolves case-insensitive `sprint_<name>` & `sprint_<id>` test evidence and exits non-zero on `FAIL` governance / `NONE` evidence) and `REQ-PRO-091.1` (`qa-audit` & `sprint-metrics` `--repo-root`, detached/behind-HEAD guard, and `https://atrainingtracker.atlassian.net` browse URL standardization across `jira_util.py` and skill templates; Finding M16). |
 | `1.0.73` | 2026-11-27 | Lane 2 Author (`ATT-9503`, `--as agent1`) | `ATT-9503` | Tightened `REQ-PRO-089.1` global Kover floors to `70%` line / `50%` branch and extended `REQ-PRO-123.2`/`.4` with active Gradle `:app:pmdMain` (`config/pmd/ruleset.xml`, `app/pmd-baseline.xml` at `62` entries, `--require-pmd` CI ratchet) and Detekt baseline burn-down (`9,509 -> 9,153`). |
+| `1.0.74` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Added and verified `REQ-PRO-140` (`REQ-PRO-140.1`–`.4`): executed all 6 real-APK SYS.4 integration measures (`SYS-INT-001`..`SYS-INT-006` for `SYS-IF-01`..`SYS-IF-06`, `6/6 PASS`, `executes_android_app=true`, `logcat_clean=true`) on `emulator-5554` (`d4858b88`), tagged all 9 `INT-SWE` suites & `AppSmokeAndroidTest` with `SYS-IF-*`/`SYSREQ-*`, unified `SYS-INT-*` vs `SIM-*` IDs, and re-anchored all 21 `SYSREQ-*` Verification Methods to `SYS-INT-*`/`SYS-VRF-*`. |

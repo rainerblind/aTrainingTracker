@@ -352,12 +352,25 @@ def collect_sys4_summary(repo_root: str, tag: str) -> Dict[str, Any]:
     passed_cases = data.get("passed_test_cases", 0)
     failed_cases = data.get("failed_test_cases", 0)
     test_results = data.get("test_results", {})
-    timestamp = data.get("timestamp", "UNKNOWN")
+    timestamp = data.get("timestamp_utc") or data.get("timestamp", "UNKNOWN")
     git_commit = data.get("git_commit", "UNKNOWN")
+    executes_android_app = bool(data.get("executes_android_app", False))
+
+    if executes_android_app:
+        note = (
+            "Real APK SYS.4 system interface integration verification (SYS-INT-001..006) "
+            "executed on emulator via SystemInterfaceIntegrationAndroidTest (REQ-PRO-140)."
+        )
+    else:
+        note = (
+            "Legacy pure-Python simulator output (informational/non-gating only; "
+            "does not verify Android APK execution per REQ-PRO-112)."
+        )
 
     return {
         "available": True,
         "blocking": False,
+        "executes_android_app": executes_android_app,
         "path": sys4_rel_path,
         "overall_status": overall_status,
         "total_cases": total_cases,
@@ -365,12 +378,11 @@ def collect_sys4_summary(repo_root: str, tag: str) -> Dict[str, Any]:
         "failed_cases": failed_cases,
         "timestamp": timestamp,
         "git_commit": git_commit,
+        "target_device": data.get("target_device"),
+        "logcat_clean": data.get("logcat_clean"),
         "test_results": test_results,
         "deviations": [],
-        "note": (
-            "Legacy pure-Python simulator output (informational/non-gating only; "
-            "does not verify Android APK execution per REQ-PRO-112)."
-        ),
+        "note": note,
     }
 
 
@@ -567,7 +579,28 @@ def render_markdown_summary(
     # Determine gate badges
     unit_gate = "PASS" if not unit_summary.get("deviations") and unit_summary.get("available") else "FAIL"
     cov_gate = "PASS" if not coverage_summary.get("deviations") and coverage_summary.get("available") else "FAIL"
-    sys4_gate = "INFO / SIMULATOR-ONLY" if sys4_summary.get("available") else "INFO / NON-GATING"
+    is_real_apk_sys4 = bool(sys4_summary.get("available") and sys4_summary.get("executes_android_app"))
+    if is_real_apk_sys4:
+        sys4_gate = "PASS — APK SYS.4" if sys4_summary.get("overall_status") == "PASS" else "FAIL — APK SYS.4"
+        sys4_dim_label = "**System Interface Integration (SYS.4)**"
+        sys4_std_label = "ASPICE SYS.4 BP1–BP5"
+        sys4_metric_label = (
+            f"{sys4_summary.get('passed_cases', 0)}/{sys4_summary.get('total_cases', 0)} "
+            "real APK interface checks (emulator)"
+        )
+    elif sys4_summary.get("available"):
+        sys4_gate = "INFO / SIMULATOR-ONLY"
+        sys4_dim_label = "**Legacy Simulator Record (Non-Gating)**"
+        sys4_std_label = "Developer Simulators (Informational)"
+        sys4_metric_label = (
+            f"{sys4_summary.get('passed_cases', 0)}/{sys4_summary.get('total_cases', 0)} "
+            "simulator checks (non-gating)"
+        )
+    else:
+        sys4_gate = "INFO / NON-GATING"
+        sys4_dim_label = "**Legacy Simulator Record (Non-Gating)**"
+        sys4_std_label = "Developer Simulators (Informational)"
+        sys4_metric_label = "App integration via INT-SWE-01..08 & AppSmokeAndroidTest"
     sys5_gate = "PASS" if not sys5_summary.get("deviations") and sys5_summary.get("available") else "FAIL"
 
     # Coverage stats
@@ -599,7 +632,7 @@ def render_markdown_summary(
         "| :--- | :--- | :--- | :--- | :--- |",
         f"| **Unit & Regression Tests** | ASPICE SWE.6 BP3, BP4 | `{unit_summary.get('archive_path', 'build-evidence/junit-test-results-' + raw_tag + '.zip')}` | {unit_summary.get('passed_tests', 0)}/{unit_summary.get('total_tests', 0)} passed ({unit_summary.get('failed_tests', 0)} failed) | [ {unit_gate} ] |",
         f"| **Traceability Coverage** | ASPICE SWE.1, SWE.6 | `tools/verify_requirement_governance.py` | REQ-TST: {req_tst_pct:.1f}%, TST-Code: {tst_code_pct:.1f}% | [ {cov_gate} ] |",
-        f"| **Legacy Simulator Record (Non-Gating)** | Developer Simulators (Informational) | `{sys4_summary.get('path') if sys4_summary.get('available') else 'N/A (Not Required)'}` | {str(sys4_summary.get('passed_cases', 0)) + '/' + str(sys4_summary.get('total_cases', 0)) + ' simulator checks (non-gating)' if sys4_summary.get('available') else 'App integration via INT-SWE-01..08 & AppSmokeAndroidTest'} | [ {sys4_gate} ] |",
+        f"| {sys4_dim_label} | {sys4_std_label} | `{sys4_summary.get('path') if sys4_summary.get('available') else 'N/A (Not Required)'}` | {sys4_metric_label} | [ {sys4_gate} ] |",
         f"| **System Protocol (SYS.5)** | ASPICE SYS.5 BP5, BP6 | `{sys5_summary.get('path', 'docs/releases/' + effective_dossier + '/sys_verification_record.md')}` | Verdict: {sys5_summary.get('overall_verdict', 'UNKNOWN')}, Sign-off: {'Signed' if (sys5_summary.get('has_signoff') and sys5_summary.get('has_po_attestation')) else 'Incomplete'} | [ {sys5_gate} ] |",
         "",
         "---",
@@ -646,34 +679,69 @@ def render_markdown_summary(
     else:
         lines.append(f"> [!WARNING]\n> Traceability coverage could not be evaluated: {coverage_summary.get('error')}")
 
-    lines.extend([
-        "",
-        "---",
-        "",
-        "## 4. Legacy Simulator Self-Test Record (Informational / Non-Gating, REQ-PRO-112)",
-        "",
-    ])
-
-    if sys4_summary.get("available"):
+    if is_real_apk_sys4:
         lines.extend([
+            "",
+            "---",
+            "",
+            "## 4. System Interface Integration Verification Record (ASPICE SYS.4, REQ-PRO-140)",
+            "",
             "> [!NOTE]",
-            "> **Informational Simulator Artifact Only**: This legacy artifact reflects pure-Python simulator checks only (zero Android APK/emulator execution) and is **not** an ASPICE SYS.4 release gate.",
+            f"> **Real APK SYS.4 Evidence**: {sys4_summary.get('note', 'Executed on real debug APK via AndroidJUnit4 instrumentation.')}",
             "",
             f"* **Artifact**: [`{sys4_summary['path']}`](../../../{sys4_summary['path']})",
             f"* **Execution Timestamp**: `{sys4_summary.get('timestamp')}`",
             f"* **Baseline Commit**: `{sys4_summary.get('git_commit')}`",
-            f"* **Recorded Simulator Status**: **{sys4_summary.get('overall_status')}** ({sys4_summary.get('passed_cases')}/{sys4_summary.get('total_cases')} simulator checks; non-gating)",
+        ])
+        target_dev = sys4_summary.get("target_device") or {}
+        if isinstance(target_dev, dict) and target_dev:
+            dev_desc = (
+                f"{target_dev.get('serial', 'unknown')} "
+                f"(model={target_dev.get('model', 'unknown')}, "
+                f"Android {target_dev.get('android_version', 'unknown')} / API {target_dev.get('api_level', 'unknown')})"
+            )
+            lines.append(f"* **Target Emulator**: `{dev_desc}`")
+        if sys4_summary.get("logcat_clean") is not None:
+            lines.append(f"* **Logcat Clean**: `{sys4_summary.get('logcat_clean')}`")
+        lines.extend([
+            f"* **Recorded SYS.4 Status**: **{sys4_summary.get('overall_status')}** ({sys4_summary.get('passed_cases')}/{sys4_summary.get('total_cases')} APK interface measures)",
             "",
-            "| Check ID | Description / Simulator Scope | Recorded Simulator Result |",
-            "| :--- | :--- | :--- |",
+            "| Measure ID | Interface | Description | Result |",
+            "| :--- | :--- | :--- | :--- |",
         ])
         for cid, cres in sorted(sys4_summary.get("test_results", {}).items()):
-            verdict = "SIMULATOR PASS" if cres.get("passed") else "SIMULATOR FAIL"
-            lines.append(f"| `{cid}` | {cres.get('name', '')} | [ {verdict} ] |")
+            verdict = "PASS" if cres.get("passed") else "FAIL"
+            sys_if = cres.get("sys_if", "N/A")
+            lines.append(f"| `{cid}` | `{sys_if}` | {cres.get('name', '')} | [ {verdict} ] |")
     else:
-        lines.append(
-            f"> [!NOTE]\n> **No Simulator Artifact Required**: Developer sensor simulator self-tests (`tools/run_simulator_self_tests.py`) are non-gating developer tools. Software integration is verified via `INT-SWE-01..08` (`./gradlew :app:testDebugUnitTest`) and CI `AppSmokeAndroidTest`, while physical sensor/RF integration is gated by hardware-in-the-loop SYS.5 in Section 5."
-        )
+        lines.extend([
+            "",
+            "---",
+            "",
+            "## 4. Legacy Simulator Self-Test Record (Informational / Non-Gating, REQ-PRO-112)",
+            "",
+        ])
+
+        if sys4_summary.get("available"):
+            lines.extend([
+                "> [!NOTE]",
+                "> **Informational Simulator Artifact Only**: This legacy artifact reflects pure-Python simulator checks only (zero Android APK/emulator execution) and is **not** an ASPICE SYS.4 release gate.",
+                "",
+                f"* **Artifact**: [`{sys4_summary['path']}`](../../../{sys4_summary['path']})",
+                f"* **Execution Timestamp**: `{sys4_summary.get('timestamp')}`",
+                f"* **Baseline Commit**: `{sys4_summary.get('git_commit')}`",
+                f"* **Recorded Simulator Status**: **{sys4_summary.get('overall_status')}** ({sys4_summary.get('passed_cases')}/{sys4_summary.get('total_cases')} simulator checks; non-gating)",
+                "",
+                "| Check ID | Description / Simulator Scope | Recorded Simulator Result |",
+                "| :--- | :--- | :--- |",
+            ])
+            for cid, cres in sorted(sys4_summary.get("test_results", {}).items()):
+                verdict = "SIMULATOR PASS" if cres.get("passed") else "SIMULATOR FAIL"
+                lines.append(f"| `{cid}` | {cres.get('name', '')} | [ {verdict} ] |")
+        else:
+            lines.append(
+                f"> [!NOTE]\n> **No Simulator Artifact Required**: Developer sensor simulator self-tests (`tools/run_simulator_self_tests.py`) are non-gating developer tools. Software integration is verified via `INT-SWE-01..08` (`./gradlew :app:testDebugUnitTest`) and CI `AppSmokeAndroidTest`, while physical sensor/RF integration is gated by hardware-in-the-loop SYS.5 in Section 5."
+            )
 
     lines.extend([
         "",

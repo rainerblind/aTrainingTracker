@@ -1,8 +1,8 @@
 # System Requirements Specification Index (ASPICE SYS.2)
 
-**Document Version**: 1.1.1  
+**Document Version**: 1.2.0  
 **ASPICE Process Area**: SYS.2 (System Requirements Analysis, BP1–BP3)  
-**Parent Epic**: ATT-6142 / ATT-8138 (ASPICE CL2 – System Level & Remediation)  
+**Parent Epic**: ATT-6142 / ATT-8138 / ATT-9494 (ASPICE CL2 – System Level & Remediation)  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -53,26 +53,29 @@ See [`docs/system/sysreq_data_exchange.md`](system/sysreq_data_exchange.md) for 
 
 ## 4. Complete System Requirements Traceability Matrix
 
+> [!NOTE]
+> Automated tests under `app/src/test/.../build/System*ContractTest.kt` serve strictly as **document consistency & code-grounding checks** (verifying mandatory sections, constant parity, and bidirectional `SYS.2` $\leftrightarrow$ `SYS.3` allocation). Behavioral system verification is anchored exclusively in **SYS.4** real-APK interface integration measures (`SYS-INT-001`..`SYS-INT-006` in [`docs/system/sys_integration_tests.md`](system/sys_integration_tests.md)) and **SYS.5** physical hardware verification cases (`SYS-VRF-001`..`SYS-VRF-010` in [`docs/system/sys_verification_protocol.md`](system/sys_verification_protocol.md)) (`ATT-9520` / `REQ-PRO-140.3`).
+
 | Requirement ID | Domain | Title | Verification Method | Traced Software Classes |
 | :--- | :--- | :--- | :--- | :--- |
-| `SYSREQ-TRK-001` | Live Tracking | Multi-Sensor Acquisition & Profile Interoperability | Test / `SystemLiveTrackingRequirementsContractTest` | `BANALService`, `BluetoothConstants` |
-| `SYSREQ-TRK-002` | Live Tracking | Reconnection & Exponential Backoff Resilience | Test / `SystemLiveTrackingRequirementsContractTest` | `MyBTLEDevice`, `BTLERadarDevice` |
-| `SYSREQ-TRK-003` | Live Tracking | Deterministic 1-Hz Sampling & SQLite Recording | Test / `SystemLiveTrackingRequirementsContractTest` | `TrackerService`, `WorkoutSamplesDatabaseManager` |
-| `SYSREQ-TRK-004` | Live Tracking | Multi-Source GNSS Acquisition & Position Telemetry | Test / `SystemLiveTrackingRequirementsContractTest` | `SpeedAndLocationDevice_GPS`, `SpeedAndLocationDevice_GoogleFused` |
-| `SYSREQ-TRK-005` | Live Tracking | Foreground Service Execution & Power Management | Test / `SystemLiveTrackingRequirementsContractTest` | `TrackerService`, `TrainingApplication` |
-| `SYSREQ-TRK-006` | Live Tracking | Real-Time Sensory Alerts & Cockpit Feedback | Test / `SystemLiveTrackingRequirementsContractTest` | `SensorGridScreen`, `RadarEdgeOverlay` |
-| `SYSREQ-TRK-007` | Live Tracking | Bidirectional BLE/ANT+ Radar & Light Actuation | Test / `SystemLiveTrackingRequirementsContractTest` | `RadarLightController`, `SmartBrakeLightDetector`, `ANTBikeLightDevice`, `ANTBikeRadarDevice` |
-| `SYSREQ-TRK-008` | Live Tracking | Barometric EKF Altitude/Slope, Climbs & Segments | Test / `SystemLiveTrackingRequirementsContractTest` | `KinematicAltitudeSlopeEkf`, `ClimbDetector`, `LiveClimbsRepository`, `LiveSegmentsRepository` |
-| `SYSREQ-TRK-009` | Live Tracking | Google Maps GPX Follow-Me & Turn Audio Nav | Test / `SystemLiveTrackingRequirementsContractTest` | `GpxRouteImporter`, `TurnByTurnNavigationEngine`, `RouteDivergenceDetector`, `NavigationAudioAlertManager` |
-| `SYSREQ-TRK-010` | Live Tracking | Smartphone IMU Kinematics, Odometry & iTPMS | Test / `SystemLiveTrackingRequirementsContractTest` | `SpeedAndLocationDevice_ATTFused`, `QuaternionGyroProjector`, `IndirectTpmsEstimator`, `DualWheelTpmsEstimator` |
-| `SYSREQ-TRK-011` | Live Tracking | Pool & Open-Water Swimming Telemetry & Lap Adjust | Test / `SystemLiveTrackingRequirementsContractTest` | `SwimWorkoutAdjustCard`, `SwimmingSection`, `PolarVeritySenseOfflineController` |
-| `SYSREQ-TRK-012` | Live Tracking | Live HRV / RR Streaming & DFA Alpha-1 Thresholds | Test / `SystemLiveTrackingRequirementsContractTest` | `DfaCalculator`, `HRVMetricsDevice`, `HrvSignalQualityAnalyzer`, `HrvThresholdEstimator` |
-| `SYSREQ-TRK-013` | Live Tracking | Three-Tier Process-Death Session Recovery | Test / `SystemLiveTrackingRequirementsContractTest` | `TrackerService`, `StartOrResumeDialog`, `StartOrResumeInterface` |
-| `SYSREQ-DEX-001` | Data Exchange | Multi-Format Telemetry Export Interoperability | Test / `SystemDataExchangeRequirementsContractTest` | `ExportManager`, `FileFormat`, `FitFileWriter` |
-| `SYSREQ-DEX-002` | Data Exchange | Multi-Format Workout Ingestion & Deduplication | Test / `SystemDataExchangeRequirementsContractTest` | `LegacyImportEngine`, `StravaBulkExportImporter`, `StravaCsvParser` |
-| `SYSREQ-DEX-003` | Data Exchange | Cloud Activity Synchronization & Rate Governance | Test / `SystemDataExchangeRequirementsContractTest` | `StravaUploader`, `StravaEquipmentSyncWorker`, `StravaRoutesSyncWorker`, `StravaSegmentsSyncWorker` |
-| `SYSREQ-DEX-004` | Data Exchange | Cloud Storage Synchronization & Automatic Backup | Test / `SystemDataExchangeRequirementsContractTest` | `DropboxBackupManager`, `GoogleDriveBackupManager`, `GoogleDriveUploader` |
-| `SYSREQ-DEX-005` | Data Exchange | Full State Backup & Atomic Recovery Pipeline | Test / `SystemDataExchangeRequirementsContractTest` | `BackupManager`, `SecureZipExtractor` |
-| `SYSREQ-DEX-006` | Data Exchange | Credential Protection & Decommissioned Boundaries | Test / `SystemDataExchangeRequirementsContractTest` | `AuthCredentialsStore`, `full_backup_content.xml`, `data_extraction_rules.xml` |
-| `SYSREQ-DEX-007` | Data Exchange | Polar BLE PFTP/PMD Offline Recording & 30s/45s Backfill | Test / `SystemDataExchangeRequirementsContractTest` | `PolarH10OfflineController`, `PolarVeritySenseOfflineController`, `PolarOfflineGattCoordinator`, `TrackerService` |
-| `SYSREQ-DEX-008` | Data Exchange | External Elevation Model (Open-Meteo DEM) & Cache | Test / `SystemDataExchangeRequirementsContractTest` | `ElevationService`, `ElevationCacheDatabaseManager`, `ElevationResult` |
+| `SYSREQ-TRK-001` | Live Tracking | Multi-Sensor Acquisition & Profile Interoperability | SYS.4 (`SYS-INT-001`, `SYS-INT-002`) & SYS.5 (`SYS-VRF-001`) | `BANALService`, `BluetoothConstants` |
+| `SYSREQ-TRK-002` | Live Tracking | Reconnection & Exponential Backoff Resilience | SYS.4 (`SYS-INT-001`) & SYS.5 (`SYS-VRF-002`) | `MyBTLEDevice`, `BTLERadarDevice` |
+| `SYSREQ-TRK-003` | Live Tracking | Deterministic 1-Hz Sampling & SQLite Recording | SYS.4 (`SYS-INT-003`, `SYS-INT-006`) & SYS.5 (`SYS-VRF-003`) | `TrackerService`, `WorkoutSamplesDatabaseManager` |
+| `SYSREQ-TRK-004` | Live Tracking | Multi-Source GNSS Acquisition & Position Telemetry | SYS.4 (`SYS-INT-003`) & SYS.5 (`SYS-VRF-004`) | `SpeedAndLocationDevice_GPS`, `SpeedAndLocationDevice_GoogleFused` |
+| `SYSREQ-TRK-005` | Live Tracking | Foreground Service Execution & Power Management | SYS.4 (`SYS-INT-004`) & SYS.5 (`SYS-VRF-005`) | `TrackerService`, `TrainingApplication` |
+| `SYSREQ-TRK-006` | Live Tracking | Real-Time Sensory Alerts & Cockpit Feedback | SYS.4 (`SYS-INT-004`) & SYS.5 (`SYS-VRF-006`) | `SensorGridScreen`, `RadarEdgeOverlay` |
+| `SYSREQ-TRK-007` | Live Tracking | Bidirectional BLE/ANT+ Radar & Light Actuation | SYS.4 (`SYS-INT-001`, `SYS-INT-002`, `SYS-INT-004`) & SYS.5 (`SYS-VRF-009`) | `RadarLightController`, `SmartBrakeLightDetector`, `ANTBikeLightDevice`, `ANTBikeRadarDevice` |
+| `SYSREQ-TRK-008` | Live Tracking | Barometric EKF Altitude/Slope, Climbs & Segments | SYS.4 (`SYS-INT-003`, `SYS-INT-004`, `SYS-INT-006`) & SYS.5 (`SYS-VRF-009`) | `KinematicAltitudeSlopeEkf`, `ClimbDetector`, `LiveClimbsRepository`, `LiveSegmentsRepository` |
+| `SYSREQ-TRK-009` | Live Tracking | Google Maps GPX Follow-Me & Turn Audio Nav | SYS.4 (`SYS-INT-003`, `SYS-INT-004`) & SYS.5 (`SYS-VRF-009`) | `GpxRouteImporter`, `TurnByTurnNavigationEngine`, `RouteDivergenceDetector`, `NavigationAudioAlertManager` |
+| `SYSREQ-TRK-010` | Live Tracking | Smartphone IMU Kinematics, Odometry & iTPMS | SYS.4 (`SYS-INT-004`, `SYS-INT-006`) & SYS.5 (`SYS-VRF-009`) | `SpeedAndLocationDevice_ATTFused`, `QuaternionGyroProjector`, `IndirectTpmsEstimator`, `DualWheelTpmsEstimator` |
+| `SYSREQ-TRK-011` | Live Tracking | Pool & Open-Water Swimming Telemetry & Lap Adjust | SYS.4 (`SYS-INT-001`, `SYS-INT-006`) & SYS.5 (`SYS-VRF-009`) | `SwimWorkoutAdjustCard`, `SwimmingSection`, `PolarVeritySenseOfflineController` |
+| `SYSREQ-TRK-012` | Live Tracking | Live HRV / RR Streaming & DFA Alpha-1 Thresholds | SYS.4 (`SYS-INT-001`, `SYS-INT-004`, `SYS-INT-006`) & SYS.5 (`SYS-VRF-009`) | `DfaCalculator`, `HRVMetricsDevice`, `HrvSignalQualityAnalyzer`, `HrvThresholdEstimator` |
+| `SYSREQ-TRK-013` | Live Tracking | Three-Tier Process-Death Session Recovery | SYS.4 (`SYS-INT-004`, `SYS-INT-006`) & SYS.5 (`SYS-VRF-009`) | `TrackerService`, `StartOrResumeDialog`, `MainActivityWithNavigation` |
+| `SYSREQ-DEX-001` | Data Exchange | Multi-Format Telemetry Export Interoperability | SYS.4 (`SYS-INT-006`) & SYS.5 (`SYS-VRF-007`) | `ExportManager`, `FileFormat`, `FitFileWriter` |
+| `SYSREQ-DEX-002` | Data Exchange | Multi-Format Workout Ingestion & Deduplication | SYS.4 (`SYS-INT-006`) & SYS.5 (`SYS-VRF-007`) | `LegacyImportEngine`, `StravaBulkExportImporter`, `StravaCsvParser` |
+| `SYSREQ-DEX-003` | Data Exchange | Cloud Activity Synchronization & Rate Governance | SYS.4 (`SYS-INT-005`) & SYS.5 (`SYS-VRF-008`) | `StravaUploader`, `StravaEquipmentSyncWorker`, `StravaRoutesSyncWorker`, `StravaSegmentsSyncWorker` |
+| `SYSREQ-DEX-004` | Data Exchange | Cloud Storage Synchronization & Automatic Backup | SYS.4 (`SYS-INT-005`) & SYS.5 (`SYS-VRF-008`) | `DropboxBackupManager`, `GoogleDriveBackupManager`, `GoogleDriveUploader` |
+| `SYSREQ-DEX-005` | Data Exchange | Full State Backup & Atomic Recovery Pipeline | SYS.4 (`SYS-INT-006`) & SYS.5 (`SYS-VRF-008`) | `BackupManager`, `SecureZipExtractor` |
+| `SYSREQ-DEX-006` | Data Exchange | Credential Protection & Decommissioned Boundaries | SYS.4 (`SYS-INT-005`, `SYS-INT-006`) & SYS.5 (`SYS-VRF-008`) | `AuthCredentialsStore`, `full_backup_content.xml`, `data_extraction_rules.xml` |
+| `SYSREQ-DEX-007` | Data Exchange | Polar BLE PFTP/PMD Offline Recording & 30s/45s Backfill | SYS.4 (`SYS-INT-001`, `SYS-INT-006`) & SYS.5 (`SYS-VRF-010`) | `PolarH10OfflineController`, `PolarVeritySenseOfflineController`, `PolarOfflineGattCoordinator`, `TrackerService` |
+| `SYSREQ-DEX-008` | Data Exchange | External Elevation Model (Open-Meteo DEM) & Cache | SYS.4 (`SYS-INT-005`, `SYS-INT-006`) & SYS.5 (`SYS-VRF-010`) | `ElevationService`, `ElevationCacheDatabaseManager`, `ElevationResult` |

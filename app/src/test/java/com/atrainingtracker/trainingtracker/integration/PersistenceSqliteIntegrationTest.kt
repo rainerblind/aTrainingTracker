@@ -67,6 +67,11 @@ import java.util.concurrent.Executors
  * Software Integration Verification Test: Persistence SQLite Foundation (ASPICE SWE.5,
  * INT-SWE-06, IF-SWE-06, REQ-PRO-111.2, TST-INT-014, ATT-8156).
  *
+ * ASPICE SYS.4 Interface & System Requirement Traceability (ATT-9520, REQ-PRO-140.2):
+ * - System Interfaces: SYS-IF-06
+ * - SYS.4 Measure: SYS-INT-006
+ * - System Requirements: SYSREQ-TRK-003, SYSREQ-TRK-013, SYSREQ-DEX-005, SYSREQ-DEX-006
+ *
  * Verifies real SQLite persistence across:
  * 1. Dynamic sample table creation (WorkoutSamplesDatabaseManager), summary updates (WorkoutSummariesDatabaseManager),
  *    lap persistence (LapsDatabaseManager), and concurrent WAL reads/writes.

@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "bc291d733d3c5daedda8c174810e2c1069ee413f",
+  "files": {
+    "evidence_summary.json": "35728e9d056f2ad80ac6b05ebe1c8eaa8fc80806f05f64fc6602d210a6108324",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.SystemArchitectureDesignContractTest.xml": "fdd359e2c6b85ec900b9fbde135cbd1f6d6c6f8fac390e90022085a37bebdbda",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.SystemDataExchangeRequirementsContractTest.xml": "801cfe33715e41ba519e03e43788d23eca545a860a08a9d235098c56c7a29924",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.SystemLiveTrackingRequirementsContractTest.xml": "3921f85d1827f8990cc8e87a73c5ca531cad810f536314542f652b3c88f00f5c",
+    "junit/TEST-com.atrainingtracker.trainingtracker.integration.CloudHealthConnectIntegrationTest.xml": "9f40c03156702944e3ab2d78b51d62e395efe92accac0ad81ba98a44fd5674aa",
+    "junit/TEST-com.atrainingtracker.trainingtracker.integration.DomainCalculatorsIntegrationTest.xml": "a75d712bfd60a2e5c01d20d310a01ae76519a9efd0999a455c0ac4708e80c404",
+    "junit/TEST-com.atrainingtracker.trainingtracker.integration.FileExportersIntegrationTest.xml": "9eb4a9c4515e3736a4bfdd1b3e78a3cb4caf47689f2b5dfbf92a57ba37a1abc2",
+    "junit/TEST-com.atrainingtracker.trainingtracker.integration.HardwareHalIngestionIntegrationTest.xml": "87b7db47e4fe7bdab6725991936d38385d8cebf244ced67eae6ef1b422ef5db6",
+    "junit/TEST-com.atrainingtracker.trainingtracker.integration.InterServiceIngestionIntegrationTest.xml": "3028f5275ce340c06b35c785a7bb53bd18d236b10b59b864dae8286128ab72cb",
+    "junit/TEST-com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest.xml": "670aba60a2503ad14900ddc3b8ce5bcbea0faf426f07da17397bac17298f6f00",
+    "junit/TEST-com.atrainingtracker.trainingtracker.integration.TrackerServiceIntegrationTest.xml": "b2267f4c95a2df4389c01d18089eda62af138389def7aea7b5e18d1368ee8b63",
+    "junit/TEST-com.atrainingtracker.trainingtracker.integration.UiPresentationIntegrationTest.xml": "272377bd4a901896775a2fe7b3e8d12745b8a78e19c7166eedb17ad01d786bc0",
+    "junit/TEST-com.atrainingtracker.trainingtracker.integration.ViewModelRepositoryIntegrationTest.xml": "07e089d59df1f39b69ad7011417ea22c9e2bdcebb84a6cfa36704c9df0cb823f"
+  },
+  "run_started_utc": "2026-11-27T13:17:22.682037+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9520"
+}

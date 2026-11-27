@@ -1,0 +1,173 @@
+{
+  "schema_version": "2.0.0",
+  "title": "ASPICE SYS.4 Real APK System Interface Integration Verification Report",
+  "classification": "sys4-apk-emulator-integration",
+  "executes_android_app": true,
+  "release_gate": true,
+  "target_package": "com.atrainingtracker.debug",
+  "instrumentation_class": "com.atrainingtracker.trainingtracker.SystemInterfaceIntegrationAndroidTest",
+  "target_device": {
+    "serial": "emulator-5554",
+    "model": "sdk_gphone64_x86_64",
+    "android_version": "15",
+    "api_level": "35",
+    "abi": "x86_64"
+  },
+  "timestamp": "2026-11-27T13:05:22Z",
+  "timestamp_utc": "2026-11-27T13:05:22Z",
+  "git_commit": "d4858b880e35218cd5d88ce5354d74395ee1d9f5",
+  "overall_status": "PASS",
+  "total_test_cases": 6,
+  "passed_test_cases": 6,
+  "failed_test_cases": 0,
+  "logcat_clean": true,
+  "logcat_findings": [],
+  "simulator_wire_parity": {
+    "classification": "developer-simulator-self-tests",
+    "executes_android_app": false,
+    "passed": true,
+    "total": 5,
+    "passed_count": 5,
+    "test_ids": [
+      "SIM-GPS-001",
+      "SIM-HR-001",
+      "SIM-PWR-001",
+      "SIM-RDR-001",
+      "SIM-RPL-001"
+    ]
+  },
+  "test_results": {
+    "SYS-INT-001": {
+      "sys_if": "SYS-IF-01",
+      "name": "BLE GATT Telemetry, Radar Threat Stream & Watchdog Integration",
+      "interfacing_elements": [
+        "SYS-EL-01",
+        "SYS-EL-02"
+      ],
+      "sysreqs": [
+        "SYSREQ-TRK-001",
+        "SYSREQ-TRK-002",
+        "SYSREQ-TRK-007",
+        "SYSREQ-TRK-011",
+        "SYSREQ-TRK-012",
+        "SYSREQ-DEX-007"
+      ],
+      "android_test": "com.atrainingtracker.trainingtracker.SystemInterfaceIntegrationAndroidTest#sysInt001_bleGattTelemetryAndRadarWatchdog",
+      "status": "PASS",
+      "passed": true,
+      "duration_ms": 34.0,
+      "pass_criteria": "BLE HR (0x2A37 BPM+RR), Cycling Power (0x2A63 Watts/Balance/Cadence), and Varia Radar V2 (6a4e3204) packets decode into MySensorManager and RadarStateRepository on APK ART runtime; 3,500 ms watchdog transitions to DISCONNECTED_ERROR.",
+      "message": "Verified on real debug APK via AndroidJUnit4 instrumentation"
+    },
+    "SYS-INT-002": {
+      "sys_if": "SYS-IF-02",
+      "name": "ANT+ Wireless IPC Radar Decoding & Bike Light Control Integration",
+      "interfacing_elements": [
+        "SYS-EL-01",
+        "SYS-EL-03"
+      ],
+      "sysreqs": [
+        "SYSREQ-TRK-001",
+        "SYSREQ-TRK-007"
+      ],
+      "android_test": "com.atrainingtracker.trainingtracker.SystemInterfaceIntegrationAndroidTest#sysInt002_antPlusRadarIpcAndLightControl",
+      "status": "PASS",
+      "passed": true,
+      "duration_ms": 3.0,
+      "pass_criteria": "ANT+ Radar (0x28) Page 0x30 multi-target frames decode into RadarStateRepository (source=ANT_PLUS) with watchdog fail-safe; ANT+ Bike Light (0x23) builds valid mode-control command payloads and honors device filtering.",
+      "message": "Verified on real debug APK via AndroidJUnit4 instrumentation"
+    },
+    "SYS-INT-003": {
+      "sys_if": "SYS-IF-03",
+      "name": "GNSS Location Provider Acquisition & Null-Island Rejection Integration",
+      "interfacing_elements": [
+        "SYS-EL-01",
+        "SYS-EL-04"
+      ],
+      "sysreqs": [
+        "SYSREQ-TRK-003",
+        "SYSREQ-TRK-004",
+        "SYSREQ-TRK-008",
+        "SYSREQ-TRK-009"
+      ],
+      "android_test": "com.atrainingtracker.trainingtracker.SystemInterfaceIntegrationAndroidTest#sysInt003_gnssLocationProviderAndNullIslandRejection",
+      "status": "PASS",
+      "passed": true,
+      "duration_ms": 31.0,
+      "pass_criteria": "GeoUtils.isValidGpsCoordinate(0.0, 0.0) rejects null-island coordinates while accepting Munich fixes; SpeedAndLocationDevice_GPS binds Android LocationManager.GPS_PROVIDER on APK runtime and propagates consecutive Munich route fixes into MySensorManager LATITUDE/LONGITUDE/SPEED_mps/DISTANCE_m.",
+      "message": "Verified on real debug APK via AndroidJUnit4 instrumentation"
+    },
+    "SYS-INT-004": {
+      "sys_if": "SYS-IF-04",
+      "name": "Platform Lifecycle, Foreground Service, Barometer & Safety Audio Integration",
+      "interfacing_elements": [
+        "SYS-EL-01",
+        "SYS-EL-04"
+      ],
+      "sysreqs": [
+        "SYSREQ-TRK-005",
+        "SYSREQ-TRK-006",
+        "SYSREQ-TRK-007",
+        "SYSREQ-TRK-008",
+        "SYSREQ-TRK-009",
+        "SYSREQ-TRK-010",
+        "SYSREQ-TRK-012",
+        "SYSREQ-TRK-013"
+      ],
+      "android_test": "com.atrainingtracker.trainingtracker.SystemInterfaceIntegrationAndroidTest#sysInt004_platformFgsBarometerAndAudioLifecycle",
+      "status": "PASS",
+      "passed": true,
+      "duration_ms": 12479.0,
+      "pass_criteria": "MainActivityWithNavigation launches and TrackerService enters active Foreground Service state with live OS notification, barometric altitude sensor initialization, and USAGE_MEDIA/USAGE_ALARM audio attributes, followed by clean stop and workout cleanup.",
+      "message": "Verified on real debug APK via AndroidJUnit4 instrumentation"
+    },
+    "SYS-INT-005": {
+      "sys_if": "SYS-IF-05",
+      "name": "Cloud REST (Strava Upload/Rate-Limit & Open-Meteo DEM) Mocked Endpoint Integration",
+      "interfacing_elements": [
+        "SYS-EL-01",
+        "SYS-EL-05"
+      ],
+      "sysreqs": [
+        "SYSREQ-DEX-003",
+        "SYSREQ-DEX-004",
+        "SYSREQ-DEX-006",
+        "SYSREQ-DEX-008"
+      ],
+      "android_test": "com.atrainingtracker.trainingtracker.SystemInterfaceIntegrationAndroidTest#sysInt005_cloudRestStravaAndDemMockEndpoint",
+      "status": "PASS",
+      "passed": true,
+      "duration_ms": 211.0,
+      "pass_criteria": "StravaUploader multipart FIT upload (/api/v3/uploads -> 201, poll -> ready) persists strava_activity_id in real APK SQLite and classifies HTTP 429/503 retryably; ElevationService parses mocked Open-Meteo DEM response into ElevationCacheDatabaseManager.",
+      "message": "Verified on real debug APK via AndroidJUnit4 instrumentation"
+    },
+    "SYS-INT-006": {
+      "sys_if": "SYS-IF-06",
+      "name": "Persistent Storage, SQLite VFS, Multi-Format Export & Backup Security Integration",
+      "interfacing_elements": [
+        "SYS-EL-01",
+        "SYS-EL-04"
+      ],
+      "sysreqs": [
+        "SYSREQ-TRK-003",
+        "SYSREQ-TRK-008",
+        "SYSREQ-TRK-010",
+        "SYSREQ-TRK-011",
+        "SYSREQ-TRK-012",
+        "SYSREQ-TRK-013",
+        "SYSREQ-DEX-001",
+        "SYSREQ-DEX-002",
+        "SYSREQ-DEX-005",
+        "SYSREQ-DEX-006",
+        "SYSREQ-DEX-007",
+        "SYSREQ-DEX-008"
+      ],
+      "android_test": "com.atrainingtracker.trainingtracker.SystemInterfaceIntegrationAndroidTest#sysInt006_sqlitePersistenceExportAndBackupSecurity",
+      "status": "PASS",
+      "passed": true,
+      "duration_ms": 591.0,
+      "pass_criteria": "Real Android SQLite workout exports decodable FIT (Garmin Decode CRC valid), well-formed TCX/GPX XML, and CSV; BackupManager .attbackup excludes auth_credentials_prefs.xml; SecureZipExtractor rejects Zip Slip path traversal.",
+      "message": "Verified on real debug APK via AndroidJUnit4 instrumentation"
+    }
+  }
+}

@@ -88,6 +88,11 @@ import java.time.temporal.ChronoUnit
  * Software Integration Verification Test: Cloud APIs & Health Connect (ASPICE SWE.5,
  * INT-SWE-08, IF-SWE-08, REQ-PRO-111.4, TST-INT-016, ATT-8156).
  *
+ * ASPICE SYS.4 Interface & System Requirement Traceability (ATT-9520, REQ-PRO-140.2):
+ * - System Interfaces: SYS-IF-05
+ * - SYS.4 Measure: SYS-INT-005
+ * - System Requirements: SYSREQ-DEX-003, SYSREQ-DEX-004, SYSREQ-DEX-006, SYSREQ-DEX-008
+ *
  * Verifies real uploader and Health Connect components wired to real SQLite repositories:
  * 1. StravaUploader using OkHttpClient Interceptor transport double + real StravaUploadDbHelper / ExportStatusRepository,
  *    plus DropboxUploader failure classification on missing credential.

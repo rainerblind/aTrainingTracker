@@ -1,7 +1,7 @@
 # System Requirements Specification: Data Exchange and Cloud Integration
 
 **Document ID**: `DOC-SYS-DEX`  
-**Version**: 1.2.8  
+**Version**: 1.2.9  
 **ASPICE Process Areas**: SYS.2 (System Requirements Analysis, BP1–BP3)  
 **Requirement Reference**: `REQ-PRO-055` (`REQ-PRO-055.1`, `REQ-PRO-055.2`)  
 **Test Reference**: `TST-PRO-055` (`TST-PRO-055.1`–`TST-PRO-055.3`)  
@@ -20,6 +20,9 @@ These requirements satisfy ASPICE 4.0 **SYS.2 (System Requirements Analysis)** B
 * **SYS.2 BP2**: *Structure system requirements* – Organize requirements by domain (Export, Import, Cloud Sync, Backup, Security).
 * **SYS.2 BP3**: *Analyze system requirements* – Ensure verifiability, privacy safeguards, and complete traceability.
 
+> [!NOTE]
+> `SystemDataExchangeRequirementsContractTest.kt` is a **document consistency & code-grounding check**, not a system behavioral verification measure. Behavioral verification is performed via **SYS.4** (`SYS-INT-001`, `SYS-INT-005`, `SYS-INT-006`) and **SYS.5** (`SYS-VRF-007`, `SYS-VRF-008`, `SYS-VRF-010`) (`ATT-9520` / `REQ-PRO-140.3`).
+
 ---
 
 ## 2. System Requirements Catalog
@@ -34,7 +37,7 @@ These requirements satisfy ASPICE 4.0 **SYS.2 (System Requirements Analysis)** B
   5. The export pipeline SHALL enforce canonical distance (`DistanceFormatter`), elevation (`AltitudeFormatter`), and speed/pace formatting across all export serialization paths.
 * **Rationale**: Athletes require vendor-neutral mobility of their training data across desktop software (GoldenCheetah), third-party ecosystems, and long-term offline archives.
 * **Priority**: High
-* **Verification Method**: Test & Demonstration (`SystemDataExchangeRequirementsContractTest`, `FitFileWriterTest.kt`, `TCXRoundTripTest.kt`)
+* **Verification Method**: SYS.4 (`SYS-INT-006`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-07` `FileExportersIntegrationTest.kt`) & SYS.5 (`SYS-VRF-007`)
 * **Traced Software Components**: `ExportManager.java`, `FileFormat.java`, `FitFileWriter.kt`, `TCXFileWriter.kt`, `GPXFileWriter.java`, `CSVFileWriter.java`
 
 ### SYSREQ-DEX-002: Multi-Format Workout Ingestion & Collision Deduplication
@@ -46,7 +49,7 @@ These requirements satisfy ASPICE 4.0 **SYS.2 (System Requirements Analysis)** B
   4. Support batch import workflows (e.g. Strava bulk export archive ingestion) with non-blocking background execution (`LegacyImportEngine.kt`, `StravaBulkExportImporter.kt`).
 * **Rationale**: Athletes switching from other devices or platforms must be able to restore historical training logs without creating duplicated entries.
 * **Priority**: High
-* **Verification Method**: Test (`SystemDataExchangeRequirementsContractTest`, `LegacyImportEngine.kt`, `StravaBulkExportImporter.kt`)
+* **Verification Method**: SYS.4 (`SYS-INT-006`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-07` `FileExportersIntegrationTest.kt`) & SYS.5 (`SYS-VRF-007`)
 * **Traced Software Components**: `LegacyImportEngine.kt`, `StravaBulkExportImporter.kt`, `WorkoutDataMapper.kt`, `WorkoutSamplesDatabaseManager.java`, `StravaCsvParser.kt`
 
 ### SYSREQ-DEX-003: Cloud Activity Synchronization & Rate Governance
@@ -59,7 +62,7 @@ These requirements satisfy ASPICE 4.0 **SYS.2 (System Requirements Analysis)** B
   5. Synchronize athlete routes (`StravaRoutesSyncWorker.kt`) and starred segments (`StravaSegmentsSyncWorker.kt`) via background workers.
 * **Rationale**: Social sharing, route exploration, and cloud analytics on platforms like Strava are primary use cases for endurance athletes.
 * **Priority**: High
-* **Verification Method**: Test & Analysis (`SystemDataExchangeRequirementsContractTest`, `StravaUploader.kt`, `StravaEquipmentSyncWorker.kt`, `StravaRoutesSyncWorker.kt`, `StravaSegmentsSyncWorker.kt`)
+* **Verification Method**: SYS.4 (`SYS-INT-005`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-08` `CloudHealthConnectIntegrationTest.kt`) & SYS.5 (`SYS-VRF-008`)
 * **Traced Software Components**: `StravaUploader.kt`, `StravaHelper.kt`, `StravaUploadDbHelper.java`, `StravaEquipmentSyncWorker.kt`, `StravaRoutesSyncWorker.kt`, `StravaSegmentsSyncWorker.kt`, `AuthCredentialsStore.kt`
 
 ### SYSREQ-DEX-004: Cloud Storage Synchronization & Automatic Backup
@@ -70,7 +73,7 @@ These requirements satisfy ASPICE 4.0 **SYS.2 (System Requirements Analysis)** B
   3. Cloud synchronization tasks SHALL execute within background `WorkManager` workers, automatically retrying upon transient network dropouts without impeding the live tracking engine.
 * **Rationale**: Seamless off-device cloud replication protects athletes against hardware loss, phone damage, or accidental database corruption.
 * **Priority**: High
-* **Verification Method**: Test (`SystemDataExchangeRequirementsContractTest`, `DropboxBackupManager.kt`, `GoogleDriveBackupManager.kt`)
+* **Verification Method**: SYS.4 (`SYS-INT-005`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-08` `CloudHealthConnectIntegrationTest.kt`) & SYS.5 (`SYS-VRF-008`)
 * **Traced Software Components**: `DropboxUploader.java`, `DropboxBackupManager.kt`, `GoogleDriveUploader.kt`, `GoogleDriveBackupManager.kt`, `GoogleDriveClient.kt`, `BackupWorker.kt`
 
 ### SYSREQ-DEX-005: Full Application State Backup & Atomic Recovery Pipeline
@@ -83,7 +86,7 @@ These requirements satisfy ASPICE 4.0 **SYS.2 (System Requirements Analysis)** B
   5. Validate ZIP entry paths upon restoration via `SecureZipExtractor` to protect against Zip Slip path traversal vulnerabilities (`REQ-SEC-004`).
 * **Rationale**: Total disaster recovery and phone-to-phone migration require an airtight, atomic snapshot of all local athlete history.
 * **Priority**: High
-* **Verification Method**: Test (`SystemDataExchangeRequirementsContractTest`, `BackupManagerTest`, `BackupImportSecurityTest`)
+* **Verification Method**: SYS.4 (`SYS-INT-006`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-06` `PersistenceSqliteIntegrationTest.kt`) & SYS.5 (`SYS-VRF-008`)
 * **Traced Software Components**: `BackupManager.kt`, `SecureZipExtractor.kt`, `BackupRestoreViewModel.kt`, `DatabaseConnectionManager.kt`, `DatabaseSchemaRegistry.kt`
 
 ### SYSREQ-DEX-006: Credential Protection, Security Isolation & Decommissioned Boundaries
@@ -95,7 +98,7 @@ These requirements satisfy ASPICE 4.0 **SYS.2 (System Requirements Analysis)** B
   4. *Decommissioned Platform Boundaries*: Permanently retired third-party cloud interfaces (Runkeeper HealthGraph API and TrainingPeaks API) SHALL be maintained as inert schema placeholders strictly to preserve historical SQLite database schema integrity and prevent migration regressions.
 * **Rationale**: Exported archives and cloud services must never leak athlete credentials, and deprecated cloud platforms must not trigger runtime communication errors.
 * **Priority**: High
-* **Verification Method**: Static Audit & Test (`SystemDataExchangeRequirementsContractTest`, `BackupManagerCredentialExclusionTest`, `BackupRulesXmlValidationTest`)
+* **Verification Method**: SYS.4 (`SYS-INT-005`, `SYS-INT-006`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-08` `CloudHealthConnectIntegrationTest.kt`) & SYS.5 (`SYS-VRF-008`)
 * **Traced Software Components**: `AuthCredentialsStore.kt`, `full_backup_content.xml`, `data_extraction_rules.xml`, `HealthConnectManager.kt`, `HealthConnectHrvImporter.kt`, `WorkoutSummariesDatabaseManager.java`
 
 ### SYSREQ-DEX-007: Polar BLE PFTP/PMD Offline Recording, Clock Sync & Post-Workout Backfill
@@ -105,7 +108,7 @@ These requirements satisfy ASPICE 4.0 **SYS.2 (System Requirements Analysis)** B
   2. Execute asynchronous foreground-protected post-workout stop and PFTP backfill bounded by `BACKFILL_TIMEOUT_MS = 30_000L` (`30s`) for Polar H10 and `BACKFILL_TIMEOUT_MS = 45_000L` (`45s`, `FETCH_TIMEOUT_MS = 30_000L`) for Polar Verity Sense prior to `ExportManager` export generation (`REQ-TRK-084`, `REQ-TRK-091`), persisting raw telemetry diagnostic sidecars (`PolarRawTelemetryRecorder.kt`, `REQ-EXP-044`).
 * **Rationale**: Athletes lose RF connectivity during swimming or gym sessions; offline sensor flash recording and deterministic `30s` (H10) / `45s` (Verity Sense) post-workout backfill guarantee gap-free FIT/TCX/Strava exports.
 * **Priority**: High
-* **Verification Method**: Test & Analysis (`SystemDataExchangeRequirementsContractTest`, `PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `TrackerService.java`)
+* **Verification Method**: SYS.4 (`SYS-INT-001`, `SYS-INT-006`, `SystemInterfaceIntegrationAndroidTest.kt`, `TrackerServiceIntegrationTest.kt`) & SYS.5 (`SYS-VRF-010`)
 * **Traced Software Components**: `PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `PolarOfflineHrTimestampAligner.kt`, `PolarOfflineGattCoordinator.kt`, `PolarOnlineStreamingBridge.kt`, `PolarOfflineCapabilityStore.kt`, `PolarRawTelemetryRecorder.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutPostProcessingCoordinator.kt`, `WorkoutPostProcessingService.kt`, `TrackerService.java`, `BluetoothConstants.java`
 
 ### SYSREQ-DEX-008: External Elevation Model (Open-Meteo DEM) & Cloud Telemetry Enrichment
@@ -115,7 +118,7 @@ These requirements satisfy ASPICE 4.0 **SYS.2 (System Requirements Analysis)** B
   2. Calibrate barometric/GNSS altitude profiles and heal corrupted historical elevation tracks (`REQ-DAT-014`, `REQ-CLM-009`) without blocking live 1-Hz tracking when network connectivity is unavailable.
 * **Rationale**: Smartphone barometers require sea-level reference calibration and historical GPS tracks benefit from authoritative DEM elevation healing.
 * **Priority**: Medium
-* **Verification Method**: Test (`SystemDataExchangeRequirementsContractTest`, `ElevationService.kt`, `ElevationCacheDatabaseManager.kt`)
+* **Verification Method**: SYS.4 (`SYS-INT-005`, `SYS-INT-006`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-08` `CloudHealthConnectIntegrationTest.kt`) & SYS.5 (`SYS-VRF-010`)
 * **Traced Software Components**: `ElevationService.kt`, `ElevationCacheDatabaseManager.kt`, `ElevationResult.kt`
 
 ---
@@ -141,14 +144,14 @@ The following matrix establishes bidirectional traceability between system data 
 
 | System Requirement | System Title | Refining Software Requirements (`REQ-*`) | Grounded Classes & Verification Test |
 | :--- | :--- | :--- | :--- |
-| `SYSREQ-DEX-001` | Multi-Format Telemetry Export | `REQ-DAT-012`, `REQ-DAT-013`, `REQ-DAT-017`, `REQ-DAT-018`, `REQ-DAT-023`, `REQ-DAT-027`, `REQ-DAT-028`, `REQ-DAT-030`, `REQ-DAT-031`, `REQ-DAT-032`, `REQ-DAT-037`, `REQ-DAT-038`, `REQ-DAT-039`, `REQ-DAT-040`, `REQ-DAT-041`, `REQ-DAT-042`, `REQ-DAT-043`, `REQ-EXP-001`, `REQ-EXP-022`, `REQ-EXP-042`, `REQ-EXP-044`, `REQ-EXP-045`, `REQ-EXP-046`, `REQ-EXP-047`, `REQ-EXP-048` | `ExportManager.java`, `FitFileWriter.kt`, `TCXFileWriter.kt`, `GPXFileWriter.java`, `CSVFileWriter.java`, `RawSensorFileExporter.kt`, `RawSensorSidecarFiles.kt`, `PolarRawTelemetryReader.kt`, `SystemDataExchangeRequirementsContractTest.kt` |
-| `SYSREQ-DEX-002` | Multi-Format Workout Ingestion & Deduplication | `REQ-DAT-001`, `REQ-DAT-014`, `REQ-DAT-019`, `REQ-DAT-021`, `REQ-DAT-025`, `REQ-DAT-034`, `REQ-MIG-018`, `REQ-MIG-022`, `REQ-MIG-024`, `REQ-MIG-033`, `REQ-MIG-037`, `REQ-MIG-039`, `REQ-MIG-046`, `REQ-MIG-051`, `REQ-MIG-053` | `LegacyImportEngine.kt`, `StravaBulkExportImporter.kt`, `StravaCsvParser.kt`, `WorkoutSamplesDatabaseManager.java`, `SystemDataExchangeRequirementsContractTest.kt` |
-| `SYSREQ-DEX-003` | Cloud Activity Sync (Strava) | `REQ-EXP-002`, `REQ-EXP-003`, `REQ-EXP-005`, `REQ-EXP-006`, `REQ-EXP-007`, `REQ-EXP-008`, `REQ-EXP-009`, `REQ-EXP-010`, `REQ-EXP-011`, `REQ-EXP-012`, `REQ-EXP-013`, `REQ-EXP-014`, `REQ-EXP-015`, `REQ-EXP-016`, `REQ-EXP-017`, `REQ-EXP-019`, `REQ-EXP-021`, `REQ-EXP-023`, `REQ-EXP-043`, `REQ-EXT-001`, `REQ-EXT-002`, `REQ-EXT-003`, `REQ-EXT-004`, `REQ-EXT-005`, `REQ-EXT-006`, `REQ-EXT-007`, `REQ-EXT-008`, `REQ-EXT-010`, `REQ-RAD-007` | `StravaUploader.kt`, `StravaEquipmentSyncWorker.kt`, `StravaRoutesSyncWorker.kt`, `StravaSegmentsSyncWorker.kt`, `SystemDataExchangeRequirementsContractTest.kt` |
-| `SYSREQ-DEX-004` | Cloud Storage Sync (Dropbox & GDrive) | `REQ-DAT-020`, `REQ-DAT-022`, `REQ-DAT-024`, `REQ-DAT-029`, `REQ-EXP-018`, `REQ-EXP-044`, `REQ-EXP-045`, `REQ-EXP-048`, `REQ-MIG-002`, `REQ-MIG-003`, `REQ-MIG-007`, `REQ-MIG-008`, `REQ-MIG-009`, `REQ-MIG-010`, `REQ-MIG-019`, `REQ-MIG-028`, `REQ-MIG-030`, `REQ-MIG-031`, `REQ-MIG-034`, `REQ-MIG-035`, `REQ-MIG-036`, `REQ-MIG-038`, `REQ-MIG-040`, `REQ-MIG-049`, `REQ-MIG-050`, `REQ-MIG-052` | `DropboxBackupManager.kt`, `GoogleDriveBackupManager.kt`, `DropboxUploader.java`, `GoogleDriveUploader.kt`, `RawSensorSidecarFiles.kt`, `BackupWorker.kt`, `SystemDataExchangeRequirementsContractTest.kt` |
-| `SYSREQ-DEX-005` | Full State Backup & Atomic Recovery | `REQ-DAT-004`, `REQ-DAT-005`, `REQ-DAT-006`, `REQ-DAT-007`, `REQ-DAT-008`, `REQ-DAT-009`, `REQ-DAT-011`, `REQ-DAT-015`, `REQ-DAT-016`, `REQ-DAT-020`, `REQ-DAT-026`, `REQ-DAT-033`, `REQ-DAT-035`, `REQ-DAT-036`, `REQ-DAT-044`, `REQ-MIG-001`, `REQ-MIG-004`, `REQ-MIG-005`, `REQ-MIG-006`, `REQ-MIG-011`, `REQ-MIG-012`, `REQ-MIG-013`, `REQ-MIG-014`, `REQ-MIG-015`, `REQ-MIG-016`, `REQ-MIG-017`, `REQ-MIG-020`, `REQ-MIG-021`, `REQ-MIG-023`, `REQ-MIG-025`, `REQ-MIG-026`, `REQ-MIG-027`, `REQ-MIG-029`, `REQ-MIG-032`, `REQ-MIG-041`, `REQ-MIG-042`, `REQ-MIG-043`, `REQ-MIG-044`, `REQ-MIG-045`, `REQ-MIG-047`, `REQ-MIG-048` | `BackupManager.kt`, `SecureZipExtractor.kt`, `BackupRestoreViewModel.kt`, `DatabaseConnectionManager.kt`, `SystemDataExchangeRequirementsContractTest.kt` |
-| `SYSREQ-DEX-006` | Security Isolation & Credentials Shield | `REQ-DAT-024`, `REQ-EXP-020`, `REQ-EXT-009`, `REQ-EXT-011`, `REQ-EXT-012` | `AuthCredentialsStore.kt`, `full_backup_content.xml`, `data_extraction_rules.xml`, `HealthConnectHrvImporter.kt`, `SystemDataExchangeRequirementsContractTest.kt` |
-| `SYSREQ-DEX-007` | Polar BLE PFTP/PMD Offline Backfill (30s/45s) | `REQ-CON-045`, `REQ-CON-049`, `REQ-CON-050`, `REQ-SET-120`, `REQ-SET-129`, `REQ-SET-130`, `REQ-TRK-084`, `REQ-TRK-091`, `REQ-EXP-044` | `PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `PolarOfflineHrTimestampAligner.kt`, `PolarOfflineGattCoordinator.kt`, `PolarOnlineStreamingBridge.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutPostProcessingCoordinator.kt`, `TrackerService.java`, `SystemDataExchangeRequirementsContractTest.kt` |
-| `SYSREQ-DEX-008` | External Elevation Model (Open-Meteo DEM) | `REQ-DAT-014`, `REQ-TRK-024`, `REQ-SEN-025`, `REQ-CLM-009` | `ElevationService.kt`, `ElevationCacheDatabaseManager.kt`, `ElevationResult.kt`, `SystemDataExchangeRequirementsContractTest.kt` |
+| `SYSREQ-DEX-001` | Multi-Format Telemetry Export | `REQ-DAT-012`, `REQ-DAT-013`, `REQ-DAT-017`, `REQ-DAT-018`, `REQ-DAT-023`, `REQ-DAT-027`, `REQ-DAT-028`, `REQ-DAT-030`, `REQ-DAT-031`, `REQ-DAT-032`, `REQ-DAT-037`, `REQ-DAT-038`, `REQ-DAT-039`, `REQ-DAT-040`, `REQ-DAT-041`, `REQ-DAT-042`, `REQ-DAT-043`, `REQ-EXP-001`, `REQ-EXP-022`, `REQ-EXP-042`, `REQ-EXP-044`, `REQ-EXP-045`, `REQ-EXP-046`, `REQ-EXP-047`, `REQ-EXP-048` | `ExportManager.java`, `FitFileWriter.kt`, `TCXFileWriter.kt`, `GPXFileWriter.java`, `CSVFileWriter.java`, `RawSensorFileExporter.kt`, `RawSensorSidecarFiles.kt`, `PolarRawTelemetryReader.kt`, `SYS-INT-006`, `SYS-VRF-007` |
+| `SYSREQ-DEX-002` | Multi-Format Workout Ingestion & Deduplication | `REQ-DAT-001`, `REQ-DAT-014`, `REQ-DAT-019`, `REQ-DAT-021`, `REQ-DAT-025`, `REQ-DAT-034`, `REQ-MIG-018`, `REQ-MIG-022`, `REQ-MIG-024`, `REQ-MIG-033`, `REQ-MIG-037`, `REQ-MIG-039`, `REQ-MIG-046`, `REQ-MIG-051`, `REQ-MIG-053` | `LegacyImportEngine.kt`, `StravaBulkExportImporter.kt`, `StravaCsvParser.kt`, `WorkoutSamplesDatabaseManager.java`, `SYS-INT-006`, `SYS-VRF-007` |
+| `SYSREQ-DEX-003` | Cloud Activity Sync (Strava) | `REQ-EXP-002`, `REQ-EXP-003`, `REQ-EXP-005`, `REQ-EXP-006`, `REQ-EXP-007`, `REQ-EXP-008`, `REQ-EXP-009`, `REQ-EXP-010`, `REQ-EXP-011`, `REQ-EXP-012`, `REQ-EXP-013`, `REQ-EXP-014`, `REQ-EXP-015`, `REQ-EXP-016`, `REQ-EXP-017`, `REQ-EXP-019`, `REQ-EXP-021`, `REQ-EXP-023`, `REQ-EXP-043`, `REQ-EXT-001`, `REQ-EXT-002`, `REQ-EXT-003`, `REQ-EXT-004`, `REQ-EXT-005`, `REQ-EXT-006`, `REQ-EXT-007`, `REQ-EXT-008`, `REQ-EXT-010`, `REQ-RAD-007` | `StravaUploader.kt`, `StravaEquipmentSyncWorker.kt`, `StravaRoutesSyncWorker.kt`, `StravaSegmentsSyncWorker.kt`, `SYS-INT-005`, `SYS-VRF-008` |
+| `SYSREQ-DEX-004` | Cloud Storage Sync (Dropbox & GDrive) | `REQ-DAT-020`, `REQ-DAT-022`, `REQ-DAT-024`, `REQ-DAT-029`, `REQ-EXP-018`, `REQ-EXP-044`, `REQ-EXP-045`, `REQ-EXP-048`, `REQ-MIG-002`, `REQ-MIG-003`, `REQ-MIG-007`, `REQ-MIG-008`, `REQ-MIG-009`, `REQ-MIG-010`, `REQ-MIG-019`, `REQ-MIG-028`, `REQ-MIG-030`, `REQ-MIG-031`, `REQ-MIG-034`, `REQ-MIG-035`, `REQ-MIG-036`, `REQ-MIG-038`, `REQ-MIG-040`, `REQ-MIG-049`, `REQ-MIG-050`, `REQ-MIG-052` | `DropboxBackupManager.kt`, `GoogleDriveBackupManager.kt`, `DropboxUploader.java`, `GoogleDriveUploader.kt`, `RawSensorSidecarFiles.kt`, `BackupWorker.kt`, `SYS-INT-005`, `SYS-VRF-008` |
+| `SYSREQ-DEX-005` | Full State Backup & Atomic Recovery | `REQ-DAT-004`, `REQ-DAT-005`, `REQ-DAT-006`, `REQ-DAT-007`, `REQ-DAT-008`, `REQ-DAT-009`, `REQ-DAT-011`, `REQ-DAT-015`, `REQ-DAT-016`, `REQ-DAT-020`, `REQ-DAT-026`, `REQ-DAT-033`, `REQ-DAT-035`, `REQ-DAT-036`, `REQ-DAT-044`, `REQ-MIG-001`, `REQ-MIG-004`, `REQ-MIG-005`, `REQ-MIG-006`, `REQ-MIG-011`, `REQ-MIG-012`, `REQ-MIG-013`, `REQ-MIG-014`, `REQ-MIG-015`, `REQ-MIG-016`, `REQ-MIG-017`, `REQ-MIG-020`, `REQ-MIG-021`, `REQ-MIG-023`, `REQ-MIG-025`, `REQ-MIG-026`, `REQ-MIG-027`, `REQ-MIG-029`, `REQ-MIG-032`, `REQ-MIG-041`, `REQ-MIG-042`, `REQ-MIG-043`, `REQ-MIG-044`, `REQ-MIG-045`, `REQ-MIG-047`, `REQ-MIG-048` | `BackupManager.kt`, `SecureZipExtractor.kt`, `BackupRestoreViewModel.kt`, `DatabaseConnectionManager.kt`, `SYS-INT-006`, `SYS-VRF-008` |
+| `SYSREQ-DEX-006` | Security Isolation & Credentials Shield | `REQ-DAT-024`, `REQ-EXP-020`, `REQ-EXT-009`, `REQ-EXT-011`, `REQ-EXT-012` | `AuthCredentialsStore.kt`, `full_backup_content.xml`, `data_extraction_rules.xml`, `HealthConnectHrvImporter.kt`, `SYS-INT-005`, `SYS-INT-006`, `SYS-VRF-008` |
+| `SYSREQ-DEX-007` | Polar BLE PFTP/PMD Offline Backfill (30s/45s) | `REQ-CON-045`, `REQ-CON-049`, `REQ-CON-050`, `REQ-SET-120`, `REQ-SET-129`, `REQ-SET-130`, `REQ-TRK-084`, `REQ-TRK-091`, `REQ-EXP-044` | `PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `PolarOfflineHrTimestampAligner.kt`, `PolarOfflineGattCoordinator.kt`, `PolarOnlineStreamingBridge.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutPostProcessingCoordinator.kt`, `TrackerService.java`, `SYS-INT-001`, `SYS-INT-006`, `SYS-VRF-010` |
+| `SYSREQ-DEX-008` | External Elevation Model (Open-Meteo DEM) | `REQ-DAT-014`, `REQ-TRK-024`, `REQ-SEN-025`, `REQ-CLM-009` | `ElevationService.kt`, `ElevationCacheDatabaseManager.kt`, `ElevationResult.kt`, `SYS-INT-005`, `SYS-INT-006`, `SYS-VRF-010` |
 
 ---
 
@@ -167,3 +170,4 @@ The following matrix establishes bidirectional traceability between system data 
 | `1.2.6` | 2026-11-23 | Lane 2 Author (`ATT-9612`, `--as agent1`) | `ATT-9612` | Linked `REQ-SET-129` under `SYSREQ-DEX-007` in §3/§4 parity for Polar retry sync GATT quiescence, mid-wait disconnect recovery, and mid-discovery feature readiness (`Rule 8.7`). |
 | `1.2.7` | 2026-11-23 | Sprint Coordinator (`ATT-9657`) | `ATT-9657` | Tier-2 SYSREQ traceability reconciliation: linked `REQ-EXP-047` (`ATT-9604`) under `SYSREQ-DEX-001` and `REQ-EXP-048` (`ATT-9613`) under `SYSREQ-DEX-001`/`SYSREQ-DEX-004` in §3/§4 parity. |
 | `1.2.8` | 2026-11-23 | Lane 2 Author (`ATT-9611`, `--as agent1`) | `ATT-9611` | Linked `REQ-SET-130` and grounded `PolarOfflineHrTimestampAligner.kt` / `WorkoutSamplesDatabaseManager.java` under `SYSREQ-DEX-007` in §2/§3/§4 parity (`Rule 8.7`). |
+| `1.2.9` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Updated all 8 `SYSREQ-DEX-001`..`SYSREQ-DEX-008` Verification Method fields and §4 matrix to point to real `SYS.4` (`SYS-INT-001`, `SYS-INT-005`, `SYS-INT-006`) and `SYS.5` (`SYS-VRF-007`, `SYS-VRF-008`, `SYS-VRF-010`) measures instead of doc-lint `SystemDataExchangeRequirementsContractTest` (`REQ-PRO-140.3`). |

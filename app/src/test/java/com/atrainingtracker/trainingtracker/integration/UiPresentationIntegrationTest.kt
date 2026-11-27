@@ -97,6 +97,11 @@ import org.robolectric.annotation.Config
  * Software Integration Verification Test: Presentation Layer UI to ViewModel (ASPICE SWE.5,
  * INT-SWE-01, IF-SWE-01, REQ-PRO-110.1, TST-INT-009, ATT-8155).
  *
+ * ASPICE SYS.4 Interface & System Requirement Traceability (ATT-9520, REQ-PRO-140.2):
+ * - System Interfaces: SYS-IF-04
+ * - SYS.4 Measure: SYS-INT-004
+ * - System Requirements: SYSREQ-TRK-006, SYSREQ-TRK-013
+ *
  * Verifies:
  * 1. Unidirectional MVI action dispatch from ControlTrackingButton to real ControlTrackingViewModel
  *    (onStartTracking, onPauseTracking, onResumeTracking, onStopTracking) and Compose recomposition.

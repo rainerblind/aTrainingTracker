@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.68  
+**Version**: 1.0.69  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 106
+**Total Tests**: 107
 
 ---
 
@@ -1808,6 +1808,26 @@
 
 ---
 
+### TST-PRO-140: **Real APK ASPICE SYS.4 System Interface Integration & Unified Traceability Suite (`ATT-9520`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Integration / Unit
+- **Requirement(s)**: `REQ-PRO-140` (`REQ-PRO-140.1`–`REQ-PRO-140.4`)
+- **Component**: `app/src/androidTest/java/com/atrainingtracker/trainingtracker/SystemInterfaceIntegrationAndroidTest.kt`, `tools/run_sys4_apk_integration.py`, `tools/test_sys4_apk_integration.py`, `tools/test_doc_and_system_contracts.py`, `tools/test_generate_release_verification_summary.py`, `SystemLiveTrackingRequirementsContractTest.kt`, `SystemDataExchangeRequirementsContractTest.kt`, `SystemArchitectureDesignContractTest.kt`
+- **Jira**: `ATT-9520`
+- **Test Description**:
+  1. *Real APK Per-Interface Integration Execution (`TST-PRO-140.1`, `SystemInterfaceIntegrationAndroidTest.kt`, `tools/test_sys4_apk_integration.py`)*:
+     • *Given* `com.atrainingtracker.debug` installed on `emulator-5554`, *When* `SystemInterfaceIntegrationAndroidTest` executes `sysInt001`..`sysInt006` via `tools/run_sys4_apk_integration.py`, *Then* all 6 measures (`SYS-INT-001`..`SYS-INT-006` for `SYS-IF-01`..`SYS-IF-06`) pass with clean logcat and archive commit-SHA-bound JSON (`executes_android_app: true`). Tag with `TST-PRO-140.1`.
+  2. *INT Traceability & Evidence Schema (`TST-PRO-140.2`, `tools/test_doc_and_system_contracts.py`, `tools/test_sys4_apk_integration.py`)*:
+     • *Given* all 9 `app/src/test/.../integration/*.kt` suites, `AppSmokeAndroidTest.kt`, and `SystemInterfaceIntegrationAndroidTest.kt`, *When* contract and runner tests execute, *Then* every INT suite contains explicit `SYS-IF-*` and `SYSREQ-*` tags, and fail-closed evidence schema checks reject missing/failing measures or dirty logcat. Tag with `TST-PRO-140.2`.
+  3. *SYSREQ Verification Method Honesty (`TST-PRO-140.3`, `SystemLiveTrackingRequirementsContractTest.kt`, `SystemDataExchangeRequirementsContractTest.kt`, `SystemArchitectureDesignContractTest.kt`, `tools/test_doc_and_system_contracts.py`)*:
+     • *Given* `docs/system_requirements.md`, `sysreq_live_tracking.md`, `sysreq_data_exchange.md`, and `system_architecture.md`, *When* document consistency tests execute, *Then* all 21 `SYSREQ-*` Verification Method fields cite `SYS-INT-*`/`SYS-VRF-*` and zero fields cite doc-lint `RequirementsContractTest` classes while preserving 21==21 bidirectional `SYS.2` $\leftrightarrow$ `SYS.3` parity. Tag with `TST-PRO-140.3`.
+  4. *Unified ID Scheme & Release Summary Compatibility (`TST-PRO-140.4`, `tools/test_doc_and_system_contracts.py`, `tools/test_simulator_self_tests.py`, `tools/test_generate_release_verification_summary.py`)*:
+     • *Given* `docs/system/sys_integration_tests.md`, `tools/run_simulator_self_tests.py`, and `tools/generate_release_verification_summary.py`, *When* unit/contract tests execute, *Then* `SYS-INT-001..006` map 1:1 to `SYS-IF-01..06`, `SIM-*` remain pure-Python non-gating self-tests (`executes_android_app: false`), and `collect_sys4_summary()` distinguishes real APK SYS.4 evidence from legacy simulator records (`Localization Parity: N/A - Test harness, tooling & system docs only`). Tag with `TST-PRO-140.4`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1880,3 +1900,4 @@
 | `1.0.66` | 2026-11-27 | Lane 2 Author (`ATT-9495`, `--as agent1`) | `ATT-9495` | Updated `TST-PRO-074.1`/`.4`/`.5` covering case-insensitive `[AWAITING`/`[PENDING` QA sign-off placeholder rejection (`test_collect_sys5_summary_awaiting_and_pending_qa_signoff_blocked`) and `--check-release-gate` validation (`test_check_release_gate_modes`). |
 | `1.0.67` | 2026-11-27 | Lane 2 Author (`ATT-9500`, `--as agent1`) | `ATT-9500` | Updated `TST-PRO-119.2` and `TST-PRO-091.1` covering `test_att_9500_resolve_case_insensitive_name_and_sprint_id_evidence`, `test_att_9500_manifest_refuses_failed_governance_and_missing_evidence`, and `TestAtt9500AuditAndMetricsGuards` (`qa_audit`/`cmd_sprint_metrics` detached/behind-HEAD guards, `--repo-root`, and standardized `atrainingtracker.atlassian.net` browse URLs). |
 | `1.0.68` | 2026-11-27 | Lane 2 Author (`ATT-9503`, `--as agent1`) | `ATT-9503` | Updated `TST-PRO-089` (Kover global floor `70%`/`50%`) and `TST-PRO-123` (Gradle `:app:pmdMain` + `config/pmd/ruleset.xml` + `app/pmd-baseline.xml` at `62` entries + Detekt burn-down `9,509 -> 9,153`). |
+| `1.0.69` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Added and verified `TST-PRO-140` (`TST-PRO-140.1`–`.4`): real-APK `SystemInterfaceIntegrationAndroidTest` `6/6 PASS` on `emulator-5554` (`d4858b88`, `executes_android_app=true`, `logcat_clean=true`), `53/53` Python tests (`test_sys4_apk_integration.py`, `test_doc_and_system_contracts.py`, `test_simulator_self_tests.py`, `test_generate_release_verification_summary.py`), and all 5 `System*ContractTest` suites passing. |
