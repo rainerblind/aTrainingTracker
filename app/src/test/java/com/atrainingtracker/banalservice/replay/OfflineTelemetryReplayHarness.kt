@@ -910,13 +910,32 @@ object OfflineTelemetryReplayHarness {
         for (sIdx in polarSessions.indices) {
             val session = polarSessions[sIdx]
             if (session.rows.isEmpty()) continue
-            val isVerity = isVerityModel(session.metadata.sensorModel, session.metadata.gyroRateHz)
+            val sessionIsVerity = isVerityModel(session.metadata.sensorModel, session.metadata.gyroRateHz)
+            val deviceVerityLookup = HashMap<String, Boolean>(session.metadata.devices.size)
+            for (dev in session.metadata.devices) {
+                if (dev.deviceId.isNotEmpty()) {
+                    deviceVerityLookup[dev.deviceId] = isVerityModel(dev.sensorModel, dev.gyroRateHz)
+                }
+            }
+            val gyroDeviceIds = HashSet<String>()
+            for (r in session.rows) {
+                if (r.channel == RawTelemetryChannel.GYRO && r.deviceId.isNotEmpty()) {
+                    gyroDeviceIds.add(r.deviceId)
+                }
+            }
             val firstMs = session.rows.minOf { it.elapsedMs }
             val sourceOrder = sIdx + 1
             for (i in session.rows.indices) {
                 val r = session.rows[i]
                 val tRelMs = max(0L, r.elapsedMs - firstMs)
-                events.add(PolarEvent(tRelMs = tRelMs, sourceOrder = sourceOrder, seqIndex = i, isVerity = isVerity, row = r))
+                val rowIsVerity = when {
+                    r.deviceId.isNotEmpty() -> deviceVerityLookup[r.deviceId]
+                        ?: if (gyroDeviceIds.contains(r.deviceId)) true
+                        else if (gyroDeviceIds.isNotEmpty()) false
+                        else sessionIsVerity
+                    else -> sessionIsVerity
+                }
+                events.add(PolarEvent(tRelMs = tRelMs, sourceOrder = sourceOrder, seqIndex = i, isVerity = rowIsVerity, row = r))
             }
         }
 

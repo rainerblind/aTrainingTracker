@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" tests="15" skipped="0" failures="0" errors="0" timestamp="2026-11-26T23:53:21.736Z" hostname="rainer-HP-EliteBook-850-G5" time="29.438">
+  <properties/>
+  <testcase name="testSensorSourceDialog_sourceFileContainsBikeRadarTitleAndScalarOmission" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="8.413"/>
+  <testcase name="testSensorSourceDialog_hasZeroReferencesToRouteTokens" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="0.172"/>
+  <testcase name="testSensorSourceDialog_altitudeCalibrationWithDisconnected_rendersSingleDivider" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="5.89"/>
+  <testcase name="testSensorSourceDialog_sourceWithBackupsAndDisconnected_rendersDividersBetweenSections" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="0.416"/>
+  <testcase name="testSensorSourceDialog_hrOrdersActiveBackupsAndNotConnectedByHealthAndModality" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="0.626"/>
+  <testcase name="testSensorSourceDialog_disconnectedOnly_rendersZeroDividers" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="0.327"/>
+  <testcase name="testComposeRender_cadenceAndVerticalOscillationCapabilityFilterHrms_TST_CON_057_3" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="0.312"/>
+  <testcase name="testSourceFileExists" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="0.131"/>
+  <testcase name="testSensorSourceDialog_forRadarThreatCount_mapsDeviceTypeBikeRadar" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="0.114"/>
+  <testcase name="testCaptureSensorSourceDialogScreenshot" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="0.677"/>
+  <testcase name="testSensorSourceDialog_usesDedicatedSensorSourceTokens" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="0.099"/>
+  <testcase name="testComposeRender_cadencePolarLiveImuOptInAndPriority_TST_CON_064_2" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="0.379"/>
+  <testcase name="testDeviceIdentityBlock_forwardsIsConnectedToDeviceStatusRow" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="0.095"/>
+  <testcase name="testComposeRender_cadenceApi31SuppressesPolarLiveImuHrms_TST_CON_064_2" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="11.68"/>
+  <testcase name="testSensorSourceDialog_passesIsConnectedTrueForActiveSensors" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialogContractTest" time="0.105"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

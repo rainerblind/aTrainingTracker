@@ -35,7 +35,7 @@ enum class RawTelemetryChannel {
 }
 
 /**
- * Single data frame row in the raw telemetry sidecar (REQ-SET-117.2).
+ * Single data frame row in the raw telemetry sidecar (`REQ-SET-117.2`, `REQ-EXP-053.2`).
  */
 data class RawTelemetryRow(
     val sensorTimestampNs: Long,
@@ -48,14 +48,20 @@ data class RawTelemetryRow(
     val gyMdps: Float? = null,
     val gzMdps: Float? = null,
     val hrBpm: Int? = null,
-    val rrMs: Double? = null
+    val rrMs: Double? = null,
+    val deviceId: String = ""
 ) {
     /**
-     * Appends the 11-column CSV representation directly into [sb] without per-row `String.format` /
-     * `Formatter` allocations (`REQ-SET-117.2`, `REQ-STB-023.4`):
-     * `sensorTimestampNs,elapsedMs,channel,ax_mg,ay_mg,az_mg,gx_mdps,gy_mdps,gz_mdps,hr_bpm,rr_ms`
+     * Appends the 11-column v1 or 12-column v2 CSV representation directly into [sb] without
+     * per-row `String.format` / `Formatter` allocations (`REQ-SET-117.2`, `REQ-STB-023.4`,
+     * `REQ-EXP-053.2`):
+     * - v1 (`includeDeviceIdColumn == false`):
+     *   `sensorTimestampNs,elapsedMs,channel,ax_mg,ay_mg,az_mg,gx_mdps,gy_mdps,gz_mdps,hr_bpm,rr_ms`
+     * - v2 (`includeDeviceIdColumn == true`):
+     *   `sensorTimestampNs,elapsedMs,channel,ax_mg,ay_mg,az_mg,gx_mdps,gy_mdps,gz_mdps,hr_bpm,rr_ms,deviceId`
      */
-    fun appendCsvLine(sb: StringBuilder) {
+    @JvmOverloads
+    fun appendCsvLine(sb: StringBuilder, includeDeviceIdColumn: Boolean = deviceId.isNotEmpty()) {
         sb.append(sensorTimestampNs).append(',')
             .append(elapsedMs).append(',')
             .append(channel.name).append(',')
@@ -74,20 +80,52 @@ data class RawTelemetryRow(
         hrBpm?.let { sb.append(it) }
         sb.append(',')
         rrMs?.let { appendFixedDecimal(sb, it, decimals = 1) }
+        if (includeDeviceIdColumn) {
+            sb.append(',').append(sanitizeDeviceId(deviceId))
+        }
     }
 
     /**
-     * Serializes row to CSV string:
-     * sensorTimestampNs,elapsedMs,channel,ax_mg,ay_mg,az_mg,gx_mdps,gy_mdps,gz_mdps,hr_bpm,rr_ms
+     * Serializes row to CSV string (11 columns when [deviceId] is empty, 12 columns when populated
+     * or when [includeDeviceIdColumn] is explicitly `true`).
      */
-    fun toCsvLine(): String = StringBuilder(CSV_LINE_INITIAL_CAPACITY).also { appendCsvLine(it) }.toString()
+    @JvmOverloads
+    fun toCsvLine(includeDeviceIdColumn: Boolean = deviceId.isNotEmpty()): String =
+        StringBuilder(CSV_LINE_INITIAL_CAPACITY).also { appendCsvLine(it, includeDeviceIdColumn) }.toString()
 
     companion object {
         const val CSV_COLUMN_COUNT = 11
-        private const val CSV_LINE_INITIAL_CAPACITY = 96
+        const val CSV_COLUMN_COUNT_V2 = 12
+        private const val CSV_LINE_INITIAL_CAPACITY = 112
         private const val MAX_FAST_FORMAT_ABS = 1e13
         const val CSV_HEADER =
             "sensorTimestampNs,elapsedMs,channel,ax_mg,ay_mg,az_mg,gx_mdps,gy_mdps,gz_mdps,hr_bpm,rr_ms"
+        const val CSV_HEADER_V2 = "$CSV_HEADER,deviceId"
+
+        /**
+         * Sanitizes a Polar device identifier for CSV column safety (strips `,`, `\r`, `\n`, `"`
+         * and trims surrounding whitespace).
+         */
+        @JvmStatic
+        fun sanitizeDeviceId(raw: String?): String {
+            if (raw.isNullOrBlank()) return ""
+            val trimmed = raw.trim()
+            var needsClean = false
+            for (ch in trimmed) {
+                if (ch == ',' || ch == '\r' || ch == '\n' || ch == '"') {
+                    needsClean = true
+                    break
+                }
+            }
+            if (!needsClean) return trimmed
+            val sb = StringBuilder(trimmed.length)
+            for (ch in trimmed) {
+                if (ch != ',' && ch != '\r' && ch != '\n' && ch != '"') {
+                    sb.append(ch)
+                }
+            }
+            return sb.toString().trim()
+        }
 
         private fun appendFixedDecimal(sb: StringBuilder, value: Double, decimals: Int) {
             if (value.isNaN()) {
@@ -124,6 +162,9 @@ data class RawTelemetryRow(
             }
         }
 
+        /**
+         * Parses a v1 (11-column, `deviceId = ""`) or v2 (12-column, `deviceId = parts[11]`) CSV line.
+         */
         fun fromCsvLine(line: String): RawTelemetryRow? {
             val parts = line.split(",")
             if (parts.size < CSV_COLUMN_COUNT) return null
@@ -133,6 +174,12 @@ data class RawTelemetryRow(
             } catch (_: IllegalArgumentException) {
                 null
             } ?: return null
+
+            val parsedDeviceId = if (parts.size >= CSV_COLUMN_COUNT_V2) {
+                sanitizeDeviceId(parts[11])
+            } else {
+                ""
+            }
 
             return RawTelemetryRow(
                 sensorTimestampNs = ts,
@@ -145,7 +192,8 @@ data class RawTelemetryRow(
                 gyMdps = parts[7].toFloatOrNull(),
                 gzMdps = parts[8].toFloatOrNull(),
                 hrBpm = parts[9].toIntOrNull(),
-                rrMs = parts[10].toDoubleOrNull()
+                rrMs = parts[10].toDoubleOrNull(),
+                deviceId = parsedDeviceId
             )
         }
     }

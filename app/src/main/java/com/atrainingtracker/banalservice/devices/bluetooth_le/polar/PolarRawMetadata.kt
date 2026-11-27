@@ -21,7 +21,32 @@
 package com.atrainingtracker.banalservice.devices.bluetooth_le.polar
 
 /**
- * Metadata header for Polar raw telemetry sidecars (REQ-SET-117.2, REQ-EXP-046.1, ATT-8019, ATT-9349).
+ * Per-device hardware & streaming metadata entry in Schema v2 Polar raw telemetry sidecars
+ * (`REQ-EXP-053.3`, `ATT-9752`).
+ *
+ * Pure JVM (zero Android or `org.json` dependencies).
+ */
+data class PolarRawDeviceMetadata(
+    val deviceId: String,
+    val sensorModel: String = "",
+    val firmwareVersion: String = "",
+    val accRateHz: Int = 0,
+    val gyroRateHz: Int = 0
+) {
+    fun appendJson(sb: StringBuilder) {
+        sb.append('{')
+        sb.append("\"deviceId\":\"").append(PolarRawMetadata.escapeJson(deviceId)).append('"')
+        sb.append(",\"sensorModel\":\"").append(PolarRawMetadata.escapeJson(sensorModel)).append('"')
+        sb.append(",\"firmwareVersion\":\"").append(PolarRawMetadata.escapeJson(firmwareVersion)).append('"')
+        sb.append(",\"accRateHz\":").append(accRateHz)
+        sb.append(",\"gyroRateHz\":").append(gyroRateHz)
+        sb.append('}')
+    }
+}
+
+/**
+ * Metadata header for Polar raw telemetry sidecars (`REQ-SET-117.2`, `REQ-EXP-046.1`,
+ * `REQ-EXP-053.3`, `ATT-8019`, `ATT-9349`, `ATT-9752`).
  *
  * Pure JVM (zero Android or `org.json` dependencies) so standalone offline replay (`:app:replayRawTelemetry`)
  * parses `.polar_raw.csv.gz` archives identically on JVM and Android.
@@ -35,10 +60,11 @@ data class PolarRawMetadata(
     val accRateHz: Int = 0,
     val gyroRateHz: Int = 0,
     val sportId: Int = 0,
-    val poolLengthM: Float? = null
+    val poolLengthM: Float? = null,
+    val devices: List<PolarRawDeviceMetadata> = emptyList()
 ) {
     fun toJsonString(): String {
-        val sb = StringBuilder(192)
+        val sb = StringBuilder(if (devices.isEmpty()) 192 else 256 + devices.size * 112)
         sb.append('{')
         sb.append("\"schemaVersion\":").append(schemaVersion)
         sb.append(",\"appVersion\":\"").append(escapeJson(appVersion)).append('"')
@@ -50,6 +76,14 @@ data class PolarRawMetadata(
         sb.append(",\"sportId\":").append(sportId)
         if (poolLengthM != null && poolLengthM.isFinite()) {
             sb.append(",\"poolLength_m\":").append(poolLengthM.toDouble())
+        }
+        if (devices.isNotEmpty()) {
+            sb.append(",\"devices\":[")
+            for (i in devices.indices) {
+                if (i > 0) sb.append(',')
+                devices[i].appendJson(sb)
+            }
+            sb.append(']')
         }
         sb.append('}')
         return sb.toString()
@@ -65,6 +99,69 @@ data class PolarRawMetadata(
         private val SENSOR_MODEL_RE = Regex("\"sensorModel\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
         private val FIRMWARE_RE = Regex("\"firmwareVersion\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
         private val STREAM_MODE_RE = Regex("\"streamMode\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+        private val DEVICE_ID_RE = Regex("\"deviceId\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+        private val DEVICES_KEY_RE = Regex("\"devices\"\\s*:\\s*\\[")
+
+        /**
+         * Parses a JSON object string into [PolarRawMetadata], returning `null` if malformed or
+         * unbalanced so corrupt inline `# metadata:` lines cannot clobber a valid earlier snapshot
+         * (`REQ-EXP-053.3`).
+         */
+        @JvmStatic
+        fun fromJsonStringOrNull(jsonStr: String): PolarRawMetadata? {
+            val trimmed = jsonStr.trim()
+            if (trimmed.length < 2 || !trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+                return null
+            }
+            if (!hasBalancedJsonDelimiters(trimmed)) {
+                return null
+            }
+
+            // Excise nested "devices":[...] span before running top-level regexes so nested keys
+            // (sensorModel, firmwareVersion, accRateHz, gyroRateHz) never bleed into top-level fields.
+            val devicesSpan = findDevicesArraySpan(trimmed)
+            val parsedDevices = if (devicesSpan != null) {
+                parseDevicesArray(trimmed.substring(devicesSpan.arrayStart, devicesSpan.arrayEnd + 1))
+            } else {
+                emptyList()
+            }
+            val topLevel = if (devicesSpan != null) {
+                trimmed.substring(0, devicesSpan.keyStart) + trimmed.substring(devicesSpan.arrayEnd + 1)
+            } else {
+                trimmed
+            }
+
+            val schemaMatch = SCHEMA_VER_RE.find(topLevel)
+            val appVerMatch = APP_VER_RE.find(topLevel)
+            val sensorModelMatch = SENSOR_MODEL_RE.find(topLevel)
+            val firmwareMatch = FIRMWARE_RE.find(topLevel)
+            val streamModeMatch = STREAM_MODE_RE.find(topLevel)
+            val accRateMatch = ACC_RATE_RE.find(topLevel)
+            val gyroRateMatch = GYRO_RATE_RE.find(topLevel)
+            val sportIdMatch = SPORT_ID_RE.find(topLevel)
+            val poolLenMatch = POOL_LEN_RE.find(topLevel)
+
+            val recognizedAny = schemaMatch != null || appVerMatch != null || sensorModelMatch != null ||
+                firmwareMatch != null || streamModeMatch != null || accRateMatch != null ||
+                gyroRateMatch != null || sportIdMatch != null || poolLenMatch != null ||
+                devicesSpan != null
+            if (!recognizedAny && trimmed != "{}") {
+                return null
+            }
+
+            return PolarRawMetadata(
+                schemaVersion = schemaMatch?.groupValues?.get(1)?.toIntOrNull() ?: 1,
+                appVersion = appVerMatch?.groupValues?.get(1)?.let(::unescapeJson) ?: "5.0.0",
+                sensorModel = sensorModelMatch?.groupValues?.get(1)?.let(::unescapeJson) ?: "",
+                firmwareVersion = firmwareMatch?.groupValues?.get(1)?.let(::unescapeJson) ?: "",
+                streamMode = streamModeMatch?.groupValues?.get(1)?.let(::unescapeJson) ?: "LIVE",
+                accRateHz = accRateMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0,
+                gyroRateHz = gyroRateMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0,
+                sportId = sportIdMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0,
+                poolLengthM = poolLenMatch?.groupValues?.get(1)?.toDoubleOrNull()?.toFloat(),
+                devices = parsedDevices
+            )
+        }
 
         /**
          * Parses a JSON object string into [PolarRawMetadata], returning default [PolarRawMetadata]
@@ -72,24 +169,165 @@ data class PolarRawMetadata(
          */
         @JvmStatic
         fun fromJsonString(jsonStr: String): PolarRawMetadata {
-            val trimmed = jsonStr.trim()
-            if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
-                return PolarRawMetadata()
+            return fromJsonStringOrNull(jsonStr) ?: PolarRawMetadata()
+        }
+
+        private data class DevicesSpan(
+            val keyStart: Int,
+            val arrayStart: Int,
+            val arrayEnd: Int
+        )
+
+        private fun hasBalancedJsonDelimiters(json: String): Boolean {
+            var inString = false
+            var escaped = false
+            var braceDepth = 0
+            var bracketDepth = 0
+            for (i in json.indices) {
+                val ch = json[i]
+                if (inString) {
+                    if (escaped) {
+                        escaped = false
+                    } else if (ch == '\\') {
+                        escaped = true
+                    } else if (ch == '"') {
+                        inString = false
+                    }
+                    continue
+                }
+                when (ch) {
+                    '"' -> inString = true
+                    '{' -> braceDepth++
+                    '}' -> {
+                        braceDepth--
+                        if (braceDepth < 0) return false
+                    }
+                    '[' -> bracketDepth++
+                    ']' -> {
+                        bracketDepth--
+                        if (bracketDepth < 0) return false
+                    }
+                }
             }
-            return PolarRawMetadata(
-                schemaVersion = SCHEMA_VER_RE.find(trimmed)?.groupValues?.get(1)?.toIntOrNull() ?: 1,
-                appVersion = APP_VER_RE.find(trimmed)?.groupValues?.get(1)?.let(::unescapeJson) ?: "5.0.0",
-                sensorModel = SENSOR_MODEL_RE.find(trimmed)?.groupValues?.get(1)?.let(::unescapeJson) ?: "",
-                firmwareVersion = FIRMWARE_RE.find(trimmed)?.groupValues?.get(1)?.let(::unescapeJson) ?: "",
-                streamMode = STREAM_MODE_RE.find(trimmed)?.groupValues?.get(1)?.let(::unescapeJson) ?: "LIVE",
-                accRateHz = ACC_RATE_RE.find(trimmed)?.groupValues?.get(1)?.toIntOrNull() ?: 0,
-                gyroRateHz = GYRO_RATE_RE.find(trimmed)?.groupValues?.get(1)?.toIntOrNull() ?: 0,
-                sportId = SPORT_ID_RE.find(trimmed)?.groupValues?.get(1)?.toIntOrNull() ?: 0,
-                poolLengthM = POOL_LEN_RE.find(trimmed)?.groupValues?.get(1)?.toDoubleOrNull()?.toFloat()
+            return !inString && braceDepth == 0 && bracketDepth == 0
+        }
+
+        private fun findDevicesArraySpan(json: String): DevicesSpan? {
+            var inString = false
+            var escaped = false
+            var braceDepth = 0
+            var bracketDepth = 0
+            var i = 0
+            while (i < json.length) {
+                val ch = json[i]
+                if (inString) {
+                    if (escaped) {
+                        escaped = false
+                    } else if (ch == '\\') {
+                        escaped = true
+                    } else if (ch == '"') {
+                        inString = false
+                    }
+                    i++
+                    continue
+                }
+                if (braceDepth == 1 && bracketDepth == 0 && ch == '"') {
+                    val match = DEVICES_KEY_RE.matchAt(json, i)
+                    if (match != null) {
+                        val arrayStart = match.range.last
+                        val arrayEnd = findMatchingBracketEnd(json, arrayStart) ?: return null
+                        return DevicesSpan(keyStart = i, arrayStart = arrayStart, arrayEnd = arrayEnd)
+                    }
+                }
+                when (ch) {
+                    '"' -> inString = true
+                    '{' -> braceDepth++
+                    '}' -> braceDepth--
+                    '[' -> bracketDepth++
+                    ']' -> bracketDepth--
+                }
+                i++
+            }
+            return null
+        }
+
+        private fun findMatchingBracketEnd(json: String, openIndex: Int): Int? {
+            var inString = false
+            var escaped = false
+            var depth = 0
+            for (i in openIndex until json.length) {
+                val ch = json[i]
+                if (inString) {
+                    if (escaped) {
+                        escaped = false
+                    } else if (ch == '\\') {
+                        escaped = true
+                    } else if (ch == '"') {
+                        inString = false
+                    }
+                    continue
+                }
+                when (ch) {
+                    '"' -> inString = true
+                    '[' -> depth++
+                    ']' -> {
+                        depth--
+                        if (depth == 0) return i
+                    }
+                }
+            }
+            return null
+        }
+
+        private fun parseDevicesArray(arrayJson: String): List<PolarRawDeviceMetadata> {
+            val result = ArrayList<PolarRawDeviceMetadata>()
+            var inString = false
+            var escaped = false
+            var braceDepth = 0
+            var objStart = -1
+            for (i in arrayJson.indices) {
+                val ch = arrayJson[i]
+                if (inString) {
+                    if (escaped) {
+                        escaped = false
+                    } else if (ch == '\\') {
+                        escaped = true
+                    } else if (ch == '"') {
+                        inString = false
+                    }
+                    continue
+                }
+                when (ch) {
+                    '"' -> inString = true
+                    '{' -> {
+                        if (braceDepth == 0) objStart = i
+                        braceDepth++
+                    }
+                    '}' -> {
+                        braceDepth--
+                        if (braceDepth == 0 && objStart >= 0) {
+                            val objStr = arrayJson.substring(objStart, i + 1)
+                            parseDeviceObject(objStr)?.let(result::add)
+                            objStart = -1
+                        }
+                    }
+                }
+            }
+            return result
+        }
+
+        private fun parseDeviceObject(objStr: String): PolarRawDeviceMetadata? {
+            val deviceId = DEVICE_ID_RE.find(objStr)?.groupValues?.get(1)?.let(::unescapeJson) ?: return null
+            return PolarRawDeviceMetadata(
+                deviceId = deviceId,
+                sensorModel = SENSOR_MODEL_RE.find(objStr)?.groupValues?.get(1)?.let(::unescapeJson) ?: "",
+                firmwareVersion = FIRMWARE_RE.find(objStr)?.groupValues?.get(1)?.let(::unescapeJson) ?: "",
+                accRateHz = ACC_RATE_RE.find(objStr)?.groupValues?.get(1)?.toIntOrNull() ?: 0,
+                gyroRateHz = GYRO_RATE_RE.find(objStr)?.groupValues?.get(1)?.toIntOrNull() ?: 0
             )
         }
 
-        private fun escapeJson(value: String): String {
+        internal fun escapeJson(value: String): String {
             val out = StringBuilder(value.length + 8)
             for (ch in value) {
                 when (ch) {

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryReaderTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-26T23:46:17.483Z" hostname="rainer-HP-EliteBook-850-G5" time="0.023">
+  <properties/>
+  <testcase name="metadata_malformedJson_fallsBackToDefaultsWithoutException" classname="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryReaderTest" time="0.004"/>
+  <testcase name="readFile_truncatedGzip_salvagesCompleteLinesAndDropsPartialTrailingRow" classname="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryReaderTest" time="0.008"/>
+  <testcase name="schemaV2_devicesKeyIsolationCorruptInlineMetadataIgnoredAndV1V2Rows_TST_EXP_053_2_3" classname="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryReaderTest" time="0.006"/>
+  <testcase name="readFile_emptyOrMissingFile_returnsEmptySession" classname="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryReaderTest" time="0.0"/>
+  <testcase name="metadata_roundTripWithEscapedCharactersAndUnicode_pureJvm" classname="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryReaderTest" time="0.0"/>
+  <testcase name="readFile_corruptGzip_handledGracefullyWithoutException" classname="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryReaderTest" time="0.001"/>
+  <testcase name="readFile_validGzipSidecar_parsesMetadataAndRowsCorrectly" classname="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryReaderTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

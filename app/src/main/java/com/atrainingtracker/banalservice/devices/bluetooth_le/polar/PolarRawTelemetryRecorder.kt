@@ -23,6 +23,7 @@ package com.atrainingtracker.banalservice.devices.bluetooth_le.polar
 import android.content.Context
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.RrBeatListener
 import com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy
@@ -46,42 +47,145 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.GZIPOutputStream
 
 /**
  * Non-blocking, buffered streaming GZIP sidecar writer for high-frequency Polar PMD
- * and offline sync telemetry (REQ-SET-117.1, REQ-SET-117.2, ATT-8019).
+ * and offline sync telemetry (`REQ-SET-117.1`, `REQ-SET-117.2`, `REQ-STB-023`, `REQ-STB-025.2`,
+ * `REQ-EXP-053`, `ATT-8019`, `ATT-9752`).
  *
- * Emits raw sensor frames to `files/raw_sensor/<fileBaseName>.polar_raw.csv.gz` through a
- * bounded [Channel] of capacity 8192 drained on [Dispatchers.IO]. BLE GATT event loops
- * are strictly never blocked. Discards empty or aborted recording sessions leaving zero orphan files.
+ * Emits Schema v2 raw sensor frames (`12`-column CSV with `deviceId`) to
+ * `files/raw_sensor/<fileBaseName>.polar_raw.csv.gz` through a bounded [Channel] of capacity 8192
+ * drained on [Dispatchers.IO]. Isolates hardware clock anchors per `(deviceId, channel)` with
+ * discontinuity re-anchoring across Polar SDK `setLocalTime` leaps, backward resets, and stalled
+ * clock gaps, and opens the GZIP file lazily on first frame (or salvage on resume) so header
+ * metadata and inline multi-device metadata updates are populated accurately. BLE GATT event loops
+ * are strictly never blocked, and empty or aborted recording sessions leave zero orphan files.
  */
 class PolarRawTelemetryRecorder @JvmOverloads constructor(
     private val context: Context,
     val fileBaseName: String,
     val sessionStartTimeMs: Long,
-    var metadata: PolarRawMetadata = PolarRawMetadata(),
-    private val resumeExisting: Boolean = false
+    @Volatile var metadata: PolarRawMetadata = PolarRawMetadata(schemaVersion = 2),
+    private val resumeExisting: Boolean = false,
+    private val wallClockMsProvider: () -> Long = { System.currentTimeMillis() }
 ) : PolarOnlineStreamingBridge.ImuFrameListener, RrBeatListener {
+
+    private class ChannelClockAnchor {
+        private var initialized = false
+        private var anchorHwNs = 0L
+        private var anchorElapsedMs = 0L
+        private var lastHwNs = 0L
+        private var lastWallMs = 0L
+        private var lastElapsedMs = 0L
+
+        @Synchronized
+        fun seedFloorElapsedMs(floorMs: Long) {
+            if (floorMs > lastElapsedMs) {
+                lastElapsedMs = floorMs
+                anchorElapsedMs = floorMs
+                if (initialized) {
+                    anchorHwNs = lastHwNs
+                }
+            }
+        }
+
+        @Synchronized
+        fun resolveHwElapsedMs(hwTimestampNs: Long, wallNowMs: Long, sessionStartTimeMs: Long): Long {
+            val wallElapsedMs = maxOf(0L, wallNowMs - sessionStartTimeMs)
+            if (hwTimestampNs <= 0L) {
+                val resolved = maxOf(lastElapsedMs, wallElapsedMs)
+                lastElapsedMs = resolved
+                lastWallMs = wallNowMs
+                return resolved
+            }
+            if (!initialized) {
+                val initialElapsed = maxOf(lastElapsedMs, wallElapsedMs)
+                initialized = true
+                anchorHwNs = hwTimestampNs
+                anchorElapsedMs = initialElapsed
+                lastHwNs = hwTimestampNs
+                lastWallMs = wallNowMs
+                lastElapsedMs = initialElapsed
+                return initialElapsed
+            }
+
+            // Overflow-safe ms step comparison; clamp stepWallMs >= 0 so backward NTP adjustments
+            // cannot inflate (stepHwMs - stepWallMs) and false-trigger forward-jump re-anchoring.
+            val stepHwMs = (hwTimestampNs / NS_PER_MS) - (lastHwNs / NS_PER_MS)
+            val stepWallMs = maxOf(0L, wallNowMs - lastWallMs)
+            val isDiscontinuity = hwTimestampNs < lastHwNs ||
+                (stepHwMs - stepWallMs) > MAX_FORWARD_CLOCK_JUMP_MS ||
+                (stepWallMs - stepHwMs) > MAX_STALL_CLOCK_GAP_MS
+
+            if (isDiscontinuity) {
+                val reanchored = maxOf(lastElapsedMs, wallElapsedMs)
+                anchorHwNs = hwTimestampNs
+                anchorElapsedMs = reanchored
+                lastHwNs = hwTimestampNs
+                lastWallMs = wallNowMs
+                lastElapsedMs = reanchored
+                return reanchored
+            }
+
+            val deltaFromAnchorMs = (hwTimestampNs / NS_PER_MS) - (anchorHwNs / NS_PER_MS)
+            val candidate = maxOf(lastElapsedMs, anchorElapsedMs + maxOf(0L, deltaFromAnchorMs))
+            lastHwNs = hwTimestampNs
+            lastWallMs = wallNowMs
+            lastElapsedMs = candidate
+            return candidate
+        }
+
+        @Synchronized
+        fun resolveEpochElapsedMs(timestampNs: Long, sessionStartTimeMs: Long): Long {
+            val eventMs = timestampNs / NS_PER_MS
+            val rawElapsed = maxOf(0L, eventMs - sessionStartTimeMs)
+            val monotonic = maxOf(lastElapsedMs, rawElapsed)
+            lastElapsedMs = monotonic
+            return monotonic
+        }
+    }
+
+    private class DeviceClockState {
+        val acc = ChannelClockAnchor()
+        val gyro = ChannelClockAnchor()
+        val hr = ChannelClockAnchor()
+        val rr = ChannelClockAnchor()
+
+        fun anchorFor(channel: RawTelemetryChannel): ChannelClockAnchor = when (channel) {
+            RawTelemetryChannel.ACC -> acc
+            RawTelemetryChannel.GYRO -> gyro
+            RawTelemetryChannel.HR -> hr
+            RawTelemetryChannel.RR -> rr
+        }
+    }
 
     private val isRunning = AtomicBoolean(false)
     private val isClosed = AtomicBoolean(false)
     private val rowCount = AtomicLong(0)
     private val droppedFrameCount = AtomicLong(0)
+    private val metadataGeneration = AtomicLong(0L)
+    private val metadataLock = Any()
 
-    private val firstAccNs = AtomicLong(-1L)
-    private val accBaseElapsedMs = AtomicLong(0L)
-
-    private val firstGyroNs = AtomicLong(-1L)
-    private val gyroBaseElapsedMs = AtomicLong(0L)
-
-    private val firstHrNs = AtomicLong(-1L)
-    private val hrBaseElapsedMs = AtomicLong(0L)
-
-    private val firstRrNs = AtomicLong(-1L)
-    private val rrBaseElapsedMs = AtomicLong(0L)
+    private val deviceClocks = ConcurrentHashMap<String, DeviceClockState>()
+    private val wildcardChannelFloors = ConcurrentHashMap<RawTelemetryChannel, Long>()
+    private val registeredDevices = ConcurrentHashMap<String, PolarRawDeviceMetadata>()
+    @Volatile
+    private var baseMetadata: PolarRawMetadata = metadata.let { initial ->
+        val normalized = if (initial.schemaVersion < 2) initial.copy(schemaVersion = 2) else initial
+        for (dev in normalized.devices) {
+            val cleanId = RawTelemetryRow.sanitizeDeviceId(dev.deviceId)
+            if (cleanId.isNotEmpty()) {
+                registeredDevices[cleanId] = dev.copy(deviceId = cleanId)
+            }
+        }
+        metadata = normalized
+        normalized
+    }
 
     private val channel = Channel<RawTelemetryRow>(
         capacity = CHANNEL_CAPACITY,
@@ -99,8 +203,141 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
         File(getRawSensorDir(context), "$fileBaseName$SIDECAR_EXTENSION")
     }
 
+    private fun getClockState(deviceId: String): DeviceClockState {
+        deviceClocks[deviceId]?.let { return it }
+        val created = DeviceClockState()
+        val state = deviceClocks.putIfAbsent(deviceId, created) ?: created
+        if (wildcardChannelFloors.isNotEmpty()) {
+            for ((ch, floorMs) in wildcardChannelFloors) {
+                state.anchorFor(ch).seedFloorElapsedMs(floorMs)
+            }
+        }
+        return state
+    }
+
     /**
-     * Starts background writer coroutine and prepares output stream.
+     * Registers or enriches per-device metadata (`sensorModel`, `firmwareVersion`, `accRateHz`,
+     * `gyroRateHz`) without blocking BLE callbacks. Non-blank/non-zero fields merge monotonically
+     * so partial updates never clear previously discovered attributes (`REQ-EXP-053.3`).
+     */
+    fun registerDeviceMetadata(incoming: PolarRawDeviceMetadata) {
+        val cleanId = RawTelemetryRow.sanitizeDeviceId(incoming.deviceId)
+        if (cleanId.isEmpty()) return
+        synchronized(metadataLock) {
+            val sanitizedIncoming = incoming.copy(deviceId = cleanId)
+            val existing = registeredDevices[cleanId]
+            val merged = if (existing == null) {
+                sanitizedIncoming
+            } else {
+                mergeDeviceEntry(existing, sanitizedIncoming)
+            }
+            if (merged == existing) return
+            registeredDevices[cleanId] = merged
+            rebuildMetadataSnapshotLocked()
+        }
+    }
+
+    private fun mergeDeviceEntry(
+        existing: PolarRawDeviceMetadata,
+        incoming: PolarRawDeviceMetadata
+    ): PolarRawDeviceMetadata {
+        val resolvedModel = when {
+            incoming.sensorModel.isBlank() -> existing.sensorModel
+            existing.sensorModel.isBlank() -> incoming.sensorModel
+            // Prefer descriptive model name (e.g. "Polar H10") over raw fallback deviceId
+            existing.sensorModel.equals(existing.deviceId, ignoreCase = true) &&
+                !incoming.sensorModel.equals(incoming.deviceId, ignoreCase = true) -> incoming.sensorModel
+            incoming.sensorModel.equals(incoming.deviceId, ignoreCase = true) &&
+                !existing.sensorModel.equals(existing.deviceId, ignoreCase = true) -> existing.sensorModel
+            else -> incoming.sensorModel
+        }
+        return PolarRawDeviceMetadata(
+            deviceId = existing.deviceId,
+            sensorModel = resolvedModel,
+            firmwareVersion = incoming.firmwareVersion.ifBlank { existing.firmwareVersion },
+            accRateHz = if (incoming.accRateHz > 0) incoming.accRateHz else existing.accRateHz,
+            gyroRateHz = if (incoming.gyroRateHz > 0) incoming.gyroRateHz else existing.gyroRateHz
+        )
+    }
+
+    private fun mergeSalvagedMetadata(salvaged: PolarRawMetadata) {
+        synchronized(metadataLock) {
+            baseMetadata = baseMetadata.copy(
+                schemaVersion = maxOf(baseMetadata.schemaVersion, salvaged.schemaVersion, 2),
+                appVersion = baseMetadata.appVersion.ifBlank { salvaged.appVersion },
+                sensorModel = baseMetadata.sensorModel.ifBlank { salvaged.sensorModel },
+                firmwareVersion = baseMetadata.firmwareVersion.ifBlank { salvaged.firmwareVersion },
+                streamMode = salvaged.streamMode.ifBlank { baseMetadata.streamMode },
+                accRateHz = if (baseMetadata.accRateHz > 0) baseMetadata.accRateHz else salvaged.accRateHz,
+                gyroRateHz = if (baseMetadata.gyroRateHz > 0) baseMetadata.gyroRateHz else salvaged.gyroRateHz,
+                sportId = if (baseMetadata.sportId != 0) baseMetadata.sportId else salvaged.sportId,
+                poolLengthM = baseMetadata.poolLengthM ?: salvaged.poolLengthM
+            )
+            for (dev in salvaged.devices) {
+                val cleanId = RawTelemetryRow.sanitizeDeviceId(dev.deviceId)
+                if (cleanId.isNotEmpty()) {
+                    val existing = registeredDevices[cleanId]
+                    registeredDevices[cleanId] = if (existing == null) {
+                        dev.copy(deviceId = cleanId)
+                    } else {
+                        // Live metadata takes precedence; salvaged only backfills blank/zero fields
+                        mergeDeviceEntry(dev.copy(deviceId = cleanId), existing)
+                    }
+                }
+            }
+            rebuildMetadataSnapshotLocked()
+        }
+    }
+
+    private fun rebuildMetadataSnapshotLocked() {
+        val sortedDevices = registeredDevices.values.sortedBy { it.deviceId }
+        val base = baseMetadata
+        val next = if (sortedDevices.isEmpty()) {
+            base.copy(schemaVersion = maxOf(base.schemaVersion, 2), devices = emptyList())
+        } else {
+            val aggregatedModel = sortedDevices
+                .map { it.sensorModel.ifBlank { it.deviceId } }
+                .distinct()
+                .joinToString(" + ")
+                .ifBlank { base.sensorModel }
+            val distinctFirmware = sortedDevices.mapNotNull { dev ->
+                dev.firmwareVersion.takeIf { it.isNotBlank() }?.let { fw ->
+                    if (sortedDevices.size == 1) fw else "${dev.sensorModel.ifBlank { dev.deviceId }}:$fw"
+                }
+            }.distinct()
+            val aggregatedFirmware = if (distinctFirmware.isNotEmpty()) {
+                distinctFirmware.joinToString("; ")
+            } else {
+                base.firmwareVersion
+            }
+            val maxAccHz = maxOf(base.accRateHz, sortedDevices.maxOf { it.accRateHz })
+            val maxGyroHz = maxOf(base.gyroRateHz, sortedDevices.maxOf { it.gyroRateHz })
+            base.copy(
+                schemaVersion = maxOf(base.schemaVersion, 2),
+                sensorModel = aggregatedModel,
+                firmwareVersion = aggregatedFirmware,
+                accRateHz = maxAccHz,
+                gyroRateHz = maxGyroHz,
+                devices = sortedDevices
+            )
+        }
+        if (next != metadata) {
+            metadata = next
+            metadataGeneration.incrementAndGet()
+        }
+    }
+
+    private fun ensureFallbackDeviceRegistered(polarId: String): String {
+        val cleanId = RawTelemetryRow.sanitizeDeviceId(polarId)
+        if (cleanId.isNotEmpty() && !registeredDevices.containsKey(cleanId)) {
+            registerDeviceMetadata(PolarRawDeviceMetadata(deviceId = cleanId, sensorModel = cleanId))
+        }
+        return cleanId
+    }
+
+    /**
+     * Starts background writer coroutine. Opens disk output lazily on first drained frame (or
+     * immediately when [resumeExisting] finds salvageable `.tmp` / `.polar_raw.csv.gz` data).
      */
     @Synchronized
     fun start() {
@@ -108,7 +345,15 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
 
         writeJob = scope.launch {
             var writer: BufferedWriter? = null
-            try {
+            var opened = false
+            var lastWrittenMetadataGen = -1L
+            var rowsSinceFlush = 0
+            var lastFlushMs = wallClockMsProvider()
+            val salvagedFloors = HashMap<Pair<String, RawTelemetryChannel>, Long>()
+
+            fun openWriterIfNeeded(): BufferedWriter? {
+                if (opened) return writer
+                opened = true
                 val dir = getRawSensorDir(context)
                 if (!dir.exists()) {
                     dir.mkdirs()
@@ -123,33 +368,113 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                 }
 
                 val fos = FileOutputStream(tempFile)
-                val gzipOut = GZIPOutputStream(fos)
-                writer = BufferedWriter(OutputStreamWriter(gzipOut, StandardCharsets.UTF_8))
+                val gzipOut = GZIPOutputStream(fos, true)
+                val bw = BufferedWriter(OutputStreamWriter(gzipOut, StandardCharsets.UTF_8))
 
                 if (salvageFile != null) {
-                    val salvageResult = PolarRawSidecarRecovery.salvageIntoWriter(salvageFile, writer, metadata)
-                    metadata = salvageResult.metadata
+                    val salvageResult = PolarRawSidecarRecovery.salvageIntoWriter(salvageFile, bw, metadata)
+                    mergeSalvagedMetadata(salvageResult.metadata)
+                    // Seed both per-device-channel clocks and drain-loop floor map (for rows
+                    // already queued before salvage completed) so elapsedMs never steps backward.
+                    // Legacy v1 wildcard floors (deviceId == "") are recorded in wildcardChannelFloors
+                    // and propagated to every existing and future named device clock.
+                    for ((key, floorMs) in salvageResult.maxElapsedMsByDeviceChannel) {
+                        salvagedFloors[key] = floorMs
+                        if (key.first.isEmpty()) {
+                            wildcardChannelFloors.merge(key.second, floorMs) { prev, next -> maxOf(prev, next) }
+                            for (state in deviceClocks.values) {
+                                state.anchorFor(key.second).seedFloorElapsedMs(floorMs)
+                            }
+                            getClockState("").anchorFor(key.second).seedFloorElapsedMs(floorMs)
+                        } else {
+                            getClockState(key.first).anchorFor(key.second).seedFloorElapsedMs(floorMs)
+                        }
+                    }
                     if (salvageResult.salvagedRowCount > 0L) {
                         rowCount.addAndGet(salvageResult.salvagedRowCount)
                         Log.i(TAG, "Salvaged ${salvageResult.salvagedRowCount} pre-crash rows for $fileBaseName")
                     }
+                    // If live metadata merged ahead of what salvageIntoWriter emitted, mark dirty
+                    // so the next drained row (or stop() flush) emits an updated # metadata: line.
+                    val postMergeGen = metadataGeneration.get()
+                    val currentSnapshot = metadata
+                    lastWrittenMetadataGen = if (currentSnapshot == salvageResult.metadata) {
+                        postMergeGen
+                    } else {
+                        -1L
+                    }
                 } else {
-                    // Write self-describing metadata header
-                    writer.write("# metadata: ${metadata.toJsonString()}")
-                    writer.newLine()
-                    // Write CSV column header
-                    writer.write(RawTelemetryRow.CSV_HEADER)
-                    writer.newLine()
+                    val snapshotGen = metadataGeneration.get()
+                    val snapshot = metadata
+                    bw.write("# metadata: ${snapshot.toJsonString()}")
+                    bw.newLine()
+                    bw.write(RawTelemetryRow.CSV_HEADER_V2)
+                    bw.newLine()
+                    lastWrittenMetadataGen = snapshotGen
+                }
+                bw.flush()
+                writer = bw
+                return bw
+            }
+
+            try {
+                if (resumeExisting && ((tempFile.exists() && tempFile.length() > 0L) ||
+                        (targetFile.exists() && targetFile.length() > 0L))
+                ) {
+                    openWriterIfNeeded()
                 }
 
                 // Drain channel loop reusing a single line buffer (zero per-row String.format churn, REQ-STB-023.4)
                 val lineBuffer = StringBuilder(LINE_BUFFER_CAPACITY)
-                for (row in channel) {
+                for (rawRow in channel) {
+                    val bw = openWriterIfNeeded() ?: continue
+                    val currentGen = metadataGeneration.get()
+                    if (currentGen != lastWrittenMetadataGen) {
+                        val snapshot = metadata
+                        bw.write("# metadata: ${snapshot.toJsonString()}")
+                        bw.newLine()
+                        lastWrittenMetadataGen = currentGen
+                    }
+
+                    val floorMs = maxOf(
+                        salvagedFloors[rawRow.deviceId to rawRow.channel] ?: 0L,
+                        salvagedFloors["" to rawRow.channel] ?: 0L
+                    )
+                    val row = if (floorMs > 0L && rawRow.elapsedMs < floorMs) {
+                        rawRow.copy(elapsedMs = floorMs)
+                    } else {
+                        rawRow
+                    }
+                    if (floorMs > 0L && row.elapsedMs >= floorMs) {
+                        salvagedFloors[row.deviceId to row.channel] = row.elapsedMs
+                    }
+
                     lineBuffer.setLength(0)
-                    row.appendCsvLine(lineBuffer)
-                    writer.append(lineBuffer)
-                    writer.newLine()
+                    row.appendCsvLine(lineBuffer, includeDeviceIdColumn = true)
+                    bw.append(lineBuffer)
+                    bw.newLine()
                     rowCount.incrementAndGet()
+                    rowsSinceFlush++
+
+                    val nowMs = wallClockMsProvider()
+                    if (rowsSinceFlush >= FLUSH_INTERVAL_ROWS || (nowMs - lastFlushMs) >= FLUSH_INTERVAL_MS) {
+                        bw.flush()
+                        rowsSinceFlush = 0
+                        lastFlushMs = nowMs
+                    }
+                }
+
+                // Emit any trailing dirty # metadata: snapshot (e.g., resume-then-stop with 0 new rows
+                // or late DIS 0x2A26 firmware / device update right before stop()) before closing writer.
+                val trailingWriter = writer
+                if (trailingWriter != null && rowCount.get() > 0L) {
+                    val currentGen = metadataGeneration.get()
+                    if (currentGen != lastWrittenMetadataGen) {
+                        val snapshot = metadata
+                        trailingWriter.write("# metadata: ${snapshot.toJsonString()}")
+                        trailingWriter.newLine()
+                        lastWrittenMetadataGen = currentGen
+                    }
                 }
             } catch (e: IOException) {
                 Log.w(TAG, "IOException during raw telemetry streaming for $fileBaseName: ${e.message}")
@@ -194,8 +519,14 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
         channel.trySend(row)
     }
 
-    fun recordAcc(sensorTimestampNs: Long, axMg: Int, ayMg: Int, azMg: Int) {
-        val elapsed = resolveHwElapsedMs(sensorTimestampNs, firstAccNs, accBaseElapsedMs)
+    @JvmOverloads
+    fun recordAcc(sensorTimestampNs: Long, axMg: Int, ayMg: Int, azMg: Int, deviceId: String = "") {
+        val cleanId = RawTelemetryRow.sanitizeDeviceId(deviceId)
+        val elapsed = getClockState(cleanId).acc.resolveHwElapsedMs(
+            hwTimestampNs = sensorTimestampNs,
+            wallNowMs = wallClockMsProvider(),
+            sessionStartTimeMs = sessionStartTimeMs
+        )
         recordRow(
             RawTelemetryRow(
                 sensorTimestampNs = sensorTimestampNs,
@@ -203,13 +534,20 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                 channel = RawTelemetryChannel.ACC,
                 axMg = axMg,
                 ayMg = ayMg,
-                azMg = azMg
+                azMg = azMg,
+                deviceId = cleanId
             )
         )
     }
 
-    fun recordGyro(sensorTimestampNs: Long, gxMdps: Float, gyMdps: Float, gzMdps: Float) {
-        val elapsed = resolveHwElapsedMs(sensorTimestampNs, firstGyroNs, gyroBaseElapsedMs)
+    @JvmOverloads
+    fun recordGyro(sensorTimestampNs: Long, gxMdps: Float, gyMdps: Float, gzMdps: Float, deviceId: String = "") {
+        val cleanId = RawTelemetryRow.sanitizeDeviceId(deviceId)
+        val elapsed = getClockState(cleanId).gyro.resolveHwElapsedMs(
+            hwTimestampNs = sensorTimestampNs,
+            wallNowMs = wallClockMsProvider(),
+            sessionStartTimeMs = sessionStartTimeMs
+        )
         recordRow(
             RawTelemetryRow(
                 sensorTimestampNs = sensorTimestampNs,
@@ -217,91 +555,86 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                 channel = RawTelemetryChannel.GYRO,
                 gxMdps = gxMdps,
                 gyMdps = gyMdps,
-                gzMdps = gzMdps
+                gzMdps = gzMdps,
+                deviceId = cleanId
             )
         )
     }
 
-    fun recordHr(sensorTimestampNs: Long, hrBpm: Int) {
-        val elapsed = resolveWallClockOrMonotonicElapsedMs(sensorTimestampNs, firstHrNs, hrBaseElapsedMs)
+    @JvmOverloads
+    fun recordHr(sensorTimestampNs: Long, hrBpm: Int, deviceId: String = "") {
+        val cleanId = RawTelemetryRow.sanitizeDeviceId(deviceId)
+        val elapsed = resolveWallClockOrMonotonicElapsedMs(
+            timestampNs = sensorTimestampNs,
+            anchor = getClockState(cleanId).hr
+        )
         recordRow(
             RawTelemetryRow(
                 sensorTimestampNs = sensorTimestampNs,
                 elapsedMs = elapsed,
                 channel = RawTelemetryChannel.HR,
-                hrBpm = hrBpm
+                hrBpm = hrBpm,
+                deviceId = cleanId
             )
         )
     }
 
-    fun recordRr(sensorTimestampNs: Long, rrMs: Double) {
-        val elapsed = resolveWallClockOrMonotonicElapsedMs(sensorTimestampNs, firstRrNs, rrBaseElapsedMs)
+    @JvmOverloads
+    fun recordRr(sensorTimestampNs: Long, rrMs: Double, deviceId: String = "") {
+        val cleanId = RawTelemetryRow.sanitizeDeviceId(deviceId)
+        val elapsed = resolveWallClockOrMonotonicElapsedMs(
+            timestampNs = sensorTimestampNs,
+            anchor = getClockState(cleanId).rr
+        )
         recordRow(
             RawTelemetryRow(
                 sensorTimestampNs = sensorTimestampNs,
                 elapsedMs = elapsed,
                 channel = RawTelemetryChannel.RR,
-                rrMs = rrMs
+                rrMs = rrMs,
+                deviceId = cleanId
             )
         )
     }
 
     private fun resolveWallClockOrMonotonicElapsedMs(
         timestampNs: Long,
-        firstNsRef: AtomicLong,
-        baseElapsedRef: AtomicLong
+        anchor: ChannelClockAnchor
     ): Long {
         return if (timestampNs >= EPOCH_THRESHOLD_NS) {
-            val eventMs = timestampNs / NS_PER_MS
-            maxOf(0L, eventMs - sessionStartTimeMs)
+            anchor.resolveEpochElapsedMs(timestampNs, sessionStartTimeMs)
         } else {
-            resolveHwElapsedMs(timestampNs, firstNsRef, baseElapsedRef)
-        }
-    }
-
-    private fun resolveHwElapsedMs(
-        hwTimestampNs: Long,
-        firstNsRef: AtomicLong,
-        baseElapsedRef: AtomicLong
-    ): Long {
-        if (hwTimestampNs <= 0L) {
-            return maxOf(0L, System.currentTimeMillis() - sessionStartTimeMs)
-        }
-        if (firstNsRef.compareAndSet(-1L, hwTimestampNs)) {
-            val initialElapsed = maxOf(0L, System.currentTimeMillis() - sessionStartTimeMs)
-            baseElapsedRef.set(initialElapsed)
-            return initialElapsed
-        }
-        val firstNs = firstNsRef.get()
-        val baseElapsed = baseElapsedRef.get()
-        return if (firstNs > 0L && hwTimestampNs >= firstNs) {
-            baseElapsed + ((hwTimestampNs - firstNs) / NS_PER_MS)
-        } else {
-            maxOf(0L, System.currentTimeMillis() - sessionStartTimeMs)
+            anchor.resolveHwElapsedMs(timestampNs, wallClockMsProvider(), sessionStartTimeMs)
         }
     }
 
     // ImuFrameListener
     override fun onAccFrame(polarId: String, data: PolarAccelerometerData) {
-        if (metadata.sensorModel.isEmpty()) {
-            metadata = metadata.copy(sensorModel = polarId)
-        }
+        val cleanId = ensureFallbackDeviceRegistered(polarId)
         for (sample in data.samples) {
-            recordAcc(sample.timeStamp, sample.x, sample.y, sample.z)
+            recordAcc(sample.timeStamp, sample.x, sample.y, sample.z, deviceId = cleanId)
         }
     }
 
     override fun onGyroFrame(polarId: String, data: PolarGyroData) {
+        val cleanId = ensureFallbackDeviceRegistered(polarId)
         for (sample in data.samples) {
-            recordGyro(sample.timeStamp, sample.x, sample.y, sample.z)
+            recordGyro(sample.timeStamp, sample.x, sample.y, sample.z, deviceId = cleanId)
         }
     }
 
     override fun onHrSample(polarId: String, hrBpm: Int, timestampNs: Long) {
-        recordHr(timestampNs, hrBpm)
+        val cleanId = ensureFallbackDeviceRegistered(polarId)
+        recordHr(timestampNs, hrBpm, deviceId = cleanId)
     }
 
-    // RrBeatListener
+    override fun onRrSample(polarId: String, event: RrBeatEvent) {
+        val cleanId = ensureFallbackDeviceRegistered(polarId)
+        val tsNs = event.beatTimestampMs * NS_PER_MS
+        recordRr(tsNs, event.rrMs, deviceId = cleanId)
+    }
+
+    // RrBeatListener (preserved for direct callers / legacy tests)
     override fun onRrBeat(event: RrBeatEvent) {
         val tsNs = event.beatTimestampMs * NS_PER_MS
         recordRr(tsNs, event.rrMs)
@@ -346,6 +679,10 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
         private const val TAG = "PolarRawTelemetryRec"
         const val CHANNEL_CAPACITY = 8192
         private const val LINE_BUFFER_CAPACITY = 128
+        const val FLUSH_INTERVAL_ROWS = 256
+        const val FLUSH_INTERVAL_MS = 5_000L
+        const val MAX_FORWARD_CLOCK_JUMP_MS = 5_000L
+        const val MAX_STALL_CLOCK_GAP_MS = 15_000L
         const val NS_PER_MS = 1_000_000L
         const val EPOCH_THRESHOLD_NS = 1_000_000_000_000_000_000L
         const val DEFAULT_TIMEOUT_MS = 5000L
@@ -358,6 +695,53 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
 
         @Volatile
         private var activeRecorder: PolarRawTelemetryRecorder? = null
+
+        private fun resolveAppVersion(): String = try {
+            BuildConfig.VERSION_NAME.takeIf { it.isNotBlank() } ?: "5.0.0"
+        } catch (_: Throwable) {
+            "5.0.0"
+        }
+
+        /**
+         * Builds a populated [PolarRawDeviceMetadata] snapshot from Polar DIS/capability store and
+         * live bridge sample-rate state (`REQ-EXP-053.3`).
+         */
+        @JvmStatic
+        fun buildDeviceMetadata(
+            context: Context?,
+            polarId: String,
+            macAddress: String,
+            deviceName: String,
+            isVeritySense: Boolean,
+            accRateHz: Int = 0,
+            gyroRateHz: Int = 0
+        ): PolarRawDeviceMetadata {
+            val cleanId = RawTelemetryRow.sanitizeDeviceId(polarId).ifEmpty {
+                RawTelemetryRow.sanitizeDeviceId(macAddress)
+            }
+            val disModel = PolarOfflineCapabilityStore.getModelNumber(context, macAddress).orEmpty()
+            val firmware = PolarOfflineCapabilityStore.getFirmwareVersion(context, macAddress).orEmpty()
+            val resolvedModel = when {
+                disModel.isNotBlank() -> {
+                    val lower = disModel.lowercase(Locale.ROOT)
+                    when {
+                        lower == "sense" -> "Polar Verity Sense"
+                        lower == "h10" -> "Polar H10"
+                        else -> disModel
+                    }
+                }
+                deviceName.isNotBlank() && !deviceName.equals(macAddress, ignoreCase = true) -> deviceName.trim()
+                isVeritySense -> "Polar Verity Sense"
+                else -> "Polar H10"
+            }
+            return PolarRawDeviceMetadata(
+                deviceId = cleanId,
+                sensorModel = resolvedModel,
+                firmwareVersion = firmware,
+                accRateHz = accRateHz.coerceAtLeast(0),
+                gyroRateHz = gyroRateHz.coerceAtLeast(0)
+            )
+        }
 
         @JvmStatic
         fun getRawSensorDir(context: Context): File {
@@ -395,6 +779,8 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
             stopActiveSession()
 
             val metadata = PolarRawMetadata(
+                schemaVersion = 2,
+                appVersion = resolveAppVersion(),
                 streamMode = "LIVE",
                 sportId = sportId
             )
@@ -432,6 +818,8 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
             stopActiveSession()
 
             val metadata = PolarRawMetadata(
+                schemaVersion = 2,
+                appVersion = resolveAppVersion(),
                 streamMode = "LIVE",
                 sportId = sportId
             )
@@ -464,7 +852,8 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
         }
 
         /**
-         * Persists an offline exercise sync session directly into a streaming sidecar (REQ-SET-117.1).
+         * Persists an offline exercise sync session directly into a Schema v2 streaming sidecar
+         * (`REQ-SET-117.1`, `REQ-EXP-053.2`).
          */
         @JvmStatic
         fun recordOfflineExercise(
@@ -488,18 +877,30 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
             startTimeMs: Long,
             hrSamples: List<Int>
         ): Boolean {
-            val metadata = PolarRawMetadata(sensorModel = sensorModel, streamMode = "OFFLINE")
+            val cleanDeviceId = RawTelemetryRow.sanitizeDeviceId(sensorModel)
+            val deviceList = if (cleanDeviceId.isNotEmpty()) {
+                listOf(PolarRawDeviceMetadata(deviceId = cleanDeviceId, sensorModel = sensorModel))
+            } else {
+                emptyList()
+            }
+            val metadata = PolarRawMetadata(
+                schemaVersion = 2,
+                appVersion = resolveAppVersion(),
+                sensorModel = sensorModel,
+                streamMode = "OFFLINE",
+                devices = deviceList
+            )
             val targetFile = getSidecarFile(context, fileBaseName)
             val tempFile = File(getRawSensorDir(context), "$fileBaseName$SIDECAR_EXTENSION$TMP_EXTENSION")
 
             return try {
                 val fos = FileOutputStream(tempFile)
-                val gzipOut = GZIPOutputStream(fos)
+                val gzipOut = GZIPOutputStream(fos, true)
                 val writer = BufferedWriter(OutputStreamWriter(gzipOut, StandardCharsets.UTF_8))
 
                 writer.write("# metadata: ${metadata.toJsonString()}")
                 writer.newLine()
-                writer.write(RawTelemetryRow.CSV_HEADER)
+                writer.write(RawTelemetryRow.CSV_HEADER_V2)
                 writer.newLine()
 
                 var cumulativeMs = 0L
@@ -513,10 +914,11 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                         elapsedMs = cumulativeMs,
                         channel = RawTelemetryChannel.RR,
                         hrBpm = bpm,
-                        rrMs = rr.toDouble()
+                        rrMs = rr.toDouble(),
+                        deviceId = cleanDeviceId
                     )
                     lineBuffer.setLength(0)
-                    row.appendCsvLine(lineBuffer)
+                    row.appendCsvLine(lineBuffer, includeDeviceIdColumn = true)
                     writer.append(lineBuffer)
                     writer.newLine()
                 }

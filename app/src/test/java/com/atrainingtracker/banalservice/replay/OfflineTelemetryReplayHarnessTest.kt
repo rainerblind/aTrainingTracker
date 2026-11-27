@@ -19,8 +19,11 @@
 package com.atrainingtracker.banalservice.replay
 
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawDeviceMetadata
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawMetadata
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawSession
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryReader
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.RawTelemetryChannel
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.RawTelemetryRow
 import com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel
 import com.atrainingtracker.banalservice.devices.raw.PhoneRawMetadata
@@ -1320,5 +1323,79 @@ class OfflineTelemetryReplayHarnessTest {
             }
             return file
         }
+    }
+
+    // REQ-EXP-053.4 / TST-EXP-053.4: Single Schema v2 Polar sidecar containing H10 + Verity Sense routes each device independently
+    @Test
+    fun replay_singleSchemaV2MultiDevicePolarSidecar_routesH10AndVeritySeparately_tstExp053_4() {
+        val h10Id = "250FA625"
+        val verityId = "24825632"
+        val metadata = PolarRawMetadata(
+            schemaVersion = 2,
+            sensorModel = "Polar H10 + Polar Verity Sense",
+            accRateHz = 200,
+            gyroRateHz = 52,
+            sportId = 1,
+            devices = listOf(
+                com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawDeviceMetadata(
+                    deviceId = h10Id,
+                    sensorModel = "Polar H10",
+                    firmwareVersion = "3.2.0",
+                    accRateHz = 200
+                ),
+                com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawDeviceMetadata(
+                    deviceId = verityId,
+                    sensorModel = "Polar Verity Sense",
+                    firmwareVersion = "2.1.4",
+                    accRateHz = 52,
+                    gyroRateHz = 52
+                )
+            )
+        )
+
+        val rows = ArrayList<RawTelemetryRow>(14_000)
+        val durationSec = 45
+        val strideFreqHz = 1.45 // 87 strides/min = 174 spm
+        val stepFreqHz = strideFreqHz * 2.0
+
+        // Interleave 200 Hz H10 chest ACC (X-axis vertical) and 52 Hz Verity Sense arm ACC + GYRO in one PolarRawSession
+        for (sec in 0 until durationSec) {
+            for (i in 0 until 200) {
+                val tMs = sec * 1_000L + i * 5L
+                val tSec = tMs / 1000.0
+                val stepPhase = 2.0 * PI * stepFreqHz * tSec
+                val axMg = (1000.0 + 750.0 * sin(stepPhase) + 220.0 * cos(2.0 * stepPhase)).toInt()
+                val ayMg = (150.0 * sin(0.5 * stepPhase)).toInt()
+                val azMg = (180.0 * cos(stepPhase)).toInt()
+                rows.add(RawTelemetryRow(tMs * 1_000_000L, tMs, RawTelemetryChannel.ACC, axMg, ayMg, azMg, deviceId = h10Id))
+            }
+            for (j in 0 until 52) {
+                val tMs = sec * 1_000L + (j * 1_000L) / 52
+                val tSec = tMs / 1000.0
+                val armPhase = 2.0 * PI * strideFreqHz * tSec
+                val gxDps = (180.0 * sin(armPhase)).toFloat()
+                val gyDps = (45.0 * cos(armPhase)).toFloat()
+                val gzDps = (30.0 * sin(2.0 * armPhase)).toFloat()
+                rows.add(RawTelemetryRow(tMs * 1_000_000L, tMs, RawTelemetryChannel.GYRO, gxMdps = gxDps, gyMdps = gyDps, gzMdps = gzDps, deviceId = verityId))
+                val axMg = (300.0 * sin(armPhase)).toInt()
+                val ayMg = (980.0 + 420.0 * sin(2.0 * armPhase)).toInt()
+                val azMg = (200.0 * cos(armPhase)).toInt()
+                rows.add(RawTelemetryRow(tMs * 1_000_000L, tMs, RawTelemetryChannel.ACC, axMg, ayMg, azMg, deviceId = verityId))
+            }
+        }
+
+        val result = OfflineTelemetryReplayHarness.replayParsed(
+            phoneRows = emptyList(),
+            polarSessions = listOf(PolarRawSession(metadata, rows))
+        )
+        assertTrue(
+            "H10 chest cadence must be computed from isolated H10 rows (count=${result.scorecard.polarH10Cadence.sampleCount})",
+            result.scorecard.polarH10Cadence.sampleCount > 10
+        )
+        assertTrue(
+            "Verity arm cadence must be computed from isolated Verity rows (count=${result.scorecard.polarVerityCadence.sampleCount})",
+            result.scorecard.polarVerityCadence.sampleCount > 10
+        )
+        assertNotNull("H10 vertical oscillation must be computed from isolated H10 stream", result.scorecard.h10MeanVerticalOscillationCm)
     }
 }

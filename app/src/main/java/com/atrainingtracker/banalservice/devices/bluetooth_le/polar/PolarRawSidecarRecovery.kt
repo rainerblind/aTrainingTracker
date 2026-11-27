@@ -22,7 +22,6 @@ package com.atrainingtracker.banalservice.devices.bluetooth_le.polar
 
 import android.content.Context
 import android.util.Log
-import org.json.JSONException
 import java.io.BufferedWriter
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -38,14 +37,16 @@ import java.util.zip.ZipException
 
 /**
  * Crash-recovery salvage helper for truncated `.polar_raw.csv.gz.tmp` sidecar files
- * (`ATT-9344`, `REQ-STB-025.2`).
+ * (`ATT-9344`, `REQ-STB-025.2`, `ATT-9752`, `REQ-EXP-053.4`).
  *
  * When the process terminates mid-recording (e.g., OOM/SIGKILL), `GZIPOutputStream.close()` never
  * writes the RFC-1952 CRC32/ISIZE footer, leaving a truncated `.tmp` archive on disk. This helper
  * atomically moves the `.tmp` (or prior finalized `.polar_raw.csv.gz`) to `.salvage`, decompresses
  * every complete deflate block via [GZIPInputStream] (gracefully terminating on [EOFException] /
  * [ZipException]), validates every CSV data line through [RawTelemetryRow.fromCsvLine] to drop any
- * crash-truncated partial trailing line, and streams the clean rows into a valid GZIP archive.
+ * crash-truncated partial trailing line, normalizes v1/v2 rows into uniform 12-column Schema v2
+ * output under [RawTelemetryRow.CSV_HEADER_V2], forwards valid mid-stream `# metadata:` updates,
+ * and reports per-`(deviceId, channel)` `maxElapsedMs` monotonicity floors.
  */
 object PolarRawSidecarRecovery {
 
@@ -56,10 +57,13 @@ object PolarRawSidecarRecovery {
     private const val GZIP_READ_BUFFER_BYTES = 512
     private const val INFLATE_CHUNK_BYTES = 256
     private const val MAX_LINE_BYTES = 4096
+    private const val LINE_BUFFER_CAPACITY = 128
 
     data class SalvageResult(
         val metadata: PolarRawMetadata,
-        val salvagedRowCount: Long
+        val salvagedRowCount: Long,
+        val maxElapsedMs: Long = 0L,
+        val maxElapsedMsByDeviceChannel: Map<Pair<String, RawTelemetryChannel>, Long> = emptyMap()
     )
 
     /**
@@ -88,8 +92,9 @@ object PolarRawSidecarRecovery {
 
     /**
      * Reads complete metadata and validated CSV rows from [salvageFile] (which may be a truncated
-     * GZIP stream), writes the header (`# metadata:` + CSV column header) and every valid row into
-     * [targetWriter], and deletes [salvageFile].
+     * GZIP stream), writes the Schema v2 header (`# metadata:` + [RawTelemetryRow.CSV_HEADER_V2])
+     * and every valid row normalized to 12 columns into [targetWriter], forwards valid mid-stream
+     * `# metadata:` updates, and deletes [salvageFile].
      */
     @JvmStatic
     fun salvageIntoWriter(
@@ -97,15 +102,19 @@ object PolarRawSidecarRecovery {
         targetWriter: BufferedWriter,
         fallbackMetadata: PolarRawMetadata
     ): SalvageResult {
+        val v2Fallback = ensureSchemaV2(fallbackMetadata)
         if (salvageFile == null || !salvageFile.exists() || salvageFile.length() == 0L) {
             salvageFile?.delete()
-            writeHeader(targetWriter, fallbackMetadata)
-            return SalvageResult(fallbackMetadata, 0L)
+            writeHeader(targetWriter, v2Fallback)
+            return SalvageResult(v2Fallback, 0L)
         }
 
-        var resolvedMetadata = fallbackMetadata
+        var resolvedMetadata = v2Fallback
         var headerWritten = false
         var salvagedCount = 0L
+        var maxElapsedMs = 0L
+        val maxByDeviceChannel = HashMap<Pair<String, RawTelemetryChannel>, Long>()
+        val rowBuffer = StringBuilder(LINE_BUFFER_CAPACITY)
 
         try {
             FileInputStream(salvageFile).use { fis ->
@@ -141,20 +150,39 @@ object PolarRawSidecarRecovery {
                                     if (trimmed.isNotEmpty()) {
                                         when {
                                             trimmed.startsWith(METADATA_PREFIX) -> {
-                                                if (!headerWritten) {
-                                                    resolvedMetadata = parseMetadataOrFallback(trimmed, fallbackMetadata)
+                                                val parsedMeta = parseMetadataOrNull(trimmed)
+                                                if (parsedMeta != null) {
+                                                    resolvedMetadata = ensureSchemaV2(parsedMeta)
+                                                    if (headerWritten) {
+                                                        targetWriter.write("$METADATA_PREFIX ${resolvedMetadata.toJsonString()}")
+                                                        targetWriter.newLine()
+                                                    }
                                                 }
                                             }
                                             trimmed.startsWith(HEADER_PREFIX) -> Unit
-                                            // Validate line structure to drop crash-truncated partial rows (REQ-STB-025.2)
-                                            RawTelemetryRow.fromCsvLine(trimmed) != null -> {
-                                                if (!headerWritten) {
-                                                    writeHeader(targetWriter, resolvedMetadata)
-                                                    headerWritten = true
+                                            else -> {
+                                                // Validate line structure to drop crash-truncated partial rows (REQ-STB-025.2)
+                                                // and normalize v1/v2 rows to uniform 12-column v2 CSV (REQ-EXP-053.4).
+                                                val parsedRow = RawTelemetryRow.fromCsvLine(trimmed)
+                                                if (parsedRow != null) {
+                                                    if (!headerWritten) {
+                                                        writeHeader(targetWriter, resolvedMetadata)
+                                                        headerWritten = true
+                                                    }
+                                                    rowBuffer.setLength(0)
+                                                    parsedRow.appendCsvLine(rowBuffer, includeDeviceIdColumn = true)
+                                                    targetWriter.append(rowBuffer)
+                                                    targetWriter.newLine()
+                                                    salvagedCount++
+                                                    if (parsedRow.elapsedMs > maxElapsedMs) {
+                                                        maxElapsedMs = parsedRow.elapsedMs
+                                                    }
+                                                    val key = parsedRow.deviceId to parsedRow.channel
+                                                    val prevMax = maxByDeviceChannel[key]
+                                                    if (prevMax == null || parsedRow.elapsedMs > prevMax) {
+                                                        maxByDeviceChannel[key] = parsedRow.elapsedMs
+                                                    }
                                                 }
-                                                targetWriter.write(trimmed)
-                                                targetWriter.newLine()
-                                                salvagedCount++
                                             }
                                         }
                                     }
@@ -187,7 +215,12 @@ object PolarRawSidecarRecovery {
         if (!headerWritten) {
             writeHeader(targetWriter, resolvedMetadata)
         }
-        return SalvageResult(resolvedMetadata, salvagedCount)
+        return SalvageResult(
+            metadata = resolvedMetadata,
+            salvagedRowCount = salvagedCount,
+            maxElapsedMs = maxElapsedMs,
+            maxElapsedMsByDeviceChannel = maxByDeviceChannel
+        )
     }
 
     /**
@@ -218,9 +251,13 @@ object PolarRawSidecarRecovery {
         var salvagedRows = 0L
         try {
             FileOutputStream(rebuiltTmp).use { fos ->
-                GZIPOutputStream(fos).use { gzipOut ->
+                GZIPOutputStream(fos, true).use { gzipOut ->
                     BufferedWriter(OutputStreamWriter(gzipOut, StandardCharsets.UTF_8)).use { writer ->
-                        val result = salvageIntoWriter(salvageFile, writer, PolarRawMetadata(streamMode = "LIVE"))
+                        val result = salvageIntoWriter(
+                            salvageFile,
+                            writer,
+                            PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE")
+                        )
                         salvagedRows = result.salvagedRowCount
                         writer.flush()
                     }
@@ -242,19 +279,19 @@ object PolarRawSidecarRecovery {
         return false
     }
 
+    private fun ensureSchemaV2(metadata: PolarRawMetadata): PolarRawMetadata {
+        return if (metadata.schemaVersion < 2) metadata.copy(schemaVersion = 2) else metadata
+    }
+
     private fun writeHeader(writer: BufferedWriter, metadata: PolarRawMetadata) {
         writer.write("$METADATA_PREFIX ${metadata.toJsonString()}")
         writer.newLine()
-        writer.write(RawTelemetryRow.CSV_HEADER)
+        writer.write(RawTelemetryRow.CSV_HEADER_V2)
         writer.newLine()
     }
 
-    private fun parseMetadataOrFallback(line: String, fallback: PolarRawMetadata): PolarRawMetadata {
+    private fun parseMetadataOrNull(line: String): PolarRawMetadata? {
         val jsonStr = line.substring(METADATA_PREFIX.length).trim()
-        return try {
-            PolarRawMetadata.fromJsonString(jsonStr)
-        } catch (_: JSONException) {
-            fallback
-        }
+        return PolarRawMetadata.fromJsonStringOrNull(jsonStr)
     }
 }

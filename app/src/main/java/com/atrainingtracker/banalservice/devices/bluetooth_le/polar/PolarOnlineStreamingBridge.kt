@@ -110,6 +110,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         fun onAccFrame(polarId: String, data: PolarAccelerometerData)
         fun onGyroFrame(polarId: String, data: PolarGyroData) {}
         fun onHrSample(polarId: String, hrBpm: Int, timestampNs: Long) {}
+        fun onRrSample(polarId: String, event: RrBeatEvent) {}
     }
 
     companion object {
@@ -122,8 +123,8 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         @JvmStatic
         fun attachActiveRecorder(recorder: PolarRawTelemetryRecorder) {
             for (bridge in activeBridges) {
+                bridge.pushRawDeviceMetadata(recorder)
                 bridge.addImuFrameListener(recorder)
-                bridge.addRrBeatListener(recorder)
             }
         }
 
@@ -131,7 +132,6 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         fun detachActiveRecorder(recorder: PolarRawTelemetryRecorder) {
             for (bridge in activeBridges) {
                 bridge.removeImuFrameListener(recorder)
-                bridge.removeRrBeatListener(recorder)
             }
         }
 
@@ -204,34 +204,17 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         isShutDownProvider = { isShutDown.get() }
     )
 
-    @Volatile
-    private var currentReconnectDelayMs: Long = SensorReconnectBackoffPolicy.INITIAL_DELAY_MS
-
-    @Volatile
-    private var reconnectJob: Job? = null
-
-    @Volatile
-    private var polarApi: PolarBleApi? = null
-
-    @Volatile
-    private var coordinatorSessionKey: String? = null
-
-    @Volatile
-    private var activeSdkStreamId: String? = null
-
-    private val sdkSessionId: String
-        get() = activeSdkStreamId ?: coordinatorSessionKey ?: polarId
-
+    @Volatile private var currentReconnectDelayMs: Long = SensorReconnectBackoffPolicy.INITIAL_DELAY_MS
+    @Volatile private var reconnectJob: Job? = null
+    @Volatile private var polarApi: PolarBleApi? = null
+    @Volatile private var coordinatorSessionKey: String? = null
+    @Volatile private var activeSdkStreamId: String? = null
+    private val sdkSessionId: String get() = activeSdkStreamId ?: coordinatorSessionKey ?: polarId
     private val ppiStreamProcessor = PolarPpiStreamProcessor()
-
-    @Volatile
-    var highRateRunningDynamicsActive: Boolean = false
-
-    @Volatile
-    private var availableAccRates: Set<Int> = emptySet()
-
-    @Volatile
-    private var activeAccSampleRateHz: Int? = null
+    @Volatile var highRateRunningDynamicsActive: Boolean = false
+    @Volatile private var availableAccRates: Set<Int> = emptySet()
+    @Volatile private var activeAccSampleRateHz: Int? = null
+    @Volatile private var activeGyroSampleRateHz: Int? = null
 
     private var lastBeatTimestampMs = 0.0
     private var lastNormalRrMs = RrBeatNormalization.DEFAULT_REFERENCE_RR_MS
@@ -406,7 +389,6 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         unregisterSensors()
         PolarRawTelemetryRecorder.getActiveRecorder()?.let { recorder ->
             removeImuFrameListener(recorder)
-            removeRrBeatListener(recorder)
         }
     }
 
@@ -666,7 +648,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     }
 
     private fun cancelActiveStreamJobs() {
-        activeAccSampleRateHz = null
+        activeAccSampleRateHz = null; activeGyroSampleRateHz = null
         availableAccRates = emptySet()
         streamCoordinator.cancelAllStreams { releaseOnlineAccChannels() }
     }
@@ -687,8 +669,8 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         syncCadenceSensorRegistration()
         activeBridges.addIfAbsent(this@PolarOnlineStreamingBridge)
         PolarRawTelemetryRecorder.getActiveRecorder()?.let { recorder ->
+            pushRawDeviceMetadata(recorder)
             addImuFrameListener(recorder)
-            addRrBeatListener(recorder)
         }
         if (notifySearchSuccess && (!wasConnected || isSearching)) {
             notifyStopSearching(true)
@@ -996,6 +978,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
             syncCadenceSensorRegistration()
             maybeStartVerityStreamsIfReady()
         }
+        if (isConnectedFlag.get()) pushRawDeviceMetadata()
     }
 
     private fun maybeStartVerityStreamsIfReady() {
@@ -1104,8 +1087,10 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
 
     private fun startGyroCollection(api: PolarBleApi) {
         val sessionId = sdkSessionId
-        streamCoordinator.launchStream(PolarPmdStreamCoordinator.StreamSlot.GYRO) {
+        streamCoordinator.launchStream(PolarPmdStreamCoordinator.StreamSlot.GYRO, onFinalCleanup = { activeGyroSampleRateHz = null }) {
             val setting = PolarPmdStreamCoordinator.resolveGyroSetting(api, sessionId)
+            activeGyroSampleRateHz = setting.settings[PolarSensorSetting.SettingType.SAMPLE_RATE]?.firstOrNull()
+            pushRawDeviceMetadata()
             streamCoordinator.collectPmdWithAlreadyInStateRecovery(
                 pmdType = PmdMeasurementType.GYRO,
                 sessionId = sessionId,
@@ -1121,6 +1106,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         val (setting, rates) = PolarPmdStreamCoordinator.resolveAccSetting(api, sessionId, isVeritySense, highRateRunningDynamicsActive)
         availableAccRates = rates
         activeAccSampleRateHz = setting.settings[PolarSensorSetting.SettingType.SAMPLE_RATE]?.firstOrNull()
+        pushRawDeviceMetadata()
         return setting
     }
 
@@ -1369,8 +1355,13 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         rrBeatListeners.remove(listener)
     }
 
+    private fun pushRawDeviceMetadata(target: PolarRawTelemetryRecorder? = PolarRawTelemetryRecorder.getActiveRecorder()) {
+        target?.registerDeviceMetadata(PolarRawTelemetryRecorder.buildDeviceMetadata(mContext, polarId, macAddress, deviceNameStr, isVeritySense, activeAccSampleRateHz ?: 0, activeGyroSampleRateHz ?: 0))
+    }
+
     private fun dispatchRrBeat(event: RrBeatEvent) {
         perDeviceHrvController.onRrBeat(event)
+        notifyImuListeners("onRrSample") { it.onRrSample(polarId, event) }
         for (listener in rrBeatListeners) {
             try {
                 listener.onRrBeat(event)
