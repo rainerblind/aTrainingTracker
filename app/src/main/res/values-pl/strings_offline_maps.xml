@@ -29,11 +29,22 @@
     <string name="offline_maps_action_delete">Usuń</string>
 
     <string name="offline_maps_recommended_section_title">Polecane dla Twojej okolicy</string>
+    <string name="offline_maps_recommended_by_locale_hint">Na podstawie języka i regionu urządzenia</string>
+    <string name="offline_maps_your_region_badge">Twój region</string>
     <string name="offline_maps_catalog_section_title">Katalog regionalny (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_refresh_cd">Odśwież katalog</string>
     <string name="offline_maps_search_placeholder">Szukaj kraju lub regionu</string>
     <string name="offline_maps_search_clear">Wyczyść wyszukiwanie</string>
     <string name="offline_maps_catalog_empty">Brak regionów pasujących do filtra.</string>
     <string name="offline_maps_region_size_approx">~%1$d MB</string>
+    <string name="offline_maps_country_regions_count">%1$d regionów</string>
+    <string name="offline_maps_country_regions_partial_count">%1$d+ regionów · Dotknij, aby wczytać</string>
+    <string name="offline_maps_country_tap_to_load">Dotknij, aby wczytać regiony</string>
+    <string name="offline_maps_country_loading">Wczytywanie regionów…</string>
+    <string name="offline_maps_country_offline_empty">Offline — nie można teraz wczytać regionów.</string>
+    <string name="offline_maps_full_country_label">Cały kraj</string>
+    <string name="offline_maps_country_expand_cd">Rozwiń %1$s</string>
+    <string name="offline_maps_country_collapse_cd">Zwiń %1$s</string>
 
     <string name="offline_maps_continent_all">Wszystkie</string>
     <string name="offline_maps_continent_europe">Europa</string>

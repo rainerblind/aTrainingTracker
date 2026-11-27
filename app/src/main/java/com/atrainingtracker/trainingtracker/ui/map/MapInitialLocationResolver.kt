@@ -50,7 +50,26 @@ object MapInitialLocationResolver {
         liveLocation: LatLng? = null,
         knownLocationsDb: KnownLocationsDatabaseManager? = null,
         workoutSummariesDb: WorkoutSummariesDatabaseManager? = null
-    ): LatLng {
+    ): LatLng = resolveAuthenticLocationOrNull(
+        context = context,
+        liveLocation = liveLocation,
+        knownLocationsDb = knownLocationsDb,
+        workoutSummariesDb = workoutSummariesDb
+    ) ?: DEFAULT_FALLBACK_LOCATION
+
+    /**
+     * Resolves an authentic user location (live GPS -> system last known -> Home Base ->
+     * most visited known location -> most recent workout start), returning `null` when no
+     * authentic location exists instead of falling back to hardcoded Munich coordinates.
+     * Used by `OfflineMapsViewModel` so catalog recommendations fall back cleanly to device
+     * `Locale` when GPS/saved locations are unavailable (`REQ-MAP-072.2`, `ATT-9771`).
+     */
+    fun resolveAuthenticLocationOrNull(
+        context: Context,
+        liveLocation: LatLng? = null,
+        knownLocationsDb: KnownLocationsDatabaseManager? = null,
+        workoutSummariesDb: WorkoutSummariesDatabaseManager? = null
+    ): LatLng? {
         // 1. Live GPS fix
         if (liveLocation != null && isValidCoordinate(liveLocation)) {
             return liveLocation
@@ -103,8 +122,7 @@ object MapInitialLocationResolver {
         } catch (_: Throwable) {
         }
 
-        // 6. Default fallback
-        return DEFAULT_FALLBACK_LOCATION
+        return null
     }
 
     fun isValidCoordinate(latitude: Double, longitude: Double): Boolean {

@@ -1,0 +1,26 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "42e08bcdf0df5f20204bbde46eac96e764196140",
+  "files": {
+    "evidence_summary.json": "87c7308e3b79b4a0b358a5643d652fa88c9e69d3e457cea5b967df18102d93b5",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "c90b703821e5cb0f60085d3c07a22a38a1fdfd33fed758b4fdca175c3bb9f751",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.RepositoryUiCleanlinessContractTest.xml": "0d52d46709f7837185188e4450847374bac8c4a7377717c3af33900942f0b697",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapInitialLocationResolverTest.xml": "f8c26e4be8bbb5bf02456884d89b4662ad50037635eb9b1d7930df2eb576fe6e",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapScreenWithTrackTest.xml": "7f9267b2ed56f59b3ff14ef7149b33441e4f175482fa61c1e9e7708edce0c237",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest.xml": "e060d23b58d4a3d74eb78d6bbc060b776960348b3f5b63c873acaaeb6d58cc0a",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest.xml": "6a8ca32a7262cfb3e001a9b1e3d19ad6cc633c1a9e96e01c0ba71db8c4fa65a9",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest.xml": "28e21fe8e2cb874baea1d3aacb092ca9fd5cca5327e34bde6b738930840684ff",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest.xml": "0015a2374a10abe702cb480fee89f1562b993469e0fb93f7cb09d44914eb4e9a",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest.xml": "8c8a4483f0a8f0b00f195e18510891bc5d16601632cfb9b685381a5ea193a964",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageCheckerTest.xml": "60ba8beb46f7fecff8269ff818134e0f0faa7b21d9a1328c2bf31111d0a26d42",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageUiTest.xml": "e9c21f6839a0cf0c9e6eaae45167e351658c022bbbd2b8889ed8113723c9f12d",
+    "screenshots/att9771_offline_maps_catalog_de_dark.png": "64c98fef83b047a1ced54d78fa29ebe6d9bc03d75ecee1bc82451793f2d04d0f",
+    "screenshots/att9771_offline_maps_catalog_en_light.png": "3626e871d380aa7bacbfd9fd07995f95a4534514a9f7210a70de7d98f2883461",
+    "screenshots/att9771_offline_maps_country_expanded_de_dark.png": "d440827f8f5c2e02f2ddefd7b8ae1bec7233806d4ef40d03ffe2769bc8f2048b",
+    "screenshots/att9771_offline_maps_country_expanded_en_light.png": "86d458e28e5bc3a2740877196d48b686b88d4fcb3469279465810b49d5432905",
+    "screenshots/att9771_offline_maps_header_and_user_region_en_light.png": "7f59953cbcfae93ba1f2ce8b87cfe925510bbdf07cf49e362ea050a9cef89fa1"
+  },
+  "run_started_utc": "2026-11-27T06:37:03.723536+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9771"
+}

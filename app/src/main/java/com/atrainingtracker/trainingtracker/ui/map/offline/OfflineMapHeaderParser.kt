@@ -56,6 +56,20 @@ data class OfflineMapBounds(
 
     /** Approximate degree-squared area for prioritizing narrower regional matches first. */
     fun areaDegSq(): Double = abs(maxLat - minLat) * abs(maxLon - minLon)
+
+    companion object {
+        /**
+         * Sentinel bounding box for dynamically discovered remote catalog regions whose `.map`
+         * header has not been downloaded yet. Always yields [isValid] == `false` so it never
+         * matches `(0.0, 0.0)` or route coverage checks.
+         */
+        val UNKNOWN = OfflineMapBounds(
+            minLat = Double.NaN,
+            minLon = Double.NaN,
+            maxLat = Double.NaN,
+            maxLon = Double.NaN
+        )
+    }
 }
 
 /**

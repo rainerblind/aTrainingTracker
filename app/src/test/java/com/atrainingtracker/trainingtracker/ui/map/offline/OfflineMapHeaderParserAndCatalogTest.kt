@@ -29,6 +29,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.util.Locale
 
 /**
  * Pure-JVM verification suite for [OfflineMapHeaderParser], [OfflineMapCatalog], and
@@ -194,6 +195,165 @@ class OfflineMapHeaderParserAndCatalogTest {
         assertEquals("alps_custom.map", OfflineMapStorage.sanitizeMapFileName("alps custom"))
         assertEquals("imported_map.map", OfflineMapStorage.sanitizeMapFileName("   "))
         assertEquals("imported_map.map", OfflineMapStorage.sanitizeMapFileName("..."))
+    }
+
+    @Test
+    fun catalog_directoryUrlAllowlistAndUnknownBoundsInvariant() {
+        assertTrue(OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl("https://download.mapsforge.org/maps/v5/"))
+        assertTrue(OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl("https://download.mapsforge.org/maps/v5/europe/"))
+        assertTrue(OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl("https://download.mapsforge.org/maps/v5/asia/china/"))
+        assertTrue(OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl("https://download.mapsforge.org/maps/v5/north-america/us/"))
+
+        assertFalse(OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl("http://download.mapsforge.org/maps/v5/europe/"))
+        assertFalse(OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl("https://evil.example.com/maps/v5/europe/"))
+        assertFalse(OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl("https://download.mapsforge.org/maps/v5/europe/../"))
+        assertFalse(OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl("https://download.mapsforge.org/maps/v5/europe/?C=N;O=D"))
+        assertFalse(OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl("https://download.mapsforge.org/maps/v5/europe/monaco.map"))
+        assertFalse(OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl(""))
+        assertFalse(OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl(null))
+
+        assertFalse("UNKNOWN bounds must be invalid", OfflineMapBounds.UNKNOWN.isValid())
+        assertFalse("UNKNOWN bounds must never contain Null Island", OfflineMapBounds.UNKNOWN.contains(0.0, 0.0))
+    }
+
+    @Test
+    fun catalog_groupsByCountrySortsAlphabeticallyAndPinsUserCountryFirst() {
+        val groupsEn = OfflineMapCatalog.groupRegionsByCountry(
+            catalogRegions = OfflineMapCatalog.ALL_REGIONS,
+            continent = OfflineMapContinent.EUROPE,
+            locale = Locale.ENGLISH,
+            prioritizedCountryIso = "FR"
+        )
+
+        // Prioritized user country (France) must appear first
+        assertEquals("FR", groupsEn.first().countryIsoCode)
+        assertTrue(groupsEn.first().isPrioritizedForUser)
+        assertTrue("France must be a collapsible multi-region country group", groupsEn.first().isCollapsibleGroup)
+
+        // Germany's 16 Bundeslaender must collapse into 1 country group (never 16 flat root entries)
+        val germanyGroups = groupsEn.filter { it.countryIsoCode == "DE" }
+        assertEquals("Germany must appear as exactly 1 collapsible country group", 1, germanyGroups.size)
+        assertEquals(16, germanyGroups.first().regions.size)
+        assertTrue(germanyGroups.first().isCollapsibleGroup)
+        assertEquals("Baden-Württemberg", germanyGroups.first().regions.first().displayName)
+        assertEquals("Thüringen", germanyGroups.first().regions.last().displayName)
+
+        // Single-pack countries without remote subfolder stay 1-tap non-collapsible entries
+        val austria = groupsEn.first { it.countryIsoCode == "AT" }
+        assertFalse("Austria has no sub-regions and should stay 1-tap", austria.isCollapsibleGroup)
+
+        // Remaining countries (after prioritized index 0) must be sorted alphabetically
+        val remainingNames = groupsEn.drop(1).map { it.displayCountry }
+        val expectedSorted = remainingNames.sortedWith(String.CASE_INSENSITIVE_ORDER)
+        assertEquals("Countries after prioritized country must be sorted A-Z", expectedSorted, remainingNames)
+
+        // German locale localizes country display names (Germany -> Deutschland, France -> Frankreich)
+        val groupsDe = OfflineMapCatalog.groupRegionsByCountry(
+            catalogRegions = OfflineMapCatalog.ALL_REGIONS,
+            continent = OfflineMapContinent.EUROPE,
+            locale = Locale.GERMAN
+        )
+        assertEquals("Deutschland", groupsDe.first { it.countryIsoCode == "DE" }.displayCountry)
+        assertEquals("Frankreich", groupsDe.first { it.countryIsoCode == "FR" }.displayCountry)
+    }
+
+    @Test
+    fun catalog_recommendsByGpsFirstAndFallsBackToDeviceLocaleWhenGpsUnavailable() {
+        // 1. Valid GPS coordinate in Beijing -> LOCATION recommendation for China
+        val beijing = OfflineMapCatalog.recommendRegions(
+            latitude = 39.9042,
+            longitude = 116.4074,
+            locale = Locale.GERMANY
+        )
+        assertEquals(OfflineMapRecommendationSource.LOCATION, beijing.source)
+        assertEquals("CN", beijing.prioritizedCountryIso)
+        assertTrue(beijing.regions.any { it.id == "as_china_beijing" })
+
+        // 2. GPS unavailable + fr_FR locale -> LOCALE fallback for France (never hardcoded Munich!)
+        val frFallback = OfflineMapCatalog.recommendRegions(
+            latitude = null,
+            longitude = null,
+            locale = Locale.FRANCE
+        )
+        assertEquals(OfflineMapRecommendationSource.LOCALE, frFallback.source)
+        assertEquals("FR", frFallback.prioritizedCountryIso)
+        assertTrue(frFallback.regions.isNotEmpty())
+        assertTrue(frFallback.regions.all { it.countryIsoCode == "FR" })
+
+        // 3. GPS outside static boxes (Antarctica) + ja_JP locale -> LOCALE fallback for Japan
+        val jpFallback = OfflineMapCatalog.recommendRegions(
+            latitude = -80.0,
+            longitude = 0.0,
+            locale = Locale.JAPAN
+        )
+        assertEquals(OfflineMapRecommendationSource.LOCALE, jpFallback.source)
+        assertEquals("JP", jpFallback.prioritizedCountryIso)
+        assertEquals(listOf("as_japan"), jpFallback.regions.map { it.id })
+
+        // 4. Null Island + zh_CN locale -> LOCALE fallback for China
+        val cnFallback = OfflineMapCatalog.recommendRegions(
+            latitude = 0.0,
+            longitude = 0.0,
+            locale = Locale.CHINA
+        )
+        assertEquals(OfflineMapRecommendationSource.LOCALE, cnFallback.source)
+        assertEquals("CN", cnFallback.prioritizedCountryIso)
+        assertTrue(cnFallback.regions.any { it.id == "as_china_beijing" })
+
+        // 5. Language-only locale without country tag (Polish "pl") -> LOCALE fallback for Poland
+        val plLanguageOnly = OfflineMapCatalog.recommendRegions(
+            latitude = null,
+            longitude = null,
+            locale = Locale.forLanguageTag("pl")
+        )
+        assertEquals(OfflineMapRecommendationSource.LOCALE, plLanguageOnly.source)
+        assertEquals("PL", plLanguageOnly.prioritizedCountryIso)
+        assertEquals(listOf("eu_poland"), plLanguageOnly.regions.map { it.id })
+    }
+
+    @Test
+    fun catalog_liveMapsforgeSlugsAndAfricaCanaryIslandsDoNotAttachEuropeSpainSubfolder() {
+        assertEquals("CG", OfflineMapCatalog.resolveCountryIsoForSlug("congo-brazzaville"))
+        assertEquals("KM", OfflineMapCatalog.resolveCountryIsoForSlug("comores"))
+        assertEquals("WF", OfflineMapCatalog.resolveCountryIsoForSlug("wallis-et-futuna"))
+        assertTrue(OfflineMapCatalog.isTerritorialSubRegionSlug("azores"))
+        assertTrue(OfflineMapCatalog.isTerritorialSubRegionSlug("canary-islands"))
+        assertTrue(OfflineMapCatalog.isTerritorialSubRegionSlug("guernsey-jersey"))
+        assertFalse(OfflineMapCatalog.isTerritorialSubRegionSlug("portugal"))
+
+        // Africa filter with africa/canary-islands.map must NOT attach europe/spain/ subfolder
+        val canary = OfflineMapRegion(
+            id = "dyn_africa_canary_islands",
+            displayName = "Canary Islands",
+            continent = OfflineMapContinent.AFRICA,
+            country = "Spain",
+            relativePath = "africa/canary-islands.map",
+            fileName = "canary-islands.map",
+            approxSizeMb = 62,
+            boundingBox = OfflineMapBounds.UNKNOWN,
+            countryIsoCode = "ES",
+            isFullCountryPack = false
+        )
+        val africaGroups = OfflineMapCatalog.groupRegionsByCountry(
+            catalogRegions = OfflineMapCatalog.ALL_REGIONS + canary,
+            continent = OfflineMapContinent.AFRICA,
+            locale = Locale.ENGLISH
+        )
+        val canaryGroup = africaGroups.first { it.countryIsoCode == "ES" }
+        assertNull(
+            "Africa continent filter must NOT attach europe/spain/ subfolder to Canary Islands",
+            canaryGroup.remoteSubfolderPath
+        )
+        assertFalse("Canary Islands under Africa stays a 1-tap row", canaryGroup.isCollapsibleGroup)
+        assertFalse(canaryGroup.regions.first().isFullCountryPack)
+    }
+
+    @Test
+    fun catalog_subRegionDisplayNameStripsRedundantCountryPrefix() {
+        assertEquals("Alsace", OfflineMapCatalog.findById("eu_france_alsace")!!.subRegionDisplayName())
+        assertEquals("California", OfflineMapCatalog.findById("na_us_california")!!.subRegionDisplayName())
+        assertEquals("Beijing", OfflineMapCatalog.findById("as_china_beijing")!!.subRegionDisplayName())
+        assertEquals("Bayern", OfflineMapCatalog.findById("de_bayern")!!.subRegionDisplayName())
     }
 
     companion object {

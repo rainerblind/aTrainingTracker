@@ -29,11 +29,22 @@
     <string name="offline_maps_action_delete">Verwijderen</string>
 
     <string name="offline_maps_recommended_section_title">Aanbevolen voor jouw regio</string>
+    <string name="offline_maps_recommended_by_locale_hint">Op basis van apparaattaal en regio</string>
+    <string name="offline_maps_your_region_badge">Jouw regio</string>
     <string name="offline_maps_catalog_section_title">Regionale catalogus (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_refresh_cd">Catalogus vernieuwen</string>
     <string name="offline_maps_search_placeholder">Zoek land of regio</string>
     <string name="offline_maps_search_clear">Zoekopdracht wissen</string>
     <string name="offline_maps_catalog_empty">Geen regio\'s gevonden voor dit filter.</string>
     <string name="offline_maps_region_size_approx">~%1$d MB</string>
+    <string name="offline_maps_country_regions_count">%1$d regio\'s</string>
+    <string name="offline_maps_country_regions_partial_count">%1$d+ regio\'s · Tik om alle te laden</string>
+    <string name="offline_maps_country_tap_to_load">Tik om regio\'s te laden</string>
+    <string name="offline_maps_country_loading">Regio\'s laden…</string>
+    <string name="offline_maps_country_offline_empty">Offline: kan regio\'s nu niet laden.</string>
+    <string name="offline_maps_full_country_label">Volledig land</string>
+    <string name="offline_maps_country_expand_cd">%1$s uitklappen</string>
+    <string name="offline_maps_country_collapse_cd">%1$s inklappen</string>
 
     <string name="offline_maps_continent_all">Alle</string>
     <string name="offline_maps_continent_europe">Europa</string>

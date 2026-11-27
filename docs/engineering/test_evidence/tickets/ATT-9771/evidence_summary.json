@@ -1,0 +1,65 @@
+{
+  "android_test_summary": {
+    "details": "115 Android unit tests passed (11 JUnit XML).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 115
+  },
+  "checks": [
+    {
+      "details": "Android: 115 Android unit tests passed (11 JUnit XML). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (14541 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "42e08bcdf0df5f20204bbde46eac96e764196140",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.RepositoryUiCleanlinessContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapInitialLocationResolverTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapScreenWithTrackTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageCheckerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageUiTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-11-27T06:37:03.723536+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/att9771_offline_maps_header_and_user_region_en_light.png",
+    "screenshots/att9771_offline_maps_country_expanded_en_light.png",
+    "screenshots/att9771_offline_maps_catalog_en_light.png",
+    "screenshots/att9771_offline_maps_catalog_de_dark.png",
+    "screenshots/att9771_offline_maps_country_expanded_de_dark.png"
+  ],
+  "ticket_key": "ATT-9771",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

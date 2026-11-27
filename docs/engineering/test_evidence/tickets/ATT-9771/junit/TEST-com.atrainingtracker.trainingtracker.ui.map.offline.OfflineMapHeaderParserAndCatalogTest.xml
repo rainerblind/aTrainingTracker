@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-11-27T06:38:14.265Z" hostname="rainer-HP-EliteBook-850-G5" time="0.466">
+  <properties/>
+  <testcase name="headerParser_rejectsTruncatedFileWhenActualLengthDiffersFromHeaderFileSize" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.029"/>
+  <testcase name="headerParser_rejectsCorruptTruncatedUnsupportedAndInvertedHeaders" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.007"/>
+  <testcase name="storage_sanitizesUntrustedAndPathTraversalFileNames" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.032"/>
+  <testcase name="catalog_liveMapsforgeSlugsAndAfricaCanaryIslandsDoNotAttachEuropeSpainSubfolder" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.146"/>
+  <testcase name="catalog_recommendsRegionsForKnownCoordinatesAndRejectsNullIsland" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.013"/>
+  <testcase name="catalog_allRegionsHaveUniqueIdsFileNamesTrustedHttpsUrlsAndValidBounds" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.016"/>
+  <testcase name="catalog_urlAllowlistRejectsInsecureDowngradeTraversalAndExternalHosts" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.001"/>
+  <testcase name="headerParser_parsesValidMapsforgeV5HeaderAccurately" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.001"/>
+  <testcase name="catalog_filtersBySearchQueryAndContinent" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.021"/>
+  <testcase name="catalog_subRegionDisplayNameStripsRedundantCountryPrefix" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.001"/>
+  <testcase name="catalog_recommendsByGpsFirstAndFallsBackToDeviceLocaleWhenGpsUnavailable" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.18"/>
+  <testcase name="catalog_groupsByCountrySortsAlphabeticallyAndPinsUserCountryFirst" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.014"/>
+  <testcase name="catalog_verifiedLiveMirrorPathsForSouthAfricaAndNewZealand" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.001"/>
+  <testcase name="catalog_directoryUrlAllowlistAndUnknownBoundsInvariant" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

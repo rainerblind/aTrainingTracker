@@ -274,6 +274,7 @@ object OfflineMapRepository {
     ): InstalledOfflineMap {
         val header = preParsedHeader ?: OfflineMapHeaderParser.parse(file)
         val catalogEntry = OfflineMapCatalog.findByFileName(file.name)
+            ?: OfflineMapDirectoryBrowser.findKnownRegionByFileName(file.name)
         val displayName = catalogEntry?.displayName ?: humanizeFileName(file.name)
         val createdMs = header?.creationDateMs ?: file.lastModified().coerceAtLeast(0L)
         return InstalledOfflineMap(
@@ -283,7 +284,7 @@ object OfflineMapRepository {
             catalogRegionId = catalogEntry?.id,
             fileSizeBytes = file.length().coerceAtLeast(0L),
             creationDateMs = createdMs,
-            boundingBox = header?.boundingBox ?: catalogEntry?.boundingBox
+            boundingBox = header?.boundingBox ?: catalogEntry?.boundingBox?.takeIf { it.isValid() }
         )
     }
 
