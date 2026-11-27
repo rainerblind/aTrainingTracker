@@ -4660,7 +4660,7 @@ class TestQaAuditLeanAaaV2ATT9723(unittest.TestCase):
             {
                 "key": "ATT-9802",
                 "fields": {
-                    "summary": "Tier A with Gate 3 + Stage 6 PASS (no auto-gate)",
+                    "summary": "Tier A with Gate 3 + evidence bundle + Stage 6 PASS",
                     "description": "Implements REQ-FIL-102",
                     "status": {"name": "Final Review (Human)"},
                     "issuetype": {"subtask": False},
@@ -4732,11 +4732,20 @@ class TestQaAuditLeanAaaV2ATT9723(unittest.TestCase):
         mock_request.side_effect = mock_jira
 
         with tempfile.TemporaryDirectory() as tmpdir:
+            import hashlib
             keys = ["ATT-9801", "ATT-9802", "ATT-9803", "ATT-9804"]
             self._setup_repo_with_commits(tmpdir, keys, ["REQ-FIL-101", "REQ-FIL-102", "REQ-UI-103"])
             self._write_tier_a_docs(tmpdir, "ATT-9801", "REQ-FIL-101")
             self._write_tier_a_docs(tmpdir, "ATT-9802", "REQ-FIL-102")
             self._write_tier_b_doc(tmpdir, "ATT-9803", "REQ-UI-103")
+
+            bundle_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence", "tickets", "ATT-9802")
+            os.makedirs(bundle_dir, exist_ok=True)
+            summary_bytes = json.dumps({"ticket_key": "ATT-9802", "verdict": "PASS"}).encode("utf-8")
+            with open(os.path.join(bundle_dir, "evidence_summary.json"), "wb") as f:
+                f.write(summary_bytes)
+            with open(os.path.join(bundle_dir, "manifest.json"), "w", encoding="utf-8") as f:
+                json.dump({"ticket_key": "ATT-9802", "files": {"evidence_summary.json": hashlib.sha256(summary_bytes).hexdigest()}}, f)
 
             out_file = os.path.join(tmpdir, "qa_audit.md")
             _, results = jira_util.qa_audit(sample_size=4, out_path=out_file, role="agent2", repo_root=tmpdir)
@@ -5165,6 +5174,272 @@ class TestQaAuditLeanAaaV2ATT9723(unittest.TestCase):
             self.assertTrue(by_key["ATT-9875"]["gate_pass"], by_key["ATT-9875"])
             self.assertTrue(by_key["ATT-9875"]["role_sep_pass"], by_key["ATT-9875"])
             self.assertTrue(by_key["ATT-9875"]["compliant"], by_key["ATT-9875"])
+
+
+class TestATT9728ToolingAndArchive(unittest.TestCase):
+    """ATT-9728: qa-audit missing auto_gate / tier-b doc enforcement, archive_po_acceptance retro exclusion, and gradlew heap guardrail."""
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_qa_audit_rejects_missing_auto_gate_across_all_tiers_and_missing_tier_b_doc(self, mock_request, _mock_cfg):
+        import subprocess
+        agent1_id = jira_util.ROLE_ACCOUNT_IDS["agent1"]
+        agent2_id = jira_util.ROLE_ACCOUNT_IDS["agent2"]
+
+        def stage6_pass():
+            return {
+                "author": {"accountId": agent2_id, "displayName": "Agent 2 (Reviewer)"},
+                "body": "[Automated comment by AI Agent 2 (Auditor)]\n\n[FINAL REVIEW (AGENT) — PASS]\nReviewed.",
+            }
+
+        def auto_gate_pass(key):
+            return {
+                "author": {"accountId": agent1_id, "displayName": "AI Agent 1 (Implementer)"},
+                "body": f"[Automated comment by AI Agent 1 (Implementer)]\n\nMarker: `[auto-gate:{key}:deadbeef:PASS]`",
+            }
+
+        sprint_issues = [
+            # tier-a with Gate 3 + Stage 6 PASS, missing auto_gate / evidence bundle -> NON-COMPLIANT
+            {
+                "key": "ATT-9911",
+                "fields": {
+                    "summary": "Tier A missing auto_gate",
+                    "description": "REQ-PRO-134",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"subtask": False},
+                    "labels": ["tier-a"],
+                    "comment": {"comments": [stage6_pass()]},
+                    "subtasks": [
+                        {
+                            "key": "ATT-9921",
+                            "fields": {"summary": "[Impl-Plan] ATT-9911", "status": {"name": "Erledigt"}},
+                            "comments": [{"author": {"accountId": agent2_id}, "body": "GATE_VERDICT: PASS"}],
+                        }
+                    ],
+                },
+            },
+            # tier-b with doc + Stage 6 PASS, missing auto_gate / evidence bundle -> NON-COMPLIANT
+            {
+                "key": "ATT-9912",
+                "fields": {
+                    "summary": "Tier B missing auto_gate",
+                    "description": "REQ-PRO-134",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"subtask": False},
+                    "labels": ["tier-b"],
+                    "comment": {"comments": [stage6_pass()]},
+                    "subtasks": [],
+                },
+            },
+            # tier-c with Stage 6 PASS, missing auto_gate / evidence bundle -> NON-COMPLIANT
+            {
+                "key": "ATT-9913",
+                "fields": {
+                    "summary": "Tier C missing auto_gate",
+                    "description": "Tooling fix",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"subtask": False},
+                    "labels": ["tier-c"],
+                    "comment": {"comments": [stage6_pass()]},
+                    "subtasks": [],
+                },
+            },
+            # tier-b with auto_gate + Stage 6 PASS, missing docs/engineering/tickets/ATT-9914.md -> NON-COMPLIANT
+            {
+                "key": "ATT-9914",
+                "fields": {
+                    "summary": "Tier B missing combined doc",
+                    "description": "REQ-PRO-134",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"subtask": False},
+                    "labels": ["tier-b"],
+                    "comment": {"comments": [auto_gate_pass("ATT-9914"), stage6_pass()]},
+                    "subtasks": [],
+                },
+            },
+        ]
+
+        ca_counter = {"n": 0}
+
+        def mock_jira(url, method="GET", payload=None, role="agent2"):
+            if "/rest/agile/1.0/board" in url and "/sprint" not in url and "/backlog" not in url:
+                return {"values": [{"id": 1, "name": "ATT Board"}]}
+            if "/rest/agile/1.0/board/1/sprint" in url and "issue" not in url:
+                return {"values": [{"id": 484, "name": "2026-11-26_03_Nacht", "state": "active"}]}
+            if "/rest/agile/1.0/sprint/484/issue" in url:
+                return {"issues": sprint_issues, "total": len(sprint_issues)}
+            if "/changelog" in url:
+                return {"values": [{"author": {"accountId": jira_util.ROLE_ACCOUNT_IDS["human"]}, "items": [{"field": "status", "toString": "Approved"}]}]}
+            if "/rest/api/3/search/jql" in url or "/rest/api/2/search" in url:
+                return {"issues": [], "isLast": True}
+            if "/rest/api/2/issue/ATT-8138" in url:
+                return {"key": "ATT-8138", "fields": {"issuetype": {"name": "Epic"}}}
+            if method == "POST" and "/rest/api/2/issue" in url:
+                ca_counter["n"] += 1
+                return {"key": f"ATT-998{ca_counter['n']}"}
+            return {}
+
+        mock_request.side_effect = mock_jira
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.run(["git", "init"], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=tmpdir, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmpdir, check=True)
+            for k in ("ATT-9911", "ATT-9912", "ATT-9913", "ATT-9914"):
+                subprocess.run(["git", "commit", "--allow-empty", "-m", f"{k}: test"], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL)
+
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(req_dir, exist_ok=True)
+            with open(os.path.join(req_dir, "req_test.md"), "w", encoding="utf-8") as f:
+                f.write("### REQ-PRO-134: Requirement [Verified]\n")
+
+            for sub, suf in [("analysis", "_analysis.md"), ("test_specs", "_test_spec.md"), ("plans", "_plan.md"), ("walkthroughs", "_walkthrough.md")]:
+                d = os.path.join(tmpdir, "docs", "engineering", sub)
+                os.makedirs(d, exist_ok=True)
+                with open(os.path.join(d, f"ATT-9911{suf}"), "w", encoding="utf-8") as f:
+                    f.write("# ATT-9911 REQ-PRO-134\n")
+
+            tdir = os.path.join(tmpdir, "docs", "engineering", "tickets")
+            os.makedirs(tdir, exist_ok=True)
+            with open(os.path.join(tdir, "ATT-9912.md"), "w", encoding="utf-8") as f:
+                f.write("# ATT-9912 REQ-PRO-134\n")
+
+            out_file = os.path.join(tmpdir, "qa_audit_9728.md")
+            _, results = jira_util.qa_audit(sample_size=4, out_path=out_file, role="agent2", repo_root=tmpdir)
+            by_key = {r["key"]: r for r in results}
+
+            self.assertFalse(by_key["ATT-9911"]["gate_pass"])
+            self.assertFalse(by_key["ATT-9911"]["compliant"])
+
+            self.assertFalse(by_key["ATT-9912"]["gate_pass"])
+            self.assertFalse(by_key["ATT-9912"]["compliant"])
+
+            self.assertFalse(by_key["ATT-9913"]["gate_pass"])
+            self.assertFalse(by_key["ATT-9913"]["compliant"])
+
+            self.assertFalse(by_key["ATT-9914"]["deliv_pass"])
+            self.assertFalse(by_key["ATT-9914"]["compliant"])
+
+            with open(out_file, "r", encoding="utf-8") as f:
+                self.assertIn("**Overall Process Verdict**: **NON-COMPLIANT**", f.read())
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_archive_po_acceptance_excludes_per_schicht_retro_preserves_weekly_and_product(self, mock_request, _mock_cfg):
+        moved_calls = []
+
+        sprint_issues = [
+            {
+                "key": "ATT-9701",
+                "fields": {
+                    "summary": "Product Bug Fix",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"subtask": False},
+                    "labels": ["tier-b"],
+                },
+            },
+            {
+                "key": "ATT-9702",
+                "fields": {
+                    "summary": "Review & Retro - 2026-11-26_03_Nacht",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"subtask": False},
+                    "labels": ["retro"],
+                },
+            },
+            {
+                "key": "ATT-9703",
+                "fields": {
+                    "summary": "Field Test Ticket",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"subtask": False},
+                    "labels": ["human-execution"],
+                },
+            },
+            {
+                "key": "ATT-9704",
+                "fields": {
+                    "summary": "WIP Product Feature",
+                    "status": {"name": "Implementation"},
+                    "issuetype": {"subtask": False},
+                    "labels": ["tier-b"],
+                },
+            },
+            {
+                "key": "ATT-9705",
+                "fields": {
+                    "summary": "Wochen Review & Retro - 2026-KW48",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"subtask": False},
+                    "labels": ["weekly-retro"],
+                },
+            },
+        ]
+
+        def mock_jira(url, method="GET", payload=None, role="coordinator"):
+            if "/rest/agile/1.0/board" in url and "/sprint" not in url and "/backlog" not in url:
+                return {"values": [{"id": 1, "name": "ATT Board"}]}
+            if "/rest/agile/1.0/board/1/sprint" in url and "issue" not in url:
+                return {"values": [{"id": 484, "name": "2026-11-26_03_Nacht", "state": "closed"}]}
+            if "/rest/agile/1.0/sprint/484/issue" in url:
+                return {"issues": sprint_issues, "total": len(sprint_issues)}
+            if method == "POST" and "/rest/agile/1.0/sprint/453/issue" in url:
+                moved_calls.append((url, payload))
+                return {}
+            return {}
+
+        mock_request.side_effect = mock_jira
+        moved = jira_util.archive_po_acceptance(sprint_arg="2026-11-26_03_Nacht", role="coordinator")
+        self.assertEqual(moved, ["ATT-9701", "ATT-9705"])
+        self.assertEqual(len(moved_calls), 1)
+        self.assertEqual(moved_calls[0][1]["issues"], ["ATT-9701", "ATT-9705"])
+
+        # Retro-only sprint -> nothing moved to 453
+        moved_calls.clear()
+        sprint_issues[:] = [sprint_issues[1]]
+        moved_empty = jira_util.archive_po_acceptance(sprint_arg="2026-11-26_03_Nacht", role="coordinator")
+        self.assertEqual(moved_empty, [])
+        self.assertEqual(moved_calls, [])
+
+    def test_gradlew_kotlin_daemon_heap_guardrail(self):
+        import subprocess
+        gradlew_path = os.path.join(REPO_ROOT, "gradlew")
+        syntax_res = subprocess.run(["sh", "-n", gradlew_path], capture_output=True, text=True)
+        self.assertEqual(syntax_res.returncode, 0, syntax_res.stderr)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fake_java_home = os.path.join(tmpdir, "jdk")
+            fake_bin = os.path.join(fake_java_home, "bin")
+            os.makedirs(fake_bin, exist_ok=True)
+            fake_java = os.path.join(fake_bin, "java")
+            with open(fake_java, "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nexit 0\n")
+            os.chmod(fake_java, 0o755)
+
+            gradle_home = os.path.join(tmpdir, "gradle_home")
+            os.makedirs(gradle_home, exist_ok=True)
+            props_path = os.path.join(gradle_home, "gradle.properties")
+
+            base_env = os.environ.copy()
+            base_env["JAVA_HOME"] = fake_java_home
+            base_env["GRADLE_USER_HOME"] = gradle_home
+            base_env["ATT_SPRINT_LOCK_HELD"] = "1"
+
+            for jvmargs, should_warn in [
+                ("-Xmx2048m", True),
+                ("-Xmx2g", True),
+                ("-Xmx3072m -XX:ReservedCodeCacheSize=256m", False),
+                ("-Xmx4g", False),
+            ]:
+                with open(props_path, "w", encoding="utf-8") as f:
+                    f.write(f"kotlin.daemon.jvmargs={jvmargs}\n")
+                res = subprocess.run([gradlew_path, "--version"], env=base_env, capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, f"{jvmargs}: {res.stderr}")
+                if should_warn:
+                    self.assertIn("WARNING:", res.stderr, f"Expected warning for {jvmargs}, got: {res.stderr}")
+                    self.assertIn("< 3072m", res.stderr)
+                else:
+                    self.assertNotIn("WARNING:", res.stderr, f"Unexpected warning for {jvmargs}: {res.stderr}")
 
 
 if __name__ == "__main__":
