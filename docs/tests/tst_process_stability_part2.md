@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.64  
+**Version**: 1.0.65  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 105
+**Total Tests**: 106
 
 ---
 
@@ -1787,6 +1787,27 @@
 
 ---
 
+### TST-PRO-139: **Guarded Per-Schicht `Review & Retro` Auto-Close, Bare Title Normalization & Anchored Ceremony Detection Suite (`ATT-9800`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-139` (`REQ-PRO-139.1`–`REQ-PRO-139.3`)
+- **Component**: `tools/jira_util.py`, `tools/sprint_metrics.py`, `tools/test_jira_accounts.py`, `tools/test_sprint_metrics.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/jira-workflow/SKILL.md`
+- **Jira**: `ATT-9800`
+- **Test Description**:
+  1. *Guarded `close-retro` Allow/Deny Matrix & `Rule 3.1` Preservation (`TST-PRO-139.1`, `tools/test_jira_accounts.py`: `TestATT9800RetroLifecycle`)*:
+     • *Given* offline mocked Jira REST responses and temporary `Sprint_Review_and_Retro_<KEY>.md` fixtures, *When* `close_retro_ticket()` runs as `coordinator` on a valid per-Schicht `Review & Retro` (`Feature` or `Verbesserung`) with scorecard comment, retro file, and matching `[Schicht-Retro-Rollup: ...]` on open `Wochen Review & Retro`, *Then* it transitions to `Erledigt`.
+     • *When* invoked as `agent1`/`agent2`/`qa`, on product tickets (`ATT-9800`-style titles, `Feature`/`Verbesserung`/`Bug`), subtasks, Epics, rolling weekly retros (`Wochen Review & Retro`, `weekly-retro` label, `KW\d+`), or missing/stale rollup evidence, *Then* it exits non-zero without calling `/transitions`.
+     • *When* `transition_issue(..., "erledigt", ...)` executes directly (`move` default `allow_retro_close=False`, or `allow_retro_close=True` on non-per-Schicht tickets or non-coordinator roles), *Then* `Rule 3.1` blocks the transition. Tag with `TST-PRO-139.1`.
+  2. *Bare Summary Normalization & Anchored Ceremony Classification (`TST-PRO-139.2`, `tools/test_jira_accounts.py`, `tools/test_sprint_metrics.py`)*:
+     • *Given* bare Jira-automation titles (`"Review & Retro"`, `"Review & Retro "`, `"Sprint Review & Retrospective"`) vs. already-named titles (`"Review & Retro - Schicht 2026-11-27_01_Früh ..."`), *When* `ensure_retro_ticket()` executes, *Then* bare titles update idempotently to `Review & Retro - Schicht <SPRINT_NAME>` while named titles perform zero summary updates.
+     • *Given* product tickets mentioning `"Review & Retro"` mid-title alongside ceremony tickets, *When* `ensure_retro_ticket()`, `select_greedy_bin_pack_tickets()`, `archive_po_acceptance()`, and `sprint_metrics.refresh_human_acceptance_rates()` run, *Then* product tickets are preserved and ceremony tickets are accurately filtered. Tag with `TST-PRO-139.2`.
+  3. *Governance, Skills & Living-Doc Parity (`TST-PRO-139.3`, `tools/verify_skills.py`, `tools/test_aspice_swe_audit.py`, `tools/verify_requirement_governance.py`)*:
+     • *Given* updated `.agents/rules/aspice_governance.md` (`v1.0.24`), `sprint-planner/SKILL.md`, `schicht-orchestrator/SKILL.md`, `jira-workflow/SKILL.md`, and living docs, *When* `verify_skills.py`, `test_aspice_swe_audit.py`, and `verify_requirement_governance.py` execute, *Then* all governance/allowlist/skill/index checks pass (`Localization Parity: N/A - Python tooling & governance docs only`). Tag with `TST-PRO-139.3`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1855,3 +1876,4 @@
 | `1.0.62` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Promoted `TST-STB-027` (`TST-STB-027.1`–`.5`) to `[Verified]` (`69/69` PASS across 13 suites: `MapMemoryChurnAndZoomIsolationTest` `4/4`, `MapMemoryTrimHelperTest` `3/3`, `MapsforgeOfflineTileProviderTest` `11/11`, `TrackingTabsScreenWakeupIsolationTest` `1/1`, `DebugHeapWatchdogTest` `10/10`, 5 adjacent map/radar suites `19/19`, 3 contract suites `21/21`, live `emulator-5554` smoke + SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9734/`). |
 | `1.0.63` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Stage 6 Bounce 1/5 heal: made `MapsforgeOfflineTileProvider.trimMemory()` non-blocking (`tileCache.evictAll()` + `stateLock.writeLock().tryLock()`) and `OfflineMapTileProviderManager.trimMemory()` lock-free (`@Volatile providerInstance`), added non-blocking read-lock contention test (`MapsforgeOfflineTileProviderTest` `12/12`, `70/70` total), and removed non-existent test-file citation (`Rule 8.7`). |
 | `1.0.64` | 2026-11-27 | Lane 1 Author (`ATT-9795`, `--as agent1`) | `ATT-9795` | Updated and verified `TST-SIM-003` (`72/72` `tools/test_replay_workout.py`, `9/9` `tools/test_ble_radar_simulator.py`) covering legacy `6a4e3202` write/notify, RearVue 820 `6a4e2f11`/`6a4e2f14`, `0x2A24` hardware profiles (`rtl515`, `rtl516`, `rearvue820`, `rvr315`), bidirectional simulator push, PyQt6 thread-safe visual light display & log, and headless CLI light-event logging. |
+| `1.0.65` | 2026-11-27 | Lane 3 Author (`ATT-9800`, `--as agent1`) | `ATT-9800` | Added `[Implemented]` `TST-PRO-139` (`TST-PRO-139.1`–`.3`) covering `close-retro` allow/deny matrix, `Rule 3.1` preservation, `ensure-retro` bare-title normalization, anchored ceremony detection, and governance/skill alignment. |

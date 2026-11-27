@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.69  
+**Version**: 1.0.70  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 105
+**Total Requirements**: 106
 
 ---
 
@@ -3432,6 +3432,31 @@
 
 ---
 
+### REQ-PRO-139: Guarded Per-Schicht `Review & Retro` Auto-Close After Weekly Rollup and Bare Title Normalization (`ATT-9800`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-139`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/jira_util.py`, `tools/sprint_metrics.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/jira-workflow/SKILL.md`
+- **Localization Parity**: `N/A - Python tooling & governance docs only`
+- **Rationale**: After `ATT-9728` stopped `archive-po-acceptance` from moving per-Schicht `Review & Retro` tickets into `Bereit für PO Abnahme` (`453`), `Rule 3.1` left completed per-Schicht `Review & Retro` tickets open in `Final Review (Human)` / `Zu erledigen` when a Schicht sprint closed, dumping them back into the Product Backlog (`ATT-9777`, `ATT-9746`, `ATT-9735`, `ATT-9322`, `ATT-9180`, `ATT-9121`, `ATT-9055`, `ATT-8424`), while Jira sprint-creation automation created bare `Review & Retro` summaries lacking the Schicht name (`ATT-9800`).
+- **Description**:
+  1. *Guarded Per-Schicht `Review & Retro` Auto-Close (`REQ-PRO-139.1`, `tools/jira_util.py`)*: `tools/jira_util.py` SHALL provide `--as coordinator close-retro <KEY> [--sprint <ID|NAME>] [--retro-file <FILE>]` transitioning a dedicated per-Schicht `Review & Retro` ceremony ticket (`Feature`/`Verbesserung`) to `Erledigt` ONLY when: (a) `role == "coordinator"`, (b) not a rolling weekly `Wochen Review & Retro` ticket (`weekly-retro` label / `Wochen Review` / `KW\d+`), (c) not a product ticket, subtask, Epic, or Bug, and (d) verifiable closeout rollup evidence is present (quantitative metrics scorecard comment on `<KEY>`, non-empty `docs/engineering/retros/Sprint_Review_and_Retro_<KEY>.md`, and matching `[Schicht-Retro-Rollup: ...]` comment on the open rolling `Wochen Review & Retro` ticket). All existing `Rule 3.1` prohibitions blocking agent `Erledigt` transitions via `move` and on product / weekly-retro tickets SHALL remain strictly enforced.
+  2. *Bare Title Normalization & Anchored Ceremony Classification (`REQ-PRO-139.2`, `tools/jira_util.py`, `tools/sprint_metrics.py`)*: `ensure_retro_ticket()` SHALL normalize bare/generic existing Jira-automation retro summaries (e.g., `Review & Retro` without active sprint/Schicht name) idempotently to `Review & Retro - Schicht <SPRINT_NAME>` (skipping if sprint name is already present). Shared helpers (`is_weekly_retro_ticket`, `is_per_schicht_retro_ceremony_ticket`, `is_ceremony_retro_ticket` in `tools/sprint_metrics.py`) SHALL use anchored ceremony title matching so product tickets mentioning `"Review & Retro"` inside their titles (e.g., `ATT-9800`) are never misclassified as ceremony tickets in `pack-sprint`, `archive-po-acceptance`, `qa-audit`, `record-review`, `verify_po_approval_changelog`, or `sprint_metrics.py`.
+  3. *Governance & Skill Alignment (`REQ-PRO-139.3`)*: `.agents/rules/aspice_governance.md` (`v1.0.24`, `Rule 2.2` / `Rule 3.1`), `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, and `.agents/skills/jira-workflow/SKILL.md` SHALL document `close-retro` and bare-title normalization while preserving `REQ-PRO-117` autonomous allowlist and `Rule 3.1` Human Decision Gate invariants.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-139` (`REQ-PRO-139.1`–`REQ-PRO-139.3`), refining `REQ-PRO-016` (Human Decision Gate), `REQ-PRO-040` (`close-epic` triple guardrail), `REQ-PRO-097` / `ATT-9728` (`archive-po-acceptance` retro exclusion), and `REQ-PRO-117` (`post-weekly-rollup`).
+  2. *Historical Origin & Commit Trace*: `ATT-3323` (`REQ-PRO-016`), `ATT-5911` (`REQ-PRO-040`), `ATT-8030` / `ATT-8223` (Dual-Ticket Retro), and `ATT-9728` (`9d1e3270`).
+  3. *Root Reason for Existing Formulation*: Blanket parent `Erledigt` ban prevented premature closure of product tickets before PO review (`Rule 3.1`), and `ensure-retro` assumed Jira automation populated sprint names.
+  4. *Preservation of Core Invariants*: Product tickets (`Feature`/`Verbesserung`/`Bug`), rolling weekly `Wochen Review & Retro` tickets, and raw `move <KEY> erledigt` remain strictly blocked from `Erledigt`; `ATT-9728` Sprint `453` exclusion and `REQ-PRO-117` write-allowlist remain intact.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a per-Schicht `Review & Retro` ticket with scorecard comment, non-empty `Sprint_Review_and_Retro_<KEY>.md`, and matching `[Schicht-Retro-Rollup: ...]` on open `Wochen Review & Retro`, *When* `--as coordinator close-retro <KEY>` runs, *Then* it transitions to `Erledigt`; *When* invoked as `agent1`/`agent2`, on a product/weekly ticket, or with missing/stale rollup evidence, *Then* it exits non-zero without transitioning.
+  • *Given* an active sprint containing a bare `Review & Retro` ceremony ticket and/or a product ticket mentioning `"Review & Retro"` mid-title, *When* `ensure-retro`, `pack-sprint`, `archive-po-acceptance`, or `refresh_human_acceptance_rates` runs, *Then* the bare ceremony title normalizes idempotently to `Review & Retro - Schicht <SPRINT_NAME>` and the product ticket is never misclassified.
+- **Invariants**: Zero `app/src/main/` or `app/src/test/` edits; `Rule 3.1` Human Decision Gate on product & weekly retro tickets inviolable; `ANT-Android-SDKs` untouched; `Localization Parity: N/A - Python tooling & governance docs only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3505,3 +3530,4 @@
 | `1.0.67` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Added `[Planned]` `REQ-STB-027` (`REQ-STB-027.1`–`.5`, `Derived (SW-only)`) for quantized map zoom isolation, layer memoization, in-place location marker updates, `onTrimMemory`/`onLowMemory` Mapsforge & marker cache eviction, `ObserveLiveSegmentWakeup` isolation, and sawtooth-aware `DebugHeapWatchdog` `.hprof` capture. |
 | `1.0.68` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Promoted `REQ-STB-027` (`REQ-STB-027.1`–`.5`) to `[Verified]` after Stage 5 verification (`69/69` PASS across 13 targeted JVM/Compose/contract suites, `0` new compiler warnings, `TrackingTabsScreen.kt = 1,489/1,500` LoC, `TrainingApplication.java = 1,987/2,050` LoC, live `emulator-5554` `RUNNING_LOW`/`RUNNING_CRITICAL` smoke `0` crashes + inspected PNG). |
 | `1.0.69` | 2026-11-27 | Lane 1 Author (`ATT-9795`, `--as agent1`) | `ATT-9795` | Refined and verified `REQ-SIM-003` (`tools/replay_workout.py`): added legacy `6a4e3202` `'notify'`, RearVue 820 Service `6a4e2f00` (`6a4e2f11`/`6a4e2f14`), `0x2A24` profiles (`rtl515`, `rtl516` StVZO, `rearvue820`, `rvr315`), thread-safe `pyqtSignal` color-coded/animated light display & transition log, Sim->Phone push buttons, and headless CLI light event logging (`72/72` `tools/test_replay_workout.py`, `9/9` `tools/test_ble_radar_simulator.py`). |
+| `1.0.70` | 2026-11-27 | Lane 3 Author (`ATT-9800`, `--as agent1`) | `ATT-9800` | Added `[Implemented]` `REQ-PRO-139` (`REQ-PRO-139.1`–`.3`) for guarded `--as coordinator close-retro <KEY>`, bare `Review & Retro` title normalization in `ensure-retro`, anchored ceremony-ticket classification, and `aspice_governance.md`/`SKILL.md` alignment. |

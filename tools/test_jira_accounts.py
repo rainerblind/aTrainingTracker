@@ -5442,6 +5442,470 @@ class TestATT9728ToolingAndArchive(unittest.TestCase):
                     self.assertNotIn("WARNING:", res.stderr, f"Unexpected warning for {jvmargs}: {res.stderr}")
 
 
+class TestATT9800RetroLifecycle(unittest.TestCase):
+    """TST-PRO-139 / ATT-9800: Guarded per-Schicht Review & Retro auto-close, bare-title normalization, and anchored ceremony detection."""
+
+    @staticmethod
+    def _write_retro_file(tmpdir, retro_key="ATT-9784", content="# Sprint Review & Retrospective\nDone.\n"):
+        retro_dir = os.path.join(tmpdir, "docs", "engineering", "retros")
+        os.makedirs(retro_dir, exist_ok=True)
+        path = os.path.join(retro_dir, f"Sprint_Review_and_Retro_{retro_key}.md")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        return path
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_tst_pro_139_1_close_retro_allows_verified_per_schicht_retro_for_coordinator(self, mock_request, _mock_cfg):
+        """TST-PRO-139.1: --as coordinator close-retro closes per-Schicht Feature/Verbesserung retro to Erledigt after verified rollup."""
+        for itype_name, summary in (
+            ("Feature", "Review & Retro - Schicht 2026-11-27_01_Früh (05:00 - 15:00)"),
+            ("Verbesserung", "Review & Retro - Sprint 2026-11-27_01_Früh"),
+        ):
+            mock_request.reset_mock()
+            transition_posts = []
+            retro_issue = {
+                "key": "ATT-9784",
+                "fields": {
+                    "summary": summary,
+                    "issuetype": {"name": itype_name, "subtask": False},
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["process", "retro"],
+                    "customfield_10020": [{"id": 486, "name": "2026-11-27_01_Früh", "state": "active"}],
+                    "comment": {
+                        "comments": [
+                            {"body": "h2. Quantitative Sprint Process Metrics (PA 4.1 & PA 4.2) — Sprint 2026-11-27_01_Früh\nAll good."}
+                        ]
+                    },
+                },
+            }
+
+            def mock_jira(url, method="GET", payload=None, role="coordinator"):
+                if "/rest/api/2/issue/ATT-9784" in url and "/transitions" not in url and "/comment" not in url:
+                    return retro_issue
+                if "/rest/api/3/search/jql" in url or "/rest/api/2/search" in url:
+                    return {
+                        "issues": [
+                            {
+                                "key": "ATT-8223",
+                                "fields": {
+                                    "summary": "Wochen Review & Retro - 2026-KW47",
+                                    "status": {"name": "Zu erledigen"},
+                                    "labels": ["process", "retro", "weekly-retro"],
+                                },
+                            }
+                        ],
+                        "isLast": True,
+                    }
+                if "/rest/api/3/issue/ATT-8223/comment" in url:
+                    return {
+                        "comments": [
+                            {
+                                "body": (
+                                    "h3. [Schicht-Retro-Rollup: 2026-11-27_01_Früh]\n"
+                                    "* *Source Retro*: Sprint Review & Retrospective (`docs/engineering/retros/Sprint_Review_and_Retro_ATT-9784.md`)"
+                                )
+                            }
+                        ]
+                    }
+                if "/rest/api/3/issue/ATT-9784/transitions" in url:
+                    if method == "GET":
+                        return {"transitions": [{"id": "41", "name": "Erledigt", "to": {"name": "Erledigt"}}]}
+                    if method == "POST":
+                        transition_posts.append(payload)
+                        return {}
+                return {}
+
+            mock_request.side_effect = mock_jira
+            with tempfile.TemporaryDirectory() as tmpdir:
+                self._write_retro_file(tmpdir, "ATT-9784")
+                res = jira_util.close_retro_ticket("ATT-9784", role="coordinator", repo_root=tmpdir)
+            self.assertTrue(res)
+            self.assertEqual(transition_posts, [{"transition": {"id": "41"}}])
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_tst_pro_139_1_close_retro_rejects_non_coordinator_roles(self, mock_request, _mock_cfg):
+        """TST-PRO-139.1: close-retro strictly rejects agent1, agent2, and qa roles."""
+        for bad_role in ("agent1", "agent2", "qa"):
+            with self.assertRaises(SystemExit) as ctx:
+                jira_util.close_retro_ticket("ATT-9784", role=bad_role)
+            self.assertNotEqual(ctx.exception.code, 0)
+        mock_request.assert_not_called()
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_tst_pro_139_1_close_retro_rejects_product_tickets_and_weekly_retros(self, mock_request, _mock_cfg):
+        """TST-PRO-139.1: close-retro rejects product tickets (including ATT-9800-style titles), subtasks, Epics, and weekly retros."""
+        rejected_cases = [
+            # Product tickets mentioning Review & Retro mid-sentence (like ATT-9800!)
+            {
+                "key": "ATT-9800",
+                "fields": {
+                    "summary": "Schicht Retro Lifecycle (ATT-9728 Follow-up): Auto-Close Per-Schicht Review & Retro After Rollup",
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "status": {"name": "Final Review (Human)"},
+                    "labels": ["tier-b"],
+                },
+            },
+            {
+                "key": "ATT-9801",
+                "fields": {
+                    "summary": "Review & Retro UI Polish",
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "status": {"name": "Final Review (Human)"},
+                    "labels": ["tier-b"],
+                },
+            },
+            {
+                "key": "ATT-9802",
+                "fields": {
+                    "summary": "Review & Retro - broken formatting bug",
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "status": {"name": "Final Review (Human)"},
+                    "labels": ["tier-b"],
+                },
+            },
+            {
+                "key": "ATT-9803",
+                "fields": {
+                    "summary": "Review & Retro - subtask",
+                    "issuetype": {"name": "Sub-task", "subtask": True},
+                    "status": {"name": "In Überprüfung"},
+                    "labels": [],
+                },
+            },
+            {
+                "key": "ATT-232",
+                "fields": {
+                    "summary": "Review & Retro Process Epic",
+                    "issuetype": {"name": "Epic", "subtask": False},
+                    "status": {"name": "In Bearbeitung"},
+                    "labels": [],
+                },
+            },
+            # Rolling weekly retro variants
+            {
+                "key": "ATT-8223",
+                "fields": {
+                    "summary": "Wochen Review & Retro - 2026-KW47 (15.11. - 22.11.2026)",
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["process", "retro", "weekly-retro"],
+                },
+            },
+            {
+                "key": "ATT-8224",
+                "fields": {
+                    "summary": "Review & Retro - 2026-KW48",
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["process"],
+                },
+            },
+            {
+                "key": "ATT-8225",
+                "fields": {
+                    "summary": "Review & Retro - 2026-11-27_01_Früh",
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["weekly-retro"],
+                },
+            },
+        ]
+
+        for issue_obj in rejected_cases:
+            mock_request.reset_mock()
+            mock_request.return_value = issue_obj
+            with tempfile.TemporaryDirectory() as tmpdir:
+                self._write_retro_file(tmpdir, issue_obj["key"])
+                with self.assertRaises(SystemExit) as ctx:
+                    jira_util.close_retro_ticket(issue_obj["key"], role="coordinator", repo_root=tmpdir)
+                self.assertNotEqual(ctx.exception.code, 0)
+            for call in mock_request.call_args_list:
+                self.assertNotIn("/transitions", call[0][0])
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_tst_pro_139_1_close_retro_rejects_missing_rollup_evidence(self, mock_request, _mock_cfg):
+        """TST-PRO-139.1: close-retro fails closed if scorecard, retro file, or matching weekly rollup is missing."""
+        base_issue = {
+            "key": "ATT-9784",
+            "fields": {
+                "summary": "Review & Retro - Schicht 2026-11-27_01_Früh",
+                "issuetype": {"name": "Feature", "subtask": False},
+                "status": {"name": "Zu erledigen"},
+                "labels": ["retro"],
+                "customfield_10020": [{"id": 486, "name": "2026-11-27_01_Früh", "state": "active"}],
+                "comment": {
+                    "comments": [
+                        {"body": "h2. Quantitative Sprint Process Metrics (PA 4.1 & PA 4.2) — Sprint 2026-11-27_01_Früh"}
+                    ]
+                },
+            },
+        }
+
+        # Case 1: Missing metrics scorecard comment on retro ticket
+        no_scorecard = {
+            "key": "ATT-9784",
+            "fields": {**base_issue["fields"], "comment": {"comments": [{"body": "Ceremony 1 started."}]}},
+        }
+        mock_request.side_effect = lambda url, method="GET", payload=None, role="coordinator": (
+            no_scorecard if "/rest/api/2/issue/ATT-9784" in url and "/comment" not in url else {"comments": []}
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._write_retro_file(tmpdir, "ATT-9784")
+            with self.assertRaises(SystemExit) as ctx:
+                jira_util.close_retro_ticket("ATT-9784", role="coordinator", repo_root=tmpdir)
+            self.assertNotEqual(ctx.exception.code, 0)
+
+        # Case 2: Missing retro markdown file on disk
+        mock_request.side_effect = lambda url, method="GET", payload=None, role="coordinator": base_issue
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with self.assertRaises(SystemExit) as ctx:
+                jira_util.close_retro_ticket("ATT-9784", role="coordinator", repo_root=tmpdir)
+            self.assertNotEqual(ctx.exception.code, 0)
+
+        # Case 3: Weekly retro ticket only contains rollup from a DIFFERENT Schicht (stale rollup)
+        def stale_rollup_jira(url, method="GET", payload=None, role="coordinator"):
+            if "/rest/api/2/issue/ATT-9784" in url and "/transitions" not in url:
+                return base_issue
+            if "/rest/api/3/search/jql" in url or "/rest/api/2/search" in url:
+                return {
+                    "issues": [
+                        {
+                            "key": "ATT-8223",
+                            "fields": {
+                                "summary": "Wochen Review & Retro - 2026-KW47",
+                                "status": {"name": "Zu erledigen"},
+                                "labels": ["weekly-retro"],
+                            },
+                        }
+                    ],
+                    "isLast": True,
+                }
+            if "/rest/api/3/issue/ATT-8223/comment" in url:
+                return {
+                    "comments": [
+                        {"body": "h3. [Schicht-Retro-Rollup: 2026-11-26_03_Nacht]\n* Sprint_Review_and_Retro_ATT-9777.md"}
+                    ]
+                }
+            return {}
+
+        mock_request.side_effect = stale_rollup_jira
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._write_retro_file(tmpdir, "ATT-9784")
+            with self.assertRaises(SystemExit) as ctx:
+                jira_util.close_retro_ticket("ATT-9784", role="coordinator", repo_root=tmpdir)
+            self.assertNotEqual(ctx.exception.code, 0)
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_tst_pro_139_1_rule_3_1_blocks_erledigt_via_move_and_for_product_and_weekly_retros(self, mock_request, _mock_cfg):
+        """TST-PRO-139.1: Rule 3.1 blocks 'move <KEY> erledigt' for product, weekly retro, and raw per-Schicht retro calls."""
+        issues_by_key = {
+            "ATT-9800": {
+                "key": "ATT-9800",
+                "fields": {
+                    "summary": "Schicht Retro Lifecycle: Auto-Close Review & Retro",
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "status": {"name": "Final Review (Human)"},
+                    "labels": ["tier-b"],
+                },
+            },
+            "ATT-8223": {
+                "key": "ATT-8223",
+                "fields": {
+                    "summary": "Wochen Review & Retro - 2026-KW47",
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["weekly-retro"],
+                },
+            },
+            "ATT-9784": {
+                "key": "ATT-9784",
+                "fields": {
+                    "summary": "Review & Retro - Schicht 2026-11-27_01_Früh",
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["retro"],
+                },
+            },
+        }
+
+        def mock_jira(url, method="GET", payload=None, role="coordinator"):
+            for k, obj in issues_by_key.items():
+                if f"/rest/api/2/issue/{k}" in url:
+                    return obj
+            return {}
+
+        mock_request.side_effect = mock_jira
+
+        blocked_calls = [
+            ("ATT-9800", "coordinator", False),
+            ("ATT-9800", "coordinator", True),
+            ("ATT-8223", "coordinator", False),
+            ("ATT-8223", "coordinator", True),
+            ("ATT-9784", "coordinator", False),  # raw `move` must stay blocked!
+            ("ATT-9784", "agent1", True),
+            ("ATT-9784", "agent2", True),
+        ]
+        for key, role, allow_retro in blocked_calls:
+            with self.assertRaises(SystemExit) as ctx:
+                jira_util.transition_issue(key, "erledigt", role=role, allow_retro_close=allow_retro)
+            self.assertNotEqual(ctx.exception.code, 0)
+
+    @patch("jira_util.create_issue", return_value="ATT-9899")
+    @patch("jira_util.add_to_active_sprint")
+    @patch("jira_util.update_issue_description")
+    @patch("jira_util.update_issue_summary")
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_tst_pro_139_2_ensure_retro_normalizes_bare_titles_idempotently(
+        self, mock_request, _mock_cfg, mock_update_summary, _mock_desc, _mock_add_sprint, mock_create
+    ):
+        """TST-PRO-139.2: ensure-retro normalizes bare Review & Retro summaries to 'Review & Retro - Schicht <SPRINT_NAME>' idempotently."""
+        def make_jira_mock(issues):
+            def _mock(url, method="GET", payload=None, role="agent1"):
+                if "/rest/agile/1.0/board" in url and "/sprint" not in url:
+                    return {"values": [{"id": 1, "name": "ATT Board"}]}
+                if "/rest/agile/1.0/board/1/sprint" in url and "issue" not in url:
+                    return {"values": [{"id": 486, "name": "2026-11-27_01_Früh", "state": "active"}]}
+                if "/rest/agile/1.0/sprint/486/issue" in url:
+                    return {"issues": issues, "total": len(issues)}
+                return {}
+            return _mock
+
+        # 1. Bare Jira-automation summary -> normalized to Review & Retro - Schicht 2026-11-27_01_Früh
+        for bare_summary in ("Review & Retro", "Review & Retro ", "Sprint Review & Retrospective"):
+            mock_update_summary.reset_mock()
+            mock_create.reset_mock()
+            mock_request.side_effect = make_jira_mock([
+                {
+                    "key": "ATT-9784",
+                    "fields": {
+                        "summary": bare_summary,
+                        "status": {"name": "Zu erledigen"},
+                        "issuetype": {"name": "Feature", "subtask": False},
+                    },
+                }
+            ])
+            key = jira_util.ensure_retro_ticket(role="coordinator")
+            self.assertEqual(key, "ATT-9784")
+            mock_update_summary.assert_called_once_with(
+                "ATT-9784", "Review & Retro - Schicht 2026-11-27_01_Früh", role="coordinator"
+            )
+            mock_create.assert_not_called()
+
+        # 2. Already includes sprint name -> idempotent (no summary update)
+        for named_summary in (
+            "Review & Retro - Schicht 2026-11-27_01_Früh (05:00 - 15:00)",
+            "Review & Retro - Sprint 2026-11-27_01_Früh",
+        ):
+            mock_update_summary.reset_mock()
+            mock_create.reset_mock()
+            mock_request.side_effect = make_jira_mock([
+                {
+                    "key": "ATT-9784",
+                    "fields": {
+                        "summary": named_summary,
+                        "status": {"name": "Zu erledigen"},
+                        "issuetype": {"name": "Feature", "subtask": False},
+                    },
+                }
+            ])
+            key = jira_util.ensure_retro_ticket(role="coordinator")
+            self.assertEqual(key, "ATT-9784")
+            mock_update_summary.assert_not_called()
+            mock_create.assert_not_called()
+
+        # 3. Product ticket mentioning 'Review & Retro' mid-sentence is NOT treated as ceremony retro -> creates ATT-9899
+        mock_update_summary.reset_mock()
+        mock_create.reset_mock()
+        mock_request.side_effect = make_jira_mock([
+            {
+                "key": "ATT-9800",
+                "fields": {
+                    "summary": "Schicht Retro Lifecycle (ATT-9728 Follow-up): Auto-Close Per-Schicht Review & Retro After Rollup",
+                    "status": {"name": "Analysis"},
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                },
+            }
+        ])
+        key = jira_util.ensure_retro_ticket(role="coordinator")
+        self.assertEqual(key, "ATT-9899")
+        mock_update_summary.assert_not_called()
+        mock_create.assert_called_once()
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_tst_pro_139_2_ceremony_filters_preserve_product_tickets_mentioning_review_and_retro(self, mock_request, _mock_cfg):
+        """TST-PRO-139.2: select_greedy_bin_pack_tickets and archive_po_acceptance keep ATT-9800-style product tickets while excluding ceremony retros."""
+        ranked = [
+            {
+                "key": "ATT-9800",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "summary": "Schicht Retro Lifecycle (ATT-9728 Follow-up): Auto-Close Per-Schicht Review & Retro After Rollup",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-b"],
+                    "parent": {"key": "ATT-232"},
+                },
+            },
+            {
+                "key": "ATT-9784",
+                "fields": {
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "summary": "Review & Retro - Schicht 2026-11-27_01_Früh",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["retro"],
+                    "parent": {"key": "ATT-232"},
+                },
+            },
+        ]
+        packed = jira_util.select_greedy_bin_pack_tickets(ranked, max_lanes=3, max_sp_per_lane=13.0, require_tier=True)
+        self.assertEqual([i["key"] for i in packed], ["ATT-9800"])
+
+        moved_calls = []
+        sprint_issues = [
+            {
+                "key": "ATT-9800",
+                "fields": {
+                    "summary": "Schicht Retro Lifecycle (ATT-9728 Follow-up): Auto-Close Per-Schicht Review & Retro After Rollup",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "labels": ["tier-b"],
+                },
+            },
+            {
+                "key": "ATT-9784",
+                "fields": {
+                    "summary": "Review & Retro - Schicht 2026-11-27_01_Früh",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "labels": ["retro"],
+                },
+            },
+        ]
+
+        def mock_jira(url, method="GET", payload=None, role="coordinator"):
+            if "/rest/agile/1.0/board" in url and "/sprint" not in url and "/backlog" not in url:
+                return {"values": [{"id": 1, "name": "ATT Board"}]}
+            if "/rest/agile/1.0/board/1/sprint" in url and "issue" not in url:
+                return {"values": [{"id": 486, "name": "2026-11-27_01_Früh", "state": "closed"}]}
+            if "/rest/agile/1.0/sprint/486/issue" in url:
+                return {"issues": sprint_issues, "total": len(sprint_issues)}
+            if method == "POST" and "/rest/agile/1.0/sprint/453/issue" in url:
+                moved_calls.append(payload["issues"])
+                return {}
+            return {}
+
+        mock_request.side_effect = mock_jira
+        archived = jira_util.archive_po_acceptance(sprint_arg="2026-11-27_01_Früh", role="coordinator")
+        self.assertEqual(archived, ["ATT-9800"])
+        self.assertEqual(moved_calls, [["ATT-9800"]])
+
+
 if __name__ == "__main__":
     unittest.main()
 

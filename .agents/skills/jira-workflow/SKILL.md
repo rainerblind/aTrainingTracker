@@ -60,8 +60,11 @@ python3 tools/jira_util.py status <KEY>
 # Search issues with JQL (always include ORDER BY rank ASC for sprint/backlog queries)
 python3 tools/jira_util.py search "project = ATT AND sprint = <SPRINT_ID> ORDER BY rank ASC"
 
-# Ensure the active sprint has a 'Review & Retro' ticket (creates one if Jira automation did not fire)
+# Ensure the active sprint has a 'Review & Retro' ticket (creates or normalizes bare automation titles)
 python3 tools/jira_util.py ensure-retro
+
+# Close a verified per-Schicht 'Review & Retro' ticket post-rollup (coordinator only; rejects product/weekly tickets)
+python3 tools/jira_util.py --as coordinator close-retro <RETRO_KEY>
 
 # Create a parent / follow-up issue (automatically ranked at the top of the backlog!)
 # TYPE can be "Bug" (10006), "Feature" (10007), or "Verbesserung" / "Improvement" (10008)
@@ -107,7 +110,7 @@ python3 tools/parallel_sprint_lock.py <command>
 
 ## Critical Governance Invariants
 1. **Subtask Direct Completion & Automatic Context Injection**: Subtasks in `In Überprüfung` that pass Gate audit transition directly to `Erledigt` via `gate-verdict <SUBTASK_KEY> PASS` (or `move <SUBTASK_KEY> freigabe`), which synchronously advances the parent ticket one column forward and prints the next stage's `SKILL.md` to `stdout`.
-2. **Parent Final Review Gate & `Erledigt` Prohibition**: Parent tickets mandate a `Final Review (Human)` state after Stage 5 (`Test`). AI agents are strictly forbidden from transitioning parent tickets to `Erledigt`.
+2. **Parent Final Review Gate & `Erledigt` Prohibition**: Parent tickets mandate a `Final Review (Human)` state after Stage 5 (`Test`). AI agents are strictly forbidden from transitioning parent tickets (`Feature`, `Bug`, `Verbesserung`, or rolling weekly `Wochen Review & Retro`) to `Erledigt` (the sole narrow retro exemption is `--as coordinator close-retro <RETRO_KEY>` strictly for dedicated per-Schicht `Review & Retro` ceremony tickets after verified metrics + `post-weekly-rollup` completion).
 3. **Prohibition on Agent Sprint Manipulation (Except `ensure-retro`)**: Agents must NEVER move backlog feature/bug tickets into active sprints autonomously.
 4. **Separation of Ticket Creation vs. Implementation**: Creating a ticket (`create-issue`) is strictly an ideation/logging step. Report the new issue key and STOP immediately.
 5. **Fix Version Hygiene**: Sub-tasks must NEVER receive a `Lösungsversion` (`fixVersions`). Parent tickets receive `Lösungsversion` only upon completion/acceptance during Sprint Review or release.
