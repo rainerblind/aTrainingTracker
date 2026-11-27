@@ -210,17 +210,17 @@ test -f docs/releases/V${VERSION_NAME}__${VERSION_CODE}/sys_verification_record.
 * Formal sign-off signatures and approval dates from System Verification Engineer and Quality Gatekeeper are present.
 
 #### 3. Release Verification Summary Generation & Test Evidence (ASPICE SWE.6 BP5, REQ-PRO-074, REQ-PRO-100)
-Generate the consolidated release verification summary markdown document aggregating unit/integration tests, traceability coverage, and SYS.5 verification results, and export persistent test & coverage evidence:
+Generate the consolidated release verification summary markdown document aggregating unit/integration tests, traceability coverage, and SYS.5 verification results, verify the release gate (`--check-release-gate`), and export persistent test & coverage evidence:
 ```bash
 python3 tools/generate_release_verification_summary.py --tag V${VERSION_NAME}__${VERSION_CODE}
+python3 tools/generate_release_verification_summary.py --tag V${VERSION_NAME}__${VERSION_CODE} --check-release-gate
 python3 tools/jira_util.py export-test-evidence --release V${VERSION_NAME}__${VERSION_CODE}
 python3 tools/verify_requirement_governance.py --check-test-evidence V${VERSION_NAME}__${VERSION_CODE}
 ```
 *Verification Checklist*:
-* Output file `docs/releases/V${VERSION_NAME}__${VERSION_CODE}/verification_summary.md` generated.
+* Output file `docs/releases/V${VERSION_NAME}/verification_summary.md` (or `docs/releases/V${VERSION_NAME}__${VERSION_CODE}/verification_summary.md`) generated and committed.
 * Test evidence files `docs/engineering/test_evidence/V${VERSION_NAME}__${VERSION_CODE}.md` and `.json` generated.
-* Overall status is `PASS (READY FOR RELEASE)`.
-* Zero open deviations listed under `Deviations Requiring Human Approval`.
+* `--check-release-gate` exits `0`: overall status is `PASS (READY FOR RELEASE)` with zero open deviations under `Deviations Requiring Human Approval`, OR every deviation item is explicitly checked `[x]` with completed Section 7 human Quality Gatekeeper + second approver sign-offs.
 * Link to versioned JUnit archive `build-evidence/junit-test-results-<tag>.zip` verified.
 
 #### 4. Blocking Gate Enforcement (REQ-PRO-072.2, REQ-PRO-074.5)
@@ -228,7 +228,7 @@ python3 tools/verify_requirement_governance.py --check-test-evidence V${VERSION_
 > **TAGGING & DISTRIBUTION BLOCKED ON MISSING/FAILING SYSTEM EVIDENCE**:
 > Creating the release candidate tag (`V${VERSION_NAME}__${VERSION_CODE}` in Phase 4 `git flow release finish`) and uploading artifacts to the Google Play Store (Phase 3) are **STRICTLY BLOCKED** if:
 > 1. `docs/releases/<tag>/sys_verification_record.md` is missing, incomplete, or contains `REVISION` / `FAIL` verdicts.
-> 2. `docs/releases/<tag>/verification_summary.md` is missing or contains unresolved deviations requiring human approval.
+> 2. `docs/releases/<tag>/verification_summary.md` is missing or fails `tools/generate_release_verification_summary.py --tag <tag> --check-release-gate` (not `PASS` and lacking explicit human-signed deviation approval).
 >
 > If either check fails, the release manager MUST halt the release immediately and post a blocking issue comment on the Jira release ticket.
 
@@ -266,12 +266,13 @@ python3 tools/jira_util.py comment <KEY> "h4. Mandatory System Verification Evid
 ### Phase 4: GitFlow Finalization & Branch Synchronization
 
 1. **Pre-Tagging System Evidence Verification**:
-   Verify that SYS.5 verification evidence and `verification_summary.md` exist and pass before allowing release candidate tags:
+   Verify that SYS.5 verification evidence and `verification_summary.md` exist and pass `--check-release-gate` before allowing release candidate tags:
    ```bash
-   if [ ! -f "docs/releases/V${VERSION_NAME}__${VERSION_CODE}/sys_verification_record.md" ] || [ ! -f "docs/releases/V${VERSION_NAME}__${VERSION_CODE}/verification_summary.md" ]; then
-       echo "FATAL: Release candidate tag creation BLOCKED. Missing mandatory system verification evidence (REQ-PRO-072)." >&2
+   if [ ! -f "docs/releases/V${VERSION_NAME}/sys_verification_record.md" ] && [ ! -f "docs/releases/V${VERSION_NAME}__${VERSION_CODE}/sys_verification_record.md" ]; then
+       echo "FATAL: Release candidate tag creation BLOCKED. Missing mandatory SYS.5 verification record (REQ-PRO-072)." >&2
        exit 1
    fi
+   python3 tools/generate_release_verification_summary.py --tag "V${VERSION_NAME}__${VERSION_CODE}" --check-release-gate
    ```
 
 2. **Finish GitFlow Release**:

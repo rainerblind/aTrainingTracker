@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.ui.clusters.ClusterTuningContent
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 
 /**
  * Workout route clustering tuning category composable (REQ-SET-075, Rule 36, ATT-3452).
@@ -147,7 +148,7 @@ fun ClusterTuningSection(
                 Text(text = stringResource(R.string.cluster_tuning_warning))
             },
             confirmButton = {
-                TextButton(
+                AppDialogActions.DestructiveConfirmButton(
                     onClick = {
                         showConfirmDialog = false
                         repository.recalculateClustersAsync(
@@ -161,15 +162,9 @@ fun ClusterTuningSection(
                         )
                         onValueChangeFinished()
                     },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Text(
-                        text = stringResource(R.string.cluster_tuning_recalculate_button),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+                    text = stringResource(R.string.cluster_tuning_recalculate_button),
+                    maxLines = 2
+                )
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmDialog = false }) {

@@ -105,6 +105,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.preference.PreferenceManager
 import com.atrainingtracker.BuildConfig
@@ -307,7 +308,7 @@ fun TrackingTabsScreen(
     val hasPairedBluetoothSensors by controlViewModel.hasPairedBluetoothSensors.collectAsState()
     val hasPairedLocationSensors by controlViewModel.hasPairedLocationSensors.collectAsState()
     val finishedWorkoutCount by controlViewModel.finishedWorkoutCount.collectAsState()
-    val isMorningCheckVisible by controlViewModel.isMorningHrvCheckVisible.collectAsState()
+    val isMorningCheckVisible by controlViewModel.isMorningHrvCheckVisible.collectAsStateWithLifecycle()
     val locationCalibrationStatus by trackingTabsViewModel.locationCalibrationStatus.collectAsState()
 
     // Subscription Downgrade Quota Reconciliation Check (REQ-SET-084.5)

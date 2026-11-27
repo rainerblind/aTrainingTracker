@@ -170,22 +170,26 @@ class SupporterPlanCardHierarchyTest {
 
     @Test
     fun testSupporterBasePlanSkusAndPersonaSubtitlesPreserved() {
-        // TST-SET-117.4
+        // TST-SET-117.4, TST-SET-086 (Silver-first fair anchoring order, ATT-9637)
         val plans = SupporterBasePlan.PLANS
         assertEquals(5, plans.size)
         assertEquals(
-            listOf("bronze-monthly", "bronze-yearly", "silver-yearly", "gold-yearly", "diamond-yearly"),
+            listOf("silver-yearly", "gold-yearly", "diamond-yearly", "bronze-yearly", "bronze-monthly"),
             plans.map { it.basePlanId }
         )
         assertEquals(
-            listOf("2 €", "10 €", "25 €", "50 €", "100 €"),
+            listOf("25 €", "50 €", "100 €", "10 €", "2 €"),
             plans.map { it.priceFormatted }
         )
-        assertEquals(R.string.supporter_plan_subtitle_bronze_monthly, plans[0].subtitleRes())
-        assertEquals(R.string.supporter_plan_subtitle_bronze_yearly, plans[1].subtitleRes())
-        assertEquals(R.string.supporter_plan_subtitle_silver_yearly, plans[2].subtitleRes())
-        assertEquals(R.string.supporter_plan_subtitle_gold_yearly, plans[3].subtitleRes())
-        assertEquals(R.string.supporter_plan_subtitle_diamond_yearly, plans[4].subtitleRes())
+        assertEquals(
+            listOf(true, true, true, true, false),
+            plans.map { it.isYearly }
+        )
+        assertEquals(R.string.supporter_plan_subtitle_silver_yearly, plans[0].subtitleRes())
+        assertEquals(R.string.supporter_plan_subtitle_gold_yearly, plans[1].subtitleRes())
+        assertEquals(R.string.supporter_plan_subtitle_diamond_yearly, plans[2].subtitleRes())
+        assertEquals(R.string.supporter_plan_subtitle_bronze_yearly, plans[3].subtitleRes())
+        assertEquals(R.string.supporter_plan_subtitle_bronze_monthly, plans[4].subtitleRes())
     }
 
     @Test

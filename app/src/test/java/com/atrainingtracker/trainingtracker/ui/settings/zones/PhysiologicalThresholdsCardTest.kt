@@ -23,9 +23,11 @@ import android.content.Context
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -91,7 +93,7 @@ class PhysiologicalThresholdsCardTest {
     }
 
     @Test
-    fun resolveVisibleThresholdFields_respectsAllExpertSettingsFlags_TST_SET_136_1() {
+    fun resolveVisibleThresholdFields_respectsAscendingOrderAndDecouplesFromAerobicEfficiency_TST_SET_136_1() {
         val allOff = TuningConfig(
             enableCogganPowerMetrics = false,
             enableCriticalPowerModel = false,
@@ -99,45 +101,182 @@ class PhysiologicalThresholdsCardTest {
             enablePmcModel = false
         )
         assertTrue(resolveVisibleThresholdFields(ZoneType.PWR_BIKE, allOff).isEmpty())
+        assertTrue(resolveVisibleThresholdFields(ZoneType.PWR_BIKE, allOff, showAdvancedThresholds = true).isEmpty())
+        // Row 1 HR order is strictly ascending left-to-right: HRrest (left) | HRmax (right)
         assertEquals(
-            listOf(AthleteMetricType.HR_MAX_RUN_BPM, AthleteMetricType.HR_REST_BPM),
+            listOf(AthleteMetricType.HR_REST_BPM, AthleteMetricType.HR_MAX_RUN_BPM),
             resolveVisibleThresholdFields(ZoneType.HR_RUN, allOff)
         )
         assertEquals(
-            listOf(AthleteMetricType.HR_MAX_BIKE_BPM, AthleteMetricType.HR_REST_BPM),
+            listOf(AthleteMetricType.HR_REST_BPM, AthleteMetricType.HR_MAX_BIKE_BPM),
             resolveVisibleThresholdFields(ZoneType.HR_BIKE, allOff)
         )
 
-        val pmcOnly = allOff.copy(enablePmcModel = true)
+        // Decoupled from enableAerobicEfficiencyModel: toggling it ON/OFF does NOT alter field visibility
+        val aerobicEffOnly = allOff.copy(enableAerobicEfficiencyModel = true)
         assertEquals(
-            listOf(AthleteMetricType.HR_MAX_RUN_BPM, AthleteMetricType.HR_REST_BPM, AthleteMetricType.LTHR_RUN_BPM),
-            resolveVisibleThresholdFields(ZoneType.HR_RUN, pmcOnly)
+            resolveVisibleThresholdFields(ZoneType.HR_RUN, allOff),
+            resolveVisibleThresholdFields(ZoneType.HR_RUN, aerobicEffOnly)
+        )
+        assertEquals(
+            resolveVisibleThresholdFields(ZoneType.PWR_BIKE, allOff),
+            resolveVisibleThresholdFields(ZoneType.PWR_BIKE, aerobicEffOnly)
         )
 
-        val allOn = TuningConfig(
+        // PMC active without advanced thresholds: Row 1 [HRrest | HRmax], Row 2 [LTHR] (labeled plain "LTHR", NO "LT2")
+        val pmcOnly = allOff.copy(enablePmcModel = true)
+        val hrRunPmcCollapsed = resolveVisibleThresholdFields(ZoneType.HR_RUN, pmcOnly, showAdvancedThresholds = false)
+        assertEquals(
+            listOf(AthleteMetricType.HR_REST_BPM, AthleteMetricType.HR_MAX_RUN_BPM, AthleteMetricType.LTHR_RUN_BPM),
+            hrRunPmcCollapsed
+        )
+        assertEquals(
+            R.string.zone_thresholds_field_lthr_only,
+            resolveThresholdFieldLabelRes(AthleteMetricType.LTHR_RUN_BPM, hrRunPmcCollapsed)
+        )
+
+        // Advanced thresholds expanded: Row 1 [HRrest | HRmax], Row 2 [LT1 | LTHR/LT2] (coherent pair, ascending)
+        val hrBikeExpanded = resolveVisibleThresholdFields(ZoneType.HR_BIKE, allOff, showAdvancedThresholds = true)
+        assertEquals(
+            listOf(
+                AthleteMetricType.HR_REST_BPM,
+                AthleteMetricType.HR_MAX_BIKE_BPM,
+                AthleteMetricType.LT1_HR_BIKE_BPM,
+                AthleteMetricType.LTHR_BIKE_BPM
+            ),
+            hrBikeExpanded
+        )
+        assertEquals(
+            R.string.zone_thresholds_field_lthr,
+            resolveThresholdFieldLabelRes(AthleteMetricType.LTHR_BIKE_BPM, hrBikeExpanded)
+        )
+
+        // Bike Power with Coggan + CP: collapsed [FTP, CP, W']; expanded ascending [LT1 | FTP], [CP | W']
+        val powerModelsOn = TuningConfig(
             enableCogganPowerMetrics = true,
             enableCriticalPowerModel = true,
-            enableAerobicEfficiencyModel = true,
+            enableAerobicEfficiencyModel = false,
             enablePmcModel = true
         )
         assertEquals(
-            listOf(
-                AthleteMetricType.FTP_WATTS,
-                AthleteMetricType.CP_WATTS,
-                AthleteMetricType.W_PRIME_KJ,
-                AthleteMetricType.LT1_PWR_BIKE_WATTS
-            ),
-            resolveVisibleThresholdFields(ZoneType.PWR_BIKE, allOn)
+            listOf(AthleteMetricType.FTP_WATTS, AthleteMetricType.CP_WATTS, AthleteMetricType.W_PRIME_KJ),
+            resolveVisibleThresholdFields(ZoneType.PWR_BIKE, powerModelsOn, showAdvancedThresholds = false)
         )
         assertEquals(
             listOf(
-                AthleteMetricType.HR_MAX_BIKE_BPM,
-                AthleteMetricType.HR_REST_BPM,
-                AthleteMetricType.LTHR_BIKE_BPM,
-                AthleteMetricType.LT1_HR_BIKE_BPM
+                AthleteMetricType.LT1_PWR_BIKE_WATTS,
+                AthleteMetricType.FTP_WATTS,
+                AthleteMetricType.CP_WATTS,
+                AthleteMetricType.W_PRIME_KJ
             ),
-            resolveVisibleThresholdFields(ZoneType.HR_BIKE, allOn)
+            resolveVisibleThresholdFields(ZoneType.PWR_BIKE, powerModelsOn, showAdvancedThresholds = true)
         )
+    }
+
+    @Test
+    fun hrCard_pmcDefault_neverOrphansLt2_andExpandsCoherentLt1Lt2PairWithInfo_TST_SET_136_1() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val lthrOnlyLabel = context.getString(R.string.zone_thresholds_field_lthr_only)
+        val lthrWithLt2Label = context.getString(R.string.zone_thresholds_field_lthr)
+        val lt1Label = context.getString(R.string.zone_thresholds_field_lt1_hr)
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                PhysiologicalThresholdsCard(
+                    zoneType = ZoneType.HR_RUN,
+                    tuningConfig = TuningConfig(
+                        enablePmcModel = true,
+                        enableAerobicEfficiencyModel = false
+                    ),
+                    values = ZoneThresholdsValues(hrMax = 192, hrRest = 50, lthr = 172, lt1Hr = null),
+                    onSaveThreshold = { _, _ -> },
+                    onSaveCpAndWPrime = { _, _ -> },
+                    onOpenRecalculateDialog = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Ascending left-to-right Row 1: HRrest strictly left of HRmax
+        val hrRestBounds = composeRule.onNodeWithTag("threshold_input_HR_REST_BPM").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val hrMaxBounds = composeRule.onNodeWithTag("threshold_input_HR_MAX_RUN_BPM").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("HRrest must appear to the left of HRmax", hrRestBounds.left < hrMaxBounds.left)
+
+        // Default PMC without LT1: shows plain "LTHR", NEVER orphaned "LTHR / LT2", no LT1 field or LT hint yet
+        composeRule.onNodeWithTag("threshold_input_LTHR_RUN_BPM").assertIsDisplayed()
+        composeRule.onNodeWithText(lthrOnlyLabel).assertIsDisplayed()
+        composeRule.onNodeWithText(lthrWithLt2Label).assertDoesNotExist()
+        composeRule.onNodeWithTag("threshold_input_LT1_HR_RUN_BPM").assertDoesNotExist()
+        composeRule.onNodeWithTag("thresholds_lt_info_banner").assertDoesNotExist()
+
+        // Expanding Advanced Thresholds reveals coherent [LT1 / AeT | LTHR / LT2] ascending pair + inline info banner
+        composeRule.onNodeWithTag("toggle_advanced_thresholds").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        val lt1Bounds = composeRule.onNodeWithTag("threshold_input_LT1_HR_RUN_BPM").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val lthrBounds = composeRule.onNodeWithTag("threshold_input_LTHR_RUN_BPM").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("LT1 must appear to the left of LTHR / LT2", lt1Bounds.left < lthrBounds.left)
+        composeRule.onNodeWithText(lt1Label).assertIsDisplayed()
+        composeRule.onNodeWithText(lthrWithLt2Label).assertIsDisplayed()
+        composeRule.onNodeWithTag("thresholds_lt_info_banner").assertIsDisplayed()
+
+        // Tapping header "?" info button opens ThresholdsInfoBottomSheet and OK dismisses it
+        composeRule.onNodeWithTag("thresholds_info_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("thresholds_info_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.zone_thresholds_info_order_hr)).assertIsDisplayed()
+        composeRule.onNodeWithTag("thresholds_info_dismiss_button")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("thresholds_info_sheet").assertDoesNotExist()
+    }
+
+    @Test
+    fun powerCard_ascendingLt1BeforeFtp_andDecoupledFromAerobicEfficiency_TST_SET_136_1() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                PhysiologicalThresholdsCard(
+                    zoneType = ZoneType.PWR_BIKE,
+                    tuningConfig = TuningConfig(
+                        enableCogganPowerMetrics = true,
+                        enableCriticalPowerModel = true,
+                        enableAerobicEfficiencyModel = false
+                    ),
+                    values = ZoneThresholdsValues(ftp = 280, cp = 272, wPrimeKj = 19.5f, lt1PwrBike = null),
+                    onSaveThreshold = { _, _ -> },
+                    onSaveCpAndWPrime = { _, _ -> },
+                    onOpenRecalculateDialog = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Initially collapsed when lt1PwrBike is null
+        composeRule.onNodeWithTag("threshold_input_LT1_PWR_BIKE_WATTS").assertDoesNotExist()
+        composeRule.onNodeWithTag("thresholds_lt_info_banner").assertDoesNotExist()
+
+        // Expanding Advanced Threshold reveals LT1 left of FTP, CP left of W', and Power inline info hint
+        composeRule.onNodeWithTag("toggle_advanced_thresholds").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        val lt1Bounds = composeRule.onNodeWithTag("threshold_input_LT1_PWR_BIKE_WATTS").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val ftpBounds = composeRule.onNodeWithTag("threshold_input_FTP_WATTS").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val cpBounds = composeRule.onNodeWithTag("threshold_input_CP_WATTS").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val wPrimeBounds = composeRule.onNodeWithTag("threshold_input_W_PRIME_KJ").assertIsDisplayed().getUnclippedBoundsInRoot()
+
+        assertTrue("LT1 must appear to the left of FTP", lt1Bounds.left < ftpBounds.left)
+        assertTrue("CP must appear to the left of W'", cpBounds.left < wPrimeBounds.left)
+        composeRule.onNodeWithTag("thresholds_lt_info_banner").assertIsDisplayed()
+
+        // Power "?" info sheet uses Power-specific title ("Thresholds (LT1 & FTP)"), never orphaned "LT2", and explains LT1 < FTP
+        composeRule.onNodeWithTag("thresholds_info_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("thresholds_info_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.zone_thresholds_info_title_pwr)).assertIsDisplayed()
+        composeRule.onNodeWithText("LT2", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.zone_thresholds_info_order_pwr)).assertIsDisplayed()
     }
 
     @Test

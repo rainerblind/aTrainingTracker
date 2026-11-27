@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.components.core.ModalBottomSheetDialogsIntegrityTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-27T09:55:29.030Z" hostname="rainer-HP-EliteBook-850-G5" time="23.48">
+  <properties/>
+  <testcase name="testSettingsDialogs_renderAndHandleDismiss_behavioral" classname="com.atrainingtracker.trainingtracker.ui.components.core.ModalBottomSheetDialogsIntegrityTest" time="21.953"/>
+  <testcase name="testAppBottomSheetContent_rendersHeaderAndBody" classname="com.atrainingtracker.trainingtracker.ui.components.core.ModalBottomSheetDialogsIntegrityTest" time="0.21"/>
+  <testcase name="testLegacySettingsDialogFragmentsAndAppBottomSheetDialogFragment_areEliminated" classname="com.atrainingtracker.trainingtracker.ui.components.core.ModalBottomSheetDialogsIntegrityTest" time="0.186"/>
+  <testcase name="testCenteredDialogInvariants_retainedAsExpected" classname="com.atrainingtracker.trainingtracker.ui.components.core.ModalBottomSheetDialogsIntegrityTest" time="0.574"/>
+  <testcase name="testAppModalBottomSheet_supportsPainterAndVectorIcons" classname="com.atrainingtracker.trainingtracker.ui.components.core.ModalBottomSheetDialogsIntegrityTest" time="0.557"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

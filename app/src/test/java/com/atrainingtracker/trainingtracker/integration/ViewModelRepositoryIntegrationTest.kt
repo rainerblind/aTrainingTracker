@@ -58,6 +58,11 @@ import org.robolectric.annotation.Config
  * Software Integration Verification Test: ViewModel to Repository Layer (ASPICE SWE.5,
  * INT-SWE-02, IF-SWE-02, REQ-PRO-110.2, TST-INT-010, ATT-8155).
  *
+ * ASPICE SYS.4 Interface & System Requirement Traceability (ATT-9520, REQ-PRO-140.2):
+ * - System Interfaces: SYS-IF-04, SYS-IF-06
+ * - SYS.4 Measures: SYS-INT-004, SYS-INT-006
+ * - System Requirements: SYSREQ-TRK-006, SYSREQ-DEX-001
+ *
  * Verifies:
  * 1. Real SQLite WorkoutSummariesDatabaseManager -> WorkoutRepository -> WorkoutSummariesViewModel reactive Flow emissions.
  * 2. Real BANALServiceRepository StateFlow emissions without deadlocks or main-thread blocking.

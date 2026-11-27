@@ -1,9 +1,9 @@
 # aTrainingTracker: Technical Architecture & Coding Standards
 
 **Document ID**: `DOC-STD-CODING`  
-**Version**: 1.0.1  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.2  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 
 This document serves as the authoritative living source of truth for software engineering (SWE.1 / SWE.2) construction invariants, technical architecture patterns, and testing standards across **aTrainingTracker**.
 
@@ -299,9 +299,9 @@ This document serves as the authoritative living source of truth for software en
   * Furthermore, never pair `rememberSaveable` on `isInitialized` with non-saveable `remember` on form state fields: Drawer navigation with `restoreState = true` restores `isInitialized = true` while resetting all `remember` fields back to hardcoded defaults.
   * **Canonical Pattern**: Collect async persistence flows with `initial = null` (`val persisted by flow.collectAsStateWithLifecycle(initialValue = null)` or `collectAsState(initial = null)`), guard hydration with `val loaded = persisted ?: return@LaunchedEffect`, and verify async emission transitions (`emptyFlow` $\rightarrow$ delayed persisted value) in unit tests.
 
-### 5.11 Code Coverage Floors and Bounded Subsystem Verification (REQ-PRO-089 / ATT-7563)
+### 5.11 Code Coverage Floors and Bounded Subsystem Verification (REQ-PRO-089 / ATT-7563, ATT-9503)
 * **Kover Verification Guardrails (`app/build.gradle`)**:
-  * CI enforces a global coverage floor of **40% Line Coverage** (`minBound(40)`) and **35% Branch Coverage** (`CoverageUnit.BRANCH`, `minValue = 35`).
+  * CI enforces a global coverage floor of **70% Line Coverage** (`minBound(70)`) and **50% Branch Coverage** (`CoverageUnit.BRANCH`, `minValue = 50`).
   * Safety-critical subsystems enforce dedicated bounded verification rules:
     * **Tracking Subsystem** (`com.atrainingtracker.trainingtracker.tracker`): $\ge 55\%$ Line, $\ge 45\%$ Branch.
     * **Filter Subsystem** (`com.atrainingtracker.banalservice.filters`): $\ge 70\%$ Line, $\ge 50\%$ Branch.
@@ -338,3 +338,4 @@ This document serves as the authoritative living source of truth for software en
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized work-product control header specification (§5.13) and Change History. |
 | `1.0.1` | 2026-11-18 | AI Agent (`ATT-8198`) | `ATT-8198` | Clarified §5.4 to mandate `createComposeRule()` behavioral UI tests for `@Composable`s and distinguish legitimate excision/ABI reflection from banned reflection-only `*Kt` UI tests (`REQ-PRO-132`). |
+| `1.0.2` | 2026-11-27 | Lane 2 Author (`ATT-9503`, `--as agent1`) | `ATT-9503` | Tightened §5.11 Kover global coverage floors from `40%`/`35%` to `70%` line / `50%` branch (`REQ-PRO-089`) and reset `Status: Reviewed` (`Pending PO Sign-Off`) per §5.13. |

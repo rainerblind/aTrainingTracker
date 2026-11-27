@@ -124,4 +124,45 @@ class ExistingWorkoutsSnapshotTest {
         assertTrue(snapshot.containsFileBaseName("FILE_A"))
         assertTrue(snapshot.containsStravaActivityId("strava_1"))
     }
+
+    @Test
+    fun testSnapshot_canFastSkip_isFormatAwareAndFastForBulkResumes_TST_MIG_063_1() {
+        val snapshot = ExistingWorkoutsSnapshot(
+            initialBaseNameSources = mapOf(
+                "2026-01-01" to com.atrainingtracker.trainingtracker.database.WorkoutSource.TCX,
+                "2026-01-02" to com.atrainingtracker.trainingtracker.database.WorkoutSource.FIT,
+                "2026-01-03" to com.atrainingtracker.trainingtracker.database.WorkoutSource.TRACKED
+            ),
+            initialStravaIdSources = mapOf(
+                "strava_10" to com.atrainingtracker.trainingtracker.database.WorkoutSource.FIT,
+                "strava_11" to com.atrainingtracker.trainingtracker.database.WorkoutSource.TRACKED
+            )
+        )
+
+        // Same format -> fast-skip in O(1)
+        assertTrue(snapshot.canFastSkip("2026-01-01", com.atrainingtracker.trainingtracker.database.WorkoutSource.TCX))
+        assertTrue(snapshot.canFastSkip("2026-01-02", com.atrainingtracker.trainingtracker.database.WorkoutSource.FIT))
+        assertTrue(snapshot.canFastSkip("other_name", com.atrainingtracker.trainingtracker.database.WorkoutSource.FIT, "strava_10"))
+
+        // Cross-format -> DO NOT fast-skip so WorkoutSensorMergeEngine evaluates missing streams
+        assertFalse(snapshot.canFastSkip("2026-01-01", com.atrainingtracker.trainingtracker.database.WorkoutSource.FIT))
+        assertFalse(snapshot.canFastSkip("2026-01-03", com.atrainingtracker.trainingtracker.database.WorkoutSource.FIT))
+        assertFalse(snapshot.canFastSkip("other_name", com.atrainingtracker.trainingtracker.database.WorkoutSource.FIT, "strava_11"))
+
+        // Legacy sourceless constructor remains backward-compatible
+        val legacySnapshot = ExistingWorkoutsSnapshot(initialBaseNames = setOf("legacy_file"))
+        assertTrue(legacySnapshot.canFastSkip("legacy_file", com.atrainingtracker.trainingtracker.database.WorkoutSource.FIT))
+
+        // Performance check: 1,500 same-format lookups complete well under 50 ms
+        val largeSources = (1..1500).associate { "workout_$it" to com.atrainingtracker.trainingtracker.database.WorkoutSource.FIT }
+        val largeSnapshot = ExistingWorkoutsSnapshot(initialBaseNameSources = largeSources)
+        val startNs = System.nanoTime()
+        var hits = 0
+        for (i in 1..1500) {
+            if (largeSnapshot.canFastSkip("workout_$i", com.atrainingtracker.trainingtracker.database.WorkoutSource.FIT)) hits++
+        }
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        assertEquals(1500, hits)
+        assertTrue("1,500 O(1) lookups took ${elapsedMs}ms (expected < 50ms)", elapsedMs < 50L)
+    }
 }

@@ -25,4 +25,7 @@
     <string name="supporter_plan_subtitle_gold_yearly">Ambitieus trainen met vermogensmeter en meerdere sensoren</string>
     <string name="supporter_plan_subtitle_diamond_yearly">Uitgebreide uitrusting en maximale steun voor ontwikkeling</string>
     <string name="supporter_garage_match_badge">Past bij jouw uitrusting</string>
+    <string name="supporter_free_trial_badge">30 dagen gratis</string>
+    <string name="supporter_trial_renewal_subtitle">30 dagen gratis, daarna %1$s / jaar — altijd opzegbaar via Google Play</string>
+    <string name="supporter_trial_dialog_hint">Jaarlijkse Supporter-abonnementen bevatten 30 dagen gratis proefperiode — altijd opzegbaar via Google Play.</string>
 </resources>

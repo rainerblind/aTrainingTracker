@@ -144,7 +144,7 @@ class DatabaseBackfillManagerTest {
             put(WorkoutSummaries.WORKOUT_NAME, "Indoor Workout")
             put(WorkoutSummaries.MAP_POLYLINE, "")
         }
-        val id2 = summariesDb.insertOrThrow(WorkoutSummaries.TABLE, null, cv2)
+        summariesDb.insertOrThrow(WorkoutSummaries.TABLE, null, cv2)
 
         assertTrue(DatabaseBackfillManager.hasPendingSpatialBounds(summariesDb))
 

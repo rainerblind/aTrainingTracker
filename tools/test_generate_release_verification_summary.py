@@ -8,6 +8,7 @@ Unit tests for release verification summary generator
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,6 +18,7 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from generate_release_verification_summary import (
+    check_release_gate,
     collect_coverage_summary,
     collect_sys4_summary,
     collect_sys5_summary,
@@ -46,6 +48,9 @@ class TestGenerateReleaseVerificationSummary(unittest.TestCase):
         self.assertIsNone(args.commit)
         self.assertIsNone(args.out)
         self.assertFalse(args.fail_on_deviations)
+        self.assertFalse(args.check_release_gate)
+        self.assertFalse(args.require_signed_deviations)
+        self.assertIsNone(args.fresh_summary)
 
     def test_parse_args_custom(self):
         """TST-PRO-074.1: Verify custom CLI flags."""
@@ -56,6 +61,9 @@ class TestGenerateReleaseVerificationSummary(unittest.TestCase):
             "--min-req-tst-coverage", "50.0",
             "--min-tst-code-coverage", "60.0",
             "--fail-on-deviations",
+            "--check-release-gate",
+            "--require-signed-deviations",
+            "--fresh-summary", "/tmp/fresh.md",
         ])
         self.assertEqual(args.tag, "V5.0.0__2026111201")
         self.assertEqual(args.commit, "abcdef123456")
@@ -63,6 +71,9 @@ class TestGenerateReleaseVerificationSummary(unittest.TestCase):
         self.assertEqual(args.min_req_tst_coverage, 50.0)
         self.assertEqual(args.min_tst_code_coverage, 60.0)
         self.assertTrue(args.fail_on_deviations)
+        self.assertTrue(args.check_release_gate)
+        self.assertTrue(args.require_signed_deviations)
+        self.assertEqual(args.fresh_summary, "/tmp/fresh.md")
 
     def test_collect_unit_test_summary_success_xml(self):
         """TST-PRO-074.2: Parse successful JUnit XML test reports."""
@@ -223,9 +234,114 @@ class TestGenerateReleaseVerificationSummary(unittest.TestCase):
         res = collect_sys4_summary(self.test_dir, self.tag)
         self.assertTrue(res["available"])
         self.assertFalse(res["blocking"])
+        self.assertFalse(res["executes_android_app"])
         self.assertEqual(res["overall_status"], "PASS")
         self.assertEqual(res["passed_cases"], 6)
         self.assertEqual(len(res["deviations"]), 0)
+
+    def test_collect_sys4_summary_real_apk_evidence_distinguished(self):
+        """TST-PRO-140.4: Real APK SYS.4 JSON (executes_android_app=True) is recognized distinctly."""
+        rel_dir = os.path.join(self.test_dir, "docs", "releases", self.tag)
+        os.makedirs(rel_dir, exist_ok=True)
+        sys4_file = os.path.join(rel_dir, "system_integration_results.json")
+        data = {
+            "classification": "sys4-apk-emulator-integration",
+            "executes_android_app": True,
+            "overall_status": "PASS",
+            "total_test_cases": 6,
+            "passed_test_cases": 6,
+            "failed_test_cases": 0,
+            "timestamp_utc": "2026-11-27T12:00:00Z",
+            "git_commit": "1234567890abcdef",
+            "test_results": {
+                f"SYS-INT-{i:03d}": {"sys_if": f"SYS-IF-{i:02d}", "passed": True}
+                for i in range(1, 7)
+            },
+        }
+        with open(sys4_file, "w") as f:
+            json.dump(data, f)
+
+        res = collect_sys4_summary(self.test_dir, self.tag)
+        self.assertTrue(res["available"])
+        self.assertTrue(res["executes_android_app"])
+        self.assertEqual(res["passed_cases"], 6)
+        self.assertIn("Real APK SYS.4", res["note"])
+
+    def test_render_markdown_summary_real_apk_sys4_vs_legacy_simulator(self):
+        """TST-PRO-140.4: render_markdown_summary distinguishes real APK SYS.4 from legacy simulator records."""
+        unit_stub = {"available": True, "passed_tests": 10, "total_tests": 10, "failed_tests": 0, "deviations": []}
+        cov_stub = {
+            "available": True,
+            "summary": {
+                "req_tst_coverage_pct": 100.0,
+                "tst_code_coverage_pct": 95.0,
+                "bidirectional_coverage_pct": 100.0,
+            },
+            "diagnostics": ["OK"],
+            "deviations": [],
+        }
+        sys5_stub = {
+            "available": True,
+            "path": "docs/releases/V5.0.0/sys_verification_record.md",
+            "overall_verdict": "PASS",
+            "has_signoff": True,
+            "has_po_attestation": True,
+            "deviations": [],
+            "cases": {},
+        }
+
+        real_sys4 = {
+            "available": True,
+            "blocking": False,
+            "executes_android_app": True,
+            "path": "docs/releases/V5.0.0/system_integration_results.json",
+            "overall_status": "PASS",
+            "total_cases": 6,
+            "passed_cases": 6,
+            "failed_cases": 0,
+            "timestamp": "2026-11-27T12:25:32Z",
+            "git_commit": "fd46badc",
+            "target_device": {"serial": "emulator-5554", "model": "sdk_gphone64_x86_64", "android_version": "15", "api_level": "35"},
+            "logcat_clean": True,
+            "note": "Real APK SYS.4 system interface integration verification (SYS-INT-001..006).",
+            "test_results": {
+                "SYS-INT-001": {"sys_if": "SYS-IF-01", "name": "BLE GATT", "passed": True},
+            },
+            "deviations": [],
+        }
+        md_real = render_markdown_summary(
+            self.tag, "fd46badc", unit_stub, cov_stub, real_sys4, sys5_stub, [], "PASS (READY FOR RELEASE)"
+        )
+        self.assertIn("[ PASS — APK SYS.4 ]", md_real)
+        self.assertIn("System Interface Integration Verification Record (ASPICE SYS.4, REQ-PRO-140)", md_real)
+        self.assertIn(real_sys4["note"], md_real)
+        self.assertIn("emulator-5554", md_real)
+        self.assertIn("| `SYS-INT-001` | `SYS-IF-01` | BLE GATT | [ PASS ] |", md_real)
+        self.assertNotIn("INFO / SIMULATOR-ONLY", md_real)
+        self.assertNotIn("[ SIMULATOR PASS ]", md_real)
+
+        legacy_sys4 = {
+            "available": True,
+            "blocking": False,
+            "executes_android_app": False,
+            "path": "docs/releases/V5.0.0/system_integration_results.json",
+            "overall_status": "PASS",
+            "total_cases": 6,
+            "passed_cases": 6,
+            "failed_cases": 0,
+            "timestamp": "2026-11-13T13:28:34",
+            "git_commit": "9a3b72d9",
+            "test_results": {
+                "SYS-INT-001": {"name": "BLE HR Sim", "passed": True},
+            },
+            "deviations": [],
+        }
+        md_legacy = render_markdown_summary(
+            self.tag, "9a3b72d9", unit_stub, cov_stub, legacy_sys4, sys5_stub, [], "PASS (READY FOR RELEASE)"
+        )
+        self.assertIn("[ INFO / SIMULATOR-ONLY ]", md_legacy)
+        self.assertIn("[ SIMULATOR PASS ]", md_legacy)
+        self.assertNotIn("[ PASS — APK SYS.4 ]", md_legacy)
 
     def test_collect_sys4_summary_legacy_failing_is_non_blocking(self):
         """TST-PRO-074.4 / TST-PRO-112.2: Legacy simulator JSON never acts as a blocking release gate."""
@@ -642,6 +758,319 @@ class TestGenerateReleaseVerificationSummary(unittest.TestCase):
             blocked_content = f.read()
         self.assertIn("BLOCKED / REQUIRES HUMAN APPROVAL", blocked_content)
         self.assertIn("ERROR: Gate violated: below threshold", blocked_content)
+
+    def test_collect_sys5_summary_awaiting_and_pending_qa_signoff_blocked(self):
+        """TST-PRO-074.4 / ATT-9495 (K1-R): Reject [AWAITING...] and [PENDING...] QA sign-off placeholders."""
+        rel_dir = os.path.join(self.test_dir, "docs", "releases", self.tag)
+        os.makedirs(rel_dir, exist_ok=True)
+        sys5_file = os.path.join(rel_dir, "sys_verification_record.md")
+
+        base_header = """# System Verification Sign-Off Record: Release V5.0.0
+**Overall Verdict**: **PASS**
+| `SYS-VRF-001` | T1 | R1 | Env | PASS | OK |
+| `SYS-VRF-002` | T2 | R2 | Env | PASS | OK |
+| `SYS-VRF-003` | T3 | R3 | Env | PASS | OK |
+| `SYS-VRF-004` | T4 | R4 | Env | PASS | OK |
+| `SYS-VRF-005` | T5 | R5 | Env | PASS | OK |
+| `SYS-VRF-006` | T6 | R6 | Env | PASS | OK |
+| `SYS-VRF-007` | T7 | R7 | Env | PASS | OK |
+| `SYS-VRF-008` | T8 | R8 | Env | PASS | OK |
+* **Product Owner Physical Field Attestation**: Rainer Blind Date: 2026-11-27
+"""
+
+        cases = [
+            (
+                "awaiting_verification_and_gatekeeper",
+                "* **System Verification Engineer**: `[AWAITING VERIFICATION]` Date: `[AWAITING SIGN-OFF]`\n"
+                "* **Process Owner / Quality Gatekeeper**: `[AWAITING GATEKEEPER APPROVAL]` Date: `[AWAITING SIGN-OFF]`\n",
+            ),
+            (
+                "pending_uppercase",
+                "* **System Verification Engineer**: `[PENDING]` Date: `2026-11-27`\n"
+                "* **Process Owner / Quality Gatekeeper**: Jane Smith Date: `2026-11-27`\n",
+            ),
+            (
+                "pending_lowercase",
+                "* **System Verification Engineer**: John Doe Date: `2026-11-27`\n"
+                "* **Process Owner / Quality Gatekeeper**: `[pending gatekeeper review]` Date: `[pending]`\n",
+            ),
+            (
+                "blank_signer_and_date",
+                "* **System Verification Engineer**:   Date:   \n"
+                "* **Process Owner / Quality Gatekeeper**: Jane Smith Date: 2026-11-27\n",
+            ),
+            (
+                "short_underscores",
+                "* **System Verification Engineer**: ____ Date: ____\n"
+                "* **Process Owner / Quality Gatekeeper**: Jane Smith Date: 2026-11-27\n",
+            ),
+            (
+                "missing_date_label",
+                "* **System Verification Engineer**: John Doe\n"
+                "* **Process Owner / Quality Gatekeeper**: Jane Smith Date: 2026-11-27\n",
+            ),
+            (
+                "template_tokens",
+                "* **System Verification Engineer**: <NAME> Date: YYYY-MM-DD\n"
+                "* **Process Owner / Quality Gatekeeper**: Jane Smith Date: 2026-11-27\n",
+            ),
+            (
+                "duplicate_single_role_missing_gatekeeper",
+                "* **System Verification Engineer**: John Doe Date: 2026-11-27\n"
+                "* **System Verification Engineer**: Jane Smith Date: 2026-11-27\n",
+            ),
+        ]
+
+        for label, signoff_block in cases:
+            with self.subTest(case=label):
+                with open(sys5_file, "w") as f:
+                    f.write(base_header + signoff_block)
+                res = collect_sys5_summary(self.test_dir, self.tag)
+                self.assertTrue(res["available"])
+                self.assertFalse(res["has_signoff"])
+                self.assertTrue(
+                    any("SYS.5 formal sign-off" in d for d in res["deviations"]),
+                    f"Expected open deviation for {label}, got {res['deviations']}",
+                )
+
+        # Genuine signed QA sign-offs must still yield has_signoff=True
+        with open(sys5_file, "w") as f:
+            f.write(
+                base_header
+                + "* **System Verification Engineer**: John Doe Date: 2026-11-27\n"
+                + "* **Process Owner / Quality Gatekeeper**: Jane Smith Date: 2026-11-27\n"
+            )
+        res_signed = collect_sys5_summary(self.test_dir, self.tag)
+        self.assertTrue(res_signed["has_signoff"])
+        self.assertEqual(len(res_signed["deviations"]), 0)
+
+    def test_check_release_gate_modes(self):
+        """TST-PRO-074.5 / ATT-9495 (SWER-05): Enforce --check-release-gate on missing, PASS, blocked, and human-signed deviations."""
+        # 1. Missing file -> FAIL
+        ok_missing, msgs_missing = check_release_gate(self.test_dir, "V5.0.0__273")
+        self.assertFalse(ok_missing)
+        self.assertIn("does not exist", msgs_missing[0])
+        self.assertEqual(main(["--tag", "V5.0.0__273", "--repo-root", self.test_dir, "--check-release-gate"]), 1)
+
+        rel_dir = os.path.join(self.test_dir, "docs", "releases", "V5.0.0")
+        os.makedirs(rel_dir, exist_ok=True)
+        summary_file = os.path.join(rel_dir, "verification_summary.md")
+
+        # 2. PASS summary -> PASS (and commit matching check)
+        with open(summary_file, "w") as f:
+            f.write(
+                "# Release Verification Summary: Release V5.0.0__273\n"
+                "**Baseline Commit**: `abcdef1234567890`\n"
+                "**Overall Verification Status**: **PASS (READY FOR RELEASE)**\n"
+            )
+        self.assertEqual(main(["--tag", "V5.0.0__273", "--repo-root", self.test_dir, "--check-release-gate"]), 0)
+        self.assertEqual(
+            main(["--tag", "V5.0.0__273", "--commit", "abcdef12", "--repo-root", self.test_dir, "--check-release-gate"]),
+            0,
+        )
+        self.assertEqual(
+            main(["--tag", "V5.0.0__273", "--commit", "deadbeef", "--repo-root", self.test_dir, "--check-release-gate"]),
+            1,
+        )
+        # 2a. Short/1-char commit prefix must be rejected (>=7 hex chars required)
+        with open(summary_file, "w") as f:
+            f.write(
+                "# Release Verification Summary: Release V5.0.0__273\n"
+                "**Baseline Commit**: `a`\n"
+                "**Overall Verification Status**: **PASS (READY FOR RELEASE)**\n"
+            )
+        self.assertEqual(
+            main(["--tag", "V5.0.0__273", "--commit", "abcdef123456", "--repo-root", self.test_dir, "--check-release-gate"]),
+            1,
+        )
+        # Restore full SHA for subsequent checks
+        with open(summary_file, "w") as f:
+            f.write(
+                "# Release Verification Summary: Release V5.0.0__273\n"
+                "**Baseline Commit**: `abcdef1234567890`\n"
+                "**Overall Verification Status**: **PASS (READY FOR RELEASE)**\n"
+            )
+        # 2b. --require-signed-deviations must reject a stale PASS summary
+        self.assertEqual(
+            main([
+                "--tag", "V5.0.0__273", "--commit", "abcdef12", "--repo-root", self.test_dir,
+                "--check-release-gate", "--require-signed-deviations",
+            ]),
+            1,
+        )
+
+        # 2c. PASS summary with unchecked [ ] **DEVIATION** -> FAIL
+        with open(summary_file, "w") as f:
+            f.write(
+                "# Release Verification Summary: Release V5.0.0__273\n"
+                "**Baseline Commit**: `abcdef1234567890`\n"
+                "**Overall Verification Status**: **PASS (READY FOR RELEASE)**\n\n"
+                "## 6. Deviations Requiring Human Approval\n"
+                "- [ ] **DEVIATION**: Unresolved discrepancy.\n"
+            )
+        self.assertEqual(main(["--tag", "V5.0.0__273", "--repo-root", self.test_dir, "--check-release-gate"]), 1)
+
+        # 3. BLOCKED with unchecked deviations and blank Section 7 -> FAIL
+        with open(summary_file, "w") as f:
+            f.write(
+                "# Release Verification Summary: Release V5.0.0\n"
+                "**Baseline Commit**: `abcdef1234567890`\n"
+                "**Overall Verification Status**: **BLOCKED / REQUIRES HUMAN APPROVAL**\n\n"
+                "## 6. Deviations Requiring Human Approval\n"
+                "- [ ] **DEVIATION**: SYS.5 overall verdict not PASS.\n\n"
+                "## 7. Release Authorization & Audit Sign-Off\n"
+                "* **Release Manager**: ___________________________ Date: ____________\n"
+                "* **Quality Assurance Gatekeeper**: _______________ Date: ____________\n"
+                "* **Process Owner (ASPICE Lead)**: ________________ Date: ____________\n"
+            )
+        ok_blocked, msgs_blocked = check_release_gate(self.test_dir, "V5.0.0")
+        self.assertFalse(ok_blocked)
+        self.assertIn("unapproved deviation", msgs_blocked[0])
+        self.assertEqual(main(["--tag", "V5.0.0", "--repo-root", self.test_dir, "--check-release-gate"]), 1)
+
+        # 4. BLOCKED with checked [x] deviation but Section 7 still blank / [AWAITING -> FAIL
+        with open(summary_file, "w") as f:
+            f.write(
+                "# Release Verification Summary: Release V5.0.0\n"
+                "**Baseline Commit**: `abcdef1234567890`\n"
+                "**Overall Verification Status**: **BLOCKED / REQUIRES HUMAN APPROVAL**\n\n"
+                "## 6. Deviations Requiring Human Approval\n"
+                "- [x] **DEVIATION**: SYS.5 overall verdict not PASS.\n\n"
+                "## 7. Release Authorization & Audit Sign-Off\n"
+                "* **Release Manager**: Rainer Blind Date: 2026-11-27\n"
+                "* **Quality Assurance Gatekeeper**: [AWAITING GATEKEEPER] Date: ____________\n"
+                "* **Process Owner (ASPICE Lead)**: ________________ Date: ____________\n"
+            )
+        ok_unsigned, msgs_unsigned = check_release_gate(self.test_dir, "V5.0.0")
+        self.assertFalse(ok_unsigned)
+        self.assertIn("missing Section 7 human authorization sign-off", msgs_unsigned[0])
+
+        # 5. BLOCKED with all deviations checked [x] AND genuine Section 7 human sign-offs -> PASS
+        with open(summary_file, "w") as f:
+            f.write(
+                "# Release Verification Summary: Release V5.0.0\n"
+                "**Baseline Commit**: `abcdef1234567890`\n"
+                "**Overall Verification Status**: **BLOCKED / REQUIRES HUMAN APPROVAL**\n\n"
+                "## 6. Deviations Requiring Human Approval\n"
+                "- [x] **DEVIATION**: Known non-critical deviation approved for hotfix release.\n\n"
+                "## 7. Release Authorization & Audit Sign-Off\n"
+                "* **Release Manager**: Rainer Blind Date: 2026-11-27\n"
+                "* **Quality Assurance Gatekeeper**: Jane Smith Date: 2026-11-27\n"
+                "* **Process Owner (ASPICE Lead)**: ________________ Date: ____________\n"
+            )
+        ok_signed_dev, msgs_signed_dev = check_release_gate(self.test_dir, "V5.0.0")
+        self.assertTrue(ok_signed_dev, f"Expected human-signed deviation to pass, got {msgs_signed_dev}")
+        self.assertEqual(main(["--tag", "V5.0.0", "--repo-root", self.test_dir, "--check-release-gate"]), 0)
+        self.assertEqual(
+            main([
+                "--tag", "V5.0.0", "--commit", "abcdef12", "--repo-root", self.test_dir,
+                "--check-release-gate", "--require-signed-deviations",
+            ]),
+            0,
+        )
+
+        # 5b. Section 7 single-line role spoofing must be rejected
+        with open(summary_file, "w") as f:
+            f.write(
+                "# Release Verification Summary: Release V5.0.0\n"
+                "**Baseline Commit**: `abcdef1234567890`\n"
+                "**Overall Verification Status**: **BLOCKED / REQUIRES HUMAN APPROVAL**\n\n"
+                "## 6. Deviations Requiring Human Approval\n"
+                "- [x] **DEVIATION**: Known non-critical deviation approved for hotfix release.\n\n"
+                "## 7. Release Authorization & Audit Sign-Off\n"
+                "* **Release Manager**: Rainer Blind (acting for Quality Assurance Gatekeeper) Date: 2026-11-27\n"
+                "* **Quality Assurance Gatekeeper**: _______________ Date: ____________\n"
+                "* **Process Owner (ASPICE Lead)**: ________________ Date: ____________\n"
+            )
+        ok_spoof, msgs_spoof = check_release_gate(self.test_dir, "V5.0.0")
+        self.assertFalse(ok_spoof)
+        self.assertIn("missing Section 7 human authorization sign-off", msgs_spoof[0])
+
+    def test_check_release_gate_git_ancestor_docs_only_and_fresh_summary(self):
+        """TST-PRO-074.5 / ATT-9495 (SWER-05): Ancestor commit with docs/releases/-only diff & --fresh-summary matching."""
+        git_repo = tempfile.mkdtemp()
+        try:
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", *args], cwd=git_repo, text=True, stderr=subprocess.STDOUT
+                ).strip()
+
+            git("init")
+            git("config", "user.email", "ci@example.com")
+            git("config", "user.name", "CI Test")
+
+            app_dir = os.path.join(git_repo, "app")
+            rel_dir = os.path.join(git_repo, "docs", "releases", "V5.0.0")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(rel_dir, exist_ok=True)
+            with open(os.path.join(app_dir, "Tracker.kt"), "w") as f:
+                f.write("class Tracker\n")
+            git("add", ".")
+            git("commit", "-m", "Base commit C1")
+            c1_sha = git("rev-parse", "HEAD")
+
+            # Commit C2 adds signed verification_summary.md referencing C1 (only docs/releases/ touched)
+            summary_file = os.path.join(rel_dir, "verification_summary.md")
+            with open(summary_file, "w") as f:
+                f.write(
+                    "# Release Verification Summary: Release V5.0.0__273\n"
+                    f"**Baseline Commit**: `{c1_sha}`\n"
+                    "**Overall Verification Status**: **BLOCKED / REQUIRES HUMAN APPROVAL**\n\n"
+                    "## 6. Deviations Requiring Human Approval\n"
+                    "- [x] **DEVIATION**: SYS.5 human PO attestation pending.\n\n"
+                    "## 7. Release Authorization & Audit Sign-Off\n"
+                    "* **Release Manager**: Rainer Blind Date: 2026-11-27\n"
+                    "* **Quality Assurance Gatekeeper**: Jane Smith Date: 2026-11-27\n"
+                    "* **Process Owner (ASPICE Lead)**: ________________ Date: ____________\n"
+                )
+            git("add", ".")
+            git("commit", "-m", "Sign release summary C2")
+            c2_sha = git("rev-parse", "HEAD")
+
+            # Fresh summary matching the approved deviation passes on C2 despite C1 baseline
+            fresh_ok = os.path.join(git_repo, "fresh_ok.md")
+            with open(fresh_ok, "w") as f:
+                f.write(
+                    "## 6. Deviations Requiring Human Approval\n"
+                    "- [ ] **DEVIATION**: SYS.5 human PO attestation pending.\n"
+                )
+            self.assertEqual(
+                main([
+                    "--tag", "V5.0.0__273", "--commit", c2_sha, "--repo-root", git_repo,
+                    "--fresh-summary", fresh_ok, "--check-release-gate", "--require-signed-deviations",
+                ]),
+                0,
+            )
+
+            # Fresh summary with an extra unapproved deviation fails
+            fresh_extra = os.path.join(git_repo, "fresh_extra.md")
+            with open(fresh_extra, "w") as f:
+                f.write(
+                    "## 6. Deviations Requiring Human Approval\n"
+                    "- [ ] **DEVIATION**: SYS.5 human PO attestation pending.\n"
+                    "- [ ] **DEVIATION**: Unit test failures: 2 test(s) failed.\n"
+                )
+            ok_extra, msgs_extra = check_release_gate(
+                git_repo, "V5.0.0__273", expected_commit=c2_sha,
+                require_signed_deviations=True, fresh_summary_path=fresh_extra,
+            )
+            self.assertFalse(ok_extra)
+            self.assertIn("fresh deviation(s) not covered by [x] approval", msgs_extra[0])
+
+            # Commit C3 touches app/Tracker.kt -> must fail because non-docs/releases/ file changed after C1
+            with open(os.path.join(app_dir, "Tracker.kt"), "w") as f:
+                f.write("class Tracker { val changed = true }\n")
+            git("add", ".")
+            git("commit", "-m", "Modify app code C3")
+            c3_sha = git("rev-parse", "HEAD")
+            ok_code, msgs_code = check_release_gate(
+                git_repo, "V5.0.0__273", expected_commit=c3_sha,
+                require_signed_deviations=True, fresh_summary_path=fresh_ok,
+            )
+            self.assertFalse(ok_code)
+            self.assertIn("non-release-dossier changes exist", msgs_code[0])
+        finally:
+            shutil.rmtree(git_repo, ignore_errors=True)
 
 
 if __name__ == "__main__":

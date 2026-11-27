@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-27T07:06:03.710Z" hostname="rainer-HP-EliteBook-850-G5" time="1.317">
+  <properties/>
+  <testcase name="testRetrospectiveAdrs_classesResolveViaReflectionAndIndexedInArchitectureDoc" classname="com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest" time="1.188"/>
+  <testcase name="testRetrospectiveAdrs_structureAlternativesAndHonestSignOff" classname="com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest" time="0.115"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

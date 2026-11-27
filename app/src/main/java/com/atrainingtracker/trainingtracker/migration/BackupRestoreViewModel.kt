@@ -722,19 +722,38 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                 val (result, batch) = withBulkImportBatch { batch ->
                     StravaBulkExportImporter.importArchive(context, archiveUri, listener) to batch
                 }
-                if (result.importedCount > 0) {
+                if (result.importedCount > 0 || result.mergedCount > 0) {
                     reconcileBulkImportBatch(
                         context = getApplication(),
                         refreshClimbs = batch?.hasPersistedClimbs == true,
                         logTag = "BackupRestoreVM"
                     )
                 }
-                if (result.importedCount > 0 && result.failedCount == 0) {
+                val hasSuccessOrMerge = result.importedCount > 0 || result.mergedCount > 0
+                if (result.mergedCount > 0) {
+                    val msg = if (result.failedCount > 0) {
+                        context.getString(
+                            R.string.import_strava_archive_summary_with_merged_and_errors,
+                            result.importedCount,
+                            result.mergedCount,
+                            result.skippedCount,
+                            result.failedCount
+                        )
+                    } else {
+                        context.getString(
+                            R.string.import_strava_archive_summary_with_merged,
+                            result.importedCount,
+                            result.mergedCount,
+                            result.skippedCount
+                        )
+                    }
+                    _uiState.value = UiState.Success(msg, result.lastImportedWorkoutId)
+                } else if (result.importedCount > 0 && result.failedCount == 0) {
                     _uiState.value = UiState.Success(
                         context.getString(R.string.import_strava_archive_summary_success, result.importedCount, result.skippedCount),
                         result.lastImportedWorkoutId
                     )
-                } else if (result.importedCount > 0 || result.skippedCount > 0) {
+                } else if (hasSuccessOrMerge || result.skippedCount > 0) {
                     _uiState.value = UiState.Success(
                         context.getString(R.string.import_strava_archive_summary_with_errors, result.importedCount, result.skippedCount, result.failedCount),
                         result.lastImportedWorkoutId
@@ -823,9 +842,11 @@ class BackupRestoreViewModel @JvmOverloads constructor(
     ) {
         val totalFiles = uris.size
         var importedCount = 0
+        var mergedCount = 0
         var skippedCount = 0
         var failedCount = 0
         var lastImportedWorkoutId: Long? = null
+        var lastMergedWorkoutId: Long? = null
 
         val progressFormatString = if (format.lowercase() == "fit") {
             context.getString(R.string.import_fit_progress, 0, totalFiles)
@@ -866,8 +887,13 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                 } else {
                     null
                 }
+                val incomingSource = displayName?.let {
+                    com.atrainingtracker.trainingtracker.migration.parsers.WorkoutParser.forFormat(it)?.workoutSource
+                } ?: LegacyImportEngine.resolveSourceFromFormatHint(format)
 
-                if (candidateBaseName != null && existingSnapshot.containsFileBaseName(candidateBaseName)) {
+                // REQ-MIG-063.1: Skip fast-skip on single-file explicit imports so users can merge same-format files;
+                // on multi-file batches use format-aware canFastSkip so cross-format duplicates proceed to merge.
+                if (totalFiles > 1 && candidateBaseName != null && existingSnapshot.canFastSkip(candidateBaseName, incomingSource)) {
                     if (TrainingApplication.getDebug(true)) {
                         Log.d("BackupRestoreVM", "Fast-forwarding duplicate workout file: $candidateBaseName")
                     }
@@ -883,6 +909,7 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                     }
 
                     val fileExt = if (fileName.contains('.')) fileName.substringAfterLast('.').lowercase() else format.lowercase()
+                    val effectiveSource = LegacyImportEngine.resolveSourceFromFormatHint(fileExt) ?: incomingSource
                     val result = when (fileExt) {
                         "tcx" -> LegacyImportEngine.importFromTcxResult(context, tempFile, createLegacyListener(), uploadToStravaOnImport)
                         "gpx" -> LegacyImportEngine.importFromGpxResult(context, tempFile, createLegacyListener(), uploadToStravaOnImport)
@@ -894,16 +921,25 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                         LegacyImportEngine.ImportStatus.SUCCESS -> {
                             importedCount++
                             if (candidateBaseName != null) {
-                                existingSnapshot.register(candidateBaseName)
+                                existingSnapshot.register(candidateBaseName, source = effectiveSource)
                             }
                             if (result.workoutId != null) {
                                 lastImportedWorkoutId = result.workoutId
                             }
                         }
+                        LegacyImportEngine.ImportStatus.MERGED -> {
+                            mergedCount++
+                            if (candidateBaseName != null) {
+                                existingSnapshot.register(candidateBaseName, source = effectiveSource)
+                            }
+                            if (result.workoutId != null) {
+                                lastMergedWorkoutId = result.workoutId
+                            }
+                        }
                         LegacyImportEngine.ImportStatus.DUPLICATE_SKIPPED -> {
                             skippedCount++
                             if (candidateBaseName != null) {
-                                existingSnapshot.register(candidateBaseName)
+                                existingSnapshot.register(candidateBaseName, source = effectiveSource)
                             }
                         }
                         LegacyImportEngine.ImportStatus.FAILED -> failedCount++
@@ -916,7 +952,7 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                 }
             }
 
-            if (importedCount > 0) {
+            if (importedCount > 0 || mergedCount > 0) {
                 reconcileBulkImportBatch(
                     context = getApplication(),
                     refreshClimbs = totalFiles > 1 && batch?.hasPersistedClimbs == true,
@@ -925,7 +961,13 @@ class BackupRestoreViewModel @JvmOverloads constructor(
             }
         }
 
-        if (totalFiles == 1 && format.lowercase() != "fit") {
+        val resolvedWorkoutId = lastImportedWorkoutId ?: lastMergedWorkoutId
+        if (totalFiles == 1 && mergedCount == 1) {
+            _uiState.value = UiState.Success(
+                context.getString(R.string.import_single_merged_success),
+                lastMergedWorkoutId
+            )
+        } else if (totalFiles == 1 && format.lowercase() != "fit") {
             val fileExt = format.uppercase()
             if (importedCount > 0) {
                 _uiState.value = UiState.Success("Successfully imported workout from $fileExt file.", lastImportedWorkoutId)
@@ -935,14 +977,19 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                 _uiState.value = UiState.Error("Failed to import workout. It might already exist or the file format is invalid.")
             }
         } else {
-            val resultMsg = if (failedCount > 0) {
-                context.getString(R.string.import_fit_summary_with_errors, importedCount, skippedCount, failedCount)
-            } else {
-                context.getString(R.string.import_fit_summary_success, importedCount, skippedCount)
+            val resultMsg = when {
+                mergedCount > 0 && failedCount > 0 ->
+                    context.getString(R.string.import_fit_summary_with_merged_and_errors, importedCount, mergedCount, skippedCount, failedCount)
+                mergedCount > 0 ->
+                    context.getString(R.string.import_fit_summary_with_merged, importedCount, mergedCount, skippedCount)
+                failedCount > 0 ->
+                    context.getString(R.string.import_fit_summary_with_errors, importedCount, skippedCount, failedCount)
+                else ->
+                    context.getString(R.string.import_fit_summary_success, importedCount, skippedCount)
             }
 
-            if (importedCount > 0 || skippedCount > 0) {
-                _uiState.value = UiState.Success(resultMsg, if (importedCount > 0) lastImportedWorkoutId else null)
+            if (importedCount > 0 || mergedCount > 0 || skippedCount > 0) {
+                _uiState.value = UiState.Success(resultMsg, if (importedCount > 0 || mergedCount > 0) resolvedWorkoutId else null)
             } else {
                 _uiState.value = UiState.Error(resultMsg)
             }
@@ -1014,6 +1061,21 @@ class BackupRestoreViewModel @JvmOverloads constructor(
             }
             val app = getApplication<Application>()
             val message = when {
+                result.mergedCount > 0 && result.failedCount > 0 -> app.getString(
+                    R.string.legacy_import__finished_with_merged_and_failed,
+                    result.importedCount,
+                    result.mergedCount,
+                    result.skippedCount,
+                    result.failedCount,
+                    result.totalScanned
+                )
+                result.mergedCount > 0 -> app.getString(
+                    R.string.legacy_import__finished_with_merged,
+                    result.importedCount,
+                    result.mergedCount,
+                    result.skippedCount,
+                    result.totalScanned
+                )
                 result.failedCount > 0 -> app.getString(
                     R.string.legacy_import__finished_with_failed,
                     result.importedCount,
@@ -1035,7 +1097,7 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                     result.totalScanned
                 )
             }
-            if (result.importedCount > 0) {
+            if (result.importedCount > 0 || result.mergedCount > 0) {
                 reconcileBulkImportBatch(
                     context = app,
                     refreshClimbs = batch?.hasPersistedClimbs == true,

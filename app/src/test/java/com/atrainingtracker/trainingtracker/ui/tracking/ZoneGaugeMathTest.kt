@@ -232,7 +232,7 @@ class ZoneGaugeMathTest {
         assertEquals(120f / 230f, markers[2].fraction, 1e-4f)
         assertTrue(markers[0].fraction < markers[1].fraction && markers[1].fraction < markers[2].fraction)
 
-        // When Critical Power & Aerobic Efficiency are OFF, only FTP remains even if CP & LT1 exist
+        // When Critical Power & Aerobic Efficiency are OFF, CP is hidden while LT1 & FTP still emit (LT1 decoupled from enableAerobicEfficiencyModel)
         val cogganOnly = allOn.copy(
             enableCriticalPowerModel = false,
             enableAerobicEfficiencyModel = false
@@ -245,7 +245,20 @@ class ZoneGaugeMathTest {
             cpWatts = 210,
             lt1PwrBike = 150
         )
-        assertEquals(listOf("FTP"), filtered.map { it.label })
+        assertEquals(listOf("LT1", "FTP"), filtered.map { it.label })
+
+        // When both Coggan & Critical Power are OFF, zero power markers emit (including LT1)
+        val powerAllOff = cogganOnly.copy(enableCogganPowerMetrics = false)
+        assertTrue(
+            ZoneGaugeMath.calculateThresholdMarkers(
+                zoneType = SettingsDataStore.ZoneType.PWR_BIKE,
+                cutoffs = cogganPowerCutoffs,
+                tuningConfig = powerAllOff,
+                ftp = 200,
+                cpWatts = 210,
+                lt1PwrBike = 150
+            ).isEmpty()
+        )
 
         // Out-of-range values clamp strictly to [0.0f, 1.0f] without distorting segment weights
         val clamped = ZoneGaugeMath.calculateThresholdMarkers(
@@ -284,21 +297,34 @@ class ZoneGaugeMathTest {
             tuningConfig = pmcOnly,
             snapshot = snapshot
         )
-        // LT1 hidden when enableAerobicEfficiencyModel == false; LTHR shown when enablePmcModel == true; HRmax always shown (clamped to 1.0f)
-        assertEquals(listOf("LTHR", "HRmax"), runMarkers.map { it.label })
-        assertEquals(172, runMarkers[0].rawValue)
-        assertEquals(192, runMarkers[1].rawValue)
-        assertEquals(1.0f, runMarkers[1].fraction, 1e-4f)
+        // Configured LT1 & LTHR emit regardless of enableAerobicEfficiencyModel / enablePmcModel; HRmax clamped to 1.0f
+        assertEquals(listOf("LT1", "LTHR", "HRmax"), runMarkers.map { it.label })
+        assertEquals(148, runMarkers[0].rawValue)
+        assertEquals(172, runMarkers[1].rawValue)
+        assertEquals(192, runMarkers[2].rawValue)
+        assertEquals(1.0f, runMarkers[2].fraction, 1e-4f)
 
         val bothOff = com.atrainingtracker.trainingtracker.settings.TuningConfig(
             enablePmcModel = false,
             enableAerobicEfficiencyModel = false
         )
-        val bikeBaselineOnly = ZoneGaugeMath.calculateThresholdMarkers(
+        val bikeConfigured = ZoneGaugeMath.calculateThresholdMarkers(
             zoneType = SettingsDataStore.ZoneType.HR_BIKE,
             cutoffs = hrCutoffs,
             tuningConfig = bothOff,
             snapshot = snapshot
+        )
+        assertEquals(listOf("LT1", "LTHR", "HRmax"), bikeConfigured.map { it.label })
+        assertEquals(142, bikeConfigured[0].rawValue)
+        assertEquals(165, bikeConfigured[1].rawValue)
+        assertEquals(184, bikeConfigured[2].rawValue)
+
+        // When LT1 & LTHR are not configured, only HRmax emits
+        val bikeBaselineOnly = ZoneGaugeMath.calculateThresholdMarkers(
+            zoneType = SettingsDataStore.ZoneType.HR_BIKE,
+            cutoffs = hrCutoffs,
+            tuningConfig = bothOff,
+            snapshot = snapshot.copy(lt1HrBike = null, lthrBike = null)
         )
         assertEquals(listOf("HRmax"), bikeBaselineOnly.map { it.label })
         assertEquals(184, bikeBaselineOnly[0].rawValue)

@@ -1,0 +1,80 @@
+{
+  "android_test_summary": {
+    "details": "134 Android unit tests passed (25 JUnit XML).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 134
+  },
+  "checks": [
+    {
+      "details": "Android: 134 Android unit tests passed (25 JUnit XML). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (14649 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "43f5d4df3c1fe9d5eb8064d9ab150a5c7c4db084",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.banalservice.ui.devices.DeviceManagementUiTest.xml",
+    "junit/TEST-com.atrainingtracker.banalservice.ui.devices.ant.AntServicesStatusContractTest.xml",
+    "junit/TEST-com.atrainingtracker.banalservice.ui.devices.devicelist.SwapOrUpgradeDialogContractTest.xml",
+    "junit/TEST-com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenContractTest.xml",
+    "junit/TEST-com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenPromptContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.activities.PermissionOnboardingLaunchContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.monetization.GarageLeagueDetectorTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.monetization.ProFeatureManagerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.monetization.SupporterBillingClientTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.monetization.SupporterOfferSelectorTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.ant.AntAlertDialogContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManagerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetInsetsComposeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetVisualContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.dialogs.FirstJubileeCelebrationDialogTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.ATrainingTrackerAppNavigationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.SecondaryTabbedHeadersContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCardsScreenshotTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCopyContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterTrialUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.sportingjourney.SportingJourneyShareHelperTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.controltracking.StatsAndSensorStatusUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZoneOnboardingBannerContractTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-11-27T08:54:12.687404+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/ATT-9637_cards_en_360dp.png",
+    "screenshots/ATT-9637_cards_de_360dp.png",
+    "screenshots/ATT-9637_emu_en_light_top.png",
+    "screenshots/ATT-9637_emu_en_light_bottom.png",
+    "screenshots/ATT-9637_emu_de_dark_top.png",
+    "screenshots/ATT-9637_emu_de_dark_bottom.png"
+  ],
+  "ticket_key": "ATT-9637",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

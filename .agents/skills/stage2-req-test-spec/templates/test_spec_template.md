@@ -1,8 +1,8 @@
 # Stage 2: Requirement & Test Specification - [TICKET_KEY]: [SUMMARY]
 
-**Ticket**: [[TICKET_KEY]](https://rainerblind.atlassian.net/browse/[TICKET_KEY])  
-**Sub-task**: [[SUBTASK_KEY]](https://rainerblind.atlassian.net/browse/[SUBTASK_KEY]) (`[Req & Test Spec]`)  
-**Parent Epic**: [[EPIC_KEY]](https://rainerblind.atlassian.net/browse/[EPIC_KEY]) (*[EPIC_NAME]*)  
+**Ticket**: [[TICKET_KEY]](https://atrainingtracker.atlassian.net/browse/[TICKET_KEY])  
+**Sub-task**: [[SUBTASK_KEY]](https://atrainingtracker.atlassian.net/browse/[SUBTASK_KEY]) (`[Req & Test Spec]`)  
+**Parent Epic**: [[EPIC_KEY]](https://atrainingtracker.atlassian.net/browse/[EPIC_KEY]) (*[EPIC_NAME]*)  
 **Target Release**: `[TARGET_RELEASE]`  
 **Active Sprint**: `[ACTIVE_SPRINT]`  
 **Requirement Mapping**: `[REQ-XXX]` (*[TITLE]*)  

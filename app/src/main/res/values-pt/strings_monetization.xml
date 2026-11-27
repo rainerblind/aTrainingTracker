@@ -25,4 +25,7 @@
     <string name="supporter_plan_subtitle_gold_yearly">Treino ambicioso com medidor de potência e vários sensores</string>
     <string name="supporter_plan_subtitle_diamond_yearly">Garagem completa e apoio máximo ao desenvolvimento</string>
     <string name="supporter_garage_match_badge">Ideal para a tua garagem</string>
+    <string name="supporter_free_trial_badge">30 dias grátis</string>
+    <string name="supporter_trial_renewal_subtitle">30 dias grátis, depois %1$s / ano — cancela a qualquer momento no Google Play</string>
+    <string name="supporter_trial_dialog_hint">Os planos anuais incluem 30 dias de teste grátis — cancela a qualquer momento no Google Play.</string>
 </resources>

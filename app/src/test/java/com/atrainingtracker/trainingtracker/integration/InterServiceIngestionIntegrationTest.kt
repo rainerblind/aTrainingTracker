@@ -63,6 +63,11 @@ import java.util.concurrent.TimeUnit
  * Software Integration Verification Test: Inter-Service Ingestion (ASPICE SWE.5,
  * INT-SWE-03, IF-SWE-03, REQ-PRO-110.3, TST-INT-011, ATT-8155).
  *
+ * ASPICE SYS.4 Interface & System Requirement Traceability (ATT-9520, REQ-PRO-140.2):
+ * - System Interfaces: SYS-IF-01, SYS-IF-02, SYS-IF-04
+ * - SYS.4 Measures: SYS-INT-001, SYS-INT-002, SYS-INT-004
+ * - System Requirements: SYSREQ-TRK-001, SYSREQ-TRK-003, SYSREQ-TRK-005
+ *
  * Verifies:
  * 1. Android Local Binder IPC interaction between TrackerService and real BANALService.BANALServiceComm.
  * 2. 1-Hz batch telemetry polling (`sampleAndWriteToDb`) persisting real SQLite samples and updating LiveWorkoutSession.

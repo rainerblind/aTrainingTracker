@@ -1,0 +1,13 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "786d40ec5521a6702f1fdd9670ff730788b7d7f5",
+  "files": {
+    "evidence_summary.json": "5712dec2dfe6ee18b79bb850d1affe2a81259dbaa7c9fd605c155fb0cb543ea0",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest.xml": "fa2b5fc548863739176678e3c78d4c7fd48297216e7f055aef23519e6b163f51",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckViewModelTest.xml": "f18548483219fa19ce97fef17339d1f3870c64a7c88da847c0fb20a0565a5fa5",
+    "screenshots/att9797_verify.png": "96a6db306277d3b39fd7242ef434441c870c790ae09d66e53fc6bde565a04858"
+  },
+  "run_started_utc": "2026-11-27T08:46:20.672083+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9797"
+}

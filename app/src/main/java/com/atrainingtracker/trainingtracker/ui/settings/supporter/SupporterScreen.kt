@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +69,10 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.monetization.GarageLeague
 import com.atrainingtracker.trainingtracker.monetization.GarageLeagueDetector
 import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
+import com.atrainingtracker.trainingtracker.monetization.ResolvedPlanOffer
 import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
+import com.atrainingtracker.trainingtracker.monetization.SupporterBillingClient
+import com.atrainingtracker.trainingtracker.monetization.SupporterOfferSelector
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.sportingjourney.SportingJourneySheet
@@ -87,10 +92,27 @@ fun SupporterScreen(
     val context = LocalContext.current
     val settingsDataStore = remember { SettingsDataStore.getInstance(context) }
     val proFeatureManager = remember { ProFeatureManager.getInstance(context) }
+    val billingOfferProvider = remember(context) { SupporterBillingClient.getInstance(context) }
+
+    LaunchedEffect(billingOfferProvider) {
+        billingOfferProvider.refreshOffers()
+    }
 
     val effectiveTier by proFeatureManager.effectiveTier.collectAsState()
-    val isPioneer by settingsDataStore.isPioneerEarlyAdopter.collectAsState(initial = false)
+    // Fail-closed Frame-0 Pioneer hydration (Rule 82 / docs/coding_standards.md §5.10)
+    val isPioneerState by settingsDataStore.isPioneerEarlyAdopter.collectAsState(initial = null)
+    val isPioneerBanner = isPioneerState == true
+    val isPioneerForTrial = isPioneerState ?: true
     val pioneerSinceYear by proFeatureManager.pioneerSinceYear.collectAsState()
+    val subscriptionOffers by billingOfferProvider.subscriptionOffers.collectAsState()
+    val resolvedOffers = remember(subscriptionOffers, effectiveTier, isPioneerForTrial) {
+        SupporterOfferSelector.resolveAllPlanOffers(
+            plans = SupporterBasePlan.PLANS,
+            offers = subscriptionOffers,
+            effectiveTier = effectiveTier,
+            isPioneer = isPioneerForTrial
+        )
+    }
     val qualifiedLeague by produceState(initialValue = GarageLeague.NONE, context) {
         value = GarageLeagueDetector(context).evaluateQualifiedLeague()
     }
@@ -106,12 +128,21 @@ fun SupporterScreen(
         SupporterScreenBody(
             modifier = Modifier.padding(innerPadding),
             effectiveTier = effectiveTier,
-            isPioneer = isPioneer,
+            isPioneerBanner = isPioneerBanner,
+            isPioneerForTrial = isPioneerForTrial,
             pioneerSinceYear = pioneerSinceYear,
             qualifiedLeague = qualifiedLeague,
+            resolvedOffers = resolvedOffers,
             preSelectedPlanId = preSelectedPlanId,
             onSelectPlan = { plan ->
-                handlePlanSelection(context, plan, settingsDataStore)
+                handlePlanSelection(
+                    context = context,
+                    plan = plan,
+                    settingsDataStore = settingsDataStore,
+                    effectiveTier = effectiveTier,
+                    isPioneer = isPioneerForTrial,
+                    billingOfferProvider = billingOfferProvider
+                )
             }
         )
     }
@@ -157,9 +188,11 @@ private fun SupporterTopBar(
 private fun SupporterScreenBody(
     modifier: Modifier,
     effectiveTier: SupporterTier,
-    isPioneer: Boolean,
+    isPioneerBanner: Boolean,
+    isPioneerForTrial: Boolean,
     pioneerSinceYear: Int?,
     qualifiedLeague: GarageLeague,
+    resolvedOffers: Map<String, ResolvedPlanOffer>,
     preSelectedPlanId: String?,
     onSelectPlan: (SupporterBasePlan) -> Unit
 ) {
@@ -167,6 +200,7 @@ private fun SupporterScreenBody(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Text(
@@ -176,7 +210,7 @@ private fun SupporterScreenBody(
         )
         Spacer(modifier = Modifier.height(16.dp))
 
-        if (isPioneer || effectiveTier == SupporterTier.PIONEER) {
+        if (isPioneerBanner || effectiveTier == SupporterTier.PIONEER) {
             PioneerStatusBanner(sinceYear = pioneerSinceYear)
             Spacer(modifier = Modifier.height(16.dp))
         } else if (effectiveTier.isPro) {
@@ -203,8 +237,10 @@ private fun SupporterScreenBody(
                 plan = plan,
                 isCurrentTier = effectiveTier == plan.tier,
                 effectiveTier = effectiveTier,
+                isPioneer = isPioneerForTrial,
                 isPreSelected = plan.basePlanId == preSelectedPlanId,
                 isGarageMatch = isGarageMatchForPlan(plan, qualifiedLeague, effectiveTier),
+                resolvedOffer = resolvedOffers[plan.basePlanId],
                 onSelectPlan = { onSelectPlan(plan) }
             )
             Spacer(modifier = Modifier.height(10.dp))

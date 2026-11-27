@@ -74,6 +74,7 @@ import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.tracker.DiagnosticCategory
 import com.atrainingtracker.trainingtracker.tracker.WorkoutRecordingErrorCollector
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 
 object WorkoutDiagnosticTestTags {
@@ -300,22 +301,20 @@ fun WorkoutDiagnosticBottomSheet(
     if (showConfirmClearDialog) {
         AlertDialog(
             onDismissRequest = { showConfirmClearDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
             title = { Text(stringResource(R.string.workout_diagnostic_clear_confirm_title)) },
             text = { Text(stringResource(R.string.workout_diagnostic_clear_confirm_message)) },
             confirmButton = {
-                TextButton(
+                AppDialogActions.DestructiveConfirmButton(
                     onClick = {
                         showConfirmClearDialog = false
                         onClearWarning()
                         onDismiss()
                     },
-                    modifier = Modifier.testTag(WorkoutDiagnosticTestTags.CONFIRM_CLEAR)
-                ) {
-                    Text(
-                        stringResource(R.string.workout_diagnostic_action_clear_warning),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+                    modifier = Modifier.testTag(WorkoutDiagnosticTestTags.CONFIRM_CLEAR),
+                    text = stringResource(R.string.workout_diagnostic_action_clear_warning)
+                )
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmClearDialog = false }) {

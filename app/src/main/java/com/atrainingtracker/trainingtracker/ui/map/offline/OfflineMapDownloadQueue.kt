@@ -39,7 +39,8 @@ data class QueuedOfflineMapDownload(
     val wifiOnly: Boolean,
     val enqueuedAtMs: Long,
     val workId: String = "",
-    val activatedAtMs: Long = enqueuedAtMs
+    val activatedAtMs: Long = enqueuedAtMs,
+    val displayName: String = ""
 ) {
     /**
      * Timestamp (epoch ms) when this item became active and was scheduled in WorkManager.
@@ -215,6 +216,7 @@ object OfflineMapDownloadQueue {
         context: Context?,
         workInfos: List<WorkInfo>,
         nowMs: Long = clockMs(),
+        onHealedActive: (QueuedOfflineMapDownload) -> Unit = {},
         onStartNext: (QueuedOfflineMapDownload) -> String?
     ): Boolean = synchronized(this) {
         ensureHydrated(context)
@@ -242,6 +244,7 @@ object OfflineMapDownloadQueue {
         }
         if (!shouldHeal) return@synchronized false
 
+        onHealedActive(active)
         val (promoted, remaining) = promoteNextLocked(current.pending, nowMs, onStartNext)
         persistAndEmitLocked(
             context,
@@ -340,6 +343,7 @@ object OfflineMapDownloadQueue {
         put("enqueuedAtMs", item.enqueuedAtMs)
         put("activatedAtMs", item.activatedAtMs)
         put("workId", item.workId)
+        put("displayName", item.displayName)
     }
 
     private fun deserializeItem(obj: JSONObject): QueuedOfflineMapDownload? {
@@ -361,7 +365,8 @@ object OfflineMapDownloadQueue {
             wifiOnly = obj.optBoolean("wifiOnly", OfflineMapPreferences.DEFAULT_DOWNLOAD_WIFI_ONLY),
             enqueuedAtMs = enqueuedAtMs,
             workId = obj.optString("workId", ""),
-            activatedAtMs = activatedAtMs
+            activatedAtMs = activatedAtMs,
+            displayName = obj.optString("displayName", "")
         )
     }
 

@@ -29,11 +29,22 @@
     <string name="offline_maps_action_delete">削除</string>
 
     <string name="offline_maps_recommended_section_title">現在地周辺のおすすめ</string>
+    <string name="offline_maps_recommended_by_locale_hint">端末の言語・地域に基づくおすすめ</string>
+    <string name="offline_maps_your_region_badge">現在地周辺</string>
     <string name="offline_maps_catalog_section_title">地域カタログ (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_refresh_cd">カタログを更新</string>
     <string name="offline_maps_search_placeholder">国または地域を検索</string>
     <string name="offline_maps_search_clear">検索をクリア</string>
     <string name="offline_maps_catalog_empty">条件に一致する地域はありません。</string>
     <string name="offline_maps_region_size_approx">約%1$d MB</string>
+    <string name="offline_maps_country_regions_count">%1$d 地域</string>
+    <string name="offline_maps_country_regions_partial_count">%1$d+ 地域 · タップしてすべて表示</string>
+    <string name="offline_maps_country_tap_to_load">タップして地域を読み込む</string>
+    <string name="offline_maps_country_loading">地域を読み込み中…</string>
+    <string name="offline_maps_country_offline_empty">オフラインのため地域を読み込めません。</string>
+    <string name="offline_maps_full_country_label">国全体</string>
+    <string name="offline_maps_country_expand_cd">%1$sを展開</string>
+    <string name="offline_maps_country_collapse_cd">%1$sを折りたたむ</string>
 
     <string name="offline_maps_continent_all">すべて</string>
     <string name="offline_maps_continent_europe">ヨーロッパ</string>
@@ -91,4 +102,8 @@
     <string name="offline_route_coverage_chip_missing_region">不足: %1$s</string>
     <string name="offline_route_coverage_chip_missing_count">%1$d 地域が不足</string>
     <string name="offline_route_coverage_chip_incomplete">オフライン地図が不完全</string>
+
+    <string name="offline_maps_notification_channel_name">オフライン地図のダウンロード</string>
+    <string name="offline_maps_notification_downloading_title">オフライン地図をダウンロード中</string>
+    <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
 </resources>

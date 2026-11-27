@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" tests="25" skipped="0" failures="0" errors="0" timestamp="2026-11-27T08:47:35.357Z" hostname="rainer-HP-EliteBook-850-G5" time="8.431">
+  <properties/>
+  <testcase name="downloadWorkerCore_transientIoAndStoppedPreservePartAndResumeVia206Append" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.334"/>
+  <testcase name="downloadQueue_promotedPendingItemPastOriginalGraceWindowIsNotEvictedOrCascadePromoted" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.372"/>
+  <testcase name="downloadQueue_reconcileWithWorkInfosHealsMissingWorkIdPastGraceWindowAndPreservesFresh" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.197"/>
+  <testcase name="repository_importRejectsCorruptHeaderAndInsufficientSpaceWithoutLeftovers" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.116"/>
+  <testcase name="downloadWorkerCore_200OkFallbackDeletesStalePartBeforePostOpenStorageCheck" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.102"/>
+  <testcase name="downloadWorker_concurrentDoWorkExecutesStrictlySequentiallyAndPromotesAfterFailure" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="4.568"/>
+  <testcase name="repository_deleteRemovesLegacyDuplicateGhostAndAtomicReplaceOverwritesTarget" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.127"/>
+  <testcase name="downloadQueue_enqueueMultipleRegionsSerializesOneAtATimeInFifoOrder" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.166"/>
+  <testcase name="downloadQueue_reconcileWithFinishedWorkInfoPromotesNextAndSurvivesRestart" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.154"/>
+  <testcase name="downloadWorker_constraintLossStopPreservesActiveQueueSlotWithoutPromotingNext" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.505"/>
+  <testcase name="preferences_wifiOnlyDefaultsTrueAndPersistsAcrossRestart" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.086"/>
+  <testcase name="downloadWorker_transientRetryPreservesSlotAndExhaustionCancelReconcileCleanPartials" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.143"/>
+  <testcase name="downloadWorkerCore_closesStreamOnAvailableBytesExceptionAndRejectsTruncatedContentLength" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.104"/>
+  <testcase name="downloadWorker_cancelDownloadAtomicallyCancelsPromotedActiveRegionWithoutToctouOrphan" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.349"/>
+  <testcase name="downloadWorker_activeCancelDuringStreamReturnsCancelledAndMapsFailedCancelled" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.106"/>
+  <testcase name="downloadWorkerCore_succeedsAtomicallyAndReportsProgress" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.078"/>
+  <testcase name="repository_importValidMapInstallsAtomicallyAndUpdatesList" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.085"/>
+  <testcase name="downloadWorkerCore_206MismatchWeakEtagDeltaStorageAnd200Or416Recovery" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.091"/>
+  <testcase name="storage_usesScopedMapsDirAndDeduplicatesLegacyOfflineMapsDir" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.09"/>
+  <testcase name="downloadQueue_cancellingQueuedOrActivePreservesIsolationAndFifoPromotion" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.135"/>
+  <testcase name="downloadWorkerCore_rejectsUntrustedUrlLowStorageCorruptPayloadAndCleansCancellation" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.113"/>
+  <testcase name="downloadWorker_foregroundInfoDataSyncDynamicDisplayNameAndCancellationSafety" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.111"/>
+  <testcase name="repository_deleteClosesHandlesBeforeUnlinkingAndBlocksPathTraversal" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.084"/>
+  <testcase name="downloadWorker_disablesCrossSchemeSslRedirects" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.122"/>
+  <testcase name="downloadWorkerAndViewModel_newerFailureNotMaskedByOlderSuccessAndUuidTriggersRefresh" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest" time="0.088"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[WARNING: A Java agent has been loaded dynamically (/home/rainer/.gradle/caches/modules-2/files-2.1/net.bytebuddy/byte-buddy-agent/1.18.2/62f38a6faf7f069d661b79a07d566f504b0b20c4/byte-buddy-agent-1.18.2.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+]]></system-err>
+</testsuite>

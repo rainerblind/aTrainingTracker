@@ -1170,4 +1170,337 @@ class MorningHrvCheckViewModelTest {
         viewModel.onCleared()
         advanceTimeBy(MorningHrvCheckViewModel.RR_STREAM_STALE_TIMEOUT_MS + 1000L)
     }
+
+    @Test
+    fun testLiveArtifactWarningWarmupGate_suppressesBelowWarmupAndTransitionsAtExactThreshold_TST_PER_040_4() = runTest(testDispatcher) {
+        val viewModel = MorningHrvCheckViewModel(
+            application = application,
+            banalServiceRepository = banalRepository,
+            hrvReadinessRepository = hrvRepository,
+            dispatcher = testDispatcher
+        )
+
+        viewModel.handleRrBeat(RrBeatEvent(500L, 1000.0, 0, ProtocolType.BLE))
+        viewModel.setStabilizationDurationSec(1)
+        viewModel.setDurationSec(30)
+        viewModel.startMeasurement()
+        advanceTimeBy(1001L)
+        assertEquals(MorningHrvPhase.MEASURING, viewModel.uiState.value.phase)
+
+        // Feed 19 evaluated beats (24 raw beats including 5 lookahead) containing 2 artifacts (~10.5% > 5.0%).
+        // Warmup gate (< 20 evaluated beats) MUST suppress live highArtifactWarning.
+        var ts = 1000L
+        for (i in 0 until 24) {
+            ts += 1000L
+            val flag = if (i == 8 || i == 9) RrBeatEvent.ARTIFACT_GAP else RrBeatEvent.ARTIFACT_NORMAL
+            viewModel.handleRrBeat(RrBeatEvent(ts, 1000.0, i, ProtocolType.BLE, artifactFlag = flag))
+            assertFalse(
+                "Live highArtifactWarning must remain suppressed during warmup (raw beats=${i + 1})",
+                viewModel.uiState.value.highArtifactWarning
+            )
+        }
+        assertTrue(
+            "Live artifact rate should still be computed during warmup once lookahead passes",
+            (viewModel.uiState.value.artifactRatePct ?: 0.0) > MorningHrvCheckViewModel.ARTIFACT_THRESHOLD_PCT
+        )
+
+        // 25th raw beat pushes evaluated count from 19 -> 20 (exact boundary): 2 / 20 = 10.0% > 5.0% -> warning fires!
+        ts += 1000L
+        viewModel.handleRrBeat(RrBeatEvent(ts, 1000.0, 24, ProtocolType.BLE))
+        assertTrue(
+            "Live highArtifactWarning must trigger at exact boundary (totalCount == 20, artifactCount == 2, rate == 10.0%)",
+            viewModel.uiState.value.highArtifactWarning
+        )
+
+        // Adding 20 more clean beats brings totalCount to 40 (2 / 40 = 5.0% <= 5.0%) -> live warning clears.
+        for (i in 25 until 45) {
+            ts += 1000L
+            viewModel.handleRrBeat(RrBeatEvent(ts, 1000.0, i, ProtocolType.BLE))
+        }
+        assertFalse(
+            "Live highArtifactWarning must clear once cumulative rate drops to <= 5.0%",
+            viewModel.uiState.value.highArtifactWarning
+        )
+
+        viewModel.cancelMeasurement()
+    }
+
+    @Test
+    fun testLiveArtifactWarningWarmupGate_singleArtifactAtThresholdStaysSuppressed_andPostWarmupOutliersTrigger_TST_PER_040_4() = runTest(testDispatcher) {
+        val viewModel = MorningHrvCheckViewModel(
+            application = application,
+            banalServiceRepository = banalRepository,
+            hrvReadinessRepository = hrvRepository,
+            dispatcher = testDispatcher
+        )
+
+        viewModel.handleRrBeat(RrBeatEvent(500L, 1000.0, 0, ProtocolType.BLE))
+        viewModel.setStabilizationDurationSec(1)
+        viewModel.setDurationSec(30)
+        viewModel.startMeasurement()
+        advanceTimeBy(1001L)
+
+        // Scenario A: Single artifact during warmup reaches 20 evaluated beats (25 raw beats, 1/20 = 5.0%) -> never triggers
+        var ts = 1000L
+        for (i in 0 until 25) {
+            ts += 1000L
+            val flag = if (i == 7) RrBeatEvent.ARTIFACT_GAP else RrBeatEvent.ARTIFACT_NORMAL
+            viewModel.handleRrBeat(RrBeatEvent(ts, 1000.0, i, ProtocolType.BLE, artifactFlag = flag))
+            assertFalse(
+                "Single early artifact must never trigger highArtifactWarning (beat=$i)",
+                viewModel.uiState.value.highArtifactWarning
+            )
+        }
+
+        // Scenario B: Post-warmup sustained physiological outliers (no ARTIFACT_GAP flag) trigger live warning
+        for (i in 25 until 35) {
+            val rr = if (i == 26 || i == 28) 1420.0 else 1000.0
+            ts += rr.toLong()
+            viewModel.handleRrBeat(RrBeatEvent(ts, rr, i, ProtocolType.BLE))
+        }
+        assertTrue(
+            "Post-warmup sustained artifacts (> 5.0%, >= 20 evaluated beats, >= 2 artifacts) must raise live warning",
+            viewModel.uiState.value.highArtifactWarning
+        )
+
+        viewModel.cancelMeasurement()
+    }
+
+    @Test
+    fun testLiveArtifactWarningWarmupGate_preservesFinalMeasurementQualityVerdict_TST_PER_040_4() = runTest(testDispatcher) {
+        // 1. Short (< 20 evaluated beats) high-artifact session: live warning suppressed during warmup,
+        //    but post-hoc completeMeasurement() MUST still flag highArtifactWarning and non-primary status.
+        val shortVm = MorningHrvCheckViewModel(
+            application = application,
+            banalServiceRepository = banalRepository,
+            hrvReadinessRepository = hrvRepository,
+            dispatcher = testDispatcher
+        )
+        shortVm.handleRrBeat(RrBeatEvent(500L, 1000.0, 0, ProtocolType.BLE))
+        shortVm.setStabilizationDurationSec(1)
+        shortVm.setDurationSec(2)
+        shortVm.startMeasurement()
+        advanceTimeBy(1001L)
+
+        var ts = 1000L
+        for (i in 0 until 14) {
+            ts += 1000L
+            val flag = if (i == 4 || i == 6) RrBeatEvent.ARTIFACT_GAP else RrBeatEvent.ARTIFACT_NORMAL
+            shortVm.handleRrBeat(RrBeatEvent(ts, 1000.0, i, ProtocolType.BLE, artifactFlag = flag))
+            assertFalse("Warmup (< 20 evaluated beats) must suppress live warning", shortVm.uiState.value.highArtifactWarning)
+        }
+
+        advanceTimeBy(2500L)
+        advanceUntilIdle()
+        val shortCompleted = shortVm.uiState.value
+        assertEquals(MorningHrvPhase.COMPLETED, shortCompleted.phase)
+        assertTrue("Final completeMeasurement() must flag highArtifactWarning regardless of warmup gate", shortCompleted.highArtifactWarning)
+        assertTrue((shortCompleted.artifactRatePct ?: 0.0) > MorningHrvCheckViewModel.ARTIFACT_THRESHOLD_PCT)
+        assertEquals(HrvSignalQualityStatus.INSUFFICIENT_DATA, shortCompleted.signalQualityStatus)
+
+        // 2. Full (>= 45 beats) clean RSA session with 1 early outlier beat:
+        //    no live warmup flash AND final quality status is VALID with highArtifactWarning = false (2/46 = 4.35% <= 5.0%).
+        val fullVm = MorningHrvCheckViewModel(
+            application = application,
+            banalServiceRepository = banalRepository,
+            hrvReadinessRepository = hrvRepository,
+            dispatcher = testDispatcher
+        )
+        fullVm.handleRrBeat(RrBeatEvent(500L, 980.0, 0, ProtocolType.BLE))
+        fullVm.setStabilizationDurationSec(1)
+        fullVm.setDurationSec(2)
+        fullVm.startMeasurement()
+        advanceTimeBy(1001L)
+
+        val rsaPattern = listOf(960.0, 990.0, 1020.0, 1040.0, 1010.0, 980.0)
+        ts = 1000L
+        for (i in 0 until 45) {
+            val rr = if (i == 8) 1280.0 else rsaPattern[i % rsaPattern.size]
+            ts += rr.toLong()
+            fullVm.handleRrBeat(RrBeatEvent(ts, rr, i, ProtocolType.BLE))
+            assertFalse("Early single RSA outlier must not flash live warning (beat=$i)", fullVm.uiState.value.highArtifactWarning)
+        }
+
+        advanceTimeBy(2500L)
+        advanceUntilIdle()
+        val fullCompleted = fullVm.uiState.value
+        assertEquals(MorningHrvPhase.COMPLETED, fullCompleted.phase)
+        assertFalse("Clean full session must complete without highArtifactWarning", fullCompleted.highArtifactWarning)
+        assertEquals(HrvSignalQualityStatus.VALID, fullCompleted.signalQualityStatus)
+    }
+
+    @Test
+    fun testCancelAndResetMeasurement_clearsHighArtifactWarningAndResults_TST_PER_040_4() = runTest(testDispatcher) {
+        val viewModel = MorningHrvCheckViewModel(
+            application = application,
+            banalServiceRepository = banalRepository,
+            hrvReadinessRepository = hrvRepository,
+            dispatcher = testDispatcher
+        )
+
+        // 1. Cancel during MEASURING after live highArtifactWarning was raised -> READY must clear warning & rate
+        viewModel.handleRrBeat(RrBeatEvent(500L, 1000.0, 0, ProtocolType.BLE))
+        viewModel.setStabilizationDurationSec(1)
+        viewModel.setDurationSec(30)
+        viewModel.startMeasurement()
+        advanceTimeBy(1001L)
+
+        var ts = 1000L
+        for (i in 0 until 25) {
+            ts += 1000L
+            val flag = if (i == 8 || i == 9) RrBeatEvent.ARTIFACT_GAP else RrBeatEvent.ARTIFACT_NORMAL
+            viewModel.handleRrBeat(RrBeatEvent(ts, 1000.0, i, ProtocolType.BLE, artifactFlag = flag))
+        }
+        assertTrue(viewModel.uiState.value.highArtifactWarning)
+        assertNotNull(viewModel.uiState.value.artifactRatePct)
+
+        viewModel.cancelMeasurement()
+        val afterCancel = viewModel.uiState.value
+        assertEquals(MorningHrvPhase.READY, afterCancel.phase)
+        assertFalse("cancelMeasurement() must clear highArtifactWarning", afterCancel.highArtifactWarning)
+        assertNull("cancelMeasurement() must clear artifactRatePct", afterCancel.artifactRatePct)
+        assertNull(afterCancel.computedEntry)
+        assertNull(afterCancel.readinessResult)
+        assertFalse(afterCancel.isSaved)
+
+        // 2. Discard (resetMeasurement) from COMPLETED with high artifacts -> READY must clear warning, rate & results
+        viewModel.setDurationSec(2)
+        viewModel.startMeasurement()
+        advanceTimeBy(1001L)
+        for (i in 0 until 4) {
+            ts += 1000L
+            val flag = if (i == 2) RrBeatEvent.ARTIFACT_GAP else RrBeatEvent.ARTIFACT_NORMAL
+            viewModel.handleRrBeat(RrBeatEvent(ts, 1000.0, i, ProtocolType.BLE, artifactFlag = flag))
+        }
+        advanceTimeBy(2500L)
+        advanceUntilIdle()
+        assertEquals(MorningHrvPhase.COMPLETED, viewModel.uiState.value.phase)
+        assertTrue(viewModel.uiState.value.highArtifactWarning)
+        assertNotNull(viewModel.uiState.value.computedEntry)
+
+        viewModel.resetMeasurement()
+        val afterDiscard = viewModel.uiState.value
+        assertEquals(MorningHrvPhase.READY, afterDiscard.phase)
+        assertFalse("resetMeasurement() must clear highArtifactWarning", afterDiscard.highArtifactWarning)
+        assertNull("resetMeasurement() must clear artifactRatePct", afterDiscard.artifactRatePct)
+        assertNull("resetMeasurement() must clear computedEntry", afterDiscard.computedEntry)
+        assertNull("resetMeasurement() must clear readinessResult", afterDiscard.readinessResult)
+        assertFalse("resetMeasurement() must clear isSaved", afterDiscard.isSaved)
+    }
+
+    @Test
+    fun testAlcoholPortions_toggleDefaultAdjustClearAndPersistence_TST_HRV_054_2() = runTest(testDispatcher) {
+        val viewModel = MorningHrvCheckViewModel(
+            application = application,
+            banalServiceRepository = banalRepository,
+            hrvReadinessRepository = hrvRepository,
+            dispatcher = testDispatcher
+        )
+        viewModel.setWellnessTogglesForTesting(
+            enableMorningSleepAndWellness = true,
+            enableContextTags = true
+        )
+
+        // Initially unselected -> null alcoholPortions, setAlcoholPortions ignored
+        assertNull(viewModel.uiState.value.alcoholPortions)
+        assertNull(viewModel.uiState.value.effectiveAlcoholPortions)
+        viewModel.setAlcoholPortions(3)
+        assertNull("setAlcoholPortions must be ignored while Alcohol is unselected", viewModel.uiState.value.alcoholPortions)
+
+        // Selecting Alcohol defaults to 1 portion
+        viewModel.toggleContextTag("Alcohol")
+        assertTrue(viewModel.uiState.value.selectedContextTags.contains("Alcohol"))
+        assertEquals(1, viewModel.uiState.value.alcoholPortions)
+        assertEquals(1, viewModel.uiState.value.effectiveAlcoholPortions)
+
+        // Selecting 2 portions and combining with Travel
+        viewModel.setAlcoholPortions(2)
+        viewModel.toggleContextTag("Travel")
+        assertEquals(2, viewModel.uiState.value.alcoholPortions)
+
+        // Persisting standalone wellness encodes "Alcohol:2,Travel" cleanly into SQLite
+        val standaloneId = viewModel.saveStandaloneWellness()
+        advanceUntilIdle()
+        val persistedStandalone = hrvRepository.getEntryById(standaloneId)
+        assertNotNull(persistedStandalone)
+        assertEquals("Alcohol:2,Travel", persistedStandalone!!.contextTags)
+        assertEquals(2, persistedStandalone.alcoholPortions)
+
+        // Selecting 4+ (and out-of-range clamping)
+        viewModel.setAlcoholPortions(9)
+        assertEquals(4, viewModel.uiState.value.alcoholPortions)
+        viewModel.setAlcoholPortions(0)
+        assertEquals(1, viewModel.uiState.value.alcoholPortions)
+        viewModel.setAlcoholPortions(4)
+
+        // Deselecting Alcohol clears portion state back to null; re-selecting resets to default 1
+        viewModel.toggleContextTag("Alcohol")
+        assertFalse(viewModel.uiState.value.selectedContextTags.contains("Alcohol"))
+        assertNull(viewModel.uiState.value.alcoholPortions)
+        assertNull(viewModel.uiState.value.effectiveAlcoholPortions)
+
+        // Ensure wellness & context tags toggles remain enabled after async DataStore initial emission
+        viewModel.setWellnessTogglesForTesting(
+            enableMorningSleepAndWellness = true,
+            enableContextTags = true
+        )
+
+        val clearedId = viewModel.saveStandaloneWellness()
+        advanceUntilIdle()
+        val persistedCleared = hrvRepository.getEntryById(clearedId)
+        assertEquals("Travel", persistedCleared!!.contextTags)
+        assertNull(persistedCleared.alcoholPortions)
+
+        viewModel.toggleContextTag("Alcohol")
+        assertEquals("Re-selecting Alcohol must default back to 1", 1, viewModel.uiState.value.alcoholPortions)
+    }
+
+    @Test
+    fun testSaveReading_persistsAlcoholPortionsWithHrvMetrics_TST_HRV_054_2() = runTest(testDispatcher) {
+        val viewModel = MorningHrvCheckViewModel(
+            application = application,
+            banalServiceRepository = banalRepository,
+            hrvReadinessRepository = hrvRepository,
+            dispatcher = testDispatcher
+        )
+        viewModel.setWellnessTogglesForTesting(
+            enableMorningSleepAndWellness = true,
+            enableContextTags = true
+        )
+
+        viewModel.handleRrBeat(RrBeatEvent(500L, 950.0, 0, ProtocolType.BLE))
+        viewModel.setStabilizationDurationSec(1)
+        viewModel.setDurationSec(2)
+        viewModel.startMeasurement()
+        advanceTimeBy(1001L)
+
+        var ts = 1000L
+        for (i in 0 until 32) {
+            val rr = 920.0 + (i % 3) * 15.0
+            ts += rr.toLong()
+            viewModel.handleRrBeat(RrBeatEvent(ts, rr, i, ProtocolType.BLE))
+        }
+        viewModel.toggleContextTag("Alcohol")
+        viewModel.setAlcoholPortions(4)
+
+        advanceTimeBy(3000L)
+        advanceUntilIdle()
+
+        // Ensure wellness & context tags toggles remain enabled after async DataStore initial emission
+        viewModel.setWellnessTogglesForTesting(
+            enableMorningSleepAndWellness = true,
+            enableContextTags = true
+        )
+
+        val rowId = viewModel.saveReading()
+        advanceUntilIdle()
+        assertTrue(rowId > 0)
+
+        val saved = hrvRepository.getEntryById(rowId)
+        assertNotNull(saved)
+        assertEquals("Alcohol:4+", saved!!.contextTags)
+        assertEquals(4, saved.alcoholPortions)
+        assertTrue(saved.parsedContextTags.first().isPlus)
+        assertEquals("Alcohol:4+", viewModel.uiState.value.computedEntry?.contextTags)
+    }
 }

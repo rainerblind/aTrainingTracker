@@ -25,4 +25,7 @@
     <string name="supporter_plan_subtitle_gold_yearly">Ambitioniertes Training mit Powermeter &amp; Sensor-Fuhrpark</string>
     <string name="supporter_plan_subtitle_diamond_yearly">Großer Fuhrpark &amp; maximale Förderung der Weiterentwicklung</string>
     <string name="supporter_garage_match_badge">Passend zu deinem Fuhrpark</string>
+    <string name="supporter_free_trial_badge">30 Tage kostenlos</string>
+    <string name="supporter_trial_renewal_subtitle">30 Tage kostenlos, danach %1$s / Jahr – jederzeit in Google Play kündbar</string>
+    <string name="supporter_trial_dialog_hint">Jährliche Unterstützer-Abos enthalten 30 Tage kostenloses Testen – jederzeit in Google Play kündbar.</string>
 </resources>

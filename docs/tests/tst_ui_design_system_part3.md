@@ -1,14 +1,14 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.53  
+**Version**: 1.0.55  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Tests**: 102
+**Total Tests**: 103
 
 ---
 
@@ -1325,11 +1325,11 @@
      - Execute `./gradlew processDebugResources` and `./gradlew testDebugUnitTest --tests "com.atrainingtracker.trainingtracker.ui.navigation.*"`.
      - Assert 100% pass rate.
 
-### TST-UI-525: **Configurable Morning HRV Check Launch Button on Start Tracking Screen Verification Suite (ATT-8469)** [Verified]
+### TST-UI-525: **Configurable Morning HRV Check Launch Button on Start Tracking Screen Verification Suite (ATT-9764)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Requirement(s)**: `REQ-UI-525`
 - **Component**: `TuningPreferencesDataStore.kt`, `MorningCheckSection.kt`, `DevicesDatabaseManager.java`, `DeviceDataRepository.kt`, `HrvReadinessDatabaseManager.kt`, `HrvReadinessRepository.kt`, `ControlTrackingViewModel.kt`, `TrackingTabsScreen.kt`, `ControlTrackingScreen.kt`, `MorningCheckCutoffScreenshotTest.kt`
-- **Jira**: `ATT-7532`, `ATT-7740`, `ATT-8469`
+- **Jira**: `ATT-7532`, `ATT-7740`, `ATT-8469`, `ATT-9764`
 - **Test Description**:
   1. *Tuning Preferences DataStore & Config Verification (`TST-UI-525.1`, `TuningConfigTest.kt`)*:
      - Verify default values: `showMorningCheckOnStartScreen = true`, `DEFAULT_MORNING_CHECK_CUTOFF_HOUR = 8`, `MIN_MORNING_CHECK_CUTOFF_HOUR = 6`, `MAX_MORNING_CHECK_CUTOFF_HOUR = 11` (`ATT-7740`).
@@ -1343,6 +1343,7 @@
   4. *ControlTrackingViewModel Reactive Visibility Rules Verification (`TST-UI-525.4`, `ControlTrackingViewModelTest.kt`)*:
      - Verify `isMorningHrvCheckVisible` evaluates to true when mode is `READY`, hour < cutoff, today's check is not completed, and EITHER `(showMorningCheckOnStartScreen == true && hasPairedHeartRateDevices == true)` OR `enableMorningSleepAndWellness == true` (even with zero paired HRM devices and `showMorningCheckOnStartScreen == false`) (`ATT-8469`).
      - Verify `isMorningHrvCheckVisible` evaluates to false when: mode is `RECORDING` or `PAUSED`; both `showMorningCheckOnStartScreen` and `enableMorningSleepAndWellness` are false; `enableMorningSleepAndWellness` is false and no paired HRM; hour >= cutoff; or check (HRV reading or standalone wellness) is already completed today.
+     - Verify reactive time re-evaluation (`ATT-9764`): resuming past cutoff (`08:00 -> 11:00` via `refreshMorningCheckStatus()`) hides CTA even when `todayMorningCheckCompleted` stays `false`; resuming next morning before cutoff (`18:00 -> 07:00`) shows CTA again; staying on Start screen across `08:59 -> 09:00` or `23:59 -> 00:00` midnight rollover automatically updates `isMorningHrvCheckVisible` via `morningCheckBoundaryTicks()` under `StandardTestDispatcher` / `runTest` with clamped `[1_000 ms, 3_600_000 ms]` delays.
   5. *9-Language Localization Parity Verification (`TST-UI-525.5`, `TranslationParityTest.kt`)*:
      - Verify all 5 new string resources exist across all 9 locales with 100% parity, including `hrv_morning_check_start_button` ("Morgendlicher Check") and morning check tuning strings.
   6. *Morning Check Cutoff Slider Visual Compose Screenshot (`TST-UI-525.6`, `MorningCheckCutoffScreenshotTest.kt`, Rule 8.5)*:
@@ -2021,6 +2022,25 @@
      - Verify `DataStoreHotPathContractTest` passes (zero `runBlocking` in `SettingsDataStore.kt`).
      - Verify live `emulator-5554` (`com.atrainingtracker.debug`) launch to the Sensors screen, clean `logcat -b crash -d`, and `Rule 8.5` PNG inspection via `read_file`.
 
+### TST-UI-2807: **Unified Canonical Red Destructive Confirmation Buttons Verification Suite (`ATT-9799`)** [Verified]
+- **Requirement(s)**: `REQ-UI-2807`
+- **Component**: `AppDialogActions.kt`, `DeleteConfirmationDialog.kt`, `DeleteOldWorkoutsDialog.kt`, `DevicesTabbedScreen.kt`, `WorkoutClusterHeatmapScreen.kt`, `WorkoutClustersScreen.kt`, `ZoneHistoryDialog.kt`, `OfflineMapsScreen.kt`, `WorkoutPhotoPreviewBottomSheet.kt`, `DeleteLapConfirmationDialog.kt`, `CropWorkoutScreen.kt`, `StravaSettingsDialog.kt`, `WorkoutDiagnosticBottomSheet.kt`, `ImportBackupTabsScreen.kt`, `ClusterTuningSection.kt`, `DestructiveDialogActionUiTest.kt`, `GlobalDeleteContextMenuAuditTest.kt`, `AppDialogActionsIntegrityTest.kt`
+- **Verification Evidence**:
+  - `DestructiveDialogActionUiTest` (`5/5` PASS: `destructiveConfirmButton_rendersRedErrorPixelsInLightDarkAndAmoled_TST_UI_2807_1`, `destructiveConfirmButton_rendersGermanStressLocaleSingleLineWithoutWrap_TST_UI_2807_1`, `deleteConfirmationDialog_deleteOldWorkoutsStep2_rendersRedButtonAndCallbacks_TST_UI_2807_2`, `deleteConfirmationDialog_deleteOldWorkoutsStep2_darkAmoledGerman_TST_UI_2807_2`, `deleteConfirmationDialog_darkThemeAndDisabledDestructiveButtonState_TST_UI_2807_2`).
+  - `GlobalDeleteContextMenuAuditTest` (`6/6` PASS, incl. `testAllDestructiveConfirmationDialogsUseCanonicalDestructiveButton`, `testDestructiveDialogAudit_negativeSelfTest_detectsPrimaryBlueAndAdHocErrorButtons`, `testDestructiveDialogAudit_positiveSelfTest_canonicalAndNonDestructiveDialogsPass`).
+  - `AppDialogActionsIntegrityTest` (`4/4` PASS), `DeleteOldWorkoutsUiTest` (`1/1` PASS), `DeleteOldWorkoutsConfirmationTest` (`3/3` PASS), `ModalBottomSheetDialogsIntegrityTest` (`5/5` PASS), `BottomSheetVisualContractTest` (`9/9` PASS), `DeleteLapConfirmationDialogTest` (`4/4` PASS), `WorkoutDiagnosticBottomSheetTest` (`4/4` PASS), `OfflineMapsScreenUiTest` (`9/9` PASS), `ThemeColorCentralizationAuditTest` (`5/5` PASS), `SourceTextReadingAuditContractTest` (`6/6` PASS), `UiReflectionOnlyTestAuditContractTest` (`4/4` PASS), `ArchitectureConformanceContractTest` (`11/11` PASS): `76/76` PASS across `14` suites (`0` fail, `0` err, `0` skip).
+  - Visual & Live Emulator Evidence (`docs/engineering/test_evidence/tickets/ATT-9799/screenshots/`): 5 Robolectric Light/Dark/AMOLED (`en` & `de`) PNGs + 3 live `emulator-5554` PNGs (*Delete old workouts* step 1 Light, step 2 Light, step 2 Dark) inspected via `read_file`; `CRASH_LOGCAT_CLEAN=0`.
+- **Jira**: `ATT-9799`
+- **Test Description**:
+  1. *Canonical `AppDialogActions` Signature, Behavioral & Light/Dark/AMOLED Chromaticity Tests (`TST-UI-2807.1`, `AppDialogActionsIntegrityTest`, `DestructiveDialogActionUiTest`)*:
+     - Verify `AppDialogActions.DestructiveConfirmButton` is public alongside `SaveCancel`/`Confirm`/`CancelOnly`.
+     - Render `DestructiveConfirmButton` paired with borderless `TextButton` cancel in Light, Dark, and AMOLED themes (`en` & `de`), assert red `error`-container pixel chromaticity (`R >= 140`, `R - G >= 40`, `R - B >= 40`) and click callbacks, and inspect generated PNGs via `read_file`.
+  2. *`DeleteConfirmationDialog`, `DeleteOldWorkoutsDialog`, Migrated Dialogs & Live Emulator Visual Tests (`TST-UI-2807.2`, `DestructiveDialogActionUiTest`, `DeleteOldWorkoutsUiTest`, `DeleteOldWorkoutsConfirmationTest`, `BottomSheetVisualContractTest`, `emulator-5554`)*:
+     - Render `DeleteConfirmationDialog` (*Delete old workouts* step 2) in Light `en` and AMOLED `de` and `DeleteOldWorkoutsDialog` (step 1) in Dark `en`, verifying red destructive pixels, confirm/cancel callbacks, numeric validation gating, and single-line non-wrapping German buttons.
+     - Verify live `emulator-5554` (`com.atrainingtracker.debug`) opening *Delete old workouts* step 1 & step 2 dialogs in Light & Dark themes, clean `logcat -b crash -d`, and `Rule 8.5` PNG inspection via `read_file`.
+  3. *App-Wide Static Contract Guardrail & Governance Tests (`TST-UI-2807.3`, `GlobalDeleteContextMenuAuditTest`, `SourceTextReadingAuditContractTest`)*:
+     - Scan all Kotlin files under `app/src/main/java/` verifying every destructive confirmation `AlertDialog` uses `AppDialogActions.DestructiveConfirmButton` with `containerColor = MaterialTheme.colorScheme.surface` and `tonalElevation = 0.dp`, with deterministic negative/positive self-tests and `SourceTextReadingAuditContractTest` guard ceiling preserved (`<= 22`).
+
 ---
 
 ## Change History
@@ -2075,3 +2095,4 @@
 | `1.0.51` | 2026-11-26 | Lane 3 Author (`ATT-9727`, `--as agent1`) | `ATT-9727` | Updated `TST-UI-2783` (`TST-UI-2783.2/.3/.4`, `[Verified]`) with 5-profile W'bal DataStore persistence & atomic Apply-to-All tests (`SettingsDataStoreZoneAtomicTest 12/12`), tile long-press & tracking-tab config CP-gating tests (`EditSensorFieldZoneDisplayTest 6/6`, `TrackingTabConfigZoneDisplayTest 4/4`), `Power (Bike)` Zones Settings Compose UI + Light/Dark/AMOLED preview (`ZonesSettingsWPrimeDisplayTest 5/5`), 9-locale `TranslationParityTest 11/11`, `ArchitectureConformanceContractTest 11/11`, and live `emulator-5554` verification (`96/96 PASS` across 17 suites). |
 | `1.0.52` | 2026-11-26 | Lane 3 Author (`ATT-9744`, `--as agent1`) | `ATT-9744` | Updated `TST-UI-2797.2/.3` (`[Verified]`) for spaced `Ø <value>` formatting (`Ø 155`, `Ø 8:15`, `Ø 10:45`, `Ø 0,83`, `Ø 1%`), multi-density `50.dp` gutter fit verification, and Light/Dark AMOLED screenshot proof (`docs/engineering/walkthroughs/img/ATT-9744_avg_label_spacing.png`). |
 | `1.0.53` | 2026-11-27 | Lane 2 Author (`ATT-9774`, `--as agent1`) | `ATT-9774` | Aligned `TST-UI-513.1` (`[Verified]`): updated expected `drawer__training` order (`drawer_start_tracking`, `drawer_workouts`, `drawer_periods`, `drawer_athlete_profile`, `drawer_races_epics`) in `NavigationDrawerStateTest` and `AthleteProfileContractAndLocalizationTest`. |
+| `1.0.55` | 2026-11-27 | Lane 1 Author (`ATT-9799`, `--as agent1`) | `ATT-9799` | Added and verified `TST-UI-2807` (`[Verified]`, `.1`–`.3`) covering `AppDialogActions.DestructiveConfirmButton`, Light/Dark/AMOLED `en`/`de` Compose UI & pixel chromaticity tests (`DestructiveDialogActionUiTest` `5/5`), app-wide static guardrail (`GlobalDeleteContextMenuAuditTest` `6/6`), `76/76` PASS across 14 suites, and 8 Robolectric + live `emulator-5554` PNGs (`0` crashes). |

@@ -20,16 +20,22 @@ package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import android.app.Application
 import android.content.Context
+import android.content.pm.ServiceInfo
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Data
+import androidx.work.ForegroundUpdater
 import androidx.work.ListenableWorker
+import androidx.work.ProgressUpdater
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.google.common.util.concurrent.ListenableFuture
+import java.util.concurrent.Executor
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -42,6 +48,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -53,6 +60,7 @@ import org.robolectric.shadows.ShadowStatFs
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -108,6 +116,7 @@ class OfflineMapRepositoryAndWorkerTest {
         }
         OfflineMapPreferences.resetForTesting()
         OfflineMapTileProviderManager.resetForTesting()
+        OfflineMapDirectoryBrowser.resetForTesting()
     }
 
     private fun cleanMapsDirs() {
@@ -578,7 +587,7 @@ class OfflineMapRepositoryAndWorkerTest {
             try {
                 Thread.sleep(60L)
                 if (url.contains("bayern.map")) {
-                    throw IOException("Simulated timeout on first region")
+                    throw OfflineMapDownloadWorker.HttpStatusException(404)
                 }
                 OfflineMapDownloadStream(
                     inputStream = ByteArrayInputStream(validPayload),
@@ -607,9 +616,9 @@ class OfflineMapRepositoryAndWorkerTest {
         assertEquals(2, streamOrder.size)
         assertTrue(streamOrder[0].contains("bayern.map"))
         assertTrue(streamOrder[1].contains("baden-wuerttemberg.map"))
-        assertTrue("First worker failed cleanly", results[0] is ListenableWorker.Result.Failure)
+        assertTrue("First worker failed cleanly on terminal HTTP 404", results[0] is ListenableWorker.Result.Failure)
         assertEquals(
-            OfflineMapDownloadWorker.ERR_IO_ERROR,
+            OfflineMapDownloadWorker.ERR_HTTP_ERROR,
             (results[0] as ListenableWorker.Result.Failure).outputData.getString(OfflineMapDownloadWorker.KEY_ERROR_CODE)
         )
         assertTrue("Second worker succeeded independently", results[1] is ListenableWorker.Result.Success)
@@ -712,8 +721,18 @@ class OfflineMapRepositoryAndWorkerTest {
 
     @Test
     fun downloadWorker_constraintLossStopPreservesActiveQueueSlotWithoutPromotingNext() = runBlocking {
+        val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
         val bayern = OfflineMapCatalog.findById("de_bayern")!!
         val bawu = OfflineMapCatalog.findById("de_baden_wuerttemberg")!!
+
+        val partFile = OfflineMapPartialDownloadStore.partFileFor(mapsDir, bayern.fileName).apply {
+            writeBytes(ByteArray(32) { 7 })
+        }
+        val metaFile = OfflineMapPartialDownloadStore.metaFileFor(mapsDir, bayern.fileName)
+        OfflineMapPartialDownloadStore.writeMeta(
+            metaFile,
+            OfflineMapPartialMeta(bayern.downloadUrl, "\"etag-bayern\"", null, 128L)
+        )
 
         assertTrue(OfflineMapDownloadWorker.enqueueDownload(context, bayern, wifiOnly = true))
         assertTrue(OfflineMapDownloadWorker.enqueueDownload(context, bawu, wifiOnly = true))
@@ -724,7 +743,9 @@ class OfflineMapRepositoryAndWorkerTest {
         every { stoppedWorker.isStopped } returns true
 
         val result = stoppedWorker.doWork()
-        assertTrue(result is ListenableWorker.Result.Failure)
+        assertTrue("Constraint-loss stop must return Result.Retry (REQ-MAP-072.5)", result is ListenableWorker.Result.Retry)
+        assertTrue("Constraint-loss stop must preserve .part file", partFile.exists() && partFile.length() == 32L)
+        assertTrue("Constraint-loss stop must preserve .part.meta file", metaFile.exists())
 
         // Active queue slot MUST remain on de_bayern and de_baden_wuerttemberg MUST stay pending
         val after = OfflineMapDownloadQueue.getSnapshot(context)
@@ -940,9 +961,531 @@ class OfflineMapRepositoryAndWorkerTest {
         assertEquals("de_berlin", OfflineMapDownloadQueue.getSnapshot(context).active?.regionId)
     }
 
-    private fun createTestWorker(region: OfflineMapRegion, workId: UUID): OfflineMapDownloadWorker {
+    @Test
+    fun downloadWorkerCore_transientIoAndStoppedPreservePartAndResumeVia206Append() {
+        val mapsDir = tempFolder.newFolder("maps_range_206")
+        val fullPayload = buildSyntheticPayloadWithExtraBytes(2048)
+        val total = fullPayload.size.toLong()
+        val splitAt = 600
+        val url = "https://download.mapsforge.org/maps/v5/europe/monaco.map"
+        val etag = "\"monaco-v5-etag\""
+        val capturedRequests = mutableListOf<OfflineMapDownloadRequest>()
+        val progressEvents = mutableListOf<Pair<Long, Long>>()
+
+        // 1. First attempt drops mid-stream via IOException after splitAt bytes -> Interrupted, .part + .part.meta preserved
+        val failingStream = object : InputStream() {
+            var pos = 0
+            override fun read(): Int = if (pos < splitAt) fullPayload[pos++].toInt() and 0xFF else throw IOException("Software caused connection abort")
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (pos >= splitAt) throw IOException("Software caused connection abort")
+                val toCopy = minOf(len, splitAt - pos)
+                System.arraycopy(fullPayload, pos, b, off, toCopy)
+                pos += toCopy
+                return toCopy
+            }
+        }
+        val firstOutcome = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = total,
+            mapsDir = mapsDir,
+            availableBytesProvider = { 500L * 1024L * 1024L },
+            streamOpener = { req ->
+                capturedRequests.add(req)
+                OfflineMapDownloadStream(
+                    inputStream = failingStream,
+                    contentLengthBytes = total,
+                    statusCode = 200,
+                    contentRangeStart = 0L,
+                    contentRangeEnd = total - 1L,
+                    totalLengthBytes = total,
+                    etag = etag,
+                    lastModified = "Thu, 10 Sep 2026 23:54:52 GMT"
+                )
+            }
+        )
+        assertTrue("Expected Interrupted on transient IOException, got $firstOutcome", firstOutcome is OfflineMapDownloadOutcome.Interrupted)
+        val partFile = OfflineMapPartialDownloadStore.partFileFor(mapsDir, "monaco.map")
+        val metaFile = OfflineMapPartialDownloadStore.metaFileFor(mapsDir, "monaco.map")
+        assertTrue("Partial .part must be preserved", partFile.isFile && partFile.length() == splitAt.toLong())
+        assertTrue("Partial .part.meta must be preserved", metaFile.isFile)
+        assertEquals(0L, capturedRequests[0].rangeStartBytes)
+
+        // 2. Second attempt stops transiently via isStopped after another 400 bytes -> still preserved
+        val midStopFlag = AtomicBoolean(false)
+        val secondChunkEnd = splitAt + 400
+        val secondStream = object : InputStream() {
+            var pos = splitAt
+            override fun read(): Int = -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (pos >= secondChunkEnd) {
+                    midStopFlag.set(true)
+                    return 0
+                }
+                val toCopy = minOf(len, secondChunkEnd - pos)
+                System.arraycopy(fullPayload, pos, b, off, toCopy)
+                pos += toCopy
+                return toCopy
+            }
+        }
+        val stoppedOutcome = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = total,
+            mapsDir = mapsDir,
+            availableBytesProvider = { 500L * 1024L * 1024L },
+            streamOpener = { req ->
+                capturedRequests.add(req)
+                val remaining = total - req.rangeStartBytes
+                OfflineMapDownloadStream(
+                    inputStream = secondStream,
+                    contentLengthBytes = remaining,
+                    statusCode = 206,
+                    contentRangeStart = req.rangeStartBytes,
+                    contentRangeEnd = total - 1L,
+                    totalLengthBytes = total,
+                    etag = etag
+                )
+            },
+            isStopped = { midStopFlag.get() }
+        )
+        assertTrue("Expected Interrupted on transient isStopped, got $stoppedOutcome", stoppedOutcome is OfflineMapDownloadOutcome.Interrupted)
+        assertEquals(splitAt.toLong(), capturedRequests[1].rangeStartBytes)
+        assertEquals(etag, capturedRequests[1].ifRangeValidator)
+        assertEquals(secondChunkEnd.toLong(), partFile.length())
+
+        // 3. Final attempt resumes from secondChunkEnd via HTTP 206 and completes cleanly
+        val finalOutcome = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = total,
+            mapsDir = mapsDir,
+            availableBytesProvider = { 500L * 1024L * 1024L },
+            streamOpener = { req ->
+                capturedRequests.add(req)
+                val slice = fullPayload.copyOfRange(req.rangeStartBytes.toInt(), fullPayload.size)
+                OfflineMapDownloadStream(
+                    inputStream = ByteArrayInputStream(slice),
+                    contentLengthBytes = slice.size.toLong(),
+                    statusCode = 206,
+                    contentRangeStart = req.rangeStartBytes,
+                    contentRangeEnd = total - 1L,
+                    totalLengthBytes = total,
+                    etag = etag
+                )
+            },
+            onProgress = { dl, tot -> progressEvents.add(dl to tot) }
+        )
+        assertTrue("Expected Success on 206 resume, got $finalOutcome", finalOutcome is OfflineMapDownloadOutcome.Success)
+        assertEquals(secondChunkEnd.toLong(), capturedRequests[2].rangeStartBytes)
+        assertEquals(etag, capturedRequests[2].ifRangeValidator)
+        assertTrue("Progress must start continuously from resume offset", progressEvents.first().first == secondChunkEnd.toLong())
+        assertEquals(total, progressEvents.last().first)
+        val installedFile = File(mapsDir, "monaco.map")
+        assertTrue(installedFile.isFile)
+        assertArrayEquals("Resumed file bytes must match original payload bit-for-bit", fullPayload, installedFile.readBytes())
+        assertFalse(".part must be consumed on atomic install", partFile.exists())
+        assertFalse(".part.meta must be cleaned on atomic install", metaFile.exists())
+    }
+
+    @Test
+    fun downloadWorkerCore_206MismatchWeakEtagDeltaStorageAnd200Or416Recovery() {
+        val mapsDir = tempFolder.newFolder("maps_range_guards")
+        val fullPayload = buildSyntheticPayloadWithExtraBytes(512)
+        val total = fullPayload.size.toLong()
+        val url = "https://download.mapsforge.org/maps/v5/europe/monaco.map"
+        val partFile = OfflineMapPartialDownloadStore.partFileFor(mapsDir, "monaco.map")
+        val metaFile = OfflineMapPartialDownloadStore.metaFileFor(mapsDir, "monaco.map")
+
+        // 1. 206 with mismatched ETag must reject splice, delete .part/.part.meta, and restart cleanly once from byte 0
+        partFile.writeBytes(fullPayload.copyOfRange(0, 200))
+        OfflineMapPartialDownloadStore.writeMeta(metaFile, OfflineMapPartialMeta(url, "\"etag-v1\"", null, total))
+        val mismatchReqs = mutableListOf<OfflineMapDownloadRequest>()
+        val mismatchRecovered = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = total,
+            mapsDir = mapsDir,
+            availableBytesProvider = { 500L * 1024L * 1024L },
+            streamOpener = { req ->
+                mismatchReqs.add(req)
+                if (req.rangeStartBytes > 0L) {
+                    OfflineMapDownloadStream(
+                        inputStream = ByteArrayInputStream(fullPayload.copyOfRange(200, fullPayload.size)),
+                        contentLengthBytes = total - 200L,
+                        statusCode = 206,
+                        contentRangeStart = 200L,
+                        contentRangeEnd = total - 1L,
+                        totalLengthBytes = total,
+                        etag = "\"etag-v2-MISMATCH\""
+                    )
+                } else {
+                    OfflineMapDownloadStream(
+                        inputStream = ByteArrayInputStream(fullPayload),
+                        contentLengthBytes = total,
+                        statusCode = 200,
+                        totalLengthBytes = total,
+                        etag = "\"etag-v2-MISMATCH\""
+                    )
+                }
+            }
+        )
+        assertTrue("Mismatched 206 validator must recover via single clean restart", mismatchRecovered is OfflineMapDownloadOutcome.Success)
+        assertEquals(listOf(200L, 0L), mismatchReqs.map { it.rangeStartBytes })
+        File(mapsDir, "monaco.map").delete()
+
+        // 2. Weak ETag without Last-Modified must NOT send Range (starts cleanly from 0)
+        partFile.writeBytes(fullPayload.copyOfRange(0, 100))
+        OfflineMapPartialDownloadStore.writeMeta(metaFile, OfflineMapPartialMeta(url, "W/\"weak\"", null, total))
+        val weakReqs = mutableListOf<OfflineMapDownloadRequest>()
+        val weakOutcome = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = total,
+            mapsDir = mapsDir,
+            availableBytesProvider = { 500L * 1024L * 1024L },
+            streamOpener = { req ->
+                weakReqs.add(req)
+                OfflineMapDownloadStream(ByteArrayInputStream(fullPayload), total, statusCode = 200, totalLengthBytes = total, etag = "\"strong\"")
+            }
+        )
+        assertTrue(weakOutcome is OfflineMapDownloadOutcome.Success)
+        assertEquals(listOf(0L), weakReqs.map { it.rangeStartBytes })
+        File(mapsDir, "monaco.map").delete()
+
+        // 3. 200 OK upstream change truncates .part cleanly from byte 0
+        partFile.writeBytes(ByteArray(250) { 0x55 })
+        OfflineMapPartialDownloadStore.writeMeta(metaFile, OfflineMapPartialMeta(url, "\"etag-old\"", null, total))
+        val ok200Outcome = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = total,
+            mapsDir = mapsDir,
+            availableBytesProvider = { 500L * 1024L * 1024L },
+            streamOpener = {
+                OfflineMapDownloadStream(ByteArrayInputStream(fullPayload), total, statusCode = 200, totalLengthBytes = total, etag = "\"etag-new\"")
+            }
+        )
+        assertTrue(ok200Outcome is OfflineMapDownloadOutcome.Success)
+        assertArrayEquals(fullPayload, File(mapsDir, "monaco.map").readBytes())
+        File(mapsDir, "monaco.map").delete()
+
+        // 4. 416 matching complete header-valid .part activates atomically without re-downloading
+        partFile.writeBytes(fullPayload)
+        OfflineMapPartialDownloadStore.writeMeta(metaFile, OfflineMapPartialMeta(url, "\"etag-complete\"", null, total + 10L))
+        var callsFor416Complete = 0
+        val complete416 = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = total,
+            mapsDir = mapsDir,
+            availableBytesProvider = { 500L * 1024L * 1024L },
+            streamOpener = {
+                callsFor416Complete++
+                throw OfflineMapDownloadWorker.HttpRangeNotSatisfiableException(unsatisfiableTotalBytes = total)
+            }
+        )
+        assertTrue("416 matching exact valid .part must activate directly", complete416 is OfflineMapDownloadOutcome.Success)
+        assertEquals(1, callsFor416Complete)
+        assertFalse(metaFile.exists())
+        File(mapsDir, "monaco.map").delete()
+
+        // 5. 416 with mismatched upstream size restarts cleanly once from byte 0
+        partFile.writeBytes(fullPayload.copyOfRange(0, 300))
+        OfflineMapPartialDownloadStore.writeMeta(metaFile, OfflineMapPartialMeta(url, "\"etag-416\"", null, total))
+        val reqs416Mismatch = mutableListOf<OfflineMapDownloadRequest>()
+        val restart416 = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = total,
+            mapsDir = mapsDir,
+            availableBytesProvider = { 500L * 1024L * 1024L },
+            streamOpener = { req ->
+                reqs416Mismatch.add(req)
+                if (req.rangeStartBytes > 0L) {
+                    throw OfflineMapDownloadWorker.HttpRangeNotSatisfiableException(unsatisfiableTotalBytes = total)
+                }
+                OfflineMapDownloadStream(ByteArrayInputStream(fullPayload), total, statusCode = 200, totalLengthBytes = total, etag = "\"etag-416\"")
+            }
+        )
+        assertTrue("416 size mismatch must clean & restart cleanly from byte 0", restart416 is OfflineMapDownloadOutcome.Success)
+        assertEquals(listOf(300L, 0L), reqs416Mismatch.map { it.rangeStartBytes })
+        File(mapsDir, "monaco.map").delete()
+
+        // 6. Delta storage check: 400 MB already on disk of 500 MB file, only 200 MB free (< 550 MB full, >= 150 MB delta+margin)
+        val bigTotal = 500L * 1024L * 1024L
+        partFile.writeBytes(fullPayload.copyOfRange(0, 200))
+        OfflineMapPartialDownloadStore.writeMeta(
+            metaFile,
+            OfflineMapPartialMeta(url, "\"etag-delta\"", null, total)
+        )
+        // Simulate availableBytes = 100 MB (margin 50 MB + remaining < 100 MB -> passes!) vs expectedBytes = 500 MB
+        val deltaSpaceOutcome = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = bigTotal,
+            mapsDir = mapsDir,
+            availableBytesProvider = { 100L * 1024L * 1024L },
+            streamOpener = { req ->
+                val slice = fullPayload.copyOfRange(req.rangeStartBytes.toInt(), fullPayload.size)
+                OfflineMapDownloadStream(
+                    inputStream = ByteArrayInputStream(slice),
+                    contentLengthBytes = slice.size.toLong(),
+                    statusCode = 206,
+                    contentRangeStart = req.rangeStartBytes,
+                    contentRangeEnd = total - 1L,
+                    totalLengthBytes = total,
+                    etag = "\"etag-delta\""
+                )
+            }
+        )
+        assertTrue("Delta storage check must allow resuming when remaining+margin fits", deltaSpaceOutcome is OfflineMapDownloadOutcome.Success)
+        File(mapsDir, "monaco.map").delete()
+
+        // 7. 206 delta truncation (server closes early without exception) fails with ERR_TRUNCATED_DOWNLOAD and cleans partials
+        partFile.writeBytes(fullPayload.copyOfRange(0, 200))
+        OfflineMapPartialDownloadStore.writeMeta(metaFile, OfflineMapPartialMeta(url, "\"etag-trunc\"", null, total))
+        val trunc206 = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = total,
+            mapsDir = mapsDir,
+            availableBytesProvider = { 500L * 1024L * 1024L },
+            streamOpener = { req ->
+                val shortSlice = fullPayload.copyOfRange(200, 250)
+                OfflineMapDownloadStream(
+                    inputStream = ByteArrayInputStream(shortSlice),
+                    contentLengthBytes = total - 200L,
+                    statusCode = 206,
+                    contentRangeStart = req.rangeStartBytes,
+                    contentRangeEnd = total - 1L,
+                    totalLengthBytes = total,
+                    etag = "\"etag-trunc\""
+                )
+            }
+        )
+        assertTrue(trunc206 is OfflineMapDownloadOutcome.Failure)
+        assertEquals(OfflineMapDownloadWorker.ERR_TRUNCATED_DOWNLOAD, (trunc206 as OfflineMapDownloadOutcome.Failure).errorCode)
+        assertFalse(partFile.exists())
+        assertFalse(metaFile.exists())
+    }
+
+    @Test
+    fun downloadWorkerCore_200OkFallbackDeletesStalePartBeforePostOpenStorageCheck() {
+        val mapsDir = tempFolder.newFolder("maps_200_reclaim")
+        val fullPayload = buildSyntheticPayloadWithExtraBytes(512)
+        val total = fullPayload.size.toLong()
+        val url = "https://download.mapsforge.org/maps/v5/europe/monaco.map"
+        val partFile = OfflineMapPartialDownloadStore.partFileFor(mapsDir, "monaco.map")
+        val metaFile = OfflineMapPartialDownloadStore.metaFileFor(mapsDir, "monaco.map")
+
+        // Seed stale .part + .part.meta simulating an interrupted prior attempt
+        partFile.writeBytes(ByteArray(300) { 0x33 })
+        OfflineMapPartialDownloadStore.writeMeta(
+            metaFile,
+            OfflineMapPartialMeta(url, "\"etag-stale\"", null, total)
+        )
+
+        val storageCheckCalls = AtomicInteger(0)
+        val partExistedDuringPostCheck = AtomicBoolean(true)
+        val metaExistedDuringPostCheck = AtomicBoolean(true)
+
+        val outcome = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = total,
+            mapsDir = mapsDir,
+            availableBytesProvider = {
+                val callNum = storageCheckCalls.incrementAndGet()
+                if (callNum == 1) {
+                    // Pre-open delta check passes while stale .part is still on disk
+                    OfflineMapRepository.MIN_FREE_STORAGE_MARGIN_BYTES + total
+                } else {
+                    // Post-open check on HTTP 200 fallback MUST run after stale .part/.part.meta are deleted
+                    partExistedDuringPostCheck.set(partFile.exists())
+                    metaExistedDuringPostCheck.set(metaFile.exists())
+                    if (!partFile.exists()) {
+                        OfflineMapRepository.MIN_FREE_STORAGE_MARGIN_BYTES + total
+                    } else {
+                        0L
+                    }
+                }
+            },
+            streamOpener = { req ->
+                assertEquals("Resume attempt must request Range before server falls back to 200", 300L, req.rangeStartBytes)
+                OfflineMapDownloadStream(
+                    inputStream = ByteArrayInputStream(fullPayload),
+                    contentLengthBytes = total,
+                    statusCode = 200,
+                    totalLengthBytes = total,
+                    etag = "\"etag-updated\""
+                )
+            }
+        )
+
+        assertTrue("HTTP 200 fallback must reclaim stale .part before storage check and succeed, got $outcome", outcome is OfflineMapDownloadOutcome.Success)
+        assertEquals(2, storageCheckCalls.get())
+        assertFalse("Stale .part must be deleted before post-open availableBytesProvider check", partExistedDuringPostCheck.get())
+        assertFalse("Stale .part.meta must be deleted before post-open availableBytesProvider check", metaExistedDuringPostCheck.get())
+        assertArrayEquals(fullPayload, File(mapsDir, "monaco.map").readBytes())
+    }
+
+    @Test
+    fun downloadWorker_transientRetryPreservesSlotAndExhaustionCancelReconcileCleanPartials() = runBlocking {
+        val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
+        ShadowStatFs.registerStats(mapsDir.absolutePath, 200_000, 200_000, 200_000)
+
+        val bayern = OfflineMapCatalog.findById("de_bayern")!!
+        val bawu = OfflineMapCatalog.findById("de_baden_wuerttemberg")!!
+        assertTrue(OfflineMapDownloadWorker.enqueueDownload(context, bayern, wifiOnly = false))
+        assertTrue(OfflineMapDownloadWorker.enqueueDownload(context, bawu, wifiOnly = false))
+        val activeWorkId = UUID.fromString(OfflineMapDownloadQueue.getSnapshot(context).active!!.workId)
+
+        val bayernPart = OfflineMapPartialDownloadStore.partFileFor(mapsDir, bayern.fileName).apply { writeBytes(ByteArray(64) { 1 }) }
+        val bayernMeta = OfflineMapPartialDownloadStore.metaFileFor(mapsDir, bayern.fileName)
+        OfflineMapPartialDownloadStore.writeMeta(bayernMeta, OfflineMapPartialMeta(bayern.downloadUrl, "\"e1\"", null, 256L))
+
+        // 1. Transient IOException at attempt 0 -> Result.Retry, preserves .part/.part.meta AND keeps active FIFO slot
+        OfflineMapDownloadWorker.rangeStreamOpenerOverrideForTesting = { throw IOException("Transient timeout") }
+        val retryWorker = createTestWorker(bayern, activeWorkId, runAttemptCount = 0)
+        val retryResult = retryWorker.doWork()
+        assertTrue("Transient IOException under max attempts must return Result.Retry", retryResult is ListenableWorker.Result.Retry)
+        assertTrue(bayernPart.exists() && bayernMeta.exists())
+        assertEquals("de_bayern", OfflineMapDownloadQueue.getSnapshot(context).active?.regionId)
+        assertEquals(listOf("de_baden_wuerttemberg"), OfflineMapDownloadQueue.getSnapshot(context).pending.map { it.regionId })
+
+        // 2. Exhausted transient retries (runAttemptCount >= MAX_TRANSIENT_RETRY_ATTEMPTS) -> deletes .part/.part.meta, fails, promotes bawu
+        val exhaustedWorker = createTestWorker(
+            bayern,
+            activeWorkId,
+            runAttemptCount = OfflineMapDownloadWorker.MAX_TRANSIENT_RETRY_ATTEMPTS
+        )
+        val exhaustedResult = exhaustedWorker.doWork()
+        assertTrue(exhaustedResult is ListenableWorker.Result.Failure)
+        assertEquals(
+            OfflineMapDownloadWorker.ERR_IO_ERROR,
+            (exhaustedResult as ListenableWorker.Result.Failure).outputData.getString(OfflineMapDownloadWorker.KEY_ERROR_CODE)
+        )
+        assertFalse("Exhausted retry must delete .part", bayernPart.exists())
+        assertFalse("Exhausted retry must delete .part.meta", bayernMeta.exists())
+        assertEquals("de_baden_wuerttemberg", OfflineMapDownloadQueue.getSnapshot(context).active?.regionId)
+
+        // 3. Reconciling dead/finished active item deletes orphaned .part/.part.meta (process-death safety)
+        val bawuPart = OfflineMapPartialDownloadStore.partFileFor(mapsDir, bawu.fileName).apply { writeBytes(ByteArray(96) { 2 }) }
+        val bawuMeta = OfflineMapPartialDownloadStore.metaFileFor(mapsDir, bawu.fileName)
+        OfflineMapPartialDownloadStore.writeMeta(bawuMeta, OfflineMapPartialMeta(bawu.downloadUrl, "\"e2\"", null, 256L))
+        val bawuWorkId = UUID.fromString(OfflineMapDownloadQueue.getSnapshot(context).active!!.workId)
+        val finishedBawu = WorkInfo(
+            id = bawuWorkId,
+            state = WorkInfo.State.CANCELLED,
+            tags = setOf(OfflineMapDownloadWorker.TAG_OFFLINE_MAP_DOWNLOAD, OfflineMapDownloadWorker.regionTag(bawu.id))
+        )
+        assertTrue(OfflineMapDownloadWorker.reconcileQueueWithWorkInfos(context, listOf(finishedBawu)))
+        assertFalse("Reconciliation must clean orphaned .part", bawuPart.exists())
+        assertFalse("Reconciliation must clean orphaned .part.meta", bawuMeta.exists())
+
+        // 4. Explicit cancelDownload on dynamic ATT-9771 region (both queued and NotInQueue) cleans .part/.part.meta
+        val dynamicRegion = OfflineMapRegion(
+            id = "dyn_asia_china_anhui",
+            displayName = "China — Anhui",
+            continent = OfflineMapContinent.ASIA,
+            country = "China",
+            relativePath = "asia/china/anhui.map",
+            fileName = "anhui.map",
+            approxSizeMb = 120,
+            boundingBox = OfflineMapBounds.UNKNOWN,
+            countryIsoCode = "CN"
+        )
+        OfflineMapDirectoryBrowser.registerDynamicRegionsForTesting(listOf(dynamicRegion))
+        val anhuiPart = OfflineMapPartialDownloadStore.partFileFor(mapsDir, dynamicRegion.fileName).apply { writeBytes(ByteArray(40) { 3 }) }
+        val anhuiMeta = OfflineMapPartialDownloadStore.metaFileFor(mapsDir, dynamicRegion.fileName)
+        OfflineMapPartialDownloadStore.writeMeta(anhuiMeta, OfflineMapPartialMeta(dynamicRegion.downloadUrl, "\"e3\"", null, 512L))
+        assertTrue(OfflineMapDownloadWorker.cancelDownload(context, dynamicRegion.id))
+        assertFalse("Dynamic ATT-9771 cancelDownload must delete .part", anhuiPart.exists())
+        assertFalse("Dynamic ATT-9771 cancelDownload must delete .part.meta", anhuiMeta.exists())
+    }
+
+    @Test
+    fun downloadWorker_foregroundInfoDataSyncDynamicDisplayNameAndCancellationSafety() = runBlocking {
+        val dynamicRegion = OfflineMapRegion(
+            id = "dyn_europe_france_bretagne",
+            displayName = "France — Bretagne",
+            continent = OfflineMapContinent.EUROPE,
+            country = "France",
+            relativePath = "europe/france/bretagne.map",
+            fileName = "bretagne.map",
+            approxSizeMb = 150,
+            boundingBox = OfflineMapBounds.UNKNOWN,
+            countryIsoCode = "FR"
+        )
+
+        // 1. Enqueue persists displayName across Queue persistence
+        assertTrue(OfflineMapDownloadWorker.enqueueDownload(context, dynamicRegion, wifiOnly = true))
+        val persistedActive = OfflineMapDownloadQueue.getSnapshot(context).active
+        assertEquals("France — Bretagne", persistedActive?.displayName)
+
+        // 2. ForegroundInfo uses FOREGROUND_SERVICE_TYPE_DATA_SYNC on API 34+ vs 0 on API 28
+        val fgsApi34 = OfflineMapDownloadWorker.createForegroundInfo(
+            context = context,
+            regionDisplayName = "France — Bretagne",
+            progressPercent = 44,
+            sdkInt = 34
+        )
+        assertEquals(OfflineMapDownloadWorker.NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD, fgsApi34.notificationId)
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, fgsApi34.foregroundServiceType)
+
+        val fgsApi28 = OfflineMapDownloadWorker.createForegroundInfo(
+            context = context,
+            regionDisplayName = "France — Bretagne",
+            progressPercent = -1,
+            sdkInt = 28
+        )
+        assertEquals(0, fgsApi28.foregroundServiceType)
+
+        // 3. trySetForeground catches FGS-start exceptions non-fatally AND rethrows CancellationException
+        val worker = createTestWorker(dynamicRegion, UUID.randomUUID())
+        val fallbackResult = worker.trySetForeground(fgsApi34) {
+            throw IllegalStateException("ForegroundServiceStartNotAllowedException simulation")
+        }
+        assertFalse("FGS start restriction must return false non-fatally", fallbackResult)
+
+        try {
+            worker.trySetForeground(fgsApi34) {
+                throw CancellationException("Work cancelled")
+            }
+            fail("trySetForeground MUST rethrow CancellationException")
+        } catch (_: CancellationException) {
+            // Expected
+        }
+    }
+
+    private fun buildSyntheticPayloadWithExtraBytes(extraCount: Int): ByteArray {
+        val baseSize = OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader().size
+        val header = OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(
+            fileSizeBytes = (baseSize + extraCount).toLong()
+        )
+        return header + ByteArray(extraCount) { idx -> (idx % 251).toByte() }
+    }
+
+    private fun immediateVoidFuture(): ListenableFuture<Void> = object : ListenableFuture<Void> {
+        override fun cancel(mayInterruptIfRunning: Boolean): Boolean = false
+        override fun isCancelled(): Boolean = false
+        override fun isDone(): Boolean = true
+        override fun get(): Void? = null
+        override fun get(timeout: Long, unit: TimeUnit): Void? = null
+        override fun addListener(listener: Runnable, executor: Executor) {
+            executor.execute(listener)
+        }
+    }
+
+    private fun createTestWorker(
+        region: OfflineMapRegion,
+        workId: UUID,
+        runAttemptCount: Int = 0
+    ): OfflineMapDownloadWorker {
         val input = Data.Builder()
             .putString(OfflineMapDownloadWorker.KEY_REGION_ID, region.id)
+            .putString(OfflineMapDownloadWorker.KEY_REGION_NAME, region.displayName)
             .putString(OfflineMapDownloadWorker.KEY_DOWNLOAD_URL, region.downloadUrl)
             .putString(OfflineMapDownloadWorker.KEY_FILE_NAME, region.fileName)
             .putLong(OfflineMapDownloadWorker.KEY_EXPECTED_BYTES, 128L)
@@ -950,7 +1493,9 @@ class OfflineMapRepositoryAndWorkerTest {
         val params = mockk<WorkerParameters>(relaxed = true) {
             every { id } returns workId
             every { inputData } returns input
-            every { runAttemptCount } returns 0
+            every { this@mockk.runAttemptCount } returns runAttemptCount
+            every { foregroundUpdater } returns ForegroundUpdater { _, _, _ -> immediateVoidFuture() }
+            every { progressUpdater } returns ProgressUpdater { _, _, _ -> immediateVoidFuture() }
         }
         return OfflineMapDownloadWorker(context, params)
     }

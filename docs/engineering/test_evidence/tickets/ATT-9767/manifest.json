@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "7cdb6dc4f4236c3dd3554d6954f73be7754bd55c",
+  "files": {
+    "evidence_summary.json": "577538d4d289697999f0259f8813c5d8a1f62e94faf26c249223631a51f8f19b",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.zones.PhysiologicalThresholdsCardTest.xml": "b9d03767082718da6bc9fb55d50275232c4b602ba9be419f91faa0cbdba32558",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest.xml": "1b0baa71ed3829c33ce39795b412e1f1cfbe2c81a0d4c13330164d77a39b104d",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldZoneGaugeTest.xml": "74d08a5eb8becca854a049f27bded588efb518c95387391b30adf9362153196b",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeMathTest.xml": "09d57817fb29cafb6575fdc1cba9c33079c8ce2b587614fe0fea077459cfc0f9",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZonesSettingsPreviewLayoutTest.xml": "bbfc0587ed4b0c6f33d36cb4571fdfec7a830786b80fbcefcf305b98c0321c09",
+    "screenshots/de_dark_hr_default.png": "1b5ca2b669f3de643314c1cadf03abee4f927a010e9fe23e93669153ac315a9d",
+    "screenshots/de_dark_hr_expanded.png": "7d31f2b0f399fa45ef0db8b19bfcc44e05d37cddd720d4c03b62a1b8d4e79c32",
+    "screenshots/de_dark_hr_info_sheet.png": "cd65cbe918c2bc4c50563e8a5fc14abe583496cf7723a0a4ed802caeab7438d1",
+    "screenshots/de_dark_pwr_expanded.png": "68569cdd1e5ab008d48ebed714fa9bb3593387d6c10fce89241d944219a753a0",
+    "screenshots/de_dark_pwr_info_sheet.png": "bdcf13b6533322649e57bef7a765bd8a0999865b52433d261b9b0c2bd31b32a8",
+    "screenshots/en_light_hr_default.png": "5acaf056a6ee0a7a56b4d1cc1b46c267c09aa8f37a54e28dad937e02ee2e43bb",
+    "screenshots/en_light_hr_expanded.png": "58bb236d63963731000cff0cc3065464adc774d702591425cc81cdb8ba203b25",
+    "screenshots/en_light_hr_info_sheet.png": "fd5a694120ae738cd7da2b4601d41de93784daa70781a51d620a5bd55b8bad33",
+    "screenshots/en_light_hr_populated_overview.png": "f26bb2a820eed906511b305a26982ee8ffa7de104c9f8ca772a6b116a78e0193",
+    "screenshots/en_light_pwr_expanded.png": "bcc11cf8994732a133a16e2e25a36f8c699733888598227e5c4ca7d2ce9d9173",
+    "screenshots/en_light_pwr_info_sheet.png": "37a0ab6fb995e930f99d626c8226a2c163010d8874e8c7910935759e42dcb398",
+    "screenshots/en_light_pwr_populated_overview.png": "286af61659232efeca1baa77fd8e3b1391f2ee1aac49f35d72ffa7739fb5520f"
+  },
+  "run_started_utc": "2026-11-27T06:49:31.006234+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9767"
+}

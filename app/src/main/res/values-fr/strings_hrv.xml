@@ -314,6 +314,8 @@
     <string name="morning_hrv_context_tags_label">Balises contextuelles</string>
     <string name="morning_hrv_tag_sick">Malade</string>
     <string name="morning_hrv_tag_alcohol">Alcool</string>
+    <string name="morning_hrv_tag_alcohol_with_portions">Alcool (%1$s)</string>
+    <string name="morning_hrv_alcohol_portions_label">Verres standard</string>
     <string name="morning_hrv_tag_travel">Voyage</string>
     <string name="morning_hrv_tag_rest">Repos</string>
     <string name="morning_hrv_btn_save_wellness">Enregistrer le bien-être matinal</string>

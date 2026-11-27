@@ -121,22 +121,86 @@ def _parse_master_index_counts(index_path: str, kind: str) -> Dict[str, Any]:
     return result
 
 
-def _collect_test_evidence(repo_root: str, baseline: str, test_evidence_path: Optional[str] = None) -> Dict[str, Any]:
+def _lookup_sprint_id_from_metrics(repo_root: str, baseline: str) -> Optional[str]:
+    """Resolves sprint_id for a sprint/<name> baseline from docs/engineering/metrics/process_metrics.jsonl."""
+    cleaned = baseline.strip()
+    if not (cleaned.startswith("sprint/") or cleaned.startswith("sprint_")):
+        return None
+    target_name = cleaned[len("sprint/"):] if cleaned.startswith("sprint/") else cleaned[len("sprint_"):]
+    if not target_name:
+        return None
+    metrics_path = os.path.join(repo_root, "docs", "engineering", "metrics", "process_metrics.jsonl")
+    if not os.path.isfile(metrics_path):
+        return None
+    try:
+        with open(metrics_path, "r", encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        for line in reversed(lines):
+            line_s = line.strip()
+            if not line_s:
+                continue
+            try:
+                entry = json.loads(line_s)
+            except ValueError:
+                continue
+            s_name = str(entry.get("sprint_name") or "").strip()
+            s_id = entry.get("sprint_id")
+            if s_name.lower() == target_name.lower() and s_id is not None:
+                return str(s_id).strip()
+    except OSError:
+        return None
+    return None
+
+
+def _collect_test_evidence(
+    repo_root: str,
+    baseline: str,
+    test_evidence_path: Optional[str] = None,
+    sprint_id: Optional[str] = None,
+) -> Dict[str, Any]:
     """Resolves sprint/release test evidence JSON or Markdown in docs/engineering/test_evidence/."""
     norm = sanitize_baseline_dirname(baseline)
     evidence_dir = os.path.join(repo_root, "docs", "engineering", "test_evidence")
-    candidates: List[str] = []
-    if test_evidence_path:
-        candidates.append(test_evidence_path if os.path.isabs(test_evidence_path) else os.path.join(repo_root, test_evidence_path))
-    else:
-        candidates.extend([
-            os.path.join(evidence_dir, f"{norm}.json"),
-            os.path.join(evidence_dir, f"{norm}.md"),
-            os.path.join(evidence_dir, f"{baseline.replace('/', '_')}.json"),
-            os.path.join(evidence_dir, f"{baseline.replace('/', '_')}.md"),
-        ])
+    chosen = None
 
-    chosen = next((c for c in candidates if os.path.isfile(c)), None)
+    if test_evidence_path:
+        explicit = test_evidence_path if os.path.isabs(test_evidence_path) else os.path.join(repo_root, test_evidence_path)
+        if os.path.isfile(explicit):
+            chosen = explicit
+    else:
+        stems = [norm]
+        if norm.lower() not in stems:
+            stems.append(norm.lower())
+        slash_norm = baseline.replace("/", "_")
+        if slash_norm not in stems:
+            stems.append(slash_norm)
+
+        eff_sprint_id = str(sprint_id).strip() if sprint_id is not None and str(sprint_id).strip() else _lookup_sprint_id_from_metrics(repo_root, baseline)
+        if eff_sprint_id:
+            sid_stem = eff_sprint_id if eff_sprint_id.lower().startswith("sprint_") else f"sprint_{eff_sprint_id}"
+            if sid_stem not in stems:
+                stems.append(sid_stem)
+            if sid_stem.lower() not in stems:
+                stems.append(sid_stem.lower())
+
+        candidates: List[str] = []
+        for stem in stems:
+            candidates.append(os.path.join(evidence_dir, f"{stem}.json"))
+            candidates.append(os.path.join(evidence_dir, f"{stem}.md"))
+        chosen = next((c for c in candidates if os.path.isfile(c)), None)
+
+        # Case-insensitive fallback scan inside evidence_dir
+        if not chosen and os.path.isdir(evidence_dir):
+            entries = {fn.lower(): os.path.join(evidence_dir, fn) for fn in sorted(os.listdir(evidence_dir))}
+            for stem in stems:
+                for ext in (".json", ".md"):
+                    cand_path = entries.get(f"{stem.lower()}{ext}")
+                    if cand_path and os.path.isfile(cand_path):
+                        chosen = cand_path
+                        break
+                if chosen:
+                    break
+
     if not chosen:
         return {"found": False, "rel_path": "NONE", "summary": "No matching test evidence file found"}
 
@@ -258,10 +322,15 @@ def generate_baseline_manifest(
     governance_status: Optional[str] = None,
     out_path: Optional[str] = None,
     repo_root: str = ".",
+    sprint_id: Optional[str] = None,
+    allow_failed_governance: bool = False,
+    allow_missing_evidence: bool = False,
 ) -> Tuple[bool, str, str]:
     """
     REQ-PRO-119.2: Generates deterministic docs/releases/<baseline>/manifest.md aggregating
     commit SHA, REQ/TST counts, test evidence, open risks/deviations, and governance status.
+    Refuses with non-zero status if governance fails or test evidence is missing (NONE)
+    unless explicitly overridden (ATT-9500 / Finding M16).
     """
     baseline_name = baseline.strip()
     if not baseline_name:
@@ -286,9 +355,29 @@ def generate_baseline_manifest(
 
     req_counts = _parse_master_index_counts(os.path.join(repo_root, "docs", "requirements.md"), "req")
     tst_counts = _parse_master_index_counts(os.path.join(repo_root, "docs", "tests.md"), "tst")
-    evidence = _collect_test_evidence(repo_root, baseline_name, test_evidence_path=test_evidence_path)
+    evidence = _collect_test_evidence(
+        repo_root, baseline_name, test_evidence_path=test_evidence_path, sprint_id=sprint_id
+    )
     risks_devs = _collect_open_risks_and_deviations(repo_root, norm_dir)
     gov_status = _resolve_governance_status(repo_root, override=governance_status)
+
+    if not allow_failed_governance and not gov_status.strip().upper().startswith("PASS"):
+        return (
+            False,
+            "",
+            f"ERROR: Governance verification failed ({gov_status}); refusing to emit baseline manifest "
+            f"(ATT-9500 / M16). Fix governance or pass --allow-failed-governance explicitly.",
+        )
+
+    if not allow_missing_evidence and not evidence.get("found"):
+        return (
+            False,
+            "",
+            f"ERROR: Test evidence artifact missing (NONE) for baseline '{baseline_name}'; refusing to emit "
+            f"baseline manifest (ATT-9500 / M16). Provide --test-evidence / --sprint-id or pass "
+            f"--allow-missing-evidence explicitly.",
+        )
+
     generated_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     target_file = out_path or os.path.join(repo_root, "docs", "releases", norm_dir, "manifest.md")
@@ -451,8 +540,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_man = sub.add_parser("manifest", help="Generate docs/releases/<baseline>/manifest.md.")
     p_man.add_argument("baseline", help="Baseline name/tag")
     p_man.add_argument("--target", default="HEAD", help="Target commit/ref (default: HEAD)")
+    p_man.add_argument("--sprint-id", default=None, help="Numeric Jira sprint ID fallback for sprint_<id>.md/json resolution")
     p_man.add_argument("--test-evidence", default=None, help="Explicit test evidence file path")
     p_man.add_argument("--governance-status", default=None, help="Override governance status string")
+    p_man.add_argument("--allow-failed-governance", action="store_true", help="Allow manifest emission even if governance verification failed")
+    p_man.add_argument("--allow-missing-evidence", action="store_true", help="Allow manifest emission even if test evidence artifact is missing (NONE)")
     p_man.add_argument("--out", default=None, help="Explicit output path")
 
     p_clean = sub.add_parser("cleanup-audit", help="Dry-run-by-default branch and tag hygiene audit.")
@@ -476,6 +568,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             governance_status=args.governance_status,
             out_path=args.out,
             repo_root=args.repo_root,
+            sprint_id=args.sprint_id,
+            allow_failed_governance=args.allow_failed_governance,
+            allow_missing_evidence=args.allow_missing_evidence,
         )
         print(msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1

@@ -101,7 +101,6 @@
     <ID>ComplexCondition:WorkoutRepository.kt$WorkoutRepository$minLat != null &amp;&amp; minLng != null &amp;&amp; maxLat != null &amp;&amp; maxLng != null</ID>
     <ID>ComplexCondition:WorkoutRepository.kt$WorkoutRepository$samples.isEmpty() || startIndex &lt; 0 || endIndex &gt;= totalRows || startIndex &gt;= endIndex</ID>
     <ID>ComplexCondition:WorkoutRepository.kt$WorkoutRepository$userEditedWorkout.clusterId &gt; 0 &amp;&amp; userEditedWorkout.startLatLng != null &amp;&amp; userEditedWorkout.endLatLng != null &amp;&amp; userEditedWorkout.maxDisplacementLatLng != null</ID>
-    <ID>ComplexCondition:ZonesSettingsActivity.kt$enabled &amp;&amp; isOutOfRange &amp;&amp; minAllowed != null &amp;&amp; maxAllowed != null</ID>
     <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentData$val distanceOnSegment_raw: Double = 0.0</ID>
     <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentData$val distancePastFinish_raw: Double = 0.0</ID>
     <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentData$val distanceToStart_raw: Double = Double.MAX_VALUE</ID>
@@ -185,7 +184,6 @@
     <ID>CyclomaticComplexMethod:GpxWorkoutParser.kt$GpxWorkoutParser$fun parse(stream: java.io.InputStream, context: Context): Result&lt;ParsedWorkoutData&gt;</ID>
     <ID>CyclomaticComplexMethod:HealthConnectHrvImporter.kt$HealthConnectHrvImporter$suspend fun importHrvRange( context: Context, startTime: Instant, endTime: Instant, repository: HrvReadinessRepository = HrvReadinessRepository.getInstance(context), clientOverride: HealthConnectClient? = null ): Result&lt;Int&gt;</ID>
     <ID>CyclomaticComplexMethod:HealthConnectRecordMapper.kt$HealthConnectRecordMapper$fun extractRecords( context: Context, workoutData: WorkoutData ): Pair&lt;ExerciseSessionRecord, List&lt;Record&gt;&gt;</ID>
-    <ID>CyclomaticComplexMethod:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$@Test fun testCoreFrameworkDocumentation_existsAndContainsMandatorySections()</ID>
     <ID>CyclomaticComplexMethod:HrvPostWorkoutRecomputer.kt$HrvPostWorkoutRecomputer$suspend fun recomputeWorkout(context: Context, workoutId: Long): Boolean</ID>
     <ID>CyclomaticComplexMethod:HrvReadinessCalculator.kt$HrvReadinessCalculator$@JvmStatic fun calculateReadiness( targetDateIso: String, posture: HrvPosture, entries: List&lt;HrvReadinessEntry&gt; ): HrvReadinessResult</ID>
     <ID>CyclomaticComplexMethod:HrvReadinessTrendCard.kt$@Composable fun HrvReadinessTrendCanvas( series: HrvTrendSeries, showTrainingLoad: Boolean, modifier: Modifier = Modifier )</ID>
@@ -307,8 +305,6 @@
     <ID>CyclomaticComplexMethod:TcxCourseParser.kt$TcxCourseParser$fun parse(inputStream: InputStream, defaultExternalId: String = "tcx_course"): Result&lt;RouteImportResult&gt;</ID>
     <ID>CyclomaticComplexMethod:TcxParser.kt$TcxParser$fun parse(inputStream: InputStream): Result&lt;TcxDocument&gt;</ID>
     <ID>CyclomaticComplexMethod:TcxSerializer.kt$TcxSerializer$fun writeLap(lap: TcxLap, writer: Writer)</ID>
-    <ID>CyclomaticComplexMethod:TcxTrackpointParser.kt$TcxTrackpointParser$fun parse(inputStream: InputStream): Result&lt;ParsedTcxData&gt;</ID>
-    <ID>CyclomaticComplexMethod:TcxTrackpointParser.kt$TcxTrackpointParser$private fun parseNotesField(text: String, lap: RawLap?, data: ParsedTcxData)</ID>
     <ID>CyclomaticComplexMethod:TcxWorkoutParser.kt$TcxWorkoutParser$fun parse(stream: java.io.InputStream, context: Context): Result&lt;ParsedWorkoutData&gt;</ID>
     <ID>CyclomaticComplexMethod:TelemetryHistogramCalculator.kt$TelemetryHistogramCalculator$fun computeLinearMarginalHistogram( values: List&lt;Double?&gt;, timestamps: List&lt;Long&gt;? = null, dataMin: Double, dataMax: Double, numBins: Int = 20, color: Color ): List&lt;LinearHistogramBin&gt;</ID>
     <ID>CyclomaticComplexMethod:TelemetryHistogramChart.kt$@Composable fun TelemetryHistogramChart( histogram: TelemetryHistogramData?, unit: String, modifier: Modifier = Modifier )</ID>
@@ -394,7 +390,6 @@
     <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun loadWorkoutDetailTelemetry( workoutId: Long, bSportType: BSportType? ): WorkoutDetailTelemetry</ID>
     <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun reloadWorkoutData(workoutId: Long)</ID>
     <ID>CyclomaticComplexMethod:WorkoutShareBottomSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutShareBottomSheet( workoutData: WorkoutData, onDismissRequest: () -&gt; Unit, onSelectMapSnapshot: () -&gt; Unit, attachedPhotos: List&lt;Uri&gt; = emptyList(), initialPhotoUri: Uri? = null )</ID>
-    <ID>CyclomaticComplexMethod:WorkoutSummariesListFragment.kt$WorkoutSummariesListFragment$@OptIn(ExperimentalMaterial3Api::class) override fun onCreateView( inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle? ): View</ID>
     <ID>CyclomaticComplexMethod:WorkoutSummariesTabbedScreen.kt$@Composable fun WorkoutSummariesTabbedScreen( viewModel: WorkoutSummariesViewModel = viewModel(), trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(), modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:WorkoutSummary.kt$@Composable fun WorkoutSummary( workoutData: WorkoutData, isPlayServiceAvailable: Boolean, onExport: (FileFormat) -&gt; Unit, onSaveAsRoute: () -&gt; Unit, onDeleteRequest: () -&gt; Unit, onEditWorkout: () -&gt; Unit, onMapClick: () -&gt; Unit, onShareMapSnapshot: ((WorkoutData) -&gt; Unit)? = null, modifier: Modifier = Modifier, onClusterClick: ((Long) -&gt; Unit)? = null, onMarkFinished: (() -&gt; Unit)? = null, preferences: WorkoutCardSectionPreferences = WorkoutCardSectionPreferences(), workoutSectionsOrder: List&lt;WorkoutSectionType&gt; = WorkoutSectionType.DEFAULT_ORDER, tuningConfig: TuningConfig? = null )</ID>
     <ID>CyclomaticComplexMethod:YearlyContributionGrid.kt$@Composable fun YearlyContributionGrid( contribution: YearlySportContribution, activeMetric: PeriodBarMetric, onDayClick: (date: LocalDate, dayActivity: DailySportActivity?) -&gt; Unit, showCard: Boolean = true, showSportHeader: Boolean = true, modifier: Modifier = Modifier )</ID>
@@ -403,13 +398,11 @@
     <ID>CyclomaticComplexMethod:ZoneDistributionCalculator.kt$ZoneDistributionCalculator$fun calculateGradeDistribution( pathPoints: List&lt;PathPoint&gt;, sigma: Double = DEFAULT_GRADE_SIGMA ): ZoneDistributionData?</ID>
     <ID>CyclomaticComplexMethod:ZoneDistributionCalculator.kt$ZoneDistributionCalculator$private fun calculateChordGrade( distances: DoubleArray, altitudes: DoubleArray, targetDist: Double, minChord: Double = MIN_CHORD_DISTANCE_M ): Double</ID>
     <ID>CyclomaticComplexMethod:ZoneGaugeBar.kt$@Composable fun ZoneGaugeBar( state: ZoneGaugeState, modifier: Modifier = Modifier, trackHeight: Dp = 6.dp, showBadge: Boolean = false )</ID>
-    <ID>CyclomaticComplexMethod:ZonesSettingsActivity.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable fun ZoneSettingsScreen( initialTab: Int = 0, promptReason: String? = null, onFinish: () -&gt; Unit = {}, viewModel: ZonesSettingsViewModel = viewModel() )</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:ExportStatusDataProvider.kt$ExportStatusDataProvider$val (pluralsWaitingID, pluralsRunningID, pluralsSuccessID, pluralsFailedID) = getPluralIdsFor(exportType)</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:ExportStatusRepository.kt$ExportStatusRepository$val (pluralsWaitingID, pluralsRunningID, pluralsSuccessID, pluralsFailedID) = getPluralIdsFor(exportType)</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:SettingsDataStore.kt$SettingsDataStore$val (k1, k2, k3, k4) = if (profile.type == ZoneType.HR_BIKE) { listOf(HR_BIKE_ZONE1_MAX, HR_BIKE_ZONE2_MAX, HR_BIKE_ZONE3_MAX, HR_BIKE_ZONE4_MAX) } else { listOf(HR_RUN_ZONE1_MAX, HR_RUN_ZONE2_MAX, HR_RUN_ZONE3_MAX, HR_RUN_ZONE4_MAX) }</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:SettingsDataStore.kt$SettingsDataStore$val (k1, k2, k3, k4) = if (zoneType == ZoneType.HR_BIKE) { listOf(HR_BIKE_ZONE1_MAX, HR_BIKE_ZONE2_MAX, HR_BIKE_ZONE3_MAX, HR_BIKE_ZONE4_MAX) } else { listOf(HR_RUN_ZONE1_MAX, HR_RUN_ZONE2_MAX, HR_RUN_ZONE3_MAX, HR_RUN_ZONE4_MAX) }</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:SportTypeSelector.kt$(sport, iconRes, fallbackVector, labelRes)</ID>
-    <ID>EmptyCatchBlock:ZonesSettingsActivity.kt${ }</ID>
     <ID>EmptyFinallyBlock:SportTypeEquipmentLinkManager.kt$SportTypeEquipmentLinkManager${ }</ID>
     <ID>EmptyFunctionBlock:ANTDeviceLifecycleTest.kt$ANTDeviceLifecycleTest.TestHarnessANTDevice${}</ID>
     <ID>EmptyFunctionBlock:BLEPayloadDispatchTest.kt$BLEPayloadDispatchTest.TestHarnessBTLEDevice${}</ID>
@@ -424,7 +417,6 @@
     <ID>EmptyFunctionBlock:TrackerServiceWorkoutStartTest.kt$TrackerServiceWorkoutStartTest.TestableTrackerService${}</ID>
     <ID>EqualsWithHashCodeExist:SnapshotChunkedList.kt$SnapshotChunkedList&lt;E&gt; : AbstractListRandomAccess</ID>
     <ID>ForEachOnRange:YearlyContributionGrid.kt$0..4</ID>
-    <ID>ForEachOnRange:ZonesSettingsActivity.kt$1..zoneCount</ID>
     <ID>ForbiddenComment:ControlTrackingViewModel.kt$ControlTrackingViewModel$// TODO: 1. create a tracking repository which sends these boradcasts.</ID>
     <ID>ForbiddenComment:ControlTrackingViewModel.kt$ControlTrackingViewModel$// TODO: 2. Replace this sending of Broadcasts.</ID>
     <ID>ForbiddenComment:EditDeviceViewModel.kt$EditDeviceViewModel$// TODO: add validation before updating the state?</ID>
@@ -446,9 +438,6 @@
     <ID>FunctionParameterNaming:SegmentFilterCriteriaTest.kt$SegmentFilterCriteriaTest$prTime_raw: Int = 3120</ID>
     <ID>FunctionParameterNaming:WorkoutRepository.kt$WorkoutRepository$timeTotal_s: Int</ID>
     <ID>ImplicitDefaultLocale:ArchitectureConformanceContractTest.kt$ArchitectureConformanceContractTest$String.format("REQ-NFR-%03d", i)</ID>
-    <ID>ImplicitDefaultLocale:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$String.format("IF-SWE-%02d", i)</ID>
-    <ID>ImplicitDefaultLocale:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$String.format("IF-SWE-%02d", it)</ID>
-    <ID>ImplicitDefaultLocale:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$String.format("INT-SWE-%02d", i)</ID>
     <ID>ImplicitDefaultLocale:EditDeviceDialog.kt$String.format("%.4f", newFactor)</ID>
     <ID>ImplicitDefaultLocale:HrvReadinessTrendMathTest.kt$HrvReadinessTrendMathTest$String.format("%02d", i + 1)</ID>
     <ID>InstanceOfCheckForException:ImportEngine.kt$ImportEngine$e is InterruptedException</ID>
@@ -472,7 +461,6 @@
     <ID>LongMethod:ActiveSegmentFilterChipsRow.kt$@Composable fun ActiveSegmentFilterChipsRow( criteria: SegmentFilterCriteria, onRemoveQuery: () -&gt; Unit, onRemoveClimbCategory: () -&gt; Unit, onRemoveMinDistance: () -&gt; Unit, onRemoveMinElevation: () -&gt; Unit, onRemoveHasPR: () -&gt; Unit, onClearAll: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:AdvancedTuningAccordion.kt$@Composable fun TuningAccordionSection( icon: ImageVector, title: String, subtitle: String, isExpanded: Boolean, onToggle: () -&gt; Unit, modifier: Modifier = Modifier, content: @Composable () -&gt; Unit )</ID>
     <ID>LongMethod:AdvancedTuningAccordionTest.kt$AdvancedTuningAccordionTest$@Test fun testClusterTuningSubtitle_formatting()</ID>
-    <ID>LongMethod:AdvancedTuningDialog.kt$@Deprecated("Use AdvancedTuningScreen instead (REQ-UI-357)") @OptIn(ExperimentalMaterial3Api::class) @Composable fun AdvancedTuningDialog( onDismiss: () -&gt; Unit, onSettingsChanged: (() -&gt; Unit)? = null )</ID>
     <ID>LongMethod:AdvancedTuningScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun AdvancedTuningScreen( onNavigateBack: () -&gt; Unit, onSettingsChanged: (() -&gt; Unit)? = null )</ID>
     <ID>LongMethod:AftermathAnalysisSection.kt$@Composable fun AftermathAnalysisSection( elevationXAxisDomain: ProfileXAxisDomain, onElevationDomainChange: (ProfileXAxisDomain) -&gt; Unit, telemetryXAxisDomain: ProfileXAxisDomain, onTelemetryDomainChange: (ProfileXAxisDomain) -&gt; Unit, paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM, onPaceCeilingChange: (Float) -&gt; Unit = {}, elevationSmoothingSigmaMeters: Float = TuningPreferencesDefaults.DEFAULT_ELEVATION_SMOOTHING_SIGMA_METERS, onElevationSmoothingSigmaChange: (Float) -&gt; Unit = {} )</ID>
     <ID>LongMethod:AmoledBatterySaverSection.kt$@Composable fun AmoledBatterySaverSection( fullDimFactor: Float, onFullDimChange: (Float) -&gt; Unit, mediumDimFactor: Float, onMediumDimChange: (Float) -&gt; Unit, slopeFlat: Float, onSlopeFlatChange: (Float) -&gt; Unit, slopeSteep: Float, onSlopeSteepChange: (Float) -&gt; Unit, wakeupSec: Int, onWakeupSecChange: (Int) -&gt; Unit, downwardDelaySec: Int, onDownwardDelayChange: (Int) -&gt; Unit )</ID>
@@ -481,7 +469,6 @@
     <ID>LongMethod:AppModalBottomSheet.kt$@Composable private fun AppBottomSheetBody( title: String, onDismissRequest: () -&gt; Unit, icon: ImageVector? = null, iconPainter: Painter? = null, iconTint: Color = MaterialTheme.colorScheme.primary, scrollable: Boolean = true, headerActions: (@Composable RowScope.() -&gt; Unit)? = null, actions: (@Composable RowScope.() -&gt; Unit)? = null, showCloseButton: Boolean = (actions == null), content: @Composable ColumnScope.() -&gt; Unit )</ID>
     <ID>LongMethod:AppNavigationDrawer.kt$@Composable fun DrawerHeader()</ID>
     <ID>LongMethod:AppNavigationDrawer.kt$@VisibleForTesting fun createDrawerGroups(startTrackingTitleRes: Int): List&lt;DrawerGroup&gt;</ID>
-    <ID>LongMethod:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$@Test fun testArchitectureDocument_softwareInterfaceGrounding()</ID>
     <ID>LongMethod:AthleteProfileContractAndLocalizationTest.kt$AthleteProfileContractAndLocalizationTest$@Test fun `AthleteProfileScreen applies WindowInsets navigationBars to LazyColumn bottom contentPadding and hosts 4 Profile and Zones tabs (Rule 41, REQ-UI-397)`()</ID>
     <ID>LongMethod:AthleteProfileContractAndLocalizationTest.kt$AthleteProfileContractAndLocalizationTest$@Test fun `all 9 locales contain Athlete Profile strings with matching positional format specifiers`()</ID>
     <ID>LongMethod:AthleteProfileScreen.kt$@Composable fun AthleteMetricTimeSeriesChart( points: List&lt;MetricPlotPoint&gt;, metricType: PlotMetricType, isImperial: Boolean, modifier: Modifier = Modifier )</ID>
@@ -523,7 +510,6 @@
     <ID>LongMethod:ClusterFilterBottomSheet.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun ClusterFilterBottomSheet( criteria: ClusterFilterCriteria, availableEquipment: List&lt;String&gt;, onApplyCriteria: (ClusterFilterCriteria) -&gt; Unit, onClearAll: () -&gt; Unit, onDismissRequest: () -&gt; Unit, knownLocations: List&lt;KnownLocationItem&gt; = emptyList() )</ID>
     <ID>LongMethod:ClusterInfoDialog.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ClusterInfoDialog( onDismissRequest: () -&gt; Unit, onNavigateToAdvancedSettings: () -&gt; Unit )</ID>
     <ID>LongMethod:ClusterTuningContent.kt$@Composable fun ClusterTuningContent( endpointTolerance: Float, onEndpointToleranceChange: (Float) -&gt; Unit, apexTolerance: Float, onApexToleranceChange: (Float) -&gt; Unit, distanceTolerance: Float, onDistanceToleranceChange: (Float) -&gt; Unit, altitudePositionTolerance: Float = 400f, onAltitudePositionToleranceChange: (Float) -&gt; Unit = {}, useSportTypeForClustering: Boolean = true, onUseSportTypeChange: (Boolean) -&gt; Unit = {}, useAltitudePosForClustering: Boolean = true, onUseAltitudePosChange: (Boolean) -&gt; Unit = {}, clusterScoreThreshold: Float = TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD, onClusterScoreThresholdChange: (Float) -&gt; Unit = {}, onValueChangeFinished: () -&gt; Unit = {}, isDialog: Boolean = false, enabled: Boolean = true )</ID>
-    <ID>LongMethod:ClusterTuningScreen.kt$@Deprecated("Centralized in Advanced Settings via ClusterTuningSection (ATT-3452, REQ-SET-075)") @OptIn(ExperimentalMaterial3Api::class) @Composable fun ClusterTuningScreen( viewModel: WorkoutClustersViewModel, onBack: () -&gt; Unit )</ID>
     <ID>LongMethod:ClusterTuningSection.kt$@Composable fun ClusterTuningSection( endpointTolerance: Float, onEndpointToleranceChange: (Float) -&gt; Unit, apexTolerance: Float, onApexToleranceChange: (Float) -&gt; Unit, distanceTolerance: Float, onDistanceToleranceChange: (Float) -&gt; Unit, altitudePositionTolerance: Float, onAltitudePositionToleranceChange: (Float) -&gt; Unit, useSportTypeForClustering: Boolean, onUseSportTypeChange: (Boolean) -&gt; Unit, useAltitudePosForClustering: Boolean, onUseAltitudePosChange: (Boolean) -&gt; Unit, clusterScoreThreshold: Float = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD, onClusterScoreThresholdChange: (Float) -&gt; Unit = {}, onValueChangeFinished: () -&gt; Unit = {} )</ID>
     <ID>LongMethod:CockpitTypographySection.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun CockpitTypographySection( cockpitFontFamily: CockpitFontFamily, onFontFamilyChange: (CockpitFontFamily) -&gt; Unit, cockpitFontWeight: CockpitFontWeight, onFontWeightChange: (CockpitFontWeight) -&gt; Unit, sensorFieldVariant: SensorFieldVariant = SensorFieldVariant.CLASSIC_SEAMLESS, onSensorFieldVariantChange: (SensorFieldVariant) -&gt; Unit = {}, sensorFieldCornerRadius: Float = 0.0f, onCornerRadiusChange: (Float) -&gt; Unit = {}, sensorFieldBorderThickness: Float = 1.0f, onBorderThicknessChange: (Float) -&gt; Unit = {}, sensorFieldBorderContrast: Float = 0.0f, onBorderContrastChange: (Float) -&gt; Unit = {} )</ID>
     <ID>LongMethod:ConfigureFilterDialog.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ConfigureFilterDialogContent( uiState: EditDialogUiState, onModeChanged: (Boolean) -&gt; Unit = {}, onPresetSelected: (FilterPreset) -&gt; Unit, onFilterTypeChanged: (FilterType) -&gt; Unit, onFilterConstantChanged: (Double) -&gt; Unit, onUnitChanged: (String) -&gt; Unit, onDismissRequest: () -&gt; Unit, onSave: () -&gt; Unit )</ID>
@@ -604,7 +590,6 @@
     <ID>LongMethod:HealthConnectHrvImporterTest.kt$HealthConnectHrvImporterTest$@Test fun testIsolatedCohortPersistenceAndDeduplication()</ID>
     <ID>LongMethod:HealthConnectRecordMapper.kt$HealthConnectRecordMapper$fun extractRecords( context: Context, workoutData: WorkoutData ): Pair&lt;ExerciseSessionRecord, List&lt;Record&gt;&gt;</ID>
     <ID>LongMethod:HealthConnectSettingsDialog.kt$@Composable fun HealthConnectSettingsDialog( onDismiss: () -&gt; Unit )</ID>
-    <ID>LongMethod:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$@Test fun testCoreFrameworkDocumentation_existsAndContainsMandatorySections()</ID>
     <ID>LongMethod:HrvAlpha1ScatterCard.kt$@Composable fun HrvAlpha1ScatterCard( points: List&lt;PathPoint&gt;, isSmoothedStream: Boolean = false, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:HrvAlpha1ScatterChart.kt$@Composable fun HrvAlpha1ScatterChart( points: List&lt;PathPoint&gt;, intensityMode: HrvScatterIntensityMode = HrvScatterIntensityMode.HEART_RATE, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:HrvPostWorkoutRecomputer.kt$HrvPostWorkoutRecomputer$suspend fun recomputeWorkout(context: Context, workoutId: Long): Boolean</ID>
@@ -685,7 +670,6 @@
     <ID>LongMethod:PeriodBarGraph.kt$@Composable fun PeriodBarGraph( periods: List&lt;PeriodSummary&gt;, currentScrollState: LazyListState, onBarClick: (Int) -&gt; Unit, modifier: Modifier = Modifier, selectedMetric: PeriodBarMetric? = null, onMetricSelect: ((PeriodBarMetric) -&gt; Unit)? = null )</ID>
     <ID>LongMethod:PeriodMapScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun PeriodMapScreen( summary: PeriodSummary, mapState: PeriodMapState, // ATT-440: Adoption of discrete MapState enabledMarkerTypes: Set&lt;PeriodMarkerType&gt;, onToggleMarkerType: (PeriodMarkerType) -&gt; Unit, onWorkoutClick: (Long) -&gt; Unit, peekedWorkoutDataWithTrack: WorkoutDataWithTrack?, clearPeekSelection: () -&gt; Unit, onBack: () -&gt; Unit, onEditWorkout: ((Long) -&gt; Unit)? = null, onSelectRegion: ((String?) -&gt; Unit)? = null )</ID>
     <ID>LongMethod:PeriodMapUtils.kt$fun prepareCardMapPreviewSync( summary: PeriodSummary, context: Context? = null ): PeriodCardMapState</ID>
-    <ID>LongMethod:PeriodSummariesDbTest.kt$PeriodSummariesDbTest$@Test fun testZeroN1BatchFetching_linksStatsAndLongestWorkoutCorrectly()</ID>
     <ID>LongMethod:PeriodSummaryCard.kt$@Composable fun PeriodSummaryCard( summary: PeriodSummary, isPlayServiceAvailable: Boolean, onHeaderClick: (PeriodSummary) -&gt; Unit, onMapClick: (PeriodSummary, String?) -&gt; Unit, onSportClick: (PeriodSummary, BSportType) -&gt; Unit, onLongestWorkoutClick: (PeriodSummary, BSportType, Long) -&gt; Unit, modifier: Modifier = Modifier, activeMetric: PeriodBarMetric = PeriodBarMetric.DURATION, onDayCellClick: ((PeriodSummary, BSportType, java.time.LocalDate, DailySportActivity?) -&gt; Unit)? = null )</ID>
     <ID>LongMethod:PeriodSummaryCard.kt$@Composable fun SportStatsRow( bSportType: BSportType, stats: SportStats, tf: TimeFormatter, df: DistanceFormatter, af: AltitudeFormatter, showDetails: Boolean = false, yearlyContribution: YearlySportContribution? = null, dailyContribution: DailySportContribution? = null, periodType: PeriodType = PeriodType.YEAR, startDate: LocalDate = LocalDate.now(), endDate: LocalDate = LocalDate.now(), activeMetric: PeriodBarMetric = PeriodBarMetric.DURATION, onDayCellClick: ((LocalDate, DailySportActivity?) -&gt; Unit)? = null, onClick: () -&gt; Unit, onLongestWorkoutClick: (Long) -&gt; Unit )</ID>
     <ID>LongMethod:PeriodSummaryCard.kt$@Composable private fun PeriodMultiWorkoutMap( summary: PeriodSummary, paths: List&lt;List&lt;LatLng&gt;&gt; = emptyList(), onMapClick: () -&gt; Unit, bounds: LatLngBounds? = null, precomputedVisuals: PeriodMapVisuals? = null, renderVectorPolylines: Boolean = true )</ID>
@@ -720,7 +704,6 @@
     <ID>LongMethod:RadarEdgeOverlay.kt$@Composable private fun RadarVerticalRail( radarState: RadarState, hasActiveThreats: Boolean, isClear: Boolean, isDisconnectError: Boolean, clearMode: RadarClearMode, pulseAlpha: Float, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:RadarLightQuickSwitchSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun RadarLightQuickSwitchSheet( currentMode: RadarLightMode, availableModes: List&lt;RadarLightMode&gt;, isStvzo: Boolean, isLightControlSupported: Boolean = true, snoozeState: RadarAudioSnoozeState = RadarAudioSnoozeState.INACTIVE, onModeSelected: (RadarLightMode) -&gt; Unit, onSnoozeSelected: (RadarAudioSnoozeMode) -&gt; Unit = {}, onResumeAudio: () -&gt; Unit = {}, onDismiss: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:RadarSettingsSection.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun RadarSettingsSection( modifier: Modifier = Modifier, tuningDataStore: TuningPreferencesDataStore? = null, onSimulationToggled: ((Boolean) -&gt; Unit)? = null )</ID>
-    <ID>LongMethod:RadarTrafficSimulator.kt$RadarTrafficSimulator$fun generateFrame( scenario: RadarScenario, elapsedMs: Long, realtimeMs: Long = 0L ): RadarState</ID>
     <ID>LongMethod:ReadmePlayStoreBadgeContractTest.kt$ReadmePlayStoreBadgeContractTest$@Test fun testReadme_containsZeroPeakswareTrademarksAndAccurateFeatures()</ID>
     <ID>LongMethod:RestoreTabContent.kt$@Composable internal fun RestoreTabContent( isBusy: Boolean, isDropboxConnected: Boolean, isGoogleDriveConnected: Boolean, automaticBackupTimestamp: Long?, onIncrementalImportClick: () -&gt; Unit, onAutomaticBackupRestoreClick: () -&gt; Unit, onLocalRestoreClick: () -&gt; Unit, onDropboxRestoreClick: () -&gt; Unit, onGoogleDriveRestoreClick: () -&gt; Unit )</ID>
     <ID>LongMethod:ReturnCorridorSnapper.kt$ReturnCorridorSnapper$@JvmStatic fun snapActiveRoute( currentLat: Double, currentLng: Double, route: RouteWithPath, isReverseReturn: Boolean, homeDestination: HomeDestination? = null ): CorridorSnapResult</ID>
@@ -816,7 +799,6 @@
     <ID>LongMethod:TcxParser.kt$TcxParser$fun parse(inputStream: InputStream): Result&lt;TcxDocument&gt;</ID>
     <ID>LongMethod:TcxParserTest.kt$TcxParserTest$@Test fun testParseStandardTcxWithExtensions()</ID>
     <ID>LongMethod:TcxSerializerTest.kt$TcxSerializerTest$@Test fun testSerializationSchemaComplianceAndSequence()</ID>
-    <ID>LongMethod:TcxTrackpointParser.kt$TcxTrackpointParser$fun parse(inputStream: InputStream): Result&lt;ParsedTcxData&gt;</ID>
     <ID>LongMethod:TcxWorkoutParser.kt$TcxWorkoutParser$fun parse(stream: java.io.InputStream, context: Context): Result&lt;ParsedWorkoutData&gt;</ID>
     <ID>LongMethod:TcxWorkoutParserTest.kt$TcxWorkoutParserTest$@Test fun testParseIndoorTcxWithDecimalWattsAndCadence()</ID>
     <ID>LongMethod:TcxWorkoutParserTest.kt$TcxWorkoutParserTest$@Test fun testParseValidTcx()</ID>
@@ -944,7 +926,6 @@
     <ID>LongMethod:WorkoutShareBottomSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutShareBottomSheet( workoutData: WorkoutData, onDismissRequest: () -&gt; Unit, onSelectMapSnapshot: () -&gt; Unit, attachedPhotos: List&lt;Uri&gt; = emptyList(), initialPhotoUri: Uri? = null )</ID>
     <ID>LongMethod:WorkoutSummariesCardioPowerTrendTest.kt$WorkoutSummariesCardioPowerTrendTest$@Test fun testQueryFitnessTrendSamples_executesSqlWithR2ThresholdAndParsesRecords()</ID>
     <ID>LongMethod:WorkoutSummariesDatabaseManagerSanitizationTest.kt$WorkoutSummariesDatabaseManagerSanitizationTest$@Test fun testSanitizeCorruptedAltitudeWorkouts_repairsStaircaseProfileAndExtrema()</ID>
-    <ID>LongMethod:WorkoutSummariesListFragment.kt$WorkoutSummariesListFragment$@OptIn(ExperimentalMaterial3Api::class) override fun onCreateView( inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle? ): View</ID>
     <ID>LongMethod:WorkoutSummariesRealSqliteMigrationTest.kt$WorkoutSummariesRealSqliteMigrationTest$@Test fun testIncrementalUpgradeV28ToV29CreatesCardioPowerDynamicsTable()</ID>
     <ID>LongMethod:WorkoutSummariesTabbedScreen.kt$@Composable fun WorkoutSummariesTabbedScreen( viewModel: WorkoutSummariesViewModel = viewModel(), trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(), modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:WorkoutSummary.kt$@Composable fun WorkoutSummary( workoutData: WorkoutData, isPlayServiceAvailable: Boolean, onExport: (FileFormat) -&gt; Unit, onSaveAsRoute: () -&gt; Unit, onDeleteRequest: () -&gt; Unit, onEditWorkout: () -&gt; Unit, onMapClick: () -&gt; Unit, onShareMapSnapshot: ((WorkoutData) -&gt; Unit)? = null, modifier: Modifier = Modifier, onClusterClick: ((Long) -&gt; Unit)? = null, onMarkFinished: (() -&gt; Unit)? = null, preferences: WorkoutCardSectionPreferences = WorkoutCardSectionPreferences(), workoutSectionsOrder: List&lt;WorkoutSectionType&gt; = WorkoutSectionType.DEFAULT_ORDER, tuningConfig: TuningConfig? = null )</ID>
@@ -963,9 +944,6 @@
     <ID>LongMethod:ZoneHistoryDialog.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ZoneHistoryDialog( zoneType: SettingsDataStore.ZoneType, history: List&lt;ZoneSnapshotEntry&gt;, onDismiss: () -&gt; Unit, onSaveSnapshot: (Long, List&lt;Int&gt;) -&gt; Unit, onUpdateSnapshot: (Long, Long, List&lt;Int&gt;) -&gt; Unit, onDeleteSnapshot: (Long) -&gt; Unit )</ID>
     <ID>LongMethod:ZoneHistoryDialog.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ZoneSnapshotEditDialog( zoneType: SettingsDataStore.ZoneType, initialTimestampMs: Long, initialBoundaries: List&lt;Int&gt;, isNew: Boolean, onDismiss: () -&gt; Unit, onConfirm: (Long, List&lt;Int&gt;) -&gt; Unit )</ID>
     <ID>LongMethod:ZoneOnboardingBanner.kt$@Composable fun ZoneOnboardingBanner( promptReason: String, onDismiss: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:ZonesSettingsActivity.kt$@Composable fun ZoneProfileTabContent( zoneType: ZoneType, showCalculatorDialog: Boolean, onDismissCalculatorDialog: () -&gt; Unit, viewModel: ZonesSettingsViewModel = viewModel() )</ID>
-    <ID>LongMethod:ZonesSettingsActivity.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun SettingsScreenContent( z1Max: Int, z2Max: Int, z3Max: Int, z4Max: Int, z5Max: Int = 0, z6Max: Int = 0, displayOptions: ZoneDisplayOptions = ZoneDisplayOptions(), zoneType: ZoneType = ZoneType.HR_RUN, onUpdateZone1Max: (Int) -&gt; Unit, onUpdateZone2Max: (Int) -&gt; Unit, onUpdateZone3Max: (Int) -&gt; Unit, onUpdateZone4Max: (Int) -&gt; Unit, onUpdateZone5Max: (Int) -&gt; Unit = {}, onUpdateZone6Max: (Int) -&gt; Unit = {}, onUpdateDisplayOptions: (ZoneDisplayOptions) -&gt; Unit = {} )</ID>
-    <ID>LongMethod:ZonesSettingsActivity.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable fun ZoneSettingsScreen( initialTab: Int = 0, promptReason: String? = null, onFinish: () -&gt; Unit = {}, viewModel: ZonesSettingsViewModel = viewModel() )</ID>
     <ID>LongMethod:ZonesSettingsHeaderContractTest.kt$ZonesSettingsHeaderContractTest$@Test fun testHeaderUsesCompactIconButtonsInsteadOfTextButtons()</ID>
     <ID>LongMethod:ZonesSettingsPreviewLayoutTest.kt$ZonesSettingsPreviewLayoutTest$@Test fun testZonePreviewFieldState_hasCompleteTelemetryAndGaugeConfiguration()</ID>
     <ID>LongParameterList:AdvancedTuningAccordion.kt$TuningSubtitleFormatter$( endpointTolerance: Float, apexTolerance: Float, distanceTolerance: Float, altitudePositionTolerance: Float, useSportTypeForClustering: Boolean, useAltitudePosForClustering: Boolean, isImperial: Boolean, context: Context )</ID>
@@ -1402,7 +1380,6 @@
     <ID>MagicNumber:EquipmentSensorOrdering.kt$EquipmentSensorOrdering$50</ID>
     <ID>MagicNumber:EquipmentTabsScreen.kt$3</ID>
     <ID>MagicNumber:EquipmentTabsScreen.kt$4</ID>
-    <ID>MagicNumber:ExportSettingsDialog.kt$0.7f</ID>
     <ID>MagicNumber:ExportStatusRepository.kt$ExportStatusRepository$5000</ID>
     <ID>MagicNumber:FilterFormattingUtils.kt$FilterFormattingUtils$10.0</ID>
     <ID>MagicNumber:FilterFormattingUtils.kt$FilterFormattingUtils$100.0</ID>
@@ -1833,8 +1810,6 @@
     <ID>MagicNumber:PeriodMapUtils.kt$80.0</ID>
     <ID>MagicNumber:PeriodMapUtils.kt$8f</ID>
     <ID>MagicNumber:PeriodMapUtils.kt$90.0</ID>
-    <ID>MagicNumber:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager.PeriodSummariesDbHelper$26</ID>
-    <ID>MagicNumber:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager.PeriodSummariesDbHelper$27</ID>
     <ID>MagicNumber:PeriodSummaryCard.kt$0.5f</ID>
     <ID>MagicNumber:PeriodSummaryCard.kt$10000.0</ID>
     <ID>MagicNumber:PeriodSummaryCard.kt$120</ID>
@@ -2023,24 +1998,6 @@
     <ID>MagicNumber:RadarLightMode.kt$RadarLightMode.DAY_FLASH$0x07</ID>
     <ID>MagicNumber:RadarLightMode.kt$RadarLightMode.NIGHT_FLASH$0x06</ID>
     <ID>MagicNumber:RadarLightMode.kt$RadarLightMode.PELOTON$0x05</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$1000f</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$10_000L</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$11500L</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$11667L</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$125f</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$12f</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$14000L</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$140f</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$22_000L</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$25_000L</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$25f</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$3000L</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$30_000L</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$40f</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$5600L</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$60f</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$8000L</ID>
-    <ID>MagicNumber:RadarTrafficSimulator.kt$RadarTrafficSimulator$8500L</ID>
     <ID>MagicNumber:RemoteDevices.kt$3</ID>
     <ID>MagicNumber:ReturnCorridorSnapper.kt$ReturnCorridorSnapper$1e-14</ID>
     <ID>MagicNumber:RouteAutoDetector.kt$RouteAutoDetector$1.5f</ID>
@@ -2232,8 +2189,6 @@
     <ID>MagicNumber:TcxParser.kt$TcxParser$9</ID>
     <ID>MagicNumber:TcxSerializer.kt$TcxSerializer$500.0</ID>
     <ID>MagicNumber:TcxSerializer.kt$TcxSerializer$9000.0</ID>
-    <ID>MagicNumber:TcxTrackpointParser.kt$TcxTrackpointParser$40</ID>
-    <ID>MagicNumber:TcxTrackpointParser.kt$TcxTrackpointParser$60</ID>
     <ID>MagicNumber:TcxWorkoutParser.kt$TcxWorkoutParser$19</ID>
     <ID>MagicNumber:TelemetryHistogramCalculator.kt$TelemetryHistogramCalculator$100f</ID>
     <ID>MagicNumber:TelemetryHistogramCalculator.kt$TelemetryHistogramCalculator$3</ID>
@@ -2600,11 +2555,6 @@
     <ID>MagicNumber:ZoneProfileState.kt$ZoneProfileState.Companion$5</ID>
     <ID>MagicNumber:ZoneValidator.kt$ZoneValidator$4</ID>
     <ID>MagicNumber:ZoneValidator.kt$ZoneValidator$6</ID>
-    <ID>MagicNumber:ZonesSettingsActivity.kt$3</ID>
-    <ID>MagicNumber:ZonesSettingsActivity.kt$4</ID>
-    <ID>MagicNumber:ZonesSettingsActivity.kt$5</ID>
-    <ID>MagicNumber:ZonesSettingsActivity.kt$6</ID>
-    <ID>MagicNumber:ZonesSettingsActivity.kt$7</ID>
     <ID>MagicNumber:ZonesSettingsViewModel.kt$ZonesSettingsViewModel$3</ID>
     <ID>MagicNumber:ZonesSettingsViewModel.kt$ZonesSettingsViewModel$4</ID>
     <ID>MagicNumber:ZonesSettingsViewModel.kt$ZonesSettingsViewModel$5</ID>
@@ -2686,97 +2636,6 @@
     <ID>MaxLineLength:AdvancedTuningAccordion.kt$TuningSubtitleFormatter$val elevStr = context.getString(if (elevationDomain == ProfileXAxisDomain.DISTANCE) R.string.tuning_profile_x_axis_distance else R.string.tuning_profile_x_axis_time)</ID>
     <ID>MaxLineLength:AdvancedTuningAccordion.kt$TuningSubtitleFormatter$val listCount = listOf(cardPrefs.showDescription, cardPrefs.showExtrema, cardPrefs.showLaps, cardPrefs.showStrava, cardPrefs.showMapPreview, cardPrefs.showElevationProfile, cardPrefs.showTelemetryCharts, cardPrefs.showZoneAnalysis).count { it }</ID>
     <ID>MaxLineLength:AdvancedTuningAccordion.kt$TuningSubtitleFormatter$val telemStr = context.getString(if (telemetryDomain == ProfileXAxisDomain.DISTANCE) R.string.tuning_profile_x_axis_distance else R.string.tuning_profile_x_axis_time)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$Toast.makeText(context, context.getString(R.string.reset_to_defaults_success), Toast.LENGTH_SHORT).show()</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$autoFollowUniqueRouteEnabled = autoFollowUniqueRouteEnabled</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$clusterScoreThreshold = clusterScoreThreshold</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$clusterUseSportType = clusterUseSportType</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$clusterUseSportType = config.clusterUseSportType</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$distanceTolerance = clusterTolDistance</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$elevationXAxisDomain = elevationXAxisDomain</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$enableAerobicEfficiencyModel = config.enableAerobicEfficiencyModel</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$enableAerobicEfficiencyModel = enableAerobicEfficiencyModel</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$enableCardioPowerDynamics = config.enableCardioPowerDynamics</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$enableCardioPowerDynamics = enableCardioPowerDynamics</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$enableCogganPowerMetrics</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$enableCogganPowerMetrics = config.enableCogganPowerMetrics</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$enableCogganPowerMetrics = enableCogganPowerMetrics</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$enableCriticalPowerModel = config.enableCriticalPowerModel</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$enableCriticalPowerModel = enableCriticalPowerModel</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$endpointTolerance = clusterTolEndpoints</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$expandedSections = if (expandedSections.contains(section.name)) expandedSections - section.name else expandedSections + section.name</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$fullDimFactor = fullDimFactor</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$icon = Icons.AutoMirrored.Filled.ViewList</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$if (!isAftermathPrefsInitialized &amp;&amp; cardPrefs != null) { workoutCardPrefs = cardPrefs; isAftermathPrefsInitialized = true }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$if (!isDetailPrefsInitialized &amp;&amp; detailPrefs != null) { workoutDetailPrefs = detailPrefs; isDetailPrefsInitialized = true }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$if (!isSectionsOrderInitialized &amp;&amp; order != null) { workoutSectionsOrder = order; isSectionsOrderInitialized = true }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$isExpanded = isSectionExpanded(TuningSection.AFTERMATH_ANALYSIS)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$isExpanded = isSectionExpanded(TuningSection.BATTERY_SAVER)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$isExpanded = isSectionExpanded(TuningSection.COCKPIT_TYPOGRAPHY)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$isExpanded = isSectionExpanded(TuningSection.CYCLING_RADAR)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$isExpanded = isSectionExpanded(TuningSection.NAVIGATION)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$isExpanded = isSectionExpanded(TuningSection.PHYSIOLOGY_MODELS)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$isExpanded = isSectionExpanded(TuningSection.ROUTE_CLUSTERING)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$isExpanded = isSectionExpanded(TuningSection.SENSORS_GPS)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$isExpanded = isSectionExpanded(TuningSection.SENSOR_SEARCH)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$isExpanded = isSectionExpanded(TuningSection.WORKOUT_MASKS_CARDS)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$navigationCueDismissDurationSec = config.navigationCueDismissDurationSec</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$navigationCueDismissDurationSec = navigationCueDismissDurationSec</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$preferenceManager.setWorkoutCardPreferences(WorkoutCardSectionPreferences())</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$preferenceManager.setWorkoutCardPreferences(workoutCardPrefs)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$preferenceManager.setWorkoutDetailPreferences(WorkoutDetailPreferences())</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$preferenceManager.setWorkoutSectionsOrder(WorkoutSectionType.DEFAULT_ORDER)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$preferenceManager.setWorkoutSectionsOrder(workoutSectionsOrder)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$sensorFieldBorderContrast = sensorFieldBorderContrast</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$sensorFieldBorderThickness = config.sensorFieldBorderThickness</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$sensorFieldBorderThickness = sensorFieldBorderThickness</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$sensorFieldCornerRadius = sensorFieldCornerRadius</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$sensorFieldVariant = sensorFieldVariant</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$sensorSearchPrefs.startSearchWhenResumeFromPaused</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$showAerobicEfficiencyInWorkoutSummary = showAerobicEfficiencyInWorkoutSummary</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$showAntMissingAdapterWarnings = config.showAntMissingAdapterWarnings</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$showCardioPowerInWorkoutSummary = showCardioPowerInWorkoutSummary</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$showCogganPowerInWorkoutSummary = showCogganPowerInWorkoutSummary</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$showCriticalPowerInWorkoutSummary = showCriticalPowerInWorkoutSummary</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$slopeFlat = slopeFlat</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$slopeMinSpeedMps = slopeMinSpeed</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$subtitle = TuningSubtitleFormatter.formatAftermathSubtitle(elevationXAxisDomain, telemetryXAxisDomain, context, elevationSmoothingSigmaMeters)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$subtitle = TuningSubtitleFormatter.formatBatterySaverSubtitle(fullDimFactor, mediumDimFactor, slopeFlat, slopeSteep, context)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$subtitle = TuningSubtitleFormatter.formatCockpitSubtitle(cockpitFontFamily, cockpitFontWeight, sensorFieldVariant, context)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$subtitle = TuningSubtitleFormatter.formatNavigationSubtitle(routeSelectionRadiusKm, navigationCueDismissDurationSec, context)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$subtitle = TuningSubtitleFormatter.formatSensorsGpsSubtitle(gpsAccuracy, altitudeWindowSec, slopeMinSpeed, context)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$subtitle = TuningSubtitleFormatter.formatWorkoutMatrixSubtitle(workoutCardPrefs, workoutDetailPrefs, context)</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$suppressAntMissingAdapterDialog = !showAntMissingAdapterWarnings</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$telemetryXAxisDomain = telemetryXAxisDomain</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$turnCueCountdownDistanceMeters = turnCueCountdownDistanceMeters</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$useAltitudePosForClustering = clusterUseAltitudePos</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$useSportTypeForClustering = clusterUseSportType</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$val isImperial = com.atrainingtracker.trainingtracker.TrainingApplication.getUnit() == com.atrainingtracker.trainingtracker.MyUnits.IMPERIAL</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var clusterTolDistance by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_DISTANCE) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var clusterTolEndpoints by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_ENDPOINTS) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var clusterUseSportType by remember { mutableStateOf(TuningPreferencesDefaults.CLUSTER_USE_SPORT_TYPE) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var cockpitFontFamily by remember { mutableStateOf(TuningPreferencesDefaults.COCKPIT_FONT_FAMILY) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var elevationSmoothingSigmaMeters by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_ELEVATION_SMOOTHING_SIGMA_METERS) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var elevationXAxisDomain by remember { mutableStateOf(TuningPreferencesDefaults.ELEVATION_X_AXIS_DOMAIN) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var enableAerobicEfficiencyModel by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_AEROBIC_EFFICIENCY_MODEL) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var enableCardioPowerDynamics by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_CARDIO_POWER_DYNAMICS) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var enableCogganPowerMetrics by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_COGGAN_POWER_METRICS) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var enableCriticalPowerModel by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_CRITICAL_POWER_MODEL) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var fullDimFactor by remember { mutableFloatStateOf(TuningPreferencesDefaults.FULL_DIM_FACTOR) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var gpsAccuracy by remember { mutableFloatStateOf(TuningPreferencesDefaults.GPS_ACCURACY_THRESHOLD_M) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var routeSelectionRadiusKm by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_ROUTE_SELECTION_RADIUS_KM) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var sensorFieldBorderThickness by remember { mutableFloatStateOf(TuningPreferencesDefaults.SENSOR_FIELD_BORDER_THICKNESS) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var sensorFieldVariant by remember { mutableStateOf(TuningPreferencesDefaults.SENSOR_FIELD_VARIANT) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var showAntMissingAdapterWarnings by remember { mutableStateOf(!TuningPreferencesDefaults.SUPPRESS_ANT_MISSING_ADAPTER_DIALOG) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var slopeFlat by remember { mutableFloatStateOf(TuningPreferencesDefaults.SLOPE_FLAT_THRESHOLD) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var slopeMinSpeed by remember { mutableFloatStateOf(TuningPreferencesDefaults.SLOPE_MIN_SPEED_MPS) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var turnCueCountdownDistanceMeters by remember { mutableFloatStateOf(TuningPreferencesDefaults.TURN_CUE_COUNTDOWN_DISTANCE_METERS) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var wakeupSec by remember { mutableIntStateOf(TuningPreferencesDefaults.WAKEUP_DURATION_SEC) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var workoutCardPrefs by remember { mutableStateOf(WorkoutCardSectionPreferences()) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var workoutDetailPrefs by remember { mutableStateOf(WorkoutDetailPreferences()) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$var workoutSectionsOrder by remember { mutableStateOf(WorkoutSectionType.DEFAULT_ORDER) }</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$wakeupDurationSec = wakeupSec</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$wakeupSec = wakeupSec</ID>
-    <ID>MaxLineLength:AdvancedTuningDialog.kt$workoutSectionsOrder = workoutSectionsOrder</ID>
     <ID>MaxLineLength:AdvancedTuningPaceCeilingContractTest.kt$AdvancedTuningPaceCeilingContractTest$File("../app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/AftermathAnalysisSection.kt")</ID>
     <ID>MaxLineLength:AdvancedTuningPaceCeilingContractTest.kt$AdvancedTuningPaceCeilingContractTest$File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/AftermathAnalysisSection.kt")</ID>
     <ID>MaxLineLength:AdvancedTuningPaceCeilingContractTest.kt$AdvancedTuningPaceCeilingContractTest$File("src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/AftermathAnalysisSection.kt")</ID>
@@ -2936,7 +2795,6 @@
     <ID>MaxLineLength:AntServicesStatusContractTest.kt$AntServicesStatusContractTest$val tabScreenFile = findFile("src/main/java/com/atrainingtracker/banalservice/ui/devices/devicetabs/DevicesTabbedScreen.kt")</ID>
     <ID>MaxLineLength:AntServicesStatusSheet.kt$val</ID>
     <ID>MaxLineLength:AntStartupCheckContractTest.kt$AntStartupCheckContractTest$val activityFile = findFile("src/main/java/com/atrainingtracker/trainingtracker/activities/MainActivityWithNavigation.kt")</ID>
-    <ID>MaxLineLength:AppBottomSheetDialogFragment.kt$AppBottomSheetDialogFragment$*</ID>
     <ID>MaxLineLength:AppDialogActionsIntegrityTest.kt$AppDialogActionsIntegrityTest$val editRouteMethod = clazz.declaredMethods.find { it.name == "EditRouteScreen" &amp;&amp; Modifier.isPublic(it.modifiers) }</ID>
     <ID>MaxLineLength:AppDialogActionsIntegrityTest.kt$AppDialogActionsIntegrityTest$val method = clazz.declaredMethods.find { it.name.startsWith("AppModalBottomSheet") &amp;&amp; Modifier.isPublic(it.modifiers) }</ID>
     <ID>MaxLineLength:AppIconAdaptiveContractTest.kt$AppIconAdaptiveContractTest$"Artwork must fill the safe zone generously (centerline r &gt;= 28.5dp, outer stroke r &gt;= 30.5dp) without clipping the runner's leg, found max r = $maxRadialDistance"</ID>
@@ -2983,37 +2841,6 @@
     <ID>MaxLineLength:ArchitectureConformanceContractTest.kt$ArchitectureConformanceContractTest$?:</ID>
     <ID>MaxLineLength:ArchitectureConformanceContractTest.kt$ArchitectureConformanceContractTest$assertTrue("Must specify database storage growth rate (~360 KB/h) (REQ-PRO-052.1)", content.contains("360 KB/h"))</ID>
     <ID>MaxLineLength:ArchitectureConformanceContractTest.kt$ArchitectureConformanceContractTest$assertTrue("Must specify dedicated heap footprint ceiling (&lt; 40 MB) (REQ-PRO-052.1)", content.contains("&lt; 40 MB"))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$"Heading in ${file.name} must end with standard status [Verified], [Planned], or [Implemented]: '$trimmed'"</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$"Verified in shard $shardName (${expected!!.second}) cannot be less than master table ($verified)"</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$*</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$* Asserts that all documented interface methods, classes, and DTOs in interfaces.md are 100% grounded in real production code (REQ-PRO-044.3, TST-PRO-044.4).</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$* Asserts that docs/architecture.md references authentic production components and contains no drifted placeholders (REQ-PRO-043, TST-PRO-043).</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$* Asserts that software interfaces are formally specified in accordance with ASPICE SWE.2.BP2 (REQ-PRO-044, TST-PRO-044).</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$* Asserts that the software integration verification strategy is formally specified in accordance with ASPICE SWE.5.BP1 (REQ-PRO-045, TST-PRO-045).</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$?:</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertEquals("Verified mismatch in ${masterFile.name} for $shardName", expected.second, verified)</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertFalse("docs/architecture.md must not reference drifted placeholder '$drift' (REQ-PRO-043.1)", content.contains(drift))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertFalse("interfaces.md must not contain hallucinated symbol '$token'", interfacesContent.contains(token))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("Must document Dispatchers.Main and Dispatchers.IO", content.contains("Dispatchers.Main") &amp;&amp; content.contains("Dispatchers.IO"))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("Rules must mandate continuous SWE.2 architecture maintenance", rulesText.contains("Architecture Maintenance") &amp;&amp; rulesText.contains("SWE.2"))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("Rules must mandate documentation code-grounding", rulesText.contains("Documentation Code-Grounding") || rulesText.contains("code-grounding"))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("Stage 4 must include universal read_file image audit", stage4.contains("Universal `read_file` Image Inspection"))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("architecture.md Section 5 must reference $ifId in the matrix (TST-PRO-044.3)", archContent.contains(ifId))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("architecture.md Section 6 must reference $ifId in integration sequence (TST-PRO-045.3)", archContent.contains(ifId))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("architecture.md Section 6 must reference $intId in integration sequence (TST-PRO-045.3)", archContent.contains(intId))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("architecture.md must contain Section 5 for software interfaces (TST-PRO-044.3)", archContent.contains("5. Software Interface Specifications"))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("architecture.md must contain Section 6 for integration strategy (TST-PRO-045.3)", archContent.contains("6. Software Integration and Verification Strategy"))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("architecture.md must link to integration_strategy.md (TST-PRO-045.3)", archContent.contains("integration_strategy.md"))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("docs/architecture.md must reference authentic component '$comp' (REQ-PRO-043.1)", content.contains(comp))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("docs/architecture/integration_strategy.md must exist (REQ-PRO-045.1, TST-PRO-045.1)", strategyFile.exists())</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("integration_strategy.md must document section '$section' (TST-PRO-045.1)", strategyContent.contains(section))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("integration_strategy.md must reference integration step $intId (TST-PRO-045.2)", strategyContent.contains(intId))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("integration_strategy.md must reference interface $ifId (TST-PRO-045.2)", strategyContent.contains(ifId))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$assertTrue("interfaces.md must document attribute '$attr' (TST-PRO-044.2)", interfacesContent.contains(attr))</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$val isStandard = trimmed.endsWith("[Verified]") || trimmed.endsWith("[Planned]") || trimmed.endsWith("[Implemented]")</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$val lineRegex = Regex("\\((?:requirements|tests)/((?:req|tst)_[^)]+\\.md)\\).*?\\|\\s*(\\d+)\\s*\\|\\s*(\\d+)\\s*\\|\\s*(\\d+)\\s*\\|")</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$val methodRegex = Regex("""\b(fun\s+$methodName\s*[\(&lt;]|(public|protected|private|static)\s+[\w&lt;&gt;,\s\[\]]+\s+$methodName\s*\()""")</ID>
-    <ID>MaxLineLength:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$val sourceFiles = srcMainDir.walkTopDown().filter { it.isFile &amp;&amp; (it.extension == "kt" || it.extension == "java") }.toList()</ID>
     <ID>MaxLineLength:AthleteMetricsDatabaseManager.kt$AthleteMetricType$*</ID>
     <ID>MaxLineLength:AthleteMetricsDatabaseManager.kt$AthleteMetricsDatabaseManager$put(AthleteMetricsDbHelper.BOUNDARIES, ZoneSnapshotEntry.serializeBoundaries(candidate.boundaries))</ID>
     <ID>MaxLineLength:AthleteMetricsDtoAndMathTest.kt$AthleteMetricsDtoAndMathTest$assertEquals("80,0", AthleteMetricsPlotMath.formatWeightValue(80.0, isImperial = false, locale = Locale.GERMANY))</ID>
@@ -3258,8 +3085,6 @@
     <ID>MaxLineLength:BottomSheetDesign.kt$BottomSheetDesign$/** Calibrated baseline for segment detail peeks framing SegmentHeader and full 3-row SegmentDetails without cut-offs. */</ID>
     <ID>MaxLineLength:BottomSheetDesign.kt$BottomSheetDesign$/** Calibrated baseline for single workout detail peeks in analytical map screens (Heatmap &amp; Period Map) cleanly framing WorkoutHeader. */</ID>
     <ID>MaxLineLength:BottomSheetDesignTest.kt$BottomSheetDesignTest$assertEquals("PeekHeightRouteWithDescription must be 152.dp", 152.dp, BottomSheetDesign.PeekHeightRouteWithDescription)</ID>
-    <ID>MaxLineLength:BottomSheetUtils.kt$*</ID>
-    <ID>MaxLineLength:BottomSheetUtils.kt$replaceWith = ReplaceWith("MinimumDragHandle(modifier)", "com.atrainingtracker.trainingtracker.ui.components.core.MinimumDragHandle")</ID>
     <ID>MaxLineLength:BottomSheetVisualContractTest.kt$BottomSheetVisualContractTest$// Programmatic reflection verification: ensure shouldShowWorkoutPeekDragHandle exists in WorkoutClusterHeatmapScreenKt</ID>
     <ID>MaxLineLength:BottomSheetVisualContractTest.kt$BottomSheetVisualContractTest$content.contains("if (!useStatusBarsPadding) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier")</ID>
     <ID>MaxLineLength:BottomSheetVisualContractTest.kt$BottomSheetVisualContractTest$val clusterHeatmap = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterHeatmapScreen.kt").readText()</ID>
@@ -3374,8 +3199,6 @@
     <ID>MaxLineLength:ClusterTuningContractTest.kt$ClusterTuningContractTest$*</ID>
     <ID>MaxLineLength:ClusterTuningContractTest.kt$ClusterTuningContractTest$val sectionFile = File("src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/ClusterTuningSection.kt")</ID>
     <ID>MaxLineLength:ClusterTuningContractTest.kt$ClusterTuningContractTest$val tabsFile = File("src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClustersTabsScreen.kt")</ID>
-    <ID>MaxLineLength:ClusterTuningScreen.kt$Text(stringResource(R.string.cluster_tuning_recalculate_button), color = MaterialTheme.colorScheme.onError)</ID>
-    <ID>MaxLineLength:ClusterTuningScreen.kt$Text(stringResource(R.string.cluster_tuning_recalculating), style = MaterialTheme.typography.bodyLarge)</ID>
     <ID>MaxLineLength:ClusterTuningSection.kt$clusterScoreThreshold: Float = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD</ID>
     <ID>MaxLineLength:CockpitFontExpansionTest.kt$CockpitFontExpansionTest$File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/CockpitTypographySection.kt")</ID>
     <ID>MaxLineLength:CockpitFontExpansionTest.kt$CockpitFontExpansionTest$File("src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/CockpitTypographySection.kt")</ID>
@@ -3525,7 +3348,6 @@
     <ID>MaxLineLength:DeviceTypeSelectionDialogTest.kt$DeviceTypeSelectionDialogTest$assertFalse("BLE remote device types must NOT contain DeviceType.ALL in remote listing", bleTypes.contains(DeviceType.ALL))</ID>
     <ID>MaxLineLength:DevicesDatabaseManagerTest.kt$DevicesDatabaseManagerTest$assertEquals("DevicesDbHelper.DB_VERSION must be 10 for ATT-5492", 10, DevicesDatabaseManager.DevicesDbHelper.DB_VERSION)</ID>
     <ID>MaxLineLength:DevicesDatabaseManagerTest.kt$DevicesDatabaseManagerTest$every { mockContext.getString(com.atrainingtracker.R.string.devices_altitude_from_pressure) } returns "Höhe aus Luftdruck"</ID>
-    <ID>MaxLineLength:DevicesTabbedContainerFragment.kt$DevicesTabbedContainerFragment.Companion$fun</ID>
     <ID>MaxLineLength:DevicesTabbedPermissionContractTest.kt$DevicesTabbedPermissionContractTest$*</ID>
     <ID>MaxLineLength:DevicesTabbedPermissionContractTest.kt$DevicesTabbedPermissionContractTest$// 4. Must decouple screen lifecycle teardown from dynamic permission state (ATT-4449, REQ-PRI-006.3, TST-PRI-005.7)</ID>
     <ID>MaxLineLength:DevicesTabbedPermissionContractTest.kt$DevicesTabbedPermissionContractTest$assertFalse("Warning banner must NOT be shown when BLUETOOTH_SCAN is granted on Android 12+", showScanWarningBanner)</ID>
@@ -3810,7 +3632,6 @@
     <ID>MaxLineLength:EquipmentDeduplicationMigrationTest.kt$EquipmentDeduplicationMigrationTest$wDb.execSQL("INSERT INTO ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE} (${WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID}) VALUES (20)")</ID>
     <ID>MaxLineLength:EquipmentDeduplicationMigrationTest.kt$EquipmentDeduplicationMigrationTest$wDb.execSQL("INSERT INTO ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE} (${WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID}) VALUES (22)")</ID>
     <ID>MaxLineLength:EquipmentDeduplicationMigrationTest.kt$EquipmentDeduplicationMigrationTest$wDb.query(WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE, arrayOf(WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID), null, null, null, null, null)</ID>
-    <ID>MaxLineLength:EquipmentFragment.kt$EquipmentFragment$com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSynchronizeThread.SYNCHRONIZE_EQUIPMENT_STRAVA_FINISHED</ID>
     <ID>MaxLineLength:EquipmentRealSqliteMigrationTest.kt$EquipmentRealSqliteMigrationTest$*</ID>
     <ID>MaxLineLength:EquipmentRealSqliteMigrationTest.kt$EquipmentRealSqliteMigrationTest$assertEquals(EquipmentDbHelper.ROAD, cursor.getInt(cursor.getColumnIndexOrThrow(EquipmentDbHelper.FRAME_TYPE)))</ID>
     <ID>MaxLineLength:EquipmentRealSqliteMigrationTest.kt$EquipmentRealSqliteMigrationTest$assertTrue("Column Retired must exist after v2 upgrade", RealSqliteTestHelper.hasColumn(database, EquipmentDbHelper.EQUIPMENT, EquipmentDbHelper.RETIRED))</ID>
@@ -4158,41 +3979,6 @@
     <ID>MaxLineLength:HealthConnectRecordMapper.kt$HealthConnectRecordMapper$speedSamples.add(SpeedRecord.Sample(time = sampleTime, speed = Velocity.metersPerSecond(spd)))</ID>
     <ID>MaxLineLength:HealthConnectRecordMapperTest.kt$HealthConnectRecordMapperTest$assertTrue(sessionRecord.exerciseRouteResult == null || sessionRecord.exerciseRouteResult is ExerciseRouteResult.NoData)</ID>
     <ID>MaxLineLength:HeartRateZoneDistributionCard.kt$*</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$?:</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("README must contain phonetic pronunciation /ˈhøːçstˌmaːs/", readmeContent.contains("/ˈhøːçstˌmaːs/"))</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("README must explain -maß / Maßarbeit", readmeContent.contains("-maß") &amp;&amp; readmeContent.contains("Maßarbeit"))</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("README must preserve German special characters ö and ß", readmeContent.contains("ö") &amp;&amp; readmeContent.contains("ß"))</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("SVG must reference Claude &amp; ChatGPT", svgContent.contains("Claude") &amp;&amp; svgContent.contains("ChatGPT"))</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("coding_standards.md must contain §1.1 Reuse Before Create", codingContent.contains("Reuse Before Create"))</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("coding_standards.md must contain §1.2 Chesterton's Fence for Empty Callbacks", codingContent.contains("Chesterton's Fence for Empty Callback"))</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("coding_standards.md must contain §1.3 Prohibition of Sorting on Formatted Strings", codingContent.contains("Sorting and Ranking on Formatted Display Strings"))</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("coding_standards.md must contain §1.4 Explicit Confirmation for Destructive Ops", codingContent.contains("Confirmation for Destructive"))</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("coding_standards.md must contain §1.5 Reactive Stream Subscription", codingContent.contains("Reactive Stream Subscription Over Static"))</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("design_guidelines.md must contain §1.1 Segmented Buttons", designContent.contains("Segmented Button"))</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("design_guidelines.md must contain §1.2 Filter Chips with Other on far right", designContent.contains("Filter Chips") &amp;&amp; designContent.contains("far right"))</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("design_guidelines.md must contain §1.3 Large Option Sets Dropdowns", designContent.contains("Dropdown Menu"))</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("design_guidelines.md must contain §2.1 Dialog Action Hierarchy", designContent.contains("Dialog Action Hierarchy"))</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("tools/hoechstmass/docs/community directory must exist for Part 3", communityDir.exists() &amp;&amp; communityDir.isDirectory)</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$assertTrue("tools/hoechstmass/examples/android-jetpack-compose directory must exist for Part 3", examplesDir.exists() &amp;&amp; examplesDir.isDirectory)</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$readmeContent.contains("Agile · Agentic · ASPICE — Precision Software Engineering with Autonomous AI Pairs")</ID>
-    <ID>MaxLineLength:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$readmeContent.contains("Gemini") &amp;&amp; readmeContent.contains("ChatGPT") &amp;&amp; readmeContent.contains("screenshot")</ID>
-    <ID>MaxLineLength:HoechstmassShowcaseAndCommunityContractTest.kt$HoechstmassShowcaseAndCommunityContractTest$?:</ID>
-    <ID>MaxLineLength:HoechstmassShowcaseAndCommunityContractTest.kt$HoechstmassShowcaseAndCommunityContractTest$assertTrue("Artifact $artifactName must exist and not be empty", artifactFile.exists() &amp;&amp; artifactFile.length() &gt; 100L)</ID>
-    <ID>MaxLineLength:HoechstmassShowcaseAndCommunityContractTest.kt$HoechstmassShowcaseAndCommunityContractTest$assertTrue("Must cover SDK hallucination defense", content.contains("Hallucination") || content.contains("hallucinat"))</ID>
-    <ID>MaxLineLength:HoechstmassShowcaseAndCommunityContractTest.kt$HoechstmassShowcaseAndCommunityContractTest$assertTrue("Must cover equation or simulation drift", content.contains("drift") || content.contains("floating-point"))</ID>
-    <ID>MaxLineLength:HoechstmassShowcaseAndCommunityContractTest.kt$HoechstmassShowcaseAndCommunityContractTest$assertTrue("Must cover memory allocation or buffer invariant", content.contains("buffer") || content.contains("allocation"))</ID>
-    <ID>MaxLineLength:HoechstmassShowcaseAndCommunityContractTest.kt$HoechstmassShowcaseAndCommunityContractTest$assertTrue("Showcase coding_standards.md must exist", codingStandards.exists() &amp;&amp; codingStandards.length() &gt; 500L)</ID>
-    <ID>MaxLineLength:HoechstmassShowcaseAndCommunityContractTest.kt$HoechstmassShowcaseAndCommunityContractTest$assertTrue("Showcase design_guidelines.md must exist", designGuidelines.exists() &amp;&amp; designGuidelines.length() &gt; 500L)</ID>
-    <ID>MaxLineLength:HoechstmassShowcaseAndCommunityContractTest.kt$HoechstmassShowcaseAndCommunityContractTest$assertTrue("coding_standards must cover canonical formatters or DRY", codingText.contains("Formatters") || codingText.contains("DRY"))</ID>
-    <ID>MaxLineLength:HoechstmassShowcaseAndCommunityContractTest.kt$HoechstmassShowcaseAndCommunityContractTest$assertTrue("coding_standards must cover compose state hygiene", codingText.contains("Compose State Hygiene") || codingText.contains("State Hoisting"))</ID>
-    <ID>MaxLineLength:HoechstmassShowcaseAndCommunityContractTest.kt$HoechstmassShowcaseAndCommunityContractTest$assertTrue("design_guidelines must cover SingleChoiceSegmentedButtonRow", designText.contains("SingleChoiceSegmentedButtonRow"))</ID>
-    <ID>MaxLineLength:HoechstmassShowcaseAndCommunityContractTest.kt$HoechstmassShowcaseAndCommunityContractTest$assertTrue("design_guidelines must warn against FilterChip for binary choices", designText.contains("FilterChip"))</ID>
-    <ID>MaxLineLength:HoechstmassShowcaseAndCommunityContractTest.kt$HoechstmassShowcaseAndCommunityContractTest$val epigraphQuote = "Power without control can become destructive. Power guided by intelligence becomes excellence."</ID>
-    <ID>MaxLineLength:HoechstmassToolingContractTest.kt$HoechstmassToolingContractTest$?:</ID>
-    <ID>MaxLineLength:HoechstmassToolingContractTest.kt$HoechstmassToolingContractTest$assertFalse("Parameterized jira_util.py must not hardcode 'project = ATT'", jiraContent.contains("project = ATT"))</ID>
-    <ID>MaxLineLength:HoechstmassToolingContractTest.kt$HoechstmassToolingContractTest$assertTrue("Parameterized jira_util.py must support check-gate", jiraContent.contains("check_gate") || jiraContent.contains("check-gate"))</ID>
-    <ID>MaxLineLength:HoechstmassToolingContractTest.kt$HoechstmassToolingContractTest$assertTrue("Parameterized jira_util.py must support gate-verdict", jiraContent.contains("gate_verdict") || jiraContent.contains("gate-verdict"))</ID>
-    <ID>MaxLineLength:HoechstmassToolingContractTest.kt$HoechstmassToolingContractTest$assertTrue("Parameterized jira_util.py must support submit-stage", jiraContent.contains("submit_stage") || jiraContent.contains("submit-stage"))</ID>
     <ID>MaxLineLength:HomeLocationResolver.kt$HomeLocationResolver$*</ID>
     <ID>MaxLineLength:HomeLocationResolverTest.kt$HomeLocationResolverTest$val loc1 = MyLocation(1L, 48.5, 9.2, "Gasthaus Hirsch", 350.0, 200, 50, false, ElevationSource.LEGACY_RAW, false)</ID>
     <ID>MaxLineLength:HomeLocationResolverTest.kt$HomeLocationResolverTest$val loc2 = MyLocation(2L, 48.6, 9.3, "Trailhead Parkplatz", 450.0, 200, 28, false, ElevationSource.LEGACY_RAW, false)</ID>
@@ -4754,7 +4540,6 @@
     <ID>MaxLineLength:MapDetailLayoutTest.kt$MapDetailLayoutTest$val trackOnMapFile = File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/TrackOnMapScreen.kt")</ID>
     <ID>MaxLineLength:MapDetailLayoutZoomContractTest.kt$MapDetailLayoutZoomContractTest$content.contains("val hasZoomToolbar = showZoomControls &amp;&amp; (showElevationProfile || hasTelemetryGraphs) &amp;&amp; !activeScrubPath.isNullOrEmpty()")</ID>
     <ID>MaxLineLength:MapDetailLayoutZoomContractTest.kt$MapDetailLayoutZoomContractTest$content.contains("val toolbarHeightPx = if (hasZoomToolbar) with(density) { GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT.toPx() } else 0f")</ID>
-    <ID>MaxLineLength:MapFragmentWithTrack.kt$MapFragmentWithTrack$onMenuClick = { (activity as? com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation)?.openDrawer() }</ID>
     <ID>MaxLineLength:MapFragmentWithTrackViewModel.kt$MapFragmentWithTrackViewModel$if</ID>
     <ID>MaxLineLength:MapFragmentWithTrackViewModelTest.kt$MapFragmentWithTrackViewModelTest$assertEquals("Clusters must be empty when layer is disabled by default", 0, viewModel.uiState.value.clusters.size)</ID>
     <ID>MaxLineLength:MapFragmentWithTrackViewModelTest.kt$MapFragmentWithTrackViewModelTest$every { mockPrefs.getStringSet(MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS, null) } returns setOf("CLIMBS")</ID>
@@ -4925,9 +4710,6 @@
     <ID>MaxLineLength:NotificationIconContractTest.kt$NotificationIconContractTest$assertTrue("ic_stat_notify_logo.xml must exist in res/drawable/: ${vectorFile.absolutePath}", vectorFile.exists())</ID>
     <ID>MaxLineLength:NumericIntervalFilterSectionTest.kt$NumericIntervalFilterSectionTest$assertTrue("${file.name} must reference NumericIntervalFilterSection", src.contains("NumericIntervalFilterSection("))</ID>
     <ID>MaxLineLength:NumericIntervalFilterSectionTest.kt$NumericIntervalFilterSectionTest$val file = loadSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/common/filters/NumericIntervalFilterSection.kt")</ID>
-    <ID>MaxLineLength:OnlineUserGuideContractTest.kt$OnlineUserGuideContractTest$"German user guide must consistently use informal 'Du' address. Violations found:\n${violations.joinToString("\n")}"</ID>
-    <ID>MaxLineLength:OnlineUserGuideContractTest.kt$OnlineUserGuideContractTest$"Image assets must be under 1 MB to prevent layout bloating. Oversized: ${oversizedImages.map { "${it.name}: ${it.length()} bytes" }}"</ID>
-    <ID>MaxLineLength:OnlineUserGuideContractTest.kt$OnlineUserGuideContractTest$?:</ID>
     <ID>MaxLineLength:OrphanDataDiagnosticHelper.kt$OrphanDataDiagnosticHelper$"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'android_%' AND name NOT LIKE 'sqlite_%'"</ID>
     <ID>MaxLineLength:OrphanDataDiagnosticHelper.kt$OrphanDataDiagnosticHelper$Log.i(TAG, "Purged ${droppedTables.size} sample tables, $deletedExtrema extrema rows, $deletedAccumulated accumulated rows, $deletedLaps lap rows.")</ID>
     <ID>MaxLineLength:OrphanDataDiagnosticHelper.kt$OrphanDataDiagnosticHelper$if</ID>
@@ -4977,56 +4759,6 @@
     <ID>MaxLineLength:PeriodMapUtils.kt$// Adaptive tolerance: ~100m at zoom &lt;= 10, ~50m at zoom 11, ~25m at zoom 12, ~12m at zoom 13, down to 5m at zoom &gt;= 14</ID>
     <ID>MaxLineLength:PeriodMapUtils.kt$center = LatLng((summary.minLat + summary.maxLat) / 2.0, (summary.minLng + summary.maxLng) / 2.0)</ID>
     <ID>MaxLineLength:PeriodMapVisualsTest.kt$PeriodMapVisualsTest$assertSame("Interactive detail map must default to ThermalColorLut.HOT", ThermalColorLut.HOT, detailProvider.colorLut)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$"SELECT SUM(${PeriodSummariesContract.COLUMN_TOTAL_WORKOUTS}) FROM ${PeriodSummariesContract.TABLE_NAME} WHERE ${PeriodSummariesContract.COLUMN_PERIOD_TYPE} = ?"</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$com.atrainingtracker.trainingtracker.ui.common.DateTimeUtils.formatPeriodDateRange(startS, endS).ifBlank { rawRange }</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$db.delete(SportStatsContract.TABLE_NAME, "${SportStatsContract.COLUMN_PERIOD_ID} = ?", arrayOf(periodId.toString()))</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$db.insert(DetailedStatsContract.TABLE_NAME, null, createDetailedStatsContentValues(sportStatsId, name, detailed))</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$db.query(DetailedStatsContract.TABLE_NAME, null, "${DetailedStatsContract.COLUMN_SPORT_STATS_ID} = ?", arrayOf(sportStatsId.toString()), null, null, null)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$db.query(PeriodSummariesContract.TABLE_NAME, PeriodSummariesContract.PROJECTION, selection, args, null, null, "${PeriodSummariesContract.COLUMN_SORT_KEY} ASC")</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$db.query(PeriodSummariesContract.TABLE_NAME, arrayOf(BaseColumns._ID), where, args, null, null, null)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$db.query(SportStatsContract.TABLE_NAME, null, selection, arrayOf(periodId.toString()), null, null, null)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$longestDurationS = cursor.getLong(cursor.getColumnIndexOrThrow(PeriodSummariesContract.COLUMN_LONGEST_DURATION))</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$maxLat = if (cursor.isNull(cursor.getColumnIndexOrThrow(PeriodSummariesContract.COLUMN_BOUND_MAX_LAT))) -90.0 else cursor.getDouble(cursor.getColumnIndexOrThrow(PeriodSummariesContract.COLUMN_BOUND_MAX_LAT))</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$maxLng = if (cursor.isNull(cursor.getColumnIndexOrThrow(PeriodSummariesContract.COLUMN_BOUND_MAX_LNG))) -180.0 else cursor.getDouble(cursor.getColumnIndexOrThrow(PeriodSummariesContract.COLUMN_BOUND_MAX_LNG))</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$minLat = if (cursor.isNull(cursor.getColumnIndexOrThrow(PeriodSummariesContract.COLUMN_BOUND_MIN_LAT))) 90.0 else cursor.getDouble(cursor.getColumnIndexOrThrow(PeriodSummariesContract.COLUMN_BOUND_MIN_LAT))</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$minLng = if (cursor.isNull(cursor.getColumnIndexOrThrow(PeriodSummariesContract.COLUMN_BOUND_MIN_LNG))) 180.0 else cursor.getDouble(cursor.getColumnIndexOrThrow(PeriodSummariesContract.COLUMN_BOUND_MIN_LNG))</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$private</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$put(DetailedStatsContract.COLUMN_COUNT, s.count)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$put(DetailedStatsContract.COLUMN_TOTAL_DISTANCE, s.totalDistanceMeters)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$put(PeriodSummariesContract.COLUMN_BOUND_MAX_LAT, p.maxLat)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$put(PeriodSummariesContract.COLUMN_BOUND_MIN_LAT, p.minLat)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$put(PeriodSummariesContract.COLUMN_EAST_WORKOUT_ID, p.eastId)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$put(PeriodSummariesContract.COLUMN_LABEL, p.periodLabel)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$put(PeriodSummariesContract.COLUMN_LONGEST_WORKOUT_ID, p.longestId)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$put(PeriodSummariesContract.COLUMN_NORTH_WORKOUT_ID, p.northId)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$put(PeriodSummariesContract.COLUMN_START_TIMESTAMP, p.startTimestampS)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$put(PeriodSummariesContract.COLUMN_TOTAL_DISTANCE, p.totalDistance)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$put(PeriodSummariesContract.COLUMN_TOTAL_WORKOUTS, p.totalWorkouts)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$put(SportStatsContract.COLUMN_TOTAL_DISTANCE, s.totalDistanceMeters)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$totalDistance = cursor.getDouble(cursor.getColumnIndexOrThrow(PeriodSummariesContract.COLUMN_TOTAL_DISTANCE))</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$totalDistanceMeters = cursor.getDouble(cursor.getColumnIndexOrThrow(DetailedStatsContract.COLUMN_TOTAL_DISTANCE))</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$totalDistanceMeters = cursor.getDouble(cursor.getColumnIndexOrThrow(SportStatsContract.COLUMN_TOTAL_DISTANCE))</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$totalDurationSec = cursor.getLong(cursor.getColumnIndexOrThrow(PeriodSummariesContract.COLUMN_TOTAL_DURATION))</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$val bType = safeEnumValueOf(cursor.getString(cursor.getColumnIndexOrThrow(SportStatsContract.COLUMN_BSPORT_TYPE)), BSportType.UNKNOWN, TAG)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$val selection = "${PeriodSummariesContract.COLUMN_PERIOD_TYPE} = ? AND ${PeriodSummariesContract.COLUMN_START_TIMESTAMP} &gt;= ? AND ${PeriodSummariesContract.COLUMN_START_TIMESTAMP} &lt;= ?"</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$val sportStatsId = db.insert(SportStatsContract.TABLE_NAME, null, createSportStatsContentValues(periodId, type, stats))</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$val type = safeEnumValueOf(cursor.getString(cursor.getColumnIndexOrThrow(PeriodSummariesContract.COLUMN_PERIOD_TYPE)), PeriodType.WEEK, TAG)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$val type = safeEnumValueOf(cursor.getString(cursor.getColumnIndexOrThrow(SportStatsContract.COLUMN_BSPORT_TYPE)), BSportType.UNKNOWN, TAG)</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$val where = "${PeriodSummariesContract.COLUMN_PERIOD_TYPE} = ? AND ${PeriodSummariesContract.COLUMN_START_TIMESTAMP} = ?"</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager.PeriodSummariesContract$const val COLUMN_LONGEST_WORKOUT_ID = "longest_workout_id";</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager.PeriodSummariesDbHelper$db.execSQL("ALTER TABLE ${SportStatsContract.TABLE_NAME} ADD COLUMN ${SportStatsContract.COLUMN_LONGEST_ASCENT} INTEGER NOT NULL DEFAULT 0")</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager.PeriodSummariesDbHelper$db.execSQL("ALTER TABLE ${SportStatsContract.TABLE_NAME} ADD COLUMN ${SportStatsContract.COLUMN_LONGEST_DISTANCE} REAL NOT NULL DEFAULT 0.0")</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager.PeriodSummariesDbHelper$db.execSQL("ALTER TABLE ${SportStatsContract.TABLE_NAME} ADD COLUMN ${SportStatsContract.COLUMN_LONGEST_WORKOUT_NAME} TEXT NOT NULL DEFAULT ''")</ID>
-    <ID>MaxLineLength:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager.SyncStatusContract$const val CREATE_TABLE = "CREATE TABLE $TABLE_NAME (${BaseColumns._ID} INTEGER PRIMARY KEY, $COLUMN_IS_FINISHED INTEGER DEFAULT 0)"</ID>
-    <ID>MaxLineLength:PeriodSummariesDbTest.kt$PeriodSummariesDbTest$assertEquals("", c.getString(c.getColumnIndexOrThrow(PeriodSummariesDatabaseManager.SportStatsContract.COLUMN_LONGEST_WORKOUT_NAME)))</ID>
-    <ID>MaxLineLength:PeriodSummariesDbTest.kt$PeriodSummariesDbTest$assertEquals("Column count must match between upgraded and fresh v27 schemas", freshColumns.size, upgradedColumns.size)</ID>
-    <ID>MaxLineLength:PeriodSummariesDbTest.kt$PeriodSummariesDbTest$assertEquals(0.0, c.getDouble(c.getColumnIndexOrThrow(PeriodSummariesDatabaseManager.SportStatsContract.COLUMN_LONGEST_DISTANCE)), 0.001)</ID>
-    <ID>MaxLineLength:PeriodSummariesDbTest.kt$PeriodSummariesDbTest$assertEquals(0L, c.getLong(c.getColumnIndexOrThrow(PeriodSummariesDatabaseManager.SportStatsContract.COLUMN_LONGEST_ASCENT)))</ID>
-    <ID>MaxLineLength:PeriodSummariesDbTest.kt$PeriodSummariesDbTest$assertEquals(3600L, c.getLong(c.getColumnIndexOrThrow(PeriodSummariesDatabaseManager.SportStatsContract.COLUMN_LONGEST_DURATION)))</ID>
-    <ID>MaxLineLength:PeriodSummariesDbTest.kt$PeriodSummariesDbTest$assertEquals(42L, c.getLong(c.getColumnIndexOrThrow(PeriodSummariesDatabaseManager.SportStatsContract.COLUMN_LONGEST_WORKOUT_ID)))</ID>
-    <ID>MaxLineLength:PeriodSummariesDbTest.kt$PeriodSummariesDbTest$assertTrue(upgradedColumns.containsKey(PeriodSummariesDatabaseManager.SportStatsContract.COLUMN_LONGEST_DISTANCE))</ID>
-    <ID>MaxLineLength:PeriodSummariesDbTest.kt$PeriodSummariesDbTest$assertTrue(upgradedColumns.containsKey(PeriodSummariesDatabaseManager.SportStatsContract.COLUMN_LONGEST_WORKOUT_NAME))</ID>
-    <ID>MaxLineLength:PeriodSummariesDbTest.kt$PeriodSummariesDbTest$v26Db.rawQuery("SELECT * FROM ${PeriodSummariesDatabaseManager.SportStatsContract.TABLE_NAME} WHERE _id = 1", null)</ID>
     <ID>MaxLineLength:PeriodSummaryCard.kt$// longestWorkout is smart-cast to non-null because it's a local val and showLongestWorkout checks for null</ID>
     <ID>MaxLineLength:PeriodSummaryCard.kt$MetricItem(R.drawable.ic_distance, df.format_with_units(stats.totalDistanceMeters), isPrimary = true)</ID>
     <ID>MaxLineLength:PeriodSummaryCard.kt$Text(stringResource(R.string.period_no_gps_data), style = MaterialTheme.typography.labelSmall)</ID>
@@ -5039,7 +4771,6 @@
     <ID>MaxLineLength:PeriodsAggregationDstTest.kt$PeriodsAggregationDstTest$assertFalse("Monday 00:15 workout of following week must NOT fall into this week", mondayEarlyS in weekStartS..weekEndS)</ID>
     <ID>MaxLineLength:PeriodsAggregationDstTest.kt$PeriodsAggregationDstTest$localDateTime = LocalDateTime.ofInstant(Instant.ofEpochSecond(startTimeS.coerceAtLeast(0L)), berlinZone)</ID>
     <ID>MaxLineLength:PeriodsAggregationTest.kt$PeriodsAggregationTest$// Primary authority evaluation: groupWorkouts.filter { it.bSportType == sport }.maxByOrNull { it.activeTimeSec }</ID>
-    <ID>MaxLineLength:PeriodsFragment.kt$PeriodsFragment$val isPlayAvailable = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(requireActivity()) == ConnectionResult.SUCCESS</ID>
     <ID>MaxLineLength:PeriodsRepository.kt$PeriodsRepository$*</ID>
     <ID>MaxLineLength:PeriodsRepository.kt$PeriodsRepository$// 4. Hydrate LongestWorkout metrics for each sport from in-memory workouts if available (ATT-536 / ATT-579 / ATT-4476)</ID>
     <ID>MaxLineLength:PeriodsRepository.kt$PeriodsRepository$DetailedStats(detChildren.sumOf { it.count }, detChildren.sumOf { it.totalDurationSec }, detChildren.sumOf { it.totalDistanceMeters }, detChildren.sumOf { it.totalAscentMeters })</ID>
@@ -5277,9 +5008,6 @@
     <ID>MaxLineLength:RadarSpatialAudioMath.kt$RadarSpatialAudioMath$* Pure mathematical kinematics utilities for 3D spatial radar audio panning and speed-adaptive pitch modulation (REQ-TRK-065).</ID>
     <ID>MaxLineLength:RadarSpatialAudioMath.kt$RadarSpatialAudioMath$val</ID>
     <ID>MaxLineLength:RadarState.kt$RadarTarget$*</ID>
-    <ID>MaxLineLength:RadarTrafficSimulator.kt$RadarTrafficSimulator$* Generates a synthetic multi-target V2 radar frame with lateral offsets and vehicle classifications (REQ-CON-030.6).</ID>
-    <ID>MaxLineLength:RadarTrafficSimulator.kt$RadarTrafficSimulator$overallThreatLevel = if (targets.isNotEmpty()) ThreatLevel.APPROACHING else ThreatLevel.NONE</ID>
-    <ID>MaxLineLength:RadarTrafficSimulator.kt$RadarTrafficSimulator$overallThreatLevel = if (targets.isNotEmpty()) ThreatLevel.FAST_APPROACHING else ThreatLevel.NONE</ID>
     <ID>MaxLineLength:RadarWindowAggregator.kt$RadarLatchedSnapshot$* Snapshot of 1 Hz aggregated radar telemetry suitable for scalar sensor publishing and DB sampling (REQ-CON-028.5, REQ-CON-030.4).</ID>
     <ID>MaxLineLength:RadarWindowAggregator.kt$RadarWindowAggregator$if</ID>
     <ID>MaxLineLength:RadarWindowAggregator.kt$RadarWindowAggregator$minPassingLateral</ID>
@@ -6174,14 +5902,6 @@
     <ID>MaxLineLength:SystemLiveTrackingRequirementsContractTest.kt$SystemLiveTrackingRequirementsContractTest$assertTrue("Document must specify 1,000 ms initial reconnect delay", content.contains("1,000 ms") || content.contains("1000 ms"))</ID>
     <ID>MaxLineLength:SystemLiveTrackingRequirementsContractTest.kt$SystemLiveTrackingRequirementsContractTest$assertTrue("Document must specify 16,000 ms max reconnect delay", content.contains("16,000 ms") || content.contains("16000 ms"))</ID>
     <ID>MaxLineLength:SystemLiveTrackingRequirementsContractTest.kt$SystemLiveTrackingRequirementsContractTest$assertTrue("Document must specify 3,500 ms radar watchdog", content.contains("3,500 ms") || content.contains("3500 ms"))</ID>
-    <ID>MaxLineLength:SystemRequirementsSpecificationContractTest.kt$SystemRequirementsSpecificationContractTest$* Asserts that docs/system_requirements.md contains a complete traceability matrix covering all SYSREQ-TRK and SYSREQ-DEX.</ID>
-    <ID>MaxLineLength:SystemRequirementsSpecificationContractTest.kt$SystemRequirementsSpecificationContractTest$?:</ID>
-    <ID>MaxLineLength:SystemRequirementsSpecificationContractTest.kt$SystemRequirementsSpecificationContractTest$assertTrue("Must declare Section 1 Overview", content.contains("## 1. System Requirements Overview &amp; Architecture"))</ID>
-    <ID>MaxLineLength:SystemRequirementsSpecificationContractTest.kt$SystemRequirementsSpecificationContractTest$assertTrue("Must declare Section 2 Live Tracking", content.contains("## 2. Live Tracking with Sensors System Requirements (Summary)"))</ID>
-    <ID>MaxLineLength:SystemRequirementsSpecificationContractTest.kt$SystemRequirementsSpecificationContractTest$assertTrue("Must declare Section 3 Data Exchange", content.contains("## 3. Data Exchange and Cloud Integration System Requirements (SYSREQ-DEX-001..006)"))</ID>
-    <ID>MaxLineLength:SystemRequirementsSpecificationContractTest.kt$SystemRequirementsSpecificationContractTest$assertTrue("Must declare Section 3 for Data Exchange and Cloud Integration", content.contains("## 3. Data Exchange and Cloud Integration System Requirements"))</ID>
-    <ID>MaxLineLength:SystemRequirementsSpecificationContractTest.kt$SystemRequirementsSpecificationContractTest$assertTrue("Must declare Section 4 Complete Matrix", content.contains("## 4. Complete System Requirements Traceability Matrix"))</ID>
-    <ID>MaxLineLength:SystemRequirementsSpecificationContractTest.kt$SystemRequirementsSpecificationContractTest$assertTrue("Must include Section 4 Complete Traceability Matrix", content.contains("## 4. Complete System Requirements Traceability Matrix"))</ID>
     <ID>MaxLineLength:TCXFileWriterLapTest.kt$TCXFileWriterLapTest$assertTrue("Must contain &lt;att:Description&gt;10m easy Zone 1&lt;/att:Description&gt;", xml.contains("&lt;att:Description&gt;10m easy Zone 1&lt;/att:Description&gt;"))</ID>
     <ID>MaxLineLength:TCXFileWriterLapTest.kt$TCXFileWriterLapTest$assertTrue("Must contain &lt;att:Name&gt;Recovery Spin&lt;/att:Name&gt;", xml.contains("&lt;att:Name&gt;Recovery Spin&lt;/att:Name&gt;"))</ID>
     <ID>MaxLineLength:TCXFileWriterLapTest.kt$TCXFileWriterLapTest$every { mockSqlDb.query(WorkoutSummaries.TABLE, any(), any(), any(), any(), any(), any()) } returns summaryCursor</ID>
@@ -6225,7 +5945,6 @@
     <ID>MaxLineLength:TcxParser.kt$TcxParser$if (currentLapCustomName.isNullOrBlank() &amp;&amp; n.isNotBlank()) currentLapCustomName = n</ID>
     <ID>MaxLineLength:TcxParser.kt$TcxParser$val</ID>
     <ID>MaxLineLength:TcxSerializer.kt$TcxSerializer$"xsi:schemaLocation=\"http://www.garmin.com/xmlschemas/ActivityExtension/v2 http://www.garmin.com/xmlschemas/ActivityExtensionv2.xsd http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2 http://www.garmin.com/xmlschemas/TrainingCenterDatabasev2.xsd\"&gt;\n"</ID>
-    <ID>MaxLineLength:TcxTrackpointParser.kt$TcxTrackpointParser$"Description" -&gt; if (currentLap.description.isNullOrBlank()) currentLap.description = text</ID>
     <ID>MaxLineLength:TcxWorkoutParserTest.kt$TcxWorkoutParserTest$private val contentValueStores = java.util.Collections.synchronizedMap(java.util.IdentityHashMap&lt;ContentValues, MutableMap&lt;String, Any?&gt;&gt;())</ID>
     <ID>MaxLineLength:TelemetryHistogramCalculatorTest.kt$TelemetryHistogramCalculatorTest$// Gating 2 Violation: &lt; 25% tail excess (P99 = 380 -&gt; tailCutoff = 450, dataMax = 560 -&gt; 560 / 450 = 1.244 &lt; 1.25)</ID>
     <ID>MaxLineLength:TelemetryHistogramCalculatorTest.kt$TelemetryHistogramCalculatorTest$samplesGating2.add(ZoneSample(timeActiveSec = t, value = 375))</ID>
@@ -6478,7 +6197,6 @@
     <ID>MaxLineLength:TrackingTabWysiwygContractTest.kt$TrackingTabWysiwygContractTest$val headerFile = File("src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabConfigHeader.kt")</ID>
     <ID>MaxLineLength:TrackingTabWysiwygContractTest.kt$TrackingTabWysiwygContractTest$val screenFile = File("src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/SensorGridScreen.kt")</ID>
     <ID>MaxLineLength:TrackingTabWysiwygContractTest.kt$TrackingTabWysiwygContractTest$val screenFile = File("src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsScreen.kt")</ID>
-    <ID>MaxLineLength:TrackingTabsFragment.kt$TrackingTabsFragment$viewModel.setExplicitActivityType(safeEnumValueOf(activityTypeName, ActivityType.getDefaultActivityType()))</ID>
     <ID>MaxLineLength:TrackingTabsLandscapeLayoutTest.kt$TrackingTabsLandscapeLayoutTest$)</ID>
     <ID>MaxLineLength:TrackingTabsLandscapeLayoutTest.kt$TrackingTabsLandscapeLayoutTest$File("../app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/SensorStatus.kt")</ID>
     <ID>MaxLineLength:TrackingTabsLandscapeLayoutTest.kt$TrackingTabsLandscapeLayoutTest$File("../app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsScreen.kt")</ID>
@@ -7729,10 +7447,6 @@
     <ID>MaxLineLength:WorkoutSummariesDatabaseSourceMigrationTest.kt$WorkoutSummariesDatabaseSourceMigrationTest$assertTrue("DB_VERSION must be at least 26", WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper.DB_VERSION &gt;= 26)</ID>
     <ID>MaxLineLength:WorkoutSummariesDatabaseSourceMigrationTest.kt$WorkoutSummariesDatabaseSourceMigrationTest$it.contains("ALTER TABLE ${WorkoutSummaries.TABLE_EXTREMA_VALUES} ADD COLUMN ${WorkoutSummaries.COUNT} int")</ID>
     <ID>MaxLineLength:WorkoutSummariesDatabaseSourceMigrationTest.kt$WorkoutSummariesDatabaseSourceMigrationTest$it.contains("ALTER TABLE ${WorkoutSummaries.TABLE} ADD COLUMN ${WorkoutSummaries.SOURCE} text DEFAULT 'TRACKED'")</ID>
-    <ID>MaxLineLength:WorkoutSummariesListFragment.kt$WorkoutSummariesListFragment$GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(requireActivity()) == ConnectionResult.SUCCESS</ID>
-    <ID>MaxLineLength:WorkoutSummariesListFragment.kt$WorkoutSummariesListFragment$isCompactView = viewModel.isCompactView.collectAsStateWithLifecycle().value</ID>
-    <ID>MaxLineLength:WorkoutSummariesListFragment.kt$WorkoutSummariesListFragment$onClusterClick = { clusterId -&gt; WorkoutNavigationEvents.triggerCluster(clusterId) }</ID>
-    <ID>MaxLineLength:WorkoutSummariesListFragment.kt$WorkoutSummariesListFragment$val enabledTrackTypes by trackOnMapViewModel.enabledTrackTypes.collectAsStateWithLifecycle()</ID>
     <ID>MaxLineLength:WorkoutSummariesRealSqliteMigrationTest.kt$WorkoutSummariesRealSqliteMigrationTest$assertEquals("/data/user/0/test/files/workout_photos/1/photo_1.jpg", cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.PHOTO_FILE_PATH)))</ID>
     <ID>MaxLineLength:WorkoutSummariesRealSqliteMigrationTest.kt$WorkoutSummariesRealSqliteMigrationTest$assertEquals("Legacy Morning Run", cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.WORKOUT_NAME)))</ID>
     <ID>MaxLineLength:WorkoutSummariesRealSqliteMigrationTest.kt$WorkoutSummariesRealSqliteMigrationTest$assertEquals("Sunday Long Ride", cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.WORKOUT_NAME)))</ID>
@@ -7777,7 +7491,6 @@
     <ID>MaxLineLength:WorkoutSummariesRealSqliteMigrationTest.kt$WorkoutSummariesRealSqliteMigrationTest$database.query(WorkoutSummaries.TABLE_EXTREMA_VALUES, null, "${WorkoutSummaries.C_ID} = ?", arrayOf("1"), null, null, null)</ID>
     <ID>MaxLineLength:WorkoutSummariesRealSqliteMigrationTest.kt$WorkoutSummariesRealSqliteMigrationTest$database.query(WorkoutSummaries.TABLE_EXTREMA_VALUES, null, "${WorkoutSummaries.WORKOUT_ID} = ?", arrayOf("2"), null, null, null)</ID>
     <ID>MaxLineLength:WorkoutSummariesRealSqliteMigrationTest.kt$WorkoutSummariesRealSqliteMigrationTest$database.query(WorkoutSummaries.TABLE_WORKOUT_PHOTOS, null, "${WorkoutSummaries.C_ID} = ?", arrayOf(insertedPhotoId.toString()), null, null, null)</ID>
-    <ID>MaxLineLength:WorkoutSummariesTabbedFragment.kt$WorkoutSummariesTabbedFragment$val isPlayAvailable = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(requireActivity()) == ConnectionResult.SUCCESS</ID>
     <ID>MaxLineLength:WorkoutSummariesTabbedScreen.kt$if</ID>
     <ID>MaxLineLength:WorkoutSummariesTabbedScreen.kt$val currentVisuals = snackbarHostState.currentSnackbarData?.visuals as? WorkoutNavigationEvents.BatterySnackbarVisuals</ID>
     <ID>MaxLineLength:WorkoutSummariesTabbedScreenTest.kt$WorkoutSummariesTabbedScreenTest$"WorkoutSummariesListFragment.kt must configure Modifier.navigationBarsPadding() on SnackbarHost (REQ-UI-350)"</ID>
@@ -7887,10 +7600,6 @@
     <ID>MaxLineLength:ZoneOnboardingBannerContractTest.kt$ZoneOnboardingBannerContractTest$val file = findFile("src/main/java/com/atrainingtracker/banalservice/ui/devices/devicetabs/DevicesTabbedScreen.kt")</ID>
     <ID>MaxLineLength:ZoneOnboardingLocalizationTest.kt$ZoneOnboardingLocalizationTest$while</ID>
     <ID>MaxLineLength:ZoneValidator.kt$ZoneValidator$"Non-monotonic heart rate boundaries: Z${i + 1} ($v bpm) must be at least 1 bpm greater than Z$i ($prev bpm)"</ID>
-    <ID>MaxLineLength:ZonesSettingsActivity.kt$metricType = com.atrainingtracker.trainingtracker.database.AthleteMetricType.FTP_WATTS</ID>
-    <ID>MaxLineLength:ZonesSettingsActivity.kt$metricType = com.atrainingtracker.trainingtracker.database.AthleteMetricType.HR_REST_BPM</ID>
-    <ID>MaxLineLength:ZonesSettingsActivity.kt$onUpdateDisplayOptions = { newOptions -&gt; viewModel.updateDisplayOptions(profileState.type, newOptions) }</ID>
-    <ID>MaxLineLength:ZonesSettingsActivity.kt$val isOutOfRange = (minAllowed != null &amp;&amp; currentValue &lt; minAllowed) || (maxAllowed != null &amp;&amp; currentValue &gt; maxAllowed)</ID>
     <ID>MaxLineLength:ZonesSettingsHeaderContractTest.kt$ZonesSettingsHeaderContractTest$"ZonesSettingsActivity.kt must preserve ZoneCalculatorStateHolder and ZoneCalculatorDialog per REQ-UI-385.3"</ID>
     <ID>MaxLineLength:ZonesSettingsHeaderContractTest.kt$ZonesSettingsHeaderContractTest$while</ID>
     <ID>MaxLineLength:ZonesSettingsPreviewLayoutTest.kt$ZonesSettingsPreviewLayoutTest$"resolveZonePreviewContainerModifier must contain an IntrinsicHeightElement (REQ-UI-441.1). Elements: $elements"</ID>
@@ -7899,14 +7608,8 @@
     <ID>MaxLineLength:ZonesSettingsPreviewPillsContractTest.kt$ZonesSettingsPreviewPillsContractTest$assertTrue("Light theme contrast ($lightContrast) for zone ${hex.toString(16)} @ alpha $alpha must be &gt;= 4.5", lightContrast &gt;= 4.5)</ID>
     <ID>MaxLineLength:ZonesSettingsPreviewPillsContractTest.kt$ZonesSettingsPreviewPillsContractTest$assertTrue("ZonePreviewPill must use RoundedCornerShape(8.dp)", pillFnBlock.contains("RoundedCornerShape(8.dp)"))</ID>
     <ID>MaxLineLength:ZonesSettingsPreviewPillsContractTest.kt$ZonesSettingsPreviewPillsContractTest$assertTrue("ZonePreviewPill must use selectable Surface(selected = selected", pillFnBlock.contains("selected = selected"))</ID>
-    <ID>MayBeConst:ActivityTypeSelectionDialogFragment.kt$ActivityTypeSelectionDialogFragment.Companion$@JvmField val TAG = "ActivityTypeSelectionDialogFragment"</ID>
-    <ID>MayBeConst:AdvancedTuningDialogFragment.kt$AdvancedTuningDialogFragment.Companion$@JvmField val TAG = "AdvancedTuningDialogFragment"</ID>
     <ID>MayBeConst:ControlTrackingViewModel.kt$ControlTrackingViewModel.Companion$val TAG = "ControlTrackingViewModel"</ID>
-    <ID>MayBeConst:DisplaySettingsDialogFragment.kt$DisplaySettingsDialogFragment.Companion$@JvmField val TAG = "DisplaySettingsDialogFragment"</ID>
-    <ID>MayBeConst:DropboxSettingsDialogFragment.kt$DropboxSettingsDialogFragment.Companion$@JvmField val TAG = "DropboxSettingsDialogFragment"</ID>
     <ID>MayBeConst:EquipmentRepository.kt$EquipmentRepository.Companion$private val TAG = "EquipmentRepository"</ID>
-    <ID>MayBeConst:ExportSettingsDialogFragment.kt$ExportSettingsDialogFragment.Companion$@JvmField val TAG = "ExportSettingsDialogFragment"</ID>
-    <ID>MayBeConst:GoogleDriveSettingsDialogFragment.kt$GoogleDriveSettingsDialogFragment.Companion$@JvmField val TAG = "GoogleDriveSettingsDialogFragment"</ID>
     <ID>MayBeConst:LiveSegmentsRepository.kt$LiveSegmentsRepository.Companion$val SEGMENT_DISTANCE_THRESHOLD = 50 // m distance between the current location and the segment to decide whether we are on the segment</ID>
     <ID>MayBeConst:LiveSegmentsRepository.kt$LiveSegmentsRepository.Companion$val SEGMENT_END_DISTANCE_THRESHOLD = 500 // m distance between the current location and the finish line to show that we are approaching the finish line</ID>
     <ID>MayBeConst:LiveSegmentsRepository.kt$LiveSegmentsRepository.Companion$val SEGMENT_POST_END_DISTANCE_THRESHOLD = 250 // m distance after the finish line and the current location to mark this segment as far far away</ID>
@@ -7915,15 +7618,10 @@
     <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val EXTRA_RESUME_INTERRUPTED_WORKOUT = "com.atrainingtracker.EXTRA_RESUME_INTERRUPTED_WORKOUT"</ID>
     <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val SELECTED_FRAGMENT = "SELECTED_FRAGMENT"</ID>
     <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val SELECTED_FRAGMENT_ID = "SELECTED_FRAGMENT_ID"</ID>
-    <ID>MayBeConst:PeriodsFragment.kt$PeriodsFragment.Companion$@JvmField val TAG: String = "PeriodsFragment"</ID>
     <ID>MayBeConst:SegmentsRepository.kt$SegmentsRepository.Companion$val TAG = "SegmentsRepository"</ID>
     <ID>MayBeConst:SportTypesRepository.kt$SportTypesRepository.Companion$private val TAG = "SportTypesRepository"</ID>
-    <ID>MayBeConst:StravaSettingsDialogFragment.kt$StravaSettingsDialogFragment.Companion$@JvmField val TAG = "StravaSettingsDialogFragment"</ID>
-    <ID>MayBeConst:UnitsSettingsDialogFragment.kt$UnitsSettingsDialogFragment.Companion$@JvmField val TAG = "UnitsSettingsDialogFragment"</ID>
-    <ID>MayBeConst:WorkoutSummariesTabbedFragment.kt$WorkoutSummariesTabbedFragment.Companion$@JvmField val TAG: String = "WorkoutSummariesTabbedFragment"</ID>
     <ID>NestedBlockDepth:AppIconAdaptiveContractTest.kt$AppIconAdaptiveContractTest$@Test fun testSafeZoneContainmentAndBezierCurves()</ID>
     <ID>NestedBlockDepth:ArchitectureConformanceContractTest.kt$ArchitectureConformanceContractTest$@Test fun testUiLayer_noUnallowlistedDatabaseManagerReferences()</ID>
-    <ID>NestedBlockDepth:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$@Test fun testArchitectureDocument_softwareInterfaceGrounding()</ID>
     <ID>NestedBlockDepth:AthleteMetricsDatabaseManager.kt$AthleteMetricsDatabaseManager$@Synchronized fun seedEntriesInTransaction(seedCandidates: List&lt;AthleteMetricEntry&gt;)</ID>
     <ID>NestedBlockDepth:AthleteMetricsDatabaseManager.kt$AthleteMetricsDatabaseManager$@Synchronized fun seedZoneSnapshotsInTransaction(candidates: List&lt;ZoneSnapshotEntry&gt;)</ID>
     <ID>NestedBlockDepth:AuthCredentialsStore.kt$AuthCredentialsStore$@JvmStatic fun sanitizeAfterRestore(context: Context)</ID>
@@ -8001,7 +7699,6 @@
     <ID>NestedBlockDepth:MigrationEngine.kt$MigrationEngine$fun performFullRestore(context: Context, backupFile: File, listener: ProgressListener? = null): Boolean</ID>
     <ID>NestedBlockDepth:MigrationEngine.kt$MigrationEngine$fun validateBackupArchive(tempDir: File): ValidationResult</ID>
     <ID>NestedBlockDepth:PeriodBarGraph.kt$fun formatMetricValue( value: Double, metric: PeriodBarMetric, periodType: PeriodType, unit: MyUnits = TrainingApplication.getUnit(), locale: Locale = Locale.getDefault() ): String</ID>
-    <ID>NestedBlockDepth:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$fun getPeriodsByType(type: PeriodType, limit: Int = -1, offset: Int = 0): List&lt;PeriodSummary&gt;</ID>
     <ID>NestedBlockDepth:PeriodsRepository.kt$PeriodsRepository$fun getWorkoutsForRange(startS: Long, endS: Long): List&lt;WorkoutData&gt;</ID>
     <ID>NestedBlockDepth:PeriodsRepository.kt$PeriodsRepository$internal fun enrich(summary: PeriodSummary, groupWorkouts: List&lt;WorkoutData&gt;): PeriodSummary</ID>
     <ID>NestedBlockDepth:PeriodsRepository.kt$PeriodsRepository$private fun calculateWorkoutsBounds(workouts: List&lt;WorkoutData&gt;): LatLngBounds?</ID>
@@ -8042,8 +7739,6 @@
     <ID>NestedBlockDepth:TcxHighFidelityImportTest.kt$TcxHighFidelityImportTest$private fun io.mockk.MockKAnswerScope&lt;*, *&gt;.getRealInstance(): ContentValues</ID>
     <ID>NestedBlockDepth:TcxImportPeriodAndClusterIntegrationTest.kt$TcxImportPeriodAndClusterIntegrationTest$private fun io.mockk.MockKAnswerScope&lt;*, *&gt;.getRealInstance(): ContentValues</ID>
     <ID>NestedBlockDepth:TcxParser.kt$TcxParser$fun parse(inputStream: InputStream): Result&lt;TcxDocument&gt;</ID>
-    <ID>NestedBlockDepth:TcxTrackpointParser.kt$TcxTrackpointParser$fun parse(inputStream: InputStream): Result&lt;ParsedTcxData&gt;</ID>
-    <ID>NestedBlockDepth:TcxTrackpointParser.kt$TcxTrackpointParser$private fun parseNotesField(text: String, lap: RawLap?, data: ParsedTcxData)</ID>
     <ID>NestedBlockDepth:TcxWorkoutParser.kt$TcxWorkoutParser$fun parse(stream: java.io.InputStream, context: Context): Result&lt;ParsedWorkoutData&gt;</ID>
     <ID>NestedBlockDepth:TcxWorkoutParserTest.kt$TcxWorkoutParserTest$private fun io.mockk.MockKAnswerScope&lt;*, *&gt;.getRealInstance(): ContentValues</ID>
     <ID>NestedBlockDepth:TrackerServiceDeviceNameQuotingTest.kt$TrackerServiceDeviceNameQuotingTest.StrictSqliteSamplesSimulator$fun parseSqlIdentifier(token: String): String</ID>
@@ -8085,10 +7780,8 @@
     <ID>NewLineAtEndOfFile:EncodingUtils.kt$com.atrainingtracker.trainingtracker.ui.util.EncodingUtils.kt</ID>
     <ID>NewLineAtEndOfFile:EquipmentData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.EquipmentData.kt</ID>
     <ID>NewLineAtEndOfFile:EquipmentDataProvider.kt$com.atrainingtracker.trainingtracker.ui.aftermath.EquipmentDataProvider.kt</ID>
-    <ID>NewLineAtEndOfFile:EquipmentFragment.kt$com.atrainingtracker.trainingtracker.ui.equipment.EquipmentFragment.kt</ID>
     <ID>NewLineAtEndOfFile:EquipmentRepository.kt$com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.kt</ID>
     <ID>NewLineAtEndOfFile:EquipmentTabsScreen.kt$com.atrainingtracker.trainingtracker.ui.equipment.EquipmentTabsScreen.kt</ID>
-    <ID>NewLineAtEndOfFile:Event.kt$com.atrainingtracker.trainingtracker.ui.util.Event.kt</ID>
     <ID>NewLineAtEndOfFile:ExportInfo.kt$com.atrainingtracker.trainingtracker.exporter.ExportInfo.kt</ID>
     <ID>NewLineAtEndOfFile:ExportNotificationManager.kt$com.atrainingtracker.trainingtracker.ui.components.export.ExportNotificationManager.kt</ID>
     <ID>NewLineAtEndOfFile:ExportStatusDataProvider.kt$com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusDataProvider.kt</ID>
@@ -8101,15 +7794,12 @@
     <ID>NewLineAtEndOfFile:GpxRouteImporter.kt$com.atrainingtracker.trainingtracker.routes.GpxRouteImporter.kt</ID>
     <ID>NewLineAtEndOfFile:LapSummaryDialog.kt$com.atrainingtracker.trainingtracker.ui.tracking.LapSummaryDialog.kt</ID>
     <ID>NewLineAtEndOfFile:LiveSegmentsRepository.kt$com.atrainingtracker.trainingtracker.segments.LiveSegmentsRepository.kt</ID>
-    <ID>NewLineAtEndOfFile:MapFragmentWithTrack.kt$com.atrainingtracker.trainingtracker.ui.map.MapFragmentWithTrack.kt</ID>
     <ID>NewLineAtEndOfFile:PeriodData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodData.kt</ID>
-    <ID>NewLineAtEndOfFile:PeriodsFragment.kt$com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsFragment.kt</ID>
     <ID>NewLineAtEndOfFile:RemoteDevices.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.RemoteDevices.kt</ID>
     <ID>NewLineAtEndOfFile:ResearchButton.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ResearchButton.kt</ID>
     <ID>NewLineAtEndOfFile:RichStatsSheet.kt$com.atrainingtracker.trainingtracker.ui.components.stats.RichStatsSheet.kt</ID>
     <ID>NewLineAtEndOfFile:RouteList.kt$com.atrainingtracker.trainingtracker.ui.routes.RouteList.kt</ID>
     <ID>NewLineAtEndOfFile:RouteTabbedScreen.kt$com.atrainingtracker.trainingtracker.ui.routes.RouteTabbedScreen.kt</ID>
-    <ID>NewLineAtEndOfFile:RoutesFragment.kt$com.atrainingtracker.trainingtracker.ui.routes.RoutesFragment.kt</ID>
     <ID>NewLineAtEndOfFile:RoutesRepository.kt$com.atrainingtracker.trainingtracker.repositories.RoutesRepository.kt</ID>
     <ID>NewLineAtEndOfFile:SearchArea.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SearchArea.kt</ID>
     <ID>NewLineAtEndOfFile:SegmentList.kt$com.atrainingtracker.trainingtracker.ui.segments.segmentlist.SegmentList.kt</ID>
@@ -8126,11 +7816,9 @@
     <ID>NewLineAtEndOfFile:SportData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.SportData.kt</ID>
     <ID>NewLineAtEndOfFile:SportDataProvider.kt$com.atrainingtracker.trainingtracker.ui.aftermath.SportDataProvider.kt</ID>
     <ID>NewLineAtEndOfFile:SportTypeEquipmentLinkManager.kt$com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager.kt</ID>
-    <ID>NewLineAtEndOfFile:SportTypeListFragment.kt$com.atrainingtracker.banalservice.ui.sporttype.SportTypeListFragment.kt</ID>
     <ID>NewLineAtEndOfFile:SportTypeSelector.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SportTypeSelector.kt</ID>
     <ID>NewLineAtEndOfFile:SportTypeViewModel.kt$com.atrainingtracker.banalservice.ui.sporttype.SportTypeViewModel.kt</ID>
     <ID>NewLineAtEndOfFile:SportTypesRepository.kt$com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.kt</ID>
-    <ID>NewLineAtEndOfFile:StarredSegmentsFragment.kt$com.atrainingtracker.trainingtracker.ui.segments.segmentlist.StarredSegmentsFragment.kt</ID>
     <ID>NewLineAtEndOfFile:StatsData.kt$com.atrainingtracker.trainingtracker.ui.components.stats.StatsData.kt</ID>
     <ID>NewLineAtEndOfFile:StatsPeriodHelper.kt$com.atrainingtracker.trainingtracker.ui.components.stats.StatsPeriodHelper.kt</ID>
     <ID>NewLineAtEndOfFile:StatsSummaryBlock.kt$com.atrainingtracker.trainingtracker.ui.components.stats.StatsSummaryBlock.kt</ID>
@@ -8140,7 +7828,6 @@
     <ID>NewLineAtEndOfFile:TrackingMode.kt$com.atrainingtracker.trainingtracker.TrackingMode.kt</ID>
     <ID>NewLineAtEndOfFile:TrackingTabConfigHeader.kt$com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabConfigHeader.kt</ID>
     <ID>NewLineAtEndOfFile:TrackingTabGridContent.kt$com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabGridContent.kt</ID>
-    <ID>NewLineAtEndOfFile:TrackingTabsFragment.kt$com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsFragment.kt</ID>
     <ID>NewLineAtEndOfFile:TrackingTabsScreen.kt$com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsScreen.kt</ID>
     <ID>NewLineAtEndOfFile:TrackingViewModel.kt$com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModel.kt</ID>
     <ID>NewLineAtEndOfFile:TrackingViewsRepository.kt$com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository.kt</ID>
@@ -8154,11 +7841,8 @@
     <ID>NewLineAtEndOfFile:WorkoutHeader.kt$com.atrainingtracker.trainingtracker.ui.components.workoutheader.WorkoutHeader.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutHeaderData.kt$com.atrainingtracker.trainingtracker.ui.components.workoutheader.WorkoutHeaderData.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutNavigationEvents.kt$com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents.kt</ID>
-    <ID>NewLineAtEndOfFile:WorkoutSummariesListFragment.kt$com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesListFragment.kt</ID>
-    <ID>NewLineAtEndOfFile:WorkoutSummariesTabbedFragment.kt$com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesTabbedFragment.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutSummariesViewModel.kt$com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesViewModel.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutSummary.kt$com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummary.kt</ID>
-    <ID>NewLineAtEndOfFile:ZonesSettingsActivity.kt$com.atrainingtracker.trainingtracker.activities.ZonesSettingsActivity.kt</ID>
     <ID>PackageNaming:ANTBikePowerDeviceTest.kt$package com.atrainingtracker.banalservice.devices.ant_plus</ID>
     <ID>PackageNaming:ANTBikeSpeedAndCadenceDeviceTest.kt$package com.atrainingtracker.banalservice.devices.ant_plus</ID>
     <ID>PackageNaming:ANTDeviceLifecycleTest.kt$package com.atrainingtracker.banalservice.devices.ant_plus</ID>
@@ -8429,7 +8113,6 @@
     <ID>SwallowedException:ATrainingTrackerApp.kt$e: Exception</ID>
     <ID>SwallowedException:AndroidViewModelReflectionContractTest.kt$AndroidViewModelReflectionContractTest$e: NoSuchMethodException</ID>
     <ID>SwallowedException:AntServicesStatusSheet.kt$anfe: ActivityNotFoundException</ID>
-    <ID>SwallowedException:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$e: Exception</ID>
     <ID>SwallowedException:AthleteMetricsDatabaseManager.kt$AthleteMetricsDatabaseManager$e: Exception</ID>
     <ID>SwallowedException:BLEPayloadDispatchTest.kt$BLEPayloadDispatchTest$e: Exception</ID>
     <ID>SwallowedException:BackupImportSecurityTest.kt$BackupImportSecurityTest$e: SecurityException</ID>
@@ -8472,7 +8155,6 @@
     <ID>SwallowedException:MapUtils.kt$e: Exception</ID>
     <ID>SwallowedException:MilestoneAutoNamingManager.kt$MilestoneAutoNamingManager$e: Exception</ID>
     <ID>SwallowedException:PeriodMapUtils.kt$e: Exception</ID>
-    <ID>SwallowedException:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$e: Exception</ID>
     <ID>SwallowedException:PeriodSummaryCard.kt$e: Exception</ID>
     <ID>SwallowedException:PeriodsRepository.kt$PeriodsRepository$e: Exception</ID>
     <ID>SwallowedException:ProFeatureManager.kt$ProFeatureManager$e: Exception</ID>
@@ -8508,7 +8190,6 @@
     <ID>SwallowedException:WorkoutRepositoryCropTest.kt$WorkoutRepositoryCropTest$e: Exception</ID>
     <ID>SwallowedException:WorkoutRepositoryCropTest.kt$WorkoutRepositoryCropTest$e: java.sql.SQLException</ID>
     <ID>SwallowedException:WorkoutSummariesViewModel.kt$WorkoutSummariesViewModel$e: Exception</ID>
-    <ID>SwallowedException:ZonesSettingsActivity.kt$e: Exception</ID>
     <ID>ThrowsCount:BaseExporterTest.kt$BaseExporterTest$@Test fun testExport_deterministicErrors_shallNotRetry_TST_DAT_024_1()</ID>
     <ID>ThrowsCount:ImportEngine.kt$ImportEngine$fun performIncrementalImport( context: Context, backupFile: File, sportTypeMapping: Map&lt;Long, Long&gt;, equipmentMapping: Map&lt;Long, Long&gt;, listener: ProgressListener? = null ): Int</ID>
     <ID>ThrowsCount:LegacyImportEngine.kt$LegacyImportEngine$internal suspend fun persistParsedWorkout( context: Context, baseFileName: String, parsedWorkout: ParsedWorkoutData, source: WorkoutSource, uploadToStrava: Boolean, listener: ProgressListener? ): ImportResult</ID>
@@ -8595,7 +8276,6 @@
     <ID>TooGenericExceptionCaught:MilestoneAutoNamingManager.kt$MilestoneAutoNamingManager$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:NavigationAudioAlertManager.kt$NavigationAudioAlertManager$e: Exception</ID>
     <ID>TooGenericExceptionCaught:PeriodMapUtils.kt$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:PeriodSummariesDatabaseManager.kt$PeriodSummariesDatabaseManager$e: Exception</ID>
     <ID>TooGenericExceptionCaught:PeriodSummaryCard.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:PeriodsRepository.kt$PeriodsRepository$e: Exception</ID>
     <ID>TooGenericExceptionCaught:PeriodsRepository.kt$PeriodsRepository.Companion$e: Exception</ID>
@@ -8639,7 +8319,6 @@
     <ID>TooGenericExceptionCaught:SupporterComponents.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:TcxCourseParser.kt$TcxCourseParser$e: Exception</ID>
     <ID>TooGenericExceptionCaught:TcxParser.kt$TcxParser$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:TcxTrackpointParser.kt$TcxTrackpointParser$e: Exception</ID>
     <ID>TooGenericExceptionCaught:TcxWorkoutParser.kt$TcxWorkoutParser$e: Exception</ID>
     <ID>TooGenericExceptionCaught:TrackingTabsScreen.kt$e2: Exception</ID>
     <ID>TooGenericExceptionCaught:TrackingTabsScreen.kt$e: Exception</ID>
@@ -8663,7 +8342,6 @@
     <ID>TooGenericExceptionCaught:WorkoutRepository.kt$WorkoutRepository$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:WorkoutRepository.kt$WorkoutRepository.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutSummariesViewModel.kt$WorkoutSummariesViewModel$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:ZonesSettingsActivity.kt$e: Exception</ID>
     <ID>TooGenericExceptionThrown:TrackerServiceFinalizationTest.kt$TrackerServiceFinalizationTest.TestableTrackerService$throw RuntimeException("Simulated getSportTypeId failure")</ID>
     <ID>TooGenericExceptionThrown:TrackerServiceFinalizationTest.kt$TrackerServiceFinalizationTest.TestableTrackerService$throw RuntimeException("Simulated guessCommuteAndTrainer failure")</ID>
     <ID>TooGenericExceptionThrown:TrackerServiceResilienceTest.kt$TrackerServiceResilienceTest$throw RuntimeException("Simulated transient sensor fault on tick 1")</ID>
@@ -8686,7 +8364,6 @@
     <ID>UnusedParameter:CreateLapOnMapSheet.kt$modifier: Modifier = Modifier</ID>
     <ID>UnusedParameter:DailyActivityStrip.kt$date: LocalDate</ID>
     <ID>UnusedParameter:DropboxBackupManager.kt$DropboxBackupManager$context: Context</ID>
-    <ID>UnusedParameter:EditDeviceFragmentFactory.kt$EditDeviceFragmentFactory$deviceType: DeviceType</ID>
     <ID>UnusedParameter:EditKnownLocationDialog.kt$onFetchDem: (suspend (id: Long, latLng: LatLng) -&gt; ElevationResult)? = null</ID>
     <ID>UnusedParameter:ExportNotificationManager.kt$ExportNotificationManager$fileBaseName: String</ID>
     <ID>UnusedParameter:FitWorkoutParser.kt$FitWorkoutParser$context: Context</ID>
@@ -8730,7 +8407,6 @@
     <ID>UnusedParameter:WorkoutTabsScreen.kt$availableClusters: List&lt;WorkoutCluster&gt; = emptyList()</ID>
     <ID>UnusedParameter:ZoneGaugeMath.kt$ZoneGaugeMath$ftp: Int? = null</ID>
     <ID>UnusedParameter:ZoneGaugeMath.kt$ZoneGaugeMath$hrMax: Int? = null</ID>
-    <ID>UnusedParameter:ZonesSettingsActivity.kt$onFinish: () -&gt; Unit = {}</ID>
     <ID>UnusedPrivateMember:DevicesTabbedScreen.kt$@Composable private fun getTabTitle(spec: DeviceFilterSpec): String</ID>
     <ID>UnusedPrivateMember:ExportStatusDataProvider.kt$ExportStatusDataProvider$private fun getRunningLine(runningJobs: Set&lt;FileFormat&gt;, pluralsId: Int): String</ID>
     <ID>UnusedPrivateMember:ExportStatusRepository.kt$ExportStatusRepository$private fun getRunningLine(runningJobs: Set&lt;FileFormat&gt;, pluralsId: Int): String</ID>
@@ -8742,14 +8418,7 @@
     <ID>UnusedPrivateMember:WorkoutSummary.kt$@Composable private fun WorkoutMediaSection( workoutData: WorkoutData, onMapClick: () -&gt; Unit )</ID>
     <ID>UnusedPrivateProperty:ATrainingTrackerMap.kt$val topPadding = 0.dp</ID>
     <ID>UnusedPrivateProperty:ATrainingTrackerMap.kt$val tuningConfig by tuningDataStore.tuningConfigFlow.collectAsState(initial = TuningConfig())</ID>
-    <ID>UnusedPrivateProperty:BackupImportSecurityTest.kt$BackupImportSecurityTest$val bombZip = File(tempFolder.root, "bomb_entry_count.attbackup")</ID>
-    <ID>UnusedPrivateProperty:BackupManagerTest.kt$BackupManagerTest$val db1 = File(databasesDir, "WorkoutSamples.db").apply { writeBytes(ByteArray(1024 * 1024 * 10)) }</ID>
-    <ID>UnusedPrivateProperty:BackupManagerTest.kt$BackupManagerTest$val db1 = File(databasesDir, "WorkoutSummaries.db").apply { writeBytes(ByteArray(1024)) }</ID>
-    <ID>UnusedPrivateProperty:BackupManagerTest.kt$BackupManagerTest$val other = File(databasesDir, "other.txt").apply { writeBytes(ByteArray(256)) } // excluded</ID>
-    <ID>UnusedPrivateProperty:BackupManagerTest.kt$BackupManagerTest$val shm1 = File(databasesDir, "WorkoutSummaries.db-shm").apply { writeBytes(ByteArray(512)) } // excluded</ID>
-    <ID>UnusedPrivateProperty:BackupManagerTest.kt$BackupManagerTest$val wal1 = File(databasesDir, "WorkoutSummaries.db-wal").apply { writeBytes(ByteArray(2048)) }</ID>
     <ID>UnusedPrivateProperty:BarometricAltitudeFilterTest.kt$BarometricAltitudeFilterTest$i</ID>
-    <ID>UnusedPrivateProperty:DatabaseBackfillManagerTest.kt$DatabaseBackfillManagerTest$val id2 = summariesDb.insertOrThrow(WorkoutSummaries.TABLE, null, cv2)</ID>
     <ID>UnusedPrivateProperty:DatabaseConnectionManagerTest.kt$DatabaseConnectionManagerTest$val list1 = DatabaseConnectionManager.getActiveDatabases(mockContext)</ID>
     <ID>UnusedPrivateProperty:DatabaseConnectionManagerTest.kt$DatabaseConnectionManagerTest$val list2 = DatabaseConnectionManager.getActiveDatabases(mockContext)</ID>
     <ID>UnusedPrivateProperty:DeviceListViewModelPairingTest.kt$DeviceListViewModelPairingTest$private val testScope = TestScope(testDispatcher)</ID>
@@ -8771,7 +8440,6 @@
     <ID>UnusedPrivateProperty:LocalizationTestCacheTest.kt$LocalizationTestCacheTest$j</ID>
     <ID>UnusedPrivateProperty:MainActivityWithNavigation.kt$MainActivityWithNavigation$private var mAlreadyTriedToRequestDropboxToken: Boolean = false</ID>
     <ID>UnusedPrivateProperty:MaxLineDistanceIntegrityTest.kt$MaxLineDistanceIntegrityTest$val recordedMaxDisp = 350.0</ID>
-    <ID>UnusedPrivateProperty:PeriodsFragment.kt$PeriodsFragment$val isPlayAvailable = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(requireActivity()) == ConnectionResult.SUCCESS</ID>
     <ID>UnusedPrivateProperty:PowerPhysiologyCalculator.kt$PowerPhysiologyCalculator$private const val MILLIS_PER_DAY: Long = 86_400_000L</ID>
     <ID>UnusedPrivateProperty:RadarAlertManagerTest.kt$RadarAlertManagerTest$i</ID>
     <ID>UnusedPrivateProperty:RouteAutoDetector.kt$RouteAutoDetector.Companion$private const val TAG = "RouteAutoDetector"</ID>
@@ -8804,7 +8472,6 @@
     <ID>UnusedPrivateProperty:WorkoutRepositoryStressTest.kt$WorkoutRepositoryStressTest$private val mockEquipmentDbHelper = mockk&lt;EquipmentDbHelper&gt;(relaxed = true)</ID>
     <ID>UnusedPrivateProperty:WorkoutRepositoryStressTest.kt$WorkoutRepositoryStressTest$private val mockExportManager = mockk&lt;ExportManager&gt;(relaxed = true)</ID>
     <ID>UnusedPrivateProperty:WorkoutSummariesDatabaseManagerSanitizationTest.kt$WorkoutSummariesDatabaseManagerSanitizationTest$val climbWorkoutId = 42L</ID>
-    <ID>UnusedPrivateProperty:WorkoutSummariesTabbedFragment.kt$WorkoutSummariesTabbedFragment$val isPlayAvailable = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(requireActivity()) == ConnectionResult.SUCCESS</ID>
     <ID>UseCheckOrError:AntAlertDialogContractTest.kt$AntAlertDialogContractTest$throw IllegalStateException("Cannot resolve source file: $relativePath from ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:AntDialogLocalizationTest.kt$AntDialogLocalizationTest$throw IllegalStateException("Cannot resolve source file: $relativePath from ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:AntMissingAdapterDialogSuppressionTest.kt$AntMissingAdapterDialogSuppressionTest$throw IllegalStateException("Cannot resolve source file: $relativePath from ${File(".").absolutePath}")</ID>
@@ -8814,7 +8481,6 @@
     <ID>UseCheckOrError:AppNavigationDrawerContractTest.kt$AppNavigationDrawerContractTest$throw IllegalStateException("Cannot find AppNavigationDrawer.kt in candidate paths: $candidates")</ID>
     <ID>UseCheckOrError:ArchitectureConformanceContractTest.kt$ArchitectureConformanceContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:ArchitectureConformanceContractTest.kt$ArchitectureConformanceContractTest$throw IllegalStateException("Could not locate main source directory in: ${File(".").absolutePath}")</ID>
-    <ID>UseCheckOrError:AspiceSweAuditContractTest.kt$AspiceSweAuditContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:BTSearchForNewDevicesEngineTest.kt$BTSearchForNewDevicesEngineTest$throw IllegalStateException("Could not locate AndroidManifest.xml in any candidate path: $candidates")</ID>
     <ID>UseCheckOrError:ClockDeviceResilienceTest.kt$ClockDeviceResilienceTest$throw IllegalStateException("Simulated transient broadcast failure on tick 1")</ID>
     <ID>UseCheckOrError:DataStoreHotPathContractTest.kt$DataStoreHotPathContractTest$throw IllegalStateException("Project root containing gradlew not found from ${File(".").canonicalPath}")</ID>
@@ -8823,15 +8489,11 @@
     <ID>UseCheckOrError:ExceptionHandlingHygieneTest.kt$ExceptionHandlingHygieneTest$throw IllegalStateException("Could not locate $relativePath in ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:ForkDecisionCardTest.kt$ForkDecisionCardTest$throw IllegalStateException("Could not find app/src/main/res directory")</ID>
     <ID>UseCheckOrError:FreshInstallLocationInitTest.kt$FreshInstallLocationInitTest$throw IllegalStateException("File not found: $relativePath")</ID>
-    <ID>UseCheckOrError:HoechstmassCoreFrameworkContractTest.kt$HoechstmassCoreFrameworkContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
-    <ID>UseCheckOrError:HoechstmassShowcaseAndCommunityContractTest.kt$HoechstmassShowcaseAndCommunityContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
-    <ID>UseCheckOrError:HoechstmassToolingContractTest.kt$HoechstmassToolingContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:ImportBackupMapResilienceTest.kt$ImportBackupMapResilienceTest$throw IllegalStateException("Map size can't be 0")</ID>
     <ID>UseCheckOrError:ManifestAndBuildConfigContractTest.kt$ManifestAndBuildConfigContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:MapPolylineMemoryStabilityTest.kt$MapPolylineMemoryStabilityTest$throw IllegalStateException("Cannot locate $relativePath from working directory ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:MergedManifestFgsAuditTest.kt$MergedManifestFgsAuditTest$throw IllegalStateException("Could not locate AndroidManifest.xml in any candidate path: $candidates")</ID>
     <ID>UseCheckOrError:MockCursorFactory.kt$MockCursorFactory$throw IllegalStateException("Cursor position $position is out of bounds [0, ${rows.size})")</ID>
-    <ID>UseCheckOrError:OnlineUserGuideContractTest.kt$OnlineUserGuideContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:PlayStoreListingContractTest.kt$PlayStoreListingContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:PromoVideoAssetsContractTest.kt$PromoVideoAssetsContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:ReadmePlayStoreBadgeContractTest.kt$ReadmePlayStoreBadgeContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
@@ -8847,7 +8509,6 @@
     <ID>UseCheckOrError:SystemContextContractTest.kt$SystemContextContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:SystemDataExchangeRequirementsContractTest.kt$SystemDataExchangeRequirementsContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:SystemLiveTrackingRequirementsContractTest.kt$SystemLiveTrackingRequirementsContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
-    <ID>UseCheckOrError:SystemRequirementsSpecificationContractTest.kt$SystemRequirementsSpecificationContractTest$throw IllegalStateException("Could not locate $relativePath in working directory: ${File(".").absolutePath}")</ID>
     <ID>UseCheckOrError:TipsGuideScreenContractTest.kt$TipsGuideScreenContractTest$throw IllegalStateException("drawable directory not found")</ID>
     <ID>UseCheckOrError:TrackingTabGridContent.kt$throw IllegalStateException("Context must be a ComponentActivity")</ID>
     <ID>UseCheckOrError:WorkoutRepositoryConcurrencyTest.kt$WorkoutRepositoryConcurrencyTest$throw IllegalStateException("Simulated damaged CursorWindow buffer at pos 4")</ID>
@@ -8875,9 +8536,6 @@
     <ID>WildcardImport:ActivityTypeSelectionDialog.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:AdvancedTuningAccordion.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:AdvancedTuningAccordion.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:AdvancedTuningDialog.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:AdvancedTuningDialog.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:AdvancedTuningDialog.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:AdvancedTuningScreen.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:AdvancedTuningScreen.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:AdvancedTuningScreen.kt$import androidx.compose.runtime.*</ID>
@@ -8938,9 +8596,6 @@
     <ID>WildcardImport:ClusterTuningContent.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:ClusterTuningContent.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:ClusterTuningContent.kt$import androidx.compose.runtime.*</ID>
-    <ID>WildcardImport:ClusterTuningScreen.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:ClusterTuningScreen.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:ClusterTuningScreen.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:ClusterTuningSection.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:ClusterTuningSection.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:ClusterTuningSection.kt$import androidx.compose.runtime.*</ID>
@@ -9056,9 +8711,6 @@
     <ID>WildcardImport:ExceptionHandlingHygieneTest.kt$import org.junit.Assert.*</ID>
     <ID>WildcardImport:ExportManagerDropboxGatingTest.kt$import io.mockk.*</ID>
     <ID>WildcardImport:ExportManagerTest.kt$import io.mockk.*</ID>
-    <ID>WildcardImport:ExportSettingsDialog.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:ExportSettingsDialog.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:ExportSettingsDialog.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:ExportStatusDataProviderTest.kt$import io.mockk.*</ID>
     <ID>WildcardImport:ExportStatusDataProviderTest.kt$import org.junit.Assert.*</ID>
     <ID>WildcardImport:ExportStatusDatabaseManagerTest.kt$import io.mockk.*</ID>
@@ -9183,8 +8835,6 @@
     <ID>WildcardImport:NotificationDeepLinkTest.kt$import io.mockk.*</ID>
     <ID>WildcardImport:PeriodList.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:PeriodMapAdaptiveLayeringTest.kt$import org.junit.Assert.*</ID>
-    <ID>WildcardImport:PeriodSummariesDbTest.kt$import io.mockk.*</ID>
-    <ID>WildcardImport:PeriodSummariesDbTest.kt$import org.junit.Assert.*</ID>
     <ID>WildcardImport:PeriodSummaryCard.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:PeriodSummaryCard.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:PeriodSummaryCard.kt$import androidx.compose.runtime.*</ID>
@@ -9276,7 +8926,6 @@
     <ID>WildcardImport:SportTypeDatabaseUpgradeTest.kt$import io.mockk.*</ID>
     <ID>WildcardImport:SportTypeDatabaseUpgradeTest.kt$import org.junit.Assert.*</ID>
     <ID>WildcardImport:SportTypeViewModelRetiredTest.kt$import io.mockk.*</ID>
-    <ID>WildcardImport:StarredSegmentsFragment.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:StravaActivitySection.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:StravaActivitySection.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:StravaActivitySection.kt$import androidx.compose.runtime.*</ID>
@@ -9409,8 +9058,6 @@
     <ID>WildcardImport:WorkoutClusterTrendChartCard.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:WorkoutClusterTrendChartCard.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:WorkoutClusterTrendChartCard.kt$import androidx.compose.runtime.*</ID>
-    <ID>WildcardImport:WorkoutClustersFragment.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:WorkoutClustersFragment.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:WorkoutClustersList.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:WorkoutClustersTabsScreen.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:WorkoutClustersTabsScreen.kt$import androidx.compose.material3.*</ID>
@@ -9508,8 +9155,5 @@
     <ID>WildcardImport:ZoneHistoryDialog.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:ZoneHistoryDialog.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:ZoneHistoryDialog.kt$import androidx.compose.runtime.*</ID>
-    <ID>WildcardImport:ZonesSettingsActivity.kt$import androidx.compose.foundation.layout.*</ID>
-    <ID>WildcardImport:ZonesSettingsActivity.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:ZonesSettingsActivity.kt$import androidx.compose.runtime.*</ID>
   </CurrentIssues>
 </SmellBaseline>

@@ -57,6 +57,11 @@ import kotlin.math.exp
  * Software Integration Verification Test: Domain Calculators & Algorithms (ASPICE SWE.5,
  * INT-SWE-05, IF-SWE-05, REQ-PRO-111.1, TST-INT-013, ATT-8156).
  *
+ * ASPICE SYS.4 Interface & System Requirement Traceability (ATT-9520, REQ-PRO-140.2):
+ * - System Interfaces: SYS-IF-03, SYS-IF-04
+ * - SYS.4 Measures: SYS-INT-003, SYS-INT-004
+ * - System Requirements: SYSREQ-TRK-008, SYSREQ-TRK-009, SYSREQ-TRK-010, SYSREQ-TRK-012
+ *
  * Verifies real cross-component domain pipelines using synthetic time-series and spatial fixtures:
  * 1. AutoPauseManager state machine debounce & hysteresis transitions.
  * 2. PowerPhysiologyCalculator (NP, CP/W', W'bal) & PowerHrDynamicsCalculator (tau, HR@200W, cardiac drift).

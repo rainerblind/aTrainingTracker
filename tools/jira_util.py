@@ -32,6 +32,9 @@ from sprint_metrics import (
     extract_text_from_comment_body,
     format_metrics_markdown,
     identify_gate_number,
+    is_ceremony_retro_ticket,
+    is_per_schicht_retro_ceremony_ticket,
+    is_weekly_retro_ticket,
     load_historical_metrics,
     parse_sprint_gate_metrics,
     parse_subtask_verdict_from_text,
@@ -1175,10 +1178,10 @@ def _verify_stage_subtask_has_agent2_pass(issue_key, issue_summary, fields_data,
     sys.exit(1)
 
 
-def transition_issue(issue_key, status_name, role="agent1", inject_context=True, allow_epic_close=False):
+def transition_issue(issue_key, status_name, role="agent1", inject_context=True, allow_epic_close=False, allow_retro_close=False):
     config = get_config()
-    # Check if issue is a subtask, its current status, summary, and parent
-    issue_info_url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=issuetype,status,summary,parent,comment,{STORY_POINTS_FIELD}"
+    # Check if issue is a subtask, its current status, summary, labels, and parent
+    issue_info_url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=issuetype,status,summary,parent,comment,labels,{STORY_POINTS_FIELD}"
     issue_info = jira_request(issue_info_url, role=role)
     fields_data = issue_info.get("fields", {})
     is_subtask = fields_data.get("issuetype", {}).get("subtask", False)
@@ -1188,11 +1191,21 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
     issue_summary = fields_data.get("summary", "")
     parent_key = fields_data.get("parent", {}).get("key")
 
+    is_allowed_retro_close = (
+        allow_retro_close
+        and role == "coordinator"
+        and not is_subtask
+        and not is_epic
+        and is_per_schicht_retro_ceremony_ticket(issue_info)
+    )
+
     normalized_input = status_name.lower().strip()
     # Strict Human Gate Guard on parent tickets: Prohibit AI agents from moving parent tickets to Erledigt / Done
-    # Exception: Guarded close_epic with allow_epic_close=True strictly for Epics (REQ-PRO-040)
+    # Exceptions:
+    #   - Guarded close_epic with allow_epic_close=True strictly for Epics (REQ-PRO-040)
+    #   - Guarded close_retro_ticket with allow_retro_close=True strictly for per-Schicht Review & Retro (REQ-PRO-139)
     if not is_subtask and normalized_input in ["erledigt", "done", "freigabe erteilt"]:
-        if not (allow_epic_close and is_epic):
+        if not ((allow_epic_close and is_epic) or is_allowed_retro_close):
             print(f"ERROR: Transitioning parent ticket '{issue_key}' to '{status_name}' is strictly prohibited for AI agents.\n"
                   f"Moving parent tickets to 'Erledigt' is a Human Decision Gate reserved exclusively for the human user.",
                   file=sys.stderr)
@@ -1271,7 +1284,7 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
             "revision": "implementation",
             "rework": "implementation"
         }
-        if allow_epic_close and is_epic:
+        if (allow_epic_close and is_epic) or is_allowed_retro_close:
             aliases["erledigt"] = "erledigt"
             aliases["done"] = "erledigt"
             aliases["freigabe"] = "erledigt"
@@ -1385,7 +1398,7 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
     target_name = chosen_trans.get("to", {}).get("name", "").lower()
     trans_name = chosen_trans.get("name", "").lower()
     if not is_subtask and (target_name == "erledigt" or trans_name == "freigabe erteilt"):
-        if not (allow_epic_close and is_epic):
+        if not ((allow_epic_close and is_epic) or is_allowed_retro_close):
             print(f"ERROR: Transition '{chosen_trans['name']}' to '{chosen_trans.get('to', {}).get('name')}' is strictly prohibited for AI agents on parent tickets.\n"
                   f"This transition is a Human Decision Gate reserved exclusively for the human user.", file=sys.stderr)
             sys.exit(1)
@@ -3772,10 +3785,36 @@ def fetch_all_sprint_issues(base, sprint_id, fields_csv, role="agent1"):
         start_at += len(batch)
     return all_issues
 
+def _is_bare_retro_summary(summary, sprint_short_id, sprint_name=""):
+    """
+    Return True when an existing per-Schicht retro summary is a bare/generic title
+    (e.g., 'Review & Retro') lacking the active sprint/Schicht identifier (REQ-PRO-139.2).
+    """
+    s = (summary or "").strip()
+    if not s:
+        return True
+    s_low = s.lower()
+    if sprint_short_id and sprint_short_id.lower() in s_low:
+        return False
+    if sprint_name and sprint_name.lower() in s_low:
+        return False
+    if re.search(r"\b20\d{2}[-_.]\d{2}", s) or re.search(r"\bSprint\s+\d+", s, re.IGNORECASE):
+        return False
+    return bool(
+        re.match(
+            r"^\s*(?:sprint\s+)?(?:review\s*(?:&|and)\s*)?retro(?:spective)?\s*[-–—:]?\s*(?:\((?:auto(?:mated)?|sprint|schicht)\))?\s*$",
+            s,
+            re.IGNORECASE,
+        )
+    )
+
+
 def ensure_retro_ticket(role="agent1"):
     """
     Checks whether a 'Review & Retro' ticket exists in the active sprint.
-    If Jira's automation failed to create one, creates 'Review & Retro - <Sprint Name>'
+    If an existing Jira-automation ceremony ticket has a bare/generic summary without the
+    active sprint/Schicht name, normalizes it idempotently to 'Review & Retro - Schicht <SPRINT_NAME>'.
+    If Jira's automation failed to create one, creates 'Review & Retro - Schicht <SPRINT_NAME>'
     (Verbesserung, Epic ATT-232) and adds it to the active sprint.
     """
     config = get_config()
@@ -3792,13 +3831,14 @@ def ensure_retro_ticket(role="agent1"):
 
     sprint_id = active_sprint["id"]
     sprint_name = active_sprint["name"].strip()
-    sprint_short_id = re.sub(r'(?i)^sprint\s*', '', sprint_name).strip()
-    display_sprint = sprint_name if sprint_name.lower().startswith("sprint") else f"Sprint {sprint_name}"
+    sprint_short_id = re.sub(r'(?i)^(?:sprint|schicht)\s+', '', sprint_name).strip()
+    display_sprint = f"Schicht {sprint_short_id}"
+    normalized_summary = f"Review & Retro - {display_sprint}"
 
     issues = fetch_all_sprint_issues(
         base,
         sprint_id,
-        f"summary,status,issuetype,{STORY_POINTS_FIELD}",
+        f"summary,status,issuetype,labels,{STORY_POINTS_FIELD}",
         role=role
     )
 
@@ -3819,29 +3859,30 @@ def ensure_retro_ticket(role="agent1"):
     total_sp_disp = int(total_sp) if total_sp.is_integer() else total_sp
     print(f"Active Sprint Story Points: {total_sp_disp} SP ({unestimated_sp} unestimated)")
 
-    # Pass 1: Match dedicated 'Review & Retro' ceremony ticket summary specifically (ATT-5829)
-    for issue in issues:
-        itype = issue.get("fields", {}).get("issuetype", {}).get("name", "")
-        if itype.lower() in ("sub-task", "subtask"):
-            continue
+    def _handle_existing_retro(issue):
         summary = issue.get("fields", {}).get("summary", "")
-        if re.search(r'^\s*(?:\[[^\]]+\]\s*)?(?:sprint\s+)?review\s*(?:&|and)\s*retro(?:spective)?\b', summary, re.IGNORECASE):
-            status = issue.get("fields", {}).get("status", {}).get("name", "Unknown")
+        status = issue.get("fields", {}).get("status", {}).get("name", "Unknown")
+        if _is_bare_retro_summary(summary, sprint_short_id, sprint_name):
+            update_issue_summary(issue["key"], normalized_summary, role=role)
+            print(
+                f"Normalized bare Review & Retro summary for {issue['key']} in {display_sprint} "
+                f"(id {sprint_id}): '{summary.strip()}' -> '{normalized_summary}' [{status}]"
+            )
+        else:
             print(f"Review & Retro ticket already exists in {display_sprint} (id {sprint_id}): {issue['key']} — {summary} [{status}]")
-            return issue["key"]
+        return issue["key"]
+
+    # Pass 1: Match dedicated 'Review & Retro' ceremony ticket summary specifically (ATT-5829, ATT-9800)
+    for issue in issues:
+        if is_per_schicht_retro_ceremony_ticket(issue, allow_fallback=False):
+            return _handle_existing_retro(issue)
 
     # Pass 2: Fallback to standalone Retrospective title if not a regular ticket referencing 'Retro' mid-sentence
     for issue in issues:
-        itype = issue.get("fields", {}).get("issuetype", {}).get("name", "")
-        if itype.lower() in ("sub-task", "subtask"):
-            continue
-        summary = issue.get("fields", {}).get("summary", "")
-        if re.search(r'^\s*(?:\[[^\]]+\]\s*)?(?:sprint\s+)?retro(?:spective)?\b', summary, re.IGNORECASE):
-            status = issue.get("fields", {}).get("status", {}).get("name", "Unknown")
-            print(f"Review & Retro ticket already exists in {display_sprint} (id {sprint_id}): {issue['key']} — {summary} [{status}]")
-            return issue["key"]
+        if is_per_schicht_retro_ceremony_ticket(issue, allow_fallback=True):
+            return _handle_existing_retro(issue)
 
-    summary = f"Review & Retro - {display_sprint}"
+    summary = normalized_summary
     initial_desc = (
         f"h2. Sprint Review & Retrospective - {display_sprint}\n"
         f"*Sprint*: {sprint_short_id} (id {sprint_id})\n"
@@ -4003,7 +4044,7 @@ def select_greedy_bin_pack_tickets(ranked_issues, max_lanes=3, max_sp_per_lane=N
             itype = fields.get("issuetype", {}).get("name", "").lower()
             if itype in ("sub-task", "subtask"):
                 continue
-            if "review & retro" in (fields.get("summary", "") or "").lower():
+            if is_ceremony_retro_ticket(issue):
                 continue
             if (fields.get("status", {}).get("name", "") or "").strip().lower() != "zu erledigen":
                 continue
@@ -4038,8 +4079,7 @@ def select_greedy_bin_pack_tickets(ranked_issues, max_lanes=3, max_sp_per_lane=N
         itype = fields.get("issuetype", {}).get("name", "").lower()
         if itype in ("sub-task", "subtask"):
             continue
-        summary = fields.get("summary", "")
-        if "review & retro" in summary.lower():
+        if is_ceremony_retro_ticket(issue):
             continue
         status_name = fields.get("status", {}).get("name", "").strip().lower()
         if status_name != "zu erledigen":
@@ -4154,8 +4194,7 @@ def return_unstarted_to_po_queue(sprint_arg=None, role="coordinator"):
         fields = issue.get("fields", {})
         if fields.get("issuetype", {}).get("subtask", False):
             continue
-        summary = fields.get("summary", "")
-        if "review & retro" in summary.lower():
+        if is_ceremony_retro_ticket(issue):
             continue
         status_name = fields.get("status", {}).get("name", "").strip().lower()
         if status_name == "zu erledigen":
@@ -4250,8 +4289,7 @@ def carryover_wip_to_sprint(from_sprint_arg, to_sprint_arg, role="coordinator"):
         fields = issue.get("fields", {})
         if fields.get("issuetype", {}).get("subtask", False):
             continue
-        summary = fields.get("summary", "")
-        if "review & retro" in summary.lower():
+        if is_ceremony_retro_ticket(issue):
             continue
         status_name = fields.get("status", {}).get("name", "").strip().lower()
         if status_name not in terminal_or_todo:
@@ -4294,10 +4332,8 @@ def archive_po_acceptance(sprint_arg=None, role="coordinator"):
         fields = issue.get("fields", {})
         if fields.get("issuetype", {}).get("subtask", False):
             continue
-        summary_lower = (fields.get("summary") or "").lower()
         labels = [str(l).strip().lower() for l in (fields.get("labels") or [])]
-        is_weekly_retro = "wochen review" in summary_lower or "weekly-retro" in labels
-        if "review & retro" in summary_lower and not is_weekly_retro:
+        if is_per_schicht_retro_ceremony_ticket(issue):
             continue
         status_name = fields.get("status", {}).get("name", "").strip().lower()
         if status_name == "final review (human)" and "human-execution" not in labels:
@@ -4488,13 +4524,9 @@ def post_weekly_retro_rollup(sprint_arg=None, retro_file=None, note=None, role="
 
     retro_key = None
     if not retro_file:
-        sprint_issues = fetch_all_sprint_issues(base, s_id, "summary,issuetype", role=role)
+        sprint_issues = fetch_all_sprint_issues(base, s_id, "summary,issuetype,labels", role=role)
         for i in sprint_issues:
-            itype = i.get("fields", {}).get("issuetype", {}).get("name", "")
-            if itype.lower() in ("sub-task", "subtask"):
-                continue
-            summary = i.get("fields", {}).get("summary", "")
-            if re.search(r'^\s*(?:\[[^\]]+\]\s*)?(?:sprint\s+)?review\s*(?:&|and)\s*retro(?:spective)?\b', summary, re.IGNORECASE):
+            if is_per_schicht_retro_ceremony_ticket(i, allow_fallback=False):
                 retro_key = i["key"]
                 break
         if retro_key:
@@ -4528,6 +4560,182 @@ def post_weekly_retro_rollup(sprint_arg=None, retro_file=None, note=None, role="
     add_comment(weekly_key, comment_body, role=role)
     print(f"Posted weekly retro findings rollup for '{s_name}' to {weekly_key}.")
     return weekly_key
+
+
+def _extract_sprint_name_from_retro_issue(fields, summary, base, sprint_arg=None, role="coordinator"):
+    """Best-effort resolution of the Schicht/Sprint name associated with a per-Schicht retro ticket."""
+    if sprint_arg:
+        try:
+            boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
+            if boards:
+                s_obj = resolve_sprint_object(base, boards[0]["id"], sprint_arg=sprint_arg, role=role)
+                if s_obj and s_obj.get("name"):
+                    return str(s_obj["name"]).strip()
+        except Exception:
+            pass
+        return str(sprint_arg).strip()
+
+    sprint_field = fields.get("customfield_10020")
+    if isinstance(sprint_field, list) and sprint_field:
+        for s_item in reversed(sprint_field):
+            if isinstance(s_item, dict) and s_item.get("name"):
+                return str(s_item["name"]).strip()
+    elif isinstance(sprint_field, dict) and sprint_field.get("name"):
+        return str(sprint_field["name"]).strip()
+
+    m_schicht = re.search(r"\b(20\d{2}-\d{2}-\d{2}_0\d_[^\s()]+)\b", summary or "")
+    if m_schicht:
+        return m_schicht.group(1)
+    m_sprint = re.search(r"\b(?:Schicht|Sprint)\s+([^\s()]+)", summary or "", re.IGNORECASE)
+    if m_sprint:
+        return m_sprint.group(1)
+    return None
+
+
+def close_retro_ticket(
+    retro_key,
+    sprint_arg=None,
+    retro_file=None,
+    role="coordinator",
+    config=None,
+    repo_root=None,
+):
+    """
+    REQ-PRO-139.1 / ATT-9800:
+    Narrowly guarded auto-close of a completed *per-Schicht* 'Review & Retro' ceremony ticket
+    to 'Erledigt' after Ceremony 2 closeout rollup succeeds, preventing Backlog leakage after ATT-9728.
+
+    Hard safety invariants:
+      1. Role Guard: Restricted strictly to '--as coordinator' (rejects agent1, agent2, qa).
+      2. Weekly Retro Guard: Rejects rolling weekly 'Wochen Review & Retro' tickets (weekly-retro label / KW\\d+).
+      3. Ceremony Ticket Guard: Rejects product tickets (Feature/Verbesserung/Bug without dedicated
+         per-Schicht Review & Retro summary), subtasks, and Epics.
+      4. Rollup Evidence Guard: Requires (a) quantitative metrics scorecard comment on <KEY>,
+         (b) non-empty retro deliverable markdown file on disk, and (c) matching
+         '[Schicht-Retro-Rollup: ...]' comment on the open rolling 'Wochen Review & Retro' ticket.
+    """
+    if role != "coordinator":
+        print(
+            f"ERROR: Role '{role}' is not authorized to close per-Schicht Review & Retro tickets.\n"
+            "Closing a per-Schicht Review & Retro ticket is restricted strictly to '--as coordinator' (REQ-PRO-139.1).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    if config is None:
+        config = get_config()
+    base = config["JIRA_URL"].rstrip("/")
+    if repo_root is None:
+        repo_root = os.path.abspath(os.path.join(_tools_dir, ".."))
+
+    url = f"{base}/rest/api/2/issue/{retro_key}?fields=summary,issuetype,status,labels,comment,parent,customfield_10020"
+    issue_info = jira_request(url, role=role)
+    fields = (issue_info or {}).get("fields", {}) or {}
+    summary = str(fields.get("summary") or "")
+    itype_obj = fields.get("issuetype") or {}
+    itype_name = str(itype_obj.get("name") or "")
+    is_subtask = bool(itype_obj.get("subtask", False))
+
+    if is_weekly_retro_ticket(issue_info):
+        print(
+            f"ERROR: '{retro_key}' ({summary}) is a rolling weekly 'Wochen Review & Retro' ticket.\n"
+            "Weekly retro tickets remain under the inviolable Human Decision Gate (Rule 3.1) and cannot be auto-closed.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    if is_subtask or itype_name.lower() == "epic" or not is_per_schicht_retro_ceremony_ticket(issue_info):
+        print(
+            f"ERROR: '{retro_key}' ({itype_name}: {summary}) is NOT a dedicated per-Schicht 'Review & Retro' ceremony ticket.\n"
+            "Product tickets, subtasks, and Epics remain strictly protected by Rule 3.1 Human Decision Gate.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # Evidence 1: Metrics scorecard comment posted on retro_key
+    raw_comments = (fields.get("comment") or {}).get("comments") or []
+    if not raw_comments:
+        try:
+            c_res = jira_request(f"{base}/rest/api/2/issue/{retro_key}/comment?maxResults=100", role=role)
+            raw_comments = (c_res or {}).get("comments") or []
+        except Exception:
+            raw_comments = []
+    comment_texts = [
+        adf_to_text(c.get("body", "")) if isinstance(c.get("body"), dict) else str(c.get("body") or "")
+        for c in raw_comments
+    ]
+    if not any("Quantitative Sprint Process Metrics" in txt for txt in comment_texts):
+        print(
+            f"ERROR: Cannot close '{retro_key}' — missing quantitative metrics scorecard comment on the ticket.\n"
+            "Run 'python3 tools/jira_util.py --as coordinator sprint-metrics --record --post-to-retro' first.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # Evidence 2: Retro markdown deliverable exists and is non-empty
+    if retro_file:
+        expected_retro_path = retro_file if os.path.isabs(retro_file) else os.path.join(repo_root, retro_file)
+    else:
+        expected_retro_path = os.path.join(
+            repo_root, "docs", "engineering", "retros", f"Sprint_Review_and_Retro_{retro_key}.md"
+        )
+    if not os.path.isfile(expected_retro_path) or os.path.getsize(expected_retro_path) <= 0:
+        print(
+            f"ERROR: Cannot close '{retro_key}' — missing or empty retro deliverable '{expected_retro_path}'.\n"
+            "Author and roll up the retro deliverable before closing the per-Schicht retro ticket.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # Evidence 3: post-weekly-rollup recorded on active rolling Wochen Review & Retro ticket
+    sprint_name = _extract_sprint_name_from_retro_issue(fields, summary, base, sprint_arg=sprint_arg, role=role)
+    weekly_jql = 'project = ATT AND parent = ATT-232 AND status != "Erledigt" AND summary ~ "Wochen Review" ORDER BY created DESC'
+    weekly_candidates = paged_jql_search(weekly_jql, ["summary", "status", "labels"], role=role, config=config)
+    weekly_key = None
+    for w in weekly_candidates or []:
+        if is_weekly_retro_ticket(w):
+            weekly_key = w.get("key")
+            break
+    if not weekly_key:
+        print(
+            f"ERROR: Cannot close '{retro_key}' — no open rolling 'Wochen Review & Retro' ticket found to verify rollup.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    try:
+        w_res = jira_request(f"{base}/rest/api/3/issue/{weekly_key}/comment?maxResults=100", role=role)
+        w_comments = (w_res or {}).get("comments") or []
+    except Exception:
+        w_comments = []
+
+    expected_retro_filename = os.path.basename(expected_retro_path)
+    rollup_verified = False
+    for c in w_comments:
+        body = c.get("body", "")
+        txt = adf_to_text(body) if isinstance(body, dict) else str(body or "")
+        if "[Schicht-Retro-Rollup:" not in txt:
+            continue
+        if sprint_name and f"[Schicht-Retro-Rollup: {sprint_name}]" in txt:
+            rollup_verified = True
+            break
+        if retro_key in txt or expected_retro_filename in txt:
+            rollup_verified = True
+            break
+
+    if not rollup_verified:
+        sprint_hint = f" for Schicht '{sprint_name}'" if sprint_name else ""
+        print(
+            f"ERROR: Cannot close '{retro_key}' — rolling Wochen Review & Retro ticket '{weekly_key}' "
+            f"lacks '[Schicht-Retro-Rollup: ...]' confirmation{sprint_hint}.\n"
+            f"Run 'python3 tools/jira_util.py --as coordinator post-weekly-rollup --retro-file {os.path.relpath(expected_retro_path, repo_root)}' first.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    transition_issue(retro_key, "erledigt", role=role, inject_context=False, allow_retro_close=True)
+    print(f"Per-Schicht Review & Retro '{retro_key}' ({summary.strip()}) verified against {weekly_key} and closed.")
+    return True
 
 
 def get_next_review_subsystem(matrix_path=None, repo_root=None):
@@ -5091,9 +5299,106 @@ def _fetch_po_review_followup_types(role="coordinator"):
         return {}
 
 
-def collect_sprint_metrics_for_id(sprint_id, sprint_name, board_id, role="coordinator", history=None):
+DEFAULT_JIRA_URL = "https://atrainingtracker.atlassian.net"
+
+
+def get_jira_browse_base_url(config=None):
+    """Return normalized Jira browse base URL from config['JIRA_URL'], defaulting to atrainingtracker.atlassian.net."""
+    if config is None:
+        try:
+            config = get_config()
+        except BaseException:
+            config = {}
+    raw = str((config or {}).get("JIRA_URL") or "").strip().rstrip("/")
+    return raw or DEFAULT_JIRA_URL
+
+
+def _check_git_repo_head_state(repo_root, sprint_name=None):
+    """
+    Inspect repo_root Git HEAD for detached HEAD or behind-target-sprint-branch state (ATT-9500 / M16).
+    Returns dict with is_git_repo, is_detached, branch, behind_ref, behind_count, warnings.
+    """
+    state = {
+        "is_git_repo": False,
+        "is_detached": False,
+        "branch": "",
+        "behind_ref": None,
+        "behind_count": 0,
+        "warnings": [],
+    }
+    if not repo_root or not os.path.isdir(repo_root):
+        return state
+
+    top_proc = subprocess.run(
+        ["git", "-C", repo_root, "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if top_proc.returncode != 0 or os.path.realpath(top_proc.stdout.strip()) != os.path.realpath(repo_root):
+        return state
+    state["is_git_repo"] = True
+
+    sym_proc = subprocess.run(
+        ["git", "-C", repo_root, "symbolic-ref", "-q", "--short", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if sym_proc.returncode != 0:
+        state["is_detached"] = True
+        state["branch"] = "HEAD"
+        state["warnings"].append("Repository HEAD is detached (not on a named branch).")
+    else:
+        state["branch"] = sym_proc.stdout.strip()
+
+    if sprint_name:
+        raw_s = str(sprint_name).strip()
+        name_variants = [raw_s]
+        underscored = re.sub(r"\s+", "_", raw_s)
+        if underscored != raw_s:
+            name_variants.append(underscored)
+        target_ref = None
+        for nm in name_variants:
+            for cand in (
+                f"refs/heads/sprint/{nm}",
+                f"refs/heads/{nm}",
+                f"refs/tags/sprint/{nm}",
+                f"refs/remotes/origin/sprint/{nm}",
+            ):
+                chk = subprocess.run(
+                    ["git", "-C", repo_root, "rev-parse", "-q", "--verify", cand],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if chk.returncode == 0:
+                    target_ref = cand
+                    break
+            if target_ref:
+                break
+
+        if target_ref:
+            cnt_proc = subprocess.run(
+                ["git", "-C", repo_root, "rev-list", "--count", f"HEAD..{target_ref}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if cnt_proc.returncode == 0 and cnt_proc.stdout.strip().isdigit():
+                cnt = int(cnt_proc.stdout.strip())
+                if cnt > 0:
+                    state["behind_ref"] = target_ref
+                    state["behind_count"] = cnt
+                    state["warnings"].append(
+                        f"HEAD ('{state['branch']}') is behind target sprint ref '{target_ref}' by {cnt} commit(s)."
+                    )
+    return state
+
+
+def collect_sprint_metrics_for_id(sprint_id, sprint_name, board_id, role="coordinator", history=None, repo_root=None):
     config = get_config()
-    base = config['JIRA_URL'].rstrip('/')
+    base = get_jira_browse_base_url(config)
     issues = fetch_all_sprint_issues(
         base,
         sprint_id,
@@ -5124,12 +5429,12 @@ def collect_sprint_metrics_for_id(sprint_id, sprint_name, board_id, role="coordi
 
     followup_types = _fetch_po_review_followup_types(role=role)
     sprint_info = {"id": sprint_id, "name": sprint_name}
-    repo_root = os.path.abspath(os.path.join(_tools_dir, ".."))
+    effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(_tools_dir, ".."))
     return parse_sprint_gate_metrics(
         parent_issues,
         sprint_info,
         history=history,
-        repo_root=repo_root,
+        repo_root=effective_root,
         followup_issue_types_by_key=followup_types,
     )
 
@@ -5142,9 +5447,12 @@ def cmd_sprint_metrics(
     role="coordinator",
     weekly_rollup=True,
     refresh_human_acceptance=False,
+    repo_root=None,
+    allow_detached=False,
 ):
+    effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(_tools_dir, ".."))
     config = get_config()
-    base = config['JIRA_URL'].rstrip('/')
+    base = get_jira_browse_base_url(config)
 
     if refresh_human_acceptance:
         followup_types = _fetch_po_review_followup_types(role=role)
@@ -5246,37 +5554,39 @@ def cmd_sprint_metrics(
 
     s_id = target_sprint["id"]
     s_name = target_sprint["name"]
+    head_state = _check_git_repo_head_state(effective_root, sprint_name=s_name)
+    if head_state["is_detached"] or head_state["behind_count"] > 0:
+        if not allow_detached:
+            raise ValueError(
+                f"Error: Refusing sprint-metrics in '{effective_root}': {'; '.join(head_state['warnings'])} "
+                "Checkout the target sprint branch (or pass --repo-root <DIR> / --allow-detached to override)."
+            )
+        for w in head_state["warnings"]:
+            print(f"Warning: {w}", file=sys.stderr)
+
     print(f"Collecting quantitative metrics for Sprint '{s_name}' (ID: {s_id})...")
-    history = load_historical_metrics()
-    metrics = collect_sprint_metrics_for_id(s_id, s_name, board_id, role=role, history=history)
+    history = load_historical_metrics(repo_root=effective_root)
+    metrics = collect_sprint_metrics_for_id(s_id, s_name, board_id, role=role, history=history, repo_root=effective_root)
     spc = calculate_spc_limits(history, current_metrics=metrics)
 
     report_md = format_metrics_markdown(metrics, spc, history=history)
     print("\n" + report_md + "\n")
 
     if record:
-        record_sprint_metrics(metrics)
+        record_sprint_metrics(metrics, repo_root=effective_root)
 
     if post_to_retro:
         retro_key = None
-        sprint_issues = fetch_all_sprint_issues(base, s_id, "summary,issuetype", role=role)
+        sprint_issues = fetch_all_sprint_issues(base, s_id, "summary,issuetype,labels", role=role)
         # Pass 1: Match dedicated 'Review & Retro' ceremony ticket summary specifically (ATT-5829 / ATT-5890)
         for i in sprint_issues:
-            itype = i.get("fields", {}).get("issuetype", {}).get("name", "")
-            if itype.lower() in ("sub-task", "subtask"):
-                continue
-            summary = i.get("fields", {}).get("summary", "")
-            if re.search(r'^\s*(?:\[[^\]]+\]\s*)?(?:sprint\s+)?review\s*(?:&|and)\s*retro(?:spective)?\b', summary, re.IGNORECASE):
+            if is_per_schicht_retro_ceremony_ticket(i, allow_fallback=False):
                 retro_key = i["key"]
                 break
         # Pass 2: Fallback to standalone Retrospective title if not a regular ticket referencing 'Retro' mid-sentence
         if not retro_key:
             for i in sprint_issues:
-                itype = i.get("fields", {}).get("issuetype", {}).get("name", "")
-                if itype.lower() in ("sub-task", "subtask"):
-                    continue
-                summary = i.get("fields", {}).get("summary", "")
-                if re.search(r'^\s*(?:\[[^\]]+\]\s*)?(?:sprint\s+)?retro(?:spective)?\b', summary, re.IGNORECASE):
+                if is_per_schicht_retro_ceremony_ticket(i, allow_fallback=True):
                     retro_key = i["key"]
                     break
         if retro_key:
@@ -5516,7 +5826,7 @@ def export_gates(sprint_arg=None, out_path=None, role="coordinator", as_role=Non
     if as_role:
         role = as_role
     config = get_config()
-    base = config['JIRA_URL'].rstrip('/')
+    base = get_jira_browse_base_url(config)
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
     if not boards:
         print("Error: No Agile board found.", file=sys.stderr)
@@ -5707,9 +6017,9 @@ def verify_po_approval_changelog(issue_data_or_key, base_url=None, role="qa", co
     summary = fields.get("summary", "")
 
     # 1. Recognized ceremony ticket exemption
+    if is_ceremony_retro_ticket(fields):
+        return True, f"Ceremony ticket exempt from PO changelog approval: {summary}"
     ceremony_patterns = [
-        r"review\s*&\s*retro",
-        r"wochen\s*review\s*&\s*retro",
         r"weekly\s*dual-vendor",
         r"dual-vendor\s*gemini\s*and\s*claude",
     ]
@@ -5735,6 +6045,8 @@ def verify_po_approval_changelog(issue_data_or_key, base_url=None, role="qa", co
             if not fields:
                 fields = data.get("fields", {})
                 summary = fields.get("summary", "")
+                if is_ceremony_retro_ticket(fields):
+                    return True, f"Ceremony ticket exempt from PO changelog approval: {summary}"
                 for pat in ceremony_patterns:
                     if re.search(pat, summary, re.IGNORECASE):
                         return True, f"Ceremony ticket exempt from PO changelog approval: {summary}"
@@ -6192,7 +6504,7 @@ def _evaluate_qa_role_separation(subtasks, parent_comments):
     return agent1_violations_count == 0 and agent2_verdicts_count > 0
 
 
-def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_role=None, repo_root=None, seed=None):
+def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_role=None, repo_root=None, seed=None, allow_detached=False):
     """
     REQ-PRO-061.1 / TST-PRO-061.1 / REQ-PRO-091 / TST-PRO-091:
     Samples >= max(2, ceil(N * 0.10)) sprint tickets and conducts an independent ASPICE SUP.1 QA process-compliance audit.
@@ -6208,8 +6520,18 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
     if repo_root is None:
         repo_root = os.getcwd()
 
+    early_head = _check_git_repo_head_state(repo_root, sprint_name=None)
+    if early_head["is_detached"]:
+        if not allow_detached:
+            raise ValueError(
+                f"Error: Refusing qa-audit in '{repo_root}': {'; '.join(early_head['warnings'])} "
+                "Checkout the target sprint branch (or pass --repo-root <DIR> / --allow-detached to override)."
+            )
+        for w in early_head["warnings"]:
+            print(f"Warning: {w}", file=sys.stderr)
+
     config = get_config()
-    base = config['JIRA_URL'].rstrip('/')
+    base = get_jira_browse_base_url(config)
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
     if not boards:
         print("Error: No Agile board found.", file=sys.stderr)
@@ -6224,6 +6546,17 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
 
     s_id = target_sprint["id"]
     s_name = target_sprint["name"].strip()
+
+    sprint_head = _check_git_repo_head_state(repo_root, sprint_name=s_name)
+    if sprint_head["behind_count"] > 0:
+        if not allow_detached:
+            raise ValueError(
+                f"Error: Refusing qa-audit in '{repo_root}': {'; '.join(sprint_head['warnings'])} "
+                "Checkout the target sprint branch (or pass --repo-root <DIR> / --allow-detached to override)."
+            )
+        for w in sprint_head["warnings"]:
+            print(f"Warning: {w}", file=sys.stderr)
+
     print(f"Conducting QA process-compliance audit for Sprint '{s_name}' (ID: {s_id})...")
 
     issues = fetch_all_sprint_issues(
@@ -6242,7 +6575,7 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
     parent_issues = [
         i for i in issues
         if not i.get("fields", {}).get("issuetype", {}).get("subtask", False)
-        and "review & retro" not in i.get("fields", {}).get("summary", "").lower()
+        and not is_ceremony_retro_ticket(i)
         and i.get("key") != "ATT-232"
     ]
 
@@ -6266,7 +6599,7 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
         parent_issues = [
             i for i in archived_issues
             if not i.get("fields", {}).get("issuetype", {}).get("subtask", False)
-            and "review & retro" not in i.get("fields", {}).get("summary", "").lower()
+            and not is_ceremony_retro_ticket(i)
             and i.get("key") != "ATT-232"
         ]
 
@@ -6568,7 +6901,8 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
                 ca_keys = [category_to_ca_key[c] for c in r.get("failed_categories", []) if c in category_to_ca_key]
                 if ca_keys:
                     r["ca_keys"] = ca_keys
-                    r["corrective_action"] = ", ".join(f"[{k}]({base}/browse/{k})" for k in ca_keys)
+                    browse_base = get_jira_browse_base_url(config)
+                    r["corrective_action"] = ", ".join(f"[{k}]({browse_base}/browse/{k})" for k in ca_keys)
 
     md_content = format_qa_audit_markdown(
         sprint_info={"id": s_id, "name": s_name},
@@ -6818,7 +7152,7 @@ def record_review(
         reviewer = raw_reviewer or "Human"
 
     config = get_config()
-    base = config['JIRA_URL'].rstrip('/')
+    base = get_jira_browse_base_url(config)
 
     s_name = sprint_arg or "Active Sprint"
     s_id = "N/A"
@@ -6845,11 +7179,11 @@ def record_review(
     else:
         try:
             if s_id != "N/A":
-                issues = fetch_all_sprint_issues(base, s_id, "summary,issuetype", role=role)
+                issues = fetch_all_sprint_issues(base, s_id, "summary,issuetype,labels", role=role)
                 tickets = [
                     i["key"] for i in issues
                     if not i.get("fields", {}).get("issuetype", {}).get("subtask", False)
-                    and "review & retro" not in i.get("fields", {}).get("summary", "").lower()
+                    and not is_ceremony_retro_ticket(i)
                     and i.get("key") != "ATT-232"
                 ]
         except Exception:
@@ -6912,7 +7246,9 @@ USAGE_TEXT = (
     "                                                        Set or escalate risk-tier label (ATT-9540; silent downgrade blocked)\n"
     "  status KEY                                            Show issue status\n"
     "  search JQL                                            Search issues using JQL\n"
-    "  ensure-retro                                          Check/create 'Review & Retro' ticket in the active sprint\n"
+    "  ensure-retro                                          Check/create 'Review & Retro' ticket in the active sprint (and normalize bare titles)\n"
+    "  close-retro KEY [--sprint <ID|NAME>] [--retro-file <FILE>]\n"
+    "                                                        Close a per-Schicht Review & Retro ticket to Erledigt after verifying rollup evidence (coordinator only)\n"
     "  ensure-weekly-retro                                   Check/create rolling 'Wochen Review & Retro' ticket under ATT-232\n"
     "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>]\n"
     "                                                        Idempotently post Schicht Retro insights, proposals & QA findings to rolling Wochen Review & Retro\n"
@@ -6953,13 +7289,13 @@ USAGE_TEXT = (
     "  clear-fixversion KEY                                  Clear Lösungsversion on issue\n"
     "  rank-top KEY                                          Rank issue at the very top of the backlog\n"
     "  create-subtask PARENT_KEY SUMMARY DESC [--add-to-sprint]\n"
-    "  sprint-metrics [--sprint <ID|NAME>] [--record] [--post-to-retro] [--no-weekly-rollup] [--backfill=N]\n"
+    "  sprint-metrics [--sprint <ID|NAME>] [--record] [--post-to-retro] [--no-weekly-rollup] [--backfill=N] [--repo-root <DIR>] [--allow-detached]\n"
     "                                                        Calculate PA 4.1 sprint metrics and PA 4.2 SPC control limits (auto-rolls up to Wochen Review & Retro with --post-to-retro)\n"
     "  export-gates [--sprint <ID|NAME>] [--out <FILE>]\n"
     "                                                        Export sprint gate records to docs/engineering/gates/<sprint>.md\n"
     "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--out-dir <DIR>] [--no-kover]\n"
     "                                                        Export versioned test and coverage evidence to docs/engineering/test_evidence/\n"
-    "  qa-audit [--sprint <ID|NAME>] [--sample N] [--out <FILE>]\n"
+    "  qa-audit [--sprint <ID|NAME>] [--sample N] [--out <FILE>] [--repo-root <DIR>] [--allow-detached]\n"
     "                                                        Sample >= 2 sprint tickets and audit ASPICE process compliance\n"
     "  reserve-id DOMAIN TYPE TICKET [--count N] [--id SPECIFIC_ID] [--ttl-days D] [--ledger-dir DIR]\n"
     "                                                        Atomically reserve REQ/TST ID(s) across parallel sprint lanes\n"
@@ -6991,6 +7327,28 @@ if __name__ == "__main__":
         close_epic(remaining_argv[1], role=active_role)
     elif cmd in ("ensure-retro", "ensure_retro"):
         ensure_retro_ticket(role=active_role)
+    elif cmd in ("close-retro", "close_retro"):
+        if len(remaining_argv) < 2:
+            print("Usage: jira_util.py --as coordinator close-retro <KEY> [--sprint <ID|NAME>] [--retro-file <FILE>]", file=sys.stderr)
+            sys.exit(1)
+        retro_k = remaining_argv[1]
+        sprint_arg = None
+        retro_file_arg = None
+        idx = 2
+        while idx < len(remaining_argv):
+            a = remaining_argv[idx]
+            if a.startswith("--sprint="):
+                sprint_arg = a.split("=", 1)[1]
+            elif a == "--sprint" and idx + 1 < len(remaining_argv):
+                sprint_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--retro-file="):
+                retro_file_arg = a.split("=", 1)[1]
+            elif a == "--retro-file" and idx + 1 < len(remaining_argv):
+                retro_file_arg = remaining_argv[idx + 1]
+                idx += 1
+            idx += 1
+        close_retro_ticket(retro_k, sprint_arg=sprint_arg, retro_file=retro_file_arg, role=active_role)
     elif cmd in ("ensure-weekly-retro", "ensure_weekly_retro"):
         ensure_weekly_retro_ticket(role=active_role)
     elif cmd in ("post-weekly-rollup", "post_weekly_rollup"):
@@ -7415,6 +7773,8 @@ if __name__ == "__main__":
         weekly_rollup = True
         backfill = None
         refresh_ha = False
+        repo_root_arg = None
+        allow_detached_arg = False
         idx = 1
         while idx < len(remaining_argv):
             a = remaining_argv[idx]
@@ -7426,6 +7786,13 @@ if __name__ == "__main__":
                 weekly_rollup = False
             elif a in ("--refresh-human-acceptance", "--backfill-human-acceptance"):
                 refresh_ha = True
+            elif a == "--allow-detached":
+                allow_detached_arg = True
+            elif a.startswith("--repo-root="):
+                repo_root_arg = a.split("=", 1)[1]
+            elif a == "--repo-root" and idx + 1 < len(remaining_argv):
+                repo_root_arg = remaining_argv[idx + 1]
+                idx += 1
             elif a.startswith("--sprint="):
                 sprint_arg = a.split("=", 1)[1]
             elif a == "--sprint" and idx + 1 < len(remaining_argv):
@@ -7439,15 +7806,21 @@ if __name__ == "__main__":
             elif not a.startswith("--") and not sprint_arg:
                 sprint_arg = a
             idx += 1
-        cmd_sprint_metrics(
-            sprint_arg=sprint_arg,
-            record=record,
-            post_to_retro=post_to_retro,
-            backfill=backfill,
-            role=active_role,
-            weekly_rollup=weekly_rollup,
-            refresh_human_acceptance=refresh_ha,
-        )
+        try:
+            cmd_sprint_metrics(
+                sprint_arg=sprint_arg,
+                record=record,
+                post_to_retro=post_to_retro,
+                backfill=backfill,
+                role=active_role,
+                weekly_rollup=weekly_rollup,
+                refresh_human_acceptance=refresh_ha,
+                repo_root=repo_root_arg,
+                allow_detached=allow_detached_arg,
+            )
+        except ValueError as err:
+            print(str(err), file=sys.stderr)
+            sys.exit(1)
     elif cmd in ("export-gates", "export_gates"):
         sprint_arg = None
         out_arg = None
@@ -7531,6 +7904,8 @@ if __name__ == "__main__":
         sample_arg = None
         out_arg = None
         seed_arg = None
+        repo_root_arg = None
+        allow_detached_arg = False
         idx = 1
         while idx < len(remaining_argv):
             a = remaining_argv[idx]
@@ -7554,11 +7929,26 @@ if __name__ == "__main__":
             elif a == "--out" and idx + 1 < len(remaining_argv):
                 out_arg = remaining_argv[idx + 1]
                 idx += 1
+            elif a.startswith("--repo-root="):
+                repo_root_arg = a.split("=", 1)[1]
+            elif a == "--repo-root" and idx + 1 < len(remaining_argv):
+                repo_root_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a == "--allow-detached":
+                allow_detached_arg = True
             elif not a.startswith("--") and not sprint_arg:
                 sprint_arg = a
             idx += 1
         try:
-            qa_audit(sprint_arg=sprint_arg, sample_size=sample_arg, out_path=out_arg, role=active_role, seed=seed_arg)
+            qa_audit(
+                sprint_arg=sprint_arg,
+                sample_size=sample_arg,
+                out_path=out_arg,
+                role=active_role,
+                seed=seed_arg,
+                repo_root=repo_root_arg,
+                allow_detached=allow_detached_arg,
+            )
         except ValueError as err:
             print(str(err), file=sys.stderr)
             sys.exit(1)

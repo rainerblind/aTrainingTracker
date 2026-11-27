@@ -178,7 +178,9 @@ object FitWorkoutParser : WorkoutParser {
                 return Result.failure(IllegalArgumentException("Decoding failed or no record trackpoints found"))
             }
 
-            val timeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+            val timeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }
 
             var firstTime: String? = null
             var lastTime: String? = null

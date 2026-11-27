@@ -18,18 +18,32 @@
 
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.atrainingtracker.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,6 +56,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.util.concurrent.ConcurrentHashMap
@@ -75,12 +90,28 @@ data class OfflineMapDownloadState(
 )
 
 /**
+ * HTTP download request parameters supporting optional RFC 9110 `Range` + `If-Range` resume
+ * (`REQ-MAP-072.5`, `ATT-9770`).
+ */
+internal data class OfflineMapDownloadRequest(
+    val url: String,
+    val rangeStartBytes: Long = 0L,
+    val ifRangeValidator: String? = null
+)
+
+/**
  * Pure stream response abstraction enabling deterministic unit testing of
  * [OfflineMapDownloadWorker.executeDownloadCore] without live network sockets.
  */
 data class OfflineMapDownloadStream(
     val inputStream: InputStream,
-    val contentLengthBytes: Long
+    val contentLengthBytes: Long,
+    val statusCode: Int = 200,
+    val contentRangeStart: Long = 0L,
+    val contentRangeEnd: Long = -1L,
+    val totalLengthBytes: Long = contentLengthBytes,
+    val etag: String? = null,
+    val lastModified: String? = null
 )
 
 /**
@@ -97,24 +128,51 @@ sealed interface OfflineMapDownloadOutcome {
         val detail: String
     ) : OfflineMapDownloadOutcome
 
+    data class Interrupted(
+        val errorCode: String,
+        val detail: String,
+        val retriable: Boolean = true
+    ) : OfflineMapDownloadOutcome
+
     data object Cancelled : OfflineMapDownloadOutcome
 }
 
 /**
  * Resilient `WorkManager` [CoroutineWorker] downloading official Mapsforge v5 `.map` files
- * over HTTPS with atomic `.part` staging, binary header verification, storage-space checks,
- * progress reporting, and guaranteed partial-file cleanup (`REQ-MAP-072.2`).
+ * over HTTPS with persistent `.part` + `.part.meta` sidecars, RFC 9110 HTTP `Range` (`206`)
+ * resume, `dataSync` foreground promotion, binary header verification, storage-space checks,
+ * progress reporting, and deterministic cleanup (`REQ-MAP-072.2`, `REQ-MAP-072.5`, `ATT-9770`).
  */
 class OfflineMapDownloadWorker(
     appContext: Context,
     workerParams: WorkerParameters
 ) : CoroutineWorker(appContext, workerParams) {
 
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        val regionId = inputData.getString(KEY_REGION_ID).orEmpty()
+        val rawFileName = inputData.getString(KEY_FILE_NAME).orEmpty()
+        val regionName = resolveRegionDisplayName(
+            regionId = regionId,
+            explicitDisplayName = inputData.getString(KEY_REGION_NAME),
+            rawFileName = rawFileName
+        )
+        return createForegroundInfo(
+            context = applicationContext,
+            regionDisplayName = regionName,
+            progressPercent = -1
+        )
+    }
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val regionId = inputData.getString(KEY_REGION_ID).orEmpty()
         val url = inputData.getString(KEY_DOWNLOAD_URL).orEmpty()
         val rawFileName = inputData.getString(KEY_FILE_NAME).orEmpty()
         val expectedBytes = inputData.getLong(KEY_EXPECTED_BYTES, 0L)
+        val regionDisplayName = resolveRegionDisplayName(
+            regionId = regionId,
+            explicitDisplayName = inputData.getString(KEY_REGION_NAME),
+            rawFileName = rawFileName
+        )
         val workIdStr = id.toString()
 
         val completionHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
@@ -125,16 +183,25 @@ class OfflineMapDownloadWorker(
 
         return@withContext downloadExecutionMutex.withLock {
             activeWorkIdByRegion[regionId] = workIdStr
-            val isCancelledCheck = { isStopped || cancelledWorkIds.contains(workIdStr) }
+            val isExplicitlyCancelledCheck = { cancelledWorkIds.contains(workIdStr) }
+            val isTransientStopCheck = { isStopped && !cancelledWorkIds.contains(workIdStr) }
+            var shouldRetry = false
             try {
-                if (isCancelledCheck()) {
-                    Log.i(TAG, "Cancelled offline map download before start for region=$regionId")
+                if (isExplicitlyCancelledCheck()) {
+                    Log.i(TAG, "Explicitly cancelled offline map download before start for region=$regionId")
+                    deletePartialArtifactsForFileName(applicationContext, rawFileName)
                     return@withLock Result.failure(
                         workDataOf(
                             KEY_REGION_ID to regionId,
                             KEY_ERROR_CODE to ERR_CANCELLED
                         )
                     )
+                }
+
+                if (isTransientStopCheck()) {
+                    Log.i(TAG, "Worker stopped before start for region=$regionId; preserving partial file for retry")
+                    shouldRetry = true
+                    return@withLock Result.retry()
                 }
 
                 val mapsDir = OfflineMapStorage.getMapsDirectory(applicationContext, createIfMissing = true)
@@ -145,18 +212,29 @@ class OfflineMapDownloadWorker(
                         )
                     )
 
+                val fgsPromoted = trySetForeground(
+                    createForegroundInfo(
+                        context = applicationContext,
+                        regionDisplayName = regionDisplayName,
+                        progressPercent = -1
+                    )
+                )
+
                 var lastProgressEmitMs = 0L
                 var lastProgressPercent = -1
+                var lastNotifEmitMs = 0L
+                var lastNotifPercent = -1
 
-                val outcome = executeDownloadCore(
+                val outcome = executeDownloadCoreWithRange(
                     url = url,
                     rawFileName = rawFileName,
                     expectedBytes = expectedBytes,
                     mapsDir = mapsDir,
                     availableBytesProvider = OfflineMapStorage::getAvailableBytes,
-                    streamOpener = { downloadUrl ->
-                        streamOpenerOverrideForTesting?.invoke(downloadUrl)
-                            ?: openHttpsStream(downloadUrl, workIdStr)
+                    streamOpener = { downloadRequest ->
+                        rangeStreamOpenerOverrideForTesting?.invoke(downloadRequest)
+                            ?: streamOpenerOverrideForTesting?.invoke(downloadRequest.url)
+                            ?: openHttpsStream(downloadRequest, workIdStr)
                     },
                     onProgress = { downloaded, total ->
                         val now = System.currentTimeMillis()
@@ -165,9 +243,9 @@ class OfflineMapDownloadWorker(
                         } else {
                             -1
                         }
-                        val shouldEmit = (now - lastProgressEmitMs >= PROGRESS_THROTTLE_MS) ||
+                        val shouldEmitWorkProgress = (now - lastProgressEmitMs >= PROGRESS_THROTTLE_MS) ||
                             (percent >= 0 && percent != lastProgressPercent && (percent == 100 || percent - lastProgressPercent >= 2))
-                        if (shouldEmit) {
+                        if (shouldEmitWorkProgress) {
                             lastProgressEmitMs = now
                             lastProgressPercent = percent
                             setProgressAsync(
@@ -178,8 +256,23 @@ class OfflineMapDownloadWorker(
                                 )
                             )
                         }
+                        val shouldEmitNotif = fgsPromoted && (
+                            (now - lastNotifEmitMs >= NOTIFICATION_THROTTLE_MS) ||
+                                (percent >= 0 && percent != lastNotifPercent && (percent == 100 || percent - lastNotifPercent >= 2))
+                            )
+                        if (shouldEmitNotif) {
+                            lastNotifEmitMs = now
+                            lastNotifPercent = percent
+                            notifyProgressUpdate(
+                                context = applicationContext,
+                                regionDisplayName = regionDisplayName,
+                                progressPercent = percent,
+                                fgsPromoted = true
+                            )
+                        }
                     },
-                    isCancelled = isCancelledCheck,
+                    isExplicitlyCancelled = isExplicitlyCancelledCheck,
+                    isStopped = isTransientStopCheck,
                     onAtomicInstall = { partFile, targetFile ->
                         OfflineMapTileProviderManager.runWithClosedHandles(applicationContext) {
                             OfflineMapRepository.atomicReplaceFile(partFile, targetFile)
@@ -210,6 +303,32 @@ class OfflineMapDownloadWorker(
                         )
                     }
 
+                    is OfflineMapDownloadOutcome.Interrupted -> {
+                        if (isStopped || (outcome.retriable && runAttemptCount < MAX_TRANSIENT_RETRY_ATTEMPTS)) {
+                            Log.i(
+                                TAG,
+                                "Interrupted offline map download for region=$regionId " +
+                                    "(attempt=${runAttemptCount + 1}/$MAX_TRANSIENT_RETRY_ATTEMPTS, " +
+                                    "isStopped=$isStopped): ${outcome.detail}; preserving .part for retry"
+                            )
+                            shouldRetry = true
+                            Result.retry()
+                        } else {
+                            Log.w(
+                                TAG,
+                                "Offline map download exhausted retries for region=$regionId " +
+                                    "(attempt=$runAttemptCount): ${outcome.errorCode} (${outcome.detail})"
+                            )
+                            OfflineMapPartialDownloadStore.deletePartialArtifacts(mapsDir, rawFileName)
+                            Result.failure(
+                                workDataOf(
+                                    KEY_REGION_ID to regionId,
+                                    KEY_ERROR_CODE to outcome.errorCode
+                                )
+                            )
+                        }
+                    }
+
                     is OfflineMapDownloadOutcome.Failure -> {
                         Log.w(TAG, "Offline map download failed for region=$regionId: ${outcome.errorCode} (${outcome.detail})")
                         Result.failure(
@@ -225,34 +344,64 @@ class OfflineMapDownloadWorker(
                 completionHandle?.dispose()
                 activeCallsByWorkId.remove(workIdStr)
                 activeWorkIdByRegion.remove(regionId, workIdStr)
-                // Preserve active slot on constraint-loss / OS-preemption stops (isStopped == true
-                // without explicit user cancel) so WorkManager's re-enqueued WorkSpec never runs
-                // concurrently with a prematurely promoted region.
-                if (!isStopped && !wasExplicitlyCancelled) {
+                // Preserve active slot on constraint-loss / OS-preemption stops and scheduled
+                // transient retries so WorkManager's re-enqueued WorkSpec never runs concurrently
+                // with a prematurely promoted region.
+                if (!isStopped && !wasExplicitlyCancelled && !shouldRetry) {
                     completeActiveAndPromoteNext(applicationContext, regionId, workIdStr)
                 }
             }
         }
     }
 
-    private fun openHttpsStream(url: String, workId: String): OfflineMapDownloadStream {
-        if (isStopped || cancelledWorkIds.contains(workId)) {
-            throw InterruptedIOException("Download cancelled")
+    internal suspend fun trySetForeground(
+        foregroundInfo: ForegroundInfo,
+        setter: suspend (ForegroundInfo) -> Unit = { setForeground(it) }
+    ): Boolean {
+        return try {
+            setter(foregroundInfo)
+            true
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Log.w(TAG, "Unable to promote offline map download to foreground service: ${t.message}")
+            false
         }
-        val request = Request.Builder()
-            .url(url)
+    }
+
+    private fun openHttpsStream(
+        downloadRequest: OfflineMapDownloadRequest,
+        workId: String
+    ): OfflineMapDownloadStream {
+        if (isStopped || cancelledWorkIds.contains(workId)) {
+            throw InterruptedIOException("Download interrupted")
+        }
+        val requestBuilder = Request.Builder()
+            .url(downloadRequest.url)
             .header("User-Agent", USER_AGENT)
             .get()
-            .build()
-        val call = sharedHttpClient.newCall(request)
+        if (downloadRequest.rangeStartBytes > 0L) {
+            requestBuilder.header("Range", "bytes=${downloadRequest.rangeStartBytes}-")
+            downloadRequest.ifRangeValidator?.takeIf { it.isNotBlank() }?.let { validator ->
+                requestBuilder.header("If-Range", validator)
+            }
+        }
+        val call = sharedHttpClient.newCall(requestBuilder.build())
         activeCallsByWorkId[workId] = call
         if (isStopped || cancelledWorkIds.contains(workId)) {
             call.cancel()
-            throw InterruptedIOException("Download cancelled")
+            throw InterruptedIOException("Download interrupted")
         }
         val response = call.execute()
-        if (!response.isSuccessful) {
-            val code = response.code
+        val code = response.code
+        if (code == HTTP_RANGE_NOT_SATISFIABLE) {
+            val unsatisfiableTotal = OfflineMapPartialDownloadStore.parseUnsatisfiableTotal(
+                response.header("Content-Range")
+            )
+            response.close()
+            throw HttpRangeNotSatisfiableException(unsatisfiableTotal)
+        }
+        if (code != HTTP_OK && code != HTTP_PARTIAL_CONTENT) {
             response.close()
             throw HttpStatusException(code)
         }
@@ -264,21 +413,58 @@ class OfflineMapDownloadWorker(
             throw SecurityException("Refused non-HTTPS redirect hop ending at $finalUrl")
         }
         val body = response.body
-        val length = body.contentLength()
+        val contentLength = body.contentLength()
+        val etag = response.header("ETag")
+        val lastModified = response.header("Last-Modified")
+
+        if (code == HTTP_PARTIAL_CONTENT) {
+            val parsedRange = OfflineMapPartialDownloadStore.parseContentRange(response.header("Content-Range"))
+            return OfflineMapDownloadStream(
+                inputStream = body.byteStream(),
+                contentLengthBytes = contentLength,
+                statusCode = HTTP_PARTIAL_CONTENT,
+                contentRangeStart = parsedRange?.start ?: -1L,
+                contentRangeEnd = parsedRange?.end ?: -1L,
+                totalLengthBytes = parsedRange?.total ?: -1L,
+                etag = etag,
+                lastModified = lastModified
+            )
+        }
+
         return OfflineMapDownloadStream(
             inputStream = body.byteStream(),
-            contentLengthBytes = length
+            contentLengthBytes = contentLength,
+            statusCode = HTTP_OK,
+            contentRangeStart = 0L,
+            contentRangeEnd = if (contentLength > 0L) contentLength - 1L else -1L,
+            totalLengthBytes = contentLength,
+            etag = etag,
+            lastModified = lastModified
         )
     }
 
-    private class HttpStatusException(val statusCode: Int) :
+    internal class HttpStatusException(val statusCode: Int) :
         Exception("HTTP status $statusCode")
+
+    internal class HttpRangeNotSatisfiableException(val unsatisfiableTotalBytes: Long = -1L) :
+        Exception("HTTP 416 Range Not Satisfiable (total=$unsatisfiableTotalBytes)")
 
     companion object {
         private const val TAG = "OfflineMapDownloadWorker"
         private const val USER_AGENT = "aTrainingTracker/5.0 (OfflineMaps)"
         private const val STREAM_BUFFER_BYTES = 64 * 1024
         private const val PROGRESS_THROTTLE_MS = 250L
+        private const val NOTIFICATION_THROTTLE_MS = 1_000L
+        private const val HTTP_OK = 200
+        private const val HTTP_PARTIAL_CONTENT = 206
+        private const val HTTP_REQUEST_TIMEOUT = 408
+        private const val HTTP_RANGE_NOT_SATISFIABLE = 416
+        private const val HTTP_TOO_MANY_REQUESTS = 429
+
+        const val MAX_TRANSIENT_RETRY_ATTEMPTS = 5
+        const val RETRY_BACKOFF_DELAY_SECONDS = 30L
+        const val NOTIFICATION_CHANNEL_OFFLINE_MAP_DOWNLOAD = "offline_map_downloads"
+        const val NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD = 8049
 
         const val TAG_OFFLINE_MAP_DOWNLOAD = "offline_map_download"
         const val REGION_TAG_PREFIX = "offline_map_region_"
@@ -286,6 +472,7 @@ class OfflineMapDownloadWorker(
         const val UNIQUE_WORK_PREFIX = "offline_map_dl_"
 
         const val KEY_REGION_ID = "region_id"
+        const val KEY_REGION_NAME = "region_name"
         const val KEY_DOWNLOAD_URL = "download_url"
         const val KEY_FILE_NAME = "file_name"
         const val KEY_EXPECTED_BYTES = "expected_bytes"
@@ -320,11 +507,150 @@ class OfflineMapDownloadWorker(
         @Volatile
         internal var streamOpenerOverrideForTesting: ((String) -> OfflineMapDownloadStream)? = null
 
+        @Volatile
+        internal var rangeStreamOpenerOverrideForTesting: ((OfflineMapDownloadRequest) -> OfflineMapDownloadStream)? = null
+
         fun uniqueWorkName(regionId: String): String = "$UNIQUE_WORK_PREFIX$regionId"
 
         fun regionTag(regionId: String): String = "$REGION_TAG_PREFIX$regionId"
 
         fun timestampTag(enqueuedAtMs: Long): String = "$TIMESTAMP_TAG_PREFIX$enqueuedAtMs"
+
+        internal fun isRetriableHttpStatus(statusCode: Int): Boolean =
+            statusCode == HTTP_REQUEST_TIMEOUT ||
+                statusCode == HTTP_TOO_MANY_REQUESTS ||
+                statusCode in 500..599
+
+        internal fun resolveRegionDisplayName(
+            regionId: String,
+            explicitDisplayName: String?,
+            rawFileName: String
+        ): String {
+            explicitDisplayName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+            OfflineMapDirectoryBrowser.findKnownRegionById(regionId)?.displayName
+                ?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+            OfflineMapCatalog.findById(regionId)?.displayName
+                ?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+            if (rawFileName.isNotBlank()) {
+                return OfflineMapRepository.humanizeFileName(rawFileName)
+            }
+            return regionId
+        }
+
+        internal fun ensureNotificationChannel(
+            context: Context,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ) {
+            if (sdkInt < Build.VERSION_CODES.O) return
+            try {
+                val manager = context.getSystemService(NotificationManager::class.java) ?: return
+                if (manager.getNotificationChannel(NOTIFICATION_CHANNEL_OFFLINE_MAP_DOWNLOAD) == null) {
+                    val channelName = try {
+                        context.getString(R.string.offline_maps_notification_channel_name)
+                    } catch (_: Throwable) {
+                        "Offline map downloads"
+                    }
+                    val channel = NotificationChannel(
+                        NOTIFICATION_CHANNEL_OFFLINE_MAP_DOWNLOAD,
+                        channelName,
+                        NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        setShowBadge(false)
+                    }
+                    manager.createNotificationChannel(channel)
+                }
+            } catch (_: Throwable) {
+                // Non-fatal in mocked/JVM test environments
+            }
+        }
+
+        internal fun buildProgressNotification(
+            context: Context,
+            regionDisplayName: String,
+            progressPercent: Int
+        ): Notification {
+            val title = try {
+                context.getString(R.string.offline_maps_notification_downloading_title)
+            } catch (_: Throwable) {
+                "Downloading offline map"
+            }
+            val safeName = regionDisplayName.ifBlank { title }
+            val text = if (progressPercent in 0..100) {
+                try {
+                    context.getString(
+                        R.string.offline_maps_notification_downloading_progress,
+                        safeName,
+                        progressPercent
+                    )
+                } catch (_: Throwable) {
+                    "$safeName · $progressPercent%"
+                }
+            } else {
+                safeName
+            }
+            val indeterminate = progressPercent !in 0..100
+            return NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_OFFLINE_MAP_DOWNLOAD)
+                .setSmallIcon(R.drawable.ic_stat_notify_logo)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setProgress(100, progressPercent.coerceIn(0, 100), indeterminate)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
+        }
+
+        internal fun createForegroundInfo(
+            context: Context,
+            regionDisplayName: String,
+            progressPercent: Int,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ): ForegroundInfo {
+            ensureNotificationChannel(context, sdkInt)
+            val notification = buildProgressNotification(context, regionDisplayName, progressPercent)
+            return if (sdkInt >= Build.VERSION_CODES.Q) {
+                ForegroundInfo(
+                    NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                ForegroundInfo(
+                    NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD,
+                    notification
+                )
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        internal fun notifyProgressUpdate(
+            context: Context,
+            regionDisplayName: String,
+            progressPercent: Int,
+            fgsPromoted: Boolean,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ) {
+            if (!fgsPromoted || sdkInt == 0) return
+            if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = try {
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                } catch (_: Throwable) {
+                    false
+                }
+                if (!granted) return
+            }
+            try {
+                val notification = buildProgressNotification(context, regionDisplayName, progressPercent)
+                NotificationManagerCompat.from(context)
+                    .notify(NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD, notification)
+            } catch (_: Throwable) {
+                // Non-fatal; foreground notification remains active
+            }
+        }
 
         /**
          * Enqueues a regional download into the 1-at-a-time FIFO queue (`REQ-MAP-072.2`, `ATT-9773`)
@@ -348,7 +674,8 @@ class OfflineMapDownloadWorker(
                 expectedBytes = region.approxSizeBytes,
                 wifiOnly = wifiOnly,
                 enqueuedAtMs = nowMs,
-                activatedAtMs = 0L
+                activatedAtMs = 0L,
+                displayName = region.displayName
             )
             val outcome = OfflineMapDownloadQueue.enqueueOrQueue(context, request, nowMs = nowMs) { item ->
                 enqueueSingleWorkManagerRequest(context, item)
@@ -357,12 +684,11 @@ class OfflineMapDownloadWorker(
         }
 
         /**
-         * Cancels an active or queued regional download cleanly (`REQ-MAP-072.2`, `ATT-9773`).
+         * Cancels an active or queued regional download cleanly (`REQ-MAP-072.2`, `REQ-MAP-072.5`).
          * Active-vs-pending classification and cancellation execute atomically inside
          * [OfflineMapDownloadQueue.cancelRegion] to prevent TOCTOU races when a queued region is
-         * promoted to active concurrently. Cancelling the active region aborts its HTTP call and
-         * immediately promotes the next queued region; cancelling a queued region removes only
-         * that region without disturbing the active download.
+         * promoted to active concurrently. Deletes any persisted `.part` + `.part.meta` partial
+         * artifacts for the cancelled region across active, queued, and dynamic `ATT-9771` packs.
          */
         fun cancelDownload(context: Context, regionId: String): Boolean {
             return try {
@@ -376,14 +702,29 @@ class OfflineMapDownloadWorker(
                         enqueueSingleWorkManagerRequest(context, next)
                     }
                 )
-                if (outcome is OfflineMapDownloadQueue.CancelOutcome.NotInQueue) {
-                    cancelActiveWorkAndCall(context, regionId, knownWorkId = null)
+                val fileNameToClean = when (outcome) {
+                    is OfflineMapDownloadQueue.CancelOutcome.CancelledActive -> outcome.cancelled.fileName
+                    is OfflineMapDownloadQueue.CancelOutcome.RemovedPending -> outcome.removed.fileName
+                    OfflineMapDownloadQueue.CancelOutcome.NotInQueue -> {
+                        cancelActiveWorkAndCall(context, regionId, knownWorkId = null)
+                        OfflineMapDirectoryBrowser.findKnownRegionById(regionId)?.fileName
+                            ?: OfflineMapCatalog.findById(regionId)?.fileName
+                    }
+                }
+                if (!fileNameToClean.isNullOrBlank()) {
+                    deletePartialArtifactsForFileName(context, fileNameToClean)
                 }
                 true
             } catch (t: Throwable) {
                 Log.w(TAG, "Unable to cancel offline map download for $regionId", t)
                 false
             }
+        }
+
+        private fun deletePartialArtifactsForFileName(context: Context, rawFileName: String) {
+            if (rawFileName.isBlank()) return
+            val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = false) ?: return
+            OfflineMapPartialDownloadStore.deletePartialArtifacts(mapsDir, rawFileName)
         }
 
         private fun cancelActiveWorkAndCall(
@@ -428,7 +769,14 @@ class OfflineMapDownloadWorker(
             workInfos: List<WorkInfo>,
             nowMs: Long = OfflineMapDownloadQueue.currentTimeMs()
         ): Boolean {
-            return OfflineMapDownloadQueue.reconcileWithWorkInfos(context, workInfos, nowMs) { next ->
+            return OfflineMapDownloadQueue.reconcileWithWorkInfos(
+                context = context,
+                workInfos = workInfos,
+                nowMs = nowMs,
+                onHealedActive = { deadActive ->
+                    deletePartialArtifactsForFileName(context, deadActive.fileName)
+                }
+            ) { next ->
                 enqueueSingleWorkManagerRequest(context, next)
             }
         }
@@ -447,6 +795,7 @@ class OfflineMapDownloadWorker(
 
                 val inputData = Data.Builder()
                     .putString(KEY_REGION_ID, item.regionId)
+                    .putString(KEY_REGION_NAME, item.displayName)
                     .putString(KEY_DOWNLOAD_URL, item.downloadUrl)
                     .putString(KEY_FILE_NAME, item.fileName)
                     .putLong(KEY_EXPECTED_BYTES, item.expectedBytes)
@@ -454,6 +803,11 @@ class OfflineMapDownloadWorker(
 
                 val request = OneTimeWorkRequestBuilder<OfflineMapDownloadWorker>()
                     .setConstraints(constraints)
+                    .setBackoffCriteria(
+                        BackoffPolicy.EXPONENTIAL,
+                        RETRY_BACKOFF_DELAY_SECONDS,
+                        TimeUnit.SECONDS
+                    )
                     .setInputData(inputData)
                     .addTag(TAG_OFFLINE_MAP_DOWNLOAD)
                     .addTag(regionTag(item.regionId))
@@ -476,10 +830,6 @@ class OfflineMapDownloadWorker(
          * Maps WorkManager [WorkInfo] snapshots tagged with [TAG_OFFLINE_MAP_DOWNLOAD] (and optional
          * [OfflineMapDownloadQueueSnapshot]) into UI-consumable per-region [OfflineMapDownloadState]
          * entries.
-         *
-         * Active states (`RUNNING`, `ENQUEUED`) always take precedence over terminal states;
-         * among terminal states, the most recently enqueued [WorkInfo] wins so a newer `FAILED`
-         * retry is never masked by an older `SUCCEEDED` record.
          */
         @JvmOverloads
         fun parseWorkInfos(
@@ -587,6 +937,7 @@ class OfflineMapDownloadWorker(
 
         internal fun resetForTesting(context: Context? = null) {
             streamOpenerOverrideForTesting = null
+            rangeStreamOpenerOverrideForTesting = null
             cancelledWorkIds.clear()
             activeCallsByWorkId.values.forEach { it.cancel() }
             activeCallsByWorkId.clear()
@@ -621,8 +972,7 @@ class OfflineMapDownloadWorker(
         }
 
         /**
-         * Pure, deterministic download state-machine core verified directly by JVM/Robolectric
-         * unit tests (`TST-MAP-075.2`).
+         * Backward-compatible wrapper around [executeDownloadCoreWithRange] for single-request tests.
          */
         internal fun executeDownloadCore(
             url: String,
@@ -633,6 +983,34 @@ class OfflineMapDownloadWorker(
             streamOpener: (String) -> OfflineMapDownloadStream,
             onProgress: (bytesDownloaded: Long, totalBytes: Long) -> Unit = { _, _ -> },
             isCancelled: () -> Boolean = { false },
+            onAtomicInstall: (partFile: File, targetFile: File) -> Boolean = OfflineMapRepository::atomicReplaceFile
+        ): OfflineMapDownloadOutcome = executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = rawFileName,
+            expectedBytes = expectedBytes,
+            mapsDir = mapsDir,
+            availableBytesProvider = availableBytesProvider,
+            streamOpener = { req -> streamOpener(req.url) },
+            onProgress = onProgress,
+            isExplicitlyCancelled = isCancelled,
+            isStopped = { false },
+            onAtomicInstall = onAtomicInstall
+        )
+
+        /**
+         * Pure, deterministic resumable download state-machine core verified directly by
+         * JVM/Robolectric unit tests (`TST-MAP-075.2`, `TST-MAP-075.5`).
+         */
+        internal fun executeDownloadCoreWithRange(
+            url: String,
+            rawFileName: String,
+            expectedBytes: Long,
+            mapsDir: File,
+            availableBytesProvider: (File) -> Long = OfflineMapStorage::getAvailableBytes,
+            streamOpener: (OfflineMapDownloadRequest) -> OfflineMapDownloadStream,
+            onProgress: (bytesDownloaded: Long, totalBytes: Long) -> Unit = { _, _ -> },
+            isExplicitlyCancelled: () -> Boolean = { false },
+            isStopped: () -> Boolean = { false },
             onAtomicInstall: (partFile: File, targetFile: File) -> Boolean = OfflineMapRepository::atomicReplaceFile
         ): OfflineMapDownloadOutcome {
             if (!OfflineMapCatalog.isTrustedMapsforgeUrl(url)) {
@@ -653,114 +1031,331 @@ class OfflineMapDownloadWorker(
                 return OfflineMapDownloadOutcome.Failure(ERR_INVALID_FILENAME, "Target escaped mapsDir")
             }
 
-            val preAvailable = availableBytesProvider(mapsDir)
-            if (preAvailable >= 0L && expectedBytes > 0L) {
-                val needed = expectedBytes + OfflineMapRepository.MIN_FREE_STORAGE_MARGIN_BYTES
-                if (preAvailable < needed) {
-                    return OfflineMapDownloadOutcome.Failure(
-                        ERR_INSUFFICIENT_SPACE,
-                        "Available $preAvailable < required $needed"
-                    )
-                }
+            val partFile = OfflineMapPartialDownloadStore.partFileFor(mapsDir, safeFileName)
+            val metaFile = OfflineMapPartialDownloadStore.metaFileFor(mapsDir, safeFileName)
+
+            if (isExplicitlyCancelled()) {
+                OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                return OfflineMapDownloadOutcome.Cancelled
+            }
+            if (isStopped()) {
+                return OfflineMapDownloadOutcome.Interrupted(ERR_IO_ERROR, "Worker stopped before start")
             }
 
-            val partFile = File(mapsDir, "$safeFileName${OfflineMapStorage.PART_FILE_EXTENSION}")
-            if (partFile.exists()) {
-                partFile.delete()
-            }
+            for (attempt in 0..1) {
+                var existingMeta: OfflineMapPartialMeta? = null
+                var resumeOffset = 0L
+                var ifRangeValidator: String? = null
 
-            try {
-                if (isCancelled()) {
-                    return OfflineMapDownloadOutcome.Cancelled
-                }
-
-                val downloadStream = streamOpener(url)
-                var bytesDownloaded = 0L
-                downloadStream.inputStream.use { input ->
-                    val totalBytes = if (downloadStream.contentLengthBytes > 0L) {
-                        downloadStream.contentLengthBytes
+                val existingLength = if (partFile.isFile) partFile.length().coerceAtLeast(0L) else 0L
+                if (existingLength > 0L) {
+                    val meta = OfflineMapPartialDownloadStore.readMeta(metaFile)
+                    val validator = OfflineMapPartialDownloadStore.selectIfRangeValidator(meta)
+                    val invalidMeta = meta == null ||
+                        meta.url != url ||
+                        (meta.totalBytes > 0L && existingLength > meta.totalBytes) ||
+                        validator == null
+                    if (invalidMeta) {
+                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                    } else if (meta.totalBytes > 0L && existingLength == meta.totalBytes) {
+                        val completedHeader = OfflineMapHeaderParser.parse(partFile)
+                        if (completedHeader != null) {
+                            val installed = onAtomicInstall(partFile, targetFile)
+                            if (installed && targetFile.isFile) {
+                                metaFile.delete()
+                                onProgress(targetFile.length(), targetFile.length())
+                                return OfflineMapDownloadOutcome.Success(targetFile, completedHeader)
+                            }
+                        }
+                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
                     } else {
-                        expectedBytes.coerceAtLeast(0L)
+                        existingMeta = meta
+                        resumeOffset = existingLength
+                        ifRangeValidator = validator
+                    }
+                } else if (metaFile.exists()) {
+                    metaFile.delete()
+                }
+
+                val expectedTotal = existingMeta?.totalBytes?.takeIf { it > 0L } ?: expectedBytes
+                val preRemaining = (expectedTotal - resumeOffset).coerceAtLeast(0L)
+                val preAvailable = availableBytesProvider(mapsDir)
+                if (preAvailable >= 0L && preRemaining > 0L) {
+                    val needed = preRemaining + OfflineMapRepository.MIN_FREE_STORAGE_MARGIN_BYTES
+                    if (preAvailable < needed) {
+                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                        return OfflineMapDownloadOutcome.Failure(
+                            ERR_INSUFFICIENT_SPACE,
+                            "Available $preAvailable < required $needed"
+                        )
+                    }
+                }
+
+                try {
+                    if (isExplicitlyCancelled()) {
+                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                        return OfflineMapDownloadOutcome.Cancelled
+                    }
+                    if (isStopped()) {
+                        return OfflineMapDownloadOutcome.Interrupted(ERR_IO_ERROR, "Worker stopped before request")
                     }
 
-                    val postAvailable = availableBytesProvider(mapsDir)
-                    if (postAvailable >= 0L && totalBytes > 0L) {
-                        val needed = totalBytes + OfflineMapRepository.MIN_FREE_STORAGE_MARGIN_BYTES
-                        if (postAvailable < needed) {
-                            return OfflineMapDownloadOutcome.Failure(
-                                ERR_INSUFFICIENT_SPACE,
-                                "Available $postAvailable < Content-Length + margin ($needed)"
+                    val downloadStream = streamOpener(
+                        OfflineMapDownloadRequest(
+                            url = url,
+                            rangeStartBytes = resumeOffset,
+                            ifRangeValidator = ifRangeValidator
+                        )
+                    )
+
+                    val appendMode: Boolean
+                    val startOffset: Long
+                    val totalBytes: Long
+
+                    when (downloadStream.statusCode) {
+                        HTTP_PARTIAL_CONTENT -> {
+                            val metaForCheck = existingMeta
+                            val rangeLengthValid = downloadStream.contentLengthBytes < 0L ||
+                                (downloadStream.contentRangeEnd - downloadStream.contentRangeStart + 1L) ==
+                                downloadStream.contentLengthBytes
+                            val totalMatchesMeta = metaForCheck != null &&
+                                (metaForCheck.totalBytes <= 0L || downloadStream.totalLengthBytes == metaForCheck.totalBytes)
+                            val validatorMatches = metaForCheck != null &&
+                                OfflineMapPartialDownloadStore.isMatchingValidator(
+                                    meta = metaForCheck,
+                                    responseEtag = downloadStream.etag,
+                                    responseLastModified = downloadStream.lastModified
+                                )
+                            val valid206 = resumeOffset > 0L &&
+                                metaForCheck != null &&
+                                downloadStream.contentRangeStart == resumeOffset &&
+                                downloadStream.contentRangeEnd >= downloadStream.contentRangeStart &&
+                                downloadStream.totalLengthBytes > downloadStream.contentRangeEnd &&
+                                rangeLengthValid &&
+                                totalMatchesMeta &&
+                                validatorMatches
+
+                            if (!valid206) {
+                                try {
+                                    downloadStream.inputStream.close()
+                                } catch (_: Throwable) {
+                                    // Best-effort close
+                                }
+                                OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                                if (attempt == 0) {
+                                    continue
+                                }
+                                return OfflineMapDownloadOutcome.Failure(
+                                    ERR_HTTP_ERROR,
+                                    "Invalid HTTP 206 Content-Range or validator mismatch"
+                                )
+                            }
+                            appendMode = true
+                            startOffset = resumeOffset
+                            totalBytes = downloadStream.totalLengthBytes
+                        }
+
+                        HTTP_OK -> {
+                            appendMode = false
+                            startOffset = 0L
+                            totalBytes = downloadStream.totalLengthBytes.takeIf { it > 0L }
+                                ?: downloadStream.contentLengthBytes.takeIf { it > 0L }
+                                ?: expectedBytes.coerceAtLeast(0L)
+                        }
+
+                        else -> {
+                            try {
+                                downloadStream.inputStream.close()
+                            } catch (_: Throwable) {
+                                // Best-effort close
+                            }
+                            throw HttpStatusException(downloadStream.statusCode)
+                        }
+                    }
+
+                    var bytesReadThisAttempt = 0L
+                    var bytesDownloaded = startOffset
+                    downloadStream.inputStream.use { input ->
+                        if (!appendMode && (resumeOffset > 0L || partFile.exists() || metaFile.exists())) {
+                            // Reclaim stale .part/.part.meta before StatFs headroom check on HTTP 200 fallback
+                            OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                        }
+                        val remainingBytes = (totalBytes - startOffset).coerceAtLeast(0L)
+                        val postAvailable = availableBytesProvider(mapsDir)
+                        if (postAvailable >= 0L && remainingBytes > 0L) {
+                            val needed = remainingBytes + OfflineMapRepository.MIN_FREE_STORAGE_MARGIN_BYTES
+                            if (postAvailable < needed) {
+                                OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                                return OfflineMapDownloadOutcome.Failure(
+                                    ERR_INSUFFICIENT_SPACE,
+                                    "Available $postAvailable < remaining + margin ($needed)"
+                                )
+                            }
+                        }
+
+                        val responseStrongEtag = OfflineMapPartialDownloadStore.normalizeStrongEtag(downloadStream.etag)
+                        val responseLastModified = downloadStream.lastModified?.trim()?.takeIf { it.isNotEmpty() }
+                        val metaToPersist = OfflineMapPartialMeta(
+                            url = url,
+                            etag = responseStrongEtag ?: existingMeta?.takeIf { appendMode }?.etag,
+                            lastModified = responseLastModified ?: existingMeta?.takeIf { appendMode }?.lastModified,
+                            totalBytes = totalBytes
+                        )
+                        OfflineMapPartialDownloadStore.writeMeta(metaFile, metaToPersist)
+
+                        if (startOffset > 0L) {
+                            onProgress(bytesDownloaded, totalBytes)
+                        }
+
+                        FileOutputStream(partFile, appendMode).use { output ->
+                            try {
+                                val buffer = ByteArray(STREAM_BUFFER_BYTES)
+                                var read = input.read(buffer)
+                                while (read >= 0) {
+                                    if (isExplicitlyCancelled()) {
+                                        return@use
+                                    }
+                                    if (isStopped()) {
+                                        return@use
+                                    }
+                                    if (read > 0) {
+                                        output.write(buffer, 0, read)
+                                        bytesReadThisAttempt += read.toLong()
+                                        bytesDownloaded += read.toLong()
+                                        onProgress(bytesDownloaded, totalBytes)
+                                    }
+                                    read = input.read(buffer)
+                                }
+                            } finally {
+                                try {
+                                    output.fd.sync()
+                                } catch (_: Throwable) {
+                                    // Best-effort sync
+                                }
+                            }
+                        }
+                    }
+
+                    if (isExplicitlyCancelled()) {
+                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                        return OfflineMapDownloadOutcome.Cancelled
+                    }
+                    if (isStopped()) {
+                        return OfflineMapDownloadOutcome.Interrupted(
+                            ERR_IO_ERROR,
+                            "Worker stopped mid-stream; preserved $bytesDownloaded bytes"
+                        )
+                    }
+
+                    if (downloadStream.contentLengthBytes > 0L &&
+                        bytesReadThisAttempt != downloadStream.contentLengthBytes
+                    ) {
+                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                        return OfflineMapDownloadOutcome.Failure(
+                            ERR_TRUNCATED_DOWNLOAD,
+                            "Attempt read $bytesReadThisAttempt bytes != Content-Length ${downloadStream.contentLengthBytes}"
+                        )
+                    }
+
+                    if (totalBytes > 0L && bytesDownloaded != totalBytes) {
+                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                        return OfflineMapDownloadOutcome.Failure(
+                            ERR_TRUNCATED_DOWNLOAD,
+                            "Cumulative $bytesDownloaded bytes != expected total $totalBytes"
+                        )
+                    }
+
+                    val header = OfflineMapHeaderParser.parse(partFile)
+                    if (header == null) {
+                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                        return OfflineMapDownloadOutcome.Failure(
+                            ERR_INVALID_MAP_HEADER,
+                            "Downloaded file failed Mapsforge binary header validation"
+                        )
+                    }
+
+                    val installed = onAtomicInstall(partFile, targetFile)
+                    if (!installed || !targetFile.isFile) {
+                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                        return OfflineMapDownloadOutcome.Failure(
+                            ERR_IO_ERROR,
+                            "Atomic move from ${partFile.name} to ${targetFile.name} failed"
+                        )
+                    }
+
+                    metaFile.delete()
+                    onProgress(targetFile.length(), targetFile.length())
+                    return OfflineMapDownloadOutcome.Success(targetFile, header)
+                } catch (e: HttpRangeNotSatisfiableException) {
+                    val sizeMatches = resumeOffset > 0L &&
+                        existingMeta != null &&
+                        (
+                            e.unsatisfiableTotalBytes == resumeOffset ||
+                                (e.unsatisfiableTotalBytes < 0L && existingMeta.totalBytes == resumeOffset)
                             )
+                    if (sizeMatches) {
+                        val header = OfflineMapHeaderParser.parse(partFile)
+                        if (header != null) {
+                            val installed = onAtomicInstall(partFile, targetFile)
+                            if (installed && targetFile.isFile) {
+                                metaFile.delete()
+                                onProgress(targetFile.length(), targetFile.length())
+                                return OfflineMapDownloadOutcome.Success(targetFile, header)
+                            }
                         }
                     }
-
-                    FileOutputStream(partFile).use { output ->
-                        val buffer = ByteArray(STREAM_BUFFER_BYTES)
-                        var read = input.read(buffer)
-                        while (read >= 0) {
-                            if (isCancelled()) {
-                                partFile.delete()
-                                return OfflineMapDownloadOutcome.Cancelled
-                            }
-                            if (read > 0) {
-                                output.write(buffer, 0, read)
-                                bytesDownloaded += read.toLong()
-                                onProgress(bytesDownloaded, totalBytes)
-                            }
-                            read = input.read(buffer)
-                        }
-                        output.fd.sync()
+                    OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                    if (attempt == 0 && resumeOffset > 0L) {
+                        continue
                     }
-                }
-
-                if (isCancelled()) {
-                    partFile.delete()
-                    return OfflineMapDownloadOutcome.Cancelled
-                }
-
-                if (downloadStream.contentLengthBytes > 0L &&
-                    bytesDownloaded != downloadStream.contentLengthBytes
-                ) {
-                    partFile.delete()
                     return OfflineMapDownloadOutcome.Failure(
-                        ERR_TRUNCATED_DOWNLOAD,
-                        "Downloaded $bytesDownloaded bytes != Content-Length ${downloadStream.contentLengthBytes}"
+                        ERR_HTTP_ERROR,
+                        e.message ?: "HTTP 416 Range Not Satisfiable"
                     )
-                }
-
-                val header = OfflineMapHeaderParser.parse(partFile)
-                if (header == null) {
-                    partFile.delete()
-                    return OfflineMapDownloadOutcome.Failure(
-                        ERR_INVALID_MAP_HEADER,
-                        "Downloaded file failed Mapsforge binary header validation"
-                    )
-                }
-
-                val installed = onAtomicInstall(partFile, targetFile)
-                if (!installed || !targetFile.isFile) {
-                    partFile.delete()
-                    return OfflineMapDownloadOutcome.Failure(
+                } catch (e: HttpStatusException) {
+                    if (isRetriableHttpStatus(e.statusCode)) {
+                        return OfflineMapDownloadOutcome.Interrupted(
+                            ERR_HTTP_ERROR,
+                            e.message ?: "Transient HTTP ${e.statusCode}",
+                            retriable = true
+                        )
+                    }
+                    OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                    return OfflineMapDownloadOutcome.Failure(ERR_HTTP_ERROR, e.message ?: "HTTP error")
+                } catch (e: SecurityException) {
+                    OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                    return OfflineMapDownloadOutcome.Failure(ERR_UNTRUSTED_URL, e.message ?: "Untrusted redirect")
+                } catch (e: IOException) {
+                    if (isExplicitlyCancelled()) {
+                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                        return OfflineMapDownloadOutcome.Cancelled
+                    }
+                    return OfflineMapDownloadOutcome.Interrupted(
                         ERR_IO_ERROR,
-                        "Atomic move from ${partFile.name} to ${targetFile.name} failed"
+                        e.message ?: "Transient I/O error",
+                        retriable = true
                     )
+                } catch (ce: CancellationException) {
+                    if (isExplicitlyCancelled()) {
+                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                        return OfflineMapDownloadOutcome.Cancelled
+                    }
+                    return OfflineMapDownloadOutcome.Interrupted(
+                        ERR_IO_ERROR,
+                        ce.message ?: "Download coroutine cancelled",
+                        retriable = true
+                    )
+                } catch (t: Throwable) {
+                    OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                    if (isExplicitlyCancelled()) {
+                        return OfflineMapDownloadOutcome.Cancelled
+                    }
+                    return OfflineMapDownloadOutcome.Failure(ERR_IO_ERROR, t.message ?: "I/O error")
                 }
-
-                onProgress(targetFile.length(), targetFile.length())
-                return OfflineMapDownloadOutcome.Success(targetFile, header)
-            } catch (e: HttpStatusException) {
-                partFile.delete()
-                return OfflineMapDownloadOutcome.Failure(ERR_HTTP_ERROR, e.message ?: "HTTP error")
-            } catch (e: SecurityException) {
-                partFile.delete()
-                return OfflineMapDownloadOutcome.Failure(ERR_UNTRUSTED_URL, e.message ?: "Untrusted redirect")
-            } catch (t: Throwable) {
-                partFile.delete()
-                if (isCancelled()) {
-                    return OfflineMapDownloadOutcome.Cancelled
-                }
-                return OfflineMapDownloadOutcome.Failure(ERR_IO_ERROR, t.message ?: "I/O error")
             }
+
+            OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+            return OfflineMapDownloadOutcome.Failure(ERR_HTTP_ERROR, "Download did not complete after restart")
         }
     }
 }

@@ -331,4 +331,233 @@ class OfflineMapsScreenUiTest {
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW).assertDoesNotExist()
         composeRule.onNodeWithText("Folgt automatisch dem Hell- und Dunkelmodus").assertIsDisplayed()
     }
+
+    @Test
+    fun offlineMapsScreen_collapsesMultiRegionCountriesExpandsOnTapAndRefreshesCatalog() {
+        val groups = OfflineMapCatalog.groupRegionsByCountry(
+            catalogRegions = OfflineMapCatalog.ALL_REGIONS,
+            continent = OfflineMapContinent.EUROPE,
+            locale = java.util.Locale.ENGLISH,
+            prioritizedCountryIso = "FR"
+        )
+        var refreshClicked = false
+        var downloadedId: String? = null
+        var uiState by mutableStateOf(
+            OfflineMapsUiState(
+                installedMaps = emptyList(),
+                recommendedRegions = OfflineMapCatalog.recommendRegions(
+                    latitude = null,
+                    longitude = null,
+                    locale = java.util.Locale.FRANCE
+                ).regions,
+                recommendationSource = OfflineMapRecommendationSource.LOCALE,
+                prioritizedCountryIso = "FR",
+                filteredCatalogRegions = OfflineMapCatalog.filterRegions(continent = OfflineMapContinent.EUROPE),
+                catalogCountryGroups = groups,
+                expandedCountryKeys = emptySet()
+            )
+        )
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = uiState,
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onImportLocalClick = {},
+                    onDownloadRegion = { downloadedId = it.id },
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {},
+                    onToggleCountryExpanded = { key ->
+                        val next = if (key in uiState.expandedCountryKeys) {
+                            uiState.expandedCountryKeys - key
+                        } else {
+                            uiState.expandedCountryKeys + key
+                        }
+                        uiState = uiState.copy(expandedCountryKeys = next)
+                    },
+                    onRefreshCatalog = { refreshClicked = true }
+                )
+            }
+        }
+
+        // Locale fallback hint is displayed when GPS is unavailable
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("offline_maps_recommended_locale_hint"))
+        composeRule.onNodeWithTag("offline_maps_recommended_locale_hint").assertIsDisplayed()
+
+        // Catalog refresh button dispatches callback
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("offline_maps_catalog_refresh"))
+        composeRule.onNodeWithTag("offline_maps_catalog_refresh").performClick()
+        assertTrue(refreshClicked)
+
+        // Prioritized user country (France) header shows badge and starts collapsed
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_country_iso_FR"))
+        composeRule.onNodeWithTag("catalog_country_iso_FR").assertIsDisplayed()
+        composeRule.onNodeWithTag("offline_maps_user_region_badge", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Your region").assertIsDisplayed()
+
+        // Germany starts collapsed: Bayern sub-region is hidden until tapped
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_country_iso_DE"))
+        composeRule.onNodeWithTag("catalog_region_de_bayern").assertDoesNotExist()
+
+        // Tapping Germany expands its 16 Bundeslaender and allows downloading Bayern
+        composeRule.onNodeWithTag("catalog_country_iso_DE").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_region_de_bayern"))
+        composeRule.onNodeWithTag("catalog_download_de_bayern").performClick()
+        assertEquals("de_bayern", downloadedId)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xxhdpi")
+    fun offlineMapsScreen_germanStressLocaleRendersCountryGroupAndUserRegionBadgeCleanly() {
+        val groups = OfflineMapCatalog.groupRegionsByCountry(
+            catalogRegions = OfflineMapCatalog.ALL_REGIONS,
+            locale = java.util.Locale.GERMANY,
+            prioritizedCountryIso = "DE"
+        )
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = OfflineMapsUiState(
+                        installedMaps = emptyList(),
+                        recommendedRegions = OfflineMapCatalog.recommendRegions(
+                            latitude = null,
+                            longitude = null,
+                            locale = java.util.Locale.GERMANY
+                        ).regions,
+                        recommendationSource = OfflineMapRecommendationSource.LOCALE,
+                        prioritizedCountryIso = "DE",
+                        filteredCatalogRegions = OfflineMapCatalog.ALL_REGIONS,
+                        catalogCountryGroups = groups,
+                        expandedCountryKeys = setOf("iso_DE")
+                    ),
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onImportLocalClick = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("offline_maps_recommended_locale_hint"))
+        composeRule.onNodeWithText("Basierend auf Gerätesprache & Region").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_country_iso_DE"))
+        composeRule.onNodeWithText("Deutschland").assertIsDisplayed()
+        composeRule.onNodeWithText("Deine Region").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_region_de_baden_wuerttemberg"))
+        composeRule.onNodeWithText("Baden-Württemberg").assertIsDisplayed()
+    }
+
+    @Test
+    fun offlineMapsScreen_failedDownloadAllowsCollapseAndOfflineEmptyCountryShowsRetryFeedback() {
+        val bayern = OfflineMapCatalog.findById("de_bayern")!!
+        val bawu = OfflineMapCatalog.findById("de_baden_wuerttemberg")!!
+        val russiaGroup = OfflineMapCountryGroup(
+            countryKey = "iso_RU",
+            canonicalCountry = "Russia",
+            displayCountry = "Russia",
+            countryIsoCode = "RU",
+            continent = OfflineMapContinent.EUROPE,
+            regions = emptyList(),
+            remoteSubfolderPath = "russia/",
+            isSubfolderLoaded = false
+        )
+        val germanyGroup = OfflineMapCountryGroup(
+            countryKey = "iso_DE",
+            canonicalCountry = "Germany",
+            displayCountry = "Germany",
+            countryIsoCode = "DE",
+            continent = OfflineMapContinent.EUROPE,
+            regions = listOf(bawu, bayern),
+            remoteSubfolderPath = "europe/germany/",
+            isSubfolderLoaded = true
+        )
+        var retriedCountryKey: String? = null
+        var uiState by mutableStateOf(
+            OfflineMapsUiState(
+                installedMaps = emptyList(),
+                recommendedRegions = emptyList(),
+                filteredCatalogRegions = listOf(bawu, bayern),
+                catalogCountryGroups = listOf(germanyGroup, russiaGroup),
+                expandedCountryKeys = setOf("iso_DE", "iso_RU"),
+                loadingCountryKeys = emptySet(),
+                downloadsByRegionId = mapOf(
+                    "de_bayern" to OfflineMapDownloadState(
+                        regionId = "de_bayern",
+                        status = OfflineMapDownloadStatus.FAILED,
+                        errorCode = OfflineMapDownloadWorker.ERR_IO_ERROR
+                    )
+                )
+            )
+        )
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = uiState,
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onImportLocalClick = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {},
+                    onToggleCountryExpanded = { key ->
+                        val next = if (key in uiState.expandedCountryKeys) {
+                            uiState.expandedCountryKeys - key
+                        } else {
+                            uiState.expandedCountryKeys + key
+                        }
+                        uiState = uiState.copy(expandedCountryKeys = next)
+                    },
+                    onRetryLoadCountry = { retriedCountryKey = it }
+                )
+            }
+        }
+
+        // 1. Country with a FAILED download can be collapsed cleanly by tapping header
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_region_de_bayern"))
+        composeRule.onNodeWithTag("catalog_region_de_bayern").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_country_iso_DE"))
+        composeRule.onNodeWithTag("catalog_country_iso_DE").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("catalog_region_de_bayern").assertDoesNotExist()
+
+        // 2. Expanded uncached country while offline displays localized offline message & Retry CTA
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("country_offline_empty_iso_RU"))
+        composeRule.onNodeWithTag("country_offline_empty_iso_RU").assertIsDisplayed()
+        composeRule.onNodeWithTag("country_retry_iso_RU").performClick()
+        assertEquals("iso_RU", retriedCountryKey)
+    }
 }

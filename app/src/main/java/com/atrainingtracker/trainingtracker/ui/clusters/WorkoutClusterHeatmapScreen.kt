@@ -306,16 +306,14 @@ fun WorkoutClusterHeatmapScreen(
             title = { Text(stringResource(R.string.cluster_delete_title)) },
             text = { Text(stringResource(R.string.cluster_delete_message)) },
             confirmButton = {
-                TextButton(
+                AppDialogActions.DestructiveConfirmButton(
                     onClick = {
                         viewModel.deleteCluster(cluster)
                         showDeleteConfirmation = false
                         onBack()
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.delete))
-                }
+                    text = stringResource(R.string.delete)
+                )
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirmation = false }) {

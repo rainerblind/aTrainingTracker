@@ -50,10 +50,13 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import kotlin.math.abs
 import org.junit.Rule
@@ -1115,5 +1118,272 @@ class MorningHrvCheckScreenTest {
                 }
             }
         )
+    }
+
+    @Test
+    fun testAlcoholPortionSelector_progressiveDisclosureSelectionAndDeselectClear_TST_HRV_054_3() {
+        var selectedTags by mutableStateOf(emptySet<String>())
+        var portions by mutableStateOf<Int?>(null)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                MorningHrvCheckContent(
+                    uiState = MorningHrvUiState(
+                        phase = MorningHrvPhase.READY,
+                        showMorningCheckOnStartScreen = false,
+                        enableMorningSleepAndWellness = true,
+                        enableSleepDurationAndQuality = false,
+                        enableMorningEnergy = false,
+                        enableMuscleSoreness = false,
+                        enableContextTags = true,
+                        selectedContextTags = selectedTags,
+                        alcoholPortions = portions
+                    ),
+                    onNavigateBack = {},
+                    onToggleContextTag = { key ->
+                        if (selectedTags.contains(key)) {
+                            selectedTags = selectedTags - key
+                            if (key == "Alcohol") portions = null
+                        } else {
+                            selectedTags = selectedTags + key
+                            if (key == "Alcohol") portions = 1
+                        }
+                    },
+                    onAlcoholPortionsChange = { newPortions ->
+                        if ("Alcohol" in selectedTags) {
+                            portions = newPortions
+                        }
+                    }
+                )
+            }
+        }
+
+        // Initially hidden when Alcohol is deselected
+        composeTestRule.onNodeWithTag("morning_hrv_alcohol_portions_selector").assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_tag_alcohol)).assertIsDisplayed()
+
+        // Toggling Alcohol ON reveals inline selector defaulting to 1 and updates chip readout
+        composeTestRule.onNodeWithTag("morning_hrv_context_tag_Alcohol").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, portions)
+        composeTestRule.onNodeWithTag("morning_hrv_alcohol_portions_selector").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            context.getString(R.string.morning_hrv_tag_alcohol_with_portions, "1")
+        ).assertIsDisplayed()
+
+        // Selecting 2 portions updates chip readout to Alcohol (2)
+        composeTestRule.onNodeWithTag("morning_hrv_alcohol_portion_2").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(2, portions)
+        composeTestRule.onNodeWithText(
+            context.getString(R.string.morning_hrv_tag_alcohol_with_portions, "2")
+        ).assertIsDisplayed()
+
+        // Selecting 4+ updates chip readout to Alcohol (4+)
+        composeTestRule.onNodeWithTag("morning_hrv_alcohol_portion_4").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(4, portions)
+        composeTestRule.onNodeWithText(
+            context.getString(R.string.morning_hrv_tag_alcohol_with_portions, "4+")
+        ).assertIsDisplayed()
+
+        // Deselecting Alcohol hides selector and clears portion count
+        composeTestRule.onNodeWithTag("morning_hrv_context_tag_Alcohol").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertNull(portions)
+        composeTestRule.onNodeWithTag("morning_hrv_alcohol_portions_selector").assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_tag_alcohol)).assertIsDisplayed()
+    }
+
+    @Test
+    fun testAlcoholPortionSelector_stressLocales_360dp_fontScale1_3_TST_HRV_054_3() {
+        com.atrainingtracker.testing.StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeTestRule,
+            baseContext = context,
+            content = { _, _ ->
+                ATrainingTrackerTheme(darkTheme = false) {
+                    MorningHrvCheckContent(
+                        uiState = MorningHrvUiState(
+                            phase = MorningHrvPhase.READY,
+                            showMorningCheckOnStartScreen = false,
+                            enableMorningSleepAndWellness = true,
+                            enableSleepDurationAndQuality = false,
+                            enableMorningEnergy = false,
+                            enableMuscleSoreness = false,
+                            enableContextTags = true,
+                            selectedContextTags = setOf("Alcohol", "Rest"),
+                            alcoholPortions = 4
+                        ),
+                        onNavigateBack = {}
+                    )
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                val flowRowBounds = composeTestRule.onNodeWithTag("morning_hrv_context_tags_flow_row")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+
+                val expectedAlcoholChip = localizedContext.getString(
+                    R.string.morning_hrv_tag_alcohol_with_portions,
+                    "4+"
+                )
+                val alcoholChipNode = composeTestRule.onNodeWithTag("morning_hrv_context_tag_Alcohol")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                com.atrainingtracker.testing.StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = alcoholChipNode,
+                    label = "$localeTag/alcoholChip4Plus",
+                    expectedText = expectedAlcoholChip,
+                    containerBounds = flowRowBounds
+                )
+
+                val selectorBounds = composeTestRule.onNodeWithTag("morning_hrv_alcohol_portions_selector")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+
+                val labelNode = composeTestRule.onNodeWithTag("morning_hrv_alcohol_portions_label")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                com.atrainingtracker.testing.StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = labelNode,
+                    label = "$localeTag/alcoholPortionsLabel",
+                    expectedText = localizedContext.getString(R.string.morning_hrv_alcohol_portions_label)
+                )
+
+                listOf(1 to "1", 2 to "2", 3 to "3", 4 to "4+").forEach { (option, expectedText) ->
+                    val segNode = composeTestRule.onNodeWithTag("morning_hrv_alcohol_portion_$option")
+                        .performScrollTo()
+                        .assertIsDisplayed()
+                    com.atrainingtracker.testing.StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                        node = segNode,
+                        label = "$localeTag/portionSegment/$expectedText",
+                        expectedText = expectedText,
+                        containerBounds = selectorBounds
+                    )
+                }
+            }
+        )
+    }
+
+    @Test
+    fun testContextTagHistoryBadgesAndTrendTooltip_quantifiedAndLegacyAlcohol_TST_HRV_054_3() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                androidx.compose.foundation.layout.Column {
+                    HrvContextTagBadgesRow(
+                        contextTags = "Alcohol:2,Travel",
+                        modifier = androidx.compose.ui.Modifier.testTag("quantified_badges")
+                    )
+                    HrvContextTagBadgesRow(
+                        contextTags = "Alcohol,Rest",
+                        modifier = androidx.compose.ui.Modifier.testTag("legacy_badges")
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText(
+            context.getString(R.string.morning_hrv_tag_alcohol_with_portions, "2")
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_tag_travel)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_tag_alcohol)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_tag_rest)).assertIsDisplayed()
+
+        // Verify HrvReadinessTrendCard tooltip formatting for quantified vs legacy vs absent tags
+        val quantifiedPoint = com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendPoint(
+            dateIso = "2026-11-27",
+            timestampMs = 1L,
+            rawValue = 4.12,
+            mu7d = 4.10,
+            swcLower = 3.90,
+            swcUpper = 4.30,
+            status = com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus.OPTIMAL,
+            contextTags = "Alcohol:2,Travel"
+        )
+        val quantifiedLines = com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.formatHrvTrendTooltipLines(
+            point = quantifiedPoint,
+            metricMode = com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendMetricMode.LN_RMSSD,
+            locale = java.util.Locale.ENGLISH,
+            context = context
+        )
+        assertEquals(2, quantifiedLines.size)
+        assertEquals(
+            "${context.getString(R.string.morning_hrv_tag_alcohol_with_portions, "2")}, ${context.getString(R.string.morning_hrv_tag_travel)}",
+            quantifiedLines[1]
+        )
+
+        val legacyLines = com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.formatHrvTrendTooltipLines(
+            point = quantifiedPoint.copy(contextTags = "Alcohol"),
+            metricMode = com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendMetricMode.LN_RMSSD,
+            locale = java.util.Locale.ENGLISH,
+            context = context
+        )
+        assertEquals(2, legacyLines.size)
+        assertEquals(context.getString(R.string.morning_hrv_tag_alcohol), legacyLines[1])
+
+        val noTagLines = com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.formatHrvTrendTooltipLines(
+            point = quantifiedPoint.copy(contextTags = null),
+            metricMode = com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendMetricMode.LN_RMSSD,
+            locale = java.util.Locale.ENGLISH,
+            context = context
+        )
+        assertEquals(1, noTagLines.size)
+    }
+
+    @Test
+    fun testAthleteProfileHrvHistoryRow_displaysQuantifiedAndLegacyAlcoholTags_TST_HRV_054_3() {
+        val quantifiedEntry = HrvReadinessEntry(
+            id = 101L,
+            timestampMs = 1732694400000L,
+            dateIso = "2026-11-27",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = 54,
+            rmssdMs = 56.2,
+            lnRmssd = 4.03,
+            posture = HrvPosture.SUPINE,
+            contextTags = "Alcohol:2,Travel"
+        )
+        val legacyEntry = HrvReadinessEntry(
+            id = 102L,
+            timestampMs = 1732608000000L,
+            dateIso = "2026-11-26",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = 50,
+            rmssdMs = 64.0,
+            lnRmssd = 4.16,
+            posture = HrvPosture.SUPINE,
+            contextTags = "Alcohol"
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileContent(
+                    uiState = com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileUiState(
+                        enablePmcModel = false,
+                        enableCardioPowerDynamics = false,
+                        hasHrvReadings = true,
+                        hrvReadinessEntries = listOf(quantifiedEntry, legacyEntry)
+                    ),
+                    onSelectPlotMetric = {},
+                    onSelectTimeRange = {},
+                    onSelectHistoryFilter = {},
+                    onAddEntry = { _, _, _ -> },
+                    onUpdateEntry = { _, _, _, _ -> },
+                    onDeleteEntry = { _, _ -> },
+                    initialTab = 1
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("hrv_history_entry_tags_101").assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            context.getString(R.string.morning_hrv_tag_alcohol_with_portions, "2")
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_tag_travel)).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("hrv_history_entry_tags_102").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_tag_alcohol)).assertIsDisplayed()
     }
 }

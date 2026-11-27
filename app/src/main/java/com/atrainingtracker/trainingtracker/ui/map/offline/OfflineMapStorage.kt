@@ -39,6 +39,7 @@ object OfflineMapStorage {
     const val MAP_FILE_EXTENSION = ".map"
     const val THEME_FILE_EXTENSION = ".xml"
     const val PART_FILE_EXTENSION = ".part"
+    const val PART_META_FILE_EXTENSION = ".part.meta"
     private const val FALLBACK_IMPORT_NAME = "imported_map.map"
     private const val FALLBACK_THEME_IMPORT_NAME = "custom_theme.xml"
     private val INVALID_FILENAME_CHARS = Regex("[^A-Za-z0-9._-]")

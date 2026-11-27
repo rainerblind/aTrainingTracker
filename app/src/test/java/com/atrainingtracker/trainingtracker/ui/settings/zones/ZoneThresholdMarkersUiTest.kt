@@ -217,13 +217,13 @@ class ZoneThresholdMarkersUiTest {
         val offState: ZoneGaugeState = ZoneGaugeMath.calculateZoneGaugeState(250.0, SettingsDataStore.ZoneType.PWR_BIKE, cutoffs, thresholdMarkers = offMarkers)
         assertTrue(offState.thresholdMarkers.isEmpty())
 
-        // When ON + CP enabled -> FTP and CP markers present
+        // When ON + CP enabled -> LT1 (decoupled from enableAerobicEfficiencyModel), FTP and CP markers present
         val onMarkers = ZoneGaugeMath.calculateThresholdMarkers(SettingsDataStore.ZoneType.PWR_BIKE, cutoffs, tuningCpOn, snapshot)
-        assertEquals(listOf("FTP", "CP"), onMarkers.map { it.label })
+        assertEquals(listOf("LT1", "FTP", "CP"), onMarkers.map { it.label })
 
-        // When CP disabled in Expert Settings -> CP omitted even though stored in snapshot
+        // When CP disabled in Expert Settings -> CP omitted while LT1 & FTP remain
         val cpOffMarkers = ZoneGaugeMath.calculateThresholdMarkers(SettingsDataStore.ZoneType.PWR_BIKE, cutoffs, tuningCpOff, snapshot)
-        assertEquals(listOf("FTP"), cpOffMarkers.map { it.label })
+        assertEquals(listOf("LT1", "FTP"), cpOffMarkers.map { it.label })
     }
 
     @Test

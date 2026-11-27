@@ -21,6 +21,7 @@
     <string name="auto_import_last_sync">最終同期: %1$s</string>
     <string name="auto_import_never_synced">同期履歴なし</string>
     <string name="auto_import_status_success">%1$d 件インポート、%2$d 件スキップ</string>
+    <string name="auto_import_status_success_with_merged">%1$d 件インポート、%2$d 件統合、%3$d 件スキップ</string>
     <string name="auto_import_status_error">同期に失敗しました: %1$s</string>
     <string name="auto_import_cloud_not_connected">未接続</string>
     <string name="auto_import_cloud_connected">接続済み (%1$s)</string>

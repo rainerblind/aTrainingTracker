@@ -96,6 +96,15 @@ class SystemLiveTrackingRequirementsContractTest {
             assertTrue("$req must have Rationale", reqSection.contains("* **Rationale**:"))
             assertTrue("$req must have Priority", reqSection.contains("* **Priority**:"))
             assertTrue("$req must have Verification Method", reqSection.contains("* **Verification Method**:"))
+            val verifLine = reqSection.lines().firstOrNull { it.contains("* **Verification Method**:") }.orEmpty()
+            assertTrue(
+                "$req Verification Method must reference SYS-INT-* or SYS-VRF-* (TST-PRO-140.3): $verifLine",
+                verifLine.contains("SYS-INT-") || verifLine.contains("SYS-VRF-")
+            )
+            assertTrue(
+                "$req Verification Method must not cite doc-lint ContractTest (TST-PRO-140.3): $verifLine",
+                !verifLine.contains("RequirementsContractTest")
+            )
             assertTrue("$req must have Traced Software Components", reqSection.contains("* **Traced Software Components**:"))
         }
     }

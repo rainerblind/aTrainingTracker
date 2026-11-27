@@ -25,4 +25,7 @@
     <string name="supporter_plan_subtitle_gold_yearly">Ambitny trening z miernikiem mocy i zestawem czujników</string>
     <string name="supporter_plan_subtitle_diamond_yearly">Rozbudowany sprzęt i maksymalne wsparcie rozwoju</string>
     <string name="supporter_garage_match_badge">Pasuje do Twojego sprzętu</string>
+    <string name="supporter_free_trial_badge">30 dni za darmo</string>
+    <string name="supporter_trial_renewal_subtitle">30 dni za darmo, potem %1$s / rok — anuluj w każdej chwili w Google Play</string>
+    <string name="supporter_trial_dialog_hint">Roczne plany wsparcia obejmują 30-dniowy bezpłatny okres próbny — anuluj w każdej chwili w Google Play.</string>
 </resources>

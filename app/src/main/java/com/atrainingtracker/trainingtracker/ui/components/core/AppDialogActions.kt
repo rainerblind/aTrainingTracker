@@ -22,21 +22,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import com.atrainingtracker.R
 
 /**
  * Standardized action bar layouts for modal bottom sheets and dialogs.
  *
- * Enforces uniform button placement, spacing, and semantic labeling per REQ-UI-150:
+ * Enforces uniform button placement, spacing, and semantic labeling per REQ-UI-150 and REQ-UI-2807:
  * - [SaveCancel]: For data-persisting dialogs. Cancel on left, primary "Save" ("Speichern") on right.
  * - [Confirm]: For informational or acknowledge sheets. Right-aligned primary "OK".
  * - [CancelOnly]: For selection sheets. Full-width text "Cancel" ("Abbrechen").
+ * - [DestructiveConfirmButton]: Canonical red destructive confirmation button (`error` / `onError`).
  */
 object AppDialogActions {
 
@@ -117,6 +121,40 @@ object AppDialogActions {
             modifier = modifier.fillMaxWidth()
         ) {
             Text(cancelText)
+        }
+    }
+
+    /**
+     * Canonical destructive confirmation button for all delete, purge, disconnect, and irreversible
+     * confirmation dialogs across the application (REQ-UI-2807, docs/design_guidelines.md §5.3).
+     *
+     * Uses Material 3 semantic [MaterialTheme.colorScheme.error] container with
+     * [MaterialTheme.colorScheme.onError] content color so Light, Dark, and AMOLED themes render
+     * an unmistakable high-contrast destructive CTA.
+     */
+    @Composable
+    fun DestructiveConfirmButton(
+        onClick: () -> Unit,
+        modifier: Modifier = Modifier,
+        text: String = stringResource(R.string.delete),
+        enabled: Boolean = true,
+        maxLines: Int = 1
+    ) {
+        Button(
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError
+            )
+        ) {
+            Text(
+                text = text,
+                maxLines = maxLines,
+                softWrap = maxLines > 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

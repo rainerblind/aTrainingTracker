@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.tracking.controltracking
 import android.app.Application
 import android.content.Intent
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
@@ -38,6 +39,8 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.time.LocalDate
@@ -46,9 +49,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 
@@ -78,6 +85,28 @@ class ControlTrackingViewModel @JvmOverloads constructor(
     companion object {
         val DEBUG = com.atrainingtracker.BuildConfig.DEBUG
         val TAG = "ControlTrackingViewModel"
+        private const val MIN_BOUNDARY_DELAY_MS = 1_000L
+        private const val MAX_BOUNDARY_DELAY_MS = 3_600_000L
+        private const val NANOS_PER_HOUR = 3_600_000_000_000L
+        private const val NANOS_PER_MINUTE = 60_000_000_000L
+        private const val NANOS_PER_SECOND = 1_000_000_000L
+        private const val NANOS_PER_MILLI = 1_000_000L
+
+        /**
+         * Computes the delay until the next whole local hour boundary, clamped to
+         * `[1_000 ms, 3_600_000 ms]` so sub-second clock jitter, DST transitions, or fixed test clocks
+         * never spin a zero-delay loop (`ATT-9764` / `REQ-UI-525.4`).
+         */
+        @VisibleForTesting
+        internal fun computeDelayToNextHourMillis(now: LocalTime): Long {
+            val nanosIntoHour =
+                now.minute * NANOS_PER_MINUTE +
+                    now.second * NANOS_PER_SECOND +
+                    now.nano
+            val nanosUntilNextHour = NANOS_PER_HOUR - nanosIntoHour
+            val millisUntilNextHour = (nanosUntilNextHour + NANOS_PER_MILLI - 1L) / NANOS_PER_MILLI
+            return millisUntilNextHour.coerceIn(MIN_BOUNDARY_DELAY_MS, MAX_BOUNDARY_DELAY_MS)
+        }
     }
 
     val banalServiceRepository = BANALServiceRepository.getInstance(application)
@@ -180,6 +209,13 @@ class ControlTrackingViewModel @JvmOverloads constructor(
     private val _todayMorningCheckCompleted = MutableStateFlow(false)
     val todayMorningCheckCompleted: StateFlow<Boolean> = _todayMorningCheckCompleted.asStateFlow()
 
+    /**
+     * Monotonic token incremented on every [refreshMorningCheckStatus] call so [combine] always
+     * re-evaluates `timeProvider().hour` even when [_todayMorningCheckCompleted] remains `false`
+     * (`MutableStateFlow` equality conflation fix, `ATT-9764` / `REQ-UI-525.4`).
+     */
+    private val _morningCheckEvaluationToken = MutableStateFlow(0L)
+
     @androidx.annotation.VisibleForTesting
     internal var finishedWorkoutCountDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO
 
@@ -238,20 +274,46 @@ class ControlTrackingViewModel @JvmOverloads constructor(
 
     /**
      * Queries whether today's morning check has been completed and updates [_todayMorningCheckCompleted] (ATT-7532 / REQ-UI-525.3).
+     * Always increments [_morningCheckEvaluationToken] so [isMorningHrvCheckVisible] re-evaluates
+     * `timeProvider().hour` even when [_todayMorningCheckCompleted] stays `false` (`ATT-9764`).
      */
     fun refreshMorningCheckStatus() {
+        _morningCheckEvaluationToken.update { it + 1L }
         viewModelScope.launch {
             try {
                 val todayIso = dateProvider().toString()
                 _todayMorningCheckCompleted.value = hrvReadinessRepository.hasCompletedMorningCheck(todayIso)
             } catch (e: Throwable) {
                 if (DEBUG) runCatching { Log.e(TAG, "Error checking morning check status", e) }
+            } finally {
+                _morningCheckEvaluationToken.update { it + 1L }
             }
         }
     }
 
     /**
-     * Reactive visibility state for the morning check CTA button on the Start screen (ATT-7532, ATT-8469 / REQ-UI-525.4).
+     * Emits an initial tick on subscription and wakes at each whole local hour boundary while
+     * [isMorningHrvCheckVisible] has active foreground collectors (`SharingStarted.WhileSubscribed`),
+     * refreshing morning check completion if the calendar date rolled over midnight (`ATT-9764`).
+     */
+    private fun morningCheckBoundaryTicks(): Flow<Long> = flow {
+        var lastCheckedDate = dateProvider()
+        var tick = 0L
+        emit(tick)
+        while (currentCoroutineContext().isActive) {
+            delay(computeDelayToNextHourMillis(timeProvider()))
+            val currentDate = dateProvider()
+            if (currentDate != lastCheckedDate) {
+                lastCheckedDate = currentDate
+                refreshMorningCheckStatus()
+            }
+            tick++
+            emit(tick)
+        }
+    }
+
+    /**
+     * Reactive visibility state for the morning check CTA button on the Start screen (ATT-7532, ATT-8469, ATT-9764 / REQ-UI-525.4).
      * Evaluates to true iff:
      * 1. [trackingMode] == [TrackingMode.READY]
      * 2. Either ([showMorningCheckOnStartScreen] == true && [hasPairedHeartRateDevices] == true) OR [enableMorningSleepAndWellness] == true
@@ -262,8 +324,9 @@ class ControlTrackingViewModel @JvmOverloads constructor(
         trackingMode.asFlow(),
         tuningPreferencesDataStore.tuningConfigFlow,
         hasPairedHeartRateDevices,
-        todayMorningCheckCompleted
-    ) { mode, tuning, hasHrm, completedToday ->
+        todayMorningCheckCompleted,
+        merge(_morningCheckEvaluationToken, morningCheckBoundaryTicks())
+    ) { mode, tuning, hasHrm, completedToday, _ ->
         mode == TrackingMode.READY &&
                 !completedToday &&
                 timeProvider().hour < tuning.morningCheckCutoffHour &&

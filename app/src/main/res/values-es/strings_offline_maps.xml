@@ -29,11 +29,22 @@
     <string name="offline_maps_action_delete">Eliminar</string>
 
     <string name="offline_maps_recommended_section_title">Recomendados para tu zona</string>
+    <string name="offline_maps_recommended_by_locale_hint">Según el idioma y la región del dispositivo</string>
+    <string name="offline_maps_your_region_badge">Tu región</string>
     <string name="offline_maps_catalog_section_title">Catálogo regional (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_refresh_cd">Actualizar catálogo</string>
     <string name="offline_maps_search_placeholder">Buscar país o región</string>
     <string name="offline_maps_search_clear">Borrar búsqueda</string>
     <string name="offline_maps_catalog_empty">Ninguna región coincide con el filtro.</string>
     <string name="offline_maps_region_size_approx">~%1$d MB</string>
+    <string name="offline_maps_country_regions_count">%1$d regiones</string>
+    <string name="offline_maps_country_regions_partial_count">%1$d+ regiones · Toca para ver todas</string>
+    <string name="offline_maps_country_tap_to_load">Toca para cargar regiones</string>
+    <string name="offline_maps_country_loading">Cargando regiones…</string>
+    <string name="offline_maps_country_offline_empty">Sin conexión: no se pueden cargar las regiones ahora.</string>
+    <string name="offline_maps_full_country_label">País completo</string>
+    <string name="offline_maps_country_expand_cd">Expandir %1$s</string>
+    <string name="offline_maps_country_collapse_cd">Contraer %1$s</string>
 
     <string name="offline_maps_continent_all">Todos</string>
     <string name="offline_maps_continent_europe">Europa</string>
@@ -91,4 +102,8 @@
     <string name="offline_route_coverage_chip_missing_region">Falta: %1$s</string>
     <string name="offline_route_coverage_chip_missing_count">Faltan %1$d regiones</string>
     <string name="offline_route_coverage_chip_incomplete">Mapa sin conexión incompleto</string>
+
+    <string name="offline_maps_notification_channel_name">Descargas de mapas sin conexión</string>
+    <string name="offline_maps_notification_downloading_title">Descargando mapa sin conexión</string>
+    <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
 </resources>

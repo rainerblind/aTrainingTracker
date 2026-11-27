@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.integration.CloudHealthConnectIntegrationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-27T13:22:33.140Z" hostname="rainer-HP-EliteBook-850-G5" time="20.255">
+  <properties/>
+  <testcase name="testHealthConnectHrvImporter_ingestsIntoRealHrvReadinessRepository" classname="com.atrainingtracker.trainingtracker.integration.CloudHealthConnectIntegrationTest" time="18.058"/>
+  <testcase name="testHealthConnectManager_syncWorkout_updatesExportStatusDatabase" classname="com.atrainingtracker.trainingtracker.integration.CloudHealthConnectIntegrationTest" time="0.802"/>
+  <testcase name="testStravaAndDropboxUploaders_okHttpInterceptor_persistsStravaIdsAndClassifiesRetry" classname="com.atrainingtracker.trainingtracker.integration.CloudHealthConnectIntegrationTest" time="1.394"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[WARNING: A Java agent has been loaded dynamically (/home/rainer/.gradle/caches/modules-2/files-2.1/net.bytebuddy/byte-buddy-agent/1.18.2/62f38a6faf7f069d661b79a07d566f504b0b20c4/byte-buddy-agent-1.18.2.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+Intent = Intent { act=com.trainingtracker.EXPORT_STATUS_CHANGED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: []
+Intent = Intent { act=com.trainingtracker.EXPORT_STATUS_CHANGED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: []
+]]></system-err>
+</testsuite>

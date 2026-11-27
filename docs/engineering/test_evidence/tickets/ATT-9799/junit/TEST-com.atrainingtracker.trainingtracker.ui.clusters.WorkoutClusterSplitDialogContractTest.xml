@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSplitDialogContractTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-27T09:55:28.269Z" hostname="rainer-HP-EliteBook-850-G5" time="0.451">
+  <properties/>
+  <testcase name="testSplitActionEligibility_onlyWhenHitCountAtLeastTwo" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSplitDialogContractTest" time="0.022"/>
+  <testcase name="testLocalizationParity_allEightKeysExistInAllNineLocales" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSplitDialogContractTest" time="0.3"/>
+  <testcase name="testSourceCompliance_headerAndSheetStructure" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSplitDialogContractTest" time="0.003"/>
+  <testcase name="testSplitDialogStateTransitions" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSplitDialogContractTest" time="0.003"/>
+  <testcase name="testPositionalSpecifiers_inAllLocales" classname="com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSplitDialogContractTest" time="0.122"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,14 +1,14 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.50  
+**Version**: 1.0.53  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 77
+**Total Requirements**: 78
 
 ---
 
@@ -978,15 +978,15 @@
 1. *Standardized Protocol Lifecycle & UI Ergonomics (`REQ-PER-032.1`)*: The measurement state machine SHALL transition through `READY` -> `STABILIZING` -> `MEASURING` -> `COMPLETED`. The stabilization phase SHALL default to 15–30s to allow autonomic balance. The measurement duration SHALL default to 60s (validated per Esco & Flatt 2014) with a selectable 120s extended option, rendered using Material 3 `SingleChoiceSegmentedButtonRow`. The scrollable column SHALL include `navigationBarsPadding()`, and the screen SHALL be kept awake (`keepScreenOn = true`) during `STABILIZING` and `MEASURING`.
 2. *Posture Stickiness & Standardization (`REQ-PER-032.2`)*: The screen SHALL provide a posture selector for waking cohorts (`SUPINE`, `SEATED`, `STANDING`) and remember the athlete's last-used posture via SharedPreferences (`SP_HRV_LAST_POSTURE = "hrvLastPosture"`) across app sessions to preserve longitudinal baseline consistency.
 3. *Sensor Ingestion, Cold-Start Discovery & Lifecycle Scoping (`REQ-PER-032.3`)*: Measurement SHALL ingest raw beat-to-beat intervals via `BANALServiceRepository` without launching `TrackerService` or creating rows in `WorkoutSummaries.db`. Upon screen entry and ViewModel initialization, `MorningHrvCheckViewModel` SHALL invoke `startSearchingForPairedDevices()` to discover paired BLE/ANT+ HR sensors immediately on cold launch. The ViewModel SHALL be scoped to `NavBackStackEntry` (`NavRoutes.MORNING_HRV`). Upon clearance (`onCleared()`), it SHALL detach `rrBeatListener` and cancel timers without calling `unbindFromBANALService()` on the shared singleton repository.
-4. *Live Causal Filtering & Post-Hoc Centered Filter Invariant (`REQ-PER-032.4`)*: Raw RR intervals buffered during the measurement phase SHALL be processed post hoc upon completion using `RrArtifactFilter.filterBidirectional` (Lipponen & Tarvainen 2019 centered filter) as the single source of truth for persisted metrics (`rmssdMs`, `lnRmssd`, `hrvScore100`, `sdnnMs`, `restingHrBpm`, and `artifactRatePct`). During `STABILIZING` and `MEASURING`, incoming beats SHALL be evaluated via `RrArtifactFilter.filterLiveCausal` to display a live artifact percentage and trigger a high-artifact warning (> 5.0%) during countdown.
+4. *Live Causal Filtering & Post-Hoc Centered Filter Invariant (`REQ-PER-032.4`)*: Raw RR intervals buffered during the measurement phase SHALL be processed post hoc upon completion using `RrArtifactFilter.filterBidirectional` (Lipponen & Tarvainen 2019 centered filter) as the single source of truth for persisted metrics (`rmssdMs`, `lnRmssd`, `hrvScore100`, `sdnnMs`, `restingHrBpm`, and `artifactRatePct`). During `MEASURING`, incoming beats SHALL be evaluated via `RrArtifactFilter.filterLiveCausal` to display a live artifact percentage, while live `highArtifactWarning` SHALL remain suppressed during initial warmup until at least `LIVE_ARTIFACT_WARNING_MIN_BEATS` (`20`) input beats have been evaluated (`causalResult.inputArtifactFlags.size`, falling back to `totalCount`), at least `LIVE_ARTIFACT_WARNING_MIN_COUNT` (`2`) input beats are flagged as artifacts (`inputArtifactFlags.count { it != ARTIFACT_NORMAL }`, falling back to `artifactCount`), and `artifactRatePercent > 5.0%` (`ARTIFACT_THRESHOLD_PCT`). `cancelMeasurement()`/`resetMeasurement()` SHALL clear `highArtifactWarning`, `artifactRatePct`, `computedEntry`, `readinessResult`, and `isSaved`, and `MorningHrvCheckScreen` SHALL display `ArtifactWarningCard` strictly during `MEASURING` or `COMPLETED`. Post-hoc `completeMeasurement()` (`filterBidirectionalBeats`) and `HrvSignalQualityAnalyzer` verdicts SHALL remain unconditional without warmup gating.
 5. *Persistence, Pre-Save Readiness Preview & Baseline Feedback (`REQ-PER-032.5`)*: When measurement completes, the view SHALL display an in-memory pre-save `ReadinessStatus` calculated via `HrvReadinessCalculator.calculateReadiness(dateIso, posture, existingEntries + entry)` before persistence. When user confirms save, the measurement SHALL be persisted into `HrvReadinessRepository` (`HrvReadiness.db`). If `artifactRatePct > 5.0%`, the UI SHALL display a warning indicating potential electrode drying/poor contact.
 6. *Localization, Waking Instruction Hygiene & Theme Token Centralization (`REQ-PER-032.6`)*: All UI strings (error messages, beat count, readiness status labels, metrics formatters, saved button text) SHALL be localized across all 9 supported locales (EN, DE, ES, FR, IT, JA, NL, PL, PT) using locale-aware format specifiers without raw English strings or `Locale.US` hardcoding. Waking protocol instruction text (`morning_hrv_instructions_desc`) SHALL emphasize morning rest upon waking, stillness, normal breathing without speaking, and posture consistency, without referring to bladder emptying or clinical voiding terms across all 9 locales. All status labels SHALL use semantic theme tokens (`TTColor.ReadinessOnStatus`) without hardcoded `Color.White` literals.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: `REQ-PER-032` (`REQ-PER-032.1`, `REQ-PER-032.3`, `REQ-PER-032.4`, `REQ-PER-032.5`, `REQ-PER-032.6`). Targets `MorningHrvCheckScreen.kt`, `MorningHrvCheckViewModel.kt`, `ATrainingTrackerApp.kt`, and `strings_hrv.xml`.
-2. *Historical Origin & Commit Trace*: Introduced in `ATT-3556` (commit `dc034c08`); refined in `ATT-6719` under Epic `ATT-3539` (*Heart Rate Variability*); instruction phrasing refined in `ATT-7739` (*Remove bladder emptying phrasing*).
-3. *Root Reason for Existing Formulation*: Literal adaptation of Esco & Flatt (2014) clinical protocol specifications standardizing bladder state before morning orthostatic testing to avoid sympathetic bladder distention artifact, which was phrased literally in user-facing UI text.
-4. *Preservation of Core Invariants*: Zero workout generation, post-hoc centered filter calculation as single source of truth for persisted metrics, strict posture baseline isolation, 100% 9-language translation parity, rest and stillness guidance, and clean-room test pass rate.
+2. *Historical Origin & Commit Trace*: Introduced in `ATT-3556` (commit `dc034c08`); refined in `ATT-6719` under Epic `ATT-3539` (*Heart Rate Variability*); instruction phrasing refined in `ATT-7739` (*Remove bladder emptying phrasing*); live causal artifact warmup gate (`>= 20` evaluated input beats and `>= 2` flagged input artifact beats) added in `ATT-9797`.
+3. *Root Reason for Existing Formulation*: Literal adaptation of Esco & Flatt (2014) clinical protocol specifications standardizing bladder state before morning orthostatic testing to avoid sympathetic bladder distention artifact, which was phrased literally in user-facing UI text; initial live causal warning in `ATT-6719` lacked a small-N warmup gate, causing normal early RSA beats (< 20 beats) to inflate `1/N > 5%`.
+4. *Preservation of Core Invariants*: Zero workout generation, post-hoc centered filter calculation (`filterBidirectionalBeats`) and `HrvSignalQualityAnalyzer` as single source of truth for persisted metrics and final quality verdicts, strict posture baseline isolation, 100% 9-language translation parity, rest and stillness guidance, `REQ-HRV-052.4` 5 s RR dropout guidance, and clean-room test pass rate.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* an athlete launching `MorningHrvCheckScreen`,
@@ -995,9 +995,12 @@
 • *Given* an athlete launching Morning HRV directly after cold app startup,
 • *When* the screen initializes,
 • *Then* `BANALServiceRepository.startSearchingForPairedDevices()` is invoked and the display remains awake throughout stabilization and measurement countdowns.
-• *Given* ectopic beats or poor sensor contact during measurement yielding $> 5.0\%$ artifacts,
+• *Given* a resting measurement during initial warmup (`< 20` evaluated input beats or `< 2` flagged input artifacts),
+• *When* `filterLiveCausal` evaluates an isolated early RSA beat or single artifact,
+• *Then* live `highArtifactWarning` stays suppressed (`false`) so no spurious warning banner flashes.
+• *Given* sustained ectopic beats, gaps, or poor sensor contact during measurement (`>= 20` evaluated input beats, `>= 2` flagged input artifacts, and `> 5.0%` artifact rate),
 • *When* beats are buffered live,
-• *Then* `filterLiveCausal` updates live artifact percentage and triggers an amber warning during countdown.
+• *Then* `filterLiveCausal` updates live artifact percentage and triggers the amber `highArtifactWarning` banner during countdown (clearing if cumulative rate later drops `<= 5.0%`).
 • *Given* an active measurement session reaching 60s,
 • *When* the measurement phase concludes,
 • *Then* `filterBidirectional` evaluates the buffered RR intervals post hoc, computing `rmssdMs`, `lnRmssd`, `hrvScore100`, `sdnnMs`, `restingHrBpm`, and `artifactRatePct`, and today's evaluated readiness status is previewed in-memory against historical records prior to saving.
@@ -2316,6 +2319,33 @@
 
 ---
 
+### REQ-HRV-054: Morning HRV Check Consumed Alcohol Portions Alongside the Alcohol Context Tag (`ATT-9796`) [Verified]
+- **System Requirement(s)**: Derived (SW-only) extending `SYSREQ-TRK-012` (morning HRV wellness context quantification)
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-HRV-054`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `HrvContextTagCodec.kt`, `HrvReadinessEntry.kt`, `MorningHrvCheckViewModel.kt`, `MorningHrvContextComponents.kt`, `MorningHrvCheckScreen.kt`, `AthleteProfileScreen.kt`, `HrvReadinessTrendMath.kt`, `HrvReadinessTrendCard.kt`, `values*/strings_hrv.xml`
+- **Localization Parity**: `9/9 locales (values*/strings_hrv.xml: morning_hrv_tag_alcohol_with_portions, morning_hrv_alcohol_portions_label)`
+- **Rationale**: In `MorningHrvCheckScreen`, a binary on/off `Alcohol` context tag cannot distinguish 1 drink from 3–4+ drinks when interpreting morning resting HRV (`rMSSD` / resting HR). Revealing a progressive inline portion selector strictly when `Alcohol` is toggled on adds actionable context with zero clutter when off (`ATT-9796`).
+- **Description**:
+  1. *Backward-Compatible `context_tags` Persistence Codec (`REQ-HRV-054.1`)*: `HrvContextTagCodec` SHALL encode quantified alcohol portions inside the existing nullable `HrvReadinessEntry.contextTags` (`context_tags TEXT`) column as `Alcohol:1`, `Alcohol:2`, `Alcohol:3`, or `Alcohol:4+` alongside alphabetically sorted sibling tags (e.g. `Alcohol:2,Travel`) with zero SQLite schema migration (`HrvReadinessDbHelper.DB_VERSION` remains `3`). `HrvContextTagCodec.parse()` and `HrvReadinessEntry` (`parsedContextTags`, `alcoholPortions`) SHALL parse both quantified tokens (`Alcohol:2`, `Alcohol:4+`, arbitrary `Alcohol:N`) and pre-existing legacy plain `"Alcohol"` / custom tags without regression or exceptions on malformed tokens.
+  2. *ViewModel State Lifecycle & Persistence (`REQ-HRV-054.2`)*: `MorningHrvCheckViewModel` (`MorningHrvUiState.alcoholPortions`, `effectiveAlcoholPortions`) SHALL initialize `alcoholPortions = 1` when `Alcohol` is toggled ON, clamp `setAlcoholPortions(Int)` to `1..4` (ignored while `Alcohol` is unselected), clear `alcoholPortions = null` when `Alcohol` is deselected (re-defaulting to `1` on re-selection), and persist encoded context tags via `HrvContextTagCodec.encode(...)` in both `saveStandaloneWellness()` and `saveReading()`.
+  3. *Progressive Inline UI Selector, Chip Readout & Modular Extraction (`REQ-HRV-054.3`)*: `MorningWellnessInputCard` and shared tag UI (`MorningHrvContextComponents.kt`, keeping `MorningHrvCheckScreen.kt <= 1,500` LoC) SHALL render a compact inline Material 3 `SingleChoiceSegmentedButtonRow` (`1 / 2 / 3 / 4+`, `design_guidelines.md §1.4`) directly beneath the context tags `FlowRow` via `AnimatedVisibility` strictly when `Alcohol` is selected, reflect the selected count on the chip readout (e.g., `Alcohol (2)` / `Alkohol (4+)`), hide and clear the selector when deselected, and maintain single-line zero-overflow layout across stress locales (`de`, `pl`, `es`, `pt`) at `360.dp` width & `1.3x` font scale.
+  4. *History & Trend Tooltip Display & 9-Locale Parity (`REQ-HRV-054.4`)*: `HrvContextTagFormatter` and `HrvContextTagBadgesRow` SHALL display localized context tags with portion counts (and legacy plain `Alcohol` without synthetic counts) in `AthleteProfileScreen` (`HrvHistoryEntryRow`), `MorningHrvCheckScreen` (`ReadinessResultCard`), and `HrvReadinessTrendCard` scrubbing tooltips (`HrvTrendPoint.contextTags`), with 100% 9-language localization parity (`EN, DE, ES, FR, IT, JA, NL, PL, PT`) and zero decorative Unicode emojis (`ATT-5400`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Extends `REQ-HRV-039`, `REQ-HRV-040`, `REQ-HRV-041`, `REQ-PER-032`, and `REQ-PER-033`.
+  2. *Historical Origin & Commit Trace*: `ATT-7034` introduced `context_tags TEXT` and binary context chips; `ATT-9741`/`ATT-9742` hardened `FlowRow` single-line wrapping across compact stress locales.
+  3. *Root Reason for Existing Formulation*: Comma-separated `context_tags TEXT` enabled flexible wellness tagging without schema join tables.
+  4. *Preservation of Core Invariants*: Zero SQLite schema bump (`DB_VERSION = 3` untouched, `.attbackup` compatible), legacy plain `"Alcohol"` and custom tags parse and display cleanly, `MorningHrvCheckScreen.kt` reduced to `1,291/1,500` LoC, `AthleteProfileScreen.kt` `1,768/1,975` LoC, and zero `FilterChip` usage for exclusive portion choices.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* the user selects the `Alcohol` (`Alkohol`) context tag in `MorningHrvCheckScreen`, *When* choosing a portion count (e.g. `2` or `4+`) and saving, *Then* `Alcohol:2` / `Alcohol:4+` persists across app restarts and displays as `Alcohol (2)` / `Alkohol (2)` in saved readiness history entries and trend tooltips, while deselecting `Alcohol` hides and clears the portion selector.
+  • *Given* pre-existing readiness entries containing legacy plain `"Alcohol"` without a count, *When* loaded and displayed in HRV history or trend tooltips, *Then* they continue to parse (`alcoholPortions == null`) and display cleanly as `Alcohol` / `Alkohol` without regression.
+- **Invariants**: `0` DB schema migrations (`DB_VERSION = 3`); `MorningHrvCheckScreen.kt <= 1,500` LoC (`1,291/1,500`); `SingleChoiceSegmentedButtonRow` for exclusive `1 / 2 / 3 / 4+`; `9/9` locale parity with zero inline emojis.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2371,3 +2401,6 @@
 | `1.0.48` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Added `REQ-HRV-053` (`[Planned]`, `.1`–`.3`, linked to `SYSREQ-TRK-002`/`SYSREQ-TRK-012`) for delayed, cancellable resting Verity Sense optical PPI restart after `recoverHrStream()` while preserving `REQ-SET-126.1` workout isolation, offline GATT yield deferral, and `PolarOnlineStreamingBridge.kt <= 1,495/1,500` LoC (`N/A - 0 string changes`). |
 | `1.0.49` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Promoted `REQ-HRV-053` to `[Verified]` following Stage 4/5 implementation (`PolarPmdStreamCoordinator.kt` `718/1,500` LoC with `YieldAwareDelayedRestart` & `shouldContinue`, `PolarOnlineStreamingBridge.kt` `1,483/1,500` LoC, `my_btle_device.md` `v1.0.17`), `102/102` PASS across 6 Tier-1/contract suites (`0` new warnings), clean `emulator-5554` smoke (`CRASH_LOG_LEN=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9739/`). |
 | `1.0.50` | 2026-11-26 | Lane 3 Author (`ATT-9738`, `--as agent1`) | `ATT-9738` | Refined `REQ-HRV-052` (`[Verified]`, `.1`–`.5`, 4-field Chesterton's Fence Audit) to distinguish 3 live readiness states (`NO_HR_SENSOR`, `HR_CONNECTED_NO_RR`, `RR_READY`) with `5s` non-gap RR/PPI freshness watchdog, semantic amber `MeasurementPacingCard` guidance + start gating when HR has no RR/PPI beats, live mid-measurement RR dropout banner during `STABILIZING`/`MEASURING`, 9/9 localization parity, and `MorningHrvCheckPreviews.kt` extraction (`MorningHrvCheckScreen.kt` `1,461/1,500` LoC). |
+| `1.0.51` | 2026-11-27 | Lane 3 Author (`ATT-9797`, `--as agent1`) | `ATT-9797` | Refined `REQ-PER-032.4` (`[Verified]`) to add minimum live causal warmup gate (`LIVE_ARTIFACT_WARNING_MIN_BEATS = 20` evaluated input beats and `LIVE_ARTIFACT_WARNING_MIN_COUNT = 2` flagged input artifacts) before raising live `highArtifactWarning` during `MEASURING`, while preserving unconditional post-hoc `completeMeasurement()` (`filterBidirectionalBeats`) and `HrvSignalQualityAnalyzer` verdicts. |
+| `1.0.52` | 2026-11-27 | Lane 3 Author (`ATT-9797`, `--as agent1`) | `ATT-9797` | Stage 6 Bounce 1/5 heal: grounded `REQ-PER-032.4` to `causalResult.inputArtifactFlags` (`totalCount`/`artifactCount` fallback), mandated `cancelMeasurement()`/`resetMeasurement()` cleanup (`highArtifactWarning`, `artifactRatePct`, `computedEntry`, `readinessResult`, `isSaved`), and gated `ArtifactWarningCard` in `MorningHrvCheckScreen.kt` strictly to `MEASURING`/`COMPLETED`. |
+| `1.0.53` | 2026-11-27 | Lane 3 Author (`ATT-9796`, `--as agent1`) | `ATT-9796` | Added and verified (`[Verified]`) `REQ-HRV-054` (`.1`–`.4`) for progressive inline alcohol portion tracking (`1 / 2 / 3 / 4+`) alongside the `Alcohol` context tag in `MorningHrvCheckScreen`, backward-compatible `HrvContextTagCodec` (`Alcohol:2`, `Alcohol:4+` + legacy plain `Alcohol`), `MorningHrvContextComponents.kt` extraction (`MorningHrvCheckScreen.kt` `1,291/1,500` LoC), HRV history & trend tooltip display, and `9/9` locale parity (`128/128` PASS across 12 suites, live `emulator-5554` EN Light & DE Dark PNGs verified). |

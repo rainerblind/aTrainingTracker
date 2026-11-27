@@ -17,7 +17,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -76,9 +78,12 @@ class DeleteOldWorkoutsUiTest {
         // Tap delete sweep icon button
         composeTestRule.onNodeWithContentDescription(deleteActionDesc).performClick()
 
-        // Dialog shows default "365", accepts numeric input "180", and emits confirmed value
-        composeTestRule.onNodeWithText("365").performTextReplacement("180")
-        composeTestRule.onNodeWithText(deleteLabel).performClick()
+        // Dialog shows default "365", disables destructive CTA when cleared, accepts "180", and emits confirmed value
+        composeTestRule.onNodeWithText(deleteLabel).assertIsDisplayed().assertIsEnabled()
+        composeTestRule.onNodeWithText("365").performTextReplacement("")
+        composeTestRule.onNodeWithText(deleteLabel).assertIsNotEnabled()
+        composeTestRule.onNodeWithText("").performTextReplacement("180")
+        composeTestRule.onNodeWithText(deleteLabel).assertIsEnabled().performClick()
         assertEquals(180, confirmedDays)
     }
 }

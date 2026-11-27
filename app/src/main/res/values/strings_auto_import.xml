@@ -21,6 +21,7 @@
     <string name="auto_import_last_sync">Last sync: %1$s</string>
     <string name="auto_import_never_synced">Never synchronized</string>
     <string name="auto_import_status_success">%1$d imported, %2$d skipped</string>
+    <string name="auto_import_status_success_with_merged">%1$d imported, %2$d merged, %3$d skipped</string>
     <string name="auto_import_status_error">Sync failed: %1$s</string>
     <string name="auto_import_cloud_not_connected">Not connected</string>
     <string name="auto_import_cloud_connected">Connected (%1$s)</string>

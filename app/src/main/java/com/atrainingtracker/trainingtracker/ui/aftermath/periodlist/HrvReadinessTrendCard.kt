@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.periodlist
 
+import android.content.Context
 import android.graphics.Paint
 import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.Canvas
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
@@ -56,6 +58,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
+import com.atrainingtracker.trainingtracker.ui.hrv.HrvContextTagFormatter
 import com.atrainingtracker.trainingtracker.ui.map.ChartGestureDisambiguator
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -371,6 +374,7 @@ fun HrvReadinessTrendCanvas(
     modifier: Modifier = Modifier
 ) {
     val points = series.points
+    val context = LocalContext.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
     var scrubbedPoint by remember(series.posture, series.sensorModality, series.metricMode) {
         mutableStateOf<HrvTrendPoint?>(null)
@@ -655,32 +659,12 @@ fun HrvReadinessTrendCanvas(
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f)
             )
 
-            val formattedDate = try {
-                LocalDate.parse(activeScrub.dateIso).format(DateTimeFormatter.ofPattern("d MMM", locale))
-            } catch (_: Exception) {
-                activeScrub.dateIso
-            }
-
-            val tooltipText = if (activeScrub.rawValue != null) {
-                val valStr = if (series.metricMode == HrvTrendMetricMode.LN_RMSSD) {
-                    String.format(locale, "%.2f", activeScrub.rawValue)
-                } else {
-                    String.format(locale, "%.1f ms", activeScrub.rawValue)
-                }
-                val swcStr = if (activeScrub.swcLower != null && activeScrub.swcUpper != null) {
-                    String.format(locale, " [SWC: %.2f – %.2f]", activeScrub.swcLower, activeScrub.swcUpper)
-                } else {
-                    ""
-                }
-                "$formattedDate: $valStr$swcStr"
-            } else {
-                val loadStr = if (activeScrub.trainingLoad != null && activeScrub.trainingLoad > 0.0) {
-                    String.format(locale, "Load: %.0f", activeScrub.trainingLoad)
-                } else {
-                    ""
-                }
-                if (loadStr.isNotEmpty()) "$formattedDate: $loadStr" else formattedDate
-            }
+            val tooltipLines = formatHrvTrendTooltipLines(
+                point = activeScrub,
+                metricMode = series.metricMode,
+                locale = locale,
+                context = context
+            )
 
             val tooltipPaint = Paint().apply {
                 isAntiAlias = true
@@ -694,26 +678,31 @@ fun HrvReadinessTrendCanvas(
                 color = tooltipBgColor.toArgb()
             }
 
-            val textW = tooltipPaint.measureText(tooltipText)
-            val tipX = (cursorX - textW * 0.5f).coerceIn(leftPad, leftPad + plotW - textW)
-            val tipY = topPad + 4.dp.toPx()
+            val maxLineW = tooltipLines.maxOf { tooltipPaint.measureText(it) }
+            val lineHeightPx = 13.sp.toPx()
+            val padH = 6.dp.toPx()
+            val tipX = (cursorX - maxLineW * 0.5f).coerceIn(leftPad, (leftPad + plotW - maxLineW).coerceAtLeast(leftPad))
+            val firstBaselineY = topPad + 4.dp.toPx()
+            val bottomY = firstBaselineY + (tooltipLines.size - 1) * lineHeightPx + 4.dp.toPx()
 
             drawContext.canvas.nativeCanvas.drawRoundRect(
-                tipX - 6.dp.toPx(),
-                tipY - 12.dp.toPx(),
-                tipX + textW + 6.dp.toPx(),
-                tipY + 4.dp.toPx(),
+                tipX - padH,
+                firstBaselineY - 12.dp.toPx(),
+                tipX + maxLineW + padH,
+                bottomY,
                 4.dp.toPx(),
                 4.dp.toPx(),
                 bgPaint
             )
 
-            drawContext.canvas.nativeCanvas.drawText(
-                tooltipText,
-                tipX,
-                tipY,
-                tooltipPaint
-            )
+            tooltipLines.forEachIndexed { idx, line ->
+                drawContext.canvas.nativeCanvas.drawText(
+                    line,
+                    tipX,
+                    firstBaselineY + idx * lineHeightPx,
+                    tooltipPaint
+                )
+            }
         }
     }
 }
@@ -776,6 +765,52 @@ private fun HrvReadinessTrendCardDarkPreview() {
             showTrainingLoad = true,
             onToggleTrainingLoad = {}
         )
+    }
+}
+
+/**
+ * Formats scrubbing tooltip lines for [HrvReadinessTrendCanvas], appending localized context tags
+ * (including alcohol portion counts when recorded) on a second line (`REQ-PER-033`, `REQ-HRV-054`).
+ */
+@VisibleForTesting
+internal fun formatHrvTrendTooltipLines(
+    point: HrvTrendPoint,
+    metricMode: HrvTrendMetricMode,
+    locale: Locale,
+    context: Context
+): List<String> {
+    val formattedDate = try {
+        LocalDate.parse(point.dateIso).format(DateTimeFormatter.ofPattern("d MMM", locale))
+    } catch (_: Exception) {
+        point.dateIso
+    }
+
+    val primaryLine = if (point.rawValue != null) {
+        val valStr = if (metricMode == HrvTrendMetricMode.LN_RMSSD) {
+            String.format(locale, "%.2f", point.rawValue)
+        } else {
+            String.format(locale, "%.1f ms", point.rawValue)
+        }
+        val swcStr = if (point.swcLower != null && point.swcUpper != null) {
+            String.format(locale, " [SWC: %.2f – %.2f]", point.swcLower, point.swcUpper)
+        } else {
+            ""
+        }
+        "$formattedDate: $valStr$swcStr"
+    } else {
+        val loadStr = if (point.trainingLoad != null && point.trainingLoad > 0.0) {
+            String.format(locale, "Load: %.0f", point.trainingLoad)
+        } else {
+            ""
+        }
+        if (loadStr.isNotEmpty()) "$formattedDate: $loadStr" else formattedDate
+    }
+
+    val tagsSummary = HrvContextTagFormatter.formatSummary(point.contextTags, context)
+    return if (tagsSummary != null) {
+        listOf(primaryLine, tagsSummary)
+    } else {
+        listOf(primaryLine)
     }
 }
 

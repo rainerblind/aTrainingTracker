@@ -25,6 +25,8 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,8 +61,13 @@ import androidx.compose.ui.unit.sp
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.monetization.GarageLeague
+import com.atrainingtracker.trainingtracker.monetization.ResolvedPlanOffer
 import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
+import com.atrainingtracker.trainingtracker.monetization.SupporterBillingClient
+import com.atrainingtracker.trainingtracker.monetization.SupporterBillingOfferProvider
+import com.atrainingtracker.trainingtracker.monetization.SupporterOfferSelector
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.monetization.findActivity
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconVariant
 import kotlinx.coroutines.launch
@@ -194,13 +201,18 @@ internal fun SupporterPlanCard(
     plan: SupporterBasePlan,
     isCurrentTier: Boolean = false,
     effectiveTier: SupporterTier = if (isCurrentTier) plan.tier else SupporterTier.FREE,
+    isPioneer: Boolean = false,
     isPreSelected: Boolean = false,
     isGarageMatch: Boolean = false,
+    resolvedOffer: ResolvedPlanOffer? = null,
     onSelectPlan: () -> Unit
 ) {
     val state = getPlanCardHierarchyState(plan, effectiveTier)
     val showRecommendation = plan.isRecommended && effectiveTier.rank < SupporterTier.SILVER.rank
     val showGarageMatch = isGarageMatch && state == PlanCardHierarchyState.UPGRADE_TIER
+    val showFreeTrial = resolvedOffer?.hasEligibleFreeTrial == true &&
+        plan.isYearly &&
+        SupporterOfferSelector.isTrialEligibleUser(effectiveTier, isPioneer)
 
     Card(
         colors = CardDefaults.cardColors(
@@ -246,9 +258,14 @@ internal fun SupporterPlanCard(
             ) {
                 SupporterPlanHeaderBadges(
                     showRecommendation = showRecommendation,
-                    showGarageMatch = showGarageMatch
+                    showGarageMatch = showGarageMatch,
+                    showFreeTrial = showFreeTrial
                 )
-                SupporterPlanTitleBlock(plan = plan)
+                SupporterPlanTitleBlock(
+                    plan = plan,
+                    resolvedOffer = resolvedOffer,
+                    showFreeTrial = showFreeTrial
+                )
             }
             Spacer(modifier = Modifier.width(8.dp))
             SupporterPlanActionButton(state = state, onSelectPlan = onSelectPlan)
@@ -256,13 +273,18 @@ internal fun SupporterPlanCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SupporterPlanHeaderBadges(
     showRecommendation: Boolean,
-    showGarageMatch: Boolean
+    showGarageMatch: Boolean,
+    showFreeTrial: Boolean
 ) {
-    if (!showRecommendation && !showGarageMatch) return
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (!showRecommendation && !showGarageMatch && !showFreeTrial) return
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
         if (showRecommendation) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -274,6 +296,24 @@ private fun SupporterPlanHeaderBadges(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
+        if (showFreeTrial) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer
+            ) {
+                Text(
+                    text = stringResource(R.string.supporter_free_trial_badge),
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                 )
@@ -290,6 +330,7 @@ private fun SupporterPlanHeaderBadges(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                 )
@@ -300,7 +341,11 @@ private fun SupporterPlanHeaderBadges(
 }
 
 @Composable
-private fun SupporterPlanTitleBlock(plan: SupporterBasePlan) {
+private fun SupporterPlanTitleBlock(
+    plan: SupporterBasePlan,
+    resolvedOffer: ResolvedPlanOffer?,
+    showFreeTrial: Boolean
+) {
     Text(
         text = stringResource(plan.tier.titleRes),
         style = MaterialTheme.typography.titleMedium,
@@ -308,16 +353,27 @@ private fun SupporterPlanTitleBlock(plan: SupporterBasePlan) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
-    val periodString = if (plan.period == "month") {
-        stringResource(R.string.supporter_period_month)
+    val displayPrice = resolvedOffer?.formattedRenewalPrice ?: plan.priceFormatted
+    if (showFreeTrial) {
+        Text(
+            text = stringResource(R.string.supporter_trial_renewal_subtitle, displayPrice),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.primary,
+            softWrap = true
+        )
     } else {
-        stringResource(R.string.supporter_period_year)
+        val periodString = if (plan.period == "month") {
+            stringResource(R.string.supporter_period_month)
+        } else {
+            stringResource(R.string.supporter_period_year)
+        }
+        Text(
+            text = stringResource(R.string.supporter_price_per_period, displayPrice, periodString),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
-    Text(
-        text = stringResource(R.string.supporter_price_per_period, plan.priceFormatted, periodString),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
     Spacer(modifier = Modifier.height(2.dp))
     Text(
         text = stringResource(plan.subtitleRes()),
@@ -381,9 +437,17 @@ private fun SupporterPlanActionButton(
 internal fun handlePlanSelection(
     context: Context,
     plan: SupporterBasePlan,
-    settingsDataStore: SettingsDataStore
+    settingsDataStore: SettingsDataStore,
+    effectiveTier: SupporterTier = SupporterTier.FREE,
+    isPioneer: Boolean = false,
+    billingOfferProvider: SupporterBillingOfferProvider = SupporterBillingClient.getInstance(context),
+    isDebugBuild: Boolean = BuildConfig.DEBUG
 ) {
-    if (BuildConfig.DEBUG) {
+    val activity = context.findActivity()
+    if (activity != null && billingOfferProvider.launchSubscriptionFlow(activity, plan, effectiveTier, isPioneer)) {
+        return
+    }
+    if (isDebugBuild) {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
             settingsDataStore.setSupporterTier(plan.tier)
             Toast.makeText(
@@ -410,7 +474,7 @@ internal fun handlePlanSelection(
 private fun SupporterPlanCardLowerTierPreview() {
     MaterialTheme {
         SupporterPlanCard(
-            plan = SupporterBasePlan.PLANS[1], // bronze-yearly
+            plan = SupporterBasePlan.PLANS.first { it.basePlanId == "bronze-yearly" },
             effectiveTier = SupporterTier.SILVER,
             onSelectPlan = {}
         )
@@ -422,7 +486,7 @@ private fun SupporterPlanCardLowerTierPreview() {
 private fun SupporterPlanCardCurrentTierPreview() {
     MaterialTheme {
         SupporterPlanCard(
-            plan = SupporterBasePlan.PLANS[2], // silver-yearly
+            plan = SupporterBasePlan.PLANS.first { it.basePlanId == "silver-yearly" },
             effectiveTier = SupporterTier.SILVER,
             onSelectPlan = {}
         )
@@ -434,7 +498,7 @@ private fun SupporterPlanCardCurrentTierPreview() {
 private fun SupporterPlanCardUpgradeTierPreview() {
     MaterialTheme {
         SupporterPlanCard(
-            plan = SupporterBasePlan.PLANS[3], // gold-yearly
+            plan = SupporterBasePlan.PLANS.first { it.basePlanId == "gold-yearly" },
             effectiveTier = SupporterTier.SILVER,
             onSelectPlan = {}
         )

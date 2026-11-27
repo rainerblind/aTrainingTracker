@@ -24,6 +24,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkManager
 import com.atrainingtracker.trainingtracker.ui.map.MapInitialLocationResolver
+import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Localized feedback events surfaced as Snackbars in [OfflineMapsScreen] (`REQ-MAP-072.3`).
@@ -53,14 +57,23 @@ sealed interface OfflineMapsFeedback {
 }
 
 /**
- * Immutable UI state for the Offline Maps Manager screen (`REQ-MAP-072.4`, `REQ-MAP-073.2`).
+ * Immutable UI state for the Offline Maps Manager screen (`REQ-MAP-072.2`, `REQ-MAP-072.4`,
+ * `REQ-MAP-073.2`, `ATT-9771`).
  */
 data class OfflineMapsUiState(
     val installedMaps: List<InstalledOfflineMap> = emptyList(),
     val totalInstalledBytes: Long = 0L,
     val availableStorageBytes: Long = -1L,
     val recommendedRegions: List<OfflineMapRegion> = emptyList(),
+    val recommendationSource: OfflineMapRecommendationSource = OfflineMapRecommendationSource.NONE,
+    val prioritizedCountryIso: String? = null,
     val filteredCatalogRegions: List<OfflineMapRegion> = OfflineMapCatalog.ALL_REGIONS,
+    val catalogRegionsById: Map<String, OfflineMapRegion> = emptyMap(),
+    val catalogCountryGroups: List<OfflineMapCountryGroup> = emptyList(),
+    val expandedCountryKeys: Set<String> = emptySet(),
+    val loadingCountryKeys: Set<String> = emptySet(),
+    val isRefreshingCatalog: Boolean = false,
+    val catalogSource: OfflineMapCatalogSource = OfflineMapCatalogSource.BUNDLED_STATIC,
     val selectedContinent: OfflineMapContinent? = null,
     val searchQuery: String = "",
     val downloadsByRegionId: Map<String, OfflineMapDownloadState> = emptyMap(),
@@ -75,7 +88,7 @@ data class OfflineMapsUiState(
 )
 
 /**
- * ViewModel powering [OfflineMapsScreen] (`REQ-MAP-072.1`–`REQ-MAP-072.4`).
+ * ViewModel powering [OfflineMapsScreen] (`REQ-MAP-072.1`–`REQ-MAP-072.4`, `ATT-9771`).
  *
  * Uses `@JvmOverloads` constructor preserving standard `AndroidViewModel(application)` reflection
  * compatibility (`Coding Standards §3.5`).
@@ -83,8 +96,41 @@ data class OfflineMapsUiState(
 class OfflineMapsViewModel @JvmOverloads constructor(
     application: Application,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val observeWorkManager: Boolean = true
+    private val observeWorkManager: Boolean = true,
+    private val autoSyncRemoteCatalog: Boolean = true,
+    private val localeProvider: () -> Locale = { Locale.getDefault() },
+    private val authenticLocationProvider: (Application) -> LatLng? = { app ->
+        MapInitialLocationResolver.resolveAuthenticLocationOrNull(app)
+    }
 ) : AndroidViewModel(application) {
+
+    @Volatile
+    private var latestCatalogSnapshot: OfflineMapCatalogSnapshot =
+        OfflineMapCatalogSnapshot(
+            regions = OfflineMapCatalog.ALL_REGIONS,
+            knownSubfolders = OfflineMapCatalog.KNOWN_COUNTRY_SUBFOLDERS,
+            loadedSubfolderPaths = emptySet(),
+            source = OfflineMapCatalogSource.BUNDLED_STATIC
+        )
+
+    @Volatile
+    private var latestAuthenticLocation: LatLng? = null
+
+    private val searchPrefetchInFlight = AtomicBoolean(false)
+    private val activeRefreshCount = AtomicInteger(0)
+
+    @Volatile
+    private var lastSearchPrefetchAttemptMs: Long = 0L
+
+    private fun beginCatalogRefresh() {
+        activeRefreshCount.incrementAndGet()
+        _uiState.update { it.copy(isRefreshingCatalog = true) }
+    }
+
+    private fun endCatalogRefresh() {
+        val remaining = activeRefreshCount.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
+        _uiState.update { it.copy(isRefreshingCatalog = remaining > 0) }
+    }
 
     private val _uiState = MutableStateFlow(
         OfflineMapsUiState(
@@ -104,6 +150,9 @@ class OfflineMapsViewModel @JvmOverloads constructor(
             observeActiveDownloads()
         }
         refresh()
+        if (autoSyncRemoteCatalog) {
+            syncRemoteCatalogInBackground(forceRefresh = false)
+        }
     }
 
     private fun observePreferences() {
@@ -178,54 +227,292 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         return newlyCompleted
     }
 
-    /** Reloads installed maps, storage headroom, and location-based catalog recommendations. */
+    /** Reloads installed maps, storage headroom, merged cached catalog, and GPS -> Locale recommendations. */
     fun refresh() {
         val app = getApplication<Application>()
         viewModelScope.launch(ioDispatcher) {
+            val snapshot = OfflineMapDirectoryBrowser.getMergedCatalogSnapshot(app)
+            latestCatalogSnapshot = snapshot
+
             val installed = OfflineMapRepository.listInstalledMaps(app)
             val totalBytes = OfflineMapRepository.totalInstalledBytes(installed)
             val mapsDir = OfflineMapStorage.getMapsDirectory(app, createIfMissing = false)
             val availableBytes = OfflineMapStorage.getAvailableBytes(mapsDir ?: app.filesDir)
-            val recommended = try {
-                val loc = MapInitialLocationResolver.resolveInitialLocation(app)
-                OfflineMapCatalog.recommendRegionsForLocation(loc.latitude, loc.longitude)
+            val authenticLocation = try {
+                authenticLocationProvider(app)
             } catch (_: Throwable) {
-                emptyList()
+                null
             }
+            latestAuthenticLocation = authenticLocation
+
+            val locale = localeProvider()
+            val recommendation = OfflineMapCatalog.recommendRegions(
+                latitude = authenticLocation?.latitude,
+                longitude = authenticLocation?.longitude,
+                locale = locale,
+                catalogRegions = snapshot.regions
+            )
 
             _uiState.update { state ->
-                state.copy(
-                    installedMaps = installed,
-                    totalInstalledBytes = totalBytes,
-                    availableStorageBytes = availableBytes,
-                    recommendedRegions = recommended
+                applyCatalogProjection(
+                    state = state.copy(
+                        installedMaps = installed,
+                        totalInstalledBytes = totalBytes,
+                        availableStorageBytes = availableBytes,
+                        recommendedRegions = recommendation.regions,
+                        recommendationSource = recommendation.source,
+                        prioritizedCountryIso = recommendation.prioritizedCountryIso
+                    ),
+                    snapshot = snapshot,
+                    locale = locale
                 )
+            }
+        }
+    }
+
+    /** Manually refreshes the remote Mapsforge v5 directory index (`REQ-MAP-072.2`). */
+    fun refreshRemoteCatalog() {
+        lastSearchPrefetchAttemptMs = 0L
+        syncRemoteCatalogInBackground(forceRefresh = true)
+    }
+
+    private fun syncRemoteCatalogInBackground(forceRefresh: Boolean) {
+        val app = getApplication<Application>()
+        viewModelScope.launch(ioDispatcher) {
+            beginCatalogRefresh()
+            try {
+                var snapshot = OfflineMapDirectoryBrowser.syncTopLevelDirectories(
+                    context = app,
+                    forceRefresh = forceRefresh
+                )
+                val locale = localeProvider()
+                val recommendation = OfflineMapCatalog.recommendRegions(
+                    latitude = latestAuthenticLocation?.latitude,
+                    longitude = latestAuthenticLocation?.longitude,
+                    locale = locale,
+                    catalogRegions = snapshot.regions
+                )
+
+                // Also preload the user's own prioritized country subfolder (e.g. China, France, US, Germany)
+                val userIso = recommendation.prioritizedCountryIso
+                if (!userIso.isNullOrBlank()) {
+                    val userFolder = snapshot.knownSubfolders.firstOrNull {
+                        it.countryIsoCode.equals(userIso, ignoreCase = true)
+                    }
+                    if (userFolder != null && (forceRefresh || userFolder.relativeDir !in snapshot.loadedSubfolderPaths)) {
+                        snapshot = OfflineMapDirectoryBrowser.syncCountrySubfolder(
+                            context = app,
+                            relativeDir = userFolder.relativeDir,
+                            forceRefresh = forceRefresh
+                        )
+                    }
+                }
+
+                // If user forced refresh while countries are expanded, refresh those expanded subfolders too
+                if (forceRefresh) {
+                    val expandedKeys = _uiState.value.expandedCountryKeys
+                    for (group in _uiState.value.catalogCountryGroups) {
+                        val subPath = group.remoteSubfolderPath
+                        if (group.countryKey in expandedKeys && subPath != null) {
+                            snapshot = OfflineMapDirectoryBrowser.syncCountrySubfolder(
+                                context = app,
+                                relativeDir = subPath,
+                                forceRefresh = true
+                            )
+                        }
+                    }
+                }
+
+                latestCatalogSnapshot = snapshot
+                val updatedRecommendation = OfflineMapCatalog.recommendRegions(
+                    latitude = latestAuthenticLocation?.latitude,
+                    longitude = latestAuthenticLocation?.longitude,
+                    locale = locale,
+                    catalogRegions = snapshot.regions
+                )
+
+                _uiState.update { state ->
+                    applyCatalogProjection(
+                        state = state.copy(
+                            recommendedRegions = updatedRecommendation.regions,
+                            recommendationSource = updatedRecommendation.source,
+                            prioritizedCountryIso = updatedRecommendation.prioritizedCountryIso
+                        ),
+                        snapshot = snapshot,
+                        locale = locale
+                    )
+                }
+            } catch (_: Throwable) {
+                // Fall back gracefully to cached/static snapshot
+            } finally {
+                endCatalogRefresh()
+            }
+        }
+    }
+
+    /**
+     * Expands or collapses a Country section in the catalog (`REQ-MAP-072.2`, `REQ-MAP-072.4`).
+     * Expanding a country whose remote Mapsforge v5 subfolder has not been cached yet triggers
+     * a lazy HTTPS fetch for that country's sub-regions.
+     */
+    fun toggleCountryExpanded(countryKey: String) {
+        val current = _uiState.value
+        val wasExpanded = countryKey in current.expandedCountryKeys
+        val nextExpanded = if (wasExpanded) {
+            current.expandedCountryKeys - countryKey
+        } else {
+            current.expandedCountryKeys + countryKey
+        }
+        _uiState.update { it.copy(expandedCountryKeys = nextExpanded) }
+
+        if (!wasExpanded && autoSyncRemoteCatalog) {
+            val targetGroup = current.catalogCountryGroups.firstOrNull { it.countryKey == countryKey }
+            val subPath = targetGroup?.remoteSubfolderPath
+            if (subPath != null && !targetGroup.isSubfolderLoaded && countryKey !in current.loadingCountryKeys) {
+                loadCountrySubfolder(countryKey, subPath, forceRefresh = false)
+            }
+        }
+    }
+
+    /** Retries loading a country subfolder (e.g., after expanding an uncached country while offline). */
+    fun retryLoadCountrySubfolder(countryKey: String) {
+        val current = _uiState.value
+        val targetGroup = current.catalogCountryGroups.firstOrNull { it.countryKey == countryKey } ?: return
+        val subPath = targetGroup.remoteSubfolderPath ?: return
+        if (countryKey !in current.loadingCountryKeys) {
+            loadCountrySubfolder(countryKey, subPath, forceRefresh = true)
+        }
+    }
+
+    private fun loadCountrySubfolder(
+        countryKey: String,
+        relativeDir: String,
+        forceRefresh: Boolean
+    ) {
+        val app = getApplication<Application>()
+        _uiState.update { it.copy(loadingCountryKeys = it.loadingCountryKeys + countryKey) }
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                val snapshot = OfflineMapDirectoryBrowser.syncCountrySubfolder(
+                    context = app,
+                    relativeDir = relativeDir,
+                    forceRefresh = forceRefresh
+                )
+                latestCatalogSnapshot = snapshot
+                val locale = localeProvider()
+                val recommendation = OfflineMapCatalog.recommendRegions(
+                    latitude = latestAuthenticLocation?.latitude,
+                    longitude = latestAuthenticLocation?.longitude,
+                    locale = locale,
+                    catalogRegions = snapshot.regions
+                )
+                _uiState.update { state ->
+                    applyCatalogProjection(
+                        state = state.copy(
+                            recommendedRegions = recommendation.regions,
+                            recommendationSource = recommendation.source,
+                            prioritizedCountryIso = recommendation.prioritizedCountryIso,
+                            loadingCountryKeys = state.loadingCountryKeys - countryKey
+                        ),
+                        snapshot = snapshot,
+                        locale = locale
+                    )
+                }
+            } catch (_: Throwable) {
+                _uiState.update { it.copy(loadingCountryKeys = it.loadingCountryKeys - countryKey) }
             }
         }
     }
 
     fun updateSearchQuery(query: String) {
+        val locale = localeProvider()
+        val snapshot = latestCatalogSnapshot
         _uiState.update { state ->
-            state.copy(
-                searchQuery = query,
-                filteredCatalogRegions = OfflineMapCatalog.filterRegions(
-                    query = query,
-                    continent = state.selectedContinent
-                )
+            applyCatalogProjection(
+                state = state.copy(searchQuery = query),
+                snapshot = snapshot,
+                locale = locale
             )
+        }
+        val nowMs = System.currentTimeMillis()
+        val cooldownElapsed = (nowMs - lastSearchPrefetchAttemptMs) >= SEARCH_PREFETCH_RETRY_COOLDOWN_MS
+        if (autoSyncRemoteCatalog &&
+            query.trim().length >= 2 &&
+            snapshot.loadedSubfolderPaths.size < snapshot.knownSubfolders.size &&
+            cooldownElapsed &&
+            searchPrefetchInFlight.compareAndSet(false, true)
+        ) {
+            lastSearchPrefetchAttemptMs = nowMs
+            prefetchSubfoldersForSearch()
+        }
+    }
+
+    private fun prefetchSubfoldersForSearch() {
+        val app = getApplication<Application>()
+        viewModelScope.launch(ioDispatcher) {
+            beginCatalogRefresh()
+            try {
+                val snapshot = OfflineMapDirectoryBrowser.syncUncachedSubfolders(context = app)
+                latestCatalogSnapshot = snapshot
+                val locale = localeProvider()
+                _uiState.update { state ->
+                    applyCatalogProjection(
+                        state = state,
+                        snapshot = snapshot,
+                        locale = locale
+                    )
+                }
+            } catch (_: Throwable) {
+                // Retryable after cooldown or manual refresh
+            } finally {
+                searchPrefetchInFlight.set(false)
+                endCatalogRefresh()
+            }
         }
     }
 
     fun selectContinent(continent: OfflineMapContinent?) {
+        val locale = localeProvider()
+        val snapshot = latestCatalogSnapshot
         _uiState.update { state ->
-            state.copy(
-                selectedContinent = continent,
-                filteredCatalogRegions = OfflineMapCatalog.filterRegions(
-                    query = state.searchQuery,
-                    continent = continent
-                )
+            applyCatalogProjection(
+                state = state.copy(selectedContinent = continent),
+                snapshot = snapshot,
+                locale = locale
             )
         }
+    }
+
+    private fun applyCatalogProjection(
+        state: OfflineMapsUiState,
+        snapshot: OfflineMapCatalogSnapshot,
+        locale: Locale
+    ): OfflineMapsUiState {
+        val filtered = OfflineMapCatalog.filterRegions(
+            query = state.searchQuery,
+            continent = state.selectedContinent,
+            locale = locale,
+            catalogRegions = snapshot.regions
+        )
+        val groups = OfflineMapCatalog.groupRegionsByCountry(
+            catalogRegions = snapshot.regions,
+            query = state.searchQuery,
+            continent = state.selectedContinent,
+            locale = locale,
+            prioritizedCountryIso = state.prioritizedCountryIso,
+            knownSubfolders = snapshot.knownSubfolders,
+            loadedSubfolderPaths = snapshot.loadedSubfolderPaths
+        )
+        return state.copy(
+            filteredCatalogRegions = filtered,
+            catalogRegionsById = snapshot.regions.associateBy { it.id },
+            catalogCountryGroups = groups,
+            catalogSource = snapshot.source
+        )
+    }
+
+    companion object {
+        private const val SEARCH_PREFETCH_RETRY_COOLDOWN_MS = 10_000L
     }
 
     fun setWifiOnlyDownloads(wifiOnly: Boolean) {

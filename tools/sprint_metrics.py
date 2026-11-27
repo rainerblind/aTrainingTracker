@@ -79,6 +79,72 @@ TERMINAL_CLOSED_STATUSES = (
 _EXPLICIT_GATE_VERDICT_PASS_RE = re.compile(
     r"(?<![A-Za-z0-9_-])\bGATE_VERDICT\s*:?\s*(?:PASS|APPROVED|FREIGABE)\b", re.IGNORECASE
 )
+
+_PER_SCHICHT_RETRO_PRIMARY_RE = re.compile(
+    r"^\s*(?:\[[^\]]+\]\s*)?(?:sprint\s+)?review\s*(?:&|and)\s*retro(?:spective)?(?:\s*[-–—:]\s*.*|\s*\(.*\)\s*|\s*)$",
+    re.IGNORECASE,
+)
+_PER_SCHICHT_RETRO_FALLBACK_RE = re.compile(
+    r"^\s*(?:\[[^\]]+\]\s*)?(?:sprint\s+)?retro(?:spective)?(?:\s*[-–—:]\s*.*|\s*\(.*\)\s*|\s*)$",
+    re.IGNORECASE,
+)
+
+
+def is_weekly_retro_ticket(issue_or_fields):
+    """Return True if an issue/fields dict represents a rolling weekly 'Wochen Review & Retro' ticket."""
+    fields = issue_or_fields.get("fields", issue_or_fields) if isinstance(issue_or_fields, dict) else {}
+    summary = str((fields or {}).get("summary") or "").strip()
+    labels = {str(lbl).strip().lower() for lbl in ((fields or {}).get("labels") or []) if lbl}
+    if "weekly-retro" in labels:
+        return True
+    if re.search(r"^\s*wochen\s+review\b", summary, re.IGNORECASE):
+        return True
+    if re.search(r"\b(?:20\d{2}-)?KW\d+\b", summary, re.IGNORECASE):
+        return True
+    if re.search(r"^\s*weekly\s+review\s*(?:&|and)\s*retro", summary, re.IGNORECASE):
+        return True
+    return False
+
+
+def is_per_schicht_retro_ceremony_ticket(issue_or_fields, allow_fallback=True):
+    """
+    Return True strictly for dedicated per-Schicht 'Review & Retro' ceremony tickets
+    (excluding subtasks, Epics, Bugs, rolling weekly retro tickets, and product tickets
+    that merely mention 'Review & Retro' inside a feature/improvement title).
+    """
+    fields = issue_or_fields.get("fields", issue_or_fields) if isinstance(issue_or_fields, dict) else {}
+    if not isinstance(fields, dict):
+        return False
+    itype = fields.get("issuetype") or {}
+    if itype.get("subtask", False):
+        return False
+    itype_name = str(itype.get("name") or "").strip().lower()
+    if itype_name in ("sub-task", "subtask", "epic", "bug"):
+        return False
+    if is_weekly_retro_ticket(fields):
+        return False
+    summary = str(fields.get("summary") or "").strip()
+    if not summary:
+        return False
+    if _PER_SCHICHT_RETRO_PRIMARY_RE.match(summary):
+        return True
+    if allow_fallback and _PER_SCHICHT_RETRO_FALLBACK_RE.match(summary):
+        return True
+    return False
+
+
+def is_ceremony_retro_ticket(issue_or_fields):
+    """Return True for any dedicated Retro ceremony ticket (per-Schicht or rolling weekly)."""
+    fields = issue_or_fields.get("fields", issue_or_fields) if isinstance(issue_or_fields, dict) else {}
+    if not isinstance(fields, dict):
+        return False
+    itype = fields.get("issuetype") or {}
+    if itype.get("subtask", False):
+        return False
+    itype_name = str(itype.get("name") or "").strip().lower()
+    if itype_name in ("sub-task", "subtask", "epic"):
+        return False
+    return is_weekly_retro_ticket(fields) or is_per_schicht_retro_ceremony_ticket(fields, allow_fallback=True)
 _EXPLICIT_GATE_VERDICT_REV_RE = re.compile(
     r"(?<![A-Za-z0-9_-])\bGATE_VERDICT\s*:?\s*(?:REVISION(?:\s+REQUIRED)?|REWORK|FAIL(?:ED|ING|S)?)\b", re.IGNORECASE
 )
@@ -1157,8 +1223,7 @@ def refresh_human_acceptance_rates(
             fields = iss.get("fields", {}) or {}
             if fields.get("issuetype", {}).get("subtask", False):
                 continue
-            summ_l = (fields.get("summary") or "").lower()
-            if "review & retro" in summ_l or k == "ATT-232":
+            if is_ceremony_retro_ticket(iss) or k == "ATT-232":
                 continue
             if k:
                 seen_keys.add(k)

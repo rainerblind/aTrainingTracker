@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-27T08:57:12.124Z" hostname="rainer-HP-EliteBook-850-G5" time="0.051">
+  <properties/>
+  <testcase name="testSupporterPlanButtonSwitchTranslationParity" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest" time="0.006"/>
+  <testcase name="testSupporterScreenEffectiveTierPropagationAudit" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest" time="0.015"/>
+  <testcase name="testSupporterPlanCardButtonPaddingAndTitleOverflowContracts" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest" time="0.024"/>
+  <testcase name="testActionButtonsAndLabelsSpecification" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest" time="0.002"/>
+  <testcase name="testSupporterBasePlanSkusAndPersonaSubtitlesPreserved" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest" time="0.002"/>
+  <testcase name="testGarageMatchBadgeEligibilityAcrossTiersAndLeagues" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest" time="0.001"/>
+  <testcase name="testPlanCardHierarchyStateResolution" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest" time="0.001"/>
+  <testcase name="testRecommendationBadgeSuppressionLogic" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

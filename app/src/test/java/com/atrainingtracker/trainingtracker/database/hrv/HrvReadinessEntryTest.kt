@@ -319,4 +319,51 @@ class HrvReadinessEntryTest {
         assertEquals(HrvSensorModality.ECG, HrvReadinessEntry.fromCursor(legacyCursor).sensorModality)
         assertEquals(HrvSensorModality.ECG, HrvReadinessEntry.fromCursorBatch(legacyCursor).first().sensorModality)
     }
+
+    @Test
+    fun contextTags_withAlcoholPortionsAndLegacyPlainAlcohol_roundTripSymmetrically_TST_HRV_054_1() {
+        val cursor = MatrixCursor(fullColumns).apply {
+            addRow(
+                arrayOf<Any?>(
+                    21L, 1731400000000L, "2026-11-13", "Europe/Berlin",
+                    54, 55.0, 4.01, 80.2, 62.0, 0.8, 60, "SUPINE", 1, null,
+                    420, 3, 3, 2, "Alcohol:2,Travel"
+                )
+            )
+            addRow(
+                arrayOf<Any?>(
+                    22L, 1731486400000L, "2026-11-14", "Europe/Berlin",
+                    52, 61.0, 4.11, 82.2, 68.0, 0.5, 60, "SUPINE", 1, null,
+                    450, 4, 4, 1, "Alcohol,Rest"
+                )
+            )
+        }
+
+        cursor.moveToPosition(0)
+        val quantified = HrvReadinessEntry.fromCursor(cursor)
+        cursor.moveToPosition(1)
+        val legacy = HrvReadinessEntry.fromCursor(cursor)
+        val batch = HrvReadinessEntry.fromCursorBatch(cursor)
+
+        assertEquals(listOf(quantified, legacy), batch)
+        assertEquals("Alcohol:2,Travel", quantified.contextTags)
+        assertEquals(2, quantified.alcoholPortions)
+        assertEquals(
+            listOf(
+                ParsedHrvContextTag("Alcohol", count = 2, isPlus = false),
+                ParsedHrvContextTag("Travel", count = null, isPlus = false)
+            ),
+            quantified.parsedContextTags
+        )
+
+        assertEquals("Alcohol,Rest", legacy.contextTags)
+        assertNull(legacy.alcoholPortions)
+        assertEquals(
+            listOf(
+                ParsedHrvContextTag("Alcohol", count = null, isPlus = false),
+                ParsedHrvContextTag("Rest", count = null, isPlus = false)
+            ),
+            legacy.parsedContextTags
+        )
+    }
 }

@@ -190,6 +190,20 @@ class SystemArchitectureDesignContractTest {
             declaredSysreqs,
             allocatedSysreqs
         )
+
+        // TST-PRO-140.3: Section 5 Verification Method column must cite SYS-INT / SYS-VRF, never doc-lint ContractTest
+        val sysreqRows = section5Content.lines().filter { it.trimStart().startsWith("| **`SYSREQ-") }
+        assertEquals("Section 5 must contain 21 SYSREQ allocation rows", 21, sysreqRows.size)
+        for (row in sysreqRows) {
+            assertTrue(
+                "Allocation row must reference SYS-INT-* and SYS-VRF-* (TST-PRO-140.3): $row",
+                row.contains("SYS-INT-") && row.contains("SYS-VRF-")
+            )
+            assertTrue(
+                "Allocation row must not cite doc-lint ContractTest (TST-PRO-140.3): $row",
+                !row.contains("RequirementsContractTest")
+            )
+        }
     }
 
     /**

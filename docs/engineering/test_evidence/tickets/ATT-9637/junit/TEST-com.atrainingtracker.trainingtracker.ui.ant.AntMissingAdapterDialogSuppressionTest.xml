@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-11-27T08:56:41.919Z" hostname="rainer-HP-EliteBook-850-G5" time="4.726">
+  <properties/>
+  <testcase name="testColdStartBroadcast_beforeHydration_respectsPersistedTrueSuppression" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest" time="2.962"/>
+  <testcase name="testSensorSearchTuningSection_structuralToggleWiring" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest" time="0.133"/>
+  <testcase name="testShowANTAdapterMissingDialog_whenUnsuppressed_showsMissingAdapterDialog" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest" time="0.193"/>
+  <testcase name="testColdStartBroadcast_beforeHydration_flushesWhenPersistedFalse" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest" time="0.213"/>
+  <testcase name="testShowANTAdapterMissingDialog_whenSuppressed_discardsBroadcast" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest" time="0.205"/>
+  <testcase name="testShowANTAdapterMissingDialog_whenAlreadyShowing_doesNotOverwriteExistingState" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest" time="0.224"/>
+  <testcase name="testOnAntMissingAdapterDialogDismissed_blocksImmediateRepeatedBroadcastsBeforeDataStoreCompletes" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest" time="0.232"/>
+  <testcase name="testMainActivityWithNavigation_structuralSuppressionWiring" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest" time="0.145"/>
+  <testcase name="testAdvancedTuningHosts_structuralBindingWiring" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest" time="0.139"/>
+  <testcase name="testSensorsGpsFilterSection_toggleRemoved" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest" time="0.139"/>
+  <testcase name="testATrainingTrackerApp_structuralDismissalPersistenceWiring" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogSuppressionTest" time="0.14"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

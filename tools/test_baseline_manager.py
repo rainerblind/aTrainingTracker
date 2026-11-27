@@ -192,6 +192,10 @@ class TestBaselineManager(unittest.TestCase):
 
             sweep_dir = os.path.join(tmpdir, "docs", "engineering", "emulator_sweeps")
             os.makedirs(os.path.join(sweep_dir, "img"), exist_ok=True)
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+            with open(os.path.join(ev_dir, "sprint_2026-99.2.json"), "w", encoding="utf-8") as f:
+                json.dump({"unit_tests": {"total": 10, "passed": 10, "failures": 0, "errors": 0}}, f)
             with open(os.path.join(sweep_dir, "README.md"), "w", encoding="utf-8") as f:
                 f.write("# Emulator Sweeps\n**Verdict**: `PASS`\n")
             with open(os.path.join(sweep_dir, "2026-11-21_sweep.md"), "w", encoding="utf-8") as f:
@@ -225,6 +229,10 @@ class TestBaselineManager(unittest.TestCase):
 
             sweep_dir = os.path.join(tmpdir, "docs", "engineering", "emulator_sweeps")
             os.makedirs(sweep_dir, exist_ok=True)
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+            with open(os.path.join(ev_dir, "sprint_2026-99.3.json"), "w", encoding="utf-8") as f:
+                json.dump({"unit_tests": {"total": 10, "passed": 10, "failures": 0, "errors": 0}}, f)
             with open(os.path.join(sweep_dir, "2026-11-21_sweep.md"), "w", encoding="utf-8") as f:
                 f.write("**Verdict**: `FAIL`\n| `a` | `FAIL` |\n")
             with open(os.path.join(sweep_dir, "2026-11-22_sweep.md"), "w", encoding="utf-8") as f:
@@ -253,6 +261,10 @@ class TestBaselineManager(unittest.TestCase):
 
             sweep_dir = os.path.join(tmpdir, "docs", "engineering", "emulator_sweeps")
             os.makedirs(sweep_dir, exist_ok=True)
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+            with open(os.path.join(ev_dir, "sprint_2026-99.4.json"), "w", encoding="utf-8") as f:
+                json.dump({"unit_tests": {"total": 10, "passed": 10, "failures": 0, "errors": 0}}, f)
             with open(os.path.join(sweep_dir, "2026-11-22_sweep.md"), "w", encoding="utf-8") as f:
                 f.write("# Corrupted sweep report without verdict line\n")
 
@@ -268,6 +280,95 @@ class TestBaselineManager(unittest.TestCase):
 
             self.assertIn("- **Open Release Deviations**: 1", content)
             self.assertIn("verdict is `UNKNOWN`", content)
+
+    def test_att_9500_resolve_case_insensitive_name_and_sprint_id_evidence(self):
+        """TST-PRO-119.2 / ATT-9500: Resolve case-insensitive sprint_<name>.md and sprint_<id>.md evidence."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            _init_temp_git_repo(tmpdir)
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            metrics_dir = os.path.join(tmpdir, "docs", "engineering", "metrics")
+            os.makedirs(ev_dir, exist_ok=True)
+            os.makedirs(metrics_dir, exist_ok=True)
+
+            # 1. Case-insensitive sprint_<name>.md (lowercase filename vs mixed-case baseline)
+            lc_md = os.path.join(ev_dir, "sprint_2026-11-26_03_nacht.md")
+            with open(lc_md, "w", encoding="utf-8") as f:
+                f.write("# Test Evidence\n**Overall Test Result**: **PASS**\n")
+            ok_lc, out_lc, msg_lc = generate_baseline_manifest(
+                "sprint/2026-11-26_03_Nacht",
+                target_ref="HEAD",
+                governance_status="PASS (exit 0)",
+                repo_root=tmpdir,
+            )
+            self.assertTrue(ok_lc, msg_lc)
+            with open(out_lc, "r", encoding="utf-8") as f:
+                self.assertIn("docs/engineering/test_evidence/sprint_2026-11-26_03_nacht.md", f.read())
+
+            # 2. sprint_<id>.md via explicit --sprint-id
+            id_md = os.path.join(ev_dir, "sprint_464.md")
+            with open(id_md, "w", encoding="utf-8") as f:
+                f.write("# Test Evidence: sprint_464\n**Overall Test Result**: **PASS**\n")
+            rc_sid = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-11-19_03_Nacht",
+                "--sprint-id", "464", "--governance-status", "PASS (exit 0)",
+            ])
+            self.assertEqual(rc_sid, 0)
+            manifest_464 = os.path.join(tmpdir, "docs", "releases", "sprint_2026-11-19_03_Nacht", "manifest.md")
+            with open(manifest_464, "r", encoding="utf-8") as f:
+                self.assertIn("docs/engineering/test_evidence/sprint_464.md", f.read())
+
+            # 3. Automatic sprint_<id>.md resolution via process_metrics.jsonl mapping
+            with open(os.path.join(metrics_dir, "process_metrics.jsonl"), "w", encoding="utf-8") as f:
+                f.write(json.dumps({"sprint_id": 464, "sprint_name": "2026-11-19_03_Nacht"}) + "\n")
+            ok_auto, out_auto, msg_auto = generate_baseline_manifest(
+                "sprint/2026-11-19_03_Nacht",
+                target_ref="HEAD",
+                governance_status="PASS (exit 0)",
+                repo_root=tmpdir,
+            )
+            self.assertTrue(ok_auto, msg_auto)
+            with open(out_auto, "r", encoding="utf-8") as f:
+                self.assertIn("docs/engineering/test_evidence/sprint_464.md", f.read())
+
+    def test_att_9500_manifest_refuses_failed_governance_and_missing_evidence(self):
+        """TST-PRO-119.2 / ATT-9500: Exit non-zero and refuse emitting manifest on FAIL governance or NONE evidence."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            _init_temp_git_repo(tmpdir)
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+            with open(os.path.join(ev_dir, "sprint_2026-99.5.md"), "w", encoding="utf-8") as f:
+                f.write("**Overall Test Result**: **PASS**\n")
+
+            # 1. Failed governance -> exit non-zero and NO manifest.md written
+            rc_gov = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-99.5",
+                "--governance-status", "FAIL (exit 1)",
+            ])
+            self.assertNotEqual(rc_gov, 0)
+            self.assertFalse(
+                os.path.exists(os.path.join(tmpdir, "docs", "releases", "sprint_2026-99.5", "manifest.md"))
+            )
+
+            # 2. Missing evidence (NONE) -> exit non-zero and NO manifest.md written
+            rc_ev = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-99.6",
+                "--governance-status", "PASS (exit 0)",
+            ])
+            self.assertNotEqual(rc_ev, 0)
+            self.assertFalse(
+                os.path.exists(os.path.join(tmpdir, "docs", "releases", "sprint_2026-99.6", "manifest.md"))
+            )
+
+            # 3. Explicit opt-in flags permit emission when authorized
+            rc_override = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-99.6",
+                "--governance-status", "FAIL (exit 1)",
+                "--allow-failed-governance", "--allow-missing-evidence",
+            ])
+            self.assertEqual(rc_override, 0)
+            self.assertTrue(
+                os.path.isfile(os.path.join(tmpdir, "docs", "releases", "sprint_2026-99.6", "manifest.md"))
+            )
 
 
 if __name__ == "__main__":

@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.63  
+**Version**: 1.0.69  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 105
+**Total Tests**: 107
 
 ---
 
@@ -468,18 +468,18 @@
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-074`
 - **Component**: `tools/generate_release_verification_summary.py`, `tools/test_generate_release_verification_summary.py`, `.agents/skills/release-manager/SKILL.md`, `docs/releases/README.md`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseManagerSystemEvidenceContractTest.kt`
-- **Jira**: `ATT-6138`, `ATT-8157`, `ATT-8200`
+- **Jira**: `ATT-6138`, `ATT-8157`, `ATT-8200`, `ATT-9495`
 - **Test Description**:
   1. *CLI Argument Parsing, Tag Normalization & Default Output Path Test (`TST-PRO-074.1` [Verified (ATT-8200)], test_generate_release_verification_summary.py)*:
-  • Verify CLI accepts `--tag`, `--commit`, `--out`, and coverage threshold flags, normalizing canonical `V<versionName>__<versionCode>` tags (e.g. `V5.0.0__273`) to dossier directory `docs/releases/V5.0.0/` (unless `docs/releases/<raw_tag>/` explicitly exists) while recording raw tag, `versionCode`, and dossier path in the generated summary header.
+  • Verify CLI accepts `--tag`, `--commit`, `--out`, `--check-release-gate`, and coverage threshold flags, normalizing canonical `V<versionName>__<versionCode>` tags (e.g. `V5.0.0__273`) to dossier directory `docs/releases/V5.0.0/` (unless `docs/releases/<raw_tag>/` explicitly exists) while recording raw tag, `versionCode`, and dossier path in the generated summary header.
   2. *Unit Test Report Parsing & Raw/Normalized Archival Link Test (`TST-PRO-074.2` [Verified (ATT-8200)], test_generate_release_verification_summary.py)*:
   • Verify parsing of JUnit XML reports and versioned archive lookup checking raw-tag `build-evidence/junit-test-results-<raw_tag>.zip` first with fallback to `build-evidence/junit-test-results-<dossier_tag>.zip`.
   3. *Coverage JSON Key Parity, `ERROR:`/`FAIL:` Gate Detection & Subprocess Fallback Test (`TST-PRO-074.3` [Verified (ATT-8200)], test_generate_release_verification_summary.py)*:
   • Verify `collect_coverage_summary()` catches `"ERROR: Gate violated: ..."` diagnostics (and non-empty fallback when `gate_ok=False`), parses `stdout` JSON even on non-zero subprocess exit, extracts exact non-zero `category_3_code_tags_without_spec` and `category_4_tsts_not_cited_back` dicts, renders `[ FAIL ]` / `BLOCKED`, and returns exit code `1` under `--fail-on-deviations`.
-  4. *SYS.5 Normalized Dossier Gate & Non-Blocking Legacy Simulator Summary Test (`TST-PRO-074.4` [Verified (ATT-8200)], test_generate_release_verification_summary.py)*:
-  • Verify `collect_sys5_summary()` and `collect_sys4_summary()` resolve `docs/releases/V5.0.0/` cleanly when invoked with `--tag V5.0.0__273`, while missing/legacy `system_integration_results.json` raises zero blocking deviations.
-  5. *End-to-End Markdown Summary Generation, Contract & Governance Parity Test (`TST-PRO-074.5` [Verified (ATT-8200)], test_generate_release_verification_summary.py, ReleaseManagerSystemEvidenceContractTest.kt & tools/verify_requirement_governance.py)*:
-  • Verify end-to-end generation of `verification_summary.md` under normalized tag, `ReleaseManagerSystemEvidenceContractTest` (`README.md` / `TEMPLATE.md` invariants), and 100% living documentation governance parity (`Localization Parity: N/A - no UI strings`).
+  4. *SYS.5 Normalized Dossier Gate, QA Sign-Off Placeholder Rejection & Non-Blocking Legacy Simulator Summary Test (`TST-PRO-074.4` [Verified (ATT-9495)], test_generate_release_verification_summary.py)*:
+  • Verify `collect_sys5_summary()` and `collect_sys4_summary()` resolve `docs/releases/V5.0.0/` cleanly when invoked with `--tag V5.0.0__273`, while missing/legacy `system_integration_results.json` raises zero blocking deviations; verify both distinct formal QA roles (`System Verification Engineer` and `Quality Gatekeeper`) require concrete signer names + `YYYY-MM-DD` dates, rejecting blank, short-underscore, missing-`Date:`, template, duplicate-role, `[AWAITING...]`, and case-insensitive `[PENDING...]` lines with `has_signoff=False`.
+  5. *End-to-End Markdown Summary Generation, `--check-release-gate`, Contract & Governance Parity Test (`TST-PRO-074.5` [Verified (ATT-9495)], test_generate_release_verification_summary.py, ReleaseManagerSystemEvidenceContractTest.kt & tools/verify_requirement_governance.py)*:
+  • Verify end-to-end generation of `verification_summary.md` under normalized tag, `--check-release-gate` (including `>=7`-char hex `--commit` validation, `docs/releases/`-only ancestor sign-off diffs vs non-dossier code-change rejection, `--fresh-summary` live-deviation `[x]` coverage, unchecked-deviation rejection on `PASS`, `--require-signed-deviations` rejecting stale `PASS` summaries, and anchored Section 7 role matching), `ReleaseManagerSystemEvidenceContractTest` (`README.md` / `TEMPLATE.md` invariants), and 100% living documentation governance parity (`Localization Parity: N/A - no UI strings`).
 
 ### TST-PRO-075: **Requirement Tests Field Format & Traceability Governance Verifier Test Suite** [Verified]
 - **Priority**: High
@@ -693,14 +693,14 @@
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Component**: `app/build.gradle`, `WorkoutSectionOrderPersistenceTest.kt`, `WorkoutSectionReorderContractTest.kt`, `docs/tests.md`
-- **Jira**: `ATT-7563`
+- **Component**: `app/build.gradle`, `ReleaseCiAndLintConfigContractTest.kt`, `docs/tests.md`, `docs/coding_standards.md`
+- **Jira**: `ATT-7563`, `ATT-9503`
 - **Test Description**:
-  1. *Test Suite Hygiene Verification*: Execute `./gradlew testDebugUnitTest` and assert all unit tests pass (100% pass rate).
-  2. *Kover Global Rule Verification*: Execute `./gradlew koverVerifyDebug` and assert line coverage $\ge 40\%$ and branch coverage $\ge 35\%$.
+  1. *Test Suite Hygiene Verification*: Execute `./gradlew testDebugUnitTest` and assert all unit tests pass (100% pass rate; KW47 archived snapshot `weekly_2026_KW47.md` measured `86.38%` global line / `64.96%` global branch coverage).
+  2. *Kover Global Rule Verification*: Verify `app/build.gradle` `Global Coverage Floor` via `ReleaseCiAndLintConfigContractTest.testBuildGradle_koverPluginAndConfiguration` enforces line coverage $\ge 70\%$ (`minBound(70)`) and branch coverage $\ge 50\%$ (`CoverageUnit.BRANCH`, `minValue = 50`).
   3. *Kover Subsystem Rule Verification*: Verify bounded rules for `tracker`, `filter`, and `devices`/`sensor` packages pass in `koverVerifyDebug`.
   4. *Negative Mutation Verification*: Artificially elevate bounds (e.g., line 99%) and assert build failure, verifying gate enforcement.
-  5. *Documentation Parity*: Confirm `docs/tests.md` and `docs/coding_standards.md` reflect ratcheted figures.
+  5. *Documentation Parity*: Confirm `docs/tests.md` and `docs/coding_standards.md` reflect ratcheted figures (`70%` / `50%`).
 
 ---
 
@@ -725,10 +725,10 @@
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Component**: `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `tools/hoechstmass/`, `tools/test_jira_accounts.py`, `tools/test_verify_requirement_governance.py`, `tools/hoechstmass/tools/test_hoechstmass_tools.py`, `docs/engineering/qa_audits/`
-- **Jira**: `ATT-7558`, `ATT-8152`, `ATT-8153`
-- **Evidence**: Verified by `test_tst_pro_091_7_living_doc_shard_resolution`, `test_tst_pro_091_8_issue_description_ingestion`, `test_tst_pro_091_9_account_id_role_separation`, `test_tst_pro_091_10_seeded_random_sampling`, `test_tst_pro_091_11_dedicated_corrective_action_creation_and_deduplication`, and `test_tst_pro_091_13_ceremony2_retrospective_qa_tracking_protocol` in `tools/test_jira_accounts.py` (79/79 tests passed), `test_scenario_76_tst_pro_091_12_verifier_rejects_self_referential_corrective_actions` in `tools/test_verify_requirement_governance.py` (82/82 tests passed), and full Python test suite pass (181/181 passed).
+- **Jira**: `ATT-7558`, `ATT-8152`, `ATT-8153`, `ATT-9500`
+- **Evidence**: Verified by `test_tst_pro_091_7_living_doc_shard_resolution`, `test_tst_pro_091_8_issue_description_ingestion`, `test_tst_pro_091_9_account_id_role_separation`, `test_tst_pro_091_10_seeded_random_sampling`, `test_tst_pro_091_11_dedicated_corrective_action_creation_and_deduplication`, `test_tst_pro_091_13_ceremony2_retrospective_qa_tracking_protocol`, and `TestAtt9500AuditAndMetricsGuards` in `tools/test_jira_accounts.py`, `test_scenario_76_tst_pro_091_12_verifier_rejects_self_referential_corrective_actions` in `tools/test_verify_requirement_governance.py`, and full Python test suite pass.
 - **Test Description**:
-  1. *QA Auditor Role Independence & Coordinator Rejection*: Test in `test_jira_accounts.py` that `qa_audit` executes under `qa` / `agent2` and rejects `role="coordinator"` or `role="agent1"`.
+  1. *QA Auditor Role Independence, Detached/Behind-HEAD Guard & Browse URL Standardization (`TST-PRO-091.1`, ATT-9500)*: Test in `test_jira_accounts.py` that `qa_audit` executes under `qa` / `agent2` and rejects `role="coordinator"` or `role="agent1"`; verify `qa_audit` and `cmd_sprint_metrics` support `--repo-root`, fail closed on detached HEAD or behind-target-sprint branches unless `--allow-detached` is set, and derive browse URLs via `get_jira_browse_base_url()` defaulting to `https://atrainingtracker.atlassian.net` with zero `rainerblind.atlassian.net` in stage skill templates.
   2. *Representative Sample Size Dynamic Scaling*: Test in `test_jira_accounts.py` that `qa_audit` samples $\ge 10\%$ when population exceeds 20 tickets (e.g. 25 tickets $\rightarrow \ge 3$ sampled).
   3. *Corrective Action Link Validation in Verifier*: Test in `test_verify_requirement_governance.py` that `verify_qa_audits` rejects `NON-COMPLIANT` reports lacking Jira issue keys in Section 4 and accepts reports with linked corrective actions.
   4. *Auditor Independence Verification in Verifier*: Test in `test_verify_requirement_governance.py` that `verify_qa_audits` rejects reports with `Auditor Role: coordinator`.
@@ -1251,8 +1251,8 @@
 - **Test Description**:
   1. *Immutable Annotated Tagging & Collision Refusal (`TST-PRO-119.1`, tools/test_baseline_manager.py)*:
      • Execute offline unit tests against isolated temporary Git repositories verifying `baseline_manager.py tag` creates an annotated tag (`git cat-file -t <tag> == "tag"`), refuses with non-zero exit when the tag already exists (no `-f` overwrite), and refuses when a same-named branch ref (`refs/heads/<tag>`) exists.
-  2. *Baseline Content Manifest Generation (`TST-PRO-119.2`, tools/test_baseline_manager.py)*:
-     • Execute unit tests verifying `baseline_manager.py manifest` writes `docs/releases/<baseline>/manifest.md` containing baseline tag, resolved commit SHA, REQ/TST counts from living-doc indexes, linked `docs/engineering/test_evidence/` file & verdict, open risks/deviations, and governance status deterministically.
+  2. *Baseline Content Manifest Generation & Hardening (`TST-PRO-119.2`, tools/test_baseline_manager.py)*:
+     • Execute unit tests verifying `baseline_manager.py manifest` writes `docs/releases/<baseline>/manifest.md` containing baseline tag, resolved commit SHA, REQ/TST counts from living-doc indexes, linked `docs/engineering/test_evidence/` file & verdict (resolving case-insensitive `sprint_<name>.md`/`.json` and `sprint_<id>.md`/`.json`), open risks/deviations, and governance status deterministically — and exits non-zero without emitting a manifest when governance fails or test evidence is `NONE` (`test_att_9500_resolve_case_insensitive_name_and_sprint_id_evidence`, `test_att_9500_manifest_refuses_failed_governance_and_missing_evidence`).
   3. *Dry-Run Branch/Tag Hygiene & PO Gate (`TST-PRO-119.3`, tools/test_baseline_manager.py)*:
      • Execute unit tests verifying `baseline_manager.py cleanup-audit` lists merged branches and lightweight tags in dry-run mode with zero ref mutations, refuses `--execute` without `--confirm-po`, and deletes only explicitly targeted merged local branches when both `--execute` and `--confirm-po` are supplied.
   4. *Ceremony 2 Manifest Allowlist Parity (`TST-PRO-119.4`, tools/test_verify_requirement_governance.py)*:
@@ -1323,22 +1323,22 @@
 
 ---
 
-### TST-PRO-123: **CI Custom Safety Guards, Baseline Ratcheting & Java Analysis Evaluation Suite (ATT-8169)** [Verified]
+### TST-PRO-123: **CI Custom Safety Guards, Baseline Ratcheting & Legacy Java PMD Gating Suite (ATT-8169, ATT-9503)** [Verified]
 - **Requirement(s)**: `REQ-PRO-123`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Component**: `.github/workflows/android-branch-build.yml`, `.github/workflows/android-release.yml`, `tools/lint_cursor_safety.py`, `tools/lint_lifecycle_safety.py`, `tools/lint_safe_enum.py`, `tools/check_static_analysis_baselines.py`, `tools/test_check_static_analysis_baselines.py`, `tools/sprint_metrics.py`, `tools/hoechstmass/tools/sprint_metrics.py`, `docs/management/qa_plan.md`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`
-- **Jira**: `ATT-8169`
+- **Component**: `.github/workflows/android-branch-build.yml`, `.github/workflows/android-release.yml`, `app/build.gradle`, `config/pmd/ruleset.xml`, `app/pmd-baseline.xml`, `app/detekt-baseline.xml`, `tools/lint_cursor_safety.py`, `tools/lint_lifecycle_safety.py`, `tools/lint_safe_enum.py`, `tools/check_static_analysis_baselines.py`, `tools/test_check_static_analysis_baselines.py`, `tools/sprint_metrics.py`, `tools/hoechstmass/tools/sprint_metrics.py`, `docs/management/qa_plan.md`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`
+- **Jira**: `ATT-8169`, `ATT-9503`
 - **Test Description**:
   1. *Custom Python Safety Guards Execution & CI Wiring (`TST-PRO-123.1`, tools/lint_*.py & workflows)*:
      • *Given* `tools/lint_cursor_safety.py`, `tools/lint_lifecycle_safety.py`, and `tools/lint_safe_enum.py`, *When* executed on `HEAD` and inspected in `.github/workflows/android-branch-build.yml` + `android-release.yml`, *Then* all three exit `0` on `HEAD`, run prior to `:app:assembleDebug` / `:app:assembleRelease`, and fail CI on any non-zero violation exit.
-  2. *Base-Ref Baseline Ratcheting & Sprint Metrics Parity (`TST-PRO-123.2`, tools/test_*.py, tools/test_sprint_metrics.py & test_hoechstmass_tools.py)*:
-     • *Given* Detekt (`9,516` `<ID>`) and Lint (`238` `<issue>`) baseline XML fixtures compared against base ref / ceilings, *When* the ratchet helper and `sprint_metrics.py` (+ mirror) execute, *Then* equal or reduced baselines pass, any increase fails non-zero, and `sprint_metrics.py` + `tools/hoechstmass/tools/sprint_metrics.py` report current baseline counts and deltas.
-  3. *CI & Lint Contract Test Regression (`TST-PRO-123.3`, ReleaseCiAndLintConfigContractTest.kt)*:
-     • *Given* `.github/workflows/android-branch-build.yml`, `.github/workflows/android-release.yml`, `app/detekt-baseline.xml`, and `app/lint-baseline.xml`, *When* `./gradlew testDebugUnitTest --tests "*ReleaseCiAndLintConfigContractTest*"` executes, *Then* all existing pinned assertions plus new CI safety-linter and ratchet step assertions pass.
+  2. *Base-Ref Baseline Ratcheting, Burn-Down & Sprint Metrics Parity (`TST-PRO-123.2`, tools/test_*.py, tools/test_sprint_metrics.py & test_hoechstmass_tools.py)*:
+     • *Given* Detekt (`9,153` `<ID>`, burned down `-356` from `9,509`), Lint (`216` `<issue>`), and PMD (`62` `<ID>`) baseline XML fixtures compared against base ref / ceilings (`--require-pmd`), *When* the ratchet helper and `sprint_metrics.py` (+ mirror) execute, *Then* equal or reduced baselines pass, any increase or missing `app/pmd-baseline.xml` fails non-zero, and `sprint_metrics.py` + `tools/hoechstmass/tools/sprint_metrics.py` report current baseline counts and deltas.
+  3. *CI, PMD & Lint Contract Test Regression (`TST-PRO-123.3`, ReleaseCiAndLintConfigContractTest.kt)*:
+     • *Given* `.github/workflows/android-branch-build.yml`, `.github/workflows/android-release.yml`, `app/build.gradle`, `config/pmd/ruleset.xml`, `app/pmd-baseline.xml`, `app/detekt-baseline.xml`, and `app/lint-baseline.xml`, *When* `./gradlew :app:pmdMain` and `./gradlew :app:testDebugUnitTest --tests "*ReleaseCiAndLintConfigContractTest*"` execute, *Then* `:app:pmdMain` exits `0` against `app/pmd-baseline.xml` and all existing pinned assertions plus PMD and lowered Detekt (`<= 9153`) contract assertions pass.
   4. *Java Static Analysis Evaluation & Governance Parity (`TST-PRO-123.4`, verify_requirement_governance.py)*:
-     • *Given* the documented PMD vs. SpotBugs vs. Error Prone evaluation (referencing `ADR-001` for `120` `.java` files on Gradle `9.6.0` / AGP `9.4.0` / JDK `21`) and Detekt/Lint burn-down schedule, *When* `python3 tools/verify_requirement_governance.py` runs, *Then* all governance checks (headers, attributes, traceability, architecture lock) exit `0`. (`Localization Parity: N/A - no UI strings`).
+     • *Given* the documented PMD vs. SpotBugs vs. Error Prone evaluation (referencing `ADR-001` for retained `.java` files on Gradle `9.6.0` / AGP `9.4.0` / JDK `21`) and active PMD/Detekt/Lint burn-down schedule, *When* `python3 tools/verify_requirement_governance.py` runs, *Then* all governance checks (headers, attributes, traceability, architecture lock) exit `0`. (`Localization Parity: N/A - no UI strings`).
 
 ---
 
@@ -1729,8 +1729,8 @@
 ### TST-SIM-003: Developer Workout Replay BLE HRV & Radar Verification Suite (`tools/test_replay_workout.py`) [Verified]
 - **Requirement(s)**: `REQ-SIM-003`
 - **Component**: `tools/replay_workout.py`, `tools/test_replay_workout.py`
-- **Jira**: `ATT-6677`
-- **Test Description**: Verifies BLE 0x2A37 Bit 4 RR packing & Auto-HRV intensity mapping (`TST-SIM-003.1`, `.2`), Garmin Varia UUIDs & payload serialization (`TST-SIM-003.3`), 5 Hz kinematics presets & overtake removal (`TST-SIM-003.4`), and CLI argument parsing & stdlib compliance (`TST-SIM-003.5`).
+- **Jira**: `ATT-6677`, `ATT-9795`
+- **Test Description**: Verifies BLE 0x2A37 Bit 4 RR packing & Auto-HRV intensity mapping (`TST-SIM-003.1`, `.2`), Garmin Varia UUIDs & payload serialization, legacy `6a4e3202` write/notify, RearVue 820 `6a4e2f11`/`6a4e2f14` write/indicate/notify, `0x2A24` hardware profiles (`rtl515`, `rtl516` StVZO clamping, `rearvue820`, `rvr315` omission), bidirectional simulator mode push, transition history recording & headless event log formatting (`TST-SIM-003.3`), 5 Hz kinematics presets & overtake removal (`TST-SIM-003.4`), and PyQt6 visual light GUI controls, CLI argument parsing & stdlib compliance (`TST-SIM-003.5`).
 
 ---
 
@@ -1784,6 +1784,47 @@
      • Verify via `createComposeRule()` that `ObserveLiveSegmentWakeup` triggers `batterySaverController.onWakeupEvent()` on transitions into `APPROACHING`, `ON_SEGMENT`, and `FINISHED` while 60 consecutive 1-Hz `liveSegments` emissions cause `0` extra parent recompositions.
   5. *Sawtooth-Aware Heap Watchdog Capture (`TST-STB-027.5`, `DebugHeapWatchdogTest.kt`)*:
      • Replay the `2026-11-25_204623.heap.csv` sawtooth (`69.4%` -> `45.9%` -> `70.3%` -> `52.2%` -> `70.2%`) and assert exactly `1` `.hprof` dump on the 3rd crossing (`>= 70%`), verify all 4 reset paths (`startSession`, `stopSession`, `shutdown`, and `activeFileBaseName != safeName` auto-rebind) clear the 10-sample deque, and assert existing `TST-STB-022.3` (`70.3%` -> `48.8%` -> `70.3%` = `0` dumps) and all 1-per-session / disk / release guards pass unchanged.
+
+---
+
+### TST-PRO-139: **Guarded Per-Schicht `Review & Retro` Auto-Close, Bare Title Normalization & Anchored Ceremony Detection Suite (`ATT-9800`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-139` (`REQ-PRO-139.1`–`REQ-PRO-139.3`)
+- **Component**: `tools/jira_util.py`, `tools/sprint_metrics.py`, `tools/test_jira_accounts.py`, `tools/test_sprint_metrics.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/jira-workflow/SKILL.md`
+- **Jira**: `ATT-9800`
+- **Test Description**:
+  1. *Guarded `close-retro` Allow/Deny Matrix & `Rule 3.1` Preservation (`TST-PRO-139.1`, `tools/test_jira_accounts.py`: `TestATT9800RetroLifecycle`)*:
+     • *Given* offline mocked Jira REST responses and temporary `Sprint_Review_and_Retro_<KEY>.md` fixtures, *When* `close_retro_ticket()` runs as `coordinator` on a valid per-Schicht `Review & Retro` (`Feature` or `Verbesserung`) with scorecard comment, retro file, and matching `[Schicht-Retro-Rollup: ...]` on open `Wochen Review & Retro`, *Then* it transitions to `Erledigt`.
+     • *When* invoked as `agent1`/`agent2`/`qa`, on product tickets (`ATT-9800`-style titles, `Feature`/`Verbesserung`/`Bug`), subtasks, Epics, rolling weekly retros (`Wochen Review & Retro`, `weekly-retro` label, `KW\d+`), or missing/stale rollup evidence, *Then* it exits non-zero without calling `/transitions`.
+     • *When* `transition_issue(..., "erledigt", ...)` executes directly (`move` default `allow_retro_close=False`, or `allow_retro_close=True` on non-per-Schicht tickets or non-coordinator roles), *Then* `Rule 3.1` blocks the transition. Tag with `TST-PRO-139.1`.
+  2. *Bare Summary Normalization & Anchored Ceremony Classification (`TST-PRO-139.2`, `tools/test_jira_accounts.py`, `tools/test_sprint_metrics.py`)*:
+     • *Given* bare Jira-automation titles (`"Review & Retro"`, `"Review & Retro "`, `"Sprint Review & Retrospective"`) vs. already-named titles (`"Review & Retro - Schicht 2026-11-27_01_Früh ..."`), *When* `ensure_retro_ticket()` executes, *Then* bare titles update idempotently to `Review & Retro - Schicht <SPRINT_NAME>` while named titles perform zero summary updates.
+     • *Given* product tickets mentioning `"Review & Retro"` mid-title alongside ceremony tickets, *When* `ensure_retro_ticket()`, `select_greedy_bin_pack_tickets()`, `archive_po_acceptance()`, and `sprint_metrics.refresh_human_acceptance_rates()` run, *Then* product tickets are preserved and ceremony tickets are accurately filtered. Tag with `TST-PRO-139.2`.
+  3. *Governance, Skills & Living-Doc Parity (`TST-PRO-139.3`, `tools/verify_skills.py`, `tools/test_aspice_swe_audit.py`, `tools/verify_requirement_governance.py`)*:
+     • *Given* updated `.agents/rules/aspice_governance.md` (`v1.0.24`), `sprint-planner/SKILL.md`, `schicht-orchestrator/SKILL.md`, `jira-workflow/SKILL.md`, and living docs, *When* `verify_skills.py`, `test_aspice_swe_audit.py`, and `verify_requirement_governance.py` execute, *Then* all governance/allowlist/skill/index checks pass (`Localization Parity: N/A - Python tooling & governance docs only`). Tag with `TST-PRO-139.3`.
+
+---
+
+### TST-PRO-140: **Real APK ASPICE SYS.4 System Interface Integration & Unified Traceability Suite (`ATT-9520`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Integration / Unit
+- **Requirement(s)**: `REQ-PRO-140` (`REQ-PRO-140.1`–`REQ-PRO-140.4`)
+- **Component**: `app/src/androidTest/java/com/atrainingtracker/trainingtracker/SystemInterfaceIntegrationAndroidTest.kt`, `tools/run_sys4_apk_integration.py`, `tools/test_sys4_apk_integration.py`, `tools/test_doc_and_system_contracts.py`, `tools/test_generate_release_verification_summary.py`, `SystemLiveTrackingRequirementsContractTest.kt`, `SystemDataExchangeRequirementsContractTest.kt`, `SystemArchitectureDesignContractTest.kt`
+- **Jira**: `ATT-9520`
+- **Test Description**:
+  1. *Real APK Per-Interface Integration Execution (`TST-PRO-140.1`, `SystemInterfaceIntegrationAndroidTest.kt`, `tools/test_sys4_apk_integration.py`)*:
+     • *Given* `com.atrainingtracker.debug` installed on `emulator-5554`, *When* `SystemInterfaceIntegrationAndroidTest` executes `sysInt001`..`sysInt006` via `tools/run_sys4_apk_integration.py`, *Then* all 6 measures (`SYS-INT-001`..`SYS-INT-006` for `SYS-IF-01`..`SYS-IF-06`) pass with clean logcat and archive commit-SHA-bound JSON (`executes_android_app: true`). Tag with `TST-PRO-140.1`.
+  2. *INT Traceability & Evidence Schema (`TST-PRO-140.2`, `tools/test_doc_and_system_contracts.py`, `tools/test_sys4_apk_integration.py`)*:
+     • *Given* all 9 `app/src/test/.../integration/*.kt` suites, `AppSmokeAndroidTest.kt`, and `SystemInterfaceIntegrationAndroidTest.kt`, *When* contract and runner tests execute, *Then* every INT suite contains explicit `SYS-IF-*` and `SYSREQ-*` tags, and fail-closed evidence schema checks reject missing/failing measures or dirty logcat. Tag with `TST-PRO-140.2`.
+  3. *SYSREQ Verification Method Honesty (`TST-PRO-140.3`, `SystemLiveTrackingRequirementsContractTest.kt`, `SystemDataExchangeRequirementsContractTest.kt`, `SystemArchitectureDesignContractTest.kt`, `tools/test_doc_and_system_contracts.py`)*:
+     • *Given* `docs/system_requirements.md`, `sysreq_live_tracking.md`, `sysreq_data_exchange.md`, and `system_architecture.md`, *When* document consistency tests execute, *Then* all 21 `SYSREQ-*` Verification Method fields cite `SYS-INT-*`/`SYS-VRF-*` and zero fields cite doc-lint `RequirementsContractTest` classes while preserving 21==21 bidirectional `SYS.2` $\leftrightarrow$ `SYS.3` parity. Tag with `TST-PRO-140.3`.
+  4. *Unified ID Scheme & Release Summary Compatibility (`TST-PRO-140.4`, `tools/test_doc_and_system_contracts.py`, `tools/test_simulator_self_tests.py`, `tools/test_generate_release_verification_summary.py`)*:
+     • *Given* `docs/system/sys_integration_tests.md`, `tools/run_simulator_self_tests.py`, and `tools/generate_release_verification_summary.py`, *When* unit/contract tests execute, *Then* `SYS-INT-001..006` map 1:1 to `SYS-IF-01..06`, `SIM-*` remain pure-Python non-gating self-tests (`executes_android_app: false`), and `collect_sys4_summary()` distinguishes real APK SYS.4 evidence from legacy simulator records (`Localization Parity: N/A - Test harness, tooling & system docs only`). Tag with `TST-PRO-140.4`.
 
 ---
 
@@ -1854,3 +1895,9 @@
 | `1.0.61` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Added `[Planned]` `TST-STB-027` (`TST-STB-027.1`–`.5`) verifying quantized map zoom isolation, decoration memoization, in-place user-location marker updates, `onTrimMemory`/`onLowMemory` tile & marker cache eviction, `ObserveLiveSegmentWakeup` Compose isolation, and sawtooth `DebugHeapWatchdog` `.hprof` capture. |
 | `1.0.62` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Promoted `TST-STB-027` (`TST-STB-027.1`–`.5`) to `[Verified]` (`69/69` PASS across 13 suites: `MapMemoryChurnAndZoomIsolationTest` `4/4`, `MapMemoryTrimHelperTest` `3/3`, `MapsforgeOfflineTileProviderTest` `11/11`, `TrackingTabsScreenWakeupIsolationTest` `1/1`, `DebugHeapWatchdogTest` `10/10`, 5 adjacent map/radar suites `19/19`, 3 contract suites `21/21`, live `emulator-5554` smoke + SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9734/`). |
 | `1.0.63` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Stage 6 Bounce 1/5 heal: made `MapsforgeOfflineTileProvider.trimMemory()` non-blocking (`tileCache.evictAll()` + `stateLock.writeLock().tryLock()`) and `OfflineMapTileProviderManager.trimMemory()` lock-free (`@Volatile providerInstance`), added non-blocking read-lock contention test (`MapsforgeOfflineTileProviderTest` `12/12`, `70/70` total), and removed non-existent test-file citation (`Rule 8.7`). |
+| `1.0.64` | 2026-11-27 | Lane 1 Author (`ATT-9795`, `--as agent1`) | `ATT-9795` | Updated and verified `TST-SIM-003` (`72/72` `tools/test_replay_workout.py`, `9/9` `tools/test_ble_radar_simulator.py`) covering legacy `6a4e3202` write/notify, RearVue 820 `6a4e2f11`/`6a4e2f14`, `0x2A24` hardware profiles (`rtl515`, `rtl516`, `rearvue820`, `rvr315`), bidirectional simulator push, PyQt6 thread-safe visual light display & log, and headless CLI light-event logging. |
+| `1.0.65` | 2026-11-27 | Lane 3 Author (`ATT-9800`, `--as agent1`) | `ATT-9800` | Added `[Implemented]` `TST-PRO-139` (`TST-PRO-139.1`–`.3`) covering `close-retro` allow/deny matrix, `Rule 3.1` preservation, `ensure-retro` bare-title normalization, anchored ceremony detection, and governance/skill alignment. |
+| `1.0.66` | 2026-11-27 | Lane 2 Author (`ATT-9495`, `--as agent1`) | `ATT-9495` | Updated `TST-PRO-074.1`/`.4`/`.5` covering case-insensitive `[AWAITING`/`[PENDING` QA sign-off placeholder rejection (`test_collect_sys5_summary_awaiting_and_pending_qa_signoff_blocked`) and `--check-release-gate` validation (`test_check_release_gate_modes`). |
+| `1.0.67` | 2026-11-27 | Lane 2 Author (`ATT-9500`, `--as agent1`) | `ATT-9500` | Updated `TST-PRO-119.2` and `TST-PRO-091.1` covering `test_att_9500_resolve_case_insensitive_name_and_sprint_id_evidence`, `test_att_9500_manifest_refuses_failed_governance_and_missing_evidence`, and `TestAtt9500AuditAndMetricsGuards` (`qa_audit`/`cmd_sprint_metrics` detached/behind-HEAD guards, `--repo-root`, and standardized `atrainingtracker.atlassian.net` browse URLs). |
+| `1.0.68` | 2026-11-27 | Lane 2 Author (`ATT-9503`, `--as agent1`) | `ATT-9503` | Updated `TST-PRO-089` (Kover global floor `70%`/`50%`) and `TST-PRO-123` (Gradle `:app:pmdMain` + `config/pmd/ruleset.xml` + `app/pmd-baseline.xml` at `62` entries + Detekt burn-down `9,509 -> 9,153`). |
+| `1.0.69` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Added and verified `TST-PRO-140` (`TST-PRO-140.1`–`.4`): real-APK `SystemInterfaceIntegrationAndroidTest` `6/6 PASS` on `emulator-5554` (`d4858b88`, `executes_android_app=true`, `logcat_clean=true`), `53/53` Python tests (`test_sys4_apk_integration.py`, `test_doc_and_system_contracts.py`, `test_simulator_self_tests.py`, `test_generate_release_verification_summary.py`), and all 5 `System*ContractTest` suites passing. |

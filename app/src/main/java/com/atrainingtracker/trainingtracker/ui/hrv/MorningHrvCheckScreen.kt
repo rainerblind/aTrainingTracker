@@ -19,8 +19,6 @@
 package com.atrainingtracker.trainingtracker.ui.hrv
 
 import android.widget.Toast
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -69,12 +67,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import java.util.Locale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -157,6 +153,7 @@ fun MorningHrvCheckScreen(
         onMorningEnergyChange = viewModel::setMorningEnergy,
         onMuscleSorenessChange = viewModel::setMuscleSoreness,
         onToggleContextTag = viewModel::toggleContextTag,
+        onAlcoholPortionsChange = viewModel::setAlcoholPortions,
         onStart = viewModel::startMeasurement,
         onCancel = viewModel::cancelMeasurement,
         onDiscard = viewModel::resetMeasurement,
@@ -206,6 +203,7 @@ fun MorningHrvCheckContent(
     onMorningEnergyChange: (Int) -> Unit = {},
     onMuscleSorenessChange: (Int) -> Unit = {},
     onToggleContextTag: (String) -> Unit = {},
+    onAlcoholPortionsChange: (Int) -> Unit = {},
     onStart: () -> Unit = {},
     onCancel: () -> Unit = {},
     onDiscard: () -> Unit = {},
@@ -311,6 +309,7 @@ fun MorningHrvCheckContent(
                     onMorningEnergyChange = onMorningEnergyChange,
                     onMuscleSorenessChange = onMuscleSorenessChange,
                     onToggleContextTag = onToggleContextTag,
+                    onAlcoholPortionsChange = onAlcoholPortionsChange,
                     modifier = Modifier.testTag("morning_hrv_wellness_card")
                 )
 
@@ -350,7 +349,9 @@ fun MorningHrvCheckContent(
                     modifier = Modifier.testTag("morning_hrv_pacing_card")
                 )
 
-                if (uiState.highArtifactWarning) {
+                if (uiState.highArtifactWarning &&
+                    (uiState.phase == MorningHrvPhase.MEASURING || uiState.phase == MorningHrvPhase.COMPLETED)
+                ) {
                     ArtifactWarningCard(
                         artifactRatePct = uiState.artifactRatePct ?: 0.0,
                         isOpticalPpi = uiState.isOpticalPpiSession
@@ -394,6 +395,7 @@ fun MorningHrvCheckContent(
                         onMorningEnergyChange = onMorningEnergyChange,
                         onMuscleSorenessChange = onMuscleSorenessChange,
                         onToggleContextTag = onToggleContextTag,
+                        onAlcoholPortionsChange = onAlcoholPortionsChange,
                         modifier = Modifier.testTag("morning_hrv_wellness_card")
                     )
                     if (uiState.phase == MorningHrvPhase.READY) {
@@ -1067,6 +1069,14 @@ internal fun ReadinessResultCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                if (!entry.contextTags.isNullOrBlank()) {
+                    HrvContextTagBadgesRow(
+                        contextTags = entry.contextTags,
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .testTag("morning_hrv_result_context_tags")
+                    )
+                }
             }
         }
     }
@@ -1277,187 +1287,5 @@ private fun SaveWellnessButtonContent(isWellnessSaved: Boolean) {
             softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-/**
- * Interactive subjective sleep and morning wellness input card (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`).
- */
-@Composable
-private fun MorningWellnessInputCard(
-    uiState: MorningHrvUiState,
-    onSleepDurationChange: (Int) -> Unit,
-    onSleepQualityChange: (Int) -> Unit,
-    onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
-    onToggleContextTag: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.morning_hrv_wellness_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            val hasAnyDimensionEnabled = uiState.enableSleepDurationAndQuality ||
-                uiState.enableMorningEnergy ||
-                uiState.enableMuscleSoreness ||
-                uiState.enableContextTags
-            if (!hasAnyDimensionEnabled) {
-                Text(
-                    text = stringResource(R.string.morning_hrv_wellness_empty_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("morning_hrv_wellness_empty_hint")
-                )
-            }
-
-            // Sleep Duration & Quality
-            if (uiState.enableSleepDurationAndQuality) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val hours = uiState.sleepDurationMinutes / 60
-                    val mins = uiState.sleepDurationMinutes % 60
-                    val locale = LocalConfiguration.current.locales[0]
-                    val durationText = String.format(locale, "%dh %02dm", hours, mins)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.morning_hrv_sleep_duration_label, durationText),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    Slider(
-                        value = uiState.sleepDurationMinutes.toFloat(),
-                        onValueChange = { onSleepDurationChange(it.toInt()) },
-                        valueRange = 180f..720f,
-                        steps = 35
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.morning_hrv_sleep_quality_label, uiState.sleepQuality1To5),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        (1..5).forEachIndexed { index, score ->
-                            SegmentedButton(
-                                selected = uiState.sleepQuality1To5 == score,
-                                onClick = { onSleepQualityChange(score) },
-                                shape = SegmentedButtonDefaults.itemShape(index = index, count = 5)
-                            ) {
-                                Text("$score")
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Morning Energy / Feel
-            if (uiState.enableMorningEnergy) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.morning_hrv_morning_energy_label, uiState.morningEnergy1To5),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        (1..5).forEachIndexed { index, score ->
-                            SegmentedButton(
-                                selected = uiState.morningEnergy1To5 == score,
-                                onClick = { onMorningEnergyChange(score) },
-                                shape = SegmentedButtonDefaults.itemShape(index = index, count = 5)
-                            ) {
-                                Text("$score")
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Muscle Soreness (optional)
-            if (uiState.enableMuscleSoreness) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.morning_hrv_muscle_soreness_label, uiState.muscleSoreness1To5),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        (1..5).forEachIndexed { index, score ->
-                            SegmentedButton(
-                                selected = uiState.muscleSoreness1To5 == score,
-                                onClick = { onMuscleSorenessChange(score) },
-                                shape = SegmentedButtonDefaults.itemShape(index = index, count = 5)
-                            ) {
-                                Text("$score")
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Context Tags (optional)
-            if (uiState.enableContextTags) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.morning_hrv_context_tags_label),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("morning_hrv_context_tags_flow_row")
-                    ) {
-                        val tags = listOf(
-                            "Sick" to R.string.morning_hrv_tag_sick,
-                            "Alcohol" to R.string.morning_hrv_tag_alcohol,
-                            "Travel" to R.string.morning_hrv_tag_travel,
-                            "Rest" to R.string.morning_hrv_tag_rest
-                        )
-                        for ((tagKey, strRes) in tags) {
-                            FilterChip(
-                                selected = uiState.selectedContextTags.contains(tagKey),
-                                onClick = { onToggleContextTag(tagKey) },
-                                label = {
-                                    Text(
-                                        text = stringResource(strRes),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                },
-                                modifier = Modifier.testTag("morning_hrv_context_tag_$tagKey")
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }

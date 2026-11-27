@@ -25,4 +25,7 @@
     <string name="supporter_plan_subtitle_gold_yearly">Entrenamiento ambicioso con potenciómetro y varios sensores</string>
     <string name="supporter_plan_subtitle_diamond_yearly">Gran garaje y máximo apoyo al desarrollo</string>
     <string name="supporter_garage_match_badge">Ideal para tu garaje</string>
+    <string name="supporter_free_trial_badge">30 días gratis</string>
+    <string name="supporter_trial_renewal_subtitle">30 días gratis, luego %1$s / año — cancela en cualquier momento en Google Play</string>
+    <string name="supporter_trial_dialog_hint">Los planes anuales incluyen 30 días de prueba gratis — cancela cuando quieras en Google Play.</string>
 </resources>

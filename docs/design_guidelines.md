@@ -1,7 +1,7 @@
 # aTrainingTracker: UI & Interaction Design Guidelines
 
 **Document ID**: `DOC-STD-DESIGN`  
-**Version**: 1.0.3  
+**Version**: 1.0.4  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -252,6 +252,9 @@ Post-workout analysis combines geographic terrain (Elevation Profile) with conti
 * **Bottom Sheet vs. AlertDialog Standard (ATT-5399)**:
   * Interactive selection popups, editors, upgrade nudges, and celebratory prompts **MUST** be implemented as bottom popups using `AppModalBottomSheet` rather than centered `AlertDialog`s, ensuring optimal one-handed thumb reachability and edge-to-edge system insets.
   * Centered `AlertDialog` is strictly reserved for concise 1–2 sentence destructive confirmations (`DeleteConfirmationDialog`, `WorkoutDeleteDialog`) or transient tracking HUDs (`LapSummaryDialog`).
+* **Canonical Red Destructive Confirmation Action (`REQ-UI-2807` — `ATT-9799`)**:
+  * Every destructive confirmation dialog (delete, bulk delete, purge, disconnect, clear warning, irreversible crop, overwrite restore, or destructive reset) **MUST** render its confirmation CTA via `AppDialogActions.DestructiveConfirmButton` (or `DeleteConfirmationDialog`), which applies a filled Material 3 `Button` with `containerColor = MaterialTheme.colorScheme.error` and `contentColor = MaterialTheme.colorScheme.onError`, paired with a neutral borderless `TextButton` cancel action and `containerColor = MaterialTheme.colorScheme.surface`, `tonalElevation = 0.dp`.
+  * Destructive confirm buttons **MUST NEVER** use default primary-blue `TextButton`s or ad-hoc per-screen error styling, guaranteeing unmistakable WCAG-compliant contrast across Light, Dark, and AMOLED themes.
 * **Stacked Full-Width Action Button Pattern for `AppModalBottomSheet` (`Rule 73` — `ATT-5399` $\rightarrow$ `ATT-5468`, `ATT-5470`)**:
   * `AppModalBottomSheet.actions` is a single horizontal `RowScope`. Whenever a bottom sheet has **$\ge 3$ action buttons** OR **any button label exceeds ~15 characters** across the 9 supported locales (especially German, e.g. `"Tauschen & Koppeln"`, `"Upgrade auf Gold Pro"`, or `"Unbegrenzte Garage freischalten"`), primary and secondary CTAs **MUST** be placed as **full-width vertically stacked buttons** (`Button` / `OutlinedButton` with `Modifier.fillMaxWidth()`) at the bottom of the sheet's `content` column (modeled on `FirstJubileeCelebrationDialog.kt`, `SwapOrUpgradeDialog.kt`, and `GarageUpgradeNudgeDialog.kt`), leaving only a single full-width dismiss/secondary `TextButton(Modifier.fillMaxWidth())` in `actions` (or at most 2 short 1-word buttons like `"Abbrechen"` / `"Speichern"`). Never pack 3 buttons or multi-word German CTAs horizontally inside `actions`.
 
@@ -496,3 +499,4 @@ Every UI/Compose/Icon ticket MUST capture PNG screenshots and inspect them via `
 | `1.0.1` | 2026-11-26 | Lane 2 Author (`ATT-9717`, `--as agent1`) | `ATT-9717` | Updated §5.9 Default Tracking Screens Configuration matrix for V5.0 defaults (unified `XSMALL` Row 1, 5-tab `BIKE_POWER` split `Power`/`Power+` with Live MMP, compact 2-row `Map` with Live Climbs enabled, interval `Laps`). |
 | `1.0.2` | 2026-11-26 | Lane 2 Author (`ATT-9743`, `--as agent1`) | `ATT-9743` | Added §5.21 Visual Self-Inspection Checklist (`Rule 8.5`) explicitly flagging mid-word wrapping / single-character orphan breaks (e.g., `"Ruheta / g"`) as defects under Point 3 and requiring stress-locale (`de`/`pl` or Robolectric multi-locale overflow helper) + scrolled below-the-fold verification for multi-option chips, segmented buttons, tab rows, and long cards. |
 | `1.0.3` | 2026-11-26 | Lane 2 Author (`ATT-9742`, `--as agent1`) | `ATT-9742` | Updated §5.13 to mandate `FlowRow` (or horizontally scrollable `LazyRow` / `Row(Modifier.horizontalScroll(...))`) with `maxLines = 1, softWrap = false` for all multi-chip groups (`FilterChip`/`AssistChip`/`InputChip`), never a fixed non-wrapping `Row`. |
+| `1.0.4` | 2026-11-27 | Lane 1 Author (`ATT-9799`, `--as agent1`) | `ATT-9799` | Added §5.3 Canonical Red Destructive Confirmation Action rule (`REQ-UI-2807`): all destructive confirmation dialogs must use `AppDialogActions.DestructiveConfirmButton` (`error` / `onError` filled `Button`) paired with a borderless `TextButton` cancel action across Light, Dark, and AMOLED themes. |

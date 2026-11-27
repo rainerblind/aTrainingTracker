@@ -66,6 +66,11 @@ import java.util.UUID
  * Software Integration Verification Test: Hardware HAL to Services (ASPICE SWE.5,
  * INT-SWE-04, IF-SWE-04, REQ-PRO-110.4, TST-INT-012, ATT-8155).
  *
+ * ASPICE SYS.4 Interface & System Requirement Traceability (ATT-9520, REQ-PRO-140.2):
+ * - System Interfaces: SYS-IF-01, SYS-IF-02, SYS-IF-03
+ * - SYS.4 Measures: SYS-INT-001, SYS-INT-002, SYS-INT-003
+ * - System Requirements: SYSREQ-TRK-001, SYSREQ-TRK-002, SYSREQ-TRK-004, SYSREQ-TRK-007
+ *
  * Verifies:
  * 1. Bluetooth Low Energy GATT byte stream ingestion (Heart Rate 0x2A37, Cycling Power 0x2A63, Radar 6a4e3204 V1 & V2).
  * 2. Multi-RR interval unpacking and cumulative beat-timestamp reconstruction from raw bytes.

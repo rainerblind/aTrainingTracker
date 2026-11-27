@@ -66,7 +66,8 @@ fun KeepTwoSensorsBottomSheet(
     defaultKeepDeviceIds: Set<Long>,
     onConfirmSelection: (selectedIds: Set<Long>) -> Unit,
     onNavigateToSupporter: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    showFreeTrialHint: Boolean = false
 ) {
     var selectedIds by remember(currentlyPairedDevices) {
         mutableStateOf(defaultKeepDeviceIds)
@@ -169,6 +170,21 @@ fun KeepTwoSensorsBottomSheet(
                         }
                     }
                 }
+            }
+        }
+
+        if (showFreeTrialHint) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.supporter_trial_dialog_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
             }
         }
     }

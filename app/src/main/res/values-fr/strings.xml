@@ -1760,6 +1760,13 @@
     <string name="import_strava_archive_progress">Importation de l\'archive Strava (%1$d sur %2$d)…</string>
     <string name="import_strava_archive_summary_success">%1$d entraînements Strava importés avec succès (%2$d doublons ignorés).</string>
     <string name="import_strava_archive_summary_with_errors">%1$d entraînements Strava importés, %2$d doublons ignorés, %3$d ont échoué.</string>
+    <string name="import_single_merged_success">Données de capteurs manquantes fusionnées dans l\'entraînement existant.</string>
+    <string name="import_fit_summary_with_merged">%1$d importé(s), %2$d fusionné(s), %3$d ignoré(s).</string>
+    <string name="import_fit_summary_with_merged_and_errors">%1$d importé(s), %2$d fusionné(s), %3$d ignoré(s), %4$d en échec.</string>
+    <string name="import_strava_archive_summary_with_merged">%1$d importé(s), %2$d fusionné(s), %3$d ignoré(s) (Strava).</string>
+    <string name="import_strava_archive_summary_with_merged_and_errors">%1$d importé(s), %2$d fusionné(s), %3$d ignoré(s), %4$d en échec (Strava).</string>
+    <string name="legacy_import__finished_with_merged">Import terminé : %1$d importé(s), %2$d fusionné(s), %3$d ignoré(s) sur %4$d fichiers analysés.</string>
+    <string name="legacy_import__finished_with_merged_and_failed">Import terminé : %1$d importé(s), %2$d fusionné(s), %3$d ignoré(s), %4$d en échec sur %5$d fichiers analysés.</string>
     <!-- TCX & GPX Importer (ATT-2623 / REQ-UI-293) -->
     <string name="import_tcx_title">Importer des fichiers TCX</string>
     <string name="import_tcx_description">Importer des entraînements à partir de fichiers Training Center XML (.tcx).</string>

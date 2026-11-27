@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-27T08:47:22.607Z" hostname="rainer-HP-EliteBook-850-G5" time="12.536">
+  <properties/>
+  <testcase name="buildRegionsFromDirectory_reusesStaticMetadataAndCreatesCollisionSafeWorldwideRegions" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest" time="11.484"/>
+  <testcase name="parseDirectoryIndexHtml_parsesApacheTableAndRejectsOldArchiveTraversalAndExternalLinks" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest" time="0.32"/>
+  <testcase name="syncAndDiskCache_persistsAcrossRestartHonorsTtlAndFallsBackCleanlyOffline" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest" time="0.156"/>
+  <testcase name="territorialPacks_neverMarkedFullCountryPackAndBoundedUtf8RejectsOversizedChunkedStreams" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest" time="0.12"/>
+  <testcase name="httpClient_enforcesHttpsOnlyAndRejectsUntrustedDirectoryUrls" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest" time="0.148"/>
+  <testcase name="viewModel_fallsBackToLocaleWhenGpsMissingPinsUserCountryAndTogglesExpansion" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest" time="0.302"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -29,11 +29,22 @@
     <string name="offline_maps_action_delete">Supprimer</string>
 
     <string name="offline_maps_recommended_section_title">Recommandées pour votre zone</string>
+    <string name="offline_maps_recommended_by_locale_hint">Selon la langue et la région de l\'appareil</string>
+    <string name="offline_maps_your_region_badge">Votre région</string>
     <string name="offline_maps_catalog_section_title">Catalogue régional (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_refresh_cd">Actualiser le catalogue</string>
     <string name="offline_maps_search_placeholder">Rechercher un pays ou une région</string>
     <string name="offline_maps_search_clear">Effacer la recherche</string>
     <string name="offline_maps_catalog_empty">Aucune région ne correspond au filtre.</string>
     <string name="offline_maps_region_size_approx">~%1$d Mo</string>
+    <string name="offline_maps_country_regions_count">%1$d régions</string>
+    <string name="offline_maps_country_regions_partial_count">%1$d+ régions · Toucher pour tout charger</string>
+    <string name="offline_maps_country_tap_to_load">Toucher pour charger les régions</string>
+    <string name="offline_maps_country_loading">Chargement des régions…</string>
+    <string name="offline_maps_country_offline_empty">Hors ligne : impossible de charger les régions.</string>
+    <string name="offline_maps_full_country_label">Pays entier</string>
+    <string name="offline_maps_country_expand_cd">Déplier %1$s</string>
+    <string name="offline_maps_country_collapse_cd">Replier %1$s</string>
 
     <string name="offline_maps_continent_all">Tous</string>
     <string name="offline_maps_continent_europe">Europe</string>
@@ -91,4 +102,8 @@
     <string name="offline_route_coverage_chip_missing_region">Manquant : %1$s</string>
     <string name="offline_route_coverage_chip_missing_count">%1$d régions manquantes</string>
     <string name="offline_route_coverage_chip_incomplete">Carte hors ligne incomplète</string>
+
+    <string name="offline_maps_notification_channel_name">Téléchargements de cartes hors ligne</string>
+    <string name="offline_maps_notification_downloading_title">Téléchargement de carte hors ligne</string>
+    <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
 </resources>

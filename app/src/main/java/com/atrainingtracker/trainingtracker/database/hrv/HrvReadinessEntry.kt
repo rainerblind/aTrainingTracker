@@ -49,6 +49,19 @@ data class HrvReadinessEntry(
     val contextTags: String? = null,
     val sensorModality: HrvSensorModality = HrvSensorModality.ECG
 ) {
+    /**
+     * Parsed structured context tags decoded from [contextTags] (`REQ-HRV-054`).
+     */
+    val parsedContextTags: List<ParsedHrvContextTag>
+        get() = HrvContextTagCodec.parse(contextTags)
+
+    /**
+     * Persisted alcohol portion count (`1..4`, where `4` may carry `isPlus = true`), or `null`
+     * when the `Alcohol` tag is absent or stored in legacy unquantified form (`REQ-HRV-054`).
+     */
+    val alcoholPortions: Int?
+        get() = HrvContextTagCodec.extractAlcoholPortions(contextTags)
+
     fun toContentValues(): ContentValues {
         val cv = ContentValues()
         if (id > 0) {

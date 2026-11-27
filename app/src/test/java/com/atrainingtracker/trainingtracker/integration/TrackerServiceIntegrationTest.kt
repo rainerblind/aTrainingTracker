@@ -63,6 +63,12 @@ import java.util.concurrent.TimeUnit
  * TrackerService, simulated sensor layer (BANALServiceComm), LiveWorkoutSession,
  * WorkoutRepository, and authentic SQLite databases (REQ-TRK-075, TST-TRK-075, REQ-TRK-008, TST-STR-004, ATT-6185).
  */
+/**
+ * TrackerService integration test suite (ASPICE SWE.5 / SYS.4, ATT-9520, REQ-PRO-140.2).
+ * - System Interfaces: SYS-IF-03, SYS-IF-04, SYS-IF-06
+ * - SYS.4 Measures: SYS-INT-003, SYS-INT-004, SYS-INT-006
+ * - System Requirements: SYSREQ-TRK-003, SYSREQ-TRK-005, SYSREQ-TRK-013, SYSREQ-DEX-007
+ */
 // Linked test specs: TST-STR-004
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

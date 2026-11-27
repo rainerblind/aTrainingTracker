@@ -29,11 +29,22 @@
     <string name="offline_maps_action_delete">Löschen</string>
 
     <string name="offline_maps_recommended_section_title">Empfohlen für deine Region</string>
+    <string name="offline_maps_recommended_by_locale_hint">Basierend auf Gerätesprache &amp; Region</string>
+    <string name="offline_maps_your_region_badge">Deine Region</string>
     <string name="offline_maps_catalog_section_title">Regionaler Katalog (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_refresh_cd">Katalog aktualisieren</string>
     <string name="offline_maps_search_placeholder">Land oder Region suchen</string>
     <string name="offline_maps_search_clear">Suche leeren</string>
     <string name="offline_maps_catalog_empty">Keine Regionen für diesen Filter gefunden.</string>
     <string name="offline_maps_region_size_approx">~%1$d MB</string>
+    <string name="offline_maps_country_regions_count">%1$d Regionen</string>
+    <string name="offline_maps_country_regions_partial_count">%1$d+ Regionen · Alle laden</string>
+    <string name="offline_maps_country_tap_to_load">Tippen zum Laden</string>
+    <string name="offline_maps_country_loading">Regionen werden geladen…</string>
+    <string name="offline_maps_country_offline_empty">Offline – Regionen können derzeit nicht geladen werden.</string>
+    <string name="offline_maps_full_country_label">Gesamtes Land</string>
+    <string name="offline_maps_country_expand_cd">%1$s aufklappen</string>
+    <string name="offline_maps_country_collapse_cd">%1$s zuklappen</string>
 
     <string name="offline_maps_continent_all">Alle</string>
     <string name="offline_maps_continent_europe">Europa</string>
@@ -91,4 +102,8 @@
     <string name="offline_route_coverage_chip_missing_region">Fehlt: %1$s</string>
     <string name="offline_route_coverage_chip_missing_count">%1$d Regionen fehlen</string>
     <string name="offline_route_coverage_chip_incomplete">Offline-Karte unvollständig</string>
+
+    <string name="offline_maps_notification_channel_name">Offline-Karten-Downloads</string>
+    <string name="offline_maps_notification_downloading_title">Offline-Karte wird geladen</string>
+    <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
 </resources>

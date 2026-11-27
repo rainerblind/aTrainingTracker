@@ -59,7 +59,8 @@ data class HrvTrendPoint(
     val status: ReadinessStatus,
     val trainingLoad: Double? = null,
     val epochDay: Long = try { LocalDate.parse(dateIso).toEpochDay() } catch (_: Exception) { 0L },
-    val notes: String? = null
+    val notes: String? = null,
+    val contextTags: String? = null
 )
 
 /**
@@ -310,7 +311,8 @@ object HrvReadinessTrendMath {
                     status = status,
                     trainingLoad = load,
                     epochDay = targetDate.toEpochDay(),
-                    notes = dayEntry?.notes
+                    notes = dayEntry?.notes,
+                    contextTags = dayEntry?.contextTags
                 )
             )
         }

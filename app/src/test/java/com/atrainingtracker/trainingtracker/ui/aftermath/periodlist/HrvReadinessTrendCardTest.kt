@@ -85,7 +85,10 @@ class HrvReadinessTrendCardTest {
             "morning_hrv_optical_artifact_warning_desc",
             "hrv_modality_ecg_short",
             "hrv_modality_optical_ppi_short",
-            "hrv_modality_optical_ppi_badge"
+            "hrv_modality_optical_ppi_badge",
+            // REQ-HRV-054 / TST-HRV-054: Alcohol portion tracking strings across all 9 locales
+            "morning_hrv_tag_alcohol_with_portions",
+            "morning_hrv_alcohol_portions_label"
         )
 
         locales.forEach { localeDir ->

@@ -53,6 +53,7 @@ class AutoImportLocalizationTest {
         "auto_import_last_sync",
         "auto_import_never_synced",
         "auto_import_status_success",
+        "auto_import_status_success_with_merged",
         "auto_import_status_error",
         "auto_import_cloud_not_connected",
         "auto_import_cloud_connected",

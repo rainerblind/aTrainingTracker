@@ -354,9 +354,9 @@ class ReleaseCiAndLintConfigContractTest {
         val baselineContent = baselineFile.readText()
         val idCount = Regex("<ID>").findAll(baselineContent).count()
         assertTrue(
-            "app/detekt-baseline.xml must contain ratcheted issue count <= 9550 (current=$idCount) " +
-                "(REQ-PRO-047.3, TST-PRO-047.2)",
-            idCount in 1..9550
+            "app/detekt-baseline.xml must contain ratcheted issue count <= 9153 (current=$idCount) " +
+                "(REQ-PRO-047.3, REQ-PRO-123.2, TST-PRO-047.2, ATT-9503)",
+            idCount in 1..9153
         )
     }
 
@@ -406,8 +406,9 @@ class ReleaseCiAndLintConfigContractTest {
             appBuildContent.contains("kover {")
         )
         assertTrue(
-            "app/build.gradle must configure kover verification minBound threshold (REQ-PRO-048.2, TST-PRO-048.1)",
-            appBuildContent.contains("minBound(35)") || appBuildContent.contains("minValue = 35") || appBuildContent.contains("minBound(40)")
+            "app/build.gradle must configure kover verification minBound threshold >= 70% " +
+                "(REQ-PRO-048.2, REQ-PRO-089, TST-PRO-048.1, ATT-9503)",
+            appBuildContent.contains("minBound(70)")
         )
         assertTrue(
             "app/build.gradle must exclude *.R from Kover reports (REQ-PRO-048.2, TST-PRO-048.1)",
@@ -418,11 +419,13 @@ class ReleaseCiAndLintConfigContractTest {
             appBuildContent.contains("\"*Manifest*\"") || appBuildContent.contains("'*Manifest*'")
         )
         assertTrue(
-            "app/build.gradle must configure kover verification threshold for branch coverage " +
-                "(REQ-PRO-048.2, TST-PRO-048.1)",
+            "app/build.gradle must configure kover verification threshold >= 50% for branch coverage " +
+                "(REQ-PRO-048.2, REQ-PRO-089, TST-PRO-048.1, ATT-9503)",
             appBuildContent.contains("CoverageUnit.BRANCH") &&
-                (appBuildContent.contains("minValue = 30") || appBuildContent.contains("minBound(30)") ||
-                    appBuildContent.contains("minValue = 35") || appBuildContent.contains("minBound(35)"))
+                Regex(
+                    """rule\("Global Coverage Floor"\)\s*\{[\s\S]*?""" +
+                        """minBound\(70\)[\s\S]*?CoverageUnit\.BRANCH[\s\S]*?minValue\s*=\s*50"""
+                ).containsMatchIn(appBuildContent)
         )
         assertTrue(
             "app/build.gradle must define Critical Tracking rule (REQ-PRO-089, TST-PRO-089)",
@@ -1183,6 +1186,75 @@ class ReleaseCiAndLintConfigContractTest {
         for (token in listOf("PMD", "SpotBugs", "Error Prone", "ADR-001", "9,516", "238")) {
             assertTrue("QA plan must document '$token' (REQ-PRO-123.4)", qaPlanContent.contains(token))
         }
+    }
+
+    /**
+     * Asserts that app/build.gradle applies the Gradle PMD plugin, configures pmdMain against
+     * config/pmd/ruleset.xml and app/pmd-baseline.xml, and both CI workflows execute :app:pmdMain
+     * with --require-pmd ratchet enforcement (REQ-PRO-123.2, REQ-PRO-123.4, TST-PRO-123, ATT-9503).
+     */
+    // Traces to: REQ-PRO-123, TST-PRO-123
+    @Test
+    fun testBuildGradleAndCi_pmdLegacyJavaAnalysis_contract() {
+        val appBuildContent = findBuildGradleFile().readText()
+        assertTrue("app/build.gradle must apply Gradle pmd plugin (ATT-9503)", appBuildContent.contains("id 'pmd'"))
+        assertTrue(
+            "app/build.gradle must register pmdMain targeting src/main/java/**/*.java (ATT-9503)",
+            appBuildContent.contains("tasks.register(\"pmdMain\", Pmd)") &&
+                appBuildContent.contains("src/main/java") &&
+                appBuildContent.contains("config/pmd/ruleset.xml") &&
+                appBuildContent.contains("pmd-baseline.xml")
+        )
+        assertTrue(
+            "pmdMain must declare pmd-baseline.xml as a task input so baseline edits invalidate UP-TO-DATE " +
+                "(ATT-9503)",
+            appBuildContent.contains("inputs.file(pmdBaselineFile)") &&
+                appBuildContent.contains("withPropertyName(\"pmdBaseline\")") &&
+                appBuildContent.contains("outputs.cacheIf { !updatingPmdBaseline }") &&
+                appBuildContent.contains("outputs.upToDateWhen { !updatingPmdBaseline }")
+        )
+
+        val rulesetFile = findRepoRootFile("config/pmd/ruleset.xml", "../config/pmd/ruleset.xml")
+        assertTrue("config/pmd/ruleset.xml must exist (ATT-9503)", rulesetFile.isFile)
+        val rulesetText = rulesetFile.readText()
+        assertTrue("PMD ruleset must include EmptyCatchBlock (ATT-9503)", rulesetText.contains("EmptyCatchBlock"))
+        assertTrue("PMD ruleset must include CloseResource (ATT-9503)", rulesetText.contains("CloseResource"))
+
+        val pmdBaseline = findRepoRootFile("app/pmd-baseline.xml", "pmd-baseline.xml")
+        assertTrue("app/pmd-baseline.xml must exist (ATT-9503)", pmdBaseline.isFile)
+        val pmdCount = Regex("<ID>").findAll(pmdBaseline.readText()).count()
+        assertTrue(
+            "app/pmd-baseline.xml must contain ratcheted issue count <= 62 (current=$pmdCount) (ATT-9503)",
+            pmdCount in 1..62
+        )
+
+        val branchContent = findCiWorkflowFile().readText()
+        assertTrue(
+            "Branch workflow must run ./gradlew :app:pmdMain (ATT-9503)",
+            branchContent.contains("./gradlew :app:pmdMain")
+        )
+        assertTrue(
+            "Branch workflow must upload pmd-report artifact (ATT-9503)",
+            branchContent.contains("name: pmd-report")
+        )
+        assertTrue(
+            "Branch workflow must enforce --require-pmd ratchet (ATT-9503)",
+            branchContent.contains("--require-pmd")
+        )
+
+        val releaseContent = findReleaseWorkflowFile().readText()
+        assertTrue(
+            "Release workflow must run ./gradlew :app:pmdMain (ATT-9503)",
+            releaseContent.contains("./gradlew :app:pmdMain")
+        )
+        assertTrue(
+            "Release workflow must upload release-pmd-report artifact (ATT-9503)",
+            releaseContent.contains("name: release-pmd-report")
+        )
+        assertTrue(
+            "Release workflow must enforce --require-pmd ratchet (ATT-9503)",
+            releaseContent.contains("--require-pmd")
+        )
     }
 
     /**

@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.56  
+**Version**: 1.0.60  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 83
+**Total Tests**: 84
 
 ---
 
@@ -637,7 +637,7 @@
 ### TST-PER-040: **Guided Morning Resting HRV Measurement & Waking Protocol Suite** [Verified]
 - **Requirement(s)**: `REQ-PER-032` (`REQ-PER-032.1`..`REQ-PER-032.6`)
 - **Component**: `MorningHrvCheckViewModelTest.kt`, `MorningHrvCheckScreenTest.kt`, `HrvReadinessRepositoryTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`
-- **Jira**: `ATT-3556`, `ATT-6719`
+- **Jira**: `ATT-3556`, `ATT-6719`, `ATT-9797`
 - **Test Description**:
   1. *Measurement Lifecycle State Machine & UI Ergonomics (`TST-PER-040.1`, `MorningHrvCheckViewModelTest.kt`)*:
   • Verify transition lifecycle: `READY` -> `STABILIZING` (15–30s countdown) -> `MEASURING` (60s/120s countdown) -> `COMPLETED`.
@@ -651,8 +651,9 @@
   • Verify that `onCleared()` detaches `rrBeatListener` without calling `unbindFromBANALService()`.
   • Verify zero workout generation in `WorkoutSummaries.db`.
   4. *Live Causal Filtering & Post-Hoc Centered Filter Test (`TST-PER-040.4`, `MorningHrvCheckViewModelTest.kt`)*:
-  • Verify that `handleRrBeat` evaluates `RrArtifactFilter.filterLiveCausal` live during `STABILIZING` and `MEASURING`, surfacing artifact percentage and amber warning if artifact rate $> 5.0\%$.
-  • Verify that completed measurement runs post-hoc `RrArtifactFilter.filterBidirectional` as the single source of truth for persisted metrics.
+  • Verify that `handleRrBeat` evaluates `RrArtifactFilter.filterLiveCausal` live during `MEASURING`, surfacing `artifactRatePct` while suppressing `highArtifactWarning` below warmup (`< 20` evaluated input beats or `< 2` flagged input artifacts), transitioning cleanly at the exact `19 -> 20` evaluated-beat threshold (`>= 2` artifacts, `> 5.0%`), clearing when cumulative rate drops `<= 5.0%`, and emitting post-warmup warnings on sustained physiological outliers (`testLiveArtifactWarningWarmupGate_suppressesBelowWarmupAndTransitionsAtExactThreshold_TST_PER_040_4`, `testLiveArtifactWarningWarmupGate_singleArtifactAtThresholdStaysSuppressed_andPostWarmupOutliersTrigger_TST_PER_040_4`).
+  • Verify that completed measurement runs post-hoc `RrArtifactFilter.filterBidirectional` and `HrvSignalQualityAnalyzer` unconditionally as the single source of truth for persisted metrics and final quality verdicts (`highArtifactWarning`, `HrvSignalQualityStatus`), even on `< 20`-beat high-artifact sessions, while clean full sessions with an early RSA fluctuation finish `VALID` (`testLiveArtifactWarningWarmupGate_preservesFinalMeasurementQualityVerdict_TST_PER_040_4`).
+  • Verify that `cancelMeasurement()` and `resetMeasurement()` (discard) clear `highArtifactWarning`, `artifactRatePct`, `computedEntry`, `readinessResult`, and `isSaved` on transition back to `MorningHrvPhase.READY` (`testCancelAndResetMeasurement_clearsHighArtifactWarningAndResults_TST_PER_040_4`).
   5. *Pre-Save In-Memory Readiness Preview & Persistence Test (`TST-PER-040.5`, `MorningHrvCheckViewModelTest.kt`)*:
   • Verify that completion view previews `ReadinessStatus` calculated in-memory with the newly measured entry combined with existing historical records before saving.
   • Verify that saving persists `HrvReadinessEntry` into `HrvReadinessRepository` (`HrvReadiness.db`).
@@ -1534,6 +1535,27 @@
 
 ---
 
+### TST-HRV-054: **Morning HRV Check Alcohol Portion Tracking, Backward-Compatible Codec & History Display Verification Suite** (`ATT-9796`) [Verified]
+- **Requirement(s)**: `REQ-HRV-054` (`REQ-HRV-054.1`..`REQ-HRV-054.4`)
+- **Component**: `HrvContextTagCodec.kt`, `HrvReadinessEntry.kt`, `MorningHrvCheckViewModel.kt`, `MorningHrvContextComponents.kt`, `MorningHrvCheckScreen.kt`, `AthleteProfileScreen.kt`, `HrvReadinessTrendMath.kt`, `HrvReadinessTrendCard.kt`, `HrvContextTagCodecTest.kt`, `HrvReadinessEntryTest.kt`, `MorningHrvCheckViewModelTest.kt`, `MorningHrvCheckScreenTest.kt`, `HrvReadinessTrendMathTest.kt`, `HrvReadinessTrendCardTest.kt`, `TranslationParityTest.kt`, `ArchitectureConformanceContractTest.kt`, `ChipRowWrappingAuditContractTest.kt`
+- **Jira**: `ATT-9796`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Localization Parity**: `9/9 locales (values*/strings_hrv.xml: morning_hrv_tag_alcohol_with_portions, morning_hrv_alcohol_portions_label)`
+- **Test Description**:
+  1. *Codec Serialization, Legacy Parsing, Cursor Symmetry & Trend Propagation (`TST-HRV-054.1`, `HrvContextTagCodecTest#encode_serializesAlcoholPortionsAndSortsDeterministically_TST_HRV_054_1`, `HrvContextTagCodecTest#parse_handlesLegacyPlainAlcoholAndQuantifiedPortions_TST_HRV_054_1`, `HrvContextTagCodecTest#parse_defensivelyHandlesBlankAndMalformedTokens_TST_HRV_054_1`, `HrvContextTagCodecTest#roundTrip_encodeThenParsePreservesAllPortionOptions_TST_HRV_054_1`, `HrvContextTagCodecTest#extractAlcoholPortions_resolvesNonNullCountAcrossDuplicateAlcoholTokens_TST_HRV_054_1`, `HrvReadinessEntryTest#contextTags_withAlcoholPortionsAndLegacyPlainAlcohol_roundTripSymmetrically_TST_HRV_054_1`, `HrvReadinessTrendMathTest#calculateTrendSeries_preservesQuantifiedAndLegacyContextTagsOnPoints_TST_HRV_054_1`)*:
+     • Verify `HrvContextTagCodec.encode()` produces `Alcohol:1`, `Alcohol:2`, `Alcohol:3`, `Alcohol:4+` (sorted with sibling tags) and `null` when empty, while `parse()` decodes quantified tokens (`Alcohol:2`, `Alcohol:4+`, `Alcohol:5`), legacy plain `"Alcohol"`, custom legacy tokens (`REST_DAY,GOOD_SLEEP`), and malformed/blank tokens safely.
+     • Verify `HrvReadinessEntry` single & batch cursor symmetry (`Rule 20`), `parsedContextTags` / `alcoholPortions` accessors, and `HrvReadinessTrendMath` `HrvTrendPoint.contextTags` propagation.
+  2. *ViewModel Default/Adjust/Clear State Machine & SQLite Persistence (`TST-HRV-054.2`, `MorningHrvCheckViewModelTest#testAlcoholPortions_toggleDefaultAdjustClearAndPersistence_TST_HRV_054_2`, `MorningHrvCheckViewModelTest#testSaveReading_persistsAlcoholPortionsWithHrvMetrics_TST_HRV_054_2`)*:
+     • Verify toggling `Alcohol` ON initializes `alcoholPortions = 1`, `setAlcoholPortions()` clamps to `1..4` and is ignored while unselected, deselecting clears to `null` (re-selecting resets to `1`), and both `saveStandaloneWellness()` (`Alcohol:2,Travel`) and `saveReading()` (`Alcohol:4+`) persist to `HrvReadiness.db` and reload via `HrvReadinessRepository`.
+  3. *Compose UI Progressive Disclosure, `360.dp` @ `1.3x` Stress Locales, History Badges, Trend Tooltips & Live Emulator Verification (`TST-HRV-054.3`, `MorningHrvCheckScreenTest#testAlcoholPortionSelector_progressiveDisclosureSelectionAndDeselectClear_TST_HRV_054_3`, `MorningHrvCheckScreenTest#testAlcoholPortionSelector_stressLocales_360dp_fontScale1_3_TST_HRV_054_3`, `MorningHrvCheckScreenTest#testContextTagHistoryBadgesAndTrendTooltip_quantifiedAndLegacyAlcohol_TST_HRV_054_3`, `MorningHrvCheckScreenTest#testAthleteProfileHrvHistoryRow_displaysQuantifiedAndLegacyAlcoholTags_TST_HRV_054_3`, `HrvReadinessTrendCardTest#testNineLocaleLocalizationParity_allHrvReadinessTrendStringsPresent`, `TranslationParityTest`, `ArchitectureConformanceContractTest`, `ChipRowWrappingAuditContractTest`)*:
+     • Verify inline `SingleChoiceSegmentedButtonRow` (`1 / 2 / 3 / 4+`) stays hidden until `Alcohol` is toggled ON, updates chip readout (`Alcohol (1)` -> `Alcohol (2)` -> `Alcohol (4+)`), hides & clears on deselect, renders strictly single-line with zero overflow across `de`/`pl`/`es`/`pt` at `360.dp` @ `1.3x` fontScale, renders quantified & legacy tags in `AthleteProfileContent` `HrvHistoryEntryRow` and `formatHrvTrendTooltipLines`, and passes `TranslationParityTest` (`12/12`), `ArchitectureConformanceContractTest` (`11/11`, `MorningHrvCheckScreen.kt` `1,291/1,500` LoC), and `ChipRowWrappingAuditContractTest` (`4/4`).
+     • Live `emulator-5554` (`Pixel_8_Android_15`) verification in EN Light and DE Dark (scrolled below-the-fold & post-restart history) with `0` crashes/ANRs and `read_file` visual inspection of all 4 PNG screenshots.
+- **Verification Evidence**: `129/129` PASS (`0` fail, `0` err, `0` skip, `0` new Kotlin compiler warnings) across 12 targeted/localization/contract suites (`HrvContextTagCodecTest` `5/5`, `HrvReadinessEntryTest` `6/6`, `HrvReadinessDatabaseManagerTest` `15/15`, `HrvReadinessRepositoryTest` `2/2`, `HrvReadinessTrendMathTest` `12/12`, `HrvReadinessTrendCardTest` `2/2`, `MorningHrvCheckViewModelTest` `30/30`, `MorningHrvCheckScreenTest` `27/27`, `MorningHrvOpticalPpiUiTest` `3/3`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `11/11`, `ChipRowWrappingAuditContractTest` `4/4`); live `emulator-5554` EN Light & DE Dark verification (`0` crashes/ANRs, 4 PNG screenshots audited via `read_file`); SHA-256 evidence bundle at `docs/engineering/test_evidence/tickets/ATT-9796/`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1595,3 +1617,7 @@
 | `1.0.54` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Added `TST-HRV-053` (`[Planned]`, `.1`–`.3`, symmetric `REQ-HRV-053`) covering delayed resting Verity Sense PPI restart after `recoverHrStream()`, `TRACKING`/`PAUSED` & mid-delay cancellation/offline-yield deferral, `OneShotTimer.cancelAndReportActive()` + `collectPmdWithAlreadyInStateRecovery(shouldContinue)`, and monolith/signature/detailed-design contracts (`N/A - 0 string changes`). |
 | `1.0.55` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Promoted `TST-HRV-053` to `[Verified]` with verbatim `TestClass#testMethod` citations (`102/102` PASS across 6 suites, `0` new warnings, `PolarOnlineStreamingBridge.kt = 1,483/1,500`, `PolarPmdStreamCoordinator.kt = 718/1,500`, `emulator-5554` smoke `CRASH_LOG_LEN=0`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9739/`). |
 | `1.0.56` | 2026-11-26 | Lane 3 Author (`ATT-9738`, `--as agent1`) | `ATT-9738` | Refined `TST-HRV-052` (`[Verified]`, `.1`–`.3`) with verbatim `MorningHrvCheckViewModelTest` (`23/23`) and `MorningHrvCheckScreenTest` (`22/22`, incl. `de` `360.dp` overflow check & Light/Dark PNG) citations (`70/70` PASS across 5 suites, `0` new warnings), live `emulator-5554` `en`/`de` scrolled verification (`0` crashes/ANRs, all 5 PNGs inspected via `read_file`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9738/`). |
+| `1.0.57` | 2026-11-27 | Lane 3 Author (`ATT-9797`, `--as agent1`) | `ATT-9797` | Refined `TST-PER-040.4` (`[Verified]`) with verbatim `MorningHrvCheckViewModelTest` (`27/27`) citations covering below-warmup suppression (`< 20` evaluated input beats / `< 2` artifacts), exact `19 -> 20` boundary transition, post-warmup sustained outlier emission & clean recovery, and unconditional post-hoc `completeMeasurement()` quality verdict preservation (`92/92` PASS across 8 `*MorningHrvCheck*` / `*HrvReadiness*` suites). |
+| `1.0.58` | 2026-11-27 | Lane 3 Author (`ATT-9797`, `--as agent1`) | `ATT-9797` | Stage 6 Bounce 1/5 heal: added `testCancelAndResetMeasurement_clearsHighArtifactWarningAndResults_TST_PER_040_4` verifying cancel/discard cleanup in `MorningHrvCheckViewModelTest` alongside `MorningHrvCheckScreen` `MEASURING`/`COMPLETED` phase guard. |
+| `1.0.59` | 2026-11-27 | Lane 3 Author (`ATT-9796`, `--as agent1`) | `ATT-9796` | Added and verified (`[Verified]`) `TST-HRV-054` (`.1`–`.3`) with verbatim citations across 12 targeted/localization/contract suites (`128/128` PASS, `0` fail, `0` skip, `0` new warnings), `MorningHrvCheckScreen.kt` `1,291/1,500` LoC, live `emulator-5554` EN Light & DE Dark verification (`0` crashes/ANRs, 4 PNGs audited via `read_file`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9796/`). |
+| `1.0.60` | 2026-11-27 | Lane 3 Author (`ATT-9796`, `--as agent1`) | `ATT-9796` | Stage 6 Bounce 1/5 heal: switched `HrvContextTagCodec.extractAlcoholPortions()` to `firstNotNullOfOrNull` for duplicate Alcohol tokens (`"Alcohol,Alcohol:2"`), added `extractAlcoholPortions_resolvesNonNullCountAcrossDuplicateAlcoholTokens_TST_HRV_054_1` (`HrvContextTagCodecTest` `5/5`, `129/129` cumulative PASS), grounded `ATT-9796.md` Files Touched, and restored collateral legacy PNGs. |

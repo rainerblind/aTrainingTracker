@@ -205,9 +205,7 @@ class BackupImportSecurityTest {
      */
     @Test
     fun testSecureZipExtractor_enforcesEntryCountLimit() {
-        val bombZip = File(tempFolder.root, "bomb_entry_count.attbackup")
-        // Create an archive exceeding MAX_ENTRY_COUNT (simulate with smaller limit by testing extractor directly)
-        // Here we verify that MAX_ENTRY_COUNT is set to 10,000 as specified
+        // Verify Zip-bomb limits configured on SecureZipExtractor
         assertEquals(10_000, SecureZipExtractor.MAX_ENTRY_COUNT)
         assertEquals(512L * 1024L * 1024L, SecureZipExtractor.MAX_SINGLE_FILE_BYTES)
         assertEquals(1024L * 1024L * 1024L, SecureZipExtractor.MAX_TOTAL_UNCOMPRESSED_BYTES)

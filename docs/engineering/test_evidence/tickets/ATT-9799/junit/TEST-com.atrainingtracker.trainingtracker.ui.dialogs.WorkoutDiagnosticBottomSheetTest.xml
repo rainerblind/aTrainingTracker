@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.dialogs.WorkoutDiagnosticBottomSheetTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-27T09:55:52.548Z" hostname="rainer-HP-EliteBook-850-G5" time="2.943">
+  <properties/>
+  <testcase name="testEmailSubjectAndBodyGeneration" classname="com.atrainingtracker.trainingtracker.ui.dialogs.WorkoutDiagnosticBottomSheetTest" time="2.029"/>
+  <testcase name="testWorkoutDiagnosticBottomSheet_structuralContractVerification" classname="com.atrainingtracker.trainingtracker.ui.dialogs.WorkoutDiagnosticBottomSheetTest" time="0.424"/>
+  <testcase name="testCategoryExplanationMapping" classname="com.atrainingtracker.trainingtracker.ui.dialogs.WorkoutDiagnosticBottomSheetTest" time="0.264"/>
+  <testcase name="testDiagnosticStringResources_exist" classname="com.atrainingtracker.trainingtracker.ui.dialogs.WorkoutDiagnosticBottomSheetTest" time="0.223"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

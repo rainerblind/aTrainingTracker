@@ -965,6 +965,63 @@ class TestSprintMetrics(unittest.TestCase):
         self.assertEqual(reloaded["quality_gates"]["human_acceptance_rate_percent"], 66.7)
         self.assertEqual(reloaded["quality_gates"]["human_accepted_tickets"], 2)
 
+    def test_tst_pro_139_2_refresh_human_acceptance_preserves_product_titles_mentioning_review_and_retro(self):
+        """TST-PRO-139.2: Product tickets mentioning 'Review & Retro' mid-title are counted, while ceremony retros are excluded."""
+        from sprint_metrics import (
+            is_ceremony_retro_ticket,
+            is_per_schicht_retro_ceremony_ticket,
+            is_weekly_retro_ticket,
+            parse_sprint_gate_metrics,
+            record_sprint_metrics,
+            refresh_human_acceptance_rates,
+        )
+
+        m = parse_sprint_gate_metrics(
+            [{"key": "ATT-9800", "fields": {"summary": "Schicht Retro Lifecycle: Auto-Close Review & Retro", "status": {"name": "Zu erledigen"}, "subtasks": []}}],
+            {"id": 486, "name": "2026-11-27_01_Früh"},
+        )
+        record_sprint_metrics(m, filepath=self.metrics_file)
+
+        def fake_fetch(_s_id, _s_name):
+            return [
+                {
+                    "key": "ATT-9800",
+                    "fields": {
+                        "summary": "Schicht Retro Lifecycle (ATT-9728 Follow-up): Auto-Close Per-Schicht Review & Retro After Rollup",
+                        "status": {"name": "Erledigt"},
+                        "issuetype": {"name": "Verbesserung", "subtask": False},
+                    },
+                },
+                {
+                    "key": "ATT-9784",
+                    "fields": {
+                        "summary": "Review & Retro - Schicht 2026-11-27_01_Früh",
+                        "status": {"name": "Erledigt"},
+                        "issuetype": {"name": "Feature", "subtask": False},
+                    },
+                },
+                {
+                    "key": "ATT-8223",
+                    "fields": {
+                        "summary": "Wochen Review & Retro - 2026-KW47",
+                        "status": {"name": "Zu erledigen"},
+                        "issuetype": {"name": "Verbesserung", "subtask": False},
+                        "labels": ["weekly-retro"],
+                    },
+                },
+            ]
+
+        updated = refresh_human_acceptance_rates(fake_fetch, filepath=self.metrics_file)
+        self.assertEqual(len(updated), 1)
+        self.assertEqual(updated[0]["accepted"], 1)
+        self.assertEqual(updated[0]["total"], 1)
+        self.assertEqual(updated[0]["new_rate"], 100.0)
+
+        self.assertFalse(is_ceremony_retro_ticket({"fields": {"summary": "Fix Review & Retro auto-close", "issuetype": {"name": "Bug", "subtask": False}}}))
+        self.assertTrue(is_per_schicht_retro_ceremony_ticket({"fields": {"summary": "Review & Retro ", "issuetype": {"name": "Feature", "subtask": False}}}))
+        self.assertFalse(is_per_schicht_retro_ceremony_ticket({"fields": {"summary": "Review & Retro - 2026-KW48", "issuetype": {"name": "Verbesserung", "subtask": False}}}))
+        self.assertTrue(is_weekly_retro_ticket({"fields": {"summary": "Wochen Review & Retro - 2026-KW48", "labels": ["weekly-retro"]}}))
+
     def test_sprint_metrics_po_acceptance_followup_split_and_comment_coverage(self):
         """PO Acceptance stats in sprint_metrics track linked follow-ups (clean/refinement/bug) & [PO Review Comment] coverage."""
         from sprint_metrics import refresh_human_acceptance_rates

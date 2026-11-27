@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.ZoneSnapshotEntry
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import java.text.DateFormat
@@ -168,20 +169,18 @@ fun ZoneHistoryDialog(
         val dateStr = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(entry.timestampMs))
         AlertDialog(
             onDismissRequest = { entryToDelete = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
             title = { Text(stringResource(R.string.zone_history_delete_title)) },
             text = { Text(stringResource(R.string.zone_history_delete_message, dateStr)) },
             confirmButton = {
-                TextButton(
+                AppDialogActions.DestructiveConfirmButton(
                     onClick = {
                         onDeleteSnapshot(entry.id)
                         entryToDelete = null
-                    }
-                ) {
-                    Text(
-                        stringResource(R.string.delete),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+                    },
+                    text = stringResource(R.string.delete)
+                )
             },
             dismissButton = {
                 TextButton(onClick = { entryToDelete = null }) {

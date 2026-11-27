@@ -62,12 +62,29 @@ class LegacyImportEnginePowerPeakTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        setStaticField(com.atrainingtracker.trainingtracker.TrainingApplication::class.java, "cAppContext", context)
+        setStaticField(
+            com.atrainingtracker.trainingtracker.TrainingApplication::class.java,
+            "cSharedPreferences",
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        )
         resetAll()
     }
 
     @After
     fun tearDown() {
         resetAll()
+        setStaticField(com.atrainingtracker.trainingtracker.TrainingApplication::class.java, "cAppContext", null)
+        setStaticField(com.atrainingtracker.trainingtracker.TrainingApplication::class.java, "cSharedPreferences", null)
+    }
+
+    private fun setStaticField(clazz: Class<*>, fieldName: String, value: Any?) {
+        try {
+            val field = clazz.getDeclaredField(fieldName)
+            field.isAccessible = true
+            field.set(null, value)
+        } catch (_: Exception) {
+        }
     }
 
     private fun resetAll() {

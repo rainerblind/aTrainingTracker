@@ -23,13 +23,20 @@ from tools.replay_workout import (
     CYCLING_POWER_SERVICE_UUID, HEART_RATE_SERVICE_UUID,
     RADAR_SERVICE_UUID, RADAR_LIGHT_CONTROL_UUID,
     RADAR_V1_CHARACTERISTIC_UUID, RADAR_V2_CHARACTERISTIC_UUID,
+    RADAR_CONTROL_SERVICE_UUID, RADAR_CONTROL_WRITE_UUID, RADAR_CONTROL_NOTIFY_UUID,
+    MODEL_NUMBER_UUID,
     BATTERY_SERVICE_UUID, BATTERY_LEVEL_CHARACTERISTIC_UUID,
+    RADAR_PROFILES, LIGHT_MODE_DISPLAY_COLORS,
+    format_light_mode_display, format_light_mode_with_hex,
+    format_light_event_line, emit_headless_light_event,
     build_arg_parser, ScheduledTriggerManager
 )
 from tools.ble_hr_simulator import RrSynthesizer
 from tools.ble_radar_simulator import (
     RadarKinematicsEngine, RadarPayloadBuilder, RadarLightMode,
-    RadarTargetState, ThreatLevel, VehicleSizeCategory, LaneState
+    RadarTargetState, ThreatLevel, VehicleSizeCategory, LaneState,
+    REARVUE_MODE_OFF, REARVUE_MODE_SOLID, REARVUE_MODE_PELOTON,
+    REARVUE_MODE_DAY_FLASH, REARVUE_MODE_NIGHT_FLASH,
 )
 
 try:
@@ -663,6 +670,105 @@ class TestPyQt6GuiContracts(unittest.TestCase):
         window.btn_art_extra.click()
         window.btn_art_gap.click()
         self.assertTrue(len(ble.rr_synthesizer.artifact_queue) > 0 or ble.rr_synthesizer.gap_ticks_remaining > 0)
+
+        window.close()
+
+    def test_radar_visual_light_display_signals_profiles_and_controls(self):
+        """TST-SIM-003.3 & .5: Verifies thread-safe pyqtSignal light display, color/animation, transition log, Sim->Phone buttons, and profiles."""
+        import threading
+        sample_path = os.path.join(os.path.dirname(__file__), "sample_workout.tcx")
+        if not os.path.exists(sample_path):
+            sample_path = "tools/sample_workout.tcx"
+        points = TcxParser.parse_file(sample_path)
+        engine = ReplayEngine(points)
+        ble = BleReplayServer(enabled=False, radar_profile="rearvue820")
+        gps = AdbGpsInjector(enabled=False)
+
+        window = ReplayGuiWindow(sample_path, engine, ble, gps)
+
+        # Initial indicator state
+        self.assertEqual(window.lbl_tail_light_mode.text(), "SOLID (0x01)")
+        self.assertIn(LIGHT_MODE_DISPLAY_COLORS[RadarLightMode.SOLID], window.lbl_tail_light_orb.styleSheet())
+        self.assertFalse(window.lbl_stvzo_badge.isVisible())
+
+        # Subscribe to GATT characteristics to observe Sim -> Phone pushes
+        ble.radar_service.light_char.StartNotify()
+        ble.radar_control_service.notify_char.StartNotify()
+
+        # 1. Click simulator mode button (Peloton) -> pushes GATT notify + updates UI + logs Sim
+        window.btn_light_peloton.click()
+        self.app.processEvents()
+        self.assertEqual(ble.radar_engine.light_mode, RadarLightMode.PELOTON)
+        self.assertEqual(window.lbl_tail_light_mode.text(), "PELOTON (0x05)")
+        self.assertIn(LIGHT_MODE_DISPLAY_COLORS[RadarLightMode.PELOTON], window.lbl_tail_light_orb.styleSheet())
+        self.assertEqual(ble.radar_service.light_char.last_notified_value, [RadarLightMode.PELOTON])
+        self.assertEqual(ble.radar_control_service.notify_char.last_notified_value, [0x01, 0x00, 0xFF, REARVUE_MODE_PELOTON])
+        self.assertIn("Sim -> PELOTON (0x05)", window.txt_light_log.toPlainText())
+
+        # 2. Simulate cross-thread Phone write via RearVue 6a4e2f11 -> thread-safe pyqtSignal marshals to Qt main thread
+        ble.radar_control_service.write_char.StartNotify()
+
+        def bg_phone_write():
+            ble.radar_control_service.write_char.WriteValue([0x06, 0x09, 0x01, REARVUE_MODE_DAY_FLASH], {})
+
+        t = threading.Thread(target=bg_phone_write)
+        t.start()
+        t.join(timeout=2.0)
+        self.app.processEvents()
+
+        self.assertEqual(ble.radar_engine.light_mode, RadarLightMode.DAY_FLASH)
+        self.assertEqual(window.lbl_tail_light_mode.text(), "DAY FLASH (0x07)")
+        self.assertIn(LIGHT_MODE_DISPLAY_COLORS[RadarLightMode.DAY_FLASH], window.lbl_tail_light_orb.styleSheet())
+        self.assertIn("Phone -> DAY FLASH (0x07)", window.txt_light_log.toPlainText())
+
+        # Verify DAY_FLASH animation toggles orb state
+        window._flash_on = True
+        window._on_light_anim_tick()
+        self.assertFalse(window._flash_on)
+        self.assertIn("#3A2A10", window.lbl_tail_light_orb.styleSheet())
+        window._on_light_anim_tick()
+        self.assertTrue(window._flash_on)
+        self.assertIn(LIGHT_MODE_DISPLAY_COLORS[RadarLightMode.DAY_FLASH], window.lbl_tail_light_orb.styleSheet())
+
+        # Verify NIGHT_FLASH and OFF colors
+        window.btn_light_night_flash.click()
+        self.app.processEvents()
+        self.assertEqual(window.lbl_tail_light_mode.text(), "NIGHT FLASH (0x06)")
+        self.assertIn(LIGHT_MODE_DISPLAY_COLORS[RadarLightMode.NIGHT_FLASH], window.lbl_tail_light_orb.styleSheet())
+
+        window.btn_light_off.click()
+        self.app.processEvents()
+        self.assertEqual(window.lbl_tail_light_mode.text(), "OFF (0x00)")
+        self.assertIn(LIGHT_MODE_DISPLAY_COLORS[RadarLightMode.OFF], window.lbl_tail_light_orb.styleSheet())
+
+        # Restore DAY_FLASH before switching to RTL516 so clamping is exercised
+        window.btn_light_day_flash.click()
+        self.app.processEvents()
+        self.assertEqual(ble.radar_engine.light_mode, RadarLightMode.DAY_FLASH)
+
+        # 3. Switch GUI profile to RTL516 (StVZO) -> clamps DAY_FLASH to SOLID, shows StVZO badge, disables flash buttons
+        window.combo_radar_profile.setCurrentIndex(1)  # RTL516
+        self.app.processEvents()
+        self.assertEqual(ble.radar_profile, "rtl516")
+        self.assertEqual(ble.radar_engine.light_mode, RadarLightMode.SOLID)
+        self.assertTrue(window.lbl_stvzo_badge.isVisibleTo(window))
+        self.assertTrue(window.btn_light_off.isEnabled())
+        self.assertTrue(window.btn_light_solid.isEnabled())
+        self.assertFalse(window.btn_light_peloton.isEnabled())
+        self.assertFalse(window.btn_light_night_flash.isEnabled())
+        self.assertFalse(window.btn_light_day_flash.isEnabled())
+        self.assertIn("[StVZO clamped]", window.txt_light_log.toPlainText())
+
+        # 4. Switch GUI profile to RVR315 (Radar-Only) -> disables all 5 light mode buttons
+        window.combo_radar_profile.setCurrentIndex(3)  # RVR315
+        self.app.processEvents()
+        self.assertEqual(ble.radar_profile, "rvr315")
+        self.assertEqual(window.lbl_tail_light_mode.text(), "RADAR ONLY (No Light)")
+        self.assertFalse(window.btn_light_off.isEnabled())
+        self.assertFalse(window.btn_light_solid.isEnabled())
+        self.assertFalse(window.btn_light_peloton.isEnabled())
+        self.assertFalse(window.btn_light_night_flash.isEnabled())
+        self.assertFalse(window.btn_light_day_flash.isEnabled())
 
         window.close()
 
@@ -1315,6 +1421,180 @@ class TestBleReplayServerRadarAndHrv(unittest.TestCase):
         self.assertEqual(len(server.rr_synthesizer.artifact_queue), 2)
 
 
+class TestBidirectionalRadarLightControlAndProfiles(unittest.TestCase):
+    """TST-SIM-003.3: Verifies legacy 6a4e3202, RearVue 6a4e2f00, 0x2A24 profiles, StVZO clamping, Sim->Phone push, and headless logging."""
+
+    def test_legacy_6a4e3202_write_and_notify(self):
+        events = []
+        server = BleReplayServer(
+            enabled=False,
+            radar_profile="rtl515",
+            timestamp_provider=lambda: "00:12:34",
+        )
+        server.on_light_mode_changed = lambda m, src, clamped: events.append((m, src, clamped))
+
+        light_char = server.radar_service.light_char
+        self.assertIsNotNone(light_char)
+        self.assertIn("notify", light_char.flags)
+        self.assertIn("read", light_char.flags)
+        self.assertIn("write", light_char.flags)
+
+        # Subscribe via StartNotify and write DAY_FLASH
+        light_char.StartNotify()
+        light_char.WriteValue([RadarLightMode.DAY_FLASH], {})
+        self.assertEqual(server.radar_engine.light_mode, RadarLightMode.DAY_FLASH)
+        self.assertEqual(light_char.last_notified_value, [RadarLightMode.DAY_FLASH])
+        self.assertEqual([int(b) for b in light_char.ReadValue({})], [RadarLightMode.DAY_FLASH])
+        self.assertEqual(events, [(RadarLightMode.DAY_FLASH, "Phone", False)])
+        self.assertEqual(server.light_transition_history[-1]["formatted"], "[00:12:34] Phone -> DAY FLASH (0x07)")
+
+        # StopNotify suppresses further notifications
+        light_char.StopNotify()
+        light_char.last_notified_value = None
+        light_char.WriteValue([RadarLightMode.OFF], {})
+        self.assertIsNone(light_char.last_notified_value)
+        self.assertEqual(server.radar_engine.light_mode, RadarLightMode.OFF)
+
+    def test_rearvue_820_service_6a4e2f00_write_indicate_notify_and_sync(self):
+        from tools.replay_workout import DBusInvalidArgsException
+
+        server = BleReplayServer(
+            enabled=False,
+            radar_profile="rearvue820",
+            timestamp_provider=lambda: "00:05:00",
+        )
+        self.assertIsNotNone(server.radar_control_service)
+        self.assertEqual(server.radar_control_service.uuid, RADAR_CONTROL_SERVICE_UUID)
+        write_char = server.radar_control_service.write_char
+        notify_char = server.radar_control_service.notify_char
+        legacy_char = server.radar_service.light_char
+
+        self.assertEqual(write_char.uuid, RADAR_CONTROL_WRITE_UUID)
+        self.assertEqual(notify_char.uuid, RADAR_CONTROL_NOTIFY_UUID)
+        self.assertEqual(write_char.flags, ['write', 'indicate'])
+        self.assertNotIn('write-without-response', write_char.flags)
+
+        # Model number 0x2A24 reads "RearVue 820"
+        model_bytes = bytes(int(b) for b in server.device_info_service.model_char.ReadValue({}))
+        self.assertEqual(model_bytes.decode('utf-8'), "RearVue 820")
+
+        # Rejects writes before 6a4e2f11 CCCD 0x2902 subscription
+        with self.assertRaises(DBusInvalidArgsException):
+            write_char.WriteValue([0x06, 0x09, 0x01, REARVUE_MODE_DAY_FLASH], {})
+
+        # Enable indications + notifications on all characteristics
+        write_char.StartNotify()
+        notify_char.StartNotify()
+        legacy_char.StartNotify()
+
+        # Phone writes RearVue DAY_FLASH -> indicates 6a4e2f11, notifies 6a4e2f14 & legacy 6a4e3202
+        write_char.WriteValue([0x06, 0x09, 0x01, REARVUE_MODE_DAY_FLASH], {})
+        self.assertEqual(server.radar_engine.light_mode, RadarLightMode.DAY_FLASH)
+        self.assertEqual(write_char.last_notified_value, [0x01, 0x00, 0xFF, REARVUE_MODE_DAY_FLASH])
+        self.assertEqual(notify_char.last_notified_value, [0x01, 0x00, 0xFF, REARVUE_MODE_DAY_FLASH])
+        self.assertEqual(legacy_char.last_notified_value, [RadarLightMode.DAY_FLASH])
+        self.assertEqual(server.light_transition_history[-1]["source"], "Phone")
+
+        # Legacy 6a4e3202 write also notifies RearVue 6a4e2f14
+        legacy_char.WriteValue([RadarLightMode.NIGHT_FLASH], {})
+        self.assertEqual(server.radar_engine.light_mode, RadarLightMode.NIGHT_FLASH)
+        self.assertEqual(notify_char.last_notified_value, [0x01, 0x00, 0xFF, REARVUE_MODE_NIGHT_FLASH])
+
+        # Invalid payloads rejected
+        with self.assertRaises(DBusInvalidArgsException):
+            write_char.WriteValue([0x06, 0x09], {})
+        with self.assertRaises(DBusInvalidArgsException):
+            write_char.WriteValue([0x00, 0x00, 0x00, 0x11], {})
+        with self.assertRaises(DBusInvalidArgsException):
+            write_char.WriteValue([0x06, 0x09, 0x01, 0x99], {})
+
+    def test_rtl516_stvzo_clamping_and_rvr315_omission(self):
+        # 1. RTL516 (StVZO)
+        server_stvzo = BleReplayServer(
+            enabled=False,
+            radar_profile="rtl516",
+            timestamp_provider=lambda: "00:13:02",
+        )
+        self.assertTrue(server_stvzo.radar_engine.is_stvzo)
+        self.assertIsNone(server_stvzo.radar_control_service)
+        model_stvzo = bytes(int(b) for b in server_stvzo.device_info_service.model_char.ReadValue({}))
+        self.assertEqual(model_stvzo.decode('utf-8'), "RTL516")
+
+        light_char = server_stvzo.radar_service.light_char
+        light_char.StartNotify()
+        light_char.WriteValue([RadarLightMode.DAY_FLASH], {})
+        self.assertEqual(server_stvzo.radar_engine.light_mode, RadarLightMode.SOLID)
+        self.assertEqual(light_char.last_notified_value, [RadarLightMode.SOLID])
+        self.assertTrue(server_stvzo.light_transition_history[-1]["was_clamped"])
+        self.assertEqual(
+            server_stvzo.light_transition_history[-1]["formatted"],
+            "[00:13:02] Phone -> SOLID (0x01) [StVZO clamped]"
+        )
+
+        # 2. RVR315 (radar-only: omits 6a4e3202 and 6a4e2f00)
+        server_rvr = BleReplayServer(enabled=False, radar_profile="rvr315")
+        model_rvr = bytes(int(b) for b in server_rvr.device_info_service.model_char.ReadValue({}))
+        self.assertEqual(model_rvr.decode('utf-8'), "RVR315")
+        self.assertIsNone(server_rvr.radar_service.light_char)
+        self.assertIsNone(server_rvr.radar_control_service)
+        chrc_uuids = [c.uuid for c in server_rvr.radar_service.get_characteristics()]
+        self.assertEqual(chrc_uuids, [RADAR_V2_CHARACTERISTIC_UUID, RADAR_V1_CHARACTERISTIC_UUID])
+        self.assertNotIn(RADAR_LIGHT_CONTROL_UUID, chrc_uuids)
+        self.assertFalse(server_rvr.set_simulator_light_mode(RadarLightMode.SOLID))
+
+    def test_simulator_initiated_mode_push_and_headless_logging(self):
+        import io
+        server = BleReplayServer(
+            enabled=False,
+            radar_profile="rearvue820",
+            timestamp_provider=lambda: "00:14:10",
+        )
+        server.radar_service.light_char.StartNotify()
+        server.radar_control_service.notify_char.StartNotify()
+
+        buf = io.StringIO()
+        server.on_light_mode_changed = lambda mode, src, clamped: emit_headless_light_event(
+            mode, source=src, was_clamped=clamped, timestamp_str="00:14:10", stream=buf
+        )
+
+        ok = server.set_simulator_light_mode(RadarLightMode.PELOTON)
+        self.assertTrue(ok)
+        self.assertEqual(server.radar_engine.light_mode, RadarLightMode.PELOTON)
+        self.assertEqual(server.radar_service.light_char.last_notified_value, [RadarLightMode.PELOTON])
+        self.assertEqual(server.radar_control_service.notify_char.last_notified_value, [0x01, 0x00, 0xFF, REARVUE_MODE_PELOTON])
+        self.assertEqual(server.light_transition_history[-1]["formatted"], "[00:14:10] Sim -> PELOTON (0x05)")
+        self.assertIn("[LIGHT] [00:14:10] Sim -> PELOTON (0x05)", buf.getvalue())
+
+        # Verify formatting helper for clamped event
+        clamped_line = format_light_event_line("00:15:00", "Phone", RadarLightMode.SOLID, was_clamped=True)
+        self.assertEqual(clamped_line, "[00:15:00] Phone -> SOLID (0x01) [StVZO clamped]")
+        self.assertEqual(format_light_mode_display(RadarLightMode.NIGHT_FLASH), "NIGHT FLASH")
+        self.assertEqual(format_light_mode_with_hex(RadarLightMode.DAY_FLASH), "DAY FLASH (0x07)")
+
+    def test_profile_switching_and_default_rtl515(self):
+        server = BleReplayServer(enabled=False, timestamp_provider=lambda: "00:20:00")
+        self.assertEqual(server.radar_profile, "rtl515")
+        self.assertEqual(server.radar_model_number, "RTL515")
+        self.assertFalse(server.radar_engine.is_stvzo)
+        self.assertIsNotNone(server.radar_service.light_char)
+        self.assertIsNone(server.radar_control_service)
+        model_default = bytes(int(b) for b in server.device_info_service.model_char.ReadValue({}))
+        self.assertEqual(model_default.decode('utf-8'), "RTL515")
+
+        # Put into DAY_FLASH, then switch to rtl516 -> clamps to SOLID & records clamped Sim event
+        server.set_simulator_light_mode(RadarLightMode.DAY_FLASH)
+        self.assertEqual(server.radar_engine.light_mode, RadarLightMode.DAY_FLASH)
+        server.set_radar_profile("rtl516")
+        self.assertEqual(server.radar_engine.light_mode, RadarLightMode.SOLID)
+        self.assertTrue(server.light_transition_history[-1]["was_clamped"])
+        self.assertEqual(
+            server.light_transition_history[-1]["formatted"],
+            "[00:20:00] Sim -> SOLID (0x01) [StVZO clamped]"
+        )
+        with self.assertRaises(ValueError):
+            server.set_radar_profile("invalid_model")
+
+
 class TestCliParserAndStdLibCompliance(unittest.TestCase):
     """Verifies CLI argument parser options and stdlib compliance (TST-SIM-003.5 / TST-PRO-005.6)."""
 
@@ -1324,20 +1604,27 @@ class TestCliParserAndStdLibCompliance(unittest.TestCase):
         self.assertFalse(args.no_rr)
         self.assertFalse(args.no_radar)
         self.assertTrue(args.radar)
+        self.assertEqual(args.radar_profile, 'rtl515')
         self.assertEqual(args.hrv_regime, 'auto')
 
         args_custom = parser.parse_args([
             "--no-rr",
             "--no-radar",
+            "--radar-profile", "rearvue820",
             "--hrv-regime", "anaerobic",
             "--kill-radar-at", "30.0",
             "--revive-radar-at", "60.0"
         ])
         self.assertTrue(args_custom.no_rr)
         self.assertTrue(args_custom.no_radar)
+        self.assertEqual(args_custom.radar_profile, "rearvue820")
         self.assertEqual(args_custom.hrv_regime, "anaerobic")
         self.assertEqual(args_custom.kill_radar_at, 30.0)
         self.assertEqual(args_custom.revive_radar_at, 60.0)
+
+        for profile in ("rtl515", "rtl516", "rearvue820", "rvr315"):
+            p_args = parser.parse_args(["--radar-profile", profile])
+            self.assertEqual(p_args.radar_profile, profile)
 
     def test_python_stdlib_compliance(self):
         """Validates zero disallowed pip packages in tools/replay_workout.py (TST-PRO-005.6)."""

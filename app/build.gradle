@@ -27,6 +27,7 @@ plugins {
     id 'kotlin-parcelize'
     id 'io.gitlab.arturbosch.detekt'
     id 'org.jetbrains.kotlinx.kover'
+    id 'pmd'
 }
 
 // Cache-friendly debug versionNameSuffix (Interactive-PO / Rule 8.6):
@@ -156,6 +157,104 @@ tasks.withType(io.gitlab.arturbosch.detekt.Detekt).configureEach {
     }
 }
 
+pmd {
+    toolVersion = "7.8.0"
+    ruleSets = []
+    ruleSetFiles = files("${project.rootDir}/config/pmd/ruleset.xml")
+    ignoreFailures = true
+}
+
+tasks.register("pmdMain", Pmd) {
+    group = "verification"
+    description = "Runs PMD static analysis on legacy Java sources in app/src/main/java and enforces app/pmd-baseline.xml."
+    def pmdBaselineFile = file("${project.projectDir}/pmd-baseline.xml")
+    def updatingPmdBaseline = project.hasProperty("pmdUpdateBaseline")
+    if (!updatingPmdBaseline) {
+        inputs.file(pmdBaselineFile)
+            .withPropertyName("pmdBaseline")
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+            .optional()
+    }
+    outputs.cacheIf { !updatingPmdBaseline }
+    outputs.upToDateWhen { !updatingPmdBaseline }
+    source = fileTree("src/main/java") {
+        include "**/*.java"
+    }
+    include "**/*.java"
+    ruleSets = []
+    ruleSetFiles = files("${project.rootDir}/config/pmd/ruleset.xml")
+    ignoreFailures = true
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+        xml.outputLocation.set(layout.buildDirectory.file("reports/pmd/main.xml"))
+        html.outputLocation.set(layout.buildDirectory.file("reports/pmd/main.html"))
+    }
+    doLast {
+        def xmlReport = reports.xml.outputLocation.get().asFile
+        if (!xmlReport.exists()) {
+            throw new GradleException("PMD XML report not found: ${xmlReport}")
+        }
+        def srcJavaRoot = file("src/main/java").absolutePath.replace('\\', '/')
+        def parsed = new groovy.xml.XmlSlurper().parse(xmlReport)
+        def currentIds = []
+        parsed.file.each { fileNode ->
+            def rawName = fileNode.@name.text().replace('\\', '/')
+            def relPath = rawName.startsWith(srcJavaRoot + "/") ? rawName.substring(srcJavaRoot.length() + 1) : rawName
+            fileNode.violation.each { v ->
+                def rule = v.@rule.text()
+                def cls = v.@class.text()
+                def method = v.@method.text()
+                def variable = v.@variable.text()
+                currentIds.add("${rule}:${relPath}#${cls}#${method}#${variable}".toString())
+            }
+        }
+        def baselineFile = file("${project.projectDir}/pmd-baseline.xml")
+        if (project.hasProperty("pmdUpdateBaseline")) {
+            def sortedIds = currentIds.sort(false)
+            def builder = new StringBuilder()
+            builder.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+            builder.append("<PmdBaseline>\n")
+            builder.append("  <CurrentViolations>\n")
+            sortedIds.each { id ->
+                def escaped = id.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                builder.append("    <ID>").append(escaped).append("</ID>\n")
+            }
+            builder.append("  </CurrentViolations>\n")
+            builder.append("</PmdBaseline>\n")
+            baselineFile.write(builder.toString(), "UTF-8")
+            logger.lifecycle("PMD baseline written to ${baselineFile} (${sortedIds.size()} entries).")
+            return
+        }
+        if (!baselineFile.exists()) {
+            throw new GradleException("PMD baseline file missing: ${baselineFile}")
+        }
+        def baselineParsed = new groovy.xml.XmlSlurper().parse(baselineFile)
+        def baselineCounts = [:].withDefault { 0 }
+        baselineParsed.CurrentViolations.ID.each { idNode ->
+            def key = idNode.text()
+            baselineCounts[key] = baselineCounts[key] + 1
+        }
+        def currentCounts = [:].withDefault { 0 }
+        currentIds.each { id ->
+            currentCounts[id] = currentCounts[id] + 1
+        }
+        def newViolations = []
+        currentCounts.each { id, count ->
+            def allowed = baselineCounts[id] ?: 0
+            if (count > allowed) {
+                newViolations.add("${id} (actual=${count}, baseline=${allowed})")
+            }
+        }
+        if (!newViolations.isEmpty()) {
+            throw new GradleException(
+                "PMD detected ${newViolations.size()} unbaselined violation group(s):\n  " +
+                    newViolations.sort().join("\n  ")
+            )
+        }
+    }
+}
+
 kover {
     reports {
         filters {
@@ -171,10 +270,10 @@ kover {
         }
         verify {
             rule("Global Coverage Floor") {
-                minBound(40)
+                minBound(70)
                 bound {
                     coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH
-                    minValue = 35
+                    minValue = 50
                 }
             }
             rule("Critical Tracking") {
@@ -283,6 +382,7 @@ dependencies {
     implementation 'com.google.android.gms:play-services-location:21.4.0'
     implementation 'com.google.android.gms:play-services-auth:21.3.0'
     implementation 'com.google.android.play:review-ktx:2.0.2'
+    implementation 'com.android.billingclient:billing-ktx:9.1.0'
     implementation 'com.google.maps.android:maps-compose:8.6.0'
     implementation 'com.google.maps.android:android-maps-utils:5.2.0'
 
