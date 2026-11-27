@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineGoogleDriveFolderResolutionTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-27T17:44:17.546Z" hostname="rainer-HP-EliteBook-850-G5" time="2.88">
+  <properties/>
+  <testcase name="testCandidateFolderHierarchies_formatTcx_prioritizesTcxThenLegacyWorkouts" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineGoogleDriveFolderResolutionTest" time="0.561"/>
+  <testcase name="testCrossFolderDeduplication_duplicateInWorkoutsAndFormat_deduplicatesByBaseName" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineGoogleDriveFolderResolutionTest" time="0.542"/>
+  <testcase name="testCandidateFolderHierarchies_formatGpx_prioritizesGpxThenLegacyWorkouts" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineGoogleDriveFolderResolutionTest" time="0.6"/>
+  <testcase name="testCandidateFolderHierarchies_formatAll_scansAllFormatFoldersThenWorkouts" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineGoogleDriveFolderResolutionTest" time="0.538"/>
+  <testcase name="testCandidateFolderHierarchies_formatFit_prioritizesFitThenLegacyWorkouts" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineGoogleDriveFolderResolutionTest" time="0.638"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

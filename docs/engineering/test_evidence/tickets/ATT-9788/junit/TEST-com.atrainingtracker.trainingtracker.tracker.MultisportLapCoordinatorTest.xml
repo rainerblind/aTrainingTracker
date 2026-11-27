@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.tracker.MultisportLapCoordinatorTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-11-27T16:52:05.452Z" hostname="rainer-HP-EliteBook-850-G5" time="0.801">
+  <properties/>
+  <testcase name="workoutSamplesBackfill_addsMissingLapNrColumnAndFallsBackToUtcTimeColumn" classname="com.atrainingtracker.trainingtracker.tracker.MultisportLapCoordinatorTest" time="0.11"/>
+  <testcase name="multiTransitionWithManualLapDirectSwitchAndSessionIsolation_reconcilesMonotonically_tstTrk096_2" classname="com.atrainingtracker.trainingtracker.tracker.MultisportLapCoordinatorTest" time="0.099"/>
+  <testcase name="brickTransition_persistsNamedLapsWithUtcTimeStart_advancesSynchronously_andBackfillsSamplesDb" classname="com.atrainingtracker.trainingtracker.tracker.MultisportLapCoordinatorTest" time="0.072"/>
+  <testcase name="directSwitchUnder10s_skipsTransitionAndConservesTotalTimeAndDistance" classname="com.atrainingtracker.trainingtracker.tracker.MultisportLapCoordinatorTest" time="0.054"/>
+  <testcase name="concurrentSamplingAndMultisportTransitions_zeroNonMonotonicAnomaliesAndZeroDeadlocks_tstTrk096_3" classname="com.atrainingtracker.trainingtracker.tracker.MultisportLapCoordinatorTest" time="0.14"/>
+  <testcase name="emptyManualSplit_doesNotLeakPendingStartTimestamp_tstTrk090_1" classname="com.atrainingtracker.trainingtracker.tracker.MultisportLapCoordinatorTest" time="0.064"/>
+  <testcase name="autoPauseInsideT2_partialAndFull_enforcesReqTrk002AndContiguousLapNr" classname="com.atrainingtracker.trainingtracker.tracker.MultisportLapCoordinatorTest" time="0.069"/>
+  <testcase name="singleSportMultiLap_persistsPreMutationUtcTimeStart_withPauseNeutrality_underNonUtcTimezone_tstTrk090_1" classname="com.atrainingtracker.trainingtracker.tracker.MultisportLapCoordinatorTest" time="0.064"/>
+  <testcase name="row425RaceInterleaving_inFlightStaleAndTornLapNrEnforcedMonotonically_tstTrk096_1" classname="com.atrainingtracker.trainingtracker.tracker.MultisportLapCoordinatorTest" time="0.071"/>
+  <testcase name="manualLapInterleaving_clampsBoundariesAndClearsActiveLegAnchorAfterManualLap" classname="com.atrainingtracker.trainingtracker.tracker.MultisportLapCoordinatorTest" time="0.057"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+]]></system-err>
+</testsuite>

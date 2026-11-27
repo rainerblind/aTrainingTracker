@@ -1,9 +1,9 @@
 # ADR-007: Unified BLE & ANT+ Hardware Sensor Abstraction (`MyDevice` / `MyRemoteDevice`)
 
 - **Document ID**: `DOC-ARC-ADR007`
-- **Version**: 1.0.0
-- **Status**: Approved
-- **Approver**: Rainer Blind (PO)
+- **Version**: 1.0.1
+- **Status**: Reviewed
+- **Approver**: Pending PO Sign-Off
 - **Deciders**: Architecture Board, Product Owner (Pending Sign-Off)
 - **Date**: 2026-11-17
 - **Target Release**: `5.1.0` (Active Sprint: `2026-11-17_01_Früh`)
@@ -20,7 +20,7 @@
 
 ## 2. Decision Drivers & Evaluated Alternatives
 
-Key selection criteria: (1) protocol-agnostic sensor arbitration and `< 3.5 s` failover (`ProxySensor`, `REQ-NFR-008`), (2) serialized BLE GATT queue integrity avoiding Android `BluetoothGatt` command drops (`MyBTLEDevice.mGattQueue`), (3) strict preservation of pinned `ANT-Android-SDKs` binary/IPC semantics, and (4) extensibility for Polar PMD live IMU streaming without rewriting `TrackerService`.
+Key selection criteria: (1) protocol-agnostic sensor arbitration (`MySensorManager` + pass-through `ProxySensor`) and `3.5 s` radar packet watchdog (`REQ-NFR-008`), (2) serialized BLE GATT queue integrity avoiding Android `BluetoothGatt` command drops (`MyBTLEDevice.mGattQueue`), (3) strict preservation of pinned `ANT-Android-SDKs` binary/IPC semantics, and (4) extensibility for Polar PMD live IMU streaming without rewriting `TrackerService`.
 
 ### Alternative 1: Protocol-Specific Pipelines in `TrackerService` and Cockpit UI
 - **Description**: Let `TrackerService` and UI ViewModels subscribe separately to `BluetoothGattCallback`, `AntPluginPcc`, and `LocationListener` adapters per protocol.
@@ -41,7 +41,7 @@ All hardware peripherals MUST register metrics into `MySensorManager` through `M
 ## 4. Architectural Consequences & Trade-offs
 
 ### Positive Consequences
-- **Seamless Multi-Protocol Failover**: `ProxySensor` switches transparently between BLE, ANT+, and smartphone sources on packet timeout (`3.5 s`).
+- **Seamless Multi-Protocol Failover**: `MySensorManager` arbitrates priority across BLE, ANT+, and smartphone sources and rebinds pass-through `ProxySensor` via `setSourceSensor()`, while `BTLERadarDevice` and `ANTBikeRadarDevice` enforce `3.5 s` (`3500 ms`) packet watchdogs (`REQ-NFR-008`).
 - **RF Driver Stability**: `MyBTLEDevice` (`mGattQueue`) and pinned `ANT-Android-SDKs` (`0e8cea71`) remain isolated from UI/business churn.
 
 ### Negative / Mitigated Consequences
@@ -54,3 +54,4 @@ All hardware peripherals MUST register metrics into `MySensorManager` through `M
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8161`, `ATT-8164`) | `ATT-8161`, `ATT-8164` | Retrospective ADR baseline with standardized `DOC-ARC-ADR007` control header. |
+| `1.0.1` | 2026-11-27 | Lane 2 Author (`ATT-9523`, `--as agent1`) | `ATT-9523` | Corrected `ProxySensor` pass-through vs `MySensorManager` arbitration and `3.5 s` radar watchdog attribution (`REQ-NFR-008`). |

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" tests="24" skipped="0" failures="0" errors="0" timestamp="2026-11-27T16:50:27.291Z" hostname="rainer-HP-EliteBook-850-G5" time="15.204">
+  <properties/>
+  <testcase name="testInit_withEmptySavedStateHandle_defaultsToProtocolAllAndTabsAll" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="1.484"/>
+  <testcase name="testDiscovery_nonPhysiologicalSensor_doesNotEmitZonePrompt" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.829"/>
+  <testcase name="testSettingsDataStore_deviceSortOrderFlow_defaultsToAlphabeticalAndPersistsAllValues" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.606"/>
+  <testcase name="testStopSearching_resetsIsSearchingForNewDevices" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.567"/>
+  <testcase name="testInit_withMalformedStringTokens_fallsBackSafely" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.55"/>
+  <testcase name="testSettingsDataStore_deviceSortOrderFlow_invalidTokenFallsBackToAlphabetical" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.561"/>
+  <testcase name="testStartPairingScan_setsScanningProtocolAndType_andCallsRepository" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.565"/>
+  <testcase name="testSortOrder_restoredFromSavedStateHandle" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.564"/>
+  <testcase name="testDiscovery_unconfiguredPower_emitsZonePrompt" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.614"/>
+  <testcase name="testInit_withExplicitValidParameters_preservesGivenValues" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.611"/>
+  <testcase name="testUpdateFilters_updatesSavedStateAndEmitsNewTabsState" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.584"/>
+  <testcase name="testNewDeviceFoundBroadcast_emitsResolvedDeviceNameToSharedFlow" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.59"/>
+  <testcase name="testUpdateFilters_withNullDeviceType_defaultsToDeviceTypeAll" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.602"/>
+  <testcase name="testDismissZonePrompt_resetsPromptStateToNull" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.6"/>
+  <testcase name="testSortOrder_invalidStoredValueInDataStore_fallsBackToAlphabeticalOnRestart" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.573"/>
+  <testcase name="testSortOrder_persistsAcrossViewModelReinstantiation_simulatingAppRestart" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.598"/>
+  <testcase name="testSortOrder_setSortOrderUpdatesFlowAndSavesToSavedStateHandle" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.566"/>
+  <testcase name="testDiscovery_configuredPower_doesNotEmitZonePrompt" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.588"/>
+  <testcase name="testDiscovery_unconfiguredHrm_emitsZonePrompt" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.625"/>
+  <testcase name="testSortOrder_explicitSavedStateAndImmediateSelectionNotOverwrittenByDelayedDataStoreEmission" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.588"/>
+  <testcase name="testSortOrder_defaultIsAlphabetical" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.576"/>
+  <testcase name="testStopSearching_clearsScanningProtocolAndDeviceType" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.584"/>
+  <testcase name="testDiscovery_configuredHrm_doesNotEmitZonePrompt" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.576"/>
+  <testcase name="testDeviceDiscoveryReceiver_whenSnapshotNull_routesThroughDeviceDataRepository" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModelTest" time="0.602"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+]]></system-err>
+</testsuite>

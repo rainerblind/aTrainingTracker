@@ -1,7 +1,7 @@
 # Detailed Design: MyBTLEDevice (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-BTLE`  
-**Version**: 1.0.18  
+**Version**: 1.0.19  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -104,6 +104,11 @@ stateDiagram-v2
 * **Immutable Payload Snapshots**: `obtainSnapshotCharacteristic` clones incoming `byte[]` payloads before posting to `mHandler`, preventing ring-buffer overwrites (`REQ-CON-020.1`).
 * **HR Stream Health, Stale/Flatline Clearing & Verity Sense Workout PPI Gating (`REQ-SET-126`, `REQ-HRV-053`)**: Both `BTLEHeartRateDevice` and `PolarOnlineStreamingBridge` delegate HR/RR sample health tracking to `PolarHrStreamHealthMonitor` (lock-free `@Volatile` tier snapshot for `MySensorManager.reevaluatePrimaryHrSensor()` outside `synchronized (this)` per `REQ-SEN-021.3`): `hr <= 0` or lost skin contact never disarms `BleHrmSilentConnectionWatchdog` and clears latched HR/RR to `null` after `>= 10 s`; HR silence `> 15 s` clears HR/RR to `null` and triggers cooldown-bounded (`60 s`) HR re-subscription; `ARTIFACT_GAP`-only RR bursts `>= 10 s` clear latched RR to `null`; constant-HR flatlines (`>= 60 s` AND `>= 30` consecutive identical samples) mark `DEGRADED` during active workouts (`TRACKING`/`PAUSED`) or `>= 95%` optical artifact saturation with immediate non-sticky recovery on the first changing valid `hr > 0` sample. On `PolarOnlineStreamingBridge`, Verity Sense optical PMD `PPI` streams strictly in `READY`/`IDLE` and is explicitly stopped (`stopStreaming(PPI)` + immediate `mRrIntervalSensor = null` + `PolarPpiStreamProcessor.reset()` + `resetRrAndOpticalArtifactState()`) upon `TRACKING_STATE_CHANGED` into `TRACKING`/`PAUSED` without interrupting `HR`/`ACC`/`GYRO`; when `recoverHrStream()` fires in resting `READY`/`IDLE` with PMD online streaming ready (`onlineStreamingReady` guarded on `!isShutDown && isConnectedFlag`), a sibling-coroutine `PolarPmdStreamCoordinator.YieldAwareDelayedRestart` (`500 ms` settle delay, Dekker-linearizable offline-yield deferral/resume, cancelled on workout entry, disconnect, BT-off, shutdown, or disconnected yield resume) restarts `startPpiCollection(api)` while `startPpiCollection()` and `collectPmdWithAlreadyInStateRecovery(shouldContinue = ...)` (checked at loop entry, pre-retry, and post-backoff) enforce strict workout/yield isolation (`REQ-HRV-053`). `PrimaryHrSensorArbitrator` selects canonical `SensorType.HR` deterministically by `(healthTier, modalityTier [ECG < ANT+ < Optical PPG < Other], registrationOrder)` while retaining the highest-modality binding when all candidates are `STALE_OR_NULL`.
 
+### 4.4 Resource Constraints
+* **BLE Scan & GATT Queue Timing**: Scan-assist quota capped at `MAX_SCANS_IN_WINDOW = 4` per `SCAN_QUOTA_WINDOW_MS = 30000L` under `sScanLock` (passive never-connected workout reconnects consume `0` scans); serialized `mGattQueue` watchdog `GATT_OP_TIMEOUT_MS = 2500L`.
+* **Reconnect & Streaming Buffers**: Reconnect backoff capped at `MAX_RECONNECT_DELAY_MS = 16000L` (or `SensorReconnectBackoffPolicy` `15s/30s/1m/2m` when enabled, never-connected floor `60_000 ms`); `PolarPmdStreamCoordinator` bounds PMD stream flows to `PMD_STREAM_BUFFER_CAPACITY = 64` (`DROP_OLDEST`).
+* **Unit LoC Ceiling**: `MyBTLEDevice.java` bounded at `1,498 / 1,500` LoC (`ArchitectureConformanceContractTest`).
+
 ---
 
 ## 5. Verification & Unit Test Traceability
@@ -143,3 +148,4 @@ stateDiagram-v2
 | `1.0.16` | 2026-11-24 | Lane 2 Author (`ATT-8723`, `--as agent1`) | `ATT-8723` | Documented `BleDisReconnectBackfillHelper` post-`configureServices` `0x2A29` backfill in `readNextCharacteristic()`, `GATT_SUCCESS`-gated `onDisCharacteristicRead()` + `mHandler`-dispatched `applyBackfilledManufacturerName()`, and deduplicated Polar `0x2A24`/`0x2A25` reads with cold-start alias hydration (`MyBTLEDevice.java` `1,498/1,500 LOC`, `REQ-CON-062`, `TST-CON-062`). |
 | `1.0.17` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Documented `PolarOnlineStreamingBridge.recoverHrStream()` resting Verity Sense optical PPI recovery via `PolarPmdStreamCoordinator.YieldAwareDelayedRestart`, full acyclic lock DAG `gattActionLock -> OneShotTimer.lock -> offlineYieldLock`, stale post-disconnect `FEATURE_POLAR_ONLINE_STREAMING` guard, and `collectPmdWithAlreadyInStateRecovery(shouldContinue)` (`REQ-HRV-053`, `TST-HRV-053`). |
 | `1.0.18` | 2026-11-26 | Lane 3 Author (`ATT-9752`, `--as agent1`) | `ATT-9752` | Documented `PolarOnlineStreamingBridge.ImuFrameListener.onRrSample(polarId, event)` per-device RR attribution, DIS `0x2A26` firmware revision persistence in `PolarOfflineCapabilityStore`/`PolarPmdStreamCoordinator`, `activeGyroSampleRateHz` tracking, and `pushRawDeviceMetadata()` live metadata enrichment for `PolarRawTelemetryRecorder` (`REQ-EXP-053`, `TST-EXP-053`). |
+| `1.0.19` | 2026-11-27 | Lane 2 Author (`ATT-9523`, `--as agent1`) | `ATT-9523` | Added explicit §4.4 `Resource Constraints` (`MAX_SCANS_IN_WINDOW`, `GATT_OP_TIMEOUT_MS`, `MAX_RECONNECT_DELAY_MS`, `PMD_STREAM_BUFFER_CAPACITY`, `1,498 / 1,500` LoC ceiling). |

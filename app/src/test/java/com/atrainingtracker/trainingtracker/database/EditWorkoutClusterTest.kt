@@ -89,6 +89,10 @@ class EditWorkoutClusterTest {
         every { mockSummariesManager.getWorkoutCountForCluster(any()) } returns -1
         every { mockSummariesManager.workoutCountsForAllClusters } returns emptyMap()
 
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
         SportTypesRepository.resetForTesting(null)
         WorkoutClusterEngine.resetForTesting(null)
         WorkoutClusterDatabaseManager.resetForTesting(mockClusterDb)
@@ -101,6 +105,8 @@ class EditWorkoutClusterTest {
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         SportTypesRepository.resetForTesting(null)
         EquipmentAndSportTypeDiscoveryManager.resetForTesting(null)
         WorkoutClusterDatabaseManager.resetForTesting(null)

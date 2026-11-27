@@ -156,12 +156,17 @@ class RadarBrakeLightConcurrencyStressTest {
         io.mockk.every { mockContext.applicationContext } returns mockContext
         io.mockk.every { mockContext.filesDir } returns tempFilesDir
         com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        val mockTuningStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+        io.mockk.every { mockTuningStore.tuningConfigFlow } returns kotlinx.coroutines.flow.MutableStateFlow(
+            com.atrainingtracker.trainingtracker.settings.TuningConfig()
+        )
+        TuningPreferencesDataStore.setInstanceForTesting(mockTuningStore)
         val mockSynth = mockk<RadarAudioSynthesizer>(relaxed = true)
         val mockAudio = mockk<AudioManager>(relaxed = true)
         val mockVibrator = mockk<Vibrator>(relaxed = true)
         val alertManager = RadarAlertManager(
             context = mockContext,
-            tuningDataStore = null,
+            tuningDataStore = mockTuningStore,
             audioSynthesizer = mockSynth,
             audioManager = mockAudio,
             vibrator = mockVibrator,
@@ -172,11 +177,6 @@ class RadarBrakeLightConcurrencyStressTest {
 
         SmartRadarLightEngine.coroutineDispatcher = UnconfinedTestDispatcher(testScheduler)
         SmartRadarLightEngine.isAutomationEnabled = true
-        val mockTuningStore = mockk<TuningPreferencesDataStore>(relaxed = true)
-        io.mockk.every { mockTuningStore.tuningConfigFlow } returns kotlinx.coroutines.flow.MutableStateFlow(
-            com.atrainingtracker.trainingtracker.settings.TuningConfig()
-        )
-        TuningPreferencesDataStore.setInstanceForTesting(mockTuningStore)
         SmartRadarLightEngine.start(mockContext)
         alertManager.start()
 
@@ -323,6 +323,11 @@ class RadarBrakeLightConcurrencyStressTest {
         io.mockk.every { mockContext.applicationContext } returns mockContext
         io.mockk.every { mockContext.filesDir } returns tempFilesDir
         com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        val mockTuningStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+        io.mockk.every { mockTuningStore.tuningConfigFlow } returns kotlinx.coroutines.flow.MutableStateFlow(
+            com.atrainingtracker.trainingtracker.settings.TuningConfig()
+        )
+        TuningPreferencesDataStore.setInstanceForTesting(mockTuningStore)
         SmartBrakeLightDetector.onSpeedChanged(8.0f, nowMs = 1000L)
         SmartBrakeLightDetector.setDvDtForTesting(-3.0f)
 

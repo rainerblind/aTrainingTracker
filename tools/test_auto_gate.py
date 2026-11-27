@@ -169,6 +169,90 @@ class TestAutoGate(unittest.TestCase):
             self.assertTrue(ok_present, msgs_present)
             self.assertTrue(os.path.isfile(os.path.join(tmp, bundle_rel, "screenshots", "after.png")))
 
+    def test_check_loc_budgets_detects_plan_overrun_and_monolith_breach(self):
+        """ATT-9523 AC 3: LoC budget violations are reported deterministically by tooling."""
+        with tempfile.TemporaryDirectory() as tmp:
+            main_dir = os.path.join(tmp, "app", "src", "main", "java", "com", "example")
+            plan_dir = os.path.join(tmp, "docs", "engineering", "plans")
+            os.makedirs(main_dir)
+            os.makedirs(plan_dir)
+
+            # 1. File exceeds Stage 3 plan declared budget (300 > 260)
+            coord = os.path.join(main_dir, "SampleCoordinator.kt")
+            with open(coord, "w", encoding="utf-8") as f:
+                f.write("class SampleCoordinator\n" * 300)
+
+            plan = os.path.join(plan_dir, "ATT-9950_plan.md")
+            with open(plan, "w", encoding="utf-8") as f:
+                f.write(
+                    "| File | Current LoC | Budget / Cap | Action |\n"
+                    "| :--- | :---: | :---: | :--- |\n"
+                    "| `SampleCoordinator.kt` | `0` | `<= 260` | New |\n"
+                )
+
+            ok_fail, msgs_fail = auto_gate.check_loc_budgets(
+                "ATT-9950", "tier-a",
+                ["app/src/main/java/com/example/SampleCoordinator.kt"],
+                repo_root=tmp,
+            )
+            self.assertFalse(ok_fail)
+            self.assertTrue(any("300 LoC > 260" in m for m in msgs_fail))
+
+            # 2. Net-new file > 1,500 LoC fails monolith ceiling even without plan
+            big = os.path.join(main_dir, "NewGodClass.kt")
+            with open(big, "w", encoding="utf-8") as f:
+                f.write("class NewGodClass\n" * 1501)
+            ok_god, msgs_god = auto_gate.check_loc_budgets(
+                "ATT-9951", "tier-c",
+                ["app/src/main/java/com/example/NewGodClass.kt"],
+                repo_root=tmp,
+            )
+            self.assertFalse(ok_god)
+            self.assertTrue(any("1501 LoC > 1500" in m for m in msgs_god))
+
+    def test_select_dependent_tests_includes_architecture_contracts_on_arch_edit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build_dir = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "build")
+            os.makedirs(build_dir)
+            for name in (
+                "ArchitectureConformanceContractTest.kt",
+                "DetailedDesignParityContractTest.kt",
+                "InterfaceSignatureDriftContractTest.kt",
+                "AdrCompletenessContractTest.kt",
+            ):
+                with open(os.path.join(build_dir, name), "w", encoding="utf-8") as f:
+                    f.write("class Test\n")
+            sel = auto_gate.select_dependent_tests(["docs/architecture.md"], repo_root=tmp)
+            self.assertIn("com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest", sel["android_tests"])
+            self.assertIn("com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest", sel["android_tests"])
+
+    def test_load_monolith_loc_baseline_parses_kotlin_mapof_and_live_contract(self):
+        """Regression test: _load_monolith_loc_baseline must parse Kotlin mapOf(...) syntax and live contract."""
+        with tempfile.TemporaryDirectory() as tmp:
+            contract_dir = os.path.join(
+                tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "build"
+            )
+            os.makedirs(contract_dir)
+            with open(os.path.join(contract_dir, "ArchitectureConformanceContractTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "object Companion {\n"
+                    "    const val MAX_MONOLITH_LOC_THRESHOLD = 1500\n"
+                    "    val MAX_MONOLITH_FILE_LOC_BASELINE: Map<String, Int> = mapOf(\n"
+                    '        "com/example/Foo.kt" to 2100,\n'
+                    '        "com/example/Bar.java" to 1650\n'
+                    "    )\n"
+                    "}\n"
+                )
+            thr, baseline = auto_gate._load_monolith_loc_baseline(repo_root=tmp)
+            self.assertEqual(thr, 1500)
+            self.assertEqual(baseline, {"com/example/Foo.kt": 2100, "com/example/Bar.java": 1650})
+
+        live_thr, live_baseline = auto_gate._load_monolith_loc_baseline()
+        self.assertEqual(live_thr, 1500)
+        self.assertEqual(len(live_baseline), 12)
+        self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/tracker/TrackerService.java"], 3220)
+        self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt"], 1635)
+
 
 if __name__ == "__main__":
     unittest.main()

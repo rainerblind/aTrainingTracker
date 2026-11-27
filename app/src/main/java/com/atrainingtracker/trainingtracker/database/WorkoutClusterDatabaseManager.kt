@@ -215,7 +215,7 @@ data class WorkoutCluster(
             endLng = (endLng * hitCount + end.longitude) / nextCount,
             maxDispLat = (maxDispLat * hitCount + apex.latitude) / nextCount,
             maxDispLng = (maxDispLng * hitCount + apex.longitude) / nextCount,
-            refDistance = (refDistance * hitCount + distance) / nextCount,
+            refDistance = WorkoutClusterSimilarityMath.computeUpdatedRefDistance(refDistance, hitCount, distance),
             minLat = if (minLat != null) minOf(this.minLat ?: 90.0, minLat) else this.minLat,
             minLng = if (minLng != null) minOf(this.minLng ?: 180.0, minLng) else this.minLng,
             maxLat = if (maxLat != null) maxOf(this.maxLat ?: -90.0, maxLat) else this.maxLat,
@@ -245,6 +245,11 @@ data class WorkoutCluster(
             return if (decrementHitCount) copy(hitCount = 0) else this
         }
         val newHitCount = hitCount - 1
+        val reversedRefDistance = if (distance.isFinite() && distance >= 0.0) {
+            ((refDistance * hitCount - distance) / newHitCount).takeIf { it.isFinite() && it > 0.0 } ?: refDistance
+        } else {
+            refDistance
+        }
         return copy(
             hitCount = if (decrementHitCount) newHitCount else hitCount,
             startLat = (startLat * hitCount - (start?.latitude ?: startLat)) / newHitCount,
@@ -253,7 +258,7 @@ data class WorkoutCluster(
             endLng = (endLng * hitCount - (end?.longitude ?: endLng)) / newHitCount,
             maxDispLat = (maxDispLat * hitCount - (apex?.latitude ?: maxDispLat)) / newHitCount,
             maxDispLng = (maxDispLng * hitCount - (apex?.longitude ?: maxDispLng)) / newHitCount,
-            refDistance = (refDistance * hitCount - distance) / newHitCount,
+            refDistance = reversedRefDistance,
             minAltLat = removeWeightedCoord(minAltLat, minAltPos?.latitude, hitCount),
             minAltLng = removeWeightedCoord(minAltLng, minAltPos?.longitude, hitCount),
             maxAltLat = removeWeightedCoord(maxAltLat, maxAltPos?.latitude, hitCount),

@@ -24,14 +24,19 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.ClusterWorkoutDataPort
+import com.atrainingtracker.trainingtracker.database.ClusterWorkoutDataPortRegistry
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.PolyUtil
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -151,10 +156,20 @@ class EditWorkoutClusteringTest {
 
         every { mockSportTypeDatabaseManager.getStravaName(any()) } returns null
         every { mockDiscoveryManager.getEquipmentNamesForSport(any()) } returns emptySet()
+        com.atrainingtracker.trainingtracker.MyPreferenceManager.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
     }
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.MyPreferenceManager.setInstanceForTesting(null)
+        ClusterWorkoutDataPortRegistry.resetForTesting()
+        WorkoutClusterRepository.resetForTesting(null)
         WorkoutRepository.resetForTesting(null)
         EquipmentRepository.resetForTesting(null)
         SportTypesRepository.resetForTesting(null)
@@ -231,7 +246,9 @@ class EditWorkoutClusteringTest {
                 workoutName = any(),
                 candidateSportTypes = capture(capturedCandidates),
                 minAltPos = any(),
-                maxAltPos = any()
+                maxAltPos = any(),
+                minAltValue = any(),
+                maxAltValue = any()
             )
         } returns listOf(clusterEinkaufen to 0.25, clusterRunning to 0.40)
 
@@ -270,7 +287,9 @@ class EditWorkoutClusteringTest {
                 workoutName = any(),
                 candidateSportTypes = capture(capturedCandidates),
                 minAltPos = any(),
-                maxAltPos = any()
+                maxAltPos = any(),
+                minAltValue = any(),
+                maxAltValue = any()
             )
         } returns listOf(clusterEinkaufen to 0.25, clusterRunning to 0.40)
 
@@ -322,7 +341,9 @@ class EditWorkoutClusteringTest {
                 workoutName = any(),
                 candidateSportTypes = capture(capturedCandidates),
                 minAltPos = any(),
-                maxAltPos = any()
+                maxAltPos = any(),
+                minAltValue = any(),
+                maxAltValue = any()
             )
         } returns listOf(clusterEinkaufen to 0.25)
 
@@ -353,7 +374,9 @@ class EditWorkoutClusteringTest {
                 workoutName = any(),
                 candidateSportTypes = capture(capturedCandidates),
                 minAltPos = any(),
-                maxAltPos = any()
+                maxAltPos = any(),
+                minAltValue = any(),
+                maxAltValue = any()
             )
         } returns listOf(clusterRunning to 0.30)
 
@@ -403,4 +426,81 @@ class EditWorkoutClusteringTest {
             )
         }
     }
+
+    private fun seedRealClusterEngineForDetour(
+        directPath: List<LatLng>,
+        detourPath: List<LatLng>,
+        start: LatLng,
+        end: LatLng,
+        apex: LatLng
+    ) {
+        val directCluster = WorkoutCluster(
+            id = 101L, name = "Zum Bäcker",
+            startLat = start.latitude, startLng = start.longitude,
+            endLat = end.latitude, endLng = end.longitude,
+            maxDispLat = apex.latitude, maxDispLng = apex.longitude,
+            refDistance = 1900.0, hitCount = 1, bSportType = BSportType.BIKE, probableSportId = 150L,
+            previewPaths = listOf(PolyUtil.encode(directPath))
+        )
+        val detourCluster = directCluster.copy(
+            id = 102L, name = "Bäcker und Bank", previewPaths = listOf(PolyUtil.encode(detourPath))
+        )
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.useSportTypeForClustering() } returns true
+        every { TrainingApplication.useAltitudePosForClustering() } returns false
+        every { TrainingApplication.getClusterTolEndpoints() } returns 200f
+        every { TrainingApplication.getClusterTolApex() } returns 400f
+        every { TrainingApplication.getClusterTolDistance() } returns 0.20f
+
+        val mockClusterRepo = mockk<WorkoutClusterRepository>(relaxed = true)
+        every { mockClusterRepo.getAllClustersSync() } returns listOf(detourCluster, directCluster)
+        WorkoutClusterRepository.resetForTesting(mockClusterRepo)
+        val mockPort = mockk<ClusterWorkoutDataPort>(relaxed = true)
+        every { mockPort.getWorkoutCountsForAllClusters() } returns mapOf(101L to 1, 102L to 1)
+        ClusterWorkoutDataPortRegistry.setTestOverride(mockPort)
+        WorkoutClusterEngine.resetForTesting(null)
+        every { mockApplication.applicationContext } returns mockApplication
+    }
+
+    @Test
+    fun fetchClusterSuggestions_decodesWorkoutPolylineToDiscriminateMidRouteDetour_TST_SET_097() =
+        runTest(testDispatcher) {
+            val start = LatLng(48.6900, 9.0100)
+            val end = LatLng(48.6901, 9.0101)
+            val apex = LatLng(48.6980, 9.0100)
+            val directPath = listOf(
+                start, LatLng(48.6925, 9.0100), LatLng(48.6950, 9.0100), apex,
+                LatLng(48.6950, 9.0102), LatLng(48.6925, 9.0102), end
+            )
+            // ~185 m eastward mid-route detour sharing identical start, end, and apex
+            val detourPath = listOf(
+                start, LatLng(48.6925, 9.0125), LatLng(48.6950, 9.0125), apex,
+                LatLng(48.6950, 9.0102), LatLng(48.6925, 9.0102), end
+            )
+            seedRealClusterEngineForDetour(directPath, detourPath, start, end, apex)
+
+            val workout = createBakeryCommuteWorkout(
+                bSportType = BSportType.BIKE, sportName = "Einkaufen", sportId = 150L
+            ).copy(
+                workoutName = "Morning Ride",
+                mapPolyline = PolyUtil.encode(directPath),
+                totalDistance = 1900.0,
+                startLatLng = start, endLatLng = end, maxDisplacementLatLng = apex,
+                minAltitudeLatLng = null, maxAltitudeLatLng = null
+            )
+            every { mockDiscoveryManager.getLinkedSportTypeIds(42L) } returns setOf(150L)
+
+            val viewModel = EditWorkoutViewModel(mockApplication, 42L)
+            initialWorkoutLoadedLiveEvent.value = workout
+            advanceUntilIdle()
+
+            val suggestions = viewModel.clusterSuggestions.value
+            assertEquals(2, suggestions.size)
+            assertEquals("Zum Bäcker", suggestions[0].first.name)
+            assertEquals("Bäcker und Bank", suggestions[1].first.name)
+            assertTrue(
+                "Corridor deviation must penalize the ~185 m detour cluster",
+                suggestions[1].second > suggestions[0].second + 0.08
+            )
+        }
 }

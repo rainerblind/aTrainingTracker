@@ -84,10 +84,16 @@ class WorkoutClusterStatsTest {
         WorkoutClusterDatabaseManager.resetForTesting(mockClusterDb)
         RoutesDatabaseManager.resetForTesting(mockRoutesDb)
         every { mockRoutesDb.getRouteByClusterId(any()) } returns null
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
     }
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         Dispatchers.resetMain()
         unmockkAll()
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)

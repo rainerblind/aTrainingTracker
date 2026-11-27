@@ -133,10 +133,18 @@ class EditWorkoutEquipmentTest {
 
         every { mockSportTypeDatabaseManager.getStravaName(any()) } returns "Ride"
         every { mockDiscoveryManager.getSpeedBasedSportTypeNames(any(), any()) } returns emptySet()
+        com.atrainingtracker.trainingtracker.MyPreferenceManager.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
     }
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.MyPreferenceManager.setInstanceForTesting(null)
         WorkoutRepository.resetForTesting(null)
         EquipmentRepository.resetForTesting(null)
         SportTypesRepository.resetForTesting(null)

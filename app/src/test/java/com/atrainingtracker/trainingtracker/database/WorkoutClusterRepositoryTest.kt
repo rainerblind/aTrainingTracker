@@ -96,6 +96,10 @@ class WorkoutClusterRepositoryTest {
         every { mockSportDb.getBSportType(any()) } returns BSportType.RUN
 
         WorkoutClusterRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
     }
 
     @After
@@ -103,6 +107,8 @@ class WorkoutClusterRepositoryTest {
         WorkoutClusterRepository.resetForTesting(null)
         WorkoutClusterDatabaseManager.resetForTesting(null)
         RoutesDatabaseManager.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         unmockkAll()
     }
 

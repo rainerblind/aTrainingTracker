@@ -63,6 +63,7 @@ import com.atrainingtracker.R;
 import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.BANALService.BANALServiceComm;
 import com.atrainingtracker.banalservice.devices.AltitudeFromPressureDevice;
+import com.atrainingtracker.banalservice.devices.ClockTickSnapshot;
 import com.atrainingtracker.banalservice.sensor.LapTelemetryExtractor;
 import com.atrainingtracker.banalservice.sensor.LapTelemetrySnapshot;
 import com.atrainingtracker.banalservice.sensor.MySensorManager;
@@ -289,6 +290,8 @@ public class TrackerService extends Service {
         return mWorkoutRrRepository;
     }
     private volatile ScheduledFuture mTrackerHandle;
+    private final SampleClockSynchronizer mSampleClockSynchronizer = new SampleClockSynchronizer(
+            () -> mScheduler, () -> mIsStopping, this::runSamplingTick);
     private static final int RR_FLUSH_BATCH_THRESHOLD = 100;
     private long mLastRrFlushTimeMs = 0L;
     private final Object mRrFlushLock = new Object();
@@ -471,6 +474,7 @@ public class TrackerService extends Service {
      */
     @VisibleForTesting
     void cancelTrackerHandle() {
+        mSampleClockSynchronizer.stopSampling(mBanalService);
         ScheduledFuture<?> handle = mTrackerHandle;
         if (handle != null) {
             handle.cancel(true);
@@ -859,10 +863,10 @@ public class TrackerService extends Service {
         }
     };
 
-    // finally the main tracking routine, that is called periodically
-    final Runnable tracker = new Runnable() {
-        @Override
-        public void run() {
+    // finally the main tracking routine, triggered by ClockDevice's authoritative 1-Hz tick
+    final Runnable tracker = () -> runSamplingTick(null);
+
+    private void runSamplingTick(@Nullable ClockTickSnapshot clockSnapshot) {
             try {
                 if (mIsStopping) {
                     return;
@@ -874,7 +878,7 @@ public class TrackerService extends Service {
                 final BANALServiceComm banalService = mBanalService;
                 if (banalService != null) {
 
-                    sampleAndWriteToDb(banalService);
+                    sampleAndWriteToDb(banalService, clockSnapshot);
                     maybeFlushLiveRrQueue();
                     if (BuildConfig.DEBUG) {
                         getDebugHeapWatchdog().onTick(mBaseFileName, banalService);
@@ -906,8 +910,7 @@ public class TrackerService extends Service {
                     Log.e(TAG, "Error during 1 Hz sampling tick; continuing tracking loop (samplingErrorCount=" + errorCount + ")", t);
                 }
             }
-        }
-    };
+    }
     // class BANALConnection implements ServiceConnection
     private final ServiceConnection mBanalConnection = new ServiceConnection() {
         public void onServiceConnected(ComponentName name, IBinder service) {
@@ -970,11 +973,13 @@ public class TrackerService extends Service {
                     }
                 }
             }
+            mSampleClockSynchronizer.onServiceConnected(mBanalService, mIsStopping);
         }
 
         public void onServiceDisconnected(ComponentName name) {
             if (mBanalService != null) {
                 mBanalService.removeRrBeatListener(mRrBeatListener);
+                mSampleClockSynchronizer.onServiceDisconnected(mBanalService);
             }
             mBanalService = null;
             if (DEBUG) Log.i(TAG, "disconnected from BANAL Service");
@@ -1367,7 +1372,7 @@ public class TrackerService extends Service {
             onSearchingFinished();
         }
 
-        mTrackerHandle = mScheduler.scheduleAtFixedRate(tracker, 0, 1, TimeUnit.SECONDS);
+        mSampleClockSynchronizer.startSampling(mBanalService);
         return Service.START_STICKY;
     }
 
@@ -1412,6 +1417,7 @@ public class TrackerService extends Service {
                 } catch (Throwable t) {
                     Log.w(TAG, "Error removing RR beat listener during unbind", t);
                 }
+                mSampleClockSynchronizer.detach(mBanalService);
             }
             if (mBanalBound || mBanalService != null) {
                 unbindService(mBanalConnection);
@@ -2585,37 +2591,46 @@ public class TrackerService extends Service {
 
     @VisibleForTesting
     void sampleAndWriteToDb(@Nullable final BANALServiceComm banalService) {
+        sampleAndWriteToDb(banalService, null);
+    }
+
+    @VisibleForTesting
+    void sampleAndWriteToDb(@Nullable final BANALServiceComm banalService, @Nullable final ClockTickSnapshot clockSnapshot) {
         if (DEBUG) Log.d(TAG, "sampleAndWriteToDb()");
 
         if (mIsStopping || banalService == null) return;
 
         updateActiveSessionDevices(banalService);
 
-        // 1. Always capture Total Time (SCRUM-97: needs to update during pause)
-        SensorData<Integer> totalTimeData = banalService.getBestSensorData(SensorType.TIME_TOTAL);
-        if (totalTimeData != null && totalTimeData.getValue() != null) {
-            mTimeTotal_s = totalTimeData.getValue();
+        // 1. Always capture Total Time (SCRUM-97: needs to update during pause; REQ-TRK-099.3 pre-pause snapshot sync)
+        if (clockSnapshot != null) {
+            mTimeTotal_s = clockSnapshot.getTimeTotalSeconds();
+            mTimeActive_s = clockSnapshot.getTimeActiveSeconds();
+        } else {
+            SensorData<Integer> totalTimeData = banalService.getBestSensorData(SensorType.TIME_TOTAL);
+            if (totalTimeData != null && totalTimeData.getValue() != null) {
+                mTimeTotal_s = totalTimeData.getValue();
+            }
         }
 
         final AutoPauseTransition autoPauseTransition = evaluateAutoPauseTick(banalService);
 
-        if (TrainingApplication.isPaused()) {
+        if (clockSnapshot != null ? !clockSnapshot.getActiveAtTick() : TrainingApplication.isPaused()) {
             if (autoPauseTransition != null && autoPauseTransition.getTriggerResume()) {
                 sendBroadcast(new Intent(TrainingApplication.REQUEST_RESUME_FROM_PAUSED)
                         .setPackage(getPackageName()));
             }
 
-            final long workoutId = mWorkoutID;
             final int timeTotal = mTimeTotal_s;
-            
-            mTableInitializationFuture.thenAcceptAsync(v -> {
+            mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, () -> {
+                final long workoutId = mWorkoutID;
                 try {
                     getWorkoutRepository().updateWorkoutTotalTime(workoutId, timeTotal);
                 } catch (Exception e) {
                     Log.e(TAG, "Error updating total time during pause", e);
                 }
                 mBroadcastTracker.onPauseStateTick(workoutId, true);
-            }, mDbExecutor);
+            }, ex -> Log.e(TAG, "Pause tick skipped due to initialization failure: " + ex.getMessage()));
             return;
         }
 
@@ -2764,6 +2779,14 @@ public class TrackerService extends Service {
             }
         }
 
+        if (clockSnapshot != null || (allSensorDataList != null && !allSensorDataList.isEmpty())) {
+            SampleClockSynchronizer.applyToSample(clockSnapshot, samplingValues, summaryValues, System.currentTimeMillis());
+        }
+        if (clockSnapshot != null) {
+            mTimeTotal_s = clockSnapshot.getTimeTotalSeconds();
+            mTimeActive_s = clockSnapshot.getTimeActiveSeconds();
+        }
+
         if (averageSpeedCalculateable()) {
             double authoritativeAvgSpeed = getAverageSpeed();
             summaryValues.put(WorkoutSummaries.SPEED_AVERAGE_mps, authoritativeAvgSpeed);
@@ -2797,8 +2820,8 @@ public class TrackerService extends Service {
 
         final Map<String, SensorValueType> finalSensorName2Type = sensorName2Type;
 
-        // 2. Offload all DB work to the dedicated executor via non-blocking reactive barrier
-        mTableInitializationFuture.thenAcceptAsync(v -> {
+        // 2. Offload all DB work to the dedicated executor via FIFO non-blocking reactive barrier
+        mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, () -> {
             String resolvedTableName = mSamplesTableName;
             if (resolvedTableName == null || resolvedTableName.trim().isEmpty() || "\"null\"".equalsIgnoreCase(resolvedTableName.trim())) {
                 resolvedTableName = resolveSamplesTableNameSafely(mBaseFileName);
@@ -2833,10 +2856,7 @@ public class TrackerService extends Service {
             }
 
             mBroadcastTracker.onPauseStateTick(workoutId, false);
-        }, mDbExecutor).exceptionally(ex -> {
-            Log.e(TAG, "Sample write skipped due to initialization failure: " + ex.getMessage());
-            return null;
-        });
+        }, ex -> Log.e(TAG, "Sample write skipped due to initialization failure: " + ex.getMessage()));
 
         // REQ-TRK-018: Strict FIFO flush ordering: final stationary sample is inserted before pause broadcast
         if (autoPauseTransition != null && autoPauseTransition.getTriggerPause()) {

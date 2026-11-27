@@ -139,6 +139,7 @@ class WorkoutSensorMergeIntegrationTest {
         WorkoutRrDatabaseManager.resetForTesting(null)
         WorkoutClusterEngine.resetForTesting(null)
         WorkoutClusterRepository.resetForTesting(null)
+        KnownLocationsRepository.resetForTesting(null)
         WorkoutSamplesDatabaseManager.resetForTesting(null)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
         StravaUploadDbHelper.resetForTesting(null)

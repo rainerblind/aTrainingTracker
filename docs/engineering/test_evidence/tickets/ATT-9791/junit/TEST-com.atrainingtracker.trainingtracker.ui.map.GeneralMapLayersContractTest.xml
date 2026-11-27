@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-11-27T17:48:23.584Z" hostname="rainer-HP-EliteBook-850-G5" time="1.146">
+  <properties/>
+  <testcase name="testClusterOnMapSheet_usesMapDetailLayoutAndCanonicalComponents_TST_UI_282_14" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.546"/>
+  <testcase name="testToggleClimbsLayer_persistsAndUpdatesFlow" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.086"/>
+  <testcase name="testToggleClusterLayer_persistsAndUpdatesFlow" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.048"/>
+  <testcase name="testLoadEnabledLayers_fromExistingPreferences" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.042"/>
+  <testcase name="testToggleLayer_persistsAndUpdatesFlow" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.051"/>
+  <testcase name="testGeneralMapLayer_enumEntries" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.037"/>
+  <testcase name="testMapScreenWithTrack_structuralVerification" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.032"/>
+  <testcase name="testGeneralMapLayer_defaultEnabledEntries" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.032"/>
+  <testcase name="testMapClimbsFlow_gatedByClimbLayer" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.073"/>
+  <testcase name="testClusterOnMapSheet_harmonizedLayoutAndColorTokens_TST_UI_282_5" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.027"/>
+  <testcase name="testLoadEnabledLayers_ignoresUnknownEntries" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.037"/>
+  <testcase name="testMapClustersFlow_gatedByClusterLayer" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.069"/>
+  <testcase name="testDefaultEnabledLayers_excludesClustersWhenPrefsNull" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.034"/>
+  <testcase name="testClusterOnMapSheet_deduplicatesMetadataAndEnablesExpandedMap_TST_UI_282_15" classname="com.atrainingtracker.trainingtracker.ui.map.GeneralMapLayersContractTest" time="0.03"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -38,6 +38,7 @@ import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator.decodePolylineOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -715,7 +716,9 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
                 .getClusterScores(
                     start, end, apex, workout.totalDistance, workout.workoutName,
                     candidateSports,
-                    workout.minAltitudeLatLng, workout.maxAltitudeLatLng
+                    workout.minAltitudeLatLng, workout.maxAltitudeLatLng, decodePolylineOrNull(workout.mapPolyline),
+                    minAltValue = workout.minAltitude,
+                    maxAltValue = workout.maxAltitude
                 )
             _clusterSuggestions.value = suggestions
         }

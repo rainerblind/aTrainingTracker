@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-27T16:50:36.255Z" hostname="rainer-HP-EliteBook-850-G5" time="3.452">
+  <properties/>
+  <testcase name="testPollingLoop_conflatesSteadySnapshotsWhileAdvancingSparklinesAndWPrimeHeartbeat_tstUi2800_1" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="0.694"/>
+  <testcase name="testFilteredSensorData_structuralEqualsIgnoresTimestampAndHandlesNaN_tstUi2800_1" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="0.234"/>
+  <testcase name="testApplyRetroactiveAltitudeCorrection_updatesPathPointsSafely_tstUi2800_1" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="0.223"/>
+  <testcase name="testResetForTesting_cancelsAndDrainsDefaultDispatcherBeforeUnmockkAll_att9639" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="0.234"/>
+  <testcase name="testUnbindBeforeConnectAndBindFailure_closesServiceConnectionLeak_tstUi2800_1" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="0.365"/>
+  <testcase name="testTrackingViewModel_steadySparklineProgressesAndWPrimeNeverFalseStale_tstUi2800_1" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="1.479"/>
+  <testcase name="testRepositoryScopes_doNotUseDispatchersMain_tstUi2800_1" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="0.222"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+]]></system-err>
+</testsuite>

@@ -70,7 +70,16 @@ public class MyAccumulatorSensor<N extends Number> extends MySensor<N> {
 
 
     public void increment(N incrementBy) {
-        if (mRespectPause && (!TrainingApplication.isTracking() || TrainingApplication.isPaused() || TrainingApplication.isAutoPaused())) {
+        increment(incrementBy, Boolean.TRUE.equals(mRespectPause));
+    }
+
+    /**
+     * Increments this accumulator by {@code incrementBy}, optionally overriding pause gating so
+     * callers such as {@link com.atrainingtracker.banalservice.devices.ClockDevice} can evaluate
+     * active/paused state once per tick across multiple coupled sensors ({@code REQ-TRK-099.1}).
+     */
+    public void increment(N incrementBy, boolean respectPause) {
+        if (respectPause && (!TrainingApplication.isTracking() || TrainingApplication.isPaused() || TrainingApplication.isAutoPaused())) {
             // do nothing
         } else {
             N currentTotal = null;

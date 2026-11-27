@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.TcxImportCommunityUploadTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-27T17:45:07.801Z" hostname="rainer-HP-EliteBook-850-G5" time="4.059">
+  <properties/>
+  <testcase name="testImportRobustnessAgainstSchedulingExceptions" classname="com.atrainingtracker.trainingtracker.migration.TcxImportCommunityUploadTest" time="0.676"/>
+  <testcase name="testImportSkipsStravaUploadWhenExplicitlyOptedOut" classname="com.atrainingtracker.trainingtracker.migration.TcxImportCommunityUploadTest" time="1.162"/>
+  <testcase name="testImportUploadsToStravaWhenExplicitlyOptedIn" classname="com.atrainingtracker.trainingtracker.migration.TcxImportCommunityUploadTest" time="1.119"/>
+  <testcase name="testImportSkipsUploadWhenCommunityDisabled" classname="com.atrainingtracker.trainingtracker.migration.TcxImportCommunityUploadTest" time="0.554"/>
+  <testcase name="testImportSchedulesStravaUploadWhenEnabled" classname="com.atrainingtracker.trainingtracker.migration.TcxImportCommunityUploadTest" time="0.547"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

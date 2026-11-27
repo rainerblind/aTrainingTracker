@@ -34,6 +34,7 @@ import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.PolyUtil
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -41,6 +42,7 @@ import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
@@ -148,10 +150,18 @@ class TrackOnMapClusterActionViewModelTest {
         mockkObject(WorkoutClusterEngine.Companion)
         mockClusterEngine = mockk(relaxed = true)
         every { WorkoutClusterEngine.getInstance(any()) } returns mockClusterEngine
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
     }
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         WorkoutClusterRepository.resetForTesting(null)
         MyPreferenceManager.setInstanceForTesting(null)
         Dispatchers.resetMain()
@@ -239,7 +249,9 @@ class TrackOnMapClusterActionViewModelTest {
         assertEquals(runCluster.id, candidates[1].first.id)
         assertTrue(candidates[1].second.isNaN())
         verify(exactly = 0) {
-            mockClusterEngine.getClusterScores(any(), any(), any(), any(), any(), any<BSportType>(), any(), any(), any())
+            mockClusterEngine.getClusterScores(
+                any(), any(), any(), any(), any(), any<BSportType>(), any(), any(), any(), any(), any()
+            )
         }
     }
 
@@ -316,4 +328,41 @@ class TrackOnMapClusterActionViewModelTest {
         coVerify(exactly = 1) { mockClusterRepo.createNewClusterFromWorkout(outdoor) }
         coVerify(exactly = 1) { mockClusterRepo.unassignWorkoutFromCluster(WORKOUT_ID) }
     }
+
+    @Test
+    fun getCandidateClustersForWorkout_forwardsDecodedPolylineToClusterScoring_TST_SET_097() =
+        runTest(testDispatcher) {
+            val repo = WorkoutClusterRepository.getInstance(
+                mockApplication as Context,
+                CoroutineScope(SupervisorJob() + testDispatcher)
+            )
+            val routePoints = listOf(
+                LatLng(SAMPLE_LAT, SAMPLE_LNG),
+                LatLng(SAMPLE_APEX_LAT, SAMPLE_APEX_LNG),
+                LatLng(SAMPLE_END_LAT, SAMPLE_END_LNG)
+            )
+            val encoded = PolyUtil.encode(routePoints)
+            val outdoor = sampleWorkout(withGps = true).copy(mapPolyline = encoded)
+            val capturedPolyline = slot<List<LatLng>>()
+            every {
+                mockClusterEngine.getClusterScores(
+                    start = any(),
+                    end = any(),
+                    apex = any(),
+                    distance = any(),
+                    workoutName = any(),
+                    workoutSportType = any(),
+                    minAltPos = any(),
+                    maxAltPos = any(),
+                    workoutPolyline = capture(capturedPolyline),
+                    minAltValue = any(),
+                    maxAltValue = any()
+                )
+            } returns emptyList()
+
+            repo.getCandidateClustersForWorkout(outdoor)
+
+            assertTrue("Decoded polyline must be forwarded to getClusterScores", capturedPolyline.isCaptured)
+            assertEquals(routePoints.size, capturedPolyline.captured.size)
+        }
 }

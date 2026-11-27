@@ -110,6 +110,10 @@ class WorkoutClusterApexMigrationTest {
         every { StravaUploadDbHelper.getInstance(any()) } returns mockStravaDb
         every { mockSummariesManager.database } returns mockSummariesDb
 
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
         WorkoutClusterDatabaseManager.resetForTesting(mockClusterDb)
         RoutesDatabaseManager.resetForTesting(mockRoutesDb)
         WorkoutClusterEngine.resetForTesting(null)
@@ -120,6 +124,8 @@ class WorkoutClusterApexMigrationTest {
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         WorkoutClusterEngine.resetForTesting(null)
         WorkoutClusterRepository.resetForTesting(null)
         WorkoutClusterDatabaseManager.resetForTesting(null)

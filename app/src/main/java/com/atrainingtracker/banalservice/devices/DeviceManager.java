@@ -674,6 +674,20 @@ public class DeviceManager {
         return mClockDevice;
     }
 
+    public void addClockTickListener(@Nullable ClockTickListener listener) {
+        ClockDevice clockDevice = mClockDevice;
+        if (clockDevice != null && listener != null) {
+            clockDevice.addClockTickListener(listener);
+        }
+    }
+
+    public void removeClockTickListener(@Nullable ClockTickListener listener) {
+        ClockDevice clockDevice = mClockDevice;
+        if (clockDevice != null && listener != null) {
+            clockDevice.removeClockTickListener(listener);
+        }
+    }
+
     public BatteryDevice getBatteryDevice() {
         return mBatteryDevice;
     }

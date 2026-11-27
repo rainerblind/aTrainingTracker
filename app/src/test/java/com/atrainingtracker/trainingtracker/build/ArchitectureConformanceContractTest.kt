@@ -22,7 +22,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
 import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * Architectural conformance contract test enforcing layer boundaries, dependency directions,
@@ -531,5 +533,164 @@ class ArchitectureConformanceContractTest {
             "Monolith baseline size (${MAX_MONOLITH_FILE_LOC_BASELINE.size}) must stay <= 16 (REQ-PRO-129.2)",
             MAX_MONOLITH_FILE_LOC_BASELINE.size <= 16
         )
+    }
+
+    /**
+     * Enforces code-grounded AndroidManifest activity/service counts, 0 Fragment subclasses,
+     * and absence of disproven architecture.md claims (Finding C-09 / AC 1).
+     */
+    @Test
+    fun testManifestAndCode_activityServiceAndFragmentParity() {
+        val manifestFile = findRepoRootFile("app/src/main/AndroidManifest.xml")
+        val doc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            .newDocumentBuilder()
+            .parse(manifestFile)
+
+        val activities = doc.getElementsByTagName("activity")
+        val activityAliases = doc.getElementsByTagName("activity-alias")
+        val services = doc.getElementsByTagName("service")
+
+        assertEquals("AndroidManifest.xml must declare exactly 4 <activity> entries", 4, activities.length)
+        assertEquals("AndroidManifest.xml must declare exactly 8 <activity-alias> entries", 8, activityAliases.length)
+        assertEquals("AndroidManifest.xml must declare exactly 4 <service> entries", 4, services.length)
+
+        val expectedActivityNames = setOf(
+            ".trainingtracker.activities.MainActivityWithNavigation",
+            ".trainingtracker.activities.GpxImportActivity",
+            ".trainingtracker.onlinecommunities.strava.StravaOAuthCallbackActivity",
+            "com.dropbox.core.android.AuthActivity"
+        )
+        val actualActivityNames = (0 until activities.length)
+            .map { (activities.item(it) as Element).getAttribute("android:name") }
+            .toSet()
+        assertEquals(expectedActivityNames, actualActivityNames)
+
+        assertZeroFragmentSubclasses()
+
+        val archText = findRepoRootFile("docs/architecture.md").readText()
+        assertFalse(
+            "docs/architecture.md must not falsely claim Single Activity Architecture",
+            archText.contains("Single Activity Architecture") || archText.contains("Single-activity architecture")
+        )
+        assertFalse(
+            "docs/architecture.md must not falsely attribute alpha-smoothing to ProxySensor",
+            archText.contains("Apply Exponential Smoothing (α-filter)")
+        )
+        val documentsActivities = archText.contains("4 specialized manifest") ||
+            (archText.contains("3 specialized manifest `<activity>`") && archText.contains("0 `Fragment` subclasses"))
+        assertTrue(
+            "docs/architecture.md must document 4 manifest <activity> entries and 0 Fragment subclasses",
+            documentsActivities
+        )
+    }
+
+    private fun assertZeroFragmentSubclasses() {
+        val mainDir = findMainSourceDir()
+        val fragmentClass = androidx.fragment.app.Fragment::class.java
+        val fragmentSubclasses = mutableListOf<String>()
+        mainDir.walkTopDown().forEach { file ->
+            if (file.isFile && (file.name.endsWith(".kt") || file.name.endsWith(".java"))) {
+                val rel = normalizePath(file, mainDir)
+                val fqcn = rel.removeSuffix(".kt").removeSuffix(".java").replace('/', '.')
+                val loaded = try {
+                    Class.forName(fqcn, false, javaClass.classLoader)
+                } catch (_: Throwable) {
+                    null
+                }
+                if (loaded != null && fragmentClass.isAssignableFrom(loaded)) {
+                    fragmentSubclasses.add(fqcn)
+                }
+            }
+        }
+        assertTrue(
+            "Expected 0 Fragment subclasses in app/src/main/java, found: $fragmentSubclasses",
+            fragmentSubclasses.isEmpty()
+        )
+    }
+
+    /**
+     * Enforces 100% REQ prefix-family allocation in docs/architecture.md §2 with zero phantom prefixes
+     * and verifies core architectural component existence via JVM reflection (Finding C-09 / AC 1).
+     */
+    @Test
+    fun testArchitectureDoc_100PercentPrefixFamilyAllocationAndCoreComponents() {
+        assertSection2PrefixFamiliesMatchRequirements()
+        assertCoreComponentsOnClasspath()
+    }
+
+    private fun assertSection2PrefixFamiliesMatchRequirements() {
+        val reqDir = findRepoRootFile("docs/requirements")
+        val reqHeadingRegex = Regex("""^###\s+REQ-([A-Z]+)-\d+""", RegexOption.MULTILINE)
+        val declaredPrefixes = reqDir.listFiles { _, name -> name.endsWith(".md") }
+            ?.flatMap { file -> reqHeadingRegex.findAll(file.readText()).map { it.groupValues[1] }.toList() }
+            ?.toSet()
+            ?: emptySet()
+        assertTrue("Must discover requirement prefix families in docs/requirements/", declaredPrefixes.size >= 30)
+
+        val archText = findRepoRootFile("docs/architecture.md").readText()
+        val sec2Start = archText.indexOf("## 2. Requirement Allocation to Architecture")
+        val sec2End = archText.indexOf("\n---", sec2Start)
+        assertTrue(
+            "Section 2 allocation table must exist in docs/architecture.md",
+            sec2Start >= 0 && sec2End > sec2Start
+        )
+        val sec2 = archText.substring(sec2Start, sec2End)
+
+        val allocatedPrefixes = mutableSetOf<String>()
+        for (line in sec2.lines()) {
+            val trimmed = line.trim()
+            if (!trimmed.startsWith("|")) continue
+            val cols = trimmed.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+            if (cols.size >= 2 && cols[0].startsWith("**")) {
+                Regex("""`([A-Z]{2,6})`""").findAll(cols[1]).forEach { allocatedPrefixes.add(it.groupValues[1]) }
+            }
+        }
+
+        assertEquals(
+            "docs/architecture.md §2 Requirement Prefix Families must match " +
+                "docs/requirements/ 100% (no missing or phantom prefixes)",
+            declaredPrefixes,
+            allocatedPrefixes
+        )
+    }
+
+    private fun assertCoreComponentsOnClasspath() {
+        val coreComponentFqcns = listOf(
+            "com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation",
+            "com.atrainingtracker.trainingtracker.activities.GpxImportActivity",
+            "com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaOAuthCallbackActivity",
+            "com.atrainingtracker.trainingtracker.tracker.TrackerService",
+            "com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingService",
+            "com.atrainingtracker.banalservice.BANALService",
+            "com.atrainingtracker.banalservice.sensor.MySensorManager",
+            "com.atrainingtracker.banalservice.sensor.ProxySensor",
+            "com.atrainingtracker.banalservice.filters.FilterManager",
+            "com.atrainingtracker.banalservice.devices.DeviceManager",
+            "com.atrainingtracker.banalservice.devices.MyDevice",
+            "com.atrainingtracker.banalservice.devices.MyRemoteDevice",
+            "com.atrainingtracker.banalservice.devices.ant_plus.MyANTDevice",
+            "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice",
+            "com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFused",
+            "com.atrainingtracker.banalservice.devices.AltitudeAndSlopeDevice_ATTFused",
+            "com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifier",
+            "com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf",
+            "com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf",
+            "com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother",
+            "com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmoother",
+            "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository",
+            "com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository",
+            "com.atrainingtracker.database.BaseDatabaseManager",
+            "com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager",
+            "com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager",
+            "com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager",
+            "com.atrainingtracker.banalservice.database.DevicesDatabaseManager"
+        )
+        for (fqcn in coreComponentFqcns) {
+            try {
+                Class.forName(fqcn, false, javaClass.classLoader)
+            } catch (e: ClassNotFoundException) {
+                throw AssertionError("Core architectural component '$fqcn' must exist on classpath", e)
+            }
+        }
     }
 }

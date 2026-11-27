@@ -87,6 +87,10 @@ class EditWorkoutHealthConnectSyncTest {
         mockkStatic(TrainingApplication::class)
         every { TrainingApplication.exportToFile(any()) } returns false
         every { TrainingApplication.isWorkManagerAvailable() } returns true
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
 
         syncInvocations.clear()
         HealthConnectManager.syncWorkoutAsyncDelegate = { ctx, data, force ->
@@ -103,6 +107,8 @@ class EditWorkoutHealthConnectSyncTest {
         ArchTaskExecutor.getInstance().setDelegate(null)
         WorkoutRepository.resetForTesting(null)
         WorkoutClusterEngine.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         unmockkAll()
     }
 

@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.database
 import android.content.Context
 import android.database.Cursor
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.database.inTransaction
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
@@ -34,6 +35,7 @@ import com.atrainingtracker.trainingtracker.ui.util.MigrationStatus
 import com.atrainingtracker.trainingtracker.ui.util.ProgressPhase
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
 import com.google.maps.android.PolyUtil
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -934,7 +936,19 @@ class WorkoutClusterRepository internal constructor(
         val apex = workout.maxDisplacementLatLng
         if (start != null && end != null && apex != null) {
             return WorkoutClusterEngine.getInstance(context)
-                .getClusterScores(start, end, apex, workout.totalDistance, workout.workoutName, workout.bSportType)
+                .getClusterScores(
+                    start = start,
+                    end = end,
+                    apex = apex,
+                    distance = workout.totalDistance,
+                    workoutName = workout.workoutName,
+                    workoutSportType = workout.bSportType,
+                    minAltPos = workout.minAltitudeLatLng,
+                    maxAltPos = workout.maxAltitudeLatLng,
+                    workoutPolyline = StreamSummaryCalculator.decodePolylineOrNull(workout.mapPolyline),
+                    minAltValue = workout.minAltitude,
+                    maxAltValue = workout.maxAltitude
+                )
         }
         return getAllClustersSync()
             .sortedWith(
@@ -1020,6 +1034,8 @@ class WorkoutClusterRepository internal constructor(
         WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(null)
     }
     fun isNameTaken(name: String, excludeId: Long = -1): Boolean = clusterDb.isNameTaken(name, excludeId)
+    fun getWorkoutExtremaValue(workoutId: Long, sensorType: SensorType, extremaType: ExtremaType): Double? =
+        summariesManager.getExtremaValue(workoutId, sensorType, extremaType)
 
     fun <T> runInTransaction(block: () -> T): T {
         return clusterDb.getDatabase().inTransaction { block() }

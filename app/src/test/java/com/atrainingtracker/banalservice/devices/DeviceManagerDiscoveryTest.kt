@@ -33,6 +33,8 @@ import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.dsi.ant.plugins.antplus.pcc.AntPlusBikePowerPcc
 import com.dsi.ant.plugins.antplus.pccbase.MultiDeviceSearch
 import io.mockk.*
@@ -60,6 +62,8 @@ class DeviceManagerDiscoveryTest {
     @Before
     fun setUp() {
         DeviceDataRepository.resetForTesting()
+        SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        TuningPreferencesDataStore.setInstanceForTesting(mockk(relaxed = true))
         DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = null
         intentLongExtras.clear()
 
@@ -132,6 +136,8 @@ class DeviceManagerDiscoveryTest {
 
     @After
     fun tearDown() {
+        TuningPreferencesDataStore.setInstanceForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
         DeviceDataRepository.resetForTesting()
         DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = null
         try {

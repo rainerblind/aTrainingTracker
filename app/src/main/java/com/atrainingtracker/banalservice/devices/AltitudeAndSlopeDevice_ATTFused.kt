@@ -104,6 +104,7 @@ open class AltitudeAndSlopeDevice_ATTFused @JvmOverloads constructor(
     private var mLastGpsUpdateTimestampMs: Long = 0L
     private val mBaroBucket = BarometricBucketDispersion()
     private var mFirstBaroTimestampMs: Long = -1L
+    private var mStartupGraceStartTimestampMs: Long = -1L
     private var mLastBaroEmitTimestampMs: Long = -1L
     private var mLastBaroBucketTimestampMs: Long = -1L
     private var mEffectiveRBaro: Double = KinematicAltitudeSlopeEkf.DEFAULT_VAR_BARO
@@ -211,6 +212,7 @@ open class AltitudeAndSlopeDevice_ATTFused @JvmOverloads constructor(
         mLastGpsUpdateTimestampMs = 0L
         mBaroBucket.reset()
         mFirstBaroTimestampMs = -1L
+        mStartupGraceStartTimestampMs = -1L
         mLastBaroEmitTimestampMs = -1L
         mLastBaroBucketTimestampMs = -1L
         mEffectiveRBaro = KinematicAltitudeSlopeEkf.DEFAULT_VAR_BARO
@@ -289,6 +291,9 @@ open class AltitudeAndSlopeDevice_ATTFused @JvmOverloads constructor(
 
         if (mFirstBaroTimestampMs < 0L || timestampMs < mFirstBaroTimestampMs) {
             mFirstBaroTimestampMs = timestampMs
+        }
+        if (mStartupGraceStartTimestampMs < 0L || timestampMs < mStartupGraceStartTimestampMs) {
+            mStartupGraceStartTimestampMs = timestampMs
         }
 
         if (mLastBaroEmitTimestampMs < 0L || !ekf.isInitialized || timestampMs < mLastBaroEmitTimestampMs) {
@@ -448,13 +453,16 @@ open class AltitudeAndSlopeDevice_ATTFused @JvmOverloads constructor(
                     }
                     demConsumed = true
                 }
-            } else if (demSensor != null && (nowMs - demSensor.lastUpdateTimestamp) <= DEM_STALENESS_THRESHOLD_MS) {
+            } else if (demSensor != null &&
+                demSensor.lastUpdateTimestamp > 0L &&
+                (nowMs - demSensor.lastUpdateTimestamp) in 0L..DEM_STALENESS_THRESHOLD_MS
+            ) {
                 demConsumed = true
             }
         }
 
-        // REQ-FIL-020.1: DEM reference precedence over unnormalized WGS84 GPS altitude
-        if (isEffectiveGps && !demConsumed) {
+        // REQ-FIL-020.1 / REQ-FIL-058.1: DEM precedence over GPS, deferring GPS during startup DEM grace
+        if (isEffectiveGps && !demConsumed && !shouldDeferGpsForStartupDemGrace(nowMs)) {
             val gpsSensor = mMySensorManager.getSensorForDeviceType(
                 SensorType.ALTITUDE,
                 DeviceType.SPEED_AND_LOCATION_GPS
@@ -475,6 +483,14 @@ open class AltitudeAndSlopeDevice_ATTFused @JvmOverloads constructor(
                 }
             }
         }
+    }
+
+    private fun shouldDeferGpsForStartupDemGrace(nowMs: Long): Boolean {
+        if (!isEffectiveDem || ekf.hasReferenceAnchor || mLastDemUpdateTimestampMs > 0L) return false
+        if (mStartupGraceStartTimestampMs < 0L) {
+            mStartupGraceStartTimestampMs = if (mFirstBaroTimestampMs >= 0L) mFirstBaroTimestampMs else nowMs
+        }
+        return (nowMs - mStartupGraceStartTimestampMs) in 0L until STARTUP_REFERENCE_GRACE_MS
     }
 
     @Synchronized

@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.67  
+**Version**: 1.0.70  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -592,7 +592,7 @@ When the user navigates to a cluster detail view via this workout button, pressi
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Implementation**: `WorkoutClusterDatabaseManager.kt`, `WorkoutClusterEngine.kt`, `TrainingApplication.java`, `ClusterTuningScreen.kt`, `WorkoutClustersViewModel.kt`, `WorkoutClusterHeatmapScreen.kt`, `LegacyImportEngine.kt`, `ImportEngine.kt`
+- **Implementation**: `WorkoutClusterDatabaseManager.kt`, `WorkoutClusterEngine.kt`, `WorkoutClusterSimilarityMath.kt`, `TrainingApplication.java`, `ClusterTuningScreen.kt`, `WorkoutClustersViewModel.kt`, `WorkoutClusterHeatmapScreen.kt`, `LegacyImportEngine.kt`, `ImportEngine.kt`, `PostWorkoutFinalizer.kt`, `WorkoutSensorMergeEngine.kt`, `EditWorkoutViewModel.kt`, `WorkoutClusterRepository.kt`
 - **Rationale**: The system SHALL take the geographic coordinates of the minimum altitude point (`minAltitudePos`) and maximum altitude point (`maxAltitudePos`) into account when evaluating route cluster similarity and managing cluster fingerprints:
 1. *Default State & Preference Toggle*: The system SHALL provide a user preference `use_altitude_pos_for_clustering` (`TrainingApplication.useAltitudePosForClustering()`) enabled by default (`true`).
 2. *Dedicated Tolerance Control*: The system SHALL provide a dedicated `altitudePositionTolerance` slider in `ClusterTuningScreen.kt` under Detailed Controls (range: 10m–500m, default: 400m).
@@ -612,17 +612,28 @@ When the user navigates to a cluster detail view via this workout button, pressi
 7. *Detail Map Visualization & Interactive Fingerprint Relocation*:
 • `WorkoutClusterHeatmapScreen.kt` SHALL display Min Altitude and Max Altitude markers on the map, with independent visibility toggles in the marker options dropdown.
 • In fingerprint editing mode (`isEditingFingerprint = true`), both Min Altitude and Max Altitude markers SHALL be draggable, allowing the user to manually reposition the altitude extrema anchors and persist the changes (`REQ-SET-021`).
+8. *Vertical Relief Gate (`MIN_VERTICAL_RELIEF_M = 25.0`, `ATT-9791`)*:
+• When scalar altitude bounds (`minAltValue`, `maxAltValue`) are supplied, `WorkoutClusterEngine.calculateSimilarityInternal()` / `WorkoutClusterSimilarityMath.hasSufficientVerticalRelief()` SHALL compute `relief = maxAltValue - minAltValue` (guarding partial nulls, `NaN`/`Infinity`, inverted `max < min`, and implausible negative values `< -500 m`). Whenever `relief < 25.0 m` (flat routes such as ~10 m loops) or elevation bounds are invalid, the 3D `minAlt`/`maxAlt` terms SHALL be skipped and weights redistributed to the 4 core geometric terms (`0.25` each), while routes with `relief >= 25.0 m` (or unspecified legacy `null/null` callers) retain full 6-term `REQ-SET-065` discrimination.
+9. *Bounded Log-Scaled Hit-Count Tie-Breaker & Distance Drift Robustness (`ATT-9791`)*:
+• `WorkoutClusterSimilarityMath.computeHitCountTieBreakerBonus()` SHALL apply a strictly bounded (`<= 0.06`) log-scaled preference bonus exclusively for established clusters (`hitCount > 5`) and spatially close matches (`baseScore < 0.85`, linearly tapered across `0.50..0.85` to `0.0`), preventing 1-hit detours from beating recurring clusters on marginal noise while never forcing spatially unrelated clusters to match.
+• `WorkoutCluster.withAddedWorkout()` SHALL update `refDistance` via `WorkoutClusterSimilarityMath.computeUpdatedRefDistance()` using exact arithmetic mean for `hitCount < 10`, an EWMA floor `alpha = max(1 / (hitCount + 1), 0.10)`, and `±35%` outlier step clamping for `hitCount >= 2` (with zero SQLite schema changes).
 **Acceptance Criteria**:
-• *Given* two routes sharing identical Start, End, Apex, and Distance, but having distinct Min/Max altitude locations (> 400m apart),
+• *Given* two routes sharing identical Start, End, Apex, and Distance, but having distinct Min/Max altitude locations (> 400m apart) and vertical relief $\ge 25.0\text{ m}$,
 • *When* cluster similarity is evaluated with altitude position clustering enabled,
 • *Then* the altitude displacement terms SHALL push the similarity score $\ge 1.0$, preventing false cluster merging.
+• *Given* a flat workout with vertical relief $< 25.0\text{ m}$ (e.g., ~10 m) or `NaN`/invalid altitude bounds,
+• *When* evaluated,
+• *Then* the system SHALL skip altitude-extrema penalties and fall back to 4-term scoring (`0.25` weights) without penalty.
+• *Given* an established recurring cluster (`hitCount > 5`) and a spatially close 1-hit detour (`baseScore < 0.85`),
+• *When* scored against a matching flat route,
+• *Then* the bounded tie-breaker (`<= 0.06`) SHALL favor the established cluster while never matching an unrelated cluster (`baseScore >= 0.85`).
 • *Given* a workout or cluster lacking altitude data,
 • *When* evaluated,
 • *Then* the system SHALL fall back to 4-term scoring without penalty.
 • *Given* an existing database at version 9,
 • *When* the app upgrades to version 10,
 • *Then* existing clusters SHALL be backfilled with member workout altitude centroids.
-**Invariants**: Existing 2D cluster geometries and non-elevation routes MUST NOT fail matching; user-selected sport and equipment rules MUST remain untouched.
+**Invariants**: Existing 2D cluster geometries, hilly 3D discrimination ($\ge 25.0\text{ m}$), small-`N` (`hitCount <= 5`) exact score/centroid invariants, `RouteClusters.db` v11 schema, and user-selected sport/equipment rules MUST remain untouched.
 
 ### REQ-SET-066: Workout Cluster Sequential Auto-Naming Counter Ergonomics [Verified]
 - **Tests**: `TST-SET-053`
@@ -2030,7 +2041,7 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Implementation**: `WorkoutClusterEngine.kt`, `TrackerService.java`, `WorkoutClusterCorridorDetector.kt`, `WorkoutRepository.kt`, `WorkoutClustersViewModel.kt`, `WorkoutClusterHeatmapScreen.kt`, `MapScreenWithTrack.kt`
+- **Implementation**: `WorkoutClusterEngine.kt`, `PostWorkoutFinalizer.kt`, `EditWorkoutViewModel.kt`, `WorkoutClusterRepository.kt`, `StreamSummaryCalculator.kt`, `TrackerService.java`, `WorkoutClusterCorridorDetector.kt`, `WorkoutRepository.kt`, `WorkoutClustersViewModel.kt`, `WorkoutClusterHeatmapScreen.kt`, `MapScreenWithTrack.kt`
 - **Rationale**: On point-to-point (A -> B) routes (e.g. Sindelfingen -> Schönaich commutes), evaluating the spatial apex solely as the point of maximum distance from `start` causes the apex to collapse onto `end` ($apex \approx end$). Furthermore, the elliptical focal sum $d(\text{start}, P) + d(P, \text{end})$ mathematically favors longitudinal GPS overshoots near endpoints ($2\delta \gg 2h^2/D$) over lateral mid-corridor curves. The system SHALL maximize the bipolar distance product $d(\text{start}, P) \times d(P, \text{end})$ to eliminate endpoint degeneracy and evaluate mid-corridor polyline deviation for candidate cluster scoring:
 1. *Non-Degenerate Bipolar Product Apex Calculation (`REQ-SET-097.1`)*:
    - For all point-to-point routes where $d(\text{start}, \text{end}) \ge 150\text{ m}$, `WorkoutClusterEngine.findApexFromPoints(start, points, end)` SHALL evaluate and maximize the bipolar distance product $P(p) = d(\text{start}, p) \times d(p, \text{end})$ across all track coordinates $p$.
@@ -2040,7 +2051,8 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
    - Upon live session completion, `TrackerService.java` SHALL pass `endPos` into `findApexFromPoints(startPos, points, endPos)` so that newly recorded point-to-point workouts persist the non-degenerate mid-corridor apex in `WorkoutSummaries.MAX_LINE_DISTANCE_LAT` and `LNG`.
 3. *Corridor-Aware Candidate Scoring & Disambiguation (`REQ-SET-097.3`)*:
    - When candidate clusters share matching start and end locations ($s_1 \le 0.5$ and $s_2 \le 0.5$), and member preview polylines are available, `WorkoutClusterEngine.scoreClusters()` SHALL evaluate sampled corridor deviation against candidate cluster `previewPaths` using `WorkoutClusterCorridorDetector.samplePolylineStations()` ($s \in \{0.15, 0.30, 0.50, 0.70, 0.85\}$).
-   - Candidate clusters following the matching route corridor SHALL receive minimal corridor deviation penalty, reliably discriminating parallel variants (e.g. split clusters) between the same origin and destination.
+   - Candidate clusters following the matching route corridor SHALL receive minimal corridor deviation penalty, reliably discriminating parallel or detour variants (including ~185 m mid-route detours with identical start/end/apex) between the same origin and destination.
+   - All scoring and learning callers (`PostWorkoutFinalizer`, `EditWorkoutViewModel.fetchClusterSuggestions()`, `WorkoutClusterRepository.getCandidateClustersForWorkout()`, `WorkoutClusterEngine.learnFromWorkout()`, and `WorkoutClusterEngine.migrateHistory()`) SHALL forward available `workoutPolyline` coordinates (`liveSession.sampledLatLngs` or safely decoded `mapPolyline` via `StreamSummaryCalculator.decodePolylineOrNull()`), and `PostWorkoutFinalizer` SHALL pass `TrainingApplication.getClusterScoreThreshold().toDouble()` as `scoreThreshold` rather than a hardcoded `1.2` constant.
 4. *Loop-Route Backward Compatibility (`REQ-SET-097.4`)*:
    - For all closed-loop courses where $d(\text{start}, \text{end}) < 150\text{ m}$, the system SHALL evaluate displacement from `start` alone, preserving legacy apex coordinates, similarity calculations, and cluster matching behavior 1:1.
 5. *Differentiated Map Marker Labeling for Point-to-Point Routes (`REQ-SET-097.5` / ATT-7315)*:
@@ -3413,3 +3425,6 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.65` | 2026-11-27 | Lane 3 Author (`ATT-9767`, `--as agent1`) | `ATT-9767` | Stage 6 Bounce 1/5 heal: decoupled `ZoneGaugeMath.calculateThresholdMarkers` (`REQ-SET-137.2`) `LT1`/`LTHR` marker emission from `enableAerobicEfficiencyModel` (end-to-end parity with `PhysiologicalThresholdsCard` & `ZoneThresholdOverviewBar`), added dedicated 9-locale Power info sheet title `zone_thresholds_info_title_pwr` (`Thresholds (LT1 & FTP)` / `Schwellen (LT1 & FTP)`, zero `"LT2"` on Bike Power), verified `36/36 PASS` across `PhysiologicalThresholdsCardTest` (`9/9`), `ZoneGaugeMathTest` (`10/10`), `ZoneThresholdMarkersUiTest` (`5/5`), and `TranslationParityTest` (`12/12`), plus 4 additional live `emulator-5554` screenshots (`en_light_hr_populated_overview.png`, `en_light_pwr_populated_overview.png`, `en_light_pwr_info_sheet.png`, `de_dark_pwr_info_sheet.png`, `CRASH_LOG_LINES=0`, all 12 PNGs visually verified via `read_file`). |
 | `1.0.66` | 2026-11-27 | Lane 1 Author (`ATT-9637`, `--as agent1`) | `ATT-9637` | Amended `REQ-SET-086` (`REQ-SET-086.1`, `.4`, `.6`) and `REQ-SET-115` (`REQ-SET-115.3`, `.4`, `.5`) to `[Planned]` for Silver-first `SupporterBasePlan.PLANS` card anchoring (`silver-yearly`, `gold-yearly`, `diamond-yearly`, `bronze-yearly`, `bronze-monthly`), Google Play Billing 30-day free-trial offer selection (`SupporterOfferSelector` + `SupporterBillingClient` with 0-price `P30D`/`P1M` phase detection and strict Pro/Pioneer/ineligible suppression), `FlowRow` card badge layout, transparent renewal subtitle & quota-sheet trial hints, and 9-locale `strings_monetization.xml` parity. |
 | `1.0.67` | 2026-11-27 | Lane 1 Author (`ATT-9637`, `--as agent1`) | `ATT-9637` | Promoted `REQ-SET-086` and `REQ-SET-115` to `[Verified]` following PBL `9.1.0` integration (`SupporterOfferSelector`, `SupporterBillingClient`), Silver-first card anchoring, `Rule 82` fail-closed Frame-0 `isPioneer` gating, quota-sheet `refreshOffers()` + conditional hints, 9/9 `strings_monetization.xml` parity (`99/99 PASS` across 16 suites + `:app:checkDebugDuplicateClasses`, `0` new production warnings, `Rule 8.5` EN/DE `360.dp` & live `emulator-5554` verification). |
+| `1.0.68` | 2026-11-27 | Lane 1 Author (`ATT-9791`, `--as agent1`) | `ATT-9791` | Refined and verified `REQ-SET-065` (`[Verified]`): gated 3D altitude-extrema scoring on vertical relief `>= 25.0 m` (`MIN_VERTICAL_RELIEF_M`, guarding flat/NaN/invalid spans via `WorkoutClusterSimilarityMath`), added bounded (`<= 0.06`, `hitCount > 5`, `baseScore < 0.85`) log-scaled hit-count tie-breaker and outlier-clamped (`±35%`) EWMA (`alpha >= 0.10`) `refDistance` robustness with zero SQLite schema changes (`356/356 PASS` across 62 suites incl. `WorkoutClusterEngineTest` `6/6`, `N/A - 0 string changes`). |
+| `1.0.69` | 2026-11-27 | Lane 1 Author (`ATT-9791`, `--as agent1`) | `ATT-9791` | Stage 6 Bounce 2/5 heal: extracted `EXACT_NAME_MATCH_MULTIPLIER` in `WorkoutClusterSimilarityMath.kt`, added `@Suppress("UnusedPrivateMember")` on `WorkoutClusterEngine.normalizeName` (`1,635/1,635` LoC, 0 new Detekt findings), and aligned living docs parity (`WorkoutClusterEngineTest` `7/7` incl. `learnFromWorkout_withFlatReliefAndNoOverride_forwardsAltitudeBoundsToSuggestCluster_TST_SET_052`, `674/674 PASS` across `111` JUnit XML suites via `auto_gate.py`, `N/A - 0 string changes`). |
+| `1.0.70` | 2026-11-27 | Lane 1 Author (`ATT-9790`, `--as agent1`) | `ATT-9790` | Refined and verified `REQ-SET-097` (`REQ-SET-097.3`, `[Verified]`): wired `workoutPolyline` (via `liveSession.sampledLatLngs` or `StreamSummaryCalculator.decodePolylineOrNull`) and `TrainingApplication.getClusterScoreThreshold().toDouble()` into `PostWorkoutFinalizer`, `EditWorkoutViewModel.fetchClusterSuggestions()`, `WorkoutClusterRepository.getCandidateClustersForWorkout()`, `WorkoutClusterEngine.learnFromWorkout()` / `migrateHistory()`, `LegacyImportEngine`, and `WorkoutSensorMergeEngine` (`630/630 PASS` across `98` JUnit XML suites via `auto_gate.py` + `185/185 PASS` across `19` targeted suites, `N/A - 0 string changes`). |

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.sensor.MySensorManagerHrvPriorityTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-27T16:50:26.582Z" hostname="rainer-HP-EliteBook-850-G5" time="0.442">
+  <properties/>
+  <testcase name="testBestSensorResolution_remainsOnHrvMetricsEvenWhenHrmRegistersFirst_TST_HRV_050_1" classname="com.atrainingtracker.banalservice.sensor.MySensorManagerHrvPriorityTest" time="0.219"/>
+  <testcase name="testHrvPriorityArray_prefersHrvMetricsOverHrmForAllFourHrvTypes_TST_HRV_050_1" classname="com.atrainingtracker.banalservice.sensor.MySensorManagerHrvPriorityTest" time="0.223"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+]]></system-err>
+</testsuite>

@@ -69,13 +69,17 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
     Dependency-based test selection:
       - Directly modified app/src/test/ files
       - Unit test files in app/src/test/ whose name or source references any modified app/src/main/ class stem
+      - Architecture contract suites when docs/architecture* is modified
       - Directly modified tools/test_*.py or matching tools/test_<module>.py for modified tools/<module>.py
     """
     android_tests = set()
     python_tests = set()
     prod_stems = set()
+    arch_touched = False
 
     for f in changed_files:
+        if f == "docs/architecture.md" or f.startswith("docs/architecture/"):
+            arch_touched = True
         if f.startswith("app/src/test/java/") and f.endswith((".kt", ".java")):
             fqcn = _path_to_fqcn(f)
             if fqcn:
@@ -92,6 +96,20 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
             cand = os.path.join("tools", f"test_{base}")
             if os.path.isfile(os.path.join(repo_root, cand)):
                 python_tests.add(cand)
+
+    if arch_touched:
+        for fqcn in (
+            "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest",
+            "com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest",
+            "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
+            "com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest",
+        ):
+            rel = "app/src/test/java/" + fqcn.replace(".", "/") + ".kt"
+            if os.path.isfile(os.path.join(repo_root, rel)):
+                android_tests.add(fqcn)
+        swe_audit = os.path.join("tools", "test_aspice_swe_audit.py")
+        if os.path.isfile(os.path.join(repo_root, swe_audit)):
+            python_tests.add(swe_audit)
 
     if prod_stems:
         test_root = os.path.join(repo_root, "app", "src", "test", "java")
@@ -118,6 +136,108 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
                         pass
 
     return {"android_tests": sorted(android_tests), "python_tests": sorted(python_tests)}
+
+
+def _load_monolith_loc_baseline(repo_root=REPO_ROOT):
+    """Parse MAX_MONOLITH_LOC_THRESHOLD and MAX_MONOLITH_FILE_LOC_BASELINE from ArchitectureConformanceContractTest.kt."""
+    threshold = 1500
+    baseline = {}
+    contract_path = os.path.join(
+        repo_root,
+        "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "build",
+        "ArchitectureConformanceContractTest.kt",
+    )
+    if not os.path.isfile(contract_path):
+        return threshold, baseline
+    with open(contract_path, "r", encoding="utf-8", errors="replace") as fh:
+        text = fh.read()
+    m_thr = re.search(r"MAX_MONOLITH_LOC_THRESHOLD\s*=\s*(\d+)", text)
+    if m_thr:
+        threshold = int(m_thr.group(1))
+    m_map = re.search(
+        r"MAX_MONOLITH_FILE_LOC_BASELINE\b[^=]*=\s*(?:mapOf\s*\(|\{)([\s\S]*?)\n\s*[)\}]",
+        text,
+    )
+    if m_map:
+        for entry in re.finditer(r'"([^"]+)"\s+to\s+(\d+)', m_map.group(1)):
+            baseline[entry.group(1)] = int(entry.group(2))
+    return threshold, baseline
+
+
+def check_loc_budgets(ticket_key, tier, changed_files, repo_root=REPO_ROOT):
+    """
+    Deterministically check monolith LoC ceilings (ArchitectureConformanceContractTest parity)
+    and any Stage 3 / Tier-B plan LoC budget table declarations against actual file line counts.
+    """
+    threshold, baseline = _load_monolith_loc_baseline(repo_root)
+    violations = []
+    checked = 0
+
+    main_prefix = "app/src/main/java/"
+    for rel in changed_files:
+        if not (rel.startswith(main_prefix) and rel.endswith((".kt", ".java"))):
+            continue
+        full = os.path.join(repo_root, rel)
+        if not os.path.isfile(full):
+            continue
+        checked += 1
+        with open(full, "r", encoding="utf-8", errors="replace") as fh:
+            loc = sum(1 for _ in fh)
+        rel_from_java = rel[len(main_prefix):]
+        ceiling = baseline.get(rel_from_java, threshold)
+        if loc > ceiling:
+            kind = "monolith ceiling" if rel_from_java in baseline else "1,500 LoC cap"
+            violations.append(f"{rel_from_java}: {loc} LoC > {ceiling} ({kind})")
+
+    # Check Stage 3 / Tier-B declared LoC budgets if a plan/ticket doc exists
+    plan_candidates = [
+        os.path.join(repo_root, "docs", "engineering", "plans", f"{ticket_key}_plan.md"),
+        os.path.join(repo_root, "docs", "engineering", "tickets", f"{ticket_key}.md"),
+    ]
+    main_java_dir = os.path.join(repo_root, "app", "src", "main", "java")
+    for p in plan_candidates:
+        if not os.path.isfile(p):
+            continue
+        with open(p, "r", encoding="utf-8", errors="replace") as fh:
+            lines = fh.readlines()
+        for line in lines:
+            s = line.strip()
+            if not s.startswith("|"):
+                continue
+            cols = [c.strip() for c in s.strip("|").split("|")]
+            if len(cols) < 3:
+                continue
+            file_match = re.search(r"`([A-Za-z0-9_./]+\.(?:kt|java))`", cols[0])
+            if not file_match:
+                continue
+            target_name = file_match.group(1)
+            budget_cell = cols[2]
+            cap_match = re.search(r"<=\s*([0-9][0-9,]*)", budget_cell)
+            if not cap_match:
+                continue
+            cap = int(cap_match.group(1).replace(",", ""))
+            if not os.path.isdir(main_java_dir):
+                continue
+            matched_files = []
+            for dirpath, _, filenames in os.walk(main_java_dir):
+                for fn in filenames:
+                    full = os.path.join(dirpath, fn)
+                    rel_java = os.path.relpath(full, main_java_dir).replace(os.sep, "/")
+                    if fn == os.path.basename(target_name) and (
+                        "/" not in target_name or rel_java.endswith(target_name)
+                    ):
+                        matched_files.append((rel_java, full))
+            if len(matched_files) == 1:
+                checked += 1
+                rel_java, full = matched_files[0]
+                with open(full, "r", encoding="utf-8", errors="replace") as fh:
+                    loc = sum(1 for _ in fh)
+                if loc > cap:
+                    violations.append(f"{rel_java}: {loc} LoC > {cap} (Stage 3 plan budget)")
+
+    if violations:
+        return False, violations
+    return True, f"LoC budgets passed ({checked} file/budget check(s))."
 
 
 def lint_ticket_deliverables(ticket_key, tier, repo_root=REPO_ROOT):
@@ -306,7 +426,15 @@ def run_automated_gates(
         "details": "; ".join(deliv_msgs),
     })
 
-    # 4. Conflict Markers Check
+    # 4. LoC Budget Check (monolith ratchet + Stage 3 plan declared ceilings)
+    loc_ok, loc_info = check_loc_budgets(ticket_key, tier, files, repo_root=repo_root)
+    checks.append({
+        "name": "loc_budgets",
+        "passed": loc_ok,
+        "details": loc_info if isinstance(loc_info, str) else "; ".join(loc_info),
+    })
+
+    # 5. Conflict Markers Check
     gov_script = os.path.join(repo_root, "tools", "verify_requirement_governance.py")
     if os.path.isfile(gov_script):
         rc, out, err = _run_cmd([sys.executable, gov_script, "--check-conflict-markers"], cwd=repo_root, timeout=120)

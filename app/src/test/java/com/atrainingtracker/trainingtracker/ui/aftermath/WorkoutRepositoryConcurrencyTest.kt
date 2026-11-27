@@ -161,6 +161,10 @@ class WorkoutRepositoryConcurrencyTest {
 
         PeriodsRepository.setInstanceForTesting(mockPeriodsRepo)
         WorkoutClusterEngine.resetForTesting(mockClusterEngine)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
 
         val constructor = WorkoutRepository::class.java.getDeclaredConstructor(Application::class.java)
         constructor.isAccessible = true
@@ -177,6 +181,8 @@ class WorkoutRepositoryConcurrencyTest {
         WorkoutClusterDatabaseManager.resetForTesting(null)
         StravaUploadDbHelper.resetForTesting(null)
         EquipmentDbHelper.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         unmockkAll()
     }
 
