@@ -5299,9 +5299,106 @@ def _fetch_po_review_followup_types(role="coordinator"):
         return {}
 
 
-def collect_sprint_metrics_for_id(sprint_id, sprint_name, board_id, role="coordinator", history=None):
+DEFAULT_JIRA_URL = "https://atrainingtracker.atlassian.net"
+
+
+def get_jira_browse_base_url(config=None):
+    """Return normalized Jira browse base URL from config['JIRA_URL'], defaulting to atrainingtracker.atlassian.net."""
+    if config is None:
+        try:
+            config = get_config()
+        except BaseException:
+            config = {}
+    raw = str((config or {}).get("JIRA_URL") or "").strip().rstrip("/")
+    return raw or DEFAULT_JIRA_URL
+
+
+def _check_git_repo_head_state(repo_root, sprint_name=None):
+    """
+    Inspect repo_root Git HEAD for detached HEAD or behind-target-sprint-branch state (ATT-9500 / M16).
+    Returns dict with is_git_repo, is_detached, branch, behind_ref, behind_count, warnings.
+    """
+    state = {
+        "is_git_repo": False,
+        "is_detached": False,
+        "branch": "",
+        "behind_ref": None,
+        "behind_count": 0,
+        "warnings": [],
+    }
+    if not repo_root or not os.path.isdir(repo_root):
+        return state
+
+    top_proc = subprocess.run(
+        ["git", "-C", repo_root, "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if top_proc.returncode != 0 or os.path.realpath(top_proc.stdout.strip()) != os.path.realpath(repo_root):
+        return state
+    state["is_git_repo"] = True
+
+    sym_proc = subprocess.run(
+        ["git", "-C", repo_root, "symbolic-ref", "-q", "--short", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if sym_proc.returncode != 0:
+        state["is_detached"] = True
+        state["branch"] = "HEAD"
+        state["warnings"].append("Repository HEAD is detached (not on a named branch).")
+    else:
+        state["branch"] = sym_proc.stdout.strip()
+
+    if sprint_name:
+        raw_s = str(sprint_name).strip()
+        name_variants = [raw_s]
+        underscored = re.sub(r"\s+", "_", raw_s)
+        if underscored != raw_s:
+            name_variants.append(underscored)
+        target_ref = None
+        for nm in name_variants:
+            for cand in (
+                f"refs/heads/sprint/{nm}",
+                f"refs/heads/{nm}",
+                f"refs/tags/sprint/{nm}",
+                f"refs/remotes/origin/sprint/{nm}",
+            ):
+                chk = subprocess.run(
+                    ["git", "-C", repo_root, "rev-parse", "-q", "--verify", cand],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if chk.returncode == 0:
+                    target_ref = cand
+                    break
+            if target_ref:
+                break
+
+        if target_ref:
+            cnt_proc = subprocess.run(
+                ["git", "-C", repo_root, "rev-list", "--count", f"HEAD..{target_ref}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if cnt_proc.returncode == 0 and cnt_proc.stdout.strip().isdigit():
+                cnt = int(cnt_proc.stdout.strip())
+                if cnt > 0:
+                    state["behind_ref"] = target_ref
+                    state["behind_count"] = cnt
+                    state["warnings"].append(
+                        f"HEAD ('{state['branch']}') is behind target sprint ref '{target_ref}' by {cnt} commit(s)."
+                    )
+    return state
+
+
+def collect_sprint_metrics_for_id(sprint_id, sprint_name, board_id, role="coordinator", history=None, repo_root=None):
     config = get_config()
-    base = config['JIRA_URL'].rstrip('/')
+    base = get_jira_browse_base_url(config)
     issues = fetch_all_sprint_issues(
         base,
         sprint_id,
@@ -5332,12 +5429,12 @@ def collect_sprint_metrics_for_id(sprint_id, sprint_name, board_id, role="coordi
 
     followup_types = _fetch_po_review_followup_types(role=role)
     sprint_info = {"id": sprint_id, "name": sprint_name}
-    repo_root = os.path.abspath(os.path.join(_tools_dir, ".."))
+    effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(_tools_dir, ".."))
     return parse_sprint_gate_metrics(
         parent_issues,
         sprint_info,
         history=history,
-        repo_root=repo_root,
+        repo_root=effective_root,
         followup_issue_types_by_key=followup_types,
     )
 
@@ -5350,9 +5447,12 @@ def cmd_sprint_metrics(
     role="coordinator",
     weekly_rollup=True,
     refresh_human_acceptance=False,
+    repo_root=None,
+    allow_detached=False,
 ):
+    effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(_tools_dir, ".."))
     config = get_config()
-    base = config['JIRA_URL'].rstrip('/')
+    base = get_jira_browse_base_url(config)
 
     if refresh_human_acceptance:
         followup_types = _fetch_po_review_followup_types(role=role)
@@ -5454,16 +5554,26 @@ def cmd_sprint_metrics(
 
     s_id = target_sprint["id"]
     s_name = target_sprint["name"]
+    head_state = _check_git_repo_head_state(effective_root, sprint_name=s_name)
+    if head_state["is_detached"] or head_state["behind_count"] > 0:
+        if not allow_detached:
+            raise ValueError(
+                f"Error: Refusing sprint-metrics in '{effective_root}': {'; '.join(head_state['warnings'])} "
+                "Checkout the target sprint branch (or pass --repo-root <DIR> / --allow-detached to override)."
+            )
+        for w in head_state["warnings"]:
+            print(f"Warning: {w}", file=sys.stderr)
+
     print(f"Collecting quantitative metrics for Sprint '{s_name}' (ID: {s_id})...")
-    history = load_historical_metrics()
-    metrics = collect_sprint_metrics_for_id(s_id, s_name, board_id, role=role, history=history)
+    history = load_historical_metrics(repo_root=effective_root)
+    metrics = collect_sprint_metrics_for_id(s_id, s_name, board_id, role=role, history=history, repo_root=effective_root)
     spc = calculate_spc_limits(history, current_metrics=metrics)
 
     report_md = format_metrics_markdown(metrics, spc, history=history)
     print("\n" + report_md + "\n")
 
     if record:
-        record_sprint_metrics(metrics)
+        record_sprint_metrics(metrics, repo_root=effective_root)
 
     if post_to_retro:
         retro_key = None
@@ -5716,7 +5826,7 @@ def export_gates(sprint_arg=None, out_path=None, role="coordinator", as_role=Non
     if as_role:
         role = as_role
     config = get_config()
-    base = config['JIRA_URL'].rstrip('/')
+    base = get_jira_browse_base_url(config)
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
     if not boards:
         print("Error: No Agile board found.", file=sys.stderr)
@@ -6394,7 +6504,7 @@ def _evaluate_qa_role_separation(subtasks, parent_comments):
     return agent1_violations_count == 0 and agent2_verdicts_count > 0
 
 
-def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_role=None, repo_root=None, seed=None):
+def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_role=None, repo_root=None, seed=None, allow_detached=False):
     """
     REQ-PRO-061.1 / TST-PRO-061.1 / REQ-PRO-091 / TST-PRO-091:
     Samples >= max(2, ceil(N * 0.10)) sprint tickets and conducts an independent ASPICE SUP.1 QA process-compliance audit.
@@ -6410,8 +6520,18 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
     if repo_root is None:
         repo_root = os.getcwd()
 
+    early_head = _check_git_repo_head_state(repo_root, sprint_name=None)
+    if early_head["is_detached"]:
+        if not allow_detached:
+            raise ValueError(
+                f"Error: Refusing qa-audit in '{repo_root}': {'; '.join(early_head['warnings'])} "
+                "Checkout the target sprint branch (or pass --repo-root <DIR> / --allow-detached to override)."
+            )
+        for w in early_head["warnings"]:
+            print(f"Warning: {w}", file=sys.stderr)
+
     config = get_config()
-    base = config['JIRA_URL'].rstrip('/')
+    base = get_jira_browse_base_url(config)
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
     if not boards:
         print("Error: No Agile board found.", file=sys.stderr)
@@ -6426,6 +6546,17 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
 
     s_id = target_sprint["id"]
     s_name = target_sprint["name"].strip()
+
+    sprint_head = _check_git_repo_head_state(repo_root, sprint_name=s_name)
+    if sprint_head["behind_count"] > 0:
+        if not allow_detached:
+            raise ValueError(
+                f"Error: Refusing qa-audit in '{repo_root}': {'; '.join(sprint_head['warnings'])} "
+                "Checkout the target sprint branch (or pass --repo-root <DIR> / --allow-detached to override)."
+            )
+        for w in sprint_head["warnings"]:
+            print(f"Warning: {w}", file=sys.stderr)
+
     print(f"Conducting QA process-compliance audit for Sprint '{s_name}' (ID: {s_id})...")
 
     issues = fetch_all_sprint_issues(
@@ -6770,7 +6901,8 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
                 ca_keys = [category_to_ca_key[c] for c in r.get("failed_categories", []) if c in category_to_ca_key]
                 if ca_keys:
                     r["ca_keys"] = ca_keys
-                    r["corrective_action"] = ", ".join(f"[{k}]({base}/browse/{k})" for k in ca_keys)
+                    browse_base = get_jira_browse_base_url(config)
+                    r["corrective_action"] = ", ".join(f"[{k}]({browse_base}/browse/{k})" for k in ca_keys)
 
     md_content = format_qa_audit_markdown(
         sprint_info={"id": s_id, "name": s_name},
@@ -7020,7 +7152,7 @@ def record_review(
         reviewer = raw_reviewer or "Human"
 
     config = get_config()
-    base = config['JIRA_URL'].rstrip('/')
+    base = get_jira_browse_base_url(config)
 
     s_name = sprint_arg or "Active Sprint"
     s_id = "N/A"
@@ -7157,13 +7289,13 @@ USAGE_TEXT = (
     "  clear-fixversion KEY                                  Clear Lösungsversion on issue\n"
     "  rank-top KEY                                          Rank issue at the very top of the backlog\n"
     "  create-subtask PARENT_KEY SUMMARY DESC [--add-to-sprint]\n"
-    "  sprint-metrics [--sprint <ID|NAME>] [--record] [--post-to-retro] [--no-weekly-rollup] [--backfill=N]\n"
+    "  sprint-metrics [--sprint <ID|NAME>] [--record] [--post-to-retro] [--no-weekly-rollup] [--backfill=N] [--repo-root <DIR>] [--allow-detached]\n"
     "                                                        Calculate PA 4.1 sprint metrics and PA 4.2 SPC control limits (auto-rolls up to Wochen Review & Retro with --post-to-retro)\n"
     "  export-gates [--sprint <ID|NAME>] [--out <FILE>]\n"
     "                                                        Export sprint gate records to docs/engineering/gates/<sprint>.md\n"
     "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--out-dir <DIR>] [--no-kover]\n"
     "                                                        Export versioned test and coverage evidence to docs/engineering/test_evidence/\n"
-    "  qa-audit [--sprint <ID|NAME>] [--sample N] [--out <FILE>]\n"
+    "  qa-audit [--sprint <ID|NAME>] [--sample N] [--out <FILE>] [--repo-root <DIR>] [--allow-detached]\n"
     "                                                        Sample >= 2 sprint tickets and audit ASPICE process compliance\n"
     "  reserve-id DOMAIN TYPE TICKET [--count N] [--id SPECIFIC_ID] [--ttl-days D] [--ledger-dir DIR]\n"
     "                                                        Atomically reserve REQ/TST ID(s) across parallel sprint lanes\n"
@@ -7641,6 +7773,8 @@ if __name__ == "__main__":
         weekly_rollup = True
         backfill = None
         refresh_ha = False
+        repo_root_arg = None
+        allow_detached_arg = False
         idx = 1
         while idx < len(remaining_argv):
             a = remaining_argv[idx]
@@ -7652,6 +7786,13 @@ if __name__ == "__main__":
                 weekly_rollup = False
             elif a in ("--refresh-human-acceptance", "--backfill-human-acceptance"):
                 refresh_ha = True
+            elif a == "--allow-detached":
+                allow_detached_arg = True
+            elif a.startswith("--repo-root="):
+                repo_root_arg = a.split("=", 1)[1]
+            elif a == "--repo-root" and idx + 1 < len(remaining_argv):
+                repo_root_arg = remaining_argv[idx + 1]
+                idx += 1
             elif a.startswith("--sprint="):
                 sprint_arg = a.split("=", 1)[1]
             elif a == "--sprint" and idx + 1 < len(remaining_argv):
@@ -7665,15 +7806,21 @@ if __name__ == "__main__":
             elif not a.startswith("--") and not sprint_arg:
                 sprint_arg = a
             idx += 1
-        cmd_sprint_metrics(
-            sprint_arg=sprint_arg,
-            record=record,
-            post_to_retro=post_to_retro,
-            backfill=backfill,
-            role=active_role,
-            weekly_rollup=weekly_rollup,
-            refresh_human_acceptance=refresh_ha,
-        )
+        try:
+            cmd_sprint_metrics(
+                sprint_arg=sprint_arg,
+                record=record,
+                post_to_retro=post_to_retro,
+                backfill=backfill,
+                role=active_role,
+                weekly_rollup=weekly_rollup,
+                refresh_human_acceptance=refresh_ha,
+                repo_root=repo_root_arg,
+                allow_detached=allow_detached_arg,
+            )
+        except ValueError as err:
+            print(str(err), file=sys.stderr)
+            sys.exit(1)
     elif cmd in ("export-gates", "export_gates"):
         sprint_arg = None
         out_arg = None
@@ -7757,6 +7904,8 @@ if __name__ == "__main__":
         sample_arg = None
         out_arg = None
         seed_arg = None
+        repo_root_arg = None
+        allow_detached_arg = False
         idx = 1
         while idx < len(remaining_argv):
             a = remaining_argv[idx]
@@ -7780,11 +7929,26 @@ if __name__ == "__main__":
             elif a == "--out" and idx + 1 < len(remaining_argv):
                 out_arg = remaining_argv[idx + 1]
                 idx += 1
+            elif a.startswith("--repo-root="):
+                repo_root_arg = a.split("=", 1)[1]
+            elif a == "--repo-root" and idx + 1 < len(remaining_argv):
+                repo_root_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a == "--allow-detached":
+                allow_detached_arg = True
             elif not a.startswith("--") and not sprint_arg:
                 sprint_arg = a
             idx += 1
         try:
-            qa_audit(sprint_arg=sprint_arg, sample_size=sample_arg, out_path=out_arg, role=active_role, seed=seed_arg)
+            qa_audit(
+                sprint_arg=sprint_arg,
+                sample_size=sample_arg,
+                out_path=out_arg,
+                role=active_role,
+                seed=seed_arg,
+                repo_root=repo_root_arg,
+                allow_detached=allow_detached_arg,
+            )
         except ValueError as err:
             print(str(err), file=sys.stderr)
             sys.exit(1)

@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.66  
+**Version**: 1.0.67  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -725,10 +725,10 @@
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Component**: `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `tools/hoechstmass/`, `tools/test_jira_accounts.py`, `tools/test_verify_requirement_governance.py`, `tools/hoechstmass/tools/test_hoechstmass_tools.py`, `docs/engineering/qa_audits/`
-- **Jira**: `ATT-7558`, `ATT-8152`, `ATT-8153`
-- **Evidence**: Verified by `test_tst_pro_091_7_living_doc_shard_resolution`, `test_tst_pro_091_8_issue_description_ingestion`, `test_tst_pro_091_9_account_id_role_separation`, `test_tst_pro_091_10_seeded_random_sampling`, `test_tst_pro_091_11_dedicated_corrective_action_creation_and_deduplication`, and `test_tst_pro_091_13_ceremony2_retrospective_qa_tracking_protocol` in `tools/test_jira_accounts.py` (79/79 tests passed), `test_scenario_76_tst_pro_091_12_verifier_rejects_self_referential_corrective_actions` in `tools/test_verify_requirement_governance.py` (82/82 tests passed), and full Python test suite pass (181/181 passed).
+- **Jira**: `ATT-7558`, `ATT-8152`, `ATT-8153`, `ATT-9500`
+- **Evidence**: Verified by `test_tst_pro_091_7_living_doc_shard_resolution`, `test_tst_pro_091_8_issue_description_ingestion`, `test_tst_pro_091_9_account_id_role_separation`, `test_tst_pro_091_10_seeded_random_sampling`, `test_tst_pro_091_11_dedicated_corrective_action_creation_and_deduplication`, `test_tst_pro_091_13_ceremony2_retrospective_qa_tracking_protocol`, and `TestAtt9500AuditAndMetricsGuards` in `tools/test_jira_accounts.py`, `test_scenario_76_tst_pro_091_12_verifier_rejects_self_referential_corrective_actions` in `tools/test_verify_requirement_governance.py`, and full Python test suite pass.
 - **Test Description**:
-  1. *QA Auditor Role Independence & Coordinator Rejection*: Test in `test_jira_accounts.py` that `qa_audit` executes under `qa` / `agent2` and rejects `role="coordinator"` or `role="agent1"`.
+  1. *QA Auditor Role Independence, Detached/Behind-HEAD Guard & Browse URL Standardization (`TST-PRO-091.1`, ATT-9500)*: Test in `test_jira_accounts.py` that `qa_audit` executes under `qa` / `agent2` and rejects `role="coordinator"` or `role="agent1"`; verify `qa_audit` and `cmd_sprint_metrics` support `--repo-root`, fail closed on detached HEAD or behind-target-sprint branches unless `--allow-detached` is set, and derive browse URLs via `get_jira_browse_base_url()` defaulting to `https://atrainingtracker.atlassian.net` with zero `rainerblind.atlassian.net` in stage skill templates.
   2. *Representative Sample Size Dynamic Scaling*: Test in `test_jira_accounts.py` that `qa_audit` samples $\ge 10\%$ when population exceeds 20 tickets (e.g. 25 tickets $\rightarrow \ge 3$ sampled).
   3. *Corrective Action Link Validation in Verifier*: Test in `test_verify_requirement_governance.py` that `verify_qa_audits` rejects `NON-COMPLIANT` reports lacking Jira issue keys in Section 4 and accepts reports with linked corrective actions.
   4. *Auditor Independence Verification in Verifier*: Test in `test_verify_requirement_governance.py` that `verify_qa_audits` rejects reports with `Auditor Role: coordinator`.
@@ -1251,8 +1251,8 @@
 - **Test Description**:
   1. *Immutable Annotated Tagging & Collision Refusal (`TST-PRO-119.1`, tools/test_baseline_manager.py)*:
      • Execute offline unit tests against isolated temporary Git repositories verifying `baseline_manager.py tag` creates an annotated tag (`git cat-file -t <tag> == "tag"`), refuses with non-zero exit when the tag already exists (no `-f` overwrite), and refuses when a same-named branch ref (`refs/heads/<tag>`) exists.
-  2. *Baseline Content Manifest Generation (`TST-PRO-119.2`, tools/test_baseline_manager.py)*:
-     • Execute unit tests verifying `baseline_manager.py manifest` writes `docs/releases/<baseline>/manifest.md` containing baseline tag, resolved commit SHA, REQ/TST counts from living-doc indexes, linked `docs/engineering/test_evidence/` file & verdict, open risks/deviations, and governance status deterministically.
+  2. *Baseline Content Manifest Generation & Hardening (`TST-PRO-119.2`, tools/test_baseline_manager.py)*:
+     • Execute unit tests verifying `baseline_manager.py manifest` writes `docs/releases/<baseline>/manifest.md` containing baseline tag, resolved commit SHA, REQ/TST counts from living-doc indexes, linked `docs/engineering/test_evidence/` file & verdict (resolving case-insensitive `sprint_<name>.md`/`.json` and `sprint_<id>.md`/`.json`), open risks/deviations, and governance status deterministically — and exits non-zero without emitting a manifest when governance fails or test evidence is `NONE` (`test_att_9500_resolve_case_insensitive_name_and_sprint_id_evidence`, `test_att_9500_manifest_refuses_failed_governance_and_missing_evidence`).
   3. *Dry-Run Branch/Tag Hygiene & PO Gate (`TST-PRO-119.3`, tools/test_baseline_manager.py)*:
      • Execute unit tests verifying `baseline_manager.py cleanup-audit` lists merged branches and lightweight tags in dry-run mode with zero ref mutations, refuses `--execute` without `--confirm-po`, and deletes only explicitly targeted merged local branches when both `--execute` and `--confirm-po` are supplied.
   4. *Ceremony 2 Manifest Allowlist Parity (`TST-PRO-119.4`, tools/test_verify_requirement_governance.py)*:
@@ -1878,3 +1878,4 @@
 | `1.0.64` | 2026-11-27 | Lane 1 Author (`ATT-9795`, `--as agent1`) | `ATT-9795` | Updated and verified `TST-SIM-003` (`72/72` `tools/test_replay_workout.py`, `9/9` `tools/test_ble_radar_simulator.py`) covering legacy `6a4e3202` write/notify, RearVue 820 `6a4e2f11`/`6a4e2f14`, `0x2A24` hardware profiles (`rtl515`, `rtl516`, `rearvue820`, `rvr315`), bidirectional simulator push, PyQt6 thread-safe visual light display & log, and headless CLI light-event logging. |
 | `1.0.65` | 2026-11-27 | Lane 3 Author (`ATT-9800`, `--as agent1`) | `ATT-9800` | Added `[Implemented]` `TST-PRO-139` (`TST-PRO-139.1`–`.3`) covering `close-retro` allow/deny matrix, `Rule 3.1` preservation, `ensure-retro` bare-title normalization, anchored ceremony detection, and governance/skill alignment. |
 | `1.0.66` | 2026-11-27 | Lane 2 Author (`ATT-9495`, `--as agent1`) | `ATT-9495` | Updated `TST-PRO-074.1`/`.4`/`.5` covering case-insensitive `[AWAITING`/`[PENDING` QA sign-off placeholder rejection (`test_collect_sys5_summary_awaiting_and_pending_qa_signoff_blocked`) and `--check-release-gate` validation (`test_check_release_gate_modes`). |
+| `1.0.67` | 2026-11-27 | Lane 2 Author (`ATT-9500`, `--as agent1`) | `ATT-9500` | Updated `TST-PRO-119.2` and `TST-PRO-091.1` covering `test_att_9500_resolve_case_insensitive_name_and_sprint_id_evidence`, `test_att_9500_manifest_refuses_failed_governance_and_missing_evidence`, and `TestAtt9500AuditAndMetricsGuards` (`qa_audit`/`cmd_sprint_metrics` detached/behind-HEAD guards, `--repo-root`, and standardized `atrainingtracker.atlassian.net` browse URLs). |

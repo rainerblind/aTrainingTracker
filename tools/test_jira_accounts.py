@@ -14,6 +14,7 @@ import sys
 import io
 import json
 import base64
+import subprocess
 import tempfile
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch, MagicMock
@@ -5904,6 +5905,112 @@ class TestATT9800RetroLifecycle(unittest.TestCase):
         archived = jira_util.archive_po_acceptance(sprint_arg="2026-11-27_01_Früh", role="coordinator")
         self.assertEqual(archived, ["ATT-9800"])
         self.assertEqual(moved_calls, [["ATT-9800"]])
+
+
+class TestAtt9500AuditAndMetricsGuards(unittest.TestCase):
+    """ATT-9500 (Finding M16): Detached/behind-HEAD guard, --repo-root, and standardized Jira browse URL."""
+
+    @staticmethod
+    def _init_git_repo(tmpdir):
+        env = os.environ.copy()
+        env.update({
+            "GIT_AUTHOR_NAME": "Test Agent",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test Agent",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        })
+        subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as f:
+            f.write("seed\n")
+        subprocess.check_call(["git", "add", "README.md"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        subprocess.check_call(["git", "commit", "-m", "c1"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        c1 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+        subprocess.check_call(["git", "checkout", "-b", "sprint/2026-11-27_01_Früh"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with open(os.path.join(tmpdir, "sprint.txt"), "w", encoding="utf-8") as f:
+            f.write("sprint commit\n")
+        subprocess.check_call(["git", "add", "sprint.txt"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        subprocess.check_call(["git", "commit", "-m", "ATT-9500: sprint work"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        return c1, env
+
+    def test_get_jira_browse_base_url_and_skill_templates(self):
+        """AC3: Browse base URL derives from config['JIRA_URL'] defaulting to atrainingtracker.atlassian.net."""
+        self.assertEqual(
+            jira_util.get_jira_browse_base_url({}),
+            "https://atrainingtracker.atlassian.net",
+        )
+        self.assertEqual(
+            jira_util.get_jira_browse_base_url({"JIRA_URL": "https://atrainingtracker.atlassian.net/"}),
+            "https://atrainingtracker.atlassian.net",
+        )
+        self.assertEqual(
+            jira_util.get_jira_browse_base_url({"JIRA_URL": "https://custom.atlassian.net/"}),
+            "https://custom.atlassian.net",
+        )
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        for rel in (
+            ".agents/skills/stage1-analysis/templates/analysis_template.md",
+            ".agents/skills/stage2-req-test-spec/templates/test_spec_template.md",
+            ".agents/skills/stage3-impl-plan/templates/plan_template.md",
+            ".agents/skills/stage5-verification/templates/walkthrough_template.md",
+        ):
+            txt = open(os.path.join(repo_root, rel), "r", encoding="utf-8").read()
+            self.assertNotIn("rainerblind.atlassian.net", txt)
+            self.assertIn("https://atrainingtracker.atlassian.net/browse/", txt)
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_qa_audit_and_sprint_metrics_refuse_detached_and_behind_head(self, mock_request, _mock_cfg):
+        """AC2: qa-audit and sprint-metrics fail closed on detached HEAD or behind-target-sprint branch unless allow_detached=True."""
+        def mock_jira(url, method="GET", payload=None, role="qa"):
+            if "/rest/agile/1.0/board" in url and "/sprint" not in url and "/backlog" not in url:
+                return {"values": [{"id": 1, "name": "ATT Board"}]}
+            if "/sprint?state=active" in url:
+                return {"values": [{"id": 486, "name": "2026-11-27_01_Früh", "state": "active"}]}
+            if "/rest/agile/1.0/sprint/486/issue" in url:
+                return {"issues": [], "total": 0}
+            return {}
+
+        mock_request.side_effect = mock_jira
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            c1, env = self._init_git_repo(tmpdir)
+            # 1. Behind target sprint branch (checked out on develop @ c1 while sprint/2026-11-27_01_Früh is ahead)
+            subprocess.check_call(["git", "checkout", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with self.assertRaises(ValueError) as ctx_behind_qa:
+                jira_util.qa_audit(sprint_arg="2026-11-27_01_Früh", role="agent2", repo_root=tmpdir)
+            self.assertIn("behind target sprint ref", str(ctx_behind_qa.exception))
+
+            with self.assertRaises(ValueError) as ctx_behind_sm:
+                jira_util.cmd_sprint_metrics(sprint_arg="2026-11-27_01_Früh", role="coordinator", repo_root=tmpdir)
+            self.assertIn("behind target sprint ref", str(ctx_behind_sm.exception))
+
+            # 2. Detached HEAD refuses both qa_audit and cmd_sprint_metrics
+            subprocess.check_call(["git", "checkout", "--detach", c1], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with self.assertRaises(ValueError) as ctx_det_qa:
+                jira_util.qa_audit(sprint_arg="2026-11-27_01_Früh", role="agent2", repo_root=tmpdir)
+            self.assertIn("detached", str(ctx_det_qa.exception).lower())
+
+            with self.assertRaises(ValueError) as ctx_det_sm:
+                jira_util.cmd_sprint_metrics(sprint_arg="2026-11-27_01_Früh", role="coordinator", repo_root=tmpdir)
+            self.assertIn("detached", str(ctx_det_sm.exception).lower())
+
+            # 3. allow_detached=True permits execution with warning
+            out_file = os.path.join(tmpdir, "qa_out.md")
+            res_path, _ = jira_util.qa_audit(
+                sprint_arg="2026-11-27_01_Früh", out_path=out_file, role="agent2", repo_root=tmpdir, allow_detached=True
+            )
+            self.assertTrue(os.path.isfile(res_path))
+            jira_util.cmd_sprint_metrics(
+                sprint_arg="2026-11-27_01_Früh", role="coordinator", repo_root=tmpdir, allow_detached=True
+            )
+
+            # 4. On target sprint branch HEAD, both succeed without allow_detached
+            subprocess.check_call(["git", "checkout", "sprint/2026-11-27_01_Früh"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            res_path2, _ = jira_util.qa_audit(
+                sprint_arg="2026-11-27_01_Früh", out_path=out_file, role="agent2", repo_root=tmpdir
+            )
+            self.assertTrue(os.path.isfile(res_path2))
+            jira_util.cmd_sprint_metrics(sprint_arg="2026-11-27_01_Früh", role="coordinator", repo_root=tmpdir)
 
 
 if __name__ == "__main__":
