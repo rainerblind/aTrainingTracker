@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.40  
+**Version**: 1.0.41  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1023,9 +1023,9 @@
 
 **Invariants**: Resource IDs `R.drawable.ic_google_drive` and `R.drawable.ic_health_connect` remain stable; zero changes to OAuth or Health Connect API logic.
 
-### REQ-UI-525: Configurable Morning HRV Check Launch Button on Start Tracking Screen (ATT-8469) [Verified]
+### REQ-UI-525: Configurable Morning HRV Check Launch Button on Start Tracking Screen (ATT-9764) [Verified]
 - **Target Release**: `V5.0.0`
-- **Tickets**: `ATT-7532`, `ATT-7740`, `ATT-8469`
+- **Tickets**: `ATT-7532`, `ATT-7740`, `ATT-8469`, `ATT-9764`
 - **Tests**: `TST-UI-525`
 - **Priority**: Medium
 - **Type**: Functional
@@ -1048,6 +1048,7 @@
        2. Start-screen morning check is active: either `(showMorningCheckOnStartScreen == true && hasPairedHeartRateDevices == true)` OR pure morning sleep & wellness is enabled (`enableMorningSleepAndWellness == true`) (`ATT-8469`).
        3. Local system time is before cutoff hour (`LocalTime.now().hour < morningCheckCutoffHour`).
        4. No morning HRV check entry exists for today's local date (`!hasCompletedMorningCheck(LocalDate.now().toString())`).
+     - `ControlTrackingViewModel.kt` SHALL combine a monotonic evaluation token (`_morningCheckEvaluationToken`, incremented on every `refreshMorningCheckStatus()` call on `ON_RESUME` so `MutableStateFlow` equality `false == false` never conflates away time re-evaluation) with a foreground-only hourly boundary ticker (`morningCheckBoundaryTicks()` using clamped next-hour delay `[1_000 ms, 3_600_000 ms]` and refreshing `hasCompletedMorningCheck(dateProvider().toString())` on midnight rollover), while `TrackingTabsScreen.kt` SHALL collect `isMorningHrvCheckVisible` via `collectAsStateWithLifecycle()` (`ATT-9764`).
      - In `ControlTrackingScreen.kt` / `TrackingTabsScreen.kt`, when `isMorningHrvCheckVisible == true`, `bottomContent` SHALL render a prominent "Morgendlicher Check" CTA button styled with `RoundedCornerShape(8.dp)`, `Icons.Default.Favorite` (or Heart icon), and localized text `R.string.hrv_morning_check_start_button`.
      - Clicking the CTA button SHALL trigger `onNavigateToMorningHrv` navigating to `NavRoutes.MORNING_HRV`.
      - Once a morning check entry (either chest-strap HRV reading or standalone sleep & wellness entry via `saveStandaloneWellness()`) is saved for today and the athlete navigates back to the Start screen, the button SHALL immediately auto-hide for the remainder of the calendar day.
@@ -1076,7 +1077,7 @@
 
 #### Requirement Archaeology & Chesterton's Fence Audit
 1. *Original Requirement ID & Target*: `REQ-UI-525` (`REQ-UI-525.1`, `REQ-UI-525.4`), targeting `TuningPreferencesDataStore.kt`, `TuningConfig.kt`, `MorningCheckSection.kt`, `ControlTrackingViewModel.kt`.
-2. *Historical Origin & Commit Trace*: Introduced in `ATT-7532` (commit `647ef674d06`), extended to `23:00` in `ATT-7740` (`6267d2c0`), relocated to `MorningCheckSection.kt` in `ATT-8117` (`f628f0a6`), amended in `ATT-7740` (Sprint `2026-47.1`), and refined in `ATT-8469` (Sprint `2026-11-16_03_Nacht`).
+2. *Historical Origin & Commit Trace*: Introduced in `ATT-7532` (commit `647ef674d06`), extended to `23:00` in `ATT-7740` (`6267d2c0`), relocated to `MorningCheckSection.kt` in `ATT-8117` (`f628f0a6`), amended in `ATT-7740` (Sprint `2026-47.1`), refined in `ATT-8469` (Sprint `2026-11-16_03_Nacht`), and refined in `ATT-9764` (Sprint `2026-11-27_01_Früh`).
 3. *Root Reason for Existing Formulation*: Originally, morning check was exclusively linked to chest-strap HRV measurements, gating button visibility strictly on `showMorningCheckOnStartScreen && hasPairedHeartRateDevices`, and hiding the cutoff slider if `showMorningCheckOnStartScreen` was disabled.
 4. *Preservation of Core Invariants*: Invariants `TrackingMode == READY`, cutoff hour ceiling `6..11` (default `8`), daily single-completion auto-hide, zero DB schema migration, and strict architectural layering (`RepositoryUiCleanlinessContractTest` zero `*DatabaseManager` in `ui/`) remain strictly preserved.
 

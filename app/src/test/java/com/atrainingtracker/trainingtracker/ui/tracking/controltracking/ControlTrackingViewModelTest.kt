@@ -53,11 +53,15 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -733,6 +737,241 @@ class ControlTrackingViewModelTest {
             com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent.Deleted(workoutId = 42L)
         )
         org.junit.Assert.assertEquals(0, viewModel.finishedWorkoutCount.value)
+    }
+
+    @Test
+    fun isMorningHrvCheckVisible_whenResumedPastCutoffWithUncompletedCheck_hidesButton() = runTest {
+        // ATT-9764 Criterion 1 (TST-UI-525.4): Resuming past cutoff while todayMorningCheckCompleted stays false
+        val trackingModeLiveData = MutableLiveData(TrackingMode.READY)
+        every { mockBanalRepo.trackingMode } returns trackingModeLiveData
+
+        val configFlow = MutableStateFlow(
+            TuningConfig(
+                showMorningCheckOnStartScreen = true,
+                morningCheckCutoffHour = 9
+            )
+        )
+        val mockTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuning.tuningConfigFlow } returns configFlow
+
+        val mockHrv = mockk<HrvReadinessRepository>(relaxed = true)
+        coEvery { mockHrv.hasCompletedMorningCheck(any()) } returns false
+
+        allDevicesFlow.value = listOf(createDeviceUiData(1L, DeviceType.HRM, "Polar H10"))
+
+        var currentTime = java.time.LocalTime.of(8, 0)
+        val currentDate = java.time.LocalDate.of(2026, 11, 27)
+        val viewModel = ControlTrackingViewModel(
+            application = application,
+            tuningPreferencesDataStore = mockTuning,
+            hrvReadinessRepository = mockHrv,
+            timeProvider = { currentTime },
+            dateProvider = { currentDate }
+        )
+
+        val values = mutableListOf<Boolean>()
+        val job = launch(testDispatcher) {
+            viewModel.isMorningHrvCheckVisible.collect { values.add(it) }
+        }
+        assertTrue("Expected CTA visible at 08:00 before 09:00 cutoff", values.last())
+
+        // App resumed at 11:00 in the same process; morning check still not completed (false == false)
+        currentTime = java.time.LocalTime.of(11, 0)
+        viewModel.refreshMorningCheckStatus()
+
+        assertFalse(
+            "Expected CTA hidden immediately on resume at 11:00 even though completed stays false",
+            values.last()
+        )
+        job.cancel()
+    }
+
+    @Test
+    fun isMorningHrvCheckVisible_whenResumedNextMorningBeforeCutoff_showsButton() = runTest {
+        // ATT-9764 Criterion 2 (TST-UI-525.4): Resuming next morning before cutoff shows CTA again
+        val trackingModeLiveData = MutableLiveData(TrackingMode.READY)
+        every { mockBanalRepo.trackingMode } returns trackingModeLiveData
+
+        val configFlow = MutableStateFlow(
+            TuningConfig(
+                showMorningCheckOnStartScreen = true,
+                morningCheckCutoffHour = 9
+            )
+        )
+        val mockTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuning.tuningConfigFlow } returns configFlow
+
+        val day1 = java.time.LocalDate.of(2026, 11, 26)
+        val day2 = java.time.LocalDate.of(2026, 11, 27)
+        val mockHrv = mockk<HrvReadinessRepository>(relaxed = true)
+        coEvery { mockHrv.hasCompletedMorningCheck(day1.toString()) } returns true
+        coEvery { mockHrv.hasCompletedMorningCheck(day2.toString()) } returns false
+
+        allDevicesFlow.value = listOf(createDeviceUiData(1L, DeviceType.HRM, "Polar H10"))
+
+        var currentDate = day1
+        var currentTime = java.time.LocalTime.of(18, 0)
+        val viewModel = ControlTrackingViewModel(
+            application = application,
+            tuningPreferencesDataStore = mockTuning,
+            hrvReadinessRepository = mockHrv,
+            timeProvider = { currentTime },
+            dateProvider = { currentDate }
+        )
+
+        val values = mutableListOf<Boolean>()
+        val job = launch(testDispatcher) {
+            viewModel.isMorningHrvCheckVisible.collect { values.add(it) }
+        }
+        assertFalse("Expected CTA hidden at 18:00 on day 1", values.last())
+
+        // Resume next morning at 07:00 before 09:00 cutoff in the same process
+        currentDate = day2
+        currentTime = java.time.LocalTime.of(7, 0)
+        viewModel.refreshMorningCheckStatus()
+
+        assertTrue("Expected CTA visible on day 2 resume at 07:00 before 09:00 cutoff", values.last())
+
+        // Also verify symmetric uncompleted-afternoon -> next-morning transition (false == false case)
+        coEvery { mockHrv.hasCompletedMorningCheck(day2.toString()) } returns false
+        currentTime = java.time.LocalTime.of(18, 0)
+        viewModel.refreshMorningCheckStatus()
+        assertFalse("Expected CTA hidden at 18:00 on day 2", values.last())
+
+        currentDate = day2.plusDays(1)
+        currentTime = java.time.LocalTime.of(7, 0)
+        coEvery { mockHrv.hasCompletedMorningCheck(currentDate.toString()) } returns false
+        viewModel.refreshMorningCheckStatus()
+        assertTrue(
+            "Expected CTA visible next morning even when yesterday's check was uncompleted",
+            values.last()
+        )
+        job.cancel()
+    }
+
+    @Test
+    fun isMorningHrvCheckVisible_whenStayingOnStartScreenAcrossCutoffHour_hidesAutomaticallyWithStandardTestDispatcher() = runTest {
+        // ATT-9764 Criterion 3 (TST-UI-525.4): Boundary ticker under StandardTestDispatcher / runTest
+        val standardDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(standardDispatcher)
+        try {
+            val trackingModeLiveData = MutableLiveData(TrackingMode.READY)
+            every { mockBanalRepo.trackingMode } returns trackingModeLiveData
+
+            val configFlow = MutableStateFlow(
+                TuningConfig(
+                    showMorningCheckOnStartScreen = true,
+                    morningCheckCutoffHour = 9
+                )
+            )
+            val mockTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+            every { mockTuning.tuningConfigFlow } returns configFlow
+
+            val mockHrv = mockk<HrvReadinessRepository>(relaxed = true)
+            coEvery { mockHrv.hasCompletedMorningCheck(any()) } returns false
+
+            allDevicesFlow.value = listOf(createDeviceUiData(1L, DeviceType.HRM, "Polar H10"))
+
+            var currentTime = java.time.LocalTime.of(8, 59)
+            val currentDate = java.time.LocalDate.of(2026, 11, 27)
+            val viewModel = ControlTrackingViewModel(
+                application = application,
+                tuningPreferencesDataStore = mockTuning,
+                hrvReadinessRepository = mockHrv,
+                timeProvider = { currentTime },
+                dateProvider = { currentDate }
+            )
+
+            val values = mutableListOf<Boolean>()
+            val job = launch {
+                viewModel.isMorningHrvCheckVisible.collect { values.add(it) }
+            }
+            runCurrent()
+            assertTrue("Expected CTA visible at 08:59 before 09:00 cutoff", values.last())
+
+            // Simulate staying on the Start screen as wall clock crosses 08:59 -> 09:00
+            currentTime = java.time.LocalTime.of(9, 0)
+            advanceTimeBy(60_000L)
+            runCurrent()
+
+            assertFalse(
+                "Expected CTA to hide automatically at 09:00 without resume or manual interaction",
+                values.last()
+            )
+            job.cancel()
+        } finally {
+            Dispatchers.setMain(testDispatcher)
+        }
+    }
+
+    @Test
+    fun isMorningHrvCheckVisible_whenCrossingMidnightOnStartScreen_refreshesAndShowsButton() = runTest {
+        // ATT-9764 Midnight rollover while staying on Start screen under StandardTestDispatcher
+        val standardDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(standardDispatcher)
+        try {
+            val trackingModeLiveData = MutableLiveData(TrackingMode.READY)
+            every { mockBanalRepo.trackingMode } returns trackingModeLiveData
+
+            val configFlow = MutableStateFlow(
+                TuningConfig(
+                    showMorningCheckOnStartScreen = true,
+                    morningCheckCutoffHour = 9
+                )
+            )
+            val mockTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+            every { mockTuning.tuningConfigFlow } returns configFlow
+
+            val day1 = java.time.LocalDate.of(2026, 11, 27)
+            val day2 = java.time.LocalDate.of(2026, 11, 28)
+            val mockHrv = mockk<HrvReadinessRepository>(relaxed = true)
+            coEvery { mockHrv.hasCompletedMorningCheck(day1.toString()) } returns true
+            coEvery { mockHrv.hasCompletedMorningCheck(day2.toString()) } returns false
+
+            allDevicesFlow.value = listOf(createDeviceUiData(1L, DeviceType.HRM, "Polar H10"))
+
+            var currentDate = day1
+            var currentTime = java.time.LocalTime.of(23, 59)
+            val viewModel = ControlTrackingViewModel(
+                application = application,
+                tuningPreferencesDataStore = mockTuning,
+                hrvReadinessRepository = mockHrv,
+                timeProvider = { currentTime },
+                dateProvider = { currentDate }
+            )
+
+            val values = mutableListOf<Boolean>()
+            val job = launch {
+                viewModel.isMorningHrvCheckVisible.collect { values.add(it) }
+            }
+            runCurrent()
+            assertFalse("Expected CTA hidden at 23:59 after day 1 completion", values.last())
+
+            currentDate = day2
+            currentTime = java.time.LocalTime.of(0, 0)
+            advanceTimeBy(60_000L)
+            runCurrent()
+
+            assertTrue(
+                "Expected CTA to appear automatically after midnight rollover on day 2",
+                values.last()
+            )
+            job.cancel()
+        } finally {
+            Dispatchers.setMain(testDispatcher)
+        }
+    }
+
+    @Test
+    fun computeDelayToNextHourMillis_clampsAndHandlesHourBoundaries() {
+        assertEquals(60_000L, ControlTrackingViewModel.computeDelayToNextHourMillis(java.time.LocalTime.of(8, 59, 0)))
+        assertEquals(3_600_000L, ControlTrackingViewModel.computeDelayToNextHourMillis(java.time.LocalTime.of(8, 0, 0)))
+        assertEquals(60_000L, ControlTrackingViewModel.computeDelayToNextHourMillis(java.time.LocalTime.of(23, 59, 0)))
+        // Sub-second edge near boundary must be clamped to >= 1000ms (never 0ms busy loop)
+        assertEquals(
+            1_000L,
+            ControlTrackingViewModel.computeDelayToNextHourMillis(java.time.LocalTime.of(8, 59, 59, 999_000_000))
+        )
     }
 
     private fun createDeviceUiData(id: Long, deviceType: DeviceType, name: String): DeviceUiData {
