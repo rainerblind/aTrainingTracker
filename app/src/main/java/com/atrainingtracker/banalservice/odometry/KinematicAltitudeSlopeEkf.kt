@@ -65,6 +65,15 @@ class KinematicAltitudeSlopeEkf(
         const val DEM_HIGH_PRECISION_VAR_THRESHOLD = 1.0 // Bypass DEM step gating for high-precision anchors (REQ-FIL-037.2)
         const val DEM_BARO_TRUST_VAR_THRESHOLD = 16.0 // Max raw baro variance trusted for DEM step gating (REQ-FIL-040.2)
         const val DEM_DATUM_BLEND_THRESHOLD_M = 1.5 // Reference discrepancy ceiling for full datum-invariant k2=-k0 blend (REQ-FIL-048.1)
+        const val DEM_DATUM_BLEND_MAX_BARO_VAR = 100.0 // Max EKF baro variance using datum-invariant k2=-k0 blend; severe pocket waves >100 m^2 use optimal k2Opt (REQ-FIL-054.1)
+        const val DEM_SELF_STEP_MARGIN_M = 3.0 // Baro-independent physical DEM self-step tolerance (REQ-FIL-054.1)
+        const val DEM_SELF_STEP_VAR_SCALE = 4.0 // Quadratic self-step variance inflation multiplier (REQ-FIL-054.1)
+        const val DEM_CHATTER_SCORE_THRESHOLD = 1.3 // Repeated-jump score threshold separating rough-DEM chatter from single steps (REQ-FIL-054.1)
+        const val MAX_DEM_JUMP_SCORE = 5.0 // Upper bound for repeated-jump score (REQ-FIL-054.1)
+        const val DEM_CHATTER_SCORE_DECAY = 0.96 // Clean-tick decay factor for repeated-jump score (REQ-FIL-054.1)
+        const val DEM_CHATTER_VAR_DECAY = 0.96 // Clean-tick decay factor for persistent rough-DEM chatter variance (REQ-FIL-054.1)
+        const val MAX_DEM_CHATTER_VAR = 2_500.0 // Ceiling for persistent rough-DEM chatter variance (REQ-FIL-054.1)
+        const val MAX_REF_STEP_DIST_M = 10_000.0 // Upper bound for horizontal travel accumulated between reference ticks (REQ-FIL-054.1)
         const val DEFAULT_STANDSTILL_THRESHOLD_MPS = 0.3
         const val LOW_SPEED_SLOPE_THRESHOLD_MPS = 1.2 // Low-speed slope damping ceiling (REQ-FIL-023.3)
         const val MAX_PHYSICAL_SLOPE = 0.35 // +/-35% grade clamp (REQ-FIL-023.3)
@@ -115,11 +124,16 @@ class KinematicAltitudeSlopeEkf(
         private set
 
     @Volatile
+    var demChatterVarM2: Double = 0.0
+        private set
+
+    @Volatile
     private var lastSpeedMps: Double = 0.0
 
     private var lastBaroAltM: Double = Double.NaN
     private var lastBaroVarM2: Double = rBaro
     private var lastRefAltM: Double = Double.NaN
+    private var lastRefVarM2: Double = Double.NaN
     private var lastRefBaroAltM: Double = Double.NaN
     private var lastMovingBaroAltM: Double = Double.NaN
     private var lastBaroDeltaM: Double = 0.0
@@ -127,6 +141,11 @@ class KinematicAltitudeSlopeEkf(
     private var lastBaroResidualM: Double = Double.NaN
     private var twoStateBaroOffsetM: Double = 0.0
     private var pendingTwoStateResumeAnchor: Boolean = false
+    private var distSinceLastRefM: Double = 0.0
+    private var demJumpScore: Double = 0.0
+
+    @Synchronized
+    internal fun demJumpScoreForTest(): Double = demJumpScore
 
     // Covariance elements
     @Volatile var p00: Double = 1.0 // var(h)
@@ -158,9 +177,11 @@ class KinematicAltitudeSlopeEkf(
         standstillDurationSec = 0.0
         lastSpeedMps = 0.0
         adaptiveBaroJitterVar = 0.0
+        demChatterVarM2 = 0.0
         lastBaroAltM = Double.NaN
         lastBaroVarM2 = rBaro
         lastRefAltM = Double.NaN
+        lastRefVarM2 = Double.NaN
         lastRefBaroAltM = Double.NaN
         lastMovingBaroAltM = Double.NaN
         lastBaroDeltaM = 0.0
@@ -168,6 +189,8 @@ class KinematicAltitudeSlopeEkf(
         lastBaroResidualM = Double.NaN
         twoStateBaroOffsetM = 0.0
         pendingTwoStateResumeAnchor = false
+        distSinceLastRefM = 0.0
+        demJumpScore = 0.0
         isInitialized = false
     }
 
@@ -190,11 +213,15 @@ class KinematicAltitudeSlopeEkf(
         p20 = 0.0
         p12 = 0.0
         p21 = 0.0
+        distSinceLastRefM = 0.0
+        demJumpScore = 0.0
+        demChatterVarM2 = 0.0
         if (is3StateMode) {
             p00 = DEFAULT_VAR_DEM
             p22 = 100.0
             hasReferenceAnchor = true
             lastRefAltM = lastAltitudeM
+            lastRefVarM2 = DEFAULT_VAR_DEM
             if (hasBarometerSample && lastBaroAltM.isFinite()) {
                 baroBias = lastBaroAltM - lastAltitudeM
                 lastRefBaroAltM = lastBaroAltM
@@ -208,6 +235,7 @@ class KinematicAltitudeSlopeEkf(
         } else {
             p00 = rBaro
             p22 = 100.0
+            lastRefVarM2 = Double.NaN
             if (hasBarometerSample && lastBaroAltM.isFinite()) {
                 twoStateBaroOffsetM = lastBaroAltM - lastAltitudeM
                 pendingTwoStateResumeAnchor = false
@@ -227,8 +255,12 @@ class KinematicAltitudeSlopeEkf(
         hasReferenceAnchor = false
         lastBaroVarM2 = rBaro
         lastRefAltM = Double.NaN
+        lastRefVarM2 = Double.NaN
         lastRefBaroAltM = Double.NaN
         adaptiveBaroJitterVar = 0.0
+        demChatterVarM2 = 0.0
+        distSinceLastRefM = 0.0
+        demJumpScore = 0.0
         hasPrevBaroDelta = false
         lastBaroResidualM = Double.NaN
         twoStateBaroOffsetM = 0.0
@@ -298,6 +330,9 @@ class KinematicAltitudeSlopeEkf(
             return
         }
         standstillDurationSec = 0.0
+        if (deltaDist.isFinite()) {
+            distSinceLastRefM = min(MAX_REF_STEP_DIST_M, distSinceLastRefM + deltaDist)
+        }
 
         // Kinematic state propagation: h_k = h_{k-1} + g_{k-1} * deltaDist
         altitude += slope * deltaDist
@@ -497,6 +532,10 @@ class KinematicAltitudeSlopeEkf(
             p22 = 100.0
             hasReferenceAnchor = true
             lastRefAltM = refAltM
+            lastRefVarM2 = varRef
+            distSinceLastRefM = 0.0
+            demJumpScore = 0.0
+            demChatterVarM2 = 0.0
             lastRefBaroAltM = if (hasBarometerSample && lastBaroVarM2 <= DEM_BARO_TRUST_VAR_THRESHOLD) {
                 lastBaroAltM
             } else {
@@ -522,6 +561,10 @@ class KinematicAltitudeSlopeEkf(
             p22 = 100.0
             hasReferenceAnchor = true
             lastRefAltM = refAltM
+            lastRefVarM2 = varRef
+            distSinceLastRefM = 0.0
+            demJumpScore = 0.0
+            demChatterVarM2 = 0.0
             lastRefBaroAltM = if (hasBarometerSample && lastBaroVarM2 <= DEM_BARO_TRUST_VAR_THRESHOLD) {
                 lastBaroAltM
             } else {
@@ -550,22 +593,20 @@ class KinematicAltitudeSlopeEkf(
         val gainScale = lowSpeedSlopeGainFactor(lastSpeedMps)
         val s = p00 + effectiveVarRef
         val k0 = p00 / s
-        val baroTrusted = hasBarometerSample && lastBaroVarM2 <= DEM_BARO_TRUST_VAR_THRESHOLD
-        // Decouple DEM/GPS reference innovations from slope whenever a trusted barometer is active or stationary (REQ-FIL-037.1, REQ-FIL-040.2)
-        val k1Eff = if (baroTrusted || isStandstill) 0.0 else (p10 / s) * gainScale
+        // Pair DEM-to-slope decoupling (k1 = 0) and datum-invariant k2 blend strictly on the same guard
+        // (baroSlopeDecoupled = hasBarometerSample && lastBaroVarM2 <= 100.0 m^2) so running/walking dispersion
+        // eliminates DEM slope spikes & tug-of-war while severe >100 m^2 pocket waves keep DEM tracking intact
+        // (REQ-FIL-037.1, REQ-FIL-040.1, REQ-FIL-048.1, REQ-FIL-054.1).
+        val baroSlopeDecoupled = hasBarometerSample && lastBaroVarM2 <= DEM_DATUM_BLEND_MAX_BARO_VAR
+        val k1Eff = if (baroSlopeDecoupled || isStandstill) 0.0 else (p10 / s) * gainScale
 
         if (!is3StateMode) {
             altitude += k0 * yEff
             slope = clampPhysicalSlope(slope + k1Eff * yEff)
             josephUpdate2x2(k0, k1Eff, effectiveVarRef)
         } else {
-            // In 3-State mode: z = h (H = [1, 0, 0]).
-            // When a trusted barometer is active, smoothly blend k2 from optimal p20/s (when baro & DEM agree,
-            // preserving tight p00/p22 on smooth terrain) to datum-invariant -k0 (when |y| >= 1.5 m, enforcing
-            // delta(altitude + baroBias) = 0 so persistent DEM plateaus never project negative slope into
-            // updateBarometer(); REQ-FIL-048.1).
             val k2Opt = p20 / s
-            val k2 = if (baroTrusted) {
+            val k2 = if (baroSlopeDecoupled) {
                 val ratio = min(1.0, abs(y) / DEM_DATUM_BLEND_THRESHOLD_M)
                 val datumBlend = ratio * ratio
                 k2Opt + datumBlend * (-k0 - k2Opt)
@@ -587,34 +628,68 @@ class KinematicAltitudeSlopeEkf(
     ): Double {
         var stepVarRef = varRef
         val baroTrusted = lastBaroVarM2 <= DEM_BARO_TRUST_VAR_THRESHOLD
-        if (enableStepGating &&
-            baroTrusted &&
-            hasBarometerSample &&
-            !lastRefAltM.isNaN() &&
-            !lastRefBaroAltM.isNaN() &&
-            !lastBaroAltM.isNaN()
-        ) {
+        val isAccuracyUpgrade = !lastRefVarM2.isNaN() && varRef < lastRefVarM2
+        if (!enableStepGating || isAccuracyUpgrade) {
+            demJumpScore = 0.0
+            demChatterVarM2 = 0.0
+        }
+
+        if (enableStepGating && !lastRefAltM.isNaN()) {
             val deltaRef = refAltM - lastRefAltM
-            val deltaBaro = lastBaroAltM - lastRefBaroAltM
-            val stepDiscrepancy = abs(deltaRef - deltaBaro)
-            if (stepDiscrepancy > DEM_STEP_GATE_THRESHOLD_M) {
-                val baseFactor = 1.0 + stepDiscrepancy * stepDiscrepancy
-                val factor = if (
-                    abs(deltaRef) >= DEM_ABRUPT_STEP_THRESHOLD_M &&
-                    abs(deltaBaro) < DEM_ABRUPT_STEP_FLAT_BARO_M
-                ) {
-                    baseFactor * 4.0
-                } else {
-                    baseFactor
+            if (baroTrusted &&
+                hasBarometerSample &&
+                !lastRefBaroAltM.isNaN() &&
+                !lastBaroAltM.isNaN()
+            ) {
+                val deltaBaro = lastBaroAltM - lastRefBaroAltM
+                val stepDiscrepancy = abs(deltaRef - deltaBaro)
+                if (stepDiscrepancy > DEM_STEP_GATE_THRESHOLD_M) {
+                    val baseFactor = 1.0 + stepDiscrepancy * stepDiscrepancy
+                    val factor = if (
+                        abs(deltaRef) >= DEM_ABRUPT_STEP_THRESHOLD_M &&
+                        abs(deltaBaro) < DEM_ABRUPT_STEP_FLAT_BARO_M
+                    ) {
+                        baseFactor * 4.0
+                    } else {
+                        baseFactor
+                    }
+                    stepVarRef = max(stepVarRef, varRef * factor)
                 }
-                stepVarRef = varRef * factor
+            }
+
+            // Baro-independent physical DEM self-step gate + repeated-jump rough-DEM chatter memory (REQ-FIL-054.1)
+            val maxPhysicalDelta = DEM_SELF_STEP_MARGIN_M + MAX_PHYSICAL_SLOPE * distSinceLastRefM
+            val selfStepExcess = abs(deltaRef) - maxPhysicalDelta
+            if (selfStepExcess > 0.0) {
+                val selfFactor = 1.0 + DEM_SELF_STEP_VAR_SCALE * selfStepExcess * selfStepExcess
+                stepVarRef = max(stepVarRef, varRef * selfFactor)
+                if (!isAccuracyUpgrade) {
+                    demJumpScore = min(MAX_DEM_JUMP_SCORE, demJumpScore + 1.0)
+                    if (demJumpScore >= DEM_CHATTER_SCORE_THRESHOLD) {
+                        demChatterVarM2 = max(
+                            demChatterVarM2,
+                            min(MAX_DEM_CHATTER_VAR, varRef * selfFactor)
+                        )
+                    }
+                }
+            } else {
+                demJumpScore *= DEM_CHATTER_SCORE_DECAY
+                if (demJumpScore < 0.05) demJumpScore = 0.0
+                demChatterVarM2 *= DEM_CHATTER_VAR_DECAY
+                if (demChatterVarM2 < 1.0) demChatterVarM2 = 0.0
+            }
+
+            if (demChatterVarM2 > 0.0) {
+                stepVarRef = max(stepVarRef, varRef + demChatterVarM2)
             }
         }
         // Always advance reference trackers so persistent corrections converge on subsequent ticks
-        // while transient DEM grid-cell bounces inflate quadratically on both edges (REQ-FIL-037.2).
+        // while transient DEM grid-cell bounces inflate quadratically on both edges (REQ-FIL-037.2, REQ-FIL-054.1).
         // Clear lastRefBaroAltM while barometer dispersion exceeds trust threshold so post-recovery
         // ticks never compare against a pocket-corrupted baseline (REQ-FIL-040.2).
         lastRefAltM = refAltM
+        lastRefVarM2 = varRef
+        distSinceLastRefM = 0.0
         if (hasBarometerSample && !lastBaroAltM.isNaN()) {
             lastRefBaroAltM = if (baroTrusted) lastBaroAltM else Double.NaN
         }

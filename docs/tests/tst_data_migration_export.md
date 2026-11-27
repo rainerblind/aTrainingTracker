@@ -1,14 +1,14 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.68  
+**Version**: 1.0.71  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 147
+**Total Tests**: 148
 
 ---
 
@@ -2782,10 +2782,33 @@
 
 ---
 
+### TST-EXP-053: Multi-Device Polar Raw Telemetry Stream Isolation, Hardware Clock-Jump Re-Anchoring & Metadata Enrichment Verification (`ATT-9752`) [Verified]
+- **Requirement(s)**: `REQ-EXP-053`
+- **Component**: `PolarRawMetadata.kt`, `RawTelemetryRow.kt`, `PolarRawTelemetryRecorder.kt`, `PolarRawTelemetryReader.kt`, `PolarRawSidecarRecovery.kt`, `PolarOnlineStreamingBridge.kt`, `PolarPmdStreamCoordinator.kt`, `PolarOfflineCapabilityStore.kt`, `BluetoothConstants.java`, `DropboxUploader.java`, `OfflineTelemetryReplayHarness.kt`
+- **Jira**: `ATT-9752`
+- **Test Code**:
+  - `PolarRawTelemetryRecorderTest.kt` (`TST-EXP-053.1`–`.4`: clock-jump re-anchoring across instant/72-step interpolated `setLocalTime` jumps, backward resets, `+1 h` jumps, `> 15 s` stall gaps, normal BLE bursts; concurrent H10 CET + Verity Sense UTC isolation & `ImuFrameListener.onRrSample` attribution; lazy open + live-enriched multi-device `# metadata:` updates; v1/v2 `.tmp` salvage normalization & monotonicity floor)
+  - `PolarRawTelemetryReaderTest.kt` (`TST-EXP-053.2`, `TST-EXP-053.3`: pure-JVM v1 11-column & v2 12-column round-trip, `devices[]` JSON escaping/omission parity, latest inline `# metadata:` update precedence)
+  - `PolarOnlineStreamingBridgeTest.kt`, `PolarPmdStreamCoordinatorTest.kt` (`TST-EXP-053.2`, `TST-EXP-053.3`: DIS `0x2A26` firmware persistence, `activeGyroSampleRateHz` tracking, `onRrSample(polarId, event)` dispatch, and active-recorder metadata push)
+  - `OfflineTelemetryReplayHarnessTest.kt`, `DropboxUploaderRawSensorTest.kt` (`TST-EXP-053.4`: single-file v2 dual-sensor H10 + Verity Sense replay routing; `DropboxUploader` multi-sidecar uploaded-path summary parity)
+  - `PolarDualImuBoundedHeapStressTest.kt`, `RawSensorFileExporterTest.kt`, `GoogleDriveUploaderRawSensorTest.kt`, `PolarRawTelemetryPrunerTest.kt`, `ArchitectureConformanceContractTest.kt`, `InterfaceSignatureDriftContractTest.kt`, `DetailedDesignParityContractTest.kt` (`TST-EXP-053.5`: 60-min bounded heap `< 32 MB`, exporter/pruner regression, `PolarOnlineStreamingBridge.kt <= 1,490/1,500` LoC, zero pinned signature drift, and SWE.3 parity)
+- **Verification Evidence**: `273/273` targeted Tier-1 unit & contract tests PASS across `24` suites + Bounce 1/5 `146/146` targeted re-run & `auto_gate.py` `487/487` across `45` suites (`0` fail/err/skip; incl. `PolarRawTelemetryRecorderTest` `15/15`, `PolarRawTelemetryReaderTest` `7/7`, `PolarDualImuBoundedHeapStressTest` `1/1`, `PolarOnlineStreamingBridgeTest` `64/64`, `PolarPmdStreamCoordinatorTest` `16/16`, `PolarOfflineCapabilityStoreTest` `9/9`, `PolarRawTelemetryPrunerTest` `6/6`, `OfflineTelemetryReplayHarnessTest` `19/19`, `DropboxUploaderRawSensorTest` `4/4`, `GoogleDriveUploaderRawSensorTest` `4/4`, `RawSensorFileExporterTest` `6/6`, `ArchitectureConformanceContractTest` `11/11`, `InterfaceSignatureDriftContractTest` `3/3`, `DetailedDesignParityContractTest` `3/3`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9752/`).
+- **Test Description**:
+  1. *Hardware Clock-Jump & Stall Re-Anchoring (`TST-EXP-053.1` — `PolarRawTelemetryRecorderTest.kt`)*: Drive `PolarRawTelemetryRecorder` with deterministic `wallClockMsProvider` through instant `+7.9 yr` `setLocalTime` jump, 72-sample `+6.56e15 ns` interpolated ramp, backward clock reset, `+1 h` jump, `> 15 s` stalled-clock gap, normal BLE packet jitter, and `highVolumeBurst` fast-forward; assert strictly monotonic `elapsedMs` within session bounds, zero multi-year leaps, and smooth post-sync hardware deltas.
+  2. *Multi-Device Isolation, Schema v2 & Pure-JVM v1/v2 Reader (`TST-EXP-053.2` — `PolarRawTelemetryRecorderTest.kt`, `PolarRawTelemetryReaderTest.kt`, `PolarOnlineStreamingBridgeTest.kt`)*: Stream concurrent H10 (CET) + Verity Sense (UTC, `-1 h` offset) `ACC`/`GYRO`/`HR`/`RR` frames; assert 12-column `CSV_HEADER_V2` rows with exact sanitized `deviceId` (including `onRrSample`), zero cross-device backward jumps, 11-column `appendCsvLine` parity when `deviceId == ""`, and lossless pure-JVM v1/v2 parsing.
+  3. *DIS `0x2A26` Firmware, Lazy Open & Live-Enriched Multi-Device Metadata (`TST-EXP-053.3` — `PolarRawTelemetryRecorderTest.kt`, `PolarRawTelemetryReaderTest.kt`, `PolarPmdStreamCoordinatorTest.kt`)*: Verify DIS `0x2A26` firmware storage, pre-connected & mid-workout bridge metadata population on line 1 (lazy open), late second-device inline `# metadata:` emission parsed by `PolarRawTelemetryReader`, and pure-JVM `devices[]` JSON round-trip / v1 empty omission.
+  4. *Crash-Recovery v1/v2 Salvage, Replay Routing & Dropbox Parity (`TST-EXP-053.4` — `PolarRawTelemetryRecorderTest.kt`, `OfflineTelemetryReplayHarnessTest.kt`, `DropboxUploaderRawSensorTest.kt`)*: Salvage crash-truncated v1 and v2 `.tmp` files asserting uniform 12-column v2 output, preserved mid-stream `# metadata:`, and non-decreasing resumed `elapsedMs`; replay a single v2 H10 + Verity Sense sidecar asserting both estimators receive isolated streams; verify `DropboxUploader` multi-file result message joins all uploaded paths with `", "`.
+  5. *Bounded-Heap Stress, Exporter/Pruner & Governance Contracts (`TST-EXP-053.5`)*: Verify `PolarDualImuBoundedHeapStressTest` (`< 32 MB` growth), `RawSensorFileExporterTest`, `GoogleDriveUploaderRawSensorTest`, `PolarRawTelemetryPrunerTest`, `PolarOnlineStreamingBridge.kt <= 1,490/1,500` LoC, `InterfaceSignatureDriftContractTest`, and `DetailedDesignParityContractTest`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.71` | 2026-11-26 | Lane 2 Author (`ATT-9752`, `--as agent1`) | `ATT-9752` | Stage 6 Bounce 1/5 heal: added 3 regression tests in `PolarRawTelemetryRecorderTest` (`15/15`) covering pre-salvage initialized `ChannelClockAnchor` smooth progression, legacy v1 wildcard floor propagation to named devices, and trailing dirty `# metadata:` flush on `stop()` (`146/146` targeted core re-run, `auto_gate.py` `487/487` across `45` suites; refreshed SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9752/`). |
+| `1.0.70` | 2026-11-26 | Lane 2 Author (`ATT-9752`, `--as agent1`) | `ATT-9752` | Promoted `TST-EXP-053` to `[Verified]` (`270/270` targeted Tier-1 unit & contract tests PASS across `24` suites incl. `PolarRawTelemetryRecorderTest` `12/12`, `PolarRawTelemetryReaderTest` `7/7`, `PolarDualImuBoundedHeapStressTest` `1/1`, `PolarOnlineStreamingBridgeTest` `64/64`, `PolarPmdStreamCoordinatorTest` `16/16`, `PolarOfflineCapabilityStoreTest` `9/9`, `PolarRawTelemetryPrunerTest` `6/6`, `OfflineTelemetryReplayHarnessTest` `19/19`, `DropboxUploaderRawSensorTest` `4/4`, `GoogleDriveUploaderRawSensorTest` `4/4`, `RawSensorFileExporterTest` `6/6`, `ArchitectureConformanceContractTest` `11/11`, `InterfaceSignatureDriftContractTest` `3/3`, `DetailedDesignParityContractTest` `3/3`; `0` fail/err/skip; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9752/`). |
+| `1.0.69` | 2026-11-26 | Lane 3 Author (`ATT-9752`, `--as agent1`) | `ATT-9752` | Added `[Planned]` `TST-EXP-053` (`TST-EXP-053.1`–`TST-EXP-053.5`, symmetric with `REQ-EXP-053`) covering per-device `ChannelClockAnchor` discontinuity re-anchoring, concurrent H10/Verity Schema v2 `deviceId` isolation & pure-JVM v1/v2 reader, DIS `0x2A26` firmware + lazy/inline `# metadata:` enrichment, v1/v2 `.tmp` salvage & replay routing, `DropboxUploader` parity, and 60-min heap/LoC/signature/detailed-design contracts. |
 | `1.0.68` | 2026-11-26 | Lane 1 Author (`ATT-9720`, `--as agent1`) | `ATT-9720` | Stage 6 Bounce 1/5 heal: added dedicated synchronous `filesDir` marker-file XML-preservation & rollback-accounting tests (`DatabaseBackfillManagerTest`) and full-restore marker + in-session incremental merge backfill test (`BackupMigrationCycleTest`), eliminated all 5 Kotlin warnings, and regenerated full `auto_gate.py` JUnit XML SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9720/`). |
 | `1.0.67` | 2026-11-26 | Lane 1 Author (`ATT-9720`, `--as agent1`) | `ATT-9720` | Promoted `TST-DAT-052` to `[Verified]` (`139/139` targeted Tier-1 unit, Robolectric SQLite/DataStore integration & contract tests PASS across `15` suites incl. `PowerPhysiologyCalculatorTest` `21/21`, `PostWorkoutFinalizerTest` `7/7`, `TrackerServiceFinalizationTest` `36/36`, `LegacyImportEnginePowerPeakTest` `1/1`, `LegacyImportEngineFitTest` `4/4`, `DatabaseBackfillManagerTest` `6/6`, `BackupMigrationCycleTest` `4/4`, `WorkoutSummariesDatabaseManagerTest` `9/9`, `TrackingViewModelMmpTest` `5/5`, `MainActivityLifecycleTest` `16/16`, `SlidingWindowPowerAccumulatorTest` `5/5`, `CyclingPowerMetricsDeviceMmpTest` `4/4`, `LiveMmpCurveChartTest` `5/5`, `ArchitectureConformanceContractTest` `11/11`, `TryWithResourcesCursorAuditTest` `5/5`; `0` fail/err/skip, `0` new warnings; live `emulator-5554` boot smoke `CRASH_LOGCAT_CLEAN` + `ATT-9720_startup_verify.png`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9720/`). |
 | `1.0.66` | 2026-11-26 | Lane 1 Author (`ATT-9720`, `--as agent1`) | `ATT-9720` | Added `[Planned]` `TST-DAT-052` (`TST-DAT-052.1`–`TST-DAT-052.5`, symmetric with `REQ-DAT-052`) covering pure-JVM spike-filtered full-window `computeMmpPeakPowers`, `PostWorkoutFinalizer` & `LegacyImportEngine` persistence, real Robolectric SQLite/DataStore batched crash-resumable `DatabaseBackfillManager` + `TrackingViewModel` reactive refresh, SQL `0 < value <= 2500` outlier guard, and architecture/cursor contracts. |

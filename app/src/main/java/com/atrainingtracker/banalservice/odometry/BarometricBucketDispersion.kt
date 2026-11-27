@@ -43,6 +43,24 @@ class BarometricBucketDispersion {
         const val MAX_DISPERSION_VAR_M2 = 2_500.0
         const val DECAY_RETENTION = 0.65
         const val DECAY_FLOOR_M2 = 0.05
+        /**
+         * Variance-reduction factor mapping raw single-sample intra-bucket dispersion variance to the
+         * effective EKF variance of the 3-second IQ-trimmed mean (`REQ-FIL-054.2`, `ATT-9749`).
+         */
+        const val TRIMMED_MEAN_VAR_SCALE = 0.15
+
+        /**
+         * Converts raw intra-bucket [rawDispersionVarM2] into the effective EKF measurement variance
+         * increment for the 3-second IQ-trimmed mean (`REQ-FIL-054.2`, `ATT-9749`).
+         */
+        @JvmStatic
+        fun ekfEffectiveDispersionVarM2(rawDispersionVarM2: Double): Double {
+            return if (rawDispersionVarM2.isFinite() && rawDispersionVarM2 > 0.0) {
+                rawDispersionVarM2 * TRIMMED_MEAN_VAR_SCALE
+            } else {
+                0.0
+            }
+        }
     }
 
     data class FlushResult(

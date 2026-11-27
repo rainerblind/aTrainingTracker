@@ -258,6 +258,7 @@ fun TrackOnMapScreen(
 
     val hasZonesData = hrZoneDistribution != null || powerZoneDistribution != null
     val hasGradeDistribution = gradeZoneDistribution != null
+    val hasPowerCurve = workoutMmpSnapshot?.hasSessionPeaks == true
     val hasHrvData = remember(activeScrubPath) { TelemetryMetricUtils.hasHrvData(activeScrubPath) }
     val hasLapsData = workoutData.laps.isNotEmpty()
     val hasActivityCarriageBar = activityCarriageTimeline != null && activityCarriageTimeline.segments.isNotEmpty()
@@ -270,6 +271,7 @@ fun TrackOnMapScreen(
         hasTelemetrySeries,
         hasZonesData,
         hasGradeDistribution,
+        hasPowerCurve,
         hasHrvData,
         hasLapsData,
         hasActivityCarriageBar
@@ -284,6 +286,7 @@ fun TrackOnMapScreen(
             hasZonesData = hasZonesData,
             hasLapsData = hasLapsData,
             hasGradeDistribution = hasGradeDistribution,
+            hasPowerCurve = hasPowerCurve,
             hasHrvData = hasHrvData,
             hasActivityCarriageBar = hasActivityCarriageBar
         )

@@ -1058,4 +1058,33 @@ class PolarPmdStreamCoordinatorTest {
         assertEquals(1, postBackoffStops.get())
         assertNull(PolarPmdStreamCoordinator.streamWarning.value)
     }
+
+    // REQ-EXP-053.3 / TST-EXP-053.3: DIS 0x2A26 firmware persisted while returning false (true reserved for model)
+    @Test
+    fun testRecordDisCharacteristic_persistsFirmwareRevisionWithoutReturningModelChanged_TST_EXP_053_3() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val mac = "24:AC:AC:25:0F:A6"
+        PolarOfflineCapabilityStore.resetForTesting()
+        try {
+            val fwResult = PolarPmdStreamCoordinator.recordDisCharacteristic(
+                context,
+                mac,
+                com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothConstants.UUID_CHARACTERISTIC_FIRMWARE_REVISION.toString(),
+                "3.2.0\u0000"
+            )
+            assertFalse("Firmware DIS update must return false (model-only return true)", fwResult)
+            assertEquals("3.2.0", PolarOfflineCapabilityStore.getFirmwareVersion(context, mac))
+
+            val modelResult = PolarPmdStreamCoordinator.recordDisCharacteristic(
+                context,
+                mac,
+                com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothConstants.UUID_CHARACTERISTIC_MODEL_NUMBER.toString(),
+                "H10"
+            )
+            assertTrue("Model DIS update must still return true", modelResult)
+            assertEquals("H10", PolarOfflineCapabilityStore.getModelNumber(context, mac))
+        } finally {
+            PolarOfflineCapabilityStore.resetForTesting()
+        }
+    }
 }

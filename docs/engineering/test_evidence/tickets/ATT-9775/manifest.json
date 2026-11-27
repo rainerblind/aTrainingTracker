@@ -1,0 +1,12 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "3c3e1a5f56f5fd91c9756695026ee1159c168fdb",
+  "files": {
+    "evidence_summary.json": "c1dde38c5dbda99ab4301bb05969bd4737a60c420b70fe3d5dbff0957fa5a5f3",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutDeletionProgressDialogTest.xml": "b7aff92a89b1256fbecd37c87f1bd970d95fd9f938a836c826868c65cddd28c2",
+    "screenshots/att9775_deletion_dialog.png": "4ef804636909ea4e14f826f0be58234de3d049bec841c538ee5c9e2199a83adf"
+  },
+  "run_started_utc": "2026-11-27T00:19:08.431208+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9775"
+}

@@ -77,7 +77,6 @@ object PolarRawTelemetryReader {
     @JvmStatic
     fun readStream(inputStream: InputStream): PolarRawSession {
         var metadata = PolarRawMetadata()
-        var metadataParsed = false
         val rows = ArrayList<RawTelemetryRow>()
 
         try {
@@ -91,10 +90,7 @@ object PolarRawTelemetryReader {
                     if (trimmed.isEmpty()) return
                     when {
                         trimmed.startsWith(METADATA_PREFIX) -> {
-                            if (!metadataParsed) {
-                                metadata = parseMetadata(trimmed)
-                                metadataParsed = true
-                            }
+                            parseMetadataOrNull(trimmed)?.let { metadata = it }
                         }
                         trimmed.startsWith(HEADER_PREFIX) -> Unit
                         else -> RawTelemetryRow.fromCsvLine(trimmed)?.let { rows.add(it) }
@@ -144,8 +140,8 @@ object PolarRawTelemetryReader {
         return PolarRawSession(metadata, rows)
     }
 
-    private fun parseMetadata(line: String): PolarRawMetadata {
+    private fun parseMetadataOrNull(line: String): PolarRawMetadata? {
         val jsonStr = line.substring(METADATA_PREFIX.length).trim()
-        return PolarRawMetadata.fromJsonString(jsonStr)
+        return PolarRawMetadata.fromJsonStringOrNull(jsonStr)
     }
 }

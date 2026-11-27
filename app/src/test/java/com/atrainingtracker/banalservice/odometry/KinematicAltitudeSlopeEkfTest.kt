@@ -728,6 +728,119 @@ class KinematicAltitudeSlopeEkfTest {
         }
     }
 
+    // REQ-FIL-054.1 / TST-FIL-054.1: Baro-independent physical DEM self-step gate, repeated-jump rough-DEM chatter
+    // memory, barometer-present k1Eff=0 & datum-invariant k2 blend under varBaro > 16 m^2, Baro-before-Ref 500 m
+    // pre-anchor reset, and coarse GPS -> DEM accuracy upgrade leaving demJumpScore == 0.0 & demChatterVarM2 == 0.0.
+    @Test
+    fun testPhysicalDemSelfStepGateChatterMemoryAndAnchorUpgrades_tstFil054_1() {
+        // 1. Elevated baro dispersion (varBaro = 64.0 > 16.0) + repeated +/-8..21 m DEM jumps & plateaus
+        val f = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        f.updateReferenceAltitude(437.0, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+        f.updateBarometer(567.4, varBaro = 64.0, isStandstill = false, speedMps = 2.2)
+
+        repeat(10) {
+            f.predict(1.0, 2.2)
+            f.updateBarometer(567.4, varBaro = 64.0, isStandstill = false, speedMps = 2.2)
+            f.updateReferenceAltitude(437.0, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+            assertSymmetricSpd3x3(f)
+        }
+
+        // Inject real 2026-11-26_162202 tile-edge jump sequence while barometer stays flat
+        val demJumps = listOf(422.0, 437.0, 426.0, 422.0, 422.0, 413.0, 434.0, 434.0, 442.0, 434.0, 442.0)
+        var maxAbsSlopePct = 0.0
+        for (dem in demJumps) {
+            f.predict(1.0, 2.2)
+            f.updateBarometer(567.4, varBaro = 64.0, isStandstill = false, speedMps = 2.2)
+            f.updateReferenceAltitude(dem, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+            assertSymmetricSpd3x3(f)
+            maxAbsSlopePct = maxOf(maxAbsSlopePct, kotlin.math.abs(f.slopePercent))
+        }
+        assertTrue(
+            "Repeated DEM jumps under varBaro=64 must latch demChatterVarM2 > 0 (was ${f.demChatterVarM2})",
+            f.demChatterVarM2 > 0.0 && f.demChatterVarM2 <= KinematicAltitudeSlopeEkf.MAX_DEM_CHATTER_VAR
+        )
+        assertTrue(
+            "Barometer-present slope decoupling + datum-invariant k2 must keep |slope| < 5% (max was $maxAbsSlopePct%)",
+            maxAbsSlopePct < 5.0
+        )
+
+        // Clean ticks decay demChatterVarM2 monotonically; high-precision anchor (varRef <= 1.0) clears immediately
+        val chatterBeforeDecay = f.demChatterVarM2
+        f.predict(1.0, 2.2)
+        f.updateBarometer(567.4, varBaro = 64.0, isStandstill = false, speedMps = 2.2)
+        f.updateReferenceAltitude(442.0, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+        assertTrue("Clean DEM tick must decay demChatterVarM2", f.demChatterVarM2 < chatterBeforeDecay)
+
+        f.updateReferenceAltitude(437.0, varRef = 0.5)
+        assertEquals("High-precision calibration must clear demChatterVarM2", 0.0, f.demChatterVarM2, 1e-9)
+        assertEquals("High-precision calibration must clear demJumpScore", 0.0, f.demJumpScoreForTest(), 1e-9)
+
+        // 2. Gate 3 Watchpoint (i): Baro-before-Ref 500 m pre-anchor travel -> initial DEM lock resets distSinceLastRefM = 0
+        //    so an immediate -15 m DEM jump on the very next tick is strictly gated even when varBaro > 16 m^2.
+        val preMove = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        preMove.updateBarometer(570.0, varBaro = 64.0, isStandstill = false, speedMps = 5.0)
+        repeat(100) {
+            preMove.predict(1.0, 5.0) // 500 m pre-anchor travel
+            preMove.updateBarometer(570.0, varBaro = 64.0, isStandstill = false, speedMps = 5.0)
+        }
+        assertTrue("Initial DEM arrival after Baro must re-anchor", preMove.updateReferenceAltitude(440.0, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM))
+        assertEquals(0.0, preMove.demJumpScoreForTest(), 1e-9)
+        assertEquals(0.0, preMove.demChatterVarM2, 1e-9)
+
+        // Next 1 s tick: 2 m travel + immediate -15 m DEM jump (440 -> 425 m) MUST be gated by self-step gate
+        preMove.predict(1.0, 2.0)
+        preMove.updateBarometer(570.0, varBaro = 64.0, isStandstill = false, speedMps = 2.0)
+        preMove.updateReferenceAltitude(425.0, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+        assertTrue(
+            "Immediate -15 m DEM jump after 500 m pre-anchor travel must be gated (alt=${preMove.altitude})",
+            kotlin.math.abs(preMove.altitude - 440.0) < 1.0
+        )
+        assertEquals("Single post-anchor jump must charge demJumpScore to 1.0 (below 1.3 chatter latch)", 1.0, preMove.demJumpScoreForTest(), 1e-9)
+        assertEquals("Single jump must not latch demChatterVarM2", 0.0, preMove.demChatterVarM2, 1e-9)
+
+        // 3. Gate 3 Watchpoint (ii): Initial coarse GPS anchor (varRef=64.0) -> DEM accuracy upgrade (varRef=25.0, -15 m)
+        //    preserves single-tick step protection while leaving demJumpScore == 0.0 and demChatterVarM2 == 0.0.
+        val gpsUpgrade = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        gpsUpgrade.updateReferenceAltitude(453.0, KinematicAltitudeSlopeEkf.DEFAULT_VAR_GPS)
+        gpsUpgrade.updateBarometer(568.4, varBaro = 0.25, isStandstill = true, speedMps = 0.0)
+        gpsUpgrade.predict(1.0, 0.0)
+        gpsUpgrade.updateReferenceAltitude(438.0, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+        assertEquals("GPS->DEM accuracy upgrade must leave demJumpScore == 0.0", 0.0, gpsUpgrade.demJumpScoreForTest(), 1e-9)
+        assertEquals("GPS->DEM accuracy upgrade must leave demChatterVarM2 == 0.0", 0.0, gpsUpgrade.demChatterVarM2, 1e-9)
+        assertTrue(
+            "Single-tick step protection must still damp abrupt -15 m jump on the upgrade tick (alt=${gpsUpgrade.altitude})",
+            kotlin.math.abs(gpsUpgrade.altitude - 453.0) < 2.0
+        )
+        assertSymmetricSpd3x3(gpsUpgrade)
+    }
+
+    // REQ-FIL-054.2 / TST-FIL-054.2: Criterion 2 — 10–30 m weather / coarse-anchor offset converges b_baro
+    // cleanly to true DEM elevation with < 3.0 m closed-loop error over 30–60 s.
+    @Test
+    fun testWeatherOffset10To30m_convergesBaroBiasUnder3mWithin30To60s_tstFil054_2() {
+        for (offsetM in listOf(10.0, 25.0, 30.0)) {
+            val f = KinematicAltitudeSlopeEkf(is3StateMode = true)
+            val trueDem = 440.0
+            f.updateBarometer(trueDem + offsetM, varBaro = 0.5, isStandstill = false, speedMps = 2.5)
+            // Start with coarse initial GPS anchor biased by +offsetM
+            f.updateReferenceAltitude(trueDem + offsetM, KinematicAltitudeSlopeEkf.DEFAULT_VAR_GPS)
+            for (sec in 1..60) {
+                f.predict(1.0, 2.5)
+                f.updateBarometer(trueDem + offsetM, varBaro = 0.5, isStandstill = false, speedMps = 2.5)
+                f.updateReferenceAltitude(trueDem, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+                assertSymmetricSpd3x3(f)
+            }
+            assertTrue(
+                "offset=${offsetM}m: altitude must converge within < 3.0 m of true DEM after 60 s (got ${f.altitude})",
+                kotlin.math.abs(f.altitude - trueDem) < 3.0
+            )
+            assertTrue(
+                "offset=${offsetM}m: baroBias must converge within < 3.0 m of ${offsetM}m (got ${f.baroBias})",
+                kotlin.math.abs(f.baroBias - offsetM) < 3.0
+            )
+        }
+    }
+
     private fun assertSymmetricSpd3x3(filter: KinematicAltitudeSlopeEkf) {
         assertEquals("p01/p10 must be symmetric", filter.p01, filter.p10, 1e-12)
         assertEquals("p02/p20 must be symmetric", filter.p02, filter.p20, 1e-12)

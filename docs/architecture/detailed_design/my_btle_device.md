@@ -1,14 +1,14 @@
 # Detailed Design: MyBTLEDevice (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-BTLE`  
-**Version**: 1.0.17  
+**Version**: 1.0.18  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Unit**: `MyBTLEDevice` (`app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/MyBTLEDevice.java`, 1,498 LOC)  
 **Superclass / Subclasses**: Extends `MyRemoteDevice`; specialized by BLE profiles (`BTLEHeartRateDevice`, `BTLERadarDevice`, cycling speed/cadence/power devices)  
 **SWE.2 Alignment**: `docs/architecture.md` §3.4, §4.5, §4.9 (`IF-SWE-04`)  
-**Requirement Trace**: `REQ-PRO-114.1`, `REQ-CON-007`, `REQ-CON-012`, `REQ-CON-020`, `REQ-CON-023`, `REQ-CON-028`, `REQ-CON-030`, `REQ-CON-031`, `REQ-CON-051`, `REQ-CON-052`, `REQ-CON-054`, `REQ-CON-062`, `REQ-HRV-053`, `REQ-SET-120`, `REQ-SET-123`, `REQ-SET-126`, `REQ-SET-129`, `REQ-TRK-093`
+**Requirement Trace**: `REQ-PRO-114.1`, `REQ-CON-007`, `REQ-CON-012`, `REQ-CON-020`, `REQ-CON-023`, `REQ-CON-028`, `REQ-CON-030`, `REQ-CON-031`, `REQ-CON-051`, `REQ-CON-052`, `REQ-CON-054`, `REQ-CON-062`, `REQ-EXP-053`, `REQ-HRV-053`, `REQ-SET-120`, `REQ-SET-123`, `REQ-SET-126`, `REQ-SET-129`, `REQ-TRK-093`
 
 ---
 
@@ -116,6 +116,7 @@ stateDiagram-v2
 | `BLEReconnectRobustnessTest` | Search timeout release (`notifyStopSearching(false)` + `State.DISCONNECTED`), passive never-connected workout convergence (`0` `mReconnectRunnable`, `READY -> TRACKING` replacement, `>= 60 s` disconnect floor, `0` background scan-assist), and session-connected fast `mReconnectRunnable` (`1s..16s`) + `autoConnect = true` (`REQ-CON-036`, `REQ-CON-051`, `REQ-SET-123`, `TST-CON-051`, `TST-SET-125`) |
 | `PolarHrStreamHealthMonitorTest`, `PrimaryHrSensorArbitratorTest`, `PolarOnlineStreamingBridgeTest`, `PolarPmdStreamCoordinatorTest`, `MySensorManagerPriorityTest`, `BTLEHeartRateDeviceTest` | Verity Sense resting-only PPI gating (`READY`/`IDLE` vs `TRACKING`/`PAUSED` explicit `stopStreaming(PPI)` + RR clear), resting `recoverHrStream()` delayed PPI restart via `YieldAwareDelayedRestart` (Dekker offline-yield deferral/resume, workout/teardown cancellation, `shouldContinue` loop-entry & backoff abort), `hr <= 0`/lost-contact watchdog preservation & `10 s` clear, `> 15 s` stale HR clear, `>= 10 s` artifact-only RR clear, dual-gated flatline (`>= 60 s` & `>= 30` samples) + non-sticky recovery, and deterministic `(healthTier, modalityTier, registrationOrder)` primary HR arbitration (`REQ-SET-126`, `TST-SET-128`, `REQ-HRV-053`, `TST-HRV-053`) |
 | `PolarOfflineGattCoordinatorCoexistenceTest`, `PolarOnlineStreamingBridgeTest`, `PolarVeritySenseOfflineControllerTest`, `PolarH10OfflineControllerTest` | Linearizable `gattActionLock` bridge yield quiescence, leak-proof `connectingDeviceIds` lifecycle, sibling-isolated disconnect-recovering `connectWithinTimeout()`, alias-aware `20 s` `awaitFeaturesReady()`, and Verity Sense / H10 retry-sync parity (`REQ-SET-129`, `TST-SET-131`) |
+| `PolarRawTelemetryRecorderTest`, `PolarRawTelemetryReaderTest`, `PolarOnlineStreamingBridgeTest`, `PolarPmdStreamCoordinatorTest`, `PolarOfflineCapabilityStoreTest` | `PolarOnlineStreamingBridge.ImuFrameListener.onRrSample(polarId, event)` per-device RR attribution, DIS `0x2A26` firmware persistence (`PolarOfflineCapabilityStore`), `activeGyroSampleRateHz` tracking, `pushRawDeviceMetadata()` live enrichment, and per-device atomic `ChannelClockAnchor` discontinuity re-anchoring (`REQ-EXP-053`, `TST-EXP-053`) |
 
 ---
 
@@ -141,3 +142,4 @@ stateDiagram-v2
 | `1.0.15` | 2026-11-24 | Lane 2 Author (`ATT-9178`, `--as agent1`) | `ATT-9178` | Stage 6 Bounce 1/5 heal: unconditionally captured `stopInitialSearch = isSearching()` on `STATE_DISCONNECTED` when `!mIsShutDown && !mIsGattPaused` (preventing mid-workout/MIA GATT-133 search-queue deadlock) and atomically captured/cleared `mBluetoothGatt` under `mGattLock` in `resetSessionConnectionState()` before outside-lock `closeGattSafely()` (`MyBTLEDevice.java` `1,494/1,500 LOC`). |
 | `1.0.16` | 2026-11-24 | Lane 2 Author (`ATT-8723`, `--as agent1`) | `ATT-8723` | Documented `BleDisReconnectBackfillHelper` post-`configureServices` `0x2A29` backfill in `readNextCharacteristic()`, `GATT_SUCCESS`-gated `onDisCharacteristicRead()` + `mHandler`-dispatched `applyBackfilledManufacturerName()`, and deduplicated Polar `0x2A24`/`0x2A25` reads with cold-start alias hydration (`MyBTLEDevice.java` `1,498/1,500 LOC`, `REQ-CON-062`, `TST-CON-062`). |
 | `1.0.17` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Documented `PolarOnlineStreamingBridge.recoverHrStream()` resting Verity Sense optical PPI recovery via `PolarPmdStreamCoordinator.YieldAwareDelayedRestart`, full acyclic lock DAG `gattActionLock -> OneShotTimer.lock -> offlineYieldLock`, stale post-disconnect `FEATURE_POLAR_ONLINE_STREAMING` guard, and `collectPmdWithAlreadyInStateRecovery(shouldContinue)` (`REQ-HRV-053`, `TST-HRV-053`). |
+| `1.0.18` | 2026-11-26 | Lane 3 Author (`ATT-9752`, `--as agent1`) | `ATT-9752` | Documented `PolarOnlineStreamingBridge.ImuFrameListener.onRrSample(polarId, event)` per-device RR attribution, DIS `0x2A26` firmware revision persistence in `PolarOfflineCapabilityStore`/`PolarPmdStreamCoordinator`, `activeGyroSampleRateHz` tracking, and `pushRawDeviceMetadata()` live metadata enrichment for `PolarRawTelemetryRecorder` (`REQ-EXP-053`, `TST-EXP-053`). |

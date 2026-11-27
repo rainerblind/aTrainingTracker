@@ -1057,15 +1057,6 @@ private fun RenderWorkoutDetailCardSections(
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
                         )
                     }
-                    if (workoutMmpSnapshot != null && workoutMmpSnapshot.hasSessionPeaks) {
-                        WorkoutMmpCurveCard(
-                            snapshot = workoutMmpSnapshot,
-                            athleteWeightKg = athleteWeightKg,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                        )
-                    }
                     if (tuningConfig.enableCardioPowerDynamics && workoutData.cardioPowerDynamics != null) {
                         CardioPowerDynamicsCard(
                             record = workoutData.cardioPowerDynamics,
@@ -1153,6 +1144,19 @@ private fun RenderWorkoutDetailCardSections(
                             distribution = distribution,
                             displayMode = effectiveGradeZoneDisplayMode,
                             onDisplayModeChange = onGradeZoneDisplayModeChange,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+            WorkoutDetailSectionType.POWER_CURVE -> {
+                if (workoutMmpSnapshot != null && workoutMmpSnapshot.hasSessionPeaks) {
+                    Column(modifier = sectionWrapperModifier(section)) {
+                        WorkoutMmpCurveCard(
+                            snapshot = workoutMmpSnapshot,
+                            athleteWeightKg = athleteWeightKg,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)

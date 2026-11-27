@@ -106,7 +106,9 @@ class WorkoutDetailTabsConfigFocusUiTest {
         assertEquals(0, resolveInitialSelectedTabIndex(emptyList(), "tab_zones"))
         assertEquals(1, resolveInitialSelectedTabIndex(defaults, "tab_map_graphs"))
         assertEquals(2, resolveInitialSelectedTabIndex(defaults, "tab_zones"))
-        assertEquals(4, resolveInitialSelectedTabIndex(defaults, "tab_laps_segments"))
+        assertEquals(3, resolveInitialSelectedTabIndex(defaults, "tab_power_curve"))
+        assertEquals(4, resolveInitialSelectedTabIndex(defaults, "tab_hrv"))
+        assertEquals(5, resolveInitialSelectedTabIndex(defaults, "tab_laps_segments"))
     }
 
     @Test

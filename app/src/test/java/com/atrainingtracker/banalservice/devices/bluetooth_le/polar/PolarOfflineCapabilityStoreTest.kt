@@ -314,4 +314,23 @@ class PolarOfflineCapabilityStoreTest {
         PolarOfflineGattCoordinator.registerDeviceAliases("11223344\u0000", "$heurMac\u0000")
         assertTrue(PolarOfflineGattCoordinator.matchesDeviceIdentifier(heurMac, "11223344"))
     }
+
+    // REQ-EXP-053.3 / TST-EXP-053.3: DIS 0x2A26 firmware revision persistence & 4-arg overload compatibility
+    @Test
+    fun testDisFirmwareRevisionPersistenceAndReload_TST_EXP_053_3() {
+        val mac = "AA:BB:CC:DD:EE:70"
+        // Firmware-only call must pass early-return guard and sanitize NUL bytes
+        PolarOfflineCapabilityStore.recordDisMetadata(context, mac, firmwareVersion = "3.2.0\u0000 ")
+        assertEquals("3.2.0", PolarOfflineCapabilityStore.getFirmwareVersion(context, mac))
+
+        // Survives memory cache reset (process restart)
+        PolarOfflineCapabilityStore.resetForTesting()
+        assertEquals("3.2.0", PolarOfflineCapabilityStore.getFirmwareVersion(context, mac))
+
+        // Existing 4-arg call signature stays compatible without overwriting firmwareVersion
+        PolarOfflineCapabilityStore.recordDisMetadata(context, mac, "H10", "250FA625")
+        assertEquals("3.2.0", PolarOfflineCapabilityStore.getFirmwareVersion(context, mac))
+        assertEquals("H10", PolarOfflineCapabilityStore.getModelNumber(context, mac))
+        assertEquals("250FA625", PolarOfflineCapabilityStore.getPolarDeviceId(context, mac))
+    }
 }

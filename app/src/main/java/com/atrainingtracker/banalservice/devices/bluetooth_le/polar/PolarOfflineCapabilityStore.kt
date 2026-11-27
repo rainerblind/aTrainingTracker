@@ -50,6 +50,7 @@ object PolarOfflineCapabilityStore {
     private const val KEY_PMD_PREFIX = "pmd_svc_"
     private const val KEY_PFTP_PREFIX = "pftp_svc_"
     private const val KEY_MODEL_PREFIX = "model_num_"
+    private const val KEY_FIRMWARE_PREFIX = "fw_ver_"
     private const val KEY_POLAR_ID_PREFIX = "polar_id_"
     private const val KEY_TYPE_PREFIX = "polar_type_"
     private const val KEY_LEGACY_TYPE_PREFIX = "legacy_polar_type_"
@@ -62,6 +63,7 @@ object PolarOfflineCapabilityStore {
     private val pmdCache = ConcurrentHashMap<String, Boolean>()
     private val pftpCache = ConcurrentHashMap<String, Boolean>()
     private val modelNumberCache = ConcurrentHashMap<String, String>()
+    private val firmwareVersionCache = ConcurrentHashMap<String, String>()
     private val polarIdCache = ConcurrentHashMap<String, String>()
     private val deviceTypeCache = ConcurrentHashMap<String, PolarDeviceType>()
     private val legacyTypeCache = ConcurrentHashMap<String, PolarDeviceType>()
@@ -193,13 +195,15 @@ object PolarOfflineCapabilityStore {
         macAddress: String?,
         modelNumber: String? = null,
         serialNumber: String? = null,
-        confirmedPolarService: Boolean = false
+        confirmedPolarService: Boolean = false,
+        firmwareVersion: String? = null
     ) {
         val normalized = normalizeMac(macAddress) ?: return
         val trimmedModel = BleDisStringSanitizer.sanitize(modelNumber)
         val canonicalSerial = BleDisStringSanitizer.sanitize(serialNumber)?.uppercase(Locale.ROOT)
             ?.takeIf { CANONICAL_POLAR_ID_REGEX.matches(it) }
-        if (trimmedModel == null && canonicalSerial == null) return
+        val trimmedFirmware = BleDisStringSanitizer.sanitize(firmwareVersion)
+        if (trimmedModel == null && canonicalSerial == null && trimmedFirmware == null) return
 
         val hasPolarServices = confirmedPolarService || hasPolarServiceCapability(context, normalized)
         val editor = getPrefs(context)?.edit()
@@ -218,6 +222,10 @@ object PolarOfflineCapabilityStore {
             polarIdCache[normalized] = canonicalSerial
             editor?.putString(KEY_POLAR_ID_PREFIX + normalized, canonicalSerial)
             PolarOfflineGattCoordinator.registerDeviceAliases(canonicalSerial, normalized)
+        }
+        if (trimmedFirmware != null) {
+            firmwareVersionCache[normalized] = trimmedFirmware
+            editor?.putString(KEY_FIRMWARE_PREFIX + normalized, trimmedFirmware)
         }
         editor?.apply()
     }
@@ -360,6 +368,29 @@ object PolarOfflineCapabilityStore {
     }
 
     /**
+     * Returns the persisted DIS `0x2A26` firmware revision string for [macAddress], or `null` if unknown
+     * (`REQ-EXP-053.3`).
+     */
+    @JvmStatic
+    fun getFirmwareVersion(context: Context?, macAddress: String?): String? {
+        val normalized = normalizeMac(macAddress) ?: return null
+        firmwareVersionCache[normalized]?.let { return it }
+        val prefs = getPrefs(context) ?: return null
+        val key = KEY_FIRMWARE_PREFIX + normalized
+        val raw = prefs.getString(key, null) ?: return null
+        val stored = BleDisStringSanitizer.sanitize(raw)
+        if (raw != stored) {
+            val editor = prefs.edit()
+            if (stored != null) editor.putString(key, stored) else editor.remove(key)
+            editor.apply()
+        }
+        if (stored != null) {
+            firmwareVersionCache[normalized] = stored
+        }
+        return stored
+    }
+
+    /**
      * Returns the persisted canonical Polar device ID (`0x2A25` / `PolarDeviceInfo.deviceId`)
      * for [macAddress], or `null` if not yet hydrated.
      */
@@ -493,6 +524,7 @@ object PolarOfflineCapabilityStore {
         pmdCache.clear()
         pftpCache.clear()
         modelNumberCache.clear()
+        firmwareVersionCache.clear()
         polarIdCache.clear()
         deviceTypeCache.clear()
         legacyTypeCache.clear()

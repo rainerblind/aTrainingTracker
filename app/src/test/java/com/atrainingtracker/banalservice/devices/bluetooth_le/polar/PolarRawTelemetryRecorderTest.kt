@@ -277,9 +277,11 @@ class PolarRawTelemetryRecorderTest {
         assertTrue(sidecar.exists())
 
         val session = PolarRawTelemetryReader.readFile(sidecar)
+        assertEquals(2, session.metadata.schemaVersion)
         assertEquals("OFFLINE", session.metadata.streamMode)
         assertEquals("Polar H10 OFFLINE", session.metadata.sensorModel)
         assertEquals(5, session.rows.size)
+        assertEquals("Polar H10 OFFLINE", session.rows[0].deviceId)
         assertEquals(750.0, session.rows[0].rrMs!!, 0.1)
         assertEquals(80, session.rows[0].hrBpm) // 60,000 / 750 = 80 bpm
     }
@@ -510,5 +512,426 @@ class PolarRawTelemetryRecorderTest {
         assertFalse(PolarRawSidecarRecovery.recoverAbandonedTmpToFinal(context, corruptBase))
         assertFalse("Corrupt .tmp must not produce orphan final file", PolarRawTelemetryRecorder.getSidecarFile(context, corruptBase).exists())
         assertFalse("Corrupt .tmp must be cleaned up", corruptTmp.exists())
+    }
+
+    // REQ-EXP-053.1 / TST-EXP-053.1: H10 setLocalTime +7.9-year interpolated ramp, instant jump, backward reset, NTP backward wall clamp & >15s stall
+    @Test
+    fun testHardwareClockDiscontinuity_setLocalTimeRampBackwardResetNtpClampAndStall_TST_EXP_053_1() {
+        val startMs = 1_760_000_000_000L
+        var fakeNowMs = startMs + 100L
+        val recorder = PolarRawTelemetryRecorder(
+            context = context,
+            fileBaseName = testBaseFileName,
+            sessionStartTimeMs = startMs,
+            wallClockMsProvider = { fakeNowMs }
+        )
+        recorder.start()
+
+        // 1. Pre-sync H10 clock (~2019 Polar epoch): 36 samples at 100 Hz (10 ms apart)
+        val preSyncStartNs = 599_616_149_693_712_896L
+        for (i in 0 until 36) {
+            fakeNowMs = startMs + 100L + i * 10L
+            recorder.recordAcc(preSyncStartNs + i * 10_000_000L, -990, -50, 125, deviceId = "250FA625")
+        }
+
+        // 2. Polar SDK setLocalTime 72-sample linearly interpolated +7.9-year ramp (+6.56e15 ns / step)
+        val postSyncStartNs = 849_025_322_951_856_826L
+        val lastPreSyncNs = preSyncStartNs + 35 * 10_000_000L
+        val stepRampNs = (postSyncStartNs - lastPreSyncNs) / 72L
+        fakeNowMs = startMs + 500L
+        for (i in 1..72) {
+            val rampNs = if (i == 72) postSyncStartNs else lastPreSyncNs + i * stepRampNs
+            recorder.recordAcc(rampNs, -985, -45, 130, deviceId = "250FA625")
+        }
+
+        // 3. Clean post-sync 100 Hz samples (20 samples -> smooth 10 ms deltas)
+        for (i in 1..20) {
+            fakeNowMs = startMs + 500L + i * 10L
+            recorder.recordAcc(postSyncStartNs + i * 10_000_000L, -980, -40, 135, deviceId = "250FA625")
+        }
+
+        // 4. Backward NTP wall-clock adjustment (-8 s wall) while hw clock advances normally (+10 ms):
+        //    stepWallMs clamped >= 0 -> MUST NOT false-trigger re-anchor!
+        val preNtpHwNs = postSyncStartNs + 20 * 10_000_000L
+        fakeNowMs = startMs - 7_000L // negative wall step relative to previous
+        recorder.recordAcc(preNtpHwNs + 10_000_000L, -975, -35, 140, deviceId = "250FA625")
+
+        // 5. Sensor reboot / backward hardware clock reset (hwNs < lastHwNs)
+        fakeNowMs = startMs + 1_200L
+        recorder.recordAcc(1_000_000_000L, -970, -30, 145, deviceId = "250FA625")
+
+        // 6. Stalled hardware clock across >15 s disconnect gap (wall +20 s, hw +10 ms) -> re-anchors to wall
+        fakeNowMs = startMs + 21_200L
+        recorder.recordAcc(1_010_000_000L, -965, -25, 150, deviceId = "250FA625")
+
+        recorder.stop()
+
+        val session = PolarRawTelemetryReader.readFile(recorder.targetFile)
+        assertEquals(36 + 72 + 20 + 3, session.rows.size)
+
+        // Strictly non-decreasing and bounded within session duration (zero multi-year jumps!)
+        for (i in 1 until session.rows.size) {
+            assertTrue(
+                "elapsedMs must be strictly non-decreasing at idx $i: ${session.rows[i - 1].elapsedMs} -> ${session.rows[i].elapsedMs}",
+                session.rows[i].elapsedMs >= session.rows[i - 1].elapsedMs
+            )
+        }
+        assertTrue(
+            "Max elapsedMs must stay within realistic session duration (got ${session.rows.last().elapsedMs})",
+            session.rows.all { it.elapsedMs in 0L..25_000L }
+        )
+        // Verify smooth 10 ms post-sync deltas resumed cleanly
+        val postSyncFirst = session.rows[36 + 72]
+        val postSyncSecond = session.rows[36 + 72 + 1]
+        assertEquals(10L, postSyncSecond.elapsedMs - postSyncFirst.elapsedMs)
+        // Verify backward NTP did not drop/reset elapsedMs (stayed continuous +10 ms)
+        val ntpRow = session.rows[36 + 72 + 20]
+        val preNtpRow = session.rows[36 + 72 + 19]
+        assertEquals(10L, ntpRow.elapsedMs - preNtpRow.elapsedMs)
+        // Verify >15 s stalled clock re-anchored to ~21_200 ms
+        assertEquals(21_200L, session.rows.last().elapsedMs)
+    }
+
+    // REQ-EXP-053.2, REQ-EXP-053.3 / TST-EXP-053.2, TST-EXP-053.3: Dual H10 (CET) + Verity Sense (UTC, -1h) isolation & live metadata enrichment
+    @Test
+    fun testMultiDeviceIsolation_h10CetAndVerityUtcConcurrentStreamsAndMetadata_TST_EXP_053_2_3() {
+        val startMs = 1_760_000_000_000L
+        var fakeNowMs = startMs + 50L
+        val recorder = PolarRawTelemetryRecorder(
+            context = context,
+            fileBaseName = testBaseFileName,
+            sessionStartTimeMs = startMs,
+            metadata = PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE", sportId = 2),
+            wallClockMsProvider = { fakeNowMs }
+        )
+        // Pre-register H10 metadata before start/first frame
+        recorder.registerDeviceMetadata(
+            PolarRawDeviceMetadata(
+                deviceId = "250FA625",
+                sensorModel = "Polar H10",
+                firmwareVersion = "3.2.0",
+                accRateHz = 100
+            )
+        )
+        recorder.start()
+
+        val h10BaseNs = 849_025_322_951_856_826L // CET
+        val verityBaseNs = 849_021_728_348_099_584L // UTC (~1 hour behind H10!)
+
+        // Stream initial H10 ACC + HR + RR
+        recorder.onAccFrame(
+            "250FA625",
+            PolarAccelerometerData(
+                listOf(
+                    PolarAccelerometerData.PolarAccelerometerDataSample(h10BaseNs, -990, -50, 125),
+                    PolarAccelerometerData.PolarAccelerometerDataSample(h10BaseNs + 10_000_000L, -985, -45, 130)
+                )
+            )
+        )
+        recorder.onHrSample("250FA625", 142, (startMs + 100L) * 1_000_000L)
+        recorder.onRrSample("250FA625", RrBeatEvent(startMs + 150L, 422.5, 1, ProtocolType.BLE))
+
+        // Late-connecting Verity Sense registers metadata mid-session -> triggers inline # metadata: update
+        fakeNowMs = startMs + 200L
+        recorder.registerDeviceMetadata(
+            PolarRawDeviceMetadata(
+                deviceId = "24825632",
+                sensorModel = "Polar Verity Sense",
+                firmwareVersion = "2.1.4",
+                accRateHz = 52,
+                gyroRateHz = 52
+            )
+        )
+
+        // Interleave H10 (CET) and Verity Sense (UTC, -1h) ACC + GYRO + HR + RR
+        for (k in 0 until 5) {
+            fakeNowMs = startMs + 200L + k * 20L
+            recorder.recordAcc(verityBaseNs + k * 19_230_000L, -5, -846, -521, deviceId = "24825632")
+            recorder.recordGyro(verityBaseNs + k * 19_230_000L, 12.5f, -3.4f, 0.8f, deviceId = "24825632")
+            recorder.recordAcc(h10BaseNs + (2 + k) * 10_000_000L, -980, -40, 120, deviceId = "250FA625")
+        }
+        recorder.onHrSample("24825632", 144, (startMs + 300L) * 1_000_000L)
+        recorder.onRrSample("24825632", RrBeatEvent(startMs + 350L, 416.0, 2, ProtocolType.BLE, isOpticalPpi = true))
+
+        recorder.stop()
+
+        val session = PolarRawTelemetryReader.readFile(recorder.targetFile)
+        assertEquals(2, session.metadata.schemaVersion)
+        assertEquals(2, session.metadata.sportId)
+        assertEquals(100, session.metadata.accRateHz)
+        assertEquals(52, session.metadata.gyroRateHz)
+        assertEquals(2, session.metadata.devices.size)
+        assertTrue(session.metadata.sensorModel.contains("Polar H10"))
+        assertTrue(session.metadata.sensorModel.contains("Polar Verity Sense"))
+        assertTrue(session.metadata.firmwareVersion.contains("3.2.0"))
+        assertTrue(session.metadata.firmwareVersion.contains("2.1.4"))
+
+        val h10Rows = session.rows.filter { it.deviceId == "250FA625" }
+        val verityRows = session.rows.filter { it.deviceId == "24825632" }
+        assertTrue("H10 rows must be isolated", h10Rows.size == 9)
+        assertTrue("Verity rows must be isolated", verityRows.size == 12)
+        assertTrue("All rows must carry deviceId", session.rows.all { it.deviceId.isNotEmpty() })
+        assertTrue("All elapsedMs across both devices must be within [0, 5000]", session.rows.all { it.elapsedMs in 0L..5_000L })
+
+        // Verify per-(deviceId, channel) strict monotonicity
+        for ((_, group) in session.rows.groupBy { it.deviceId to it.channel }) {
+            for (i in 1 until group.size) {
+                assertTrue(group[i].elapsedMs >= group[i - 1].elapsedMs)
+            }
+        }
+    }
+
+    // REQ-EXP-053.4 / TST-EXP-053.4: Resume salvage merges live metadata and clamps pre-salvage queued rows >= salvaged maxElapsedMs
+    @Test
+    fun testResumeSalvage_mergesLiveMetadataAndClampsQueuedRowsToSalvagedFloor_TST_EXP_053_4() {
+        val base = "resume_guardrail1_9752"
+        val rawDir = PolarRawTelemetryRecorder.getRawSensorDir(context)
+        val tmpFile = File(rawDir, "$base${PolarRawTelemetryRecorder.SIDECAR_EXTENSION}${PolarRawTelemetryRecorder.TMP_EXTENSION}")
+
+        // Write pre-crash v1 .tmp with elapsedMs reaching 12_000 ms
+        val preMeta = PolarRawMetadata(schemaVersion = 1, sensorModel = "Polar H10", accRateHz = 200, sportId = 1)
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(baos, true).use { gzip ->
+            val w = java.io.OutputStreamWriter(gzip, java.nio.charset.StandardCharsets.UTF_8)
+            w.write("# metadata: ${preMeta.toJsonString()}\n")
+            w.write("${RawTelemetryRow.CSV_HEADER}\n")
+            w.write("100000000000,10000,ACC,10,20,980,,,,,\n")
+            w.write("102000000000,12000,ACC,11,21,985,,,,,\n")
+            w.flush()
+        }
+        val bytes = baos.toByteArray()
+        tmpFile.writeBytes(bytes.copyOfRange(0, bytes.size - 8))
+
+        val startMs = 1_760_000_000_000L
+        val resumed = PolarRawTelemetryRecorder(
+            context = context,
+            fileBaseName = base,
+            sessionStartTimeMs = startMs,
+            metadata = PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE", sportId = 1),
+            resumeExisting = true,
+            wallClockMsProvider = { startMs + 500L } // simulates stale/early wall clock before salvage
+        )
+        // Register live Verity Sense metadata AND pre-queue an early row (elapsedMs = 500) BEFORE start() runs salvage
+        resumed.registerDeviceMetadata(
+            PolarRawDeviceMetadata(deviceId = "24825632", sensorModel = "Polar Verity Sense", firmwareVersion = "2.1.4", accRateHz = 52, gyroRateHz = 52)
+        )
+        resumed.enqueueRowForBackpressureTest(
+            RawTelemetryRow(sensorTimestampNs = 500_000_000_000L, elapsedMs = 500L, channel = RawTelemetryChannel.ACC, axMg = 1, ayMg = 2, azMg = 999, deviceId = "24825632")
+        )
+        resumed.start()
+        resumed.stop()
+
+        val parsed = PolarRawTelemetryReader.readFile(resumed.targetFile)
+        assertEquals(2, parsed.metadata.schemaVersion)
+        assertEquals(3, parsed.rows.size)
+        // Live Verity Sense metadata MUST survive mergeSalvagedMetadata (not clobbered by pre-crash metadata)
+        assertTrue("Live registered Verity Sense device must be preserved", parsed.metadata.devices.any { it.deviceId == "24825632" && it.firmwareVersion == "2.1.4" })
+        assertEquals(200, parsed.metadata.accRateHz)
+        assertEquals(52, parsed.metadata.gyroRateHz)
+        // Pre-queued post-crash row MUST be clamped >= salvaged v1 ACC floor (12_000 ms)
+        assertTrue("Queued post-crash ACC row must be >= 12000 ms (got ${parsed.rows.last().elapsedMs})", parsed.rows.last().elapsedMs >= 12_000L)
+
+        resumed.targetFile.delete()
+    }
+
+    // Stage 6 Bounce 1/5 regression (Finding 1): Pre-salvage initialized anchor receives seedFloorElapsedMs > wallElapsedMs
+    // and MUST advance smoothly from floorMs (+10 ms, +20 ms) rather than flatlining at floorMs.
+    @Test
+    fun testResumeSalvage_preSalvageInitializedAnchorAdvancesSmoothlyFromFloor_TST_EXP_053_4() {
+        val base = "resume_pre_init_anchor_9752"
+        val rawDir = PolarRawTelemetryRecorder.getRawSensorDir(context)
+        val tmpFile = File(rawDir, "$base${PolarRawTelemetryRecorder.SIDECAR_EXTENSION}${PolarRawTelemetryRecorder.TMP_EXTENSION}")
+
+        // Pre-crash v2 .tmp for named H10 device reaching elapsedMs = 12_000 ms
+        val preMeta = PolarRawMetadata(
+            schemaVersion = 2,
+            sensorModel = "Polar H10",
+            accRateHz = 100,
+            sportId = 1,
+            devices = listOf(PolarRawDeviceMetadata("250FA625", "Polar H10", "3.2.0", 100, 0))
+        )
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(baos, true).use { gzip ->
+            val w = java.io.OutputStreamWriter(gzip, java.nio.charset.StandardCharsets.UTF_8)
+            w.write("# metadata: ${preMeta.toJsonString()}\n")
+            w.write("${RawTelemetryRow.CSV_HEADER_V2}\n")
+            w.write("100000000000,10000,ACC,10,20,980,,,,,,250FA625\n")
+            w.write("102000000000,12000,ACC,11,21,985,,,,,,250FA625\n")
+            w.flush()
+        }
+        val bytes = baos.toByteArray()
+        tmpFile.writeBytes(bytes.copyOfRange(0, bytes.size - 8))
+
+        val startMs = 1_760_000_000_000L
+        var fakeNowMs = startMs + 500L // reconstructed start behind salvaged floor (500 ms < 12_000 ms)
+        val resumed = PolarRawTelemetryRecorder(
+            context = context,
+            fileBaseName = base,
+            sessionStartTimeMs = startMs,
+            metadata = PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE", sportId = 1),
+            resumeExisting = true,
+            wallClockMsProvider = { fakeNowMs }
+        )
+
+        // Deterministically simulate live BLE frame initializing the anchor BEFORE Dispatchers.IO salvage finishes
+        val hwBaseNs = 849_025_322_951_856_826L
+        resumed.recordAcc(hwBaseNs, -990, -50, 125, deviceId = "250FA625")
+
+        resumed.start()
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (resumed.getRecordedRowCount() < 2L && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10L)
+        }
+        assertTrue("Salvage must complete before post-salvage live frames", resumed.getRecordedRowCount() >= 2L)
+
+        // Post-salvage 100 Hz frames with wallElapsedMs still < floorMs: MUST advance 12_010, 12_020, 12_030 (zero flatline!)
+        for (i in 1..3) {
+            fakeNowMs = startMs + 500L + i * 10L
+            resumed.recordAcc(hwBaseNs + i * 10_000_000L, -985, -45, 130, deviceId = "250FA625")
+        }
+        resumed.stop()
+
+        val parsed = PolarRawTelemetryReader.readFile(resumed.targetFile)
+        assertEquals(5, parsed.rows.size)
+        val postRows = parsed.rows.drop(2)
+        assertEquals(listOf(12_010L, 12_020L, 12_030L), postRows.map { it.elapsedMs })
+
+        resumed.targetFile.delete()
+    }
+
+    // Stage 6 Bounce 1/5 regression (Finding 2): Legacy v1 .tmp wildcard floor ("" to channel) propagates to
+    // newly created named device clocks so multi-frame post-crash streams advance smoothly >= floorMs.
+    @Test
+    fun testResumeSalvage_v1WildcardFloorPropagatesToNamedDevicesWithoutFlatline_TST_EXP_053_4() {
+        val base = "resume_v1_wildcard_named_9752"
+        val rawDir = PolarRawTelemetryRecorder.getRawSensorDir(context)
+        val tmpFile = File(rawDir, "$base${PolarRawTelemetryRecorder.SIDECAR_EXTENSION}${PolarRawTelemetryRecorder.TMP_EXTENSION}")
+
+        // Pre-crash legacy 11-column v1 .tmp (deviceId == "") reaching elapsedMs = 12_000 ms
+        val preMeta = PolarRawMetadata(schemaVersion = 1, sensorModel = "Polar H10", accRateHz = 100, sportId = 1)
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(baos, true).use { gzip ->
+            val w = java.io.OutputStreamWriter(gzip, java.nio.charset.StandardCharsets.UTF_8)
+            w.write("# metadata: ${preMeta.toJsonString()}\n")
+            w.write("${RawTelemetryRow.CSV_HEADER}\n")
+            w.write("100000000000,10000,ACC,10,20,980,,,,,\n")
+            w.write("102000000000,12000,ACC,11,21,985,,,,,\n")
+            w.flush()
+        }
+        val bytes = baos.toByteArray()
+        tmpFile.writeBytes(bytes.copyOfRange(0, bytes.size - 8))
+
+        val startMs = 1_760_000_000_000L
+        var fakeNowMs = startMs + 500L // wallElapsedMs = 500 ms < salvaged v1 floor 12_000 ms
+        val resumed = PolarRawTelemetryRecorder(
+            context = context,
+            fileBaseName = base,
+            sessionStartTimeMs = startMs,
+            metadata = PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE", sportId = 1),
+            resumeExisting = true,
+            wallClockMsProvider = { fakeNowMs }
+        )
+        resumed.start()
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (resumed.getRecordedRowCount() < 2L && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10L)
+        }
+        assertTrue("Salvage must complete before named device frames", resumed.getRecordedRowCount() >= 2L)
+
+        // Emit multiple live ACC frames from a brand-new named device ("24825632") after v1 salvage
+        val verityHwBaseNs = 849_021_728_348_099_584L
+        for (i in 0 until 4) {
+            fakeNowMs = startMs + 500L + i * 20L
+            resumed.recordAcc(verityHwBaseNs + i * 20_000_000L, -5, -846, -521, deviceId = "24825632")
+        }
+        resumed.stop()
+
+        val parsed = PolarRawTelemetryReader.readFile(resumed.targetFile)
+        assertEquals(6, parsed.rows.size)
+        val namedRows = parsed.rows.filter { it.deviceId == "24825632" }
+        assertEquals(4, namedRows.size)
+        assertEquals(listOf(12_000L, 12_020L, 12_040L, 12_060L), namedRows.map { it.elapsedMs })
+
+        resumed.targetFile.delete()
+    }
+
+    // Stage 6 Bounce 1/5 regression (Finding 3): Trailing dirty # metadata: snapshot is flushed on stop()
+    // both on resume-then-stop (0 new rows) and after a late DIS 0x2A26 update right before stop().
+    @Test
+    fun testStop_flushesTrailingDirtyMetadataOnZeroNewRowsResumeAndLateDisUpdate_TST_EXP_053_3_4() {
+        // 1. Resume-then-stop with 0 post-crash rows: live merged metadata must NOT be dropped on stop()
+        val resumeBase = "resume_zero_rows_meta_9752"
+        val rawDir = PolarRawTelemetryRecorder.getRawSensorDir(context)
+        val tmpFile = File(rawDir, "$resumeBase${PolarRawTelemetryRecorder.SIDECAR_EXTENSION}${PolarRawTelemetryRecorder.TMP_EXTENSION}")
+        val preMeta = PolarRawMetadata(schemaVersion = 1, sensorModel = "Polar H10", accRateHz = 200, sportId = 1)
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(baos, true).use { gzip ->
+            val w = java.io.OutputStreamWriter(gzip, java.nio.charset.StandardCharsets.UTF_8)
+            w.write("# metadata: ${preMeta.toJsonString()}\n")
+            w.write("${RawTelemetryRow.CSV_HEADER}\n")
+            w.write("100000000000,10000,ACC,10,20,980,,,,,\n")
+            w.write("102000000000,12000,ACC,11,21,985,,,,,\n")
+            w.flush()
+        }
+        val bytes = baos.toByteArray()
+        tmpFile.writeBytes(bytes.copyOfRange(0, bytes.size - 8))
+
+        val startMs = 1_760_000_000_000L
+        val resumed = PolarRawTelemetryRecorder(
+            context = context,
+            fileBaseName = resumeBase,
+            sessionStartTimeMs = startMs,
+            metadata = PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE", sportId = 1),
+            resumeExisting = true,
+            wallClockMsProvider = { startMs + 15_000L }
+        )
+        resumed.registerDeviceMetadata(
+            PolarRawDeviceMetadata("24825632", "Polar Verity Sense", "2.1.4", 52, 52)
+        )
+        resumed.start()
+        val resumeDeadline = System.currentTimeMillis() + 3_000L
+        while (resumed.getRecordedRowCount() < 2L && System.currentTimeMillis() < resumeDeadline) {
+            Thread.sleep(10L)
+        }
+        resumed.stop() // 0 post-crash rows!
+
+        val parsedResume = PolarRawTelemetryReader.readFile(resumed.targetFile)
+        assertEquals(2, parsedResume.rows.size)
+        assertTrue(
+            "Merged live Verity Sense metadata must be persisted on resume-then-stop with 0 new rows",
+            parsedResume.metadata.devices.any { it.deviceId == "24825632" && it.firmwareVersion == "2.1.4" && it.gyroRateHz == 52 }
+        )
+        assertEquals(200, parsedResume.metadata.accRateHz)
+        assertEquals(52, parsedResume.metadata.gyroRateHz)
+        resumed.targetFile.delete()
+
+        // 2. Live session with late DIS 0x2A26 firmware update right before stop() (0 subsequent rows)
+        val liveBase = "live_trailing_dis_meta_9752"
+        val live = PolarRawTelemetryRecorder(
+            context = context,
+            fileBaseName = liveBase,
+            sessionStartTimeMs = startMs,
+            metadata = PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE", sportId = 2),
+            wallClockMsProvider = { startMs + 100L }
+        )
+        live.registerDeviceMetadata(PolarRawDeviceMetadata("250FA625", "Polar H10", "", 100, 0))
+        live.start()
+        live.recordAcc(849_025_322_951_856_826L, -990, -50, 125, deviceId = "250FA625")
+        live.recordAcc(849_025_322_961_856_826L, -985, -45, 130, deviceId = "250FA625")
+        val liveDeadline = System.currentTimeMillis() + 3_000L
+        while (live.getRecordedRowCount() < 2L && System.currentTimeMillis() < liveDeadline) {
+            Thread.sleep(10L)
+        }
+        // Late DIS 0x2A26 firmware revision arrives right before stop() with 0 trailing rows
+        live.registerDeviceMetadata(PolarRawDeviceMetadata("250FA625", "Polar H10", "3.2.0", 100, 0))
+        live.stop()
+
+        val parsedLive = PolarRawTelemetryReader.readFile(live.targetFile)
+        assertEquals(2, parsedLive.rows.size)
+        assertEquals("3.2.0", parsedLive.metadata.firmwareVersion)
+        assertEquals(1, parsedLive.metadata.devices.size)
+        assertEquals("3.2.0", parsedLive.metadata.devices[0].firmwareVersion)
+        assertEquals(100, parsedLive.metadata.devices[0].accRateHz)
+        live.targetFile.delete()
     }
 }

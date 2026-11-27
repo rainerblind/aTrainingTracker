@@ -113,12 +113,16 @@ class DropboxUploaderRawSensorTest {
                 override fun createDbxClient(credential: com.dropbox.core.oauth.DbxCredential): com.dropbox.core.v2.DbxClientV2 = mockClient
             }
 
-            // Both present -> uploads both
+            // Both present -> uploads both and reports BOTH uploaded paths joined with ", " (REQ-EXP-053.4)
             val bothRes = testUploader.export(ExportInfo(base, FileFormat.RAW_SENSOR, ExportType.DROPBOX))
             assertTrue(bothRes.success())
             assertEquals(
                 listOf("/raw_sensor/$base.polar_raw.csv.gz", "/raw_sensor/$base.phone_raw.csv.gz"),
                 uploadedPaths
+            )
+            assertEquals(
+                "successfully uploaded raw_sensor/$base.polar_raw.csv.gz, raw_sensor/$base.phone_raw.csv.gz to Dropbox",
+                bothRes.answer()
             )
 
             // Partial failure (2nd file fails with transient NetworkIOException) -> must NOT mask failure!
@@ -128,13 +132,14 @@ class DropboxUploaderRawSensorTest {
             assertFalse("Partial failure must return success=false", partialFailRes.success())
             assertTrue("Transient Dropbox NetworkIOException must request retry", partialFailRes.shallRetry())
 
-            // Phone-only present -> uploads phone sidecar cleanly
+            // Phone-only present -> uploads phone sidecar cleanly with single-file summary
             uploadedPaths.clear()
             failOnPath = null
             File(rawDir, "$base.polar_raw.csv.gz").delete()
             val phoneOnlyRes = testUploader.export(ExportInfo(base, FileFormat.RAW_SENSOR, ExportType.DROPBOX))
             assertTrue(phoneOnlyRes.success())
             assertEquals(listOf("/raw_sensor/$base.phone_raw.csv.gz"), uploadedPaths)
+            assertEquals("successfully uploaded raw_sensor/$base.phone_raw.csv.gz to Dropbox", phoneOnlyRes.answer())
         } finally {
             unmockkAll()
         }

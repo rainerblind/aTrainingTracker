@@ -1,0 +1,15 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "a7169946e8318623784057b381be2a8cb96b01ab",
+  "files": {
+    "evidence_summary.json": "69e2e18361ec5736978862396119bb1b8dc37b907715d1499d0da650dac7f829",
+    "junit/TEST-com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFusedTest.xml": "f5f56751ee3424d61b03767c8323c0b2fb790c13b22f8fbfaa4166ae92b4bc2f",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminatorTest.xml": "0fdf778906f0792545f62b3cf9af6e2663220d82ba1284dfc9e74cfc7b77b7f8",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.MultisportTransitionDetectorTest.xml": "2a786392b8a36679b01a1cc9ad6232f334c11426b8c00658d101eb3b69e48fe2",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest.xml": "5e25f0304b82ace6787e50693f4e153006dd91fa2dc2f5b00446354887b5e49d",
+    "junit/TEST-com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest.xml": "396adb2beceafca1f07231162ab22210342665838e22421aa84cff9455091358"
+  },
+  "run_started_utc": "2026-11-27T00:47:13.004730+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9750"
+}

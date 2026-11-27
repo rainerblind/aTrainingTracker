@@ -31,7 +31,7 @@ import kotlin.math.sin
  * 9 [PhoneCarriageMode] states, transition hysteresis, glance detection, `Zum Bäcker`
  * dismount timeline, and missing-sensor fallback (REQ-FIL-028.1, TST-FIL-028.1, ATT-8890).
  */
-// Linked test specs: TST-FIL-028, TST-FIL-034, TST-FIL-035, TST-FIL-039, TST-FIL-043, TST-FIL-044, TST-FIL-047, TST-FIL-050
+// Linked test specs: TST-FIL-028, TST-FIL-034, TST-FIL-035, TST-FIL-039, TST-FIL-043, TST-FIL-044, TST-FIL-047, TST-FIL-050, TST-FIL-052
 class PhoneCarriageClassifierTest {
 
     private fun quaternionFromEulerXDeg(tiltDeg: Double): FloatArray {
@@ -2510,5 +2510,472 @@ class PhoneCarriageClassifierTest {
             yawAmpRadPerSec = 0.38, baroAmpM = 0.20, speedMps = 3.2, stepFreqHz = 2.9
         )
         assertEquals("RUN_WAIST_HIP -> RUN_BICEP_ARM after handling burst + 6 s dwell must transition", PhoneCarriageMode.RUN_BICEP_ARM, postHandleBicep)
+    }
+
+    // REQ-FIL-052.1 / REQ-FIL-052.2 / TST-FIL-052.1: Waist-belt tilt drift across 37-60 deg (including
+    // uphill torso lean with low gyro < 4.5 rad/s & running bounce recSd > 3.5 deg) triggers 0 false glances
+    // and 0 phantom 21 s RUN_HANDHELD bursts, while negative/backward timestamps are ignored cleanly.
+    @Test
+    fun testWaistBeltTiltDriftRejectedAndMonotonicGlanceGuard_tstFil052_1() {
+        val clf = PhoneCarriageClassifier()
+        clf.setSportContext(SportContextHint.RUNNING)
+        clf.setStepDetectorRegistered(true)
+
+        var lastStepMs = -400L
+        var falseGlances = 0
+        var handheldSeconds = 0
+        // 0..8 s: steady waist belt ~80 deg
+        // 8..16 s: belt sag 80 -> 55 deg (delta=25, recIncl=55 > 45)
+        // 16..24 s: recover 70 deg -> belt sag 68 -> 48 deg (delta=20 < 24, recIncl=48 > 45)
+        // 24..36 s: recover 75 deg -> uphill lean 75 -> 42 deg with +-7 deg bounce (recSd ~5 deg > 3.5) & 3.2 rad/s gyro (< 4.5)
+        // 36..48 s: recover 78 deg & confirm zero 21 s phantom bursts
+        for (t in 0L..48_000L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * 1.38 * sec
+            val basePitch = when {
+                t < 8_000L -> 80.0
+                t < 15_000L -> 55.0
+                t < 20_000L -> 68.0
+                t < 25_000L -> 48.0
+                t < 31_000L -> 75.0
+                t < 37_000L -> 42.0
+                else -> 78.0
+            }
+            val pitchAmp = if (t in 31_000L..37_000L) 7.0 else 5.0
+            clf.ingestRotationVector(quaternionFromEulerXDeg(basePitch + pitchAmp * sin(phase)), t)
+            clf.ingestGyro(0.92 * sin(phase), 3.2, t)
+            clf.ingestAccelerometer(0.3, 0.2, 9.81 + 3.8 * sin(2.0 * PI * 2.75 * sec), t)
+            if (t % 200L == 0L) clf.ingestBarometerAltitude(450.0 + 0.30 * sin(PI * sec), t)
+            if (t - lastStepMs >= 364L) {
+                clf.ingestStepEvent(t)
+                lastStepMs = t
+            }
+            if (clf.isGlanceActive(t)) falseGlances++
+            if (t % 1_000L == 0L) {
+                clf.ingestGnssSpeed(2.8, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                val mode = clf.classify(t)
+                if (mode == PhoneCarriageMode.RUN_HANDHELD) handheldSeconds++
+            }
+        }
+        assertEquals("Waist-belt tilt drift & uphill lean must trigger 0 false glances", 0, falseGlances)
+        assertEquals("lastGlanceEventMs must remain Long.MIN_VALUE after waist-belt drift", Long.MIN_VALUE, clf.lastGlanceEventMsForTest())
+        assertEquals("Waist-belt tilt drift must emit 0 s of phantom RUN_HANDHELD", 0, handheldSeconds)
+        assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, clf.currentMode)
+
+        // Gate 3 Watchpoint 2: Pre-glance negative timestamps (-5000..-100 & Long.MIN_VALUE) and
+        // post-glance backward timestamps (< lastGlanceEventMs) must never corrupt lastGlanceEventMs.
+        val guardClf = PhoneCarriageClassifier()
+        for (t in -5_000L..-100L step 20L) {
+            val pitch = if (t < -1_500L) 75.0 else 20.0
+            guardClf.ingestRotationVector(quaternionFromEulerXDeg(pitch), t)
+            guardClf.ingestGyro(0.5, 6.0, t)
+        }
+        guardClf.ingestRotationVector(quaternionFromEulerXDeg(20.0), Long.MIN_VALUE)
+        assertEquals("Pre-glance negative/Long.MIN_VALUE timestamps must be ignored", Long.MIN_VALUE, guardClf.lastGlanceEventMsForTest())
+        assertFalse("Pre-glance negative timestamp must not activate isGlanceActive", guardClf.isGlanceActive(-100L))
+
+        // Establish valid positive glance, then inject post-glance backward timestamp (< recorded)
+        guardClf.reset()
+        for (t in 0L..4_500L step 20L) {
+            val pitch = if (t < 3_200L) 75.0 else 20.0
+            guardClf.ingestRotationVector(quaternionFromEulerXDeg(pitch), t)
+            guardClf.ingestGyro(0.5, if (t in 3_100L..3_600L) 5.5 else 0.5, t)
+        }
+        val recorded = guardClf.lastGlanceEventMsForTest()
+        assertTrue("Valid positive glance must set lastGlanceEventMs >= 3_200", recorded >= 3_200L)
+        guardClf.ingestGyro(0.5, 6.5, recorded - 500L)
+        guardClf.ingestRotationVector(quaternionFromEulerXDeg(15.0), recorded - 500L)
+        assertEquals("Post-glance backward timestamp must not overwrite lastGlanceEventMs", recorded, guardClf.lastGlanceEventMsForTest())
+        guardClf.reset()
+        assertEquals("reset() must clear lastGlanceEventMs", Long.MIN_VALUE, guardClf.lastGlanceEventMsForTest())
+    }
+
+    // REQ-FIL-052.1 / REQ-FIL-052.2 / TST-FIL-052.2: Genuine screen glances preserved via BOTH
+    // Path A (dynamic wrist-rotation gyro burst >= 4.5 rad/s at <= 45 deg even with recSd > 3.5 deg)
+    // and Path B (settled flat viewing hold <= 36 deg, recSd <= 3.5 deg on gyro-equipped & gyro-free phones).
+    @Test
+    fun testGenuineWristGlances_gyroBurstAndSettledHoldPathsPreserved_tstFil052_2() {
+        // 1. Path A: Dynamic wrist glance 75 -> 40 deg +- 8 deg bounce (recIncl ~40 > 36, recSd ~5.6 > 3.5)
+        //    with deliberate 5.2 rad/s wrist-rotation gyro burst -> fires & switches RUN_HANDHELD in 0 ms.
+        val dynClf = PhoneCarriageClassifier()
+        dynClf.setSportContext(SportContextHint.RUNNING)
+        dynClf.setStepDetectorRegistered(true)
+        var stepMs = -400L
+        for (t in 0L..5_500L step 20L) {
+            val sec = t / 1000.0
+            dynClf.ingestRotationVector(quaternionFromEulerXDeg(75.0 + 4.0 * sin(2.0 * PI * 1.4 * sec)), t)
+            dynClf.ingestGyro(0.95 * sin(2.0 * PI * 1.4 * sec), 2.5, t)
+            if (t % 200L == 0L) dynClf.ingestBarometerAltitude(450.0 + 0.30 * sin(PI * sec), t)
+            if (t - stepMs >= 365L) { dynClf.ingestStepEvent(t); stepMs = t }
+            if (t % 500L == 0L) {
+                dynClf.ingestGnssSpeed(2.9, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                dynClf.classify(t)
+            }
+        }
+        assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, dynClf.currentMode)
+        for (t in 5_520L..6_800L step 20L) {
+            val sec = t / 1000.0
+            dynClf.ingestRotationVector(quaternionFromEulerXDeg(40.0 + 8.0 * sin(2.0 * PI * 1.4 * sec)), t)
+            val rawGyro = if (t in 5_520L..5_900L) 5.2 else 2.2
+            dynClf.ingestGyro(1.45 * sin(2.0 * PI * 1.4 * sec), rawGyro, t)
+            if (t % 200L == 0L) dynClf.ingestBarometerAltitude(450.0 + 0.55 * sin(PI * sec), t)
+            if (t - stepMs >= 365L) { dynClf.ingestStepEvent(t); stepMs = t }
+            if (t % 250L == 0L) {
+                dynClf.ingestGnssSpeed(2.9, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                dynClf.classify(t)
+            }
+        }
+        assertTrue("Path A dynamic wrist-rotation glance (<= 45 deg, gyro >= 4.5) must fire", dynClf.lastGlanceEventMsForTest() >= 5_520L)
+        assertEquals("Path A dynamic wrist glance must switch to RUN_HANDHELD immediately", PhoneCarriageMode.RUN_HANDHELD, dynClf.currentMode)
+
+        // 2. Path B: Settled flat viewing hold (70 -> 30 deg, recSd <= 2 deg) works on BOTH gyro-equipped (low 1.0 rad/s) & gyro-free phones
+        for (withGyro in listOf(true, false)) {
+            val calmClf = PhoneCarriageClassifier()
+            calmClf.setSportContext(SportContextHint.RUNNING)
+            calmClf.setStepDetectorRegistered(true)
+            var cStepMs = -400L
+            for (t in 0L..5_500L step 20L) {
+                val sec = t / 1000.0
+                calmClf.ingestRotationVector(quaternionFromEulerXDeg(70.0 + 5.0 * sin(2.0 * PI * 1.4 * sec)), t)
+                if (withGyro) calmClf.ingestGyro(0.85 * sin(2.0 * PI * 1.4 * sec), 1.0, t)
+                if (t % 200L == 0L) calmClf.ingestBarometerAltitude(450.0 + 0.30 * sin(PI * sec), t)
+                if (t - cStepMs >= 365L) { calmClf.ingestStepEvent(t); cStepMs = t }
+                if (t % 500L == 0L) {
+                    calmClf.ingestGnssSpeed(2.9, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                    calmClf.classify(t)
+                }
+            }
+            assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, calmClf.currentMode)
+            for (t in 5_520L..7_000L step 20L) {
+                val sec = t / 1000.0
+                calmClf.ingestRotationVector(quaternionFromEulerXDeg(30.0), t)
+                if (withGyro) calmClf.ingestGyro(0.95 * sin(2.0 * PI * 1.4 * sec), 1.0, t)
+                if (t % 200L == 0L) calmClf.ingestBarometerAltitude(450.0 + 0.55 * sin(PI * sec), t)
+                if (t - cStepMs >= 365L) { calmClf.ingestStepEvent(t); cStepMs = t }
+                if (t % 250L == 0L) {
+                    calmClf.ingestGnssSpeed(2.9, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                    calmClf.classify(t)
+                }
+            }
+            assertTrue("Path B settled flat viewing hold (withGyro=$withGyro) must fire glance", calmClf.isGlanceActive(7_000L))
+            assertEquals(
+                "Path B settled flat viewing hold (withGyro=$withGyro) must switch to RUN_HANDHELD immediately",
+                PhoneCarriageMode.RUN_HANDHELD,
+                calmClf.currentMode
+            )
+        }
+    }
+
+    // REQ-FIL-053.1 / REQ-FIL-053.2 / TST-FIL-053.1: Active walks (zero-step & slow doorway steps < 1.15 Hz,
+    // UNKNOWN & RUNNING sport hints) entering indoor multipath (> 20 m, 0, < 0, NaN, +Inf) hold WALKING_TRANSITION,
+    // clear stale gnssSpeedSamples so < 2 s trusted 1.5-1.65 m/s walk resumption does not blend 2.98 m/s, and
+    // transition cleanly to STATIONARY once quietImu holds.
+    @Test
+    fun testIndoorUntrustedGnssSpeedSpikes_excludedFromSpeedBufferAndHoldWalking_tstFil053_1() {
+        val untrustedSpikes = listOf(
+            2.18 to 29.1,
+            3.66 to 39.8,
+            4.31 to 65.3,
+            4.45 to 55.1,
+            4.20 to 0.0,
+            4.10 to -1.0,
+            4.50 to Double.NaN,
+            4.60 to Double.POSITIVE_INFINITY
+        )
+
+        // (a) Zero-step active walk (both UNKNOWN & RUNNING) preceded by 19.9 m 2.98 m/s fix -> untrusted indoor spikes -> stop
+        for (hint in listOf(SportContextHint.UNKNOWN, SportContextHint.RUNNING)) {
+            val clf = PhoneCarriageClassifier()
+            clf.setSportContext(hint)
+            for (t in 0L..6_000L step 20L) {
+                val sec = t / 1000.0
+                val phase = 2.0 * PI * 0.90 * sec
+                clf.ingestRotationVector(quaternionFromEulerXDeg(72.0 + 12.0 * sin(phase)), t)
+                clf.ingestGyro(0.70 * sin(phase), 1.30, t)
+                clf.ingestAccelerometer(0.2, 0.2, 9.81 + 0.35 * sin(phase), t)
+                if (t % 200L == 0L) clf.ingestBarometerAltitude(450.0 + 0.45 * sin(PI * sec), t)
+                if (t % 1_000L == 0L) {
+                    val (spd, acc) = when (t) {
+                        5_000L -> 2.07 to 17.3
+                        6_000L -> 2.98 to 19.9
+                        else -> 1.10 to 12.0
+                    }
+                    clf.ingestGnssSpeed(spd, bearingDeg = 90.0, accuracyMeters = acc, timestampMs = t)
+                    clf.classify(t)
+                }
+            }
+            assertEquals("Baseline must be WALKING_TRANSITION for hint=$hint", PhoneCarriageMode.WALKING_TRANSITION, clf.currentMode)
+
+            for ((idx, pair) in untrustedSpikes.withIndex()) {
+                val endT = 7_000L + idx * 1_000L
+                val startT = endT - 980L
+                for (t in startT..endT step 20L) {
+                    val sec = t / 1000.0
+                    val phase = 2.0 * PI * 0.90 * sec
+                    clf.ingestRotationVector(quaternionFromEulerXDeg(76.0 + 15.0 * sin(phase)), t)
+                    clf.ingestGyro(0.75 * sin(phase), 1.35, t)
+                    clf.ingestAccelerometer(0.2, 0.2, 9.81 + 0.35 * sin(phase), t)
+                    if (t % 200L == 0L) clf.ingestBarometerAltitude(450.0 + 0.45 * sin(PI * sec), t)
+                }
+                clf.ingestGnssSpeed(pair.first, bearingDeg = 90.0, accuracyMeters = pair.second, timestampMs = endT)
+                val mode = clf.classify(endT)
+                assertEquals(
+                    "Untrusted multipath (spd=${pair.first}, acc=${pair.second}, hint=$hint) must hold WALKING_TRANSITION",
+                    PhoneCarriageMode.WALKING_TRANSITION,
+                    mode
+                )
+            }
+
+            // Once stopped indoors (quietImu = true), transitions cleanly to STATIONARY
+            val stopStart = 7_000L + untrustedSpikes.size * 1_000L
+            for (t in stopStart..(stopStart + 9_000L) step 20L) {
+                clf.ingestRotationVector(quaternionFromEulerXDeg(80.0), t)
+                clf.ingestGyro(0.01, 0.02, t)
+                if (t % 1_000L == 0L) {
+                    clf.ingestGnssSpeed(4.0, bearingDeg = 90.0, accuracyMeters = 45.0, timestampMs = t)
+                    clf.classify(t)
+                }
+            }
+            assertEquals("Stopped indoor walk must settle to STATIONARY for hint=$hint", PhoneCarriageMode.STATIONARY, clf.currentMode)
+        }
+
+        // (b) Active TYPE_STEP_DETECTOR slow doorway steps (~0.80 Hz < 1.15 Hz) under acc = 39.8 m (UNKNOWN & RUNNING)
+        for (hint in listOf(SportContextHint.UNKNOWN, SportContextHint.RUNNING)) {
+            val stepClf = PhoneCarriageClassifier()
+            stepClf.setSportContext(hint)
+            stepClf.setStepDetectorRegistered(true)
+            var lastStepMs = -1_000L
+            for (t in 0L..5_000L step 20L) {
+                val sec = t / 1000.0
+                val phase = 2.0 * PI * 0.90 * sec
+                stepClf.ingestRotationVector(quaternionFromEulerXDeg(72.0 + 12.0 * sin(phase)), t)
+                stepClf.ingestGyro(0.65 * sin(phase), 1.25, t)
+                if (t % 200L == 0L) stepClf.ingestBarometerAltitude(450.0 + 0.45 * sin(PI * sec), t)
+                if (t - lastStepMs >= 580L) { stepClf.ingestStepEvent(t); lastStepMs = t }
+                if (t % 1_000L == 0L) {
+                    stepClf.ingestGnssSpeed(1.25, bearingDeg = 90.0, accuracyMeters = 5.0, timestampMs = t)
+                    stepClf.classify(t)
+                }
+            }
+            assertEquals(PhoneCarriageMode.WALKING_TRANSITION, stepClf.currentMode)
+
+            // Slow indoor doorway steps at 0.80 Hz (every 1_250 ms) while untrusted acc=39.8 m arrives for 6 s
+            for (t in 5_020L..12_000L step 20L) {
+                val sec = t / 1000.0
+                val phase = 2.0 * PI * 1.10 * sec
+                stepClf.ingestRotationVector(quaternionFromEulerXDeg(65.0 + 16.0 * sin(phase)), t)
+                stepClf.ingestGyro(0.72 * sin(phase), 1.35, t)
+                if (t % 200L == 0L) stepClf.ingestBarometerAltitude(450.0 + 0.45 * sin(PI * sec), t)
+                if (t - lastStepMs >= 1_250L) { stepClf.ingestStepEvent(t); lastStepMs = t }
+                if (t % 1_000L == 0L) {
+                    stepClf.ingestGnssSpeed(3.95, bearingDeg = 90.0, accuracyMeters = 39.8, timestampMs = t)
+                    val mode = stepClf.classify(t)
+                    assertEquals(
+                        "Slow doorway steps (~0.80 Hz < 1.15 Hz) under acc=39.8 m (hint=$hint) must hold WALKING_TRANSITION at t=$t",
+                        PhoneCarriageMode.WALKING_TRANSITION,
+                        mode
+                    )
+                }
+            }
+        }
+
+        // (c) < 2 s post-multipath trusted walk resumption (1.55-1.65 m/s) after 19.9 m 2.98 m/s + 29.1 m blip
+        //     must NOT blend stale 2.98 m/s with 1.65 m/s into BIKE_FRONT_POCKET (proving gnssSpeedSamples.clear()).
+        val resumeClf = PhoneCarriageClassifier()
+        resumeClf.setSportContext(SportContextHint.UNKNOWN)
+        for (t in 0L..6_000L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * 1.15 * sec
+            resumeClf.ingestRotationVector(quaternionFromEulerXDeg(62.0 + 18.0 * sin(phase)), t)
+            resumeClf.ingestGyro(0.75 * sin(phase), 1.30, t)
+            resumeClf.ingestAccelerometer(0.2, 0.2, 9.81 + 0.30 * sin(phase), t)
+            if (t % 200L == 0L) resumeClf.ingestBarometerAltitude(450.0 + 0.45 * sin(PI * sec), t)
+            if (t % 1_000L == 0L) {
+                val (spd, acc) = if (t == 6_000L) 2.98 to 19.9 else 1.20 to 8.0
+                resumeClf.ingestGnssSpeed(spd, bearingDeg = 90.0, accuracyMeters = acc, timestampMs = t)
+                resumeClf.classify(t)
+            }
+        }
+        assertEquals(PhoneCarriageMode.WALKING_TRANSITION, resumeClf.currentMode)
+        // Single untrusted multipath blip at t=6_500 ms clears stale 2.98 m/s from gnssSpeedSamples
+        for (t in 6_020L..6_500L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * 1.15 * sec
+            resumeClf.ingestRotationVector(quaternionFromEulerXDeg(62.0 + 18.0 * sin(phase)), t)
+            resumeClf.ingestGyro(0.75 * sin(phase), 1.30, t)
+            resumeClf.ingestAccelerometer(0.2, 0.2, 9.81 + 0.30 * sin(phase), t)
+        }
+        resumeClf.ingestGnssSpeed(3.80, bearingDeg = 90.0, accuracyMeters = 29.1, timestampMs = 6_500L)
+        assertEquals(PhoneCarriageMode.WALKING_TRANSITION, resumeClf.classify(6_500L))
+        // Immediately resume trusted 1.65 m/s walking within < 1.2 s (7_200..9_500 ms): without clear(),
+        // mean(2.98, 1.65) = 2.315 >= 2.0 + hasRecentHighSpeedSample(2.98) would flip to BIKE_FRONT_POCKET!
+        for (t in 6_520L..9_500L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * 1.15 * sec
+            resumeClf.ingestRotationVector(quaternionFromEulerXDeg(62.0 + 18.0 * sin(phase)), t)
+            resumeClf.ingestGyro(0.75 * sin(phase), 1.30, t)
+            resumeClf.ingestAccelerometer(0.2, 0.2, 9.81 + 0.30 * sin(phase), t)
+            if (t % 200L == 0L) resumeClf.ingestBarometerAltitude(450.0 + 0.45 * sin(PI * sec), t)
+            if (t in listOf(7_200L, 8_000L, 8_800L, 9_500L)) {
+                resumeClf.ingestGnssSpeed(1.65, bearingDeg = 90.0, accuracyMeters = 5.0, timestampMs = t)
+                assertEquals(
+                    "Post-blip trusted 1.65 m/s walk must stay WALKING_TRANSITION without stale 2.98 m/s blending at t=$t",
+                    PhoneCarriageMode.WALKING_TRANSITION,
+                    resumeClf.classify(t)
+                )
+            }
+        }
+
+        // (d) Interleaved untrusted blip must preserve prior trusted walking baseline (< 1.8 m/s)
+        //     so a subsequent cold-start 2.26 m/s spike (2026-11-23_171814) averages < 2.0 m/s -> WALKING_TRANSITION.
+        val coldStartClf = PhoneCarriageClassifier()
+        coldStartClf.setSportContext(SportContextHint.UNKNOWN)
+        for (t in 0L..2_700L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * 1.15 * sec
+            coldStartClf.ingestRotationVector(quaternionFromEulerXDeg(62.0 + 18.0 * sin(phase)), t)
+            coldStartClf.ingestGyro(0.75 * sin(phase), 1.30, t)
+            coldStartClf.ingestAccelerometer(0.2, 0.2, 9.81 + 0.30 * sin(phase), t)
+            if (t % 200L == 0L) coldStartClf.ingestBarometerAltitude(450.0 + 0.45 * sin(PI * sec), t)
+            when (t) {
+                700L -> coldStartClf.ingestGnssSpeed(1.14, bearingDeg = 90.0, accuracyMeters = 42.35, timestampMs = t)
+                1_700L -> {
+                    coldStartClf.ingestGnssSpeed(1.64, bearingDeg = 90.0, accuracyMeters = 15.31, timestampMs = t)
+                    coldStartClf.ingestGnssSpeed(1.62, bearingDeg = 90.0, accuracyMeters = 31.39, timestampMs = t)
+                }
+                2_700L -> {
+                    coldStartClf.ingestGnssSpeed(2.26, bearingDeg = 90.0, accuracyMeters = 11.22, timestampMs = t)
+                    assertEquals(
+                        "Cold-start 2.26 m/s after preserved 1.64 m/s walking baseline must classify WALKING_TRANSITION",
+                        PhoneCarriageMode.WALKING_TRANSITION,
+                        coldStartClf.classify(t)
+                    )
+                }
+            }
+        }
+    }
+
+    // REQ-FIL-053.1 / REQ-FIL-053.2 / TST-FIL-053.2: Untrusted-GNSS UNKNOWN gap resets candidateSinceMs,
+    // BIKE_FRONT_POCKET holds across 6 s acc=35 m canopy, active wheel bypasses acc=45 m GNSS,
+    // accuracyMeters=null stays trusted, and lagged older untrusted fix is ignored without clearing buffer.
+    @Test
+    fun testUntrustedGnssUnknownGap_resetsCandidateDwellAndPreservesCanopyWheelAndNullAccuracy_tstFil053_2() {
+        // 1. UNKNOWN gap resets candidateSinceMs so stale pre-gap candidate cannot instant-commit after gap
+        val dwellClf = PhoneCarriageClassifier()
+        dwellClf.setSportContext(SportContextHint.UNKNOWN)
+        for (t in 0L..5_000L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * 0.90 * sec
+            dwellClf.ingestRotationVector(quaternionFromEulerXDeg(72.0 + 10.0 * sin(phase)), t)
+            dwellClf.ingestGyro(0.55 * sin(phase), 1.0, t)
+            dwellClf.ingestAccelerometer(0.2, 0.2, 9.81 + 0.30 * sin(phase), t)
+            if (t % 1_000L == 0L) {
+                dwellClf.ingestGnssSpeed(1.2, bearingDeg = 90.0, accuracyMeters = 5.0, timestampMs = t)
+                dwellClf.classify(t)
+            }
+        }
+        assertEquals(PhoneCarriageMode.WALKING_TRANSITION, dwellClf.currentMode)
+        // Partial dwell: 1.0 s of trusted 4.2 m/s seeds candidateMode = BIKE_FRONT_POCKET at t = 6_000..7_000
+        for (t in 5_020L..7_000L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * 1.30 * sec
+            dwellClf.ingestRotationVector(quaternionFromEulerXDeg(60.0 + 20.0 * sin(phase)), t)
+            dwellClf.ingestGyro(0.75 * sin(phase), 1.30, t)
+            dwellClf.ingestAccelerometer(0.2, 0.2, 9.81 + 0.30 * sin(phase), t)
+            if (t % 200L == 0L) dwellClf.ingestBarometerAltitude(450.0 + 0.50 * sin(PI * sec), t)
+            if (t == 6_000L || t == 7_000L) {
+                dwellClf.ingestGnssSpeed(4.2, bearingDeg = 90.0, accuracyMeters = 5.0, timestampMs = t)
+                dwellClf.classify(t)
+            }
+        }
+        assertEquals(PhoneCarriageMode.WALKING_TRANSITION, dwellClf.currentMode)
+        // 2.0 s untrusted-GNSS UNKNOWN gap resets candidateSinceMs
+        for (t in 7_020L..9_000L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * 1.30 * sec
+            dwellClf.ingestRotationVector(quaternionFromEulerXDeg(60.0 + 20.0 * sin(phase)), t)
+            dwellClf.ingestGyro(0.75 * sin(phase), 1.30, t)
+            dwellClf.ingestAccelerometer(0.2, 0.2, 9.81 + 0.30 * sin(phase), t)
+            if (t == 8_000L || t == 9_000L) {
+                dwellClf.ingestGnssSpeed(4.5, bearingDeg = 90.0, accuracyMeters = 35.0, timestampMs = t)
+                assertEquals(PhoneCarriageMode.WALKING_TRANSITION, dwellClf.classify(t))
+            }
+        }
+        // Single post-gap trusted fix at t = 10_000 MUST NOT instant-commit (requires fresh 2.0 s dwell)
+        for (t in 9_020L..10_000L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * 1.30 * sec
+            dwellClf.ingestRotationVector(quaternionFromEulerXDeg(60.0 + 20.0 * sin(phase)), t)
+            dwellClf.ingestGyro(0.75 * sin(phase), 1.30, t)
+            dwellClf.ingestAccelerometer(0.2, 0.2, 9.81 + 0.30 * sin(phase), t)
+            if (t % 200L == 0L) dwellClf.ingestBarometerAltitude(450.0 + 0.50 * sin(PI * sec), t)
+        }
+        dwellClf.ingestGnssSpeed(4.5, bearingDeg = 90.0, accuracyMeters = 5.0, timestampMs = 10_000L)
+        assertEquals("UNKNOWN gap must reset candidateSinceMs so single post-gap fix cannot instant-commit", PhoneCarriageMode.WALKING_TRANSITION, dwellClf.classify(10_000L))
+        // Fresh 2.0 s dwell (10_000 -> 12_000 ms) commits cleanly
+        for (t in 10_020L..12_000L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * 1.30 * sec
+            dwellClf.ingestRotationVector(quaternionFromEulerXDeg(60.0 + 20.0 * sin(phase)), t)
+            dwellClf.ingestGyro(0.75 * sin(phase), 1.30, t)
+            dwellClf.ingestAccelerometer(0.2, 0.2, 9.81 + 0.30 * sin(phase), t)
+            if (t % 200L == 0L) dwellClf.ingestBarometerAltitude(450.0 + 0.50 * sin(PI * sec), t)
+            if (t == 11_000L || t == 12_000L) {
+                dwellClf.ingestGnssSpeed(4.5, bearingDeg = 90.0, accuracyMeters = 5.0, timestampMs = t)
+                dwellClf.classify(t)
+            }
+        }
+        assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET, dwellClf.currentMode)
+
+        // 2. BIKE_FRONT_POCKET holds across 6 s acc=35 m canopy (non-quiet pedaling IMU)
+        for (t in 12_020L..18_000L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * 1.30 * sec
+            dwellClf.ingestRotationVector(quaternionFromEulerXDeg(60.0 + 20.0 * sin(phase)), t)
+            dwellClf.ingestGyro(0.75 * sin(phase), 1.30, t)
+            dwellClf.ingestAccelerometer(0.2, 0.2, 9.81 + 0.30 * sin(phase), t)
+            if (t % 1_000L == 0L) {
+                dwellClf.ingestGnssSpeed(6.0, bearingDeg = 90.0, accuracyMeters = 35.0, timestampMs = t)
+                assertEquals("BIKE_FRONT_POCKET must hold across 6 s canopy at t=$t", PhoneCarriageMode.BIKE_FRONT_POCKET, dwellClf.classify(t))
+            }
+        }
+
+        // 3. Active wheel speed (4.5 m/s) bypasses acc=45 m GNSS
+        val wheelClf = PhoneCarriageClassifier()
+        wheelClf.setSportContext(SportContextHint.CYCLING)
+        for (t in 0L..5_000L step 20L) {
+            wheelClf.ingestRotationVector(quaternionFromEulerXDeg(18.0), t)
+            wheelClf.ingestGyro(0.02, 0.03, t)
+            if (t % 1_000L == 0L) {
+                wheelClf.ingestWheelSpeed(4.5, t)
+                wheelClf.ingestGnssSpeed(0.5, bearingDeg = 90.0, accuracyMeters = 45.0, timestampMs = t)
+                wheelClf.classify(t)
+            }
+        }
+        assertEquals("Active wheel speed must bypass untrusted acc=45 m GNSS", PhoneCarriageMode.BIKE_HANDLEBAR, wheelClf.currentMode)
+
+        // 4. accuracyMeters = null (triggerDecayTick 0.0 m/s) remains trusted & lagged older untrusted fix ignored
+        val decayClf = PhoneCarriageClassifier()
+        for (t in 0L..4_000L step 20L) {
+            decayClf.ingestRotationVector(quaternionFromEulerXDeg(75.0), t)
+            decayClf.ingestGyro(0.01, 0.02, t)
+            if (t % 1_000L == 0L) {
+                decayClf.ingestGnssSpeed(5.0, bearingDeg = 90.0, accuracyMeters = 5.0, timestampMs = t)
+                decayClf.classify(t)
+            }
+        }
+        // Lagged older untrusted fix (t=2_000 < 4_000) must NOT clear trusted buffer or overwrite state
+        decayClf.ingestGnssSpeed(5.0, bearingDeg = 90.0, accuracyMeters = 50.0, timestampMs = 2_000L)
+        assertTrue("Lagged older untrusted fix must leave trusted cycling mode intact", decayClf.classify(4_000L).isCyclingMode())
+        // Now triggerDecayTick (speed=0.0, accuracyMeters=null) transitions to STATIONARY
+        for (t in 4_020L..7_000L step 20L) {
+            decayClf.ingestRotationVector(quaternionFromEulerXDeg(75.0), t)
+            decayClf.ingestGyro(0.01, 0.02, t)
+            if (t % 1_000L == 0L) {
+                decayClf.ingestGnssSpeed(0.0, bearingDeg = null, accuracyMeters = null, timestampMs = t)
+                decayClf.classify(t)
+            }
+        }
+        assertEquals("accuracyMeters=null 0.0 m/s decay tick must remain trusted and commit STATIONARY", PhoneCarriageMode.STATIONARY, decayClf.currentMode)
     }
 }

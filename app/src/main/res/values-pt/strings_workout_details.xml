@@ -63,6 +63,7 @@
     <string name="milestones_empty_epics_title">Ainda sem treinos épicos</string>
     <string name="milestones_empty_epics_hint">Marque treinos inesquecíveis como Épico em Editar treino para exibi-los aqui.</string>
     <string name="milestones_notes_label">Notas</string>
+    <string name="workout_detail_tab_power_curve">Curva de potência</string>
     <string name="workout_mmp_card_title">Curva de potência (MMP)</string>
     <string name="workout_mmp_legend_session">Este pedal</string>
     <string name="workout_mmp_ref_all_time">PR geral</string>

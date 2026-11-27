@@ -44,6 +44,7 @@
     <string name="offline_maps_continent_oceania">オセアニア</string>
 
     <string name="offline_maps_status_queued">ネットワーク待機中…</string>
+    <string name="offline_maps_status_waiting_in_queue">順番待ち…</string>
     <string name="offline_maps_status_downloading_format">ダウンロード中… %1$d%%</string>
     <string name="offline_maps_status_downloading_indeterminate">ダウンロード中…</string>
     <string name="offline_maps_status_failed">ダウンロードに失敗しました</string>
@@ -63,9 +64,8 @@
 
     <string name="offline_map_theme_header">オフライン地図テーマ</string>
     <string name="offline_map_theme_auto">自動</string>
-    <string name="offline_map_theme_cycling">サイクル</string>
-    <string name="offline_map_theme_dark">AMOLED</string>
-    <string name="offline_map_theme_custom">カスタム</string>
+    <string name="offline_map_theme_custom">カスタムXML</string>
+    <string name="offline_map_theme_auto_summary">ライト／ダークモードに自動で切り替え</string>
     <string name="offline_map_theme_custom_active_format">カスタムXML: %1$s</string>
     <string name="offline_map_import_theme_button">カスタムXMLテーマをインポート</string>
     <string name="offline_map_importing_theme">テーマをインポート中…</string>

@@ -63,6 +63,7 @@
     <string name="milestones_empty_epics_title">Aún no hay entrenamientos épicos</string>
     <string name="milestones_empty_epics_hint">Marca entrenamientos inolvidables como Épico en Editar entrenamiento para mostrarlos aquí.</string>
     <string name="milestones_notes_label">Notas</string>
+    <string name="workout_detail_tab_power_curve">Curva de potencia</string>
     <string name="workout_mmp_card_title">Curva de potencia (MMP)</string>
     <string name="workout_mmp_legend_session">Esta salida</string>
     <string name="workout_mmp_ref_all_time">PR histórico</string>

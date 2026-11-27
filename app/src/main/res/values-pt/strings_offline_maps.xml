@@ -44,6 +44,7 @@
     <string name="offline_maps_continent_oceania">Oceania</string>
 
     <string name="offline_maps_status_queued">Aguardando rede…</string>
+    <string name="offline_maps_status_waiting_in_queue">Na fila…</string>
     <string name="offline_maps_status_downloading_format">Baixando… %1$d%%</string>
     <string name="offline_maps_status_downloading_indeterminate">Baixando…</string>
     <string name="offline_maps_status_failed">Falha no download</string>
@@ -62,10 +63,9 @@
     <string name="offline_maps_feedback_download_unavailable">Serviço de download indisponível.</string>
 
     <string name="offline_map_theme_header">Tema do mapa offline</string>
-    <string name="offline_map_theme_auto">Auto</string>
-    <string name="offline_map_theme_cycling">Ciclismo</string>
-    <string name="offline_map_theme_dark">AMOLED</string>
-    <string name="offline_map_theme_custom">Próprio</string>
+    <string name="offline_map_theme_auto">Automático</string>
+    <string name="offline_map_theme_custom">XML próprio</string>
+    <string name="offline_map_theme_auto_summary">Segue automaticamente o modo claro e escuro</string>
     <string name="offline_map_theme_custom_active_format">XML próprio: %1$s</string>
     <string name="offline_map_import_theme_button">Importar tema XML próprio</string>
     <string name="offline_map_importing_theme">Importando tema…</string>

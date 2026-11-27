@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPrunerTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-26T23:47:37.562Z" hostname="rainer-HP-EliteBook-850-G5" time="2.56">
+  <properties/>
+  <testcase name="pruneExpiredSidecarsAsync_relaxedMockApplication_doesNotLeakUncaughtException" classname="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPrunerTest" time="2.19"/>
+  <testcase name="pruneExpiredSidecars_keepAll_preservesAllFiles" classname="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPrunerTest" time="0.084"/>
+  <testcase name="pruneExpiredSidecars_off_deletesAllFiles" classname="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPrunerTest" time="0.076"/>
+  <testcase name="smartphoneRawSidecar_hasSidecarDeleteAndRetentionPrune_TST_EXP_045_4" classname="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPrunerTest" time="0.088"/>
+  <testcase name="deleteSidecar_cascadeDeletesSidecarAndTmp" classname="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPrunerTest" time="0.061"/>
+  <testcase name="pruneExpiredSidecars_days30_prunesOnlyFilesOlderThan30Days" classname="com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPrunerTest" time="0.06"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+]]></system-err>
+</testsuite>

@@ -1,0 +1,21 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "2e4e96b4634bbe33045f27fc9881082c0ead5bf2",
+  "files": {
+    "evidence_summary.json": "70dd17c15791a4f8deb32ee4d2a847373e745055d3b298a76fb4720eaecfe088",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.EditIconConsistencyTest.xml": "35df4896728ca20a16407cc109f446c0fbca5efcf18ec152e4e5c7b07a929e29",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsModelsTest.xml": "81e9d3ca1830ca14d354bea285941f02e3d26bfe2cf2da3559cde4ff0263218e",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsUiTest.xml": "e687c8b66b13b0426759fd508cfa66409685e81c984ca24683bec83f158fd78f",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileContractAndLocalizationTest.xml": "a05c7d2e6d2b96c8cc8c641cf8461f15711af8f1ae00b46698eb3879891bf714",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.branding.SupporterBadgeContractTest.xml": "390124ebcf8ec158fa04b7cd5843b7963e60255aa8dffdd54fce86306a1ce769",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.AppNavigationDrawerAssetResilienceTest.xml": "2fb8e01c909a3d3e4f267915395b784815caca3d8a09943238d82391a50e974f",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.AppNavigationDrawerContractTest.xml": "484bd1e39ca7f5ec4eb0863d6da01a3d8e0d12853542dc612f3c61c995e4dbc4",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.AppNavigationDrawerTest.xml": "c02957e45c9c527712f5540721905b0979b1ea34b7b507a48ca6d8d038406e47",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.NavigationDrawerAndDialogContractTest.xml": "b401595c902c0b751e0eba595cd58c3a7368d748047e4c9e847fcc6e13f344dc",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.NavigationDrawerStateTest.xml": "3017bba3643acc80ac8b88a95ac93d35dd0364103731ae55a6a0924a61a3a30b",
+    "screenshots/att9774_nav_drawer.png": "60b41559f3670db91af5d7875cbe8272c5bac623dcbc6435718eda704069a9e1"
+  },
+  "run_started_utc": "2026-11-27T02:15:40.863124+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9774"
+}

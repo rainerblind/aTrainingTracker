@@ -19,10 +19,13 @@
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -50,9 +53,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Behavioral Robolectric Jetpack Compose UI verification suite for the 2-tap orthogonal in-map
- * base-layer switcher (`OfflineMapBaseSourceSection`, `WorkoutMapLayersSheetBody`,
- * `CockpitMapLayersButton`, and `OfflineMapsScreenContent` theme controls)
+ * Behavioral Robolectric Jetpack Compose UI verification suite for the streamlined 2-tap
+ * orthogonal in-map base-layer switcher (`OfflineMapBaseSourceSection`, `CockpitMapLayersButton`)
+ * and `OfflineMapsScreenContent` automatic Light/Dark + optional Custom XML theme settings
  * (`REQ-MAP-073.3`, `TST-MAP-076.3`).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -80,12 +83,11 @@ class OfflineMapLayerSwitcherUiTest {
     }
 
     @Test
-    fun offlineMapBaseSourceSection_togglesBaseSourceOrthogonallyPreservingHybridAndShowsZeroMapsPrompt() {
+    fun offlineMapBaseSourceSection_togglesBaseSourceOrthogonallyWithoutManualThemePicker() {
         val prefManager = MyPreferenceManager.createForTesting(context, InMemoryPreferencesDataStore())
         runBlocking { prefManager.setWorkoutMapBaseType(WorkoutBaseMapType.HYBRID) }
 
         var baseSource by mutableStateOf(MapBaseSource.GOOGLE)
-        var renderTheme by mutableStateOf(OfflineMapRenderTheme.AUTO)
         var openOfflineMapsClicks = 0
 
         composeRule.setContent {
@@ -96,37 +98,27 @@ class OfflineMapLayerSwitcherUiTest {
                         baseSource = it
                         OfflineMapPreferences.setBaseSource(context, it)
                     },
-                    renderTheme = renderTheme,
-                    onSelectRenderTheme = {
-                        renderTheme = it
-                        OfflineMapPreferences.setRenderTheme(context, it)
-                    },
-                    customThemeFileName = null,
                     installedMapCount = 0,
                     onOpenOfflineMaps = { openOfflineMapsClicks++ }
                 )
             }
         }
 
-        // Initially GOOGLE is selected and 0-maps prompt is hidden
+        // Initially GOOGLE is selected, 0-maps prompt is hidden, and no manual theme picker exists
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.baseSourceOption(MapBaseSource.GOOGLE))
             .assertIsSelected()
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.NO_MAPS_PROMPT).assertDoesNotExist()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW).assertDoesNotExist()
 
-        // Toggle to Offline OSM -> shows Theme selector + 0-maps onboarding CTA
+        // Toggle to Offline OSM -> shows 0-maps onboarding CTA without any manual AMOLED/Cycling picker
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.baseSourceOption(MapBaseSource.OFFLINE_OSM))
             .performClick()
         composeRule.waitForIdle()
         assertEquals(MapBaseSource.OFFLINE_OSM, baseSource)
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW).assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW).assertDoesNotExist()
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.NO_MAPS_PROMPT).assertIsDisplayed()
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.NO_MAPS_CTA).performClick()
         assertEquals("Zero-maps CTA must dispatch 1-tap OfflineMapsScreen navigation", 1, openOfflineMapsClicks)
-
-        // Select AMOLED Dark render theme
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK))
-            .performClick()
-        assertEquals(OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK, renderTheme)
 
         // Toggle back to Google Maps -> persisted WorkoutBaseMapType.HYBRID is preserved untouched!
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.baseSourceOption(MapBaseSource.GOOGLE))
@@ -140,8 +132,7 @@ class OfflineMapLayerSwitcherUiTest {
     }
 
     @Test
-    fun offlineMapBaseSourceSection_hidesZeroMapsPromptWhenMapsInstalledAndShowsCustomThemeOption() {
-        var selectedTheme by mutableStateOf(OfflineMapRenderTheme.AUTO)
+    fun offlineMapBaseSourceSection_hidesZeroMapsPromptWhenMapsInstalledAndOmitsManualThemePicker() {
         var manageClicks = 0
 
         composeRule.setContent {
@@ -149,9 +140,6 @@ class OfflineMapLayerSwitcherUiTest {
                 OfflineMapBaseSourceSection(
                     baseSource = MapBaseSource.OFFLINE_OSM,
                     onSelectBaseSource = {},
-                    renderTheme = selectedTheme,
-                    onSelectRenderTheme = { selectedTheme = it },
-                    customThemeFileName = "elevate_v5.xml",
                     installedMapCount = 2,
                     onOpenOfflineMaps = { manageClicks++ }
                 )
@@ -159,19 +147,15 @@ class OfflineMapLayerSwitcherUiTest {
         }
 
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.NO_MAPS_PROMPT).assertDoesNotExist()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW).assertDoesNotExist()
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.MANAGE_OFFLINE_MAPS)
             .assertIsDisplayed()
             .performClick()
         assertEquals(1, manageClicks)
-
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.CUSTOM))
-            .assertIsDisplayed()
-            .performClick()
-        assertEquals(OfflineMapRenderTheme.CUSTOM, selectedTheme)
     }
 
     @Test
-    fun cockpitMapLayersButton_switchesBaseSourceInTwoTapsAndLinksToOfflineMaps() {
+    fun cockpitMapLayersButton_switchesBaseSourceInTwoTapsWithoutManualThemePicker() {
         var openedOfflineMaps = false
 
         composeRule.setContent {
@@ -191,11 +175,12 @@ class OfflineMapLayerSwitcherUiTest {
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.COCKPIT_LAYERS_MENU)
             .assertIsDisplayed()
 
-        // Tap 2: switch to Offline OSM (persisted immediately)
+        // Tap 2: switch to Offline OSM (persisted immediately) with zero manual theme picker
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.baseSourceOption(MapBaseSource.OFFLINE_OSM))
             .performClick()
         composeRule.waitForIdle()
         assertEquals(MapBaseSource.OFFLINE_OSM, OfflineMapPreferences.getBaseSource(context))
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW).assertDoesNotExist()
 
         // With 0 installed maps, tap the 1-tap Offline Maps onboarding CTA
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.NO_MAPS_CTA)
@@ -205,8 +190,46 @@ class OfflineMapLayerSwitcherUiTest {
     }
 
     @Test
-    fun offlineMapsScreen_exposesRenderThemeSelectorAndCustomXmlThemeActions() {
-        var selectedTheme = OfflineMapRenderTheme.AUTO
+    fun offlineMapsScreen_omitsManualStylePickerWhenNoCustomXmlAndShowsAutoSummary() {
+        var importThemeClicked = false
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = OfflineMapsUiState(
+                        renderTheme = OfflineMapRenderTheme.AUTO,
+                        customThemeFileName = null
+                    ),
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onImportLocalClick = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {},
+                    onImportCustomThemeClick = { importThemeClicked = true }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW).assertDoesNotExist()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_AUTO_SUMMARY)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("offline_maps_import_theme_button")
+            .performScrollTo()
+            .performClick()
+        assertTrue(importThemeClicked)
+        composeRule.onNodeWithTag("offline_maps_clear_theme_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun offlineMapsScreen_exposesBinaryAutoVsCustomXmlToggleWhenCustomXmlImported() {
+        var selectedTheme by mutableStateOf(OfflineMapRenderTheme.CUSTOM)
         var importThemeClicked = false
         var clearThemeClicked = false
 
@@ -214,7 +237,7 @@ class OfflineMapLayerSwitcherUiTest {
             ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
                 OfflineMapsScreenContent(
                     uiState = OfflineMapsUiState(
-                        renderTheme = OfflineMapRenderTheme.CUSTOM,
+                        renderTheme = selectedTheme,
                         customThemeFileName = "my_topo.xml"
                     ),
                     onNavigateBack = {},
@@ -235,10 +258,21 @@ class OfflineMapLayerSwitcherUiTest {
             }
         }
 
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.OUTDOOR_CYCLING_TOPO))
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW)
             .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.CUSTOM))
+            .assertIsSelected()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_CUSTOM_ACTIVE)
+            .assertIsDisplayed()
+
+        // Switch cleanly back to Automatic Light/Dark
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.AUTO))
             .performClick()
-        assertEquals(OfflineMapRenderTheme.OUTDOOR_CYCLING_TOPO, selectedTheme)
+        composeRule.waitForIdle()
+        assertEquals(OfflineMapRenderTheme.AUTO, selectedTheme)
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_AUTO_SUMMARY)
+            .assertIsDisplayed()
 
         composeRule.onNodeWithTag("offline_maps_import_theme_button")
             .performScrollTo()
@@ -252,21 +286,25 @@ class OfflineMapLayerSwitcherUiTest {
     }
 
     @Test
-    fun offlineMapBaseSourceAndThemeSegmentedButtons_singleLineZeroOverflowAcrossStressLocales_TST_LOC_004_2() {
+    fun offlineMapBaseSourceAndCustomThemeSegmentedButtons_singleLineZeroOverflowAcrossStressLocales_TST_LOC_004_2() {
         StressLocaleComposeTestHelper.runAcrossStressLocales(
             composeRule = composeRule,
             baseContext = context,
             content = { _, _ ->
                 ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
-                    OfflineMapBaseSourceSection(
-                        baseSource = MapBaseSource.OFFLINE_OSM,
-                        onSelectBaseSource = {},
-                        renderTheme = OfflineMapRenderTheme.AUTO,
-                        onSelectRenderTheme = {},
-                        customThemeFileName = "elevate_v5.xml",
-                        installedMapCount = 2,
-                        onOpenOfflineMaps = {}
-                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        OfflineMapBaseSourceSection(
+                            baseSource = MapBaseSource.OFFLINE_OSM,
+                            onSelectBaseSource = {},
+                            installedMapCount = 2,
+                            onOpenOfflineMaps = {}
+                        )
+                        OfflineMapThemeSettingsSection(
+                            selectedTheme = OfflineMapRenderTheme.AUTO,
+                            customThemeFileName = "elevate_v5.xml",
+                            onSelectTheme = {}
+                        )
+                    }
                 }
             },
             verify = { localeTag, localizedContext ->
@@ -289,8 +327,6 @@ class OfflineMapLayerSwitcherUiTest {
                     .getUnclippedBoundsInRoot()
                 val themeLabels = mapOf(
                     OfflineMapRenderTheme.AUTO to localizedContext.getString(R.string.offline_map_theme_auto),
-                    OfflineMapRenderTheme.OUTDOOR_CYCLING_TOPO to localizedContext.getString(R.string.offline_map_theme_cycling),
-                    OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK to localizedContext.getString(R.string.offline_map_theme_dark),
                     OfflineMapRenderTheme.CUSTOM to localizedContext.getString(R.string.offline_map_theme_custom)
                 )
                 themeLabels.forEach { (theme, expectedLabel) ->

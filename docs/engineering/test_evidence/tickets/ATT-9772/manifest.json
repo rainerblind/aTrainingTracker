@@ -1,0 +1,19 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "c04732cb4e97e94d19d6e45fa173efe73689fbfd",
+  "files": {
+    "evidence_summary.json": "81593555f969db9be8280295b5da64838b4cec93a2b816584c068950383559e0",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest.xml": "fb38a70327cc9f6b13812d0ebb39d9b1d273a65a126917e7818a337cd959d4b1",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferencesAndStorageTest.xml": "ce0f203d2841af159c970185b244be9fc968af053fb488a921baffadb77e56e0",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest.xml": "12b2ed7d5bb9c7796859530b5c048949cb087e35498e023dd0116d5aa028e40c",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest.xml": "3c512aea69adefa9dc61a820bdad36edcf91190b072a8063d8bf704b1b992adb",
+    "screenshots/att9772_map_layers_amoled_dark_de.png": "9f1dda0dd8f1e57967b774a75ac5116be715a3e5667b8cc41f1a174765ba5e79",
+    "screenshots/att9772_map_layers_light_en.png": "7873674d794a388d0fd0bd4a726d4bfdb5292b59146df17344020e567f793dfa",
+    "screenshots/att9772_offline_maps_custom_xml_dark_de.png": "6d7b1171a81beae3d2e158c0a961f6795a500ede713b06b7b8281f10c1db788b",
+    "screenshots/att9772_offline_maps_dark_de.png": "4dee4cbac1e36679e0b161072b8f8a4802021259d33a039a1ac59123be0aaab4",
+    "screenshots/att9772_offline_maps_light_en.png": "46949f8de8892a6c8c9a9cacd60cc9e6bd18a78b40341b56ea77175c3161541f"
+  },
+  "run_started_utc": "2026-11-27T03:06:46.544529+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9772"
+}

@@ -634,12 +634,11 @@ private fun StorageAndControlsCard(
 
             HorizontalDivider()
 
-            // Offline Mapsforge XML Render Theme selector & SAF custom theme import (REQ-MAP-073)
-            OfflineMapThemeSelector(
+            // Offline Mapsforge XML Render Theme (auto Light/Dark + optional SAF custom XML, REQ-MAP-073)
+            OfflineMapThemeSettingsSection(
                 selectedTheme = uiState.renderTheme,
                 customThemeFileName = uiState.customThemeFileName,
-                onSelectTheme = onSelectRenderTheme,
-                compact = false
+                onSelectTheme = onSelectRenderTheme
             )
 
             OutlinedButton(
@@ -827,7 +826,10 @@ private fun CatalogRegionCard(
 
                 when {
                     isActiveDownload -> {
-                        TextButton(onClick = onCancel) {
+                        TextButton(
+                            onClick = onCancel,
+                            modifier = Modifier.testTag("${tagPrefix}_cancel_${region.id}")
+                        ) {
                             Text(
                                 text = stringResource(R.string.offline_maps_action_cancel),
                                 maxLines = 1,
@@ -920,6 +922,8 @@ private fun DownloadProgressRow(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val statusText = when {
+            state.status == OfflineMapDownloadStatus.ENQUEUED && state.isQueuedBehindActive ->
+                stringResource(R.string.offline_maps_status_waiting_in_queue)
             state.status == OfflineMapDownloadStatus.ENQUEUED ->
                 stringResource(R.string.offline_maps_status_queued)
             state.totalBytes > 0L ->
@@ -950,19 +954,30 @@ private fun DownloadProgressRow(
                 }
             }
         }
-        if (state.status == OfflineMapDownloadStatus.RUNNING && state.totalBytes > 0L) {
-            LinearProgressIndicator(
-                progress = { state.progressFraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-            )
-        } else {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-            )
+        when {
+            state.status == OfflineMapDownloadStatus.RUNNING && state.totalBytes > 0L -> {
+                LinearProgressIndicator(
+                    progress = { state.progressFraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                )
+            }
+            state.status == OfflineMapDownloadStatus.ENQUEUED && state.isQueuedBehindActive -> {
+                LinearProgressIndicator(
+                    progress = { 0f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                )
+            }
+            else -> {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                )
+            }
         }
     }
 }
@@ -1059,6 +1074,11 @@ private fun previewUiState(): OfflineMapsUiState = OfflineMapsUiState(
             bytesDownloaded = 212_000_000L,
             totalBytes = 530_000_000L,
             progressFraction = 0.40f
+        ),
+        "de_baden_wuerttemberg" to OfflineMapDownloadState(
+            regionId = "de_baden_wuerttemberg",
+            status = OfflineMapDownloadStatus.ENQUEUED,
+            isQueuedBehindActive = true
         )
     ),
     wifiOnlyDownloads = true,

@@ -4264,9 +4264,11 @@ def carryover_wip_to_sprint(from_sprint_arg, to_sprint_arg, role="coordinator"):
 
 def archive_po_acceptance(sprint_arg=None, role="coordinator"):
     """
-    Post-close PO Acceptance Staging (Rule 9.1):
-    Moves completed 'Final Review (Human)' tickets (excluding 'human-execution') from a sprint into
-    protected pseudo-sprint 'Bereit für PO Abnahme' (ID 453) so Backlog and 'Vom PO Freigegeben' remain uncluttered.
+    Post-close PO Acceptance Staging (Rule 9.1 / ATT-9728):
+    Moves completed 'Final Review (Human)' product tickets (excluding 'human-execution' and
+    per-Schicht 'Review & Retro' ceremony tickets, while preserving weekly 'Wochen Review & Retro')
+    from a sprint into protected pseudo-sprint 'Bereit für PO Abnahme' (ID 453) so Backlog
+    and 'Vom PO Freigegeben' remain uncluttered.
     """
     if role != "coordinator":
         print("Error: archive-po-acceptance is restricted to '--as coordinator'.", file=sys.stderr)
@@ -4292,8 +4294,12 @@ def archive_po_acceptance(sprint_arg=None, role="coordinator"):
         fields = issue.get("fields", {})
         if fields.get("issuetype", {}).get("subtask", False):
             continue
-        status_name = fields.get("status", {}).get("name", "").strip().lower()
+        summary_lower = (fields.get("summary") or "").lower()
         labels = [str(l).strip().lower() for l in (fields.get("labels") or [])]
+        is_weekly_retro = "wochen review" in summary_lower or "weekly-retro" in labels
+        if "review & retro" in summary_lower and not is_weekly_retro:
+            continue
+        status_name = fields.get("status", {}).get("name", "").strip().lower()
         if status_name == "final review (human)" and "human-execution" not in labels:
             ready_keys.append(issue["key"])
     if not ready_keys:
@@ -6118,14 +6124,16 @@ def _has_verified_ticket_evidence_bundle(ticket_key, repo_root):
 def _evaluate_qa_gate_progression(ticket_tier, key, subtasks, parent_comments, repo_root=None):
     """
     Evaluate QA Dimension 2 (Stage Subtask Lifecycle Progression) across Lean AAA v2
-    (tier-a Gate 3 + Stage 6 PASS, tier-b auto-gate/evidence-bundle + Stage 6 PASS,
-    tier-c Stage 6 PASS) and legacy 5-subtask tickets.
+    (tier-a Gate 3 + auto-gate/evidence-bundle + Stage 6 PASS,
+    tier-b auto-gate/evidence-bundle + Stage 6 PASS,
+    tier-c auto-gate/evidence-bundle + Stage 6 PASS) and legacy 5-subtask tickets.
     """
+    auto_gate_pass_re = re.compile(rf"\[auto-gate:{re.escape(key)}:[^\]\r\n]+:PASS\]")
     has_auto_gate_pass = any(
-        f"[auto-gate:{key}:" in extract_text_from_comment_body(c.get("body", ""))
-        and ":PASS]" in extract_text_from_comment_body(c.get("body", ""))
+        auto_gate_pass_re.search(extract_text_from_comment_body(c.get("body", "")))
         for c in parent_comments
     )
+    has_auto_gate_or_bundle = has_auto_gate_pass or _has_verified_ticket_evidence_bundle(key, repo_root)
     has_stage6_pass = any(
         FINAL_REVIEW_PASS_RE.search(c_body) and _classify_qa_verdict_actor(c, body_text=c_body) == "agent2"
         for c in parent_comments
@@ -6133,14 +6141,19 @@ def _evaluate_qa_gate_progression(ticket_tier, key, subtasks, parent_comments, r
     )
 
     if ticket_tier == "tier-c":
-        return has_stage6_pass
+        return has_auto_gate_or_bundle and has_stage6_pass
     if ticket_tier == "tier-b":
-        has_tier_b_evidence = has_auto_gate_pass or _has_verified_ticket_evidence_bundle(key, repo_root)
-        if has_tier_b_evidence and has_stage6_pass:
+        if has_auto_gate_or_bundle and has_stage6_pass:
             return True
 
     found_gates = _extract_found_gates(subtasks)
-    if ticket_tier == "tier-a" and 3 in found_gates and _has_subtask_pass(found_gates[3], require_agent2=True) and has_stage6_pass:
+    if (
+        ticket_tier == "tier-a"
+        and 3 in found_gates
+        and _has_subtask_pass(found_gates[3], require_agent2=True)
+        and has_auto_gate_or_bundle
+        and has_stage6_pass
+    ):
         return True
 
     expected_stages = {1, 2, 3, 4, 5}
@@ -6388,7 +6401,7 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
                 ),
                 "walkthrough": os.path.isfile(os.path.join(repo_root, "docs", "engineering", "walkthroughs", f"{key}_walkthrough.md")),
             }
-            deliv_pass = all(deliv_checks.values()) or combined_ticket_doc
+            deliv_pass = all(deliv_checks.values()) or (ticket_tier != "tier-a" and combined_ticket_doc)
 
         # 2. Stage Subtask Lifecycle Progression
         comment_obj = item.get("fields", {}).get("comment") or {}

@@ -1,0 +1,16 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "e901aa5ddf5bd4cffa3441a34eb2f8fe44d85b56",
+  "files": {
+    "evidence_summary.json": "8804ecd31e7a81c991899502d1261cc9b88a88f06d7115650e2d79df5555c052",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest.xml": "f2f122e57ce40dae3cb817bcd39126f90f0e1c1cdf83f0037048304541a432a5",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest.xml": "cabdae62b15bff7f2b68e94709dae4531a1bd6b29e4a247395e28d887c1680ff",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest.xml": "9f6f9c8d340a2f72c66526db98ab81d519fcaf216c81084e6d1d2478f4c613ae",
+    "screenshots/att9773_offline_maps_queue_after_cancel_en.png": "feb3a6536277c4e7f80cd1bb1988e852f4e18ff6cadfab6647ca960db8ff9dac",
+    "screenshots/att9773_offline_maps_queue_de_dark.png": "d2434818417434ae9bcfe12466250c3cf525e5b1c7e01c1d170ffdbb83cce13b",
+    "screenshots/att9773_offline_maps_queue_en.png": "b6139d9f9351e4fb113fc737aa4c9059f56b80df6e3a3f58d09ce9a4cbaf3973"
+  },
+  "run_started_utc": "2026-11-27T02:14:48.370062+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9773"
+}

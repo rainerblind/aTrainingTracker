@@ -160,6 +160,10 @@ class RacesAndEpicsModelsTest {
         val item = trainingGroup.items.firstOrNull { it.id == R.id.drawer_races_epics }
 
         assertTrue("drawer_races_epics must be registered under Training group", item != null)
+        val athleteProfileIdx = trainingGroup.items.indexOfFirst { it.id == R.id.drawer_athlete_profile }
+        val racesEpicsIdx = trainingGroup.items.indexOfFirst { it.id == R.id.drawer_races_epics }
+        assertTrue("drawer_races_epics must appear directly below drawer_athlete_profile (ATT-9774)", racesEpicsIdx == athleteProfileIdx + 1)
+        assertEquals(R.id.drawer_races_epics, trainingGroup.items.lastOrNull()?.id)
         assertEquals(R.drawable.ic_races_epics, item!!.iconRes)
         assertEquals(R.string.drawer_races_epics, item.titleRes)
         assertTrue("drawer_races_epics icon must enable theme-aware monochrome tinting", item.tintIcon)

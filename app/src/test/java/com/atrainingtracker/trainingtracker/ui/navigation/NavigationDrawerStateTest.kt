@@ -99,15 +99,15 @@ class NavigationDrawerStateTest {
         org.junit.Assert.assertTrue(settingsGroup.collapsible)
         org.junit.Assert.assertTrue(infoSupportGroup.collapsible)
 
-        // Verify Training ordering: Start Tracking, Workouts, Races & Epics, Stats & Periods, Fitness & Physiology (REQ-UI-513.1, REQ-REV-019.1)
+        // Verify Training ordering: Start Tracking, Workouts, Stats & Periods, Fitness & Physiology, Races & Epics (REQ-UI-513.1, REQ-REV-019.1, ATT-9774)
         val trainingIds = trainingGroup.items.map { it.id }
         assertEquals(
             listOf(
                 R.id.drawer_start_tracking,
                 R.id.drawer_workouts,
-                R.id.drawer_races_epics,
                 R.id.drawer_periods,
-                R.id.drawer_athlete_profile
+                R.id.drawer_athlete_profile,
+                R.id.drawer_races_epics
             ),
             trainingIds
         )

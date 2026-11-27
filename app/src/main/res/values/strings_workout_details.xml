@@ -63,6 +63,7 @@
     <string name="milestones_empty_epics_title">No epic workouts yet</string>
     <string name="milestones_empty_epics_hint">Mark unforgettable workouts as Epic in Edit Workout to showcase them here.</string>
     <string name="milestones_notes_label">Notes</string>
+    <string name="workout_detail_tab_power_curve">Power Curve</string>
     <string name="workout_mmp_card_title">Power Curve (MMP)</string>
     <string name="workout_mmp_legend_session">This Ride</string>
     <string name="workout_mmp_ref_all_time">All-Time PR</string>

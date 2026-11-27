@@ -198,4 +198,78 @@ class PolarRawTelemetryReaderTest {
         assertEquals(0L, session.rows[0].elapsedMs)
         assertEquals(5L, session.rows[1].elapsedMs)
     }
+
+    // REQ-EXP-053.2, REQ-EXP-053.3 / TST-EXP-053.2, TST-EXP-053.3: Schema v2 devices[] key isolation, corrupt inline metadata resilience & v1/v2 parsing
+    @Test
+    fun schemaV2_devicesKeyIsolationCorruptInlineMetadataIgnoredAndV1V2Rows_TST_EXP_053_2_3() {
+        // 1. Nested devices[] keys must NEVER bleed into top-level fields when top-level keys are omitted or placed after devices[]
+        val jsonNestedFirst = """{"schemaVersion":2,"devices":[{"deviceId":"250FA625","sensorModel":"Polar \"H10\" [Chest]","firmwareVersion":"3.2.0","accRateHz":200,"gyroRateHz":0},{"deviceId":"24825632","sensorModel":"Polar Verity Sense","firmwareVersion":"2.1.4","accRateHz":52,"gyroRateHz":52}],"sportId":2}"""
+        val isolated = PolarRawMetadata.fromJsonStringOrNull(jsonNestedFirst)
+        assertNotNull(isolated)
+        assertEquals(2, isolated!!.schemaVersion)
+        assertEquals("", isolated.sensorModel)
+        assertEquals("", isolated.firmwareVersion)
+        assertEquals(0, isolated.accRateHz)
+        assertEquals(0, isolated.gyroRateHz)
+        assertEquals(2, isolated.sportId)
+        assertEquals(2, isolated.devices.size)
+        assertEquals("250FA625", isolated.devices[0].deviceId)
+        assertEquals("Polar \"H10\" [Chest]", isolated.devices[0].sensorModel)
+        assertEquals(200, isolated.devices[0].accRateHz)
+        assertEquals("24825632", isolated.devices[1].deviceId)
+        assertEquals(52, isolated.devices[1].gyroRateHz)
+
+        // 2. Round-trip with devices[] and omission when devices is empty
+        val fullV2 = PolarRawMetadata(
+            schemaVersion = 2,
+            appVersion = "5.0.0",
+            sensorModel = "Polar H10 + Polar Verity Sense",
+            firmwareVersion = "Polar H10:3.2.0; Polar Verity Sense:2.1.4",
+            streamMode = "LIVE",
+            accRateHz = 200,
+            gyroRateHz = 52,
+            sportId = 1,
+            devices = isolated.devices
+        )
+        assertEquals(fullV2, PolarRawMetadata.fromJsonStringOrNull(fullV2.toJsonString()))
+        assertTrue(!PolarRawMetadata(schemaVersion = 1, sensorModel = "H10").toJsonString().contains("\"devices\""))
+
+        // 3. Malformed / unbalanced JSON returns null from fromJsonStringOrNull
+        assertNull(PolarRawMetadata.fromJsonStringOrNull("{broken"))
+        assertNull(PolarRawMetadata.fromJsonStringOrNull("""{"schemaVersion":2,"devices":[{"deviceId":"A"}"""))
+        assertNull(PolarRawMetadata.fromJsonStringOrNull("""{"unknownKey":"only"}"""))
+
+        // 4. Reader applies latest VALID # metadata: update and ignores corrupt inline # metadata: lines; parses both 11-col v1 and 12-col v2 rows
+        val file = tempFolder.newFile("v2_inline_meta.polar_raw.csv.gz")
+        val initialMeta = PolarRawMetadata(
+            schemaVersion = 2,
+            sensorModel = "Polar H10",
+            accRateHz = 100,
+            devices = listOf(PolarRawDeviceMetadata("250FA625", "Polar H10", "3.2.0", 100, 0))
+        )
+        FileOutputStream(file).use { fos ->
+            GZIPOutputStream(fos).use { gzipOut ->
+                BufferedWriter(OutputStreamWriter(gzipOut, StandardCharsets.UTF_8)).use { writer ->
+                    writer.write("# metadata: ${initialMeta.toJsonString()}\n")
+                    writer.write("${RawTelemetryRow.CSV_HEADER_V2}\n")
+                    writer.write("1000000000,0,ACC,10,-20,990,,,,,,250FA625\n")
+                    writer.write("# metadata: ${fullV2.toJsonString()}\n")
+                    writer.write("1020000000,20,GYRO,,,,0.50,-1.20,0.10,,,24825632\n")
+                    // Corrupt inline metadata MUST NOT clobber fullV2!
+                    writer.write("# metadata: {truncated_corrupt_json\n")
+                    // Legacy 11-col row without deviceId also parses cleanly
+                    writer.write("1040000000,40,HR,,,,,,,138,\n")
+                }
+            }
+        }
+
+        val session = PolarRawTelemetryReader.readFile(file)
+        assertEquals(fullV2, session.metadata)
+        assertEquals(3, session.rows.size)
+        assertEquals("250FA625", session.rows[0].deviceId)
+        assertEquals("24825632", session.rows[1].deviceId)
+        assertEquals("", session.rows[2].deviceId)
+        assertEquals("CLEANID", RawTelemetryRow.sanitizeDeviceId(" CLEAN,ID\"\n\r "))
+        assertEquals("CLEAN_ID", RawTelemetryRow.sanitizeDeviceId(" CLEAN_ID,\"\n\r "))
+    }
 }

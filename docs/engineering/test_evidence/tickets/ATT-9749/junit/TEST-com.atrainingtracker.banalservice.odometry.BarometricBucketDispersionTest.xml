@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.odometry.BarometricBucketDispersionTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-27T02:26:24.174Z" hostname="rainer-HP-EliteBook-850-G5" time="0.398">
+  <properties/>
+  <testcase name="calmHandlebarAndSteepAlpineDescent_keepZeroDispersionAndEmitExactBucketMedian" classname="com.atrainingtracker.banalservice.odometry.BarometricBucketDispersionTest" time="0.372"/>
+  <testcase name="guardsNonFiniteBackwardTimestampPauseGapSmallBucketsAndDelayedFlush" classname="com.atrainingtracker.banalservice.odometry.BarometricBucketDispersionTest" time="0.001"/>
+  <testcase name="dispersionVarianceDecaysSmoothlyWhenPocketWaveStops" classname="com.atrainingtracker.banalservice.odometry.BarometricBucketDispersionTest" time="0.004"/>
+  <testcase name="pocketCompression092HzWave_inflatesDispersionAndSuppressesBeatAliasing" classname="com.atrainingtracker.banalservice.odometry.BarometricBucketDispersionTest" time="0.011"/>
+  <testcase name="ekfEffectiveDispersionVarM2_scalesPositiveFiniteAndGuardsNonFinite_tstFil054_2" classname="com.atrainingtracker.banalservice.odometry.BarometricBucketDispersionTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

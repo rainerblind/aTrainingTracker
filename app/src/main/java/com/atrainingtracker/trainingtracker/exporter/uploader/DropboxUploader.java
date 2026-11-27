@@ -39,6 +39,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -79,7 +80,7 @@ public class DropboxUploader extends BaseExporter {
         }
 
         DbxClientV2 dbxClientV2 = createDbxClient(credential);
-        String lastUploadedPath = exportInfo.getShortPath();
+        List<String> uploadedPaths = new ArrayList<>(filesToUpload.size());
         for (File file : filesToUpload) {
             String remotePath = exportInfo.getFileFormat() == FileFormat.RAW_SENSOR
                     ? RawSensorSidecarFiles.shortPathFor(file)
@@ -88,7 +89,7 @@ public class DropboxUploader extends BaseExporter {
                 dbxClientV2.files().uploadBuilder("/" + remotePath)
                         .withMode(WriteMode.OVERWRITE)
                         .uploadAndFinish(inputStream);
-                lastUploadedPath = remotePath;
+                uploadedPaths.add(remotePath);
             } catch (DbxException e) {
                 Log.e(TAG, "DropboxException: " + e.getMessage(), e);
                 boolean shallRetry = isTransientDbxException(e);
@@ -100,8 +101,11 @@ public class DropboxUploader extends BaseExporter {
         }
 
         TrainingApplication.setDropboxLastSyncTimestamp(System.currentTimeMillis());
-        if (DEBUG) Log.i(TAG, "successfully uploaded " + lastUploadedPath + " to Dropbox");
-        return new ExportResult(true, false, "successfully uploaded " + lastUploadedPath + " to Dropbox");
+        String summaryPaths = uploadedPaths.isEmpty()
+                ? exportInfo.getShortPath()
+                : String.join(", ", uploadedPaths);
+        if (DEBUG) Log.i(TAG, "successfully uploaded " + summaryPaths + " to Dropbox");
+        return new ExportResult(true, false, "successfully uploaded " + summaryPaths + " to Dropbox");
     }
 
     private boolean isTransientDbxException(DbxException e) {

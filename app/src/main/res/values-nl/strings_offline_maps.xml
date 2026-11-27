@@ -44,6 +44,7 @@
     <string name="offline_maps_continent_oceania">Oceanië</string>
 
     <string name="offline_maps_status_queued">Wachten op netwerk…</string>
+    <string name="offline_maps_status_waiting_in_queue">In wachtrij…</string>
     <string name="offline_maps_status_downloading_format">Downloaden… %1$d%%</string>
     <string name="offline_maps_status_downloading_indeterminate">Downloaden…</string>
     <string name="offline_maps_status_failed">Download mislukt</string>
@@ -62,10 +63,9 @@
     <string name="offline_maps_feedback_download_unavailable">Achtergronddownload niet beschikbaar.</string>
 
     <string name="offline_map_theme_header">Offline kaartthema</string>
-    <string name="offline_map_theme_auto">Auto</string>
-    <string name="offline_map_theme_cycling">Fiets</string>
-    <string name="offline_map_theme_dark">AMOLED</string>
-    <string name="offline_map_theme_custom">Eigen</string>
+    <string name="offline_map_theme_auto">Automatisch</string>
+    <string name="offline_map_theme_custom">Eigen XML</string>
+    <string name="offline_map_theme_auto_summary">Volgt automatisch de lichte en donkere modus</string>
     <string name="offline_map_theme_custom_active_format">Eigen XML: %1$s</string>
     <string name="offline_map_import_theme_button">Eigen XML-thema importeren</string>
     <string name="offline_map_importing_theme">Thema importeren…</string>

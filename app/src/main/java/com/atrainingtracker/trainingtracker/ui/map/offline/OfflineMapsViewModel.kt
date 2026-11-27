@@ -29,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -131,16 +132,25 @@ class OfflineMapsViewModel @JvmOverloads constructor(
 
     private fun observeActiveDownloads() {
         val app = getApplication<Application>()
-        val flow = try {
+        val workInfosFlow = try {
             WorkManager.getInstance(app)
                 .getWorkInfosByTagFlow(OfflineMapDownloadWorker.TAG_OFFLINE_MAP_DOWNLOAD)
         } catch (_: Throwable) {
             null
         } ?: return
+        val queueFlow = OfflineMapDownloadQueue.observeQueue(app)
 
         viewModelScope.launch {
-            flow.collect { workInfos ->
-                val mapped = OfflineMapDownloadWorker.parseWorkInfos(workInfos)
+            combine(workInfosFlow, queueFlow) { workInfos, queueSnapshot ->
+                workInfos to queueSnapshot
+            }.collect { (workInfos, queueSnapshot) ->
+                val reconciled = OfflineMapDownloadWorker.reconcileQueueWithWorkInfos(app, workInfos)
+                val effectiveSnapshot = if (reconciled) {
+                    OfflineMapDownloadQueue.getSnapshot(app)
+                } else {
+                    queueSnapshot
+                }
+                val mapped = OfflineMapDownloadWorker.parseWorkInfos(workInfos, effectiveSnapshot)
                 val newlyCompleted = applyDownloadSnapshot(mapped)
                 if (newlyCompleted) {
                     refresh()
@@ -266,7 +276,11 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         val wifiOnly = _uiState.value.wifiOnlyDownloads
         val enqueued = OfflineMapDownloadWorker.enqueueDownload(app, region, wifiOnly)
         _uiState.update { state ->
-            val updatedDownloads = if (enqueued) {
+            val existing = state.downloadsByRegionId[region.id]
+            val updatedDownloads = if (enqueued && existing != null &&
+                existing.status != OfflineMapDownloadStatus.RUNNING &&
+                existing.status != OfflineMapDownloadStatus.ENQUEUED
+            ) {
                 state.downloadsByRegionId - region.id
             } else {
                 state.downloadsByRegionId

@@ -39,15 +39,18 @@ import javax.xml.parsers.DocumentBuilderFactory
  * `REQ-MAP-073.2`).
  *
  * @property themeKey Deterministic cache/invalidation key that changes whenever the effective
- *   theme or custom XML file timestamp changes.
+ *   built-in Light/Dark theme or custom XML file timestamp changes.
  * @property xmlRenderTheme Concrete Mapsforge [XmlRenderTheme] instance.
- * @property effectiveTheme Concrete resolved [OfflineMapRenderTheme] (`OUTDOOR_CYCLING_TOPO`,
- *   `AMOLED_OUTDOOR_DARK`, or `CUSTOM`).
+ * @property effectiveTheme Concrete resolved [OfflineMapRenderTheme] (`AUTO` or `CUSTOM`).
+ * @property assetFileName Bundled asset filename (`outdoor_cycling_topo.xml` or
+ *   `amoled_outdoor_dark.xml`) when [effectiveTheme] is [OfflineMapRenderTheme.AUTO], or `null`
+ *   when using an external [OfflineMapRenderTheme.CUSTOM] file.
  */
 data class ResolvedOfflineTheme(
     val themeKey: String,
     val xmlRenderTheme: XmlRenderTheme,
-    val effectiveTheme: OfflineMapRenderTheme
+    val effectiveTheme: OfflineMapRenderTheme,
+    val assetFileName: String? = null
 )
 
 /**
@@ -82,13 +85,15 @@ object OfflineMapThemeManager {
 
     private val FORBIDDEN_XML_CONSTRUCTS = Regex("<!\\s*(DOCTYPE|ENTITY)\\b", RegexOption.IGNORE_CASE)
 
-    /** Returns the asset filename inside [ASSETS_THEMES_PREFIX] for a built-in theme. */
+    /** Returns the bundled asset filename inside [ASSETS_THEMES_PREFIX] for the active [isDark] state. */
     @JvmStatic
-    fun assetFileNameFor(theme: OfflineMapRenderTheme, isDark: Boolean): String =
-        when (OfflineMapRenderTheme.resolveEffectiveBuiltIn(theme, isDark)) {
-            OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK -> ASSET_AMOLED_OUTDOOR_DARK
-            else -> ASSET_OUTDOOR_CYCLING_TOPO
-        }
+    fun assetFileNameFor(isDark: Boolean): String =
+        if (isDark) ASSET_AMOLED_OUTDOOR_DARK else ASSET_OUTDOOR_CYCLING_TOPO
+
+    /** Returns the deterministic cache key for the bundled Light/Dark theme. */
+    @JvmStatic
+    fun builtInThemeKeyFor(isDark: Boolean): String =
+        if (isDark) "builtin:AMOLED_OUTDOOR_DARK" else "builtin:OUTDOOR_CYCLING_TOPO"
 
     /**
      * Resolves the currently active theme based on persisted [OfflineMapPreferences] and [isDark].
@@ -123,7 +128,8 @@ object OfflineMapThemeManager {
                     return ResolvedOfflineTheme(
                         themeKey = "custom:${customFile.name}:${customFile.lastModified()}",
                         xmlRenderTheme = external,
-                        effectiveTheme = OfflineMapRenderTheme.CUSTOM
+                        effectiveTheme = OfflineMapRenderTheme.CUSTOM,
+                        assetFileName = null
                     )
                 } catch (_: Throwable) {
                     // Fall through cleanly to bundled AUTO theme
@@ -131,13 +137,13 @@ object OfflineMapThemeManager {
             }
         }
 
-        val effectiveBuiltIn = OfflineMapRenderTheme.resolveEffectiveBuiltIn(preference, isDark)
-        val assetFileName = assetFileNameFor(effectiveBuiltIn, isDark)
+        val assetFileName = assetFileNameFor(isDark)
         val xmlTheme = openBundledAssetTheme(context, assetFileName) ?: MapsforgeThemes.DEFAULT
         return ResolvedOfflineTheme(
-            themeKey = "builtin:${effectiveBuiltIn.name}",
+            themeKey = builtInThemeKeyFor(isDark),
             xmlRenderTheme = xmlTheme,
-            effectiveTheme = effectiveBuiltIn
+            effectiveTheme = OfflineMapRenderTheme.AUTO,
+            assetFileName = assetFileName
         )
     }
 

@@ -319,7 +319,7 @@ class PolarPmdStreamCoordinator(
             }
         }
 
-        /** Persists DIS model/serial characteristics and returns `true` when model metadata updated. */
+        /** Persists DIS model/serial/firmware characteristics and returns `true` only when model metadata updated. */
         fun recordDisCharacteristic(context: Context, macAddress: String, key: String, value: String): Boolean {
             val lowerKey = BleDisStringSanitizer.sanitize(key)?.lowercase(Locale.ROOT) ?: return false
             val trimmedValue = BleDisStringSanitizer.sanitize(value) ?: return false
@@ -339,6 +339,15 @@ class PolarPmdStreamCoordinator(
                     if (PolarOfflineCapabilityStore.isValidCanonicalPolarId(trimmedValue)) {
                         PolarOfflineCapabilityStore.recordDisMetadata(context, macAddress, serialNumber = trimmedValue)
                     }
+                    false
+                }
+                lowerKey == BluetoothConstants.UUID_CHARACTERISTIC_FIRMWARE_REVISION.toString() ||
+                    lowerKey.contains("2a26") || lowerKey.contains("firmware") -> {
+                    PolarOfflineCapabilityStore.recordDisMetadata(
+                        context = context,
+                        macAddress = macAddress,
+                        firmwareVersion = trimmedValue
+                    )
                     false
                 }
                 else -> false

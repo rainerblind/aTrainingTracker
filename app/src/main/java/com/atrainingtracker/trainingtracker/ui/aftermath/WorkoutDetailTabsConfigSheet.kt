@@ -94,7 +94,7 @@ internal fun resolveInitialSelectedTabIndex(
  * - Renaming tabs (`renameTab`)
  * - Reordering tabs (`moveTab`)
  * - Deleting tabs (`deleteTab`, minimum 1 tab enforced)
- * - Toggling and reordering the 10 [WorkoutDetailSectionType] sections per tab (`toggleSectionInTab`, `moveSectionInTab`),
+ * - Toggling and reordering the 16 [WorkoutDetailSectionType] sections per tab (`toggleSectionInTab`, `moveSectionInTab`),
  *   keeping [WorkoutDetailSectionType.MAP] pinned at index `0` whenever enabled
  * - Resetting to the canonical default tabs ([WorkoutDetailTabConfig.DEFAULT_TABS])
  *

@@ -4631,4 +4631,89 @@ class PolarOnlineStreamingBridgeTest {
             bridge.shutDown()
         }
     }
+
+    // REQ-EXP-053.2, REQ-EXP-053.3 / TST-EXP-053.2, TST-EXP-053.3: Live bridge DIS 0x2A26 + ACC/GYRO rates + onRrSample attribution into PolarRawTelemetryRecorder
+    @Test
+    fun testActiveRecorder_capturesPopulatedMetadataAndPerDeviceRrAttribution_TST_EXP_053_2_3() {
+        val mac = "24:AC:AC:24:82:56"
+        val polarId = "24825632"
+        val baseFileName = "bridge_meta_rr_9752"
+        PolarOfflineCapabilityStore.resetForTesting()
+        PolarOfflineGattCoordinator.resetForTesting()
+
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val accSetting = PolarSensorSetting(mapOf(PolarSensorSetting.SettingType.SAMPLE_RATE to 52))
+        val gyroSetting = PolarSensorSetting(mapOf(PolarSensorSetting.SettingType.SAMPLE_RATE to 52))
+        every { mockApi.isFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING) } returns true
+        every { mockApi.isFeatureReady(mac, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING) } returns true
+        coEvery { mockApi.requestStreamSettings(any(), PolarBleApi.PolarDeviceDataType.ACC) } returns accSetting
+        coEvery { mockApi.requestStreamSettings(any(), PolarBleApi.PolarDeviceDataType.GYRO) } returns gyroSetting
+        every { mockApi.startAccStreaming(any(), any()) } returns flowOf(
+            PolarAccelerometerData(listOf(PolarAccelerometerData.PolarAccelerometerDataSample(50_000_000_000L, -5, -846, -521)))
+        )
+        every { mockApi.startGyroStreaming(any(), any()) } returns flowOf(
+            PolarGyroData(listOf(PolarGyroData.PolarGyroDataSample(50_000_000_000L, 10.5f, -4.2f, 1.1f)))
+        )
+        every { mockApi.startHrStreaming(any()) } returns flowOf(
+            PolarHrData(listOf(PolarHrData.PolarHrSample(136, 136, 0, listOf(441), listOf(441), true, true, true)))
+        )
+
+        val db = DevicesDatabaseManager.getInstance(context)
+        val devId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, mac, "Polar Sense $polarId", "Polar Electro", 90, true)
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = mac,
+            dispatcher = Dispatchers.Unconfined,
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN },
+            apiFactory = { _, _ -> mockApi }
+        )
+
+        val startMs = System.currentTimeMillis()
+        val recorder = PolarRawTelemetryRecorder.startActiveSession(context, baseFileName, startMs, sportId = 1)
+        assertNotNull(recorder)
+        try {
+            bridge.startSearching()
+            val cb = bridge.getSdkCallbackForTesting()
+            cb.deviceConnected(PolarDeviceInfo(polarId, mac, -55, "Polar Sense $polarId", true))
+            cb.disInformationReceived(
+                polarId,
+                com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothConstants.UUID_CHARACTERISTIC_MODEL_NUMBER,
+                "Sense"
+            )
+            cb.disInformationReceived(
+                polarId,
+                com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothConstants.UUID_CHARACTERISTIC_FIRMWARE_REVISION,
+                "2.1.4"
+            )
+            cb.bleSdkFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING)
+            cb.bleSdkFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+            cb.bleSdkFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+
+            PolarRawTelemetryRecorder.stopActiveSession()
+
+            val sidecar = PolarRawTelemetryRecorder.getSidecarFile(context, baseFileName)
+            assertTrue(sidecar.exists())
+            val session = PolarRawTelemetryReader.readFile(sidecar)
+            assertEquals("Polar Verity Sense", session.metadata.sensorModel)
+            assertEquals("2.1.4", session.metadata.firmwareVersion)
+            assertEquals(52, session.metadata.accRateHz)
+            assertEquals(52, session.metadata.gyroRateHz)
+            assertEquals(1, session.metadata.sportId)
+            val rrRows = session.rows.filter { it.channel == RawTelemetryChannel.RR }
+            assertEquals("RR beat must be recorded exactly once (no duplicate RrBeatListener)", 1, rrRows.size)
+            assertEquals(polarId, rrRows.single().deviceId)
+            assertTrue(session.rows.any { it.channel == RawTelemetryChannel.ACC && it.deviceId == polarId })
+            assertTrue(session.rows.any { it.channel == RawTelemetryChannel.GYRO && it.deviceId == polarId })
+            assertTrue(session.rows.any { it.channel == RawTelemetryChannel.HR && it.deviceId == polarId })
+            sidecar.delete()
+        } finally {
+            PolarRawTelemetryRecorder.stopActiveSession()
+            bridge.shutDown()
+            PolarOfflineGattCoordinator.resetForTesting()
+            PolarOfflineCapabilityStore.resetForTesting()
+        }
+    }
 }
