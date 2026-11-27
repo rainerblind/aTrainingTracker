@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.72  
+**Version**: 1.0.73  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1619,9 +1619,9 @@
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Implementation**: `app/build.gradle`, `docs/tests.md`, `docs/coding_standards.md`
-- **Rationale**: Under ASPICE F6 verification criteria, the project's verification floor must ratchet upwards as the test suite matures and establish package-level guardrails for safety-critical components.
+- **Rationale**: Under ASPICE F6 and Finding M17 (`ATT-9503`) verification criteria, the project's verification floor must ratchet upwards as the test suite matures (`86.38%` global line / `64.96%` global branch in `weekly_2026_KW47.md`) and establish package-level guardrails for safety-critical components.
 - **Description**:
-  1. *Global Verification Floor*: `app/build.gradle` SHALL enforce a minimum of 40% line coverage (`minBound(40)`) and 35% branch coverage (`CoverageUnit.BRANCH`, `minValue = 35`).
+  1. *Global Verification Floor*: `app/build.gradle` SHALL enforce a minimum of 70% line coverage (`minBound(70)`) and 50% branch coverage (`CoverageUnit.BRANCH`, `minValue = 50`).
   2. *Subsystem Verification Bounds*: `app/build.gradle` SHALL define bounded verification rules for:
      - `Tracking`: packages `com.atrainingtracker.trainingtracker.tracker` (line $\ge 55\%$, branch $\ge 45\%$).
      - `Filters`: packages `com.atrainingtracker.banalservice.filters` (line $\ge 70\%$, branch $\ge 50\%$, noting actual baseline is 54.15%).
@@ -2773,21 +2773,21 @@
 
 ---
 
-### REQ-PRO-123: CI Custom Safety Guard Gating, Baseline Ratcheting & Java Static Analysis Evaluation (ATT-8169) [Verified]
+### REQ-PRO-123: CI Custom Safety Guard Gating, Baseline Ratcheting & Legacy Java PMD Enforcement (ATT-8169, ATT-9503) [Verified]
 - **Tests**: `TST-PRO-123`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Implementation**: `.github/workflows/android-branch-build.yml`, `.github/workflows/android-release.yml`, `tools/lint_cursor_safety.py`, `tools/lint_lifecycle_safety.py`, `tools/lint_safe_enum.py`, `tools/check_static_analysis_baselines.py`, `tools/sprint_metrics.py`, `tools/hoechstmass/tools/sprint_metrics.py`, `docs/management/qa_plan.md`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`
-- **Rationale**: ASPICE 4.0 Audit Finding `Minor (SWE.4)` (`SWE.4 BP1/BP3`) identified orphaned custom Python safety linters in `tools/`, static baseline ceilings (`<= 9550` Detekt vs 9,516 actual; `<= 239` Lint vs 238 actual) without base-ref ratcheting or sprint metrics reporting, and missing static-analysis tooling evaluation for the 120 retained Java files referenced in `ADR-001`.
+- **Implementation**: `.github/workflows/android-branch-build.yml`, `.github/workflows/android-release.yml`, `app/build.gradle`, `config/pmd/ruleset.xml`, `app/pmd-baseline.xml`, `app/detekt-baseline.xml`, `tools/lint_cursor_safety.py`, `tools/lint_lifecycle_safety.py`, `tools/lint_safe_enum.py`, `tools/check_static_analysis_baselines.py`, `tools/sprint_metrics.py`, `tools/hoechstmass/tools/sprint_metrics.py`, `docs/management/qa_plan.md`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`
+- **Rationale**: ASPICE 4.0 Audit Finding `Minor (SWE.4)` (`ATT-8169`) and Major Finding `M17` (`ATT-9503`) identified orphaned Python safety linters, unratcheted baselines, stagnant Detekt debt (`9,509`), and unconfigured PMD static analysis for retained Java files referenced in `ADR-001`.
 - **Description**:
   1. *CI Custom Safety Guard Gating (`REQ-PRO-123.1`)*: `.github/workflows/android-branch-build.yml` (with `.github/workflows/android-release.yml` parity) SHALL invoke `tools/lint_cursor_safety.py`, `tools/lint_lifecycle_safety.py`, and `tools/lint_safe_enum.py` prior to `:app:assembleDebug` / `:app:assembleRelease` and MUST fail the build on any non-zero exit code (any new violation).
-  2. *Base-Ref Baseline Ratcheting & Sprint Metrics Reporting (`REQ-PRO-123.2`)*: A deterministic baseline ratchet helper in `tools/` invoked in CI SHALL parse `<ID>` entries in `app/detekt-baseline.xml` (`9,516`) and `<issue>` entries in `app/lint-baseline.xml` (`238`), MUST fail the build if either count increases above its base-ref count or ratcheted ceiling (`9516` / `238`), and `tools/sprint_metrics.py` + `tools/hoechstmass/tools/sprint_metrics.py` SHALL report current Detekt/Lint baseline counts and base-ref/sprint deltas.
-  3. *CI & Lint Contract Preservation (`REQ-PRO-123.3`)*: Existing assertions in `ReleaseCiAndLintConfigContractTest.kt` (`./gradlew :app:lintDebug`, `./gradlew :app:detekt`, `verify_requirement_governance.py` before `:app:assembleDebug`, baseline bounds) SHALL remain intact alongside new contract assertions for CI safety-guard and ratchet steps plus offline Python unit tests.
-  4. *Java Static Analysis Evaluation & Burn-Down Plan (`REQ-PRO-123.4`)*: Engineering documentation outside architecture lock (referencing `ADR-001` / `REQ-ARC-005`) SHALL evaluate **PMD vs. SpotBugs vs. Error Prone** for the remaining `120` `.java` files on Gradle `9.6.0` / AGP `9.4.0` / JDK `21` (Java `17` target) and define an incremental Detekt/Lint baseline burn-down schedule.
+  2. *Base-Ref Baseline Ratcheting, Detekt Burn-Down & Sprint Metrics Reporting (`REQ-PRO-123.2`)*: A deterministic baseline ratchet helper (`tools/check_static_analysis_baselines.py`) invoked in CI (`--require-pmd`) SHALL parse `<ID>` entries in `app/detekt-baseline.xml` (burned down `-356` from `9,509` to `9,153`), `<issue>` entries in `app/lint-baseline.xml` (`216`), and `<ID>` entries in `app/pmd-baseline.xml` (`62`), MUST fail the build if any count increases above its base-ref count or ratcheted ceiling (`9153` / `216` / `62`), and `tools/sprint_metrics.py` + `tools/hoechstmass/tools/sprint_metrics.py` SHALL report current baseline counts and base-ref/sprint deltas.
+  3. *CI, PMD & Lint Contract Preservation (`REQ-PRO-123.3`)*: Existing assertions in `ReleaseCiAndLintConfigContractTest.kt` (`./gradlew :app:lintDebug`, `./gradlew :app:detekt`, `./gradlew :app:pmdMain`, `verify_requirement_governance.py` before `:app:assembleDebug`, baseline bounds) SHALL remain intact alongside contract assertions for PMD CI/build configuration, safety-guard steps, and offline Python unit tests.
+  4. *Legacy Java PMD Enforcement & Burn-Down Plan (`REQ-PRO-123.4`)*: `app/build.gradle` SHALL apply Gradle's `pmd` plugin and register `:app:pmdMain` scanning `app/src/main/java/**/*.java` against `config/pmd/ruleset.xml` and `app/pmd-baseline.xml` (failing non-zero on any new unbaselined violation), wired into both CI workflows with report artifact upload, while `docs/management/qa_plan.md` §8 maintains the PMD/SpotBugs/Error Prone evaluation (`ADR-001`) and incremental Detekt/Lint/PMD burn-down schedule.
 - **Acceptance Criteria (Given-When-Then)**:
   • *Given* `.github/workflows/android-branch-build.yml` and `android-release.yml`, *When* `tools/lint_cursor_safety.py`, `tools/lint_lifecycle_safety.py`, and `tools/lint_safe_enum.py` execute, *Then* clean `HEAD` exits `0` and any violation fails CI prior to assembly.
-  • *Given* `app/detekt-baseline.xml` (`9,516`) and `app/lint-baseline.xml` (`238`), *When* a change increases baseline entry counts vs base ref or ceiling, *Then* the ratchet fails CI while equal or reduced counts pass and `sprint_metrics.py` + mirror report exact counts and deltas.
+  • *Given* `app/detekt-baseline.xml` (`9,153`), `app/lint-baseline.xml` (`216`), and `app/pmd-baseline.xml` (`62`), *When* a change increases baseline entry counts vs base ref or ceiling, *Then* the ratchet fails CI while equal or reduced counts pass and `sprint_metrics.py` + mirror report exact counts and deltas.
   • *Given* `ReleaseCiAndLintConfigContractTest.kt` and `verify_requirement_governance.py`, *When* executed, *Then* preserved pins plus new CI safety-linter/ratchet assertions pass and governance exits `0`.
   • *Given* the Java tooling evaluation referencing `ADR-001`, *When* reviewed, *Then* PMD, SpotBugs, and Error Prone trade-offs on AGP 9.4 / JDK 21 and the Detekt/Lint burn-down schedule are documented.
 - **Invariants**: Zero `app/src/main/` edits; `ANT-Android-SDKs` untouched; `Localization Parity: N/A - no UI strings`; existing `ReleaseCiAndLintConfigContractTest` pins preserved.
@@ -3535,3 +3535,4 @@
 | `1.0.70` | 2026-11-27 | Lane 3 Author (`ATT-9800`, `--as agent1`) | `ATT-9800` | Added `[Implemented]` `REQ-PRO-139` (`REQ-PRO-139.1`–`.3`) for guarded `--as coordinator close-retro <KEY>`, bare `Review & Retro` title normalization in `ensure-retro`, anchored ceremony-ticket classification, and `aspice_governance.md`/`SKILL.md` alignment. |
 | `1.0.71` | 2026-11-27 | Lane 2 Author (`ATT-9495`, `--as agent1`) | `ATT-9495` | Updated `REQ-PRO-074.4`/`.5` for case-insensitive `[AWAITING`/`[PENDING` QA sign-off placeholder rejection in `collect_sys5_summary()` (Finding K1-R), regenerated `docs/releases/V5.0.0/verification_summary.md`, and added `--check-release-gate` strict check mode (`SWER-05`) wired into `.github/workflows/android-release.yml` and `.agents/skills/release-manager/SKILL.md`. |
 | `1.0.72` | 2026-11-27 | Lane 2 Author (`ATT-9500`, `--as agent1`) | `ATT-9500` | Hardened `REQ-PRO-119.2` (`baseline_manager.py manifest` resolves case-insensitive `sprint_<name>` & `sprint_<id>` test evidence and exits non-zero on `FAIL` governance / `NONE` evidence) and `REQ-PRO-091.1` (`qa-audit` & `sprint-metrics` `--repo-root`, detached/behind-HEAD guard, and `https://atrainingtracker.atlassian.net` browse URL standardization across `jira_util.py` and skill templates; Finding M16). |
+| `1.0.73` | 2026-11-27 | Lane 2 Author (`ATT-9503`, `--as agent1`) | `ATT-9503` | Tightened `REQ-PRO-089.1` global Kover floors to `70%` line / `50%` branch and extended `REQ-PRO-123.2`/`.4` with active Gradle `:app:pmdMain` (`config/pmd/ruleset.xml`, `app/pmd-baseline.xml` at `62` entries, `--require-pmd` CI ratchet) and Detekt baseline burn-down (`9,509 -> 9,153`). |

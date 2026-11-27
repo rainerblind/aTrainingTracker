@@ -19,11 +19,13 @@ sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 from check_static_analysis_baselines import (
     DEFAULT_DETEKT_CEILING,
     DEFAULT_LINT_CEILING,
+    DEFAULT_PMD_CEILING,
     check_baseline_ratchet,
     collect_baseline_metrics,
     count_detekt_baseline_entries,
     count_lint_baseline_entries,
     count_lint_recycle_entries,
+    count_pmd_baseline_entries,
     format_static_analysis_lines,
     main,
 )
@@ -32,6 +34,11 @@ from check_static_analysis_baselines import (
 def _detekt_xml(count):
     ids = "\n".join(f"    <ID>Rule:File{i}.kt</ID>" for i in range(count))
     return f"<SmellBaseline>\n  <CurrentIssues>\n{ids}\n  </CurrentIssues>\n</SmellBaseline>\n"
+
+
+def _pmd_xml(count):
+    ids = "\n".join(f"    <ID>EmptyCatchBlock:Foo{i}.java#Foo{i}#bar#</ID>" for i in range(count))
+    return f"<PmdBaseline>\n  <CurrentViolations>\n{ids}\n  </CurrentViolations>\n</PmdBaseline>\n"
 
 
 def _lint_xml(count):
@@ -155,6 +162,52 @@ class TestCheckStaticAnalysisBaselines(unittest.TestCase):
         self.assertIn("9500", md)
         self.assertIn("-16", md)
         self.assertIn("-8", md)
+
+    def test_pmd_baseline_ratchet_and_metrics(self):
+        """TST-PRO-123.2 (ATT-9503): PMD baseline XML ratchet, --require-pmd enforcement, and metrics."""
+        self.assertEqual(count_pmd_baseline_entries(_pmd_xml(5)), 5)
+        self._init_git_repo(detekt_n=100, lint_n=20)
+        # Missing app/pmd-baseline.xml fails when --require-pmd is specified
+        self.assertEqual(
+            main(["--repo-root", str(self.tmpdir), "--require-pmd", "--max-detekt", "200", "--max-lint", "50"]),
+            1,
+        )
+
+        # Add baseline at 12 entries and commit on base branch to test growth failure
+        (self.tmpdir / "app" / "pmd-baseline.xml").write_text(_pmd_xml(12), encoding="utf-8")
+        _git(self.tmpdir, "add", "app/pmd-baseline.xml")
+        _git(self.tmpdir, "commit", "-m", "ATT-9503: baseline pmd")
+        _git(self.tmpdir, "branch", "-f", "develop")
+
+        # Equal passes
+        self.assertEqual(
+            main([
+                "--repo-root", str(self.tmpdir), "--base-ref", "develop",
+                "--require-pmd", "--max-detekt", "200", "--max-lint", "50", "--max-pmd", "20",
+            ]),
+            0,
+        )
+        # Growth fails
+        (self.tmpdir / "app" / "pmd-baseline.xml").write_text(_pmd_xml(13), encoding="utf-8")
+        self.assertEqual(
+            main([
+                "--repo-root", str(self.tmpdir), "--base-ref", "develop",
+                "--require-pmd", "--max-detekt", "200", "--max-lint", "50", "--max-pmd", "20",
+            ]),
+            1,
+        )
+        # Reduction passes + metrics include PMD row
+        (self.tmpdir / "app" / "pmd-baseline.xml").write_text(_pmd_xml(10), encoding="utf-8")
+        sa = collect_baseline_metrics(
+            repo_root=self.tmpdir,
+            history=[{"static_analysis": {"detekt_baseline_count": 100, "lint_baseline_count": 20, "pmd_baseline_count": 12}}],
+        )
+        self.assertEqual(sa["pmd_baseline_count"], 10)
+        self.assertEqual(sa["pmd_ceiling"], DEFAULT_PMD_CEILING)
+        self.assertEqual(sa["pmd_delta"], -2)
+        md = "\n".join(format_static_analysis_lines(sa, 5))
+        self.assertIn("PMD (Legacy Java)", md)
+        self.assertIn("-2", md)
 
 
 if __name__ == "__main__":

@@ -3,8 +3,8 @@
 **Document ID**: `DOC-MGT-QA`  
 **Document Identifier**: `QA-PLAN-ATT`  
 **Standard**: ASPICE 4.0 `SUP.1` (Quality Assurance) & `GP 2.1.6` (Ensure independence of quality assurance)  
-**Target Release**: `V5.0.0` | **Version**: 1.2.5  
-**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Date**: 2026-11-26  
+**Target Release**: `V5.0.0` | **Version**: 1.2.6  
+**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Date**: 2026-11-27  
 **Governing Tickets**: [ATT-8212](https://atrainingtracker.atlassian.net/browse/ATT-8212), [ATT-8213](https://atrainingtracker.atlassian.net/browse/ATT-8213), [ATT-8164](https://atrainingtracker.atlassian.net/browse/ATT-8164), [ATT-8169](https://atrainingtracker.atlassian.net/browse/ATT-8169), [ATT-8222](https://atrainingtracker.atlassian.net/browse/ATT-8222), [ATT-9494](https://atrainingtracker.atlassian.net/browse/ATT-9494), [ATT-9567](https://atrainingtracker.atlassian.net/browse/ATT-9567), [ATT-9743](https://atrainingtracker.atlassian.net/browse/ATT-9743) | **Requirements**: `REQ-PRO-095`, `REQ-PRO-096`, `REQ-PRO-061`, `REQ-PRO-120`, `REQ-PRO-123`, `REQ-PRO-135`, `REQ-PRO-136`  
 
 ---
@@ -114,20 +114,21 @@ Under `SWE.2`, `SWE.3.BP4`, `SWE.4.BP2`, `SUP.1.BP1/BP3`, and `GP 2.1.6`, the pr
 
 ### 8.1 CI Safety Guards & Monotonic Baseline Ratchet (`REQ-PRO-123.1`, `REQ-PRO-123.2`)
 * **Custom Safety Linters**: `.github/workflows/android-branch-build.yml` and `.github/workflows/android-release.yml` execute `tools/lint_cursor_safety.py`, `tools/lint_lifecycle_safety.py`, and `tools/lint_safe_enum.py` prior to `:app:assembleDebug` / `:app:assembleRelease`, failing the build on any non-zero exit code.
-* **Baseline Ratchet**: `tools/check_static_analysis_baselines.py` verifies `app/detekt-baseline.xml` (`9,516` `<ID>` entries) and `app/lint-baseline.xml` (`238` `<issue>` entries) never grow relative to the Git base ref or current ceiling (falling back cleanly to ceiling limits on shallow clones), while `tools/sprint_metrics.py` tracks counts and per-sprint deltas.
+* **Baseline Ratchet**: `tools/check_static_analysis_baselines.py` verifies `app/detekt-baseline.xml` (starting `9,516` `<ID>` entries; burned down to `9,153` in `ATT-9503`), `app/lint-baseline.xml` (`216` `<issue>` entries, starting `238`, zero `Recycle` suppressions), and `app/pmd-baseline.xml` (`62` `<ID>` entries) never grow relative to the Git base ref or current ceiling (falling back cleanly to ceiling limits on shallow clones), while `tools/sprint_metrics.py` tracks counts and per-sprint deltas.
 
-### 8.2 Java Static Analysis Evaluation (`ADR-001`, `REQ-PRO-123.4`)
-Per `docs/architecture/adr_001_java_core_services_migration.md` (`ADR-001` / `REQ-ARC-005`), **120** `.java` files remain in `app/src/main/java` under **Gradle `9.6.0`**, **AGP `9.4.0`**, and **JDK `21`** (Java `17` `compileOptions`). Evaluation of dedicated Java analyzers:
+### 8.2 Java Static Analysis Evaluation & Active PMD Gating (`ADR-001`, `REQ-PRO-123.4`)
+Per `docs/architecture/adr_001_java_core_services_migration.md` (`ADR-001` / `REQ-ARC-005`), **104** `.java` files currently remain (120 when evaluated) in `app/src/main/java` under **Gradle `9.6.0`**, **AGP `9.4.0`**, and **JDK `21`** (Java `17` `compileOptions`). Evaluation of dedicated Java analyzers:
 
 | Tool | Build Stack Compatibility (AGP 9.4 / JDK 21) | Adoption Friction & Baseline Support | Determination |
 | :--- | :--- | :--- | :--- |
-| **PMD** | Source-only AST scan; independent of AGP variant bytecode wiring and JDK internals | Low friction; supports ruleset exclusions and ratchetable violation baselines across 120 legacy `.java` files | **Recommended** (incremental adoption on `Keep` core Java subsystems) |
+| **PMD** | Source-only AST scan; independent of AGP variant bytecode wiring and JDK internals | Low friction; `id 'pmd'` (`toolVersion = "7.8.0"`) wired via `:app:pmdMain` with `config/pmd/ruleset.xml` & ratchetable `app/pmd-baseline.xml` (`62` entries) | **Active (`ATT-9503`)** on `app/src/main/java/**/*.java` |
 | **SpotBugs** | Requires AGP `9.4.0` variant bytecode paths across mixed Java/Kotlin compilation | Medium-High friction; large XML exclude filter maintenance across legacy sensor/DB classes | **Deferred** (revisit only if bytecode-only dataflow checks are required) |
 | **Error Prone** | Hooks `javac` internals; requires brittle JDK 21 `--add-exports` flags | High friction; compile-time failures across legacy Java patterns block builds without mass annotation | **Rejected** for legacy codebase |
 
-### 8.3 Detekt & Android Lint Baseline Burn-Down Plan
-* **Detekt (`app/detekt-baseline.xml`, starting baseline: `9,516` `<ID>` entries)**: Target reduction of **250 entries/sprint** via `ADR-001` Tier 1–2 migrations (`ATT-7903`, `ATT-7905`, `ATT-7906`) and boy-scout cleanup on touched Kotlin files.
-* **Android Lint (`app/lint-baseline.xml`, starting baseline: `238` `<issue>` entries)**: Target reduction of **20 entries/sprint** alongside `app/build.gradle` `Range` suppression burn-down (retaining `MissingTranslation` via `TranslationParityTest` and `DuplicatePlatformClasses`).
+### 8.3 Detekt, Android Lint & PMD Baseline Burn-Down Plan
+* **Detekt (`app/detekt-baseline.xml`, starting baseline: `9,516` `<ID>` entries -> `9,153` in `ATT-9503`)**: Target reduction of **250 entries/sprint** via `ADR-001` Tier 1–2 migrations (`ATT-7903`, `ATT-7905`, `ATT-7906`), stale entry pruning, and boy-scout cleanup on touched Kotlin files (`ATT-9503`: `-356` entries from `9,509` to `9,153`).
+* **Android Lint (`app/lint-baseline.xml`, starting baseline: `238` `<issue>` entries -> `216`)**: Target reduction of **20 entries/sprint** alongside `app/build.gradle` `Range` suppression burn-down (retaining `MissingTranslation` via `TranslationParityTest` and `DuplicatePlatformClasses`).
+* **PMD (`app/pmd-baseline.xml`, initial baseline: `62` `<ID>` entries)**: Target reduction of **20 entries/sprint** focusing on `CloseResource`, `CompareObjectsWithEquals`, `EmptyCatchBlock`, `PreserveStackTrace`, and dead Java fields/locals.
 
 ---
 
@@ -142,3 +143,4 @@ Per `docs/architecture/adr_001_java_core_services_migration.md` (`ADR-001` / `RE
 | `1.2.3` | 2026-11-21 | Independent ASPICE Auditor (Gemini) | `ATT-9494` | Reconciled §2 Layer 2–3 with `Rule 3.3`/`Rule 7.2` (pre-squash `feature/<KEY>` Stage 6 Cold Final Review with live `emulator-5554` verification & `Flash`/`Neon` routing; 3-`Schicht` cadence) and updated Jira URLs (`Finding m1`). |
 | `1.2.4` | 2026-11-22 | Lane 2 Author (`ATT-9567`, `--as agent1`) | `ATT-9567` | Added Pillar 4 (`Weekly Full Test Suite, Static Analysis & Kover Snapshot`, `REQ-PRO-136`) to §6 & §7, unified all 4 weekly pillars on a 6-day overdue trigger with overdue-first Jira deduplication, and synced `release-manager` gate docs. |
 | `1.2.5` | 2026-11-26 | Lane 2 Author (`ATT-9743`, `--as agent1`) | `ATT-9743` | Hardened Pillar 3 (`REQ-PRO-135`) Weekly 9-Language Emulator Sweep Protocol to explicitly scroll scrollable screens (`MorningHrvCheckScreen`, `Settings`, `EditEquipmentDialog`, etc.) when inspecting `de`/`pl`/`es`/`fr`/`pt` for below-the-fold chip/button rows and mid-word orphan breaks. |
+| `1.2.6` | 2026-11-27 | Lane 2 Author (`ATT-9503`, `--as agent1`) | `ATT-9503` | Activated Gradle PMD (`:app:pmdMain`, `config/pmd/ruleset.xml`, `app/pmd-baseline.xml` at `62` entries) in §8.1–§8.3 and recorded Detekt baseline burn-down (`9,509` -> `9,153` `<ID>` entries). |

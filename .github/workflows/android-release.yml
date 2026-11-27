@@ -142,6 +142,16 @@ jobs:
           name: release-detekt-report
           path: app/build/reports/detekt/
 
+      - name: Run PMD (Legacy Java)
+        run: ./gradlew :app:pmdMain
+
+      - name: Upload PMD Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-pmd-report
+          path: app/build/reports/pmd/
+
       - name: Run Kover Coverage & Verification
         run: ./gradlew :app:koverXmlReportDebug :app:koverHtmlReportDebug :app:koverVerifyDebug
 
@@ -186,7 +196,7 @@ jobs:
           python3 tools/lint_safe_enum.py
 
       - name: Verify static analysis baseline ratchet
-        run: python3 tools/check_static_analysis_baselines.py
+        run: python3 tools/check_static_analysis_baselines.py --require-pmd
 
       - name: Verify repository secret hygiene
         run: python3 tools/check_secrets_hygiene.py

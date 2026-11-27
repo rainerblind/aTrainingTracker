@@ -1,0 +1,14 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "b236d38354500c331544beaf997bc842f17c7504",
+  "files": {
+    "evidence_summary.json": "4d6b3bddd3b296e7c990dc7e12a8a365b43d6cf3c8328050c3fa340455e400d0",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest.xml": "db60fb2da483b1dcfbda914515c84aa3fd203b063399d99f38ccd749a361bcd9",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest.xml": "df3c4b91de48129c59260b9af61d1f8b6662e7f14ed918193272d517e086fb99",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.BackupImportSecurityTest.xml": "765be23c6e98cd486690208bd5a4fbf1cb3f26415c3c016907d7c20a684af5ea",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.BackupManagerTest.xml": "ba2f3c080727f5970c0d5ef727dac3b8de6a274158dbadd1b75460a95489b3a0"
+  },
+  "run_started_utc": "2026-11-27T11:21:46.671223+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9503"
+}

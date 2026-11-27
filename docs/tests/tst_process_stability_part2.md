@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.67  
+**Version**: 1.0.68  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -693,14 +693,14 @@
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Component**: `app/build.gradle`, `WorkoutSectionOrderPersistenceTest.kt`, `WorkoutSectionReorderContractTest.kt`, `docs/tests.md`
-- **Jira**: `ATT-7563`
+- **Component**: `app/build.gradle`, `ReleaseCiAndLintConfigContractTest.kt`, `docs/tests.md`, `docs/coding_standards.md`
+- **Jira**: `ATT-7563`, `ATT-9503`
 - **Test Description**:
-  1. *Test Suite Hygiene Verification*: Execute `./gradlew testDebugUnitTest` and assert all unit tests pass (100% pass rate).
-  2. *Kover Global Rule Verification*: Execute `./gradlew koverVerifyDebug` and assert line coverage $\ge 40\%$ and branch coverage $\ge 35\%$.
+  1. *Test Suite Hygiene Verification*: Execute `./gradlew testDebugUnitTest` and assert all unit tests pass (100% pass rate; KW47 archived snapshot `weekly_2026_KW47.md` measured `86.38%` global line / `64.96%` global branch coverage).
+  2. *Kover Global Rule Verification*: Verify `app/build.gradle` `Global Coverage Floor` via `ReleaseCiAndLintConfigContractTest.testBuildGradle_koverPluginAndConfiguration` enforces line coverage $\ge 70\%$ (`minBound(70)`) and branch coverage $\ge 50\%$ (`CoverageUnit.BRANCH`, `minValue = 50`).
   3. *Kover Subsystem Rule Verification*: Verify bounded rules for `tracker`, `filter`, and `devices`/`sensor` packages pass in `koverVerifyDebug`.
   4. *Negative Mutation Verification*: Artificially elevate bounds (e.g., line 99%) and assert build failure, verifying gate enforcement.
-  5. *Documentation Parity*: Confirm `docs/tests.md` and `docs/coding_standards.md` reflect ratcheted figures.
+  5. *Documentation Parity*: Confirm `docs/tests.md` and `docs/coding_standards.md` reflect ratcheted figures (`70%` / `50%`).
 
 ---
 
@@ -1323,22 +1323,22 @@
 
 ---
 
-### TST-PRO-123: **CI Custom Safety Guards, Baseline Ratcheting & Java Analysis Evaluation Suite (ATT-8169)** [Verified]
+### TST-PRO-123: **CI Custom Safety Guards, Baseline Ratcheting & Legacy Java PMD Gating Suite (ATT-8169, ATT-9503)** [Verified]
 - **Requirement(s)**: `REQ-PRO-123`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Component**: `.github/workflows/android-branch-build.yml`, `.github/workflows/android-release.yml`, `tools/lint_cursor_safety.py`, `tools/lint_lifecycle_safety.py`, `tools/lint_safe_enum.py`, `tools/check_static_analysis_baselines.py`, `tools/test_check_static_analysis_baselines.py`, `tools/sprint_metrics.py`, `tools/hoechstmass/tools/sprint_metrics.py`, `docs/management/qa_plan.md`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`
-- **Jira**: `ATT-8169`
+- **Component**: `.github/workflows/android-branch-build.yml`, `.github/workflows/android-release.yml`, `app/build.gradle`, `config/pmd/ruleset.xml`, `app/pmd-baseline.xml`, `app/detekt-baseline.xml`, `tools/lint_cursor_safety.py`, `tools/lint_lifecycle_safety.py`, `tools/lint_safe_enum.py`, `tools/check_static_analysis_baselines.py`, `tools/test_check_static_analysis_baselines.py`, `tools/sprint_metrics.py`, `tools/hoechstmass/tools/sprint_metrics.py`, `docs/management/qa_plan.md`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`
+- **Jira**: `ATT-8169`, `ATT-9503`
 - **Test Description**:
   1. *Custom Python Safety Guards Execution & CI Wiring (`TST-PRO-123.1`, tools/lint_*.py & workflows)*:
      • *Given* `tools/lint_cursor_safety.py`, `tools/lint_lifecycle_safety.py`, and `tools/lint_safe_enum.py`, *When* executed on `HEAD` and inspected in `.github/workflows/android-branch-build.yml` + `android-release.yml`, *Then* all three exit `0` on `HEAD`, run prior to `:app:assembleDebug` / `:app:assembleRelease`, and fail CI on any non-zero violation exit.
-  2. *Base-Ref Baseline Ratcheting & Sprint Metrics Parity (`TST-PRO-123.2`, tools/test_*.py, tools/test_sprint_metrics.py & test_hoechstmass_tools.py)*:
-     • *Given* Detekt (`9,516` `<ID>`) and Lint (`238` `<issue>`) baseline XML fixtures compared against base ref / ceilings, *When* the ratchet helper and `sprint_metrics.py` (+ mirror) execute, *Then* equal or reduced baselines pass, any increase fails non-zero, and `sprint_metrics.py` + `tools/hoechstmass/tools/sprint_metrics.py` report current baseline counts and deltas.
-  3. *CI & Lint Contract Test Regression (`TST-PRO-123.3`, ReleaseCiAndLintConfigContractTest.kt)*:
-     • *Given* `.github/workflows/android-branch-build.yml`, `.github/workflows/android-release.yml`, `app/detekt-baseline.xml`, and `app/lint-baseline.xml`, *When* `./gradlew testDebugUnitTest --tests "*ReleaseCiAndLintConfigContractTest*"` executes, *Then* all existing pinned assertions plus new CI safety-linter and ratchet step assertions pass.
+  2. *Base-Ref Baseline Ratcheting, Burn-Down & Sprint Metrics Parity (`TST-PRO-123.2`, tools/test_*.py, tools/test_sprint_metrics.py & test_hoechstmass_tools.py)*:
+     • *Given* Detekt (`9,153` `<ID>`, burned down `-356` from `9,509`), Lint (`216` `<issue>`), and PMD (`62` `<ID>`) baseline XML fixtures compared against base ref / ceilings (`--require-pmd`), *When* the ratchet helper and `sprint_metrics.py` (+ mirror) execute, *Then* equal or reduced baselines pass, any increase or missing `app/pmd-baseline.xml` fails non-zero, and `sprint_metrics.py` + `tools/hoechstmass/tools/sprint_metrics.py` report current baseline counts and deltas.
+  3. *CI, PMD & Lint Contract Test Regression (`TST-PRO-123.3`, ReleaseCiAndLintConfigContractTest.kt)*:
+     • *Given* `.github/workflows/android-branch-build.yml`, `.github/workflows/android-release.yml`, `app/build.gradle`, `config/pmd/ruleset.xml`, `app/pmd-baseline.xml`, `app/detekt-baseline.xml`, and `app/lint-baseline.xml`, *When* `./gradlew :app:pmdMain` and `./gradlew :app:testDebugUnitTest --tests "*ReleaseCiAndLintConfigContractTest*"` execute, *Then* `:app:pmdMain` exits `0` against `app/pmd-baseline.xml` and all existing pinned assertions plus PMD and lowered Detekt (`<= 9153`) contract assertions pass.
   4. *Java Static Analysis Evaluation & Governance Parity (`TST-PRO-123.4`, verify_requirement_governance.py)*:
-     • *Given* the documented PMD vs. SpotBugs vs. Error Prone evaluation (referencing `ADR-001` for `120` `.java` files on Gradle `9.6.0` / AGP `9.4.0` / JDK `21`) and Detekt/Lint burn-down schedule, *When* `python3 tools/verify_requirement_governance.py` runs, *Then* all governance checks (headers, attributes, traceability, architecture lock) exit `0`. (`Localization Parity: N/A - no UI strings`).
+     • *Given* the documented PMD vs. SpotBugs vs. Error Prone evaluation (referencing `ADR-001` for retained `.java` files on Gradle `9.6.0` / AGP `9.4.0` / JDK `21`) and active PMD/Detekt/Lint burn-down schedule, *When* `python3 tools/verify_requirement_governance.py` runs, *Then* all governance checks (headers, attributes, traceability, architecture lock) exit `0`. (`Localization Parity: N/A - no UI strings`).
 
 ---
 
@@ -1879,3 +1879,4 @@
 | `1.0.65` | 2026-11-27 | Lane 3 Author (`ATT-9800`, `--as agent1`) | `ATT-9800` | Added `[Implemented]` `TST-PRO-139` (`TST-PRO-139.1`–`.3`) covering `close-retro` allow/deny matrix, `Rule 3.1` preservation, `ensure-retro` bare-title normalization, anchored ceremony detection, and governance/skill alignment. |
 | `1.0.66` | 2026-11-27 | Lane 2 Author (`ATT-9495`, `--as agent1`) | `ATT-9495` | Updated `TST-PRO-074.1`/`.4`/`.5` covering case-insensitive `[AWAITING`/`[PENDING` QA sign-off placeholder rejection (`test_collect_sys5_summary_awaiting_and_pending_qa_signoff_blocked`) and `--check-release-gate` validation (`test_check_release_gate_modes`). |
 | `1.0.67` | 2026-11-27 | Lane 2 Author (`ATT-9500`, `--as agent1`) | `ATT-9500` | Updated `TST-PRO-119.2` and `TST-PRO-091.1` covering `test_att_9500_resolve_case_insensitive_name_and_sprint_id_evidence`, `test_att_9500_manifest_refuses_failed_governance_and_missing_evidence`, and `TestAtt9500AuditAndMetricsGuards` (`qa_audit`/`cmd_sprint_metrics` detached/behind-HEAD guards, `--repo-root`, and standardized `atrainingtracker.atlassian.net` browse URLs). |
+| `1.0.68` | 2026-11-27 | Lane 2 Author (`ATT-9503`, `--as agent1`) | `ATT-9503` | Updated `TST-PRO-089` (Kover global floor `70%`/`50%`) and `TST-PRO-123` (Gradle `:app:pmdMain` + `config/pmd/ruleset.xml` + `app/pmd-baseline.xml` at `62` entries + Detekt burn-down `9,509 -> 9,153`). |

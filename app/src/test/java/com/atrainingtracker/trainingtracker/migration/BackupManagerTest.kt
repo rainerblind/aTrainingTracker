@@ -139,10 +139,10 @@ class BackupManagerTest {
         val databasesDir = File(fakeDataDir, "databases")
         databasesDir.mkdirs()
 
-        val db1 = File(databasesDir, "WorkoutSummaries.db").apply { writeBytes(ByteArray(1024)) }
-        val wal1 = File(databasesDir, "WorkoutSummaries.db-wal").apply { writeBytes(ByteArray(2048)) }
-        val shm1 = File(databasesDir, "WorkoutSummaries.db-shm").apply { writeBytes(ByteArray(512)) } // excluded
-        val other = File(databasesDir, "other.txt").apply { writeBytes(ByteArray(256)) } // excluded
+        File(databasesDir, "WorkoutSummaries.db").apply { writeBytes(ByteArray(1024)) }
+        File(databasesDir, "WorkoutSummaries.db-wal").apply { writeBytes(ByteArray(2048)) }
+        File(databasesDir, "WorkoutSummaries.db-shm").apply { writeBytes(ByteArray(512)) } // excluded
+        File(databasesDir, "other.txt").apply { writeBytes(ByteArray(256)) } // excluded
 
         val totalSize = BackupManager.calculateTotalDatabaseSize(mockContext)
         assertEquals("Total size must sum only .db and -wal files", 3072L, totalSize)
@@ -154,7 +154,7 @@ class BackupManagerTest {
         databasesDir.mkdirs()
 
         // Create 10MB of databases
-        val db1 = File(databasesDir, "WorkoutSamples.db").apply { writeBytes(ByteArray(1024 * 1024 * 10)) }
+        File(databasesDir, "WorkoutSamples.db").apply { writeBytes(ByteArray(1024 * 1024 * 10)) }
 
         // Mock usable space as only 5MB (less than 10MB * 1.5 = 15MB)
         val spyFilesDir = spyk(fakeFilesDir)
