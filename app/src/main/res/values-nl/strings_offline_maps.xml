@@ -44,6 +44,7 @@
     <string name="offline_maps_continent_oceania">Oceanië</string>
 
     <string name="offline_maps_status_queued">Wachten op netwerk…</string>
+    <string name="offline_maps_status_waiting_in_queue">In wachtrij…</string>
     <string name="offline_maps_status_downloading_format">Downloaden… %1$d%%</string>
     <string name="offline_maps_status_downloading_indeterminate">Downloaden…</string>
     <string name="offline_maps_status_failed">Download mislukt</string>

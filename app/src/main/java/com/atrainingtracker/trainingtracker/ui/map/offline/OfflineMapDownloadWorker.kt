@@ -30,13 +30,21 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.io.InterruptedIOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -51,7 +59,8 @@ enum class OfflineMapDownloadStatus {
 }
 
 /**
- * Reactive download status snapshot mapped from WorkManager [WorkInfo] (`REQ-MAP-072.2`).
+ * Reactive download status snapshot mapped from WorkManager [WorkInfo] and
+ * [OfflineMapDownloadQueue] (`REQ-MAP-072.2`).
  */
 data class OfflineMapDownloadState(
     val regionId: String,
@@ -61,7 +70,8 @@ data class OfflineMapDownloadState(
     val bytesDownloaded: Long = 0L,
     val totalBytes: Long = 0L,
     val progressFraction: Float = 0f,
-    val errorCode: String? = null
+    val errorCode: String? = null,
+    val isQueuedBehindActive: Boolean = false
 )
 
 /**
@@ -105,96 +115,142 @@ class OfflineMapDownloadWorker(
         val url = inputData.getString(KEY_DOWNLOAD_URL).orEmpty()
         val rawFileName = inputData.getString(KEY_FILE_NAME).orEmpty()
         val expectedBytes = inputData.getLong(KEY_EXPECTED_BYTES, 0L)
+        val workIdStr = id.toString()
 
-        val mapsDir = OfflineMapStorage.getMapsDirectory(applicationContext, createIfMissing = true)
-            ?: return@withContext Result.failure(
-                workDataOf(
-                    KEY_REGION_ID to regionId,
-                    KEY_ERROR_CODE to ERR_STORAGE_UNAVAILABLE
-                )
-            )
+        val completionHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                activeCallsByWorkId[workIdStr]?.cancel()
+            }
+        }
 
-        var lastProgressEmitMs = 0L
-        var lastProgressPercent = -1
-
-        val outcome = executeDownloadCore(
-            url = url,
-            rawFileName = rawFileName,
-            expectedBytes = expectedBytes,
-            mapsDir = mapsDir,
-            availableBytesProvider = OfflineMapStorage::getAvailableBytes,
-            streamOpener = { downloadUrl -> openHttpsStream(downloadUrl) },
-            onProgress = { downloaded, total ->
-                val now = System.currentTimeMillis()
-                val percent = if (total > 0L) {
-                    ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-                } else {
-                    -1
-                }
-                val shouldEmit = (now - lastProgressEmitMs >= PROGRESS_THROTTLE_MS) ||
-                    (percent >= 0 && percent != lastProgressPercent && (percent == 100 || percent - lastProgressPercent >= 2))
-                if (shouldEmit) {
-                    lastProgressEmitMs = now
-                    lastProgressPercent = percent
-                    setProgressAsync(
+        return@withContext downloadExecutionMutex.withLock {
+            activeWorkIdByRegion[regionId] = workIdStr
+            val isCancelledCheck = { isStopped || cancelledWorkIds.contains(workIdStr) }
+            try {
+                if (isCancelledCheck()) {
+                    Log.i(TAG, "Cancelled offline map download before start for region=$regionId")
+                    return@withLock Result.failure(
                         workDataOf(
                             KEY_REGION_ID to regionId,
-                            KEY_BYTES_DOWNLOADED to downloaded,
-                            KEY_TOTAL_BYTES to total
+                            KEY_ERROR_CODE to ERR_CANCELLED
                         )
                     )
                 }
-            },
-            isCancelled = { isStopped },
-            onAtomicInstall = { partFile, targetFile ->
-                OfflineMapTileProviderManager.runWithClosedHandles(applicationContext) {
-                    OfflineMapRepository.atomicReplaceFile(partFile, targetFile)
+
+                val mapsDir = OfflineMapStorage.getMapsDirectory(applicationContext, createIfMissing = true)
+                    ?: return@withLock Result.failure(
+                        workDataOf(
+                            KEY_REGION_ID to regionId,
+                            KEY_ERROR_CODE to ERR_STORAGE_UNAVAILABLE
+                        )
+                    )
+
+                var lastProgressEmitMs = 0L
+                var lastProgressPercent = -1
+
+                val outcome = executeDownloadCore(
+                    url = url,
+                    rawFileName = rawFileName,
+                    expectedBytes = expectedBytes,
+                    mapsDir = mapsDir,
+                    availableBytesProvider = OfflineMapStorage::getAvailableBytes,
+                    streamOpener = { downloadUrl ->
+                        streamOpenerOverrideForTesting?.invoke(downloadUrl)
+                            ?: openHttpsStream(downloadUrl, workIdStr)
+                    },
+                    onProgress = { downloaded, total ->
+                        val now = System.currentTimeMillis()
+                        val percent = if (total > 0L) {
+                            ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                        } else {
+                            -1
+                        }
+                        val shouldEmit = (now - lastProgressEmitMs >= PROGRESS_THROTTLE_MS) ||
+                            (percent >= 0 && percent != lastProgressPercent && (percent == 100 || percent - lastProgressPercent >= 2))
+                        if (shouldEmit) {
+                            lastProgressEmitMs = now
+                            lastProgressPercent = percent
+                            setProgressAsync(
+                                workDataOf(
+                                    KEY_REGION_ID to regionId,
+                                    KEY_BYTES_DOWNLOADED to downloaded,
+                                    KEY_TOTAL_BYTES to total
+                                )
+                            )
+                        }
+                    },
+                    isCancelled = isCancelledCheck,
+                    onAtomicInstall = { partFile, targetFile ->
+                        OfflineMapTileProviderManager.runWithClosedHandles(applicationContext) {
+                            OfflineMapRepository.atomicReplaceFile(partFile, targetFile)
+                        }
+                    }
+                )
+
+                when (outcome) {
+                    is OfflineMapDownloadOutcome.Success -> {
+                        Log.i(TAG, "Downloaded offline map ${outcome.file.name} (${outcome.file.length()} bytes)")
+                        Result.success(
+                            workDataOf(
+                                KEY_REGION_ID to regionId,
+                                KEY_FILE_NAME to outcome.file.name,
+                                KEY_BYTES_DOWNLOADED to outcome.file.length(),
+                                KEY_TOTAL_BYTES to outcome.file.length()
+                            )
+                        )
+                    }
+
+                    OfflineMapDownloadOutcome.Cancelled -> {
+                        Log.i(TAG, "Cancelled offline map download for region=$regionId")
+                        Result.failure(
+                            workDataOf(
+                                KEY_REGION_ID to regionId,
+                                KEY_ERROR_CODE to ERR_CANCELLED
+                            )
+                        )
+                    }
+
+                    is OfflineMapDownloadOutcome.Failure -> {
+                        Log.w(TAG, "Offline map download failed for region=$regionId: ${outcome.errorCode} (${outcome.detail})")
+                        Result.failure(
+                            workDataOf(
+                                KEY_REGION_ID to regionId,
+                                KEY_ERROR_CODE to outcome.errorCode
+                            )
+                        )
+                    }
                 }
-            }
-        )
-
-        when (outcome) {
-            is OfflineMapDownloadOutcome.Success -> {
-                Log.i(TAG, "Downloaded offline map ${outcome.file.name} (${outcome.file.length()} bytes)")
-                Result.success(
-                    workDataOf(
-                        KEY_REGION_ID to regionId,
-                        KEY_FILE_NAME to outcome.file.name,
-                        KEY_BYTES_DOWNLOADED to outcome.file.length(),
-                        KEY_TOTAL_BYTES to outcome.file.length()
-                    )
-                )
-            }
-
-            OfflineMapDownloadOutcome.Cancelled -> {
-                Log.i(TAG, "Cancelled offline map download for region=$regionId")
-                Result.failure(
-                    workDataOf(
-                        KEY_REGION_ID to regionId,
-                        KEY_ERROR_CODE to ERR_CANCELLED
-                    )
-                )
-            }
-
-            is OfflineMapDownloadOutcome.Failure -> {
-                Log.w(TAG, "Offline map download failed for region=$regionId: ${outcome.errorCode} (${outcome.detail})")
-                Result.failure(
-                    workDataOf(
-                        KEY_REGION_ID to regionId,
-                        KEY_ERROR_CODE to outcome.errorCode
-                    )
-                )
+            } finally {
+                val wasExplicitlyCancelled = cancelledWorkIds.remove(workIdStr)
+                completionHandle?.dispose()
+                activeCallsByWorkId.remove(workIdStr)
+                activeWorkIdByRegion.remove(regionId, workIdStr)
+                // Preserve active slot on constraint-loss / OS-preemption stops (isStopped == true
+                // without explicit user cancel) so WorkManager's re-enqueued WorkSpec never runs
+                // concurrently with a prematurely promoted region.
+                if (!isStopped && !wasExplicitlyCancelled) {
+                    completeActiveAndPromoteNext(applicationContext, regionId, workIdStr)
+                }
             }
         }
     }
 
-    private fun openHttpsStream(url: String): OfflineMapDownloadStream {
+    private fun openHttpsStream(url: String, workId: String): OfflineMapDownloadStream {
+        if (isStopped || cancelledWorkIds.contains(workId)) {
+            throw InterruptedIOException("Download cancelled")
+        }
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
             .get()
             .build()
-        val response = sharedHttpClient.newCall(request).execute()
+        val call = sharedHttpClient.newCall(request)
+        activeCallsByWorkId[workId] = call
+        if (isStopped || cancelledWorkIds.contains(workId)) {
+            call.cancel()
+            throw InterruptedIOException("Download cancelled")
+        }
+        val response = call.execute()
         if (!response.isSuccessful) {
             val code = response.code
             response.close()
@@ -256,6 +312,14 @@ class OfflineMapDownloadWorker(
                 .build()
         }
 
+        private val downloadExecutionMutex = Mutex()
+        private val activeCallsByWorkId = ConcurrentHashMap<String, Call>()
+        private val activeWorkIdByRegion = ConcurrentHashMap<String, String>()
+        private val cancelledWorkIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        @Volatile
+        internal var streamOpenerOverrideForTesting: ((String) -> OfflineMapDownloadStream)? = null
+
         fun uniqueWorkName(regionId: String): String = "$UNIQUE_WORK_PREFIX$regionId"
 
         fun regionTag(regionId: String): String = "$REGION_TAG_PREFIX$regionId"
@@ -263,8 +327,10 @@ class OfflineMapDownloadWorker(
         fun timestampTag(enqueuedAtMs: Long): String = "$TIMESTAMP_TAG_PREFIX$enqueuedAtMs"
 
         /**
-         * Enqueues a unique WorkManager download for [region] honoring [wifiOnly] constraints
-         * (`REQ-MAP-072.2`). Returns `false` if WorkManager is unavailable or URL is untrusted.
+         * Enqueues a regional download into the 1-at-a-time FIFO queue (`REQ-MAP-072.2`, `ATT-9773`)
+         * honoring [wifiOnly] constraints. Starts immediately in WorkManager when no download is
+         * active; otherwise queues behind the active region so `download.mapsforge.org` never
+         * sees parallel streams from the same device.
          */
         fun enqueueDownload(
             context: Context,
@@ -274,45 +340,45 @@ class OfflineMapDownloadWorker(
             if (!OfflineMapCatalog.isTrustedMapsforgeUrl(region.downloadUrl)) {
                 return false
             }
-            return try {
-                val constraints = Constraints.Builder()
-                    .setRequiredNetworkType(
-                        if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
-                    )
-                    .setRequiresStorageNotLow(true)
-                    .build()
-
-                val inputData = Data.Builder()
-                    .putString(KEY_REGION_ID, region.id)
-                    .putString(KEY_DOWNLOAD_URL, region.downloadUrl)
-                    .putString(KEY_FILE_NAME, region.fileName)
-                    .putLong(KEY_EXPECTED_BYTES, region.approxSizeBytes)
-                    .build()
-
-                val request = OneTimeWorkRequestBuilder<OfflineMapDownloadWorker>()
-                    .setConstraints(constraints)
-                    .setInputData(inputData)
-                    .addTag(TAG_OFFLINE_MAP_DOWNLOAD)
-                    .addTag(regionTag(region.id))
-                    .addTag(timestampTag(System.currentTimeMillis()))
-                    .build()
-
-                WorkManager.getInstance(context).enqueueUniqueWork(
-                    uniqueWorkName(region.id),
-                    ExistingWorkPolicy.REPLACE,
-                    request
-                )
-                true
-            } catch (t: Throwable) {
-                Log.w(TAG, "Unable to enqueue offline map download for ${region.id}", t)
-                false
+            val nowMs = OfflineMapDownloadQueue.currentTimeMs()
+            val request = QueuedOfflineMapDownload(
+                regionId = region.id,
+                downloadUrl = region.downloadUrl,
+                fileName = region.fileName,
+                expectedBytes = region.approxSizeBytes,
+                wifiOnly = wifiOnly,
+                enqueuedAtMs = nowMs,
+                activatedAtMs = 0L
+            )
+            val outcome = OfflineMapDownloadQueue.enqueueOrQueue(context, request, nowMs = nowMs) { item ->
+                enqueueSingleWorkManagerRequest(context, item)
             }
+            return outcome != OfflineMapDownloadQueue.EnqueueOutcome.Failed
         }
 
-        /** Cancels an active or queued regional download cleanly (`REQ-MAP-072.2`). */
+        /**
+         * Cancels an active or queued regional download cleanly (`REQ-MAP-072.2`, `ATT-9773`).
+         * Active-vs-pending classification and cancellation execute atomically inside
+         * [OfflineMapDownloadQueue.cancelRegion] to prevent TOCTOU races when a queued region is
+         * promoted to active concurrently. Cancelling the active region aborts its HTTP call and
+         * immediately promotes the next queued region; cancelling a queued region removes only
+         * that region without disturbing the active download.
+         */
         fun cancelDownload(context: Context, regionId: String): Boolean {
             return try {
-                WorkManager.getInstance(context).cancelUniqueWork(uniqueWorkName(regionId))
+                val outcome = OfflineMapDownloadQueue.cancelRegion(
+                    context = context,
+                    regionId = regionId,
+                    onCancelActive = { active ->
+                        cancelActiveWorkAndCall(context, regionId, active.workId)
+                    },
+                    onStartNext = { next ->
+                        enqueueSingleWorkManagerRequest(context, next)
+                    }
+                )
+                if (outcome is OfflineMapDownloadQueue.CancelOutcome.NotInQueue) {
+                    cancelActiveWorkAndCall(context, regionId, knownWorkId = null)
+                }
                 true
             } catch (t: Throwable) {
                 Log.w(TAG, "Unable to cancel offline map download for $regionId", t)
@@ -320,15 +386,106 @@ class OfflineMapDownloadWorker(
             }
         }
 
+        private fun cancelActiveWorkAndCall(
+            context: Context,
+            regionId: String,
+            knownWorkId: String?
+        ) {
+            val candidateWorkIds = buildSet {
+                activeWorkIdByRegion[regionId]?.takeIf { it.isNotBlank() }?.let(::add)
+                knownWorkId?.takeIf { it.isNotBlank() }?.let(::add)
+            }
+            cancelledWorkIds.addAll(candidateWorkIds)
+
+            // Cancel WorkManager before aborting the active OkHttp Call so WorkManager records
+            // State.CANCELLED rather than racing with an early Result.failure().
+            try {
+                WorkManager.getInstance(context).cancelUniqueWork(uniqueWorkName(regionId))
+            } finally {
+                for (wid in candidateWorkIds) {
+                    activeCallsByWorkId[wid]?.cancel()
+                }
+            }
+        }
+
+        internal fun registerActiveCallForTesting(workId: String, call: Call) {
+            activeCallsByWorkId[workId] = call
+        }
+
+        internal fun completeActiveAndPromoteNext(
+            context: Context,
+            regionId: String,
+            workId: String?
+        ): QueuedOfflineMapDownload? {
+            return OfflineMapDownloadQueue.completeActiveAndPromoteNext(context, regionId, workId) { next ->
+                enqueueSingleWorkManagerRequest(context, next)
+            }
+        }
+
+        @JvmOverloads
+        internal fun reconcileQueueWithWorkInfos(
+            context: Context,
+            workInfos: List<WorkInfo>,
+            nowMs: Long = OfflineMapDownloadQueue.currentTimeMs()
+        ): Boolean {
+            return OfflineMapDownloadQueue.reconcileWithWorkInfos(context, workInfos, nowMs) { next ->
+                enqueueSingleWorkManagerRequest(context, next)
+            }
+        }
+
+        private fun enqueueSingleWorkManagerRequest(
+            context: Context,
+            item: QueuedOfflineMapDownload
+        ): String? {
+            return try {
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(
+                        if (item.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+                    )
+                    .setRequiresStorageNotLow(true)
+                    .build()
+
+                val inputData = Data.Builder()
+                    .putString(KEY_REGION_ID, item.regionId)
+                    .putString(KEY_DOWNLOAD_URL, item.downloadUrl)
+                    .putString(KEY_FILE_NAME, item.fileName)
+                    .putLong(KEY_EXPECTED_BYTES, item.expectedBytes)
+                    .build()
+
+                val request = OneTimeWorkRequestBuilder<OfflineMapDownloadWorker>()
+                    .setConstraints(constraints)
+                    .setInputData(inputData)
+                    .addTag(TAG_OFFLINE_MAP_DOWNLOAD)
+                    .addTag(regionTag(item.regionId))
+                    .addTag(timestampTag(item.effectiveActivatedAtMs))
+                    .build()
+
+                WorkManager.getInstance(context).enqueueUniqueWork(
+                    uniqueWorkName(item.regionId),
+                    ExistingWorkPolicy.REPLACE,
+                    request
+                )
+                request.id.toString()
+            } catch (t: Throwable) {
+                Log.w(TAG, "Unable to enqueue offline map download for ${item.regionId}", t)
+                null
+            }
+        }
+
         /**
-         * Maps WorkManager [WorkInfo] snapshots tagged with [TAG_OFFLINE_MAP_DOWNLOAD] into
-         * UI-consumable per-region [OfflineMapDownloadState] entries.
+         * Maps WorkManager [WorkInfo] snapshots tagged with [TAG_OFFLINE_MAP_DOWNLOAD] (and optional
+         * [OfflineMapDownloadQueueSnapshot]) into UI-consumable per-region [OfflineMapDownloadState]
+         * entries.
          *
          * Active states (`RUNNING`, `ENQUEUED`) always take precedence over terminal states;
          * among terminal states, the most recently enqueued [WorkInfo] wins so a newer `FAILED`
          * retry is never masked by an older `SUCCEEDED` record.
          */
-        fun parseWorkInfos(workInfos: List<WorkInfo>): Map<String, OfflineMapDownloadState> {
+        @JvmOverloads
+        fun parseWorkInfos(
+            workInfos: List<WorkInfo>,
+            queueSnapshot: OfflineMapDownloadQueueSnapshot = OfflineMapDownloadQueueSnapshot()
+        ): Map<String, OfflineMapDownloadState> {
             val result = LinkedHashMap<String, OfflineMapDownloadState>()
             for (info in workInfos) {
                 val regionId = info.tags
@@ -344,12 +501,24 @@ class OfflineMapDownloadWorker(
                     ?.toLongOrNull()
                     ?: 0L
 
-                val status = when (info.state) {
-                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> OfflineMapDownloadStatus.ENQUEUED
-                    WorkInfo.State.RUNNING -> OfflineMapDownloadStatus.RUNNING
-                    WorkInfo.State.SUCCEEDED -> OfflineMapDownloadStatus.SUCCEEDED
-                    WorkInfo.State.FAILED -> OfflineMapDownloadStatus.FAILED
-                    WorkInfo.State.CANCELLED -> OfflineMapDownloadStatus.CANCELLED
+                val rawErrorCode = if (info.state == WorkInfo.State.FAILED) {
+                    info.outputData.getString(KEY_ERROR_CODE)
+                } else {
+                    null
+                }
+                val status = when {
+                    info.state == WorkInfo.State.ENQUEUED || info.state == WorkInfo.State.BLOCKED ->
+                        OfflineMapDownloadStatus.ENQUEUED
+                    info.state == WorkInfo.State.RUNNING ->
+                        OfflineMapDownloadStatus.RUNNING
+                    info.state == WorkInfo.State.SUCCEEDED ->
+                        OfflineMapDownloadStatus.SUCCEEDED
+                    info.state == WorkInfo.State.FAILED && rawErrorCode == ERR_CANCELLED ->
+                        OfflineMapDownloadStatus.CANCELLED
+                    info.state == WorkInfo.State.FAILED ->
+                        OfflineMapDownloadStatus.FAILED
+                    else ->
+                        OfflineMapDownloadStatus.CANCELLED
                 }
 
                 val data = if (status == OfflineMapDownloadStatus.RUNNING) info.progress else info.outputData
@@ -360,11 +529,7 @@ class OfflineMapDownloadWorker(
                     total > 0L -> (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                     else -> 0f
                 }
-                val errorCode = if (status == OfflineMapDownloadStatus.FAILED) {
-                    info.outputData.getString(KEY_ERROR_CODE)
-                } else {
-                    null
-                }
+                val errorCode = if (status == OfflineMapDownloadStatus.FAILED) rawErrorCode else null
 
                 val candidate = OfflineMapDownloadState(
                     regionId = regionId,
@@ -374,7 +539,8 @@ class OfflineMapDownloadWorker(
                     bytesDownloaded = downloaded,
                     totalBytes = total,
                     progressFraction = fraction,
-                    errorCode = errorCode
+                    errorCode = errorCode,
+                    isQueuedBehindActive = false
                 )
 
                 val existing = result[regionId]
@@ -382,7 +548,50 @@ class OfflineMapDownloadWorker(
                     result[regionId] = candidate
                 }
             }
+
+            val activeItem = queueSnapshot.active
+            if (activeItem != null) {
+                val activeWorkAlreadyKnown = activeItem.workId.isNotBlank() &&
+                    workInfos.any { it.id.toString() == activeItem.workId }
+                if (!activeWorkAlreadyKnown) {
+                    val candidate = OfflineMapDownloadState(
+                        regionId = activeItem.regionId,
+                        status = OfflineMapDownloadStatus.ENQUEUED,
+                        workId = activeItem.workId,
+                        enqueuedAtMs = activeItem.effectiveActivatedAtMs,
+                        isQueuedBehindActive = false
+                    )
+                    val existing = result[activeItem.regionId]
+                    if (existing == null || shouldReplaceState(existing, candidate)) {
+                        result[activeItem.regionId] = candidate
+                    }
+                }
+            }
+
+            for (pendingItem in queueSnapshot.pending) {
+                val candidate = OfflineMapDownloadState(
+                    regionId = pendingItem.regionId,
+                    status = OfflineMapDownloadStatus.ENQUEUED,
+                    workId = "",
+                    enqueuedAtMs = pendingItem.enqueuedAtMs,
+                    isQueuedBehindActive = true
+                )
+                val existing = result[pendingItem.regionId]
+                if (existing == null || shouldReplaceState(existing, candidate)) {
+                    result[pendingItem.regionId] = candidate
+                }
+            }
+
             return result
+        }
+
+        internal fun resetForTesting(context: Context? = null) {
+            streamOpenerOverrideForTesting = null
+            cancelledWorkIds.clear()
+            activeCallsByWorkId.values.forEach { it.cancel() }
+            activeCallsByWorkId.clear()
+            activeWorkIdByRegion.clear()
+            OfflineMapDownloadQueue.resetForTesting(context)
         }
 
         private fun shouldReplaceState(
@@ -547,6 +756,9 @@ class OfflineMapDownloadWorker(
                 return OfflineMapDownloadOutcome.Failure(ERR_UNTRUSTED_URL, e.message ?: "Untrusted redirect")
             } catch (t: Throwable) {
                 partFile.delete()
+                if (isCancelled()) {
+                    return OfflineMapDownloadOutcome.Cancelled
+                }
                 return OfflineMapDownloadOutcome.Failure(ERR_IO_ERROR, t.message ?: "I/O error")
             }
         }

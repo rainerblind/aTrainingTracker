@@ -44,6 +44,7 @@
     <string name="offline_maps_continent_oceania">Ozeanien</string>
 
     <string name="offline_maps_status_queued">Warte auf Netzwerk…</string>
+    <string name="offline_maps_status_waiting_in_queue">In Warteschlange…</string>
     <string name="offline_maps_status_downloading_format">Lädt… %1$d%%</string>
     <string name="offline_maps_status_downloading_indeterminate">Lädt…</string>
     <string name="offline_maps_status_failed">Download fehlgeschlagen</string>

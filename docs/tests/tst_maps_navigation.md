@@ -1,7 +1,7 @@
 # Living Test Specification: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-TST-MAPS`  
-**Version**: 1.0.18  
+**Version**: 1.0.20  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1406,21 +1406,22 @@
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
 - **Requirement(s)**: `REQ-MAP-072` (`REQ-MAP-072.1`..`REQ-MAP-072.4`)
-- **Component**: `OfflineMapStorage.kt`, `OfflineMapPreferences.kt`, `OfflineMapTileProviderManager.kt`, `OfflineMapHeaderParser.kt`, `OfflineMapCatalog.kt`, `OfflineMapRepository.kt`, `OfflineMapDownloadWorker.kt`, `OfflineMapsViewModel.kt`, `OfflineMapsScreen.kt`, `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `NavigationSection.kt`, `MapScreenWithTrack.kt`
+- **Component**: `OfflineMapStorage.kt`, `OfflineMapPreferences.kt`, `OfflineMapTileProviderManager.kt`, `OfflineMapHeaderParser.kt`, `OfflineMapCatalog.kt`, `OfflineMapRepository.kt`, `OfflineMapDownloadQueue.kt`, `OfflineMapDownloadWorker.kt`, `OfflineMapsViewModel.kt`, `OfflineMapsScreen.kt`, `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `NavigationSection.kt`, `MapScreenWithTrack.kt`
 - **Code**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapHeaderParserAndCatalogTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapRepositoryAndWorkerTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapsScreenUiTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/navigation/NavigationDrawerAndDialogContractTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/localization/TranslationParityTest.kt`
-- **Jira**: `ATT-8174` | **Target Release**: `V5.0.0`
+- **Jira**: `ATT-8174` / `ATT-9773` | **Target Release**: `V5.0.0`
 - **Test Description**:
   1. *Binary Header Parser, Static Catalog & Location Recommendations (`TST-MAP-075.1`, `OfflineMapHeaderParserAndCatalogTest.kt`)*:
   • Verify `OfflineMapHeaderParser` parses valid synthetic Mapsforge v5 headers (`magic`, `version`, `creationDateMs`, WGS84 `OfflineMapBounds`) and rejects non-map/truncated/corrupt byte streams safely.
   • Verify every entry in `OfflineMapCatalog.ALL_REGIONS` enforces strict HTTPS `https://download.mapsforge.org/maps/v5/...` URLs, unique IDs, valid bounding boxes, and accurate location-based recommendations (e.g., Munich -> Bayern, Stuttgart -> Baden-Württemberg, Zurich -> Switzerland, Vienna -> Austria).
-  2. *Scoped Storage, SAF Import, Handle-Safe Deletion & Download Worker (`TST-MAP-075.2`, `OfflineMapRepositoryAndWorkerTest.kt`)*:
+  2. *Scoped Storage, SAF Import, Handle-Safe Deletion & Serialized FIFO Download Queue (`TST-MAP-075.2`, `OfflineMapRepositoryAndWorkerTest.kt`)*:
   • Verify `OfflineMapRepository.importLocalMapFile` atomically stages `.part` -> validates header -> renames to `maps/<sanitized>.map` and rejects/cleans up invalid files.
   • Verify `OfflineMapRepository.deleteInstalledMap` closes open `MultiMapDataStore` handles before deleting the file on disk and triggers provider reload; verify path-traversal inputs are rejected.
   • Verify `OfflineMapDownloadWorker.executeDownloadCore` enforces trusted HTTPS mirror URLs, rejects insufficient disk space, cleans up corrupt `.part` payloads, atomically activates valid `.map` downloads, and persists Wi-Fi-only preference in `OfflineMapPreferences`.
+  • Verify `OfflineMapDownloadQueue` and `OfflineMapDownloadWorker` serialize multi-region enqueues (`de_bayern`, `de_baden_wuerttemberg`, `eu_monaco`) strictly 1-at-a-time in FIFO order (`maxConcurrentStreams == 1`), isolate cancelling a queued region without disturbing the active download, promote the next queued region on active cancel or active failure, and self-heal via `reconcileQueueWithWorkInfos`.
   3. *Behavioral Compose UI, Navigation Reachability & Contract Guards (`TST-MAP-075.3`, `OfflineMapsScreenUiTest.kt`, `NavigationDrawerAndDialogContractTest.kt`, `AndroidViewModelReflectionContractTest.kt`)*:
-  • Render `OfflineMapsScreen` via `createComposeRule()` asserting installed map display, delete confirmation dialog & callback, recommended & catalog sections, search filter, Wi-Fi-only toggle, binary `Google Maps` vs `Offline OSM` segmented button, and SAF import action dispatch; verify `NavigationSection` & `MapScreenWithTrack` Layers menu entry points while `AppNavigationDrawer` remains unchanged.
+  • Render `OfflineMapsScreen` via `createComposeRule()` asserting installed map display, delete confirmation dialog & callback, recommended & catalog sections, search filter, Wi-Fi-only toggle, binary `Google Maps` vs `Offline OSM` segmented button, SAF import action dispatch, distinct `Downloading…` vs `Queued…` (`In Warteschlange…` in `de` `360dp` stress locale) status rendering, and independent Cancel action; verify `NavigationSection` & `MapScreenWithTrack` Layers menu entry points while `AppNavigationDrawer` remains unchanged.
   4. *9-Language Localization, Architecture & Live Emulator Visual Inspection (`TST-MAP-075.4`)*:
-  • Run `TranslationParityTest` across all 9 locales (`values*/strings_offline_maps.xml`), `ArchitectureConformanceContractTest`, and live `emulator-5554` verification navigating from Map Settings / Map Layers into `OfflineMapsScreen`, capturing Light/Dark screenshots inspected via `read_file` (`Rule 8.5`).
+  • Run `TranslationParityTest` across all 9 locales (`values*/strings_offline_maps.xml`), `ArchitectureConformanceContractTest`, and live `emulator-5554` verification navigating from Map Layers into `OfflineMapsScreen`, queueing two regional downloads (`de_bayern` active + `de_baden_wuerttemberg` queued), and capturing Light (`en`) / Dark (`de`) screenshots inspected via `read_file` (`Rule 8.5`).
 
 ### TST-MAP-076: **Mapsforge Cycling/Topo & AMOLED Dark Render Themes, Custom XML Import & 2-Tap Base Layer Switcher Verification Suite** [Verified]
 - **Priority**: Medium
@@ -1481,3 +1482,5 @@
 | `1.0.16` | 2026-11-25 | Lane 2 Author (`ATT-8173`, `--as agent1`) | `ATT-8173` | Added & verified (`[Verified]`) `TST-MAP-076` verifying `REQ-MAP-073` (`75/75 PASS` across 12 targeted/Compose/localization/theme-color/architecture suites including real Mapsforge `RenderThemeHandler` parsing + 4 live `emulator-5554` screenshots inspected via `read_file`). |
 | `1.0.17` | 2026-11-25 | Lane 2 Author (`ATT-8172`, `--as agent1`) | `ATT-8172` | Added & verified (`[Verified]`) `TST-MAP-077` verifying `REQ-MAP-074` (`78/78 PASS` across 10 targeted/Compose/localization/theme-color/architecture suites + 3 live `emulator-5554` Light/Dark screenshots inspected via `read_file`). |
 | `1.0.18` | 2026-11-25 | Lane 3 Author (`ATT-9716`, `--as agent1`) | `ATT-9716` | Updated & verified (`[Verified]`) `TST-MAP-072` (and aligned `TST-MAP-076.3`) for `ATT-9716` streamlined track-sources-only `WorkoutMapLayersSheet`, conditional Layers button hiding, and Workout Details base-map/spatial parity (`46/46 PASS` across 8 targeted/Compose/offline/localization suites + 3 live `emulator-5554` Light/Dark screenshots inspected via `read_file`). |
+| `1.0.19` | 2026-11-26 | Lane 3 Author (`ATT-9773`, `--as agent1`) | `ATT-9773` | Updated & verified (`[Verified]`) `TST-MAP-075` (`TST-MAP-075.2`..`TST-MAP-075.4`) for 1-at-a-time FIFO regional download serialization, isolated active/queued cancellation, failure promotion, `Queued…`/`In Warteschlange…` UI state, and 9-locale parity (`98/98 PASS` across 11 suites + 2 live `emulator-5554` Light `en` & Dark `de` screenshots inspected via `read_file`). |
+| `1.0.20` | 2026-11-27 | Lane 3 Author (`ATT-9773`, `--as agent1`) | `ATT-9773` | Healed Stage 6 Bounce 1/5 in `TST-MAP-075.2` (`OfflineMapRepositoryAndWorkerTest` [18], `101/101 PASS` across 11 suites): added regression tests for active-cancel `Cancelled` classification & `FAILED`/`ERR_CANCELLED` mapping, `isStopped` constraint-loss queue-slot preservation, and `reconcileWithWorkInfos` missing-`workId` grace-window healing, plus refreshed clean active-cancel logcat & `emulator-5554` Light `en` & Dark `de` screenshots. |

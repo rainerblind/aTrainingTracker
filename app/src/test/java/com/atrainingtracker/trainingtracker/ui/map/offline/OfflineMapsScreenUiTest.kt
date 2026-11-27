@@ -29,6 +29,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -204,5 +205,101 @@ class OfflineMapsScreenUiTest {
             .performClick()
         composeRule.waitForIdle()
         assertTrue("NavigationSection must dispatch click to Offline Maps Manager", openedOfflineMaps)
+    }
+
+    @Test
+    fun offlineMapsScreen_showsDownloadingAndQueuedStatesSeparatelyAndCancelsQueuedRegion() {
+        val bayern = OfflineMapCatalog.findById("de_bayern")!!
+        val bawu = OfflineMapCatalog.findById("de_baden_wuerttemberg")!!
+        val cancelledIds = mutableListOf<String>()
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = OfflineMapsUiState(
+                        installedMaps = emptyList(),
+                        recommendedRegions = emptyList(),
+                        filteredCatalogRegions = listOf(bayern, bawu),
+                        downloadsByRegionId = mapOf(
+                            "de_bayern" to OfflineMapDownloadState(
+                                regionId = "de_bayern",
+                                status = OfflineMapDownloadStatus.RUNNING,
+                                bytesDownloaded = 45_000_000L,
+                                totalBytes = 100_000_000L,
+                                progressFraction = 0.45f,
+                                isQueuedBehindActive = false
+                            ),
+                            "de_baden_wuerttemberg" to OfflineMapDownloadState(
+                                regionId = "de_baden_wuerttemberg",
+                                status = OfflineMapDownloadStatus.ENQUEUED,
+                                isQueuedBehindActive = true
+                            )
+                        )
+                    ),
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onImportLocalClick = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = { cancelledIds.add(it) },
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_region_de_bayern"))
+        composeRule.onNodeWithText("Downloading… 45%").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_region_de_baden_wuerttemberg"))
+        composeRule.onNodeWithText("Queued…").assertIsDisplayed()
+        composeRule.onNodeWithTag("catalog_cancel_de_baden_wuerttemberg").performClick()
+        assertEquals(listOf("de_baden_wuerttemberg"), cancelledIds)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xxhdpi")
+    fun offlineMapsScreen_germanStressLocaleRendersQueuedBadgeAndCancelWithoutTruncation() {
+        val bawu = OfflineMapCatalog.findById("de_baden_wuerttemberg")!!
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = OfflineMapsUiState(
+                        installedMaps = emptyList(),
+                        recommendedRegions = emptyList(),
+                        filteredCatalogRegions = listOf(bawu),
+                        downloadsByRegionId = mapOf(
+                            "de_baden_wuerttemberg" to OfflineMapDownloadState(
+                                regionId = "de_baden_wuerttemberg",
+                                status = OfflineMapDownloadStatus.ENQUEUED,
+                                isQueuedBehindActive = true
+                            )
+                        )
+                    ),
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onImportLocalClick = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_region_de_baden_wuerttemberg"))
+        composeRule.onNodeWithText("In Warteschlange…").assertIsDisplayed()
+        composeRule.onNodeWithTag("catalog_cancel_de_baden_wuerttemberg").assertIsDisplayed()
     }
 }
