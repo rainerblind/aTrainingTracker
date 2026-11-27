@@ -1,0 +1,14 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "ddc59ae64b6ff528e3c9d98faea426c73c56bf6c",
+  "files": {
+    "evidence_summary.json": "21a1548644530c9bdd9f62c1e85e20fffa95d27b47b109fd6782d34784c4f159",
+    "junit/TEST-com.atrainingtracker.banalservice.devices.AltitudeAndSlopeDevice_ATTFusedTest.xml": "36dd756ae70e3ce5d7ee58ae359d5dcb123b1071dd3233639581d25d15f005b2",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "c0d5a7d4af380cbf636c4f20d4fb6b540bbe0a4aca217f417ee0174c5b426636",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml": "00a1598d5873f0e2c63cd4e05eddd94ceb7ec38f1d97873f40eb977e9c548566",
+    "screenshots/ATT-9785_emulator_smoke.png": "d4f50d772f50ef24f8d0afb3610a1b0664662e4c4a25c72fd422756b0d5b733a"
+  },
+  "run_started_utc": "2026-11-27T20:39:41.492415+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9785"
+}

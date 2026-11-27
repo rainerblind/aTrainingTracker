@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.91  
+**Version**: 1.0.93  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 74
+**Total Requirements**: 75
 
 ---
 
@@ -2345,6 +2345,33 @@
 
 ---
 
+### REQ-FIL-058: Defer GPS Reference Altitude Fallback During Startup DEM Grace Window in `AltitudeAndSlopeDevice_ATTFused` (`ATT-9785`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-058`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008` — Defers lower-priority GPS reference altitude fallback during `STARTUP_REFERENCE_GRACE_MS` (`5 s`) while DEM is enabled and unanchored so SRTM DEM anchors first without cold GPS preemption or phantom startup descent (`REQ-FIL-020.1`, `REQ-FIL-040.3`).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `AltitudeAndSlopeDevice_ATTFused.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: In `AltitudeAndSlopeDevice_ATTFused.checkReferenceAltitudeFromSensors()`, when both DEM and GPS altitude sources were active and GPS delivered a cold altitude (`444.03 m`) `1–3 s` before SRTM DEM (`438.0 m`), `demConsumed == false` caused GPS to anchor the EKF immediately (`ekf.hasReferenceAnchor = true`), bypassing `STARTUP_REFERENCE_GRACE_MS` (`5 s`) publication deferral and causing a noisy initial altitude + phantom startup descent; additionally, line 451 lacked a `demSensor.lastUpdateTimestamp > 0L` check (`ATT-9785`).
+- **Description**:
+  1. *Startup DEM Grace Deferral of GPS Fallback (`REQ-FIL-058.1`)*: `AltitudeAndSlopeDevice_ATTFused` SHALL track `mStartupGraceStartTimestampMs` (seeded from `mFirstBaroTimestampMs` when `>= 0L`, else `nowMs` on first unanchored DEM wait, keeping the earlier startup timestamp and reset to `-1L` in `shutDown()`) and defer GPS reference ingestion in `checkReferenceAltitudeFromSensors(nowMs)` while `isEffectiveDem && !ekf.hasReferenceAnchor && mLastDemUpdateTimestampMs == 0L && (nowMs - mStartupGraceStartTimestampMs) in 0L until STARTUP_REFERENCE_GRACE_MS` (`5_000L`), leaving `mLastGpsUpdateTimestampMs` unadvanced during deferral.
+  2. *Post-Grace Fallback, Unpopulated-DEM Guard & Lifecycle Parity (`REQ-FIL-058.2`)*: `checkReferenceAltitudeFromSensors()` fresh-DEM staleness check SHALL require `demSensor.lastUpdateTimestamp > 0L && (nowMs - demSensor.lastUpdateTimestamp) in 0L..DEM_STALENESS_THRESHOLD_MS` so unpopulated `0L` DEM sensors cannot starve GPS fallback. Once `STARTUP_REFERENCE_GRACE_MS` elapses without DEM, any cached GPS fix (`lastUpdateTimestamp > mLastGpsUpdateTimestampMs`) SHALL anchor the EKF immediately; when `isEffectiveDem == false` or after `reanchorOnResume()`, GPS anchoring SHALL proceed immediately with zero grace delay.
+  3. *LoC, Detekt & ABI Invariants (`REQ-FIL-058.3`)*: `AltitudeAndSlopeDevice_ATTFused.kt` SHALL remain strictly `<= 1,500` LoC with unchanged public ABI, `0` new Detekt findings across main & test, and `100%` pass on all existing altitude/EKF/contract suites.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `isEffectiveDem == true` & `isEffectiveGps == true`, cold GPS (`444.03 m`) arriving at `t=2 s` (both after baro and before baro) and DEM (`438.0 m`) arriving at `t=4 s`, *When* `calculateMetrics()` runs, *Then* GPS is deferred during grace, DEM anchors first at `438.0 m`, and phantom startup descent is `0.0 m`.
+• *Given* `isEffectiveDem == true` & `isEffectiveGps == true` with no DEM within `5 s` (including unpopulated `demSensor.lastUpdateTimestamp == 0L`), *When* `t >= 5 s`, *Then* cached GPS anchors immediately without deadlock; when `isEffectiveDem == false`, GPS anchors immediately at `t=2 s`.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-FIL-058` refining `REQ-FIL-020.1` and `REQ-FIL-040.3` strictly in `AltitudeAndSlopeDevice_ATTFused.kt`.
+2. *Historical Origin & Commit Trace*: `ATT-6279`, `ATT-8575`, `ATT-9156`, `ATT-9602` (`REQ-FIL-040.3`), `ATT-9749` (`REQ-FIL-054`).
+3. *Root Reason for Existing Formulation*: `REQ-FIL-040.3` deferred unanchored 3-State publication in `publishAltitudeAndMetrics()` without also gating GPS fallback preemption in `checkReferenceAltitudeFromSensors()`.
+4. *Preservation of Core Invariants*: Preserves GPS-only immediate anchoring (`testFinding4`), DEM precedence (`tstFil020_1`), offline `>= 5 s` fallback (`tstFil040_3`), `reanchorOnResume()` (`tstStb025_3`), mid-workout `> 15 s` stale-DEM fallback, `@Synchronized` thread safety, and `<= 1,500` LoC.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2544,3 +2571,5 @@
 | `1.0.89` | 2026-11-27 | Lane 3 Author (`ATT-9787`, `--as agent1`) | `ATT-9787` | Promoted `REQ-FIL-056` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9805`) PASS, Stage 4 implementation (`PhoneCarriageClassifier.kt` `1,498/1,500` LoC, max edited line `104 <= 120`, `0` new Detekt findings across main + test after Stage 6 Bounce 1/5 test-file cleanup, `0` edits to `SmartphoneImuCadenceEstimator.kt`/`SpeedAndLocationDevice_ATTFused.kt`), Tier-1 targeted verification (`147/147` PASS across 8 suites), live `:app:replayRawTelemetry` on Pixel 10 `2026-11-27_060307` (`BIKE_HANDLEBAR = 50.7%`, `BIKE_JERSEY_BACK = 0.0%`, phantom cadence `n = 0`), `emulator-5554` smoke (`0` crashes, `ATT-9787_emulator_smoke.png` inspected via `read_file`), SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9787/`, and `docs/engineering/walkthroughs/ATT-9787_walkthrough.md`. |
 | `1.0.90` | 2026-11-27 | Lane 3 Author (`ATT-9786`, `--as agent1`) | `ATT-9786` | Added `[Planned]` `REQ-FIL-057` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-034.4`/`035.1`/`039.1`/`044.2`) guarding accel-only ACF footstrike admission against cycling road-vibration spikes in `PhoneCarriageClassifier.kt` (`<= 1,500` LoC, `N/A - 0 string changes`). |
 | `1.0.91` | 2026-11-27 | Lane 3 Author (`ATT-9786`, `--as agent1`) | `ATT-9786` | Promoted `REQ-FIL-057` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9811`) PASS + both watchpoints, Stage 4 implementation (`PhoneCarriageClassifier.kt` `1,496/1,500` LoC, `0` new Detekt findings across main & test, `0` ABI drift, `0` UI/string edits), Tier-1 targeted verification (`150/150` PASS across 8 suites), live `:app:replayRawTelemetry` on Pixel 10 `Norma #10` (`2026-11-26_202109`: `BIKE_FRONT_POCKET = 48.6%`, `0.0%` `RUN_*`, `0.0%` `BIKE_JERSEY_BACK`, `0.0%` `BIKE_HANDLEBAR`), `emulator-5554` smoke (`0` crashes, `ATT-9786_emulator_smoke.png` verified via `read_file`), SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9786/`, and `docs/engineering/walkthroughs/ATT-9786_walkthrough.md`. |
+| `1.0.92` | 2026-11-27 | Lane 3 Author (`ATT-9785`, `--as agent1`) | `ATT-9785` | Added `[Planned]` `REQ-FIL-058` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008`, refining `REQ-FIL-020.1`/`040.3`) deferring GPS reference altitude fallback during `STARTUP_REFERENCE_GRACE_MS` in `AltitudeAndSlopeDevice_ATTFused.kt` (`N/A - 0 string changes`). |
+| `1.0.93` | 2026-11-27 | Lane 3 Author (`ATT-9785`, `--as agent1`) | `ATT-9785` | Promoted `REQ-FIL-058` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9823`) PASS + watchpoint, Stage 4 implementation (`AltitudeAndSlopeDevice_ATTFused.kt` `587/1,500` LoC, `0` new Detekt findings across main & test, `0` ABI drift, `0` UI/string edits), Tier-1 targeted verification (`93/93` PASS across 6 suites), `emulator-5554` smoke (`0` crashes, `ATT-9785_emulator_smoke.png` verified via `read_file`), SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9785/`, and `docs/engineering/walkthroughs/ATT-9785_walkthrough.md`. |

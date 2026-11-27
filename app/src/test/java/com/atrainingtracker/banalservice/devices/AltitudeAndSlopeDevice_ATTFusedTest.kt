@@ -1313,4 +1313,120 @@ class AltitudeAndSlopeDevice_ATTFusedTest {
             kotlin.math.abs(device.ekf.altitude - 438.0) < 3.0
         )
     }
+
+    private fun pressureForAltM(altM: Double): Float =
+        (SensorManager.PRESSURE_STANDARD_ATMOSPHERE * Math.pow(1.0 - altM / 44330.0, 5.255)).toFloat()
+
+    private fun bindRefSensors(
+        demAlt: () -> Double?,
+        demTs: () -> Long,
+        gpsAlt: () -> Double?,
+        gpsTs: () -> Long
+    ) {
+        val demSensor = mockk<MySensor<Number>>(relaxed = true)
+        every { demSensor.value } answers { demAlt() }
+        every { demSensor.lastUpdateTimestamp } answers { demTs() }
+        every {
+            mockSensorManager.getSensorForDeviceType(SensorType.ALTITUDE, DeviceType.ALTITUDE_FROM_POSITION)
+        } returns demSensor
+
+        val gpsSensor = mockk<MySensor<Number>>(relaxed = true)
+        every { gpsSensor.value } answers { gpsAlt() }
+        every { gpsSensor.lastUpdateTimestamp } answers { gpsTs() }
+        every {
+            mockSensorManager.getSensorForDeviceType(SensorType.ALTITUDE, DeviceType.SPEED_AND_LOCATION_GPS)
+        } returns gpsSensor
+    }
+
+    private fun assertGpsDeferredUntilDemLock(baroBeforeGps: Boolean) {
+        every { AttFusedAltitudePreferences.isEffectiveDemActive(any()) } returns true
+        every { AttFusedAltitudePreferences.isEffectiveGpsActive(any()) } returns true
+        var demVal: Double? = null
+        var demTs = 0L
+        var gpsTs = if (baroBeforeGps) 12_000L else 10_000L
+        bindRefSensors({ demVal }, { demTs }, { 444.03 }, { gpsTs })
+
+        val device = AltitudeAndSlopeDevice_ATTFused(mockContext, mockSensorManager, autoStartScheduler = false)
+        device.refreshCachedPreferences()
+        if (baroBeforeGps) {
+            device.handlePressureMeasurement(pressureForAltM(470.0), 10_000L)
+        }
+        device.calculateMetrics(gpsTs)
+        assertEquals("GPS must be deferred during 5 s DEM grace", 0L, device.lastGpsUpdateTimestampMs)
+        assertFalse("EKF must stay unanchored while waiting for DEM", device.ekf.hasReferenceAnchor)
+        assertEquals("No uncalibrated GPS altitude emitted during grace", null, device.mAltitudeSensor?.value)
+
+        demVal = 438.0
+        demTs = gpsTs + 2_000L
+        device.calculateMetrics(demTs)
+        assertEquals("DEM must anchor cleanly within grace", demTs, device.lastDemUpdateTimestampMs)
+        assertEquals("GPS must remain unconsumed after DEM anchors", 0L, device.lastGpsUpdateTimestampMs)
+        assertEquals(438.0, (device.mAltitudeSensor?.value as Number).toDouble(), 0.5)
+        assertEquals(0.0, (device.mAscentSensor?.value as? Number)?.toDouble() ?: 0.0, 1e-6)
+        assertEquals(0.0, (device.mDescentSensor?.value as? Number)?.toDouble() ?: 0.0, 1e-6)
+    }
+
+    // REQ-FIL-058.1 / TST-FIL-058.1: Cold GPS altitude at t=2 s (both after baro and before baro)
+    // is deferred during STARTUP_REFERENCE_GRACE_MS so DEM anchors first with 0.0 m phantom descent.
+    @Test
+    fun testStartupDemGrace_defersGpsUntilDemAnchorsWithoutPhantomDescent_tstFil058_1() {
+        assertGpsDeferredUntilDemLock(baroBeforeGps = true)
+        assertGpsDeferredUntilDemLock(baroBeforeGps = false)
+    }
+
+    private fun assertPostGraceFallbackAndShutDownRestart() {
+        every { AttFusedAltitudePreferences.isEffectiveDemActive(any()) } returns true
+        every { AttFusedAltitudePreferences.isEffectiveGpsActive(any()) } returns true
+        var gpsTs = 12_000L
+        bindRefSensors({ null }, { 0L }, { 444.03 }, { gpsTs })
+
+        val device = AltitudeAndSlopeDevice_ATTFused(mockContext, mockSensorManager, autoStartScheduler = false)
+        device.refreshCachedPreferences()
+        device.handlePressureMeasurement(pressureForAltM(470.0), 10_000L)
+        device.calculateMetrics(14_000L)
+        assertEquals("Still deferred at t=4 s despite unpopulated DEM (0L)", 0L, device.lastGpsUpdateTimestampMs)
+        assertEquals(null, device.mAltitudeSensor?.value)
+
+        // At t=5 s (no new GPS fix since t=2 s), cached GPS fix anchors immediately without deadlock
+        device.calculateMetrics(15_000L)
+        assertEquals("Cached GPS fix must anchor at >= 5 s", 12_000L, device.lastGpsUpdateTimestampMs)
+        assertTrue(device.ekf.hasReferenceAnchor)
+        assertEquals(444.03, (device.mAltitudeSensor?.value as Number).toDouble(), 0.5)
+
+        // shutDown() resets grace window cleanly for next workout restart
+        device.shutDown()
+        gpsTs = 22_000L
+        device.handlePressureMeasurement(pressureForAltM(470.0), 20_000L)
+        device.calculateMetrics(22_000L)
+        assertEquals("Restart after shutDown() must restore fresh 5 s grace", 0L, device.lastGpsUpdateTimestampMs)
+        assertEquals(null, device.mAltitudeSensor?.value)
+    }
+
+    // REQ-FIL-058.2 / TST-FIL-058.2: Cached GPS falls back at >= 5 s (even with 0L DEM), shutDown()
+    // resets grace, reanchorOnResume() bypasses grace (0 ms), and DEM-disabled anchors GPS immediately.
+    @Test
+    fun testStartupDemGrace_fallsBackToGpsAfterGraceAndAnchorsImmediatelyWhenDemDisabled_tstFil058_2() {
+        assertPostGraceFallbackAndShutDownRestart()
+
+        // Gate 3 watchpoint: reanchorOnResume(438.0) under DEM+GPS with unpopulated DEM (0L) -> 0 ms delay
+        every { AttFusedAltitudePreferences.isEffectiveDemActive(any()) } returns true
+        every { AttFusedAltitudePreferences.isEffectiveGpsActive(any()) } returns true
+        bindRefSensors({ null }, { 0L }, { 444.03 }, { 12_000L })
+        val resumeDev = AltitudeAndSlopeDevice_ATTFused(mockContext, mockSensorManager, autoStartScheduler = false)
+        resumeDev.refreshCachedPreferences()
+        resumeDev.reanchorOnResume(438.0)
+        resumeDev.handlePressureMeasurement(pressureForAltM(470.0), 10_000L)
+        resumeDev.calculateMetrics(12_000L)
+        assertEquals("reanchorOnResume() must bypass startup grace (0 ms)", 12_000L, resumeDev.lastGpsUpdateTimestampMs)
+
+        // DEM disabled (GPS-only): immediate GPS anchoring at t=2 s without 5 s grace
+        every { AttFusedAltitudePreferences.isEffectiveDemActive(any()) } returns false
+        every { AttFusedAltitudePreferences.isEffectiveGpsActive(any()) } returns true
+        val gpsOnlyDev = AltitudeAndSlopeDevice_ATTFused(mockContext, mockSensorManager, autoStartScheduler = false)
+        gpsOnlyDev.refreshCachedPreferences()
+        gpsOnlyDev.handlePressureMeasurement(pressureForAltM(470.0), 10_000L)
+        gpsOnlyDev.calculateMetrics(12_000L)
+        assertEquals("GPS-only mode must anchor immediately at t=2 s", 12_000L, gpsOnlyDev.lastGpsUpdateTimestampMs)
+        assertTrue(gpsOnlyDev.ekf.hasReferenceAnchor)
+    }
 }

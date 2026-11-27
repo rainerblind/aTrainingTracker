@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.98  
+**Version**: 1.0.100  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 124
+**Total Tests**: 125
 
 ---
 
@@ -2507,6 +2507,21 @@
 
 ---
 
+### TST-FIL-058: **Startup DEM Grace GPS-Deferral & Fallback Verification Suite (`ATT-9785`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-058` (`REQ-FIL-058.1`–`REQ-FIL-058.3`)
+- **Component**: `AltitudeAndSlopeDevice_ATTFused.kt`
+- **Jira**: `ATT-9785` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit
+- **Test Description**:
+  1. *Startup DEM Grace Deferral of Cold GPS (`TST-FIL-058.1` — `AltitudeAndSlopeDevice_ATTFusedTest#testStartupDemGrace_defersGpsUntilDemAnchorsWithoutPhantomDescent_tstFil058_1`)*:
+     • Verify when `isEffectiveDem = true` & `isEffectiveGps = true`, cold GPS (`444.03 m`) at `t=2 s` is deferred (both after initial baro and before any baro tick), DEM (`438.0 m`) at `t=4 s` anchors first cleanly (`lastGpsUpdateTimestampMs == 0L`, `lastDemUpdateTimestampMs == 14_000L`), and phantom startup `ASCENT`/`DESCENT` remain `0.0 m`.
+  2. *Post-Grace Cached GPS Fallback, Unpopulated-DEM Guard, GPS-Only Immediate Anchor & Restart Parity (`TST-FIL-058.2` — `AltitudeAndSlopeDevice_ATTFusedTest#testStartupDemGrace_fallsBackToGpsAfterGraceAndAnchorsImmediatelyWhenDemDisabled_tstFil058_2`)*:
+     • Verify when DEM never arrives within `STARTUP_REFERENCE_GRACE_MS` (including an unpopulated `demSensor` with `lastUpdateTimestamp == 0L`), cached GPS (`444.03 m` from `t=2 s`) anchors immediately at `t=5 s` without deadlock; verify `isEffectiveDem = false` anchors GPS immediately at `t=2 s`; verify `shutDown()` resets grace state for clean restart.
+  3. *LoC, ABI & Detekt Contracts (`TST-FIL-058.3` — `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `KinematicAltitudeSlopeEkfTest`, `BarometricBucketDispersionTest`, `:app:detekt`)*:
+     • Verify `AltitudeAndSlopeDevice_ATTFused.kt <= 1,500` LoC, `@JvmOverloads` ABI invariance, `0` new Detekt findings across main & test, and `100%` pass across all existing altitude/EKF/contract suites.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2727,3 +2742,5 @@
 | `1.0.96` | 2026-11-27 | Lane 3 Author (`ATT-9787`, `--as agent1`) | `ATT-9787` | Promoted `TST-FIL-056` (`.1`–`.3`, symmetric with `REQ-FIL-056`) to `[Verified]` with verbatim method citations (`147/147` PASS across 8 suites: `PhoneCarriageClassifierTest 31/31`, `SmartphoneImuCadenceEstimatorTest 13/13`, `OfflineTelemetryReplayHarnessTest 23/23`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new Detekt findings across main & test after Stage 6 Bounce 1/5 test-file cleanup; live `:app:replayRawTelemetry` on `2026-11-27_060307` `BIKE_HANDLEBAR = 50.7%`, `BIKE_JERSEY_BACK = 0.0%`, `phone=n/a (n=0, strides=0)`; `emulator-5554` smoke `0` crashes + `ATT-9787_emulator_smoke.png` `read_file` verified; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9787/`). |
 | `1.0.97` | 2026-11-27 | Lane 3 Author (`ATT-9786`, `--as agent1`) | `ATT-9786` | Added `[Planned]` `TST-FIL-057` (`.1`–`.3`, symmetric with `REQ-FIL-057`) covering cycling road-vibration accel-ACF burst rejection (`stepDetectorRegistered = true/false`, cold-start `>= 5.5 m/s`), preserved hardware-step authority / denied-permission runners / T2 dismounts, synthetic & Pixel 10 `Norma #10` (`2026-11-26_202109`) replay, and LoC/Detekt/ABI contracts (`N/A - 0 string changes`). |
 | `1.0.98` | 2026-11-27 | Lane 3 Author (`ATT-9786`, `--as agent1`) | `ATT-9786` | Promoted `TST-FIL-057` (`.1`–`.3`, symmetric with `REQ-FIL-057`) to `[Verified]` with verbatim method citations (`150/150` PASS across 8 suites: `PhoneCarriageClassifierTest 33/33`, `SmartphoneImuCadenceEstimatorTest 13/13`, `OfflineTelemetryReplayHarnessTest 24/24`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new Detekt findings across main & test; live `:app:replayRawTelemetry` on `Norma #10` `2026-11-26_202109` `BIKE_FRONT_POCKET = 48.6%`, `0.0%` `RUN_*`, `0.0%` `BIKE_JERSEY_BACK`, `0.0%` `BIKE_HANDLEBAR`; `emulator-5554` smoke `0` crashes + `ATT-9786_emulator_smoke.png` `read_file` verified; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9786/`). |
+| `1.0.99` | 2026-11-27 | Lane 3 Author (`ATT-9785`, `--as agent1`) | `ATT-9785` | Added `[Planned]` `TST-FIL-058` (`.1`–`.3`, symmetric with `REQ-FIL-058`) covering startup DEM grace GPS deferral (baro-first & GPS-before-baro), post-grace cached GPS fallback + unpopulated-DEM `0L` guard, GPS-only immediate anchor, `shutDown()` restart parity, and LoC/ABI/Detekt contracts (`N/A - 0 string changes`). |
+| `1.0.100` | 2026-11-27 | Lane 3 Author (`ATT-9785`, `--as agent1`) | `ATT-9785` | Promoted `TST-FIL-058` (`.1`–`.3`, symmetric with `REQ-FIL-058`, incl. Gate 3 `reanchorOnResume(438.0)` `0 ms` watchpoint) to `[Verified]` with verbatim method citations (`93/93` PASS across 6 suites: `AltitudeAndSlopeDevice_ATTFusedTest 29/29`, `KinematicAltitudeSlopeEkfTest 21/21`, `BarometricBucketDispersionTest 5/5`, `OfflineTelemetryReplayHarnessTest 24/24`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new Detekt findings across main & test; `emulator-5554` smoke `0` crashes + `ATT-9785_emulator_smoke.png` `read_file` verified; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9785/`). |
