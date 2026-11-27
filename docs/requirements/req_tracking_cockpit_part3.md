@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.89  
+**Version**: 1.0.91  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 73
+**Total Requirements**: 74
 
 ---
 
@@ -2318,6 +2318,33 @@
 
 ---
 
+### REQ-FIL-057: Guard `PhoneCarriageClassifier` Cycling Footstrike Suppression Against Road-Vibration Accel ACF Spikes (`ATT-9786`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-057`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010` — Guards accel-only ACF footstrike admission in `PhoneCarriageClassifier` against cycling road-vibration / pedaling-harmonic spikes while preserving hardware `TYPE_STEP_DETECTOR` authority, permission-denied runners, high-impact trail step-batching gaps, and Triathlon T2 dismounts (`REQ-FIL-034.4`, `REQ-FIL-035.1`, `REQ-FIL-039.1`, `REQ-FIL-044.2`).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PhoneCarriageClassifier.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: In Pixel 10 pocket cycling ride `2026-11-26_202109` (`Norma #10`, `0` hardware `STEP` events across the entire workout), `39 s` of `2.27–3.85 Hz` road-vibration / pedaling-harmonic accel bursts (`rms 1.21–2.28 m/s²`, `acf 0.46–0.75`) triggered `evaluateAccelFootstrike()` during active cycling (`4.54–6.26 m/s`); at `t=526..530 s` (`5.08–5.65 m/s`), unconditional accel-only admission set `hasActiveRunningCadence = true` (`runningPrior += 5.0`) and `suppressCyclingForFootstrikes = true` (forcing all `BIKE_*` scores to `-Infinity`), flipping `BIKE_FRONT_POCKET` to `RUN_WAIST_HIP` (`529.7 s`, spiking cadence `55.5 -> 115.0 spm`) and then `BIKE_JERSEY_BACK` (`534.4..566.2 s`) (`ATT-9786`).
+- **Description**:
+  1. *Accel-Only Cycling Road-Vibration Guard in `evaluateRawCandidate()` (`REQ-FIL-057.1`)*: `PhoneCarriageClassifier` SHALL define `ACCEL_ONLY_CYCLING_GUARD_SPEED_MPS = 4.5` and pure helper `isAccelOnlyFootstrikeBlocked(effectiveSpeed, bikeSpeedEvalMps)` returning `true` when (a) `stepDetectorRegistered && effectiveSpeed != null && effectiveSpeed >= maxOf(RUN_CYCLING_MASK_SPEED_MPS, sportSpeedPriors.maxRunSpeedMps)`, OR (b) active cycling guard context holds (`committedMode.isCyclingMode() || (sportHint == SportContextHint.CYCLING && !committedMode.isRunningMode() && committedMode != PhoneCarriageMode.WALKING_TRANSITION)`) AND either `stepDetectorRegistered` OR `(bikeSpeedEvalMps ?: effectiveSpeed) >= minOf(sportSpeedPriors.maxRunSpeedMps, 4.5)`. When `stepFreqHz == null` and `isAccelOnlyFootstrikeBlocked` is `true`, `admittedRunStepFreqHz` SHALL resolve to `null`, preventing `hasActiveRunningCadence`, `suppressCyclingForFootstrikes`, `runningPrior += 5.0`, `allowHandheldGlanceBonus`, and `scoreRunWaistHip`/`scoreRunBicepArm` step bonuses from evicting `BIKE_*`.
+  2. *Hardware-Step Authority, `hasActiveRunFootstrike()` Parity & Runner/T2 Preservation (`REQ-FIL-057.2`)*: Hardware `TYPE_STEP_DETECTOR` cadence (`stepFreqHz >= 2.25 Hz`) SHALL remain unconditionally authoritative across all speeds and contexts. `hasActiveRunFootstrike(nowMs)` SHALL apply the identical `isAccelOnlyFootstrikeBlocked` guard on its accel-only fallback path. Permission-denied runners (`UNKNOWN`, `3.2 m/s` and `5.6 m/s`), `UNKNOWN`/`RUNNING` active-footstrike cycling masks, high-impact trail step-batching gaps (`impactRms >= 1.8`, `stepDetectorActiveAndZero` unchanged), and Triathlon T2 dismount joggers (`WALKING_TRANSITION -> RUN_*`, `2.0 m/s`) SHALL remain unaffected.
+  3. *Replay, LoC & Detekt Invariants (`REQ-FIL-057.3`)*: Replaying `2026-11-26_202109.phone_raw.csv.gz` (`Norma #10`) SHALL emit `0` `RUN_*` flips across `t=520..545 s` while keeping `0.0%` `BIKE_HANDLEBAR` and preserving `2026-11-27_060307` (`Zum Bäcker #63`) handlebar parity; `PhoneCarriageClassifier.kt` SHALL remain strictly `<= 1,500` LoC with unchanged `@JvmOverloads` ABI and `0` new Detekt findings across main & test.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* established `BIKE_FRONT_POCKET` (`sportHint == CYCLING`, GNSS `5.15–5.55 m/s`, `0` hardware steps) under both `stepDetectorRegistered == true` and `false`, *When* a `6 s` `3.45 Hz` road-vibration burst (`rms ~2.5 m/s²`, `acf >= 0.55`) occurs, *Then* `PhoneCarriageClassifier` stays `BIKE_FRONT_POCKET` (`0` `RUN_*` / `BIKE_JERSEY_BACK` flips), `hasActiveRunFootstrike == false`, and no running cadence spike occurs.
+• *Given* (a) permission-denied runners (`UNKNOWN`, `3.2 m/s` & `5.6 m/s`, `2.8–3.0 Hz` accel), (b) authentic hardware `TYPE_STEP_DETECTOR` steps (`>= 2.25 Hz`), or (c) Triathlon T2 dismount (`WALKING_TRANSITION -> 2.0–2.8 m/s` jog), *When* evaluated, *Then* `RUN_*` classification and `hasActiveRunFootstrike == true` remain 100% preserved.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-FIL-057` refining `REQ-FIL-034.4`, `REQ-FIL-035.1`, `REQ-FIL-039.1`, and `REQ-FIL-044.2` strictly in `PhoneCarriageClassifier.kt`.
+2. *Historical Origin & Commit Trace*: `0210b827` (`ATT-9062`), `6d80345c` (`ATT-9157`), `ATT-9347`, `ATT-9514`, `709e6796` (`ATT-9787`).
+3. *Root Reason for Existing Formulation*: `ATT-9062`/`ATT-9347` admitted accel-only ACF periodicity identically to hardware steps to cover denied-permission / `5.6 m/s` interval / post-crash runners before `Norma #10` (`2026-11-26_202109`) revealed sustained `3.3–3.85 Hz` pocket road-vibration bursts during cycling.
+4. *Preservation of Core Invariants*: Preserves `tstFil034_4` (`3.2` & `5.6 m/s` denied-permission runners), `tstFil039_1` (post-crash mask, `5.8 m/s` spike, trail batching gap), `tstFil044_2` (T2 slow jogger), `tstFil056` (`Zum Bäcker #63` handlebar), `@JvmOverloads` ABI, and `PhoneCarriageClassifier.kt <= 1,500` LoC.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2515,3 +2542,5 @@
 | `1.0.87` | 2026-11-27 | Lane 2 Author (`ATT-9788`, `--as agent1`) | `ATT-9788` | Stage 6 Bounce 1/5 heal on `REQ-TRK-099` (`.3`/`.4`): synchronized `SampleClockSynchronizer.enqueueAfterInit` & `drainPendingInitQueue` end-to-end under `pendingInitLock` (eliminating Window A/B FIFO overtaking, `240/1,500` LoC), routed paused startup ticks through `enqueueAfterInit` with lazy inside-lambda `mWorkoutID` resolution (`TrackerService.java` `3,213/3,220` LoC), wrapped `ClockDevice.java:178` to `<= 120` chars (`378/1,500` LoC), and aligned LoC citations. |
 | `1.0.88` | 2026-11-27 | Lane 3 Author (`ATT-9787`, `--as agent1`) | `ATT-9787` | Added `[Planned]` `REQ-FIL-056` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-028.1`) recalibrating `PhoneCarriageClassifier` flat/angled handlebar vs `BIKE_JERSEY_BACK`/`BIKE_FRONT_POCKET` scoring to eliminate flat-handlebar misclassification and phantom handlebar cadence (`N/A - 0 string changes`). |
 | `1.0.89` | 2026-11-27 | Lane 3 Author (`ATT-9787`, `--as agent1`) | `ATT-9787` | Promoted `REQ-FIL-056` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9805`) PASS, Stage 4 implementation (`PhoneCarriageClassifier.kt` `1,498/1,500` LoC, max edited line `104 <= 120`, `0` new Detekt findings across main + test after Stage 6 Bounce 1/5 test-file cleanup, `0` edits to `SmartphoneImuCadenceEstimator.kt`/`SpeedAndLocationDevice_ATTFused.kt`), Tier-1 targeted verification (`147/147` PASS across 8 suites), live `:app:replayRawTelemetry` on Pixel 10 `2026-11-27_060307` (`BIKE_HANDLEBAR = 50.7%`, `BIKE_JERSEY_BACK = 0.0%`, phantom cadence `n = 0`), `emulator-5554` smoke (`0` crashes, `ATT-9787_emulator_smoke.png` inspected via `read_file`), SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9787/`, and `docs/engineering/walkthroughs/ATT-9787_walkthrough.md`. |
+| `1.0.90` | 2026-11-27 | Lane 3 Author (`ATT-9786`, `--as agent1`) | `ATT-9786` | Added `[Planned]` `REQ-FIL-057` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-034.4`/`035.1`/`039.1`/`044.2`) guarding accel-only ACF footstrike admission against cycling road-vibration spikes in `PhoneCarriageClassifier.kt` (`<= 1,500` LoC, `N/A - 0 string changes`). |
+| `1.0.91` | 2026-11-27 | Lane 3 Author (`ATT-9786`, `--as agent1`) | `ATT-9786` | Promoted `REQ-FIL-057` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9811`) PASS + both watchpoints, Stage 4 implementation (`PhoneCarriageClassifier.kt` `1,496/1,500` LoC, `0` new Detekt findings across main & test, `0` ABI drift, `0` UI/string edits), Tier-1 targeted verification (`150/150` PASS across 8 suites), live `:app:replayRawTelemetry` on Pixel 10 `Norma #10` (`2026-11-26_202109`: `BIKE_FRONT_POCKET = 48.6%`, `0.0%` `RUN_*`, `0.0%` `BIKE_JERSEY_BACK`, `0.0%` `BIKE_HANDLEBAR`), `emulator-5554` smoke (`0` crashes, `ATT-9786_emulator_smoke.png` verified via `read_file`), SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9786/`, and `docs/engineering/walkthroughs/ATT-9786_walkthrough.md`. |

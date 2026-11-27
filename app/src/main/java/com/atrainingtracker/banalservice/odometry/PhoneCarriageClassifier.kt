@@ -124,6 +124,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         private const val CONFIRMED_NO_FOOTSTRIKE_BIKE_PRIOR_SPEED_MPS = 1.8
         private const val RUN_CYCLING_MASK_WHEEL_MAX_MPS = 0.5
         private const val RUN_CYCLING_MASK_SPEED_MPS = 5.5
+        private const val ACCEL_ONLY_CYCLING_GUARD_SPEED_MPS = 4.5
         private const val ACTIVE_FOOTSTRIKE_MIN_HZ = 2.25
         private const val RUN_MIN_SPEED_MPS = 1.60
         private const val EASY_RUN_MIN_SPEED_MPS = 1.65
@@ -477,6 +478,10 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         pruneWindows(effectiveNowMs)
         val stepFreqHz = currentStepFrequencyHz(effectiveNowMs)
         if (stepFreqHz != null && stepFreqHz >= ACTIVE_FOOTSTRIKE_MIN_HZ) return true
+        val effSpd = effectiveSpeedMps(effectiveNowMs)
+        val susSpd = sustainedGnssSpeedMps(effectiveNowMs)
+        val bikeSpd = if (effSpd != null && susSpd != null) maxOf(effSpd, susSpd) else susSpd ?: effSpd
+        if (isAccelOnlyFootstrikeBlocked(effSpd, bikeSpd)) return false
         val accelEval = evaluateAccelFootstrike(effectiveNowMs)
         return accelEval.footstrikeFreqHz != null && accelEval.footstrikeFreqHz >= ACTIVE_FOOTSTRIKE_MIN_HZ
     }
@@ -708,8 +713,6 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         // when non-wheel effective speed sits below the bounded low-speed cycling floor (REQ-FIL-035.1, REQ-FIL-039.1, REQ-FIL-047.2).
         val priors = sportSpeedPriors
         val noMovingWheel = !wheelActiveMoving && (wheelSpeed == null || wheelSpeed <= RUN_CYCLING_MASK_WHEEL_MAX_MPS)
-        val hasActiveRunningCadence = effectiveRunStepFreqHz != null &&
-            effectiveRunStepFreqHz >= ACTIVE_FOOTSTRIKE_MIN_HZ
         val isEstablishedCycling = committedMode.isCyclingMode() || sportHint == SportContextHint.CYCLING
         val bikeLowSpeedFloorMps = when {
             confirmedNoFootstrikes && isEstablishedCycling -> SportSpeedPriors.MIN_BIKE_SPEED_FLOOR_MPS
@@ -726,6 +729,10 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             unambiguousMotionExit -> maxOf(effectiveSpeed, sustainedBikeSpeedMps ?: effectiveSpeed)
             else -> sustainedBikeSpeedMps ?: effectiveSpeed
         }
+        val accelOnlyBlocked = stepFreqHz == null && isAccelOnlyFootstrikeBlocked(effectiveSpeed, bikeSpeedEvalMps)
+        val admittedRunStepFreqHz = if (accelOnlyBlocked) null else effectiveRunStepFreqHz
+        val hasActiveRunningCadence = admittedRunStepFreqHz != null &&
+            admittedRunStepFreqHz >= ACTIVE_FOOTSTRIKE_MIN_HZ
         val suppressCyclingForRun = sportHint == SportContextHint.RUNNING &&
             noMovingWheel &&
             (effectiveSpeed == null || effectiveSpeed < runCyclingMaskSpeedMps)
@@ -828,45 +835,25 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             )
         }
 
-        val sBikeHandlebar = if (suppressCycling) {
-            Double.NEGATIVE_INFINITY
-        } else {
-            cyclingPrior + scoreBikeHandlebar(orientationStats, yawResidualRms, baroStepRms, effectiveSpeed)
-        }
-        val sBikeJersey = if (suppressCycling) {
-            Double.NEGATIVE_INFINITY
-        } else {
-            cyclingPrior + scoreBikeJerseyBack(orientationStats, yawResidualRms, baroStepRms)
-        }
-        val sBikeFrontPocket = if (suppressCycling) {
-            Double.NEGATIVE_INFINITY
-        } else {
-            cyclingPrior + scoreBikeFrontPocket(orientationStats, yawResidualRms, baroStepRms, dominantFreqHz)
-        }
-        val allowHandheldGlanceBonus = hasActiveRunningCadence ||
-            sportHint == SportContextHint.RUNNING ||
-            committedMode.isRunningMode()
-        val sRunWaist = if (suppressRunningForNoFootstrikes) {
-            Double.NEGATIVE_INFINITY
-        } else {
-            runningPrior + scoreRunWaistHip(
-                orientationStats, yawResidualRms, baroStepRms, effectiveRunStepFreqHz, glanceCount, allowHandheldGlanceBonus
+        val sBikeHandlebar = if (suppressCycling) Double.NEGATIVE_INFINITY
+            else cyclingPrior + scoreBikeHandlebar(orientationStats, yawResidualRms, baroStepRms, effectiveSpeed)
+        val sBikeJersey = if (suppressCycling) Double.NEGATIVE_INFINITY
+            else cyclingPrior + scoreBikeJerseyBack(orientationStats, yawResidualRms, baroStepRms)
+        val sBikeFrontPocket = if (suppressCycling) Double.NEGATIVE_INFINITY
+            else cyclingPrior + scoreBikeFrontPocket(orientationStats, yawResidualRms, baroStepRms, dominantFreqHz)
+        val allowGlance = hasActiveRunningCadence ||
+            sportHint == SportContextHint.RUNNING || committedMode.isRunningMode()
+        val sRunWaist = if (suppressRunningForNoFootstrikes) Double.NEGATIVE_INFINITY else runningPrior +
+            scoreRunWaistHip(
+                orientationStats, yawResidualRms, baroStepRms, admittedRunStepFreqHz, glanceCount, allowGlance
             )
-        }
-        val sRunBicep = if (suppressRunningForNoFootstrikes) {
-            Double.NEGATIVE_INFINITY
-        } else {
-            runningPrior + scoreRunBicepArm(
-                orientationStats, yawResidualRms, baroStepRms, dominantFreqHz, effectiveRunStepFreqHz, glanceCount, allowHandheldGlanceBonus
+        val sRunBicep = if (suppressRunningForNoFootstrikes) Double.NEGATIVE_INFINITY else runningPrior +
+            scoreRunBicepArm(
+                orientationStats, yawResidualRms, baroStepRms,
+                dominantFreqHz, admittedRunStepFreqHz, glanceCount, allowGlance
             )
-        }
-        val sRunHandheld = if (suppressRunningForNoFootstrikes) {
-            Double.NEGATIVE_INFINITY
-        } else {
-            runningPrior + scoreRunHandheld(
-                orientationStats, yawResidualRms, baroStepRms, glanceCount, allowHandheldGlanceBonus
-            )
-        }
+        val sRunHandheld = if (suppressRunningForNoFootstrikes) Double.NEGATIVE_INFINITY else runningPrior +
+            scoreRunHandheld(orientationStats, yawResidualRms, baroStepRms, glanceCount, allowGlance)
 
         var bestMode = if (suppressCycling) PhoneCarriageMode.RUN_WAIST_HIP else PhoneCarriageMode.BIKE_HANDLEBAR
         var bestScore = if (suppressCycling) sRunWaist else sBikeHandlebar
@@ -891,6 +878,17 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             return RawEvaluation(committedMode, unambiguousMotionExit)
         }
         return RawEvaluation(bestMode, unambiguousMotionExit)
+    }
+
+    private fun isAccelOnlyFootstrikeBlocked(effectiveSpeed: Double?, bikeSpeedEvalMps: Double?): Boolean {
+        val runMaskSpeed = maxOf(RUN_CYCLING_MASK_SPEED_MPS, sportSpeedPriors.maxRunSpeedMps)
+        if (stepDetectorRegistered && effectiveSpeed != null && effectiveSpeed >= runMaskSpeed) return true
+        val cyclingGuard = committedMode.isCyclingMode() ||
+            (sportHint == SportContextHint.CYCLING && !committedMode.isRunningMode() &&
+                committedMode != PhoneCarriageMode.WALKING_TRANSITION)
+        val speedEval = bikeSpeedEvalMps ?: effectiveSpeed
+        val speedGuard = minOf(sportSpeedPriors.maxRunSpeedMps, ACCEL_ONLY_CYCLING_GUARD_SPEED_MPS)
+        return cyclingGuard && (stepDetectorRegistered || (speedEval != null && speedEval >= speedGuard))
     }
 
     private fun handlebarInclinationScore(inc: Double, sd: Double): Double = when {

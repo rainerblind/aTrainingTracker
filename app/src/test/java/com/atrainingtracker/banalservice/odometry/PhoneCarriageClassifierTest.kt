@@ -3119,4 +3119,140 @@ class PhoneCarriageClassifierTest {
             )
         }
     }
+
+    private fun feedFrontPocketStep(
+        clf: PhoneCarriageClassifier,
+        tMs: Long,
+        accelZ: Double,
+        speedMps: Double,
+        cadenceEst: SmartphoneImuCadenceEstimator? = null
+    ) {
+        val sec = tMs / 1000.0
+        val phase = 2.0 * PI * 1.15 * sec
+        clf.ingestRotationVector(quaternionFromEulerXDeg(55.0 + 14.0 * sin(phase)), tMs)
+        val yaw = 0.65 * sin(phase)
+        clf.ingestGyro(yaw, 0.65, tMs)
+        clf.ingestAccelerometer(0.4 * sin(phase), -0.3 * cos(phase), accelZ, tMs)
+        if (tMs % 200L == 0L) clf.ingestBarometerAltitude(440.0 + 0.85 * sin(PI * sec), tMs)
+        if (tMs % 1_000L == 0L) {
+            clf.ingestGnssSpeed(speedMps, bearingDeg = 90.0, accuracyMeters = 6.0, timestampMs = tMs)
+            clf.classify(tMs)
+        }
+        cadenceEst?.onGyroSample(
+            0.65 * sin(phase), 0.35 * cos(phase), yaw, tMs, clf.currentMode, SportContextHint.CYCLING
+        )
+    }
+
+    private fun assertBikeFrontPocketSurvivesRoadVibration(stepDetectorRegistered: Boolean) {
+        val clf = PhoneCarriageClassifier()
+        clf.setSportContext(SportContextHint.CYCLING)
+        clf.setStepDetectorRegistered(stepDetectorRegistered)
+        val emitted = mutableListOf<Double?>()
+        val cadenceEst = SmartphoneImuCadenceEstimator(onCadence = { emitted.add(it) })
+        for (t in 0L..6_000L step 20L) {
+            feedFrontPocketStep(clf, t, 9.81 + 0.5 * sin(2.0 * PI * 1.15 * t / 1000.0), 5.4, cadenceEst)
+        }
+        assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET, clf.currentMode)
+
+        var runTicks = 0
+        var jerseyTicks = 0
+        for (t in 6_020L..12_500L step 20L) {
+            val sec = t / 1000.0
+            val speed = if ((t / 1_000L) % 2L == 0L) 5.15 else 5.55
+            feedFrontPocketStep(clf, t, 9.81 + 3.6 * sin(2.0 * PI * 3.45 * sec), speed, cadenceEst)
+            if (t % 1_000L == 0L && clf.currentMode.isRunningMode()) runTicks++
+            if (t % 1_000L == 0L && clf.currentMode == PhoneCarriageMode.BIKE_JERSEY_BACK) jerseyTicks++
+        }
+        assertEquals("Road vibration (stepReg=$stepDetectorRegistered) must emit 0 RUN_* ticks", 0, runTicks)
+        assertEquals("Road vibration (stepReg=$stepDetectorRegistered) must emit 0 JB ticks", 0, jerseyTicks)
+        assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET, clf.currentMode)
+        assertFalse("Road vibration must not report active run footstrike", clf.hasActiveRunFootstrike(12_500L))
+        assertTrue("No phantom >90 spm running cadence spike", emitted.none { (it ?: 0.0) > 90.0 })
+    }
+
+    // REQ-FIL-057.1 / REQ-FIL-057.2 / TST-FIL-057.1: Norma #10 cycling road-vibration accel ACF bursts
+    // must not suppress BIKE_FRONT_POCKET or trigger RUN_WAIST_HIP (both live stepReg=true and replay false).
+    @Test
+    fun testCyclingRoadVibrationAccelAcf_doesNotSuppressBikeFrontPocketOrFlipToRun_tstFil057_1() {
+        assertBikeFrontPocketSurvivesRoadVibration(stepDetectorRegistered = true)
+        assertBikeFrontPocketSurvivesRoadVibration(stepDetectorRegistered = false)
+
+        val coldClf = PhoneCarriageClassifier()
+        coldClf.setSportContext(SportContextHint.UNKNOWN)
+        coldClf.setStepDetectorRegistered(true)
+        for (t in 0L..7_000L step 20L) {
+            val sec = t / 1000.0
+            feedFrontPocketStep(coldClf, t, 9.81 + 3.6 * sin(2.0 * PI * 3.5 * sec), 5.8)
+        }
+        assertTrue("Cold-start 5.8 m/s cyclist with 0 HW steps must stay BIKE_*", coldClf.currentMode.isCyclingMode())
+        assertFalse(coldClf.hasActiveRunFootstrike(7_000L))
+    }
+
+    private fun assertDeniedPermissionRunnerClassifiesRun(speedMps: Double, stepHz: Double) {
+        val clf = PhoneCarriageClassifier()
+        clf.setSportContext(SportContextHint.UNKNOWN)
+        clf.setStepDetectorRegistered(false)
+        for (t in 0L..6_000L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * stepHz * sec
+            clf.ingestRotationVector(quaternionFromEulerXDeg(76.0 + 12.0 * sin(phase * 0.5)), t)
+            clf.ingestGyro(0.32 * sin(phase * 0.5), 0.32, t)
+            clf.ingestAccelerometer(0.5 * sin(phase), -0.4 * cos(phase), 9.81 + 4.4 * sin(phase), t)
+            if (t % 1_000L == 0L) {
+                clf.ingestGnssSpeed(speedMps, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                clf.classify(t)
+            }
+        }
+        assertTrue("Denied-perm runner at $speedMps m/s must classify RUN_*", clf.currentMode.isRunningMode())
+        assertTrue("Denied-perm runner at $speedMps m/s must report footstrike", clf.hasActiveRunFootstrike(6_000L))
+    }
+
+    // REQ-FIL-057.2 / TST-FIL-057.2: Preserve denied-permission runners (3.2 & 5.6 m/s), authentic
+    // hardware TYPE_STEP_DETECTOR authority during CYCLING, and Triathlon T2 dismount jogger.
+    @Test
+    fun testAccelFootstrikeGuard_preservesDeniedPermRunnersHardwareStepsAndT2Dismount_tstFil057_2() {
+        assertDeniedPermissionRunnerClassifiesRun(speedMps = 3.2, stepHz = 2.8)
+        assertDeniedPermissionRunnerClassifiesRun(speedMps = 5.6, stepHz = 3.0)
+
+        // Authentic hardware TYPE_STEP_DETECTOR steps override CYCLING even from BIKE_FRONT_POCKET
+        val hwClf = PhoneCarriageClassifier()
+        hwClf.setSportContext(SportContextHint.CYCLING)
+        hwClf.setStepDetectorRegistered(true)
+        for (t in 0L..5_000L step 20L) feedFrontPocketStep(hwClf, t, 9.81 + 0.4 * sin(t / 150.0), 6.0)
+        assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET, hwClf.currentMode)
+        var lastStepMs = 5_000L
+        for (t in 5_020L..12_000L step 20L) {
+            val sec = t / 1000.0
+            hwClf.ingestRotationVector(quaternionFromEulerXDeg(78.0 + 10.0 * sin(2.0 * PI * 1.4 * sec)), t)
+            hwClf.ingestGyro(0.35 * sin(2.0 * PI * 1.4 * sec), 0.35, t)
+            hwClf.ingestAccelerometer(0.4, -0.3, 9.81 + 4.0 * sin(2.0 * PI * 2.8 * sec), t)
+            if (t - lastStepMs >= 357L) { hwClf.ingestStepEvent(t); lastStepMs = t }
+            if (t % 1_000L == 0L) { hwClf.ingestGnssSpeed(3.4, 90.0, 4.0, t); hwClf.classify(t) }
+        }
+        assertTrue("Hardware steps must classify RUN_*", hwClf.currentMode.isRunningMode())
+        assertTrue(hwClf.hasActiveRunFootstrike(12_000L))
+
+        // T2 dismount (BIKE_FRONT_POCKET -> WALKING_TRANSITION -> 2.8 m/s accel-only jog, hint=CYCLING)
+        val t2Clf = PhoneCarriageClassifier()
+        t2Clf.setSportContext(SportContextHint.CYCLING)
+        t2Clf.setStepDetectorRegistered(false)
+        for (t in 0L..5_000L step 20L) feedFrontPocketStep(t2Clf, t, 9.81 + 0.4 * sin(t / 150.0), 6.5)
+        for (t in 5_020L..10_000L step 20L) {
+            val sec = t / 1000.0
+            t2Clf.ingestRotationVector(quaternionFromEulerXDeg(74.0 + 8.0 * sin(2.0 * PI * 0.9 * sec)), t)
+            t2Clf.ingestGyro(0.22 * sin(2.0 * PI * 0.9 * sec), 0.22, t)
+            t2Clf.ingestAccelerometer(0.2, 0.1, 9.81 + 0.4 * sin(2.0 * PI * 1.8 * sec), t)
+            if (t % 1_000L == 0L) { t2Clf.ingestGnssSpeed(1.1, 90.0, 4.0, t); t2Clf.classify(t) }
+        }
+        assertEquals(PhoneCarriageMode.WALKING_TRANSITION, t2Clf.currentMode)
+        for (t in 10_020L..17_000L step 20L) {
+            val sec = t / 1000.0
+            t2Clf.ingestRotationVector(quaternionFromEulerXDeg(76.0 + 12.0 * sin(2.0 * PI * 1.35 * sec)), t)
+            t2Clf.ingestGyro(0.35 * sin(2.0 * PI * 1.35 * sec), 0.35, t)
+            t2Clf.ingestAccelerometer(0.5, -0.4, 9.81 + 4.2 * sin(2.0 * PI * 2.7 * sec), t)
+            if (t % 1_000L == 0L) { t2Clf.ingestGnssSpeed(2.8, 90.0, 4.0, t); t2Clf.classify(t) }
+        }
+        assertTrue("T2 dismount accel-only jog must classify RUN_*", t2Clf.currentMode.isRunningMode())
+        assertTrue(t2Clf.hasActiveRunFootstrike(17_000L))
+    }
 }

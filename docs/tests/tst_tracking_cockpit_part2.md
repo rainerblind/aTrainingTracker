@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.96  
+**Version**: 1.0.98  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 123
+**Total Tests**: 124
 
 ---
 
@@ -2492,6 +2492,21 @@
 
 ---
 
+### TST-FIL-057: **Cycling Road-Vibration Accel-ACF Footstrike Guard & Replay Verification Suite (`ATT-9786`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-057` (`REQ-FIL-057.1`–`REQ-FIL-057.3`)
+- **Component**: `PhoneCarriageClassifier.kt`
+- **Jira**: `ATT-9786` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Cycling Road-Vibration Accel-ACF Burst Rejection (`TST-FIL-057.1` — `PhoneCarriageClassifierTest#testCyclingRoadVibrationAccelAcf_doesNotSuppressBikeFrontPocketOrFlipToRun_tstFil057_1`)*:
+     • Verify established `BIKE_FRONT_POCKET` (`sportHint = CYCLING`, `5.15–5.55 m/s`, `0` hardware steps) under BOTH `stepDetectorRegistered = true` (live Pixel 10) and `false` (replay/permission-denied) withstands a `6 s` `3.45 Hz` road-vibration accel burst (`rms ~2.5 m/s²`, `acf >= 0.55`) with `0` `RUN_*` or `BIKE_JERSEY_BACK` flips, `hasActiveRunFootstrike == false`, and no `> 90 spm` phantom running cadence spike in `SmartphoneImuCadenceEstimator`; verify cold-start `UNKNOWN` cyclist at `5.8 m/s` (`stepDetectorRegistered = true`, `0` steps, `3.5 Hz` bumps) remains `BIKE_*`.
+  2. *Hardware-Step Authority, Denied-Permission Runners & T2 Dismount Preservation (`TST-FIL-057.2` — `PhoneCarriageClassifierTest#testAccelFootstrikeGuard_preservesDeniedPermRunnersHardwareStepsAndT2Dismount_tstFil057_2`)*:
+     • Verify permission-denied runners (`UNKNOWN`, `stepDetectorRegistered = false`, `3.2 m/s` and `5.6 m/s`, `2.8–3.0 Hz` accel), authentic hardware `TYPE_STEP_DETECTOR` steps (`2.8 Hz`) during `CYCLING`, and Triathlon T2 dismounts (`BIKE_FRONT_POCKET -> WALKING_TRANSITION -> 2.8 m/s` jog, `hint = CYCLING`, `stepDetectorRegistered = false`, `2.7 Hz` accel) all classify `RUN_*` with `hasActiveRunFootstrike == true`.
+  3. *Synthetic & Archived Pixel 10 `Norma #10` Replay + LoC/Detekt/ABI Contracts (`TST-FIL-057.3` — `OfflineTelemetryReplayHarnessTest#replay_norma10RoadVibrationAndCyclingAccelBursts_zeroRunFlips_tstFil057_3`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`)*:
+     • Verify synthetic front-pocket cycling ride (`5.3 m/s`, `0` steps, `6 s` `3.5 Hz` accel burst) emits `0` `RUN_*` ticks, archived Pixel 10 `2026-11-26_202109.phone_raw.csv.gz` (`Norma #10`) emits `0` `RUN_*` flips across `t=520..545 s` while keeping `0.0%` `BIKE_HANDLEBAR`, `2026-11-27_060307` (`Zum Bäcker #63`) preserves `> 95%` `BIKE_HANDLEBAR`, and `PhoneCarriageClassifier.kt <= 1,500` LoC with `0` ABI drift and `0` new Detekt findings across main & test.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2710,3 +2725,5 @@
 | `1.0.94` | 2026-11-27 | Lane 2 Author (`ATT-9788`, `--as agent1`) | `ATT-9788` | Stage 6 Bounce 1/5 heal on `TST-TRK-099` (`.3`/`.4`): added deterministic concurrency & paused-startup tests (`ClockTrackerSynchronizationTest#testEnqueueAfterInit_strictFifoAcrossCompletionAndDrainWindows_tstTrk099_3`, `#testPausedTickStartupBarrier_fifoOrderingAndLateWorkoutIdResolution_tstTrk099_3`, 9 total `TST-TRK-099` methods) and aligned `TrackerService.java` LoC (`3,213/3,220`). |
 | `1.0.95` | 2026-11-27 | Lane 3 Author (`ATT-9787`, `--as agent1`) | `ATT-9787` | Added `[Planned]` `TST-FIL-056` (`.1`–`.3`, symmetric with `REQ-FIL-056`) covering `Zum Bäcker #63` flat handlebar envelope + downstream phantom cadence suppression, angled stem / jersey back / front pocket / flat-gust separation matrix, synthetic & Pixel 10 `2026-11-27_060307` / `2026-11-26_202109` replays, and `PhoneCarriageClassifier.kt <= 1,500` LoC / ABI contracts (`N/A - 0 string changes`). |
 | `1.0.96` | 2026-11-27 | Lane 3 Author (`ATT-9787`, `--as agent1`) | `ATT-9787` | Promoted `TST-FIL-056` (`.1`–`.3`, symmetric with `REQ-FIL-056`) to `[Verified]` with verbatim method citations (`147/147` PASS across 8 suites: `PhoneCarriageClassifierTest 31/31`, `SmartphoneImuCadenceEstimatorTest 13/13`, `OfflineTelemetryReplayHarnessTest 23/23`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new Detekt findings across main & test after Stage 6 Bounce 1/5 test-file cleanup; live `:app:replayRawTelemetry` on `2026-11-27_060307` `BIKE_HANDLEBAR = 50.7%`, `BIKE_JERSEY_BACK = 0.0%`, `phone=n/a (n=0, strides=0)`; `emulator-5554` smoke `0` crashes + `ATT-9787_emulator_smoke.png` `read_file` verified; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9787/`). |
+| `1.0.97` | 2026-11-27 | Lane 3 Author (`ATT-9786`, `--as agent1`) | `ATT-9786` | Added `[Planned]` `TST-FIL-057` (`.1`–`.3`, symmetric with `REQ-FIL-057`) covering cycling road-vibration accel-ACF burst rejection (`stepDetectorRegistered = true/false`, cold-start `>= 5.5 m/s`), preserved hardware-step authority / denied-permission runners / T2 dismounts, synthetic & Pixel 10 `Norma #10` (`2026-11-26_202109`) replay, and LoC/Detekt/ABI contracts (`N/A - 0 string changes`). |
+| `1.0.98` | 2026-11-27 | Lane 3 Author (`ATT-9786`, `--as agent1`) | `ATT-9786` | Promoted `TST-FIL-057` (`.1`–`.3`, symmetric with `REQ-FIL-057`) to `[Verified]` with verbatim method citations (`150/150` PASS across 8 suites: `PhoneCarriageClassifierTest 33/33`, `SmartphoneImuCadenceEstimatorTest 13/13`, `OfflineTelemetryReplayHarnessTest 24/24`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new Detekt findings across main & test; live `:app:replayRawTelemetry` on `Norma #10` `2026-11-26_202109` `BIKE_FRONT_POCKET = 48.6%`, `0.0%` `RUN_*`, `0.0%` `BIKE_JERSEY_BACK`, `0.0%` `BIKE_HANDLEBAR`; `emulator-5554` smoke `0` crashes + `ATT-9786_emulator_smoke.png` `read_file` verified; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9786/`). |

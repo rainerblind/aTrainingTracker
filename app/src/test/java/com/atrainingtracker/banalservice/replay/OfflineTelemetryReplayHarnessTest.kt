@@ -1252,6 +1252,70 @@ class OfflineTelemetryReplayHarnessTest {
         assertPixel10Norma10ZeroHandlebarReplay()
     }
 
+    private fun buildFrontPocketCyclingRoadBumpRows(): List<PhoneRawTelemetryRow> {
+        val baseEpochMs = 1_760_000_000_000L
+        val metersPerDegLat = 111_111.0
+        val rows = ArrayList<PhoneRawTelemetryRow>(6_000)
+        rows.add(
+            PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 5.0, BSportType.BIKE.ordinal.toDouble(), -1.0)
+        )
+        var lat = 48.1351
+        for (tMs in 0L..28_000L step 20L) {
+            val sec = tMs / 1000.0
+            val tNs = tMs * 1_000_000L
+            val epochMs = baseEpochMs + tMs
+            val phase = 2.0 * PI * 1.15 * sec
+            val halfRad = Math.toRadians(55.0 + 14.0 * sin(phase)) * 0.5
+            rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.ROTVEC, sin(halfRad), 0.0, 0.0, cos(halfRad)))
+            val yaw = 0.65 * sin(phase)
+            rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GYRO, 0.5 * sin(phase), 0.3 * cos(phase), yaw))
+            val bump = tMs in 10_000L..17_000L
+            val accZ = if (bump) 9.81 + 3.6 * sin(2.0 * PI * 3.5 * sec) else 9.81 + 0.5 * sin(phase)
+            rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.ACC, 0.4 * sin(phase), -0.3 * cos(phase), accZ))
+            if (tMs % 200L == 0L) {
+                rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.BARO, 954.0, 440.0 + 0.85 * sin(PI * sec)))
+            }
+            if (tMs % 1_000L == 0L) {
+                val spd = if ((tMs / 1_000L) % 2L == 0L) 5.15 else 5.55
+                lat += spd / metersPerDegLat
+                rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat, 11.5820, 440.0, spd, 0.0, 6.0))
+            }
+        }
+        return rows
+    }
+
+    private fun assertPixel10Norma10ZeroRunFlipsReplay() {
+        val normaFile = resolveArchivedPhoneRawFile("2026-11-26_202109.phone_raw.csv.gz") ?: return
+        val res = OfflineTelemetryReplayHarness.replay(
+            ReplayInputs(phoneRawFile = normaFile, config = ReplayConfig(enableErtsSmoothing = false))
+        )
+        val bumpWindow = res.series.filter { it.elapsedSec in 520L..545L }
+        val runFlips = bumpWindow.count { it.carriageMode.isRunningMode() }
+        assertEquals("Norma #10 (520..545 s) must emit 0 RUN_* flips (got $runFlips)", 0, runFlips)
+        val ridingLegRuns = res.series.filter { it.elapsedSec in 496L..568L }.count { it.carriageMode.isRunningMode() }
+        assertEquals("Norma #10 riding leg (496..568 s) must emit 0 RUN_* ticks", 0, ridingLegRuns)
+        val hbPct = res.scorecard.carriageModeDistributionPct[PhoneCarriageMode.BIKE_HANDLEBAR] ?: 0.0
+        assertEquals("Norma #10 must keep 0.0% committed BIKE_HANDLEBAR", 0.0, hbPct, 1e-6)
+    }
+
+    // REQ-FIL-057.3 / TST-FIL-057.3: Synthetic front-pocket road-vibration burst and archived Pixel 10
+    // Norma #10 (2026-11-26_202109) emit 0 RUN_* flips across road-vibration bursts.
+    @Test
+    fun replay_norma10RoadVibrationAndCyclingAccelBursts_zeroRunFlips_tstFil057_3() {
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(
+            buildFrontPocketCyclingRoadBumpRows(),
+            emptyList(),
+            ReplayConfig(enableErtsSmoothing = false)
+        )
+        val burstWindow = synRes.series.filter { it.elapsedSec in 10L..20L }
+        assertTrue(burstWindow.isNotEmpty())
+        val synRunTicks = burstWindow.count { it.carriageMode.isRunningMode() }
+        assertEquals("Synthetic cycling bump burst must emit 0 RUN_* ticks", 0, synRunTicks)
+        assertTrue(burstWindow.all { it.carriageMode == PhoneCarriageMode.BIKE_FRONT_POCKET })
+
+        assertPixel10Norma10ZeroRunFlipsReplay()
+    }
+
     companion object {
         /**
          * Generates a realistic synthetic running workout `.phone_raw.csv.gz` containing all 8 channels:

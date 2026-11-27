@@ -1,0 +1,16 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "01f82dc3a83b447badced0dd0ba48969b18ad37f",
+  "files": {
+    "evidence_summary.json": "d4412300a1ab8695706d3d55263d625e0e56b06104681e1ad5380b834f43f4c3",
+    "junit/TEST-com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFusedTest.xml": "02df0299728f65faf70887b62633f36f03b042bc5fb4d2a29f022cf355ba642e",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminatorTest.xml": "f679c8cd9b324178bc6b539b796d1352b67a0809588b45810873cd89af0fc255",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.MultisportTransitionDetectorTest.xml": "a10325615a9890babe54d65ed173af91af5faf1b051e48f48fa9ee1e641c6bc7",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest.xml": "de4129f7b2b073d51e1464b867678d4b9942d158d781412fb005c7ac4a7ce40c",
+    "junit/TEST-com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest.xml": "d20546572347e7480faa4fcbdb786161884f5bb1459cc75baf5c48cf5be33386",
+    "screenshots/ATT-9786_emulator_smoke.png": "a01af17798fb2c417244601c67a758d94f5fa8722f5363f387b2a8b11886a2bd"
+  },
+  "run_started_utc": "2026-11-27T19:25:22.495304+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9786"
+}
