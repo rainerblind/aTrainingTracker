@@ -83,6 +83,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import java.text.DateFormat
@@ -597,6 +598,8 @@ internal fun OfflineMapsScreenContent(
     if (pendingDelete != null) {
         AlertDialog(
             onDismissRequest = onDismissDelete,
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
             title = { Text(text = stringResource(R.string.offline_maps_delete_dialog_title)) },
             text = {
                 Text(
@@ -608,17 +611,11 @@ internal fun OfflineMapsScreenContent(
                 )
             },
             confirmButton = {
-                TextButton(
+                AppDialogActions.DestructiveConfirmButton(
                     onClick = onConfirmDelete,
-                    modifier = Modifier.testTag("offline_maps_confirm_delete")
-                ) {
-                    Text(
-                        text = stringResource(R.string.offline_maps_action_delete),
-                        color = MaterialTheme.colorScheme.error,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                    modifier = Modifier.testTag("offline_maps_confirm_delete"),
+                    text = stringResource(R.string.offline_maps_action_delete)
+                )
             },
             dismissButton = {
                 TextButton(onClick = onDismissDelete) {

@@ -58,6 +58,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.toWorkoutDetailSectionT
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModel
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModelFactory
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutList
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutListActions
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesViewModel
@@ -503,15 +504,13 @@ fun WorkoutClustersScreen(
             title = { Text(stringResource(R.string.cluster_delete_title)) },
             text = { Text(stringResource(R.string.cluster_delete_message)) },
             confirmButton = {
-                androidx.compose.material3.TextButton(
+                AppDialogActions.DestructiveConfirmButton(
                     onClick = {
                         viewModel.deleteCluster(clusterToDelete!!)
                         clusterToDelete = null
                     },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.delete))
-                }
+                    text = stringResource(R.string.delete)
+                )
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { clusterToDelete = null }) {

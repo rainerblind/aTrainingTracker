@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Requirements Specification (Master Index)
 
 **Document ID**: `DOC-REQ-INDEX`  
-**Version**: 1.0.226  
+**Version**: 1.0.227  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -25,13 +25,13 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [UI Components & Design System (Part 3)](requirements/req_ui_design_system_part3.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 75 | 74 | 1 | 0 |
 | [UI Components & Design System (Part 4)](requirements/req_ui_design_system_part4.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 78 | 78 | 0 | 0 |
 | [UI Components & Design System (Part 5)](requirements/req_ui_design_system_part5.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 56 | 56 | 0 | 0 |
-| [UI Components & Design System (Part 6)](requirements/req_ui_design_system_part6.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 50 | 50 | 0 | 0 |
+| [UI Components & Design System (Part 6)](requirements/req_ui_design_system_part6.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 51 | 51 | 0 | 0 |
 | [Engineering Process, Stability & Architecture (Part 1)](requirements/req_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `LIV`, `NFR`, `PRO`, `SEC`, `STB`, `TOOL`, `TST` | 110 | 84 | 26 | 0 |
 | [Engineering Process, Stability & Architecture (Part 2)](requirements/req_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 106 | 104 | 1 | 1 |
 | [Jubilee Milestones & App Reviews](requirements/req_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 22 | 22 | 0 | 0 |
 | [Store Presence](requirements/req_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Requirements**: 1424 across 18 domain shards.
+**Total Living Requirements**: 1425 across 18 domain shards.
 
 ---
 
@@ -143,3 +143,4 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | `1.0.214` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Added `[Planned]` `REQ-HRV-053` (`.1`–`.3`) in `req_aftermath_periods.md` (`v1.0.48`) for delayed resting Verity Sense optical PPI recovery after `recoverHrStream()` and synchronized master index (`Total=1413`, `Planned=2`). |
 | `1.0.215` | 2026-11-26 | Lane 3 Author (`ATT-9739`, `--as agent1`) | `ATT-9739` | Promoted `REQ-HRV-053` (`.1`–`.3`) to `[Verified]` in `req_aftermath_periods.md` (`v1.0.49`, `102/102` PASS across 6 suites, `PolarOnlineStreamingBridge.kt = 1,483/1,500` LoC, clean `emulator-5554` smoke) and synchronized master index (`Total=1413`, `Verified=1287`, `Planned=1`). |
 | `1.0.218` | 2026-11-26 | Lane 2 Author (`ATT-9742`, `--as agent1`) | `ATT-9742` | Added and verified `REQ-LOC-004` (`.1`–`.2`) in `req_settings_profiles.md` (`v1.0.63`) for chip-row `FlowRow` wrapping audit & `StressLocaleComposeTestHelper` and synchronized master index (`Total=1416`, `Verified=1290`, `Planned=1`). |
+| `1.0.227` | 2026-11-27 | Lane 1 Author (`ATT-9799`, `--as agent1`) | `ATT-9799` | Added and verified `REQ-UI-2807` (`.1`–`.3`) in `req_ui_design_system_part6.md` (`v1.0.42`) for unified canonical red destructive confirmation dialog buttons (`AppDialogActions.DestructiveConfirmButton`) and synchronized master index (`Total=1425`, `Verified=1299`, `Planned=1`). |

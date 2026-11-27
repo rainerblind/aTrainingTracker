@@ -31,6 +31,7 @@ import com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculato
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 
 /**
@@ -89,6 +90,8 @@ fun DeleteLapConfirmationDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
         title = {
             Text(
                 text = stringResource(R.string.delete_lap_dialog_title),
@@ -227,18 +230,14 @@ fun DeleteLapConfirmationDialog(
             }
         },
         confirmButton = {
-            Button(
+            AppDialogActions.DestructiveConfirmButton(
                 onClick = {
                     onConfirm(removedBoundaryLapNr)
                     onDismiss()
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
-                )
-            ) {
-                Text(stringResource(R.string.delete_lap_confirm))
-            }
+                text = stringResource(R.string.delete_lap_confirm),
+                maxLines = 2
+            )
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {

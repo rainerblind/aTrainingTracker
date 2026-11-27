@@ -220,20 +220,16 @@ fun StravaSettingsDialog(
                         Text(text = stringResource(R.string.strava_disconnect_dialog_message))
                     },
                     confirmButton = {
-                        TextButton(
+                        AppDialogActions.DestructiveConfirmButton(
                             onClick = {
                                 showDisconnectConfirmation = false
                                 StravaDataPurgeManager.purgeAllStravaData(context, alsoRevokeRemote = true) {
                                     isConnected = false
                                 }
                                 isConnected = false
-                            }
-                        ) {
-                            Text(
-                                text = stringResource(R.string.strava_disconnect_dialog_confirm),
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
+                            },
+                            text = stringResource(R.string.strava_disconnect_dialog_confirm)
+                        )
                     },
                     dismissButton = {
                         TextButton(

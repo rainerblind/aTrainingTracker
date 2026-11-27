@@ -40,6 +40,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
@@ -341,6 +342,8 @@ fun CropWorkoutScreen(
             onDismissRequest = {
                 if (!uiState.isCropping) showConfirmDialog = false
             },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
             icon = {
                 Icon(
                     imageVector = Icons.Default.Warning,
@@ -355,7 +358,7 @@ fun CropWorkoutScreen(
                 Text(stringResource(R.string.crop_workout_confirm_message))
             },
             confirmButton = {
-                Button(
+                AppDialogActions.DestructiveConfirmButton(
                     onClick = {
                         showConfirmDialog = false
                         viewModel.executeCrop(
@@ -363,13 +366,10 @@ fun CropWorkoutScreen(
                             onError = { /* errorMessage handled in state */ }
                         )
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error
-                    ),
-                    enabled = !uiState.isCropping
-                ) {
-                    Text(stringResource(R.string.crop_workout_confirm_action))
-                }
+                    text = stringResource(R.string.crop_workout_confirm_action),
+                    enabled = !uiState.isCropping,
+                    maxLines = 2
+                )
             },
             dismissButton = {
                 TextButton(

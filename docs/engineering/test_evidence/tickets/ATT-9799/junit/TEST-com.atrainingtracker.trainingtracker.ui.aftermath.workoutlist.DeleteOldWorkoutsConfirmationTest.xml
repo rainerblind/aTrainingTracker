@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.DeleteOldWorkoutsConfirmationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-27T09:56:04.788Z" hostname="rainer-HP-EliteBook-850-G5" time="1.441">
+  <properties/>
+  <testcase name="testTwoStepConfirmation_confirmedExecution_triggersDeletion" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.DeleteOldWorkoutsConfirmationTest" time="1.424"/>
+  <testcase name="testTwoStepConfirmation_cancellationSafety_doesNotTriggerDeletion" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.DeleteOldWorkoutsConfirmationTest" time="0.005"/>
+  <testcase name="testReallyDeleteOldWorkoutsFormat_interpolatesDaysCorrectly" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.DeleteOldWorkoutsConfirmationTest" time="0.011"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

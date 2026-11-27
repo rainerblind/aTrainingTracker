@@ -1,14 +1,14 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.41  
+**Version**: 1.0.43  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Requirements**: 50
+**Total Requirements**: 51
 
 ---
 
@@ -1872,6 +1872,27 @@
   3. *Root Reason for Existing Formulation*: `SavedStateHandle` handled configuration changes and process-death restoration, omitting cross-restart disk persistence.
   4. *Preservation of Core Invariants*: `SavedStateHandle` config-change/process-death survival, `isNewlyDiscovered` recency pinning (`REQ-UI-334`), `DeviceSortOrder` comparator determinism (`REQ-UI-528.2`), `SettingsDataStore` non-blocking hot-path invariant (`REQ-SET-079`, zero `runBlocking`), and `DevicesTabbedViewModel` `@JvmOverloads` constructor compatibility (`Rule 3.5`) remain 100% preserved.
 
+### REQ-UI-2807: Unified Canonical Red Destructive Confirmation Buttons Across All Dialogs (`ATT-9799`) [Verified]
+- **Tests**: `TST-UI-2807`
+- **Tickets**: `ATT-9799`
+- **System Requirement(s)**: Derived (SW UI design system refining `REQ-UI-150`, `REQ-UI-129`, and `REQ-UI-061`)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `AppDialogActions.kt`, `DeleteConfirmationDialog.kt`, `DeleteOldWorkoutsDialog.kt`, `DevicesTabbedScreen.kt`, `WorkoutClusterHeatmapScreen.kt`, `WorkoutClustersScreen.kt`, `ZoneHistoryDialog.kt`, `OfflineMapsScreen.kt`, `WorkoutPhotoPreviewBottomSheet.kt`, `DeleteLapConfirmationDialog.kt`, `CropWorkoutScreen.kt`, `StravaSettingsDialog.kt`, `WorkoutDiagnosticBottomSheet.kt`, `ImportBackupTabsScreen.kt`, `ClusterTuningSection.kt`, `docs/design_guidelines.md`
+- **Localization Parity**: `N/A - 0 new or modified UI strings`
+- **Rationale**: Destructive confirmation dialogs across the application previously rendered inconsistently: `DeleteConfirmationDialog` (including *Delete old workouts* step 2 in `WorkoutTabsScreen.kt:192`), `DeleteOldWorkoutsDialog`, and `DevicesTabbedScreen` rendered primary-blue `TextButton`s, while other dialogs split between ad-hoc borderless red `TextButton`s and inline filled red `Button`s. Standardizing one canonical error-colored confirmation CTA ensures unmistakable destructive hierarchy across Light, Dark, and AMOLED themes.
+- **Description**:
+  1. *Canonical Destructive Action Component (`REQ-UI-2807.1`)*: `AppDialogActions` SHALL expose `DestructiveConfirmButton(onClick, modifier, text, enabled, maxLines)` rendering a filled Material 3 `Button` with `ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)` and overflow-safe `Text`. This standard SHALL be documented in `docs/design_guidelines.md` (§5.3, `v1.0.4`).
+  2. *App-Wide Destructive Dialog Unification (`REQ-UI-2807.2`)*: `DeleteConfirmationDialog` (covering `WorkoutTabsScreen.kt:192` *Delete old workouts*, `WorkoutDeleteDialog`, `SportTypesTabsScreen`, `AthleteProfileScreen`, `EquipmentTabsScreen`, `KnownLocationsScreen`, `RouteItem`) and all 13 remaining direct destructive confirmation `AlertDialog`s (`DeleteOldWorkoutsDialog`, `DevicesTabbedScreen`, `WorkoutClusterHeatmapScreen`, `WorkoutClustersScreen`, `ZoneHistoryDialog`, `OfflineMapsScreen`, `WorkoutPhotoPreviewBottomSheet`, `DeleteLapConfirmationDialog`, `CropWorkoutScreen`, `StravaSettingsDialog`, `WorkoutDiagnosticBottomSheet`, `ImportBackupTabsScreen`, `ClusterTuningSection`) SHALL delegate their destructive confirm CTA to `AppDialogActions.DestructiveConfirmButton`, pair it with a neutral borderless `TextButton` cancel CTA, and declare `containerColor = MaterialTheme.colorScheme.surface` and `tonalElevation = 0.dp`.
+  3. *Static Regression Guardrail (`REQ-UI-2807.3`)*: `GlobalDeleteContextMenuAuditTest` SHALL scan every `.kt` file under `app/src/main/java/` and verify that every destructive confirmation `AlertDialog` delegates its `confirmButton` to `AppDialogActions.DestructiveConfirmButton` and declares `containerColor = MaterialTheme.colorScheme.surface` and `tonalElevation = 0.dp`, with deterministic negative and positive self-tests.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* any destructive confirmation dialog in the app (including *Delete old workouts* step 1 & step 2 in `WorkoutTabsScreen.kt`), *When* opened in Light, Dark, or AMOLED theme (in `en` or `de`), *Then* the destructive confirmation button renders with the canonical filled `MaterialTheme.colorScheme.error` / `onError` styling and zero text clipping/wrapping regressions.
+  • *Given* a synthetic `AlertDialog` using a primary-blue `TextButton` or ad-hoc red `TextButton` for deletion, *When* `GlobalDeleteContextMenuAuditTest` runs, *Then* the audit deterministically fails with the offending file and line number.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-150` (`ATT-1034`, `AppDialogActions`), `REQ-UI-129` (`ATT-704`, two-step bulk workout deletion), and `REQ-UI-061` (global delete standards).
+  2. *Preservation of Core Invariants*: `AppDialogActions.SaveCancel`/`Confirm`/`CancelOnly` signatures, `DeleteConfirmationDialog` 4-arg compatibility, `BottomSheetVisualContractTest` `surface`/`0.dp` tokens, existing `testTag`s, two-step bulk delete input validation, and `SourceTextReadingAuditContractTest` guard ceiling (`<= 22`) remain 100% preserved.
+
 ---
 
 ## Change History
@@ -1915,3 +1936,4 @@
 | `1.0.36` | 2026-11-25 | Lane 1 Author (`ATT-8101`, `--as agent1`) | `ATT-8101` | Added and verified `REQ-UI-2806` (`[Verified]`, `.1`–`.2`, refining `REQ-UI-528.4`) for durable `SettingsDataStore` persistence of `DeviceSortOrder` (`KEY_DEVICE_SORT_ORDER`) with safe `ALPHABETICAL` fallback and flicker-free `DevicesTabbedViewModel` restart hydration (`60/60` PASS across `7` suites; live `emulator-5554` cold-restart verification with `0` crashes in `logcat -b crash -d`). |
 | `1.0.39` | 2026-11-26 | Lane 3 Author (`ATT-9727`, `--as agent1`) | `ATT-9727` | Amended `REQ-UI-2783` (`REQ-UI-2783.2/.3`, `[Verified]`): added `ZoneProfileTarget.W_PRIME_BAL`, `SettingsDataStore.wPrimeDisplayOptions` (`w_prime_zone_show_*`), atomic 5-profile `saveAllZoneDisplayOptions`, CP-gated `WPrimeZoneDisplaySection` + 5-zone live preview in `Power (Bike)` Zones Settings, CP-gated `TrackingTabZoneDisplaySection` extraction (`SensorGridScreen.kt` `1,897` LoC), 9-locale `w_prime_zone_display_title`, and live cockpit wiring (`96/96 PASS` across 17 suites + `Rule 8.5` Light/Dark/AMOLED & live `emulator-5554` screenshots). |
 | `1.0.40` | 2026-11-27 | Lane 2 Author (`ATT-9774`, `--as agent1`) | `ATT-9774` | Aligned `REQ-UI-513.1` (`[Verified]`): updated `drawer__training` sequence to reflect `R.id.drawer_athlete_profile` as item 4 and `R.id.drawer_races_epics` (*Races & Epics*, `REQ-REV-019.1`) below it as item 5. |
+| `1.0.42` | 2026-11-27 | Lane 1 Author (`ATT-9799`, `--as agent1`) | `ATT-9799` | Added and verified `REQ-UI-2807` (`[Verified]`, `.1`–`.3`) unifying all destructive confirmation dialog buttons app-wide onto canonical filled red `AppDialogActions.DestructiveConfirmButton` (`error`/`onError`) across Light, Dark, and AMOLED themes (`76/76` targeted unit/UI/contract tests PASS across 14 suites, 8 Light/Dark/AMOLED & live `emulator-5554` PNGs visually verified via `read_file`, `0` crashes in `logcat -b crash -d`). |

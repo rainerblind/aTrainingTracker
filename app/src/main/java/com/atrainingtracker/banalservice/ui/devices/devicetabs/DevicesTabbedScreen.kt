@@ -63,6 +63,7 @@ import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingSnackbar
 import com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialog
 import androidx.compose.foundation.rememberScrollState
 import com.atrainingtracker.trainingtracker.ui.common.filters.FilterActionButton
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.equipment.EquipmentSportSensorMatrix
 import com.atrainingtracker.trainingtracker.ui.equipment.EquipmentViewModel
 import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
@@ -682,12 +683,13 @@ fun DevicesTabbedScreen(
             title = { Text(stringResource(R.string.devices_dialog_delete_device_title)) },
             text = { Text(stringResource(R.string.devices_dialog_delete_device_message, device.deviceName)) },
             confirmButton = {
-                TextButton(onClick = {
-                    listViewModel.deleteDevice(device.id)
-                    showDeleteConfirmFor = null
-                }) {
-                    Text(stringResource(R.string.delete))
-                }
+                AppDialogActions.DestructiveConfirmButton(
+                    onClick = {
+                        listViewModel.deleteDevice(device.id)
+                        showDeleteConfirmFor = null
+                    },
+                    text = stringResource(R.string.delete)
+                )
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirmFor = null }) {

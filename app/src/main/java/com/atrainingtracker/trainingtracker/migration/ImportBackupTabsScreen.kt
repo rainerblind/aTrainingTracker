@@ -528,7 +528,7 @@ fun ImportBackupTabsScreen(
             title = { Text(stringResource(R.string.restore_warning_title)) },
             text = { Text(stringResource(R.string.restore_warning_message)) },
             confirmButton = {
-                TextButton(
+                AppDialogActions.DestructiveConfirmButton(
                     onClick = {
                         pendingRestoreSource = null
                         when (source) {
@@ -538,10 +538,9 @@ fun ImportBackupTabsScreen(
                             PendingRestoreSource.GoogleDrive -> viewModel.restoreFromGoogleDrive(context)
                         }
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.restore_backup))
-                }
+                    text = stringResource(R.string.restore_backup),
+                    maxLines = 2
+                )
             },
             dismissButton = {
                 TextButton(onClick = { pendingRestoreSource = null }) {

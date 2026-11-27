@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.DeleteOldWorkoutsUiTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-27T09:55:27.204Z" hostname="rainer-HP-EliteBook-850-G5" time="0.698">
+  <properties/>
+  <testcase name="workoutListActions_opensDeleteOldWorkoutsDialogWithDefault365AndConfirmsInput_TST_UI_080" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.DeleteOldWorkoutsUiTest" time="0.697"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
