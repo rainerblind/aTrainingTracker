@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-27T03:07:02.575Z" hostname="rainer-HP-EliteBook-850-G5" time="22.016">
+  <properties/>
+  <testcase name="offlineMapsScreen_omitsManualStylePickerWhenNoCustomXmlAndShowsAutoSummary" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest" time="19.526"/>
+  <testcase name="offlineMapsScreen_exposesBinaryAutoVsCustomXmlToggleWhenCustomXmlImported" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest" time="0.607"/>
+  <testcase name="offlineMapBaseSourceSection_hidesZeroMapsPromptWhenMapsInstalledAndOmitsManualThemePicker" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest" time="0.221"/>
+  <testcase name="offlineMapBaseSourceSection_togglesBaseSourceOrthogonallyWithoutManualThemePicker" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest" time="0.32"/>
+  <testcase name="offlineMapBaseSourceAndCustomThemeSegmentedButtons_singleLineZeroOverflowAcrossStressLocales_TST_LOC_004_2" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest" time="0.596"/>
+  <testcase name="cockpitMapLayersButton_switchesBaseSourceInTwoTapsWithoutManualThemePicker" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest" time="0.739"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

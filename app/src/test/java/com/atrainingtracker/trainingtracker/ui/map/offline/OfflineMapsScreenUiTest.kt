@@ -302,4 +302,33 @@ class OfflineMapsScreenUiTest {
         composeRule.onNodeWithText("In Warteschlange…").assertIsDisplayed()
         composeRule.onNodeWithTag("catalog_cancel_de_baden_wuerttemberg").assertIsDisplayed()
     }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xxhdpi")
+    fun offlineMapsScreen_germanStressLocaleShowsAutoLightDarkSummaryWithoutManualStylePicker() {
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = OfflineMapsUiState(
+                        renderTheme = OfflineMapRenderTheme.AUTO,
+                        customThemeFileName = null
+                    ),
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onImportLocalClick = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW).assertDoesNotExist()
+        composeRule.onNodeWithText("Folgt automatisch dem Hell- und Dunkelmodus").assertIsDisplayed()
+    }
 }

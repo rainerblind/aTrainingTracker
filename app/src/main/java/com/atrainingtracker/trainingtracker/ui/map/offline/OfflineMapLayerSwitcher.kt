@@ -23,10 +23,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -75,14 +73,16 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 val LocalOpenOfflineMaps = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /**
- * Deterministic semantics test tags for the in-map base-map source & render theme switcher
- * (`REQ-MAP-073.3`, `TST-MAP-076.3`).
+ * Deterministic semantics test tags for the in-map base-map source switcher and Offline Maps
+ * custom XML render theme settings (`REQ-MAP-073.3`, `TST-MAP-076.3`).
  */
 object OfflineMapLayerSwitcherTestTags {
     const val BASE_SOURCE_ROW = "offline_switcher_base_source_row"
     fun baseSourceOption(source: MapBaseSource): String = "offline_switcher_source_${source.name}"
     const val THEME_ROW = "offline_switcher_theme_row"
     fun themeOption(theme: OfflineMapRenderTheme): String = "offline_switcher_theme_${theme.name}"
+    const val THEME_AUTO_SUMMARY = "offline_switcher_theme_auto_summary"
+    const val THEME_CUSTOM_ACTIVE = "offline_switcher_theme_custom_active"
     const val NO_MAPS_PROMPT = "offline_switcher_no_maps_prompt"
     const val NO_MAPS_CTA = "offline_switcher_no_maps_cta"
     const val MANAGE_OFFLINE_MAPS = "offline_switcher_manage_offline_maps"
@@ -91,9 +91,11 @@ object OfflineMapLayerSwitcherTestTags {
 }
 
 /**
- * Reusable orthogonal Base-Map Source (`Google Maps` vs. `Offline OSM`), Mapsforge Render Theme,
- * and zero-maps 1-tap onboarding prompt section (`REQ-MAP-073.3`).
+ * Reusable orthogonal Base-Map Source (`Google Maps` vs. `Offline OSM`) and zero-maps 1-tap
+ * onboarding prompt section (`REQ-MAP-073.3`).
  *
+ * Built-in Offline OSM themes follow Light vs. Dark/AMOLED mode automatically (including
+ * tracking-tab `CockpitThemeMode.ALWAYS_DARK` override) without a manual AMOLED/Cycling picker.
  * Strictly orthogonal to `WorkoutBaseMapType`: toggling between `GOOGLE` and `OFFLINE_OSM` never
  * mutates the persisted Google map style (`NORMAL` / `TERRAIN` / `SATELLITE` / `HYBRID`).
  */
@@ -102,9 +104,6 @@ object OfflineMapLayerSwitcherTestTags {
 fun OfflineMapBaseSourceSection(
     baseSource: MapBaseSource,
     onSelectBaseSource: (MapBaseSource) -> Unit,
-    renderTheme: OfflineMapRenderTheme,
-    onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit,
-    customThemeFileName: String?,
     installedMapCount: Int,
     onOpenOfflineMaps: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -154,13 +153,6 @@ fun OfflineMapBaseSourceSection(
         }
 
         if (baseSource == MapBaseSource.OFFLINE_OSM) {
-            OfflineMapThemeSelector(
-                selectedTheme = renderTheme,
-                customThemeFileName = customThemeFileName,
-                onSelectTheme = onSelectRenderTheme,
-                compact = compact
-            )
-
             if (installedMapCount <= 0) {
                 OfflineMapZeroMapsPrompt(
                     onOpenOfflineMaps = onOpenOfflineMaps,
@@ -194,80 +186,70 @@ fun OfflineMapBaseSourceSection(
 }
 
 /**
- * Compact segmented selector for Mapsforge render theme (`Auto`, `Cycling`, `AMOLED`, plus `Custom`
- * when a SAF XML theme is imported) (`REQ-MAP-073.1`, `REQ-MAP-073.2`).
+ * Offline Maps settings render theme section (`REQ-MAP-073.2`, `REQ-MAP-073.3`).
+ *
+ * Built-in themes always follow Light/Dark mode automatically (`outdoor_cycling_topo.xml` vs.
+ * `amoled_outdoor_dark.xml`), so no manual Cycling/AMOLED picker is shown. When a user imports a
+ * custom Mapsforge XML render theme (e.g., *OpenAndroMaps Elevate*), exposes a clean binary M3
+ * `SingleChoiceSegmentedButtonRow` (`Automatic` vs. `Custom XML`) per `docs/design_guidelines.md §1.1`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OfflineMapThemeSelector(
+fun OfflineMapThemeSettingsSection(
     selectedTheme: OfflineMapRenderTheme,
     customThemeFileName: String?,
     onSelectTheme: (OfflineMapRenderTheme) -> Unit,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false
+    modifier: Modifier = Modifier
 ) {
     val hasCustomTheme = !customThemeFileName.isNullOrBlank()
-    val themes = remember(hasCustomTheme) {
-        if (hasCustomTheme) {
-            listOf(
-                OfflineMapRenderTheme.AUTO,
-                OfflineMapRenderTheme.OUTDOOR_CYCLING_TOPO,
-                OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK,
-                OfflineMapRenderTheme.CUSTOM
-            )
-        } else {
-            listOf(
-                OfflineMapRenderTheme.AUTO,
-                OfflineMapRenderTheme.OUTDOOR_CYCLING_TOPO,
-                OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK
-            )
-        }
-    }
-    val effectiveSelection = if (selectedTheme == OfflineMapRenderTheme.CUSTOM && !hasCustomTheme) {
-        OfflineMapRenderTheme.AUTO
+    val effectiveSelection = if (selectedTheme == OfflineMapRenderTheme.CUSTOM && hasCustomTheme) {
+        OfflineMapRenderTheme.CUSTOM
     } else {
-        selectedTheme
+        OfflineMapRenderTheme.AUTO
     }
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
             text = stringResource(R.string.offline_map_theme_header),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(OfflineMapLayerSwitcherTestTags.THEME_ROW)
-        ) {
-            themes.forEachIndexed { index, theme ->
-                val label = when (theme) {
-                    OfflineMapRenderTheme.AUTO -> stringResource(R.string.offline_map_theme_auto)
-                    OfflineMapRenderTheme.OUTDOOR_CYCLING_TOPO -> stringResource(R.string.offline_map_theme_cycling)
-                    OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK -> stringResource(R.string.offline_map_theme_dark)
-                    OfflineMapRenderTheme.CUSTOM -> stringResource(R.string.offline_map_theme_custom)
-                }
-                SegmentedButton(
-                    selected = effectiveSelection == theme,
-                    onClick = { onSelectTheme(theme) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = themes.size),
-                    icon = {},
-                    contentPadding = PaddingValues(horizontal = if (compact) 4.dp else 6.dp, vertical = 0.dp),
-                    modifier = Modifier.testTag(OfflineMapLayerSwitcherTestTags.themeOption(theme))
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
+
+        if (hasCustomTheme) {
+            val themes = listOf(OfflineMapRenderTheme.AUTO, OfflineMapRenderTheme.CUSTOM)
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(OfflineMapLayerSwitcherTestTags.THEME_ROW)
+            ) {
+                themes.forEachIndexed { index, theme ->
+                    val label = when (theme) {
+                        OfflineMapRenderTheme.AUTO -> stringResource(R.string.offline_map_theme_auto)
+                        OfflineMapRenderTheme.CUSTOM -> stringResource(R.string.offline_map_theme_custom)
+                    }
+                    SegmentedButton(
+                        selected = effectiveSelection == theme,
+                        onClick = { onSelectTheme(theme) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = themes.size),
+                        icon = {},
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.testTag(OfflineMapLayerSwitcherTestTags.themeOption(theme))
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
+
         if (hasCustomTheme && effectiveSelection == OfflineMapRenderTheme.CUSTOM) {
             Text(
                 text = stringResource(
@@ -277,7 +259,15 @@ fun OfflineMapThemeSelector(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag(OfflineMapLayerSwitcherTestTags.THEME_CUSTOM_ACTIVE)
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.offline_map_theme_auto_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(OfflineMapLayerSwitcherTestTags.THEME_AUTO_SUMMARY)
             )
         }
     }
@@ -346,10 +336,6 @@ fun OfflineMapDropdownSourceBlock(
     val context = LocalContext.current
     val baseSourceFlow = remember(context) { OfflineMapPreferences.observeBaseSource(context) }
     val baseSource by baseSourceFlow.collectAsStateWithLifecycle()
-    val themeFlow = remember(context) { OfflineMapPreferences.observeRenderTheme(context) }
-    val renderTheme by themeFlow.collectAsStateWithLifecycle()
-    val customThemeFlow = remember(context) { OfflineMapPreferences.observeCustomThemeFileName(context) }
-    val customThemeFileName by customThemeFlow.collectAsStateWithLifecycle()
     val installedMapCount = remember(context, baseSource) {
         OfflineMapStorage.listInstalledMapFiles(context).size
     }
@@ -361,11 +347,6 @@ fun OfflineMapDropdownSourceBlock(
         onSelectBaseSource = { source ->
             OfflineMapPreferences.setBaseSource(context, source)
         },
-        renderTheme = renderTheme,
-        onSelectRenderTheme = { theme ->
-            OfflineMapPreferences.setRenderTheme(context, theme)
-        },
-        customThemeFileName = customThemeFileName,
         installedMapCount = installedMapCount,
         onOpenOfflineMaps = openOfflineMaps?.let { navigate ->
             {
@@ -383,8 +364,8 @@ fun OfflineMapDropdownSourceBlock(
 
 /**
  * Compact floating circular `Layers` button for the live Cockpit Map (`TrackingMapContainer` in
- * `SensorGridScreen.kt`), enabling 2-tap Google Maps <-> Offline OSM + theme switching on the
- * handlebar (`REQ-MAP-073.3`).
+ * `SensorGridScreen.kt`), enabling 2-tap Google Maps <-> Offline OSM switching on the handlebar
+ * (`REQ-MAP-073.3`).
  */
 @Composable
 fun CockpitMapLayersButton(
@@ -444,9 +425,6 @@ private fun OfflineMapBaseSourceSectionGooglePreview() {
             OfflineMapBaseSourceSection(
                 baseSource = MapBaseSource.GOOGLE,
                 onSelectBaseSource = {},
-                renderTheme = OfflineMapRenderTheme.AUTO,
-                onSelectRenderTheme = {},
-                customThemeFileName = null,
                 installedMapCount = 1,
                 onOpenOfflineMaps = {},
                 modifier = Modifier.padding(16.dp)
@@ -464,9 +442,6 @@ private fun OfflineMapBaseSourceSectionZeroMapsPreview() {
             OfflineMapBaseSourceSection(
                 baseSource = MapBaseSource.OFFLINE_OSM,
                 onSelectBaseSource = {},
-                renderTheme = OfflineMapRenderTheme.AUTO,
-                onSelectRenderTheme = {},
-                customThemeFileName = null,
                 installedMapCount = 0,
                 onOpenOfflineMaps = {},
                 modifier = Modifier.padding(16.dp)
@@ -475,19 +450,32 @@ private fun OfflineMapBaseSourceSectionZeroMapsPreview() {
     }
 }
 
-@Preview(name = "Base Switcher - Offline OSM Custom Theme Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Theme Settings - Auto Only Light", showBackground = true)
+@Preview(name = "Theme Settings - Auto Only Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun OfflineMapBaseSourceSectionCustomThemePreview() {
-    ATrainingTrackerTheme(darkTheme = true) {
+private fun OfflineMapThemeSettingsAutoPreview() {
+    ATrainingTrackerTheme {
         Surface(color = MaterialTheme.colorScheme.surface) {
-            OfflineMapBaseSourceSection(
-                baseSource = MapBaseSource.OFFLINE_OSM,
-                onSelectBaseSource = {},
-                renderTheme = OfflineMapRenderTheme.CUSTOM,
-                onSelectRenderTheme = {},
+            OfflineMapThemeSettingsSection(
+                selectedTheme = OfflineMapRenderTheme.AUTO,
+                customThemeFileName = null,
+                onSelectTheme = {},
+                modifier = Modifier.padding(16.dp)
+            )
+        }
+    }
+}
+
+@Preview(name = "Theme Settings - Custom XML Light", showBackground = true)
+@Preview(name = "Theme Settings - Custom XML Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun OfflineMapThemeSettingsCustomPreview() {
+    ATrainingTrackerTheme {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            OfflineMapThemeSettingsSection(
+                selectedTheme = OfflineMapRenderTheme.CUSTOM,
                 customThemeFileName = "elevate_v5.xml",
-                installedMapCount = 2,
-                onOpenOfflineMaps = {},
+                onSelectTheme = {},
                 modifier = Modifier.padding(16.dp)
             )
         }

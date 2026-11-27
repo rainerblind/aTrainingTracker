@@ -63,10 +63,9 @@
     <string name="offline_maps_feedback_download_unavailable">Servicio de descarga no disponible.</string>
 
     <string name="offline_map_theme_header">Tema del mapa sin conexión</string>
-    <string name="offline_map_theme_auto">Auto</string>
-    <string name="offline_map_theme_cycling">Ciclismo</string>
-    <string name="offline_map_theme_dark">AMOLED</string>
-    <string name="offline_map_theme_custom">Propio</string>
+    <string name="offline_map_theme_auto">Automático</string>
+    <string name="offline_map_theme_custom">XML propio</string>
+    <string name="offline_map_theme_auto_summary">Sigue automáticamente el modo claro y oscuro</string>
     <string name="offline_map_theme_custom_active_format">XML propio: %1$s</string>
     <string name="offline_map_import_theme_button">Importar tema XML propio</string>
     <string name="offline_map_importing_theme">Importando tema…</string>

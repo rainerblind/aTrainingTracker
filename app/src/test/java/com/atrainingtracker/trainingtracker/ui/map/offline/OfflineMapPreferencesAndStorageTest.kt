@@ -169,4 +169,29 @@ class OfflineMapPreferencesAndStorageTest {
         assertEquals(0, OfflineMapTileProviderManager.reload(context, sdkInt = 34))
         assertEquals(1L, first.revision)
     }
+
+    @Test
+    fun offlineMapPreferences_upgradesLegacyManualRenderThemeTokensToAutoSafely() {
+        val prefs = context.getSharedPreferences(OfflineMapPreferences.PREFS_NAME, Context.MODE_PRIVATE)
+        val legacyTokens = listOf(
+            "OUTDOOR_CYCLING_TOPO",
+            "AMOLED_OUTDOOR_DARK",
+            "CYCLING_TOPO",
+            "AMOLED_DARK",
+            "UNKNOWN_LEGACY"
+        )
+        for (token in legacyTokens) {
+            prefs.edit().putString(OfflineMapPreferences.KEY_RENDER_THEME, token).commit()
+            OfflineMapPreferences.resetForTesting()
+            assertEquals(
+                "Legacy token '$token' must migrate cleanly to AUTO",
+                OfflineMapRenderTheme.AUTO,
+                OfflineMapPreferences.getRenderTheme(context)
+            )
+        }
+
+        prefs.edit().putString(OfflineMapPreferences.KEY_RENDER_THEME, "CUSTOM").commit()
+        OfflineMapPreferences.resetForTesting()
+        assertEquals(OfflineMapRenderTheme.CUSTOM, OfflineMapPreferences.getRenderTheme(context))
+    }
 }

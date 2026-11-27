@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-27T03:07:13.254Z" hostname="rainer-HP-EliteBook-850-G5" time="12.66">
+  <properties/>
+  <testcase name="offlineMapsScreen_displaysControlsInstalledMapsDeleteDialogAndActions" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="10.386"/>
+  <testcase name="offlineMapsScreen_filtersCatalogViaSearchField" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.742"/>
+  <testcase name="offlineMapsScreen_germanStressLocaleShowsAutoLightDarkSummaryWithoutManualStylePicker" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.325"/>
+  <testcase name="offlineMapsScreen_showsDownloadingAndQueuedStatesSeparatelyAndCancelsQueuedRegion" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.463"/>
+  <testcase name="offlineMapsScreen_germanStressLocaleRendersQueuedBadgeAndCancelWithoutTruncation" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.35"/>
+  <testcase name="navigationSection_rendersOfflineMapsEntryPointAndDispatchesClick" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.393"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

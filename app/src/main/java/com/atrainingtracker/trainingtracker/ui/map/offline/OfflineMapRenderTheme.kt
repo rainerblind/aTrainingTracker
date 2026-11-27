@@ -19,48 +19,38 @@
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
 /**
- * Selectable Mapsforge v5 render theme mode for Offline OpenStreetMap tiles (`REQ-MAP-073.1`,
+ * Persisted Mapsforge v5 render theme preference for Offline OpenStreetMap tiles (`REQ-MAP-073.1`,
  * `REQ-MAP-073.2`).
  *
- * - [AUTO] follows `ATrainingTrackerMap`'s Light vs. Dark/AMOLED mode automatically.
- * - [OUTDOOR_CYCLING_TOPO] forces the high-contrast Light Cycling/Gravel/Topo theme.
- * - [AMOLED_OUTDOOR_DARK] forces the battery-saving AMOLED Outdoor Dark theme (`REQ-MAP-021`).
+ * - [AUTO] (default) always follows the active Light vs. Dark/AMOLED mode automatically (both
+ *   global app theme and tracking-tab `CockpitThemeMode.ALWAYS_DARK` override, mirroring
+ *   `REQ-MAP-021`): Light -> `outdoor_cycling_topo.xml`, Dark/AMOLED -> `amoled_outdoor_dark.xml`.
  * - [CUSTOM] loads a SAF-imported external Mapsforge XML render theme (e.g., *Elevate*),
  *   falling back gracefully to [AUTO] if the file is absent or invalid.
  */
 enum class OfflineMapRenderTheme {
     AUTO,
-    OUTDOOR_CYCLING_TOPO,
-    AMOLED_OUTDOOR_DARK,
     CUSTOM;
 
     companion object {
-        /** Canonical default theme preference following Light/Dark app theme automatically. */
+        /** Canonical default theme preference following Light/Dark app & cockpit theme automatically. */
         val DEFAULT: OfflineMapRenderTheme = AUTO
 
         /**
-         * Defensively resolves a persisted token into [OfflineMapRenderTheme], falling back to
-         * [DEFAULT] for null, blank, or unrecognized future tokens.
+         * Defensively resolves a persisted token into [OfflineMapRenderTheme].
+         *
+         * Safely upgrades legacy manual mode tokens (`OUTDOOR_CYCLING_TOPO`, `AMOLED_OUTDOOR_DARK`,
+         * `CYCLING_TOPO`, `AMOLED_DARK`), null, blank, or unrecognized future tokens to [DEFAULT]
+         * (`AUTO`) so upgraded users automatically follow Light/Dark mode without crashes.
          */
         @JvmStatic
         fun safeValueOf(raw: String?): OfflineMapRenderTheme {
             if (raw.isNullOrBlank()) return DEFAULT
-            return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: DEFAULT
-        }
-
-        /**
-         * Resolves [preference] (excluding a valid [CUSTOM] file) into the concrete built-in
-         * bundled theme ([OUTDOOR_CYCLING_TOPO] or [AMOLED_OUTDOOR_DARK]) for the given [isDark]
-         * presentation state.
-         */
-        @JvmStatic
-        fun resolveEffectiveBuiltIn(
-            preference: OfflineMapRenderTheme,
-            isDark: Boolean
-        ): OfflineMapRenderTheme = when (preference) {
-            OUTDOOR_CYCLING_TOPO -> OUTDOOR_CYCLING_TOPO
-            AMOLED_OUTDOOR_DARK -> AMOLED_OUTDOOR_DARK
-            AUTO, CUSTOM -> if (isDark) AMOLED_OUTDOOR_DARK else OUTDOOR_CYCLING_TOPO
+            return if (raw.trim().equals(CUSTOM.name, ignoreCase = true)) {
+                CUSTOM
+            } else {
+                DEFAULT
+            }
         }
     }
 }

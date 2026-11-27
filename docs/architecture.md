@@ -1,7 +1,7 @@
 # Software Architecture: aTrainingTracker (ASPICE 4.0 SWE.2)
 
 **Document ID**: `DOC-ARC-MAIN`  
-**Version**: 1.0.52  
+**Version**: 1.0.53  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -469,3 +469,4 @@ In accordance with **ASPICE SUP.8 (Configuration and Release Management)**, **SW
 | `1.0.50` | 2026-11-26 | Lane 1 Author (`ATT-9734`, `--as agent1`) | `ATT-9734` | Stage 6 Bounce 1/5: hardened `OfflineMapTileProviderManager.trimMemory()` (lock-free `@Volatile` read) and `MapsforgeOfflineTileProvider.trimMemory()` (`tileCache.evictAll()` + non-blocking `stateLock.writeLock().tryLock()`) to prevent Android Main-Thread ANRs under background tile rendering/reloads. |
 | `1.0.51` | 2026-11-26 | Lane 3 Author (`ATT-9752`, `--as agent1`) | `ATT-9752` | Updated §3.3.3 for Schema v2 Polar raw sidecars (`deviceId` 12th column, `devices[]` pure-JVM metadata, DIS `0x2A26` firmware capture, lazy open + inline `# metadata:` updates, per-device atomic `ChannelClockAnchor` clock-jump re-anchoring, `ImuFrameListener.onRrSample`, v1/v2 `PolarRawSidecarRecovery` floor preservation, and `DropboxUploader` multi-sidecar summary parity; `REQ-EXP-053`). |
 | `1.0.52` | 2026-11-26 | Lane 3 Author (`ATT-9773`, `--as agent1`) | `ATT-9773` | Registered `OfflineMapDownloadQueue` in §2 (`Maps, Polylines & Navigation`) for persistent 1-at-a-time FIFO regional download serialization with isolated per-region cancellation and OkHttp call abort (`REQ-MAP-072.2`, `Rule 8.8`). |
+| `1.0.53` | 2026-11-27 | Lane 3 Author (`ATT-9772`, `--as agent1`) | `ATT-9772` | Simplified `OfflineMapRenderTheme` (`AUTO` / `CUSTOM` with legacy manual token migration) and `OfflineMapLayerSwitcher` (`OfflineMapBaseSourceSection` base-source only; `OfflineMapThemeSettingsSection` auto Light/Dark + conditional binary Custom XML toggle in `OfflineMapsScreen`) so built-in offline themes always follow global & tracking-tab Light/Dark mode automatically (`REQ-MAP-073`, `Rule 8.8`). |

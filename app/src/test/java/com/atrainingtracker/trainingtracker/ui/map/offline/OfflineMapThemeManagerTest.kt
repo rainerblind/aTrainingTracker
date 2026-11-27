@@ -24,6 +24,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
 import com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutBaseMapType
+import com.atrainingtracker.trainingtracker.ui.theme.CockpitThemeMode
+import com.atrainingtracker.trainingtracker.ui.theme.resolveEffectiveCockpitThemeState
+import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -48,8 +51,9 @@ import java.nio.charset.StandardCharsets
 
 /**
  * Robolectric verification suite for bundled cycling/topo & AMOLED dark Mapsforge v5 render
- * themes, XXE-safe custom XML theme import, preference persistence, and cache-invalidating
- * Light <-> Dark hot-swapping (`REQ-MAP-073.1`, `REQ-MAP-073.2`, `TST-MAP-076.1`, `TST-MAP-076.2`).
+ * themes, automatic Light/Dark & tracking-tab dark mode resolution, legacy preference upgrade
+ * mapping, XXE-safe custom XML theme import, and cache-invalidating hot-swapping
+ * (`REQ-MAP-073.1`, `REQ-MAP-073.2`, `TST-MAP-076.1`, `TST-MAP-076.2`).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -109,20 +113,22 @@ class OfflineMapThemeManagerTest {
             darkXml.contains("map-background=\"#121212\"") && darkXml.contains("map-background-outside=\"#000000\"")
         )
 
-        // Parse both themes through Mapsforge 0.25.0's real RenderThemeHandler
+        // Parse both themes through Mapsforge 0.25.0's real RenderThemeHandler via automatic resolution
         val displayModel = DisplayModel()
         val resolvedLight = OfflineMapThemeManager.resolveTheme(
             context = context,
-            preference = OfflineMapRenderTheme.OUTDOOR_CYCLING_TOPO,
+            preference = OfflineMapRenderTheme.AUTO,
             isDark = false,
             customThemeFileName = null
         )
         val resolvedDark = OfflineMapThemeManager.resolveTheme(
             context = context,
-            preference = OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK,
+            preference = OfflineMapRenderTheme.AUTO,
             isDark = true,
             customThemeFileName = null
         )
+        assertEquals(OfflineMapThemeManager.ASSET_OUTDOOR_CYCLING_TOPO, resolvedLight.assetFileName)
+        assertEquals(OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK, resolvedDark.assetFileName)
 
         val parsedLight = RenderThemeHandler.getRenderTheme(
             AndroidGraphicFactory.INSTANCE,
@@ -147,34 +153,70 @@ class OfflineMapThemeManagerTest {
     }
 
     @Test
-    fun renderThemeResolution_followsAutoLightDarkAndPersistsOrthogonally() = runTest {
+    fun renderThemeResolution_followsAutoLightDarkAndTrackingTabOverrideAndMigratesLegacyPrefs() = runTest {
+        // Legacy manual enum values upgrade safely to AUTO without crashing
         assertEquals(OfflineMapRenderTheme.AUTO, OfflineMapRenderTheme.safeValueOf(null))
+        assertEquals(OfflineMapRenderTheme.AUTO, OfflineMapRenderTheme.safeValueOf(""))
+        assertEquals(OfflineMapRenderTheme.AUTO, OfflineMapRenderTheme.safeValueOf("AUTO"))
+        assertEquals(OfflineMapRenderTheme.AUTO, OfflineMapRenderTheme.safeValueOf("OUTDOOR_CYCLING_TOPO"))
+        assertEquals(OfflineMapRenderTheme.AUTO, OfflineMapRenderTheme.safeValueOf("AMOLED_OUTDOOR_DARK"))
+        assertEquals(OfflineMapRenderTheme.AUTO, OfflineMapRenderTheme.safeValueOf("CYCLING_TOPO"))
+        assertEquals(OfflineMapRenderTheme.AUTO, OfflineMapRenderTheme.safeValueOf("AMOLED_DARK"))
         assertEquals(OfflineMapRenderTheme.AUTO, OfflineMapRenderTheme.safeValueOf("UNKNOWN_FUTURE_THEME"))
-        assertEquals(OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK, OfflineMapRenderTheme.safeValueOf("amoled_outdoor_dark"))
+        assertEquals(OfflineMapRenderTheme.CUSTOM, OfflineMapRenderTheme.safeValueOf("custom"))
+        assertEquals(OfflineMapRenderTheme.CUSTOM, OfflineMapRenderTheme.safeValueOf(" CUSTOM "))
 
-        // AUTO follows isDark dynamically
+        // Global Light vs. Dark follows isDark automatically
         val autoLight = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.AUTO, isDark = false, customThemeFileName = null)
         val autoDark = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.AUTO, isDark = true, customThemeFileName = null)
-        assertEquals(OfflineMapRenderTheme.OUTDOOR_CYCLING_TOPO, autoLight.effectiveTheme)
-        assertEquals(OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK, autoDark.effectiveTheme)
+        assertEquals(OfflineMapRenderTheme.AUTO, autoLight.effectiveTheme)
+        assertEquals(OfflineMapRenderTheme.AUTO, autoDark.effectiveTheme)
+        assertEquals(OfflineMapThemeManager.ASSET_OUTDOOR_CYCLING_TOPO, autoLight.assetFileName)
+        assertEquals(OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK, autoDark.assetFileName)
+        assertEquals("builtin:OUTDOOR_CYCLING_TOPO", autoLight.themeKey)
+        assertEquals("builtin:AMOLED_OUTDOOR_DARK", autoDark.themeKey)
         assertTrue(autoLight.themeKey != autoDark.themeKey)
 
-        // Explicit overrides ignore isDark
-        val forcedDarkInLight = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK, isDark = false, customThemeFileName = null)
-        assertEquals(OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK, forcedDarkInLight.effectiveTheme)
+        // Tracking-tab dark mode override (CockpitThemeMode.ALWAYS_DARK in Light system theme)
+        val trackingMapDark = resolveEffectiveCockpitThemeState(
+            screenMode = ScreenMode.TRACKING,
+            currentPage = 2,
+            cockpitThemeMode = CockpitThemeMode.ALWAYS_DARK,
+            isSystemDark = false
+        ).darkTheme
+        assertTrue("Tracking map tab with ALWAYS_DARK must resolve isDark == true", trackingMapDark)
+        val cockpitResolved = OfflineMapThemeManager.resolveActiveTheme(context, isDark = trackingMapDark)
+        assertEquals(OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK, cockpitResolved.assetFileName)
+        assertEquals("builtin:AMOLED_OUTDOOR_DARK", cockpitResolved.themeKey)
+
+        // Tracking tab with SYSTEM mode in Light system theme resolves Light cycling/topo
+        val trackingMapLight = resolveEffectiveCockpitThemeState(
+            screenMode = ScreenMode.TRACKING,
+            currentPage = 2,
+            cockpitThemeMode = CockpitThemeMode.SYSTEM,
+            isSystemDark = false
+        ).darkTheme
+        assertFalse(trackingMapLight)
+        val cockpitLightResolved = OfflineMapThemeManager.resolveActiveTheme(context, isDark = trackingMapLight)
+        assertEquals(OfflineMapThemeManager.ASSET_OUTDOOR_CYCLING_TOPO, cockpitLightResolved.assetFileName)
 
         // Persistence across simulated restart while preserving WorkoutBaseMapType
         val prefManager = MyPreferenceManager.createForTesting(context, InMemoryPreferencesDataStore())
         prefManager.setWorkoutMapBaseType(WorkoutBaseMapType.HYBRID)
 
-        OfflineMapPreferences.setRenderTheme(context, OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK)
+        OfflineMapPreferences.setRenderTheme(context, OfflineMapRenderTheme.CUSTOM)
         OfflineMapPreferences.resetForTesting()
-        assertEquals(OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK, OfflineMapPreferences.getRenderTheme(context))
+        assertEquals(OfflineMapRenderTheme.CUSTOM, OfflineMapPreferences.getRenderTheme(context))
         assertEquals(WorkoutBaseMapType.HYBRID, prefManager.workoutMapLayerConfigFlow.first().baseMapType)
+
+        // Missing custom XML file falls back gracefully to automatic Light/Dark built-in theme
+        val missingCustomFallback = OfflineMapThemeManager.resolveActiveTheme(context, isDark = true)
+        assertEquals(OfflineMapRenderTheme.AUTO, missingCustomFallback.effectiveTheme)
+        assertEquals(OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK, missingCustomFallback.assetFileName)
     }
 
     @Test
-    fun customXmlThemeImport_validatesXxeSafetyImportsActivatesAndClearsCleanly() {
+    fun customXmlThemeImport_validatesXxeSafetyImportsActivatesTogglesAndClearsCleanly() {
         val xxePayload = """
             <?xml version="1.0" encoding="UTF-8"?>
             <!DOCTYPE foo [ <!ENTITY xxe SYSTEM "file:///etc/passwd"> ]>
@@ -219,15 +261,25 @@ class OfflineMapThemeManagerTest {
 
         val resolvedCustom = OfflineMapThemeManager.resolveActiveTheme(context, isDark = false)
         assertEquals(OfflineMapRenderTheme.CUSTOM, resolvedCustom.effectiveTheme)
+        assertNull(resolvedCustom.assetFileName)
         assertTrue(resolvedCustom.xmlRenderTheme is ExternalRenderTheme)
 
-        // Clearing custom theme deletes file and reverts cleanly to AUTO
+        // Switching back to AUTO while custom XML remains imported follows Light/Dark automatically
+        OfflineMapPreferences.setRenderTheme(context, OfflineMapRenderTheme.AUTO)
+        val toggledAutoDark = OfflineMapThemeManager.resolveActiveTheme(context, isDark = true)
+        assertEquals(OfflineMapRenderTheme.AUTO, toggledAutoDark.effectiveTheme)
+        assertEquals(OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK, toggledAutoDark.assetFileName)
+        assertEquals("Elevate_V5.xml", OfflineMapPreferences.getCustomThemeFileName(context))
+
+        // Re-enable CUSTOM and then clear -> deletes file and reverts cleanly to AUTO
+        OfflineMapPreferences.setRenderTheme(context, OfflineMapRenderTheme.CUSTOM)
         OfflineMapThemeManager.clearCustomTheme(context, onUpdated = { activationCount++ })
         assertEquals(2, activationCount)
         assertNull(OfflineMapPreferences.getCustomThemeFileName(context))
         assertEquals(OfflineMapRenderTheme.AUTO, OfflineMapPreferences.getRenderTheme(context))
         val reverted = OfflineMapThemeManager.resolveActiveTheme(context, isDark = true)
-        assertEquals(OfflineMapRenderTheme.AMOLED_OUTDOOR_DARK, reverted.effectiveTheme)
+        assertEquals(OfflineMapRenderTheme.AUTO, reverted.effectiveTheme)
+        assertEquals(OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK, reverted.assetFileName)
     }
 
     @Test
@@ -280,5 +332,11 @@ class OfflineMapThemeManagerTest {
         // Newly rendered tile uses fresh dark engine
         val darkTile = fakeProvider.getTile(10, 10, 12)
         assertEquals(2.toByte(), darkTile.data!!.last())
+
+        // Flip back to Light Mode -> hot-swaps back to OUTDOOR_CYCLING_TOPO
+        assertTrue(OfflineMapTileProviderManager.syncRenderTheme(context, isDark = false, sdkInt = 0))
+        assertEquals("builtin:OUTDOOR_CYCLING_TOPO", OfflineMapTileProviderManager.getActiveThemeKey())
+        assertEquals(3L, fakeProvider.revision)
+        assertEquals(3, appliedThemes.size)
     }
 }

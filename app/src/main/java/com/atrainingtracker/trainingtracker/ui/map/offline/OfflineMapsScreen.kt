@@ -634,12 +634,11 @@ private fun StorageAndControlsCard(
 
             HorizontalDivider()
 
-            // Offline Mapsforge XML Render Theme selector & SAF custom theme import (REQ-MAP-073)
-            OfflineMapThemeSelector(
+            // Offline Mapsforge XML Render Theme (auto Light/Dark + optional SAF custom XML, REQ-MAP-073)
+            OfflineMapThemeSettingsSection(
                 selectedTheme = uiState.renderTheme,
                 customThemeFileName = uiState.customThemeFileName,
-                onSelectTheme = onSelectRenderTheme,
-                compact = false
+                onSelectTheme = onSelectRenderTheme
             )
 
             OutlinedButton(
