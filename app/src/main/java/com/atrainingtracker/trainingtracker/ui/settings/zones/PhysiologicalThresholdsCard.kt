@@ -18,10 +18,12 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.zones
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,7 +32,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -38,9 +44,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,9 +57,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,41 +96,88 @@ data class ZoneThresholdsValues(
 )
 
 /**
- * Pure Expert-Settings gating helper resolving which physiological threshold inputs are visible
- * for a given [zoneType] and [tuningConfig] (`REQ-SET-136.1`, `TST-SET-136.1`).
+ * Pure gating & ordering helper resolving which physiological threshold inputs are visible
+ * and in strictly ascending left-to-right order (low -> high) for a given [zoneType],
+ * [tuningConfig], and [showAdvancedThresholds] state (`REQ-SET-136.1`, `TST-SET-136.1`, `ATT-9767`).
+ *
+ * `LT1` / `LT2` visibility is decoupled from the unrelated *Aerobic Efficiency & Decoupling*
+ * (`enableAerobicEfficiencyModel`) toggle:
+ * - **HR (`HR_RUN`, `HR_BIKE`)**: Row 1 `[HR_REST_BPM | HR_MAX_*_BPM]`; Row 2
+ *   `[LT1_HR_*_BPM | LTHR_*_BPM]` when [showAdvancedThresholds] is `true`, or `[LTHR_*_BPM]`
+ *   (labeled simply `"LTHR"`, never orphaned `"LT2"`) when `enablePmcModel` is active.
+ * - **Bike Power (`PWR_BIKE`)**: When Coggan or Critical Power is enabled and
+ *   [showAdvancedThresholds] is `true`, places `LT1_PWR_BIKE_WATTS` left of `FTP_WATTS`
+ *   (`Row 1: [LT1 | FTP]`, `Row 2: [CP | W']`).
  */
 fun resolveVisibleThresholdFields(
     zoneType: ZoneType,
-    tuningConfig: TuningConfig
+    tuningConfig: TuningConfig,
+    showAdvancedThresholds: Boolean = false
 ): List<AthleteMetricType> = when (zoneType) {
     ZoneType.PWR_BIKE -> buildList {
+        val hasCorePower = tuningConfig.enableCogganPowerMetrics || tuningConfig.enableCriticalPowerModel
+        if (showAdvancedThresholds && hasCorePower) {
+            add(AthleteMetricType.LT1_PWR_BIKE_WATTS)
+        }
         if (tuningConfig.enableCogganPowerMetrics) add(AthleteMetricType.FTP_WATTS)
         if (tuningConfig.enableCriticalPowerModel) {
             add(AthleteMetricType.CP_WATTS)
             add(AthleteMetricType.W_PRIME_KJ)
         }
-        if (tuningConfig.enableAerobicEfficiencyModel) add(AthleteMetricType.LT1_PWR_BIKE_WATTS)
     }
     ZoneType.HR_RUN -> buildList {
-        add(AthleteMetricType.HR_MAX_RUN_BPM)
         add(AthleteMetricType.HR_REST_BPM)
-        if (tuningConfig.enablePmcModel || tuningConfig.enableAerobicEfficiencyModel) {
-            add(AthleteMetricType.LTHR_RUN_BPM)
-        }
-        if (tuningConfig.enableAerobicEfficiencyModel) {
+        add(AthleteMetricType.HR_MAX_RUN_BPM)
+        if (showAdvancedThresholds) {
             add(AthleteMetricType.LT1_HR_RUN_BPM)
+            add(AthleteMetricType.LTHR_RUN_BPM)
+        } else if (tuningConfig.enablePmcModel) {
+            add(AthleteMetricType.LTHR_RUN_BPM)
         }
     }
     ZoneType.HR_BIKE -> buildList {
-        add(AthleteMetricType.HR_MAX_BIKE_BPM)
         add(AthleteMetricType.HR_REST_BPM)
-        if (tuningConfig.enablePmcModel || tuningConfig.enableAerobicEfficiencyModel) {
+        add(AthleteMetricType.HR_MAX_BIKE_BPM)
+        if (showAdvancedThresholds) {
+            add(AthleteMetricType.LT1_HR_BIKE_BPM)
+            add(AthleteMetricType.LTHR_BIKE_BPM)
+        } else if (tuningConfig.enablePmcModel) {
             add(AthleteMetricType.LTHR_BIKE_BPM)
         }
-        if (tuningConfig.enableAerobicEfficiencyModel) {
-            add(AthleteMetricType.LT1_HR_BIKE_BPM)
-        }
     }
+}
+
+/**
+ * Resolves the localized label resource for [metricType] given the currently [visibleFields],
+ * guaranteeing that `"LTHR / LT2"` is NEVER displayed as an orphaned `"LT2"` without its matching
+ * `"LT1"` field visible (`REQ-SET-136.1`, `ATT-9767`).
+ */
+fun resolveThresholdFieldLabelRes(
+    metricType: AthleteMetricType,
+    visibleFields: List<AthleteMetricType>
+): Int = when (metricType) {
+    AthleteMetricType.FTP_WATTS -> R.string.zone_thresholds_field_ftp
+    AthleteMetricType.CP_WATTS -> R.string.zone_thresholds_field_cp
+    AthleteMetricType.W_PRIME_KJ -> R.string.zone_thresholds_field_w_prime
+    AthleteMetricType.LT1_PWR_BIKE_WATTS -> R.string.zone_thresholds_field_lt1_pwr
+    AthleteMetricType.HR_MAX_RUN_BPM,
+    AthleteMetricType.HR_MAX_BIKE_BPM -> R.string.zone_thresholds_field_hr_max
+    AthleteMetricType.HR_REST_BPM -> R.string.zone_thresholds_field_hr_rest
+    AthleteMetricType.LTHR_RUN_BPM ->
+        if (AthleteMetricType.LT1_HR_RUN_BPM in visibleFields) {
+            R.string.zone_thresholds_field_lthr
+        } else {
+            R.string.zone_thresholds_field_lthr_only
+        }
+    AthleteMetricType.LTHR_BIKE_BPM ->
+        if (AthleteMetricType.LT1_HR_BIKE_BPM in visibleFields) {
+            R.string.zone_thresholds_field_lthr
+        } else {
+            R.string.zone_thresholds_field_lthr_only
+        }
+    AthleteMetricType.LT1_HR_RUN_BPM,
+    AthleteMetricType.LT1_HR_BIKE_BPM -> R.string.zone_thresholds_field_lt1_hr
+    AthleteMetricType.WEIGHT_KG -> R.string.athlete_profile_metric_weight
 }
 
 /**
@@ -142,10 +200,31 @@ fun PhysiologicalThresholdsCard(
     onOpenRecalculateDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val visibleFields = remember(zoneType, tuningConfig) {
-        resolveVisibleThresholdFields(zoneType, tuningConfig)
+    val hasStoredAdvancedValue = when (zoneType) {
+        ZoneType.PWR_BIKE -> values.lt1PwrBike != null
+        ZoneType.HR_RUN,
+        ZoneType.HR_BIKE -> values.lt1Hr != null || (values.lthr != null && !tuningConfig.enablePmcModel)
+    }
+    var userToggledAdvanced by remember(zoneType) { mutableStateOf(false) }
+    var showAdvancedThresholds by remember(zoneType) { mutableStateOf(hasStoredAdvancedValue) }
+    LaunchedEffect(zoneType, hasStoredAdvancedValue) {
+        if (!userToggledAdvanced && hasStoredAdvancedValue && !showAdvancedThresholds) {
+            showAdvancedThresholds = true
+        }
+    }
+
+    val visibleFields = remember(zoneType, tuningConfig, showAdvancedThresholds) {
+        resolveVisibleThresholdFields(zoneType, tuningConfig, showAdvancedThresholds)
     }
     if (visibleFields.isEmpty()) return
+
+    val isLtVisible = remember(visibleFields) {
+        visibleFields.any {
+            it == AthleteMetricType.LT1_HR_RUN_BPM ||
+                it == AthleteMetricType.LT1_HR_BIKE_BPM ||
+                it == AthleteMetricType.LT1_PWR_BIKE_WATTS
+        }
+    }
 
     var ftpText by remember(zoneType) { mutableStateOf(values.ftp?.toString() ?: "") }
     var cpText by remember(zoneType) { mutableStateOf(values.cp?.toString() ?: "") }
@@ -158,6 +237,7 @@ fun PhysiologicalThresholdsCard(
     var lthrText by remember(zoneType) { mutableStateOf(values.lthr?.toString() ?: "") }
     var lt1HrText by remember(zoneType) { mutableStateOf(values.lt1Hr?.toString() ?: "") }
     var showCpEstimatorDialog by remember { mutableStateOf(false) }
+    var showThresholdsInfoSheet by remember { mutableStateOf(false) }
 
     // Tracks dirty individually-valid edits awaiting cross-field invariant recovery (plain map, zero composition writes)
     val pendingEdits = remember(zoneType) { LinkedHashMap<AthleteMetricType, Double>() }
@@ -298,20 +378,39 @@ fun PhysiologicalThresholdsCard(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(R.string.zone_thresholds_card_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = stringResource(R.string.zone_thresholds_card_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.zone_thresholds_card_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.zone_thresholds_card_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = { showThresholdsInfoSheet = true },
+                    modifier = Modifier.testTag("thresholds_info_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                        contentDescription = stringResource(R.string.zone_thresholds_info_cd),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
 
             visibleFields.chunked(2).forEach { rowFields ->
@@ -410,6 +509,7 @@ fun PhysiologicalThresholdsCard(
                         val fieldInvalid = isFieldTextInvalid(metricType, textVal)
                         ThresholdNumericField(
                             metricType = metricType,
+                            labelRes = resolveThresholdFieldLabelRes(metricType, visibleFields),
                             value = textVal,
                             onValueChange = onTextChange,
                             isError = fieldInvalid || (crossFieldErrorResId != null && textVal.isNotBlank()),
@@ -420,6 +520,85 @@ fun PhysiologicalThresholdsCard(
                         Spacer(modifier = Modifier.weight(1f))
                     }
                 }
+            }
+
+            if (isLtVisible) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("thresholds_lt_info_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(
+                                if (zoneType == ZoneType.PWR_BIKE) {
+                                    R.string.zone_thresholds_lt_hint_pwr
+                                } else {
+                                    R.string.zone_thresholds_lt_hint_hr
+                                }
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button) {
+                        userToggledAdvanced = true
+                        showAdvancedThresholds = !showAdvancedThresholds
+                    }
+                    .defaultMinSize(minHeight = 40.dp)
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+                    .testTag("toggle_advanced_thresholds"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(
+                        if (zoneType == ZoneType.PWR_BIKE) {
+                            R.string.zone_thresholds_advanced_toggle_pwr
+                        } else {
+                            R.string.zone_thresholds_advanced_toggle_hr
+                        }
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (showAdvancedThresholds) {
+                        Icons.Default.ExpandLess
+                    } else {
+                        Icons.Default.ExpandMore
+                    },
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
 
             if (crossFieldErrorResId != null) {
@@ -524,30 +703,24 @@ fun PhysiologicalThresholdsCard(
             }
         )
     }
+
+    if (showThresholdsInfoSheet) {
+        ThresholdsInfoBottomSheet(
+            zoneType = zoneType,
+            onDismiss = { showThresholdsInfoSheet = false }
+        )
+    }
 }
 
 @Composable
 private fun ThresholdNumericField(
     metricType: AthleteMetricType,
+    labelRes: Int,
     value: String,
     onValueChange: (String) -> Unit,
     isError: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val labelRes = when (metricType) {
-        AthleteMetricType.FTP_WATTS -> R.string.zone_thresholds_field_ftp
-        AthleteMetricType.CP_WATTS -> R.string.zone_thresholds_field_cp
-        AthleteMetricType.W_PRIME_KJ -> R.string.zone_thresholds_field_w_prime
-        AthleteMetricType.LT1_PWR_BIKE_WATTS -> R.string.zone_thresholds_field_lt1_pwr
-        AthleteMetricType.HR_MAX_RUN_BPM,
-        AthleteMetricType.HR_MAX_BIKE_BPM -> R.string.zone_thresholds_field_hr_max
-        AthleteMetricType.HR_REST_BPM -> R.string.zone_thresholds_field_hr_rest
-        AthleteMetricType.LTHR_RUN_BPM,
-        AthleteMetricType.LTHR_BIKE_BPM -> R.string.zone_thresholds_field_lthr
-        AthleteMetricType.LT1_HR_RUN_BPM,
-        AthleteMetricType.LT1_HR_BIKE_BPM -> R.string.zone_thresholds_field_lt1_hr
-        AthleteMetricType.WEIGHT_KG -> R.string.athlete_profile_metric_weight
-    }
     val unitText = when (metricType) {
         AthleteMetricType.FTP_WATTS,
         AthleteMetricType.CP_WATTS,
@@ -723,6 +896,91 @@ fun CpWPrimeEstimatorDialog(
     }
 }
 
+/**
+ * Plain-language explanatory bottom sheet clarifying LT1 / AeT, LTHR / LT2 (or FTP),
+ * ascending physiological order, and optional automatic defaults (`REQ-SET-136.1`, `ATT-9767`,
+ * `docs/design_guidelines.md` §5.3 / §5.8 / Rule 73).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ThresholdsInfoBottomSheet(
+    zoneType: ZoneType,
+    onDismiss: () -> Unit
+) {
+    AppModalBottomSheet(
+        title = stringResource(
+            if (zoneType == ZoneType.PWR_BIKE) {
+                R.string.zone_thresholds_info_title_pwr
+            } else {
+                R.string.zone_thresholds_info_title
+            }
+        ),
+        icon = Icons.AutoMirrored.Filled.HelpOutline,
+        onDismissRequest = onDismiss,
+        showCloseButton = true,
+        modifier = Modifier.testTag("thresholds_info_sheet")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (zoneType == ZoneType.PWR_BIKE) {
+                Text(
+                    text = stringResource(R.string.zone_thresholds_info_lt1_pwr),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.zone_thresholds_info_ftp_pwr),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.zone_thresholds_info_order_pwr),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.zone_thresholds_info_lt1_hr),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.zone_thresholds_info_lt2_hr),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.zone_thresholds_info_order_hr),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                text = stringResource(R.string.zone_thresholds_info_optional),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("thresholds_info_dismiss_button")
+            ) {
+                Text(
+                    text = stringResource(android.R.string.ok),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
 @Preview(showBackground = true, name = "PhysiologicalThresholds - Power All Models Light")
 @Composable
 private fun PhysiologicalThresholdsPowerLightPreview() {
@@ -731,8 +989,7 @@ private fun PhysiologicalThresholdsPowerLightPreview() {
             zoneType = ZoneType.PWR_BIKE,
             tuningConfig = TuningConfig(
                 enableCogganPowerMetrics = true,
-                enableCriticalPowerModel = true,
-                enableAerobicEfficiencyModel = true
+                enableCriticalPowerModel = true
             ),
             values = ZoneThresholdsValues(ftp = 280, cp = 272, wPrimeKj = 19.5f, lt1PwrBike = 215),
             onSaveThreshold = { _, _ -> },
@@ -742,16 +999,28 @@ private fun PhysiologicalThresholdsPowerLightPreview() {
     }
 }
 
-@Preview(showBackground = true, name = "PhysiologicalThresholds - HR Run Dark AMOLED")
+@Preview(showBackground = true, name = "PhysiologicalThresholds - HR Run PMC Default Light")
+@Composable
+private fun PhysiologicalThresholdsHrPmcDefaultLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        PhysiologicalThresholdsCard(
+            zoneType = ZoneType.HR_RUN,
+            tuningConfig = TuningConfig(enablePmcModel = true),
+            values = ZoneThresholdsValues(hrMax = 192, hrRest = 50, lthr = 172, lt1Hr = null),
+            onSaveThreshold = { _, _ -> },
+            onSaveCpAndWPrime = { _, _ -> },
+            onOpenRecalculateDialog = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "PhysiologicalThresholds - HR Run Expanded Dark AMOLED")
 @Composable
 private fun PhysiologicalThresholdsHrDarkPreview() {
     ATrainingTrackerTheme(darkTheme = true, amoled = true) {
         PhysiologicalThresholdsCard(
             zoneType = ZoneType.HR_RUN,
-            tuningConfig = TuningConfig(
-                enablePmcModel = true,
-                enableAerobicEfficiencyModel = true
-            ),
+            tuningConfig = TuningConfig(enablePmcModel = true),
             values = ZoneThresholdsValues(hrMax = 192, hrRest = 50, lthr = 172, lt1Hr = 148),
             onSaveThreshold = { _, _ -> },
             onSaveCpAndWPrime = { _, _ -> },

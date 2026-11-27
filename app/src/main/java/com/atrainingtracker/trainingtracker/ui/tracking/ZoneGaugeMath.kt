@@ -197,7 +197,8 @@ object ZoneGaugeMath {
 
         val candidates = mutableListOf<Triple<String, Int, ThresholdMarkerStyle>>()
         if (isPower) {
-            if (tuningConfig.enableAerobicEfficiencyModel && lt1PwrBike != null && lt1PwrBike > 0) {
+            val hasCorePower = tuningConfig.enableCogganPowerMetrics || tuningConfig.enableCriticalPowerModel
+            if (hasCorePower && lt1PwrBike != null && lt1PwrBike > 0) {
                 candidates.add(Triple("LT1", lt1PwrBike, ThresholdMarkerStyle.AEROBIC_THRESHOLD))
             }
             if (tuningConfig.enableCogganPowerMetrics && ftp != null && ftp > 0) {
@@ -207,10 +208,10 @@ object ZoneGaugeMath {
                 candidates.add(Triple("CP", cpWatts, ThresholdMarkerStyle.CRITICAL_POWER))
             }
         } else {
-            if (tuningConfig.enableAerobicEfficiencyModel && lt1Hr != null && lt1Hr > 0) {
+            if (lt1Hr != null && lt1Hr > 0) {
                 candidates.add(Triple("LT1", lt1Hr, ThresholdMarkerStyle.AEROBIC_THRESHOLD))
             }
-            if ((tuningConfig.enablePmcModel || tuningConfig.enableAerobicEfficiencyModel) && lthr != null && lthr > 0) {
+            if (lthr != null && lthr > 0) {
                 candidates.add(Triple("LTHR", lthr, ThresholdMarkerStyle.PRIMARY_THRESHOLD))
             }
             if (hrMax != null && hrMax > 0) {
