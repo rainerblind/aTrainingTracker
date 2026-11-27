@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.81  
+**Version**: 1.0.83  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 70
+**Total Requirements**: 71
 
 ---
 
@@ -2233,6 +2233,36 @@
 
 ---
 
+### REQ-FIL-055: Sport-Aware Legacy Carriage Fallback & Pause-Bounded Persisted-Mode Borrowing in `ErtsPostWorkoutRecomputer` (`ATT-9748`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-055`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-010` — Makes post-workout ERTS carriage fallback in `ErtsPostWorkoutRecomputer` sport-aware and borrow adjacent persisted modes within active segments so `BSportType.RUN` startup GNSS spikes never backfill `BIKE_*` (`REQ-FIL-028.4`).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ErtsPostWorkoutRecomputer.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: During Pixel 10 run `2026-11-26_162202` (`Kurze Runde var 2 #55`, `Sport = RUN`, `sportId = 2`), `ACTIVITY_AND_CARRIAGE_MODE` was `NULL` across startup rows `t = 1..28 s` while awaiting GNSS lock. `ErtsPostWorkoutRecomputer.inferLegacyCarriageModeAt()` ignored `BSportType` and classified a `3.74 m/s` Google Fused cold-start spike at `t = 23–24 s` into `BIKE_JERSEY_BACK (3)`, which `bindColumnValue()` persisted permanently into `WorkoutSamples.db` (`ATT-9748`).
+- **Description**:
+  1. *Authoritative Workout `BSportType` Resolution (`REQ-FIL-055.1`)*: Before calling `readWorkoutSamples()` -> `resolveCarriageModesAndFilterBaro()`, `ErtsPostWorkoutRecomputer.recomputeWorkout()` SHALL resolve the workout's `BSportType` by parsing `WorkoutSummaries.B_SPORT` (trimmed, case-insensitive, exception-safe) and returning `BSportType.RUN` or `BSportType.BIKE` directly; whenever `B_SPORT` is `null`, blank, invalid, `UNKNOWN`, or `CONFLICT`, it SHALL query `WorkoutSummaries.SPORT_ID` and, when non-null and `> 0L`, resolve via `SportTypeDatabaseManager.getInstance(context).getBSportType(sportId)` wrapped in `runCatching`, falling back safely to parsed `B_SPORT ?: BSportType.UNKNOWN` (`OTHER`, `SWIM`, `CONFLICT`, missing, or corrupt rows never throw).
+  2. *Sport-Aware Fallback & Pause-Bounded Adjacent Borrowing (`REQ-FIL-055.2`)*: `resolveCarriageModesAndFilterBaro(rows, sportType = BSportType.UNKNOWN)` and `inferLegacyCarriageModeAt(rows, idx, sportType = BSportType.UNKNOWN, hasPersistedModes = true)` SHALL preserve any persisted `recordedCarriageMode` (`!= UNKNOWN`), preserve `STATIONARY` (`speed <= 0.05` and no active wheel) and `WALKING_TRANSITION` (`wheel == null && speed in 0.35..2.05` with yaw/baro bounds), and guard out-of-bounds `idx` / non-finite speeds. For moving missing/`UNKNOWN` rows:
+     - Under `BSportType.RUN`, the cycling (`BIKE_*`) branch MUST be unreachable (zero rows may ever infer `BIKE_HANDLEBAR`, `BIKE_JERSEY_BACK`, or `BIKE_FRONT_POCKET`, even with `wheelSpeedMps > 0.5`); when `speed != null && speed > 2.05`, the fallback SHALL borrow the nearest same-segment persisted `recordedCarriageMode` matching `isRunningMode() || mode == WALKING_TRANSITION` within `MAX_CARRIAGE_BORROW_WINDOW_MS = 60_000L` without crossing `isPauseBoundary()` (preferring `isRunningMode()` on equal distance), else fall back to `PhoneCarriageMode.RUN_WAIST_HIP`.
+     - Under `BSportType.BIKE`, `BSportType.UNKNOWN`, and `BSportType.CONFLICT`, when `isMovingCycling` holds (`(wheel != null && wheel > 0.5) || (speed != null && speed > 2.2)`), the fallback SHALL first borrow the nearest same-segment persisted `recordedCarriageMode` within `60_000L` ms matching `isCyclingMode()` (for `BIKE`) or `isRunningMode() || isCyclingMode()` (for `UNKNOWN`/`CONFLICT`), and when no persisted mode exists (all legacy DBs), SHALL preserve the exact legacy `BIKE_FRONT_POCKET` / `BIKE_JERSEY_BACK` / `BIKE_HANDLEBAR` / `UNKNOWN` heuristic unchanged.
+  3. *Compatibility, Immutability & LoC Invariants (`REQ-FIL-055.3`)*: Public `recomputeWorkout()` / `recomputeWorkoutBlocking()` ABI, default `BSportType.UNKNOWN` internal overloads, raw device-column immutability (`REQ-FIL-017.3`), `ErtsPostWorkoutRecomputer.kt <= 1,500` LoC, and zero edits outside `ErtsPostWorkoutRecomputer.kt` MUST remain intact.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a `BSportType.RUN` workout (`B_SPORT = "RUN"` or `B_SPORT = NULL` + `SPORT_ID = 2`) whose startup rows (`t = 0..27 s`) lack persisted `ACTIVITY_AND_CARRIAGE_MODE` and include standstill (`0.0 m/s`), a `3.74 m/s` cold-start spike (`t = 23–24 s`), walking (`1.2 m/s`), and persisted `RUN_*` from `t = 28 s`, *When* `ErtsPostWorkoutRecomputer.recomputeWorkout()` executes, *Then* `0` rows are classified as `BIKE_*`, standstill/walking rows remain `STATIONARY`/`WALKING_TRANSITION`, and `t = 23–24 s` borrow the adjacent `RUN_*` mode (or fall back to `RUN_WAIST_HIP` on legacy `RUN` workouts with zero persisted rows).
+• *Given* a mid-workout `NULL`/`UNKNOWN` gap separated from an earlier `RUN_HANDHELD` span by a `> 5 s` pause and followed by `RUN_WAIST_HIP`, *When* `resolveCarriageModesAndFilterBaro()` runs, *Then* borrowing never crosses `isPauseBoundary()` and resolves the post-pause gap to `RUN_WAIST_HIP`.
+• *Given* legacy `BIKE` or `UNKNOWN` (`OTHER`, `SWIM`, `CONFLICT`, empty/`null`) workouts without persisted carriage modes, *When* recomputed, *Then* `BIKE_FRONT_POCKET`/`BIKE_JERSEY_BACK`/`BIKE_HANDLEBAR`/`WALKING_TRANSITION`/`STATIONARY` fallback behaves unchanged without exceptions, while an `UNKNOWN` workout with persisted `RUN_WAIST_HIP` at `t = 28 s` borrows `RUN_WAIST_HIP` on startup spikes.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-FIL-055` refining `REQ-FIL-028.4` (`ErtsPostWorkoutRecomputer.kt` legacy kinematic carriage fallback).
+2. *Historical Origin & Commit Trace*: `fee3e805` (`ATT-8890`), `0210b827` (`ATT-9062`), `4078e2f9` (`ATT-9242`).
+3. *Root Reason for Existing Formulation*: `ATT-8890` calibrated legacy fallback against cycling logs lacking `ACTIVITY_AND_CARRIAGE_MODE` before `RUN` startup GNSS warmup spikes (`3.74 m/s` @ `t = 23–24 s` in `2026-11-26_162202`) were observed.
+4. *Preservation of Core Invariants*: Preserves persisted non-`UNKNOWN` `recordedCarriageMode`, `STATIONARY`/`WALKING_TRANSITION` ZUPT pinning, pause-boundary isolation (`REQ-FIL-045.1`), legacy `BIKE`/`UNKNOWN` heuristic (`TST-FIL-028.4`), raw device-column immutability, public ABI, and `ErtsPostWorkoutRecomputer.kt <= 1,500` LoC.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2422,3 +2452,5 @@
 | `1.0.79` | 2026-11-27 | Lane 1 Author (`ATT-9749`, `--as agent1`) | `ATT-9749` | Added `[Planned]` `REQ-FIL-054` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008`, refining `REQ-FIL-016`/`037`/`040`/`048`) for baro-independent physical DEM self-step gating, repeated-jump rough-DEM chatter memory (`demJumpScore >= 1.3`, `decay = 0.96`), barometer-present `k1Eff = 0` + datum-invariant `k2` blend, and trimmed-mean EKF dispersion variance scaling (`TRIMMED_MEAN_VAR_SCALE = 0.12`, `N/A - 0 string changes`). |
 | `1.0.80` | 2026-11-27 | Lane 1 Author (`ATT-9749`, `--as agent1`) | `ATT-9749` | Gate 3 (`ATT-9780`) revision on `[Planned]` `REQ-FIL-054.1`: initialized `lastRefVarM2`/`distSinceLastRefM`/`demJumpScore`/`demChatterVarM2` in both early-return anchor branches, gated `demJumpScore`/chatter latch on `!isAccuracyUpgrade`, and added `deltaDist.isFinite()` guard. |
 | `1.0.81` | 2026-11-27 | Lane 1 Author (`ATT-9749`, `--as agent1`) | `ATT-9749` | Promoted `REQ-FIL-054` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9780`) PASS, Stage 4 implementation (`BarometricBucketDispersion.kt` `216/1,500`, `KinematicAltitudeSlopeEkf.kt` `812/1,500`, `AltitudeAndSlopeDevice_ATTFused.kt` `571/1,500`; `TRIMMED_MEAN_VAR_SCALE = 0.15` & unified `baroSlopeDecoupled <= 100.0 m²` guard; `0` new warnings, `0` string edits), `89/89` PASS across 6 Tier-1 unit/replay/contract suites (incl. real Pixel 10 `2026-11-26_162202` `78.8/79.8 m` & `0` spikes `>= 15%`, `2026-11-22_081402`, `2026-11-26_060303`, `2026-11-25_223826`, `2026-11-23_*`), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9749/`, and `docs/engineering/walkthroughs/ATT-9749_walkthrough.md`. |
+| `1.0.82` | 2026-11-27 | Lane 1 Author (`ATT-9748`, `--as agent1`) | `ATT-9748` | Added `[Planned]` `REQ-FIL-055` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-010`, refining `REQ-FIL-028.4`) for sport-aware legacy carriage fallback & pause-bounded `60 s` adjacent persisted-mode borrowing in `ErtsPostWorkoutRecomputer.kt` (`N/A - 0 string changes`). |
+| `1.0.83` | 2026-11-27 | Lane 1 Author (`ATT-9748`, `--as agent1`) | `ATT-9748` | Promoted `REQ-FIL-055` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9782`) PASS + all 3 hardening notes (`EnumUtils.safeValueOfOrNull`, `SportTypeDatabaseManager.resetForTesting`, multisport `BIKE_*` neighbor ignore + verbatim preservation), Stage 4 implementation (`ErtsPostWorkoutRecomputer.kt` `1,372/1,500` LoC, `0` new warnings, `0` string edits), `41/41` Tier-1 targeted & contract tests PASS across 4 suites (`ErtsPostWorkoutRecomputerTest 25/25`, `TrackerServiceErtsFinalizationTest 2/2`, `InterfaceSignatureDriftContractTest 3/3`, `ArchitectureConformanceContractTest 11/11`), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9748/`, and `docs/engineering/walkthroughs/ATT-9748_walkthrough.md`. |

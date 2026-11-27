@@ -24,6 +24,8 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteStatement
 import android.util.Log
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.devices.BarometricAltitudeFilter
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmoother
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother
@@ -33,6 +35,7 @@ import com.atrainingtracker.banalservice.odometry.RawOdometrySample
 import com.atrainingtracker.banalservice.odometry.SmoothedAltitudeSlopePoint
 import com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.util.EnumUtils
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -136,6 +139,7 @@ object ErtsPostWorkoutRecomputer {
     private const val PAUSE_GAP_THRESHOLD_MS = 5_000L
     private const val PAUSE_TIME_TOTAL_GAP_SEC = 5L
     private const val PAUSE_TIME_DIFF_THRESHOLD_SEC = 2L
+    internal const val MAX_CARRIAGE_BORROW_WINDOW_MS = 60_000L
     const val MIN_PLAUSIBLE_ALTITUDE_M = -1000.0
     const val MAX_PLAUSIBLE_ALTITUDE_M = 9000.0
     const val MAX_PLAUSIBLE_ASCENT_M = 20_000.0
@@ -163,8 +167,9 @@ object ErtsPostWorkoutRecomputer {
 
             val samplesDb = samplesDbManager.database
             val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+            val sportType = resolveWorkoutBSportType(context, summariesDbManager, workoutId)
 
-            val rawRows = readWorkoutSamples(samplesDb, tableName)
+            val rawRows = readWorkoutSamples(samplesDb, tableName, sportType)
             if (rawRows.isEmpty()) {
                 Log.w(TAG, "No samples found in $tableName for workout $workoutId")
                 return@withContext false
@@ -219,7 +224,45 @@ object ErtsPostWorkoutRecomputer {
         }
     }
 
-    private fun readWorkoutSamples(db: SQLiteDatabase, tableName: String): List<RawSampleRow> {
+    /**
+     * Safely parses a persisted [WorkoutSummaries.B_SPORT] string via [EnumUtils.safeValueOfOrNull]
+     * (`REQ-FIL-055.1`, `ATT-9748`).
+     */
+    internal fun parseBSportType(raw: String?): BSportType? {
+        val normalized = raw?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(Locale.US) ?: return null
+        return EnumUtils.safeValueOfOrNull(BSportType::class.java, normalized, TAG)
+    }
+
+    /**
+     * Resolves the workout's authoritative [BSportType] from [WorkoutSummaries.B_SPORT] with fallback
+     * to [SportTypeDatabaseManager.getBSportType] via [WorkoutSummaries.SPORT_ID] (`REQ-FIL-055.1`).
+     */
+    internal fun resolveWorkoutBSportType(
+        context: Context,
+        summariesDbManager: WorkoutSummariesDatabaseManager,
+        workoutId: Long
+    ): BSportType {
+        val parsed = parseBSportType(summariesDbManager.getString(workoutId, WorkoutSummaries.B_SPORT))
+        if (parsed == BSportType.RUN || parsed == BSportType.BIKE) {
+            return parsed
+        }
+        val sportId = summariesDbManager.getLong(workoutId, WorkoutSummaries.SPORT_ID)
+        if (sportId != null && sportId > 0L) {
+            val fromSportType = runCatching {
+                SportTypeDatabaseManager.getInstance(context).getBSportType(sportId)
+            }.getOrNull()
+            if (fromSportType == BSportType.RUN || fromSportType == BSportType.BIKE) {
+                return fromSportType
+            }
+        }
+        return parsed ?: BSportType.UNKNOWN
+    }
+
+    private fun readWorkoutSamples(
+        db: SQLiteDatabase,
+        tableName: String,
+        sportType: BSportType = BSportType.UNKNOWN
+    ): List<RawSampleRow> {
         val result = mutableListOf<RawSampleRow>()
         db.query(tableName, null, null, null, null, null, "${WorkoutSamplesDbHelper.C_ID} ASC").use { cursor ->
             val colNames = cursor.columnNames.toSet()
@@ -337,7 +380,7 @@ object ErtsPostWorkoutRecomputer {
                 )
             }
         }
-        return resolveCarriageModesAndFilterBaro(result)
+        return resolveCarriageModesAndFilterBaro(result, sportType)
     }
 
     internal data class ReconstructedTiming(
@@ -483,13 +526,20 @@ object ErtsPostWorkoutRecomputer {
     }
 
     /**
-     * Resolves recorded 1-Hz [PhoneCarriageMode] entries (falling back to deterministic 1-Hz kinematic
-     * and barometric-jitter inference on legacy DBs) and pre-filters raw barometer columns using
-     * each epoch's adaptive median/slew parameters (REQ-FIL-028.4, REQ-FIL-045.1).
+     * Resolves recorded 1-Hz [PhoneCarriageMode] entries (falling back to sport-aware deterministic
+     * 1-Hz kinematic/barometric inference and pause-bounded adjacent persisted-mode borrowing on
+     * missing/`UNKNOWN` rows) and pre-filters raw barometer columns using each epoch's adaptive
+     * median/slew parameters (`REQ-FIL-028.4`, `REQ-FIL-045.1`, `REQ-FIL-055.2`).
      */
-    internal fun resolveCarriageModesAndFilterBaro(rows: List<RawSampleRow>): List<RawSampleRow> {
+    internal fun resolveCarriageModesAndFilterBaro(
+        rows: List<RawSampleRow>,
+        sportType: BSportType = BSportType.UNKNOWN
+    ): List<RawSampleRow> {
         if (rows.isEmpty()) return rows
         val (compensatedBaro, resetStepIndices) = detectAndCompensateBaroResetSteps(rows)
+        val hasPersistedModes = rows.any {
+            it.recordedCarriageMode != null && it.recordedCarriageMode != PhoneCarriageMode.UNKNOWN
+        }
         val baroFilter = BarometricAltitudeFilter()
         val n = rows.size
         val resolved = ArrayList<RawSampleRow>(n)
@@ -500,7 +550,7 @@ object ErtsPostWorkoutRecomputer {
                 baroFilter.reset()
             }
             val mode = row.recordedCarriageMode?.takeIf { it != PhoneCarriageMode.UNKNOWN }
-                ?: inferLegacyCarriageModeAt(rows, i)
+                ?: inferLegacyCarriageModeAt(rows, i, sportType, hasPersistedModes)
             val epochSpeedMps = row.wheelSpeedMps?.takeIf { it.isFinite() && it >= 0.0 }
                 ?: row.speedMps?.takeIf { it.isFinite() && it >= 0.0 }
                 ?: 0.0
@@ -605,7 +655,67 @@ object ErtsPostWorkoutRecomputer {
         return compensated to resetIndices
     }
 
-    internal fun inferLegacyCarriageModeAt(rows: List<RawSampleRow>, idx: Int): PhoneCarriageMode {
+    private fun isBorrowableCarriageMode(mode: PhoneCarriageMode, sportType: BSportType): Boolean = when (sportType) {
+        BSportType.RUN -> mode.isRunningMode() || mode == PhoneCarriageMode.WALKING_TRANSITION
+        BSportType.BIKE -> mode.isCyclingMode()
+        BSportType.UNKNOWN, BSportType.CONFLICT -> mode.isRunningMode() || mode.isCyclingMode()
+    }
+
+    private fun findNearestPersistedCarriageMode(
+        rows: List<RawSampleRow>,
+        idx: Int,
+        sportType: BSportType
+    ): PhoneCarriageMode? {
+        val rowTs = rows[idx].timestampMs
+        var backMode: PhoneCarriageMode? = null
+        var backDt = Long.MAX_VALUE
+        for (j in idx - 1 downTo 0) {
+            if (isPauseBoundary(rows, j + 1)) break
+            val dt = abs(rowTs - rows[j].timestampMs)
+            if (dt > MAX_CARRIAGE_BORROW_WINDOW_MS) break
+            val candidate = rows[j].recordedCarriageMode
+                ?.takeIf { it != PhoneCarriageMode.UNKNOWN && isBorrowableCarriageMode(it, sportType) }
+            if (candidate != null) {
+                backMode = candidate
+                backDt = dt
+                break
+            }
+        }
+        var fwdMode: PhoneCarriageMode? = null
+        var fwdDt = Long.MAX_VALUE
+        for (j in idx + 1 until rows.size) {
+            if (isPauseBoundary(rows, j)) break
+            val dt = abs(rows[j].timestampMs - rowTs)
+            if (dt > MAX_CARRIAGE_BORROW_WINDOW_MS) break
+            val candidate = rows[j].recordedCarriageMode
+                ?.takeIf { it != PhoneCarriageMode.UNKNOWN && isBorrowableCarriageMode(it, sportType) }
+            if (candidate != null) {
+                fwdMode = candidate
+                fwdDt = dt
+                break
+            }
+        }
+        return when {
+            backMode == null -> fwdMode
+            fwdMode == null -> backMode
+            fwdDt < backDt -> fwdMode
+            backDt < fwdDt -> backMode
+            sportType == BSportType.RUN && !backMode.isRunningMode() && fwdMode.isRunningMode() -> fwdMode
+            else -> backMode
+        }
+    }
+
+    /**
+     * Infers a sport-aware fallback [PhoneCarriageMode] for rows missing persisted carriage telemetry
+     * (`REQ-FIL-028.4`, `REQ-FIL-055.2`). Never infers `BIKE_*` modes for [BSportType.RUN].
+     */
+    internal fun inferLegacyCarriageModeAt(
+        rows: List<RawSampleRow>,
+        idx: Int,
+        sportType: BSportType = BSportType.UNKNOWN,
+        hasPersistedModes: Boolean = true
+    ): PhoneCarriageMode {
+        if (idx !in rows.indices) return PhoneCarriageMode.UNKNOWN
         val row = rows[idx]
         val speed = row.speedMps?.takeIf { it.isFinite() }
         val wheel = row.wheelSpeedMps?.takeIf { it.isFinite() }
@@ -659,8 +769,18 @@ object ErtsPostWorkoutRecomputer {
             return PhoneCarriageMode.WALKING_TRANSITION
         }
 
+        if (sportType == BSportType.RUN) {
+            if (speed != null && speed > 2.05) {
+                val borrowed = if (hasPersistedModes) findNearestPersistedCarriageMode(rows, idx, sportType) else null
+                return borrowed ?: PhoneCarriageMode.RUN_WAIST_HIP
+            }
+            return PhoneCarriageMode.UNKNOWN
+        }
+
         val isMovingCycling = (wheel != null && wheel > 0.5) || (speed != null && speed > 2.2)
         if (isMovingCycling) {
+            val borrowed = if (hasPersistedModes) findNearestPersistedCarriageMode(rows, idx, sportType) else null
+            if (borrowed != null) return borrowed
             if ((yawRms != null && yawRms >= 0.35) || (baroJitterRms != null && baroJitterRms >= 0.65)) {
                 return PhoneCarriageMode.BIKE_FRONT_POCKET
             }

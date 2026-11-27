@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.88  
+**Version**: 1.0.90  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 120
+**Total Tests**: 121
 
 ---
 
@@ -2444,6 +2444,21 @@
 
 ---
 
+### TST-FIL-055: **Sport-Aware Legacy Carriage Fallback & Pause-Bounded Borrowing Verification Suite (`ATT-9748`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-055` (`REQ-FIL-055.1`–`REQ-FIL-055.3`)
+- **Component**: `ErtsPostWorkoutRecomputer.kt`
+- **Jira**: `ATT-9748` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Workout `BSportType` Resolution Matrix (`TST-FIL-055.1` — `ErtsPostWorkoutRecomputerTest#testResolveWorkoutBSportType_handlesBSportAndSportIdFallbackAndInvalidMetadata_tstFil055_1`)*:
+     • Verified `resolveWorkoutBSportType()` across trimmed/case-insensitive `B_SPORT = " run "`/`"BIKE"`, `B_SPORT = NULL`/`""`/`"UNKNOWN"`/`"CONFLICT"` falling back to `SportTypeDatabaseManager.getBSportType(SPORT_ID)`, `OTHER`/`SWIM`/`CONFLICT` (non-run/bike), invalid strings, missing/negative `sportId`, and nonexistent workout IDs without throwing.
+  2. *Pixel 10 `RUN` Startup Spike Replay, Legacy `RUN` Fallback, Pause Isolation & Multisport `BIKE_*` Preservation (`TST-FIL-055.2` — `ErtsPostWorkoutRecomputerTest#testRunStartupColdSpikeAndGaps_neverBackfillsBikeAndRespectsPauseAndPersistedRows_tstFil055_2`)*:
+     • Verified end-to-end `recomputeWorkout()` on a `BSportType.RUN` SQLite workout (`B_SPORT = NULL`, `SPORT_ID = Running`, `t = 0..27` `NULL`, `0.0 m/s` standstill, `3.74 m/s` cold-start spike @ `t = 23–24`, `1.2 m/s` walk, persisted `RUN_BICEP_ARM` @ `t = 28..59`) persists `0` `BIKE_*` rows, preserves `STATIONARY`/`WALKING_TRANSITION` & byte-for-byte `"SPEED_mps (GPS)"`, and borrows `RUN_BICEP_ARM` at `t = 23–24`; verified legacy `RUN` DB (across handlebar/jersey/pocket `yawRms` bands, `2.1 m/s` jog, rogue `wheelSpeedMps`, and `NaN` speed) produces `0` `BIKE_*`; verified `isPauseBoundary()` & `> 60 s` cutoff isolation; verified `UNKNOWN` with persisted `RUN_WAIST_HIP` borrows `RUN_WAIST_HIP`; verified `RUN` startup gap ignores corrupt/multisport persisted `BIKE_*` neighbor (falling back to `RUN_WAIST_HIP`) while preserving verbatim persisted `BIKE_JERSEY_BACK`/`BIKE_FRONT_POCKET` rows; verified empty list & out-of-bounds index safety.
+  3. *Legacy `BIKE`/`UNKNOWN` Preservation, Raw Immutability & LoC/ABI Contracts (`TST-FIL-055.3` — `ErtsPostWorkoutRecomputerTest#testLegacyBikeAndUnknownWorkouts_preserveExistingCyclingFallback_tstFil055_3`, `TrackerServiceErtsFinalizationTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`)*:
+     • Verified legacy `BIKE` and `UNKNOWN` workouts without persisted carriage modes preserve exact `TST-FIL-028.4` classifications (`BIKE_FRONT_POCKET`, `BIKE_JERSEY_BACK`, `BIKE_HANDLEBAR`, `WALKING_TRANSITION`, `STATIONARY`), raw device columns remain byte-for-byte identical, `ErtsPostWorkoutRecomputer.kt = 1,372/1,500` LoC, `0` public ABI drift, and `Localization Parity: N/A - 0 string changes`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2654,3 +2669,5 @@
 | `1.0.86` | 2026-11-27 | Lane 1 Author (`ATT-9749`, `--as agent1`) | `ATT-9749` | Added `[Planned]` `TST-FIL-054` (`.1`–`.3`, symmetric with `REQ-FIL-054`) covering baro-independent physical DEM self-step gate & repeated-jump chatter memory, barometer-present `k1Eff = 0` + datum-invariant `k2` blend, trimmed-mean EKF dispersion scaling (`0.12`), `10–30 m` offset convergence (`< 3 m` over `30–60 s`), synthetic + Pixel 10 `2026-11-26_162202` replay (`56..84 m`, `0` `+29–31%` spikes), cross-sport zero regressions, and `<= 1,500` LoC / ABI contracts (`N/A - 0 string changes`). |
 | `1.0.87` | 2026-11-27 | Lane 1 Author (`ATT-9749`, `--as agent1`) | `ATT-9749` | Gate 3 (`ATT-9780`) revision on `[Planned]` `TST-FIL-054.1`: added explicit assertions for `Baro-before-Ref` `500 m` pre-anchor travel -> initial DEM lock -> immediate `-15 m` jump gating and coarse GPS (`64.0`) -> DEM (`25.0`, `-15 m`) accuracy upgrade leaving `demJumpScore == 0.0` & `demChatterVarM2 == 0.0`. |
 | `1.0.88` | 2026-11-27 | Lane 1 Author (`ATT-9749`, `--as agent1`) | `ATT-9749` | Promoted `TST-FIL-054` (`.1`–`.3`, symmetric with `REQ-FIL-054`) to `[Verified]` with verbatim method citations (`89/89` PASS across 6 suites: `BarometricBucketDispersionTest 5/5`, `KinematicAltitudeSlopeEkfTest 21/21`, `AltitudeAndSlopeDevice_ATTFusedTest 27/27`, `OfflineTelemetryReplayHarnessTest 22/22`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new warnings; Pixel 10 `2026-11-26_162202` `78.8/79.8 m` & `0` spikes `>= 15%`, `2026-11-22_081402` `30.7 m <= 33.0 m`, `2026-11-26_060303`/`2026-11-25_223826`/`2026-11-23_*` `0` regressions; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9749/`). |
+| `1.0.89` | 2026-11-27 | Lane 1 Author (`ATT-9748`, `--as agent1`) | `ATT-9748` | Added `[Planned]` `TST-FIL-055` (`.1`–`.3`, symmetric with `REQ-FIL-055`) covering `BSportType` resolution (`B_SPORT`/`SPORT_ID`/`OTHER`/`SWIM`/`CONFLICT`/`null`), Pixel 10 `RUN` `3.74 m/s` startup spike replay & adjacent borrowing, legacy `RUN` fallback, mid-workout pause-boundary isolation, legacy `BIKE`/`UNKNOWN` preservation, and LoC/ABI contracts (`N/A - 0 string changes`). |
+| `1.0.90` | 2026-11-27 | Lane 1 Author (`ATT-9748`, `--as agent1`) | `ATT-9748` | Promoted `TST-FIL-055` (`.1`–`.3`, symmetric with `REQ-FIL-055`) to `[Verified]` with verbatim method citations (`41/41` PASS across 4 suites: `ErtsPostWorkoutRecomputerTest 25/25`, `TrackerServiceErtsFinalizationTest 2/2`, `InterfaceSignatureDriftContractTest 3/3`, `ArchitectureConformanceContractTest 11/11`; `0` fail/err/skip, `0` new warnings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9748/`). |

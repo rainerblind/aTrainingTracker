@@ -21,6 +21,8 @@ package com.atrainingtracker.trainingtracker.database
 import android.content.ContentValues
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmoother
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
@@ -60,12 +62,14 @@ class ErtsPostWorkoutRecomputerTest {
         context = ApplicationProvider.getApplicationContext()
         WorkoutSamplesDatabaseManager.resetForTesting(null)
         LapsDatabaseManager.resetForTesting(null)
+        SportTypeDatabaseManager.resetForTesting(null)
         samplesDbManager = WorkoutSamplesDatabaseManager.getInstance(context)
         summariesDbManager = WorkoutSummariesDatabaseManager.getInstance(context)
     }
 
     @org.junit.After
     fun tearDown() {
+        SportTypeDatabaseManager.resetForTesting(null)
         LapsDatabaseManager.resetForTesting(null)
         WorkoutSamplesDatabaseManager.resetForTesting(null)
     }
@@ -2526,5 +2530,284 @@ class ErtsPostWorkoutRecomputerTest {
             ErtsPostWorkoutRecomputer.computeAuthoritativeAverageSpeedMps(10.0, null, shortPausePts, shortPauseMask),
             1e-9
         )
+    }
+
+    // REQ-FIL-055.1 / TST-FIL-055.1: Workout BSportType resolution matrix (B_SPORT, SPORT_ID fallback, OTHER/SWIM/CONFLICT/null/invalid)
+    @Test
+    fun testResolveWorkoutBSportType_handlesBSportAndSportIdFallbackAndInvalidMetadata_tstFil055_1() {
+        fun insertSummary(base: String, bSport: String?, sportId: Long?): Long {
+            val cv = ContentValues().apply {
+                put(WorkoutSummaries.FILE_BASE_NAME, base)
+                put(WorkoutSummaries.TIME_START, "2026-11-26 16:22:02")
+                put(WorkoutSummaries.TIME_TOTAL_s, 60.0)
+                if (bSport != null) put(WorkoutSummaries.B_SPORT, bSport) else putNull(WorkoutSummaries.B_SPORT)
+                if (sportId != null) put(WorkoutSummaries.SPORT_ID, sportId) else putNull(WorkoutSummaries.SPORT_ID)
+            }
+            return summariesDbManager.database.insertOrThrow(WorkoutSummaries.TABLE, null, cv)
+        }
+
+        val sportTypeDb = SportTypeDatabaseManager.getInstance(context)
+        val runId = sportTypeDb.getSportTypeIdFromTcxName("Running")
+        val bikeId = sportTypeDb.getSportTypeIdFromTcxName("Biking")
+        val swimId = sportTypeDb.getSportTypeIdFromStravaName("Swim")
+        assertTrue("Default RUN sportId must be valid", runId > 0L)
+        assertTrue("Default BIKE sportId must be valid", bikeId > 0L)
+
+        // Direct B_SPORT (case-insensitive & trimmed)
+        val idRunDirect = insertSummary("att9748_run_direct", " run ", 1L)
+        val idBikeDirect = insertSummary("att9748_bike_direct", "BIKE", 1L)
+        assertEquals(BSportType.RUN, ErtsPostWorkoutRecomputer.resolveWorkoutBSportType(context, summariesDbManager, idRunDirect))
+        assertEquals(BSportType.BIKE, ErtsPostWorkoutRecomputer.resolveWorkoutBSportType(context, summariesDbManager, idBikeDirect))
+
+        // B_SPORT NULL / blank / invalid / UNKNOWN / CONFLICT falls back to SPORT_ID lookup
+        val idRunFromSportId = insertSummary("att9748_run_sportid", null, runId)
+        val idBikeFromSportId = insertSummary("att9748_bike_sportid", "", bikeId)
+        val idRunFromUnknownBSport = insertSummary("att9748_run_unknown_bsport", "UNKNOWN", runId)
+        val idRunFromConflictBSport = insertSummary("att9748_run_conflict_bsport", "CONFLICT", runId)
+        assertEquals(BSportType.RUN, ErtsPostWorkoutRecomputer.resolveWorkoutBSportType(context, summariesDbManager, idRunFromSportId))
+        assertEquals(BSportType.BIKE, ErtsPostWorkoutRecomputer.resolveWorkoutBSportType(context, summariesDbManager, idBikeFromSportId))
+        assertEquals(BSportType.RUN, ErtsPostWorkoutRecomputer.resolveWorkoutBSportType(context, summariesDbManager, idRunFromUnknownBSport))
+        assertEquals(BSportType.RUN, ErtsPostWorkoutRecomputer.resolveWorkoutBSportType(context, summariesDbManager, idRunFromConflictBSport))
+
+        // OTHER, SWIM, CONFLICT (without RUN/BIKE sportId), invalid text, missing/negative sportId -> clean non-throwing fallback
+        val idOther = insertSummary("att9748_other", "OTHER", 1L)
+        val idSwim = insertSummary("att9748_swim", null, if (swimId > 0L) swimId else 1L)
+        val idConflict = insertSummary("att9748_conflict", "CONFLICT", 1L)
+        val idCorrupt = insertSummary("att9748_corrupt", "INVALID_SPORT", -1L)
+        val idAllNull = insertSummary("att9748_null", null, null)
+        assertEquals(BSportType.UNKNOWN, ErtsPostWorkoutRecomputer.resolveWorkoutBSportType(context, summariesDbManager, idOther))
+        assertEquals(BSportType.UNKNOWN, ErtsPostWorkoutRecomputer.resolveWorkoutBSportType(context, summariesDbManager, idSwim))
+        assertEquals(BSportType.CONFLICT, ErtsPostWorkoutRecomputer.resolveWorkoutBSportType(context, summariesDbManager, idConflict))
+        assertEquals(BSportType.UNKNOWN, ErtsPostWorkoutRecomputer.resolveWorkoutBSportType(context, summariesDbManager, idCorrupt))
+        assertEquals(BSportType.UNKNOWN, ErtsPostWorkoutRecomputer.resolveWorkoutBSportType(context, summariesDbManager, idAllNull))
+        assertEquals(BSportType.UNKNOWN, ErtsPostWorkoutRecomputer.resolveWorkoutBSportType(context, summariesDbManager, 999_999L))
+    }
+
+    // REQ-FIL-055.2 / TST-FIL-055.2: Pixel 10 RUN startup 3.74 m/s spike replay, adjacent borrow, pause isolation & multisport BIKE preservation
+    @Test
+    fun testRunStartupColdSpikeAndGaps_neverBackfillsBikeAndRespectsPauseAndPersistedRows_tstFil055_2() = runBlocking {
+        // --- Part A: End-to-end Robolectric SQLite replay of Pixel 10 2026-11-26_162202 (RUN, B_SPORT=NULL, SPORT_ID=RUN) ---
+        val baseFileName = "2026-11-26_162202"
+        val runSportId = SportTypeDatabaseManager.getInstance(context).getSportTypeIdFromTcxName("Running")
+        val cvWorkout = ContentValues().apply {
+            put(WorkoutSummaries.FILE_BASE_NAME, baseFileName)
+            put(WorkoutSummaries.TIME_START, "2026-11-26 16:22:02")
+            put(WorkoutSummaries.TIME_TOTAL_s, 60.0)
+            put(WorkoutSummaries.TIME_ACTIVE_s, 60)
+            putNull(WorkoutSummaries.B_SPORT) // Verify SPORT_ID fallback resolves BSportType.RUN!
+            put(WorkoutSummaries.SPORT_ID, runSportId)
+        }
+        val workoutId = summariesDbManager.database.insertOrThrow(WorkoutSummaries.TABLE, null, cvWorkout)
+
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesDbManager.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.TIME_TOTAL,
+                SensorType.LATITUDE,
+                SensorType.LONGITUDE,
+                SensorType.SPEED_mps,
+                SensorType.PACE_spm,
+                SensorType.DISTANCE_m,
+                SensorType.BEARING,
+                SensorType.ALTITUDE,
+                SensorType.SLOPE,
+                SensorType.VERTICAL_SPEED,
+                SensorType.ASCENT,
+                SensorType.DESCENT,
+                SensorType.WORLD_YAW_RATE_radps,
+                SensorType.ACTIVITY_AND_CARRIAGE_MODE
+            )
+        )
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"SPEED_mps (GPS)\" REAL")
+
+        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val startTs = 1_795_710_122_000L
+        var lat = 48.6567
+        val rawGpsSpeeds = mutableListOf<Double>()
+
+        samplesDb.beginTransaction()
+        try {
+            for (sec in 0 until 60) {
+                val speed = when {
+                    sec in 0..22 -> 0.0
+                    sec in 23..24 -> 3.74 // Google Fused cold-start spike!
+                    sec in 25..27 -> 1.2
+                    else -> 3.2
+                }
+                val yaw = when {
+                    sec in 23..24 -> 0.18 // Previously matched BIKE_JERSEY_BACK (0.08..0.28)!
+                    sec in 25..27 -> 0.15
+                    else -> 0.12
+                }
+                lat += Math.toDegrees(speed / 6371000.0)
+                val rawGpsSpd = speed + 0.03
+                rawGpsSpeeds.add(rawGpsSpd)
+                val cv = ContentValues().apply {
+                    put("time", sdf.format(Date(startTs + sec * 1000L)))
+                    put(SensorType.TIME_TOTAL.name, sec.toLong())
+                    put(SensorType.LATITUDE.name, lat)
+                    put(SensorType.LONGITUDE.name, 9.0545)
+                    put(SensorType.SPEED_mps.name, speed)
+                    put(SensorType.PACE_spm.name, if (speed > 0.1) 1.0 / speed else 0.0)
+                    put(SensorType.DISTANCE_m.name, sec * 2.0)
+                    put(SensorType.BEARING.name, 0.0)
+                    put(SensorType.ALTITUDE.name, 440.0)
+                    put(SensorType.SLOPE.name, 0.0)
+                    put(SensorType.VERTICAL_SPEED.name, 0)
+                    put(SensorType.ASCENT.name, 0.0)
+                    put(SensorType.DESCENT.name, 0.0)
+                    put(SensorType.WORLD_YAW_RATE_radps.name, yaw)
+                    if (sec >= 28) {
+                        put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.RUN_BICEP_ARM.code)
+                    } else {
+                        putNull(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name)
+                    }
+                    put("\"SPEED_mps (GPS)\"", rawGpsSpd)
+                }
+                samplesDb.insert(tableName, null, cv)
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+
+        assertTrue("Recomputation on RUN workout must succeed", ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+
+        samplesDb.query(
+            tableName,
+            arrayOf(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, "\"SPEED_mps (GPS)\""),
+            null, null, null, null, "_id ASC"
+        ).use { cursor ->
+            var rowIdx = 0
+            while (cursor.moveToNext()) {
+                val mode = PhoneCarriageMode.fromCode(cursor.getInt(0))
+                val gpsSpd = cursor.getDouble(1)
+                assertFalse("RUN workout row $rowIdx must NEVER be classified as BIKE_* (was $mode)", mode.isCyclingMode())
+                assertEquals("Raw device column must stay byte-for-byte identical at row $rowIdx", rawGpsSpeeds[rowIdx], gpsSpd, 1e-12)
+                when (rowIdx) {
+                    in 0..22 -> assertEquals("Standstill startup row $rowIdx must stay STATIONARY", PhoneCarriageMode.STATIONARY, mode)
+                    in 23..24 -> assertEquals("3.74 m/s spike row $rowIdx must borrow adjacent RUN_BICEP_ARM", PhoneCarriageMode.RUN_BICEP_ARM, mode)
+                    in 25..27 -> assertEquals("Walking startup row $rowIdx must stay WALKING_TRANSITION", PhoneCarriageMode.WALKING_TRANSITION, mode)
+                    else -> assertEquals("Persisted row $rowIdx must stay RUN_BICEP_ARM", PhoneCarriageMode.RUN_BICEP_ARM, mode)
+                }
+                rowIdx++
+            }
+            assertEquals(60, rowIdx)
+        }
+
+        // --- Part B: Legacy RUN DB (zero persisted carriage rows), across handlebar/jersey/pocket yaw bands & rogue wheel speed ---
+        val baseTs = 1_795_720_000_000L
+        val legacyRunRows = listOf(
+            // idx 0: standstill -> STATIONARY
+            ErtsPostWorkoutRecomputer.RawSampleRow(1L, baseTs, null, null, 0.0, null, null, 0.0, 440.0, null, null),
+            // idx 1: walk -> WALKING_TRANSITION
+            ErtsPostWorkoutRecomputer.RawSampleRow(2L, baseTs + 1_000L, null, null, 1.2, null, null, 0.16, 440.0, null, null),
+            // idx 2: jog in 2.05..2.20 m/s band -> RUN_WAIST_HIP
+            ErtsPostWorkoutRecomputer.RawSampleRow(3L, baseTs + 2_000L, null, null, 2.1, null, null, 0.18, 440.0, null, null),
+            // idx 3: 3.74 m/s + jersey yaw (0.18) -> RUN_WAIST_HIP
+            ErtsPostWorkoutRecomputer.RawSampleRow(4L, baseTs + 3_000L, null, null, 3.74, null, null, 0.18, 440.0, null, null),
+            // idx 4: 4.5 m/s + front-pocket yaw (0.55) + rogue wheelSpeedMps -> RUN_WAIST_HIP (never BIKE_FRONT_POCKET)
+            ErtsPostWorkoutRecomputer.RawSampleRow(5L, baseTs + 4_000L, null, null, 4.5, null, null, 0.55, 440.0, null, 4.5),
+            // idx 5: 4.0 m/s + handlebar yaw (0.01) -> RUN_WAIST_HIP (never BIKE_HANDLEBAR)
+            ErtsPostWorkoutRecomputer.RawSampleRow(6L, baseTs + 5_000L, null, null, 4.0, null, null, 0.01, 440.0, null, null),
+            // idx 6: NaN speed -> UNKNOWN (never crash, never BIKE_*)
+            ErtsPostWorkoutRecomputer.RawSampleRow(7L, baseTs + 6_000L, null, null, Double.NaN, null, null, 0.18, 440.0, null, null)
+        )
+        val resolvedLegacyRun = ErtsPostWorkoutRecomputer.resolveCarriageModesAndFilterBaro(legacyRunRows, BSportType.RUN)
+        assertTrue("Legacy RUN must produce zero BIKE_* modes", resolvedLegacyRun.none { it.effectiveCarriageMode.isCyclingMode() })
+        assertEquals(PhoneCarriageMode.STATIONARY, resolvedLegacyRun[0].effectiveCarriageMode)
+        assertEquals(PhoneCarriageMode.WALKING_TRANSITION, resolvedLegacyRun[1].effectiveCarriageMode)
+        assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, resolvedLegacyRun[2].effectiveCarriageMode)
+        assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, resolvedLegacyRun[3].effectiveCarriageMode)
+        assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, resolvedLegacyRun[4].effectiveCarriageMode)
+        assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, resolvedLegacyRun[5].effectiveCarriageMode)
+        assertEquals(PhoneCarriageMode.UNKNOWN, resolvedLegacyRun[6].effectiveCarriageMode)
+
+        // --- Part C: Mid-workout pause barrier, > 60 s borrow cutoff, WALKING_TRANSITION borrow & UNKNOWN-with-RUN borrow ---
+        val pauseRows = listOf(
+            ErtsPostWorkoutRecomputer.RawSampleRow(1L, baseTs, null, null, 3.5, null, null, 0.18, 440.0, null, null, recordedCarriageMode = PhoneCarriageMode.RUN_HANDHELD),
+            // Pause boundary at idx 1 (+10 s): missing mode must NOT borrow RUN_HANDHELD across pause; borrows post-pause RUN_WAIST_HIP at idx 2
+            ErtsPostWorkoutRecomputer.RawSampleRow(2L, baseTs + 10_000L, null, null, 3.5, null, null, 0.18, 440.0, null, null, recordedCarriageMode = null, isPauseGap = true),
+            ErtsPostWorkoutRecomputer.RawSampleRow(3L, baseTs + 12_000L, null, null, 3.5, null, null, 0.18, 440.0, null, null, recordedCarriageMode = PhoneCarriageMode.RUN_WAIST_HIP),
+            // > 60 s away (+90 s) in a separate segment -> outside borrow window, falls back to RUN_WAIST_HIP
+            ErtsPostWorkoutRecomputer.RawSampleRow(4L, baseTs + 102_000L, null, null, 3.5, null, null, 0.18, 440.0, null, null, recordedCarriageMode = null),
+            ErtsPostWorkoutRecomputer.RawSampleRow(5L, baseTs + 170_000L, null, null, 3.5, null, null, 0.18, 440.0, null, null, recordedCarriageMode = PhoneCarriageMode.RUN_HANDHELD)
+        )
+        val resolvedPause = ErtsPostWorkoutRecomputer.resolveCarriageModesAndFilterBaro(pauseRows, BSportType.RUN)
+        assertEquals("Post-pause gap must borrow post-pause RUN_WAIST_HIP (not pre-pause RUN_HANDHELD)", PhoneCarriageMode.RUN_WAIST_HIP, resolvedPause[1].effectiveCarriageMode)
+        assertEquals("Gap > 60 s from persisted RUN_HANDHELD must fall back to RUN_WAIST_HIP", PhoneCarriageMode.RUN_WAIST_HIP, resolvedPause[3].effectiveCarriageMode)
+
+        // UNKNOWN workout with persisted RUN_WAIST_HIP at startup borrows RUN_WAIST_HIP instead of BIKE_JERSEY_BACK
+        val unknownWithRunRows = listOf(
+            ErtsPostWorkoutRecomputer.RawSampleRow(1L, baseTs, null, null, 3.74, null, null, 0.18, 440.0, null, null, recordedCarriageMode = null),
+            ErtsPostWorkoutRecomputer.RawSampleRow(2L, baseTs + 5_000L, null, null, 3.2, null, null, 0.18, 440.0, null, null, recordedCarriageMode = PhoneCarriageMode.RUN_WAIST_HIP)
+        )
+        val resolvedUnknownRun = ErtsPostWorkoutRecomputer.resolveCarriageModesAndFilterBaro(unknownWithRunRows, BSportType.UNKNOWN)
+        assertEquals("UNKNOWN workout with adjacent persisted RUN_WAIST_HIP must borrow RUN_WAIST_HIP", PhoneCarriageMode.RUN_WAIST_HIP, resolvedUnknownRun[0].effectiveCarriageMode)
+
+        // --- Part D: RUN startup gap ignores corrupt/multisport persisted BIKE_* neighbor while preserving verbatim persisted BIKE_* rows ---
+        val multisportRunRows = listOf(
+            // idx 0: missing startup row with 3.74 m/s spike adjacent to persisted BIKE_JERSEY_BACK -> MUST ignore BIKE_* and fall back to RUN_WAIST_HIP
+            ErtsPostWorkoutRecomputer.RawSampleRow(1L, baseTs, null, null, 3.74, null, null, 0.18, 440.0, null, null, recordedCarriageMode = null),
+            // idx 1: verbatim persisted BIKE_JERSEY_BACK in a later multisport leg -> MUST remain preserved verbatim
+            ErtsPostWorkoutRecomputer.RawSampleRow(2L, baseTs + 5_000L, null, null, 7.5, null, null, 0.18, 440.0, null, null, recordedCarriageMode = PhoneCarriageMode.BIKE_JERSEY_BACK),
+            // idx 2: verbatim persisted BIKE_FRONT_POCKET -> MUST remain preserved verbatim
+            ErtsPostWorkoutRecomputer.RawSampleRow(3L, baseTs + 6_000L, null, null, 7.5, null, null, 0.55, 440.0, null, null, recordedCarriageMode = PhoneCarriageMode.BIKE_FRONT_POCKET)
+        )
+        val resolvedMultisport = ErtsPostWorkoutRecomputer.resolveCarriageModesAndFilterBaro(multisportRunRows, BSportType.RUN)
+        assertEquals("RUN startup gap must ignore persisted BIKE_* neighbor and fall back to RUN_WAIST_HIP", PhoneCarriageMode.RUN_WAIST_HIP, resolvedMultisport[0].effectiveCarriageMode)
+        assertEquals("Verbatim persisted BIKE_JERSEY_BACK row must remain intact", PhoneCarriageMode.BIKE_JERSEY_BACK, resolvedMultisport[1].effectiveCarriageMode)
+        assertEquals("Verbatim persisted BIKE_FRONT_POCKET row must remain intact", PhoneCarriageMode.BIKE_FRONT_POCKET, resolvedMultisport[2].effectiveCarriageMode)
+
+        // Empty list & out-of-bounds index safety
+        assertTrue(ErtsPostWorkoutRecomputer.resolveCarriageModesAndFilterBaro(emptyList(), BSportType.RUN).isEmpty())
+        assertEquals(PhoneCarriageMode.UNKNOWN, ErtsPostWorkoutRecomputer.inferLegacyCarriageModeAt(legacyRunRows, -1, BSportType.RUN))
+        assertEquals(PhoneCarriageMode.UNKNOWN, ErtsPostWorkoutRecomputer.inferLegacyCarriageModeAt(legacyRunRows, legacyRunRows.size, BSportType.RUN))
+    }
+
+    // REQ-FIL-055.3 / TST-FIL-055.3: Legacy BIKE & UNKNOWN workouts without persisted carriage modes preserve exact cycling fallback
+    @Test
+    fun testLegacyBikeAndUnknownWorkouts_preserveExistingCyclingFallback_tstFil055_3() {
+        val startTs = 1_795_730_000_000L
+        val legacyBikeRows = (0 until 55).map { sec ->
+            ErtsPostWorkoutRecomputer.RawSampleRow(
+                rowId = sec + 1L,
+                timestampMs = startTs + sec * 1000L,
+                latitude = 48.66 + sec * 0.00004,
+                longitude = 9.0545,
+                speedMps = when {
+                    sec < 15 -> 6.5
+                    sec < 25 -> 5.8
+                    sec < 35 -> 1.1
+                    sec < 45 -> 0.0
+                    else -> 7.0
+                },
+                bearingDeg = 0.0,
+                accuracyM = 3.0,
+                yawRateRadPerSec = when {
+                    sec < 15 -> if (sec % 2 == 0) 0.55 else -0.55 // BIKE_FRONT_POCKET
+                    sec < 25 -> 0.18 // BIKE_JERSEY_BACK
+                    sec < 35 -> 0.16 // WALKING_TRANSITION
+                    sec < 45 -> 0.0 // STATIONARY
+                    else -> 0.01 // BIKE_HANDLEBAR
+                },
+                rawAltitude = 410.0,
+                referenceAltitude = null,
+                wheelSpeedMps = null
+            )
+        }
+
+        for (sport in listOf(BSportType.BIKE, BSportType.UNKNOWN)) {
+            val resolved = ErtsPostWorkoutRecomputer.resolveCarriageModesAndFilterBaro(legacyBikeRows, sport)
+            assertEquals("[$sport] front pocket preserved", PhoneCarriageMode.BIKE_FRONT_POCKET, resolved[7].effectiveCarriageMode)
+            assertEquals("[$sport] jersey back preserved", PhoneCarriageMode.BIKE_JERSEY_BACK, resolved[20].effectiveCarriageMode)
+            assertEquals("[$sport] walking preserved", PhoneCarriageMode.WALKING_TRANSITION, resolved[30].effectiveCarriageMode)
+            assertEquals("[$sport] stationary preserved", PhoneCarriageMode.STATIONARY, resolved[40].effectiveCarriageMode)
+            assertEquals("[$sport] handlebar preserved", PhoneCarriageMode.BIKE_HANDLEBAR, resolved[50].effectiveCarriageMode)
+        }
     }
 }
