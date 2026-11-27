@@ -102,4 +102,8 @@
     <string name="offline_route_coverage_chip_missing_region">Falta: %1$s</string>
     <string name="offline_route_coverage_chip_missing_count">Faltan %1$d regiones</string>
     <string name="offline_route_coverage_chip_incomplete">Mapa sin conexión incompleto</string>
+
+    <string name="offline_maps_notification_channel_name">Descargas de mapas sin conexión</string>
+    <string name="offline_maps_notification_downloading_title">Descargando mapa sin conexión</string>
+    <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
 </resources>

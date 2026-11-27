@@ -1,7 +1,7 @@
 # System Architectural Design Specification (ASPICE SYS.3)
 
 **Document ID**: `DOC-SYS-ARC`  
-**Version**: 1.2.8  
+**Version**: 1.2.9  
 **ASPICE Process Areas**: SYS.3 (System Architectural Design, BP1–BP6)  
 **Parent Epic**: [ATT-6142](https://rainerblind.atlassian.net/browse/ATT-6142) / [ATT-8138](https://rainerblind.atlassian.net/browse/ATT-8138) (*ASPICE CL2 – System Level & Remediation*)  
 **Requirement Reference**: `REQ-PRO-056` (`REQ-PRO-056.1`, `REQ-PRO-056.2`)  
@@ -96,7 +96,7 @@ graph LR
 * **Transport / Protocol**: Android System Services (`PowerManager`, `NotificationManager`, `AudioManager`, `SensorManager`, `Service`) and Google Maps SDK v2 (`play-services-maps`).
 * **Timing & Rate Bounds**: WakeLock held during ACTIVE tracking; notification at 1-Hz tick; acoustic safety alert latency < 100 ms.
 * **Payload Schema**:
-  - Power & FGS: `PARTIAL_WAKE_LOCK` tokens; `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`; `Notification` parcel with `FOREGROUND_SERVICE_TYPE_LOCATION`, `FOREGROUND_SERVICE_TYPE_HEALTH`, and post-workout `FOREGROUND_SERVICE_TYPE_SHORT_SERVICE` (`WorkoutPostProcessingService.kt`, `WorkoutPostProcessingCoordinator.kt`, `WorkoutPostProcessingNotificationManager.kt`; API 34+, zero new manifest permissions).
+  - Power & FGS: `PARTIAL_WAKE_LOCK` tokens; `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`; `Notification` parcel with `FOREGROUND_SERVICE_TYPE_LOCATION`, `FOREGROUND_SERVICE_TYPE_HEALTH`, post-workout `FOREGROUND_SERVICE_TYPE_SHORT_SERVICE` (`WorkoutPostProcessingService.kt`, `WorkoutPostProcessingCoordinator.kt`, `WorkoutPostProcessingNotificationManager.kt`; API 34+, zero new manifest permissions), and `WorkManager` offline-map `FOREGROUND_SERVICE_TYPE_DATA_SYNC` (`OfflineMapDownloadWorker.kt`, `OfflineMapPartialDownloadStore.kt`, `SystemForegroundService` `dataSync` merge + `FOREGROUND_SERVICE_DATA_SYNC`, `REQ-MAP-072.5`, `ATT-9770`).
   - Onboard Sensors: Barometer (`Sensor.TYPE_PRESSURE`), Proximity (`Sensor.TYPE_PROXIMITY`), Ambient Light (`Sensor.TYPE_LIGHT`), Smartphone IMU (`Sensor.TYPE_ACCELEROMETER`, `Sensor.TYPE_GYROSCOPE`, `Sensor.TYPE_LINEAR_ACCELERATION`, `Sensor.TYPE_GRAVITY`, `Sensor.TYPE_ROTATION_VECTOR`, `Sensor.TYPE_GAME_ROTATION_VECTOR`), and opportunistically permission-gated Step Detector (`Sensor.TYPE_STEP_DETECTOR`).
   - Maps & Audio: Vector/lite-mode map polylines (`ATrainingTrackerMap.kt`) and `AudioAttributes.USAGE_ALARM`/`USAGE_MEDIA`.
 
@@ -251,3 +251,4 @@ Every system requirement across both functional domains is allocated to designat
 | `1.2.6` | 2026-11-20 | Lane A Author (`ATT-9154`, `--as agent1`) | `ATT-9154` | Updated `SYS-IF-04` FGS payload schema to include post-workout `FOREGROUND_SERVICE_TYPE_SHORT_SERVICE` (API 34+, zero new manifest permissions; `REQ-TRK-091`, new `.kt` filenames deferred until Stage 4 per `Rule 81`). |
 | `1.2.7` | 2026-11-22 | Lane 1 Author (`ATT-8129`, `--as agent1`) | `ATT-8129` | Replaced excised `StartOrResumeInterface` with `MainActivityWithNavigation.kt` under `SYSREQ-TRK-013` (`Rule 8.7` code-grounding) and reset `Status` to `Reviewed` (`Pending PO Sign-Off`) per `REQ-PRO-120.2`. |
 | `1.2.8` | 2026-11-22 | Lane 1 Author (`ATT-8130`, `--as agent1`) | `ATT-8130` | Removed decommissioned PebbleKit (`pebblekit:4.0.1`) from active `SYS-EL-04` and `SYS-IF-04` in sync with `system_context.md` v1.3.3 (`REQ-UI-2802`). |
+| `1.2.9` | 2026-11-27 | Lane 2 Author (`ATT-9770`, `--as agent1`) | `ATT-9770` | Updated `SYS-IF-04` FGS payload schema to document `WorkManager` `FOREGROUND_SERVICE_TYPE_DATA_SYNC` (`OfflineMapDownloadWorker.kt`, `OfflineMapPartialDownloadStore.kt`, `SystemForegroundService` `dataSync` merge + `FOREGROUND_SERVICE_DATA_SYNC`, `REQ-MAP-072.5`). |

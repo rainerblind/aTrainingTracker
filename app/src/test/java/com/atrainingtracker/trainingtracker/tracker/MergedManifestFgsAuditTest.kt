@@ -160,4 +160,37 @@ class MergedManifestFgsAuditTest {
             block.contains("connectedDevice")
         )
     }
+
+    @Test
+    fun testManifest_offlineMapWorkManager_declaresDataSyncPermissionAndServiceMerge_tstMap075_5() {
+        // REQ-MAP-072.5 / TST-MAP-075.5 / ATT-9770
+        val manifest = resolveManifestFile()
+        val content = manifest.readText()
+
+        assertTrue(
+            "AndroidManifest.xml must declare android.permission.FOREGROUND_SERVICE_DATA_SYNC for OfflineMapDownloadWorker",
+            content.contains("android.permission.FOREGROUND_SERVICE_DATA_SYNC")
+        )
+
+        val systemForegroundRegex = Regex(
+            """<service\s+[^>]*android:name="androidx\.work\.impl\.foreground\.SystemForegroundService"[^>]*/>""",
+            RegexOption.DOT_MATCHES_ALL
+        )
+        val match = systemForegroundRegex.find(content)
+            ?: throw AssertionError("androidx.work.impl.foreground.SystemForegroundService declaration not found in AndroidManifest.xml")
+
+        val block = match.value
+        assertTrue(
+            "SystemForegroundService must declare android:foregroundServiceType=\"dataSync\"",
+            block.contains("""android:foregroundServiceType="dataSync"""")
+        )
+        assertTrue(
+            "SystemForegroundService must declare tools:node=\"merge\"",
+            block.contains("""tools:node="merge"""")
+        )
+        assertFalse(
+            "SystemForegroundService must NOT contain 'connectedDevice'",
+            block.contains("connectedDevice")
+        )
+    }
 }

@@ -811,6 +811,11 @@ object OfflineMapDirectoryBrowser {
         diskLoadedForPath = null
     }
 
+    internal fun registerDynamicRegionsForTesting(regions: List<OfflineMapRegion>) {
+        dynamicRegionsById = dynamicRegionsById + regions.associateBy { it.id }
+        dynamicRegionsByFileName = dynamicRegionsByFileName + regions.associateBy { it.fileName.lowercase(Locale.ROOT) }
+    }
+
     internal fun mapTopDirToContinent(topDir: String): OfflineMapContinent? = when (topDir.trimEnd('/').lowercase(Locale.ROOT)) {
         "europe", "russia" -> OfflineMapContinent.EUROPE
         "north-america", "central-america" -> OfflineMapContinent.NORTH_AMERICA
