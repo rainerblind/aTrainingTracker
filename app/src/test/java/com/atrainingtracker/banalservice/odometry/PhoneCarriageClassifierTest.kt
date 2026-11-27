@@ -31,7 +31,8 @@ import kotlin.math.sin
  * 9 [PhoneCarriageMode] states, transition hysteresis, glance detection, `Zum Bäcker`
  * dismount timeline, and missing-sensor fallback (REQ-FIL-028.1, TST-FIL-028.1, ATT-8890).
  */
-// Linked test specs: TST-FIL-028, TST-FIL-034, TST-FIL-035, TST-FIL-039, TST-FIL-043, TST-FIL-044, TST-FIL-047, TST-FIL-050, TST-FIL-052
+// Linked test specs: TST-FIL-028, TST-FIL-034, TST-FIL-035, TST-FIL-039, TST-FIL-043, TST-FIL-044,
+// TST-FIL-047, TST-FIL-050, TST-FIL-052, TST-FIL-053, TST-FIL-056
 class PhoneCarriageClassifierTest {
 
     private fun quaternionFromEulerXDeg(tiltDeg: Double): FloatArray {
@@ -2977,5 +2978,145 @@ class PhoneCarriageClassifierTest {
             }
         }
         assertEquals("accuracyMeters=null 0.0 m/s decay tick must remain trusted and commit STATIONARY", PhoneCarriageMode.STATIONARY, decayClf.currentMode)
+    }
+
+    private data class BikeMountEnvelope(
+        val name: String,
+        val basePitchDeg: Double,
+        val pitchAmpDeg: Double,
+        val yawAmpRadPerSec: Double,
+        val baroAmpM: Double
+    )
+
+    private fun assertFlatHandlebarLegSuppressesCadence(leg: BikeMountEnvelope) {
+        val clf = PhoneCarriageClassifier()
+        clf.setSportContext(SportContextHint.CYCLING)
+        val emittedCadence = mutableListOf<Double?>()
+        val cadenceEst = SmartphoneImuCadenceEstimator(onCadence = { emittedCadence.add(it) })
+        var postWarmupTicks = 0
+        var handlebarTicks = 0
+        var jerseyTicks = 0
+
+        for (t in 0L..20_000L step 20L) {
+            val sec = t / 1000.0
+            val phase = 2.0 * PI * 1.0 * sec
+            clf.ingestRotationVector(quaternionFromEulerXDeg(leg.basePitchDeg + leg.pitchAmpDeg * sin(phase)), t)
+            val yawRate = leg.yawAmpRadPerSec * sin(phase)
+            clf.ingestGyro(yawRate, kotlin.math.abs(yawRate), t)
+            if (t % 200L == 0L) {
+                clf.ingestBarometerAltitude(440.0 + leg.baroAmpM * sin(PI * sec), t)
+            }
+            if (t % 1_000L == 0L) {
+                clf.ingestGnssSpeed(6.2, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                val mode = clf.classify(t)
+                if (t >= 3_000L) postWarmupTicks++
+                if (t >= 3_000L && mode == PhoneCarriageMode.BIKE_HANDLEBAR) handlebarTicks++
+                if (t >= 3_000L && mode == PhoneCarriageMode.BIKE_JERSEY_BACK) jerseyTicks++
+            }
+            cadenceEst.onGyroSample(
+                gxRadPerSec = 0.25 * sin(phase) + 0.15 * sin(2.0 * PI * 12.0 * sec),
+                gyRadPerSec = 0.18 * cos(phase),
+                gzRadPerSec = yawRate,
+                timestampMs = t,
+                mode = clf.currentMode,
+                sportContext = SportContextHint.CYCLING
+            )
+        }
+
+        val hbPct = 100.0 * handlebarTicks / postWarmupTicks.coerceAtLeast(1)
+        assertEquals("Flat handlebar ${leg.name} must emit 0 BIKE_JERSEY_BACK ticks", 0, jerseyTicks)
+        assertTrue("Flat handlebar ${leg.name} must classify > 95% BIKE_HANDLEBAR (was $hbPct%)", hbPct > 95.0)
+        assertEquals(PhoneCarriageMode.BIKE_HANDLEBAR, clf.currentMode)
+        assertTrue(
+            "Flat handlebar ${leg.name} must emit 0 non-null phantom cadence samples (got $emittedCadence)",
+            emittedCadence.all { it == null }
+        )
+        assertEquals(null, cadenceEst.latestCadence)
+    }
+
+    // REQ-FIL-056.1 / REQ-FIL-056.2 / TST-FIL-056.1: Flat handlebar mount matching Zum Baecker #63
+    // outbound & return envelopes reliably classifies BIKE_HANDLEBAR (> 95%, 0% BIKE_JERSEY_BACK)
+    // and suppresses phantom cadence in SmartphoneImuCadenceEstimator.
+    @Test
+    fun testFlatHandlebarZumBaecker63Envelope_classifiesHandlebarAndSuppressesPhantomCadence_tstFil056_1() {
+        // Sine amplitude A yields RMS = A / sqrt(2); baro 1-Hz step RMS ~ 0.974 * baroAmpM
+        val legs = listOf(
+            BikeMountEnvelope("outbound_3.4deg", 3.4, 4.0, 0.31, 0.21),
+            BikeMountEnvelope("return_3.6deg", 3.6, 4.9, 0.39, 0.23),
+            BikeMountEnvelope("rough_4.4deg", 4.4, 5.3, 0.39, 0.25)
+        )
+        for (leg in legs) {
+            assertFlatHandlebarLegSuppressesCadence(leg)
+        }
+    }
+
+    private fun assertCyclingMountClassifies(
+        env: BikeMountEnvelope,
+        oscFreqHz: Double,
+        speedMps: Double,
+        expected: PhoneCarriageMode,
+        label: String
+    ) {
+        val clf = PhoneCarriageClassifier()
+        clf.setSportContext(SportContextHint.CYCLING)
+        val mode = feedWindow50Hz(
+            clf, 0L, 6_000L, basePitchDeg = env.basePitchDeg, pitchAmpDeg = env.pitchAmpDeg,
+            oscFreqHz = oscFreqHz, yawAmpRadPerSec = env.yawAmpRadPerSec, baroAmpM = env.baroAmpM, speedMps = speedMps
+        )
+        assertEquals(label, expected, mode)
+    }
+
+    // REQ-FIL-056.1 / REQ-FIL-056.2 / TST-FIL-056.2: Angled stem (20 deg), flat corner/wind gust,
+    // upright BIKE_JERSEY_BACK (35-65 deg), and BIKE_FRONT_POCKET (50-55 deg, high baro) separation matrix.
+    @Test
+    fun testCyclingMountSeparation_angledStemJerseyBackFrontPocketAndFlatGust_tstFil056_2() {
+        // 1. Angled stem/out-front mount (inc = 20 deg, swingSd ~ 2.0 deg, yawResRms ~ 0.18, baroStepRms ~ 0.22)
+        assertCyclingMountClassifies(
+            BikeMountEnvelope("stem_20", 20.0, 2.8, 0.25, 0.17),
+            oscFreqHz = 1.0,
+            speedMps = 7.0,
+            expected = PhoneCarriageMode.BIKE_HANDLEBAR,
+            label = "Angled 20 deg stem mount must classify BIKE_HANDLEBAR"
+        )
+
+        // 2. Flat handlebar corner/wind gust (inc = 5 deg, swingSd ~ 4.5 deg, yawResRms ~ 0.40, baroStepRms ~ 0.50)
+        assertCyclingMountClassifies(
+            BikeMountEnvelope("flat_gust", 5.0, 6.3, 0.56, 0.39),
+            oscFreqHz = 1.0,
+            speedMps = 6.5,
+            expected = PhoneCarriageMode.BIKE_HANDLEBAR,
+            label = "Flat handlebar turn/wind gust must stay BIKE_HANDLEBAR"
+        )
+
+        // 3. True upright/leaning BIKE_JERSEY_BACK (inc = 35..65 deg, sd = 3.0..6.5 deg, yaw = 0.15..0.25)
+        val jerseyEnvelopes = listOf(
+            BikeMountEnvelope("jb_35", 35.0, 4.2, 0.21, 0.19),
+            BikeMountEnvelope("jb_45", 45.0, 5.0, 0.22, 0.20),
+            BikeMountEnvelope("jb_65", 65.0, 9.0, 0.35, 0.24)
+        )
+        for (env in jerseyEnvelopes) {
+            assertCyclingMountClassifies(
+                env,
+                oscFreqHz = 1.1,
+                speedMps = 7.0,
+                expected = PhoneCarriageMode.BIKE_JERSEY_BACK,
+                label = "True BIKE_JERSEY_BACK at inc=${env.basePitchDeg} deg must classify BIKE_JERSEY_BACK"
+            )
+        }
+
+        // 4. True BIKE_FRONT_POCKET (inc = 50-55 deg, swingSd = 6-10 deg, baro = 1.0-2.5 m/s)
+        val pocketEnvelopes = listOf(
+            BikeMountEnvelope("fp_50", 50.0, 8.8, 0.38, 0.90),
+            BikeMountEnvelope("fp_55", 55.0, 14.5, 0.72, 1.90)
+        )
+        for (env in pocketEnvelopes) {
+            assertCyclingMountClassifies(
+                env,
+                oscFreqHz = 1.30,
+                speedMps = 7.0,
+                expected = PhoneCarriageMode.BIKE_FRONT_POCKET,
+                label = "True BIKE_FRONT_POCKET at inc=${env.basePitchDeg} deg must classify BIKE_FRONT_POCKET"
+            )
+        }
     }
 }

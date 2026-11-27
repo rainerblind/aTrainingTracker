@@ -893,6 +893,14 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         return RawEvaluation(bestMode, unambiguousMotionExit)
     }
 
+    private fun handlebarInclinationScore(inc: Double, sd: Double): Double = when {
+        inc < 18.0 && sd < 8.5 -> 3.2
+        inc < 28.0 && sd < 4.5 -> 2.0
+        inc < 35.0 && sd < 2.0 -> 0.8
+        inc >= 42.0 -> -1.8
+        else -> 0.0
+    }
+
     private fun scoreBikeHandlebar(
         o: OrientationStats?,
         yawResidualRms: Double?,
@@ -901,14 +909,16 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     ): Double {
         var score = 0.0
         if (o != null) {
-            score += if (o.swingSdDeg < 2.5) 3.0 else if (o.swingSdDeg < 4.5) 0.5 else -3.0
-            if (o.meanInclinationDeg < 28.0) score += 1.0
+            score += if (o.swingSdDeg < 3.8) 3.0 else if (o.swingSdDeg < 5.5) 1.5 else -2.5
+            score += handlebarInclinationScore(o.meanInclinationDeg, o.swingSdDeg)
         }
         if (yawResidualRms != null) {
-            score += if (yawResidualRms < 0.06) 2.5 else if (yawResidualRms < 0.12) 0.5 else -2.5
+            score += if (yawResidualRms < 0.12) 2.2 else if (yawResidualRms < 0.32) 1.4
+                else if (yawResidualRms < 0.45) 0.2 else -2.0
         }
         if (baroStepRms != null) {
-            score += if (baroStepRms < 0.16) 2.0 else if (baroStepRms < 0.22) 0.3 else -2.0
+            score += if (baroStepRms < 0.22) 1.8 else if (baroStepRms < 0.35) 1.0
+                else if (baroStepRms < 0.55) 0.0 else -1.5
         }
         if (speedMps != null && speedMps > 2.2) score += 0.3
         return score
@@ -921,27 +931,18 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     ): Double {
         var score = 0.0
         if (o != null) {
-            score += if (o.meanInclinationDeg in 25.0..75.0) 1.8 else 0.0
             score += when {
-                o.swingSdDeg in 1.2..8.5 -> 2.0
-                o.swingSdDeg < 1.2 -> 0.4
-                else -> -2.0
+                o.meanInclinationDeg in 28.0..75.0 -> 2.0
+                o.meanInclinationDeg >= 20.0 && o.meanInclinationDeg < 28.0 -> 0.4
+                o.meanInclinationDeg < 18.0 -> -2.5
+                else -> 0.0
             }
+            score += if (o.swingSdDeg in 1.2..8.5) 2.0 else if (o.swingSdDeg < 1.2) 0.4 else -2.0
         }
-        if (yawResidualRms != null) {
-            score += when {
-                yawResidualRms in 0.06..0.28 -> 2.2
-                yawResidualRms < 0.06 -> 0.4
-                else -> -1.5
-            }
-        }
-        if (baroStepRms != null) {
-            score += when {
-                baroStepRms in 0.15..0.34 -> 2.0
-                baroStepRms < 0.15 -> 0.2
-                else -> -1.0
-            }
-        }
+        if (yawResidualRms != null)
+            score += if (yawResidualRms in 0.06..0.28) 2.2 else if (yawResidualRms < 0.06) 0.4 else -1.5
+        if (baroStepRms != null)
+            score += if (baroStepRms in 0.15..0.34) 2.0 else if (baroStepRms < 0.15) 0.2 else -1.0
         return score
     }
 
@@ -954,6 +955,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         var score = 0.0
         if (o != null) {
             score += if (o.swingSdDeg >= 9.0) 2.6 else if (o.swingSdDeg >= 5.5) 1.0 else -2.5
+            if (o.meanInclinationDeg < 18.0 && o.swingSdDeg < 8.5) score -= 2.5
         }
         if (yawResidualRms != null) {
             score += if (yawResidualRms >= 0.35) 2.6 else if (yawResidualRms >= 0.25) 1.0 else -2.0

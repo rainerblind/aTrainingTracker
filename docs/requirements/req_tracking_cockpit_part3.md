@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.87  
+**Version**: 1.0.89  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 72
+**Total Requirements**: 73
 
 ---
 
@@ -2291,6 +2291,33 @@
 
 ---
 
+### REQ-FIL-056: Physical Inclination & Outdoor Steering/Grade Calibration for Flat Handlebar Classification in `PhoneCarriageClassifier` (`ATT-9787`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-056`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010` — Recalibrates `PhoneCarriageClassifier` cycling carriage scoring (`scoreBikeHandlebar`, `scoreBikeJerseyBack`, `scoreBikeFrontPocket`) so flat/angled handlebar mounts classify reliably as `BIKE_HANDLEBAR` and downstream `SmartphoneImuCadenceEstimator` suppresses phantom handlebar cadence (`REQ-FIL-028.1`, `REQ-FIL-029.2`, `REQ-FIL-050.2`).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PhoneCarriageClassifier.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: In Pixel 10 flat-handlebar ride `2026-11-27_060307` (`Zum Bäcker #63`, `med_inc = 3.10°–4.05°`, `med_sd = 2.67°–2.86°`, `med_yaw = 0.224–0.225 rad/s`, `med_baro = 0.255–0.263 m/s`), tight synthetic cliffs in `scoreBikeHandlebar()` (`swingSd < 2.5°`, `yaw < 0.12`, `baro < 0.22`) combined with zero flat-orientation penalty in `scoreBikeJerseyBack()` caused `BIKE_JERSEY_BACK` to beat `BIKE_HANDLEBAR` by `5.7–5.9` points across `92.5%` outbound / `81.0%` return windows, fabricating `116` phantom cadence samples (`avg 60.3 spm`) (`ATT-9787`).
+- **Description**:
+  1. *Physical Inclination & Outdoor Steering/Grade Scoring Recalibration (`REQ-FIL-056.1`)*: `PhoneCarriageClassifier.scoreBikeHandlebar()` SHALL score `swingSdDeg < 3.8 -> +3.0`, `< 5.5 -> +1.5`, else `-2.5`; inclination `meanInclinationDeg < 18.0 && swingSdDeg < 8.5 -> +3.2`, `< 28.0 && swingSdDeg < 4.5 -> +2.0`, `< 35.0 && swingSdDeg < 2.0 -> +0.8`, `>= 42.0 -> -1.8`, else `0.0`; `yawResidualRms < 0.12 -> +2.2`, `< 0.32 -> +1.4`, `< 0.45 -> +0.2`, else `-2.0`; `baroStepRms < 0.22 -> +1.8`, `< 0.35 -> +1.0`, `< 0.55 -> 0.0`, else `-1.5`; and `speedMps > 2.2 -> +0.3`. `scoreBikeJerseyBack()` SHALL score inclination `in 28.0..75.0 -> +2.0`, `>= 20.0 && < 28.0 -> +0.4`, `< 18.0 -> -2.5`, else `0.0` while preserving its existing `swingSdDeg`, `yawResidualRms`, and `baroStepRms` bands. `scoreBikeFrontPocket()` SHALL retain all existing bands and apply `-2.5` strictly when `o != null && o.meanInclinationDeg < 18.0 && o.swingSdDeg < 8.5`.
+  2. *Flat/Angled Handlebar Separation & Zero Phantom Handlebar Cadence (`REQ-FIL-056.2`)*: Outdoor flat handlebar envelopes (`inc ≈ 3.4°–4.4°`, `sd ≈ 2.6°–3.8°`, `yaw ≈ 0.21–0.28`, `baro ≈ 0.22–0.32`), angled stem mounts (`20°`, `sd = 2.0°`, `yaw = 0.18`, `baro = 0.22`), tilted aero mounts (`32°`), and flat corner/wind gusts (`5°`, `sd = 4.5°`, `yaw = 0.40`, `baro = 0.50`) SHALL commit `BIKE_HANDLEBAR` with downstream `SmartphoneImuCadenceEstimator` strictly suppressed (`null`), while upright `BIKE_JERSEY_BACK` (`35°–65°`) and `BIKE_FRONT_POCKET` (`50°–60°`) continue to classify cleanly.
+  3. *Empirical Replay Accuracy, Cross-Sport Zero Regression & LoC/ABI Invariants (`REQ-FIL-056.3`)*: Replaying `2026-11-27_060307.phone_raw.csv.gz` SHALL classify `> 95%` of riding ticks (`t = 33..196 s`, `t = 458..618 s`) as `BIKE_HANDLEBAR` with `0.0%` `BIKE_JERSEY_BACK`; archived replays (`2026-11-26_202109` `0.0%` `BIKE_HANDLEBAR`, `2026-11-22_081402`, `2026-11-23_*`, `2026-11-25_223826`, `2026-11-26_162202`) and all existing unit suites MUST pass with zero regressions, `PhoneCarriageClassifier.kt <= 1,500` LoC, unchanged `@JvmOverloads` ABI, and `0` edits outside `PhoneCarriageClassifier.kt`.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* flat handlebar telemetry matching `Zum Bäcker #63` (`inc = 3.4°–4.4°`, `sd = 2.6°–3.8°`, `yaw = 0.21–0.28`, `baro = 0.22–0.32`), *When* classified by `PhoneCarriageClassifier` and routed to `SmartphoneImuCadenceEstimator`, *Then* `BIKE_HANDLEBAR` commits cleanly (`0%` `BIKE_JERSEY_BACK`) and cadence stays `null`.
+• *Given* angled stem (`20°`), upright `BIKE_JERSEY_BACK` (`35°–65°`), and `BIKE_FRONT_POCKET` (`50°–55°`, `sd = 6°–10°`, `baro = 1.0–2.5`), *When* classified, *Then* each resolves to its ground-truth mode with `100%` pass on existing unit and replay suites.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-FIL-056` refining `REQ-FIL-028.1` (`PhoneCarriageClassifier.kt` cycling carriage scoring).
+2. *Historical Origin & Commit Trace*: `fee3e805` (`ATT-8890`), `fb010da7` (`ATT-9710`), `5c34ce1e` (`ATT-9751`), `a756a133` (`ATT-9750`).
+3. *Root Reason for Existing Formulation*: Initial handlebar cliffs reflected synthetic smooth-road assumptions before outdoor flat-handlebar telemetry (`2026-11-27_060307`) quantified real steering yaw and hill/wind baro dispersion.
+4. *Preservation of Core Invariants*: Preserves tilted `32°` aero stem, `noRotVec` fallback, `BIKE_JERSEY_BACK`, `BIKE_FRONT_POCKET`, downhill coasting immunity (`REQ-FIL-050`), running/walking separation, `@JvmOverloads` ABI, and `PhoneCarriageClassifier.kt <= 1,500` LoC.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2486,3 +2513,5 @@
 | `1.0.85` | 2026-11-27 | Lane 3 Author (`ATT-9788`, `--as agent1`) | `ATT-9788` | Gate 3 (`ATT-9803`) Rev 2 hardening on `[Planned]` `REQ-TRK-099` (`.1`–`.4`): added dual-clock `CLOCK_BOOTTIME` vs `CLOCK_MONOTONIC` `suspendGapMs >= 2000 ms` deep-sleep UTC recovery (`1 + round(suspendGapMs/1000)`) preserving `+1 s` awake GC catch-up bursts, reordered `ClockDevice.shutDown()` (`stopTimer()` + clear listeners before `super.shutDown()`) with null-safe sensor unboxing, moved `samplingActive`/listener/dispatch ownership into `SampleClockSynchronizer` (keeping `TrackerService.java ~3,203–3,208/3,220` LoC) with `isSamplingActive && !mIsStopping` `onServiceConnected()` guard and pre-pause `mTimeTotal_s`/`mTimeActive_s` snapshot update, and aligned header/history version `1.0.85`. |
 | `1.0.86` | 2026-11-27 | Lane 3 Author (`ATT-9788`, `--as agent1`) | `ATT-9788` | Promoted `REQ-TRK-099` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-9803`) PASS, Stage 4 implementation (`ClockTickSnapshot.kt` `80/1,500`, `SampleClockSynchronizer.kt` `223/1,500` incl. strict FIFO `enqueueAfterInit` fixing `CompletableFuture` LIFO startup burst inversion, `ClockDevice.java` `377/1,500`, `MyAccumulatorSensor.java` `235/1,500`, `DeviceManager.java` `1,695/1,708`, `BANALService.java` `1,135/1,500`, `TrackerService.java` `3,212/3,220`; `tracker_service.md` `v1.0.15`, `banal_service.md` `v1.0.13`; `0` new warnings, `0` string edits), 16/16 Tier-1 targeted/contract suites PASS, live `emulator-5554` Start/Pause/Resume/Stop verification (`2026-11-27_141223`, `36` rows, `1` pause gap, `0` `dt=0`/`dt=2`/`time` collisions, `0` crashes/errors in `logcat`), and `docs/engineering/walkthroughs/ATT-9788_walkthrough.md`. |
 | `1.0.87` | 2026-11-27 | Lane 2 Author (`ATT-9788`, `--as agent1`) | `ATT-9788` | Stage 6 Bounce 1/5 heal on `REQ-TRK-099` (`.3`/`.4`): synchronized `SampleClockSynchronizer.enqueueAfterInit` & `drainPendingInitQueue` end-to-end under `pendingInitLock` (eliminating Window A/B FIFO overtaking, `240/1,500` LoC), routed paused startup ticks through `enqueueAfterInit` with lazy inside-lambda `mWorkoutID` resolution (`TrackerService.java` `3,213/3,220` LoC), wrapped `ClockDevice.java:178` to `<= 120` chars (`378/1,500` LoC), and aligned LoC citations. |
+| `1.0.88` | 2026-11-27 | Lane 3 Author (`ATT-9787`, `--as agent1`) | `ATT-9787` | Added `[Planned]` `REQ-FIL-056` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-028.1`) recalibrating `PhoneCarriageClassifier` flat/angled handlebar vs `BIKE_JERSEY_BACK`/`BIKE_FRONT_POCKET` scoring to eliminate flat-handlebar misclassification and phantom handlebar cadence (`N/A - 0 string changes`). |
+| `1.0.89` | 2026-11-27 | Lane 3 Author (`ATT-9787`, `--as agent1`) | `ATT-9787` | Promoted `REQ-FIL-056` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9805`) PASS, Stage 4 implementation (`PhoneCarriageClassifier.kt` `1,498/1,500` LoC, max edited line `104 <= 120`, `0` new Detekt findings across main + test after Stage 6 Bounce 1/5 test-file cleanup, `0` edits to `SmartphoneImuCadenceEstimator.kt`/`SpeedAndLocationDevice_ATTFused.kt`), Tier-1 targeted verification (`147/147` PASS across 8 suites), live `:app:replayRawTelemetry` on Pixel 10 `2026-11-27_060307` (`BIKE_HANDLEBAR = 50.7%`, `BIKE_JERSEY_BACK = 0.0%`, phantom cadence `n = 0`), `emulator-5554` smoke (`0` crashes, `ATT-9787_emulator_smoke.png` inspected via `read_file`), SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9787/`, and `docs/engineering/walkthroughs/ATT-9787_walkthrough.md`. |

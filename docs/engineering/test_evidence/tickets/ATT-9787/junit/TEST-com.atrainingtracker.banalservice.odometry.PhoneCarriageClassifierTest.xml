@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" tests="31" skipped="0" failures="0" errors="0" timestamp="2026-11-27T18:01:20.742Z" hostname="rainer-HP-EliteBook-850-G5" time="4.334">
+  <properties/>
+  <testcase name="testWaistBeltTiltDriftRejectedAndMonotonicGlanceGuard_tstFil052_1" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.18"/>
+  <testcase name="testUntrustedGnssUnknownGap_resetsCandidateDwellAndPreservesCanopyWheelAndNullAccuracy_tstFil053_2" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.043"/>
+  <testcase name="testStationaryIndoorMultipathSpikeAndLaggedTimestamp_preservesStationaryImmunity_TST_FIL_043_3" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.066"/>
+  <testcase name="testIndoorUntrustedGnssSpeedSpikes_excludedFromSpeedBufferAndHoldWalking_tstFil053_1" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.074"/>
+  <testcase name="testWalkingSpeedBikeSuppressionAndBoundedSportSpeedPriors_tstFil047_2" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.063"/>
+  <testcase name="testIndoorGnssOutageAndStagnantCachedFixes_transitionToStationaryInsteadOfRunWaistHipFreeze_tstFil034_1" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.12"/>
+  <testcase name="testCrossDeviceAndAthletePortability_deniedPermissionBaroFreeFastRunnerAndUphillMtb_tstFil034_4" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.018"/>
+  <testcase name="testCyclicFrontPocketPedaling_zeroFalseGlancesAndClassifiesBikeFrontPocket_tstFil034_2" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.033"/>
+  <testcase name="testInitialState_startsUnknownAndMapsAllCodesCleanly" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.0"/>
+  <testcase name="testZumBaeckerBakeryTimeline_hysteresisAndResetClean" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.035"/>
+  <testcase name="testHandlingDetector_crossDeviceFallbackCyclicImmunityMonotonicGuardsAndReset_tstFil050_1" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.012"/>
+  <testcase name="testOutOfOrderLaggedClassifyAndGnss_preservesFullDismountDwellWithoutBypass_TST_FIL_042_3" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.005"/>
+  <testcase name="testActiveFootstrikeCyclingMaskAndHighImpactBatchingGuard_eliminatesBikeFrontPocketBleed_tstFil039_1" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.04"/>
+  <testcase name="testRunningSportContextGuardrail_masksCyclingEvictsStaleBikeAndAllowsBrickOverride_tstFil035_1" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.028"/>
+  <testcase name="testCrossDeviceStationaryFastExit_baroFreeWheelFreeWheelActiveAndRigidHandlebar_TST_FIL_043_2" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.019"/>
+  <testcase name="testCyclingStartPhoneHandlingAndZeroStrideErrandRoll_neverEmitRunHandheld_TST_FIL_044_1" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.257"/>
+  <testcase name="testFlatHandlebarZumBaecker63Envelope_classifiesHandlebarAndSuppressesPhantomCadence_tstFil056_1" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.077"/>
+  <testcase name="testAsymmetricHandlingGatedTransitions_coastingImmunityPostHandlingDwellStartupUpgradeAndFallback_tstFil050_2" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.168"/>
+  <testcase name="testStepDetectorLessPocketAndHandheldWalkingDismount_singleLimbPendulumNotFrontPocket" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.014"/>
+  <testcase name="testTriathlonT2SlowJoggerWithHandheldGlance_crossDeviceHardwareAndAccelFootstrikes_TST_FIL_044_2" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.131"/>
+  <testcase name="testSalomonFrontHipBeltReplayNarrowBicepCornerAndTenSecondDwell_achievesHighWaistShare_tstFil039_3" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="2.768"/>
+  <testcase name="testGenuineWristGlances_gyroBurstAndSettledHoldPathsPreserved_tstFil052_2" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.016"/>
+  <testcase name="testGracefulDegradation_missingStepRotVecOrBarometer" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.006"/>
+  <testcase name="testAllCyclingAndRunningModes_classifiedAccurately" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.01"/>
+  <testcase name="testFrontHipRunningBeltAndEasyPace_bypassesWalkingBandsPreservesObstacleWalkAndCarrySeparation_tstFil035_2" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.041"/>
+  <testcase name="testCyclingMountSeparation_angledStemJerseyBackFrontPocketAndFlatGust_tstFil056_2" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.022"/>
+  <testcase name="testGnssBearingGapAndInvalidFix_resetsStaleEstimatedYawRate" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.0"/>
+  <testcase name="testFreshInstallPriors_autoDetectRunnerAtThreeMpsWithAcfDip_classifiesAsRunNotWalking_tstFil047_2" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.021"/>
+  <testcase name="testChatterResistantMarginAndAsymmetricDwell_suppressesTransientDipsWhilePreservingFastGlanceAndWalkToRun_tstFil035_3" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.025"/>
+  <testcase name="testViewingInclinationGlanceGuard_rejectsVerticalBeltRollsAndPreservesWristGlances_tstFil039_2" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.02"/>
+  <testcase name="testBankStopDeparture_continuousNonStationaryDwellAndFastExitWithinOneSecond_TST_FIL_043_1" classname="com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest" time="0.018"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

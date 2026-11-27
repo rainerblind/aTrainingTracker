@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.94  
+**Version**: 1.0.96  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 122
+**Total Tests**: 123
 
 ---
 
@@ -2477,6 +2477,21 @@
 
 ---
 
+### TST-FIL-056: **Flat/Angled Handlebar Scoring Calibration & Phantom Cadence Suppression Suite (`ATT-9787`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-056` (`REQ-FIL-056.1`–`REQ-FIL-056.3`)
+- **Component**: `PhoneCarriageClassifier.kt`
+- **Jira**: `ATT-9787` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Flat Handlebar `Zum Bäcker #63` Envelope & Downstream Cadence Suppression (`TST-FIL-056.1` — `PhoneCarriageClassifierTest#testFlatHandlebarZumBaecker63Envelope_classifiesHandlebarAndSuppressesPhantomCadence_tstFil056_1`)*:
+     • Verified flat outdoor handlebar outbound (`inc = 3.4°`, `swingSd ≈ 2.8°`, `yawResRms ≈ 0.22 rad/s`, `baroStepRms ≈ 0.27 m/s`) and return (`inc = 3.6°–4.4°`, `swingSd ≈ 3.5°–3.8°`, `yawResRms ≈ 0.28 rad/s`, `baroStepRms ≈ 0.30–0.32 m/s`) telemetry classifies `> 95%` `BIKE_HANDLEBAR` (`0` `BIKE_JERSEY_BACK` ticks) and routing classified modes into `SmartphoneImuCadenceEstimator` produces strictly `null` (`0` phantom cadence samples; `PhoneCarriageClassifierTest 31/31`, `SmartphoneImuCadenceEstimatorTest 13/13` PASS).
+  2. *Cycling Mount Separation Matrix (`TST-FIL-056.2` — `PhoneCarriageClassifierTest#testCyclingMountSeparation_angledStemJerseyBackFrontPocketAndFlatGust_tstFil056_2`)*:
+     • Verified angled stem (`inc = 20°`, `sd = 2.0°`, `yaw = 0.18`, `baro = 0.22`) and flat corner/wind gust (`inc = 5°`, `sd = 4.5°`, `yaw = 0.40`, `baro = 0.50`) classify `BIKE_HANDLEBAR`, upright `BIKE_JERSEY_BACK` (`inc = 35°`, `45°`, `65°`, `sd = 3.0°–6.5°`, `yaw = 0.15–0.25`, `baro = 0.18–0.30`) classifies `BIKE_JERSEY_BACK`, and `BIKE_FRONT_POCKET` (`inc = 50°–55°`, `sd = 6.0°–10.0°`, `baro = 1.0–2.5`) classifies `BIKE_FRONT_POCKET`.
+  3. *Synthetic & Archived Pixel 10 Handlebar/Cross-Sport Replays + LoC/ABI/Emulator Contracts (`TST-FIL-056.3` — `OfflineTelemetryReplayHarnessTest#replay_flatHandlebarRoundTripAndPixel10ZumBaecker63_classifiesHandlebarZeroJerseyBack_tstFil056_3`, `SpeedAndLocationDevice_ATTFusedTest`, `KinematicSportTypeDiscriminatorTest`, `MultisportTransitionDetectorTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`)*:
+     • Verified synthetic flat-handlebar round-trip replay and Pixel 10 `2026-11-27_060307.phone_raw.csv.gz` achieve `> 95%` `BIKE_HANDLEBAR` (`0.0%` `BIKE_JERSEY_BACK`, `0` phantom cadence) on both riding legs (`t = 35..195 s`, `t = 460..617 s`; live `:app:replayRawTelemetry` `BIKE_HANDLEBAR = 50.7%`, `BIKE_JERSEY_BACK = 0.0%`, `phone=n/a (n=0, strides=0)`), Pixel 10 `2026-11-26_202109` (`Norma #10`) keeps `0.0%` committed `BIKE_HANDLEBAR`, all archived replays and 8 targeted/contract suites (`147/147` PASS, `0` fail/err/skip) pass, `PhoneCarriageClassifier.kt = 1,498/1,500` LoC (`0` new Detekt findings across main & test), `emulator-5554` smoke (`0` crashes, `ATT-9787_emulator_smoke.png` inspected via `read_file`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9787/`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2693,3 +2708,5 @@
 | `1.0.92` | 2026-11-27 | Lane 3 Author (`ATT-9788`, `--as agent1`) | `ATT-9788` | Gate 3 (`ATT-9803`) Rev 2 hardening on `[Planned]` `TST-TRK-099` (`.1`–`.4`): added awake GC catch-up burst (`suspendGapMs == 0`, zero overshoot), `60 s` deep-sleep recovery (`suspendGapMs = 60,000 ms` -> `+61 s` UTC), `ClockDevice.shutDown()` pre-deactivation teardown & null-safe unboxing, `onServiceConnected()` `isSamplingActive && !mIsStopping` zombie-listener prevention, pre-pause `updateWorkoutTotalTime` snapshot sync, and aligned header/history version `1.0.92`. |
 | `1.0.93` | 2026-11-27 | Lane 3 Author (`ATT-9788`, `--as agent1`) | `ATT-9788` | Promoted `TST-TRK-099` (`.1`–`.4`, symmetric with `REQ-TRK-099`) to `[Verified]` with 7 verbatim `TestClass#testMethod` citations across 16 Tier-1 targeted/contract suites PASS (`ClockDeviceResilienceTest`, `ClockTrackerSynchronizationTest`, `TrackerServiceDeviceNameQuotingTest`, `MyAccumulatorSensorTest`, `TrackingRobustnessTest`, `ArchitectureConformanceContractTest`, `TrackerServiceStateMachineCharacterisationTest`, `TrackerServiceCrashRecoveryCharacterisationTest`, `TrackerServiceResilienceTest`, `TrackerServiceFinalizationTest`, `TrackerServiceResumeTest`, `TrackerServiceMultisportMonotonicLapTest`, `TrackerServiceIntegrationTest`, `TrackerServiceAsyncInitTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`), live `emulator-5554` Start/Pause/Resume/Stop verification (`2026-11-27_141223`, `36` rows, `0` `dt=0`/`dt=2`/`time` collisions, `0` crashes), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9788/`. |
 | `1.0.94` | 2026-11-27 | Lane 2 Author (`ATT-9788`, `--as agent1`) | `ATT-9788` | Stage 6 Bounce 1/5 heal on `TST-TRK-099` (`.3`/`.4`): added deterministic concurrency & paused-startup tests (`ClockTrackerSynchronizationTest#testEnqueueAfterInit_strictFifoAcrossCompletionAndDrainWindows_tstTrk099_3`, `#testPausedTickStartupBarrier_fifoOrderingAndLateWorkoutIdResolution_tstTrk099_3`, 9 total `TST-TRK-099` methods) and aligned `TrackerService.java` LoC (`3,213/3,220`). |
+| `1.0.95` | 2026-11-27 | Lane 3 Author (`ATT-9787`, `--as agent1`) | `ATT-9787` | Added `[Planned]` `TST-FIL-056` (`.1`–`.3`, symmetric with `REQ-FIL-056`) covering `Zum Bäcker #63` flat handlebar envelope + downstream phantom cadence suppression, angled stem / jersey back / front pocket / flat-gust separation matrix, synthetic & Pixel 10 `2026-11-27_060307` / `2026-11-26_202109` replays, and `PhoneCarriageClassifier.kt <= 1,500` LoC / ABI contracts (`N/A - 0 string changes`). |
+| `1.0.96` | 2026-11-27 | Lane 3 Author (`ATT-9787`, `--as agent1`) | `ATT-9787` | Promoted `TST-FIL-056` (`.1`–`.3`, symmetric with `REQ-FIL-056`) to `[Verified]` with verbatim method citations (`147/147` PASS across 8 suites: `PhoneCarriageClassifierTest 31/31`, `SmartphoneImuCadenceEstimatorTest 13/13`, `OfflineTelemetryReplayHarnessTest 23/23`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new Detekt findings across main & test after Stage 6 Bounce 1/5 test-file cleanup; live `:app:replayRawTelemetry` on `2026-11-27_060307` `BIKE_HANDLEBAR = 50.7%`, `BIKE_JERSEY_BACK = 0.0%`, `phone=n/a (n=0, strides=0)`; `emulator-5554` smoke `0` crashes + `ATT-9787_emulator_smoke.png` `read_file` verified; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9787/`). |
