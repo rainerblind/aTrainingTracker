@@ -434,7 +434,9 @@ fun AthleteProfileContent(
                     }
                     R.string.fitness_tab_body -> {
                         LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("body_thresholds_list"),
                             contentPadding = PaddingValues(
                                 start = 16.dp,
                                 top = 16.dp,
@@ -443,9 +445,10 @@ fun AthleteProfileContent(
                             ),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                // 2. Summary Cards Grid (3x2 including CP and W', REQ-UI-399.1)
+                // 2. Summary Cards Grid (Body + HR block above Power block, REQ-SET-136.4, REQ-UI-399.1)
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Row 1: Weight | Resting HR
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -464,7 +467,9 @@ fun AthleteProfileContent(
                                 isSelected = uiState.selectedPlotMetric == PlotMetricType.WEIGHT,
                                 onCardClick = { onSelectPlotMetric(PlotMetricType.WEIGHT) },
                                 onAddClick = { showAddDialogForMetric = AthleteMetricType.WEIGHT_KG },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("summary_card_weight")
                             )
 
                             val hrRestText = uiState.latestHrRestEntry?.let {
@@ -482,10 +487,83 @@ fun AthleteProfileContent(
                                 onCardClick = { onSelectPlotMetric(PlotMetricType.HR_REST) },
                                 onAddClick = null,
                                 onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(0) } },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("summary_card_hr_rest")
                             )
                         }
 
+                        // Row 2 (conditional): Max HR Run | Max HR Bike (directly below Resting HR)
+                        if (uiState.latestHrMaxRunEntry != null || uiState.latestHrMaxBikeEntry != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                MetricSummaryCard(
+                                    title = stringResource(R.string.athlete_profile_metric_hr_max_run),
+                                    valueText = uiState.latestHrMaxRunEntry?.let { "${AthleteMetricsPlotMath.formatHrRestValue(it.value)} bpm" }
+                                        ?: stringResource(R.string.athlete_weight_unconfigured),
+                                    dateText = uiState.latestHrMaxRunEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
+                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.HR_MAX_RUN,
+                                    onCardClick = { onSelectPlotMetric(PlotMetricType.HR_MAX_RUN) },
+                                    onAddClick = null,
+                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(0) } },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("summary_card_hr_max_run")
+                                )
+                                MetricSummaryCard(
+                                    title = stringResource(R.string.athlete_profile_metric_hr_max_bike),
+                                    valueText = uiState.latestHrMaxBikeEntry?.let { "${AthleteMetricsPlotMath.formatHrRestValue(it.value)} bpm" }
+                                        ?: stringResource(R.string.athlete_weight_unconfigured),
+                                    dateText = uiState.latestHrMaxBikeEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
+                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.HR_MAX_BIKE,
+                                    onCardClick = { onSelectPlotMetric(PlotMetricType.HR_MAX_BIKE) },
+                                    onAddClick = null,
+                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(1) } },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("summary_card_hr_max_bike")
+                                )
+                            }
+                        }
+
+                        // Row 3 (conditional): LTHR Run | LTHR Bike (completing Heart Rate block)
+                        if (uiState.latestLthrRunEntry != null || uiState.latestLthrBikeEntry != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                MetricSummaryCard(
+                                    title = stringResource(R.string.athlete_profile_metric_lthr_run),
+                                    valueText = uiState.latestLthrRunEntry?.let { "${AthleteMetricsPlotMath.formatHrRestValue(it.value)} bpm" }
+                                        ?: stringResource(R.string.athlete_weight_unconfigured),
+                                    dateText = uiState.latestLthrRunEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
+                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.LTHR_RUN,
+                                    onCardClick = { onSelectPlotMetric(PlotMetricType.LTHR_RUN) },
+                                    onAddClick = null,
+                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(0) } },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("summary_card_lthr_run")
+                                )
+                                MetricSummaryCard(
+                                    title = stringResource(R.string.athlete_profile_metric_lthr_bike),
+                                    valueText = uiState.latestLthrBikeEntry?.let { "${AthleteMetricsPlotMath.formatHrRestValue(it.value)} bpm" }
+                                        ?: stringResource(R.string.athlete_weight_unconfigured),
+                                    dateText = uiState.latestLthrBikeEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
+                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.LTHR_BIKE,
+                                    onCardClick = { onSelectPlotMetric(PlotMetricType.LTHR_BIKE) },
+                                    onAddClick = null,
+                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(1) } },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("summary_card_lthr_bike")
+                                )
+                            }
+                        }
+
+                        // Row 4: FTP | W/kg (start of Power block)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -505,7 +583,9 @@ fun AthleteProfileContent(
                                 onCardClick = { onSelectPlotMetric(PlotMetricType.FTP) },
                                 onAddClick = null,
                                 onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(2) } },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("summary_card_ftp")
                             )
 
                             val wPerKgText = uiState.currentPowerToWeight?.let {
@@ -522,10 +602,13 @@ fun AthleteProfileContent(
                                 isSelected = uiState.selectedPlotMetric == PlotMetricType.POWER_TO_WEIGHT,
                                 onCardClick = { onSelectPlotMetric(PlotMetricType.POWER_TO_WEIGHT) },
                                 onAddClick = null,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("summary_card_w_per_kg")
                             )
                         }
 
+                        // Row 5 (conditional): CP | W' (completing Power block)
                         if (uiState.enableCriticalPowerModel) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -547,7 +630,9 @@ fun AthleteProfileContent(
                                     onCardClick = { onSelectPlotMetric(PlotMetricType.CP) },
                                     onAddClick = null,
                                     onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(2) } },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("summary_card_cp")
                                 )
 
                                 val wPrimeText = uiState.latestWPrimeEntry?.let {
@@ -565,67 +650,9 @@ fun AthleteProfileContent(
                                     onCardClick = { onSelectPlotMetric(PlotMetricType.W_PRIME) },
                                     onAddClick = null,
                                     onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(2) } },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-
-                        if (uiState.latestHrMaxRunEntry != null || uiState.latestHrMaxBikeEntry != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                MetricSummaryCard(
-                                    title = stringResource(R.string.athlete_profile_metric_hr_max_run),
-                                    valueText = uiState.latestHrMaxRunEntry?.let { "${AthleteMetricsPlotMath.formatHrRestValue(it.value)} bpm" }
-                                        ?: stringResource(R.string.athlete_weight_unconfigured),
-                                    dateText = uiState.latestHrMaxRunEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
-                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.HR_MAX_RUN,
-                                    onCardClick = { onSelectPlotMetric(PlotMetricType.HR_MAX_RUN) },
-                                    onAddClick = null,
-                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(0) } },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                MetricSummaryCard(
-                                    title = stringResource(R.string.athlete_profile_metric_hr_max_bike),
-                                    valueText = uiState.latestHrMaxBikeEntry?.let { "${AthleteMetricsPlotMath.formatHrRestValue(it.value)} bpm" }
-                                        ?: stringResource(R.string.athlete_weight_unconfigured),
-                                    dateText = uiState.latestHrMaxBikeEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
-                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.HR_MAX_BIKE,
-                                    onCardClick = { onSelectPlotMetric(PlotMetricType.HR_MAX_BIKE) },
-                                    onAddClick = null,
-                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(1) } },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-
-                        if (uiState.latestLthrRunEntry != null || uiState.latestLthrBikeEntry != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                MetricSummaryCard(
-                                    title = stringResource(R.string.athlete_profile_metric_lthr_run),
-                                    valueText = uiState.latestLthrRunEntry?.let { "${AthleteMetricsPlotMath.formatHrRestValue(it.value)} bpm" }
-                                        ?: stringResource(R.string.athlete_weight_unconfigured),
-                                    dateText = uiState.latestLthrRunEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
-                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.LTHR_RUN,
-                                    onCardClick = { onSelectPlotMetric(PlotMetricType.LTHR_RUN) },
-                                    onAddClick = null,
-                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(0) } },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                MetricSummaryCard(
-                                    title = stringResource(R.string.athlete_profile_metric_lthr_bike),
-                                    valueText = uiState.latestLthrBikeEntry?.let { "${AthleteMetricsPlotMath.formatHrRestValue(it.value)} bpm" }
-                                        ?: stringResource(R.string.athlete_weight_unconfigured),
-                                    dateText = uiState.latestLthrBikeEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
-                                    isSelected = uiState.selectedPlotMetric == PlotMetricType.LTHR_BIKE,
-                                    onCardClick = { onSelectPlotMetric(PlotMetricType.LTHR_BIKE) },
-                                    onAddClick = null,
-                                    onEditInZonesClick = onNavigateToZones?.let { nav -> { nav(1) } },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("summary_card_w_prime")
                                 )
                             }
                         }
@@ -695,20 +722,25 @@ fun AthleteProfileContent(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
 
-                            // Metric Selector Pills (Rule 38: compact non-wrapping single-line pills)
+                            // Metric Selector Pills (Rule 38: compact non-wrapping single-line pills, aligned with card order)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                val metricOptions = buildList {
-                                    add(PlotMetricType.WEIGHT to stringResource(R.string.athlete_profile_metric_weight))
-                                    add(PlotMetricType.HR_REST to stringResource(R.string.athlete_profile_metric_hr_rest))
-                                    add(PlotMetricType.FTP to stringResource(R.string.athlete_profile_metric_ftp))
-                                    if (uiState.enableCriticalPowerModel) {
-                                        add(PlotMetricType.CP to stringResource(R.string.athlete_profile_metric_cp))
-                                        add(PlotMetricType.W_PRIME to stringResource(R.string.athlete_profile_metric_w_prime))
+                                val metricOptions = resolveVisiblePlotMetrics(uiState.enableCriticalPowerModel).map { type ->
+                                    val label = when (type) {
+                                        PlotMetricType.WEIGHT -> stringResource(R.string.athlete_profile_metric_weight)
+                                        PlotMetricType.HR_REST -> stringResource(R.string.athlete_profile_metric_hr_rest)
+                                        PlotMetricType.HR_MAX_RUN -> stringResource(R.string.athlete_profile_metric_hr_max_run)
+                                        PlotMetricType.HR_MAX_BIKE -> stringResource(R.string.athlete_profile_metric_hr_max_bike)
+                                        PlotMetricType.LTHR_RUN -> stringResource(R.string.athlete_profile_metric_lthr_run)
+                                        PlotMetricType.LTHR_BIKE -> stringResource(R.string.athlete_profile_metric_lthr_bike)
+                                        PlotMetricType.FTP -> stringResource(R.string.athlete_profile_metric_ftp)
+                                        PlotMetricType.POWER_TO_WEIGHT -> stringResource(R.string.athlete_profile_metric_w_per_kg)
+                                        PlotMetricType.CP -> stringResource(R.string.athlete_profile_metric_cp)
+                                        PlotMetricType.W_PRIME -> stringResource(R.string.athlete_profile_metric_w_prime)
                                     }
-                                    add(PlotMetricType.POWER_TO_WEIGHT to stringResource(R.string.athlete_profile_metric_w_per_kg))
+                                    type to label
                                 }
                                 metricOptions.forEach { (type, label) ->
                                     CompactSelectorPill(
@@ -716,6 +748,7 @@ fun AthleteProfileContent(
                                         selected = uiState.selectedPlotMetric == type,
                                         onClick = { onSelectPlotMetric(type) },
                                         modifier = Modifier.weight(label.length.coerceIn(3, 9).toFloat())
+                                            .testTag("progression_chip_${type.name}")
                                     )
                                 }
                             }

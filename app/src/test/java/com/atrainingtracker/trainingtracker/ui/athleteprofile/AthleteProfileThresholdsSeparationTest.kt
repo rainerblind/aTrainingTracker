@@ -22,18 +22,22 @@ import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry
 import com.atrainingtracker.trainingtracker.database.AthleteMetricType
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -153,5 +157,203 @@ class AthleteProfileThresholdsSeparationTest {
 
         // Edit in Zones icons exist on threshold cards (HRrest, FTP, CP, W', HRmax Run/Bike, LTHR Run/Bike = 8)
         composeRule.onAllNodesWithContentDescription(editInZonesLabel).assertCountEquals(8)
+    }
+
+    @Test
+    fun athleteProfileContent_groupsHrSummaryCardsAbovePowerBlock_andAlignsProgressionChips_TST_SET_136_4() {
+        val now = 1_760_000_000_000L
+        val uiState = AthleteProfileUiState(
+            latestWeightEntry = AthleteMetricEntry(1L, now, AthleteMetricType.WEIGHT_KG, 72.0),
+            latestHrRestEntry = AthleteMetricEntry(2L, now, AthleteMetricType.HR_REST_BPM, 50.0),
+            latestFtpEntry = AthleteMetricEntry(3L, now, AthleteMetricType.FTP_WATTS, 280.0),
+            currentPowerToWeight = 280.0 / 72.0,
+            latestPowerToWeightTimestampMs = now,
+            latestCpEntry = AthleteMetricEntry(4L, now, AthleteMetricType.CP_WATTS, 270.0),
+            latestWPrimeEntry = AthleteMetricEntry(5L, now, AthleteMetricType.W_PRIME_KJ, 19.0),
+            latestHrMaxRunEntry = AthleteMetricEntry(6L, now, AthleteMetricType.HR_MAX_RUN_BPM, 192.0),
+            latestHrMaxBikeEntry = AthleteMetricEntry(7L, now, AthleteMetricType.HR_MAX_BIKE_BPM, 184.0),
+            latestLthrRunEntry = AthleteMetricEntry(8L, now, AthleteMetricType.LTHR_RUN_BPM, 172.0),
+            latestLthrBikeEntry = AthleteMetricEntry(9L, now, AthleteMetricType.LTHR_BIKE_BPM, 166.0),
+            selectedPlotMetric = PlotMetricType.HR_REST,
+            enableCriticalPowerModel = true
+        )
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                AthleteProfileContent(
+                    uiState = uiState,
+                    onSelectPlotMetric = {},
+                    onSelectTimeRange = {},
+                    onSelectHistoryFilter = {},
+                    onAddEntry = { _, _, _ -> },
+                    onUpdateEntry = { _, _, _, _ -> },
+                    onDeleteEntry = { _, _ -> },
+                    onNavigateToZones = {},
+                    initialTab = 0
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val weightBounds = composeRule.onNodeWithTag("summary_card_weight").getUnclippedBoundsInRoot()
+        val hrRestBounds = composeRule.onNodeWithTag("summary_card_hr_rest").getUnclippedBoundsInRoot()
+        val hrMaxRunBounds = composeRule.onNodeWithTag("summary_card_hr_max_run").getUnclippedBoundsInRoot()
+        val hrMaxBikeBounds = composeRule.onNodeWithTag("summary_card_hr_max_bike").getUnclippedBoundsInRoot()
+        val lthrRunBounds = composeRule.onNodeWithTag("summary_card_lthr_run").getUnclippedBoundsInRoot()
+        val lthrBikeBounds = composeRule.onNodeWithTag("summary_card_lthr_bike").getUnclippedBoundsInRoot()
+        val ftpBounds = composeRule.onNodeWithTag("summary_card_ftp").getUnclippedBoundsInRoot()
+        val wPerKgBounds = composeRule.onNodeWithTag("summary_card_w_per_kg").getUnclippedBoundsInRoot()
+        val cpBounds = composeRule.onNodeWithTag("summary_card_cp").getUnclippedBoundsInRoot()
+        val wPrimeBounds = composeRule.onNodeWithTag("summary_card_w_prime").getUnclippedBoundsInRoot()
+
+        // Row 1: Weight (left) | Resting HR (right)
+        assertTrue("Weight ($weightBounds) must sit left of Resting HR ($hrRestBounds)", weightBounds.right <= hrRestBounds.left)
+        assertEquals("Weight and Resting HR must share Row 1 top", weightBounds.top.value, hrRestBounds.top.value, 1f)
+
+        // Row 2: Max HR Run (left) | Max HR Bike (right) directly below Row 1
+        assertTrue("Max HR Run ($hrMaxRunBounds) must sit left of Max HR Bike ($hrMaxBikeBounds)", hrMaxRunBounds.right <= hrMaxBikeBounds.left)
+        assertEquals("Max HR Run and Bike must share Row 2 top", hrMaxRunBounds.top.value, hrMaxBikeBounds.top.value, 1f)
+        assertTrue("Max HR row ($hrMaxRunBounds) must sit below Resting HR row ($hrRestBounds)", hrMaxRunBounds.top >= hrRestBounds.bottom)
+
+        // Row 3: LTHR Run (left) | LTHR Bike (right) directly below Row 2 (completing HR block)
+        assertTrue("LTHR Run ($lthrRunBounds) must sit left of LTHR Bike ($lthrBikeBounds)", lthrRunBounds.right <= lthrBikeBounds.left)
+        assertEquals("LTHR Run and Bike must share Row 3 top", lthrRunBounds.top.value, lthrBikeBounds.top.value, 1f)
+        assertTrue("LTHR row ($lthrRunBounds) must sit below Max HR row ($hrMaxRunBounds)", lthrRunBounds.top >= hrMaxRunBounds.bottom)
+
+        // Row 4: FTP (left) | W/kg (right) below HR block
+        assertTrue("FTP ($ftpBounds) must sit left of W/kg ($wPerKgBounds)", ftpBounds.right <= wPerKgBounds.left)
+        assertEquals("FTP and W/kg must share Row 4 top", ftpBounds.top.value, wPerKgBounds.top.value, 1f)
+        assertTrue("FTP row ($ftpBounds) must sit below LTHR row ($lthrRunBounds)", ftpBounds.top >= lthrRunBounds.bottom)
+
+        // Row 5: CP (left) | W' (right) directly below Row 4 (completing Power block)
+        assertTrue("CP ($cpBounds) must sit left of W' ($wPrimeBounds)", cpBounds.right <= wPrimeBounds.left)
+        assertEquals("CP and W' must share Row 5 top", cpBounds.top.value, wPrimeBounds.top.value, 1f)
+        assertTrue("CP row ($cpBounds) must sit below FTP row ($ftpBounds)", cpBounds.top >= ftpBounds.bottom)
+
+        // Progression metric filter chips align with card order: Weight, Resting HR, FTP, W/kg, CP, W'
+        composeRule.onNodeWithTag("body_thresholds_list")
+            .performScrollToNode(hasTestTag("progression_chip_WEIGHT"))
+        composeRule.waitForIdle()
+        val chipWeight = composeRule.onNodeWithTag("progression_chip_WEIGHT").getUnclippedBoundsInRoot()
+        val chipHrRest = composeRule.onNodeWithTag("progression_chip_HR_REST").getUnclippedBoundsInRoot()
+        val chipFtp = composeRule.onNodeWithTag("progression_chip_FTP").getUnclippedBoundsInRoot()
+        val chipWPerKg = composeRule.onNodeWithTag("progression_chip_POWER_TO_WEIGHT").getUnclippedBoundsInRoot()
+        val chipCp = composeRule.onNodeWithTag("progression_chip_CP").getUnclippedBoundsInRoot()
+        val chipWPrime = composeRule.onNodeWithTag("progression_chip_W_PRIME").getUnclippedBoundsInRoot()
+
+        assertTrue("Chip order: Weight < Resting HR", chipWeight.right <= chipHrRest.left)
+        assertTrue("Chip order: Resting HR < FTP", chipHrRest.right <= chipFtp.left)
+        assertTrue("Chip order: FTP < W/kg", chipFtp.right <= chipWPerKg.left)
+        assertTrue("Chip order: W/kg < CP", chipWPerKg.right <= chipCp.left)
+        assertTrue("Chip order: CP < W'", chipCp.right <= chipWPrime.left)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h900dp", application = Application::class)
+    fun athleteProfileContent_germanStressLocale_rendersGroupedHrBlockAbovePowerWithoutOverlap_TST_SET_136_4() {
+        val now = 1_760_000_000_000L
+        val uiState = AthleteProfileUiState(
+            latestWeightEntry = AthleteMetricEntry(1L, now, AthleteMetricType.WEIGHT_KG, 72.5),
+            latestHrRestEntry = AthleteMetricEntry(2L, now, AthleteMetricType.HR_REST_BPM, 48.0),
+            latestFtpEntry = AthleteMetricEntry(3L, now, AthleteMetricType.FTP_WATTS, 285.0),
+            currentPowerToWeight = 285.0 / 72.5,
+            latestPowerToWeightTimestampMs = now,
+            latestCpEntry = AthleteMetricEntry(4L, now, AthleteMetricType.CP_WATTS, 275.0),
+            latestWPrimeEntry = AthleteMetricEntry(5L, now, AthleteMetricType.W_PRIME_KJ, 18.5),
+            latestHrMaxRunEntry = AthleteMetricEntry(6L, now, AthleteMetricType.HR_MAX_RUN_BPM, 192.0),
+            latestHrMaxBikeEntry = AthleteMetricEntry(7L, now, AthleteMetricType.HR_MAX_BIKE_BPM, 186.0),
+            latestLthrRunEntry = AthleteMetricEntry(8L, now, AthleteMetricType.LTHR_RUN_BPM, 174.0),
+            latestLthrBikeEntry = AthleteMetricEntry(9L, now, AthleteMetricType.LTHR_BIKE_BPM, 168.0),
+            selectedPlotMetric = PlotMetricType.HR_REST,
+            enableCriticalPowerModel = true
+        )
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                AthleteProfileContent(
+                    uiState = uiState,
+                    onSelectPlotMetric = {},
+                    onSelectTimeRange = {},
+                    onSelectHistoryFilter = {},
+                    onAddEntry = { _, _, _ -> },
+                    onUpdateEntry = { _, _, _, _ -> },
+                    onDeleteEntry = { _, _ -> },
+                    onNavigateToZones = {},
+                    initialTab = 0
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Verify German titles render cleanly and HR block sits above Power block
+        composeRule.onNodeWithText("HFmax (Laufen)").assertIsDisplayed()
+        composeRule.onNodeWithText("HFmax (Rad)").assertIsDisplayed()
+        composeRule.onNodeWithText("LTHR (Laufen)").assertIsDisplayed()
+        composeRule.onNodeWithText("LTHR (Rad)").assertIsDisplayed()
+
+        val hrRestBounds = composeRule.onNodeWithTag("summary_card_hr_rest").getUnclippedBoundsInRoot()
+        val hrMaxRunBounds = composeRule.onNodeWithTag("summary_card_hr_max_run").getUnclippedBoundsInRoot()
+        val lthrRunBounds = composeRule.onNodeWithTag("summary_card_lthr_run").getUnclippedBoundsInRoot()
+        val ftpBounds = composeRule.onNodeWithTag("summary_card_ftp").getUnclippedBoundsInRoot()
+        val cpBounds = composeRule.onNodeWithTag("summary_card_cp").getUnclippedBoundsInRoot()
+
+        assertTrue("DE: HFmax below Ruhe-HF", hrMaxRunBounds.top >= hrRestBounds.bottom)
+        assertTrue("DE: LTHR below HFmax", lthrRunBounds.top >= hrMaxRunBounds.bottom)
+        assertTrue("DE: FTP below LTHR", ftpBounds.top >= lthrRunBounds.bottom)
+        assertTrue("DE: CP below FTP", cpBounds.top >= ftpBounds.bottom)
+    }
+
+    @Test
+    fun athleteProfileContent_omitsUnconfiguredHrAndCpRowsCleanly_TST_SET_136_4() {
+        val now = 1_760_000_000_000L
+        val uiState = AthleteProfileUiState(
+            latestWeightEntry = AthleteMetricEntry(1L, now, AthleteMetricType.WEIGHT_KG, 72.0),
+            latestHrRestEntry = AthleteMetricEntry(2L, now, AthleteMetricType.HR_REST_BPM, 50.0),
+            latestFtpEntry = AthleteMetricEntry(3L, now, AthleteMetricType.FTP_WATTS, 280.0),
+            currentPowerToWeight = 280.0 / 72.0,
+            latestPowerToWeightTimestampMs = now,
+            enableCriticalPowerModel = false
+        )
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                AthleteProfileContent(
+                    uiState = uiState,
+                    onSelectPlotMetric = {},
+                    onSelectTimeRange = {},
+                    onSelectHistoryFilter = {},
+                    onAddEntry = { _, _, _ -> },
+                    onUpdateEntry = { _, _, _, _ -> },
+                    onDeleteEntry = { _, _ -> },
+                    onNavigateToZones = {},
+                    initialTab = 0
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("summary_card_hr_max_run").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary_card_lthr_run").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary_card_cp").assertDoesNotExist()
+        composeRule.onNodeWithTag("summary_card_w_prime").assertDoesNotExist()
+
+        val weightBounds = composeRule.onNodeWithTag("summary_card_weight").getUnclippedBoundsInRoot()
+        val ftpBounds = composeRule.onNodeWithTag("summary_card_ftp").getUnclippedBoundsInRoot()
+        assertTrue("FTP row must sit cleanly below Row 1 when optional HR rows are omitted", ftpBounds.top >= weightBounds.bottom)
+
+        // Scroll to Progression card so chip assertions are non-vacuous
+        composeRule.onNodeWithTag("body_thresholds_list")
+            .performScrollToNode(hasTestTag("progression_chip_WEIGHT"))
+        composeRule.waitForIdle()
+        val chipWeight = composeRule.onNodeWithTag("progression_chip_WEIGHT").getUnclippedBoundsInRoot()
+        val chipHrRest = composeRule.onNodeWithTag("progression_chip_HR_REST").getUnclippedBoundsInRoot()
+        val chipFtp = composeRule.onNodeWithTag("progression_chip_FTP").getUnclippedBoundsInRoot()
+        val chipWPerKg = composeRule.onNodeWithTag("progression_chip_POWER_TO_WEIGHT").getUnclippedBoundsInRoot()
+        assertTrue("Chip order (CP off): Weight < Resting HR", chipWeight.right <= chipHrRest.left)
+        assertTrue("Chip order (CP off): Resting HR < FTP", chipHrRest.right <= chipFtp.left)
+        assertTrue("Chip order (CP off): FTP < W/kg", chipFtp.right <= chipWPerKg.left)
+
+        composeRule.onNodeWithTag("progression_chip_CP").assertDoesNotExist()
+        composeRule.onNodeWithTag("progression_chip_W_PRIME").assertDoesNotExist()
     }
 }

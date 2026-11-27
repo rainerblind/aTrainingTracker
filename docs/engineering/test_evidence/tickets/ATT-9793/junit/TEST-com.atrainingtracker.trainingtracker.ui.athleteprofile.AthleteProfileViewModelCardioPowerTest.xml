@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelCardioPowerTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-27T22:38:47.625Z" hostname="rainer-HP-EliteBook-850-G5" time="13.808">
+  <properties/>
+  <testcase name="testPostFinishAnalyticsAndBackfillMutations_triggerCardioAndTrainingLoadReloads_TST_STB_020_3" classname="com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelCardioPowerTest" time="6.085"/>
+  <testcase name="testRollingTrend_preservesBoundaryPreSlicing" classname="com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelCardioPowerTest" time="1.285"/>
+  <testcase name="testUiState_defaultsReflectCardioPowerDynamicsGating" classname="com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelCardioPowerTest" time="1.137"/>
+  <testcase name="testUnfinishedWorkoutChurn_triggersZeroSqlQueries_andFinishedRefreshes_TST_STB_020_3" classname="com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelCardioPowerTest" time="3.058"/>
+  <testcase name="testViewModel_loadsSamplesAndComputesTrends" classname="com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelCardioPowerTest" time="1.128"/>
+  <testcase name="testReactiveRefresh_onWorkoutsChange" classname="com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelCardioPowerTest" time="1.115"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

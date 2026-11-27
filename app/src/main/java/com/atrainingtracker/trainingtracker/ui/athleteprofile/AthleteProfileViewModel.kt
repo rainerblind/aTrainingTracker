@@ -85,7 +85,9 @@ fun resolveFitnessHubTabs(
 }
 
 /**
- * Pure helper resolving which [PlotMetricType] pills are visible in [AthleteProfileScreen] (`REQ-UI-403`).
+ * Pure helper resolving which [PlotMetricType] pills are visible in [AthleteProfileScreen] (`REQ-UI-403`, `REQ-SET-136.4`).
+ * Ordered to match the cohesive physiological summary-card layout: Body/HR (`WEIGHT`, `HR_REST`),
+ * then Power (`FTP`, `POWER_TO_WEIGHT`, and conditional `CP`, `W_PRIME`).
  */
 fun resolveVisiblePlotMetrics(enableCriticalPowerModel: Boolean): List<PlotMetricType> =
     if (enableCriticalPowerModel) {
@@ -93,9 +95,9 @@ fun resolveVisiblePlotMetrics(enableCriticalPowerModel: Boolean): List<PlotMetri
             PlotMetricType.WEIGHT,
             PlotMetricType.HR_REST,
             PlotMetricType.FTP,
+            PlotMetricType.POWER_TO_WEIGHT,
             PlotMetricType.CP,
-            PlotMetricType.W_PRIME,
-            PlotMetricType.POWER_TO_WEIGHT
+            PlotMetricType.W_PRIME
         )
     } else {
         listOf(
