@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.39  
+**Version**: 1.0.40  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -735,14 +735,15 @@
 - **Type**: Functional
 - **Verification Method**: Unit
 - **Implementation**: `AppNavigationDrawer.kt`, `NavRoutes.kt`, `AthleteProfileScreen.kt`, `PeriodsTabsScreen.kt`, `PeriodsViewModel.kt`, `ZoneSettingsScreen.kt`, `strings.xml` (all 9 locales)
-- **Rationale**: Fragmented athlete analytics across Periods, Morning HRV, and Athlete Profile degrade scannability and confuse static settings with time-series trends. The system SHALL streamline the *Training* drawer group into 4 clean destinations, remove `HrvReadinessTrendCard` from `PeriodsTabsScreen`, consolidate longitudinal fitness and recovery analytics into a 4-tab **Fitness & Physiology** hub with a shared `MetricsTimeRange` X-axis, and restore **Training Zones** as a dedicated top-level destination inside the *Settings* drawer group.
+- **Rationale**: Fragmented athlete analytics across Periods, Morning HRV, and Athlete Profile degrade scannability and confuse static settings with time-series trends. The system SHALL streamline the *Training* drawer group (4 core destinations, extended with *Races & Epics* below *Fitness & Physiology* per `REQ-REV-019.1` / `ATT-9774`), remove `HrvReadinessTrendCard` from `PeriodsTabsScreen`, consolidate longitudinal fitness and recovery analytics into a 4-tab **Fitness & Physiology** hub with a shared `MetricsTimeRange` X-axis, and restore **Training Zones** as a dedicated top-level destination inside the *Settings* drawer group.
 - **Description**:
-  1. *Training Drawer Streamlining (`REQ-UI-513.1`)*:
-     - The *Training* drawer group (`drawer__training`) in `AppNavigationDrawer.kt` SHALL contain exactly 4 items in sequence:
+  1. *Training Drawer Streamlining (`REQ-UI-513.1`, extended `REQ-REV-019.1` / `ATT-9774`)*:
+     - The *Training* drawer group (`drawer__training`) in `AppNavigationDrawer.kt` SHALL contain 5 items in sequence (4 core streamlined destinations followed by `Races & Epics` per `REQ-REV-019.1` / `ATT-9774`):
        1. Start Tracking (`R.id.drawer_start_tracking`)
        2. Workouts (`R.id.drawer_workouts`)
        3. Periods (`R.id.drawer_periods`, strictly calendar volume summaries)
        4. Fitness & Physiology (`R.id.drawer_athlete_profile`, title `R.string.drawer_fitness_physiology` / `drawer_athlete_profile`)
+       5. Races & Epics (`R.id.drawer_races_epics`, title `R.string.drawer_races_epics`)
      - Standalone `drawer_morning_hrv` SHALL be retired from top-level drawer items.
   2. *Settings Drawer Items Ordering (`REQ-UI-513.2`)*:
      - The *Settings* drawer group (`drawer__settings`) in `AppNavigationDrawer.kt` SHALL contain 7 release items (plus debug-only Developer Menu directly below Expert Settings when `BuildConfig.DEBUG == true` per `REQ-SET-087.2` / `ATT-8106`) in the following sequence:
@@ -773,7 +774,7 @@
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* the navigation drawer,
 • *When* expanded,
-• *Then* the Training group contains exactly 4 items (`Start Tracking`, `Workouts`, `Periods`, `Fitness & Physiology`) and Settings contains `Training Zones`.
+• *Then* the Training group contains 5 items in canonical order (`Start Tracking`, `Workouts`, `Periods`, `Fitness & Physiology`, `Races & Epics`) and Settings contains `Training Zones`.
 • *Given* the Periods screen,
 • *When* opened,
 • *Then* it displays only calendar volume bars with zero HRV trend card overhead.
@@ -1912,3 +1913,4 @@
 | `1.0.35` | 2026-11-23 | Lane 1 Author (`ATT-8721`, `--as agent1`) | `ATT-8721` | Promoted `REQ-UI-2805` to `[Verified]` (`79/79` targeted tests PASS across `13` suites incl. `WorkoutDetailTabsTest` `21/21`, `WorkoutDetailSectionNavigationUiTest` `5/5`, `WorkoutDetailTabbedContentTest` `7/7`, `WorkoutDetailSectionOrderUiTest` `5/5`, `WorkoutDetailSummaryDecouplingTest` `2/2`, `WorkoutSummary*` `9/9`, `TrackOnMap*` `12/12`, `MapDetailLayoutViewportConsolidationUiTest` `4/4`, `InterfaceSignatureDriftContractTest` `3/3`, `ArchitectureConformanceContractTest` `11/11`; live `emulator-5554` PNGs `ATT-8721_emulator_smoke.png` & `ATT-8721_emulator_map_tab.png` inspected via `read_file` with `0` crashes in `logcat -b crash -d`). |
 | `1.0.36` | 2026-11-25 | Lane 1 Author (`ATT-8101`, `--as agent1`) | `ATT-8101` | Added and verified `REQ-UI-2806` (`[Verified]`, `.1`–`.2`, refining `REQ-UI-528.4`) for durable `SettingsDataStore` persistence of `DeviceSortOrder` (`KEY_DEVICE_SORT_ORDER`) with safe `ALPHABETICAL` fallback and flicker-free `DevicesTabbedViewModel` restart hydration (`60/60` PASS across `7` suites; live `emulator-5554` cold-restart verification with `0` crashes in `logcat -b crash -d`). |
 | `1.0.39` | 2026-11-26 | Lane 3 Author (`ATT-9727`, `--as agent1`) | `ATT-9727` | Amended `REQ-UI-2783` (`REQ-UI-2783.2/.3`, `[Verified]`): added `ZoneProfileTarget.W_PRIME_BAL`, `SettingsDataStore.wPrimeDisplayOptions` (`w_prime_zone_show_*`), atomic 5-profile `saveAllZoneDisplayOptions`, CP-gated `WPrimeZoneDisplaySection` + 5-zone live preview in `Power (Bike)` Zones Settings, CP-gated `TrackingTabZoneDisplaySection` extraction (`SensorGridScreen.kt` `1,897` LoC), 9-locale `w_prime_zone_display_title`, and live cockpit wiring (`96/96 PASS` across 17 suites + `Rule 8.5` Light/Dark/AMOLED & live `emulator-5554` screenshots). |
+| `1.0.40` | 2026-11-27 | Lane 2 Author (`ATT-9774`, `--as agent1`) | `ATT-9774` | Aligned `REQ-UI-513.1` (`[Verified]`): updated `drawer__training` sequence to reflect `R.id.drawer_athlete_profile` as item 4 and `R.id.drawer_races_epics` (*Races & Epics*, `REQ-REV-019.1`) below it as item 5. |

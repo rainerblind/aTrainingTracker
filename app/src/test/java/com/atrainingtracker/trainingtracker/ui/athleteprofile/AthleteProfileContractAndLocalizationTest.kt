@@ -50,8 +50,8 @@ class AthleteProfileContractAndLocalizationTest {
         val groups = createDrawerGroups(R.string.tab_start)
         val trainingGroup = groups.first { it.titleRes == R.string.drawer__training }
         assertTrue(
-            "drawer__training group must contain drawer_athlete_profile as its 4th item (REQ-UI-405.1)",
-            trainingGroup.items.lastOrNull()?.let {
+            "drawer__training group must contain drawer_athlete_profile as its 4th item above drawer_races_epics (REQ-UI-513.1, ATT-9774)",
+            trainingGroup.items.getOrNull(3)?.let {
                 it.id == R.id.drawer_athlete_profile &&
                     it.iconRes == R.drawable.ic_athlete_profile &&
                     it.titleRes == R.string.drawer_athlete_profile

@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.52  
+**Version**: 1.0.53  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1166,7 +1166,7 @@
 - **Jira**: `ATT-6720`, `ATT-7535`
 - **Test Description**:
   1. *Navigation Drawer Structure & Route Resolution Test (`TST-UI-513.1`, `NavigationDrawerStateTest.kt` / `AppNavigationDrawerTest.kt` / `AutoPauseNavigationTest.kt`)*:
-  • Verify Training drawer group has exactly 4 items (`drawer_start_tracking`, `drawer_workouts`, `drawer_periods`, `drawer_athlete_profile`).
+  • Verify Training drawer group has 5 items in canonical order (`drawer_start_tracking`, `drawer_workouts`, `drawer_periods`, `drawer_athlete_profile`, `drawer_races_epics` per `REQ-UI-513.1`, `REQ-REV-019.1`, `ATT-9774`).
   • Verify `drawer_morning_hrv` is absent from the drawer group items.
   • Verify Settings drawer group contains the 7 release items in order (`drawer_training_zones`, `drawer_sport_types`, `drawer_tracking_layouts`, `drawer_display_settings`, `drawer_auto_pause`, `drawer_units`, `drawer_advanced_tuning`), followed by `drawer_developer_menu` in debug builds (`BuildConfig.DEBUG == true`).
   • Verify `isDrawerItemSelected` separates `drawer_training_zones` and `drawer_athlete_profile`.
@@ -2074,3 +2074,4 @@
 | `1.0.48` | 2026-11-25 | Lane 1 Author (`ATT-8101`, `--as agent1`) | `ATT-8101` | Added and verified `TST-UI-2806` (`[Verified]`, `.1`–`.3`, extending `TST-UI-528.3`) covering `SettingsDataStore` persistence & invalid-token fallback, real `DevicesTabbedViewModel` + `InMemoryPreferencesDataStore` restart tests, `DataStoreHotPathContractTest` (`0` `runBlocking`), `60/60` PASS across `7` suites, and live `emulator-5554` cold-restart verification (`0` crashes). |
 | `1.0.51` | 2026-11-26 | Lane 3 Author (`ATT-9727`, `--as agent1`) | `ATT-9727` | Updated `TST-UI-2783` (`TST-UI-2783.2/.3/.4`, `[Verified]`) with 5-profile W'bal DataStore persistence & atomic Apply-to-All tests (`SettingsDataStoreZoneAtomicTest 12/12`), tile long-press & tracking-tab config CP-gating tests (`EditSensorFieldZoneDisplayTest 6/6`, `TrackingTabConfigZoneDisplayTest 4/4`), `Power (Bike)` Zones Settings Compose UI + Light/Dark/AMOLED preview (`ZonesSettingsWPrimeDisplayTest 5/5`), 9-locale `TranslationParityTest 11/11`, `ArchitectureConformanceContractTest 11/11`, and live `emulator-5554` verification (`96/96 PASS` across 17 suites). |
 | `1.0.52` | 2026-11-26 | Lane 3 Author (`ATT-9744`, `--as agent1`) | `ATT-9744` | Updated `TST-UI-2797.2/.3` (`[Verified]`) for spaced `Ø <value>` formatting (`Ø 155`, `Ø 8:15`, `Ø 10:45`, `Ø 0,83`, `Ø 1%`), multi-density `50.dp` gutter fit verification, and Light/Dark AMOLED screenshot proof (`docs/engineering/walkthroughs/img/ATT-9744_avg_label_spacing.png`). |
+| `1.0.53` | 2026-11-27 | Lane 2 Author (`ATT-9774`, `--as agent1`) | `ATT-9774` | Aligned `TST-UI-513.1` (`[Verified]`): updated expected `drawer__training` order (`drawer_start_tracking`, `drawer_workouts`, `drawer_periods`, `drawer_athlete_profile`, `drawer_races_epics`) in `NavigationDrawerStateTest` and `AthleteProfileContractAndLocalizationTest`. |
