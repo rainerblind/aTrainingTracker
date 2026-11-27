@@ -120,10 +120,18 @@ class EditWorkoutViewModelTest {
             SimpleSportTypeInfo(1L, "Road Cycling", BSportType.BIKE)
         )
         every { mockWorkoutRepository.initialWorkoutLoaded } returns initialWorkoutLoadedLiveEvent
+        com.atrainingtracker.trainingtracker.MyPreferenceManager.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
     }
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.MyPreferenceManager.setInstanceForTesting(null)
         PolarRetrySyncCoordinator.resetForTesting()
         WorkoutRepository.resetForTesting(null)
         EquipmentRepository.resetForTesting(null)
@@ -501,7 +509,9 @@ class EditWorkoutViewModelTest {
                 any<String>(),
                 match<Set<BSportType>> { it == setOf(BSportType.RUN) || !it.contains(BSportType.BIKE) },
                 isNull(),
-                isNull()
+                isNull(),
+                minAltValue = any(),
+                maxAltValue = any()
             )
         } returns listOf(cyclingCluster to 5.15)
         every {
@@ -513,7 +523,9 @@ class EditWorkoutViewModelTest {
                 any<String>(),
                 match<Set<BSportType>> { it.contains(BSportType.BIKE) },
                 isNull(),
-                isNull()
+                isNull(),
+                minAltValue = any(),
+                maxAltValue = any()
             )
         } returns listOf(cyclingCluster to 0.15)
 

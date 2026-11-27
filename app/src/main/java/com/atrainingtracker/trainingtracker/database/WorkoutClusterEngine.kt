@@ -66,6 +66,7 @@ class WorkoutClusterEngine private constructor(context: Context) {
     companion object {
         private const val TAG = "WorkoutClusterEngine"
         private val DEBUG = TrainingApplication.getDebug(true)
+        const val MIN_VERTICAL_RELIEF_M = WorkoutClusterSimilarityMath.MIN_VERTICAL_RELIEF_M
 
         @Volatile
         private var instance: WorkoutClusterEngine? = null
@@ -153,38 +154,37 @@ class WorkoutClusterEngine private constructor(context: Context) {
      */
     @JvmOverloads
     fun suggestCluster(
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        workoutName: String? = null, 
-        candidateSportTypes: Set<BSportType>,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null,
+        start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        workoutName: String? = null, candidateSportTypes: Set<BSportType>,
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
         cachedClusters: List<WorkoutCluster>? = null,
         scoreThreshold: Double = runCatching { TrainingApplication.getClusterScoreThreshold().toDouble() }.getOrDefault(1.2),
-        workoutPolyline: List<LatLng>? = null
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
     ): WorkoutCluster? {
         val allClusters = cachedClusters ?: dbManager.getAllClusters()
         if (DEBUG) Log.d(TAG, "Evaluating ${allClusters.size} clusters for shape [start=$start, dist=$distance, name=$workoutName, sports=$candidateSportTypes, minAlt=$minAltPos, maxAlt=$maxAltPos, threshold=$scoreThreshold, hasPoly=${workoutPolyline != null}]")
 
-        return scoreClusters(allClusters, start, end, apex, distance, workoutName, candidateSportTypes, minAltPos, maxAltPos, workoutPolyline)
-            .firstOrNull { it.second < scoreThreshold }?.first
+        return scoreClusters(
+            allClusters, start, end, apex, distance, workoutName, candidateSportTypes,
+            minAltPos, maxAltPos, workoutPolyline, minAltValue, maxAltValue
+        ).firstOrNull { it.second < scoreThreshold }?.first
     }
 
-    /**
-     * Backward-compatible overload for single sport type.
-     */
+    /** Backward-compatible overload for single sport type. */
     @JvmOverloads
     fun suggestCluster(
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        workoutName: String? = null, 
-        workoutSportType: BSportType = BSportType.UNKNOWN,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null,
+        start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        workoutName: String? = null, workoutSportType: BSportType = BSportType.UNKNOWN,
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
         cachedClusters: List<WorkoutCluster>? = null,
         scoreThreshold: Double = runCatching { TrainingApplication.getClusterScoreThreshold().toDouble() }.getOrDefault(1.2),
-        workoutPolyline: List<LatLng>? = null
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
     ): WorkoutCluster? {
         val candidateSports = if (workoutSportType != BSportType.UNKNOWN) setOf(workoutSportType) else emptySet()
-        return suggestCluster(start, end, apex, distance, workoutName, candidateSports, minAltPos, maxAltPos, cachedClusters, scoreThreshold, workoutPolyline)
+        return suggestCluster(
+            start, end, apex, distance, workoutName, candidateSports,
+            minAltPos, maxAltPos, cachedClusters, scoreThreshold, workoutPolyline, minAltValue, maxAltValue
+        )
     }
 
     /**
@@ -198,7 +198,8 @@ class WorkoutClusterEngine private constructor(context: Context) {
         minLat: Double? = null, minLng: Double? = null,
         maxLat: Double? = null, maxLng: Double? = null,
         minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
-        cachedClusters: MutableList<WorkoutCluster>? = null
+        cachedClusters: MutableList<WorkoutCluster>? = null,
+        minAltValue: Double? = null, maxAltValue: Double? = null
     ): Long {
         synchronized(clusterLock) {
             val workoutSportType = SportTypesRepository.getInstance(appContext).getBSportType(userSportId)
@@ -208,7 +209,8 @@ class WorkoutClusterEngine private constructor(context: Context) {
             } else {
                 (suggestCluster(
                     start, end, apex, distance, userSpecifiedName,
-                    workoutSportType, minAltPos, maxAltPos, cachedClusters
+                    workoutSportType, minAltPos, maxAltPos, cachedClusters,
+                    minAltValue = minAltValue, maxAltValue = maxAltValue
                 )
                     ?: cachedClusters?.find { it.name.trim() == normalizedInputName }
                     ?: dbManager.getClusterByName(normalizedInputName))
@@ -291,9 +293,6 @@ class WorkoutClusterEngine private constructor(context: Context) {
         }
     }
 
-    /**
-     * O(1) Surgical update when a workout is finished (ATT-354).
-     */
     /**
      * Identifies the coordinate among the given points that defines the route's spatial apex (REQ-SET-063, REQ-SET-097).
      *
@@ -658,13 +657,22 @@ class WorkoutClusterEngine private constructor(context: Context) {
                     val apex = workoutRepo.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
                     val minAltPos = workoutRepo.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
                     val maxAltPos = workoutRepo.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
+                    val minAltVal = if (minAltPos != null && maxAltPos != null) {
+                        clusterRepo.getWorkoutExtremaValue(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
+                    } else null
+                    val maxAltVal = if (minAltPos != null && maxAltPos != null) {
+                        clusterRepo.getWorkoutExtremaValue(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
+                    } else null
 
                     if (start != null && end != null && apex != null && distance > 100.0) {
                         val isDefault = workoutName.isNullOrEmpty() || workoutName == fileBaseName
                         val normalizedName = if (!isDefault) stripHitCount(workoutName) else null
                         val workoutSportType = SportTypesRepository.getInstance(context).getBSportType(sportId)
                         
-                        val match = suggestCluster(start, end, apex, distance, normalizedName, workoutSportType, minAltPos, maxAltPos, localClusters)
+                        val match = suggestCluster(
+                            start, end, apex, distance, normalizedName, workoutSportType,
+                            minAltPos, maxAltPos, localClusters, minAltValue = minAltVal, maxAltValue = maxAltVal
+                        )
                         val wBounds = workoutRepo.getWorkoutRouteBounds(workoutId)
                         val wMinLat = wBounds.minLat
                         val wMinLng = wBounds.minLng
@@ -714,7 +722,8 @@ class WorkoutClusterEngine private constructor(context: Context) {
                                 start, end, apex, distance, clusterName, sportId,
                                 minLat = wMinLat, minLng = wMinLng, maxLat = wMaxLat, maxLng = wMaxLng,
                                 minAltPos = minAltPos, maxAltPos = maxAltPos,
-                                cachedClusters = localClusters
+                                cachedClusters = localClusters,
+                                minAltValue = minAltVal, maxAltValue = maxAltVal
                             )
                             assignClusterToWorkout(context, workoutId, newId)
                             val refreshed = dbManager.getClusterById(newId)
@@ -1082,39 +1091,45 @@ class WorkoutClusterEngine private constructor(context: Context) {
         candidateSportTypes: Set<BSportType>,
         minAltPos: LatLng? = null,
         maxAltPos: LatLng? = null,
-        workoutPolyline: List<LatLng>? = null
+        workoutPolyline: List<LatLng>? = null,
+        minAltValue: Double? = null, maxAltValue: Double? = null
     ): Double = calculateSimilarityInternal(
         start, end, apex, distance, cluster, workoutName, candidateSportTypes, minAltPos, maxAltPos,
-        WorkoutClusterCorridorDetector.samplePolylineStationsOrNull(workoutPolyline, cluster.previewPaths.isNotEmpty())
+        WorkoutClusterCorridorDetector.samplePolylineStationsOrNull(workoutPolyline, cluster.previewPaths.isNotEmpty()),
+        minAltValue, maxAltValue
     )
 
     private fun calculateSimilarityInternal(
         start: LatLng, end: LatLng, apex: LatLng, distance: Double, cluster: WorkoutCluster,
         workoutName: String?, candidateSportTypes: Set<BSportType>,
-        minAltPos: LatLng?, maxAltPos: LatLng?, preSampledWorkoutStations: List<LatLng>?
+        minAltPos: LatLng?, maxAltPos: LatLng?, preSampledWorkoutStations: List<LatLng>?,
+        minAltValue: Double? = null, maxAltValue: Double? = null
     ): Double {
         val useAlt = minAltPos != null && maxAltPos != null &&
-                     cluster.minAltLatLng != null && cluster.maxAltLatLng != null &&
-                     try { TrainingApplication.useAltitudePosForClustering() } catch (e: Exception) { true }
+            cluster.minAltLatLng != null && cluster.maxAltLatLng != null &&
+            WorkoutClusterSimilarityMath.hasSufficientVerticalRelief(minAltValue, maxAltValue) &&
+            try { TrainingApplication.useAltitudePosForClustering() } catch (e: Exception) { true }
 
+        val tolEndpoints = TrainingApplication.getClusterTolEndpoints()
+        val tolApex = TrainingApplication.getClusterTolApex()
+        val tolDistance = TrainingApplication.getClusterTolDistance()
+        val distRatio = WorkoutClusterSimilarityMath.computeDistanceRatio(
+            distance, cluster.refDistance, tolDistance.toDouble()
+        )
         var totalScore = if (useAlt) {
-            val tolEndpoints = TrainingApplication.getClusterTolEndpoints()
-            val tolApex = TrainingApplication.getClusterTolApex()
-            val tolDistance = TrainingApplication.getClusterTolDistance()
             val tolAlt = try { TrainingApplication.getClusterTolAltitudePos() } catch (e: Exception) { 400f }
-
             val s1 = (distanceBetween(start, LatLng(cluster.startLat, cluster.startLng)) / tolEndpoints) * 0.20
             val s2 = (distanceBetween(end, LatLng(cluster.endLat, cluster.endLng)) / tolEndpoints) * 0.20
             val s3 = (distanceBetween(apex, LatLng(cluster.maxDispLat, cluster.maxDispLng)) / tolApex) * 0.20
-            val s4 = (Math.abs(distance - cluster.refDistance) / cluster.refDistance / tolDistance) * 0.20
+            val s4 = distRatio * 0.20
             val sMinAlt = (distanceBetween(minAltPos, cluster.minAltLatLng!!) / tolAlt) * 0.10
             val sMaxAlt = (distanceBetween(maxAltPos, cluster.maxAltLatLng!!) / tolAlt) * 0.10
             s1 + s2 + s3 + s4 + sMinAlt + sMaxAlt
         } else {
-            val s1 = (distanceBetween(start, LatLng(cluster.startLat, cluster.startLng)) / TrainingApplication.getClusterTolEndpoints()) * 0.25
-            val s2 = (distanceBetween(end, LatLng(cluster.endLat, cluster.endLng)) / TrainingApplication.getClusterTolEndpoints()) * 0.25
-            val s3 = (distanceBetween(apex, LatLng(cluster.maxDispLat, cluster.maxDispLng)) / TrainingApplication.getClusterTolApex()) * 0.25
-            val s4 = (Math.abs(distance - cluster.refDistance) / cluster.refDistance / TrainingApplication.getClusterTolDistance()) * 0.25
+            val s1 = (distanceBetween(start, LatLng(cluster.startLat, cluster.startLng)) / tolEndpoints) * 0.25
+            val s2 = (distanceBetween(end, LatLng(cluster.endLat, cluster.endLng)) / tolEndpoints) * 0.25
+            val s3 = (distanceBetween(apex, LatLng(cluster.maxDispLat, cluster.maxDispLng)) / tolApex) * 0.25
+            val s4 = distRatio * 0.25
             s1 + s2 + s3 + s4
         }
 
@@ -1126,7 +1141,6 @@ class WorkoutClusterEngine private constructor(context: Context) {
                 if (DEBUG) Log.w(TAG, "Failed to compute corridor deviation for cluster ${cluster.name}", e)
             }
         }
-        
         // ATT-412 / ATT-773: Tiered Sport Type Awareness with Multi-Sport Candidate Evaluation
         if (TrainingApplication.useSportTypeForClustering()) {
             if (cluster.bSportType in candidateSportTypes) {
@@ -1141,12 +1155,13 @@ class WorkoutClusterEngine private constructor(context: Context) {
             }
         }
 
-        if (workoutName != null) {
-            val normalizedWorkout = normalizeName(workoutName); val normalizedCluster = normalizeName(cluster.name)
-            if (normalizedWorkout.isNotEmpty() && normalizedWorkout == normalizedCluster) totalScore *= 0.5 
-        }
-        return totalScore
+        return WorkoutClusterSimilarityMath.applyTieBreakerAndNameBonus(
+            totalScore, cluster.hitCount, workoutName, cluster.name
+        )
     }
+
+    @Suppress("UnusedPrivateMember") private fun normalizeName(name: String): String =
+        WorkoutClusterSimilarityMath.normalizeComparisonName(name)
 
     /**
      * Backward-compatible single sport type overload.
@@ -1154,19 +1169,16 @@ class WorkoutClusterEngine private constructor(context: Context) {
     @JvmOverloads
     fun calculateSimilarity(
         start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        cluster: WorkoutCluster, 
-        workoutName: String? = null,
+        cluster: WorkoutCluster, workoutName: String? = null,
         workoutSportType: BSportType = BSportType.UNKNOWN,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null,
-        workoutPolyline: List<LatLng>? = null
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
     ): Double = calculateSimilarity(
         start, end, apex, distance, cluster, workoutName,
         if (workoutSportType != BSportType.UNKNOWN) setOf(workoutSportType) else emptySet(),
-        minAltPos, maxAltPos, workoutPolyline
+        minAltPos, maxAltPos, workoutPolyline, minAltValue, maxAltValue
     )
 
-    private fun normalizeName(name: String): String = name.replace(Regex(" (?:# ?|var )\\d+$", RegexOption.IGNORE_CASE), "").trim().lowercase()
     @JvmOverloads
     fun recalculateHistory(context: Context, listener: ClusterMigrationListener? = null) { 
         dbManager.deleteAllClusters()
@@ -1175,75 +1187,67 @@ class WorkoutClusterEngine private constructor(context: Context) {
 
     @JvmOverloads
     fun getClusterScores(
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        workoutName: String? = null, 
-        candidateSportTypes: Set<BSportType>,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null,
-        workoutPolyline: List<LatLng>? = null
+        start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        workoutName: String? = null, candidateSportTypes: Set<BSportType>,
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
     ): List<Pair<WorkoutCluster, Double>> {
         val actualCounts = ClusterWorkoutDataPortRegistry.resolve(appContext).getWorkoutCountsForAllClusters()
         val clusters = dbManager.getAllClusters().map { cluster ->
             val realCount = actualCounts[cluster.id] ?: 0
+            // Read-only scoring projection: reflect authoritative counts in-memory without
+            // performing hidden SQLite writes during read queries (REQ-GEO-003, ATT-8133).
             if (cluster.hitCount != realCount) {
-                // Read-only scoring projection: reflect authoritative counts in-memory without
-                // performing hidden SQLite writes during read queries (REQ-GEO-003, ATT-8133).
-                cluster.copy(
-                    hitCount = realCount,
-                    previewPaths = if (realCount == 0) emptyList() else cluster.previewPaths
-                )
-            } else {
-                cluster
-            }
+                val paths = if (realCount == 0) emptyList() else cluster.previewPaths
+                cluster.copy(hitCount = realCount, previewPaths = paths)
+            } else cluster
         }
-        return scoreClusters(clusters, start, end, apex, distance, workoutName, candidateSportTypes, minAltPos, maxAltPos, workoutPolyline)
+        return scoreClusters(
+            clusters, start, end, apex, distance, workoutName, candidateSportTypes,
+            minAltPos, maxAltPos, workoutPolyline, minAltValue, maxAltValue
+        )
     }
 
     @JvmOverloads
     fun getClusterScores(
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        workoutName: String? = null, 
-        workoutSportType: BSportType = BSportType.UNKNOWN,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null,
-        workoutPolyline: List<LatLng>? = null
+        start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        workoutName: String? = null, workoutSportType: BSportType = BSportType.UNKNOWN,
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
     ): List<Pair<WorkoutCluster, Double>> = getClusterScores(
         start, end, apex, distance, workoutName,
         if (workoutSportType != BSportType.UNKNOWN) setOf(workoutSportType) else emptySet(),
-        minAltPos, maxAltPos, workoutPolyline
+        minAltPos, maxAltPos, workoutPolyline, minAltValue, maxAltValue
     )
 
     @JvmOverloads
     fun scoreClusters(
-        clusters: List<WorkoutCluster>, 
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        workoutName: String? = null, 
-        candidateSportTypes: Set<BSportType>,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null,
-        workoutPolyline: List<LatLng>? = null
+        clusters: List<WorkoutCluster>, start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        workoutName: String? = null, candidateSportTypes: Set<BSportType>,
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
     ): List<Pair<WorkoutCluster, Double>> {
         val preSampled = WorkoutClusterCorridorDetector.samplePolylineStationsOrNull(
             workoutPolyline, clusters.any { it.previewPaths.isNotEmpty() }
         )
         return clusters.map {
-            it to calculateSimilarityInternal(start, end, apex, distance, it, workoutName, candidateSportTypes, minAltPos, maxAltPos, preSampled)
+            it to calculateSimilarityInternal(
+                start, end, apex, distance, it, workoutName, candidateSportTypes,
+                minAltPos, maxAltPos, preSampled, minAltValue, maxAltValue
+            )
         }.sortedBy { it.second }
     }
 
     @JvmOverloads
     fun scoreClusters(
-        clusters: List<WorkoutCluster>, 
-        start: LatLng, end: LatLng, apex: LatLng, distance: Double, 
-        workoutName: String? = null, 
-        workoutSportType: BSportType = BSportType.UNKNOWN,
-        minAltPos: LatLng? = null,
-        maxAltPos: LatLng? = null,
-        workoutPolyline: List<LatLng>? = null
+        clusters: List<WorkoutCluster>, start: LatLng, end: LatLng, apex: LatLng, distance: Double,
+        workoutName: String? = null, workoutSportType: BSportType = BSportType.UNKNOWN,
+        minAltPos: LatLng? = null, maxAltPos: LatLng? = null,
+        workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null
     ): List<Pair<WorkoutCluster, Double>> = scoreClusters(
         clusters, start, end, apex, distance, workoutName,
         if (workoutSportType != BSportType.UNKNOWN) setOf(workoutSportType) else emptySet(),
-        minAltPos, maxAltPos, workoutPolyline
+        minAltPos, maxAltPos, workoutPolyline, minAltValue, maxAltValue
     )
 
     fun moveWorkoutToCluster(context: Context, workoutId: Long, currentClusterId: Long, newClusterId: Long) {

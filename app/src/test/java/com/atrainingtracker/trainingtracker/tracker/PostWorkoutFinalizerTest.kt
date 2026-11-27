@@ -103,7 +103,7 @@ class PostWorkoutFinalizerTest {
             mockClusterEngine.suggestCluster(
                 any(), any(), any(), any(), any(),
                 any<Set<BSportType>>(),
-                any(), any(), any(), any(), any()
+                any(), any(), any(), any(), any(), any(), any()
             )
         } returns null
 
@@ -161,10 +161,14 @@ class PostWorkoutFinalizerTest {
         mockkObject(BANALServiceRepository.Companion)
         every { BANALServiceRepository.getInstance(any()) } returns mockBanalRepo
         every { mockBanalRepo.persistConvergedCircumferences(any(), any()) } returns emptyList()
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
     }
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
         unmockkAll()
     }
 

@@ -151,10 +151,18 @@ class EditWorkoutClusteringTest {
 
         every { mockSportTypeDatabaseManager.getStravaName(any()) } returns null
         every { mockDiscoveryManager.getEquipmentNamesForSport(any()) } returns emptySet()
+        com.atrainingtracker.trainingtracker.MyPreferenceManager.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
     }
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.MyPreferenceManager.setInstanceForTesting(null)
         WorkoutRepository.resetForTesting(null)
         EquipmentRepository.resetForTesting(null)
         SportTypesRepository.resetForTesting(null)
@@ -231,7 +239,9 @@ class EditWorkoutClusteringTest {
                 workoutName = any(),
                 candidateSportTypes = capture(capturedCandidates),
                 minAltPos = any(),
-                maxAltPos = any()
+                maxAltPos = any(),
+                minAltValue = any(),
+                maxAltValue = any()
             )
         } returns listOf(clusterEinkaufen to 0.25, clusterRunning to 0.40)
 
@@ -270,7 +280,9 @@ class EditWorkoutClusteringTest {
                 workoutName = any(),
                 candidateSportTypes = capture(capturedCandidates),
                 minAltPos = any(),
-                maxAltPos = any()
+                maxAltPos = any(),
+                minAltValue = any(),
+                maxAltValue = any()
             )
         } returns listOf(clusterEinkaufen to 0.25, clusterRunning to 0.40)
 
@@ -322,7 +334,9 @@ class EditWorkoutClusteringTest {
                 workoutName = any(),
                 candidateSportTypes = capture(capturedCandidates),
                 minAltPos = any(),
-                maxAltPos = any()
+                maxAltPos = any(),
+                minAltValue = any(),
+                maxAltValue = any()
             )
         } returns listOf(clusterEinkaufen to 0.25)
 
@@ -353,7 +367,9 @@ class EditWorkoutClusteringTest {
                 workoutName = any(),
                 candidateSportTypes = capture(capturedCandidates),
                 minAltPos = any(),
-                maxAltPos = any()
+                maxAltPos = any(),
+                minAltValue = any(),
+                maxAltValue = any()
             )
         } returns listOf(clusterRunning to 0.30)
 

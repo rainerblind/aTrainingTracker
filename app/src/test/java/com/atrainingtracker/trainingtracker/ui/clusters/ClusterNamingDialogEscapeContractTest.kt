@@ -104,12 +104,12 @@ class ClusterNamingDialogEscapeContractTest {
         val mockEngine = mockk<WorkoutClusterEngine>(relaxed = true)
         every {
             mockEngine.scoreClusters(
-                any(), any(), any(), any(), any(), any(), any<Set<BSportType>>(), any(), any(), any()
+                any(), any(), any(), any(), any(), any(), any<Set<BSportType>>(), any(), any(), any(), any(), any()
             )
         } returns listOf(sampleCluster to 0.12)
         every {
             mockEngine.scoreClusters(
-                any(), any(), any(), any(), any(), any(), any<BSportType>(), any(), any(), any()
+                any(), any(), any(), any(), any(), any(), any<BSportType>(), any(), any(), any(), any(), any()
             )
         } returns listOf(sampleCluster to 0.12)
         WorkoutClusterEngine.resetForTesting(mockEngine)

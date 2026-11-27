@@ -366,6 +366,12 @@ object PostWorkoutFinalizer {
 
                 val minAltPos = repository.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
                 val maxAltPos = repository.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
+                val minAltValue = if (minAltPos != null && maxAltPos != null) {
+                    repository.getExtremaValue(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
+                } else null
+                val maxAltValue = if (minAltPos != null && maxAltPos != null) {
+                    repository.getExtremaValue(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
+                } else null
                 val suggestion = engine.suggestCluster(
                     startPosRaw,
                     endPosRaw,
@@ -377,7 +383,9 @@ object PostWorkoutFinalizer {
                     maxAltPos,
                     null,
                     1.2,
-                    null
+                    null,
+                    minAltValue,
+                    maxAltValue
                 )
                 val workoutMethod = repository.getWorkoutMethod(workoutId)
                 val isGuidedHrvTest = "GUIDED_STEP" == workoutMethod || "GUIDED_RAMP" == workoutMethod

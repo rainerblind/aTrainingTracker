@@ -239,7 +239,9 @@ class TrackOnMapClusterActionViewModelTest {
         assertEquals(runCluster.id, candidates[1].first.id)
         assertTrue(candidates[1].second.isNaN())
         verify(exactly = 0) {
-            mockClusterEngine.getClusterScores(any(), any(), any(), any(), any(), any<BSportType>(), any(), any(), any())
+            mockClusterEngine.getClusterScores(
+                any(), any(), any(), any(), any(), any<BSportType>(), any(), any(), any(), any(), any()
+            )
         }
     }
 

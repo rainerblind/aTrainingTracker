@@ -84,6 +84,10 @@ class WorkoutRepositorySaveClusteringTest {
         every { WorkoutSummariesDatabaseManager.getInstance(any()) } returns mockSummariesDb
 
         WorkoutClusterEngine.resetForTesting(mockClusterEngine)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            mockk(relaxed = true)
+        )
 
         mockkConstructor(ExportManager::class)
         every { anyConstructed<ExportManager>().exportWorkout(any()) } returns mockk(relaxed = true)
@@ -98,6 +102,8 @@ class WorkoutRepositorySaveClusteringTest {
         ArchTaskExecutor.getInstance().setDelegate(null)
         WorkoutRepository.resetForTesting(null)
         WorkoutClusterEngine.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         unmockkAll()
     }
 

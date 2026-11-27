@@ -1,9 +1,9 @@
 # Software Interface Specifications: aTrainingTracker (ASPICE 4.0 SWE.2.BP1)
 
 **Document ID**: `DOC-ARC-IF`  
-**Version**: 1.0.1  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.2  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 
 This document formalizes the software interface specifications of **aTrainingTracker** in accordance with **Automotive SPICE (ASPICE v4.0) SWE.2 Base Practice 1 (Specify static aspects of the software architecture — interfaces of software elements)**.
 
@@ -114,7 +114,7 @@ Each architectural interface defines its provider, consumer, operations, data sc
   * `fun evaluateTick(currentSpeedMps: Double?, packetTimestampMs: Long, currentTimestampMs: Long, sportType: BSportType, config: AutoPauseConfig, manualPauseLocked: Boolean, hasSpeedSource: Boolean = ...): AutoPauseTransition`: Evaluates debounce auto-pause (`AutoPauseManager`).
   * `fun calculateNormalizedPower(powerSamplesWatts: List<Double?>, sampleIntervalSec: Double = 1.0): Double?`: Computes 30s Coggan rolling weighted power (`PowerPhysiologyCalculator`).
   * `fun calculate(powerSamples: List<Double?>?, hrSamples: List<Double?>?, workoutId: Long = 0L, dt: Double = 1.0, timestampsSec: List<Long>? = null): CardioPowerDynamicsRecord?`: Identifies 1st-order Output-Error dynamical Power-HR parameters and cardiac drift (`PowerHrDynamicsCalculator`).
-  * `fun suggestCluster(start: LatLng, end: LatLng, apex: LatLng, distance: Double, workoutName: String? = null, candidateSportTypes: Set<BSportType>, minAltPos: LatLng? = null, maxAltPos: LatLng? = null, cachedClusters: List<WorkoutCluster>? = null, scoreThreshold: Double = ..., workoutPolyline: List<LatLng>? = null): WorkoutCluster?`: Spatial route cluster suggestion for completed workout (`WorkoutClusterEngine`).
+  * `fun suggestCluster(start: LatLng, end: LatLng, apex: LatLng, distance: Double, workoutName: String? = null, candidateSportTypes: Set<BSportType>, minAltPos: LatLng? = null, maxAltPos: LatLng? = null, cachedClusters: List<WorkoutCluster>? = null, scoreThreshold: Double = ..., workoutPolyline: List<LatLng>? = null, minAltValue: Double? = null, maxAltValue: Double? = null): WorkoutCluster?`: Spatial route cluster suggestion for completed workout (`WorkoutClusterEngine`).
   * `fun findApexFromPoints(start: LatLng, points: List<LatLng>, end: LatLng? = null): LatLng`: Determines furthest apex waypoint from route polyline (`WorkoutClusterEngine`).
   * `fun getWorkoutClusterId(workoutId: Long): Long`: Queries workout-to-cluster assignment across the decoupled persistence boundary (`ClusterWorkoutDataPort`).
   * `fun detectClimbs(points: List<PathPoint>, minLengthMeters: Double = ..., minGradePercent: Double = ..., minGainMeters: Double = ..., routeId: Long? = null, context: Context? = null): List<Climb>`: Detects steep climb segments from workout elevation profile (`ClimbDetector`).
@@ -181,3 +181,4 @@ Each architectural interface defines its provider, consumer, operations, data sc
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-ARC-IF` work-product control header and Change History. |
 | `1.0.1` | 2026-11-18 | AI Agent (`ATT-8202`) | `ATT-8202` | Documented Swim (`recalculateSwimWorkout`), RadarLight (`RadarLightController`), TPMS (`IndirectTpmsEstimator`, `DualWheelTpmsEstimator`), Polar PFTP/PMD (`PolarH10OfflineController`, `PolarVeritySenseOfflineController`, `PolarOnlineStreamingBridge`), and truthful `IF-SWE-05` persistence/callback boundary (`WorkoutClusterEngine` + `ClusterWorkoutDataPort`) (`REQ-PRO-130.2`). |
+| `1.0.2` | 2026-11-27 | Lane 1 Author (`ATT-9791`, `--as agent1`) | `ATT-9791` | Added `minAltValue: Double? = null, maxAltValue: Double? = null` to `IF-SWE-05` `WorkoutClusterEngine.suggestCluster` signature for vertical-relief altitude-extrema gating (`REQ-SET-065`). |

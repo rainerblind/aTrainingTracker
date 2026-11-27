@@ -1014,6 +1014,9 @@ object LegacyImportEngine {
                     }
                 }
 
+                val finiteAltitudes = altitudes.filter { it.isFinite() }
+                val minAltValue = finiteAltitudes.minOrNull()
+                val maxAltValue = finiteAltitudes.maxOrNull()
                 val matchingCluster = clusterEngine.suggestCluster(
                     start = start,
                     end = end,
@@ -1023,7 +1026,9 @@ object LegacyImportEngine {
                     candidateSportTypes = candidateSports,
                     minAltPos = minAltPos,
                     maxAltPos = maxAltPos,
-                    workoutPolyline = points
+                    workoutPolyline = points,
+                    minAltValue = minAltValue,
+                    maxAltValue = maxAltValue
                 )
                 
                 if (matchingCluster != null) {
@@ -1040,7 +1045,11 @@ object LegacyImportEngine {
                     // ATT-316 Refinement: Only lock during the actual DB write/learning phase
                     recalculationMutex.withLock {
                         // Refine existing cluster (ATT-308: ensure sport type is propagated/stored)
-                        clusterEngine.learnFromWorkout(start, end, apex, totalDistance, matchingCluster.name, sportId, matchingCluster.id, minAltPos = minAltPos, maxAltPos = maxAltPos)
+                        clusterEngine.learnFromWorkout(
+                            start, end, apex, totalDistance, matchingCluster.name, sportId, matchingCluster.id,
+                            minAltPos = minAltPos, maxAltPos = maxAltPos,
+                            minAltValue = minAltValue, maxAltValue = maxAltValue
+                        )
                         clusterEngine.assignClusterToWorkout(context, workoutId, matchingCluster.id, false)
                     }
                 } else {
@@ -1101,7 +1110,11 @@ object LegacyImportEngine {
                                     sportId = SportTypesRepository.getSportTypeId(bSportType)
                                 }
                                 if (cluster != null) {
-                                    clusterEngine.learnFromWorkout(start, end, apex, totalDistance, cluster.name, sportId, existingId, minAltPos = minAltPos, maxAltPos = maxAltPos)
+                                    clusterEngine.learnFromWorkout(
+                                        start, end, apex, totalDistance, cluster.name, sportId, existingId,
+                                        minAltPos = minAltPos, maxAltPos = maxAltPos,
+                                        minAltValue = minAltValue, maxAltValue = maxAltValue
+                                    )
                                 }
                                 clusterEngine.assignClusterToWorkout(context, workoutId, existingId, true, customWorkoutName)
                             } else if (!customName.isNullOrBlank()) {
@@ -1109,7 +1122,11 @@ object LegacyImportEngine {
                                 if (sportId == -1L && bSportType != BSportType.UNKNOWN) {
                                     sportId = SportTypesRepository.getSportTypeId(bSportType)
                                 }
-                                val newId = clusterEngine.learnFromWorkout(start, end, apex, totalDistance, customName, sportId, -1L, minAltPos = minAltPos, maxAltPos = maxAltPos)
+                                val newId = clusterEngine.learnFromWorkout(
+                                    start, end, apex, totalDistance, customName, sportId, -1L,
+                                    minAltPos = minAltPos, maxAltPos = maxAltPos,
+                                    minAltValue = minAltValue, maxAltValue = maxAltValue
+                                )
                                 clusterEngine.assignClusterToWorkout(context, workoutId, newId, true, customWorkoutName)
                             } else if (!customWorkoutName.isNullOrBlank()) {
                                 workoutRepo.updateWorkoutName(workoutId, customWorkoutName)

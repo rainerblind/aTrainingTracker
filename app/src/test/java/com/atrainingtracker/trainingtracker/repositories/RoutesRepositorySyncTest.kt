@@ -30,6 +30,7 @@ import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import io.mockk.*
 import kotlinx.coroutines.*
 import org.junit.After
@@ -79,10 +80,13 @@ class RoutesRepositorySyncTest {
         every { StravaHelper.getRefreshedAccessToken() } returns null
 
         RoutesRepository.resetForTesting(null)
+        val mockTuningStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+        TuningPreferencesDataStore.setInstanceForTesting(mockTuningStore)
     }
 
     @After
     fun tearDown() {
+        TuningPreferencesDataStore.setInstanceForTesting(null)
         RoutesRepository.resetForTesting(null)
         RoutesDatabaseManager.resetForTesting(null)
         unmockkAll()

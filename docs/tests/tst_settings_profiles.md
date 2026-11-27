@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.67  
+**Version**: 1.0.69  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -308,7 +308,7 @@
 4. Interactive map markers display and relocate altitude extrema anchors reliably.]
 - **Requirement(s)**: `REQ-SET-065`
 - **Component**: **Altitude Extrema-Aware Cluster Matching, Migration & Fingerprint Relocation**
-- **Jira**: ``ATT-502``
+- **Jira**: `ATT-502`, `ATT-9791`
 - **Test Description**:
   1. Seed existing database with clusters and verify schema migration from v9 to v10 with automated backfill of member workout altitude centroids.
   2. Evaluate similarity of workout against existing cluster with matching Start, End, Apex, and Distance, but differing Min/Max altitude positions (> 400m apart): verify score >= 1.0 (rejected match).
@@ -316,6 +316,15 @@
   4. Verify fallback to 4-term matching with zero penalty when altitude is null or preference disabled.
   5. Open Cluster Heatmap: verify Min and Max Altitude markers are rendered and toggleable in options menu.
   6. Enter fingerprint editing: drag Min and Max Altitude markers, save, and verify persisted coordinates.
+  7. *Vertical Relief Gate (`25.0 m`), Bounded Hit-Count Tie-Breaker & Distance Drift (`ATT-9791`, `WorkoutClusterEngineTest`)*:
+  • `WorkoutClusterEngineTest#verticalReliefGate_skipsAltitudeTermsBelow25mAndUsesFourTermWeights_TST_SET_052`: verify `< 25.0 m` relief (e.g., `10.0 m`, `24.9 m`) gates off altitude extrema and yields exact 4-term `0.25` scoring.
+  • `WorkoutClusterEngineTest#verticalReliefGate_zumBaeckerFlatLoopBeatsOneHitDetourDespiteAltitudeNoise_TST_SET_052`: verify 63-hit flat loop (~10 m relief) beats 1-hit detour despite ~110 m altitude centroid drift.
+  • `WorkoutClusterEngineTest#verticalReliefGate_hillyRouteAtOrAbove25mPreserves3dAltitudeDiscrimination_TST_SET_052`: verify `>= 25.0 m` relief (`25.0 m` boundary & `320 m`) preserves full 3D discrimination (`score >= 1.0`).
+  • `WorkoutClusterEngineTest#verticalReliefGate_guardsNanPartialNullInvertedAndNegativeSentinelAltitudes_TST_SET_052`: verify `NaN`, `Infinity`, partial null, inverted (`max < min`), and `-9999 m` sentinels fall back cleanly to 4-term scoring, while `-10..+30 m` (`40 m` relief) and `null/null` preserve 3D.
+  • `WorkoutClusterEngineTest#hitCountTieBreaker_breaksMarginalTiesWithoutForcingUnrelatedMatches_TST_SET_052`: verify bounded (`<= 0.06`, `hitCount > 5`, `baseScore < 0.85`) tie-breaker breaks marginal ties without forcing unrelated matches.
+  • `WorkoutClusterEngineTest#distanceDriftRobustness_adaptsToRecentDriftAndClampsSingleOutlier_TST_SET_052`: verify EWMA (`alpha >= 0.10`) adapts to recent distance drift (`< 2000 m`), `±35%` clamping limits single spikes, and `hitCount = 1` exact mean (`6000.0`) holds.
+  • `WorkoutClusterEngineTest#learnFromWorkout_withFlatReliefAndNoOverride_forwardsAltitudeBoundsToSuggestCluster_TST_SET_052`: verify `learnFromWorkout()` forwards `minAltValue`/`maxAltValue` to `suggestCluster()` when `clusterIdOverride == -1L` so a 63-hit flat loop (~10 m relief) beats a 1-hit detour.
+- **Verification Evidence**: Verified (`ATT-9791`, `674/674 PASS` across `111` targeted JUnit XML suites via `auto_gate.py` including `WorkoutClusterEngineTest` `7/7`, `WorkoutClusterAutoNamingTest` `8/8`, `AltitudeAwareClusterMatchingTest` `7/7`, `WorkoutClusterApexTest` `9/9`, `ArchitectureConformanceContractTest` `11/11`, `InterfaceSignatureDriftContractTest` `3/3`, `RepositoryEngineCleanlinessContractTest` `15/15`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9791/`).
 
 ### TST-SET-053: **Workout Cluster Auto-Naming Counter Ergonomics Verification** [Verified]
 - **Requirement(s)**: `REQ-SET-066`, `REQ-SET-004`
@@ -1959,3 +1968,5 @@
 | `1.0.65` | 2026-11-27 | Lane 3 Author (`ATT-9767`, `--as agent1`) | `ATT-9767` | Stage 6 Bounce 1/5 heal: updated `TST-SET-137.2` (`ZoneGaugeMathTest` `10/10`, `ZoneThresholdMarkersUiTest` `5/5`) for `ZoneGaugeMath` decoupling of `LT1`/`LTHR` from `enableAerobicEfficiencyModel` and `TST-SET-136.1` (`PhysiologicalThresholdsCardTest` `9/9`, `TranslationParityTest` `12/12`) asserting Power `?` sheet title `Thresholds (LT1 & FTP)` with zero `"LT2"`; `36/36 PASS` + 4 additional live `emulator-5554` screenshots (`12` total visually verified via `read_file`, `CRASH_LOG_LINES=0`). |
 | `1.0.66` | 2026-11-27 | Lane 1 Author (`ATT-9637`, `--as agent1`) | `ATT-9637` | Updated `TST-SET-086` (`TST-SET-086.8`) and `TST-SET-117` (`TST-SET-117.4`–`.6`) to `[Planned]` covering Silver-first `SupporterBasePlan.PLANS` ordering, pure-JVM `SupporterOfferSelectorTest`, Play Billing `offerToken` launch wiring, 9-locale `strings_monetization.xml` parity, behavioral Robolectric Compose `SupporterTrialUiTest`, and `Rule 8.5` EN/DE `360.dp` Light/Dark screenshots. |
 | `1.0.67` | 2026-11-27 | Lane 1 Author (`ATT-9637`, `--as agent1`) | `ATT-9637` | Promoted `TST-SET-086` and `TST-SET-117` to `[Verified]` with `99/99 PASS` across 16 suites (`SupporterOfferSelectorTest` `6/6`, `SupporterBillingClientTest` `5/5`, `SupporterPlanCardHierarchyTest` `8/8`, `SupporterCopyContractTest` `7/7`, `SupporterTrialUiTest` `4/4`, `SupporterCardsScreenshotTest` `2/2`, `SwapOrUpgradeDialogContractTest` `3/3`, `ProFeatureManagerTest` `8/8`, `TranslationParityTest` `12/12`, plus 7 architecture/manifest/wrapping contract suites `44/44`), `:app:checkDebugDuplicateClasses` PASS, `Rule 8.5` EN/DE `360.dp` + live `emulator-5554` verification, and evidence bundle `docs/engineering/test_evidence/tickets/ATT-9637/`. |
+| `1.0.68` | 2026-11-27 | Lane 1 Author (`ATT-9791`, `--as agent1`) | `ATT-9791` | Updated `TST-SET-052` (`[Verified]`) with `6/6` verbatim `WorkoutClusterEngineTest` methods covering `MIN_VERTICAL_RELIEF_M = 25.0` flat-route gating (`10 m` / `24.9 m` / *Zum Bäcker* vs 1-hit detour), `>= 25.0 m` 3D discrimination, `NaN`/partial-null/inverted/sentinel altitude guards, bounded (`<= 0.06`, `hitCount > 5`, `baseScore < 0.85`) tie-breaking, and outlier-clamped (`±35%`) EWMA (`alpha >= 0.10`) `refDistance` robustness (`356/356 PASS` across 62 targeted suites, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9791/`). |
+| `1.0.69` | 2026-11-27 | Lane 1 Author (`ATT-9791`, `--as agent1`) | `ATT-9791` | Stage 6 Bounce 2/5 heal: added 7th verbatim test method `WorkoutClusterEngineTest#learnFromWorkout_withFlatReliefAndNoOverride_forwardsAltitudeBoundsToSuggestCluster_TST_SET_052` (`7/7`), extracted `EXACT_NAME_MATCH_MULTIPLIER`, added `@Suppress("UnusedPrivateMember")` on `WorkoutClusterEngine.normalizeName` (`1,635/1,635` LoC), and synced post-heal counts (`674/674 PASS` across `111` JUnit XML suites via `auto_gate.py` + `WorkoutClusterAutoNamingTest` `8/8`, `ArchitectureConformanceContractTest` `11/11`, `InterfaceSignatureDriftContractTest` `3/3`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9791/`). |

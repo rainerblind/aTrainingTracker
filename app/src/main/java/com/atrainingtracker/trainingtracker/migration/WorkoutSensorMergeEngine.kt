@@ -619,6 +619,7 @@ object WorkoutSensorMergeEngine {
                     persistedStreams.points.size >= 2 -> WorkoutSensorMergeRepository.computeCumulativeDistanceMeters(persistedStreams.points)
                     else -> 0.0
                 }
+                val finiteAlts = persistedStreams.altitudes.filter { it.isFinite() }
                 assignOrCreateClusterPreservingMetadata(
                     context = context,
                     target = target,
@@ -629,6 +630,8 @@ object WorkoutSensorMergeEngine {
                     totalDistance = effectiveClusterDistance,
                     minAltPos = persistedStreams.minAltPos,
                     maxAltPos = persistedStreams.maxAltPos,
+                    minAltValue = finiteAlts.minOrNull(),
+                    maxAltValue = finiteAlts.maxOrNull(),
                     polyline = encodedPolyline,
                     mergeRepo = mergeRepo
                 )
@@ -787,6 +790,8 @@ object WorkoutSensorMergeEngine {
         totalDistance: Double,
         minAltPos: LatLng?,
         maxAltPos: LatLng?,
+        minAltValue: Double?,
+        maxAltValue: Double?,
         polyline: String?,
         mergeRepo: WorkoutSensorMergeRepository
     ) {
@@ -812,14 +817,17 @@ object WorkoutSensorMergeEngine {
                 candidateSportTypes = candidateSports,
                 minAltPos = minAltPos,
                 maxAltPos = maxAltPos,
-                workoutPolyline = points
+                workoutPolyline = points,
+                minAltValue = minAltValue,
+                maxAltValue = maxAltValue
             )
 
             val assignedClusterId = if (matchingCluster != null) {
                 clusterEngine.learnFromWorkout(
                     start, end, apex, totalDistance,
                     matchingCluster.name, target.sportId, matchingCluster.id,
-                    minAltPos = minAltPos, maxAltPos = maxAltPos
+                    minAltPos = minAltPos, maxAltPos = maxAltPos,
+                    minAltValue = minAltValue, maxAltValue = maxAltValue
                 )
                 matchingCluster.id
             } else {
@@ -831,7 +839,8 @@ object WorkoutSensorMergeEngine {
                 clusterEngine.learnFromWorkout(
                     start, end, apex, totalDistance,
                     uniqueName, target.sportId, -1L,
-                    minAltPos = minAltPos, maxAltPos = maxAltPos
+                    minAltPos = minAltPos, maxAltPos = maxAltPos,
+                    minAltValue = minAltValue, maxAltValue = maxAltValue
                 )
             }
 

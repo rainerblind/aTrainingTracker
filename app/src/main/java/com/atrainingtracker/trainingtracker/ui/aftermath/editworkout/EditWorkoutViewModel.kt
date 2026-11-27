@@ -715,7 +715,9 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
                 .getClusterScores(
                     start, end, apex, workout.totalDistance, workout.workoutName,
                     candidateSports,
-                    workout.minAltitudeLatLng, workout.maxAltitudeLatLng
+                    workout.minAltitudeLatLng, workout.maxAltitudeLatLng,
+                    minAltValue = workout.minAltitude,
+                    maxAltValue = workout.maxAltitude
                 )
             _clusterSuggestions.value = suggestions
         }

@@ -481,7 +481,9 @@ class TrackerServiceFinalizationTest {
                 maxAltPos = or(isNull(), any()),
                 cachedClusters = or(isNull(), any()),
                 scoreThreshold = any(),
-                workoutPolyline = or(isNull(), any())
+                workoutPolyline = or(isNull(), any()),
+                minAltValue = or(isNull(), any()),
+                maxAltValue = or(isNull(), any())
             )
         } returns clusterSuggestion
 
@@ -1473,7 +1475,7 @@ class TrackerServiceFinalizationTest {
         every {
             engineMock.suggestCluster(
                 any(), any(), any(), any(), any(),
-                any<Set<BSportType>>(), any(), any(), any(), any(), any()
+                any<Set<BSportType>>(), any(), any(), any(), any(), any(), any(), any()
             )
         } returns null
         com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.resetForTesting(engineMock)

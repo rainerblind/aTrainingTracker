@@ -342,7 +342,7 @@ class TcxImportPeriodAndClusterIntegrationTest {
                 captureNullable(workoutNameSlot),
                 capture(candidateSportsSlot),
                 any(), any(), any(), any(),
-                any()
+                any(), any(), any()
             )
         } returns mockMatchingCluster
 
