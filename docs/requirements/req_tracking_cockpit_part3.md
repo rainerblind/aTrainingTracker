@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.75  
+**Version**: 1.0.78  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 68
+**Total Requirements**: 69
 
 ---
 
@@ -2177,6 +2177,34 @@
 
 ---
 
+### REQ-FIL-053: Trusted-Accuracy Gating for `PhoneCarriageClassifier` GNSS Speed Admission & Indoor Multipath Immunity (`ATT-9750`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-053`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010` — Gates `PhoneCarriageClassifier` `lastGnssSpeedMps` and `gnssSpeedSamples` admission on `isAccuracyTrusted(accuracyMeters)` (`<= 20.0 m`) to prevent indoor multipath flips to `BIKE_FRONT_POCKET` or `RUN_*` (`REQ-FIL-043.3`, `REQ-FIL-047.2`).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PhoneCarriageClassifier.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: During Pixel 10 phone-only walk `2026-11-25_223826` (`Kurzer Spaziergang`, `Total STEP = 0`, non-quiet walking IMU), walking indoors at `t = 1658.56–1661.56 s` emitted `4` untrusted multipath `GNSS` fixes (`acc = 29.1–65.3 m`, `spd = 2.18–4.45 m/s`) while concurrent `GNSS_FUSED` stayed `0.32–0.58 m/s` (`acc = 4.6–5.4 m`). Because `PhoneCarriageClassifier.ingestGnssSpeed()` gated `positionSamples` on `isAccuracyTrusted(accuracyMeters)` but admitted `lastGnssSpeedMps` and `gnssSpeedSamples` unconditionally, untrusted spikes promoted `WALKING_TRANSITION` to `BIKE_FRONT_POCKET` under `SportContextHint.UNKNOWN` (dropping walking cadence) and to `RUN_WAIST_HIP` (`1.1%`) under `SportContextHint.RUNNING` (`ATT-9750`).
+- **Description**:
+  1. *Trusted-Accuracy Gating for `lastGnssSpeedMps` & `gnssSpeedSamples` Admission + Sub-Walking-Step Guard (`REQ-FIL-053.1`)*: Inside `PhoneCarriageClassifier.ingestGnssSpeed()`, under `isNewerOrEqualGnss && speedMps.isFinite() && speedMps >= 0.0`, the classifier SHALL unconditionally update `lastGnssTimestampMs = timestampMs` and `lastGnssAccuracyMeters = accuracyMeters`, and SHALL gate speed state on `accTrusted = isAccuracyTrusted(accuracyMeters)` (`null || (finite && > 0.0 && <= 20.0)`): when `accTrusted == true`, set `lastGnssSpeedMps = speedMps` and append `SpeedSample(timestampMs, speedMps)` to `gnssSpeedSamples`; when `accTrusted == false`, clear `lastGnssSpeedMps = null` AND prune high-speed samples (`gnssSpeedSamples.removeIf { it.speedMps >= SportSpeedPriors.MIN_BIKE_SPEED_FLOOR_MPS }`) without appending to `gnssSpeedSamples` or `positionSamples` (preventing stale pre-outage `2.98 m/s` blending while preserving authentic `< 1.8 m/s` walking baselines across interleaved legacy coarse fixes such as `2026-11-23_171814`). In `evaluateRawCandidate()`, when `effectiveSpeed == null && (effectiveRunStepFreqHz == null || effectiveRunStepFreqHz < 1.15)`, return `STATIONARY` if `hadPriorSpeedOrMode && (hasOrientation || hasGyro) && quietImu`, else `UNKNOWN` (preventing sub-`walkingStepBand` slow doorway steps `0.40..<1.15 Hz` from falling through to `BIKE_*`/`RUN_*`). In `classify()`, whenever `rawCandidate == PhoneCarriageMode.UNKNOWN`, the classifier SHALL reset `candidateSinceMs = Long.MIN_VALUE` alongside `nonStationarySinceMs = Long.MIN_VALUE`.
+  2. *Indoor Multipath Walk Immunity, Canopy Hold & Wheel/Step Preservation (`REQ-FIL-053.2`)*: Active walks (`WALKING_TRANSITION`, non-quiet IMU, with zero steps OR slow doorway `TYPE_STEP_DETECTOR` steps `0.40..<1.15 Hz`, `UNKNOWN` or `RUNNING` sport context) entering untrusted multipath GNSS (`acc > 20.0 m`, `0.0`, `< 0.0`, `NaN`, `±Infinity`, `2.18–4.45 m/s`) SHALL hold `WALKING_TRANSITION` with zero flips to `BIKE_FRONT_POCKET` or `RUN_*`, keep `< 2 s` resumed trusted `1.5–1.65 m/s` walking unblended with stale pre-outage speeds, and transition to `STATIONARY` once `quietImu` holds. Active wheel sensors (`wheelActiveMoving`), `>= 1.15 Hz` walking/running step cadence, committed cycling modes under brief canopy outages (`quietImu == false`), and `accuracyMeters == null` callers (`triggerDecayTick`) MUST remain invariant.
+  3. *Replay Verification, Zero Cross-Sport Regression & Monolith/ABI Invariants (`REQ-FIL-053.3`)*: Replaying `2026-11-25_223826.phone_raw.csv.gz` SHALL emit `0 s` `BIKE_FRONT_POCKET` (and `0 s` `RUN_*` during `t = 1658–1669 s`). Existing `PhoneCarriageClassifierTest`, `SpeedAndLocationDevice_ATTFusedTest`, and archived Pixel 10 cycling/walking/running replays (`2026-11-22_081402`, `2026-11-23_*`, `2026-11-26_162202`) MUST pass unchanged with `PhoneCarriageClassifier.kt <= 1,500` LoC, unchanged `@JvmOverloads` ABI, and `0` edits to `SpeedAndLocationDevice_ATTFused.kt`.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* an active walk (`WALKING_TRANSITION`, non-quiet IMU, zero steps, `UNKNOWN` or `RUNNING` sport context) encountering untrusted indoor multipath spikes (`acc > 20 m`, `0.0`, `-1.0`, `NaN`, `+Inf`, `2.18–4.45 m/s`), *When* ingested by `PhoneCarriageClassifier`, *Then* untrusted speeds never enter `gnssSpeedSamples`, `lastGnssSpeedMps` clears to `null`, carriage mode stays `WALKING_TRANSITION` (or `STATIONARY` once quiet), and subsequent trusted `0.5 m/s` fixes compute unpoisoned `sustainedGnssSpeedMps()`.
+• *Given* `2026-11-25_223826.phone_raw.csv.gz` replayed through `PhoneCarriageClassifier` / `OfflineTelemetryReplayHarness`, *When* the full walk is evaluated, *Then* `BIKE_FRONT_POCKET` is `0 s` and `t = 1658–1669 s` emits `0 s` of `BIKE_*`/`RUN_*`.
+• *Given* existing `PhoneCarriageClassifierTest`, `SpeedAndLocationDevice_ATTFusedTest`, and archived Pixel 10 cycling/walking/running replays, *When* executed, *Then* all assertions pass unchanged and `PhoneCarriageClassifier.kt <= 1,500` LoC.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-FIL-053` refining `REQ-FIL-043.3` (`ingestGnssSpeed()` / `isAccuracyTrusted()`) and `REQ-FIL-047.2` (`gnssSpeedSamples` / `sustainedGnssSpeedMps()`).
+2. *Historical Origin & Commit Trace*: `18c199e7` (`ATT-9469`) and `4f9d06c4` (`ATT-9694`).
+3. *Root Reason for Existing Formulation*: `ATT-9469` updated `lastGnssSpeedMps` unconditionally because `poorGnssAccuracy` guarded `quietImu` `STATIONARY`; `ATT-9694` appended to `gnssSpeedSamples` in that same block prior to indoor active-walk multipath evidence (`2026-11-25_223826`).
+4. *Preservation of Core Invariants*: Preserves `isAccuracyTrusted(null) == true`, `poorGnssAccuracy` stationary immunity (`TST-FIL-043.3`), active wheel bypass (`TST-FIL-043.2`), canopy step/cycling hold, `<= 1,500` LoC cap, and `@JvmOverloads` ABI.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2360,3 +2388,6 @@
 | `1.0.73` | 2026-11-26 | Lane 1 Author (`ATT-9753`, `--as agent1`) | `ATT-9753` | Promoted `REQ-FIL-051` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-9766`) PASS, Stage 4 implementation (`KnownLocationCalibrationPolicy.kt` `222/1,500`, `BANALServiceRepository.kt` `1,498/1,500`, `TrackingTabsViewModel.kt` `677/1,500`, `AltitudeFromPressureDevice.java` `543/1,500`; `0` new warnings, `0` string edits), `74/74` Tier-1 unit & contract tests PASS across 7 suites, live `emulator-5554` cold-launch smoke (`0` crashes, `ATT-9753_emulator_smoke.png` inspected via `read_file`), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9753/`, and `docs/engineering/walkthroughs/ATT-9753_walkthrough.md`. |
 | `1.0.74` | 2026-11-26 | Lane 1 Author (`ATT-9751`, `--as agent1`) | `ATT-9751` | Added `[Planned]` `REQ-FIL-052` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-039.2`) hardening `PhoneCarriageClassifier.detectGlanceShift()` (`delta >= 24°`, `recIncl <= 45°`, `drop >= 20°`, dual-path wrist gyro `>= 4.5 rad/s` OR settled flat hold `<= 36°` / `recSd <= 3.5°`, monotonic guard) against waist-belt tilt drift (`N/A - 0 string changes`). |
 | `1.0.75` | 2026-11-26 | Lane 1 Author (`ATT-9751`, `--as agent1`) | `ATT-9751` | Promoted `REQ-FIL-052` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9769`) PASS, Stage 4 implementation (`PhoneCarriageClassifier.kt` `1,491/1,500` LoC, symmetric `allowGlanceTerm` & cycling prior guard, `0` edits to `SpeedAndLocationDevice_ATTFused.kt`, `0` new warnings, `0` string edits), Tier-1 dependent/contract tests (`115/115` PASS across 6 suites; `112/112` in 5 `auto_gate.py` JUnit XMLs + `3/3` `InterfaceSignatureDriftContractTest`), live `:app:replayRawTelemetry` on `2026-11-26_162202.phone_raw.csv.gz` (`RUN_HANDHELD` `29.5% -> 1.3%`, `RUN_WAIST_HIP = 91.0%`, `WALKING_TRANSITION = 6.8%`, transitions `66 -> 19`), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9751/`, and `docs/engineering/walkthroughs/ATT-9751_walkthrough.md`. |
+| `1.0.76` | 2026-11-27 | Lane 1 Author (`ATT-9750`, `--as agent1`) | `ATT-9750` | Added `[Planned]` `REQ-FIL-053` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-043.3` & `REQ-FIL-047.2`) gating `PhoneCarriageClassifier` `lastGnssSpeedMps` & `gnssSpeedSamples` admission on `isAccuracyTrusted(accuracyMeters)` (`<= 20.0 m`) and resetting `candidateSinceMs` on `UNKNOWN` gaps (`N/A - 0 string changes`). |
+| `1.0.77` | 2026-11-27 | Lane 1 Author (`ATT-9750`, `--as agent1`) | `ATT-9750` | Gate 3 (`ATT-9779`) revision on `[Planned]` `REQ-FIL-053.1`/`.2`: added `gnssSpeedSamples.clear()` on `!accTrusted` (blocking stale pre-outage `2.98 m/s` blending on `< 2 s` walk resumption) and widened no-speed `UNKNOWN` guard (`effectiveRunStepFreqHz == null || effectiveRunStepFreqHz < 1.15`) protecting slow doorway `TYPE_STEP_DETECTOR` walkers (`0.40..<1.15 Hz`). |
+| `1.0.78` | 2026-11-27 | Lane 1 Author (`ATT-9750`, `--as agent1`) | `ATT-9750` | Promoted `REQ-FIL-053` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9779`) PASS, Stage 4 implementation (`PhoneCarriageClassifier.kt` `1,496/1,500` LoC using selective `gnssSpeedSamples.removeIf { it.speedMps >= SportSpeedPriors.MIN_BIKE_SPEED_FLOOR_MPS }` preserving interleaved `< 1.8 m/s` walking baselines on `2026-11-23_171814`, `0` edits to `SpeedAndLocationDevice_ATTFused.kt`, `0` new warnings, `0` string edits), Tier-1 targeted tests (`118/118` PASS across 6 suites), live `:app:replayRawTelemetry` on `2026-11-25_223826.phone_raw.csv.gz` (`WALKING_TRANSITION = 99.3%`, `0.0%` `BIKE_FRONT_POCKET`, `0.0%` `RUN_HANDHELD`, `0 s` `BIKE_*`/`RUN_*` in `1658–1669 s`, transitions `6 -> 4`), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9750/`, and `docs/engineering/walkthroughs/ATT-9750_walkthrough.md`. |

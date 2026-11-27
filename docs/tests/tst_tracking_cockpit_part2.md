@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.82  
+**Version**: 1.0.85  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 118
+**Total Tests**: 119
 
 ---
 
@@ -2414,6 +2414,21 @@
 
 ---
 
+### TST-FIL-053: **Trusted-Accuracy GNSS Speed Gating & Indoor Multipath Immunity Verification Suite (`ATT-9750`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-053` (`REQ-FIL-053.1`–`REQ-FIL-053.3`)
+- **Component**: `PhoneCarriageClassifier.kt`
+- **Jira**: `ATT-9750` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Active-Walk Indoor Multipath Speed Rejection, Slow Doorway Steps & Post-Blip Resumption (`TST-FIL-053.1` — `PhoneCarriageClassifierTest#testIndoorUntrustedGnssSpeedSpikes_excludedFromSpeedBufferAndHoldWalking_tstFil053_1`)*:
+     • Verified an active walk (`WALKING_TRANSITION`, non-quiet IMU, both `SportContextHint.UNKNOWN` and `SportContextHint.RUNNING`) preceded by a borderline `19.9 m` `2.98 m/s` fix and followed by untrusted multipath spikes (`2.18–4.45 m/s`, `acc in {29.1, 39.8, 65.3, 55.1, 0.0, -1.0, NaN, +Inf}`) excludes untrusted samples from `gnssSpeedSamples`, clears `lastGnssSpeedMps` and prunes `>= 1.8 m/s` buffered speeds, produces `0` `BIKE_FRONT_POCKET`/`RUN_*` flips across both zero-step walks AND active `TYPE_STEP_DETECTOR` slow doorway steps (`~0.80 Hz < 1.15 Hz` under `acc = 39.8 m`), transitions cleanly to `STATIONARY` once `quietImu` holds, keeps `< 2 s` post-multipath trusted `1.65 m/s` walk resumption in `WALKING_TRANSITION`, and preserves trusted `< 1.8 m/s` walking baselines across interleaved coarse fixes (`2026-11-23_171814` cold start).
+  2. *`UNKNOWN` Gap Dwell Reset, Canopy Hold, Active Wheel Bypass & Null-Accuracy Compatibility (`TST-FIL-053.2` — `PhoneCarriageClassifierTest#testUntrustedGnssUnknownGap_resetsCandidateDwellAndPreservesCanopyWheelAndNullAccuracy_tstFil053_2`)*:
+     • Verify untrusted-GNSS `UNKNOWN` gaps reset `candidateSinceMs`, `BIKE_FRONT_POCKET` holds across a 6 s `acc = 35 m` canopy, active wheel speed (`4.5 m/s`) bypasses `acc = 45 m` GNSS, `accuracyMeters = null` (`0.0 m/s`, `triggerDecayTick`) stays trusted, and lagged older untrusted fixes are ignored without mutating speed, accuracy, or clearing `gnssSpeedSamples`.
+  3. *Synthetic & Archived Pixel 10 Walk Replay + Cross-Sport/Monolith/ABI Contracts (`TST-FIL-053.3` — `OfflineTelemetryReplayHarnessTest#replay_indoorArrivalUntrustedGnssWalkAndArchivedPixel10Walk_zeroBikePocketFlips_tstFil053_3`, `SpeedAndLocationDevice_ATTFusedTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`)*:
+     • Verify synthetic indoor-arrival walk and conditional Pixel 10 `2026-11-25_223826.phone_raw.csv.gz` emit `0 s` `BIKE_FRONT_POCKET` (and `0 s` `RUN_*` during `t = 1658–1669 s`), archived cycling/walking/running replays (`2026-11-22_081402`, `2026-11-23_*`, `2026-11-26_162202`) pass with `0` regressions, and `PhoneCarriageClassifier.kt <= 1,500` LoC with unchanged `@JvmOverloads` ABI.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2618,3 +2633,6 @@
 | `1.0.80` | 2026-11-26 | Lane 1 Author (`ATT-9753`, `--as agent1`) | `ATT-9753` | Promoted `TST-FIL-051` (`.1`–`.4`, symmetric with `REQ-FIL-051`) to `[Verified]` with verbatim method citations (`74/74` PASS across 7 suites: `KnownLocationCalibrationPolicyTest 7/7`, `TrackingTabsViewModelLocationTest 14/14`, `AltitudeFromPressureDeviceTest 18/18`, `TrackingTabsViewModelTest 13/13`, `KnownLocationsDatabaseManagerTest 18/18`, `ArchitectureConformanceContractTest#testUiLayer_noUnallowlistedDatabaseManagerReferences 1/1`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new warnings; live `emulator-5554` cold-launch smoke `0` crashes & `ATT-9753_emulator_smoke.png` inspected via `read_file`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9753/`). |
 | `1.0.81` | 2026-11-26 | Lane 1 Author (`ATT-9751`, `--as agent1`) | `ATT-9751` | Added `[Planned]` `TST-FIL-052` (`.1`–`.3`, symmetric with `REQ-FIL-052`) covering waist-belt tilt-drift immunity & monotonic glance guard, dual-path wrist-glance preservation (gyro burst & settled flat hold / gyro-free), synthetic + Pixel 10 `2026-11-26_162202` running replay (`RUN_HANDHELD < 3%`), archived cycling/walking zero regressions, and `PhoneCarriageClassifier.kt <= 1,500` LoC / ABI contracts. |
 | `1.0.82` | 2026-11-26 | Lane 1 Author (`ATT-9751`, `--as agent1`) | `ATT-9751` | Promoted `TST-FIL-052` (`.1`–`.3`, symmetric with `REQ-FIL-052`) to `[Verified]` with verbatim method citations (`115/115` PASS across 6 suites: `PhoneCarriageClassifierTest 27/27`, `OfflineTelemetryReplayHarnessTest 19/19`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new warnings; live `:app:replayRawTelemetry` on `2026-11-26_162202` `RUN_HANDHELD = 1.3%`, `RUN_WAIST_HIP = 91.0%`, `WALKING_TRANSITION = 6.8%`, `19` transitions; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9751/` with `112/112` across 5 JUnit XMLs). |
+| `1.0.83` | 2026-11-27 | Lane 1 Author (`ATT-9750`, `--as agent1`) | `ATT-9750` | Added `[Planned]` `TST-FIL-053` (`.1`–`.3`, symmetric with `REQ-FIL-053`) covering active-walk indoor multipath speed rejection, `UNKNOWN` gap dwell reset / canopy hold / wheel bypass / null-accuracy compatibility, synthetic + Pixel 10 `2026-11-25_223826` replay (`0 s` `BIKE_FRONT_POCKET`), archived zero regressions, and `PhoneCarriageClassifier.kt <= 1,500` LoC / ABI contracts. |
+| `1.0.84` | 2026-11-27 | Lane 1 Author (`ATT-9750`, `--as agent1`) | `ATT-9750` | Gate 3 (`ATT-9779`) revision on `[Planned]` `TST-FIL-053.1`/`.2`: added active `TYPE_STEP_DETECTOR` slow doorway steps (`~0.80 Hz < 1.15 Hz`) under `acc = 39.8 m` (both `UNKNOWN` & `RUNNING`) and `< 2 s` post-multipath trusted `1.5–1.65 m/s` walk resumption proving `gnssSpeedSamples.clear()`. |
+| `1.0.85` | 2026-11-27 | Lane 1 Author (`ATT-9750`, `--as agent1`) | `ATT-9750` | Promoted `TST-FIL-053` (`.1`–`.3`, symmetric with `REQ-FIL-053`) to `[Verified]` with verbatim method citations (`118/118` PASS across 6 suites: `PhoneCarriageClassifierTest 29/29`, `OfflineTelemetryReplayHarnessTest 20/20`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new warnings; live `:app:replayRawTelemetry` on `2026-11-25_223826` `WALKING_TRANSITION = 99.3%`, `0.0%` `BIKE_FRONT_POCKET`, `0.0%` `RUN_HANDHELD`, `0 s` `BIKE_*`/`RUN_*` in `1658–1669 s`, `4` transitions; archived `2026-11-23_171814`/`093732`/`182416`/`2026-11-22_081402`/`2026-11-26_162202` zero regressions; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9750/`). |

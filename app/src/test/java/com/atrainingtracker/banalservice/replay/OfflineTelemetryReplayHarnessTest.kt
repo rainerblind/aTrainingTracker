@@ -1061,6 +1061,84 @@ class OfflineTelemetryReplayHarnessTest {
         }
     }
 
+    // REQ-FIL-053.3 / TST-FIL-053.3: Synthetic indoor-arrival walk with untrusted > 20 m GNSS multipath spikes
+    // and archived Pixel 10 walk 2026-11-25_223826 emit 0 s BIKE_FRONT_POCKET (and 0 s RUN_* during 1658..1669 s).
+    @Test
+    fun replay_indoorArrivalUntrustedGnssWalkAndArchivedPixel10Walk_zeroBikePocketFlips_tstFil053_3() {
+        val baseEpochMs = 1_760_000_000_000L
+        val metersPerDegLat = 111_111.0
+        val synRows = ArrayList<PhoneRawTelemetryRow>(6_000)
+        synRows.add(PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 1.0, BSportType.UNKNOWN.ordinal.toDouble(), -1.0))
+        var lat = 48.1351
+        // 0..16 s outdoor walk (1.2 m/s, acc=6 m), 17..18 s doorway approach (2.07 m/s acc=17.3, 2.98 m/s acc=19.9),
+        // 19..22 s indoor multipath (2.18..4.45 m/s, acc=29.1..65.3 m), 23..26 s indoor walk outage, 27..35 s indoor stop
+        val doorwayGnss = mapOf(
+            17_000L to (2.07 to 17.3),
+            18_000L to (2.98 to 19.9),
+            19_000L to (2.18 to 29.1),
+            20_000L to (3.66 to 39.8),
+            21_000L to (4.31 to 65.3),
+            22_000L to (4.45 to 55.1)
+        )
+        for (tMs in 0L..35_000L step 20L) {
+            val sec = tMs / 1000.0
+            val tNs = tMs * 1_000_000L
+            val stopped = tMs >= 27_000L
+            val phase = 2.0 * PI * 0.90 * sec
+            val pitchDeg = if (stopped) 80.0 else 72.0 + 13.0 * sin(phase)
+            val halfRad = Math.toRadians(pitchDeg) * 0.5
+            synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ROTVEC, sin(halfRad), 0.0, 0.0, cos(halfRad)))
+            val gyroMag = if (stopped) 0.01 else 0.72
+            synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GYRO, gyroMag * sin(phase), 0.0, gyroMag * cos(phase)))
+            synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ACC, 0.2, 0.2, 9.81 + if (stopped) 0.0 else 0.35 * sin(phase)))
+            if (tMs % 200L == 0L) {
+                synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.BARO, 954.0, 450.0 + if (stopped) 0.0 else 0.45 * sin(PI * sec)))
+            }
+            if (tMs % 1_000L == 0L && tMs <= 22_000L) {
+                val (spd, acc) = doorwayGnss[tMs] ?: (1.20 to 6.0)
+                lat += spd / metersPerDegLat
+                synRows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS, lat, 11.5820, 450.0, spd, 0.0, acc))
+            }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(synRows, emptyList(), ReplayConfig(enableErtsSmoothing = false))
+        assertEquals(
+            "Synthetic indoor-arrival walk must emit 0.0% BIKE_FRONT_POCKET",
+            0.0,
+            synRes.scorecard.carriageModeDistributionPct[PhoneCarriageMode.BIKE_FRONT_POCKET] ?: 0.0,
+            1e-6
+        )
+        assertEquals(
+            "Synthetic indoor-arrival walk must emit 0.0% RUN_WAIST_HIP",
+            0.0,
+            synRes.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_WAIST_HIP] ?: 0.0,
+            1e-6
+        )
+        assertEquals(PhoneCarriageMode.WALKING_TRANSITION, synRes.scorecard.dominantCarriageMode)
+        assertEquals("Stopped indoor tail must settle to STATIONARY", PhoneCarriageMode.STATIONARY, synRes.series.last().carriageMode)
+
+        // Conditional archived Pixel 10 field walk 2026-11-25_223826
+        val pixel10WalkFile = listOf(
+            File("/home/rainer/Dropbox/apps/Workouts/raw_sensor/2026-11-25_223826.phone_raw.csv.gz"),
+            File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry/2026-11-25_223826.phone_raw.csv.gz")
+        ).firstOrNull { it.isFile }
+        if (pixel10WalkFile != null) {
+            val walkRes = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = pixel10WalkFile, config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            val bikePocketPct = walkRes.scorecard.carriageModeDistributionPct[PhoneCarriageMode.BIKE_FRONT_POCKET] ?: 0.0
+            assertEquals("2026-11-25_223826 must emit 0.0% BIKE_FRONT_POCKET (was $bikePocketPct%)", 0.0, bikePocketPct, 1e-6)
+            assertEquals(PhoneCarriageMode.WALKING_TRANSITION, walkRes.scorecard.dominantCarriageMode)
+            val indoorFalseModes = walkRes.series.count {
+                it.elapsedSec in 1658L..1669L && (it.carriageMode.isCyclingMode() || it.carriageMode.isRunningMode())
+            }
+            assertEquals(
+                "2026-11-25_223826 indoor arrival (1658..1669 s) must emit 0 s of BIKE_* or RUN_*",
+                0,
+                indoorFalseModes
+            )
+        }
+    }
+
     companion object {
         /**
          * Generates a realistic synthetic running workout `.phone_raw.csv.gz` containing all 8 channels:

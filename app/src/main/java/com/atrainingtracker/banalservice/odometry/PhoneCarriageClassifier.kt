@@ -370,13 +370,19 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         if (timestampMs == Long.MIN_VALUE) return
         noteTimestamp(timestampMs)
         val isNewerOrEqualGnss = lastGnssTimestampMs == Long.MIN_VALUE || timestampMs >= lastGnssTimestampMs
+        val accTrusted = isAccuracyTrusted(accuracyMeters)
         if (isNewerOrEqualGnss && speedMps.isFinite() && speedMps >= 0.0) {
-            lastGnssSpeedMps = speedMps
             lastGnssTimestampMs = timestampMs
             lastGnssAccuracyMeters = accuracyMeters
-            gnssSpeedSamples.addLast(SpeedSample(timestampMs, speedMps))
+            if (accTrusted) {
+                lastGnssSpeedMps = speedMps
+                gnssSpeedSamples.addLast(SpeedSample(timestampMs, speedMps))
+            } else {
+                lastGnssSpeedMps = null
+                gnssSpeedSamples.removeIf { it.speedMps >= SportSpeedPriors.MIN_BIKE_SPEED_FLOOR_MPS }
+            }
         }
-        if (isAccuracyTrusted(accuracyMeters) &&
+        if (accTrusted &&
             latitude != null && longitude != null &&
             latitude.isFinite() && longitude.isFinite() &&
             latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
@@ -495,6 +501,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         val rawEval = evaluateRawCandidate(effectiveNowMs)
         val rawCandidate = rawEval.mode
         if (rawCandidate == PhoneCarriageMode.UNKNOWN) {
+            candidateSinceMs = Long.MIN_VALUE
             nonStationarySinceMs = Long.MIN_VALUE
             return committedMode
         }
@@ -651,7 +658,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
 
         // Without any active speed/step reference: transition indoor GNSS outage + quiet IMU to STATIONARY
         // once a speed source/mode existed, while keeping pure IMU-only unit checks at neutral UNKNOWN (REQ-FIL-034.1).
-        if (effectiveSpeed == null && effectiveRunStepFreqHz == null) {
+        if (effectiveSpeed == null && (effectiveRunStepFreqHz == null || effectiveRunStepFreqHz < 1.15)) {
             return if (hadPriorSpeedOrMode && (hasOrientation || hasGyro) && quietImu) {
                 RawEvaluation(PhoneCarriageMode.STATIONARY)
             } else {
@@ -1318,9 +1325,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     }
 
     /**
-     * Validates GNSS horizontal accuracy for stationary fast-exit & position-buffer admission (`REQ-FIL-043.2`, `REQ-FIL-043.3`).
-     * Omitted `null` remains trusted for speed-only callers (`triggerDecayTick` and legacy tests), whereas
-     * `Double.NaN`, `±Infinity`, `0.0` (Android unknown-accuracy sentinel), `< 0.0`, and `> 20.0 m` are rejected.
+     * Validates GNSS accuracy (`null` or `(0.0, 20.0] m`) for speed/position admission & fast exit (`REQ-FIL-043.2`/`.3`, `REQ-FIL-053.1`).
      */
     private fun isAccuracyTrusted(accuracyMeters: Double?): Boolean {
         return accuracyMeters == null ||
