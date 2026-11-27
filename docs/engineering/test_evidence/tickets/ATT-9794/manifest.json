@@ -1,0 +1,16 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "43ac52c8758155f4b57d1609c22de4dd81f71061",
+  "files": {
+    "evidence_summary.json": "0268ac27b6dcaba8ebb22c153cd38120fe3ca66379d2d4b9905eb14452cddf67",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.WPrimeBatteryGaugeBarLayoutTest.xml": "ce8eaae13e07bcf7bb60b5d21e9b0bfa1039f762b1ce66da39a6902110fa6545",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldViewDynamicZoneScreenshotTest.xml": "abd0b85359e32f4ddb6da3b2356c6a75718033349abdf1d201a09fac3e8c4f69",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldZoneGaugeTest.xml": "4fce19af55542bed90eaa4a9be0eee2bf955249b81e6f1f94ce4033eba87feb3",
+    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest.xml": "366f6f0af23f83a84b2d047fad40b33dc5008be941164d3bb19121beb94118e0",
+    "screenshots/att9794_wprime_zone_display_dark.png": "af5c04809cccff88a339399697d6e1ada76d712cc4bd5377f8a8edec0d90c073",
+    "screenshots/att9794_wprime_zone_display_light.png": "5ec8c2edc04938f7a25c80954dd0b331aec7b6ea38ed7cfcef30ca38ab3fd090"
+  },
+  "run_started_utc": "2026-11-27T23:07:51.363279+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9794"
+}

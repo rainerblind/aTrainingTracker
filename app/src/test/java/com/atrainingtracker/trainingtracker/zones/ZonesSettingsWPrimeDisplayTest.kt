@@ -35,6 +35,9 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import com.atrainingtracker.trainingtracker.ui.components.WPrimeBatteryGaugeBar
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -473,5 +476,64 @@ class ZonesSettingsWPrimeDisplayTest {
         outFile.parentFile?.mkdirs()
         FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("Preview screenshot must exist and be non-empty", outFile.exists() && outFile.length() > 0)
+    }
+
+    @Test
+    fun wPrimeBatteryGaugeBar_lightModeZone1_rendersCanonicalZone1Color() {
+        // ATT-9794 / REQ-UI-416.2 / REQ-UI-416.3 / TST-UI-379.3:
+        // Verify rendered Light-mode pixels at 90% W'bal use canonical TTColor.Zone1 (#7FFF00),
+        // not darkened TTColor.Zone1StrokeLight (#4D9900).
+        val zone1Battery = WPrimeBatteryMath.calculateBatteryState(
+            remainingKj = 18.0,
+            totalKj = 20.0,
+            timestampMs = 1_000L,
+            nowMs = 1_000L
+        )
+        assertEquals(TTColor.Zone1, zone1Battery.batteryColor)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    WPrimeBatteryGaugeBar(
+                        state = zone1Battery,
+                        modifier = Modifier
+                            .width(240.dp)
+                            .padding(8.dp)
+                            .testTag("att9794_light_zone1_gauge")
+                    )
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(500L)
+        composeTestRule.waitForIdle()
+
+        val bitmap = composeTestRule.onNodeWithTag("att9794_light_zone1_gauge")
+            .captureToImage()
+            .asAndroidBitmap()
+
+        val expectedZone1Argb = TTColor.Zone1.toArgb()
+        val forbiddenLightStrokeArgb = TTColor.Zone1StrokeLight.toArgb()
+        var zone1Pixels = 0
+        var forbiddenStrokePixels = 0
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                val pixel = bitmap.getPixel(x, y)
+                if (pixel == expectedZone1Argb) {
+                    zone1Pixels++
+                } else if (pixel == forbiddenLightStrokeArgb) {
+                    forbiddenStrokePixels++
+                }
+            }
+        }
+
+        assertTrue(
+            "Light mode 90% W'bal gauge bar must render canonical TTColor.Zone1 (#7FFF00) pixels",
+            zone1Pixels > 0
+        )
+        assertEquals(
+            "Light mode 90% W'bal gauge bar must not render darkened Zone1StrokeLight (#4D9900)",
+            0,
+            forbiddenStrokePixels
+        )
     }
 }

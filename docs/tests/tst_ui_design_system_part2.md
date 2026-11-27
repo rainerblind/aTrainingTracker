@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 2 of 3)
 
 **Document ID**: `DOC-TST-UI-P2`  
-**Version**: 1.0.11  
+**Version**: 1.0.12  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2418,19 +2418,20 @@
 ### TST-UI-379: **W' Balance Battery Gauge, 5-Zone Mathematical Normalization, Zone Display Parity, Layout Invariants, and 9-Language Parity Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-416`
 - **Component**: **W' Balance Battery Gauge, 5-Zone Mathematical Normalization, Zone Display Parity, Layout Invariants, and 9-Language Parity Verification Suite**
-- **Jira**: `ATT-1296`, `ATT-9726`, `ATT-9727`
+- **Jira**: `ATT-1296`, `ATT-9726`, `ATT-9727`, `ATT-9794`
 - **Test Description**:
   1. *5-Zone Mathematical Normalization, Clamping, Boundaries & Theme Contrast Test (`TST-UI-379.1`, `WPrimeBatteryMathTest.kt`, `SensorFieldWPrimeBatteryTest.kt`)*:
-  • Verify percentage and fraction scaling across all 5 reserve levels (`FULL 80–100% Zone1`, `NORMAL 50–79% Zone2`, `LOW 25–49% Zone3`, `CRITICAL 10–24% Zone4`, `DEPLETED 0–9% Zone5`), warning onset at `<25%` (`CRITICAL` + `DEPLETED`), exact boundary values (`80/79/50/49/25/24/10/9/0%`), and WCAG 2.1 AA `TTColor.resolveZoneStrokeContrast` mapping (`Zone1StrokeLight..Zone5StrokeDark`).
+  • Verify percentage and fraction scaling across all 5 reserve levels (`FULL 80–100% Zone1`, `NORMAL 50–79% Zone2`, `LOW 25–49% Zone3`, `CRITICAL 10–24% Zone4`, `DEPLETED 0–9% Zone5`), warning onset at `<25%` (`CRITICAL` + `DEPLETED`), exact boundary values (`80/79/50/49/25/24/10/9/0%`), and WCAG 2.1 AA `TTColor.resolveZoneStrokeContrast` mapping for thin-line sparkline strokes (`Zone1StrokeLight..Zone5StrokeDark`, `REQ-TRK-082.2`).
   • Verify boundary clamping to $[0.0f, 1.0f]$ and $[0, 100]$.
   • Verify stale transitions (>3000ms) and mid-session baseline mutation resilience with clamping to $[0.0, W'_{\text{new}}]$.
   2. *Device Hardening & Fallback Test (`TST-UI-379.2`, `CyclingPowerMetricsDeviceTest.kt`)*:
   • Verify `resetSession()` restores full $W'$ capacity when only $FTP$ is configured using `resolveEffectiveCpWatts()`.
   • Verify continuous 1-Hz depletion at $P > CP$ and exponential reconstitution at $P = 0\text{ W}$ during pause.
   • Verify null safety and fallback to `SettingsDataStore.DEFAULT_CYCLING_FTP` (`200` W).
-  3. *Battery Gauge Layout & Stability Contract Test (`TST-UI-379.3`, `WPrimeBatteryGaugeBarLayoutTest.kt`)*:
+  3. *Battery Gauge Layout, Canonical Zone Fill Color & Stability Contract Test (`TST-UI-379.3`, `WPrimeBatteryGaugeBarLayoutTest.kt`, `ZonesSettingsWPrimeDisplayTest.kt`)*:
   • Verify fixed 14.dp height slot across active, stale, and empty states.
   • Verify 3.dp end-cap boundary padding prevents clipping at 0% and 100% capacity.
+  • Verify canonical 5-zone fill colors (`TTColor.Zone1` `#7FFF00`..`TTColor.Zone5`) via `resolveWPrimeBatteryFillColor` and Light-mode Compose pixel verification (`wPrimeBatteryGaugeBar_lightModeZone1_rendersCanonicalZone1Color`) confirming Zone 1 renders `#7FFF00` with zero darkened `Zone1StrokeLight` (`#4D9900`) pixels (`ATT-9794`).
   • Verify layout stability under system font scaling (1.0x, 1.5x, 2.0x) with `TextOverflow.Clip`.
   • Verify continuous animation updates with `tween(durationMillis = 300, easing = FastOutSlowInEasing)`.
   • Verify warning border color activation when `isWarning == true`.
@@ -3194,3 +3195,4 @@
 | `1.0.9` | 2026-11-26 | Lane 2 Author (`ATT-9726`, `--as agent1`) | `ATT-9726` | Updated `TST-UI-379` (`TST-UI-379.1`, `[Verified]`) with 5-zone W'bal boundary, warning (`<25%`), and Light/Dark `Zone1StrokeLight..Zone5StrokeDark` tests (`WPrimeBatteryMathTest 7/7`, `SensorFieldWPrimeBatteryTest 6/6`, `WPrimeBatteryGaugeBarLayoutTest 5/5`, `WPrimeBatteryLocalizationTest 2/2`) + `Rule 8.5` Light/Dark/AMOLED & live `emulator-5554` screenshots (`docs/engineering/test_evidence/tickets/ATT-9726/`). |
 | `1.0.10` | 2026-11-26 | Lane 2 Author (`ATT-9717`, `--as agent1`) | `ATT-9717` | Updated `TST-UI-304` and `TST-UI-372` (`[Verified]`) for V5.0 default tracking tabs across all 4 `ActivityType` profiles (`BikePowerCockpitDefaultsAndGatingTest 6/6`, `TrackingViewsDatabaseManagerTest 32/32`, `TrackingViewsRealSqliteMigrationTest 10/10`, `TrackingTabTitleResolverTest 4/4`, `TrackingTabLocaleSwitchRobolectricTest 2/2`, `TranslationParityTest 11/11`, `ArchitectureConformanceContractTest 11/11`; `102/102 PASS`) + live `emulator-5554` `Rule 8.5` screenshots (`docs/engineering/test_evidence/tickets/ATT-9717/`). |
 | `1.0.11` | 2026-11-26 | Lane 3 Author (`ATT-9727`, `--as agent1`) | `ATT-9727` | Updated `TST-UI-379.5` (`[Verified]`) with `TrackingViewModelWPrimeZoneDisplayTest` (`6/6 PASS`) and `ZonesSettingsWPrimeDisplayTest` (`5/5 PASS`) covering live `wPrimeDisplayOptions` wiring, 5-zone `zoneColor`, stale `Color.Transparent` fallback, and Light/Dark/AMOLED + live `emulator-5554` visual verification (`96/96 PASS` across 17 suites). |
+| `1.0.12` | 2026-11-27 | Lane 2 Author (`ATT-9794`, `--as agent1`) | `ATT-9794` | Updated `TST-UI-379.3` (`[Verified]`) with canonical `TTColor.Zone1..Zone5` fill-color verification (`WPrimeBatteryGaugeBarLayoutTest.testCanonicalZoneFillColorsAcrossAllFiveTiers_noLightStrokeRemap` + Robolectric Light-mode pixel assertion `ZonesSettingsWPrimeDisplayTest.wPrimeBatteryGaugeBar_lightModeZone1_rendersCanonicalZone1Color`) and live Light-mode `emulator-5554` visual verification (`Rule 8.5`). |
