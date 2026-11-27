@@ -231,4 +231,209 @@ class ClockDeviceResilienceTest {
 
         assertTrue("mReusableDate time must be updated during tick", afterTime >= beforeTime)
     }
+
+    /**
+     * Controllable [ClockDevice] subclass exposing deterministic wall, `CLOCK_BOOTTIME`,
+     * and `CLOCK_MONOTONIC` clocks for pure-JVM testing (`TST-TRK-099.1`).
+     */
+    private class ControllableClockDevice(
+        context: Context,
+        sensorManager: MySensorManager,
+        var currentWallMs: Long,
+        var currentElapsedMs: Long,
+        var currentNanoMs: Long
+    ) : ClockDevice(context, sensorManager, false) {
+        override fun getWallTimeMs(): Long = currentWallMs
+        override fun getElapsedRealtimeForTickMs(): Long = currentElapsedMs
+        override fun getMonotonicNanoMs(): Long = currentNanoMs
+        fun triggerAccumulatorsResetForTest() {
+            onAccumulatorsReset()
+        }
+    }
+
+    /**
+     * TST-TRK-099.1: Verifies that 320 ticks with ±20 ms jitter across `.996 -> .002` wall-clock
+     * boundaries plus mid-workout ±30 s NTP jumps emit strictly monotonic +1 s values across
+     * `TIME_TOTAL`, `TIME_ACTIVE`, `TIME_LAP`, `TIME_OF_DAY`, and UTC `sampleUtcTimestamp`.
+     */
+    @Test
+    fun testClockDevice_quantizesBoundaryJitterAndIgnoresMidWorkoutNtpJumps_tstTrk099_1() {
+        val baseUtcSec = 1_764_184_870L // 2026-11-26 19:21:10 UTC
+        val device = ControllableClockDevice(
+            context = mockContext,
+            sensorManager = mockSensorManager,
+            currentWallMs = baseUtcSec * 1000L + 996L,
+            currentElapsedMs = 10_000L,
+            currentNanoMs = 10_000L
+        )
+        clockDevice = device
+
+        val captured = mutableListOf<ClockTickSnapshot>()
+        val singleListener = ClockTickListener { captured.add(it) }
+        device.addClockTickListener(singleListener)
+        device.addClockTickListener(singleListener)
+
+        val jitterPatternMs = longArrayOf(0L, 6L, -6L, 18L, -19L, 4L, -3L, 12L)
+        var ntpOffsetMs = 0L
+        for (i in 0 until 320) {
+            if (i == 100) ntpOffsetMs += 30_000L
+            if (i == 200) ntpOffsetMs -= 60_000L
+            val jitter = jitterPatternMs[i % jitterPatternMs.size]
+            device.currentWallMs = (baseUtcSec + i) * 1000L + 996L + jitter + ntpOffsetMs
+            device.currentElapsedMs = 10_000L + i * 1000L + jitter
+            device.currentNanoMs = 10_000L + i * 1000L + jitter
+            device.runClockTickForTesting()
+        }
+
+        assertEquals("Expected strictly 320 snapshots (idempotent listener)", 320, captured.size)
+        for (i in 1 until captured.size) {
+            val prev = captured[i - 1]
+            val curr = captured[i]
+            assertEquals("TIME_TOTAL dt must be 1 at tick $i", 1, curr.timeTotalSeconds - prev.timeTotalSeconds)
+            assertEquals("TIME_ACTIVE dt must be 1 at tick $i", 1, curr.timeActiveSeconds - prev.timeActiveSeconds)
+            assertEquals("TIME_LAP dt must be 1 at tick $i", 1, curr.timeLapSeconds - prev.timeLapSeconds)
+            assertEquals("tickWallTimeMs dt must be 1000 ms at tick $i", 1000L, curr.tickWallTimeMs - prev.tickWallTimeMs)
+            assertEquals(
+                "UTC timestamp must advance strictly +1 s at tick $i",
+                SampleUtcTimestampFormatter.formatUtcTimestamp((baseUtcSec + i) * 1000L),
+                curr.sampleUtcTimestamp
+            )
+            assertTrue("TIME_OF_DAY must change every second at tick $i", curr.timeOfDayFormatted != prev.timeOfDayFormatted)
+        }
+    }
+
+    /**
+     * TST-TRK-099.1: Verifies awake GC catch-up bursts (`suspendGapMs == 0`) advance strictly +1 s
+     * without overshoot while deep-sleep gaps (`suspendGapMs >= 2000 ms`) recover real UTC cleanly.
+     */
+    @Test
+    fun testClockDevice_awakeGcCatchUpBurstZeroOvershoot_andDeepSleepRecoversUtc_tstTrk099_1() {
+        val baseUtcSec = 1_764_184_870L
+        val device = ControllableClockDevice(
+            context = mockContext,
+            sensorManager = mockSensorManager,
+            currentWallMs = baseUtcSec * 1000L + 500L,
+            currentElapsedMs = 1_000L,
+            currentNanoMs = 1_000L
+        )
+        clockDevice = device
+
+        val captured = mutableListOf<ClockTickSnapshot>()
+        device.addClockTickListener { captured.add(it) }
+
+        // Tick 0: anchor
+        device.runClockTickForTesting()
+
+        // Tick 1: awake 3.2 s GC stall (both CLOCK_BOOTTIME and CLOCK_MONOTONIC advanced +3200 ms -> suspendGapMs == 0)
+        device.currentWallMs = (baseUtcSec + 3L) * 1000L + 700L
+        device.currentElapsedMs = 4_200L
+        device.currentNanoMs = 4_200L
+        device.runClockTickForTesting()
+
+        // Ticks 2 & 3: immediate scheduleAtFixedRate catch-up bursts 1 ms apart (suspendGapMs == 0)
+        device.currentElapsedMs = 4_201L
+        device.currentNanoMs = 4_201L
+        device.runClockTickForTesting()
+        device.currentElapsedMs = 4_202L
+        device.currentNanoMs = 4_202L
+        device.runClockTickForTesting()
+
+        assertEquals(SampleUtcTimestampFormatter.formatUtcTimestamp(baseUtcSec * 1000L), captured[0].sampleUtcTimestamp)
+        assertEquals(SampleUtcTimestampFormatter.formatUtcTimestamp((baseUtcSec + 1L) * 1000L), captured[1].sampleUtcTimestamp)
+        assertEquals(SampleUtcTimestampFormatter.formatUtcTimestamp((baseUtcSec + 2L) * 1000L), captured[2].sampleUtcTimestamp)
+        assertEquals(SampleUtcTimestampFormatter.formatUtcTimestamp((baseUtcSec + 3L) * 1000L), captured[3].sampleUtcTimestamp)
+
+        // Tick 4: 60 s deep sleep (CLOCK_BOOTTIME +61,000 ms, CLOCK_MONOTONIC +1,000 ms -> suspendGapMs = 60,000 ms)
+        device.currentWallMs = (baseUtcSec + 64L) * 1000L + 500L
+        device.currentElapsedMs = 65_202L
+        device.currentNanoMs = 5_202L
+        device.runClockTickForTesting()
+
+        assertEquals(
+            "Deep sleep must advance UTC by 1 + round(60) = 61 s with zero permanent drift",
+            SampleUtcTimestampFormatter.formatUtcTimestamp((baseUtcSec + 64L) * 1000L),
+            captured[4].sampleUtcTimestamp
+        )
+    }
+
+    /**
+     * TST-TRK-099.1: Verifies READY-mode wall-clock re-anchoring on > 2 s drift, fresh anchoring on
+     * `onAccumulatorsReset()`, atomic pause gating, throwing-listener isolation, and safe `shutDown()`.
+     */
+    @Test
+    fun testClockDevice_idleReanchorPauseAtomicityListenerIsolationAndSafeShutdown_tstTrk099_1() {
+        val baseUtcSec = 1_764_184_870L
+        val device = ControllableClockDevice(
+            context = mockContext,
+            sensorManager = mockSensorManager,
+            currentWallMs = baseUtcSec * 1000L + 200L,
+            currentElapsedMs = 1_000L,
+            currentNanoMs = 1_000L
+        )
+        clockDevice = device
+
+        val received = mutableListOf<ClockTickSnapshot>()
+        device.addClockTickListener { throw IllegalStateException("Faulty listener must not break tick") }
+        device.addClockTickListener { received.add(it) }
+
+        // Active tick -> Paused tick -> Active tick
+        device.runClockTickForTesting()
+        every { TrainingApplication.isPaused() } returns true
+        device.currentWallMs += 1000L
+        device.currentElapsedMs += 1000L
+        device.currentNanoMs += 1000L
+        device.runClockTickForTesting()
+        every { TrainingApplication.isPaused() } returns false
+        device.currentWallMs += 1000L
+        device.currentElapsedMs += 1000L
+        device.currentNanoMs += 1000L
+        device.runClockTickForTesting()
+
+        assertEquals(3, received.size)
+        assertTrue(received[0].activeAtTick)
+        assertFalse(received[1].activeAtTick)
+        assertTrue(received[2].activeAtTick)
+        assertEquals(received[0].timeActiveSeconds, received[1].timeActiveSeconds)
+        assertEquals(received[0].timeLapSeconds, received[1].timeLapSeconds)
+        assertEquals(received[0].timeTotalSeconds + 1, received[1].timeTotalSeconds)
+        assertEquals(received[1].timeActiveSeconds + 1, received[2].timeActiveSeconds)
+        assertEquals(received[1].timeLapSeconds + 1, received[2].timeLapSeconds)
+        verify(atLeast = 3) { mockContext.sendBroadcast(any()) }
+
+        // Idle (READY) > 2 s drift re-anchors
+        every { TrainingApplication.isTracking() } returns false
+        every { TrainingApplication.isPaused() } returns false
+        device.currentWallMs = (baseUtcSec + 50L) * 1000L + 300L
+        device.currentElapsedMs += 1000L
+        device.currentNanoMs += 1000L
+        device.runClockTickForTesting()
+        assertEquals(
+            SampleUtcTimestampFormatter.formatUtcTimestamp((baseUtcSec + 50L) * 1000L),
+            received.last().sampleUtcTimestamp
+        )
+
+        // onAccumulatorsReset() re-anchors next workout tick fresh
+        every { TrainingApplication.isTracking() } returns true
+        device.triggerAccumulatorsResetForTest()
+        device.currentWallMs = (baseUtcSec + 120L) * 1000L + 100L
+        device.currentElapsedMs += 1000L
+        device.currentNanoMs += 1000L
+        device.runClockTickForTesting()
+        assertEquals(
+            SampleUtcTimestampFormatter.formatUtcTimestamp((baseUtcSec + 120L) * 1000L),
+            received.last().sampleUtcTimestamp
+        )
+
+        // startTimer -> shutDown stops monotonic executor and clears listeners before sensor deactivation
+        device.startTimer()
+        assertTrue(device.isTimerRunningForTesting)
+        device.shutDown()
+        assertFalse(device.isTimerRunningForTesting)
+        assertEquals(0, device.clockTickListenerCountForTesting)
+
+        // Post-shutdown tick (deactivated sensors returning null) must never throw NPE
+        val errBefore = device.clockTimerErrorCount
+        device.runClockTickForTesting()
+        assertEquals("Null-safe unboxing must not record NPE after sensor deactivation", errBefore, device.clockTimerErrorCount)
+    }
 }

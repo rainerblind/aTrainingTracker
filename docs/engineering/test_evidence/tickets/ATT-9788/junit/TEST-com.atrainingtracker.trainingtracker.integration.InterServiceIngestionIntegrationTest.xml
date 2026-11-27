@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.integration.InterServiceIngestionIntegrationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-27T16:51:55.222Z" hostname="rainer-HP-EliteBook-850-G5" time="0.521">
+  <properties/>
+  <testcase name="testTrackerService_serviceDisconnected_nullSafety" classname="com.atrainingtracker.trainingtracker.integration.InterServiceIngestionIntegrationTest" time="0.177"/>
+  <testcase name="testTrackerService_batchPolling_persistsRealSqliteAndUpdatesLiveSession" classname="com.atrainingtracker.trainingtracker.integration.InterServiceIngestionIntegrationTest" time="0.201"/>
+  <testcase name="testBanalServiceComm_realSensorPriorityArbitration" classname="com.atrainingtracker.trainingtracker.integration.InterServiceIngestionIntegrationTest" time="0.143"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.trainingtracker.EXPORT_STATUS_CHANGED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository$exportStatusUpdateReceiver$1@99c5ee6], context=[android.app.ContextImpl@32992750], intentFilter=[android.content.IntentFilter@528be66b]]]
+Intent = Intent { act=de.rainerblind.trainingtracker.TrackerService.TRACKING_STARTED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$1@437c6e1a], context=[android.app.ContextImpl@32992750], intentFilter=[android.content.IntentFilter@56377840]]]
+Intent = Intent { act=de.rainerblind.trainingtracker.TrackerService.TRACKING_FINISHED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$2@5a1bcf87], context=[android.app.ContextImpl@32992750], intentFilter=[android.content.IntentFilter@54af117d]]]
+Intent = Intent { act=com.atrainingtracker.banalservice.SENSORS_CHANGED pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.trainingtracker.EXPORT_STATUS_CHANGED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.SENSORS_CHANGED pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.trainingtracker.EXPORT_STATUS_CHANGED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository$exportStatusUpdateReceiver$1@24a90f07], context=[android.app.ContextImpl@acb14e3], intentFilter=[android.content.IntentFilter@45616e30]]]
+Intent = Intent { act=de.rainerblind.trainingtracker.TrackerService.TRACKING_STARTED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$1@5a34dbf4], context=[android.app.ContextImpl@acb14e3], intentFilter=[android.content.IntentFilter@183b93df]]]
+Intent = Intent { act=de.rainerblind.trainingtracker.TrackerService.TRACKING_FINISHED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$2@2911e89d], context=[android.app.ContextImpl@acb14e3], intentFilter=[android.content.IntentFilter@58da6bab]]]
+Intent = Intent { act=com.atrainingtracker.banalservice.SENSORS_CHANGED pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.SENSORS_CHANGED pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.SENSORS_CHANGED pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=de.rainerblind.trainingtracker.TrackerService.TRACKING_FINISHED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$2@4d62ef95], context=[android.app.ContextImpl@3f5f454f], intentFilter=[android.content.IntentFilter@5ec113ff]]]
+Intent = Intent { act=com.atrainingtracker.banalservice.SENSORS_CHANGED pkg=com.atrainingtracker.debug }; Matching wrappers: []
+]]></system-err>
+</testsuite>

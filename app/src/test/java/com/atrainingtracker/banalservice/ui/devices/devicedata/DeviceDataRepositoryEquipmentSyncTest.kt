@@ -33,6 +33,7 @@ import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.DeviceTelemetry
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -62,6 +63,7 @@ class DeviceDataRepositoryEquipmentSyncTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         DeviceDataRepository.resetForTesting(null)
+        TuningPreferencesDataStore.setInstanceForTesting(mockk(relaxed = true))
 
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
@@ -90,6 +92,7 @@ class DeviceDataRepositoryEquipmentSyncTest {
         DeviceDataRepository.resetForTesting(null)
         EquipmentRepository.resetForTesting(null)
         EquipmentAndSportTypeDiscoveryManager.resetForTesting(null)
+        TuningPreferencesDataStore.setInstanceForTesting(null)
         Dispatchers.resetMain()
         unmockkAll()
     }

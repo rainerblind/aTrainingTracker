@@ -34,6 +34,8 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRecomputer
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrInterval
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.tracker.PostWorkoutPhysiologyRecomputer
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.polar.sdk.api.PolarBleApi
@@ -123,10 +125,14 @@ class PolarH10OfflineControllerTest {
         PolarOfflineGattCoordinator.resetForTesting()
         PolarH10OfflineController.resetForTesting()
         PolarH10OfflineController.dispatcher = Dispatchers.Unconfined
+        SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        TuningPreferencesDataStore.setInstanceForTesting(mockk(relaxed = true))
     }
 
     @After
     fun tearDown() {
+        TuningPreferencesDataStore.setInstanceForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
         PolarOfflineCapabilityStore.resetForTesting()
         PolarOfflineGattCoordinator.resetForTesting()
         PolarH10OfflineController.resetForTesting()

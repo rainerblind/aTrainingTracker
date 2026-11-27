@@ -1116,6 +1116,20 @@ public class BANALService
                 deviceManager.removeRrBeatListener(listener);
             }
         }
+
+        public void addClockTickListener(@NonNull com.atrainingtracker.banalservice.devices.ClockTickListener listener) {
+            DeviceManager deviceManager = cDeviceManager;
+            if (deviceManager != null) {
+                deviceManager.addClockTickListener(listener);
+            }
+        }
+
+        public void removeClockTickListener(@NonNull com.atrainingtracker.banalservice.devices.ClockTickListener listener) {
+            DeviceManager deviceManager = cDeviceManager;
+            if (deviceManager != null) {
+                deviceManager.removeClockTickListener(listener);
+            }
+        }
     }
 
 

@@ -378,7 +378,13 @@ class TrackerServiceDeviceNameQuotingTest {
     @Test
     fun testSampleAndWriteToDb_withApostropheAndDoubleQuoteDeviceNames_insertsAllSampleRowsInSqlite() {
         val simulator = StrictSqliteSamplesSimulator(
-            initialColumns = listOf("TIME_TOTAL (clock)", "HR", "POWER", "CADENCE")
+            initialColumns = listOf(
+                WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME,
+                "TIME_TOTAL (clock)",
+                "HR",
+                "POWER",
+                "CADENCE"
+            )
         )
         val mockSamplesDb = simulator.createDatabaseMock { LinkedHashMap(currentTickSamplingMap) }
         every { mockSamplesManager.database } returns mockSamplesDb
