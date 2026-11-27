@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCopyContractTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-27T08:57:05.033Z" hostname="rainer-HP-EliteBook-850-G5" time="0.169">
+  <properties/>
+  <testcase name="testZeroDecorativeEmojisInAllNineLocales" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCopyContractTest" time="0.145"/>
+  <testcase name="testPioneerThankYouBodyEliminatesAntPlusAndMatchesExactCopy" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCopyContractTest" time="0.004"/>
+  <testcase name="testAllFiveKeysExistInAllNineLocalesWithZeroFormatArguments" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCopyContractTest" time="0.001"/>
+  <testcase name="testGermanAppreciativeCopyExactMatch" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCopyContractTest" time="0.001"/>
+  <testcase name="testPersonaSubtitlesAndGarageMatchBadgeNineLocaleParityAndHygiene" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCopyContractTest" time="0.011"/>
+  <testcase name="testForbiddenMarketingBuzzwordsEliminatedFromAllNineLocales" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCopyContractTest" time="0.006"/>
+  <testcase name="testEnglishAppreciativeCopyExactMatch" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCopyContractTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

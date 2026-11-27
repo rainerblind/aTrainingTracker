@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenContractTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-27T08:56:07.765Z" hostname="rainer-HP-EliteBook-850-G5" time="0.252">
+  <properties/>
+  <testcase name="testDevicesTabbedScreen_matrixTabsLinkIconContract" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenContractTest" time="0.001"/>
+  <testcase name="testDevicesTabbedScreen_sortOrderContract" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenContractTest" time="0.023"/>
+  <testcase name="testDevicesTabbedScreen_onScanForSensors_contract" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenContractTest" time="0.001"/>
+  <testcase name="testDevicesTabbedScreen_fiveTabsContract" classname="com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenContractTest" time="0.226"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

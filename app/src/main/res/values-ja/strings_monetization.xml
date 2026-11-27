@@ -25,4 +25,7 @@
     <string name="supporter_plan_subtitle_gold_yearly">パワーメーターと複数センサーでの本格トレーニング向け</string>
     <string name="supporter_plan_subtitle_diamond_yearly">充実した機材環境と開発への最大限の支援</string>
     <string name="supporter_garage_match_badge">現在の機材構成に最適</string>
+    <string name="supporter_free_trial_badge">30日間無料</string>
+    <string name="supporter_trial_renewal_subtitle">30日間無料、その後は年額 %1$s（Google Play でいつでも解約可能）</string>
+    <string name="supporter_trial_dialog_hint">年間サポータープランには30日間の無料トライアルが含まれます（Google Play でいつでも解約可能）。</string>
 </resources>

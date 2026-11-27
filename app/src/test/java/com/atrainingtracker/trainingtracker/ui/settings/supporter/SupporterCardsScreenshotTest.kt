@@ -40,6 +40,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.trainingtracker.monetization.GarageLeague
+import com.atrainingtracker.trainingtracker.monetization.ResolvedPlanOffer
 import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -54,28 +55,60 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Rule 8.5 Visual Compose Screenshot verification for ATT-8108 (TST-SET-117.5, REQ-SET-115.4).
+ * Rule 8.5 Visual Compose Screenshot verification for ATT-8108 & ATT-9637 (TST-SET-117.5/.6).
  *
- * Renders Light and Dark comparisons of all 5 [SupporterPlanCard] tiers side-by-side:
- * - Free user with Gold-qualified garage (Silver Recommended anchor + Gold Garage-Match badge)
- * - Bronze user with Diamond-qualified garage (Bronze Active + Silver Recommended + Diamond Garage-Match badge)
+ * Renders Silver-first Light and Dark comparisons of all 5 [SupporterPlanCard] tiers in both
+ * `en` and stress locale `de` at compact `360.dp` column width:
+ * - Eligible Free non-Pioneer user with 30-day free trial offers on yearly plans + Gold Garage Match
+ * - Active Silver supporter with trial suppressed + Diamond Garage Match
  */
 // Linked test specs: TST-SET-117
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w960dp-h1400dp-xhdpi")
+@Config(sdk = [34], qualifiers = "w820dp-h2100dp-xhdpi")
 class SupporterCardsScreenshotTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    private fun sampleEligibleOffers(): Map<String, ResolvedPlanOffer> =
+        SupporterBasePlan.PLANS.associate { plan ->
+            plan.basePlanId to if (plan.isYearly) {
+                ResolvedPlanOffer(
+                    basePlanId = plan.basePlanId,
+                    offerToken = "trial-${plan.basePlanId}",
+                    hasEligibleFreeTrial = true,
+                    trialPeriodIso = "P30D",
+                    formattedRenewalPrice = plan.priceFormatted,
+                    offerId = "free-trial-30d"
+                )
+            } else {
+                ResolvedPlanOffer(
+                    basePlanId = plan.basePlanId,
+                    offerToken = "base-${plan.basePlanId}",
+                    hasEligibleFreeTrial = false,
+                    formattedRenewalPrice = plan.priceFormatted
+                )
+            }
+        }
+
     @Test
-    fun testCaptureSupporterCardsComparisonScreenshot() {
-        // TST-SET-117.5
+    fun testCaptureSupporterCardsComparisonScreenshot_en() {
+        captureComparison("docs/engineering/test_evidence/tickets/ATT-9637/screenshots/ATT-9637_cards_en_360dp.png")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-w820dp-h2100dp-xhdpi")
+    fun testCaptureSupporterCardsComparisonScreenshot_de() {
+        captureComparison("docs/engineering/test_evidence/tickets/ATT-9637/screenshots/ATT-9637_cards_de_360dp.png")
+    }
+
+    private fun captureComparison(relativeOutputPath: String) {
+        val eligibleOffers = sampleEligibleOffers()
         composeTestRule.setContent {
             Column(
                 modifier = Modifier
-                    .width(920.dp)
+                    .width(760.dp)
                     .background(Color(0xFF888888))
                     .padding(8.dp)
                     .testTag("supporter_cards_comparison"),
@@ -87,7 +120,8 @@ class SupporterCardsScreenshotTest {
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         SupporterCardsPreviewRow(
-                            themeTitle = "Light Theme (Gold Garage / Silver Active + Diamond Match)"
+                            themeTitle = "Light Theme — Silver-First (360dp cols)",
+                            eligibleOffers = eligibleOffers
                         )
                     }
                 }
@@ -97,7 +131,8 @@ class SupporterCardsScreenshotTest {
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         SupporterCardsPreviewRow(
-                            themeTitle = "Dark Theme (Gold Garage / Silver Active + Diamond Match)"
+                            themeTitle = "Dark Theme — Silver-First (360dp cols)",
+                            eligibleOffers = eligibleOffers
                         )
                     }
                 }
@@ -108,23 +143,26 @@ class SupporterCardsScreenshotTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8108_supporter_cards.png")
+        val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, relativeOutputPath)
         outFile.parentFile?.mkdirs()
         FileOutputStream(outFile).use { out ->
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
 
-        assertTrue("Screenshot must exist", outFile.exists())
+        assertTrue("Screenshot must exist: ${outFile.absolutePath}", outFile.exists())
         assertTrue("Screenshot must be non-empty", outFile.length() > 1024L)
     }
 
     @Composable
-    private fun SupporterCardsPreviewRow(themeTitle: String) {
+    private fun SupporterCardsPreviewRow(
+        themeTitle: String,
+        eligibleOffers: Map<String, ResolvedPlanOffer>
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
@@ -134,19 +172,23 @@ class SupporterCardsScreenshotTest {
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SupporterCardsColumn(
-                    label = "Free + Gold Garage",
+                    label = "Free + Trial Eligible + Gold Garage",
                     effectiveTier = SupporterTier.FREE,
+                    isPioneer = false,
                     qualifiedLeague = GarageLeague.GOLD,
-                    modifier = Modifier.weight(1f)
+                    resolvedOffers = eligibleOffers,
+                    modifier = Modifier.width(360.dp)
                 )
                 SupporterCardsColumn(
-                    label = "Silver + Diamond Garage",
+                    label = "Silver Active (Trial Suppressed) + Diamond",
                     effectiveTier = SupporterTier.SILVER,
+                    isPioneer = false,
                     qualifiedLeague = GarageLeague.DIAMOND,
-                    modifier = Modifier.weight(1f)
+                    resolvedOffers = emptyMap(),
+                    modifier = Modifier.width(360.dp)
                 )
             }
         }
@@ -156,7 +198,9 @@ class SupporterCardsScreenshotTest {
     private fun SupporterCardsColumn(
         label: String,
         effectiveTier: SupporterTier,
+        isPioneer: Boolean,
         qualifiedLeague: GarageLeague,
+        resolvedOffers: Map<String, ResolvedPlanOffer>,
         modifier: Modifier = Modifier
     ) {
         Column(
@@ -173,8 +217,10 @@ class SupporterCardsScreenshotTest {
                     plan = plan,
                     isCurrentTier = effectiveTier == plan.tier,
                     effectiveTier = effectiveTier,
+                    isPioneer = isPioneer,
                     isPreSelected = false,
                     isGarageMatch = isGarageMatchForPlan(plan, qualifiedLeague, effectiveTier),
+                    resolvedOffer = resolvedOffers[plan.basePlanId],
                     onSelectPlan = {}
                 )
             }

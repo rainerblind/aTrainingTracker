@@ -49,7 +49,8 @@ fun SwapOrUpgradeDialog(
     recommendedUnpairDeviceId: Long,
     onSwapConfirmed: (unpairDeviceId: Long, pairDeviceId: Long) -> Unit,
     onNavigateToSupporter: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    showFreeTrialHint: Boolean = false
 ) {
     var selectedUnpairId by remember(candidateDevice.id) {
         mutableStateOf(
@@ -141,6 +142,22 @@ fun SwapOrUpgradeDialog(
         }
 
         Spacer(modifier = Modifier.height(4.dp))
+
+        if (showFreeTrialHint) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.supporter_trial_dialog_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+        }
 
         // Stacked Full-Width Action Buttons (Rule 73 / REQ-SET-084.8 / ATT-5470)
         Column(

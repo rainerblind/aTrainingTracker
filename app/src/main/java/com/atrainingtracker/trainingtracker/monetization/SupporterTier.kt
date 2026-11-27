@@ -68,6 +68,9 @@ data class SupporterBasePlan(
     val period: String,
     val isRecommended: Boolean = false
 ) {
+    /** Whether this base plan bills on an annual cadence eligible for yearly free-trial offers (REQ-SET-086.6). */
+    val isYearly: Boolean get() = period == "year"
+
     /**
      * Returns the localized 1-2 line fairness/persona subtitle resource for this base plan (REQ-SET-115.3).
      */
@@ -84,12 +87,13 @@ data class SupporterBasePlan(
     companion object {
         const val PRODUCT_ID = "att_supporter_sub"
 
+        // Silver-first fair anchoring order (REQ-SET-086.1, REQ-SET-115.3, ATT-9637)
         val PLANS = listOf(
-            SupporterBasePlan("bronze-monthly", SupporterTier.BRONZE, "2 €", "month"),
-            SupporterBasePlan("bronze-yearly", SupporterTier.BRONZE, "10 €", "year"),
             SupporterBasePlan("silver-yearly", SupporterTier.SILVER, "25 €", "year", isRecommended = true),
             SupporterBasePlan("gold-yearly", SupporterTier.GOLD, "50 €", "year"),
-            SupporterBasePlan("diamond-yearly", SupporterTier.DIAMOND, "100 €", "year")
+            SupporterBasePlan("diamond-yearly", SupporterTier.DIAMOND, "100 €", "year"),
+            SupporterBasePlan("bronze-yearly", SupporterTier.BRONZE, "10 €", "year"),
+            SupporterBasePlan("bronze-monthly", SupporterTier.BRONZE, "2 €", "month")
         )
     }
 }

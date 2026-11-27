@@ -220,8 +220,11 @@ class SupporterCopyContractTest {
             "supporter_plan_subtitle_silver_yearly",
             "supporter_plan_subtitle_gold_yearly",
             "supporter_plan_subtitle_diamond_yearly",
-            "supporter_garage_match_badge"
+            "supporter_garage_match_badge",
+            "supporter_free_trial_badge",
+            "supporter_trial_dialog_hint"
         )
+        val renewalKey = "supporter_trial_renewal_subtitle"
         val formatArgPattern = Pattern.compile("%(?:\\d+\\$)?[sdfoxXeEgGaA]")
         val emojiPattern = Pattern.compile("[\\x{1F300}-\\x{1F64F}\\x{1F680}-\\x{1F6FF}\\x{2600}-\\x{26FF}\\x{2700}-\\x{27BF}]")
         val forbiddenBuzzwords = listOf(
@@ -254,6 +257,24 @@ class SupporterCopyContractTest {
                         lower.contains(buzzword.lowercase())
                     )
                 }
+            }
+            val renewalValue = strings[renewalKey]
+            assertNotNull("Key '$renewalKey' must exist in $dirName/strings_monetization.xml", renewalValue)
+            assertFalse("Key '$renewalKey' must not be blank in $dirName", renewalValue!!.trim().isEmpty())
+            org.junit.Assert.assertTrue(
+                "Key '$renewalKey' in $dirName must include positional '%1\$s' placeholder",
+                renewalValue.contains("%1\$s")
+            )
+            assertFalse(
+                "Key '$renewalKey' in $dirName must not contain emojis (ATT-5400)",
+                emojiPattern.matcher(renewalValue).find()
+            )
+            val renewalLower = renewalValue.lowercase()
+            for (buzzword in forbiddenBuzzwords) {
+                assertFalse(
+                    "Key '$renewalKey' in $dirName must not contain buzzword '$buzzword'",
+                    renewalLower.contains(buzzword.lowercase())
+                )
             }
         }
     }

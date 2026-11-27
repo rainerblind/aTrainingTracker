@@ -283,6 +283,7 @@ dependencies {
     implementation 'com.google.android.gms:play-services-location:21.4.0'
     implementation 'com.google.android.gms:play-services-auth:21.3.0'
     implementation 'com.google.android.play:review-ktx:2.0.2'
+    implementation 'com.android.billingclient:billing-ktx:9.1.0'
     implementation 'com.google.maps.android:maps-compose:8.6.0'
     implementation 'com.google.maps.android:android-maps-utils:5.2.0'
 

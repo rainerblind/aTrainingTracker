@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.65  
+**Version**: 1.0.67  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1765,42 +1765,45 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Implementation**: `SupporterScreen.kt`, `SupporterComponents.kt`, `BillingClientLifecycle.kt`, `ProFeatureManager.kt`, `AppNavigationDrawer.kt`
-- **Rationale**: Offer transparent, flexible "Pay what you want" subscription tiers capped at max 100 € / year, allowing athletes to fund continuous independent development and feature maintenance without scope liabilities.
+- **Implementation**: `SupporterScreen.kt`, `SupporterComponents.kt`, `SupporterTier.kt`, `SupporterOfferSelector.kt`, `SupporterBillingClient.kt`, `ProFeatureManager.kt`, `AppNavigationDrawer.kt`
+- **Rationale**: Offer transparent, flexible "Pay what you want" subscription tiers capped at max 100 € / year, anchored on the recommended Silver standard (`25 € / year`) with a transparent 30-day free trial on eligible yearly plans to remove cold Day-1 paywall friction while allowing athletes to fund continuous independent development without scope liabilities (`ATT-9637`).
 - **Description**:
-1. *Subscription Product & 5 Base Plans (`REQ-SET-086.1`)*:
-• The system SHALL integrate Google Play Billing with product ID `att_supporter_sub` across 5 base plans:
-  - `bronze-monthly` (2 € / month) — Bronze Supporter
-  - `bronze-yearly` (10 € / year) — Bronze Supporter
-  - `silver-yearly` (25 € / year, Recommended) — Silver Supporter
-  - `gold-yearly` (50 € / year) — Gold Supporter
-  - `diamond-yearly` (100 € / year) — Diamond Sponsor
+1. *Subscription Product, 5 Base Plans & Silver-First Fair Anchoring (`REQ-SET-086.1`)*:
+• The system SHALL integrate Google Play Billing (`com.android.billingclient:billing-ktx:9.1.0`) with product ID `att_supporter_sub` across 5 unchanged base plans presented on `SupporterScreen` in exact Silver-first order (`ATT-9637`):
+  - 1. `silver-yearly` (25 € / year, Recommended) — Pro Supporter
+  - 2. `gold-yearly` (50 € / year) — Pro+ Supporter
+  - 3. `diamond-yearly` (100 € / year) — Diamond Sponsor
+  - 4. `bronze-yearly` (10 € / year) — Bronze Supporter
+  - 5. `bronze-monthly` (2 € / month) — Bronze Supporter
 2. *Retirement of Hardware Voting (`REQ-SET-086.2`)*:
 • `SupporterScreen` SHALL NOT display hardware device voting options or make device acquisition promises, focusing communication strictly on independent open-source sustainability.
 3. *Navigation & Drawer Presence (`REQ-SET-086.3`)*:
 • The Navigation Drawer SHALL display the active Supporter/Pioneer tier badge in `DrawerHeader` and provide a dedicated "Supporter / Pro" navigation destination.
 4. *Card Layout & Button Wrap Prevention (`REQ-SET-086.4`)*:
-• In `SupporterPlanCard`, the `"Empfehlung"` / `"Recommended"` badge SHALL be positioned vertically above the tier title.
+• In `SupporterPlanCard`, header badges (`"Empfehlung"` / `"Recommended"`, `"Matches your garage"`, and conditional `"30 days free"` / `"30 Tage kostenlos"`) SHALL be positioned vertically above the tier title inside a `FlowRow` with single-line pills to prevent clipping or mid-word wrapping across all 9 locales (`ATT-9637`).
 • Action buttons in plan cards SHALL enforce `maxLines = 1, softWrap = false` to guarantee zero single-character or mid-word line wrapping (`Rule 38`).
 5. *Appreciative Wording & 9-Locale Localization Parity (`REQ-SET-086.5`)*:
 • `supporter_screen_subtitle` SHALL invite athletes to support the continuous development of aTrainingTracker (*"Unterstütze die Weiterentwicklung von aTrainingTracker."* / *"Support the ongoing development of aTrainingTracker."*) without defensive marketing buzzwords (*"15+ Jahre"*, *"Indie"*, *"unabhängiges Fitnesstracking"*) (ATT-5659).
 • `supporter_active_tier_thank_you` and `supporter_core_invariant_body` SHALL express appreciation for supporting development plainly and consistently across all 9 supported application locales (ATT-5659).
+6. *30-Day Free Trial Offer Selection, Base-Plan Fallback & Ineligibility Suppression (`REQ-SET-086.6`, `ATT-9637`)*:
+• `SupporterOfferSelector.selectPreferredOffer(...)` and `SupporterBillingClient` (`com.android.billingclient:billing-ktx:9.1.0`, `PendingPurchasesParams`, `enableAutoServiceReconnection()`, `QueryProductDetailsResult.productDetailsList`) SHALL query `ProductDetails.subscriptionOfferDetails` for `att_supporter_sub`. Strictly when `!effectiveTier.isPro && !isPioneer` (with fail-closed Frame-0 DataStore hydration `isPioneerState ?: true` per `Rule 82`) AND `plan.isYearly` (`period == "year"`) AND Google Play returns an offer whose first `PricingPhase` satisfies `priceAmountMicros == 0L`, `billingPeriod in {"P30D", "P1M"}`, AND `billingCycleCount == 1` followed by a paid recurring renewal phase (`pricingPhases.drop(1).lastOrNull { it.priceAmountMicros > 0L } != null`), the system SHALL prefer that trial `offerToken` (tie-breaking on `offerId == "free-trial-30d"`) and pass live `ProductDetails` + `offerToken` to `BillingClient.launchBillingFlow` on the main thread. Multi-cycle free offers (`billingCycleCount > 1`), paid intro discounts, and all-zero offers MUST be rejected.
+• Whenever the athlete is already Pro (`effectiveTier.isPro`), `isPioneer == true` (or unhydrated Frame-0 `null`), selects `bronze-monthly`, or Google Play Billing returns no eligible trial offer, the system MUST return `hasEligibleFreeTrial = false`, prefer the standard base-plan offer (`offerId == null`) over promo/trial offers (NEVER returning a trial `offerToken`), and suppress all free-trial badges and copy (zero misleading promises).
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-SET-086` (`REQ-SET-086.5`), targeting `SupporterScreen.kt`, `SupporterComponents.kt`, and `strings.xml`.
-2. *Historical Origin & Commit Trace*: `ATT-51` (initial supporter model), `ATT-5371` (percent sign fix), refined in `ATT-5659` (appreciative copy without buzzwords).
-3. *Root Reason for Existing Formulation*: Historical marketing copy highlighted developer pedigree and privacy commitments to differentiate from corporate trackers. Direct, simple phrasing (*"Weiterentwicklung unterstützen"*) provides genuine, professional appreciation without defensive jargon.
-4. *Preservation of Core Invariants*: 100% free core invariant body intact; 5 Google Play Billing base plans, prices, and IDs remain 100% preserved.
+1. *Original Requirement ID & Target*: Amends `REQ-SET-086` (`REQ-SET-086.1`, `.4`, adds `.6`), targeting `SupporterTier.kt`, `SupporterOfferSelector.kt`, `SupporterBillingClient.kt`, `SupporterScreen.kt`, `SupporterComponents.kt`, `app/build.gradle`, and `res/values*/strings_monetization.xml`.
+2. *Historical Origin & Commit Trace*: `ATT-51` (initial supporter model), `ATT-5371` (percent sign fix), `e5f5c754` (`ATT-5496` Pro/Pro+ naming), `a8055680` (`ATT-5659` appreciative copy without buzzwords), `7d72425c` (`ATT-6286` tier hierarchy), `ce23a85e` (`ATT-8108` persona subtitles).
+3. *Root Reason for Existing Formulation*: Ascending card order mirrored Play Console SKU listing order before price-anchoring analysis, and live Play Billing `offerToken` selection was deferred pending Play Console setup (`ATT-5374`/`ATT-6291`).
+4. *Preservation of Core Invariants*: 100% free core invariant body intact; all 5 Google Play Billing base plan IDs and prices (`25 €`, `50 €`, `100 €`, `10 €`, `2 €`), `Rule 38` single-line buttons, `ATT-5400` zero emojis, and `ATT-5659` plain appreciative wording remain 100% preserved.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* an athlete navigating to the Supporter screen,
 • *When* the screen renders,
-• *Then* 5 base plan cards are displayed in a clean responsive layout with `silver-yearly` highlighted with an `Empfehlung` badge placed above the title, with action buttons rendered on a single line without wrapping, and without hardware voting sections.
-• *Given* a successful subscription purchase of `gold-yearly`,
-• *When* purchases are acknowledged,
-• *Then* `supporterTier` updates to `GOLD`, `isProActive()` returns `true`, and the Gold Supporter badge is displayed.
+• *Then* 5 base plan cards are displayed in exact Silver-first order (`silver-yearly`, `gold-yearly`, `diamond-yearly`, `bronze-yearly`, `bronze-monthly`) with `silver-yearly` highlighted with an `Empfehlung` badge placed above the title, action buttons rendered on a single line without wrapping, and without hardware voting sections.
+• *Given* a Free non-Pioneer user and Play Billing `subscriptionOfferDetails` exposing a 0-price `P30D`/`P1M` trial phase on yearly plans,
+• *When* viewing `SupporterScreen` and tapping a yearly plan CTA,
+• *Then* eligible yearly cards show the 30-day free trial badge and post-trial annual renewal price across all 9 locales and launch `BillingClient.launchBillingFlow` with the trial `offerToken`; for Pro, Pioneer, monthly, or ineligible/no-offer states, zero trial UI is shown.
 
-**Invariants**: Google Play Billing purchase acknowledgment within 3 days; graceful offline fallback caching of verified purchases; action buttons never wrap text across multiple lines.
+**Invariants**: All 5 base plan SKUs/prices preserved; fail-closed trial suppression when ineligible or Play Billing returns no trial offer; graceful fallback when Play Billing is unavailable; action buttons never wrap text across multiple lines.
 
 ### REQ-SET-087: Debug Supporter Tier Override & Pro Feature Manager Architecture (REQ-MON-005) [Verified]
 - **Tests**: `TST-SET-087`, `TST-LOC-001`
@@ -2620,13 +2623,13 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 
 ---
 
-### REQ-SET-115: Supporter Tier Self-Selection Anchoring, Garage-Match Badge & Post-Onboarding Engagement-Gated Garage Nudges (`ATT-8108`) [Verified]
+### REQ-SET-115: Supporter Tier Self-Selection Anchoring, 30-Day Free Trial UI, Garage-Match Badge & Post-Onboarding Engagement-Gated Garage Nudges (`ATT-8108`, `ATT-9637`) [Verified]
 - **Tests**: `TST-SET-117`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Implementation**: `GarageLeagueDetector.kt`, `SettingsDataStore.kt`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `SupporterScreen.kt`, `SupporterComponents.kt`, `SupporterDebugSection.kt`, `res/values*/strings_monetization.xml`
-- **Rationale**: Premature Day-0 N+1 garage nudges burn permanent single-shot suppression flags before the athlete completes a workout, while unframed top-down Supporter cards anchor athletes on `10 €` Bronze instead of self-selecting by fairness, budget, and garage scale (`ATT-8108`, Epic `ATT-355`, amending `REQ-SET-088.3`, `REQ-SET-088.4` and extending `REQ-SET-086`, `REQ-UI-501`).
+- **Implementation**: `GarageLeagueDetector.kt`, `SettingsDataStore.kt`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `DevicesTabbedScreen.kt`, `SwapOrUpgradeDialog.kt`, `KeepTwoSensorsBottomSheet.kt`, `SupporterTier.kt`, `SupporterOfferSelector.kt`, `SupporterBillingClient.kt`, `SupporterScreen.kt`, `SupporterComponents.kt`, `SupporterDebugSection.kt`, `res/values*/strings_monetization.xml`
+- **Rationale**: Premature Day-0 N+1 garage nudges burn permanent single-shot suppression flags before the athlete completes a workout, while unframed lowest-first Supporter cards and immediate Day-1 paywalls anchor athletes on `10 €` Bronze and depress multi-sensor trial conversion (`ATT-8108`, `ATT-9637`, Epic `ATT-355`, amending `REQ-SET-088.3`, `REQ-SET-088.4` and extending `REQ-SET-086`, `REQ-UI-501`).
 - **Description**:
   1. *Warm-Engagement Workout Gate & Bounded Seasonal Cooldown (`REQ-SET-115.1`)*:
      - `GarageNudgeEvaluator.shouldTriggerNudge(...)` and `GarageLeagueDetector.evaluateNudge()` SHALL require `finishedWorkoutCount >= MIN_FINISHED_WORKOUTS_FOR_NUDGE` (`8` finished workouts via `WorkoutSummariesDatabaseManager.getFinishedWorkoutCount()`) before triggering any Gold or Diamond `GarageUpgradeNudgeDialog`. Pairing sensors (`DeviceListViewModel`) or adding equipment (`EquipmentViewModel`) with `< 8` finished workouts MUST NOT consume nudge quota or mutate cooldown persistence.
@@ -2637,26 +2640,29 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
   2. *Post-Workout Nudge Evaluation & Jubilee Priority Arbitration (`REQ-SET-115.2`)*:
      - Upon `TrackerService.TRACKING_FINISHED_INTENT` completion in `MainActivityWithNavigation.mTrackingStoppedReceiver` / `ATrainingTrackerApp`, the system SHALL asynchronously evaluate `GarageLeagueDetector.evaluateNudge()` so Day-0-paired athletes are nudged cleanly upon crossing `finishedWorkoutCount >= 8`.
      - Post-workout garage nudge presentation MUST strictly yield to and remain suppressed whenever `FirstJubileeCelebrationDialog` (`firstJubileeCelebrationState != null`, `REQ-REV-003`) or `SensorQuotaReconciliationManager` (`keepTwoSensorsEvent != null`, `REQ-SET-084.5`) is scheduled or active in that session.
-  3. *Supporter Tier Self-Selection Subtitles, Garage-Match Badge & Detekt Modularity (`REQ-SET-115.3`)*:
-     - `SupporterPlanCard` (`SupporterComponents.kt`, `SupporterScreen.kt`) SHALL display a concise 1–2 line localized fairness/persona subtitle for each of the 5 unchanged `SupporterBasePlan.PLANS` (`bronze-monthly`, `bronze-yearly`, `silver-yearly` retaining `isRecommended = true` Empfehlung/Recommended anchor above title when `effectiveTier.rank < SILVER.rank`, `gold-yearly`, `diamond-yearly`) without modifying Google Play SKUs or prices (`REQ-SET-086.1`).
+  3. *Silver-First Supporter Tier Self-Selection Subtitles, Garage-Match Badge & Detekt Modularity (`REQ-SET-115.3`)*:
+     - `SupporterPlanCard` (`SupporterComponents.kt`, `SupporterScreen.kt`) SHALL present the 5 unchanged `SupporterBasePlan.PLANS` in Silver-first order (`silver-yearly`, `gold-yearly`, `diamond-yearly`, `bronze-yearly`, `bronze-monthly`, `ATT-9637`) and display a concise 1–2 line localized fairness/persona subtitle for each plan (`silver-yearly` retaining `isRecommended = true` Empfehlung/Recommended anchor above title when `effectiveTier.rank < SILVER.rank`) without modifying Google Play SKUs or prices (`REQ-SET-086.1`).
      - When `GarageNudgeEvaluator.evaluateLeague()` qualifies `GOLD` or `DIAMOND` above the athlete's `effectiveTier`, `SupporterScreen` SHALL highlight the matching `gold-yearly` or `diamond-yearly` card with a subtle `"Matches your garage"` / `"Passend zu deinem Fuhrpark"` badge (`supporter_garage_match_badge`).
-     - `SupporterPlanCard` SHALL extract cohesive helper subcomposables to resolve the `Detekt` `LongMethod` suppression (`app/detekt-baseline.xml`) while strictly enforcing `Rule 38` (`maxLines = 1, softWrap = false` on plan action buttons) and `Rule 73` (stacked full-width buttons in `GarageUpgradeNudgeDialog`).
+     - `SupporterPlanCard` SHALL extract cohesive helper subcomposables to resolve the `Detekt` `LongMethod` suppression (`app/detekt-baseline.xml`) while strictly enforcing `Rule 38` (`maxLines = 1, softWrap = false` on plan action buttons) and `Rule 73` (stacked full-width buttons in `GarageUpgradeNudgeDialog` and `SwapOrUpgradeDialog`).
   4. *9-Locale Localization Parity, Zero-Emoji Hygiene & Rule 8.5 Visual Compose Verification (`REQ-SET-115.4`)*:
-     - All 5 persona subtitle strings and `supporter_garage_match_badge` SHALL be partitioned into `res/values*/strings_monetization.xml` across all 9 locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with zero decorative inline Unicode emojis (`ATT-5400`), zero defensive buzzwords (`ATT-5659`), and matching format specifiers.
-     - Stage 4 SHALL render a Robolectric Compose PNG screenshot (`docs/engineering/walkthroughs/img/ATT-8108_supporter_cards.png`) of `SupporterPlanCard` states (persona subtitles, Silver anchor, Gold/Diamond Garage-Match badge) and verify it via `read_file` against the 4-point visual checklist (`Rule 8.5`).
+     - All 5 persona subtitle strings, `supporter_garage_match_badge`, and the 3 free-trial strings (`supporter_free_trial_badge`, `supporter_trial_renewal_subtitle`, `supporter_trial_dialog_hint`, `ATT-9637`) SHALL be partitioned into `res/values*/strings_monetization.xml` across all 9 locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with zero decorative inline Unicode emojis (`ATT-5400`), zero defensive buzzwords (`ATT-5659`), and matching positional format specifiers (`%1$s`).
+     - Stage 4 SHALL render Robolectric Compose PNG screenshots (`en` + `de` at `360.dp`, Light & Dark) of `SupporterPlanCard` states (Silver-first order, eligible 30-day free trial badge & renewal subtitle, suppressed ineligible/Pro state, persona subtitles, Gold/Diamond Garage-Match badge) and verify them via `read_file` against the 4-point visual checklist (`Rule 8.5`).
+  5. *Transparent 30-Day Free Trial Card Presentation & Sensor-Quota Dialog Hints (`REQ-SET-115.5`, `ATT-9637`)*:
+     - When `SupporterOfferSelector` resolves `hasEligibleFreeTrial == true` on a yearly plan for a Free non-Pioneer user (fail-closed `isPioneerState ?: true` per `Rule 82`), `SupporterPlanCard` SHALL display `supporter_free_trial_badge` inside a `FlowRow` header badge group above the title and display `supporter_trial_renewal_subtitle` (`softWrap = true`, no `maxLines = 1` truncation) formatted with the unified `displayPrice = resolvedOffer?.formattedRenewalPrice ?: plan.priceFormatted` (identical price authority used for non-trial price display) before the persona subtitle.
+     - `SwapOrUpgradeDialog` (wired in `DevicesTabbedScreen` with `LaunchedEffect(swapDialogEvent != null) { refreshOffers() }`) and `KeepTwoSensorsBottomSheet` (wired in `ATrainingTrackerApp` with `LaunchedEffect(keepTwoSensorsEvent != null) { refreshOffers() }`) SHALL display a subtle `supporter_trial_dialog_hint` surface strictly when `SupporterOfferSelector.hasAnyEligibleYearlyTrial(...) == true`, preserving all existing button labels and dialog copy (`SwapOrUpgradeDialogContractTest`).
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-SET-088` (`REQ-SET-088.3`, `REQ-SET-088.4`) and extends `REQ-SET-086` (`REQ-SET-086.4/.5`) and `REQ-UI-501` (`SupporterPlanCard`). Targets `GarageLeagueDetector.kt`, `SettingsDataStore.kt`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `SupporterScreen.kt`, `SupporterComponents.kt`, `SupporterDebugSection.kt`, and `res/values*/strings_monetization.xml`.
-2. *Historical Origin & Commit Trace*: `de0e1d55` (`ATT-51`), `3b4e0a20` (`ATT-5299`), `30ab5df4` (`ATT-5468`), `be746cdd` (`ATT-5570`), `7d72425c` (`ATT-6286`).
-3. *Root Reason for Existing Formulation*: Boolean `hasShown*` flags prevented repeated dialog spam during consecutive device/equipment edits, and minimal plan cards avoided paywall complexity.
-4. *Preservation of Core Invariants*: All 5 `SupporterBasePlan.PLANS` SKUs/prices (`REQ-SET-086.1`), `evaluateLeague()` thresholds & Strava Pro boost (`REQ-SET-088.1`), tier monotonicity (`REQ-SET-088.2`), `SensorQuotaReconciliationManager` (`REQ-SET-084.5`), `Rule 38` single-line buttons, `Rule 73` stacked dialog buttons, `ATT-5400` zero emojis, `ATT-5659` plain appreciative wording, and `REQ-REV-003` Jubilee precedence remain 100% preserved.
+1. *Original Requirement ID & Target*: Amends `REQ-SET-088` (`REQ-SET-088.3`, `REQ-SET-088.4`) and extends `REQ-SET-086` (`REQ-SET-086.1/.4/.6`) and `REQ-SET-115` (`REQ-SET-115.3/.4`, adds `.5`). Targets `SupporterTier.kt`, `SupporterOfferSelector.kt`, `SupporterBillingClient.kt`, `SupporterScreen.kt`, `SupporterComponents.kt`, `SwapOrUpgradeDialog.kt`, `KeepTwoSensorsBottomSheet.kt`, `DevicesTabbedScreen.kt`, `ATrainingTrackerApp.kt`, and `res/values*/strings_monetization.xml`.
+2. *Historical Origin & Commit Trace*: `de0e1d55` (`ATT-51`), `3b4e0a20` (`ATT-5299`), `30ab5df4` (`ATT-5468`), `be746cdd` (`ATT-5570`), `7d72425c` (`ATT-6286`), `ce23a85e` (`ATT-8108`).
+3. *Root Reason for Existing Formulation*: `ATT-8108` introduced persona subtitles and garage-match badges on top of the legacy Bronze-first `PLANS` list prior to Google Play free-trial offer integration.
+4. *Preservation of Core Invariants*: All 5 `SupporterBasePlan.PLANS` SKUs/prices (`REQ-SET-086.1`), `evaluateLeague()` thresholds & Strava Pro boost (`REQ-SET-088.1`), tier monotonicity (`REQ-SET-088.2`), `SensorQuotaReconciliationManager` (`REQ-SET-084.5`), `SwapOrUpgradeDialogContractTest` strings, `Rule 38` single-line buttons, `Rule 73` stacked dialog buttons, `ATT-5400` zero emojis, `ATT-5659` plain appreciative wording, and `REQ-REV-003` Jubilee precedence remain 100% preserved.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* a new athlete on `FREE` or `BRONZE` with `< 8` finished workouts, *When* they pair a power meter or add 3 bikes, *Then* `GarageUpgradeNudgeDialog` is NOT triggered and no nudge quota or cooldown state is consumed.
 • *Given* a `BRONZE` athlete with a Gold-qualified garage reaching `>= 8` finished workouts on a session without `FirstJubileeCelebrationDialog` or quota reconciliation, *When* the workout finishes, *Then* `GarageUpgradeNudgeDialog` is presented; if dismissed, it stays silent until `>= 180 days` AND `>= 25` additional finished workouts have elapsed (up to `MAX_NUDGES_PER_LEAGUE = 3`).
-• *Given* an athlete opening `SupporterScreen` across any of the 9 supported locales, *When* all 5 `SupporterPlanCard` items render, *Then* each card displays its localized zero-emoji persona subtitle without button wrapping (`Rule 38`), `silver-yearly` retains its Recommended anchor below Silver, and a Gold/Diamond-qualified athlete below that tier sees `"Matches your garage"` on the matching card.
+• *Given* a Free non-Pioneer athlete eligible for a Play Billing 30-day free trial opening `SupporterScreen` or `SwapOrUpgradeDialog`, *When* all 5 `SupporterPlanCard` items render in Silver-first order across any of the 9 locales, *Then* eligible yearly cards show the localized zero-emoji free-trial badge + post-trial annual renewal subtitle + persona subtitle without button wrapping (`Rule 38`), `SwapOrUpgradeDialog` displays the trial hint, and ineligible/Pro/Pioneer/monthly views suppress all trial messaging.
 
-**Invariants**: 5 Play base plan IDs and prices untouched; `SensorQuotaReconciliationManager` quota truthful; `Rule 38` & `Rule 73` enforced; zero emojis across 9 locales (`ATT-5400`); `FirstJubileeCelebrationDialog` never collides with garage nudge; `SupporterPlanCard` Detekt `LongMethod` eliminated.
+**Invariants**: 5 Play base plan IDs and prices untouched; Silver-first card ordering enforced; fail-closed trial suppression when ineligible; `SensorQuotaReconciliationManager` quota truthful; `Rule 38` & `Rule 73` enforced; zero emojis across 9 locales (`ATT-5400`); `FirstJubileeCelebrationDialog` never collides with garage nudge; `SupporterPlanCard` Detekt `LongMethod` eliminated.
 
 
 
@@ -3405,3 +3411,5 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.63` | 2026-11-26 | Lane 2 Author (`ATT-9742`, `--as agent1`) | `ATT-9742` | Added and verified `REQ-LOC-004` (`[Verified]`, `.1`–`.2`, `Derived (SW-only)`) for `docs/design_guidelines.md` (`v1.0.3` §5.13 multi-chip `FlowRow` + `maxLines = 1, softWrap = false`), `ChipRowWrappingAuditContractTest` (registered in `SourceTextReadingAuditContractTest.LEGITIMATE_GOVERNANCE_GUARDS`, `22/22`), `Row` -> `FlowRow` fixes across 5 production Compose files (`EditRouteScreen.kt`, `SportingJourneyComponents.kt`, `EditSensorFieldDialog.kt`, `SensorGridScreen.kt`, `WorkoutClusterTrendChartCard.kt`), and `StressLocaleComposeTestHelper` (`360.dp`, `fontScale = 1.3f`, `de`/`pl`/`es`/`fr`, `62/62 PASS` across 11 targeted suites + live `emulator-5554` verification & `Rule 8.5` screenshot PASS). |
 | `1.0.64` | 2026-11-27 | Lane 3 Author (`ATT-9767`, `--as agent1`) | `ATT-9767` | Refined and verified `REQ-SET-136` (`REQ-SET-136.1`, `REQ-SET-136.5`, `[Verified]`) for PO review follow-up on `PhysiologicalThresholdsCard.kt`: ascending left-to-right field order (`[HRrest \| HRmax]`, `[LT1 \| LTHR/LT2]`; Power `[LT1 \| FTP]`, `[CP \| W']`), `LT1`/`LT2` editor visibility decoupled from `enableAerobicEfficiencyModel` via collapsible Advanced Thresholds control, pure `resolveThresholdFieldLabelRes` preventing orphaned `"LT2"` labels (rendering plain `"LTHR"` when PMC-only without `LT1`), inline LT1/LT2 plain-language info banner + header `?` `ThresholdsInfoBottomSheet`, and 9/9 locale parity (`103/103 PASS` across 33 targeted suites including `PhysiologicalThresholdsCardTest` `9/9` & `TranslationParityTest` `12/12`, `0` production warnings, live `emulator-5554` EN Light & DE Dark verification `CRASH_LOG_LINES=0`, `8` screenshots visually verified via `read_file`). |
 | `1.0.65` | 2026-11-27 | Lane 3 Author (`ATT-9767`, `--as agent1`) | `ATT-9767` | Stage 6 Bounce 1/5 heal: decoupled `ZoneGaugeMath.calculateThresholdMarkers` (`REQ-SET-137.2`) `LT1`/`LTHR` marker emission from `enableAerobicEfficiencyModel` (end-to-end parity with `PhysiologicalThresholdsCard` & `ZoneThresholdOverviewBar`), added dedicated 9-locale Power info sheet title `zone_thresholds_info_title_pwr` (`Thresholds (LT1 & FTP)` / `Schwellen (LT1 & FTP)`, zero `"LT2"` on Bike Power), verified `36/36 PASS` across `PhysiologicalThresholdsCardTest` (`9/9`), `ZoneGaugeMathTest` (`10/10`), `ZoneThresholdMarkersUiTest` (`5/5`), and `TranslationParityTest` (`12/12`), plus 4 additional live `emulator-5554` screenshots (`en_light_hr_populated_overview.png`, `en_light_pwr_populated_overview.png`, `en_light_pwr_info_sheet.png`, `de_dark_pwr_info_sheet.png`, `CRASH_LOG_LINES=0`, all 12 PNGs visually verified via `read_file`). |
+| `1.0.66` | 2026-11-27 | Lane 1 Author (`ATT-9637`, `--as agent1`) | `ATT-9637` | Amended `REQ-SET-086` (`REQ-SET-086.1`, `.4`, `.6`) and `REQ-SET-115` (`REQ-SET-115.3`, `.4`, `.5`) to `[Planned]` for Silver-first `SupporterBasePlan.PLANS` card anchoring (`silver-yearly`, `gold-yearly`, `diamond-yearly`, `bronze-yearly`, `bronze-monthly`), Google Play Billing 30-day free-trial offer selection (`SupporterOfferSelector` + `SupporterBillingClient` with 0-price `P30D`/`P1M` phase detection and strict Pro/Pioneer/ineligible suppression), `FlowRow` card badge layout, transparent renewal subtitle & quota-sheet trial hints, and 9-locale `strings_monetization.xml` parity. |
+| `1.0.67` | 2026-11-27 | Lane 1 Author (`ATT-9637`, `--as agent1`) | `ATT-9637` | Promoted `REQ-SET-086` and `REQ-SET-115` to `[Verified]` following PBL `9.1.0` integration (`SupporterOfferSelector`, `SupporterBillingClient`), Silver-first card anchoring, `Rule 82` fail-closed Frame-0 `isPioneer` gating, quota-sheet `refreshOffers()` + conditional hints, 9/9 `strings_monetization.xml` parity (`99/99 PASS` across 16 suites + `:app:checkDebugDuplicateClasses`, `0` new production warnings, `Rule 8.5` EN/DE `360.dp` & live `emulator-5554` verification). |

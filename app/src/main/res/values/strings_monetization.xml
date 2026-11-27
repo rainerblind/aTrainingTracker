@@ -25,4 +25,7 @@
     <string name="supporter_plan_subtitle_gold_yearly">Ambitious training with power meter &amp; multi-sensor setup</string>
     <string name="supporter_plan_subtitle_diamond_yearly">Full-scale garage &amp; maximum development support</string>
     <string name="supporter_garage_match_badge">Matches your garage</string>
+    <string name="supporter_free_trial_badge">30 days free</string>
+    <string name="supporter_trial_renewal_subtitle">30 days free, then %1$s / year — cancel anytime in Google Play</string>
+    <string name="supporter_trial_dialog_hint">Yearly Supporter plans include a 30-day free trial — cancel anytime in Google Play.</string>
 </resources>

@@ -65,6 +65,11 @@ import androidx.compose.foundation.rememberScrollState
 import com.atrainingtracker.trainingtracker.ui.common.filters.FilterActionButton
 import com.atrainingtracker.trainingtracker.ui.equipment.EquipmentSportSensorMatrix
 import com.atrainingtracker.trainingtracker.ui.equipment.EquipmentViewModel
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
+import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
+import com.atrainingtracker.trainingtracker.monetization.SupporterBillingClient
+import com.atrainingtracker.trainingtracker.monetization.SupporterOfferSelector
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.settings.supporter.GarageUpgradeNudgeDialog
 import android.Manifest
 import android.content.pm.PackageManager
@@ -722,9 +727,30 @@ fun DevicesTabbedScreen(
         )
     }
 
-    // Swap-or-Upgrade Quota Dialog (REQ-SET-084)
+    // Swap-or-Upgrade Quota Dialog (REQ-SET-084, REQ-SET-115.5)
     val swapDialogEvent by listViewModel.swapOrUpgradeDialogEvent.collectAsState()
+    val billingOfferProvider = remember(context) { SupporterBillingClient.getInstance(context) }
+    val proFeatureManager = remember(context) { ProFeatureManager.getInstance(context) }
+    val settingsDataStore = remember(context) { SettingsDataStore.getInstance(context) }
+    LaunchedEffect(swapDialogEvent != null) {
+        if (swapDialogEvent != null) {
+            billingOfferProvider.refreshOffers()
+        }
+    }
     swapDialogEvent?.let { event ->
+        val effectiveTier by proFeatureManager.effectiveTier.collectAsState()
+        val isPioneerState by settingsDataStore.isPioneerEarlyAdopter.collectAsState(initial = null)
+        val isPioneerForTrial = isPioneerState ?: true
+        val subscriptionOffers by billingOfferProvider.subscriptionOffers.collectAsState()
+        val showFreeTrialHint = remember(subscriptionOffers, effectiveTier, isPioneerForTrial) {
+            val resolved = SupporterOfferSelector.resolveAllPlanOffers(
+                plans = SupporterBasePlan.PLANS,
+                offers = subscriptionOffers,
+                effectiveTier = effectiveTier,
+                isPioneer = isPioneerForTrial
+            )
+            SupporterOfferSelector.hasAnyEligibleYearlyTrial(resolved, effectiveTier, isPioneerForTrial)
+        }
         SwapOrUpgradeDialog(
             candidateDevice = event.candidateDevice,
             currentlyPairedDevices = event.currentlyPairedDevices,
@@ -737,7 +763,8 @@ fun DevicesTabbedScreen(
             },
             onDismiss = {
                 listViewModel.dismissSwapOrUpgradeDialog()
-            }
+            },
+            showFreeTrialHint = showFreeTrialHint
         )
     }
 

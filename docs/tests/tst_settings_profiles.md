@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.65  
+**Version**: 1.0.67  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -941,16 +941,17 @@
 
 ### TST-SET-086: **Five-Tier Google Play Supporter Subscriptions Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-086`
-- **Component**: `SupporterScreen.kt`, `SupporterComponents.kt`, `BillingClientLifecycle.kt`, `ProFeatureManager.kt`, `AppNavigationDrawer.kt`
-- **Jira**: `ATT-51`, `ATT-5371`, `ATT-5659`
+- **Component**: `SupporterScreen.kt`, `SupporterComponents.kt`, `SupporterTier.kt`, `SupporterOfferSelector.kt`, `SupporterBillingClient.kt`, `ProFeatureManager.kt`, `AppNavigationDrawer.kt`, `SupporterOfferSelectorTest.kt`
+- **Jira**: `ATT-51`, `ATT-5371`, `ATT-5659`, `ATT-9637`
 - **Test Description**:
-1. Verify 5 base plan IDs (`bronze-monthly`, `bronze-yearly`, `silver-yearly`, `gold-yearly`, `diamond-yearly`) mapped to correct `SupporterTier` enums.
-2. Verify `silver-yearly` is visually highlighted as Recommended with the badge placed vertically above the tier title.
+1. Verify 5 base plan IDs in exact Silver-first order (`silver-yearly`, `gold-yearly`, `diamond-yearly`, `bronze-yearly`, `bronze-monthly`) mapped to correct `SupporterTier` enums and unchanged prices (`ATT-9637`).
+2. Verify `silver-yearly` is visually highlighted as Recommended with badges placed vertically above the tier title inside a `FlowRow`.
 3. Verify `SupporterPlanCard` action buttons enforce `maxLines = 1, softWrap = false` to guarantee single-line rendering without text wrapping (`Rule 38`).
 4. Verify drawer header reflects active supporter tier and drawer contains Supporter destination.
 5. Verify `HardwareVotingSection` and hardware acquisition promises are completely removed.
 6. Verify `supporter_screen_subtitle` renders `100%` (single percent sign) across all locales and zero hardcoded user-facing strings in supporter UI components.
 7. *Appreciative Wording & Buzzword Elimination Audit*: Verify that `supporter_screen_subtitle`, `supporter_active_tier_thank_you`, and `supporter_core_invariant_body` invite users to support development without defensive marketing phrases (*"15+ Jahre"*, *"Indie"*, *"unabhängiges Fitnesstracking"*) across all 9 locales (ATT-5659).
+8. *30-Day Free Trial Offer Selection, Base-Plan Fallback & Suppression (`TST-SET-086.8`, `SupporterOfferSelectorTest.kt`, `ATT-9637`)*: Verify pure-JVM `SupporterOfferSelector.selectPreferredOffer(...)` detects finite single-cycle (`billingCycleCount == 1`) 0-price `P30D`/`P1M` free-trial phases with paid recurring renewal on yearly plans for Free non-Pioneer users (preferring `free-trial-30d` when multiple match), extracts unified `formattedRenewalPrice` & trial `offerToken`, rejects multi-cycle free offers (`billingCycleCount > 1`), paid intro discounts, all-zero offers, and `bronze-monthly`, suppresses trial eligibility for Pro (`BRONZE..DIAMOND`), Pioneer, Frame-0 `null` hydration (`Rule 82`), and empty/non-trial Play Billing offers (preferring `offerId == null` base plan and never returning a trial token), and passes live `ProductDetails` + `offerToken` via PBL `9.1.0` `SupporterBillingClient.launchSubscriptionFlow` / injectable `handlePlanSelection`.
 
 ### TST-SET-087: **Debug Supporter Tier Override & Pro Feature Manager Governance Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-087`
@@ -1435,10 +1436,10 @@
 
 ---
 
-### TST-SET-117: **Supporter Tier Self-Selection Anchoring & Post-Onboarding Garage Nudge Verification Suite** (`ATT-8108`) [Verified]
-- **Requirement(s)**: `REQ-SET-115` (`REQ-SET-115.1`..`REQ-SET-115.4`)
-- **Component**: `GarageLeagueDetector.kt`, `SettingsDataStore.kt`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `SupporterScreen.kt`, `SupporterComponents.kt`, `SupporterDebugSection.kt`, `GarageLeagueDetectorTest.kt`, `SupporterPlanCardHierarchyTest.kt`, `SupporterCopyContractTest.kt`, `GarageUpgradeNudgeDialogContractTest.kt`, `TranslationParityTest.kt`, `SupporterCardsScreenshotTest.kt`
-- **Jira**: `ATT-8108`
+### TST-SET-117: **Supporter Tier Self-Selection Anchoring, 30-Day Free Trial UI & Post-Onboarding Garage Nudge Verification Suite** (`ATT-8108`, `ATT-9637`) [Verified]
+- **Requirement(s)**: `REQ-SET-115` (`REQ-SET-115.1`..`REQ-SET-115.5`)
+- **Component**: `GarageLeagueDetector.kt`, `SettingsDataStore.kt`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `DevicesTabbedScreen.kt`, `SwapOrUpgradeDialog.kt`, `KeepTwoSensorsBottomSheet.kt`, `SupporterTier.kt`, `SupporterOfferSelector.kt`, `SupporterBillingClient.kt`, `SupporterScreen.kt`, `SupporterComponents.kt`, `SupporterDebugSection.kt`, `GarageLeagueDetectorTest.kt`, `SupporterPlanCardHierarchyTest.kt`, `SupporterCopyContractTest.kt`, `SupporterTrialUiTest.kt`, `SwapOrUpgradeDialogContractTest.kt`, `GarageUpgradeNudgeDialogContractTest.kt`, `TranslationParityTest.kt`, `SupporterCardsScreenshotTest.kt`
+- **Jira**: `ATT-8108`, `ATT-9637`
 - **Status**: Verified
 - **Test Description**:
   1. *Warm-Engagement Workout Gate & Unconsumed Quota (`TST-SET-117.1`, `GarageLeagueDetectorTest.kt`)*:
@@ -1447,11 +1448,13 @@
   • Verify initial nudge triggers once `finishedWorkoutCount >= 8`; after dismissal, verify re-nudge stays suppressed when only `>= 180 days` OR only `>= 25` workouts have elapsed, triggers only when **both** `>= 180 days` AND `>= 25` additional finished workouts have passed, stops permanently once `nudgeCount >= 3`, migrates legacy `hasShownGoldGarageNudge`/`hasShownDiamondGarageNudge` safely, and resets cleanly via `SettingsDataStore.resetGarageNudgeFlags()`.
   3. *Post-Workout Evaluation & Jubilee / Quota Priority Suppression (`TST-SET-117.3`)*:
   • Verify post-workout `TRACKING_FINISHED_INTENT` nudge evaluation triggers for Day-0-paired hardware upon crossing `finishedWorkoutCount >= 8`, and strictly yields (remains `null`/suppressed) when `FirstJubileeCelebrationDialog` (`firstJubileeCelebrationState != null`) or `SensorQuotaReconciliationManager` (`keepTwoSensorsEvent != null`) is active.
-  4. *Supporter Tier Persona Subtitles, Garage-Match Badge & Detekt Modularity (`TST-SET-117.4`, `SupporterPlanCardHierarchyTest.kt`, `SupporterCopyContractTest.kt`)*:
-  • Verify all 5 `SupporterBasePlan.PLANS` IDs/prices remain unchanged (`REQ-SET-086.1`), `SupporterScreen` resolves matching `GarageLeague` badge eligibility (`GOLD`/`DIAMOND` strictly above `effectiveTier`), `Rule 38` (`maxLines = 1, softWrap = false`) and `Rule 73` stacked dialog contracts hold, and `SupporterPlanCard` helper extraction resolves `LongMethod`.
-  5. *9-Locale Localization Parity, Zero-Emoji Hygiene & Rule 8.5 Compose PNG (`TST-SET-117.5`, `TranslationParityTest.kt`, `SupporterCardsScreenshotTest.kt`)*:
-  • Execute `TranslationParityTest` and `SupporterCopyContractTest` asserting all 6 new `strings_monetization.xml` keys exist across all 9 locales with zero decorative emojis (`ATT-5400`) and zero defensive buzzwords (`ATT-5659`).
-  • Render `SupporterPlanCard` variants (persona subtitles, `Silver` Recommended anchor, `Gold`/`Diamond` Garage-Match badge) via Robolectric Compose to `docs/engineering/walkthroughs/img/ATT-8108_supporter_cards.png` and inspect with `read_file` against the 4-point visual checklist (`Rule 8.5`).
+  4. *Silver-First Order, Persona Subtitles, Garage-Match Badge & Detekt Modularity (`TST-SET-117.4`, `SupporterPlanCardHierarchyTest.kt`, `SupporterCopyContractTest.kt`)*:
+  • Verify all 5 `SupporterBasePlan.PLANS` appear in exact Silver-first order (`silver-yearly`, `gold-yearly`, `diamond-yearly`, `bronze-yearly`, `bronze-monthly`) with unchanged IDs/prices (`REQ-SET-086.1`), `SupporterScreen` resolves matching `GarageLeague` badge eligibility (`GOLD`/`DIAMOND` strictly above `effectiveTier`), `Rule 38` (`maxLines = 1, softWrap = false`) and `Rule 73` stacked dialog contracts hold, and `SupporterPlanCard` helper extraction resolves `LongMethod`.
+  5. *9-Locale Localization Parity, Zero-Emoji Hygiene & Rule 8.5 Compose PNG (`TST-SET-117.5`, `TranslationParityTest.kt`, `SupporterCopyContractTest.kt`, `SwapOrUpgradeDialogContractTest.kt`)*:
+  • Execute `TranslationParityTest`, `SupporterCopyContractTest`, and `SwapOrUpgradeDialogContractTest` asserting all 6 existing + 3 new free-trial `strings_monetization.xml` keys exist across all 9 locales with `%1$s` placeholder parity, zero decorative emojis (`ATT-5400`), zero defensive buzzwords (`ATT-5659`), and unchanged quota-sheet CTA strings.
+  6. *30-Day Free Trial Behavioral Compose UI & EN/DE 360dp Screenshots (`TST-SET-117.6`, `SupporterTrialUiTest.kt`, `SupporterCardsScreenshotTest.kt`, `ATT-9637`)*:
+  • Render `SupporterPlanCard`, `SwapOrUpgradeDialog`, and `KeepTwoSensorsBottomSheet` via Robolectric `createComposeRule()` verifying free-trial badge, unified `formattedRenewalPrice` renewal subtitle (`softWrap = true`), and quota-dialog hints appear strictly for eligible Free non-Pioneer yearly offers (with `refreshOffers()` triggered on quota-sheet open) and are suppressed for Pro, Pioneer, Frame-0 `isPioneerState == null` (`Rule 82`), monthly, and no-offer states.
+  • Render Light & Dark `en` + `de` (`360.dp`) Compose PNG screenshots of `SupporterPlanCard` (Silver-first order, trial badge & renewal subtitle, suppressed Pro state) and inspect via `read_file` against the 4-point visual checklist (`Rule 8.5`), alongside `:app:checkDebugDuplicateClasses`, `MergedManifestFgsAuditTest`, `ChipRowWrappingAuditContractTest`, `UiReflectionOnlyTestAuditContractTest`, and `SourceTextReadingAuditContractTest`.
 
 
 
@@ -1954,3 +1957,5 @@
 | `1.0.63` | 2026-11-26 | Lane 2 Author (`ATT-9742`, `--as agent1`) | `ATT-9742` | Added and verified `TST-LOC-004` (`[Verified]`, `.1`–`.2`, symmetric `REQ-LOC-004`): `62/62 PASS` across 11 targeted suites (`ChipRowWrappingAuditContractTest` `4/4`, `StressLocaleComposeTestHelperTest` `4/4`, `MorningHrvCheckScreenTest` `20/20`, `OfflineMapLayerSwitcherUiTest` `5/5`, `TrackingTabLocaleSwitchRobolectricTest` `3/3`, `SourceTextReadingAuditContractTest` `6/6`, `UiReflectionOnlyTestAuditContractTest` `4/4`, `SportingJourneyComponentsTest` `3/3`, `WorkoutClusterTrendCardPolishTest` `4/4`, `WorkoutClusterTrendLayoutAndVisibilityTest` `5/5`, `EditSensorFieldDialogOrderTest` `4/4`) + live `emulator-5554` verification & `Rule 8.5` screenshot (`ATT-9742_emulator_flowrow_ui.png`), evidence bundle `docs/engineering/test_evidence/tickets/ATT-9742/`. |
 | `1.0.64` | 2026-11-27 | Lane 3 Author (`ATT-9767`, `--as agent1`) | `ATT-9767` | Refined and verified `TST-SET-136` (`TST-SET-136.1`, `TST-SET-136.5`, `[Verified]`) with verbatim `PhysiologicalThresholdsCardTest` method citations for ascending left-to-right layout bounds, decoupling from `enableAerobicEfficiencyModel`, zero orphaned `"LT2"` label invariant, collapsible Advanced Thresholds inline hint + `?` `ThresholdsInfoBottomSheet`, and 9/9 locale parity (`103/103 PASS` across 33 suites, `0` production warnings, live `emulator-5554` EN Light & DE Dark verification `CRASH_LOG_LINES=0`, `8` screenshots visually verified via `read_file`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9767/`). |
 | `1.0.65` | 2026-11-27 | Lane 3 Author (`ATT-9767`, `--as agent1`) | `ATT-9767` | Stage 6 Bounce 1/5 heal: updated `TST-SET-137.2` (`ZoneGaugeMathTest` `10/10`, `ZoneThresholdMarkersUiTest` `5/5`) for `ZoneGaugeMath` decoupling of `LT1`/`LTHR` from `enableAerobicEfficiencyModel` and `TST-SET-136.1` (`PhysiologicalThresholdsCardTest` `9/9`, `TranslationParityTest` `12/12`) asserting Power `?` sheet title `Thresholds (LT1 & FTP)` with zero `"LT2"`; `36/36 PASS` + 4 additional live `emulator-5554` screenshots (`12` total visually verified via `read_file`, `CRASH_LOG_LINES=0`). |
+| `1.0.66` | 2026-11-27 | Lane 1 Author (`ATT-9637`, `--as agent1`) | `ATT-9637` | Updated `TST-SET-086` (`TST-SET-086.8`) and `TST-SET-117` (`TST-SET-117.4`–`.6`) to `[Planned]` covering Silver-first `SupporterBasePlan.PLANS` ordering, pure-JVM `SupporterOfferSelectorTest`, Play Billing `offerToken` launch wiring, 9-locale `strings_monetization.xml` parity, behavioral Robolectric Compose `SupporterTrialUiTest`, and `Rule 8.5` EN/DE `360.dp` Light/Dark screenshots. |
+| `1.0.67` | 2026-11-27 | Lane 1 Author (`ATT-9637`, `--as agent1`) | `ATT-9637` | Promoted `TST-SET-086` and `TST-SET-117` to `[Verified]` with `99/99 PASS` across 16 suites (`SupporterOfferSelectorTest` `6/6`, `SupporterBillingClientTest` `5/5`, `SupporterPlanCardHierarchyTest` `8/8`, `SupporterCopyContractTest` `7/7`, `SupporterTrialUiTest` `4/4`, `SupporterCardsScreenshotTest` `2/2`, `SwapOrUpgradeDialogContractTest` `3/3`, `ProFeatureManagerTest` `8/8`, `TranslationParityTest` `12/12`, plus 7 architecture/manifest/wrapping contract suites `44/44`), `:app:checkDebugDuplicateClasses` PASS, `Rule 8.5` EN/DE `360.dp` + live `emulator-5554` verification, and evidence bundle `docs/engineering/test_evidence/tickets/ATT-9637/`. |

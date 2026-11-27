@@ -81,6 +81,9 @@ import com.atrainingtracker.banalservice.ui.devices.devicelist.KeepTwoSensorsBot
 import com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreen
 import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
+import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
+import com.atrainingtracker.trainingtracker.monetization.SupporterBillingClient
+import com.atrainingtracker.trainingtracker.monetization.SupporterOfferSelector
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.ant.AntDialogState
 import com.atrainingtracker.trainingtracker.ui.dialogs.FirstJubileeActionHelper
@@ -928,14 +931,34 @@ fun ATrainingTrackerApp(
         )
     }
 
-    // Subscription Downgrade Keep-2-Sensors Reconciliation Bottom Sheet (REQ-SET-084.5)
+    // Subscription Downgrade Keep-2-Sensors Reconciliation Bottom Sheet (REQ-SET-084.5, REQ-SET-115.5)
+    val billingOfferProvider = remember(context) { SupporterBillingClient.getInstance(context) }
     LaunchedEffect(isProActive) {
         if (!isProActive) {
             reconciliationManager.checkDowngradeReconciliation()
         }
     }
+    LaunchedEffect(keepTwoSensorsEvent != null) {
+        if (keepTwoSensorsEvent != null) {
+            billingOfferProvider.refreshOffers()
+        }
+    }
 
     keepTwoSensorsEvent?.let { event ->
+        val settingsDataStore = remember(context) { SettingsDataStore.getInstance(context) }
+        val effectiveTier by proFeatureManager.effectiveTier.collectAsState()
+        val isPioneerState by settingsDataStore.isPioneerEarlyAdopter.collectAsState(initial = null)
+        val isPioneerForTrial = isPioneerState ?: true
+        val subscriptionOffers by billingOfferProvider.subscriptionOffers.collectAsState()
+        val showFreeTrialHint = remember(subscriptionOffers, effectiveTier, isPioneerForTrial) {
+            val resolved = SupporterOfferSelector.resolveAllPlanOffers(
+                plans = SupporterBasePlan.PLANS,
+                offers = subscriptionOffers,
+                effectiveTier = effectiveTier,
+                isPioneer = isPioneerForTrial
+            )
+            SupporterOfferSelector.hasAnyEligibleYearlyTrial(resolved, effectiveTier, isPioneerForTrial)
+        }
         KeepTwoSensorsBottomSheet(
             currentlyPairedDevices = event.currentlyPairedDevices,
             defaultKeepDeviceIds = event.defaultKeepDeviceIds,
@@ -947,7 +970,8 @@ fun ATrainingTrackerApp(
             },
             onDismiss = {
                 reconciliationManager.dismissKeepTwoSensors()
-            }
+            },
+            showFreeTrialHint = showFreeTrialHint
         )
     }
 

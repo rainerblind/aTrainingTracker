@@ -25,4 +25,7 @@
     <string name="supporter_plan_subtitle_gold_yearly">Entraînement ambitieux avec capteur de puissance et multi-capteurs</string>
     <string name="supporter_plan_subtitle_diamond_yearly">Grand garage et soutien maximal au développement</string>
     <string name="supporter_garage_match_badge">Adapté à votre garage</string>
+    <string name="supporter_free_trial_badge">30 jours gratuits</string>
+    <string name="supporter_trial_renewal_subtitle">30 jours gratuits, puis %1$s / an — résiliable à tout moment sur Google Play</string>
+    <string name="supporter_trial_dialog_hint">Les formules annuelles incluent 30 jours d\'essai gratuit — résiliable à tout moment sur Google Play.</string>
 </resources>
