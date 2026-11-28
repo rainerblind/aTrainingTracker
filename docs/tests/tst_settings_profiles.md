@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.77  
+**Version**: 1.0.78  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -950,8 +950,8 @@
 
 ### TST-SET-086: **Five-Tier Google Play Supporter Subscriptions Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-086`
-- **Component**: `SupporterScreen.kt`, `SupporterComponents.kt`, `SupporterTier.kt`, `SupporterOfferSelector.kt`, `SupporterBillingClient.kt`, `ProFeatureManager.kt`, `AppNavigationDrawer.kt`, `SupporterOfferSelectorTest.kt`
-- **Jira**: `ATT-51`, `ATT-5371`, `ATT-5659`, `ATT-9637`
+- **Component**: `SupporterScreen.kt`, `SupporterComponents.kt`, `SupporterTier.kt`, `SupporterOfferSelector.kt`, `SupporterBillingClient.kt`, `ProFeatureManager.kt`, `AppNavigationDrawer.kt`, `SupporterOfferSelectorTest.kt`, `SupporterCopyContractTest.kt`, `SupporterScreenLayoutUiTest.kt`
+- **Jira**: `ATT-51`, `ATT-5371`, `ATT-5659`, `ATT-9637`, `ATT-9808`
 - **Test Description**:
 1. Verify 5 base plan IDs in exact Silver-first order (`silver-yearly`, `gold-yearly`, `diamond-yearly`, `bronze-yearly`, `bronze-monthly`) mapped to correct `SupporterTier` enums and unchanged prices (`ATT-9637`).
 2. Verify `silver-yearly` is visually highlighted as Recommended with badges placed vertically above the tier title inside a `FlowRow`.
@@ -959,8 +959,9 @@
 4. Verify drawer header reflects active supporter tier and drawer contains Supporter destination.
 5. Verify `HardwareVotingSection` and hardware acquisition promises are completely removed.
 6. Verify `supporter_screen_subtitle` renders `100%` (single percent sign) across all locales and zero hardcoded user-facing strings in supporter UI components.
-7. *Appreciative Wording & Buzzword Elimination Audit*: Verify that `supporter_screen_subtitle`, `supporter_active_tier_thank_you`, and `supporter_core_invariant_body` invite users to support development without defensive marketing phrases (*"15+ Jahre"*, *"Indie"*, *"unabhängiges Fitnesstracking"*) across all 9 locales (ATT-5659).
+7. *Appreciative Wording & Buzzword Elimination Audit (`TST-SET-086.7`, `SupporterCopyContractTest`, `TranslationParityTest`)*: Verify that `supporter_screen_subtitle`, `supporter_active_tier_thank_you`, `supporter_core_invariant_title`, and `supporter_core_invariant_body` clearly communicate direct development funding in a motivating, jargon-free tone without defensive marketing phrases (*"15+ Jahre"*, *"Indie"*, *"unabhängiges Fitnesstracking"*) or decorative emojis (`ATT-5400`) across all 9 locales (`ATT-5659`, `ATT-9808`).
 8. *30-Day Free Trial Offer Selection, Base-Plan Fallback & Suppression (`TST-SET-086.8`, `SupporterOfferSelectorTest.kt`, `ATT-9637`)*: Verify pure-JVM `SupporterOfferSelector.selectPreferredOffer(...)` detects finite single-cycle (`billingCycleCount == 1`) 0-price `P30D`/`P1M` free-trial phases with paid recurring renewal on yearly plans for Free non-Pioneer users (preferring `free-trial-30d` when multiple match), extracts unified `formattedRenewalPrice` & trial `offerToken`, rejects multi-cycle free offers (`billingCycleCount > 1`), paid intro discounts, all-zero offers, and `bronze-monthly`, suppresses trial eligibility for Pro (`BRONZE..DIAMOND`), Pioneer, Frame-0 `null` hydration (`Rule 82`), and empty/non-trial Play Billing offers (preferring `offerId == null` base plan and never returning a trial token), and passes live `ProductDetails` + `offerToken` via PBL `9.1.0` `SupporterBillingClient.launchSubscriptionFlow` / injectable `handlePlanSelection`.
+9. *Trophy Vault Card Removal & 100% Free Core Placement Above Plans (`TST-SET-086.9`, `SupporterScreenLayoutUiTest.kt`, `SportingJourneyLocalizationContractTest.kt`, `emulator-5554`, `ATT-9808`)*: Verify via behavioral Robolectric Compose UI tests (`supporterScreenBody_enDark_omitsTrophyVaultAndPlacesFreeCoreAbovePlans_TST_SET_086_9`, `supporterScreenBody_deLight_omitsTrophyVaultAndPlacesFreeCoreAbovePlans_TST_SET_086_9`) and live `emulator-5554` scrolled screenshots (`de` Light & `en` Dark) that `SupporterScreen` completely omits the Trophy Vault / *Die Schatzkammer* card (and removes the 2 Supporter-only string keys with 9/9 parity in `strings_sporting_journey.xml`), renders `SupporterCorePromiseCard` strictly above the *"Pay what you want"* heading and first plan card (`coreCard.bottom <= plansHeader.top < firstPlan.top`), and exhibits zero wrapping defects or crashes.
 
 ### TST-SET-087: **Debug Supporter Tier Override & Pro Feature Manager Governance Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-087`
@@ -1995,3 +1996,4 @@
 | `1.0.75` | 2026-11-28 | Lane 1 Author (`ATT-9789`, `--as agent1`) | `ATT-9789` | Promoted `TST-SET-139` to `[Verified]` with all `5/5` verbatim `WorkoutClusterCentroidReconciliationTest` method citations (`210/210 PASS` across `27/27` targeted suites, `0` new Detekt findings, live `emulator-5554` smoke `CRASH_LOGCAT_CLEAN` + `Rule 8.5` PNG `ATT-9789_emulator_smoke.png`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9789/`). |
 | `1.0.76` | 2026-11-28 | Lane 1 Author (`ATT-9789`, `--as agent1`) | `ATT-9789` | Stage 6 Bounce 1/5 heal: added 6th verbatim test `WorkoutClusterCentroidReconciliationTest#onWorkoutSportChanged_updatesMajoritySportWithoutHitCountInflationOrCentroidDrift_tstSet139_2` (`6/6`), verified `212/212 PASS` across `28/28` targeted suites (incl. `WorkoutRepositoryStressTest` `1/1`, `0` new Detekt findings). |
 | `1.0.77` | 2026-11-28 | Lane 1 Author (`ATT-9807`, `--as agent1`) | `ATT-9807` | Refined and verified `TST-SET-136` (`TST-SET-136.1`, `TST-SET-136.5`, `[Verified]`): added `allTabs_collapseAeTLt1ByDefaultWhenUnset_andAutoExpandOnlyWhenAeTLt1Set_TST_SET_136_1` and `hrTabs_lthrOnlySetWithPmcDisabled_showsPlainLthrAndKeepsAeTLt1Collapsed_TST_SET_136_1` in `PhysiologicalThresholdsCardTest` (`11/11 PASS`), verified 9/9 locale parity in `TranslationParityTest` (`12/12 PASS`), `0` compiler warnings on modified production files, live `emulator-5554` EN & DE verification (`14` PNGs inspected via `read_file`, `CRASH_LOG_LINES=0`), and evidence bundle `docs/engineering/test_evidence/tickets/ATT-9807/`. |
+| `1.0.78` | 2026-11-28 | Lane 2 Author (`ATT-9808`, `--as agent1`) | `ATT-9808` | Updated `TST-SET-086` (`TST-SET-086.7`, added `TST-SET-086.9`, `[Verified]`): added `SupporterScreenLayoutUiTest` (`2/2`: `supporterScreenBody_enDark_omitsTrophyVaultAndPlacesFreeCoreAbovePlans_TST_SET_086_9`, `supporterScreenBody_deLight_omitsTrophyVaultAndPlacesFreeCoreAbovePlans_TST_SET_086_9`) verifying Trophy Vault absence & layout bounds above plans, updated `SupporterCopyContractTest` (`7/7`) for refined 9-locale title & motivating funding copy, verified `73/73 PASS` across 16 suites (`TranslationParityTest` `12/12`, `SportingJourneyLocalizationContractTest` `2/2`, `SecondaryTabbedHeadersContractTest` `8/8`, `DeadCodeEliminationContractTest` `6/6`), and inspected 6 Robolectric + live `emulator-5554` DE Light & EN Dark top/bottom PNGs via `read_file` (`CRASH_LOGCAT_CLEAN=0`). |

@@ -205,6 +205,7 @@ internal fun SupporterPlanCard(
     isPreSelected: Boolean = false,
     isGarageMatch: Boolean = false,
     resolvedOffer: ResolvedPlanOffer? = null,
+    modifier: Modifier = Modifier,
     onSelectPlan: () -> Unit
 ) {
     val state = getPlanCardHierarchyState(plan, effectiveTier)
@@ -232,7 +233,7 @@ internal fun SupporterPlanCard(
             showGarageMatch -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
             else -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
         },
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier

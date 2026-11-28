@@ -38,6 +38,7 @@ class SupporterCopyContractTest {
     private val targetStringKeys = listOf(
         "supporter_screen_subtitle",
         "supporter_active_tier_thank_you",
+        "supporter_core_invariant_title",
         "supporter_core_invariant_body",
         "jubilee_supporter_appeal_title",
         "jubilee_supporter_appeal_message"
@@ -133,7 +134,11 @@ class SupporterCopyContractTest {
             unescapeXml(extractStringTagRawContent("de", "supporter_active_tier_thank_you")!!)
         )
         assertEquals(
-            "Trainingsaufzeichnung, Kartenanzeige, Sensordaten und Offline-GPX/TCX/FIT-Exporte bleiben dauerhaft 100% kostenlos und werbefrei. Abonnements finanzieren die kontinuierliche Weiterentwicklung der App.",
+            "100% Kostenlose Kernfunktionen",
+            unescapeXml(extractStringTagRawContent("de", "supporter_core_invariant_title")!!)
+        )
+        assertEquals(
+            "Trainingsaufzeichnung, Kartenanzeige, Sensordaten und Offline-GPX/TCX/FIT-Exporte bleiben dauerhaft 100% kostenlos und werbefrei. Jeder Beitrag als Unterstützer fließt direkt in die laufende Weiterentwicklung, Pflege und Verbesserung von aTrainingTracker – danke, dass du hilfst, die App weiter voranzubringen!",
             unescapeXml(extractStringTagRawContent("de", "supporter_core_invariant_body")!!)
         )
         assertEquals(
@@ -157,7 +162,11 @@ class SupporterCopyContractTest {
             unescapeXml(extractStringTagRawContent("", "supporter_active_tier_thank_you")!!)
         )
         assertEquals(
-            "Core workout recording, map display, sensor telemetry, and offline GPX/TCX/FIT export remain 100% free and unmonetized forever. Subscriptions fund continuous development of the app.",
+            "100% Free Core",
+            unescapeXml(extractStringTagRawContent("", "supporter_core_invariant_title")!!)
+        )
+        assertEquals(
+            "Core workout recording, map display, sensor telemetry, and offline GPX/TCX/FIT export remain 100% free and ad-free forever. Every Supporter contribution goes directly toward the ongoing development, maintenance, and improvement of aTrainingTracker—thank you for helping keep the app moving forward!",
             unescapeXml(extractStringTagRawContent("", "supporter_core_invariant_body")!!)
         )
         assertEquals(

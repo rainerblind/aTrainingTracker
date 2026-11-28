@@ -89,7 +89,5 @@
     <string name="sporting_journey_share_mechanical_work">Praca mechaniczna: %1$s kWh (%2$s zasięgu e-bike)</string>
     <string name="sporting_journey_share_trophies">Sekretne trofea: %1$d / %2$d Odblokowane</string>
     <string name="sporting_journey_share_footer" formatted="false">Zarejestrowano 100% offline w aTrainingTracker (2012–2026)</string>
-    <string name="sporting_journey_entry_supporter_screen">Sala trofeów — Moja podróż sportowa</string>
-    <string name="sporting_journey_entry_supporter_desc">Przeglądaj podsumowanie historii, ukryte skarby i odznaki.</string>
     <string name="sporting_journey_no_workouts">Brak ukończonych treningów dla wybranego filtru.</string>
 </resources>

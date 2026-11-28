@@ -2373,8 +2373,8 @@
     <string name="supporter_period_month">月</string>
     <string name="supporter_period_year">年</string>
     <string name="supporter_price_per_period">%1$s / %2$s</string>
-    <string name="supporter_core_invariant_title" formatted="false">コア機能100%無料の原則</string>
-    <string name="supporter_core_invariant_body" formatted="false">ワークアウト記録、地図表示、センサーデータ、オフラインGPX/TCX/FIT出力は、今後も永続的に100%無料で利用できます。サブスクリプションはアプリの継続的な開発に充てられます。</string>
+    <string name="supporter_core_invariant_title" formatted="false">コア機能100%無料</string>
+    <string name="supporter_core_invariant_body" formatted="false">ワークアウト記録、地図表示、センサーデータ、オフラインGPX/TCX/FIT出力は、今後もずっと100%無料・広告なしで利用できます。サポーターの皆さまからのご支援は、aTrainingTrackerの継続的な開発・保守・機能改善に直接充てられます。アプリをさらに良くする力になっていただき感謝します！</string>
     <string name="swap_dialog_title">デバイス制限（2/2枠使用中）</string>
     <string name="swap_dialog_select_device_to_unpair">ペアリング解除するデバイスを選択：</string>
     <string name="swap_dialog_message">基本版では最大2台のデバイスを同時接続できます（例：GPS + 気圧計）。「%1$s」を接続するには、既存のデバイスを解除するか、アプリの開発を支援して無制限のセンサー接続を解放してください。</string>

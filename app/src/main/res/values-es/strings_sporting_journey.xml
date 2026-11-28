@@ -89,7 +89,5 @@
     <string name="sporting_journey_share_mechanical_work">Energía mecánica: %1$s kWh (%2$s de autonomía e-bike)</string>
     <string name="sporting_journey_share_trophies">Trofeos secretos: %1$d / %2$d Desbloqueados</string>
     <string name="sporting_journey_share_footer" formatted="false">Registrado 100% offline con aTrainingTracker (2012–2026)</string>
-    <string name="sporting_journey_entry_supporter_screen">La sala de trofeos — Mi viaje deportivo</string>
-    <string name="sporting_journey_entry_supporter_desc">Descubre tu resumen histórico, tesoros ocultos y medallas desbloqueadas.</string>
     <string name="sporting_journey_no_workouts">No se encontraron entrenamientos completados para esta selección.</string>
 </resources>

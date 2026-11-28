@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.53  
+**Version**: 1.0.54  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1388,12 +1388,12 @@
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit / Integration
-- **Implementation**: `SportingJourneySheet.kt`, `SportingJourneyViewModel.kt`, `TrackingTabsScreen.kt`, `SupporterScreen.kt`
-- **Rationale**: Provide entry points and modal bottom sheet hosting for "The Trophy Vault — My Sporting Journey" across tracking tabs, supporter screen, and aftermath navigation (ATT-7022, ATT-7321).
-- **Description**: The system SHALL provide a modal bottom sheet entry point for "The Trophy Vault — My Sporting Journey" accessible from `TrackingTabsScreen` and `SupporterScreen`, managing immutable state aggregation and filter transitions.
+- **Implementation**: `SportingJourneySheet.kt`, `SportingJourneyViewModel.kt`, `TrackingTabsScreen.kt`
+- **Rationale**: Provide primary entry points and modal bottom sheet hosting for "The Trophy Vault — My Sporting Journey" via tracking tabs navigation without duplicating an unrelated Trophy Vault banner on `SupporterScreen` (`ATT-7022`, `ATT-7321`, refined by `ATT-9808` / `REQ-SET-086.7`).
+- **Description**: The system SHALL provide a modal bottom sheet entry point for "The Trophy Vault — My Sporting Journey" accessible from `TrackingTabsScreen`, managing immutable state aggregation and filter transitions. Per `REQ-SET-086.7` (`ATT-9808`), `SupporterScreen` SHALL NOT host a duplicate Trophy Vault entry card.
 - **Acceptance Criteria (Given-When-Then)**:
-  • *Given* the athlete opens tracking tabs or supporter screen,
-  • *When* tapping the Sporting Journey entry card or action,
+  • *Given* the athlete opens tracking tabs (`TrackingTabsScreen`),
+  • *When* tapping the Sporting Journey entry action,
   • *Then* the full-height modal bottom sheet opens with current aggregate state.
 
 ---
@@ -2404,3 +2404,4 @@
 | `1.0.51` | 2026-11-27 | Lane 3 Author (`ATT-9797`, `--as agent1`) | `ATT-9797` | Refined `REQ-PER-032.4` (`[Verified]`) to add minimum live causal warmup gate (`LIVE_ARTIFACT_WARNING_MIN_BEATS = 20` evaluated input beats and `LIVE_ARTIFACT_WARNING_MIN_COUNT = 2` flagged input artifacts) before raising live `highArtifactWarning` during `MEASURING`, while preserving unconditional post-hoc `completeMeasurement()` (`filterBidirectionalBeats`) and `HrvSignalQualityAnalyzer` verdicts. |
 | `1.0.52` | 2026-11-27 | Lane 3 Author (`ATT-9797`, `--as agent1`) | `ATT-9797` | Stage 6 Bounce 1/5 heal: grounded `REQ-PER-032.4` to `causalResult.inputArtifactFlags` (`totalCount`/`artifactCount` fallback), mandated `cancelMeasurement()`/`resetMeasurement()` cleanup (`highArtifactWarning`, `artifactRatePct`, `computedEntry`, `readinessResult`, `isSaved`), and gated `ArtifactWarningCard` in `MorningHrvCheckScreen.kt` strictly to `MEASURING`/`COMPLETED`. |
 | `1.0.53` | 2026-11-27 | Lane 3 Author (`ATT-9796`, `--as agent1`) | `ATT-9796` | Added and verified (`[Verified]`) `REQ-HRV-054` (`.1`–`.4`) for progressive inline alcohol portion tracking (`1 / 2 / 3 / 4+`) alongside the `Alcohol` context tag in `MorningHrvCheckScreen`, backward-compatible `HrvContextTagCodec` (`Alcohol:2`, `Alcohol:4+` + legacy plain `Alcohol`), `MorningHrvContextComponents.kt` extraction (`MorningHrvCheckScreen.kt` `1,291/1,500` LoC), HRV history & trend tooltip display, and `9/9` locale parity (`128/128` PASS across 12 suites, live `emulator-5554` EN Light & DE Dark PNGs verified). |
+| `1.0.54` | 2026-11-28 | Lane 2 Author (`ATT-9808`, `--as agent1`) | `ATT-9808` | Stage 6 Bounce 1/5 heal (`Rule 8.7` code-grounding): aligned `REQ-SPT-001` with `REQ-SET-086.7` (`ATT-9808`), removing `SupporterScreen.kt` from `Implementation`, `Rationale`, `Description`, and `Acceptance Criteria` while preserving primary `TrackingTabsScreen.kt` Trophy Vault entry. |

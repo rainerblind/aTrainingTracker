@@ -2394,7 +2394,7 @@
     <string name="supporter_period_year">an</string>
     <string name="supporter_price_per_period">%1$s / %2$s</string>
     <string name="supporter_core_invariant_title" formatted="false">Fonctions de base 100% gratuites</string>
-    <string name="supporter_core_invariant_body" formatted="false">L\'enregistrement des entraînements, l\'affichage des cartes, la télémétrie des capteurs et l\'exportation hors ligne GPX/TCX/FIT restent 100% gratuits pour toujours. Les abonnements financent le développement continu de l\'application.</string>
+    <string name="supporter_core_invariant_body" formatted="false">L\'enregistrement des entraînements, l\'affichage des cartes, la télémétrie des capteurs et l\'exportation hors ligne GPX/TCX/FIT restent 100% gratuits et sans publicité pour toujours. Chaque contribution de soutien finance directement le développement continu, la maintenance et l\'amélioration d\'aTrainingTracker : merci d\'aider l\'application à progresser !</string>
     <string name="swap_dialog_title">Limite d\'appareils (2/2 emplacements occupés)</string>
     <string name="swap_dialog_select_device_to_unpair">Sélectionnez l\'appareil à dissocier :</string>
     <string name="swap_dialog_message">Dans la version de base, vous pouvez coupler jusqu\'à 2 appareils simultanément (ex. GPS + Baromètre). Pour coupler « %1$s », désélectionnez un appareil existant — ou soutenez le développement continu de l\'application pour débloquer des capteurs illimités.</string>
