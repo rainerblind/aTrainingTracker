@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.71  
+**Version**: 1.0.74  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 107
+**Total Tests**: 108
 
 ---
 
@@ -1828,6 +1828,28 @@
 
 ---
 
+### TST-STB-028: **Bounded MapView Teardown, Viewport Overlay Culling, Bounded Climb Overview & Inactive-Tab Map Flow Gating Suite (`ATT-9827`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-028` (`REQ-STB-028.1`–`REQ-STB-028.5`)
+- **Component**: `CleanupMapView.kt`, `ATrainingTrackerMap.kt`, `MapContentScope.kt`, `MapLayers.kt`, `MapModels.kt`, `MapFragmentWithTrackViewModel.kt`, `MapScreenWithTrack.kt`, `PathPreviewMap.kt`, `ClimbsDatabaseManager.kt`, `LiveClimbsRepository.kt`, `TrackingMapStateFlowBuilder.kt`, `TrackingViewModel.kt`, `WorkoutClusterSimilarityMath.kt`, `WorkoutClusterCorridorDetector.kt`, `CleanupMapViewTest.kt`, `MapOverlayViewportCullingTest.kt`, `LiveClimbsBoundedOverviewTest.kt`, `TrackingViewModelMapLifecycleTest.kt`, `WorkoutClusterSimilarityMathTest.kt`
+- **Jira**: `ATT-9827`
+- **Test Description**:
+  1. *Pre-Destroy `CleanupMapView` Teardown (`TST-STB-028.1`, `CleanupMapViewTest.kt`, `MapPreviewLiteModeTest.kt`)*:
+     • Verify `MapViewTeardownCoordinator`/`CleanupMapView.onDestroy()` invokes `map.clear()` -> `map.mapType = MAP_TYPE_NONE` -> `onLowMemory()` -> `super.onDestroy()` -> `removeAllViews()` in order, handles repeated `onDestroy()` idempotently, drops late post-destroy `getMapAsync` callbacks after clearing, and preserves `GoogleMapOptions().liteMode(true)` across preview call sites.
+  2. *Viewport Overlay, Null-Island & Keyed Direction-Arrow Culling (`TST-STB-028.2`, `MapOverlayViewportCullingTest.kt`, `MapMemoryChurnAndZoomIsolationTest.kt`)*:
+     • Verify `MapViewportBounds.intersects(...)` (normal, disjoint, touching, antimeridian wrap), Null-Island `(0.0, 0.0)` and `minLat > maxLat` rejection in `MappablePath.resolveViewportBounds()`, `MapSegment` `minLat..maxLng` population from `SegmentSummary`, off-screen culling of `MapSegment`, non-active `MapRoute` (preserving `isActiveNavigation` and `visibleBounds == null` fallback), and `ClimbHighlightData`, plus `filterVisibleDirectionArrows(..., maxVisible = 30)`, `key(arrow.position)` slot stability on pan, and zero Follow-Me zoom recomposition regressions.
+  3. *Extrema-Preserving Climb Overview & Dual Lazy Hydration (`TST-STB-028.3`, `LiveClimbsBoundedOverviewTest.kt`, `ClimbsDatabaseManagerTest.kt`, `LiveClimbsRepositoryTest.kt`)*:
+     • Verify `downsampleClimbPathForOverview(points, 24)` preserves `points[0]`, `points[1]` heading, `points.last().altitude`, exact `minAlt`/`maxAlt` extrema across `0..4,000` points with `Climb.resolveCategory()` and switchback `ClimbDeduplicator.deduplicateForDisplay()` 40 m corridor parity; verify `getAllClimbsOverview()` bounds stored climbs while `getAllClimbs()`/`getClimbById()` keep full 1-Hz resolution; verify `LiveClimbsRepository` active hydration resets `lastSegmentIndex = null`, re-resolves `category`, and deduplicates via `hydratedClimbId`/`inFlightHydrationId` on `<= 24`-pt climbs; verify `MapFragmentWithTrackViewModel.loadFullClimb(id)` hydrates full 1-Hz `ClimbOnMapScreen` detail.
+  4. *3-Mode `TrackingViewModel` Gating & `showElevationProfile` Parity (`TST-STB-028.4`, `TrackingViewModelMapLifecycleTest.kt`)*:
+     • Verify `TrackingMapStateFlowBuilder` / `observeMapState()` emits empty `mapSegments`/`mapRoutes` (0 upstream flows) when `!isUiActive || (!showMap && !showElevationProfile)`, emits ONLY `listOfNotNull(activeNavigatedRoute)` (0 segments, 0 non-active routes, 0 1-Hz telemetry) when `isUiActive && !showMap && showElevationProfile`, and restores full live overlays immediately on `(isUiActive && showMap)`.
+  5. *Pre-Compiled Regex, LoC Ceilings & Live Emulator Smoke (`TST-STB-028.5`, `WorkoutClusterSimilarityMathTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+     • Verify `TRAILING_VARIANT_REGEX` normalization parity across `#N`/`var N` variants, `TrackingViewModel.kt <= 1,500` LoC and all contract tests, plus live `emulator-5554` tab-swipe, non-map elevation-profile tab, `ClimbOnMapScreen` detail, & workout-list scroll smoke (`0` crashes, clean logcat) and follow-up Pixel 10 `DebugHeapWatchdog` `.heap.csv` field confirmation.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1903,3 +1925,6 @@
 | `1.0.69` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Added and verified `TST-PRO-140` (`TST-PRO-140.1`–`.4`): real-APK `SystemInterfaceIntegrationAndroidTest` `6/6 PASS` on `emulator-5554` (`d4858b88`, `executes_android_app=true`, `logcat_clean=true`), `53/53` Python tests (`test_sys4_apk_integration.py`, `test_doc_and_system_contracts.py`, `test_simulator_self_tests.py`, `test_generate_release_verification_summary.py`), and all 5 `System*ContractTest` suites passing. |
 | `1.0.70` | 2026-11-28 | Lane 1 Author (`ATT-9822`, `--as agent1`) | `ATT-9822` | Updated & verified `TST-STB-027.3` (`MapsforgeOfflineTileProviderTest` `15/15 PASS`, `MapMemoryTrimHelperTest` `3/3 PASS`) covering dynamic `memoryClass`-bounded `ByteBoundedTileLruCache` calculation across low/mid/high heaps & `256`/`512` modes plus `512x512` `trimMemory()` eviction. |
 | `1.0.71` | 2026-11-28 | Lane 1 Author (`ATT-9810`, `--as agent1`) | `ATT-9810` | Updated & verified `TST-SIM-003` (`tools/test_replay_workout.py` `74/74 PASS`, `tools/test_ble_radar_simulator.py` `9/9 PASS`) covering profile-based `6a4e3204` V2 characteristic and preset gating plus PyQt6 enable/disable widget states across `rtl515`, `rtl516`, `rearvue820`, `rvr315`, and `--no-radar`. |
+| `1.0.72` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Added `[Planned]` `TST-STB-028` (`TST-STB-028.1`–`.5`) covering `CleanupMapView` pre-destroy teardown, viewport overlay & direction-arrow culling, bounded climb overview & lazy hydration, inactive/non-map `TrackingViewModel` gating, pre-compiled `TRAILING_VARIANT_REGEX`, LoC ceilings, and live `emulator-5554` smoke. |
+| `1.0.73` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Gate 3 Rev 2 hardening on `TST-STB-028.2/.3/.4`: added Null-Island bounds & `key(arrow.position)` pan tests, `minAlt`/`maxAlt` + switchback `ClimbDeduplicator` parity + `lastSegmentIndex = null`/`hydratedClimbId`/`ClimbOnMapScreen` hydration tests, and 3-mode `showElevationProfile` gating tests. |
+| `1.0.74` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Promoted `TST-STB-028` (`TST-STB-028.1`–`.5`) to `[Verified]` (`75/75 PASS` across 12 targeted suites: `CleanupMapViewTest` `4/4`, `MapOverlayViewportCullingTest` `5/5`, `MapMemoryChurnAndZoomIsolationTest` `4/4`, `MapPreviewLiteModeTest` `6/6`, `LiveClimbsBoundedOverviewTest` `3/3`, `LiveClimbsRepositoryTest` `20/20`, `ClimbsDatabaseManagerTest` `10/10`, `TrackingViewModelMapLifecycleTest` `1/1`, `TrackingViewModelMapStateTest` `6/6`, `SensorGridMapDecouplingComposeTest` `2/2`, `WorkoutClusterSimilarityMathTest` `1/1`, `ArchitectureConformanceContractTest` `13/13`; `emulator-5554` live verification + SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9827/`). |

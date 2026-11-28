@@ -112,6 +112,8 @@ fun resolveMapProperties(
  * (`REQ-MAP-071.4`).
  */
 const val OFFLINE_BASE_TILE_Z_INDEX: Float = -100f
+private const val OVERLAY_VIEWPORT_MARGIN_FRACTION: Double = 0.25
+private const val RADAR_VIEWPORT_MARGIN_FRACTION: Double = 0.15
 
 /**
  * Returns `true` iff offline OpenStreetMap vector tile rendering is actively engaged
@@ -358,6 +360,7 @@ fun ATrainingTrackerMap(
                     .fillMaxSize()
                     .background(if (isDark) TTColor.DarkMapCanvas else Color.White),
                 cameraPositionState = cameraPositionState,
+                mapViewFactory = ::CleanupMapView,
                 contentPadding = contentPadding,
                 onMapClick = { latLng -> onMapClick?.invoke(latLng) },
                 properties = mapProperties,
@@ -400,15 +403,30 @@ fun ATrainingTrackerMap(
                     }
                 }
 
-                // Resolve hysteresis-buffered viewport bounds only when zoomed-in radar pass icons are active
-                // (REQ-RAD-006 / ATT-8735, REQ-STB-027.1), via derivedStateOf so Compose only recomposes
-                // scope.Render when the buffered hysteresis viewport actually changes.
+                // Resolve hysteresis-buffered viewport bounds whenever zoomed-in radar pass icons or
+                // global polyline overlays (segments, routes, climbs) are present (REQ-RAD-006 / ATT-8735,
+                // REQ-STB-027.1, REQ-STB-028.2), via derivedStateOf + plain ViewportBoundsHolder so Compose
+                // only recomposes scope.Render when the buffered hysteresis viewport actually shifts.
                 val hasRadarPassMarkers = scope.markers.any { it.radarPass != null }
+                val hasCullableOverlays = scope.segments.isNotEmpty() ||
+                    scope.routes.isNotEmpty() ||
+                    scope.climbHighlights.isNotEmpty()
                 val radarZoomBucket = resolveRadarPassZoomBucket(currentZoom)
+                val needsViewportBounds = (hasRadarPassMarkers && radarZoomBucket != null) || hasCullableOverlays
+                val viewportMarginFraction = if (hasCullableOverlays) {
+                    OVERLAY_VIEWPORT_MARGIN_FRACTION
+                } else {
+                    RADAR_VIEWPORT_MARGIN_FRACTION
+                }
                 val viewportBoundsHolder = remember { ViewportBoundsHolder() }
-                val visibleBounds by remember(hasRadarPassMarkers, radarZoomBucket, isMapLoaded, cameraPositionState) {
+                val visibleBounds by remember(
+                    needsViewportBounds,
+                    viewportMarginFraction,
+                    isMapLoaded,
+                    cameraPositionState
+                ) {
                     derivedStateOf {
-                        if (hasRadarPassMarkers && radarZoomBucket != null) {
+                        if (needsViewportBounds) {
                             // Read camera state inside derivedStateOf so Compose tracks pan/settle
                             // without recomposing GoogleMap content on every animation frame.
                             val cameraPos = cameraPositionState.position
@@ -423,7 +441,7 @@ fun ATrainingTrackerMap(
                             val buffered = resolveBufferedViewportBounds(
                                 previousBuffered = viewportBoundsHolder.bounds,
                                 currentVisible = currentVisible,
-                                marginFraction = 0.15
+                                marginFraction = viewportMarginFraction
                             )
                             viewportBoundsHolder.bounds = buffered
                             buffered

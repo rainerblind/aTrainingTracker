@@ -520,120 +520,23 @@ class TrackingViewModel @JvmOverloads constructor(
         cancelWPrimeStaleCheck()
     }
 
-    private data class StaticMapLayerData(
-        val mapSegments: List<MapSegment>,
-        val activeLiveSegmentIds: Set<Long>,
-        val mapRoutes: List<MapRoute>
-    )
-
-    private data class LiveTelemetryTuple(
-        val currentTrack: List<LatLng>,
-        val bSportType: BSportType,
-        val userSpeed: Float,
-        val userBearing: Float
-    )
-
     private fun observeMapState() {
         viewModelScope.launch {
-            // REQ-MAP-051.1: Pre-map static MapSegment instances only when static segment paths change,
-            // never on 1-Hz liveData or currentTrack emissions.
-            val staticMapSegmentsFlow = liveSegmentsRepository.liveSegments
-                .map { list -> list.map { it.staticData } }
-                .distinctUntilChanged()
-                .map { staticList ->
-                    staticList.map { staticData ->
-                        MapSegment(
-                            stravaId = staticData.summary.stravaId,
-                            name = staticData.summary.name,
-                            bSportType = staticData.summary.bSportType,
-                            path = staticData.path,
-                            latLngs = staticData.latLngs
-                        )
-                    }
-                }
-
-            val activeLiveSegmentIdsFlow = activeLiveSegments
-                .map { list -> list.map { it.staticData.summary.stravaId }.toSet() }
-                .distinctUntilChanged()
-
-            // REQ-MAP-051.1: Pre-map MapRoute instances only when stored routes or activeNavigatedRouteId change.
-            val mapRoutesFlow = combine(
-                routesRepository.allRoutes,
-                routesRepository.activeNavigatedRouteId
-            ) { allRoutes, activeNavigatedRouteId ->
-                allRoutes.map { it.toMapRoute(isActiveNavigation = (it.summary.id == activeNavigatedRouteId)) }
-            }.distinctUntilChanged()
-
-            val staticMapLayerFlow: Flow<StaticMapLayerData> = combine(
-                staticMapSegmentsFlow,
-                activeLiveSegmentIdsFlow,
-                mapRoutesFlow
-            ) { mapSegments: List<MapSegment>, activeIds: Set<Long>, mapRoutes: List<MapRoute> ->
-                StaticMapLayerData(
-                    mapSegments = mapSegments,
-                    activeLiveSegmentIds = activeIds,
-                    mapRoutes = mapRoutes
+            TrackingMapStateFlowBuilder.buildMapStateFlow(
+                TrackingMapStateSources(
+                    viewInfoFlow = trackingViewsRepository.getTrackingViewInfoFlow(viewId),
+                    isUiActiveFlow = _isUiActive,
+                    liveSegmentsRepository = liveSegmentsRepository,
+                    activeLiveSegmentsFlow = activeLiveSegments,
+                    routesRepository = routesRepository,
+                    banalServiceRepository = banalServiceRepository,
+                    startMarkerTitleProvider = { application.getString(R.string.Start) },
+                    currentStateProvider = { _mapState.value }
                 )
-            }
-
-            // REQ-MAP-052.1 / ATT-3775 / Rule 39: Actively subscribe currentSpeed and currentBearing
-            // alongside currentTrack and bSportType so Follow-Me zoom and bearing update continuously
-            // in both READY and TRACKING modes even when currentTrack does not emit.
-            val liveTelemetryFlow = combine(
-                banalServiceRepository.currentTrack,
-                banalServiceRepository.bSportType,
-                banalServiceRepository.currentSpeed,
-                banalServiceRepository.currentBearing
-            ) { currentTrack, bSportType, speed, bearing ->
-                LiveTelemetryTuple(
-                    currentTrack = currentTrack,
-                    bSportType = bSportType,
-                    userSpeed = speed?.toFloat() ?: 0f,
-                    userBearing = bearing?.toFloat() ?: 0f
-                )
-            }
-
-            combine(
-                trackingViewsRepository.getTrackingViewInfoFlow(viewId),
-                staticMapLayerFlow,
-                liveTelemetryFlow,
-                _isUiActive
-            ) { viewInfo, staticLayers, liveTelemetry, isUiActive ->
-                if (!isUiActive) {
-                    null
-                } else {
-                    val currentTrack = liveTelemetry.currentTrack
-                    val markerList = if (currentTrack.isNotEmpty()) {
-                        listOf(
-                            LocationMarker(
-                                position = currentTrack.first(),
-                                iconResId = R.drawable.start_logo_map,
-                                title = application.getString(R.string.Start)
-                            )
-                        )
-                    } else {
-                        emptyList()
-                    }
-
-                    TrackingMapState(
-                        showMap = viewInfo?.showMap ?: false,
-                        zoomFocus = MapZoomFocus.FOLLOW_ME,
-                        userSpeed = liveTelemetry.userSpeed,
-                        userBearing = liveTelemetry.userBearing,
-                        bSportType = liveTelemetry.bSportType,
-                        currentTrack = currentTrack,
-                        mapSegments = staticLayers.mapSegments,
-                        mapRoutes = staticLayers.mapRoutes,
-                        activeLiveSegmentIds = staticLayers.activeLiveSegmentIds,
-                        mapMarkers = markerList
-                    )
-                }
-            }.collect { newMapState ->
-                if (newMapState != null) {
-                    // REQ-UI-326 / REQ-UI-2793: Keep mapState strictly decoupled from _uiState so
-                    // 1-Hz GPS speed, bearing, and track updates never recompose the sensor grid.
-                    _mapState.value = newMapState
-                }
+            ).collect { newMapState ->
+                // REQ-UI-326 / REQ-UI-2793 / REQ-STB-028.4: Keep mapState strictly decoupled from _uiState so
+                // 1-Hz GPS speed, bearing, and track updates never recompose the sensor grid.
+                _mapState.value = newMapState
             }
         }
     }

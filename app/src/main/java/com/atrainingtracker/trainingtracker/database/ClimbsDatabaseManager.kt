@@ -255,10 +255,21 @@ class ClimbsDatabaseManager(
     }
 
     /**
-     * Retrieves all stored climbs.
+     * Retrieves all stored climbs with full 1-Hz `pathPoints` fidelity.
      */
     suspend fun getAllClimbs(): List<Climb> = withContext(dbDispatcher) {
-        getAllClimbsInternal()
+        getAllClimbsInternal(maxOverviewPoints = null)
+    }
+
+    /**
+     * Retrieves all stored climbs with memory-bounded overview `pathPoints` (`<= maxPoints` vertices)
+     * preserving start/heading, summit altitude, exact min/max altitude extrema, and switchback geometry
+     * (`REQ-STB-028.3`, `ATT-9827`). Use [getClimbById] for full 1-Hz detail hydration.
+     */
+    suspend fun getAllClimbsOverview(
+        maxPoints: Int = DEFAULT_OVERVIEW_MAX_POINTS
+    ): List<Climb> = withContext(dbDispatcher) {
+        getAllClimbsInternal(maxOverviewPoints = maxPoints)
     }
 
     /**
@@ -526,7 +537,7 @@ class ClimbsDatabaseManager(
         return points
     }
 
-    private fun getAllClimbsInternal(): List<Climb> {
+    private fun getAllClimbsInternal(maxOverviewPoints: Int? = null): List<Climb> {
         val db = dbHelper.readableDatabase
         val list = mutableListOf<Climb>()
         val cursor = db.query(
@@ -540,13 +551,13 @@ class ClimbsDatabaseManager(
         )
         cursor.use {
             while (it.moveToNext()) {
-                list.add(cursorToClimb(it))
+                list.add(cursorToClimb(it, maxOverviewPoints))
             }
         }
         return list
     }
 
-    private fun cursorToClimb(cursor: Cursor): Climb {
+    private fun cursorToClimb(cursor: Cursor, maxOverviewPoints: Int? = null): Climb {
         val id = cursor.getLong(cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_ID))
         val name = cursor.getString(cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_NAME))
         val routeIdIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_ROUTE_ID)
@@ -561,6 +572,12 @@ class ClimbsDatabaseManager(
         val maxGrade = cursor.getDouble(cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_MAX_GRADE))
         val catStr = cursor.getString(cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_CATEGORY))
         val pathPoly = cursor.getString(cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_PATH_POLYLINE))
+        val rawPoints = deserializePathPoints(pathPoly)
+        val effectivePoints = if (maxOverviewPoints != null) {
+            downsampleClimbPathForOverview(rawPoints, maxOverviewPoints)
+        } else {
+            rawPoints
+        }
 
         return Climb(
             id = id,
@@ -575,11 +592,137 @@ class ClimbsDatabaseManager(
             avgGradePercent = avgGrade,
             maxGradePercent = maxGrade,
             category = ClimbCategory.fromCode(catStr),
-            pathPoints = deserializePathPoints(pathPoly)
+            pathPoints = effectivePoints
         )
     }
 
     companion object {
+        const val DEFAULT_OVERVIEW_MAX_POINTS = 24
+
+        /**
+         * Downsamples a climb's 1-Hz [points] to at most [maxPoints] vertices for overview caching
+         * (`REQ-STB-028.3`, `ATT-9827`).
+         *
+         * Always retains:
+         * - Index `0` (start) and index `1` (exact initial heading segment for live approach alignment),
+         * - `points.lastIndex` (exact summit coordinate & altitude for `Climb.resolveCategory(formula)`),
+         * - Exact minimum and maximum finite altitude extrema indices (`minAlt`, `maxAlt`),
+         * - Remaining interior budget filled by greedy maximum-perpendicular-deviation selection
+         *   (preserving Alpine switchback hairpins for `ClimbDeduplicator.deduplicateForDisplay()` 40 m
+         *   corridor parity, falling back to widest-gap midpoints on straight climbs), returned sorted
+         *   in ascending original index order.
+         */
+        fun downsampleClimbPathForOverview(
+            points: List<PathPoint>,
+            maxPoints: Int = DEFAULT_OVERVIEW_MAX_POINTS
+        ): List<PathPoint> = when {
+            maxPoints <= 0 -> emptyList()
+            points.size <= maxPoints -> points
+            maxPoints == 1 -> listOf(points.first())
+            else -> selectOverviewVertices(points, maxPoints)
+        }
+
+        private fun selectOverviewVertices(points: List<PathPoint>, maxPoints: Int): List<PathPoint> {
+            val n = points.size
+            val selected = BooleanArray(n)
+            var selectedCount = 0
+
+            fun mark(idx: Int) {
+                if (idx in 0 until n && !selected[idx] && selectedCount < maxPoints) {
+                    selected[idx] = true
+                    selectedCount++
+                }
+            }
+
+            mark(0)
+            mark(n - 1)
+            mark(1)
+
+            val (minAltIdx, maxAltIdx) = findAltitudeExtremaIndices(points)
+            if (minAltIdx >= 0) mark(minAltIdx)
+            if (maxAltIdx >= 0) mark(maxAltIdx)
+
+            while (selectedCount < maxPoints) {
+                val nextIdx = findNextOverviewVertexIndex(points, selected)
+                if (nextIdx < 0 || selected[nextIdx]) break
+                mark(nextIdx)
+            }
+
+            return buildList(selectedCount) {
+                for (i in 0 until n) {
+                    if (selected[i]) add(points[i])
+                }
+            }
+        }
+
+        private fun findAltitudeExtremaIndices(points: List<PathPoint>): Pair<Int, Int> {
+            var minAlt = Double.POSITIVE_INFINITY
+            var minAltIdx = -1
+            var maxAlt = Double.NEGATIVE_INFINITY
+            var maxAltIdx = -1
+            for (i in points.indices) {
+                val alt = points[i].altitude
+                if (alt != null && alt.isFinite()) {
+                    if (alt < minAlt) {
+                        minAlt = alt
+                        minAltIdx = i
+                    }
+                    if (alt > maxAlt) {
+                        maxAlt = alt
+                        maxAltIdx = i
+                    }
+                }
+            }
+            return minAltIdx to maxAltIdx
+        }
+
+        private fun findNextOverviewVertexIndex(points: List<PathPoint>, selected: BooleanArray): Int {
+            val n = points.size
+            var bestIdx = -1
+            var bestDist = -1.0
+            var widestMidIdx = -1
+            var widestGap = 0
+            var left = 0
+
+            while (left < n - 1) {
+                var right = left + 1
+                while (right < n && !selected[right]) right++
+                if (right >= n) break
+                val gap = right - left
+                if (gap > 1) {
+                    if (gap > widestGap) {
+                        widestGap = gap
+                        widestMidIdx = (left + right) ushr 1
+                    }
+                    val (spanBestIdx, spanBestDist) = findMaxDeviationInSpan(points, left, right)
+                    if (spanBestDist > bestDist) {
+                        bestDist = spanBestDist
+                        bestIdx = spanBestIdx
+                    }
+                }
+                left = right
+            }
+            return if (bestIdx >= 0 && bestDist > 1.0) bestIdx else widestMidIdx
+        }
+
+        private fun findMaxDeviationInSpan(
+            points: List<PathPoint>,
+            left: Int,
+            right: Int
+        ): Pair<Int, Double> {
+            val a = points[left].latLng
+            val b = points[right].latLng
+            var bestIdx = -1
+            var bestDist = -1.0
+            for (i in (left + 1) until right) {
+                val dist = ClimbDeduplicator.distanceToSegmentMeters(points[i].latLng, a, b)
+                if (dist > bestDist) {
+                    bestDist = dist
+                    bestIdx = i
+                }
+            }
+            return bestIdx to bestDist
+        }
         internal val METADATA_COLUMNS = arrayOf(
             ClimbsDbHelper.COLUMN_ID,
             ClimbsDbHelper.COLUMN_ROUTE_ID,

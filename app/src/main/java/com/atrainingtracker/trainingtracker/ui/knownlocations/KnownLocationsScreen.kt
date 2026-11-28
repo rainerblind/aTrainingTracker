@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.knownlocations
 import androidx.annotation.DrawableRes
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -750,6 +751,7 @@ private fun KnownLocationThumbnailMap(
                 googleMapOptionsFactory = {
                     GoogleMapOptions().liteMode(true)
                 },
+                mapViewFactory = ::CleanupMapView,
                 properties = mapProperties,
                 onMapLoaded = { isMapLoaded = true },
                 uiSettings = MapUiSettings(

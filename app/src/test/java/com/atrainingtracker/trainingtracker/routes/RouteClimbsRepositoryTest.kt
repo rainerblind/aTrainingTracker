@@ -43,8 +43,11 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -104,10 +107,15 @@ class RouteClimbsRepositoryTest {
         Dispatchers.setMain(testDispatcher)
         mockkStatic(TrainingApplication::class)
         every { TrainingApplication.getStravaAccessToken() } returns null
+        val mockTuningDataStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuningDataStore.tuningConfigFlow } returns MutableStateFlow(TuningConfig())
+        coEvery { mockTuningDataStore.getTuningConfig() } returns TuningConfig()
+        TuningPreferencesDataStore.setInstanceForTesting(mockTuningDataStore)
     }
 
     @After
     fun tearDown() {
+        TuningPreferencesDataStore.setInstanceForTesting(null)
         Dispatchers.resetMain()
         unmockkStatic(TrainingApplication::class)
     }

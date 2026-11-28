@@ -466,6 +466,7 @@ private fun PathPreviewLiveMap(
         modifier = Modifier.fillMaxSize(),
         cameraPositionState = cameraPositionState,
         googleMapOptionsFactory = { createLiteModeMapOptions(initialCameraPosition) },
+        mapViewFactory = ::CleanupMapView,
         uiSettings = previewMapUiSettings(),
         properties = mapProperties,
         onMapLoaded = { isMapLoaded = true },

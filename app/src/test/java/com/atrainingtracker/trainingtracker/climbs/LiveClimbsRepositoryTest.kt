@@ -112,7 +112,7 @@ class LiveClimbsRepositoryTest {
         mockkStatic(SphericalUtil::class)
         every { SphericalUtil.computeHeading(any(), any()) } returns 0.0 // North heading
 
-        coEvery { mockClimbsDb.getAllClimbs() } returns listOf(sampleClimb)
+        coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns listOf(sampleClimb)
         coEvery { mockClimbsDb.getClimbsForRoute(any()) } returns listOf(sampleClimb)
 
         val mockTuningDataStore = mockk<TuningPreferencesDataStore>(relaxed = true)
@@ -348,7 +348,7 @@ class LiveClimbsRepositoryTest {
                 PathPoint(distance = 0.0, latLng = LatLng(47.0, 10.0), altitude = 500.0)
             )
         )
-        coEvery { mockClimbsDb.getAllClimbs() } returns listOf(singlePointClimb)
+        coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns listOf(singlePointClimb)
         repository.refreshClimbs(null)
 
         // Enter climb
@@ -399,7 +399,7 @@ class LiveClimbsRepositoryTest {
 
     @Test
     fun testAllStoredClimbs_emitsStoredClimbs_andUpdatesOnRefresh() = runTest(testDispatcher) {
-        coEvery { mockClimbsDb.getAllClimbs() } returns listOf(sampleClimb)
+        coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns listOf(sampleClimb)
         repository.refreshClimbs(null)
 
         assertEquals(listOf(sampleClimb), repository.allStoredClimbs.value)
@@ -419,7 +419,7 @@ class LiveClimbsRepositoryTest {
             pathPoints = climb2Path
         )
         val updatedClimbs = listOf(sampleClimb, climb2)
-        coEvery { mockClimbsDb.getAllClimbs() } returns updatedClimbs
+        coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns updatedClimbs
 
         repository.refreshClimbs(null)
         assertEquals(updatedClimbs, repository.allStoredClimbs.value)
@@ -436,7 +436,7 @@ class LiveClimbsRepositoryTest {
             endLat = sampleClimb.endLat + 0.0005,
             endLng = sampleClimb.endLng + 0.0005
         )
-        coEvery { mockClimbsDb.getAllClimbs() } returns listOf(sampleClimb, duplicateClimb)
+        coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns listOf(sampleClimb, duplicateClimb)
 
         repository.refreshClimbs(null)
         assertEquals("allStoredClimbs must deduplicate overlapping climb rows on refresh", 1, repository.allStoredClimbs.value.size)
@@ -479,7 +479,7 @@ class LiveClimbsRepositoryTest {
     @Test
     fun testRefreshClimbs_clearsActiveLiveClimbIfDeletedFromDatabase() = runTest(testDispatcher) {
         // REQ-CLM-008.3 / TST-CLM-008.3: If active climb is deleted from Climbs.db, refreshClimbs resets active climb
-        coEvery { mockClimbsDb.getAllClimbs() } returns listOf(sampleClimb)
+        coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns listOf(sampleClimb)
         repository.refreshClimbs(null)
 
         // Start tracking climb (sampleClimb has id = 1L)
@@ -488,7 +488,7 @@ class LiveClimbsRepositoryTest {
         assertEquals(1L, repository.activeLiveClimb.value?.climb?.id)
 
         // Climbs database reloaded after climb deletion (empty list or different climb)
-        coEvery { mockClimbsDb.getAllClimbs() } returns emptyList()
+        coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns emptyList()
         repository.refreshClimbs(null)
 
         assertNull("Active live climb must be cleared when no longer present in refreshed database", repository.activeLiveClimb.value)
@@ -502,7 +502,7 @@ class LiveClimbsRepositoryTest {
             id = 10L,
             category = sampleClimb.resolveCategory(ClimbScoringFormula.FIETS)
         )
-        coEvery { mockClimbsDb.getAllClimbs() } returns listOf(matchingCategoryClimb)
+        coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns listOf(matchingCategoryClimb)
 
         repository.refreshClimbs(null)
 
@@ -529,7 +529,7 @@ class LiveClimbsRepositoryTest {
         val inFlight = java.util.concurrent.atomic.AtomicInteger(0)
         val maxConcurrent = java.util.concurrent.atomic.AtomicInteger(0)
 
-        coEvery { mockClimbsDb.getAllClimbs() } coAnswers {
+        coEvery { mockClimbsDb.getAllClimbsOverview(any()) } coAnswers {
             val current = inFlight.incrementAndGet()
             maxConcurrent.updateAndGet { prev -> maxOf(prev, current) }
             kotlinx.coroutines.yield()

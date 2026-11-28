@@ -20,6 +20,8 @@ package com.atrainingtracker.trainingtracker.ui.map
 
 import android.app.Application
 import android.content.SharedPreferences
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.preference.PreferenceManager
@@ -161,7 +163,12 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
                     name = liveSegment.summary.name,
                     bSportType = liveSegment.summary.bSportType,
                     path = liveSegment.path,
-                    showStartAndFinishText = true
+                    minLat = liveSegment.summary.minLat,
+                    minLng = liveSegment.summary.minLng,
+                    maxLat = liveSegment.summary.maxLat,
+                    maxLng = liveSegment.summary.maxLng,
+                    showStartAndFinishText = true,
+                    latLngs = liveSegment.latLngs
                 )
             },
             routes = routes,
@@ -208,6 +215,21 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
 
     val currentLocation: StateFlow<LatLng?> = banalRepository.currentLocation
 
+    /**
+     * Loads the full 1-Hz climb geometry and resolved category for detail screens (`ClimbOnMapScreen`)
+     * while the map overview cache stays memory-bounded (`REQ-STB-028.3`, `ATT-9827`).
+     * Gracefully returns `null` on transient SQLite/DB errors while rethrowing [CancellationException].
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun loadFullClimb(id: Long): Climb? = try {
+        liveClimbsRepository.getFullClimbById(id)
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        runCatching { Log.w(TAG, "Failed to hydrate full climb $id; keeping overview", e) }
+        null
+    }
+
     fun onToggleRoute(id: Long, selected: Boolean) {
         viewModelScope.launch {
             routesRepository.toggleRouteSelection(routeId = id, isSelected = selected)
@@ -221,6 +243,7 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
     }
 
     companion object {
+        private const val TAG = "MapFragmentWithTrackVM"
         const val PREF_GENERAL_MAP_ENABLED_LAYERS = "pref_general_map_enabled_layers"
     }
 }

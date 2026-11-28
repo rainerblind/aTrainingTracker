@@ -36,6 +36,12 @@ internal object WorkoutClusterSimilarityMath {
     private const val EXACT_NAME_MATCH_MULTIPLIER = 0.5
 
     /**
+     * Pre-compiled regex stripping trailing hit/variant counters (`#N`, `var N`) shared across
+     * cluster name comparison and corridor variant naming (`REQ-STB-028.5`, `ATT-9827`).
+     */
+    internal val TRAILING_VARIANT_REGEX = Regex(" (?:# ?|var )\\d+$", RegexOption.IGNORE_CASE)
+
+    /**
      * Returns whether altitude extrema scoring should be active for a workout's elevation span.
      *
      * When both [minAltValue] and [maxAltValue] are `null` (legacy/unspecified caller), returns `true`
@@ -91,7 +97,7 @@ internal object WorkoutClusterSimilarityMath {
      * Normalizes a workout or cluster name by stripping trailing hit/variant counters (`#N`, `var N`).
      */
     fun normalizeComparisonName(name: String): String =
-        name.replace(Regex(" (?:# ?|var )\\d+$", RegexOption.IGNORE_CASE), "").trim().lowercase()
+        name.replace(TRAILING_VARIANT_REGEX, "").trim().lowercase()
 
     /**
      * Applies the bounded hit-count tie-breaker followed by the 0.5x exact-name bonus.

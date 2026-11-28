@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:55:56.100Z" hostname="rainer-HP-EliteBook-850-G5" time="0.797">
+  <properties/>
+  <testcase name="testDeleteStringResourcesAcrossAll9Locales" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.278"/>
+  <testcase name="testSportStartsCount_aggregationAndInvariants" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.002"/>
+  <testcase name="testCanonicalMaterialHeartPath_matchesMaterialFavoriteGeometry" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.001"/>
+  <testcase name="testKnownLocationsScreen_fabAndCreationFlowContract" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.001"/>
+  <testcase name="testKnownLocationCardContextMenuStructure" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.002"/>
+  <testcase name="testCardDataBinding_allFieldsAccuratelyFormatted" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.01"/>
+  <testcase name="testAll16KnownLocationStringKeysExistAcrossAll9Locales" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.145"/>
+  <testcase name="testActiveFilterChipsRowContract_REQ_UI_466_3" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.026"/>
+  <testcase name="testFilterKnownLocationsStringKeysExistAcrossAll9Locales" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.137"/>
+  <testcase name="testLieblingsorteNamingAcrossLocales" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.03"/>
+  <testcase name="testElevationSourceBadgeMapping" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.0"/>
+  <testcase name="testFilterActionButtonAndBadgeContract_REQ_UI_466_2" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.042"/>
+  <testcase name="testAtt5884StringKeysExistAcrossAll9Locales" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.117"/>
+  <testcase name="testKnownLocationsThumbnailMap_usesCenteredHeartGlyphMarker" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsScreenTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

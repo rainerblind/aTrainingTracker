@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Test Specification & Verification Plan (Master Index)
 
 **Document ID**: `DOC-TST-INDEX`  
-**Version**: 1.0.238  
+**Version**: 1.0.239  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -22,11 +22,11 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | [UI Components & Design System (Part 2)](tests/tst_ui_design_system_part2.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 154 | 154 | 0 | 0 |
 | [UI Components & Design System (Part 3)](tests/tst_ui_design_system_part3.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 103 | 102 | 1 | 0 |
 | [Engineering Process, Stability & Architecture (Part 1)](tests/tst_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST` | 149 | 141 | 8 | 0 |
-| [Engineering Process, Stability & Architecture (Part 2)](tests/tst_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 107 | 99 | 0 | 8 |
+| [Engineering Process, Stability & Architecture (Part 2)](tests/tst_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 108 | 100 | 0 | 8 |
 | [Jubilee Milestones & App Reviews](tests/tst_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 24 | 24 | 0 | 0 |
 | [Store Presence](tests/tst_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Tests**: 1444 across 13 domain shards.
+**Total Living Tests**: 1445 across 13 domain shards.
 
 ---
 
@@ -137,3 +137,4 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | `1.0.218` | 2026-11-26 | Lane 2 Author (`ATT-9742`, `--as agent1`) | `ATT-9742` | Added and verified `TST-LOC-004` (`.1`–`.2`) in `tst_settings_profiles.md` (`v1.0.63`, `62/62 PASS` across 11 targeted suites + live `emulator-5554` screenshot) and synchronized master index (`Total=1424`, `Verified=1379`, `Planned=8`). |
 | `1.0.227` | 2026-11-27 | Lane 1 Author (`ATT-9799`, `--as agent1`) | `ATT-9799` | Added and verified `TST-UI-2807` (`.1`–`.3`) in `tst_ui_design_system_part3.md` (`v1.0.55`, `76/76 PASS` across 14 suites + 8 Robolectric/emulator Light/Dark/AMOLED PNGs) and synchronized master index (`Total=1433`, `Verified=1388`, `Planned=8`). |
 | `1.0.236` | 2026-11-28 | Lane 1 Author (`ATT-9820`, `--as agent1`) | `ATT-9820` | Added and verified `TST-MIG-064` (`.1`–`.4`) in `tst_data_migration_export.md` (`v1.0.76`, `88/88 PASS` across 15 targeted suites) and synchronized master index (`Total=1442`). |
+| `1.0.239` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Added `[Planned]` `TST-STB-028` (`.1`–`.5`) in `tst_process_stability_part2.md` (`v1.0.72`) covering `CleanupMapView` teardown, viewport overlay/arrow culling, bounded climb overview & lazy hydration, inactive-tab map gating, and static cluster regex (`Total=1445`). |

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:54:14.583Z" hostname="rainer-HP-EliteBook-850-G5" time="2.663">
+  <properties/>
+  <testcase name="testPollingLoop_conflatesSteadySnapshotsWhileAdvancingSparklinesAndWPrimeHeartbeat_tstUi2800_1" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="0.642"/>
+  <testcase name="testFilteredSensorData_structuralEqualsIgnoresTimestampAndHandlesNaN_tstUi2800_1" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="0.153"/>
+  <testcase name="testApplyRetroactiveAltitudeCorrection_updatesPathPointsSafely_tstUi2800_1" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="0.176"/>
+  <testcase name="testResetForTesting_cancelsAndDrainsDefaultDispatcherBeforeUnmockkAll_att9639" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="0.164"/>
+  <testcase name="testUnbindBeforeConnectAndBindFailure_closesServiceConnectionLeak_tstUi2800_1" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="0.273"/>
+  <testcase name="testTrackingViewModel_steadySparklineProgressesAndWPrimeNeverFalseStale_tstUi2800_1" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="1.091"/>
+  <testcase name="testRepositoryScopes_doNotUseDispatchersMain_tstUi2800_1" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest" time="0.162"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

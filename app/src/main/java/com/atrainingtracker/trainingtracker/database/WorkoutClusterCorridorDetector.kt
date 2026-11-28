@@ -190,7 +190,7 @@ object WorkoutClusterCorridorDetector {
             }
             val groupPaths = groupItems.map { it.path }
             val avgDist = groupWorkouts.map { it.totalDistance }.average().takeIf { !it.isNaN() } ?: 0.0
-            val cleanBase = baseClusterName.replace(Regex(" (?:# ?|var )\\d+$", RegexOption.IGNORE_CASE), "").trim()
+            val cleanBase = baseClusterName.replace(WorkoutClusterSimilarityMath.TRAILING_VARIANT_REGEX, "").trim()
             val suggestedName = if (isPrimary) {
                 baseClusterName
             } else {

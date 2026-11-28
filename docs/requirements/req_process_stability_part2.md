@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.76  
+**Version**: 1.0.79  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 107
+**Total Requirements**: 108
 
 ---
 
@@ -3484,6 +3484,37 @@
 
 ---
 
+### REQ-STB-028: Bounded MapView Teardown, Viewport-Culled Map Overlays, Bounded Climb Overview & Inactive-Tab Map Flow Gating (`ATT-9827`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-028`
+- **System Requirement(s)**: Derived (SW-only) — Internal map teardown safety, viewport overlay culling, climb overview bounding, and inactive-tab flow gating enforcing `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-010` without external sensor protocol, FGS, or UI string changes.
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Implementation**: `CleanupMapView.kt`, `ATrainingTrackerMap.kt`, `MapContentScope.kt`, `MapLayers.kt`, `MapModels.kt`, `MapFragmentWithTrackViewModel.kt`, `MapScreenWithTrack.kt`, `PathPreviewMap.kt`, `KnownLocationsScreen.kt`, `PeriodSummaryCard.kt`, `ManualClusterScreen.kt`, `LapEditBottomSheet.kt`, `EditKnownLocationDialog.kt`, `ClimbsDatabaseManager.kt`, `LiveClimbsRepository.kt`, `TrackingMapStateFlowBuilder.kt`, `TrackingViewModel.kt`, `WorkoutClusterSimilarityMath.kt`, `WorkoutClusterCorridorDetector.kt`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Authentic Pixel 10 HPROF forensics (`2026-11-27_200148_401MB.hprof`, `532.78 MiB`, `401.00 MB / 78.3%` Java, `174 -> 232 -> 197 MB` native) identified 5 compounding root causes: 4 detached full `MapView`s pinned in `Choreographer` (`66.81 MiB` live Java, `290–295` un-cleared polylines each) + `4,058` unculled global direction-arrow markers; 41 detached Lite-Mode `MapView`s pinning `73.44 MiB` native `Bitmap`s; `LiveClimbsRepository` holding `37.38 MiB` (`254,013` 1-Hz `PathPoint`s across `1,264` climbs); 8 eager `TrackingViewModel.observeMapState()` pipelines; and `7,128` per-call uncompiled `Regex` ICU allocations (`ATT-9827`).
+- **Description**:
+  1. *Pre-Destroy `CleanupMapView` Teardown Guard (`REQ-STB-028.1`)*: `CleanupMapView(context, options) : MapView(context, options)` SHALL track the bound `GoogleMap` via `getMapAsync` (clearing and dropping late callbacks if already destroyed) and idempotently execute `activeMap.clear()`, `activeMap.mapType = MAP_TYPE_NONE`, `super.onLowMemory()`, `super.onDestroy()`, and `removeAllViews()` on `onDestroy()` inside `runCatching` guards. All 7 `GoogleMap(...)` call sites SHALL pass `mapViewFactory = ::CleanupMapView` while preserving `GoogleMapOptions().liteMode(true)` (`REQ-MAP-068.4`).
+  2. *Viewport-Culled Overlays, Null-Island Validation & Keyed Direction Arrows (`REQ-STB-028.2`)*: `MapViewportBounds` SHALL expose antimeridian-safe `intersects(south, west, north, east): Boolean`. `MappablePath.resolveViewportBounds()` SHALL validate stored `minLat..maxLng` against non-finite values, `minLat <= maxLat`, and Null-Island `(abs(lat) < 1e-5 && abs(lng) < 1e-5)` (`ATT-5479`), falling back to `latLngs`; `MapSegment` construction in `TrackingMapStateFlowBuilder` and `MapFragmentWithTrackViewModel` SHALL populate `minLat..maxLng` from `SegmentSummary`. `ATrainingTrackerMap` SHALL compute hysteresis-buffered `visibleBounds` (`marginFraction = 0.25`) via `derivedStateOf` whenever radar markers, segments, routes, or climbs exist without adding Follow-Me zoom recompositions. When `visibleBounds != null`, `MapContentScope.Render` SHALL cull off-screen `MapSegment`, non-active `MapRoute` (`!isActiveNavigation`), and `ClimbHighlightData` polylines (preserving `MapBoundsController` inputs & active routes), and `MapLayers` SHALL cull direction arrows (`<= 30`/path, each wrapped in `key(arrow.position)`) and segment start/finish labels to `visibleBounds`.
+  3. *Extrema-Preserving Climb Overview & Lazy Full-Res Hydration (`REQ-STB-028.3`)*: `ClimbsDatabaseManager` SHALL expose `downsampleClimbPathForOverview(points, maxPoints = 24)` preserving `points[0]`, `points[1]` heading, `points.last()` exact summit altitude for `Climb.resolveCategory(formula)`, exact `minAlt`/`maxAlt` extrema points, and strided interior points (preserving `ClimbDeduplicator.deduplicateForDisplay()` 40 m corridor parity on switchbacks), plus `getAllClimbsOverview(maxPoints = 24)` while keeping `getAllClimbs()` and `getClimbById(id)` full-resolution. `LiveClimbsRepository.refreshClimbs()` SHALL load stored/free-ride climbs via `getAllClimbsOverview()`, expose `getFullClimbById(id)` (re-resolving `category` via active formula) for `MapFragmentWithTrackViewModel`/`ClimbOnMapScreen` detail hydration, and on active/approaching climbs track `hydratedClimbId`/`inFlightHydrationId` (preventing 1-Hz re-queries on `<= 24`-pt climbs) while resetting `lastSegmentIndex = null` and re-resolving `category` when swapping in full 1-Hz `pathPoints`.
+  4. *3-Mode `flatMapLatest` Gating in `TrackingViewModel` & `showElevationProfile` Parity (`REQ-STB-028.4`)*: `TrackingMapStateFlowBuilder` (extracted from `TrackingViewModel.observeMapState()`, keeping `TrackingViewModel.kt <= 1,500` LoC) SHALL gate map pipelines via `flatMapLatest` on `(showMap, showElevationProfile, isUiActive).distinctUntilChanged()`: emit empty `mapSegments`/`mapRoutes` (0 upstream flows) when `!isUiActive || (!showMap && !showElevationProfile)`; emit ONLY `listOfNotNull(activeNavigatedRoute)` (0 segments, 0 non-active routes, 0 1-Hz telemetry) when `isUiActive && !showMap && showElevationProfile` (`SensorGridScreen.kt:948-984` parity); and run the full pipeline only when `isUiActive && showMap`.
+  5. *Pre-Compiled Static Cluster-Name Regex & Architecture Invariants (`REQ-STB-028.5`)*: `WorkoutClusterSimilarityMath` and `WorkoutClusterCorridorDetector` SHALL share a single pre-compiled `TRAILING_VARIANT_REGEX` constant with zero per-call `Regex` allocations; all files MUST remain within `ArchitectureConformanceContractTest` LoC ceilings with zero SQLite schema changes.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-STB-028` complementing `REQ-STB-027` (`ATT-9734`/`ATT-9822`), `REQ-STB-021` (`ATT-9018`), `REQ-MAP-051`, `REQ-MAP-068`, and `REQ-TRK-079.2/.3`.
+  2. *Historical Origin & Commit Trace*: `ATT-9734`, `ATT-9018`, `ATT-8735`, `ATT-1246`/`ATT-6318`.
+  3. *Root Reason for Existing Formulation*: `MapViewportBounds` gated only radar markers; `LiveClimbsRepository` loaded `getAllClimbs()` eagerly; `GoogleMap` used default `::MapView`; `TrackingViewModel` used eager `combine`.
+  4. *Preservation of Core Invariants*: Preserves `GoogleMapOptions().liteMode(true)` (`REQ-MAP-068.4`), full `MapBoundsController` bounds fitting, `Climb.resolveCategory(formula)` summit altitude, `ClimbDeduplicator` overlap semantics, full 1-Hz active climb tracking, and `TrackingViewModel.kt <= 1,500` LoC.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `CleanupMapView` bound to a `GoogleMap` (or destroyed pre-ready), *When* `onDestroy()` runs, *Then* `clear()` -> `MAP_TYPE_NONE` -> `onLowMemory()` -> `super.onDestroy()` -> `removeAllViews()` execute idempotently and late `getMapAsync` callbacks are dropped after clearing.
+  • *Given* global segments/routes/climbs and a local `visibleBounds`, *When* viewport filtering runs, *Then* off-screen overlays and direction arrows are culled (`<= 30`/path) while active navigation routes and `visibleBounds == null` fallback remain intact.
+  • *Given* climbs with `200–3,800` points, *When* `LiveClimbsRepository.refreshClimbs()` runs, *Then* stored climbs retain `<= 24` points preserving start/heading/summit altitude, and approaching a climb lazily hydrates full 1-Hz `pathPoints` via `getClimbById()`.
+  • *Given* `TrackingViewModel` with `!showMap || !isUiActive`, *When* telemetry/segments/routes emit, *Then* `mapSegments`/`mapRoutes` stay empty with zero upstream recomputation, restoring immediately when active.
+  • *Given* `normalizeComparisonName` called repeatedly, *Then* identical results are produced via pre-compiled `TRAILING_VARIANT_REGEX` with zero per-call `Regex` instantiation.
+- **Invariants**: Preserve `GoogleMapOptions().liteMode(true)`; zero SQLite schema changes; `TrackingViewModel.kt <= 1,500` LoC; `Localization Parity: N/A - 0 UI string changes`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3564,3 +3595,6 @@
 | `1.0.74` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Added and verified `REQ-PRO-140` (`REQ-PRO-140.1`–`.4`): executed all 6 real-APK SYS.4 integration measures (`SYS-INT-001`..`SYS-INT-006` for `SYS-IF-01`..`SYS-IF-06`, `6/6 PASS`, `executes_android_app=true`, `logcat_clean=true`) on `emulator-5554` (`d4858b88`), tagged all 9 `INT-SWE` suites & `AppSmokeAndroidTest` with `SYS-IF-*`/`SYSREQ-*`, unified `SYS-INT-*` vs `SIM-*` IDs, and re-anchored all 21 `SYSREQ-*` Verification Methods to `SYS-INT-*`/`SYS-VRF-*`. |
 | `1.0.75` | 2026-11-28 | Lane 1 Author (`ATT-9822`, `--as agent1`) | `ATT-9822` | Refined & verified `REQ-STB-027.3` for dynamic `memoryClass`-bounded `ByteBoundedTileLruCache` capacity (`4–16 MiB` / `<= 8 MiB` low-RAM in `256x256` mode; `24–32 MiB` only in capable HiDPI `512x512` mode) while preserving non-blocking `trimMemory()` eviction (`107/107 PASS` across 12 suites + live `emulator-5554` smoke). |
 | `1.0.76` | 2026-11-28 | Lane 1 Author (`ATT-9810`, `--as agent1`) | `ATT-9810` | Refined & verified `REQ-SIM-003.3` (`tools/replay_workout.py`): enforced strict capability-based UI/CLI/GATT gating across `rtl515`, `rtl516`, `rearvue820`, and `rvr315` (omitting `6a4e3204` and disabling `+ Truck`/`+ Close (<1.5m)` on V1-only profiles, disabling non-StVZO light buttons on `rtl516`, disabling all light buttons on `rvr315`, and enabling full V2 + 5-mode light controls on `rearvue820`). |
+| `1.0.77` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Added `[Planned]` `REQ-STB-028` (`REQ-STB-028.1`–`.5`, `Derived (SW-only)` enforcing `SYSREQ-TRK-001`/`003`/`004`/`010`) for `CleanupMapView` pre-destroy teardown, viewport culling of map overlays & direction arrows, bounded-overview `LiveClimbsRepository` + lazy active-climb hydration, `flatMapLatest` gating in `TrackingViewModel.observeMapState()`, and pre-compiled `TRAILING_VARIANT_REGEX`. |
+| `1.0.78` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Gate 3 Rev 2 hardening on `REQ-STB-028.2/.3/.4`: added Null-Island validation & `MapSegment` `minLat..maxLng` population + `key(arrow.position)`, `minAlt`/`maxAlt` overview preservation + `lastSegmentIndex = null`/`hydratedClimbId`/`inFlightHydrationId` + `ClimbOnMapScreen` `getFullClimbById(id)` hydration, and 3-mode `(showMap, showElevationProfile, isUiActive)` gating via extracted `TrackingMapStateFlowBuilder`. |
+| `1.0.79` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Promoted `REQ-STB-028` (`REQ-STB-028.1`–`.5`) to `[Verified]` after Stage 4/5 verification (`75/75 PASS` across 12 targeted JVM/Robolectric/Compose/contract suites, `TrackingViewModel.kt` `1,386/1,500` LoC, `emulator-5554` live map/tab verification with 3 inspected screenshots & `0` crashes, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9827/`). |

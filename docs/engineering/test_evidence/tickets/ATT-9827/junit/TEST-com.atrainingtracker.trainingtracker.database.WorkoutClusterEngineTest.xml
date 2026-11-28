@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:53:45.978Z" hostname="rainer-HP-EliteBook-850-G5" time="7.971">
+  <properties/>
+  <testcase name="learnFromWorkout_withFlatReliefAndNoOverride_forwardsAltitudeBoundsToSuggestCluster_TST_SET_052" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineTest" time="1.784"/>
+  <testcase name="hitCountTieBreaker_breaksMarginalTiesWithoutForcingUnrelatedMatches_TST_SET_052" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineTest" time="0.602"/>
+  <testcase name="distanceDriftRobustness_adaptsToRecentDriftAndClampsSingleOutlier_TST_SET_052" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineTest" time="0.614"/>
+  <testcase name="verticalReliefGate_guardsNanPartialNullInvertedAndNegativeSentinelAltitudes_TST_SET_052" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineTest" time="0.596"/>
+  <testcase name="verticalReliefGate_zumBaeckerFlatLoopBeatsOneHitDetourDespiteAltitudeNoise_TST_SET_052" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineTest" time="0.595"/>
+  <testcase name="migrateHistory_forwardsDecodedWorkoutPolylineToSuggestCluster_TST_SET_097" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineTest" time="2.091"/>
+  <testcase name="verticalReliefGate_hillyRouteAtOrAbove25mPreserves3dAltitudeDiscrimination_TST_SET_052" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineTest" time="0.561"/>
+  <testcase name="learnFromWorkout_withoutOverride_discriminatesMidRouteDetourViaPolyline_TST_SET_097" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineTest" time="0.561"/>
+  <testcase name="verticalReliefGate_skipsAltitudeTermsBelow25mAndUsesFourTermWeights_TST_SET_052" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineTest" time="0.567"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

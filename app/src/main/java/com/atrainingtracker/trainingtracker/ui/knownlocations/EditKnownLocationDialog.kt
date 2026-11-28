@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
 import androidx.compose.foundation.BorderStroke
+import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -628,6 +629,7 @@ fun LocationMiniMap(
         GoogleMap(
             modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White),
             cameraPositionState = cameraPositionState,
+            mapViewFactory = ::CleanupMapView,
             properties = mapProperties,
             onMapLoaded = { isMapLoaded = true },
             uiSettings = MapUiSettings(

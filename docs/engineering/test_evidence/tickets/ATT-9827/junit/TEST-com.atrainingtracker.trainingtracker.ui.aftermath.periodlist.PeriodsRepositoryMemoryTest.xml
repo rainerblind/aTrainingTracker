@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepositoryMemoryTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:54:41.260Z" hostname="rainer-HP-EliteBook-850-G5" time="2.527">
+  <properties/>
+  <testcase name="testEnrich_setsWorkoutIdToPathMapEmpty_eliminatingEagerLatLngRetention" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepositoryMemoryTest" time="0.444"/>
+  <testcase name="testEnrich_withOver500Workouts_maintainsBoundedMemoryStructures" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepositoryMemoryTest" time="0.423"/>
+  <testcase name="testEnrich_boundsPolylinesCountToMaxSummaryThumbnailTracks" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepositoryMemoryTest" time="0.387"/>
+  <testcase name="testPrepareCardMapPreview_boundsCacheSizeTo64" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepositoryMemoryTest" time="0.43"/>
+  <testcase name="testPrepareCardMapPreview_servesFromLruCacheOnHit" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepositoryMemoryTest" time="0.393"/>
+  <testcase name="testPeriodSummaryCard_configuresLiteModeForVectorPolylines" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepositoryMemoryTest" time="0.45"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

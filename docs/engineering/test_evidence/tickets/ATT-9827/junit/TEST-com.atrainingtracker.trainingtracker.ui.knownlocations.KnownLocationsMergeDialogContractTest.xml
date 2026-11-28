@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsMergeDialogContractTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:55:55.297Z" hostname="rainer-HP-EliteBook-850-G5" time="0.784">
+  <properties/>
+  <testcase name="testTwoStepMergeDialogStateTransition_dismissalWithoutSelection" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsMergeDialogContractTest" time="0.32"/>
+  <testcase name="testKnownLocationsScreen_structuralComponentsExist" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsMergeDialogContractTest" time="0.127"/>
+  <testcase name="test9LanguageLocalizationParity_knownLocationsMergeStrings" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsMergeDialogContractTest" time="0.324"/>
+  <testcase name="testTwoStepMergeDialogStateTransition_firstTapDecoupling" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsMergeDialogContractTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
