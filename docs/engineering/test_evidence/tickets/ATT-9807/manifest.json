@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "962f2d302bbfb65b60566e559b9ac4eea58edbf2",
+  "files": {
+    "evidence_summary.json": "c379bf5c117f25ab61923bbc08fb2b1ad8fdfad05fcd14ebd0582e43783c69a0",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.zones.PhysiologicalThresholdsCardTest.xml": "f571d0407f005c563086cc59b9a0bd3a3146b4d43e183820e6351256c4c9f584",
+    "screenshots/de_hr_bike_default.png": "9ebb084b527ac29bf440d0dd33bb0cd6f2b75cd8b624e7e77162e75b3c4a5e45",
+    "screenshots/de_hr_default.png": "3f842f2b81a603016fc54251392099e6a7bcf2a17f334569e1f131f305cdf536",
+    "screenshots/de_hr_expanded.png": "d3bfeacf1b3f8acfe9b238fd180d055b4d30e0421231fa6a4b9d73dc733e569e",
+    "screenshots/de_hr_info_sheet.png": "ab7648314c85aa10c362e1b8cc2c9fb1862a5facb49bd933879eacc04cc7811a",
+    "screenshots/de_pwr_default.png": "49042e0adab95817172f3070d086875dde915c8a185e746c874dbcb4f20950dd",
+    "screenshots/de_pwr_expanded.png": "832b38d91820ff687350498c44b19e983dcd695cbe38269c89b4e495ec9b8d20",
+    "screenshots/de_pwr_info_sheet.png": "8ce572318790cda27890fa526f3f3b710aa02dc3209f589c84ffce39facb00db",
+    "screenshots/en_hr_bike_default.png": "75beae40550244927d42a8d61a9765a46efba3468bb7eda4995028eb180b810e",
+    "screenshots/en_hr_default.png": "e154ff83498bb44bcffa7db7d599cc5da599db89cd38696fd1904f0419123a2e",
+    "screenshots/en_hr_expanded.png": "e94d69aae43b71bca68cb483836f2edb8eb8c6cd549e475ac3d17d33e811867e",
+    "screenshots/en_hr_info_sheet.png": "ecf1e401bcb521d6927e296ac40cf2e5b548367ec1bf407bb42b0ce4a6f06229",
+    "screenshots/en_pwr_default.png": "6bc6fc2d6f9b12dc86998380107bf59854ba85bfd78a92fda0b1a4edf4a52da6",
+    "screenshots/en_pwr_expanded.png": "8f95c096f213ee5d4ad1447e684d6a710256c0101ea216149dd1f644e63f34b3",
+    "screenshots/en_pwr_info_sheet.png": "0d3ea657ea674d03a487f078bab107496d8310edba63faabee45bf45e50ff0ca"
+  },
+  "run_started_utc": "2026-11-28T02:28:23.943851+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9807"
+}
