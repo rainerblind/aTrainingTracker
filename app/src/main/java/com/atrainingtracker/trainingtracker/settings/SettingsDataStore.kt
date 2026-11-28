@@ -31,6 +31,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
 import com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceSortOrder
+import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
 import com.atrainingtracker.trainingtracker.monetization.GarageLeague
 import com.atrainingtracker.trainingtracker.monetization.GarageNudgeCooldownState
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
@@ -101,18 +102,19 @@ data class SettingsSnapshot(
 // Create a single instance of DataStore for the entire app context
 private val Context.backingDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "user_settings",
+    scope = safeDataStoreScope(Dispatchers.IO, "SettingsDataStore"),
     produceMigrations = { context ->
         listOf(TuningPreferencesDataStore.createPreferencesMigration(context))
     }
 )
 
 val Context.dataStore: DataStore<Preferences>
-    get() = (applicationContext ?: this).backingDataStore
+    get() = resolveSafePreferencesDataStore(applicationContext ?: this) { it.backingDataStore }
 
 class SettingsDataStore private constructor(
     context: Context,
-    private val dataStore: DataStore<Preferences> = (context.applicationContext ?: context).backingDataStore,
-    private val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val dataStore: DataStore<Preferences> = (context.applicationContext ?: context).dataStore,
+    private val appScope: CoroutineScope = safeDataStoreScope(Dispatchers.Default, "SettingsDataStore")
 ) {
 
     private val context: Context = context.applicationContext ?: context
@@ -158,7 +160,7 @@ class SettingsDataStore private constructor(
         @VisibleForTesting
         internal fun createForTesting(
             context: Context,
-            dataStore: DataStore<Preferences> = (context.applicationContext ?: context).backingDataStore,
+            dataStore: DataStore<Preferences> = (context.applicationContext ?: context).dataStore,
             testScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         ): SettingsDataStore {
             val appContext = context.applicationContext ?: context
@@ -271,6 +273,8 @@ class SettingsDataStore private constructor(
         val KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1 = booleanPreferencesKey("historical_power_peak_backfill_v1")
         // MMP 2D Power-Duration Density Heatmap Toggle (ATT-9819 / REQ-REV-024.3, shared with ATT-9821; default ON)
         val KEY_MMP_DENSITY_HEATMAP_ENABLED = booleanPreferencesKey("mmp_density_heatmap_enabled")
+        // MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4; default ALL_TIME)
+        val KEY_MMP_PR_REFERENCE_WINDOW = stringPreferencesKey("mmp_pr_reference_window")
         val KEY_CYCLING_CP_WATTS = intPreferencesKey("cycling_cp_watts")
         val KEY_CYCLING_W_PRIME_KJ = floatPreferencesKey("cycling_w_prime_kj")
         val KEY_HR_MAX_RUN = intPreferencesKey("hr_max_run")
@@ -1477,12 +1481,14 @@ class SettingsDataStore private constructor(
         .catch { emit(emptyPreferences()) }
         .map { prefs -> prefs[KEY_MMP_DENSITY_HEATMAP_ENABLED] ?: true }
 
-    /**
-     * Persists the athlete's preferred visibility state for the MMP density heatmap overlay (`REQ-REV-024.3`).
-     */
+    /** Persists visibility state for the MMP density heatmap overlay (`REQ-REV-024.3`). */
     suspend fun setMmpDensityHeatmapEnabled(enabled: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[KEY_MMP_DENSITY_HEATMAP_ENABLED] = enabled
-        }
+        dataStore.edit { prefs -> prefs[KEY_MMP_DENSITY_HEATMAP_ENABLED] = enabled }
+    }
+    val mmpPrReferenceWindowFlow: Flow<MmpPrReferenceWindow> = dataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs -> MmpPrReferenceWindow.fromStoredName(prefs[KEY_MMP_PR_REFERENCE_WINDOW]) }
+    suspend fun setMmpPrReferenceWindow(window: MmpPrReferenceWindow) {
+        dataStore.edit { prefs -> prefs[KEY_MMP_PR_REFERENCE_WINDOW] = window.name }
     }
 }

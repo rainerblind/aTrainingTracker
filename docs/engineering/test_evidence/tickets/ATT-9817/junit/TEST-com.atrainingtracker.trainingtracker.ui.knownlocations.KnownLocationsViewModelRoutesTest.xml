@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsViewModelRoutesTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-28T21:07:06.416Z" hostname="rainer-HP-EliteBook-850-G5" time="1.096">
+  <properties/>
+  <testcase name="clustersByLocationId maps clusters starting within location geofence" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsViewModelRoutesTest" time="1.059"/>
+  <testcase name="clustersByLocationId returns empty mapping when no clusters match location geofence" classname="com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsViewModelRoutesTest" time="0.036"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

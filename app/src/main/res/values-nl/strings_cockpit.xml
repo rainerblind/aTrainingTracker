@@ -78,4 +78,7 @@
     <string name="lap_name_bike">Fietsen</string>
     <string name="lap_name_transition">Wissel</string>
     <string name="lap_name_run">Hardlopen</string>
+    <!-- MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4) -->
+    <string name="config_tracking__mmp_pr_window_title">PR-referentieperiode</string>
+    <string name="live_mmp_ref_window_badge">%1$s PR</string>
 </resources>

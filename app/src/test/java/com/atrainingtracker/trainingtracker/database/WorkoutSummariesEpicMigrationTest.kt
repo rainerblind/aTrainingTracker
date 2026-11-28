@@ -180,8 +180,8 @@ class WorkoutSummariesEpicMigrationTest {
         )
         assertTrue(existingRowId > 0)
 
-        // 2. Execute v31 -> v32 upgrade
-        helper.onUpgrade(upgradedDb, 31, 32)
+        // 2. Execute v31 -> latest upgrade (exercises v32 epic + subsequent columns)
+        helper.onUpgrade(upgradedDb, 31, WorkoutSummariesDbHelper.DB_VERSION)
 
         assertTrue(
             "Upgraded v32 table must contain 'epic'",
@@ -226,7 +226,7 @@ class WorkoutSummariesEpicMigrationTest {
         }
 
         // Idempotent re-run must not throw
-        helper.onUpgrade(upgradedDb, 31, 32)
+        helper.onUpgrade(upgradedDb, 31, WorkoutSummariesDbHelper.DB_VERSION)
 
         // 3. Verify 100% column schema parity against a fresh v32 onCreate database
         val freshDb = openTestDb("epic_fresh_v32.db")

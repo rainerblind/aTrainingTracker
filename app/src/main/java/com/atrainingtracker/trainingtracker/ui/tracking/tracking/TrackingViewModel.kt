@@ -36,6 +36,7 @@ import com.atrainingtracker.banalservice.filters.FilteredSensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.TrackingMode
+import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.segments.LiveSegment
 import com.atrainingtracker.trainingtracker.segments.LiveSegmentStatus
@@ -278,14 +279,14 @@ class TrackingViewModel @JvmOverloads constructor(
         )
     }
 
-    private val _powerBenchmarks = MutableStateFlow<Map<Int, Double>>(emptyMap())
+    @Volatile private var targetMmpPrWindow = MmpPrReferenceWindow.ALL_TIME
+    private val _powerBenchmarks = MutableStateFlow(MmpPrReferenceWindow.ALL_TIME to emptyMap<Int, Double>())
     private val latestArtifactRateByDevice: MutableMap<String?, Double?> = mutableMapOf()
     @Volatile
     private var mmpCurveActive: Boolean = false
 
     init {
-        loadHistoricalPowerBenchmarks()
-        observeWorkoutMutations()
+        observeHistoricalPowerBenchmarks()
         observeTuningConfig()
         observeZoneDisplayOptions()
         observeWPrimeKj()
@@ -300,26 +301,24 @@ class TrackingViewModel @JvmOverloads constructor(
         observeTrackingMode()
     }
 
-    private fun loadHistoricalPowerBenchmarks() {
+    private fun observeHistoricalPowerBenchmarks() {
+        viewModelScope.launch(Dispatchers.IO) { refreshHistoricalPowerBenchmarks() }
         viewModelScope.launch(Dispatchers.IO) {
-            refreshHistoricalPowerBenchmarks()
-        }
-    }
-
-    private fun observeWorkoutMutations() {
-        viewModelScope.launch(Dispatchers.IO) {
-            workoutRepository.workoutMutationEvents.collect {
-                refreshHistoricalPowerBenchmarks()
+            MmpSensorFilterHelper.safeMmpPrReferenceWindowFlow(application).collect { window ->
+                targetMmpPrWindow = window
+                refreshHistoricalPowerBenchmarks(window)
             }
         }
+        viewModelScope.launch(Dispatchers.IO) {
+            workoutRepository.workoutMutationEvents.collect { refreshHistoricalPowerBenchmarks() }
+        }
     }
 
-    private fun refreshHistoricalPowerBenchmarks() {
+    private fun refreshHistoricalPowerBenchmarks(window: MmpPrReferenceWindow = targetMmpPrWindow) {
         try {
-            _powerBenchmarks.value = workoutRepository.getHistoricalPowerBenchmarks()
-        } catch (_: Throwable) {
-            // Keep existing benchmarks in isolated test environments
-        }
+            val loaded = MmpSensorFilterHelper.loadBenchmarksForWindow(workoutRepository, window)
+            if (targetMmpPrWindow == window) _powerBenchmarks.value = window to loaded
+        } catch (_: Throwable) { }
     }
 
     /**
@@ -554,7 +553,8 @@ class TrackingViewModel @JvmOverloads constructor(
                 trackingViewsRepository.getTrackingViewInfoFlow(viewId),
                 trackingViewsRepository.getSectionDividersFlow(viewId),
                 _powerBenchmarks
-            ) { configs, allSensorData, viewInfo, sectionDividers, powerBenchmarks ->
+            ) { configs, allSensorData, viewInfo, sectionDividers, benchmarkPair ->
+                val (mmpRefWindow, powerBenchmarks) = benchmarkPair
                 // --- Step 1: Create or reuse the base state from the latest configurations ---
                 val currentActivity = banalServiceRepository.activityType.value
                 val currentZoneVisualsVersion = zoneVisualsVersion
@@ -703,9 +703,9 @@ class TrackingViewModel @JvmOverloads constructor(
                 val showMmp = viewInfo?.showMmpCurve ?: false
                 val currentPoints = if (showElevation) _uiState.value.pathPoints else emptyList()
                 val mmpData = if (showMmp) {
-                    MmpSensorFilterHelper.extractMmpCurveData(allSensorData, powerBenchmarks)
+                    MmpSensorFilterHelper.extractMmpCurveData(allSensorData, powerBenchmarks, mmpRefWindow)
                 } else {
-                    LiveMmpCurveData(referencePoints = powerBenchmarks)
+                    LiveMmpCurveData(referencePoints = powerBenchmarks, referenceWindow = mmpRefWindow)
                 }
                 TrackingScreenState(
                     fields = finalFields,
@@ -1340,20 +1340,26 @@ class TrackingViewModel @JvmOverloads constructor(
         viewModelScope.launch { trackingViewsRepository.updateShowMmpCurve(viewId, show) }
     }
 
-    fun onUpdateShowRadarLight(show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowRadarLight(viewId, show)
+    fun onUpdateMmpPrReferenceWindow(window: MmpPrReferenceWindow) {
+        targetMmpPrWindow = window
+        viewModelScope.launch(Dispatchers.IO) {
+            MmpSensorFilterHelper.safePersistMmpPrReferenceWindow(application, window)
+            refreshHistoricalPowerBenchmarks(window)
         }
     }
 
-    /**
-     * Extracts benchmark rolling power averages, session peaks, and instantaneous power
-     * from live telemetry for [LiveMmpCurveData] presentation (REQ-TRK-058.6).
-     */
+    fun onUpdateShowRadarLight(show: Boolean) {
+        viewModelScope.launch { trackingViewsRepository.updateShowRadarLight(viewId, show) }
+    }
+
     fun extractMmpCurveData(
         allSensorData: List<FilteredSensorData<*>>,
-        referencePoints: Map<Int, Double> = _powerBenchmarks.value
-    ): LiveMmpCurveData = MmpSensorFilterHelper.extractMmpCurveData(allSensorData, referencePoints)
+        referencePoints: Map<Int, Double> = _powerBenchmarks.value.second
+    ): LiveMmpCurveData = MmpSensorFilterHelper.extractMmpCurveData(
+        allSensorData,
+        referencePoints,
+        _powerBenchmarks.value.first
+    )
 
     fun onSetSectionDivider(rowNr: Int, title: String?) {
         viewModelScope.launch {

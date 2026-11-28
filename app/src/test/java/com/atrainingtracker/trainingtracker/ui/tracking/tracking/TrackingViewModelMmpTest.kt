@@ -67,10 +67,11 @@ import java.util.concurrent.TimeUnit
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], application = Application::class)
 class TrackingViewModelMmpTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val createdViewModels = mutableListOf<TrackingViewModel>()
     private lateinit var app: Application
     private lateinit var viewModel: TrackingViewModel
     private val trackingViewsRepo = mockk<TrackingViewsRepository>(relaxed = true)
@@ -112,6 +113,15 @@ class TrackingViewModelMmpTest {
 
     @After
     fun tearDown() {
+        createdViewModels.forEach { vm ->
+            runCatching {
+                val clearMethod = androidx.lifecycle.ViewModel::class.java
+                    .getDeclaredMethod("clear\$lifecycle_viewmodel_release")
+                clearMethod.isAccessible = true
+                clearMethod.invoke(vm)
+            }
+        }
+        createdViewModels.clear()
         Dispatchers.resetMain()
     }
 
@@ -123,7 +133,7 @@ class TrackingViewModelMmpTest {
         routesRepository = routesRepo,
         viewId = 1L,
         workoutRepository = workoutRepo
-    )
+    ).also { createdViewModels.add(it) }
 
     private fun createData(sensorType: SensorType, value: Double): FilteredSensorData<Double> {
         return FilteredSensorData(
@@ -344,5 +354,25 @@ class TrackingViewModelMmpTest {
         assertEquals(200.0, fallback.instantaneousPower!!, 0.001)
         assertEquals(310.0, fallback.rollingMeans[5]!!, 0.001)
         assertEquals(590.0, fallback.peakPowers[5]!!, 0.001)
+    }
+
+    @Test
+    fun onUpdateMmpPrReferenceWindow_switchesWindowAndReloadsWindowFilteredBenchmarks_TST_DAT_053_4() {
+        val window90d = com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow.LAST_90_DAYS
+        val rolling90dPRs = mapOf(5 to 580.0, 60 to 390.0, 300 to 295.0, 1200 to 245.0)
+        every { workoutRepo.getHistoricalPowerBenchmarks(window90d) } returns rolling90dPRs
+        viewInfoFlow.value = mmpViewInfo(showMmp = true)
+
+        viewModel.onUpdateMmpPrReferenceWindow(window90d)
+
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (System.currentTimeMillis() < deadline &&
+            viewModel.uiState.value.mmpCurveData.referenceWindow != window90d
+        ) {
+            Thread.sleep(15L)
+        }
+        assertEquals(window90d, viewModel.uiState.value.mmpCurveData.referenceWindow)
+        assertEquals(rolling90dPRs, viewModel.uiState.value.mmpReferencePoints)
+        assertEquals(rolling90dPRs, viewModel.uiState.value.mmpCurveData.referencePoints)
     }
 }

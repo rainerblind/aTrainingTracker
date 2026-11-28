@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCardUiTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-11-28T21:01:56.160Z" hostname="rainer-HP-EliteBook-850-G5" time="25.092">
+  <properties/>
+  <testcase name="excludeFromPrsToggleAndBanner_suppressesPrBadgesAndDispatchesCallback_TST_DAT_053_2" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCardUiTest" time="19.702"/>
+  <testcase name="settingsDataStore_persistsMmpDensityToggleWithDefaultTrue" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCardUiTest" time="0.655"/>
+  <testcase name="controlledDensityToggle_dispatchesCallbackWithUpdatedState" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCardUiTest" time="0.581"/>
+  <testcase name="germanStressLocale_rendersDensityToggleLegendAndScrubReadoutCleanly" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCardUiTest" time="1.014"/>
+  <testcase name="firstPowerWorkout_hidesBreakthroughBadgesAndOmitsWPerKgWithoutWeight" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCardUiTest" time="0.247"/>
+  <testcase name="powerWorkoutCard_rendersPrBadgesTableAndTogglesReferenceMode" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCardUiTest" time="0.531"/>
+  <testcase name="renderLightDarkAndAmoledDensityPreview_capturesVisualVerificationArtifact" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCardUiTest" time="0.688"/>
+  <testcase name="fourOptionRollingWindowSwitcher_andRule82AsyncHydration_TST_DAT_053_4" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCardUiTest" time="0.298"/>
+  <testcase name="densityHeatmapToggleAndInteractiveScrubReadout_workAndHideCleanly" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCardUiTest" time="0.354"/>
+  <testcase name="stressLocales_workoutMmpCurveCardAndLiveWindowSelector_zeroOverflowAt360dpAnd130Pct_TST_DAT_053" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCardUiTest" time="0.876"/>
+  <testcase name="nonPowerWorkout_hidesCardCompletely" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCardUiTest" time="0.139"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

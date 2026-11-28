@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.database
 
 import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
@@ -106,8 +107,9 @@ object AthleteMmpBenchmarkQueries {
 
     /**
      * Queries the best valid MMP benchmark (`5s`, `1m`, `5m`, `20m`) within [window] from [db],
-     * filtering strictly to `extremumType = 'MAX' AND 0 < value <= 2500` and joining
-     * `WorkoutSummaries` for `workoutId`, workout name, and workout start timestamp.
+     * filtering strictly to `extremumType = 'MAX'`, duration-dependent physiological ceilings
+     * (`5s <= 2500`, `1m <= 1200`, `5m <= 700`, `20m <= 600`), and `COALESCE(w.excludeFromPrs, 0) = 0`,
+     * joining `WorkoutSummaries` for `workoutId`, workout name, and start timestamp (`REQ-DAT-053`).
      *
      * Tie-breaking is strictly deterministic: highest Watts -> latest workout timestamp -> highest `workoutId`.
      */
@@ -119,7 +121,11 @@ object AthleteMmpBenchmarkQueries {
     ): List<AthleteMmpBenchmark> {
         if (!db.isOpen) return emptyList()
 
-        val maxWatts = PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS
+        val hasExcludeCol = SqliteSchemaUtils.hasColumn(db, WorkoutSummaries.TABLE, WorkoutSummaries.EXCLUDE_FROM_PRS)
+        val ceilingSql = WorkoutMmpBenchmarkQueries.buildDurationCeilingSql(
+            "e.${WorkoutSummaries.SENSOR_TYPE}",
+            "e.${WorkoutSummaries.VALUE}"
+        )
         val startEpochSec = computeWindowStartEpochSec(window, nowMs, zoneId)
         val epochExpr = "CAST(strftime('%s', w.${WorkoutSummaries.TIME_START}) AS INTEGER)"
 
@@ -136,10 +142,13 @@ object AthleteMmpBenchmarkQueries {
             .append("WHERE e.").append(WorkoutSummaries.SENSOR_TYPE)
             .append(" IN ('POWER_PEAK_5S', 'POWER_PEAK_1M', 'POWER_PEAK_5M', 'POWER_PEAK_20M') ")
             .append("AND e.").append(WorkoutSummaries.EXTREMA_TYPE).append(" = ? ")
-            .append("AND e.").append(WorkoutSummaries.VALUE).append(" > 0 ")
-            .append("AND e.").append(WorkoutSummaries.VALUE).append(" <= ? ")
+            .append("AND ").append(ceilingSql).append(' ')
 
-        val args = mutableListOf(ExtremaType.MAX.name, maxWatts.toString())
+        if (hasExcludeCol) {
+            sqlBuilder.append("AND COALESCE(w.").append(WorkoutSummaries.EXCLUDE_FROM_PRS).append(", 0) = 0 ")
+        }
+
+        val args = mutableListOf(ExtremaType.MAX.name)
         if (startEpochSec != null) {
             sqlBuilder.append("AND ").append(epochExpr).append(" IS NOT NULL ")
                 .append("AND ").append(epochExpr).append(" >= ? ")
@@ -166,7 +175,7 @@ object AthleteMmpBenchmarkQueries {
                 if (valueIdx < 0 || cursor.isNull(valueIdx)) continue
 
                 val peakWatts = cursor.getDouble(valueIdx)
-                if (!peakWatts.isFinite() || peakWatts <= 0.0 || peakWatts > maxWatts) continue
+                if (!PowerPhysiologyCalculator.isPlausiblePrPower(durationSec, peakWatts)) continue
 
                 val workoutId = if (workoutIdIdx >= 0 && !cursor.isNull(workoutIdIdx)) cursor.getLong(workoutIdIdx) else -1L
                 val workoutName = if (workoutNameIdx >= 0 && !cursor.isNull(workoutNameIdx)) cursor.getString(workoutNameIdx) else ""
@@ -189,11 +198,11 @@ object AthleteMmpBenchmarkQueries {
 
     /**
      * Queries all valid per-workout MMP peak samples (`5s`, `1m`, `5m`, `20m`) within [window] from [db]
-     * in a single SQLite pass (`REQ-SET-140.1`, `ATT-9821`).
+     * in a single SQLite pass (`REQ-SET-140.1`, `REQ-DAT-053`, `ATT-9821`, `ATT-9817`).
      *
      * Groups strictly by `(e.workoutId, e.sensorType)` using `MAX(e.value)` so duplicate rows within
-     * a single workout cannot inflate workout sample counts, and applies the same `extremumType = 'MAX'`
-     * and `0 < value <= 2500 W` spike guard as [queryBenchmarks].
+     * a single workout cannot inflate workout sample counts, and applies the identical `extremumType = 'MAX'`,
+     * duration-dependent physiological ceilings, and `COALESCE(w.excludeFromPrs, 0) = 0` guards as [queryBenchmarks].
      */
     fun queryPeakDistributions(
         db: SQLiteDatabase,
@@ -203,7 +212,11 @@ object AthleteMmpBenchmarkQueries {
     ): Map<Int, List<Double>> {
         if (!db.isOpen) return emptyMap()
 
-        val maxWatts = PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS
+        val hasExcludeCol = SqliteSchemaUtils.hasColumn(db, WorkoutSummaries.TABLE, WorkoutSummaries.EXCLUDE_FROM_PRS)
+        val ceilingSql = WorkoutMmpBenchmarkQueries.buildDurationCeilingSql(
+            "e.${WorkoutSummaries.SENSOR_TYPE}",
+            "e.${WorkoutSummaries.VALUE}"
+        )
         val startEpochSec = computeWindowStartEpochSec(window, nowMs, zoneId)
         val epochExpr = "CAST(strftime('%s', w.${WorkoutSummaries.TIME_START}) AS INTEGER)"
 
@@ -216,10 +229,13 @@ object AthleteMmpBenchmarkQueries {
             .append("WHERE e.").append(WorkoutSummaries.SENSOR_TYPE)
             .append(" IN ('POWER_PEAK_5S', 'POWER_PEAK_1M', 'POWER_PEAK_5M', 'POWER_PEAK_20M') ")
             .append("AND e.").append(WorkoutSummaries.EXTREMA_TYPE).append(" = ? ")
-            .append("AND e.").append(WorkoutSummaries.VALUE).append(" > 0 ")
-            .append("AND e.").append(WorkoutSummaries.VALUE).append(" <= ? ")
+            .append("AND ").append(ceilingSql).append(' ')
 
-        val args = mutableListOf(ExtremaType.MAX.name, maxWatts.toString())
+        if (hasExcludeCol) {
+            sqlBuilder.append("AND COALESCE(w.").append(WorkoutSummaries.EXCLUDE_FROM_PRS).append(", 0) = 0 ")
+        }
+
+        val args = mutableListOf(ExtremaType.MAX.name)
         if (startEpochSec != null) {
             sqlBuilder.append("AND ").append(epochExpr).append(" IS NOT NULL ")
                 .append("AND ").append(epochExpr).append(" >= ? ")
@@ -243,7 +259,7 @@ object AthleteMmpBenchmarkQueries {
                 if (valueIdx < 0 || cursor.isNull(valueIdx)) continue
 
                 val peakWatts = cursor.getDouble(valueIdx)
-                if (!peakWatts.isFinite() || peakWatts <= 0.0 || peakWatts > maxWatts) continue
+                if (!PowerPhysiologyCalculator.isPlausiblePrPower(durationSec, peakWatts)) continue
 
                 buckets[durationSec]?.add(peakWatts)
             }

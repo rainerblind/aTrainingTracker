@@ -58,6 +58,7 @@ import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
 import com.atrainingtracker.trainingtracker.physiology.WorkoutTrainingLoadSample
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.ExtremaType
+import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
@@ -333,39 +334,30 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         summariesManager.getExtremaValue(workoutId, sensorType, extremaType)
     fun getHistoricalPowerBenchmarks(): Map<Int, Double> =
         summariesManager.historicalPowerBenchmarks
+    fun getHistoricalPowerBenchmarks(window: MmpPrReferenceWindow): Map<Int, Double> =
+        if (window == MmpPrReferenceWindow.ALL_TIME) getHistoricalPowerBenchmarks()
+        else WorkoutMmpBenchmarkQueries.queryHistoricalPowerBenchmarks(summariesManager.database, window)
+    suspend fun setWorkoutExcludedFromPrs(workoutId: Long, excluded: Boolean): Boolean =
+        WorkoutMmpRepositoryHelper.setWorkoutExcludedFromPrs(
+            { summariesManager.database },
+            _allWorkouts,
+            { _workoutMutationEvents.tryEmit(it) },
+            workoutId,
+            excluded
+        )
 
     suspend fun getWorkoutMmpSnapshot(workoutId: Long): WorkoutMmpBenchmarkQueries.Snapshot = withContext(Dispatchers.IO) {
         WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(summariesManager.database, samplesManager.database, workoutId)
     }
 
-    /**
-     * Emits a post-commit mutation event so observers such as [TrackingViewModel] refresh
-     * historical MMP power PR benchmarks (`REQ-DAT-052.3`, `REQ-DAT-052.4`).
-     */
     fun notifyHistoricalPowerBenchmarksUpdated(workoutId: Long = -1L) {
         _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workoutId))
     }
 
-    /**
-     * Launches the one-time idempotent historical MMP power peak backfill off the main thread
-     * (`REQ-DAT-052.4`). Explicitly invoked from production startup rather than `init` so
-     * Robolectric repository tests remain isolated from background DB/DataStore mutations.
-     */
-    fun triggerHistoricalPowerPeakBackfillIfPending(): Job = launch(Dispatchers.IO) {
-        try {
-            com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
-                .backfillHistoricalPowerPeaksIfPending(application) {
-                    notifyHistoricalPowerBenchmarksUpdated()
-                }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            try {
-                Log.w(TAG, "Error triggering historical power peak backfill", e)
-            } catch (_: Throwable) {
-            }
+    fun triggerHistoricalPowerPeakBackfillIfPending(): Job =
+        WorkoutMmpRepositoryHelper.launchPowerPeakBackfillIfPending(this, application) {
+            notifyHistoricalPowerBenchmarksUpdated()
         }
-    }
     fun getBaseFileName(workoutId: Long): String? = summariesManager.getBaseFileName(workoutId)
     fun getOldWorkouts(daysToKeep: Int): List<Long> = summariesManager.getOldWorkouts(daysToKeep)
     fun getFinishedWorkoutCount(): Int = summariesManager.finishedWorkoutCount
@@ -4713,6 +4705,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                             trainer = userEditedWorkout.trainer,
                             race = userEditedWorkout.race,
                             epic = userEditedWorkout.epic,
+                            excludeFromPrs = userEditedWorkout.excludeFromPrs,
                             source = current.source,
                             uploadToStrava = userEditedWorkout.uploadToStrava,
                             syncToHealthConnect = userEditedWorkout.syncToHealthConnect

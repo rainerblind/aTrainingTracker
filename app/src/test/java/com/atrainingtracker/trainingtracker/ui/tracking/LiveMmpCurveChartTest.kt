@@ -123,4 +123,24 @@ class LiveMmpCurveChartTest {
 
         assertEquals(800.0 * 1.15, maxWatts, 0.001)
     }
+
+    @Test
+    fun breakthroughDetection_suppressesCorruptedDurationCeilingSpikes_TST_DAT_053_1() {
+        val reference = mapOf(5 to 800.0, 60 to 450.0, 300 to 350.0, 1200 to 300.0)
+        val corruptedPeaks = mapOf(
+            5 to 2500.1,
+            60 to 1200.1,
+            300 to 700.1,
+            1200 to 600.1
+        )
+        val corruptedData = LiveMmpCurveData(peakPowers = corruptedPeaks, referencePoints = reference)
+        assertTrue(
+            "Corrupted spikes above duration ceilings must never emit live PR breakthroughs",
+            corruptedData.getBreakthroughs().isEmpty()
+        )
+
+        val boundaryPeaks = mapOf(5 to 2500.0, 60 to 1200.0, 300 to 700.0, 1200 to 600.0)
+        val boundaryData = LiveMmpCurveData(peakPowers = boundaryPeaks, referencePoints = reference)
+        assertEquals(4, boundaryData.getBreakthroughs().size)
+    }
 }

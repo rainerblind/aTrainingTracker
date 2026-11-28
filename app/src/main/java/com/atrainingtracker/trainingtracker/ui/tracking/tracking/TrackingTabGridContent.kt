@@ -32,6 +32,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.awaitCancellation
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldState
 import com.atrainingtracker.trainingtracker.ui.tracking.ElevationProfileScope
@@ -156,6 +157,9 @@ fun TrackingTabGridContent(
             }
             override fun onToggleMmpCurve(enabled: Boolean) {
                 viewModel.onUpdateShowMmpCurve(enabled)
+            }
+            override fun onUpdateMmpPrReferenceWindow(window: MmpPrReferenceWindow) {
+                viewModel.onUpdateMmpPrReferenceWindow(window)
             }
             override fun onToggleRadarLight(enabled: Boolean) {
                 viewModel.onUpdateShowRadarLight(enabled)

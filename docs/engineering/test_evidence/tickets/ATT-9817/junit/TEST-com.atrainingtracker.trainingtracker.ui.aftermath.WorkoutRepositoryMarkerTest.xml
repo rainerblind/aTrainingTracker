@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryMarkerTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:57:38.067Z" hostname="rainer-HP-EliteBook-850-G5" time="10.53">
+  <properties/>
+  <testcase name="testWorkoutMarkers_withoutCoordinates_omitsMarkers" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryMarkerTest" time="3.14"/>
+  <testcase name="testWorkoutMarkers_withoutLocations_defaultsToStandardTitles" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryMarkerTest" time="1.783"/>
+  <testcase name="testWorkoutMarkers_radarPassBearing_tracksCardinalTurnsAndFallsBackToZeroOnSinglePoint" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryMarkerTest" time="1.98"/>
+  <testcase name="testWorkoutMarkers_radarPasses_colorPriorityDeltaLargeVehicleAndCenteredCarIcons" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryMarkerTest" time="1.861"/>
+  <testcase name="testWorkoutMarkers_withLocations_formatsLocationTitles" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryMarkerTest" time="1.766"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

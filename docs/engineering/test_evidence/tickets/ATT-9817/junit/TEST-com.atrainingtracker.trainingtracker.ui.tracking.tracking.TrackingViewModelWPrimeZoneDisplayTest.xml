@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelWPrimeZoneDisplayTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-28T21:12:22.479Z" hostname="rainer-HP-EliteBook-850-G5" time="1.172">
+  <properties/>
+  <testcase name="applySensorData_wPrimeBal_populatesZoneColorFrom5ZoneBatteryColorAndOptions" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelWPrimeZoneDisplayTest" time="0.225"/>
+  <testcase name="refreshActiveZoneGaugeVisuals_updatesLiveWPrimeDisplayOptionsImmediately" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelWPrimeZoneDisplayTest" time="0.199"/>
+  <testcase name="refreshWPrimeFieldsForCapacityChange_updatesZoneColorWhenCapacityChanges" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelWPrimeZoneDisplayTest" time="0.193"/>
+  <testcase name="applySensorData_wPrimeBal_nullOrNaNTelemetry_fallsBackToTransparentWithoutWarning" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelWPrimeZoneDisplayTest" time="0.192"/>
+  <testcase name="resolveDisplayOptions_wPrimeBal_returnsDedicatedWPrimeDisplayOptions" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelWPrimeZoneDisplayTest" time="0.19"/>
+  <testcase name="markWPrimeBalFieldsStale_clearsZoneColorAndWarningForBarAndBarlessTiles" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelWPrimeZoneDisplayTest" time="0.172"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

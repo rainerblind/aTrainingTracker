@@ -78,4 +78,7 @@
     <string name="lap_name_bike">バイク</string>
     <string name="lap_name_transition">トランジション</string>
     <string name="lap_name_run">ラン</string>
+    <!-- MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4) -->
+    <string name="config_tracking__mmp_pr_window_title">PR比較期間</string>
+    <string name="live_mmp_ref_window_badge">%1$s PR</string>
 </resources>

@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail
 
 import androidx.compose.runtime.Immutable
+import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
 import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
@@ -32,11 +33,22 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Reference curve selector for the per-workout MMP Curve Card (`REQ-REV-023.2`).
+ * Reference curve selector for the per-workout MMP Curve Card (`REQ-REV-023.2`, `REQ-DAT-053.4`).
  */
 enum class MmpReferenceMode {
     ALL_TIME,
-    ROLLING_42_DAYS
+    ROLLING_42_DAYS,
+    ROLLING_90_DAYS,
+    ROLLING_12_MONTHS;
+
+    companion object {
+        fun fromPrReferenceWindow(window: MmpPrReferenceWindow): MmpReferenceMode = when (window) {
+            MmpPrReferenceWindow.LAST_42_DAYS -> ROLLING_42_DAYS
+            MmpPrReferenceWindow.LAST_90_DAYS -> ROLLING_90_DAYS
+            MmpPrReferenceWindow.LAST_12_MONTHS -> ROLLING_12_MONTHS
+            MmpPrReferenceWindow.ALL_TIME -> ALL_TIME
+        }
+    }
 }
 
 /**
@@ -145,10 +157,11 @@ data class WorkoutMmpCurveUiModel(
     val axisTicks: List<MmpTick> = MmpCurveChartMath.resolveAxisTicks(
         MmpXAxisBounds(WorkoutMmpDuration.MIN_DURATION_SEC, WorkoutMmpDuration.MAX_DURATION_SEC)
     ),
-    val athleteWeightKg: Double? = null
+    val athleteWeightKg: Double? = null,
+    val isExcludedFromPrs: Boolean = false
 ) {
     val breakthroughs: List<WorkoutMmpDurationRow>
-        get() = rows.filter { it.isAllTimePrBreakthrough }
+        get() = if (isExcludedFromPrs) emptyList() else rows.filter { it.isAllTimePrBreakthrough }
 
     val hasDensityGrid: Boolean
         get() = densityGrid?.isAvailable == true
@@ -168,6 +181,9 @@ object WorkoutMmpCurveMath {
     fun sanitizePower(watts: Double?): Double? =
         watts?.takeIf { it.isFinite() && it > 0.0 && it <= MAX_WATTS }
 
+    fun sanitizeReferencePrPower(durationSec: Int, watts: Double?): Double? =
+        watts?.takeIf { PowerPhysiologyCalculator.isPlausiblePrPower(durationSec, it) }
+
     fun buildUiModel(
         snapshot: WorkoutMmpBenchmarkQueries.Snapshot?,
         referenceMode: MmpReferenceMode = MmpReferenceMode.ALL_TIME,
@@ -185,11 +201,15 @@ object WorkoutMmpCurveMath {
         val rows = WorkoutMmpDuration.entries.map { duration ->
             val sec = duration.durationSeconds
             val session = sanitizePower(snapshot.sessionPeaks[sec])
-            val allTimeRef = sanitizePower(snapshot.allTimePrExcludingCurrent[sec])
-            val rolling42dRef = sanitizePower(snapshot.rolling42DayPrExcludingCurrent[sec])
+            val allTimeRef = sanitizeReferencePrPower(sec, snapshot.allTimePrExcludingCurrent[sec])
+            val rolling42dRef = sanitizeReferencePrPower(sec, snapshot.rolling42DayPrExcludingCurrent[sec])
+            val rolling90dRef = sanitizeReferencePrPower(sec, snapshot.rolling90DayPrExcludingCurrent[sec])
+            val rolling12mRef = sanitizeReferencePrPower(sec, snapshot.rolling12MonthPrExcludingCurrent[sec])
             val activeRef = when (referenceMode) {
                 MmpReferenceMode.ALL_TIME -> allTimeRef
                 MmpReferenceMode.ROLLING_42_DAYS -> rolling42dRef
+                MmpReferenceMode.ROLLING_90_DAYS -> rolling90dRef
+                MmpReferenceMode.ROLLING_12_MONTHS -> rolling12mRef
             }
 
             if (session != null) {
@@ -217,7 +237,10 @@ object WorkoutMmpCurveMath {
 
             val prStatus: MmpPrStatus?
             val deltaRounded: Int?
-            if (session == null) {
+            val ineligibleForPr = session == null ||
+                snapshot.isExcludedFromPrs ||
+                !PowerPhysiologyCalculator.isPlausiblePrPower(sec, session)
+            if (ineligibleForPr) {
                 prStatus = null
                 deltaRounded = null
             } else if (allTimeRef == null) {
@@ -280,7 +303,8 @@ object WorkoutMmpCurveMath {
             densityGrid = validDensityGrid,
             xAxisBounds = xAxisBounds,
             axisTicks = axisTicks,
-            athleteWeightKg = validWeightKg
+            athleteWeightKg = validWeightKg,
+            isExcludedFromPrs = snapshot.isExcludedFromPrs
         )
     }
 

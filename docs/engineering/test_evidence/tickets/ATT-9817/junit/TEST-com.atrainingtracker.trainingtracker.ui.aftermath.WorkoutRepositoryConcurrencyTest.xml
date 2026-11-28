@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryConcurrencyTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:51:54.825Z" hostname="rainer-HP-EliteBook-850-G5" time="26.191">
+  <properties/>
+  <testcase name="testSkippedRowExceptionShielding_guaranteedTerminalBatchEmission" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryConcurrencyTest" time="7.516"/>
+  <testcase name="testAtomicLoadingGuard_concurrentCallRejected" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryConcurrencyTest" time="3.545"/>
+  <testcase name="testDefensiveDeletionReporting_failureAndExceptionResetIdle" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryConcurrencyTest" time="3.543"/>
+  <testcase name="testDeleteDuringStream_preventsResurrectionOfDeletedWorkout" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryConcurrencyTest" time="4.8"/>
+  <testcase name="testPureFunctionalCasTransformation_contract" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryConcurrencyTest" time="3.394"/>
+  <testcase name="testConflatedPerWorkoutReload_marksDirtyAndInvokesLifecycleCallbacks" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryConcurrencyTest" time="3.392"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

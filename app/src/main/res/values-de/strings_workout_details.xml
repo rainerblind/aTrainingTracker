@@ -82,4 +82,18 @@
     <string name="workout_mmp_scrub_max">Max %1$d W</string>
     <string name="workout_mmp_scrub_median">Median %1$d W</string>
     <string name="workout_mmp_scrub_dismiss_cd">Auswahl aufheben</string>
+    <!-- MMP PR Benchmark Protection & Rolling Windows (ATT-9817 / REQ-DAT-053) -->
+    <string name="workout_mmp_ref_90_days">90-Tage-PR</string>
+    <string name="workout_mmp_ref_12_months">12-Monats-PR</string>
+    <string name="workout_mmp_ref_42_days_short">42T</string>
+    <string name="workout_mmp_ref_90_days_short">90T</string>
+    <string name="workout_mmp_ref_12_months_short">12M</string>
+    <string name="workout_mmp_ref_all_time_short">Alle</string>
+    <string name="workout_mmp_table_pct_90_days_caption" formatted="false">% des 90-Tage-PR</string>
+    <string name="workout_mmp_table_pct_12_months_caption" formatted="false">% des 12-Monats-PR</string>
+    <string name="workout_mmp_no_window_baseline_caption">Keine anderen Leistungsfahrten im Zeitraum</string>
+    <string name="workout_mmp_exclude_from_prs_title">Von PRs ausschließen</string>
+    <string name="workout_mmp_exclude_from_prs_subtitle">Workout behalten, aus PR-Bestwerten &amp; Leistungskurven ausnehmen</string>
+    <string name="workout_mmp_excluded_badge">Von PRs ausgeschlossen</string>
+    <string name="workout_mmp_excluded_banner_desc">Dieses Workout wird aus PR-Bestwerten und Leistungskurven ausgenommen.</string>
 </resources>

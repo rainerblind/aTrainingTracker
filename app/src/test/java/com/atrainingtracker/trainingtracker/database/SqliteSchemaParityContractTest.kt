@@ -285,9 +285,27 @@ class SqliteSchemaParityContractTest {
             targetVersion = WorkoutSummariesDbHelper.DB_VERSION
         ) { db ->
             helper.onCreate(db)
-            // Drop v33 RaceResults table/index so upgrade genuinely exercises v32 -> v33 DDL parity
+            // Drop v33 RaceResults table/index and recreate pre-v34 WorkoutSummaries without
+            // excludeFromPrs while preserving pre-v34 indexes (Rule 64)
             db.execSQL("DROP INDEX IF EXISTS ${RaceResultsSchema.INDEX_RACE_DATE}")
             db.execSQL("DROP TABLE IF EXISTS ${RaceResultsSchema.TABLE}")
+            val summariesIndexes = mutableListOf<String>()
+            db.rawQuery(
+                "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
+                arrayOf(WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE)
+            ).use { c -> while (c.moveToNext()) summariesIndexes.add(c.getString(0)) }
+            val createSql = db.rawQuery(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                arrayOf(WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE)
+            ).use { c -> if (c.moveToFirst()) c.getString(0) else "" }
+            val excludeCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.EXCLUDE_FROM_PRS
+            val preV34Sql = createSql.replace(
+                Regex(",\\s*$excludeCol\\s+int\\s+DEFAULT\\s+0", RegexOption.IGNORE_CASE),
+                ""
+            )
+            db.execSQL("DROP TABLE ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE}")
+            db.execSQL(preV34Sql)
+            summariesIndexes.forEach { db.execSQL(it) }
         }
     }
 

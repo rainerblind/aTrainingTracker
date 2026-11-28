@@ -136,6 +136,44 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                 }
             }
         }
+        // REQ-DAT-053.3: Silently refresh workoutMmpSnapshot in-place on post-commit workout mutations
+        // (e.g. toggling Exclude from PRs in Power Curve or Edit Workout) without setting isLoading = true
+        // or unmounting HorizontalPager (Coding Standards §5.9).
+        viewModelScope.launch(ioDispatcher) {
+            runCatching {
+                workoutRepository.workoutMutationEvents.collect {
+                    val activeId = _uiState.value.loadedWorkoutId ?: return@collect
+                    refreshWorkoutMmpSnapshotInPlace(activeId)
+                }
+            }
+        }
+    }
+
+    /**
+     * Toggles the per-workout `excludeFromPrs` flag off the main thread in `viewModelScope`
+     * (`REQ-DAT-053.3`, `ATT-9817`), refreshing `workoutMmpSnapshot` in-place without unmounting
+     * the pager across all 5 production hosts of `TrackOnMapScreen`.
+     */
+    fun toggleExcludeFromPrs(workoutId: Long, excluded: Boolean) {
+        viewModelScope.launch(ioDispatcher) {
+            val updated = workoutRepository.setWorkoutExcludedFromPrs(workoutId, excluded)
+            if (updated && _uiState.value.loadedWorkoutId == workoutId) {
+                refreshWorkoutMmpSnapshotInPlace(workoutId)
+            }
+        }
+    }
+
+    private suspend fun refreshWorkoutMmpSnapshotInPlace(workoutId: Long) {
+        val refreshed = try {
+            workoutRepository.getWorkoutMmpSnapshot(workoutId).takeIf { it.hasSessionPeaks }
+        } catch (_: Throwable) {
+            return
+        }
+        withContext(Dispatchers.Main) {
+            if (_uiState.value.loadedWorkoutId == workoutId) {
+                _uiState.update { it.copy(workoutMmpSnapshot = refreshed) }
+            }
+        }
     }
 
     private val _clusterCandidates = MutableStateFlow<List<Pair<WorkoutCluster, Double>>>(emptyList())

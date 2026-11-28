@@ -75,7 +75,9 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.FlashlightOn
+import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
 import com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveChart
+import com.atrainingtracker.trainingtracker.ui.tracking.MmpPrReferenceWindowSelector
 import androidx.compose.material.icons.filled.HorizontalSplit
 import androidx.compose.material.icons.filled.Title
 import androidx.compose.material.icons.filled.Delete
@@ -208,6 +210,7 @@ interface TabToggleActions {
     fun onToggleLapButton(enabled: Boolean) {}
     fun onToggleBikeBell(enabled: Boolean) {}
     fun onToggleMmpCurve(enabled: Boolean) {}
+    fun onUpdateMmpPrReferenceWindow(window: MmpPrReferenceWindow) {}
     fun onToggleRadarLight(enabled: Boolean) {}
     fun onRingBikeBell() {}
 
@@ -895,6 +898,12 @@ fun SensorGridScreen(
                         icon = Icons.Default.TrendingUp,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (state.showMmpCurve) {
+                        MmpPrReferenceWindowSelector(
+                            selectedWindow = state.mmpCurveData.referenceWindow,
+                            onSelectWindow = { tabToggleActions.onUpdateMmpPrReferenceWindow(it) }
+                        )
+                    }
 
                     // Profile-scoped Zone Display options (REQ-UI-2783.3, ATT-9727)
                     TrackingTabZoneDisplaySection(

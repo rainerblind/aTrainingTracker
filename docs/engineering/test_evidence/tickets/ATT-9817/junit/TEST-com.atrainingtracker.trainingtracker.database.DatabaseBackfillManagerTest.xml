@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:28:58.150Z" hostname="rainer-HP-EliteBook-850-G5" time="1.45">
+  <properties/>
+  <testcase name="testGetHistoricalPowerBenchmarks_filtersCorruptedSpikesAndNonMaxWithoutShadowingValidPr_TST_DAT_052_5" classname="com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest" time="0.104"/>
+  <testcase name="testBackfillBatchRollback_doesNotInflateUpdatedWorkoutsOrInvokeCallback_TST_DAT_052_4" classname="com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest" time="0.089"/>
+  <testcase name="testSingletonResetClosesDatabaseHandleAndReopensCleanly" classname="com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest" time="0.06"/>
+  <testcase name="testPostRestoreMarkerFile_preservesSwappedSharedPrefsXmlAndPersistsMarker_TST_DAT_052_4" classname="com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest" time="0.063"/>
+  <testcase name="testExecutePendingBackfillsConvergesAndIsIdempotent" classname="com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest" time="0.554"/>
+  <testcase name="testDalGracefulFallbackOnUnmigratedRows" classname="com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest" time="0.07"/>
+  <testcase name="testHasPendingBackfillsDetectsUnpopulatedData" classname="com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest" time="0.06"/>
+  <testcase name="testHistoricalPowerPeakBackfill_batchesIdempotentlyHonorsFlagAndRestoreRetrigger_TST_DAT_052_4" classname="com.atrainingtracker.trainingtracker.database.DatabaseBackfillManagerTest" time="0.448"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

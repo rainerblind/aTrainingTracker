@@ -170,7 +170,9 @@ fun WorkoutDetailTabbedContent(
     workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null,
     athleteWeightKg: Double? = null,
     showMmpDensityHeatmap: Boolean? = null,
-    onShowMmpDensityHeatmapChange: ((Boolean) -> Unit)? = null
+    onShowMmpDensityHeatmapChange: ((Boolean) -> Unit)? = null,
+    defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null,
+    onExcludedFromPrsChange: ((Boolean) -> Unit)? = null
 ) {
     val visibleTabs = remember(tabs, availability, detailPreferences) {
         WorkoutDetailTabConfig.filterVisibleWorkoutDetailTabs(
@@ -510,6 +512,8 @@ fun WorkoutDetailTabbedContent(
                         athleteWeightKg = athleteWeightKg,
                         showMmpDensityHeatmap = showMmpDensityHeatmap,
                         onShowMmpDensityHeatmapChange = onShowMmpDensityHeatmapChange,
+                        defaultMmpReferenceMode = defaultMmpReferenceMode,
+                        onExcludedFromPrsChange = onExcludedFromPrsChange,
                         onUpdateFtp = onUpdateFtp,
                         onUpdatePowerThresholds = onUpdatePowerThresholds,
                         onUpdateHrZones = onUpdateHrZones,
@@ -966,6 +970,8 @@ private fun RenderWorkoutDetailCardSections(
     athleteWeightKg: Double? = null,
     showMmpDensityHeatmap: Boolean? = null,
     onShowMmpDensityHeatmapChange: ((Boolean) -> Unit)? = null,
+    defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null,
+    onExcludedFromPrsChange: ((Boolean) -> Unit)? = null,
     lowerContentScope: MapDetailLowerContentScope? = null,
     onSectionPositioned: ((WorkoutDetailSectionType, Float) -> Unit)? = null
 ) {
@@ -1165,6 +1171,8 @@ private fun RenderWorkoutDetailCardSections(
                             athleteWeightKg = athleteWeightKg,
                             showDensityHeatmap = showMmpDensityHeatmap,
                             onShowDensityHeatmapChange = onShowMmpDensityHeatmapChange,
+                            defaultReferenceMode = defaultMmpReferenceMode,
+                            onExcludedFromPrsChange = onExcludedFromPrsChange,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)

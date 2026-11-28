@@ -1,14 +1,14 @@
 # Detailed Design: SQLite Persistence Managers & Schema Lifecycle (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-PERSIST`  
-**Version**: 1.0.0  
+**Version**: 1.0.1  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
-**Units**: `BaseDatabaseManager` (`app/src/main/java/com/atrainingtracker/database/BaseDatabaseManager.kt`, 131 LOC), `WorkoutSummariesDatabaseManager` (`app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java`, 3,142 LOC), `WorkoutSamplesDatabaseManager` (`WorkoutSamplesDatabaseManager.java`, 1,478 LOC), `WorkoutClusterDatabaseManager` (`WorkoutClusterDatabaseManager.kt`, 863 LOC), `DevicesDatabaseManager` (`app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseManager.java`, 1,662 LOC)  
-**Collaborators**: `DatabaseConnectionManager`, `OpenDatabaseTracker`, `SqliteSchemaUtils`, `DatabaseSchemaRegistry`, `DatabaseExtensions.kt`, `LapsDatabaseManager`, `RaceResultsSchema`, `RaceResultsStore`, `WorkoutRepository`, `WorkoutClusterRepository`, `DeviceDataRepository`  
+**Units**: `BaseDatabaseManager` (`app/src/main/java/com/atrainingtracker/database/BaseDatabaseManager.kt`, 131 LOC), `WorkoutSummariesDatabaseManager` (`app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java`, 3,126 LOC), `WorkoutSamplesDatabaseManager` (`WorkoutSamplesDatabaseManager.java`, 1,478 LOC), `WorkoutClusterDatabaseManager` (`WorkoutClusterDatabaseManager.kt`, 863 LOC), `DevicesDatabaseManager` (`app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseManager.java`, 1,662 LOC)  
+**Collaborators**: `DatabaseConnectionManager`, `OpenDatabaseTracker`, `SqliteSchemaUtils`, `DatabaseSchemaRegistry`, `DatabaseExtensions.kt`, `LapsDatabaseManager`, `RaceResultsSchema`, `RaceResultsStore`, `WorkoutMmpBenchmarkQueries`, `AthleteMmpBenchmarkQueries`, `WorkoutRepository`, `WorkoutClusterRepository`, `DeviceDataRepository`  
 **SWE.2 Alignment**: `docs/architecture.md` §1.1, §2, §4.1, §4.3, §4.9, §5.1 (`IF-SWE-06`, `ADR-004`)  
-**Requirement Trace**: `REQ-DAT-025`, `REQ-DAT-034`, `REQ-DAT-045`, `REQ-DAT-047`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-MIG-041`, `REQ-MIG-046`, `REQ-MIG-057`, `REQ-NFR-010`, `REQ-NFR-011`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-TRK-026`
+**Requirement Trace**: `REQ-DAT-025`, `REQ-DAT-034`, `REQ-DAT-045`, `REQ-DAT-047`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-MIG-041`, `REQ-MIG-046`, `REQ-MIG-057`, `REQ-NFR-010`, `REQ-NFR-011`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-TRK-026`
 
 ---
 
@@ -18,7 +18,7 @@ All persistent workout, telemetry-series, cluster, and sensor-pairing SQLite sto
    - All 10 legacy Java `*DatabaseManager` singletons extend `BaseDatabaseManager<H : SQLiteOpenHelper>` (double-checked `@Volatile` `cInstance` + `@Volatile var mDatabase: SQLiteDatabase?`, registered in `OpenDatabaseTracker`).
    - `WorkoutClusterDatabaseManager` manages `WorkoutClusterDbHelper` (`DB_NAME = "RouteClusters.db"`, `DB_VERSION = 11`, table `RouteClusters` via `WorkoutClusterContract`) using matching `@Volatile instance` + `mDatabase` DCL.
 2. **Schema Versions & Registry Parity (`DatabaseSchemaRegistry`)**:
-   - `WorkoutSummariesDbHelper`: `DB_NAME = "WorkoutSummaries.db"`, `DB_VERSION = 33` (tables: `WorkoutSummaries`, `ExtremumValues`, `AccumulatedSensors`, `workout_photos`, `cardio_power_dynamics`, `RaceResults`).
+   - `WorkoutSummariesDbHelper`: `DB_NAME = "WorkoutSummaries.db"`, `DB_VERSION = 34` (tables: `WorkoutSummaries` incl. `excludeFromPrs`, `ExtremumValues`, `AccumulatedSensors`, `workout_photos`, `cardio_power_dynamics`, `RaceResults`).
    - `WorkoutSamplesDbHelper`: `DB_NAME = "WorkoutSamples.db"`, `DB_VERSION = 1` (dynamic per-workout tables `"<fileBaseName>"` generated via `getTableName()` & `makeColumns()`).
    - `WorkoutClusterDatabaseManager`: `DB_NAME = "RouteClusters.db"`, `DB_VERSION = 11` (`WorkoutClusterDbHelper`).
    - `DevicesDbHelper`: `DB_NAME = "Devices.db"` (exact `DB_NAME`), `DB_VERSION = 16` (tables: `Devices4`, `BTSpecific`, `BikePowerSensorFlags`).
@@ -65,7 +65,7 @@ stateDiagram-v2
 | `onCreate(db)` / `onUpgrade(db, oldVersion, newVersion)` | Fresh install or `oldVersion < DB_VERSION` | Execute `CREATE TABLE` / `CREATE INDEX IF NOT EXISTS` symmetrically; non-destructive `SqliteSchemaUtils.addColumnIfNotExistsLenient()` (`PRAGMA table_info` + quoted identifier safety) with explicit safe `DEFAULT` values on `NOT NULL` columns; zero synchronous heavy backfills inside `onUpgrade` (`REQ-MIG-046.2`) | `OPEN` (current schema) |
 | `WorkoutSamplesDatabaseManager.createNewTable(workoutName, sensorTypes)` | Valid `workoutName` (`!null`, `!blank`, `!= "null"`, `escaped.length <= 64`) | Build quoted SQLite table via `getTableName(workoutName)` and typed columns via `makeColumns(sensorTypes)` (`INTEGER` -> `int`, `DOUBLE` -> `real`, `STRING` -> `text`) | `CREATED` |
 | `DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections)` | Backup / `.attbackup` restore quiescence | Fetch open handles via `OpenDatabaseTracker.getOpenDatabases()`; run `checkpointWithRetry(db, "TRUNCATE", maxRetries = 3)` (`10/25/50 ms` backoff); close handles when `closeConnections == true` | `QUIESCED_CLOSED` |
-| `WorkoutSummariesDatabaseManager.updateWorkoutData(workoutData)` | Valid `WorkoutData` | Write summary columns (`WORKOUT_NAME`, `SPORT_ID`, `B_SPORT`, `EQUIPMENT_ID`, `RACE`, `EPIC`, `RPE`, `FEEL`, `CLUSTER_ID`, spatial bounds, etc.) to `WorkoutSummaries` | `OPEN` |
+| `WorkoutSummariesDatabaseManager.updateWorkoutData(workoutData)` | Valid `WorkoutData` | Write summary columns (`WORKOUT_NAME`, `SPORT_ID`, `B_SPORT`, `EQUIPMENT_ID`, `RACE`, `EPIC`, `EXCLUDE_FROM_PRS`, `RPE`, `FEEL`, `CLUSTER_ID`, spatial bounds, etc.) to `WorkoutSummaries` | `OPEN` |
 | `WorkoutSamplesDatabaseManager.patchMissingHeartRateSamples(...)` | Valid `baseFileName` & `hrSamples` | Align 1-Hz offline Polar HR samples into missing `SensorType.HR` rows in explicit SQLite transaction (`beginTransaction` .. `setTransactionSuccessful` .. `endTransaction`) | `FINALIZED_READABLE` |
 | `DevicesDatabaseManager.migrateAdd*` / `onUpgrade(..., 16)` | `oldVersion < 16` | Add paired virtual devices (`SPEED_AND_LOCATION_ATT_FUSED`, `ALTITUDE_AND_SLOPE_ATT_FUSED`), Polar flags (`polarH10OfflineRecording`, `polarLiveImuEnabled`), sanitize NUL bytes via `BleDisStringSanitizer`, and normalize legacy titles | `OPEN` (v16) |
 
@@ -93,7 +93,7 @@ stateDiagram-v2
 ### 4.4 Resource Constraints
 * **Write Latency & Storage Budgets**: `< 30 ms` p99 1-Hz sample insert latency (`REQ-NFR-010`, `MeasuredNfrBenchmarkTest`); `~360 KB/h` storage growth (`~3.6 MB` per 10h session, `REQ-NFR-011`) enabled by dynamic per-workout column pruning (`makeColumns`) and `ENCODING_STEP_SIZE = 20` s downsampled summary polylines/streams.
 * **Identifier & Checkpoint Ceilings**: SQLite sample table names capped at `64` chars (`getTableName()`); `checkpointWithRetry` bounded to `3` retries (`10/25/50 ms` backoff); `WorkoutSummariesDatabaseManager` batch cluster stats use `GROUP BY` single-pass queries instead of $N+1$ lookups (`REQ-DAT-045`).
-* **Unit LoC Ceilings**: `WorkoutSummariesDatabaseManager.java` (`3,142 / 3,148` LoC), `DevicesDatabaseManager.java` (`1,662 / 1,671` LoC), `WorkoutSamplesDatabaseManager.java` (`1,478 / 1,500` LoC), `WorkoutClusterDatabaseManager.kt` (`863 / 1,500` LoC), `BaseDatabaseManager.kt` (`131 / 1,500` LoC) (`ArchitectureConformanceContractTest`).
+* **Unit LoC Ceilings**: `WorkoutSummariesDatabaseManager.java` (`3,126 / 3,148` LoC), `DevicesDatabaseManager.java` (`1,662 / 1,671` LoC), `WorkoutSamplesDatabaseManager.java` (`1,478 / 1,500` LoC), `WorkoutClusterDatabaseManager.kt` (`863 / 1,500` LoC), `BaseDatabaseManager.kt` (`131 / 1,500` LoC) (`ArchitectureConformanceContractTest`).
 
 ---
 
@@ -101,7 +101,7 @@ stateDiagram-v2
 
 | Test Class (`app/src/test/...`) | Verified Behavior & Invariants |
 | :--- | :--- |
-| `WorkoutSummariesDatabaseManagerTest`, `WorkoutSummariesRealSqliteMigrationTest`, `WorkoutSummariesRaceResultsMigrationTest`, `WorkoutSummariesEpicMigrationTest`, `WorkoutSummariesDatabaseManagerMigrationV31Test` | `WorkoutSummaries.db` v33 `onCreate`/`onUpgrade` parity, `RaceResults` cascade/CRUD, `EXTREMA_VALUES`, `PolarPendingSyncData`, cluster stats (`REQ-DAT-051`, `REQ-MIG-046`) |
+| `WorkoutSummariesDatabaseManagerTest`, `WorkoutSummariesRealSqliteMigrationTest`, `WorkoutSummariesRaceResultsMigrationTest`, `WorkoutSummariesEpicMigrationTest`, `WorkoutSummariesExcludePrMigrationTest`, `WorkoutSummariesDatabaseManagerMigrationV31Test` | `WorkoutSummaries.db` v34 `onCreate`/`onUpgrade` parity (`excludeFromPrs`), `RaceResults` cascade/CRUD, `EXTREMA_VALUES`, `PolarPendingSyncData`, cluster stats (`REQ-DAT-051`, `REQ-DAT-053`, `REQ-MIG-046`) |
 | `WorkoutSamplesDatabaseManagerTest`, `WorkoutSamplesDatabaseManagerEscapingTest`, `WorkoutSamplesHrBackfillTest` | Dynamic per-workout table creation (`getTableName` 64-char/null guard, `makeColumns`), 1-Hz HR backfill, crop/lap sample mutations (`REQ-TRK-026`, `REQ-SET-130`) |
 | `WorkoutClusterRealSqliteMigrationTest`, `WorkoutClusterDatabaseConnectionTest`, `WorkoutClusterMapperTest` | `RouteClusters.db` v11 `onCreate`/`onUpgrade` parity, `WorkoutCluster` & `WorkoutBatchKeys` cursor mapping symmetry (`REQ-DAT-025`) |
 | `DevicesDatabaseManagerTest`, `DevicesDatabaseManagerMigrationTest`, `DevicesDatabaseManagerMigrationV16Test`, `BleDisStringSanitizerTest` | `Devices.db` v16 `onCreate`/`onUpgrade` parity, Polar offline/live IMU flags, NUL-byte sanitization (`REQ-CON-060`) |
@@ -114,3 +114,4 @@ stateDiagram-v2
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-17 | Lane 2 Author (`ATT-9523`, `--as agent1`) | `ATT-9523` | Initial SWE.3 living detailed design specification for SQLite Persistence Managers (`BaseDatabaseManager`, `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `WorkoutClusterDatabaseManager`, `DevicesDatabaseManager`) and schema/quiescence lifecycle (Finding C-09 AC 2). |
+| `1.0.1` | 2026-11-28 | Lane 2 Author (`ATT-9817`, `--as agent1`) | `ATT-9817` | Bumped `WorkoutSummariesDbHelper.DB_VERSION = 34` with symmetric `EXCLUDE_FROM_PRS` (`excludeFromPrs int DEFAULT 0`) migration/persistence, delegated historical MMP benchmark queries to `WorkoutMmpBenchmarkQueries`, updated LoC (`3,126 / 3,148`), and linked `WorkoutSummariesExcludePrMigrationTest` (`REQ-DAT-053`). |

@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail
 
+import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
 import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
 import org.junit.Assert.assertEquals
@@ -210,5 +211,56 @@ class WorkoutMmpCurveModelsTest {
         assertEquals(320, readoutWithoutMedian.maxRoundedWatts)
         assertNull(readoutWithoutMedian.medianWatts)
         assertNull(readoutWithoutMedian.medianWPerKg)
+    }
+
+    @Test
+    fun buildUiModel_enforcesDurationCeilingsRollingWindowsAndExcludeFromPrsSuppression_TST_DAT_053() {
+        assertEquals(
+            MmpReferenceMode.ROLLING_90_DAYS,
+            MmpReferenceMode.fromPrReferenceWindow(MmpPrReferenceWindow.LAST_90_DAYS)
+        )
+        assertEquals(
+            MmpReferenceMode.ROLLING_12_MONTHS,
+            MmpReferenceMode.fromPrReferenceWindow(MmpPrReferenceWindow.LAST_12_MONTHS)
+        )
+
+        val snapshot = WorkoutMmpBenchmarkQueries.Snapshot(
+            workoutId = 88L,
+            sessionPeaks = mapOf(5 to 900.0, 60 to 1350.0, 300 to 360.0, 1200 to 310.0),
+            allTimePrExcludingCurrent = mapOf(5 to 850.0, 60 to 460.0, 300 to 900.0, 1200 to 300.0),
+            rolling42DayPrExcludingCurrent = mapOf(5 to 800.0, 60 to 440.0, 300 to 330.0, 1200 to 290.0),
+            rolling90DayPrExcludingCurrent = mapOf(5 to 820.0, 60 to 445.0, 300 to 340.0, 1200 to 295.0),
+            rolling12MonthPrExcludingCurrent = mapOf(5 to 840.0, 60 to 455.0, 300 to 350.0, 1200 to 298.0),
+            isExcludedFromPrs = false
+        )
+
+        // 1. 90d and 12m rolling modes resolve dedicated window reference maps
+        val model90d = WorkoutMmpCurveMath.buildUiModel(snapshot, MmpReferenceMode.ROLLING_90_DAYS, 75.0)!!
+        assertTrue(model90d.hasActiveReference)
+        assertEquals(820.0, model90d.rows[0].activeRefWatts!!, 1e-6)
+        assertEquals(340.0, model90d.rows[2].activeRefWatts!!, 1e-6)
+
+        val model12m = WorkoutMmpCurveMath.buildUiModel(snapshot, MmpReferenceMode.ROLLING_12_MONTHS, 75.0)!!
+        assertTrue(model12m.hasActiveReference)
+        assertEquals(840.0, model12m.rows[0].activeRefWatts!!, 1e-6)
+        assertEquals(350.0, model12m.rows[2].activeRefWatts!!, 1e-6)
+
+        // 2. Duration ceilings filter corrupted 1m session spike (1350W > 1200W) and corrupted 5m ref (900W > 700W)
+        val modelAllTime = WorkoutMmpCurveMath.buildUiModel(snapshot, MmpReferenceMode.ALL_TIME, 75.0)!!
+        assertNull("Corrupted 5m reference > 700W must be filtered out", modelAllTime.rows[2].activeRefWatts)
+        assertEquals(
+            "Corrupted 1m session peak (1350W > 1200W) must never earn a Gold PR badge",
+            listOf(WorkoutMmpDuration.SPRINT_5S, WorkoutMmpDuration.FTP_20M),
+            modelAllTime.breakthroughs.map { it.duration }
+        )
+
+        // 3. Excluded workout suppresses ALL Gold PR breakthrough badges
+        val excludedModel = WorkoutMmpCurveMath.buildUiModel(
+            snapshot = snapshot.copy(isExcludedFromPrs = true),
+            referenceMode = MmpReferenceMode.ALL_TIME,
+            athleteWeightKg = 75.0
+        )!!
+        assertTrue(excludedModel.isExcludedFromPrs)
+        assertTrue("Excluded workout must suppress all Gold PR badges", excludedModel.breakthroughs.isEmpty())
     }
 }

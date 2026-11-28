@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Requirements Specification (Master Index)
 
 **Document ID**: `DOC-REQ-INDEX`  
-**Version**: 1.0.239  
+**Version**: 1.0.240  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -18,7 +18,7 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [Post-Workout Analytics & Periods](requirements/req_aftermath_periods.md) | Post-workout analytics, period statistics, zone distributions, HRV/workout dynamics, radar analytics. | `HRV`, `PER`, `RAD`, `SPT`, `WKO` | 78 | 64 | 14 | 0 |
 | [Maps, Polylines & Navigation](requirements/req_maps_navigation.md) | Map rendering, polylines, climbs, navigation overlays, GPX track follow-me, radar map overlays. | `CLM`, `GEO`, `MAP`, `NAV`, `RAD` | 83 | 71 | 12 | 0 |
 | [Persistence, Migration & Cloud Export (Part 1)](requirements/req_data_migration_export_part1.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX/radar export. | `DAT`, `EXP`, `EXT`, `MIG`, `RAD` | 114 | 99 | 15 | 0 |
-| [Persistence, Migration & Cloud Export (Part 2)](requirements/req_data_migration_export_part2.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export. | `DAT`, `EXP` | 49 | 49 | 0 | 0 |
+| [Persistence, Migration & Cloud Export (Part 2)](requirements/req_data_migration_export_part2.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export. | `DAT`, `EXP` | 50 | 50 | 0 | 0 |
 | [Settings, Profiles & Localization](requirements/req_settings_profiles.md) | Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity. | `LOC`, `PRI`, `SET` | 139 | 124 | 15 | 0 |
 | [UI Components & Design System (Part 1)](requirements/req_ui_design_system_part1.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 148 | 119 | 29 | 0 |
 | [UI Components & Design System (Part 2)](requirements/req_ui_design_system_part2.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 79 | 78 | 1 | 0 |
@@ -31,7 +31,7 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [Jubilee Milestones & App Reviews](requirements/req_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 23 | 23 | 0 | 0 |
 | [Store Presence](requirements/req_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Requirements**: 1437 across 18 domain shards.
+**Total Living Requirements**: 1438 across 18 domain shards.
 
 ---
 
@@ -145,4 +145,6 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | `1.0.218` | 2026-11-26 | Lane 2 Author (`ATT-9742`, `--as agent1`) | `ATT-9742` | Added and verified `REQ-LOC-004` (`.1`–`.2`) in `req_settings_profiles.md` (`v1.0.63`) for chip-row `FlowRow` wrapping audit & `StressLocaleComposeTestHelper` and synchronized master index (`Total=1416`, `Verified=1290`, `Planned=1`). |
 | `1.0.227` | 2026-11-27 | Lane 1 Author (`ATT-9799`, `--as agent1`) | `ATT-9799` | Added and verified `REQ-UI-2807` (`.1`–`.3`) in `req_ui_design_system_part6.md` (`v1.0.42`) for unified canonical red destructive confirmation dialog buttons (`AppDialogActions.DestructiveConfirmButton`) and synchronized master index (`Total=1425`, `Verified=1299`, `Planned=1`). |
 | `1.0.236` | 2026-11-28 | Lane 1 Author (`ATT-9820`, `--as agent1`) | `ATT-9820` | Added and verified `REQ-MIG-064` (`.1`–`.3`) in `req_data_migration_export_part2.md` (`v1.0.76`) for cold-start timestamp outlier sanitization and gap-bounded `timeActive_s` and synchronized master index (`Total=1434`). |
-| `1.0.239` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Added `[Planned]` `REQ-STB-028` (`.1`–`.5`) in `req_process_stability_part2.md` (`v1.0.77`) for `CleanupMapView` pre-destroy teardown, viewport overlay/arrow culling, bounded climb overview & lazy hydration, inactive-tab map gating, and static cluster regex (`Total=1437`). |
+| `1.0.238` | 2026-11-28 | Lane 2 Author (`ATT-9817`, `--as agent1`) | `ATT-9817` | Added `[Planned]` `REQ-DAT-053` (`.1`–`.5`) in `req_data_migration_export_part2.md` (`v1.0.77`) for duration-aware MMP PR ceilings, SQLite v34 `excludeFromPrs` flag & UI toggle, and configurable rolling PR reference windows, and synchronized master index (`Total=1436`, `Planned=1` in Part 2). |
+| `1.0.239` | 2026-11-28 | Lane 2 Author (`ATT-9817`, `--as agent1`) | `ATT-9817` | Gate 3 (`ATT-9832`) Rev 2 refinement of `[Planned]` `REQ-DAT-053` in `req_data_migration_export_part2.md` (`v1.0.78`): layering isolation (`WorkoutMmpRepositoryHelper`), all 5 monolith ceilings, `TrackingTabGridContent`/`TrackOnMapAftermathViewModel` wiring, `Rule 82` hydration & live-spike guard. |
+| `1.0.240` | 2026-11-28 | Lane 2 Author (`ATT-9817`, `--as agent1`) | `ATT-9817` | Promoted `REQ-DAT-053` (`.1`–`.5`) to `[Verified]` in `req_data_migration_export_part2.md` (`v1.0.79`) and synchronized master index (`Total=1436`, `Verified=50`, `Planned=0` in Part 2). |

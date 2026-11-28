@@ -839,4 +839,32 @@ class EditWorkoutViewModelTest {
         assertEquals(6L, viewModel.workoutData.value?.sportId)
         assertEquals("Swimming", viewModel.workoutData.value?.sportName)
     }
+
+    @Test
+    fun testUpdateExcludeFromPrs_operatesIndependentlyAndSurvivesTelemetryMerge_TST_DAT_053_2() {
+        val initial = createTestWorkout(commute = true, trainer = false, race = true).copy(
+            epic = true,
+            excludeFromPrs = false
+        )
+        val viewModel = createViewModel(initial)
+
+        viewModel.updateExcludeFromPrs(true)
+        var updated = viewModel.workoutData.value!!
+        assertTrue("excludeFromPrs must be true after updateExcludeFromPrs(true)", updated.excludeFromPrs)
+        assertTrue("commute must stay true", updated.commute)
+        assertTrue("race must stay true", updated.race)
+        assertTrue("epic must stay true", updated.epic)
+
+        val fresh = createTestWorkout(commute = false, trainer = false, race = false).copy(
+            excludeFromPrs = false,
+            totalDistance = 42000.0
+        )
+        val merged = EditWorkoutViewModel.mergeTelemetryPreservingUserEdits(updated, fresh)
+        assertTrue("User-edited excludeFromPrs flag must survive telemetry refresh", merged.excludeFromPrs)
+        assertEquals(42000.0, merged.totalDistance, 0.001)
+
+        viewModel.updateExcludeFromPrs(false)
+        updated = viewModel.workoutData.value!!
+        assertFalse("excludeFromPrs must clear to false", updated.excludeFromPrs)
+    }
 }

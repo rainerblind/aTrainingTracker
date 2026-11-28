@@ -113,7 +113,13 @@ class WorkoutDataMappingSymmetryTest {
         unmockkStatic(Log::class)
     }
 
-    private fun createMockCursor(sourceString: String? = "TCX", raceInt: Int = 1, epicInt: Int = 0): Cursor {
+    @Suppress("LongMethod")
+    private fun createMockCursor(
+        sourceString: String? = "TCX",
+        raceInt: Int = 1,
+        epicInt: Int = 0,
+        excludeFromPrsInt: Int = 0
+    ): Cursor {
         val cursor = mockk<Cursor>(relaxed = true)
 
         val columns = mapOf(
@@ -146,7 +152,8 @@ class WorkoutDataMappingSymmetryTest {
             WorkoutSummaries.METHOD to 26,
             WorkoutSummaries.RACE to 27,
             WorkoutSummaries.SOURCE to 28,
-            WorkoutSummaries.EPIC to 29
+            WorkoutSummaries.EPIC to 29,
+            WorkoutSummaries.EXCLUDE_FROM_PRS to 30
         )
 
         columns.forEach { (colName, index) ->
@@ -178,6 +185,8 @@ class WorkoutDataMappingSymmetryTest {
         every { cursor.getString(28) } returns sourceString
         every { cursor.isNull(29) } returns false
         every { cursor.getInt(29) } returns epicInt
+        every { cursor.isNull(30) } returns false
+        every { cursor.getInt(30) } returns excludeFromPrsInt
 
         return cursor
     }
@@ -188,6 +197,10 @@ class WorkoutDataMappingSymmetryTest {
         assertTrue("RawCursorSnapshot must declare 'source' field (Rule 20)", snapshotFields.contains("source"))
         assertTrue("RawCursorSnapshot must declare 'race' field", snapshotFields.contains("race"))
         assertTrue("RawCursorSnapshot must declare 'epic' field (REQ-DAT-050.2)", snapshotFields.contains("epic"))
+        assertTrue(
+            "RawCursorSnapshot must declare 'excludeFromPrs' field (REQ-DAT-053.2)",
+            snapshotFields.contains("excludeFromPrs")
+        )
         assertTrue("RawCursorSnapshot must declare 'workoutId' field", snapshotFields.contains("workoutId"))
     }
 
@@ -272,6 +285,37 @@ class WorkoutDataMappingSymmetryTest {
         every { nullColCursor.isNull(29) } returns true
         assertFalse(mapper.fromCursor(nullColCursor).epic)
         assertFalse(mapper.fromCursor(nullColCursor, batchMetadata).epic)
+    }
+
+    @Test
+    fun testRule20_excludeFromPrsFlagSymmetryAndNullMissingFallback_TST_DAT_053_2() {
+        val batchMetadata = WorkoutDataMapper.BatchMetadata(
+            extrema = emptyMap(),
+            stravaData = emptyMap(),
+            clusterNames = mapOf(42L to "Test Cluster"),
+            laps = emptyMap()
+        )
+
+        val excludedCursor = createMockCursor(sourceString = "FIT", raceInt = 0, epicInt = 0, excludeFromPrsInt = 1)
+        val singleExcluded = mapper.fromCursor(excludedCursor)
+        val batchExcluded = mapper.fromCursor(excludedCursor, batchMetadata)
+        val snapExcluded = mapper.readCursorSnapshot(excludedCursor)
+        val fromSnapExcluded = mapper.fromSnapshot(snapExcluded, batchMetadata)
+
+        assertTrue(singleExcluded.excludeFromPrs)
+        assertTrue(batchExcluded.excludeFromPrs)
+        assertTrue(snapExcluded.excludeFromPrs)
+        assertTrue(fromSnapExcluded.excludeFromPrs)
+
+        val missingColCursor = createMockCursor(sourceString = "TRACKED", raceInt = 0, excludeFromPrsInt = 1)
+        every { missingColCursor.getColumnIndex(WorkoutSummaries.EXCLUDE_FROM_PRS) } returns -1
+        assertFalse(mapper.fromCursor(missingColCursor).excludeFromPrs)
+        assertFalse(mapper.fromCursor(missingColCursor, batchMetadata).excludeFromPrs)
+
+        val nullColCursor = createMockCursor(sourceString = "TRACKED", raceInt = 0, excludeFromPrsInt = 1)
+        every { nullColCursor.isNull(30) } returns true
+        assertFalse(mapper.fromCursor(nullColCursor).excludeFromPrs)
+        assertFalse(mapper.fromCursor(nullColCursor, batchMetadata).excludeFromPrs)
     }
 
     @Test

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.tracker.TrackerServiceRadarCyclingTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:44:23.441Z" hostname="rainer-HP-EliteBook-850-G5" time="6.964">
+  <properties/>
+  <testcase name="multisportTransitionReceiver_demotesBikeToRunAndRepromotesRunToBike_andRespectsConflict_tstCon065_2" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceRadarCyclingTest" time="2.71"/>
+  <testcase name="updateActiveSessionDevices_afterSearchingFinished_syncsMidRideRadarWhileRespectingPause_tstCon065_2" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceRadarCyclingTest" time="1.334"/>
+  <testcase name="onServiceConnected_andOnSearchingFinished_promoteInitiallyUnknownSessionToCycling_tstCon065_2" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceRadarCyclingTest" time="1.364"/>
+  <testcase name="onStartCommand_withNullBinderAndLiveBanalBike_activatesSmartRadarLightEngine_tstCon065_2" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceRadarCyclingTest" time="1.556"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=de.rainerblind.trainingtracker.TrackerService.TRACKING_STARTED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$1@babf4e7], context=[android.app.ContextImpl@7324bfcc], intentFilter=[android.content.IntentFilter@4ea96bf6]]]
+]]></system-err>
+</testsuite>

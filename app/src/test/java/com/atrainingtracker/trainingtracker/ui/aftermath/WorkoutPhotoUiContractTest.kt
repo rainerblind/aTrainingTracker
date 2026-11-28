@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath
 
+import android.app.Application
 import android.content.Context
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
@@ -39,6 +40,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 import java.lang.reflect.Modifier
 import java.time.LocalDateTime
@@ -47,6 +49,7 @@ import java.time.LocalDateTime
  * UI and Data contract verification suite for Workout Photos (REQ-DAT-038, REQ-UI-448 / ATT-43).
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class WorkoutPhotoUiContractTest {
 
     private lateinit var context: Context

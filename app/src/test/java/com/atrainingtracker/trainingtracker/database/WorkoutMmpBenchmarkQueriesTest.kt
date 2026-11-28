@@ -53,7 +53,8 @@ class WorkoutMmpBenchmarkQueriesTest {
                 "${WorkoutSummaries.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT, " +
                 "${WorkoutSummaries.TIME_START} TEXT, " +
                 "${WorkoutSummaries.FILE_BASE_NAME} TEXT, " +
-                "${WorkoutSummaries.FINISHED} INTEGER DEFAULT 1)"
+                "${WorkoutSummaries.FINISHED} INTEGER DEFAULT 1, " +
+                "${WorkoutSummaries.EXCLUDE_FROM_PRS} INTEGER DEFAULT 0)"
         )
         summariesDb.execSQL(
             "CREATE TABLE ${WorkoutSummaries.TABLE_EXTREMA_VALUES} (" +
@@ -238,5 +239,85 @@ class WorkoutMmpBenchmarkQueriesTest {
         assertEquals(mapOf(5 to 700.0, 60 to 400.0), firstBikeSnapshot.sessionPeaks)
         assertTrue(firstBikeSnapshot.allTimePrExcludingCurrent.isEmpty())
         assertTrue(firstBikeSnapshot.rolling42DayPrExcludingCurrent.isEmpty())
+    }
+
+    @Test
+    fun durationDependentCeilings_excludeFlag_andRollingWindows_protectPrBenchmarks_TST_DAT_053() {
+        // 1. Corrupted 10x legacy TCX ride from 2015 slipping under flat 2500 W (ATT-9817)
+        insertWorkout(100L, "2015-12-01 10:00:00", "legacy_corrupt")
+        insertExtrema(100L, SensorType.POWER_PEAK_5S, ExtremaType.MAX, 2500.1) // rejected (> 2500)
+        insertExtrema(100L, SensorType.POWER_PEAK_1M, ExtremaType.MAX, 1450.0) // rejected (> 1200)
+        insertExtrema(100L, SensorType.POWER_PEAK_5M, ExtremaType.MAX, 950.0)  // rejected (> 700)
+        insertExtrema(100L, SensorType.POWER_PEAK_20M, ExtremaType.MAX, 820.0) // rejected (> 600)
+
+        // 2. Old valid ride (2 years ago) with high PRs
+        insertWorkout(101L, "2024-06-01 10:00:00", "old_pr")
+        insertExtrema(101L, SensorType.POWER_PEAK_5S, ExtremaType.MAX, 2500.0) // exact boundary accepted
+        insertExtrema(101L, SensorType.POWER_PEAK_1M, ExtremaType.MAX, 1200.0) // exact boundary accepted
+        insertExtrema(101L, SensorType.POWER_PEAK_5M, ExtremaType.MAX, 700.0)  // exact boundary accepted
+        insertExtrema(101L, SensorType.POWER_PEAK_20M, ExtremaType.MAX, 600.0) // exact boundary accepted
+
+        // 3. Ride from 70 days ago (inside 90d & 12m, outside 42d)
+        insertWorkout(102L, "2026-09-15 10:00:00", "ride_70d")
+        insertExtrema(102L, SensorType.POWER_PEAK_20M, ExtremaType.MAX, 330.0)
+
+        // 4. Ride from 20 days ago (inside 42d, 90d, 12m)
+        insertWorkout(103L, "2026-11-05 10:00:00", "ride_20d")
+        insertExtrema(103L, SensorType.POWER_PEAK_20M, ExtremaType.MAX, 310.0)
+
+        // 5. Current workout inspected on 2026-11-26
+        insertWorkout(104L, "2026-11-26 10:00:00", "current")
+        insertExtrema(104L, SensorType.POWER_PEAK_20M, ExtremaType.MAX, 305.0)
+
+        val nowEpoch = java.time.Instant.parse("2026-11-26T10:00:00Z").epochSecond
+
+        // All-Time PR ignores corrupted 100L without shadowing 101L boundaries
+        val allTime = WorkoutMmpBenchmarkQueries.queryHistoricalPowerBenchmarks(
+            summariesDb,
+            MmpPrReferenceWindow.ALL_TIME,
+            nowEpoch
+        )
+        assertEquals(2500.0, allTime[5]!!, 0.01)
+        assertEquals(1200.0, allTime[60]!!, 0.01)
+        assertEquals(700.0, allTime[300]!!, 0.01)
+        assertEquals(600.0, allTime[1200]!!, 0.01)
+
+        // Rolling windows filter accurately: 42d -> 310W, 90d -> 330W, 12m -> 330W
+        val win42d = WorkoutMmpBenchmarkQueries.queryHistoricalPowerBenchmarks(
+            summariesDb,
+            MmpPrReferenceWindow.LAST_42_DAYS,
+            nowEpoch
+        )
+        val win90d = WorkoutMmpBenchmarkQueries.queryHistoricalPowerBenchmarks(
+            summariesDb,
+            MmpPrReferenceWindow.LAST_90_DAYS,
+            nowEpoch
+        )
+        val win12m = WorkoutMmpBenchmarkQueries.queryHistoricalPowerBenchmarks(
+            summariesDb,
+            MmpPrReferenceWindow.LAST_12_MONTHS,
+            nowEpoch
+        )
+        assertEquals(310.0, win42d[1200]!!, 0.01)
+        assertEquals(330.0, win90d[1200]!!, 0.01)
+        assertEquals(330.0, win12m[1200]!!, 0.01)
+
+        // Snapshot populates all rolling reference windows excluding current workout
+        val snapBefore = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(summariesDb, samplesDb, 104L, nowEpoch)
+        assertFalse(snapBefore.isExcludedFromPrs)
+        assertEquals(600.0, snapBefore.allTimePrExcludingCurrent[1200]!!, 0.01)
+        assertEquals(310.0, snapBefore.rolling42DayPrExcludingCurrent[1200]!!, 0.01)
+        assertEquals(330.0, snapBefore.rolling90DayPrExcludingCurrent[1200]!!, 0.01)
+        assertEquals(330.0, snapBefore.rolling12MonthPrExcludingCurrent[1200]!!, 0.01)
+
+        // Excluding 101L and 102L immediately removes them from all PR queries
+        assertEquals(1, WorkoutMmpBenchmarkQueries.setWorkoutExcludedFromPrs(summariesDb, 101L, true))
+        assertEquals(1, WorkoutMmpBenchmarkQueries.setWorkoutExcludedFromPrs(summariesDb, 102L, true))
+        assertEquals(1, WorkoutMmpBenchmarkQueries.setWorkoutExcludedFromPrs(summariesDb, 104L, true))
+
+        val snapAfter = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(summariesDb, samplesDb, 104L, nowEpoch)
+        assertTrue(snapAfter.isExcludedFromPrs)
+        assertEquals(310.0, snapAfter.allTimePrExcludingCurrent[1200]!!, 0.01)
+        assertEquals(310.0, snapAfter.rolling90DayPrExcludingCurrent[1200]!!, 0.01)
     }
 }

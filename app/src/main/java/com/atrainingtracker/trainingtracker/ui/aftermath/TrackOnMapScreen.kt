@@ -112,6 +112,7 @@ fun TrackOnMapScreen(
     activityCarriageTimeline: ActivityCarriageTimeline? = null,
     workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null,
     athleteWeightKg: Double? = null,
+    onToggleExcludeFromPrs: ((Long, Boolean) -> Unit)? = null,
     initialSection: WorkoutDetailSectionType? = null,
     isAftermathLoading: Boolean = false
 ) {
@@ -122,6 +123,9 @@ fun TrackOnMapScreen(
     val tuningDataStore = remember { TuningPreferencesDataStore.getInstance(context) }
     val tuningConfig by tuningDataStore.tuningConfigFlow.collectAsState(initial = TuningConfig())
     val persistedMmpDensityEnabled by settingsDataStore.mmpDensityHeatmapEnabledFlow.collectAsState(initial = true)
+    // Rule 82: Collect persisted PR window with initial = null so async emission hydrates cleanly
+    // without a Frame-0 latch.
+    val persistedMmpPrWindow by settingsDataStore.mmpPrReferenceWindowFlow.collectAsState(initial = null)
     val persistedDetailPrefs by preferenceManager.workoutDetailPreferencesFlow.collectAsState(initial = WorkoutDetailPreferences())
     val activeDetailPrefs = detailPreferences ?: persistedDetailPrefs
     val persistedTabsConfig by preferenceManager.workoutDetailTabsOrderFlow.collectAsState(initial = null)
@@ -462,6 +466,12 @@ fun TrackOnMapScreen(
             coroutineScope.launch {
                 settingsDataStore.setMmpDensityHeatmapEnabled(enabled)
             }
+        },
+        defaultMmpReferenceMode = persistedMmpPrWindow?.let {
+            com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode.fromPrReferenceWindow(it)
+        },
+        onExcludedFromPrsChange = onToggleExcludeFromPrs?.let { callback ->
+            { excluded -> callback(workoutData.id, excluded) }
         },
         initialSection = initialSection,
         isTabsConfigReady = isTabsConfigReady,

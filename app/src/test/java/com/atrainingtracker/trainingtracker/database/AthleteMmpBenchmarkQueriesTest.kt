@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import android.app.Application
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -40,7 +41,7 @@ import java.time.ZoneOffset
  * Real-SQLite Robolectric verification for [AthleteMmpBenchmarkQueries] (`REQ-SET-138.1`, `TST-SET-138.1`, `ATT-9721`).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], application = Application::class)
 class AthleteMmpBenchmarkQueriesTest {
 
     private lateinit var context: Context
@@ -269,5 +270,46 @@ class AthleteMmpBenchmarkQueriesTest {
         // Closed DB returns EMPTY safely
         db.close()
         assertFalse(AthleteMmpBenchmarkQueries.queryDensityGrid(db, MmpTimeWindow.ALL_TIME, fixedNowMs, utcZone).isAvailable)
+    }
+
+    @Test
+    fun queryBenchmarksAndPeakDistributions_enforceDurationCeilingsAndExcludeFromPrs_TST_DAT_053() {
+        // 3 valid rides (required for density grid >= 3) + 1 glitched ride + 1 manually excluded ride
+        val validIds = listOf(1L to 280.0, 2L to 300.0, 3L to 320.0)
+        for ((id, w20m) in validIds) {
+            insertWorkout(id, "Valid $id", "2026-11-1$id 10:00:00")
+            insertPeak(id, SensorType.POWER_PEAK_5S, 900.0)
+            insertPeak(id, SensorType.POWER_PEAK_1M, 480.0)
+            insertPeak(id, SensorType.POWER_PEAK_5M, 360.0)
+            insertPeak(id, SensorType.POWER_PEAK_20M, w20m)
+        }
+
+        // Glitched 10x ride exceeding duration ceilings (1m > 1200, 5m > 700, 20m > 600)
+        insertWorkout(4L, "Glitched TCX", "2026-11-18 10:00:00")
+        insertPeak(4L, SensorType.POWER_PEAK_1M, 1500.0)
+        insertPeak(4L, SensorType.POWER_PEAK_5M, 950.0)
+        insertPeak(4L, SensorType.POWER_PEAK_20M, 800.0)
+
+        // Valid-range ride flagged excludeFromPrs = 1
+        insertWorkout(5L, "Excluded Ride", "2026-11-19 10:00:00")
+        insertPeak(5L, SensorType.POWER_PEAK_20M, 450.0)
+        assertEquals(1, WorkoutMmpBenchmarkQueries.setWorkoutExcludedFromPrs(db, 5L, true))
+
+        val benchmarks = AthleteMmpBenchmarkQueries.queryBenchmarks(db, MmpTimeWindow.ALL_TIME, fixedNowMs, utcZone)
+            .associateBy { it.durationSeconds }
+        assertEquals(480.0, benchmarks[60]!!.peakWatts, 0.01)
+        assertEquals(360.0, benchmarks[300]!!.peakWatts, 0.01)
+        assertEquals(320.0, benchmarks[1200]!!.peakWatts, 0.01)
+
+        val distributions = AthleteMmpBenchmarkQueries.queryPeakDistributions(
+            db,
+            MmpTimeWindow.ALL_TIME,
+            fixedNowMs,
+            utcZone
+        )
+        assertEquals(3, distributions[1200]!!.size)
+        assertFalse(distributions[1200]!!.any { it > 320.0 })
+        assertEquals(3, distributions[60]!!.size)
+        assertEquals(3, distributions[300]!!.size)
     }
 }
