@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.parsers.GpxWorkoutParserTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-28T08:54:38.410Z" hostname="rainer-HP-EliteBook-850-G5" time="9.164">
+  <properties/>
+  <testcase name="testParseGpx_excludesLargeMidRideGapAndFoldsAllOutlierOpeningSegment_TST_MIG_064_2" classname="com.atrainingtracker.trainingtracker.migration.parsers.GpxWorkoutParserTest" time="1.119"/>
+  <testcase name="testParseDstBoundariesOffsetsAndFractionalSeconds_TST_MIG_055_2" classname="com.atrainingtracker.trainingtracker.migration.parsers.GpxWorkoutParserTest" time="1.098"/>
+  <testcase name="testConcurrentMultiThreadGpxParsing_isDeterministic_TST_MIG_055_1" classname="com.atrainingtracker.trainingtracker.migration.parsers.GpxWorkoutParserTest" time="1.234"/>
+  <testcase name="testParseGpx_strips760DayColdStartTimestampAndPreservesSportInference_TST_MIG_064_2" classname="com.atrainingtracker.trainingtracker.migration.parsers.GpxWorkoutParserTest" time="1.199"/>
+  <testcase name="testParseValidGpx" classname="com.atrainingtracker.trainingtracker.migration.parsers.GpxWorkoutParserTest" time="1.112"/>
+  <testcase name="testParseGpx_maxSpeedFallsBackToPeakIntraLapSegmentSpeedAndGuardsDt_TST_MIG_058_3" classname="com.atrainingtracker.trainingtracker.migration.parsers.GpxWorkoutParserTest" time="1.175"/>
+  <testcase name="testParseGpx_maxSpeedUsesPeakExplicitSpeedAndIgnoresOutliers_TST_MIG_058_3" classname="com.atrainingtracker.trainingtracker.migration.parsers.GpxWorkoutParserTest" time="1.124"/>
+  <testcase name="testParseGpx_subSecondHighFrequencyTrackpointsComputeExactMaxSpeed_TST_MIG_058_3" classname="com.atrainingtracker.trainingtracker.migration.parsers.GpxWorkoutParserTest" time="1.102"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

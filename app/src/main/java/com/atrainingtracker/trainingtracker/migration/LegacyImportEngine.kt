@@ -21,6 +21,8 @@ import com.atrainingtracker.trainingtracker.migration.parsers.GpxWorkoutParser
 import com.atrainingtracker.trainingtracker.migration.parsers.ParsedWorkoutData
 import com.atrainingtracker.trainingtracker.migration.parsers.TcxWorkoutParser
 import com.atrainingtracker.trainingtracker.migration.parsers.WorkoutParser
+import com.atrainingtracker.trainingtracker.migration.parsers.WorkoutTimestampParser
+import com.atrainingtracker.trainingtracker.migration.parsers.WorkoutTimestampSanitizer
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
@@ -60,7 +62,8 @@ data class ParsedLap(
     var avgHeartRate: Int? = null,
     var maxHeartRate: Int? = null,
     var name: String? = null,
-    var description: String? = null
+    var description: String? = null,
+    var activeTimeSeconds: Double? = null
 )
 
 /**
@@ -632,7 +635,7 @@ object LegacyImportEngine {
                 distances = parsedWorkout.distances,
                 bSportType = parsedWorkout.bSportType,
                 foundSensors = parsedWorkout.foundSensors,
-                parsedLaps = parsedWorkout.parsedLaps,
+                parsedLaps = resolveTimingLaps(parsedWorkout, firstTime),
                 workoutNotes = parsedWorkout.workoutNotes,
                 workoutName = parsedWorkout.workoutName?.trim()?.takeIf { it.isNotEmpty() } ?: effectiveBaseFileName,
                 firstTime = firstTime,
@@ -709,6 +712,24 @@ object LegacyImportEngine {
         return workoutRepo.isWorkoutExisting(fileBaseName, timeStart, bSportType)
     }
 
+    private fun resolveTimingLaps(parsedWorkout: ParsedWorkoutData, firstTime: String): List<ParsedLap> {
+        val fallbackActive = parsedWorkout.activeTimeSeconds
+            ?: WorkoutTimestampSanitizer.computeActiveTimeSecondsFromContentValues(parsedWorkout.bufferedSamples)
+        return when {
+            parsedWorkout.parsedLaps.isNotEmpty() -> parsedWorkout.parsedLaps
+            fallbackActive != null -> listOf(
+                ParsedLap(
+                    lapNr = 0L,
+                    startTime = firstTime,
+                    totalTimeSeconds = fallbackActive.toDouble(),
+                    distanceMeters = parsedWorkout.distances.lastOrNull() ?: 0.0,
+                    activeTimeSeconds = fallbackActive.toDouble()
+                )
+            )
+            else -> emptyList()
+        }
+    }
+
     private suspend fun recalculateStats(
         context: Context, 
         workoutId: Long, 
@@ -739,22 +760,19 @@ object LegacyImportEngine {
             totalDistance = calculateCumulativeDistance(points)
         }
         
-        val activeTime = if (parsedLaps.any { it.totalTimeSeconds > 0 }) {
-            parsedLaps.sumOf { it.totalTimeSeconds }.roundToInt()
-        } else {
-            (points.size.coerceAtLeast(altitudes.size)).coerceAtLeast(distances.size)
+        val activeTime = when {
+            parsedLaps.any { (it.activeTimeSeconds ?: -1.0) >= 0.0 } ->
+                parsedLaps.sumOf { it.activeTimeSeconds ?: it.totalTimeSeconds }.roundToInt()
+            parsedLaps.any { it.totalTimeSeconds > 0.0 } ->
+                parsedLaps.sumOf { it.totalTimeSeconds }.roundToInt()
+            else -> (points.size.coerceAtLeast(altitudes.size)).coerceAtLeast(distances.size)
         }
 
         val totalTime = if (firstTime != null && lastTime != null) {
-            try {
-                val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-                val t1 = format.parse(firstTime)?.time ?: 0L
-                val t2 = format.parse(lastTime)?.time ?: 0L
-                val elapsed = ((t2 - t1) / 1000).toInt()
-                elapsed.coerceAtLeast(activeTime)
-            } catch (_: Exception) {
-                activeTime
-            }
+            val elapsed = WorkoutTimestampParser.computeDurationSeconds(firstTime, lastTime)
+                ?.roundToInt()
+                ?: 0
+            elapsed.coerceAtLeast(activeTime)
         } else {
             activeTime
         }
@@ -783,7 +801,11 @@ object LegacyImportEngine {
             workoutRepo.deleteWorkoutLaps(workoutId)
             if (parsedLaps.isNotEmpty()) {
                 parsedLaps.forEach { lap ->
-                    val lapDuration = if (lap.totalTimeSeconds > 0) lap.totalTimeSeconds.toInt() else activeTime
+                    val lapDuration = when {
+                        (lap.activeTimeSeconds ?: -1.0) >= 0.0 -> lap.activeTimeSeconds!!.roundToInt()
+                        lap.totalTimeSeconds > 0 -> lap.totalTimeSeconds.roundToInt()
+                        else -> activeTime
+                    }
                     val lapDistance = if (lap.distanceMeters > 0) lap.distanceMeters else totalDistance
                     val lapAvgSpeed = if (lapDuration > 0) lapDistance / lapDuration else 0.0
                     if (lap.name != null || lap.description != null) {

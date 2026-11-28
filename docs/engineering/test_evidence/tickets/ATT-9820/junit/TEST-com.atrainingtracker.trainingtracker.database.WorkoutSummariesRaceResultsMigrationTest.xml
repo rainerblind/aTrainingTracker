@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutSummariesRaceResultsMigrationTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-28T08:52:12.034Z" hostname="rainer-HP-EliteBook-850-G5" time="10.69">
+  <properties/>
+  <testcase name="testFitExportAndLegacyImportEngine_roundTripsRaceResultIntoSqlite_tstDat051_3" classname="com.atrainingtracker.trainingtracker.database.WorkoutSummariesRaceResultsMigrationTest" time="10.458"/>
+  <testcase name="testRepositoryCrudNullabilityInPlaceUpsertAndStandaloneRows_tstDat051_2" classname="com.atrainingtracker.trainingtracker.database.WorkoutSummariesRaceResultsMigrationTest" time="0.087"/>
+  <testcase name="testGenuinePreV33UpgradeToV33_createsRaceResultsIdenticalToOnCreateAndPreservesSummaries_tstDat051_1" classname="com.atrainingtracker.trainingtracker.database.WorkoutSummariesRaceResultsMigrationTest" time="0.085"/>
+  <testcase name="testDbVersionAndSchemaRegistrySync_tstDat051_1" classname="com.atrainingtracker.trainingtracker.database.WorkoutSummariesRaceResultsMigrationTest" time="0.06"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.trainingtracker.EXPORT_STATUS_CHANGED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository$exportStatusUpdateReceiver$1@378c53e4], context=[android.app.ContextImpl@4e0d5395], intentFilter=[android.content.IntentFilter@3b767008]]]
+]]></system-err>
+</testsuite>

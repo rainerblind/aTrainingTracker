@@ -412,4 +412,134 @@ class LegacyImportEngineGpxTest {
         val success = LegacyImportEngine.importFromGpx(mockContext, tempFile)
         assertFalse("Should skip existing workout", success)
     }
+
+    @Test
+    fun importFromGpx_760DayColdStartTimestamp_producesAuthenticStartActiveTotalAndSpeed_TST_MIG_064_4() = runBlocking {
+        // Reproduces Pixel 10 ATT-9820 defect: 93,174m Strava GPX starting with 2011-02-04 cold-start fix
+        // before locking onto actual 4-hour ride on 2013-03-05 (14,400s).
+        every { mockSportTypeDb.getSportTypeIdFromTcxName("Cycling") } returns 2L
+        every { mockSportTypeDb.getBSportType(2L) } returns BSportType.BIKE
+        every { Location.distanceBetween(any(), any(), any(), any(), any()) } answers {
+            val results = arg<FloatArray>(4)
+            results[0] = 93_174.0f / 101.0f
+        }
+        val updateValuesList = mutableListOf<Map<String, Any?>>()
+        every { mockSqlDb.update(WorkoutSummaries.TABLE, any(), any(), any()) } answers {
+            val cv = secondArg<ContentValues>()
+            updateValuesList.add(contentValueStores[cv]?.toMap() ?: emptyMap())
+            1
+        }
+
+        val sb = StringBuilder()
+        sb.append(
+            """<?xml version="1.0" encoding="UTF-8"?>
+<gpx creator="StravaGPX" version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>05/03/2013</name>
+    <type>Cycling</type>
+    <trkseg>
+      <trkpt lat="48.1000" lon="11.5000"><ele>510.0</ele><time>2011-02-04T13:45:21Z</time></trkpt>
+"""
+        )
+        val startSec = java.time.Instant.parse("2013-03-05T09:00:00Z").epochSecond
+        for (i in 0..100) {
+            val iso = java.time.Instant.ofEpochSecond(startSec + i * 144L).toString()
+            val lat = 48.10 + i * 0.001
+            val lon = 11.50 + i * 0.001
+            sb.append("""      <trkpt lat="$lat" lon="$lon"><ele>520.0</ele><time>$iso</time></trkpt>""")
+                .append('\n')
+        }
+        sb.append("    </trkseg>\n  </trk>\n</gpx>")
+
+        val tempFile = File.createTempFile("43265684", ".gpx").apply {
+            writeText(sb.toString())
+            deleteOnExit()
+        }
+
+        val result = LegacyImportEngine.importFromGpxResult(mockContext, tempFile)
+        assertEquals(LegacyImportEngine.ImportStatus.SUCCESS, result.status)
+
+        // 1. Summary start time & non-corrupted sample table
+        assertEquals("2013-03-05 09:00:00", insertedSummary?.get(WorkoutSummaries.TIME_START))
+        assertEquals(101, insertedSamples.size)
+        assertFalse(
+            "WorkoutSamples must contain zero stale 2011-02-04 rows",
+            insertedSamples.any { (it["time"] as? String)?.startsWith("2011-02-04") == true }
+        )
+
+        // 2. Updated stats: TIME_ACTIVE_s = 14400, TIME_TOTAL_s = 14400, SPEED_AVERAGE_mps ~= 6.47 m/s
+        val statsUpdate = updateValuesList.firstOrNull { it.containsKey(WorkoutSummaries.TIME_ACTIVE_s) }
+        assertNotNull("Expected updateImportedWorkoutStats values", statsUpdate)
+        assertEquals(14_400, statsUpdate!![WorkoutSummaries.TIME_ACTIVE_s])
+        assertEquals(14_400, statsUpdate[WorkoutSummaries.TIME_TOTAL_s])
+        val avgSpeed = statsUpdate[WorkoutSummaries.SPEED_AVERAGE_mps] as Double
+        assertEquals(93_174.0 / 14_400.0, avgSpeed, 0.05)
+
+        // 3. Lap persisted with authentic 14,400s duration and 2013-03-05 start time
+        verify(atLeast = 1) { mockLapsDb.saveLap(any(), eq(0L), eq("2013-03-05 09:00:00"), eq(14_400), any(), any()) }
+    }
+
+    @Test
+    fun importFromGpx_midRidePauseAndUltraRide_distinguishActiveVsTotalTime_TST_MIG_064_4() = runBlocking {
+        every { mockSportTypeDb.getSportTypeIdFromTcxName("Cycling") } returns 2L
+        every { mockSportTypeDb.getBSportType(2L) } returns BSportType.BIKE
+        every { Location.distanceBetween(any(), any(), any(), any(), any()) } answers {
+            val results = arg<FloatArray>(4)
+            results[0] = 500.0f
+        }
+        val updateValuesList = mutableListOf<Map<String, Any?>>()
+        every { mockSqlDb.update(WorkoutSummaries.TABLE, any(), any(), any()) } answers {
+            val cv = secondArg<ContentValues>()
+            updateValuesList.add(contentValueStores[cv]?.toMap() ?: emptyMap())
+            1
+        }
+
+        // Case A: 1h ride + 2h lunch break + 1h ride in single <trkseg> -> active=7200s, total=14400s
+        val pauseSb = StringBuilder()
+        pauseSb.append("""<?xml version="1.0" encoding="UTF-8"?>""")
+        pauseSb.append("""<gpx version="1.1" creator="Test" xmlns="http://www.topografix.com/GPX/1/1">""")
+        pauseSb.append("""<trk><type>Cycling</type><trkseg>""")
+        val morningStart = java.time.Instant.parse("2026-07-10T08:00:00Z").epochSecond
+        for (m in 0..60) {
+            val iso = java.time.Instant.ofEpochSecond(morningStart + m * 60L).toString()
+            pauseSb.append("""<trkpt lat="48.10" lon="11.50"><time>$iso</time></trkpt>""")
+        }
+        val afternoonStart = java.time.Instant.parse("2026-07-10T11:00:00Z").epochSecond
+        for (m in 0..60) {
+            val iso = java.time.Instant.ofEpochSecond(afternoonStart + m * 60L).toString()
+            pauseSb.append("""<trkpt lat="48.11" lon="11.51"><time>$iso</time></trkpt>""")
+        }
+        pauseSb.append("</trkseg></trk></gpx>")
+
+        val pauseFile = File.createTempFile("lunch_break_ride", ".gpx").apply {
+            writeText(pauseSb.toString())
+            deleteOnExit()
+        }
+        assertTrue(LegacyImportEngine.importFromGpx(mockContext, pauseFile))
+        val pauseStats = updateValuesList.last { it.containsKey(WorkoutSummaries.TIME_ACTIVE_s) }
+        assertEquals(7_200, pauseStats[WorkoutSummaries.TIME_ACTIVE_s])
+        assertEquals(14_400, pauseStats[WorkoutSummaries.TIME_TOTAL_s])
+
+        // Case B: Continuous 12-hour ultra ride at 120s intervals -> active=43200s, total=43200s
+        updateValuesList.clear()
+        val ultraSb = StringBuilder()
+        ultraSb.append("""<?xml version="1.0" encoding="UTF-8"?>""")
+        ultraSb.append("""<gpx version="1.1" creator="Test" xmlns="http://www.topografix.com/GPX/1/1">""")
+        ultraSb.append("""<trk><type>Cycling</type><trkseg>""")
+        val ultraStart = java.time.Instant.parse("2026-07-15T05:00:00Z").epochSecond
+        for (step in 0..360) {
+            val iso = java.time.Instant.ofEpochSecond(ultraStart + step * 120L).toString()
+            ultraSb.append("""<trkpt lat="48.20" lon="11.60"><time>$iso</time></trkpt>""")
+        }
+        ultraSb.append("</trkseg></trk></gpx>")
+
+        val ultraFile = File.createTempFile("ultra_bikepack", ".gpx").apply {
+            writeText(ultraSb.toString())
+            deleteOnExit()
+        }
+        assertTrue(LegacyImportEngine.importFromGpx(mockContext, ultraFile))
+        val ultraStats = updateValuesList.last { it.containsKey(WorkoutSummaries.TIME_ACTIVE_s) }
+        assertEquals(43_200, ultraStats[WorkoutSummaries.TIME_ACTIVE_s])
+        assertEquals(43_200, ultraStats[WorkoutSummaries.TIME_TOTAL_s])
+    }
 }

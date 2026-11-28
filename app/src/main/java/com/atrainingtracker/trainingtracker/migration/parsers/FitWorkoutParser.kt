@@ -188,6 +188,7 @@ object FitWorkoutParser : WorkoutParser {
             val altitudes = mutableListOf<Double>()
             val distances = mutableListOf<Double>()
             val bufferedSamples = mutableListOf<ContentValues>()
+            val timestampSamples = mutableListOf<TimestampSample>()
             val parsedLaps = mutableListOf<ParsedLap>()
             val foundSensors = mutableSetOf<SensorType>()
 
@@ -397,6 +398,31 @@ object FitWorkoutParser : WorkoutParser {
                 values.put(SensorType.LAP_NR.name, sampleLapNr)
 
                 bufferedSamples.add(values)
+                timestampSamples.add(
+                    TimestampSample(
+                        lapNr = sampleLapNr,
+                        epochMs = date.time,
+                        dbTime = formattedTime
+                    )
+                )
+            }
+
+            // Sanitize cold-start outliers and compute active time when explicit totalTimerTime is absent (REQ-MIG-064)
+            val hasExplicitActiveTime = rawLaps.any { (it.totalTimerTime ?: 0f) > 0f }
+            val sanitizedActiveTimeSeconds = if (!hasExplicitActiveTime) {
+                val appliedTimeline = WorkoutTimestampSanitizer.applyToParsedWorkout(
+                    timestampSamples = timestampSamples,
+                    bufferedSamples = bufferedSamples,
+                    parsedLaps = parsedLaps,
+                    initialFirstTime = firstTime,
+                    initialLastTime = lastTime,
+                    updateLapDurations = true
+                )
+                firstTime = appliedTimeline.firstTime
+                lastTime = appliedTimeline.lastTime
+                appliedTimeline.activeTimeSeconds
+            } else {
+                null
             }
 
             if (firstTime == null && parsedLaps.isNotEmpty() && parsedLaps.first().startTime != null) {
@@ -406,7 +432,21 @@ object FitWorkoutParser : WorkoutParser {
             // Fallback lap if none parsed
             if (parsedLaps.isEmpty()) {
                 val totalDist = distances.lastOrNull() ?: 0.0
-                parsedLaps.add(ParsedLap(lapNr = 0L, startTime = firstTime, distanceMeters = totalDist))
+                val fallbackActiveSec = sanitizedActiveTimeSeconds?.toDouble()
+                val fallbackTotalSec = if (firstTime != null && lastTime != null) {
+                    WorkoutTimestampParser.computeDurationSeconds(firstTime, lastTime) ?: 0.0
+                } else {
+                    0.0
+                }
+                parsedLaps.add(
+                    ParsedLap(
+                        lapNr = 0L,
+                        startTime = firstTime,
+                        totalTimeSeconds = fallbackTotalSec,
+                        distanceMeters = totalDist,
+                        activeTimeSeconds = fallbackActiveSec
+                    )
+                )
             }
 
             // Sport resolution & optional FIT session power summaries (REQ-MIG-039.3)
@@ -432,7 +472,9 @@ object FitWorkoutParser : WorkoutParser {
             // Infer sport from speed if still unknown (ATT-1116)
             if (bSportType == BSportType.UNKNOWN && distances.isNotEmpty() && bufferedSamples.size > 1) {
                 val totalDist = distances.last()
-                val durationSec = parsedLaps.sumOf { it.totalTimeSeconds }.takeIf { it > 0 } ?: (bufferedSamples.size.toDouble())
+                val durationSec = sanitizedActiveTimeSeconds?.toDouble()?.takeIf { it > 0 }
+                    ?: parsedLaps.sumOf { it.totalTimeSeconds }.takeIf { it > 0 }
+                    ?: (bufferedSamples.size.toDouble())
                 val avgSpeed = if (durationSec > 0) totalDist / durationSec else 0.0
                 if (avgSpeed > 7.0) {
                     bSportType = BSportType.BIKE
@@ -517,6 +559,7 @@ object FitWorkoutParser : WorkoutParser {
                     resolvedSportId = resolvedSportId,
                     firstTime = firstTime,
                     lastTime = lastTime,
+                    activeTimeSeconds = sanitizedActiveTimeSeconds,
                     points = points,
                     altitudes = altitudes,
                     distances = distances,

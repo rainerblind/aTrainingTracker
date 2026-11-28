@@ -422,4 +422,105 @@ class GpxWorkoutParserTest {
         assertEquals(1, workout.parsedLaps.size)
         assertEquals(10.0, workout.parsedLaps[0].maxSpeed!!, 0.001)
     }
+
+    /**
+     * TST-MIG-064.2: Reproduces ATT-9820 760-day cold-start timestamp bug (`2011-02-04 -> 2013-03-05`),
+     * verifying opening cold-start sample is stripped, `firstTime`, `activeTimeSeconds`, `parsedLaps`,
+     * and speed-based sport inference reflect the authentic ride.
+     */
+    @Test
+    fun testParseGpx_strips760DayColdStartTimestampAndPreservesSportInference_TST_MIG_064_2() {
+        every { mockSportTypeDb.getSportTypeIdFromTcxName(any()) } returns -1L
+        val mockDiscovery = mockk<
+            com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
+            >(relaxed = true)
+        every {
+            mockDiscovery.getCandidateBSportTypes(BSportType.UNKNOWN, match { it > 5.0 })
+        } returns setOf(BSportType.BIKE)
+        every {
+            mockDiscovery.getCandidateBSportTypes(BSportType.UNKNOWN, match { it <= 5.0 })
+        } returns emptySet()
+        com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
+            .resetForTesting(mockDiscovery)
+        every { SportTypeDatabaseManager.getSportTypeId(BSportType.BIKE) } returns 2L
+
+        // Distance = 93,174 m across 101 trackpoints (100 steps * 931.74 m)
+        every { Location.distanceBetween(any(), any(), any(), any(), any()) } answers {
+            val results = args[4] as FloatArray
+            results[0] = 931.74f
+        }
+
+        val sb = StringBuilder()
+        sb.append(
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <gpx version="1.1" creator="StravaGPX" xmlns="http://www.topografix.com/GPX/1/1">
+              <trk>
+                <name>05/03/2013</name>
+                <trkseg>
+                  <trkpt lat="48.1000" lon="11.5000"><time>2011-02-04T13:45:21Z</time></trkpt>
+            """.trimIndent()
+        )
+        // 100 points spanning 3h 57m 36s (2013-03-05 09:00:00 .. 12:57:36, 144s apart) -> 14,256s
+        val baseEpoch = java.time.Instant.parse("2013-03-05T09:00:00Z").epochSecond
+        for (i in 0 until 100) {
+            val t = java.time.Instant.ofEpochSecond(baseEpoch + i * 144L).toString()
+            sb.append("""<trkpt lat="${48.1 + i * 0.001}" lon="${11.5 + i * 0.001}"><time>$t</time></trkpt>""")
+        }
+        sb.append("</trkseg></trk></gpx>")
+
+        try {
+            val workout = GpxWorkoutParser.parse(sb.toString().byteInputStream(), mockContext).getOrThrow()
+            assertEquals("2013-03-05 09:00:00", workout.firstTime)
+            assertEquals("2013-03-05 12:57:36", workout.lastTime)
+            assertEquals(14_256, workout.activeTimeSeconds)
+            assertEquals(100, workout.bufferedSamples.size) // Stale 2011 sample removed
+            assertEquals("2013-03-05 09:00:00", workout.parsedLaps[0].startTime)
+            assertEquals(14_256.0, workout.parsedLaps[0].totalTimeSeconds, 0.001)
+            assertEquals(14_256.0, workout.parsedLaps[0].activeTimeSeconds!!, 0.001)
+            assertEquals(BSportType.BIKE, workout.bSportType)
+        } finally {
+            com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager.resetForTesting(null)
+        }
+    }
+
+    /**
+     * TST-MIG-064.2: Verifies mid-ride multi-hour pause inside one `<trkseg>` is excluded from
+     * `activeTimeSeconds`, short normal pauses (`<= 300s`) are retained, and an all-outlier opening
+     * `<trkseg>` folds cleanly without losing distance or corrupting lap timestamps.
+     */
+    @Test
+    fun testParseGpx_excludesLargeMidRideGapAndFoldsAllOutlierOpeningSegment_TST_MIG_064_2() {
+        val gpx = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <gpx version="1.1" creator="Test" xmlns="http://www.topografix.com/GPX/1/1">
+              <trk>
+                <type>Cycling</type>
+                <trkseg>
+                  <trkpt lat="48.090" lon="11.490"><time>2011-02-04T13:45:21Z</time></trkpt>
+                </trkseg>
+                <trkseg>
+                  <trkpt lat="48.100" lon="11.500"><time>2026-06-01T08:00:00Z</time></trkpt>
+                  <trkpt lat="48.101" lon="11.501"><time>2026-06-01T08:03:00Z</time></trkpt>
+                  <trkpt lat="48.102" lon="11.502"><time>2026-06-01T11:03:00Z</time></trkpt>
+                  <trkpt lat="48.103" lon="11.503"><time>2026-06-01T11:02:30Z</time></trkpt>
+                  <trkpt lat="48.104" lon="11.504"><time>2026-06-01T11:05:00Z</time></trkpt>
+                </trkseg>
+              </trk>
+            </gpx>
+        """.trimIndent()
+
+        val workout = GpxWorkoutParser.parse(gpx.byteInputStream(), mockContext).getOrThrow()
+        assertEquals("2026-06-01 08:00:00", workout.firstTime)
+        assertEquals("2026-06-01 11:05:00", workout.lastTime)
+        assertEquals(1, workout.parsedLaps.size)
+        // 08:00->08:03 (180s <= 300s) + 3h gap excluded + 11:02:30 backward ignored + 11:03->11:05 (120s) = 300s
+        assertEquals(300, workout.activeTimeSeconds)
+        assertEquals(300.0, workout.parsedLaps[0].activeTimeSeconds!!, 0.001)
+        // Elapsed wall span of retained lap = 3h 05m = 11,100s
+        assertEquals(11_100.0, workout.parsedLaps[0].totalTimeSeconds, 0.001)
+        // Distance includes step from opening segment into segment 1 (5 steps * 500m = 2500m)
+        assertEquals(2500.0, workout.parsedLaps[0].distanceMeters, 0.001)
+        assertEquals(5, workout.bufferedSamples.size)
+    }
 }

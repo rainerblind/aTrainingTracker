@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.tcx.TCXRoundTripTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-28T08:54:30.995Z" hostname="rainer-HP-EliteBook-850-G5" time="4.387">
+  <properties/>
+  <testcase name="testNameOnlyRoundTripPreservesNullWorkoutNotes" classname="com.atrainingtracker.trainingtracker.tcx.TCXRoundTripTest" time="0.873"/>
+  <testcase name="testBidirectionalDtoRoundTripFidelity" classname="com.atrainingtracker.trainingtracker.tcx.TCXRoundTripTest" time="0.89"/>
+  <testcase name="testMultiLapCustomLapNamePreservesEmptyLapNotes" classname="com.atrainingtracker.trainingtracker.tcx.TCXRoundTripTest" time="0.892"/>
+  <testcase name="testLegacyThirdPartyUnbracketedNotes" classname="com.atrainingtracker.trainingtracker.tcx.TCXRoundTripTest" time="0.858"/>
+  <testcase name="testDescriptionOnlyRoundTripPreservesWorkoutNotes" classname="com.atrainingtracker.trainingtracker.tcx.TCXRoundTripTest" time="0.874"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
