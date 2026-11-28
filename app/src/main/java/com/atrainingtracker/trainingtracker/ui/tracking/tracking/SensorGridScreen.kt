@@ -217,6 +217,14 @@ interface TabToggleActions {
 }
 
 /**
+ * Bottom clearance reserved below the live Elevation Profile / MMP curve in Portrait mode
+ * when floating action buttons (`RadarLightButton`, `BikeBellButton`, `LapButton`, height `72.dp`
+ * + `8.dp` bottom margin in `TrackingTabsScreen`) are active (`REQ-UI-355`, `ATT-9816`).
+ * Includes `8.dp` breathing air above the buttons so X-axis tick labels are never clipped.
+ */
+internal val FLOATING_ACTION_BUTTON_BOTTOM_CLEARANCE: Dp = 88.dp
+
+/**
  * A generic screen that displays a grid of sensor fields for either tracking or configuration.
  * It adapts its UI and behavior based on the provided [screenMode].
  */
@@ -956,7 +964,7 @@ fun SensorGridScreen(
                     val fabBottomClearance = if (
                         !isLandscape && hasBottomButton && screenMode != ScreenMode.CONFIGURATION
                     ) {
-                        68.dp
+                        FLOATING_ACTION_BUTTON_BOTTOM_CLEARANCE
                     } else {
                         0.dp
                     }

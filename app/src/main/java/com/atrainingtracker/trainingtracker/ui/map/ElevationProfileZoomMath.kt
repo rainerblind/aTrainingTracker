@@ -128,6 +128,36 @@ object ElevationProfileZoomMath {
     }
 
     /**
+     * Scales up [calculateAdaptiveDistanceStep] along canonical round metric/imperial intervals
+     * when [plotWidthPx] is too narrow for the base step to fit [minTickPitchPx], preventing
+     * greedy collision suppression from producing uneven tick jumps (e.g. `2, 5`) on narrow charts
+     * while preserving full-width intervals (`REQ-UI-272`, `ATT-9816`).
+     */
+    fun resolveReadableDistanceStep(
+        visibleDist: Double,
+        unit: MyUnits,
+        plotWidthPx: Float,
+        minTickPitchPx: Float
+    ): Double {
+        val baseStep = calculateAdaptiveDistanceStep(visibleDist, unit).toDouble()
+        if (visibleDist <= 0.0 || plotWidthPx <= 0f || minTickPitchPx <= 0f) return baseStep
+        if ((baseStep / visibleDist) * plotWidthPx >= minTickPitchPx) return baseStep
+
+        val ladderMeters = if (unit == MyUnits.METRIC) {
+            doubleArrayOf(25.0, 50.0, 100.0, 250.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0, 20_000.0, 50_000.0)
+        } else {
+            val mi = BANALService.METER_PER_MILE
+            doubleArrayOf(0.05 * mi, 0.1 * mi, 0.25 * mi, 0.5 * mi, 1.0 * mi, 2.0 * mi, 5.0 * mi, 10.0 * mi, 25.0 * mi)
+        }
+        for (candidate in ladderMeters) {
+            if (candidate >= baseStep && (candidate / visibleDist) * plotWidthPx >= minTickPitchPx) {
+                return candidate
+            }
+        }
+        return ladderMeters.last().coerceAtLeast(baseStep)
+    }
+
+    /**
      * Determines whether an intermediate X-axis tick label satisfies boundary clearance
      * and minimum spacing from the previously rendered label to prevent overlapping text.
      * (REQ-UI-272 / ATT-2385)

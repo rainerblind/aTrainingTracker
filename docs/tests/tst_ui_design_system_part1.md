@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 1 of 3)
 
 **Document ID**: `DOC-TST-UI-P1`  
-**Version**: 1.0.4  
+**Version**: 1.0.5  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -3577,14 +3577,15 @@
 ### TST-UI-232: **Elevation Profile Adaptive X-Axis Tick Spacing and Dynamic Label Collision Prevention Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-272`
 - **Component**: **Elevation Profile Adaptive X-Axis Tick Spacing and Dynamic Label Collision Prevention Verification**
-- **Jira**: ``ATT-2385``
+- **Jira**: `ATT-2385`, `ATT-9816`
 - **Test Description**:
-  1. *Step Calibration Unit Tests (`ElevationProfileZoomMathTest.kt`)*:
+  1. *Step Calibration & Width-Adaptive Spacing Unit Tests (`ElevationProfileZoomMathTest.kt`, `ElevationProfilePathSanitizerTest.kt`)*:
   • Verify `calculateAdaptiveDistanceStep(1470.0)` returns 250 m instead of 100 m.
   • Verify step thresholds across short, mid, and long tracks in Metric and Imperial.
-  2. *Clearance Invariant Evaluation Tests (`ElevationProfileZoomMathTest.kt`)*:
+  • Verify `resolveReadableDistanceStep` preserves full-width intervals and scales up evenly on narrower plots to avoid uneven greedy tick gaps (`ATT-9816`).
+  2. *Clearance Invariant Evaluation & Visual Regression Tests (`ElevationProfileZoomMathTest.kt`, `LiveElevationProfileRegressionUiTest.kt`)*:
   • Verify collision helper `shouldRenderTickLabel` rejects overlapping adjacent labels (< 24dp gap) and accepts valid labels (>= 24dp gap).
-  • Verify collision helper rejects ticks colliding with `endLabel` boundary.
+  • Verify collision helper rejects ticks colliding with `endLabel` boundary (`10.dp` boundary clearance in `ElevationProfile.kt`, keeping `2 4 6 8 9.65 km` evenly spaced in Light/Dark `411.dp` Compose renders, `ATT-9816`).
   3. *Architectural Contract Tests (`ElevationProfileContractTest.kt`)*:
   • Verify `ElevationProfile.kt` maintains `lastDrawnRightX` tracking in both distance and time rendering loops.
   4. *Full Clean-Room Test Suite*:
@@ -3941,3 +3942,4 @@
 | `1.0.1` | 2026-11-18 | AI Agent (`ATT-8080`) | `ATT-8080` | Updated and verified (`[Verified]`) `TST-UI-055` for `ATT Fused` replacement of `Network` and bottom-sheet `Layers` wiring. |
 | `1.0.2` | 2026-11-20 | Lane A Flash (`ATT-8330`, `--as agent1`) | `ATT-8330` | Promoted 47 verified UI Design System TSTs (`TST-UNT-003..014`, `TST-UI-011..108`) to `[Verified]` using Gate 4 `129/129` PASS evidence (SHA `3e20473b`, `Rule 7.5`); preserved `TST-UI-055` (`[Verified]`) and retained 18 Bucket C TSTs at `[Implemented]`; rebalanced `TST-UI-250..254` to `part3` to comply with `<= 4,000` line shard limit (`REQ-PRO-093.3`). |
 | `1.0.3` | 2026-11-22 | Lane 2 Author (`ATT-9355`, `--as agent1`) | `ATT-9355` | Updated `TST-UI-168` (`[Verified]`) for swapped `CADENCE`/`HEART_RATE` canonical order in `TelemetryChartStackVisibilityTest.kt` and `MapDetailLayoutTest.kt` (`SPEED_PACE → SLOPE → CADENCE → POWER → HEART_RATE → W_PRIME_BAL → HRV_DFA_A1 → HRV_RMSSD`). |
+| `1.0.5` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Updated `TST-UI-232` (`[Verified]`) with `ElevationProfilePathSanitizerTest.resolveReadableDistanceStep_preservesFullWidthStepAndScalesNarrowPlotsEvenly` and `LiveElevationProfileRegressionUiTest` (`411.dp` Light/Dark `2 4 6 8 9.65 km` even spacing & `10.dp` boundary clearance, `docs/engineering/test_evidence/tickets/ATT-9816/`). |

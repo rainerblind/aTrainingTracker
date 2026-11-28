@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 2 of 3)
 
 **Document ID**: `DOC-TST-UI-P2`  
-**Version**: 1.0.12  
+**Version**: 1.0.13  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1133,11 +1133,11 @@
 ### TST-UI-315: **Active Route Full Elevation Profile with Map-Matched Position Marker, Categorized Climbs & Per-Tab Rolling Window Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-355`
 - **Component**: **Active Route Full Elevation Profile with Map-Matched Position Marker, Categorized Climbs & Per-Tab Rolling Window Verification**
-- **Jira**: ``ATT-3199`, `ATT-3317``
+- **Jira**: `ATT-3199`, `ATT-3317`, `ATT-9816`
 - **Test Description**:
-  1. *Route Elevation Profile Selection & Fallback Unit Tests (`TrackingElevationProfileResolutionTest.kt`)*:
+  1. *Route Elevation Profile Selection, Fallback & Monotonic Sanitization Unit Tests (`TrackingElevationProfileResolutionTest.kt`, `ElevationProfilePathSanitizerTest.kt`)*:
   • Verify that when an active navigated route with altitude data is present, the resolved path points match the full route path (0 km to total distance) and climbs match the route climbs.
-  • Verify that when no route is active (`isActiveNavigation == false` across all routes), resolved path points match `state.pathPoints` and climbs are empty.
+  • Verify that when no route is active (`isActiveNavigation == false` across all routes), resolved path points match sanitized monotonic `state.pathPoints` (eliminating double overlapping runs, transient `0.0 m` dropouts, and duplicate distances per `ATT-9816`) and climbs are empty.
   • Verify that when an active route has flat 0.0 altitude data across all points, resolved path points fall back to `state.pathPoints` and climbs are empty.
   • Verify that when an active route has fewer than 2 path points, resolved path points fall back to `state.pathPoints`.
   2. *Orthogonal Map-Matched Progress Projection Tests (`TrackingElevationProfileResolutionTest.kt`)*:
@@ -1154,8 +1154,8 @@
   4. *Database Schema Migration & Tab Persistence Unit Tests (`TrackingViewsDatabaseManagerTest.kt`)*:
   • Verify upgrade to DB version 13 adds `ElevationProfileScope` (default 0) and `ElevationProfileLookahead` (default 2000).
   • Verify per-tab persistence and independent retrieval across multiple tabs.
-  5. *UI Contract, Toggle & Localization Audit Tests (`SensorGridScreenElevationProfileTest.kt`, `TranslationParityTest.kt`)*:
-  • Verify `ElevationProfile` renders with non-zero start distance in rolling window mode.
+  5. *UI Contract, Floating-Button Clearance, Toggle & Localization Audit Tests (`SensorGridScreenElevationProfileTest.kt`, `LiveElevationProfileRegressionUiTest.kt`, `TranslationParityTest.kt`)*:
+  • Verify `ElevationProfile` renders with non-zero start distance in rolling window mode and guarantees >= `8.dp` clearance (`FLOATING_ACTION_BUTTON_BOTTOM_CLEARANCE = 88.dp`) above `72.dp` floating `RadarLightButton` / `BikeBellButton` overlays (`ATT-9816`).
   • Verify scope switch and lookahead chips in configuration mode trigger callbacks.
   • Verify 100% localization parity across EN, DE, ES, FR, IT, JA, NL, PL, PT.
   6. *Clean-Room Full Suite Regression Execution*:
@@ -3196,3 +3196,4 @@
 | `1.0.10` | 2026-11-26 | Lane 2 Author (`ATT-9717`, `--as agent1`) | `ATT-9717` | Updated `TST-UI-304` and `TST-UI-372` (`[Verified]`) for V5.0 default tracking tabs across all 4 `ActivityType` profiles (`BikePowerCockpitDefaultsAndGatingTest 6/6`, `TrackingViewsDatabaseManagerTest 32/32`, `TrackingViewsRealSqliteMigrationTest 10/10`, `TrackingTabTitleResolverTest 4/4`, `TrackingTabLocaleSwitchRobolectricTest 2/2`, `TranslationParityTest 11/11`, `ArchitectureConformanceContractTest 11/11`; `102/102 PASS`) + live `emulator-5554` `Rule 8.5` screenshots (`docs/engineering/test_evidence/tickets/ATT-9717/`). |
 | `1.0.11` | 2026-11-26 | Lane 3 Author (`ATT-9727`, `--as agent1`) | `ATT-9727` | Updated `TST-UI-379.5` (`[Verified]`) with `TrackingViewModelWPrimeZoneDisplayTest` (`6/6 PASS`) and `ZonesSettingsWPrimeDisplayTest` (`5/5 PASS`) covering live `wPrimeDisplayOptions` wiring, 5-zone `zoneColor`, stale `Color.Transparent` fallback, and Light/Dark/AMOLED + live `emulator-5554` visual verification (`96/96 PASS` across 17 suites). |
 | `1.0.12` | 2026-11-27 | Lane 2 Author (`ATT-9794`, `--as agent1`) | `ATT-9794` | Updated `TST-UI-379.3` (`[Verified]`) with canonical `TTColor.Zone1..Zone5` fill-color verification (`WPrimeBatteryGaugeBarLayoutTest.testCanonicalZoneFillColorsAcrossAllFiveTiers_noLightStrokeRemap` + Robolectric Light-mode pixel assertion `ZonesSettingsWPrimeDisplayTest.wPrimeBatteryGaugeBar_lightModeZone1_rendersCanonicalZone1Color`) and live Light-mode `emulator-5554` visual verification (`Rule 8.5`). |
+| `1.0.13` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Updated `TST-UI-315` (`[Verified]`) with `ElevationProfilePathSanitizerTest` (`9/9`), `TrackingElevationProfileResolutionTest` (`7/7`), and `LiveElevationProfileRegressionUiTest` (`2/2` Robolectric `411.dp` Light/Dark single-curve sanitization + `88.dp` floating-button clearance) + live `emulator-5554` Karte tab smoke (`docs/engineering/test_evidence/tickets/ATT-9816/`). |

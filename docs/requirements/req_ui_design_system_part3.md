@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 3 of 5)
 
 **Document ID**: `DOC-REQ-UI-P3`  
-**Version**: 1.0.3  
+**Version**: 1.0.4  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -3281,7 +3281,8 @@ c. Smoothly auto-scroll the `LazyListState` to index 0 (`scrollState.animateScro
 • The system SHALL identify whether an active navigated route exists: `val activeRoute = state.mapRoutes.firstOrNull { it.isActiveNavigation }`.
 • The system SHALL evaluate whether the active route contains valid elevation data: `val hasRouteElevation = activeRoute != null && activeRoute.path.size >= 2 && activeRoute.path.any { it.altitude != 0.0 }`.
 • When `hasRouteElevation == true`: (a) Profile path points SHALL be resolved via `TrackingElevationProfileResolver`; (b) Profile climbs SHALL be resolved via `TrackingElevationProfileResolver`.
-• When `hasRouteElevation == false`: (a) Profile path points SHALL fall back to `state.pathPoints`; (b) Profile climbs SHALL fall back to `emptyList()`.
+• When `hasRouteElevation == false`: (a) Profile path points SHALL fall back to monotonically sanitized `state.pathPoints` via `ElevationProfilePathSanitizer.sanitizeMonotonicPathPoints` (`ATT-9816`, guaranteeing strictly one clean elevation curve & single fill across pause/resume, restart, or mixed distance sources); (b) Profile climbs SHALL fall back to `emptyList()`.
+• When portrait floating action buttons (`RadarLightButton`, `BikeBellButton`, or `LapButton`, `72.dp` height + `8.dp` bottom margin) are visible in tracking/preview mode, `SensorGridScreen` SHALL reserve `FLOATING_ACTION_BUTTON_BOTTOM_CLEARANCE = 88.dp` below `TrackingElevationProfileSection` so X-axis tick labels never clip behind floating buttons (`ATT-9816`).
 • The elevation profile SHALL be rendered if and only if `state.showElevationProfile && profilePoints.size >= 2`.
 2. *Map-Matched Progress Marker Projection (`SensorGridScreen.kt`)*:
 • When following an active route with elevation data (`hasRouteElevation == true`): (a) The system SHALL collect the athlete's current location from `currentLocationFlow: StateFlow<LatLng?>`; (b) When `currentLocation != null`, the marker distance SHALL be computed via orthogonal segment projection: $d = \text{PolylineProgressTracker.projectLocation}(\text{activeRoute.path}, \text{currentLocation})\text{.alongTrackDistance}$; (c) When `currentLocation == null`, the marker distance SHALL default to $0.0\text{m}$.
@@ -3346,3 +3347,4 @@ c. Smoothly auto-scroll the `LazyListState` to index 0 (`scrollState.animateScro
 | `1.0.0` | 2026-11-18 | AI Agent (`ATT-8206`) | `ATT-8206` | Split oversized shard into compliant sub-shard (<= 4,000 lines, `REQ-PRO-093.4`, `REQ-PRO-127.3`). |
 | `1.0.2` | 2026-11-23 | AI Agent 1 (`ATT-9065`) | `ATT-9065` | Refined `REQ-UI-353` for durable outer-scope DataStore suppression, synchronous dismissal guard, and cold-start hydration gate; promoted to `[Verified]`. |
 | `1.0.3` | 2026-11-26 | Lane 2 Author (`ATT-9717`, `--as agent1`) | `ATT-9717` | Amended `REQ-UI-344` (`[Verified]`): updated fresh-install default tab toggle matrix (`SHOW_LIVE_CLIMBS = 1` on compact 2-row `Map`, `SHOW_MMP_CURVE = 1` on `BIKE_POWER` `Power+`, `DB_VERSION = 22` non-destructive upgrade preservation), verified by `102/102 PASS` targeted suites + live `emulator-5554` verification (`docs/engineering/tickets/ATT-9717.md`). |
+| `1.0.4` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Reinforced `REQ-UI-355` (`[Verified]`): sanitized recorded live `pathPoints` via `ElevationProfilePathSanitizer.sanitizeMonotonicPathPoints` in `TrackingElevationProfileResolver` & `ElevationProfile` and increased `SensorGridScreen` portrait floating-button clearance to `FLOATING_ACTION_BUTTON_BOTTOM_CLEARANCE = 88.dp`, verified by `59/59` targeted unit/Compose tests + Light/Dark `411.dp` & live `emulator-5554` screenshots (`docs/engineering/test_evidence/tickets/ATT-9816/`). |

@@ -32,6 +32,9 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataReposit
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.onboarding.permission.resolveNextStartPermissionStep
 import io.mockk.every
 import io.mockk.mockk
@@ -110,6 +113,11 @@ class ControlTrackingPermissionTest {
         every { com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.getInstance(any()) } returns mockSummariesDb
         every { mockSummariesDb.hasUnfinishedWorkout() } returns false
 
+        val mockTuningDataStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuningDataStore.tuningConfigFlow } returns MutableStateFlow(TuningConfig())
+        TuningPreferencesDataStore.setInstanceForTesting(mockTuningDataStore)
+        SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+
         application = mockk(relaxed = true)
         every { application.packageName } returns "com.atrainingtracker"
         viewModel = ControlTrackingViewModel(application)
@@ -120,6 +128,8 @@ class ControlTrackingPermissionTest {
         Dispatchers.resetMain()
         ArchTaskExecutor.getInstance().setDelegate(null)
         unmockkAll()
+        TuningPreferencesDataStore.setInstanceForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
     }
 
     @Test

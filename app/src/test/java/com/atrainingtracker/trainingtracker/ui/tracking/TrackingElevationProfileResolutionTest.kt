@@ -168,4 +168,35 @@ class TrackingElevationProfileResolutionTest {
         assertTrue(result.climbs.isEmpty())
         assertNull(result.markerDistance)
     }
+
+    @Test
+    fun testResolve_whenRecordedPathHasDoubleOverlappingRuns_sanitizesToSingleMonotonicCurve() {
+        // ATT-9816 regression: double-concatenated recorded path [0..9650m, 0..9650m] must resolve
+        // to strictly one clean monotonic elevation curve.
+        val staleRun = listOf(
+            PathPoint(distance = 0.0, altitude = 456.0, latLng = LatLng(48.68, 9.00)),
+            PathPoint(distance = 4800.0, altitude = 477.0, latLng = LatLng(48.69, 9.01)),
+            PathPoint(distance = 9650.0, altitude = 498.0, latLng = LatLng(48.70, 9.02))
+        )
+        val activeRun = listOf(
+            PathPoint(distance = 0.0, altitude = 535.0, latLng = LatLng(48.68, 9.00)),
+            PathPoint(distance = 7000.0, altitude = 563.0, latLng = LatLng(48.695, 9.015)),
+            PathPoint(distance = 9650.0, altitude = 498.0, latLng = LatLng(48.70, 9.02))
+        )
+
+        val result = TrackingElevationProfileResolver.resolve(
+            activeNavigatedRoute = null,
+            recordedPathPoints = staleRun + activeRun,
+            currentLocation = LatLng(48.70, 9.02)
+        )
+
+        assertFalse(result.isRouteElevation)
+        assertEquals(3, result.pathPoints.size)
+        assertEquals(535.0, result.pathPoints.first().altitude!!, 0.001)
+        assertEquals(563.0, result.pathPoints[1].altitude!!, 0.001)
+        assertEquals(9650.0, result.markerDistance ?: -1.0, 0.001)
+        for (i in 1 until result.pathPoints.size) {
+            assertTrue(result.pathPoints[i].distance > result.pathPoints[i - 1].distance)
+        }
+    }
 }

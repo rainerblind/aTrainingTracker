@@ -687,13 +687,15 @@ class BANALServiceRepository private constructor(context: Context) {
                             }
 
                             if (!isPathJitter) {
-                                val newPathPoint = com.atrainingtracker.trainingtracker.ui.map.PathPoint(
-                                    distance = currentDistance ?: 0.0,
-                                    latLng = location,
-                                    altitude = currentAltitude ?: 0.0
-                                )
-                                synchronized(trackLock) {
-                                    _currentPathPoints.value = appendToTrack(_currentPathPoints.value, newPathPoint)
+                                val resolvedDistance = currentDistance ?: if (_currentPathPoints.value.isEmpty()) 0.0 else null
+                                if (resolvedDistance != null && resolvedDistance.isFinite() && resolvedDistance >= 0.0) {
+                                    val newPathPoint = com.atrainingtracker.trainingtracker.ui.map.PathPoint(
+                                        distance = resolvedDistance, latLng = location, altitude = currentAltitude
+                                    )
+                                    synchronized(trackLock) {
+                                        _currentPathPoints.value = com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizer
+                                            .appendMonotonicLivePathPoint(_currentPathPoints.value, newPathPoint, ::appendToTrack)
+                                    }
                                 }
                             }
                         }
@@ -1304,21 +1306,18 @@ class BANALServiceRepository private constructor(context: Context) {
             } else null
         }
         val historicalPathPoints = samples.mapNotNull { s ->
-            if (s.latitude != null && s.longitude != null) {
+            if (s.latitude != null && s.longitude != null && s.distanceMeters != null) {
                 com.atrainingtracker.trainingtracker.ui.map.PathPoint(
-                    distance = s.distanceMeters ?: 0.0,
-                    latLng = LatLng(s.latitude, s.longitude),
-                    altitude = s.altitude ?: 0.0
+                    distance = s.distanceMeters, latLng = LatLng(s.latitude, s.longitude), altitude = s.altitude
                 )
             } else null
         }
 
         synchronized(trackLock) {
-            val currentLiveTrack = _currentTrack.value
-            _currentTrack.value = SnapshotChunkedList.from(historicalTrack + currentLiveTrack)
-
-            val currentLivePathPoints = _currentPathPoints.value
-            _currentPathPoints.value = SnapshotChunkedList.from(historicalPathPoints + currentLivePathPoints)
+            _currentTrack.value = SnapshotChunkedList.from(historicalTrack + _currentTrack.value)
+            val mergedPathPoints = com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizer
+                .mergeRehydratedPathPoints(historicalPathPoints, _currentPathPoints.value)
+            _currentPathPoints.value = SnapshotChunkedList.from(mergedPathPoints)
         }
 
         // 2. Backfill registered sparkline buffers

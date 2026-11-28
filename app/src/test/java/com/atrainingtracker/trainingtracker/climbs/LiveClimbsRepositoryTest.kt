@@ -23,6 +23,9 @@ import android.location.Location
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.SphericalUtil
@@ -112,6 +115,12 @@ class LiveClimbsRepositoryTest {
         coEvery { mockClimbsDb.getAllClimbs() } returns listOf(sampleClimb)
         coEvery { mockClimbsDb.getClimbsForRoute(any()) } returns listOf(sampleClimb)
 
+        val mockTuningDataStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuningDataStore.tuningConfigFlow } returns MutableStateFlow(TuningConfig())
+        coEvery { mockTuningDataStore.getTuningConfig() } returns TuningConfig()
+        TuningPreferencesDataStore.setInstanceForTesting(mockTuningDataStore)
+        SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+
         // Instantiate repository using reflection or test constructor
         val constructor = LiveClimbsRepository::class.java.getDeclaredConstructor(
             Context::class.java,
@@ -135,6 +144,8 @@ class LiveClimbsRepositoryTest {
         repository.cancelScope()
         unmockkStatic(Location::class)
         unmockkStatic(SphericalUtil::class)
+        TuningPreferencesDataStore.setInstanceForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
     }
 
     @Test

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizerTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-11-28T02:21:15.785Z" hostname="rainer-HP-EliteBook-850-G5" time="0.009">
+  <properties/>
+  <testcase name="mergeRehydratedPathPoints_fullDuplicateLivePassProducesSingleCurve" classname="com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizerTest" time="0.005"/>
+  <testcase name="mergeRehydratedPathPoints_eliminatesOverlapAndAppendsOnlyForwardLiveTail" classname="com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizerTest" time="0.0"/>
+  <testcase name="sanitizeMonotonicPathPoints_dropoutFollowedByMinorBackwardJitterPreservesRideHistory" classname="com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizerTest" time="0.0"/>
+  <testcase name="sanitizeMonotonicPathPoints_trailingStrayZeroGlitchPreservesPriorRun" classname="com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizerTest" time="0.0"/>
+  <testcase name="resolveReadableDistanceStep_preservesFullWidthStepAndScalesNarrowPlotsEvenly" classname="com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizerTest" time="0.0"/>
+  <testcase name="sanitizeMonotonicPathPoints_transientZeroDropoutMidRidePreservesFullHistory" classname="com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizerTest" time="0.001"/>
+  <testcase name="appendMonotonicLivePathPoint_rejectsBackwardDuplicateAndNonFinitePoints" classname="com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizerTest" time="0.0"/>
+  <testcase name="sanitizeMonotonicPathPoints_doubleOverlappingRunsKeepsOnlyLatestMonotonicCurve" classname="com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizerTest" time="0.0"/>
+  <testcase name="sanitizeMonotonicPathPoints_cleanStreamReturnsSameReference" classname="com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizerTest" time="0.0"/>
+  <testcase name="sanitizeMonotonicPathPoints_minorJitterAndDuplicateDistancesAreCleaned" classname="com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizerTest" time="0.0"/>
+  <testcase name="sanitizeMonotonicTimePathPoints_preservesTracklessIndoorAndOutdoorStationaryPauses" classname="com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizerTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
