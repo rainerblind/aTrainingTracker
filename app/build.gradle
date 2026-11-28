@@ -131,6 +131,7 @@ android {
             minHeapSize = "256m"
             maxHeapSize = "768m"
             jvmArgs "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", "-Dfile.encoding=UTF-8"
+            jvmArgs("-XX:ReservedCodeCacheSize=256m")
             testLogging {
                 events "failed"
                 exceptionFormat "full"
