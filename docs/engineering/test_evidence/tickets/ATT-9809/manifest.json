@@ -1,0 +1,24 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "b3c0ebb9cd16f1954f549a139ce8a998dc5deef0",
+  "files": {
+    "evidence_summary.json": "1506d5e010052e751a379624c23f72685e0471451f2958faff8e4ff35bad1803",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.GlobalDeleteContextMenuAuditTest.xml": "8c02b52dc1391c8807567f8c90fc40ebf623d229d0ce75d3bdf91a3d9fb91997",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSplitDialogContractTest.xml": "97b89d1be191aad056a4a93ecf171c8b7df0ad63b1ced7c06a558bb5a5434872",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActionsIntegrityTest.xml": "74deeba6ec7d65587474b7fbbe781db4c609d9f24c688da5b33dd8b684d3f5be",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.core.DestructiveDialogActionUiTest.xml": "ce76af2ae2793556ec319eeb549021ef4326312691785a5cef221b4bb33213a1",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.core.ModalBottomSheetDialogsIntegrityTest.xml": "c8af1fe8b498b6597eafeb1c3df287391d676434dc72b9100f5c4191e5bf3309",
+    "screenshots/ATT-9809_delete_old_workouts_step2_amoled_de.png": "88a98e0eea13f6318e490af0c81e044cdd9b63225b26a081bbcfda259971223d",
+    "screenshots/ATT-9809_delete_old_workouts_step2_light_en.png": "1411dd3571724ad5f75ce44f2c9aaf0ec0f838fae8492f2d45714931d3bdddcd",
+    "screenshots/ATT-9809_destructive_actions_light_dark_amoled_de.png": "893866ff670de41d58f84ceb26a4b30fa89fea0b16d6620b8075b2117a00d7e4",
+    "screenshots/ATT-9809_destructive_actions_light_dark_amoled_en.png": "107ddc43486a16c835e76a2cfea5c690211fa35cb39c7c39720ac6011b47fb32",
+    "screenshots/ATT-9809_emu_delete_old_step1_dark.png": "467b19368117d4c2b53f5de34036f26a428d080e600cc97b109232fe2f71bf6f",
+    "screenshots/ATT-9809_emu_delete_old_step1_light.png": "012aeaab91b9a06577520d0162b87dbc0e41f9e8bf0daec1cde2e7e03484f934",
+    "screenshots/ATT-9809_emu_delete_old_step2_dark.png": "de6689af2daf3a61409b1d57c383fdb6ede651af3767a7f9a29a6dcac8fdd57f",
+    "screenshots/ATT-9809_emu_delete_old_step2_light.png": "0eeac466143863856e396712a14ffc6e86261bd69900f2dc4945f862c310f38e",
+    "screenshots/ATT-9809_workout_delete_dialog_dark_en.png": "63ca56f8f21bfb2ab50518621f1c1d36e984cd986e3f99bda93a689496d4c858"
+  },
+  "run_started_utc": "2026-11-28T01:50:35.217187+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9809"
+}
