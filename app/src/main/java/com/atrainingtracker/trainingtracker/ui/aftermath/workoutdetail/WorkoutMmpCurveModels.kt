@@ -20,7 +20,12 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail
 
 import androidx.compose.runtime.Immutable
 import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
+import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
+import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
+import com.atrainingtracker.trainingtracker.ui.tracking.MmpCurveChartMath
+import com.atrainingtracker.trainingtracker.ui.tracking.MmpTick
+import com.atrainingtracker.trainingtracker.ui.tracking.MmpXAxisBounds
 import kotlin.math.ceil
 import kotlin.math.ln
 import kotlin.math.max
@@ -102,7 +107,26 @@ data class WorkoutMmpDurationRow(
 }
 
 /**
- * Pure-JVM presentation model for [WorkoutMmpCurveCard] (`REQ-REV-023.2`).
+ * Interactive tap/scrub inspection readout for [WorkoutMmpCurveCard] (`REQ-REV-024.3`).
+ */
+@Immutable
+data class WorkoutMmpScrubReadout(
+    val durationSeconds: Int,
+    val durationLabel: String,
+    val maxWatts: Double,
+    val maxWPerKg: Double?,
+    val medianWatts: Double?,
+    val medianWPerKg: Double?
+) {
+    val maxRoundedWatts: Int
+        get() = maxWatts.roundToInt()
+
+    val medianRoundedWatts: Int?
+        get() = medianWatts?.roundToInt()
+}
+
+/**
+ * Pure-JVM presentation model for [WorkoutMmpCurveCard] (`REQ-REV-023.2`, `REQ-REV-024`).
  */
 @Immutable
 data class WorkoutMmpCurveUiModel(
@@ -112,10 +136,22 @@ data class WorkoutMmpCurveUiModel(
     val hasAllTimeReference: Boolean,
     val hasRolling42dReference: Boolean,
     val hasActiveReference: Boolean,
-    val yAxisMaxWatts: Double
+    val yAxisMaxWatts: Double,
+    val densityGrid: MmpDensityGrid? = null,
+    val xAxisBounds: MmpXAxisBounds = MmpXAxisBounds(
+        minDurationSec = WorkoutMmpDuration.MIN_DURATION_SEC,
+        maxDurationSec = WorkoutMmpDuration.MAX_DURATION_SEC
+    ),
+    val axisTicks: List<MmpTick> = MmpCurveChartMath.resolveAxisTicks(
+        MmpXAxisBounds(WorkoutMmpDuration.MIN_DURATION_SEC, WorkoutMmpDuration.MAX_DURATION_SEC)
+    ),
+    val athleteWeightKg: Double? = null
 ) {
     val breakthroughs: List<WorkoutMmpDurationRow>
         get() = rows.filter { it.isAllTimePrBreakthrough }
+
+    val hasDensityGrid: Boolean
+        get() = densityGrid?.isAvailable == true
 }
 
 /**
@@ -212,6 +248,27 @@ object WorkoutMmpCurveMath {
 
         if (!hasAnySessionPeak) return null
 
+        val validDensityGrid = snapshot.densityGrid?.takeIf { it.isAvailable }
+        if (validDensityGrid != null) {
+            val gridMax = validDensityGrid.maxWatts.maxOrNull() ?: 0.0
+            if (gridMax.isFinite() && gridMax <= MAX_WATTS) {
+                maxObservedWatts = max(maxObservedWatts, gridMax)
+            }
+        }
+
+        val xAxisBounds = if (validDensityGrid != null && validDensityGrid.maxDurationSec > WorkoutMmpDuration.MAX_DURATION_SEC) {
+            MmpXAxisBounds(
+                minDurationSec = WorkoutMmpDuration.MIN_DURATION_SEC,
+                maxDurationSec = validDensityGrid.maxDurationSec.coerceAtMost(MmpDensityCalculator.MAX_SINGLE_WORKOUT_DURATION_SEC)
+            )
+        } else {
+            MmpXAxisBounds(
+                minDurationSec = WorkoutMmpDuration.MIN_DURATION_SEC,
+                maxDurationSec = WorkoutMmpDuration.MAX_DURATION_SEC
+            )
+        }
+        val axisTicks = MmpCurveChartMath.resolveAxisTicks(xAxisBounds)
+
         return WorkoutMmpCurveUiModel(
             referenceMode = referenceMode,
             rows = rows,
@@ -219,7 +276,87 @@ object WorkoutMmpCurveMath {
             hasAllTimeReference = hasAnyAllTimeRef,
             hasRolling42dReference = hasAnyRolling42dRef,
             hasActiveReference = hasAnyActiveRef,
-            yAxisMaxWatts = computeNiceYAxisMaxWatts(maxObservedWatts)
+            yAxisMaxWatts = computeNiceYAxisMaxWatts(maxObservedWatts),
+            densityGrid = validDensityGrid,
+            xAxisBounds = xAxisBounds,
+            axisTicks = axisTicks,
+            athleteWeightKg = validWeightKg
+        )
+    }
+
+    /**
+     * Resolves an interactive tap/scrub readout at [durationSec] using [uiModel.densityGrid] when
+     * available, or log-interpolating across the canonical session anchor rows (`5s..20m`) when
+     * density data is absent (`REQ-REV-024.3`).
+     */
+    fun resolveScrubReadout(
+        uiModel: WorkoutMmpCurveUiModel,
+        durationSec: Double,
+        includeMedian: Boolean
+    ): WorkoutMmpScrubReadout? {
+        if (!durationSec.isFinite() || durationSec <= 0.0) return null
+        val weightKg = uiModel.athleteWeightKg
+        val grid = uiModel.densityGrid?.takeIf { it.isAvailable }
+
+        if (grid != null) {
+            val lookup = grid.lookupAtDuration(durationSec) ?: return null
+            // Snap exact persisted session peak if we landed directly on a canonical anchor
+            val canonicalRow = uiModel.rows.firstOrNull { it.duration.durationSeconds == lookup.durationSeconds }
+            val resolvedMax = canonicalRow?.sessionWatts ?: lookup.maxWatts
+            val resolvedMedian = if (includeMedian) lookup.medianWatts else null
+            return WorkoutMmpScrubReadout(
+                durationSeconds = lookup.durationSeconds,
+                durationLabel = MmpCurveChartMath.formatDurationLabel(lookup.durationSeconds),
+                maxWatts = resolvedMax,
+                maxWPerKg = weightKg?.let { PowerPhysiologyCalculator.calculatePowerToWeight(resolvedMax, it) },
+                medianWatts = resolvedMedian,
+                medianWPerKg = if (resolvedMedian != null && weightKg != null) {
+                    PowerPhysiologyCalculator.calculatePowerToWeight(resolvedMedian, weightKg)
+                } else {
+                    null
+                }
+            )
+        }
+
+        // Fallback when sample-level density grid is unavailable: log-interpolate session anchors
+        val anchors = uiModel.rows.mapNotNull { row ->
+            val watts = row.sessionWatts ?: return@mapNotNull null
+            row.duration.durationSeconds to watts
+        }
+        if (anchors.isEmpty()) return null
+
+        val firstSec = anchors.first().first
+        val lastSec = anchors.last().first
+        val clamped = durationSec.coerceIn(firstSec.toDouble(), lastSec.toDouble())
+        val (resolvedSec, resolvedMax) = if (anchors.size == 1 || clamped <= firstSec.toDouble()) {
+            firstSec to anchors.first().second
+        } else if (clamped >= lastSec.toDouble()) {
+            lastSec to anchors.last().second
+        } else {
+            var lo = 0
+            while (lo < anchors.lastIndex - 1 && anchors[lo + 1].first.toDouble() <= clamped) {
+                lo++
+            }
+            val hi = lo + 1
+            val logLo = ln(anchors[lo].first.toDouble())
+            val logHi = ln(anchors[hi].first.toDouble())
+            val t = ((ln(clamped) - logLo) / (logHi - logLo)).coerceIn(0.0, 1.0)
+            val sec = when {
+                t <= 0.04 -> anchors[lo].first
+                t >= 0.96 -> anchors[hi].first
+                else -> clamped.roundToInt().coerceIn(firstSec, lastSec)
+            }
+            val watts = anchors[lo].second + t * (anchors[hi].second - anchors[lo].second)
+            sec to watts
+        }
+
+        return WorkoutMmpScrubReadout(
+            durationSeconds = resolvedSec,
+            durationLabel = MmpCurveChartMath.formatDurationLabel(resolvedSec),
+            maxWatts = resolvedMax,
+            maxWPerKg = weightKg?.let { PowerPhysiologyCalculator.calculatePowerToWeight(resolvedMax, it) },
+            medianWatts = null,
+            medianWPerKg = null
         )
     }
 

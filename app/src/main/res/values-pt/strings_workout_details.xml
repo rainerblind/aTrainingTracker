@@ -77,4 +77,9 @@
     <string name="workout_mmp_table_pct_42_days_caption" formatted="false">% do PR de 42 dias</string>
     <string name="workout_mmp_first_baseline_caption">Primeira referência de potência</string>
     <string name="workout_mmp_no_42d_baseline_caption">Sem outros pedais com potência nos últimos 42 dias</string>
+    <string name="workout_mmp_density_toggle">Densidade</string>
+    <string name="workout_mmp_legend_median">Mediana (P50)</string>
+    <string name="workout_mmp_scrub_max">Máx. %1$d W</string>
+    <string name="workout_mmp_scrub_median">Mediana %1$d W</string>
+    <string name="workout_mmp_scrub_dismiss_cd">Limpar seleção</string>
 </resources>

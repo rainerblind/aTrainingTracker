@@ -1,14 +1,14 @@
 # Living Test Specification: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-TST-REVIEWS`  
-**Version**: 1.0.19  
+**Version**: 1.0.20  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Tests**: 23
+**Total Tests**: 24
 
 ---
 
@@ -332,6 +332,27 @@
   4. *Dedicated Tab Config, `v4|` -> `v5|` Custom Layout Migration, Availability Filtering, Localization & Live Emulator Verification (`TST-REV-023.4`..`TST-REV-023.7`, `WorkoutDetailTabsTest.kt`)*:
   • Verify 6-tab `DEFAULT_TABS` (`tab_power_curve` directly after `tab_zones`), `POWER_CURVE.toWorkoutSectionTypeOrNull() == null`, backward-compatible `v4|` -> `v5|` migration across standard & pure-custom layouts (preserving custom titles and prior removals), `v5|` deliberate removal/move persistence, `hasPowerCurve` availability filtering, 9-locale parity for `workout_detail_tab_power_curve`, `116/116` targeted tests across 13 suites (`0` new compiler warnings), and live `emulator-5554` verification (`Overview` clean, dedicated `Power Curve` tab tap, live `42-Day PR` toggle, `0` crashes/ANRs, `read_file` screenshot inspection per `Rule 8.5`).
 
+### TST-REV-024: **Single-Workout MMP Density Heatmap Engine, Shared Renderer, Persistence & Interactive Scrub Verification Suite** [Verified]
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-REV-024` (`REQ-REV-024.1`..`REQ-REV-024.4`)
+- **Component**: `MmpDensityCalculator.kt`, `MmpDensityHeatmapRenderer.kt`, `Color.kt`, `SettingsDataStore.kt`, `WorkoutMmpBenchmarkQueries.kt`, `WorkoutMmpCurveModels.kt`, `WorkoutMmpCurveCard.kt`, `TrackOnMapScreen.kt`, `WorkoutDetailTabbedContent.kt`, `MmpDensityCalculatorTest.kt`, `WorkoutMmpBenchmarkQueriesTest.kt`, `WorkoutMmpCurveModelsTest.kt`, `WorkoutMmpCurveCardUiTest.kt`
+- **Jira**: `ATT-9819` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Pure-JVM Rolling-Window Prefix-Sum Math, Bimodal Intervals, 0 W Coasting Exclusion, Longitudinal KDE Helper & Performance (`TST-REV-024.1`, `MmpDensityCalculatorTest.kt`)*:
+  • Verify prefix-sum rolling Max and linear-time Quickselect P50 median match naive brute-force computation across `5s`, `1m`, `5m`.
+  • Verify steady ride tight single peak (`1.0f`), bimodal 4×5m interval double-peak clusters (150 W & 320 W with dimmer valley beneath 320 W max envelope), and `0 W` coasting exclusion keeping 220 W pedaling cluster at `1.0f` peak brightness despite 35% coasting.
+  • Verify edge cases (empty, `< 5s`, all-zero, all-null, `> 2500 W` spikes, `> 15s` pause gap splitting), shared longitudinal KDE helper (`computeGridFromDurationSamples` with `< 3` gate & outlier resilience for `ATT-9821`), and `< 50 ms` execution for a 3-hour `10,800`-sample ride.
+  2. *SQLite Single-Pass Density Hydration & Domain Model Scrub Lookup (`TST-REV-024.2`, `WorkoutMmpBenchmarkQueriesTest.kt`, `WorkoutMmpCurveModelsTest.kt`)*:
+  • Verify `WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot` populates `densityGrid` in a single sample scan and degrades gracefully to `densityGrid == null` when the sample table is absent.
+  • Verify `WorkoutMmpCurveMath.buildUiModel` extends log-X bounds cleanly to `5s..min(ride, 3600s)` when `densityGrid` spans `> 20m` and `resolveScrubReadout` interpolates Duration, Max, Median (gated by `includeMedian`), and optional `W/kg`.
+  3. *Behavioral Robolectric Compose UI Toggle, DataStore Persistence, Interactive Scrub Readout & Multi-Theme / Stress-Locale Visual Capture (`TST-REV-024.3`, `WorkoutMmpCurveCardUiTest.kt`)*:
+  • Verify Density toggle pill defaults ON (`SettingsDataStore.mmpDensityHeatmapEnabledFlow` default `true`, round-trip `true -> false -> true`), tapping Canvas displays `SCRUB_READOUT` with Duration + Max + Median + W/kg, toggling Density OFF hides Median/Density legends and Median readout cleanly, and dismiss clears selection.
+  • Capture and visually inspect Light, AMOLED Dark, and German (`de`) Dark scrub previews plus live `emulator-5554` Light/Dark/`de` screenshots via `read_file` (`Rule 8.5`).
+  4. *Regression, Localization, Theme Centralization & Architecture Contracts (`TST-REV-024.4`)*:
+  • Verify `TranslationParityTest`, `ThemeColorCentralizationAuditTest` (`0` inline hex colors outside `Color.kt`), `ArchitectureConformanceContractTest` (`WorkoutRepository.kt` untouched at `5,115/5,117` LoC), and `TryWithResourcesCursorAuditTest`.
+
 ---
 
 ## Change History
@@ -358,3 +379,4 @@
 | `1.0.17` | 2026-11-26 | Lane 1 Author (`ATT-9722`, `--as agent1`) | `ATT-9722` | Added and verified `TST-REV-023` (`TST-REV-023.1`..`TST-REV-023.4`): `WorkoutMmpBenchmarkQueriesTest` (`4/4`), `WorkoutMmpCurveModelsTest` (`5/5`), `WorkoutMmpCurveCardUiTest` (`4/4`), `TrackOnMapAftermathViewModelTest` (`13/13`), `WorkoutDetailSectionOrderUiTest` (`5/5`), `TranslationParityTest` (`11/11`), `ThemeColorCentralizationAuditTest` (`5/5`), `ArchitectureConformanceContractTest` (`11/11`), and `TryWithResourcesCursorAuditTest` (`5/5`) (`63/63 PASS`, `0` new warnings), plus Light/Dark preview & live `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |
 | `1.0.18` | 2026-11-27 | Lane 2 Author (`ATT-9765`, `--as agent1`) | `ATT-9765` | Expanded and verified `TST-REV-023` (`TST-REV-023.3`..`TST-REV-023.7`): added `WorkoutDetailPowerCurveTabUiTest` (`4/4`) & `WorkoutDetailTabsTest` (`24/24`, covering `v4|`->`v5|` custom migration, `hasPowerCurve` filtering, 9-locale parity), updated dependent tab suites (`WorkoutMmpCurveCardUiTest` `4/4`, `WorkoutMmpCurveModelsTest` `5/5`, `HrvThresholdSummaryCardTest` `11/11`, `WorkoutDetailTabsConfigFocusUiTest` `3/3`, `WorkoutDetailSectionOrderUiTest` `5/5`, `WorkoutDetailSectionNavigationUiTest` `5/5`, `WorkoutDetailTabbedContentTest` `7/7`, `ActivityCarriageSyncBarUiTest` `8/8`, `AdvancedTuningAccordionTest` `17/17`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `11/11`; `116/116 PASS`, `0` new warnings), plus `en` Light, `de` Dark stress-locale & live `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`, `0` crashes/ANRs). |
 | `1.0.19` | 2026-11-27 | Lane 2 Author (`ATT-9774`, `--as agent1`) | `ATT-9774` | Updated `TST-REV-020.1` (`[Verified]`): added `drawer_races_epics` below `drawer_athlete_profile` placement verification in `RacesAndEpicsModelsTest` & `NavigationDrawerStateTest`. |
+| `1.0.20` | 2026-11-28 | Lane 2 Author (`ATT-9819`, `--as agent1`) | `ATT-9819` | Added and verified `TST-REV-024` (`TST-REV-024.1`..`TST-REV-024.4`): `MmpDensityCalculatorTest` (`8/8`), `WorkoutMmpBenchmarkQueriesTest` (`5/5`), `WorkoutMmpCurveModelsTest` (`6/6`), `WorkoutMmpCurveCardUiTest` (`8/8`), `WorkoutDetailPowerCurveTabUiTest` (`4/4`), `TranslationParityTest` (`12/12`), `ThemeColorCentralizationAuditTest` (`5/5`), and `ArchitectureConformanceContractTest` (`13/13`) (`61/61 PASS`, `0` new compiler warnings), plus Light/AMOLED/`de` Dark previews and 4 live `emulator-5554` Light/Dark/Scrub/Toggle screenshots inspected via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |

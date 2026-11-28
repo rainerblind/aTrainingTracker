@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail
 
 import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
+import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -162,5 +163,52 @@ class WorkoutMmpCurveModelsTest {
         val yMaxSprint = WorkoutMmpCurveMath.computeNiceYAxisMaxWatts(900.0)
         assertTrue(yMaxSprint >= 900.0 * 1.15)
         assertEquals(0.0, yMaxSprint % 300.0, 1e-6)
+    }
+
+    @Test
+    fun buildUiModel_withDensityGrid_extendsXAxisAndResolvesScrubReadoutWithMaxAndMedian() {
+        val samples = List<Double?>(3600) { i ->
+            when {
+                i in 10..14 -> 850.0
+                i % 600 < 300 -> 320.0
+                else -> 160.0
+            }
+        }
+        val densityGrid = MmpDensityCalculator.computeSingleWorkoutDensity(samples)
+        val snapshot = WorkoutMmpBenchmarkQueries.Snapshot(
+            workoutId = 77L,
+            sessionPeaks = mapOf(5 to 850.0, 60 to 320.0, 300 to 320.0, 1200 to 240.0),
+            densityGrid = densityGrid
+        )
+
+        val uiModel = WorkoutMmpCurveMath.buildUiModel(
+            snapshot = snapshot,
+            referenceMode = MmpReferenceMode.ALL_TIME,
+            athleteWeightKg = 75.0
+        )!!
+        assertTrue(uiModel.hasDensityGrid)
+        assertEquals(5, uiModel.xAxisBounds.minDurationSec)
+        assertEquals(3600, uiModel.xAxisBounds.maxDurationSec)
+        assertTrue(uiModel.axisTicks.any { it.label == "1h" })
+
+        val readoutWithMedian = WorkoutMmpCurveMath.resolveScrubReadout(
+            uiModel = uiModel,
+            durationSec = 300.0,
+            includeMedian = true
+        )!!
+        assertEquals("5m", readoutWithMedian.durationLabel)
+        assertEquals(320, readoutWithMedian.maxRoundedWatts)
+        assertNotNull(readoutWithMedian.medianRoundedWatts)
+        assertNotNull(readoutWithMedian.maxWPerKg)
+        assertNotNull(readoutWithMedian.medianWPerKg)
+
+        val readoutWithoutMedian = WorkoutMmpCurveMath.resolveScrubReadout(
+            uiModel = uiModel,
+            durationSec = 300.0,
+            includeMedian = false
+        )!!
+        assertEquals(320, readoutWithoutMedian.maxRoundedWatts)
+        assertNull(readoutWithoutMedian.medianWatts)
+        assertNull(readoutWithoutMedian.medianWPerKg)
     }
 }

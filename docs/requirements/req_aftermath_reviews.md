@@ -1,14 +1,14 @@
 # Living Requirements: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-REQ-REVIEWS`  
-**Version**: 1.0.18  
+**Version**: 1.0.19  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Requirements**: 22
+**Total Requirements**: 23
 
 ---
 
@@ -630,6 +630,28 @@
   • *Given* a user with a saved custom `v4|` Workout Detail tab configuration, *When* upgrading and opening Workout Details or *Configure Detail Tabs*, *Then* `tab_power_curve` is migrated cleanly without dropping custom tabs, and `POWER_CURVE` can be moved, reordered, or deleted with persistence under `v5|`.
 - **Invariants**: Preserves `LiveMmpCurveChart.kt`, `TrackingViewModel.kt`, `WorkoutSummariesDatabaseManager.java` (`3,142/3,148` LoC), `WorkoutSectionType` (`14` list-card entries), `HorizontalPager` gesture isolation (no false lock on `POWER_CURVE`), `ATT-9715` telemetry chart ordering, `WorkoutDetailTabsTest`, `WorkoutDetailSectionOrderUiTest`, `TrackOnMapAftermathViewModelTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`, and `TryWithResourcesCursorAuditTest`.
 
+### REQ-REV-024: Single-Workout MMP Power-Duration Density Heatmap & Shared Density Renderer (`ATT-9819`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-REV-024`
+- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` (Post-workout power-duration effort distribution density heatmap & P50 median curve)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `MmpDensityCalculator.kt`, `MmpDensityHeatmapRenderer.kt`, `Color.kt`, `SettingsDataStore.kt`, `WorkoutMmpBenchmarkQueries.kt`, `WorkoutMmpCurveModels.kt`, `WorkoutMmpCurveCard.kt`, `TrackOnMapScreen.kt`, `WorkoutDetailTabbedContent.kt`, `values*/strings_workout_details.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_workout_details.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
+- **Rationale**: Displaying only the upper MMP peak envelope (`REQ-REV-023`) hides whether an effort was an isolated sprint spike, steady endurance pacing, or bimodal interval clusters. Overlaying a fast prefix-sum 2D power-duration density heatmap and P50 median curve directly beneath the MMP max curve provides immediate distribution insight with zero SQLite schema changes while establishing a shared calculation and rendering foundation reused by longitudinal Fitness & Physiology peak density (`ATT-9821`).
+- **Description**:
+  1. *Shared Pure-Kotlin Density Engine & 0 W Coasting Exclusion (`REQ-REV-024.1`)*: `MmpDensityCalculator` (pure Kotlin in `physiology/`, zero Android/UI dependencies) SHALL compute $O(N)$ prefix-sum rolling-window averages across ~20–24 log-spaced durations spanning `5s..min(rideDurationSec, 3600s)` (always anchoring `5s`, `1m`, `5m`, `20m` when covered), bin positive rolling averages into uniform vertical power bins with light Gaussian smoothing, **strictly exclude `0 W` coasting windows** from column brightness normalization (`density[d][bin] / maxNonZeroBinCount[d]`) so descents never dim active pedaling clusters, compute exact per-duration **Max** and **P50 (median)** via linear-time Quickselect in `< 50 ms` for a 3-hour (`10,800`-sample) ride, and expose reusable `computeColumnDensityFromSamples` & `computeGridFromDurationSamples` KDE helpers for `ATT-9821`.
+  2. *Reusable Compose Canvas 2D Density Heatmap Renderer & Centralized Theme Tokens (`REQ-REV-024.2`)*: `MmpDensityHeatmapRenderer` (`ui/components/MmpDensityHeatmapRenderer.kt`) SHALL render a cached, hardware-filtered (`FilterQuality.High`) 2D density heatmap `ImageBitmap` clipped beneath the solid MMP max curve, a subtle dashed **P50 median** curve, and a vertical scrub overlay using centralized Light/Dark/AMOLED tokens in `Color.kt` (`TTColor.MmpDensity*`, `TTColor.MmpMedianStroke*`, `TTColor.resolveMmpDensityRamp`, `TTColor.sampleMmpDensityColor`; `0` inline hex colors outside `Color.kt`).
+  3. *Workout Details Integration, Persisted Density Toggle & Gesture-Safe Scrub Readout (`REQ-REV-024.3`)*: `WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(...)` SHALL populate `Snapshot.densityGrid` in a single sample-table pass on `Dispatchers.IO` (gracefully returning `null` if the sample table is absent or has `< 5` valid samples, adding `0` LoC to `WorkoutRepository.kt`). `WorkoutMmpCurveCard` SHALL provide a compact **"Density"** toggle pill defaulting **ON** (`SettingsDataStore.KEY_MMP_DENSITY_HEATMAP_ENABLED`, default `true`) persisted across sessions, a responsive `FlowRow` legend, and a gesture-safe (`ChartGestureDisambiguator`) tap/scrub readout positioned **above** the Canvas displaying **Duration**, **Max (MMP)**, and **Median (P50)** (in `W` and optional `W/kg`).
+  4. *Theme Parity, Zero Regressions & 9-Language Localization (`REQ-REV-024.4`)*: Existing `5s / 1m / 5m / 20m` All-Time / 42-Day PR dashed reference curve, Gold PR breakthrough badges, 4-column benchmark summary table, and non-power workout auto-hiding (`REQ-REV-023.3`) SHALL remain intact; `LiveMmpCurveChart.kt`, `TrackingViewModel.kt`, `WorkoutRepository.kt`, and SQLite schemas SHALL remain untouched; and all 5 new string resources SHALL maintain 100% 9-locale parity in `values*/strings_workout_details.xml` with zero inline Unicode emojis and zero mid-word wrapping.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a 1-Hz power series representing bimodal 4×5m intervals (150 W recovery vs. 320 W intervals), *When* `MmpDensityCalculator` computes the density grid across `5s..min(ride, 60m)`, *Then* the `5m` column exhibits two distinct high-density clusters near 150 W and 320 W beneath the 320 W max envelope, `P50` accurately reflects the median, and a 10,800-sample ride computes in `< 50 ms`.
+  • *Given* an outdoor ride with 35% `0 W` coasting windows at `5s` and pedaling clustered around 220 W, *When* column normalization runs, *Then* the 220 W cluster normalizes to `1.0f` peak brightness without being dimmed by coasting.
+  • *Given* a power-instrumented workout in Workout Details (*Power Curve* tab), *When* the card loads, *Then* the 2D density heatmap and P50 median curve render beneath the solid MMP max curve by default (`Density = ON`), tapping/scrubbing displays Duration, Max (MMP), and Median (P50), and toggling `Density` OFF hides the heatmap/P50 cleanly and persists across reopen.
+  • *Given* Light, Dark, and AMOLED Dark themes and all 9 locales, *When* `WorkoutMmpCurveCard` renders with Density enabled, *Then* all colors use centralized `TTColor` / `MaterialTheme.colorScheme` tokens, existing PR badges/reference toggle/4-column table remain intact, and non-power workouts remain auto-hidden.
+- **Invariants**: Zero SQLite schema changes; `LiveMmpCurveChart.kt`, `TrackingViewModel.kt`, `WorkoutRepository.kt` (`5,115/5,117` LoC), and `WorkoutSummariesDatabaseManager.java` (`3,142/3,148` LoC) remain untouched; preserves `REQ-REV-023`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`, and `TryWithResourcesCursorAuditTest`.
+
 ---
 
 ## Change History
@@ -655,3 +677,4 @@
 | `1.0.16` | 2026-11-26 | Lane 1 Author (`ATT-9722`, `--as agent1`) | `ATT-9722` | Added and verified `REQ-REV-023` (`REQ-REV-023.1`..`REQ-REV-023.4`): per-workout MMP Curve Card in Workout Details (`WorkoutMmpBenchmarkQueries.kt` with on-the-fly `WorkoutSamples.db` fallback & self-excluding All-Time/42-Day SQL, `WorkoutMmpCurveModels.kt`, `WorkoutMmpCurveCard.kt` with `5s..20m` log-scale Canvas, Gold PR breakthrough badges, 4-column summary table, `SingleChoiceSegmentedButtonRow` toggle, strict non-power hiding, 9-locale `strings_workout_details.xml` parity), `63/63` targeted tests PASS (`0` new warnings), and Light/Dark preview + live `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |
 | `1.0.17` | 2026-11-27 | Lane 2 Author (`ATT-9765`, `--as agent1`) | `ATT-9765` | Refined and verified `REQ-REV-023` (`REQ-REV-023.2`..`REQ-REV-023.4`): promoted `WorkoutMmpCurveCard` out of `DETAILS` into dedicated `WorkoutDetailSectionType.POWER_CURVE` (`toWorkoutSectionTypeOrNull() == null`) and default tab `tab_power_curve` (`WorkoutDetailTabPreset.POWER_CURVE`, `v5|` wire schema with backward-compatible `v1|`..`v4|` migration), wired `hasPowerCurve` availability auto-hiding in `TrackOnMapScreen.kt`, added 9-locale `workout_detail_tab_power_curve` in `values*/strings_workout_details.xml`, verified `116/116` targeted tests across 13 suites (`0` new warnings) plus `en`/`de` stress-locale & live `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |
 | `1.0.18` | 2026-11-27 | Lane 2 Author (`ATT-9774`, `--as agent1`) | `ATT-9774` | Aligned `REQ-REV-019.1` (`[Verified]`): moved `R.id.drawer_races_epics` (*Races & Epics*) in `AppNavigationDrawer.kt` below `R.id.drawer_athlete_profile` (*Fitness & Physiology*) as the 5th item in `drawer__training`. |
+| `1.0.19` | 2026-11-28 | Lane 2 Author (`ATT-9819`, `--as agent1`) | `ATT-9819` | Added and verified `REQ-REV-024` (`REQ-REV-024.1`..`REQ-REV-024.4`): pure-Kotlin `MmpDensityCalculator` (prefix-sum rolling density, `0 W` coasting exclusion, O(N) Quickselect P50 median, `< 50 ms` 10,800-sample benchmark, reusable KDE column helper for `ATT-9821`), centralized `TTColor` density ramp tokens, reusable `MmpDensityHeatmapRenderer`, persisted `SettingsDataStore` Density toggle, interactive gesture-safe Max/P50 scrub readout in `WorkoutMmpCurveCard` with 9-locale `strings_workout_details.xml` parity, `61/61` targeted tests PASS (`0` new warnings), and Light/Dark/AMOLED/`de` + live `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |

@@ -432,6 +432,72 @@ object TTColor {
     val HeatmapHotRed = Color(0xFFE53935)
     val HeatmapHotDarkRed = Color(0xFF880E4F)
 
+    // MMP Power-Duration Density Heatmap & P50 Median Tokens (REQ-REV-024, ATT-9819; reused by ATT-9821)
+    // Calibrated across Light (#FFFFFF), Dark (#1C2028), and AMOLED (#000000) surfaces so the density
+    // cloud harmonizes cleanly beneath the Primary Blue MMP max curve and Gold PR markers.
+    val MmpDensityLowLight = Color(0xFF0284C7)      // Sky 600 (soft low-density base on Light)
+    val MmpDensityMidLight = Color(0xFF0D9488)      // Teal 600 (mid-density pedaling band on Light)
+    val MmpDensityHighLight = Color(0xFFEA580C)     // Vivid Warm Orange 600 (peak modal cluster on Light)
+    val MmpMedianStrokeLight = Color(0xFF0F766E)    // Deep Teal 700 (5.4:1 WCAG AA contrast on White)
+
+    val MmpDensityLowDark = Color(0xFF0E7490)       // Deep Cyan 700 (subtle low-density base on Dark/AMOLED)
+    val MmpDensityMidDark = Color(0xFF22D3EE)       // Luminous Cyan 400 (mid-density cluster on Dark/AMOLED)
+    val MmpDensityHighDark = Color(0xFFFBBF24)      // Warm Glowing Amber 400 (peak modal cluster on Dark/AMOLED)
+    val MmpMedianStrokeDark = Color(0xFF5EEAD4)     // Bright Mint-Teal 300 (>11:1 contrast on Dark/AMOLED)
+
+    /**
+     * Theme-aware color ramp & stroke tokens for the shared 2D MMP Power-Duration Density Heatmap
+     * and P50 Median curve (`REQ-REV-024`, `ATT-9819`, reused by `ATT-9821`).
+     */
+    data class MmpDensityPalette(
+        val lowColor: Color,
+        val midColor: Color,
+        val highColor: Color,
+        val medianStrokeColor: Color,
+        val maxAlpha: Float
+    )
+
+    /**
+     * Resolves the theme-appropriate [MmpDensityPalette] for Light vs. Dark/AMOLED surfaces.
+     */
+    fun resolveMmpDensityRamp(isDarkTheme: Boolean): MmpDensityPalette = if (isDarkTheme) {
+        MmpDensityPalette(
+            lowColor = MmpDensityLowDark,
+            midColor = MmpDensityMidDark,
+            highColor = MmpDensityHighDark,
+            medianStrokeColor = MmpMedianStrokeDark,
+            maxAlpha = 0.86f
+        )
+    } else {
+        MmpDensityPalette(
+            lowColor = MmpDensityLowLight,
+            midColor = MmpDensityMidLight,
+            highColor = MmpDensityHighLight,
+            medianStrokeColor = MmpMedianStrokeLight,
+            maxAlpha = 0.74f
+        )
+    }
+
+    /**
+     * Maps a normalized density intensity in `[0f, 1f]` onto a perceptually smooth RGBA color
+     * using [resolveMmpDensityRamp] (`0f` -> fully transparent; `1f` -> modal peak highlight).
+     */
+    fun sampleMmpDensityColor(intensity: Float, isDarkTheme: Boolean): Color {
+        if (!intensity.isFinite() || intensity <= 0.015f) return Color.Transparent
+        val t = intensity.coerceIn(0f, 1f)
+        val palette = resolveMmpDensityRamp(isDarkTheme)
+        val base = if (t < 0.55f) {
+            val localT = (t / 0.55f).coerceIn(0f, 1f)
+            androidx.compose.ui.graphics.lerp(palette.lowColor, palette.midColor, localT)
+        } else {
+            val localT = ((t - 0.55f) / 0.45f).coerceIn(0f, 1f)
+            androidx.compose.ui.graphics.lerp(palette.midColor, palette.highColor, localT)
+        }
+        // Smooth power curve on alpha so sparse tails fade cleanly without muddying gridlines
+        val alpha = (Math.pow(t.toDouble(), 0.78).toFloat() * palette.maxAlpha).coerceIn(0f, palette.maxAlpha)
+        return base.copy(alpha = alpha)
+    }
+
     // Supporter Launcher Icon Preview Surface (REQ-UI-445, ATT-1406, ATT-5372)
     val SupporterIconPreviewContainer = Color(0xFFF1F5F9)
 

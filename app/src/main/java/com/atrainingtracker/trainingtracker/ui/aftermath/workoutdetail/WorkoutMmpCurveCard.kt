@@ -21,6 +21,10 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail
 import android.graphics.Paint
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,11 +40,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -51,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,10 +74,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +91,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
+import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
+import com.atrainingtracker.trainingtracker.ui.components.drawMmpDensityHeatmap
+import com.atrainingtracker.trainingtracker.ui.components.drawMmpMedianCurve
+import com.atrainingtracker.trainingtracker.ui.components.drawMmpScrubOverlay
+import com.atrainingtracker.trainingtracker.ui.components.rememberMmpDensityHeatmapBitmap
+import com.atrainingtracker.trainingtracker.ui.map.ChartGestureDisambiguator
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.DarkOnWarningContainer
 import com.atrainingtracker.trainingtracker.ui.theme.DarkWarningContainer
 import com.atrainingtracker.trainingtracker.ui.theme.LightOnWarningContainer
@@ -85,15 +105,20 @@ import com.atrainingtracker.trainingtracker.ui.theme.LightWarning
 import com.atrainingtracker.trainingtracker.ui.theme.LightWarningBorder
 import com.atrainingtracker.trainingtracker.ui.theme.LightWarningContainer
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
-import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.tracking.MmpCurveChartMath
 import kotlin.math.roundToInt
 
 /**
- * Semantic test tags for [WorkoutMmpCurveCard] (`TST-REV-023`).
+ * Semantic test tags for [WorkoutMmpCurveCard] (`TST-REV-023`, `TST-REV-024`).
  */
 object WorkoutMmpCurveTestTags {
     const val CARD = "workout_mmp_curve_card"
     const val CHART_CANVAS = "workout_mmp_curve_canvas"
+    const val DENSITY_TOGGLE = "workout_mmp_density_toggle"
+    const val SCRUB_READOUT = "workout_mmp_scrub_readout"
+    const val SCRUB_DISMISS = "workout_mmp_scrub_dismiss"
+    const val LEGEND_MEDIAN = "workout_mmp_legend_median"
+    const val LEGEND_DENSITY = "workout_mmp_legend_density"
     const val REF_SEGMENT_ALL_TIME = "workout_mmp_ref_all_time"
     const val REF_SEGMENT_42_DAYS = "workout_mmp_ref_42_days"
     const val BREAKTHROUGH_ROW = "workout_mmp_breakthrough_row"
@@ -103,13 +128,15 @@ object WorkoutMmpCurveTestTags {
 }
 
 /**
- * Per-Workout Mean-Maximal Power (MMP) Curve Card mounted inside Workout Details (`REQ-REV-023`, `ATT-9722`).
+ * Per-Workout Mean-Maximal Power (MMP) Curve Card mounted inside Workout Details
+ * (`REQ-REV-023`, `REQ-REV-024`, `ATT-9722`, `ATT-9765`, `ATT-9819`).
  *
  * Strictly hidden when [snapshot] is `null` or contains zero valid power peaks (e.g., running or
- * HR-only workouts). Plots this workout's `5s / 1m / 5m / 20m` peaks on a clean `5s..20m`
- * logarithmic X-axis against the athlete's dashed All-Time or 42-Day PR curve (strictly excluding
- * the current workout), celebrates All-Time PR breakthroughs with WCAG-high-contrast Gold badges,
- * and presents a compact 4-column summary table (`W`, optional `W/kg`, `% of PR`).
+ * HR-only workouts). Plots this workout's MMP curve against the athlete's dashed All-Time or
+ * 42-Day PR curve (strictly excluding the current workout), overlays a toggleable 2D power-duration
+ * density heatmap + P50 median curve beneath the solid MMP max stroke, supports gesture-safe
+ * tap/scrub inspection (Duration, Max, Median in W and optional W/kg), celebrates All-Time PR
+ * breakthroughs with WCAG-high-contrast Gold badges, and presents a compact 4-column summary table.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -118,7 +145,9 @@ fun WorkoutMmpCurveCard(
     athleteWeightKg: Double? = null,
     modifier: Modifier = Modifier,
     referenceMode: MmpReferenceMode? = null,
-    onReferenceModeChange: ((MmpReferenceMode) -> Unit)? = null
+    onReferenceModeChange: ((MmpReferenceMode) -> Unit)? = null,
+    showDensityHeatmap: Boolean? = null,
+    onShowDensityHeatmapChange: ((Boolean) -> Unit)? = null
 ) {
     var internalReferenceMode by rememberSaveable { mutableStateOf(MmpReferenceMode.ALL_TIME) }
     val activeReferenceMode = referenceMode ?: internalReferenceMode
@@ -130,6 +159,16 @@ fun WorkoutMmpCurveCard(
         }
     }
 
+    var internalShowDensity by rememberSaveable { mutableStateOf(true) }
+    val activeShowDensity = showDensityHeatmap ?: internalShowDensity
+    val setShowDensity: (Boolean) -> Unit = { enabled ->
+        if (onShowDensityHeatmapChange != null) {
+            onShowDensityHeatmapChange(enabled)
+        } else {
+            internalShowDensity = enabled
+        }
+    }
+
     val uiModel = remember(snapshot, activeReferenceMode, athleteWeightKg) {
         WorkoutMmpCurveMath.buildUiModel(
             snapshot = snapshot,
@@ -138,7 +177,20 @@ fun WorkoutMmpCurveCard(
         )
     } ?: return
 
+    var scrubbedDurationSec by remember(snapshot?.workoutId) { mutableStateOf<Double?>(null) }
+    val densityActive = uiModel.hasDensityGrid && activeShowDensity
+    val scrubReadout = remember(uiModel, scrubbedDurationSec, densityActive) {
+        scrubbedDurationSec?.let { dur ->
+            WorkoutMmpCurveMath.resolveScrubReadout(
+                uiModel = uiModel,
+                durationSec = dur,
+                includeMedian = densityActive
+            )
+        }
+    }
+
     val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val densityPalette = remember(isDarkSurface) { TTColor.resolveMmpDensityRamp(isDarkSurface) }
     val goldBadgeContainer = if (isDarkSurface) {
         DarkWarningContainer
     } else {
@@ -177,35 +229,56 @@ fun WorkoutMmpCurveCard(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 1. Header Row: Power Icon + Title
+            // 1. Header Row: Power Icon + Title + Compact Density Toggle Pill (REQ-REV-024.3)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_power),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.workout_mmp_card_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_power),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.workout_mmp_card_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (uiModel.hasDensityGrid) {
+                    MmpDensityTogglePill(
+                        enabled = activeShowDensity,
+                        isDarkSurface = isDarkSurface,
+                        onToggle = { setShowDensity(!activeShowDensity) },
+                        modifier = Modifier.testTag(WorkoutMmpCurveTestTags.DENSITY_TOGGLE)
+                    )
+                }
             }
 
-            // 2. Compact Curve Legend Row
+            // 2. Responsive Curve & Density Legend Row (FlowRow prevents clipping across all 9 locales)
             MmpCurveLegendRow(
                 referenceMode = uiModel.referenceMode,
                 showReferenceLegend = uiModel.hasActiveReference,
+                showDensityLegend = densityActive,
                 sessionColor = MaterialTheme.colorScheme.primary,
-                referenceColor = referenceLineColor
+                referenceColor = referenceLineColor,
+                medianColor = densityPalette.medianStrokeColor,
+                densityRampColors = listOf(
+                    densityPalette.lowColor.copy(alpha = 0.45f),
+                    densityPalette.midColor.copy(alpha = 0.80f),
+                    densityPalette.highColor
+                )
             )
 
             // 3. Gold PR Breakthrough Badges (only when this ride beat or tied a prior All-Time PR)
@@ -262,26 +335,44 @@ fun WorkoutMmpCurveCard(
                 }
             }
 
-            // 4. Log-Scale MMP Curve Canvas (5s..20m)
+            // 4. Interactive Tap/Scrub Readout Bar (positioned ABOVE Canvas to eliminate finger occlusion, Rule 8.5)
+            if (scrubReadout != null) {
+                MmpScrubReadoutBar(
+                    readout = scrubReadout,
+                    maxColor = MaterialTheme.colorScheme.primary,
+                    medianColor = densityPalette.medianStrokeColor,
+                    onDismiss = { scrubbedDurationSec = null },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(WorkoutMmpCurveTestTags.SCRUB_READOUT)
+                )
+            }
+
+            // 5. Log-Scale MMP Curve + 2D Density Heatmap Canvas
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(176.dp)
+                    .height(188.dp)
             ) {
                 WorkoutMmpCurveCanvas(
                     uiModel = uiModel,
+                    showDensityHeatmap = densityActive,
+                    isDarkSurface = isDarkSurface,
+                    scrubReadout = scrubReadout,
+                    onScrubDurationChange = { scrubbedDurationSec = it },
                     referenceLineColor = referenceLineColor,
+                    medianLineColor = densityPalette.medianStrokeColor,
                     goldMarkerColor = if (isDarkSurface) TTColor.Gold else LightWarningBorder,
                     goldLabelColor = if (isDarkSurface) TTColor.Gold else LightWarning,
                     goldHaloColor = TTColor.Gold.copy(alpha = if (isDarkSurface) 0.35f else 0.45f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(176.dp)
+                        .height(188.dp)
                         .testTag(WorkoutMmpCurveTestTags.CHART_CANVAS)
                 )
             }
 
-            // 5. Compact 4-Column Summary Table (5s, 1m, 5m, 20m)
+            // 6. Compact 4-Column Summary Table (5s, 1m, 5m, 20m)
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (isDarkSurface) 0.55f else 0.4f),
                 shape = RoundedCornerShape(8.dp),
@@ -400,7 +491,7 @@ fun WorkoutMmpCurveCard(
                 }
             }
 
-            // 6. Binary Reference Selector (Material 3 SingleChoiceSegmentedButtonRow, Design Guidelines §1.1)
+            // 7. Binary Reference Selector (Material 3 SingleChoiceSegmentedButtonRow, Design Guidelines §1.1)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center
@@ -453,16 +544,165 @@ fun WorkoutMmpCurveCard(
 }
 
 @Composable
+private fun MmpDensityTogglePill(
+    enabled: Boolean,
+    isDarkSurface: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val containerColor = when {
+        enabled && isDarkSurface -> MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+        enabled -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)
+    }
+    val contentColor = when {
+        enabled && isDarkSurface -> MaterialTheme.colorScheme.primary
+        enabled -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val borderColor = if (enabled) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.60f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+            .semantics { selected = enabled }
+            .clickable(role = Role.Switch, onClick = onToggle)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Layers,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = stringResource(R.string.workout_mmp_density_toggle),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (enabled) FontWeight.Bold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MmpScrubReadoutBar(
+    readout: WorkoutMmpScrubReadout,
+    maxColor: Color,
+    medianColor: Color,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.75f),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = readout.durationLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false
+                )
+
+                val maxLabel = buildString {
+                    append(stringResource(R.string.workout_mmp_scrub_max, readout.maxRoundedWatts))
+                    readout.maxWPerKg?.let { wkg ->
+                        append(" (")
+                        append(stringResource(R.string.workout_mmp_w_per_kg_format, wkg))
+                        append(")")
+                    }
+                }
+                Text(
+                    text = maxLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = maxColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+
+                readout.medianRoundedWatts?.let { medWatts ->
+                    val medLabel = buildString {
+                        append(stringResource(R.string.workout_mmp_scrub_median, medWatts))
+                        readout.medianWPerKg?.let { wkg ->
+                            append(" (")
+                            append(stringResource(R.string.workout_mmp_w_per_kg_format, wkg))
+                            append(")")
+                        }
+                    }
+                    Text(
+                        text = medLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = medianColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .size(24.dp)
+                    .testTag(WorkoutMmpCurveTestTags.SCRUB_DISMISS)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.workout_mmp_scrub_dismiss_cd),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun MmpCurveLegendRow(
     referenceMode: MmpReferenceMode,
     showReferenceLegend: Boolean,
+    showDensityLegend: Boolean,
     sessionColor: Color,
-    referenceColor: Color
+    referenceColor: Color,
+    medianColor: Color,
+    densityRampColors: List<Color>
 ) {
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -486,6 +726,57 @@ private fun MmpCurveLegendRow(
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+
+        if (showDensityLegend) {
+            Row(
+                modifier = Modifier.testTag(WorkoutMmpCurveTestTags.LEGEND_MEDIAN),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Canvas(modifier = Modifier.size(width = 16.dp, height = 6.dp)) {
+                    val y = size.height / 2f
+                    drawLine(
+                        color = medianColor,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1.75.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f), 0f)
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.workout_mmp_legend_median),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                modifier = Modifier.testTag(WorkoutMmpCurveTestTags.LEGEND_DENSITY),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 18.dp, height = 7.dp)
+                        .background(
+                            brush = Brush.horizontalGradient(colors = densityRampColors),
+                            shape = RoundedCornerShape(3.dp)
+                        )
+                )
+                Text(
+                    text = stringResource(R.string.workout_mmp_density_toggle),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         if (showReferenceLegend) {
@@ -525,17 +816,37 @@ private fun MmpCurveLegendRow(
 @Composable
 private fun WorkoutMmpCurveCanvas(
     uiModel: WorkoutMmpCurveUiModel,
+    showDensityHeatmap: Boolean,
+    isDarkSurface: Boolean,
+    scrubReadout: WorkoutMmpScrubReadout?,
+    onScrubDurationChange: (Double?) -> Unit,
     referenceLineColor: Color,
+    medianLineColor: Color,
     goldMarkerColor: Color,
     goldLabelColor: Color,
     goldHaloColor: Color,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
+    val touchSlop = LocalViewConfiguration.current.touchSlop
     val primaryColor = MaterialTheme.colorScheme.primary
     val surfaceColor = MaterialTheme.colorScheme.surface
     val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    val bounds = uiModel.xAxisBounds
+    val maxWatts = uiModel.yAxisMaxWatts.coerceAtLeast(1.0)
+
+    val heatmapBitmap = rememberMmpDensityHeatmapBitmap(
+        grid = if (showDensityHeatmap) uiModel.densityGrid else null,
+        minDurationSec = bounds.minDurationSec,
+        maxDurationSec = bounds.maxDurationSec,
+        yAxisMaxWatts = maxWatts,
+        isDarkTheme = isDarkSurface
+    )
+
+    val latestBounds by rememberUpdatedState(bounds)
+    val latestOnScrub by rememberUpdatedState(onScrubDurationChange)
 
     val xAxisPaint = remember(density, onSurfaceVariantColor) {
         Paint().apply {
@@ -572,7 +883,58 @@ private fun WorkoutMmpCurveCanvas(
         }
     }
 
-    Canvas(modifier = modifier) {
+    val gestureModifier = Modifier.pointerInput(Unit) {
+        val leftPadPx = 44.dp.toPx()
+        val rightPadPx = 26.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val plotWidth = (size.width - leftPadPx - rightPadPx).coerceAtLeast(1f)
+            fun xToDuration(x: Float): Double {
+                val frac = ((x - leftPadPx) / plotWidth).coerceIn(0f, 1f)
+                return MmpCurveChartMath.logFractionToDuration(
+                    fraction = frac,
+                    minSec = latestBounds.minDurationSec,
+                    maxSec = latestBounds.maxDurationSec
+                )
+            }
+
+            var isHorizontalScrub = false
+            var isVerticalScroll = false
+            var movedPastSlop = false
+
+            while (true) {
+                val event = awaitPointerEvent()
+                val pressed = event.changes.filter { it.pressed }
+                if (pressed.isEmpty()) {
+                    // Clean stationary tap inside plot immediately selects that duration
+                    if (!movedPastSlop && !isVerticalScroll) {
+                        latestOnScrub(xToDuration(down.position.x))
+                    }
+                    break
+                }
+                if (pressed.size == 1) {
+                    val pointer = pressed[0]
+                    val dx = pointer.position.x - down.position.x
+                    val dy = pointer.position.y - down.position.y
+                    if (!isHorizontalScrub && !isVerticalScroll) {
+                        if (ChartGestureDisambiguator.isDominantVertical(dx, dy, touchSlop)) {
+                            isVerticalScroll = true
+                            movedPastSlop = true
+                        } else if (ChartGestureDisambiguator.isDominantHorizontal(dx, dy, touchSlop)) {
+                            isHorizontalScrub = true
+                            movedPastSlop = true
+                        }
+                    }
+                    if (isHorizontalScrub) {
+                        pointer.consume()
+                        latestOnScrub(xToDuration(pointer.position.x))
+                    }
+                }
+            }
+        }
+    }
+
+    Canvas(modifier = modifier.then(gestureModifier)) {
         val leftPadding = 44.dp.toPx()
         val rightPadding = 26.dp.toPx()
         val topPadding = 22.dp.toPx()
@@ -580,10 +942,13 @@ private fun WorkoutMmpCurveCanvas(
 
         val plotWidth = (size.width - leftPadding - rightPadding).coerceAtLeast(1f)
         val plotHeight = (size.height - topPadding - bottomPadding).coerceAtLeast(1f)
-        val maxWatts = uiModel.yAxisMaxWatts.coerceAtLeast(1.0)
 
-        fun durationToX(duration: WorkoutMmpDuration): Float =
-            leftPadding + WorkoutMmpDuration.durationToLogFraction(duration.durationSeconds) * plotWidth
+        fun durationSecToX(seconds: Int): Float =
+            leftPadding + MmpCurveChartMath.durationToLogFraction(
+                seconds = seconds,
+                minSec = bounds.minDurationSec,
+                maxSec = bounds.maxDurationSec
+            ) * plotWidth
 
         fun wattsToY(watts: Double): Float {
             val fracY = (watts / maxWatts).toFloat().coerceIn(0f, 1f)
@@ -611,27 +976,52 @@ private fun WorkoutMmpCurveCanvas(
             )
         }
 
-        // 2. Vertical log-scale gridlines & X-axis duration labels (5s, 1m, 5m, 20m)
-        WorkoutMmpDuration.entries.forEach { duration ->
-            val x = durationToX(duration)
+        // 2. Vertical log-scale gridlines & X-axis duration labels
+        uiModel.axisTicks.forEach { tick ->
+            val x = durationSecToX(tick.durationSeconds)
             drawLine(
                 color = outlineVariantColor.copy(alpha = 0.35f),
                 start = Offset(x, topPadding),
                 end = Offset(x, topPadding + plotHeight),
                 strokeWidth = 1.dp.toPx()
             )
+            val halfLabel = xAxisPaint.measureText(tick.label) / 2f
+            val minX = leftPadding + halfLabel - 4.dp.toPx()
+            val maxX = (size.width - halfLabel - 2.dp.toPx()).coerceAtLeast(minX)
             drawContext.canvas.nativeCanvas.drawText(
-                duration.label,
-                x,
+                tick.label,
+                x.coerceIn(minX, maxX),
                 size.height - 4.dp.toPx(),
                 xAxisPaint
             )
         }
 
-        // 3. Dashed Reference PR Curve (All-Time or 42-Day, excluding current workout)
+        // 3. Shared 2D Power-Duration Density Heatmap + P50 Median Curve (REQ-REV-024.2)
+        if (showDensityHeatmap && uiModel.densityGrid != null && uiModel.densityGrid.isAvailable) {
+            drawMmpDensityHeatmap(
+                heatmapBitmap = heatmapBitmap,
+                plotLeft = leftPadding,
+                plotTop = topPadding,
+                plotWidth = plotWidth,
+                plotHeight = plotHeight
+            )
+            drawMmpMedianCurve(
+                grid = uiModel.densityGrid,
+                minDurationSec = bounds.minDurationSec,
+                maxDurationSec = bounds.maxDurationSec,
+                yAxisMaxWatts = maxWatts,
+                plotLeft = leftPadding,
+                plotTop = topPadding,
+                plotWidth = plotWidth,
+                plotHeight = plotHeight,
+                isDarkTheme = isDarkSurface
+            )
+        }
+
+        // 4. Dashed Reference PR Curve (All-Time or 42-Day, excluding current workout)
         val refPoints = uiModel.rows.mapNotNull { row ->
             val watts = row.activeRefWatts ?: return@mapNotNull null
-            Offset(durationToX(row.duration), wattsToY(watts))
+            Offset(durationSecToX(row.duration.durationSeconds), wattsToY(watts))
         }
         if (refPoints.size >= 2) {
             val refPath = Path().apply {
@@ -659,37 +1049,58 @@ private fun WorkoutMmpCurveCanvas(
             )
         }
 
-        // 4. Solid Session MMP Curve + Vertical Gradient Fill
-        val sessionPoints = uiModel.rows.mapNotNull { row ->
+        // 5. Solid Session MMP Max Curve (full resolution when densityGrid available, anchored cleanly through benchmark peaks)
+        val anchorPeaksBySec = uiModel.rows.mapNotNull { row ->
             val watts = row.sessionWatts ?: return@mapNotNull null
-            Triple(Offset(durationToX(row.duration), wattsToY(watts)), watts, row.isAllTimePrBreakthrough)
+            row.duration.durationSeconds to watts
+        }.toMap()
+
+        val curveSeriesOffsets: List<Offset> = if (uiModel.densityGrid != null && uiModel.densityGrid.isAvailable) {
+            val merged = sortedMapOf<Int, Double>()
+            uiModel.densityGrid.durationsSec.forEachIndexed { idx, sec ->
+                val watts = uiModel.densityGrid.maxWatts.getOrNull(idx)
+                if (watts != null && watts.isFinite() && watts > 0.0) {
+                    merged[sec] = watts
+                }
+            }
+            // Authoritative persisted peaks take precedence at the 4 canonical anchors
+            anchorPeaksBySec.forEach { (sec, watts) -> merged[sec] = watts }
+            merged.entries.map { (sec, watts) -> Offset(durationSecToX(sec), wattsToY(watts)) }
+        } else {
+            uiModel.rows.mapNotNull { row ->
+                val watts = row.sessionWatts ?: return@mapNotNull null
+                Offset(durationSecToX(row.duration.durationSeconds), wattsToY(watts))
+            }
         }
 
-        if (sessionPoints.size >= 2) {
+        if (curveSeriesOffsets.size >= 2) {
             val sessionPath = Path().apply {
-                moveTo(sessionPoints.first().first.x, sessionPoints.first().first.y)
-                for (i in 1 until sessionPoints.size) {
-                    lineTo(sessionPoints[i].first.x, sessionPoints[i].first.y)
+                moveTo(curveSeriesOffsets.first().x, curveSeriesOffsets.first().y)
+                for (i in 1 until curveSeriesOffsets.size) {
+                    lineTo(curveSeriesOffsets[i].x, curveSeriesOffsets[i].y)
                 }
             }
 
-            val fillPath = Path().apply {
-                addPath(sessionPath)
-                lineTo(sessionPoints.last().first.x, topPadding + plotHeight)
-                lineTo(sessionPoints.first().first.x, topPadding + plotHeight)
-                close()
-            }
-            drawPath(
-                path = fillPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        primaryColor.copy(alpha = 0.25f),
-                        primaryColor.copy(alpha = 0.02f)
-                    ),
-                    startY = topPadding,
-                    endY = topPadding + plotHeight
+            // Classic vertical gradient fill only when density heatmap is OFF (prevents muddying the 2D cloud)
+            if (!showDensityHeatmap) {
+                val fillPath = Path().apply {
+                    addPath(sessionPath)
+                    lineTo(curveSeriesOffsets.last().x, topPadding + plotHeight)
+                    lineTo(curveSeriesOffsets.first().x, topPadding + plotHeight)
+                    close()
+                }
+                drawPath(
+                    path = fillPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            primaryColor.copy(alpha = 0.25f),
+                            primaryColor.copy(alpha = 0.02f)
+                        ),
+                        startY = topPadding,
+                        endY = topPadding + plotHeight
+                    )
                 )
-            )
+            }
 
             drawPath(
                 path = sessionPath,
@@ -702,8 +1113,36 @@ private fun WorkoutMmpCurveCanvas(
             )
         }
 
-        // 5. Session Peak Nodes + Value Labels (clamped within horizontal & top boundaries)
-        sessionPoints.forEach { (offset, watts, isPr) ->
+        // 6. Interactive Scrub Cursor & Active Dots (REQ-REV-024.3)
+        if (scrubReadout != null) {
+            drawMmpScrubOverlay(
+                scrubDurationSec = scrubReadout.durationSeconds,
+                maxWatts = scrubReadout.maxWatts,
+                medianWatts = if (showDensityHeatmap) scrubReadout.medianWatts else null,
+                minDurationSec = bounds.minDurationSec,
+                maxDurationSec = bounds.maxDurationSec,
+                yAxisMaxWatts = maxWatts,
+                plotLeft = leftPadding,
+                plotTop = topPadding,
+                plotWidth = plotWidth,
+                plotHeight = plotHeight,
+                cursorColor = onSurfaceVariantColor,
+                maxDotColor = primaryColor,
+                medianDotColor = medianLineColor,
+                surfaceColor = surfaceColor
+            )
+        }
+
+        // 7. Canonical Session Peak Nodes + Value Labels (clamped within horizontal & top boundaries)
+        val sessionAnchorPoints = uiModel.rows.mapNotNull { row ->
+            val watts = row.sessionWatts ?: return@mapNotNull null
+            Triple(
+                Offset(durationSecToX(row.duration.durationSeconds), wattsToY(watts)),
+                watts,
+                row.isAllTimePrBreakthrough
+            )
+        }
+        sessionAnchorPoints.forEach { (offset, watts, isPr) ->
             if (isPr) {
                 drawCircle(
                     color = goldHaloColor,
@@ -740,6 +1179,26 @@ private fun WorkoutMmpCurveCanvas(
     }
 }
 
+private fun buildPreviewIntervalDensityGrid(): com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid {
+    // 45-minute ride with 4×5 min VO2max intervals (~345 W), 5 min recoveries (~155 W), and a 5s sprint (~892 W)
+    val samples = MutableList<Double?>(2700) { idx ->
+        when {
+            idx in 120..124 -> 892.0
+            idx in 180..239 -> 465.0
+            idx in 300..599 -> 352.0
+            idx in 600..899 -> 155.0
+            idx in 900..1199 -> 345.0
+            idx in 1200..1499 -> 150.0
+            idx in 1500..1799 -> 340.0
+            idx in 1800..2099 -> 152.0
+            idx in 2100..2399 -> 338.0
+            idx % 45 < 5 -> 0.0 // short coasting descents
+            else -> 195.0
+        }
+    }
+    return MmpDensityCalculator.computeSingleWorkoutDensity(samples)
+}
+
 private val previewPrSnapshot = WorkoutMmpBenchmarkQueries.Snapshot(
     workoutId = 42L,
     sessionPeaks = mapOf(
@@ -759,10 +1218,11 @@ private val previewPrSnapshot = WorkoutMmpBenchmarkQueries.Snapshot(
         60 to 450.0,
         300 to 325.0,
         1200 to 295.0
-    )
+    ),
+    densityGrid = buildPreviewIntervalDensityGrid()
 )
 
-@Preview(name = "MMP Card - Light PR", showBackground = true, widthDp = 380)
+@Preview(name = "MMP Card - Light Density + PR", showBackground = true, widthDp = 380)
 @Composable
 private fun WorkoutMmpCurveCardLightPreview() {
     ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
@@ -776,7 +1236,7 @@ private fun WorkoutMmpCurveCardLightPreview() {
     }
 }
 
-@Preview(name = "MMP Card - Dark 42d", showBackground = true, widthDp = 380)
+@Preview(name = "MMP Card - Dark Density 42d", showBackground = true, widthDp = 380)
 @Composable
 private fun WorkoutMmpCurveCardDarkPreview() {
     ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
@@ -791,7 +1251,7 @@ private fun WorkoutMmpCurveCardDarkPreview() {
     }
 }
 
-@Preview(name = "MMP Card - AMOLED", showBackground = true, widthDp = 380)
+@Preview(name = "MMP Card - AMOLED Density", showBackground = true, widthDp = 380)
 @Composable
 private fun WorkoutMmpCurveCardAmoledPreview() {
     ATrainingTrackerTheme(darkTheme = true, amoled = true, setWindowColors = false) {
@@ -805,7 +1265,7 @@ private fun WorkoutMmpCurveCardAmoledPreview() {
     }
 }
 
-@Preview(name = "MMP Card - First Baseline", showBackground = true, widthDp = 380)
+@Preview(name = "MMP Card - First Baseline Classic", showBackground = true, widthDp = 380)
 @Composable
 private fun WorkoutMmpCurveCardFirstBaselinePreview() {
     ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {

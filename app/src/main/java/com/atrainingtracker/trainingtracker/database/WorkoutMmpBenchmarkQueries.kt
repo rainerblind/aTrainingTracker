@@ -24,6 +24,8 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
+import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 
 /**
@@ -62,16 +64,21 @@ object WorkoutMmpBenchmarkQueries {
         val workoutId: Long,
         val sessionPeaks: Map<Int, Double> = emptyMap(),
         val allTimePrExcludingCurrent: Map<Int, Double> = emptyMap(),
-        val rolling42DayPrExcludingCurrent: Map<Int, Double> = emptyMap()
+        val rolling42DayPrExcludingCurrent: Map<Int, Double> = emptyMap(),
+        val densityGrid: MmpDensityGrid? = null
     ) {
         val hasSessionPeaks: Boolean
             get() = sessionPeaks.values.any { it.isFinite() && it > 0.0 && it <= PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS }
+
+        val hasDensityGrid: Boolean
+            get() = densityGrid?.isAvailable == true
     }
 
     /**
      * Loads the complete MMP snapshot for [workoutId] from [summariesDb] with an automatic
      * on-the-fly fallback to [samplesDb] via [PowerPhysiologyCalculator.computeMmpPeakPowers]
-     * when `POWER_PEAK_*` rows are not yet persisted in `ExtremumValues`.
+     * when `POWER_PEAK_*` rows are not yet persisted in `ExtremumValues`, plus single-pass
+     * rolling-window power-duration density computation (`REQ-REV-024.1`).
      */
     @JvmStatic
     @JvmOverloads
@@ -86,14 +93,32 @@ object WorkoutMmpBenchmarkQueries {
         }
 
         val persistedPeaks = querySessionPersistedPeaks(summariesDb, workoutId)
+        val loadedSamples = loadWorkoutPowerSamples(summariesDb, samplesDb, workoutId)
+
         val sessionPeaks = if (persistedPeaks.isNotEmpty()) {
             persistedPeaks
+        } else if (loadedSamples != null) {
+            computePeaksFromLoadedSamples(loadedSamples.powerSamples, loadedSamples.timestampsSec)
         } else {
-            computeSessionPeaksOnTheFly(summariesDb, samplesDb, workoutId)
+            emptyMap()
         }
 
         if (sessionPeaks.isEmpty()) {
             return Snapshot(workoutId = workoutId)
+        }
+
+        val densityGrid = if (loadedSamples != null) {
+            try {
+                MmpDensityCalculator.computeSingleWorkoutDensity(
+                    powerSamplesWatts = loadedSamples.powerSamples,
+                    timestampsSec = loadedSamples.timestampsSec
+                ).takeIf { it.isAvailable }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed computing MMP density grid for workout $workoutId", e)
+                null
+            }
+        } else {
+            null
         }
 
         val allTimeExcluding = queryAllTimeBenchmarksExcludingWorkout(summariesDb, workoutId)
@@ -108,7 +133,8 @@ object WorkoutMmpBenchmarkQueries {
             workoutId = workoutId,
             sessionPeaks = sessionPeaks,
             allTimePrExcludingCurrent = allTimeExcluding,
-            rolling42DayPrExcludingCurrent = rolling42dExcluding
+            rolling42DayPrExcludingCurrent = rolling42dExcluding,
+            densityGrid = densityGrid
         )
     }
 
@@ -198,14 +224,28 @@ object WorkoutMmpBenchmarkQueries {
         samplesDb: SQLiteDatabase?,
         workoutId: Long
     ): Map<Int, Double> {
-        if (samplesDb == null || !samplesDb.isOpen) return emptyMap()
+        val loaded = loadWorkoutPowerSamples(summariesDb, samplesDb, workoutId) ?: return emptyMap()
+        return computePeaksFromLoadedSamples(loaded.powerSamples, loaded.timestampsSec)
+    }
 
-        val baseFileName = queryBaseFileName(summariesDb, workoutId) ?: return emptyMap()
-        if (!sampleTableExists(samplesDb, baseFileName)) return emptyMap()
+    private class LoadedPowerSamples(
+        val powerSamples: List<Double?>,
+        val timestampsSec: List<Long?>
+    )
+
+    private fun loadWorkoutPowerSamples(
+        summariesDb: SQLiteDatabase,
+        samplesDb: SQLiteDatabase?,
+        workoutId: Long
+    ): LoadedPowerSamples? {
+        if (samplesDb == null || !samplesDb.isOpen) return null
+
+        val baseFileName = queryBaseFileName(summariesDb, workoutId) ?: return null
+        if (!sampleTableExists(samplesDb, baseFileName)) return null
 
         val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
         if (!SqliteSchemaUtils.hasColumn(samplesDb, tableName, SensorType.POWER.name)) {
-            return emptyMap()
+            return null
         }
 
         // Fast short-circuit for non-power workouts where the POWER column exists but holds no valid watts
@@ -218,9 +258,9 @@ object WorkoutMmpBenchmarkQueries {
             ).use { cursor -> cursor.moveToFirst() }
         } catch (e: Exception) {
             Log.w(TAG, "Failed probing power column for $tableName", e)
-            return emptyMap()
+            return null
         }
-        if (!hasPositivePower) return emptyMap()
+        if (!hasPositivePower) return null
 
         val hasTimeCol = SqliteSchemaUtils.hasColumn(samplesDb, tableName, WorkoutSamplesDbHelper.TIME)
         val powerSamples = ArrayList<Double?>()
@@ -248,10 +288,18 @@ object WorkoutMmpBenchmarkQueries {
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Failed scanning samples table $tableName for on-the-fly MMP peaks", e)
-            return emptyMap()
+            Log.w(TAG, "Failed scanning samples table $tableName for MMP samples", e)
+            return null
         }
 
+        if (powerSamples.size < MmpDensityCalculator.MIN_DURATION_SEC) return null
+        return LoadedPowerSamples(powerSamples = powerSamples, timestampsSec = timestampsSec)
+    }
+
+    private fun computePeaksFromLoadedSamples(
+        powerSamples: List<Double?>,
+        timestampsSec: List<Long?>
+    ): Map<Int, Double> {
         val computed = PowerPhysiologyCalculator.computeMmpPeakPowers(
             powerSamplesWatts = powerSamples,
             timestampsSec = timestampsSec

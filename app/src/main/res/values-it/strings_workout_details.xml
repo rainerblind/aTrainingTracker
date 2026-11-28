@@ -77,4 +77,9 @@
     <string name="workout_mmp_table_pct_42_days_caption" formatted="false">% del PR ultimi 42 giorni</string>
     <string name="workout_mmp_first_baseline_caption">Primo riferimento di potenza</string>
     <string name="workout_mmp_no_42d_baseline_caption">Nessun altro allenamento con potenza negli ultimi 42 giorni</string>
+    <string name="workout_mmp_density_toggle">Densità</string>
+    <string name="workout_mmp_legend_median">Mediana (P50)</string>
+    <string name="workout_mmp_scrub_max">Max %1$d W</string>
+    <string name="workout_mmp_scrub_median">Mediana %1$d W</string>
+    <string name="workout_mmp_scrub_dismiss_cd">Cancella selezione</string>
 </resources>

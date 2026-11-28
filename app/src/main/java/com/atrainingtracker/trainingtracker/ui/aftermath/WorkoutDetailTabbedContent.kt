@@ -168,7 +168,9 @@ fun WorkoutDetailTabbedContent(
     onScrubDistanceChange: ((Double?) -> Unit)? = null,
     raceResultOverride: RaceResult? = null,
     workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null,
-    athleteWeightKg: Double? = null
+    athleteWeightKg: Double? = null,
+    showMmpDensityHeatmap: Boolean? = null,
+    onShowMmpDensityHeatmapChange: ((Boolean) -> Unit)? = null
 ) {
     val visibleTabs = remember(tabs, availability, detailPreferences) {
         WorkoutDetailTabConfig.filterVisibleWorkoutDetailTabs(
@@ -506,6 +508,8 @@ fun WorkoutDetailTabbedContent(
                         activityCarriageTimeline = activityCarriageTimeline,
                         workoutMmpSnapshot = workoutMmpSnapshot,
                         athleteWeightKg = athleteWeightKg,
+                        showMmpDensityHeatmap = showMmpDensityHeatmap,
+                        onShowMmpDensityHeatmapChange = onShowMmpDensityHeatmapChange,
                         onUpdateFtp = onUpdateFtp,
                         onUpdatePowerThresholds = onUpdatePowerThresholds,
                         onUpdateHrZones = onUpdateHrZones,
@@ -960,6 +964,8 @@ private fun RenderWorkoutDetailCardSections(
     activityCarriageTimeline: ActivityCarriageTimeline? = null,
     workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null,
     athleteWeightKg: Double? = null,
+    showMmpDensityHeatmap: Boolean? = null,
+    onShowMmpDensityHeatmapChange: ((Boolean) -> Unit)? = null,
     lowerContentScope: MapDetailLowerContentScope? = null,
     onSectionPositioned: ((WorkoutDetailSectionType, Float) -> Unit)? = null
 ) {
@@ -1157,6 +1163,8 @@ private fun RenderWorkoutDetailCardSections(
                         WorkoutMmpCurveCard(
                             snapshot = workoutMmpSnapshot,
                             athleteWeightKg = athleteWeightKg,
+                            showDensityHeatmap = showMmpDensityHeatmap,
+                            onShowDensityHeatmapChange = onShowMmpDensityHeatmapChange,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)

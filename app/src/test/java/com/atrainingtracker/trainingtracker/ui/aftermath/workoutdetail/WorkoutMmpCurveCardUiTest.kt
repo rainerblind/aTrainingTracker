@@ -22,24 +22,38 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
+import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -52,7 +66,7 @@ import java.io.FileOutputStream
 
 /**
  * Behavioral Robolectric Compose UI and visual screenshot test suite for [WorkoutMmpCurveCard]
- * (`TST-REV-023.3`, `REQ-REV-023.2`, `REQ-REV-023.3`, `Rule 8.5`).
+ * (`TST-REV-023.3`, `TST-REV-024.3`, `REQ-REV-023.2`, `REQ-REV-024`, `Rule 8.5`).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -84,6 +98,27 @@ class WorkoutMmpCurveCardUiTest {
         )
     )
 
+    private fun buildIntervalDensitySnapshot(): WorkoutMmpBenchmarkQueries.Snapshot {
+        val samples = MutableList<Double?>(2700) { idx ->
+            when {
+                idx in 120..124 -> 892.0
+                idx in 180..239 -> 465.0
+                idx in 300..599 -> 352.0
+                idx in 600..899 -> 155.0
+                idx in 900..1199 -> 345.0
+                idx in 1200..1499 -> 150.0
+                idx in 1500..1799 -> 340.0
+                idx in 1800..2099 -> 152.0
+                idx in 2100..2399 -> 338.0
+                idx % 45 < 5 -> 0.0
+                else -> 195.0
+            }
+        }
+        return breakthroughSnapshot.copy(
+            densityGrid = MmpDensityCalculator.computeSingleWorkoutDensity(samples)
+        )
+    }
+
     @Test
     fun powerWorkoutCard_rendersPrBadgesTableAndTogglesReferenceMode() {
         composeTestRule.setContent {
@@ -101,6 +136,8 @@ class WorkoutMmpCurveCardUiTest {
         composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.CARD).assertIsDisplayed()
         composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.CHART_CANVAS).assertIsDisplayed()
         composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.BREAKTHROUGH_ROW).assertIsDisplayed()
+        // Without a densityGrid, Density toggle stays hidden gracefully
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.DENSITY_TOGGLE).assertDoesNotExist()
 
         // Authentic PR breakthrough badges: +delta for beats, no +0 W for tied PR
         composeTestRule.onNodeWithText("5s PR +32 W").assertIsDisplayed()
@@ -127,6 +164,99 @@ class WorkoutMmpCurveCardUiTest {
         composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.REF_SEGMENT_42_DAYS).assertIsSelected()
         composeTestRule.onNodeWithText("% of 42-Day PR").assertIsDisplayed()
         composeTestRule.onNodeWithText("103%").assertIsDisplayed()
+    }
+
+    @Test
+    fun densityHeatmapToggleAndInteractiveScrubReadout_workAndHideCleanly() {
+        val densitySnapshot = buildIntervalDensitySnapshot()
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                Surface {
+                    WorkoutMmpCurveCard(
+                        snapshot = densitySnapshot,
+                        athleteWeightKg = 74.0,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+
+        // Density defaults ON when densityGrid is available
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.DENSITY_TOGGLE)
+            .assertIsDisplayed()
+            .assertIsSelected()
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.LEGEND_MEDIAN).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.LEGEND_DENSITY).assertIsDisplayed()
+
+        // Tapping the Canvas opens the interactive scrub readout with Max + Median + W/kg
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.CHART_CANVAS).performTouchInput {
+            click(Offset(width * 0.55f, height * 0.50f))
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.SCRUB_READOUT).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag(WorkoutMmpCurveTestTags.SCRUB_READOUT)) and hasText("Max ", substring = true)
+        ).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag(WorkoutMmpCurveTestTags.SCRUB_READOUT)) and hasText("Median ", substring = true)
+        ).assertIsDisplayed()
+
+        // Toggling Density OFF hides Median/Density legend items and omits Median from readout
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.DENSITY_TOGGLE).performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.DENSITY_TOGGLE).assertIsNotSelected()
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.LEGEND_MEDIAN).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.LEGEND_DENSITY).assertDoesNotExist()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag(WorkoutMmpCurveTestTags.SCRUB_READOUT)) and hasText("Max ", substring = true)
+        ).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag(WorkoutMmpCurveTestTags.SCRUB_READOUT)) and hasText("Median ", substring = true)
+        ).assertDoesNotExist()
+
+        // Dismiss button clears the scrub readout cleanly
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.SCRUB_DISMISS).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.SCRUB_READOUT).assertDoesNotExist()
+    }
+
+    @Test
+    fun controlledDensityToggle_dispatchesCallbackWithUpdatedState() {
+        val densitySnapshot = buildIntervalDensitySnapshot()
+        val controlledEvents = mutableListOf<Boolean>()
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                Surface {
+                    WorkoutMmpCurveCard(
+                        snapshot = densitySnapshot,
+                        athleteWeightKg = 74.0,
+                        showDensityHeatmap = true,
+                        onShowDensityHeatmapChange = { controlledEvents.add(it) }
+                    )
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.DENSITY_TOGGLE).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf(false), controlledEvents)
+    }
+
+    @Test
+    fun settingsDataStore_persistsMmpDensityToggleWithDefaultTrue() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dataStore = SettingsDataStore.getInstance(context)
+
+        // Default must be ON (true)
+        assertTrue(dataStore.mmpDensityHeatmapEnabledFlow.first())
+
+        dataStore.setMmpDensityHeatmapEnabled(false)
+        assertFalse(dataStore.mmpDensityHeatmapEnabledFlow.first())
+
+        dataStore.setMmpDensityHeatmapEnabled(true)
+        assertTrue(dataStore.mmpDensityHeatmapEnabledFlow.first())
     }
 
     @Test
@@ -177,31 +307,34 @@ class WorkoutMmpCurveCardUiTest {
     }
 
     @Test
-    fun renderLightAndDarkPreview_capturesVisualVerificationArtifact() {
+    fun renderLightDarkAndAmoledDensityPreview_capturesVisualVerificationArtifact() {
+        val densitySnapshot = buildIntervalDensitySnapshot()
         composeTestRule.setContent {
             Row(
                 modifier = Modifier
                     .width(784.dp)
                     .padding(8.dp)
-                    .testTag("mmp_preview_gallery"),
+                    .testTag("mmp_density_preview_gallery"),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
                     Surface(modifier = Modifier.weight(1f)) {
                         WorkoutMmpCurveCard(
-                            snapshot = breakthroughSnapshot,
+                            snapshot = densitySnapshot,
                             athleteWeightKg = 74.0,
                             referenceMode = MmpReferenceMode.ALL_TIME,
+                            showDensityHeatmap = true,
                             modifier = Modifier.padding(12.dp)
                         )
                     }
                 }
-                ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+                ATrainingTrackerTheme(darkTheme = true, amoled = true, setWindowColors = false) {
                     Surface(modifier = Modifier.weight(1f)) {
                         WorkoutMmpCurveCard(
-                            snapshot = breakthroughSnapshot,
+                            snapshot = densitySnapshot,
                             athleteWeightKg = 74.0,
                             referenceMode = MmpReferenceMode.ROLLING_42_DAYS,
+                            showDensityHeatmap = true,
                             modifier = Modifier.padding(12.dp)
                         )
                     }
@@ -210,7 +343,7 @@ class WorkoutMmpCurveCardUiTest {
         }
 
         composeTestRule.waitForIdle()
-        val bitmap = composeTestRule.onNodeWithTag("mmp_preview_gallery")
+        val bitmap = composeTestRule.onNodeWithTag("mmp_density_preview_gallery")
             .captureToImage()
             .asAndroidBitmap()
         assertTrue(bitmap.width > 0 && bitmap.height > 0)
@@ -218,11 +351,53 @@ class WorkoutMmpCurveCardUiTest {
         val repoRoot = File(".").canonicalFile.let { cwd ->
             if (cwd.name == "app") cwd.parentFile else cwd
         }
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-9722_workout_mmp_card_preview.png")
+        val outFile = File(repoRoot, "app/build/outputs/test_previews/ATT-9819_density_light_amoled_preview.png")
         outFile.parentFile?.mkdirs()
         FileOutputStream(outFile).use { fos ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
         }
         assertTrue("Preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
+    }
+
+    @Test
+    @Config(qualifiers = "de-rDE-w360dp-h700dp-xhdpi")
+    fun germanStressLocale_rendersDensityToggleLegendAndScrubReadoutCleanly() {
+        val densitySnapshot = buildIntervalDensitySnapshot()
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+                Surface(modifier = Modifier.testTag("mmp_density_de_dark")) {
+                    WorkoutMmpCurveCard(
+                        snapshot = densitySnapshot,
+                        athleteWeightKg = 74.0,
+                        referenceMode = MmpReferenceMode.ALL_TIME,
+                        showDensityHeatmap = true,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+        }
+
+        // "Dichte" appears in both the compact Density toggle pill and the Density legend item
+        composeTestRule.onAllNodesWithText("Dichte").assertCountEquals(2)
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.DENSITY_TOGGLE).assertIsDisplayed().assertIsSelected()
+        composeTestRule.onNodeWithText("Median (P50)").assertIsDisplayed()
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.CHART_CANVAS).performTouchInput {
+            click(Offset(width * 0.55f, height * 0.50f))
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.SCRUB_READOUT).assertIsDisplayed()
+
+        val bitmap = composeTestRule.onNodeWithTag("mmp_density_de_dark")
+            .captureToImage()
+            .asAndroidBitmap()
+        val repoRoot = File(".").canonicalFile.let { cwd ->
+            if (cwd.name == "app") cwd.parentFile else cwd
+        }
+        val outFile = File(repoRoot, "app/build/outputs/test_previews/ATT-9819_density_de_dark_scrub_preview.png")
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { fos ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+        }
+        assertTrue("German Dark scrub preview PNG must exist", outFile.exists() && outFile.length() > 1000L)
     }
 }
