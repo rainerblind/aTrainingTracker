@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.103  
+**Version**: 1.0.104  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -587,11 +587,11 @@
   2. *Cockpit DFA a1 Zone 2 Suppression Tests (`TST-TRK-068.2`, `HrvZoneIndicatorTest.kt`, `TrackingViewModelHrvTest.kt`)*:
   • Verify `HrvZoneIndicator.calculateZoneColor` and `TrackingViewModel` suppress green Zone 2 color when `isSmoothedStream` is true.
   • Verify valid unsmoothed streams maintain normal `TTColor.Zone2` rendering.
-  3. *MorningHrvCheckScreen Smoothed Signal Warning Card & Dynamic Action Button Tests (`TST-TRK-068.3`, `MorningHrvCheckScreenTest.kt`)*:
+  3. *MorningHrvCheckScreen Smoothed Signal Warning Card & Dynamic Action Button Tests (`TST-TRK-068.3`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testHighArtifactCompletion_doesNotAutoSaveAndKeepsInMemoryPreview_TST_TRK_068_3`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testQuantizedSyntheticCompletion_doesNotAutoSave_andManualSaveKeepsWellnessNull_TST_TRK_068_3`, `MorningHrvAutoSaveScreenTest#testCompletedPoorQuality_showsWarningAndDiscardSaveAboveWellness_TST_TRK_068_3`, `MorningHrvAutoSaveScreenTest#testCompletedPoorQualitySideBySideButtons_stressLocales_360dp_fontScale1_3_TST_TRK_068_3`)*:
   • Verify `SmoothedSignalWarningCard` renders when `uiState.signalQualityStatus` is `SMOOTHED_STREAM` or `QUANTIZED_SYNTHETIC`.
   • Verify independent co-existence with `highArtifactWarning`.
-  • Verify action button dynamic prominence: when `recommendDiscard == true`, *Verwerfen* renders as primary filled `Button` and *Speichern* renders as secondary `OutlinedButton`; when `false`, *Speichern* is filled `Button`.
-  • Verify action button constraints apply `Modifier.heightIn(min = 52.dp)` with single-line truncation protection.
+  • Verify poor-quality readings (`recommendDiscard == true`) do not auto-save and render *Verwerfen* (Discard) as primary filled `Button` + *Speichern* (Save) as secondary `OutlinedButton` directly beneath `ReadinessResultCard` (above `MorningWellnessInputCard`), while auto-saved clean readings display the saved indicator in `ReadinessResultCard` and secondary `OutlinedButton` *Verwerfen*.
+  • Verify action button constraints apply `Modifier.heightIn(min = 52.dp)` with single-line `softWrap = false` truncation protection across stress locales (`de`/`pl`).
   4. *HrvAlpha1ScatterCard Warning Banner Tests (`TST-TRK-068.4`, `HrvAlpha1ScatterCardTest.kt`)*:
   • Verify inline warning banner renders when `isSmoothedStream == true` and is hidden when false.
   5. *9-Language Translation Parity & Copy Polish Tests (`TST-TRK-068.5`, `TranslationParityTest.kt`)*:
@@ -2749,3 +2749,4 @@
 | `1.0.101` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Updated `TST-TRK-080.2` (`[Verified]`) with monotonic rehydration merge and live append regression tests (`ElevationProfilePathSanitizerTest 9/9`, `BANALServiceRepositoryTest 8/8`, `BANALServiceRepositoryMemoryTest 5/5`, `BANALServiceRepositoryPauseIsolationTest 1/1`, `docs/engineering/test_evidence/tickets/ATT-9816/`). |
 | `1.0.102` | 2026-11-28 | Lane 3 Author (`ATT-9815`, `--as agent1`) | `ATT-9815` | Updated & re-verified `TST-TRK-062.5/.6`, `TST-TRK-089.1`, and `TST-TRK-098` (`[Verified]`): `112/112` PASS across 9 suites (`RadarEdgeOverlayTest 51/51`, `RadarTopDownVehicleMarkerTest 6/6`, `RadarSettingsSectionTest 10/10`, `RadarAccordionSectionTest 6/6`, `TuningPreferencesDataStoreRoundTripTest 4/4`, `TuningConfigTest 5/5`, `TranslationParityTest 12/12`, `ThemeColorCentralizationAuditTest 5/5`, `ArchitectureConformanceContractTest 13/13`), `Rule 8.5` visual verification & SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9815/`. |
 | `1.0.103` | 2026-11-28 | Lane 1 Author (`ATT-9813`, `--as agent1`) | `ATT-9813` | Refined `TST-CON-061.3` (`[Verified]`, symmetric with `REQ-CON-061.3`, incl. Stage 6 Bounce 1 heal) verifying theme-matched persistent dismissible `RadarV2BondingPromptOverlay` / `RadarV2BondingPromptBanner` across Light/Dark/AMOLED & German `360dp`, 60 s persistence, explicit Close/Pair/`BOND_BONDED`/disconnect/`READY->TRACKING` clearing, exit-animation rapid double-tap single-fire guard, unrelated `SnackbarHost` coexistence, and atomic `RadarStateRepository.observePendingV2BondingPrompt` with zero phantom re-emissions (`54/54` targeted PASS + `365/365` `auto_gate.py` PASS across 33 suites; `Rule 8.5` PNGs + live `emulator-5554` smoke verified, `0` crashes; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9813/`). |
+| `1.0.104` | 2026-11-28 | Lane 1 Author (`ATT-9833`, `--as agent1`) | `ATT-9833` | Updated `TST-TRK-068.3` for decoupled result-card action placement directly beneath `ReadinessResultCard` and poor-quality auto-save guard. |

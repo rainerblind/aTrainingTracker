@@ -96,6 +96,7 @@
     <string name="morning_hrv_summary_sdnn">SDNN: %1$.1f ms</string>
     <string name="morning_hrv_summary_artifact_rate">Tasso di artefatti: %1$.1f%%</string>
     <string name="morning_hrv_saved_toast">Misurazione mattutina VFC salvata</string>
+    <string name="morning_hrv_auto_saved_toast">Misurazione mattutina VFC salvata automaticamente</string>
     <string name="morning_hrv_error_no_rr">Nessun intervallo RR registrato. Verificare la connessione del sensore di frequenza cardiaca.</string>
     <string name="morning_hrv_beat_count">%1$d battiti</string>
     <string name="morning_hrv_status_optimal">Prontezza autonomica ottimale</string>
@@ -105,6 +106,7 @@
     <string name="morning_hrv_calibration_weekly_progress">Giorno %1$d di %2$d misurazioni settimanali</string>
     <string name="morning_hrv_calibration_complete">Calibrazione completata</string>
     <string name="morning_hrv_btn_saved">Salvato</string>
+    <string name="morning_hrv_auto_saved_indicator">Salvato automaticamente</string>
 
     <!-- Longitudinal HRV Readiness Trend in Periods Screen (ATT-3557 / REQ-PER-033) -->
     <string name="hrv_readiness_trend_title">Tendenza prontezza VFC</string>

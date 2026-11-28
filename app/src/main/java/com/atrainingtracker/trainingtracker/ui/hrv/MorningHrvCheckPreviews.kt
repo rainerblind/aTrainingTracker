@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.hrv
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessResult
@@ -242,8 +243,113 @@ private fun MorningHrvCheckScreenPreviewAmoled() {
                     calibrationDaysCount = 42,
                     calibrationProgressMessage = "Calibration complete",
                     todayEntry = null
-                )
+                ),
+                isSaved = true,
+                isAutoSaved = true
             )
         }
+    }
+}
+
+@Preview(name = "Completed Auto-Saved + Wellness - Light Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckCompletedAutoSavedPreviewLight() {
+    val sampleEntry = HrvReadinessEntry(
+        id = 42L,
+        timestampMs = 1731222000000L,
+        dateIso = "2026-11-28",
+        timezoneId = "Europe/Berlin",
+        restingHrBpm = 48,
+        rmssdMs = 64.2,
+        lnRmssd = 4.16,
+        hrvScore100 = 83.2,
+        sdnnMs = 76.0,
+        artifactRatePct = 1.1,
+        durationSec = 60,
+        posture = HrvPosture.SUPINE
+    )
+    ATrainingTrackerTheme(darkTheme = false) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.COMPLETED,
+                currentHeartRateBpm = 48,
+                artifactRatePct = 1.1,
+                signalQualityStatus = HrvSignalQualityStatus.VALID,
+                computedEntry = sampleEntry,
+                readinessResult = HrvReadinessResult(
+                    targetDateIso = "2026-11-28",
+                    posture = HrvPosture.SUPINE,
+                    status = ReadinessStatus.OPTIMAL,
+                    mu7d = 4.12,
+                    n7d = 7,
+                    mu60d = 4.08,
+                    sigma60d = 0.15,
+                    n60d = 42,
+                    swcLower = 4.005,
+                    swcUpper = 4.155,
+                    calibrationDaysCount = 42,
+                    calibrationProgressMessage = "Calibration complete",
+                    todayEntry = sampleEntry
+                ),
+                savedEntryId = 42L,
+                isSaved = true,
+                isAutoSaved = true,
+                showMorningCheckOnStartScreen = true,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "Completed Poor Quality (Unsaved) - Dark Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckCompletedPoorQualityPreviewDark() {
+    val sampleEntry = HrvReadinessEntry(
+        timestampMs = 1731222000000L,
+        dateIso = "2026-11-28",
+        timezoneId = "Europe/Berlin",
+        restingHrBpm = 56,
+        rmssdMs = 9.4,
+        lnRmssd = 2.24,
+        hrvScore100 = 44.8,
+        sdnnMs = 14.0,
+        artifactRatePct = 8.4,
+        durationSec = 60,
+        posture = HrvPosture.SUPINE
+    )
+    ATrainingTrackerTheme(darkTheme = true) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.COMPLETED,
+                currentHeartRateBpm = 56,
+                artifactRatePct = 8.4,
+                highArtifactWarning = true,
+                signalQualityStatus = HrvSignalQualityStatus.SMOOTHED_STREAM,
+                computedEntry = sampleEntry,
+                readinessResult = HrvReadinessResult(
+                    targetDateIso = "2026-11-28",
+                    posture = HrvPosture.SUPINE,
+                    status = ReadinessStatus.FATIGUED_LOW,
+                    mu7d = 3.85,
+                    n7d = 7,
+                    mu60d = 4.08,
+                    sigma60d = 0.15,
+                    n60d = 42,
+                    swcLower = 4.005,
+                    swcUpper = 4.155,
+                    calibrationDaysCount = 42,
+                    calibrationProgressMessage = "Calibration complete",
+                    todayEntry = sampleEntry
+                ),
+                savedEntryId = null,
+                isSaved = false,
+                showMorningCheckOnStartScreen = true,
+                enableMorningSleepAndWellness = true
+            ),
+            onNavigateBack = {}
+        )
     }
 }

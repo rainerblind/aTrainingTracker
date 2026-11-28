@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P2`  
-**Version**: 1.0.116  
+**Version**: 1.0.117  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1252,13 +1252,13 @@
   2. *Live Cockpit Smoothed Stream Warning & Zone Suppression (`REQ-TRK-068.2`)*:
      - `HrvInfoBottomSheet.kt` SHALL render a top warning banner when the active device `signalQualityStatus` is `SMOOTHED_STREAM` or `QUANTIZED_SYNTHETIC`.
      - `HrvZoneIndicator.kt` and `TrackingViewModel.kt` SHALL suppress/caution the green aerobic Zone 2 indicator when `isSmoothedStream` is true, replacing misleading green feedback with a neutral warning state.
-  3. *Morning HRV Check Smoothed Warning Card & Dynamic Action Button Prominence (`REQ-TRK-068.3`)*:
+  3. *Morning HRV Check Smoothed Warning Card & Dynamic Action Button Prominence (`REQ-TRK-068.3`, refined in `ATT-9833`)*:
      - `MorningHrvCheckScreen.kt` SHALL render a dedicated `SmoothedSignalWarningCard` when measurement completion yields `signalQualityStatus == SMOOTHED_STREAM` or `QUANTIZED_SYNTHETIC`, cautioning the athlete that firmware smoothing suppresses $rMSSD$ and advising against saving into longitudinal readiness baselines.
-     - When discard is recommended (`recommendDiscard == true`, due to `highArtifactWarning` or `signalQualityStatus` in `SMOOTHED_STREAM`, `QUANTIZED_SYNTHETIC`, `HIGH_ARTIFACTS`) and measurement is unsaved:
-       a. The *Verwerfen* (Discard) button SHALL be visually emphasized as the primary filled `Button`.
-       b. The *Speichern* (Save) button SHALL be de-emphasized as secondary `OutlinedButton`.
-     - When discard is not recommended (`recommendDiscard == false`), *Verwerfen* SHALL remain `OutlinedButton` and *Speichern* SHALL remain primary filled `Button`.
-     - Action buttons SHALL enforce `Modifier.heightIn(min = 52.dp)` and button text SHALL specify `maxLines = 1` with `overflow = TextOverflow.Ellipsis`, preventing multi-line wrapping and vertical slicing/clipping.
+     - When discard is recommended (`recommendDiscard == true`, due to `highArtifactWarning` or `signalQualityStatus` in `SMOOTHED_STREAM`, `QUANTIZED_SYNTHETIC`, `HIGH_ARTIFACTS`), the reading SHALL **not** be auto-saved (`isSaved == false`), and the action bar directly beneath `ReadinessResultCard` (above the `HorizontalDivider` and `MorningWellnessInputCard`) SHALL emphasize:
+       a. *Verwerfen* (Discard) as the primary filled `Button`.
+       b. *Speichern* (Save) as the secondary `OutlinedButton`.
+     - When a reading is already persisted (`isSaved == true`, e.g. auto-saved clean completion or manually saved reading), `ReadinessResultCard` SHALL display the saved confirmation indicator and the action bar directly beneath `ReadinessResultCard` SHALL render *Verwerfen* (Discard) as a secondary `OutlinedButton`.
+     - Action buttons SHALL enforce `Modifier.heightIn(min = 52.dp)` and button text SHALL specify `maxLines = 1` with `softWrap = false` and `overflow = TextOverflow.Ellipsis`, preventing multi-line wrapping and vertical slicing/clipping.
   4. *Post-Workout DFA Alpha 1 Scatter Warning Banner (`REQ-TRK-068.4`)*:
      - `HrvAlpha1ScatterCard.kt` SHALL render an inline warning banner when workout RR intervals were detected as firmware-smoothed or synthetic (`isSmoothedStream == true`), indicating that $\alpha_1 = 0.75$ ($HRVT_1$) and $\alpha_1 = 0.50$ ($HRVT_2$) threshold estimates are uncalibrated.
   5. *9-Language Localization Parity & Copy Polish (`REQ-TRK-068.5`)*:
@@ -2462,3 +2462,4 @@
 | `1.0.114` | 2026-11-26 | Lane 2 Author (`ATT-9726`, `--as agent1`) | `ATT-9726` | Stage 6 Bounce 1/5 heal on `REQ-TRK-082`: added `exclusiveUpperCutoffs = true` for `W_PRIME_BAL` (exact `<` vs `>=` cutoff parity at `16.0/10.0/5.0/2.0 kJ`) and `NaN`/`Infinity` guards across `WPrimeBatteryMath`, `TrackingViewModel`, `TrackingSparklineResolver`, `resolveSparklineYAxisBounds`, and `computeSparklineY`. |
 | `1.0.115` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Reinforced & re-verified `REQ-TRK-080.2` (`[Verified]`): guarded live `_currentPathPoints` appends (`appendMonotonicLivePathPoint`) and async DB rehydration merges (`mergeRehydratedPathPoints`) in `BANALServiceRepository.kt` via `ElevationProfilePathSanitizer.kt` to prevent double overlapping live elevation curves (`ElevationProfilePathSanitizerTest`, `BANALServiceRepositoryTest`, `docs/engineering/test_evidence/tickets/ATT-9816/`). |
 | `1.0.116` | 2026-11-28 | Lane 3 Author (`ATT-9815`, `--as agent1`) | `ATT-9815` | Refined & re-verified `REQ-TRK-062.5/.6` (`[Verified]`): introduced orthogonal `RadarOverlayMode` (`COMPACT_STRIP` / `SMART_OVERLAY`) with lossless upgrade migration from legacy `RadarEdgeSide.FULL_SCREEN`, renamed mode labels to `Compact Strip` / `Smart Overlay` (DE: `Kompakte Leiste` / `Smart-Overlay`) across settings, accordion summaries, and all 9 locales (`112/112` PASS across 9 suites, `docs/engineering/test_evidence/tickets/ATT-9815/`). |
+| `1.0.117` | 2026-11-28 | Lane 1 Author (`ATT-9833`, `--as agent1`) | `ATT-9833` | Refined `REQ-TRK-068.3` to prevent auto-save on poor-quality readings (`recommendDiscard == true`) and anchor completed HRV Discard/Save actions directly beneath `ReadinessResultCard` above the wellness divider. |

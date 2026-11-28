@@ -1,0 +1,18 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "d7432648b4406dfa0804addd2e6aee3579582710",
+  "files": {
+    "evidence_summary.json": "7fc4caadef92db4cf29fd93245035e32136a5531ae50d9f4d0723b3333d574c7",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvAutoSaveAndWellnessDecouplingTest.xml": "083c19c6f979f00b910dd6d4602b8ffe066538395041d3784e3c3709fdd9b4da",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvAutoSaveScreenTest.xml": "0d77767051b88a22717aeb421c34756996c0b9718ffa9700530f91ae2b9a9c51",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest.xml": "9740a95d34d9c8fab8c3b925436d910ca5a8dcc567616ba190398f96cb967e77",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckViewModelTest.xml": "5c6e0f7e576a288d07029287f672ab06709fbe5d4a64c93f8f92a90d47ffb83b",
+    "screenshots/ATT-9833_completed_de_below_fold.png": "fc538a28edd47260663a440dfcc91d3febeb5113dbd86264e893cd1d224c249f",
+    "screenshots/ATT-9833_completed_states_light_dark.png": "0007c399da1316dbeacf3fb9407e3f40cf30b4f373e7108d43cf1e91fc925c0b",
+    "screenshots/ATT-9833_emulator_de_dark.png": "9be4ea1211d3ec74dc779a9342e02f8c5809b2c5ddc515f2971452301ec975cf",
+    "screenshots/ATT-9833_emulator_en_light.png": "595b72b18cd121e6d21fa9926d84746ba8a33dd86e9602f55eb7ee4f66c086ba"
+  },
+  "run_started_utc": "2026-11-28T21:12:09.479420+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9833"
+}

@@ -96,6 +96,7 @@
     <string name="morning_hrv_summary_sdnn">SDNN: %1$.1f ms</string>
     <string name="morning_hrv_summary_artifact_rate">Wskaźnik artefaktów: %1$.1f%%</string>
     <string name="morning_hrv_saved_toast">Zapisano poranny pomiar HRV</string>
+    <string name="morning_hrv_auto_saved_toast">Automatycznie zapisano poranny pomiar HRV</string>
     <string name="morning_hrv_error_no_rr">Nie zarejestrowano interwałów RR. Sprawdź połączenie z czujnikiem tętna.</string>
     <string name="morning_hrv_beat_count">%1$d uderzeń</string>
     <string name="morning_hrv_status_optimal">Optymalna gotowość autonomiczna</string>
@@ -105,6 +106,7 @@
     <string name="morning_hrv_calibration_weekly_progress">Dzień %1$d z %2$d pomiarów tygodniowych</string>
     <string name="morning_hrv_calibration_complete">Kalibracja zakończona</string>
     <string name="morning_hrv_btn_saved">Zapisano</string>
+    <string name="morning_hrv_auto_saved_indicator">Zapisano automatycznie</string>
 
     <!-- Longitudinal HRV Readiness Trend in Periods Screen (ATT-3557 / REQ-PER-033) -->
     <string name="hrv_readiness_trend_title">Trend gotowości HRV</string>
