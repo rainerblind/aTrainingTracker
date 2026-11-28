@@ -631,6 +631,244 @@ class TestAutoGate(unittest.TestCase):
                 self.assertEqual(executed, [tc], f"Expected {rel_changed} to invalidate reused XML")
                 self.assertEqual(res["reused_xml_count"], 0)
 
+    def test_detekt_fast_skips_when_zero_kotlin_files_modified(self):
+        """ATT-9845 AC-2: Non-Kotlin diffs (Python/docs/XML/deleted .kt) skip Detekt with zero Gradle invocation."""
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("auto_gate._run_cmd") as mock_cmd:
+                res = auto_gate.run_detekt_check(
+                    [
+                        "tools/auto_gate.py",
+                        "docs/engineering/retros/sample.md",
+                        "app/src/main/res/values/strings.xml",
+                        "app/src/main/java/com/example/DeletedFile.kt",
+                    ],
+                    repo_root=tmp,
+                )
+            mock_cmd.assert_not_called()
+            self.assertTrue(res["passed"])
+            self.assertTrue(res["skipped"])
+            self.assertEqual(res["details"], "Detekt skipped (0 modified .kt files).")
+
+            with patch("auto_gate._run_cmd") as mock_cmd_gate, \
+                 patch("auto_gate.run_python_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "details": "ok"}), \
+                 patch("auto_gate.run_android_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "ok"}):
+                gate_res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-9845",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["tools/auto_gate.py"],
+                )
+            mock_cmd_gate.assert_not_called()
+            self.assertEqual(gate_res["verdict"], "PASS")
+            detekt_chk = next(c for c in gate_res["checks"] if c["name"] == "detekt_diff")
+            self.assertTrue(detekt_chk["passed"])
+            self.assertIn("0 modified .kt files", detekt_chk["details"])
+
+    def test_detekt_passes_when_modified_main_and_test_kt_files_are_clean(self):
+        """ATT-9845: Clean modified main + test .kt files pass even if unmodified files have pre-existing findings."""
+        with tempfile.TemporaryDirectory() as tmp:
+            main_kt = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "CleanMain.kt")
+            test_kt = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "CleanMainTest.kt")
+            os.makedirs(os.path.dirname(main_kt), exist_ok=True)
+            os.makedirs(os.path.dirname(test_kt), exist_ok=True)
+            with open(main_kt, "w", encoding="utf-8") as fh:
+                fh.write("class CleanMain\n")
+            with open(test_kt, "w", encoding="utf-8") as fh:
+                fh.write("class CleanMainTest\n")
+
+            def fake_detekt(cmd, cwd, timeout=900):
+                self.assertEqual(cmd, ["./gradlew", ":app:detekt", "--continue"])
+                xml_path = os.path.join(cwd, "app", "build", "reports", "detekt", "detekt.xml")
+                os.makedirs(os.path.dirname(xml_path), exist_ok=True)
+                with open(xml_path, "w", encoding="utf-8") as xfh:
+                    xfh.write(
+                        '<?xml version="1.0" encoding="UTF-8"?>\n'
+                        '<checkstyle version="4.3">\n'
+                        f'<file name="{os.path.join(cwd, "app/src/main/java/com/example/LegacyDebt.kt")}">\n'
+                        '  <error line="12" column="5" severity="warning" message="Pre-existing debt" source="detekt.LongMethod" />\n'
+                        "</file>\n"
+                        "</checkstyle>\n"
+                    )
+                # :app:detekt exits non-zero when maxIssues: 0 sees pre-existing debt in unmodified files
+                return 1, "", "Analysis failed with 1 weighted issues."
+
+            with patch("auto_gate._run_cmd", side_effect=fake_detekt):
+                res = auto_gate.run_detekt_check(
+                    [
+                        "app/src/main/java/com/example/CleanMain.kt",
+                        "app/src/test/java/com/example/CleanMainTest.kt",
+                    ],
+                    repo_root=tmp,
+                )
+
+            self.assertTrue(res["passed"], res)
+            self.assertFalse(res["skipped"])
+            self.assertEqual(res["findings"], [])
+            self.assertEqual(res["ignored_unmodified_findings"], 1)
+            self.assertIn("0 findings across 2 modified .kt file(s)", res["details"])
+
+    def test_detekt_fails_on_modified_main_or_test_kt_finding_with_exact_diagnostics(self):
+        """ATT-9845 AC-1: Findings in modified main or test .kt fail auto_gate with file:line [RuleId] diagnostics."""
+        for rel_target, rule_src, msg in (
+            ("app/src/main/java/com/example/DirtyMain.kt", "detekt.MagicNumber", "This expression contains a magic number."),
+            ("app/src/test/java/com/example/DirtyMainTest.kt", "detekt.MaxLineLength", "Line detected, which is longer than 120."),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                full_target = os.path.join(tmp, rel_target)
+                os.makedirs(os.path.dirname(full_target), exist_ok=True)
+                with open(full_target, "w", encoding="utf-8") as fh:
+                    fh.write("class Dirty\n")
+
+                def fake_detekt_fail(cmd, cwd, timeout=900, _rel=rel_target, _src=rule_src, _msg=msg):
+                    xml_path = os.path.join(cwd, "app", "build", "reports", "detekt", "detekt.xml")
+                    os.makedirs(os.path.dirname(xml_path), exist_ok=True)
+                    with open(xml_path, "w", encoding="utf-8") as xfh:
+                        xfh.write(
+                            '<?xml version="1.0" encoding="UTF-8"?>\n'
+                            '<checkstyle version="4.3">\n'
+                            f'<file name="{os.path.join(cwd, "app/src/main/java/com/example/Unmodified.kt")}">\n'
+                            '  <error line="99" column="1" severity="warning" message="Ignore me" source="detekt.LongMethod" />\n'
+                            "</file>\n"
+                            f'<file name="{os.path.join(cwd, _rel)}">\n'
+                            f'  <error line="42" column="9" severity="warning" message="{_msg}" source="{_src}" />\n'
+                            "</file>\n"
+                            "</checkstyle>\n"
+                        )
+                    return 1, "", "Analysis failed"
+
+                with patch("auto_gate._run_cmd", side_effect=fake_detekt_fail), \
+                     patch("auto_gate.run_python_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "details": "ok"}), \
+                     patch("auto_gate.run_android_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "ok"}):
+                    gate_res = auto_gate.run_automated_gates(
+                        ticket_key="ATT-9845",
+                        tier="tier-c",
+                        repo_root=tmp,
+                        changed_files=[rel_target],
+                    )
+
+                self.assertEqual(gate_res["verdict"], "FAIL")
+                expected_rule = rule_src.split(".", 1)[1]
+                expected_diag = f"{rel_target}:42 [{expected_rule}] {msg}"
+                self.assertEqual(gate_res["detekt_findings"], [expected_diag])
+                md = auto_gate.render_gate_report_markdown(gate_res)
+                self.assertIn(expected_diag, md)
+                self.assertNotIn("Unmodified.kt:99", md)
+
+    def test_detekt_clears_stale_xml_and_fails_on_gradle_error_without_report(self):
+        """ATT-9845: Stale detekt.xml is deleted before Gradle runs so a failing build never passes on stale XML."""
+        with tempfile.TemporaryDirectory() as tmp:
+            kt_path = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "Broken.kt")
+            xml_path = os.path.join(tmp, "app", "build", "reports", "detekt", "detekt.xml")
+            os.makedirs(os.path.dirname(kt_path), exist_ok=True)
+            os.makedirs(os.path.dirname(xml_path), exist_ok=True)
+            with open(kt_path, "w", encoding="utf-8") as fh:
+                fh.write("class Broken\n")
+            # Pre-existing clean XML from an earlier run
+            with open(xml_path, "w", encoding="utf-8") as xfh:
+                xfh.write('<?xml version="1.0" encoding="UTF-8"?><checkstyle version="4.3"></checkstyle>')
+
+            def fake_gradle_crash(cmd, cwd, timeout=900):
+                # Gradle aborts on syntax/config error without generating detekt.xml
+                return 1, "", "e: Syntax error in Broken.kt"
+
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle_crash):
+                res = auto_gate.run_detekt_check(
+                    ["app/src/main/java/com/example/Broken.kt"],
+                    repo_root=tmp,
+                )
+
+            self.assertFalse(os.path.exists(xml_path))
+            self.assertFalse(res["passed"])
+            self.assertIn("without producing app/build/reports/detekt/detekt.xml", res["details"])
+
+    def test_detekt_cross_worktree_path_normalization(self):
+        """ATT-9845: Paths from other worktrees, symlinks, or backslashes normalize to repo-relative app/src/.../*.kt."""
+        with tempfile.TemporaryDirectory() as tmp:
+            rel_main = "app/src/main/java/com/example/WorktreeFile.kt"
+            rel_test = "app/src/test/java/com/example/WorktreeFileTest.kt"
+            for rel in (rel_main, rel_test):
+                full = os.path.join(tmp, rel)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "w", encoding="utf-8") as fh:
+                    fh.write("class W\n")
+
+            xml_path = os.path.join(tmp, "detekt.xml")
+            with open(xml_path, "w", encoding="utf-8") as xfh:
+                xfh.write(
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<checkstyle version="4.3">\n'
+                    '<file name="/home/rainer/AndroidStudioProjects/other_worktree/app/src/main/java/com/example/WorktreeFile.kt">\n'
+                    '  <error line="7" column="3" severity="warning" message="Too long" source="detekt.LongMethod" />\n'
+                    "</file>\n"
+                    '<file name="C:\\repo\\app\\src\\test\\java\\com\\example\\WorktreeFileTest.kt">\n'
+                    '  <error line="19" column="1" severity="warning" message="Line too long" source="detekt.MaxLineLength" />\n'
+                    "</file>\n"
+                    '<file name="/other/worktree/app/src/main/java/com/example/NotInDiff.kt">\n'
+                    '  <error line="5" column="1" severity="warning" message="Ignored" source="detekt.MagicNumber" />\n'
+                    "</file>\n"
+                    "</checkstyle>\n"
+                )
+
+            parsed = auto_gate.parse_detekt_xml(xml_path, [rel_main, rel_test], repo_root=tmp)
+            self.assertIsNone(parsed["parse_error"])
+            self.assertEqual(
+                parsed["findings"],
+                [
+                    f"{rel_main}:7 [LongMethod] Too long",
+                    f"{rel_test}:19 [MaxLineLength] Line too long",
+                ],
+            )
+            self.assertEqual(parsed["ignored_unmodified_findings"], 1)
+
+    def test_cli_skip_detekt_flag_forwarded_and_nonzero_exit_on_detekt_fail(self):
+        """ATT-9845: --skip-detekt forwards run_detekt=False and CLI exits 1 on Detekt violation printing file:line."""
+        fake_pass = {
+            "schema_version": "1.0.0",
+            "ticket_key": "ATT-9845",
+            "risk_tier": "tier-c",
+            "commit_sha": "deadbeef1234",
+            "run_started_utc": "2026-11-28T16:30:00+00:00",
+            "ui_touching": False,
+            "checks": [{"name": "detekt_diff", "passed": True, "details": "Skipped (--skip-detekt)."}],
+            "verdict": "PASS",
+            "failing_tests": [],
+            "detekt_findings": [],
+        }
+        with patch("auto_gate.run_automated_gates", return_value=fake_pass) as mock_gates:
+            rc = auto_gate.main(["--ticket", "ATT-9845", "--tier", "tier-c", "--skip-detekt"])
+        self.assertEqual(rc, 0)
+        mock_gates.assert_called_once_with(
+            ticket_key="ATT-9845",
+            tier="tier-c",
+            repo_root=auto_gate.REPO_ROOT,
+            base_ref="develop",
+            run_tests=True,
+            batch_size=auto_gate.DEFAULT_BATCH_SIZE,
+            reuse_junit_xmls=False,
+            max_dependent_suites=None,
+            run_detekt=False,
+        )
+
+        fake_fail = {
+            "schema_version": "1.0.0",
+            "ticket_key": "ATT-9845",
+            "risk_tier": "tier-c",
+            "commit_sha": "deadbeef1234",
+            "run_started_utc": "2026-11-28T16:30:00+00:00",
+            "ui_touching": False,
+            "checks": [{
+                "name": "detekt_diff",
+                "passed": False,
+                "details": "Detekt found 1 violation(s) in 1 modified .kt file(s): app/src/test/java/com/example/FooTest.kt:14 [MaxLineLength] Line too long",
+            }],
+            "verdict": "FAIL",
+            "failing_tests": [],
+            "detekt_findings": ["app/src/test/java/com/example/FooTest.kt:14 [MaxLineLength] Line too long"],
+        }
+        with patch("auto_gate.run_automated_gates", return_value=fake_fail):
+            rc_fail = auto_gate.main(["--ticket", "ATT-9845", "--tier", "tier-c"])
+        self.assertEqual(rc_fail, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

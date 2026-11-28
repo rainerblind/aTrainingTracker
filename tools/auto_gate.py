@@ -27,6 +27,8 @@ DEFAULT_BATCH_SIZE = 45
 PLACEHOLDER_RE = re.compile(r"\b(TODO|TBD|FIXME|XXX)\b|<TICKET_KEY>")
 MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 UI_PATH_HINTS = ("/ui/", "compose", "res/layout/", "res/drawable/", "Theme.kt", "Screen.kt", "Dialog.kt", "Sheet.kt")
+DETEKT_SOURCE_PREFIXES = ("app/src/main/", "app/src/test/", "app/src/androidTest/")
+DETEKT_XML_REL_PATH = os.path.join("app", "build", "reports", "detekt", "detekt.xml")
 
 
 def get_head_sha(repo_root=REPO_ROOT):
@@ -602,6 +604,169 @@ def run_android_tests(
     }
 
 
+def _normalize_repo_rel_path(path, repo_root=REPO_ROOT):
+    """Normalize an absolute, worktree, or relative path to forward-slash repo-relative form."""
+    raw = str(path or "").strip().replace("\\", "/")
+    if not raw:
+        return ""
+    for base in {os.path.abspath(repo_root), os.path.realpath(repo_root)}:
+        norm_base = base.replace("\\", "/").rstrip("/") + "/"
+        if raw.startswith(norm_base):
+            return raw[len(norm_base):].lstrip("./")
+    if "/app/src/" in raw:
+        return "app/src/" + raw.rsplit("/app/src/", 1)[1].lstrip("./")
+    return raw.lstrip("./")
+
+
+def discover_modified_kotlin_files(changed_files, repo_root=REPO_ROOT):
+    """Return sorted existing repo-relative .kt paths under app/src/{main,test,androidTest}/."""
+    kt_files = set()
+    for path in (changed_files or []):
+        norm = _normalize_repo_rel_path(path, repo_root=repo_root)
+        if norm.startswith(DETEKT_SOURCE_PREFIXES) and norm.endswith(".kt"):
+            if os.path.isfile(os.path.join(repo_root, norm)):
+                kt_files.add(norm)
+    return sorted(kt_files)
+
+
+def parse_detekt_xml(xml_path, target_files, repo_root=REPO_ROOT):
+    """
+    Parse Detekt Checkstyle XML report and filter findings strictly to target_files.
+    Returns dict with formatted 'findings' ('rel/path.kt:line [RuleId] message'),
+    'ignored_unmodified_findings', and 'parse_error'.
+    """
+    target_set = {_normalize_repo_rel_path(f, repo_root=repo_root) for f in (target_files or [])}
+    findings = []
+    ignored_count = 0
+    try:
+        root = ET.parse(xml_path).getroot()
+    except Exception as exc:
+        return {
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "parse_error": f"Detekt XML parse error ({xml_path}): {exc}",
+        }
+
+    for file_el in root.findall("file"):
+        rel_path = _normalize_repo_rel_path(file_el.attrib.get("name", ""), repo_root=repo_root)
+        errors = file_el.findall("error")
+        if rel_path in target_set:
+            for err in errors:
+                line = err.attrib.get("line", "?")
+                source = err.attrib.get("source", "")
+                rule_id = source[len("detekt."):] if source.startswith("detekt.") else (source or "Detekt")
+                message = " ".join((err.attrib.get("message") or "").split())
+                findings.append(f"{rel_path}:{line} [{rule_id}] {message}")
+        else:
+            ignored_count += len(errors)
+
+    return {
+        "findings": findings,
+        "ignored_unmodified_findings": ignored_count,
+        "parse_error": None,
+    }
+
+
+def run_detekt_check(changed_files, repo_root=REPO_ROOT, timeout=900):
+    """
+    ATT-9845: Run diff-scoped Detekt verification over modified/added .kt files.
+    Fast-skips with zero Gradle overhead when 0 .kt files are modified.
+    Clears stale detekt.xml before invoking ./gradlew :app:detekt --continue so
+    Gradle failures never reuse a stale report.
+    """
+    modified_kt = discover_modified_kotlin_files(changed_files, repo_root=repo_root)
+    if not modified_kt:
+        return {
+            "passed": True,
+            "skipped": True,
+            "modified_kt_files": [],
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": "Detekt skipped (0 modified .kt files).",
+        }
+
+    xml_path = os.path.join(repo_root, DETEKT_XML_REL_PATH)
+    if os.path.isfile(xml_path):
+        os.remove(xml_path)
+
+    try:
+        rc, out, err = _run_cmd(["./gradlew", ":app:detekt", "--continue"], cwd=repo_root, timeout=timeout)
+    except OSError as exc:
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_kt_files": modified_kt,
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": f"Detekt failed to invoke ./gradlew: {exc}",
+        }
+
+    if not os.path.isfile(xml_path):
+        tail = " ".join(((err or "") + " " + (out or "")).strip().splitlines()[-3:])
+        suffix = f": {tail[:240]}" if tail else ""
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_kt_files": modified_kt,
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": (
+                f"Detekt failed without producing {DETEKT_XML_REL_PATH.replace(os.sep, '/')} "
+                f"(rc={rc}){suffix}"
+            ),
+        }
+
+    parsed = parse_detekt_xml(xml_path, modified_kt, repo_root=repo_root)
+    if parsed["parse_error"]:
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_kt_files": modified_kt,
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": parsed["parse_error"],
+        }
+
+    findings = parsed["findings"]
+    ignored = parsed["ignored_unmodified_findings"]
+
+    if findings:
+        safe_findings = "; ".join(f.replace("|", "\\|") for f in findings)
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_kt_files": modified_kt,
+            "findings": findings,
+            "ignored_unmodified_findings": ignored,
+            "details": (
+                f"Detekt found {len(findings)} violation(s) in {len(modified_kt)} modified .kt file(s): "
+                f"{safe_findings}"
+            ),
+        }
+
+    if rc != 0 and ignored == 0:
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_kt_files": modified_kt,
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": f"Detekt exited non-zero (rc={rc}) with 0 findings in XML report.",
+        }
+
+    return {
+        "passed": True,
+        "skipped": False,
+        "modified_kt_files": modified_kt,
+        "findings": [],
+        "ignored_unmodified_findings": ignored,
+        "details": (
+            f"Detekt passed (0 findings across {len(modified_kt)} modified .kt file(s)"
+            + (f"; {ignored} pre-existing finding(s) in unmodified files ignored)." if ignored else ").")
+        ),
+    }
+
+
 def run_automated_gates(
     ticket_key,
     tier="tier-b",
@@ -612,6 +777,7 @@ def run_automated_gates(
     batch_size=DEFAULT_BATCH_SIZE,
     reuse_junit_xmls=False,
     max_dependent_suites=None,
+    run_detekt=True,
 ):
     """Execute machine-checkable gates for a ticket and return a structured result dict."""
     if batch_size is None:
@@ -679,7 +845,34 @@ def run_automated_gates(
         "failing_tests": all_failing,
     })
 
-    # 2. Safety Linters (when app/src/main/ touched)
+    # 2. Diff-Scoped Detekt Verification (ATT-9845)
+    if max_dependent_suites is not None and suite_count > max_dependent_suites:
+        detekt_res = {
+            "passed": True,
+            "skipped": True,
+            "modified_kt_files": [],
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": "Skipped due to suite cap breach.",
+        }
+    elif run_detekt:
+        detekt_res = run_detekt_check(files, repo_root=repo_root)
+    else:
+        detekt_res = {
+            "passed": True,
+            "skipped": True,
+            "modified_kt_files": [],
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": "Skipped (--skip-detekt).",
+        }
+    checks.append({
+        "name": "detekt_diff",
+        "passed": detekt_res["passed"],
+        "details": detekt_res["details"],
+    })
+
+    # 3. Safety Linters (when app/src/main/ touched)
     if any(f.startswith("app/src/main/") for f in files):
         linter_errors = []
         for linter in ("tools/lint_cursor_safety.py", "tools/lint_lifecycle_safety.py", "tools/lint_safe_enum.py"):
@@ -733,6 +926,8 @@ def run_automated_gates(
         "android_xml_files": and_res.get("xml_files", []),
         "python_test_summary": py_res,
         "android_test_summary": {k: v for k, v in and_res.items() if k != "xml_files"},
+        "detekt_summary": detekt_res,
+        "detekt_findings": detekt_res.get("findings", []),
         "checks": checks,
         "verdict": "PASS" if overall_pass else "FAIL",
         "failing_tests": all_failing,
@@ -828,6 +1023,7 @@ def build_evidence_bundle(
         "screenshots": copied_shots,
         "android_test_summary": result.get("android_test_summary"),
         "python_test_summary": result.get("python_test_summary"),
+        "detekt_summary": result.get("detekt_summary"),
         "checks": result.get("checks"),
     }
     summary_path = os.path.join(bundle_dir, "evidence_summary.json")
@@ -877,6 +1073,11 @@ def render_gate_report_markdown(result, bundle_rel_dir=None):
     if result.get("failing_tests"):
         lines.append("")
         lines.append(f"**Failing Test(s)**: {', '.join(f'`{t}`' for t in result['failing_tests'])}")
+    if result.get("detekt_findings"):
+        lines.append("")
+        lines.append("**Detekt Violation(s)**:")
+        for finding in result["detekt_findings"]:
+            lines.append(f"- `{finding}`")
     if bundle_rel_dir:
         lines.append(f"**Evidence Bundle**: `{bundle_rel_dir}`")
     return "\n".join(lines)
@@ -904,6 +1105,7 @@ def main(argv=None):
     parser.add_argument("--tier", default="tier-b", choices=("tier-a", "tier-b", "tier-c"), help="Ticket risk tier")
     parser.add_argument("--base-ref", default="develop", help="Git base ref for changed-file discovery")
     parser.add_argument("--skip-tests", action="store_true", help="Skip test execution (lint-only dry run)")
+    parser.add_argument("--skip-detekt", action="store_true", help="Skip diff-scoped Detekt verification (ATT-9845)")
     parser.add_argument(
         "--batch-size",
         type=int,
@@ -934,7 +1136,7 @@ def main(argv=None):
     if args.max_dependent_suites is not None and args.max_dependent_suites < 1:
         parser.error("--max-dependent-suites must be >= 1")
 
-    result = run_automated_gates(
+    gate_kwargs = dict(
         ticket_key=args.ticket,
         tier=args.tier,
         repo_root=REPO_ROOT,
@@ -944,6 +1146,9 @@ def main(argv=None):
         reuse_junit_xmls=args.reuse_junit_xmls,
         max_dependent_suites=args.max_dependent_suites,
     )
+    if args.skip_detekt:
+        gate_kwargs["run_detekt"] = False
+    result = run_automated_gates(**gate_kwargs)
     bundle_rel = None
     if args.write_bundle:
         b_ok, bundle_rel, b_msgs = build_evidence_bundle(
