@@ -172,7 +172,7 @@ enum class RadarPassColorCategory {
 
 /**
  * Lightweight immutable metadata attached to a radar vehicle pass [LocationMarker] for zoom-scaled,
- * viewport-culled, bounded-cache car/truck icon rendering (`REQ-RAD-006`, `ATT-8735`).
+ * viewport-culled, road-rotated top-down car/truck icon rendering (`REQ-RAD-006`, `ATT-8735`, `ATT-9812`).
  */
 @Immutable
 data class RadarPassMarkerData(
@@ -180,7 +180,8 @@ data class RadarPassMarkerData(
     val colorCategory: RadarPassColorCategory,
     val isLargeVehicle: Boolean = false,
     val approachSpeedMps: Double = 0.0,
-    val passingDistanceM: Double? = null
+    val passingDistanceM: Double? = null,
+    val bearingDeg: Float = 0f
 )
 
 /**

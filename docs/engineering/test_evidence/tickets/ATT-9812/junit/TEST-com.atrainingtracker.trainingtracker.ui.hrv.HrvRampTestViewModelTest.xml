@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-11-28T13:14:52.425Z" hostname="rainer-HP-EliteBook-850-G5" time="1.541">
+  <properties/>
+  <testcase name="testWarmupCompletionAndCooldownLapSplits_TST_TRK_072_10a" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.147"/>
+  <testcase name="testFinishTestBroadcastsStopTracking_TST_TRK_072_10b" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.077"/>
+  <testcase name="testLifecycleStateMachine_WarmupToTestingToCooldown_TST_TRK_072_1" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.076"/>
+  <testcase name="testEarlyCompletionToCooldownRestartsTimerAndBroadcastsStopTracking_TST_TRK_072_10c" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.111"/>
+  <testcase name="testProtocolConfiguration_CyclingAndRunningPresets_TST_TRK_072_1" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.079"/>
+  <testcase name="testLiveSpeedTelemetryIngestion_TST_TRK_072_4" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.1"/>
+  <testcase name="testCancelProtocol_TST_TRK_072_1" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.074"/>
+  <testcase name="testContinuousRampPacingProgression_TST_TRK_072_1" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.081"/>
+  <testcase name="testEarlySubExhaustionAutoCompletionDetection_TST_TRK_072_3" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.077"/>
+  <testcase name="testRampTestIgnoresPinnedPerDeviceHrvTelemetry_TST_HRV_050_4" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.082"/>
+  <testcase name="testDynamicCutoffWithCustomizedT2_TST_TRK_072_3" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.075"/>
+  <testcase name="testFinishTest_tagsWorkoutAndSetsCompleted_TST_TRK_072_6" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.091"/>
+  <testcase name="testStartProtocolAndTagging_TST_TRK_072_6" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.118"/>
+  <testcase name="testStepProgressionPacingIncrements_TST_TRK_072_4" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.082"/>
+  <testcase name="testCooldownTimerExpirationBroadcastsStopTracking_TST_TRK_072_10b" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.097"/>
+  <testcase name="testOfflineOrNotTrackingDoesNotBroadcast_TST_TRK_072_10b" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.087"/>
+  <testcase name="testPreFlightSensorQualityTiers_TST_TRK_072_2" classname="com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestViewModelTest" time="0.085"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_NEW_LAP pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_NEW_LAP pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_STOP_TRACKING pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$4@646b754b], context=[android.app.ContextImpl@5341fcbf], intentFilter=[android.content.IntentFilter@1a9cc541]]]
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_STOP_TRACKING pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$4@488e0bea], context=[android.app.ContextImpl@729af3cd], intentFilter=[android.content.IntentFilter@10070f34]]]
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_TRACKING pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$3@38669e75], context=[android.app.ContextImpl@65ce641], intentFilter=[android.content.IntentFilter@590bb514]]]
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_NEW_LAP pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_STOP_TRACKING pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$4@626c9505], context=[android.app.ContextImpl@5ce54e34], intentFilter=[android.content.IntentFilter@2a8112c4]]]
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_TRACKING pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$3@57337f3c], context=[android.app.ContextImpl@5c43165a], intentFilter=[android.content.IntentFilter@518439e8]]]
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_TRACKING pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$3@1ab4263a], context=[android.app.ContextImpl@1af94902], intentFilter=[android.content.IntentFilter@37dd0365]]]
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_TRACKING pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$3@4f441413], context=[android.app.ContextImpl@4272ebb], intentFilter=[android.content.IntentFilter@9ab300f]]]
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_TRACKING pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$3@1130b6b0], context=[android.app.ContextImpl@55a5a042], intentFilter=[android.content.IntentFilter@1883ae48]]]
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_TRACKING pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$3@8239c74], context=[android.app.ContextImpl@319cd9c6], intentFilter=[android.content.IntentFilter@21a1a37f]]]
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_NEW_LAP pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_STOP_TRACKING pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$4@3076801c], context=[android.app.ContextImpl@60a2e8f5], intentFilter=[android.content.IntentFilter@37bff26d]]]
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_TRACKING pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$3@26055018], context=[android.app.ContextImpl@1914d353], intentFilter=[android.content.IntentFilter@472ba645]]]
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES pkg=com.atrainingtracker.debug }; Matching wrappers: []
+]]></system-err>
+</testsuite>

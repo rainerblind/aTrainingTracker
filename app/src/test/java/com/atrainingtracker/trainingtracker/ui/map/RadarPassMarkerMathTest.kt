@@ -49,16 +49,20 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Unit & Robolectric verification suite for aftermarket radar map pass icons (`REQ-RAD-006`,
- * `REQ-TRK-073.5`, `TST-RAD-006`, `ATT-8735`):
+ * `REQ-TRK-073.5`, `TST-RAD-006`, `ATT-8735`, `ATT-9812`):
  * - Priority color resolution (Brown close pass -> Red -> Amber -> Green) & centralized [TTColor] tokens
- * - Zoom-out suppression (`currentZoom < 14.5f` -> `0` markers) & 5-bucket half-road-width sizing
+ * - Zoom-out suppression (`currentZoom < 14.5f` -> `0` markers) & ~2x 5-bucket scaling (`16..36 dp`)
+ * - Road/track heading `bearingDeg` computation, normalization, and `O(1)` streaming tangent tracker
  * - 1,500-pass viewport culling, antimeridian bounds safety & hysteresis stability
- * - Strictly bounded `O(1)` [RadarPassMarkerIconCache] reuse across 1,500+ passes
- * - Dual-contrast vector silhouette rendering (`ic_radar_map_car`, `ic_radar_map_truck`) &
- *   `Rule 8.5` visual verification PNG preview export
+ * - Strictly bounded `O(1)` [RadarPassMarkerIconCache] reuse (`<= 40` bitmaps total; GPU rotation)
+ * - Cockpit-aligned top-down sedan & articulated truck rendering (headlights top, taillights bottom,
+ *   dual-contrast Light/Dark rims) & gitignored `Rule 8.5` visual preview PNG export
  */
 // Linked test specs: TST-RAD-006
 @RunWith(RobolectricTestRunner::class)
@@ -156,7 +160,7 @@ class RadarPassMarkerMathTest {
     }
 
     @Test
-    fun resolveRadarPassZoomBucket_hidesBelowThresholdAndScalesMonotonicallyHalfRoadWidth() {
+    fun resolveRadarPassZoomBucket_hidesBelowThresholdAndScalesMonotonicallyDoubledSizes() {
         // Zoomed-out overview levels must return null (0 markers)
         listOf(-1f, 0f, 10f, 12f, 14.0f, 14.49f, Float.NaN, Float.NEGATIVE_INFINITY).forEach { z ->
             assertNull("Zoom $z must hide radar car icons", resolveRadarPassZoomBucket(z))
@@ -171,13 +175,82 @@ class RadarPassMarkerMathTest {
         assertEquals(4, resolveRadarPassZoomBucket(18.5f))
         assertEquals(4, resolveRadarPassZoomBucket(21.0f))
 
-        // Sizes grow monotonically and remain compact (<= 18 dp)
+        // ATT-9812: ~2x doubled sizes across 5 zoom buckets (16, 20, 24, 30, 36 dp)
         val sizes = (0 until RADAR_ZOOM_BUCKET_COUNT).map { resolveRadarPassIconSizeDp(it) }
+        assertEquals(listOf(16, 20, 24, 30, 36), sizes)
         for (i in 1 until sizes.size) {
             assertTrue("Bucket $i size (${sizes[i]}dp) must exceed bucket ${i - 1} (${sizes[i - 1]}dp)", sizes[i] > sizes[i - 1])
         }
-        assertTrue("Smallest bucket must be legible (>= 8dp)", sizes.first() >= 8)
-        assertTrue("Largest bucket must stay compact (<= 18dp)", sizes.last() <= 18)
+
+        // Top-down vehicle proportions: cars are taller than wide; trucks are longer & wider than cars
+        sizes.forEach { sizeDp ->
+            val carDims = resolveRadarPassIconDimensionsDp(sizeDp, isLargeVehicle = false)
+            val truckDims = resolveRadarPassIconDimensionsDp(sizeDp, isLargeVehicle = true)
+            assertEquals("Car height must match bucket sizeDp", sizeDp, carDims.heightDp)
+            assertTrue("Car must be taller than wide (overhead perspective)", carDims.heightDp > carDims.widthDp)
+            assertTrue("Truck must be longer than car", truckDims.heightDp > carDims.heightDp)
+            assertTrue("Truck must be wider than car", truckDims.widthDp > carDims.widthDp)
+        }
+    }
+
+    @Test
+    fun computeRadarPassBearingDeg_andStreamTracker_orientAlongRoadAndFallbackDeterministically() {
+        // Normalization edge cases
+        assertEquals(0f, normalizeRadarPassBearingDeg(Float.NaN), 0.001f)
+        assertEquals(0f, normalizeRadarPassBearingDeg(Float.POSITIVE_INFINITY), 0.001f)
+        assertEquals(0f, normalizeRadarPassBearingDeg(-0.0f), 0.001f)
+        assertEquals(0f, normalizeRadarPassBearingDeg(360f), 0.001f)
+        assertEquals(270f, normalizeRadarPassBearingDeg(-90f), 0.001f)
+        assertEquals(45f, normalizeRadarPassBearingDeg(405f), 0.001f)
+
+        val origin = LatLng(48.1370, 11.5760)
+        val north = LatLng(48.1380, 11.5760)
+        val south = LatLng(48.1360, 11.5760)
+        val east = LatLng(48.1370, 11.5775)
+        val west = LatLng(48.1370, 11.5745)
+
+        // Cardinal bearings (0° N, 90° E, 180° S, 270° W)
+        assertEquals(0f, computeRadarPassBearingDeg(south, origin, north), 1.5f)
+        assertEquals(90f, computeRadarPassBearingDeg(west, origin, east), 1.5f)
+        assertEquals(180f, computeRadarPassBearingDeg(north, origin, south), 1.5f)
+        assertEquals(270f, computeRadarPassBearingDeg(east, origin, west), 1.5f)
+
+        // Single-sided fallbacks (first or last point of workout)
+        assertEquals(90f, computeRadarPassBearingDeg(behind = null, current = origin, ahead = east), 1.5f)
+        assertEquals(180f, computeRadarPassBearingDeg(behind = north, current = origin, ahead = null), 1.5f)
+
+        // Sharp 180° U-turn where behind == ahead falls back to behind -> current rather than degenerate 0°
+        assertEquals(90f, computeRadarPassBearingDeg(behind = west, current = origin, ahead = west), 1.5f)
+
+        // Missing or identical adjacent GPS points -> deterministic 0f fallback
+        assertEquals(0f, computeRadarPassBearingDeg(null, origin, null), 0.001f)
+        assertEquals(0f, computeRadarPassBearingDeg(origin, origin, origin), 0.001f)
+
+        // Streaming tracker resolves FIFO order, lookahead on first sample, behind on last sample, and ignores sub-meter jitter
+        val resolved = mutableListOf<Pair<Int, Float>>()
+        val tracker = RadarPassBearingStreamTracker<Int> { passId, bearingDeg ->
+            resolved.add(passId to bearingDeg)
+        }
+        val track = listOf(
+            LatLng(48.1370, 11.5760), // 0: start heading North
+            LatLng(48.137001, 11.576001), // 1: stationary sub-meter GPS jitter
+            LatLng(48.1372, 11.5760), // 2: North (~22m)
+            LatLng(48.1374, 11.5760), // 3: North -> corner
+            LatLng(48.1374, 11.5764), // 4: East (~30m)
+            LatLng(48.1374, 11.5768)  // 5: East (end)
+        )
+        track.forEachIndexed { idx, pt ->
+            if (idx == 0) tracker.recordPass(pt, 1) // First point -> needs lookahead (North ~0°)
+            if (idx == 4) tracker.recordPass(pt, 2) // Mid Eastbound -> centered chord (East ~90°)
+            if (idx == 5) tracker.recordPass(pt, 3) // Last point -> needs behind anchor (East ~90°)
+            tracker.onGpsSample(pt)
+        }
+        tracker.finish()
+
+        assertEquals(listOf(1, 2, 3), resolved.map { it.first })
+        assertTrue("First pass should align North (~0°), actual=${resolved[0].second}", resolved[0].second < 5f || resolved[0].second > 355f)
+        assertEquals(90f, resolved[1].second, 2.0f)
+        assertEquals(90f, resolved[2].second, 2.0f)
     }
 
     @Test
@@ -214,15 +287,11 @@ class RadarPassMarkerMathTest {
         assertTrue(antimeridian.contains(LatLng(0.0, -179.8)))
         assertFalse(antimeridian.contains(LatLng(0.0, 0.0)))
 
-        // Crossing bounds contains nested crossing bounds and single-side non-crossing bounds
         assertTrue(antimeridian.containsBounds(MapViewportBounds(-5.0, 175.0, 5.0, -175.0)))
         assertTrue(antimeridian.containsBounds(MapViewportBounds(-5.0, 172.0, 5.0, 178.0)))
         assertTrue(antimeridian.containsBounds(MapViewportBounds(-5.0, -178.0, 5.0, -172.0)))
-        // Crossing bounds MUST reject opposite 350-degree non-crossing span across 0 deg longitude
         assertFalse(antimeridian.containsBounds(MapViewportBounds(-5.0, -175.0, 5.0, 175.0)))
-        // Crossing bounds rejects wider crossing bounds extending outside [170, -170]
         assertFalse(antimeridian.containsBounds(MapViewportBounds(-5.0, 165.0, 5.0, -175.0)))
-        // Non-crossing bounds rejects crossing bounds (unless full 360-deg globe)
         val nonCrossing = MapViewportBounds(south = -10.0, west = -175.0, north = 10.0, east = 175.0)
         assertFalse(nonCrossing.containsBounds(antimeridian))
         val fullGlobe = MapViewportBounds(south = -10.0, west = -180.0, north = 10.0, east = 180.0)
@@ -254,7 +323,7 @@ class RadarPassMarkerMathTest {
     }
 
     @Test
-    fun radarPassMarkerIconCache_1500PassesAcrossAllZooms_strictlyBoundedO1WithInstanceReuse() {
+    fun radarPassMarkerIconCache_1500PassesAcrossAllZoomsAndAngles_strictlyBoundedO1WithInstanceReuse() {
         val allocations = AtomicInteger(0)
         val factory: (Bitmap) -> BitmapDescriptor = {
             allocations.incrementAndGet()
@@ -319,33 +388,52 @@ class RadarPassMarkerMathTest {
     }
 
     @Test
-    fun renderRadarPassMarkerBitmap_allColorsAndVehicleShapes_rendersCrispIconsAndExportsVisualPreviewPng() {
+    fun renderRadarPassMarkerBitmap_topDownCarsAndTrucks_rendersCrispForwardAlignedIconsAndPreviewPng() {
         val density = context.resources.displayMetrics.density
         assertTrue("xxhdpi Robolectric test density expected >= 2.0", density >= 2f)
 
-        val carBitmapsByCategory = mutableMapOf<RadarPassColorCategory, Bitmap>()
-        val truckBitmapsByCategory = mutableMapOf<RadarPassColorCategory, Bitmap>()
+        val carDims24 = resolveRadarPassIconDimensionsDp(sizeDp = 24, isLargeVehicle = false)
+        val truckDims24 = resolveRadarPassIconDimensionsDp(sizeDp = 24, isLargeVehicle = true)
 
         for (category in RadarPassColorCategory.entries) {
             val targetColor = resolveRadarPassColor(category).toArgb()
-            val carBmp = renderRadarPassMarkerBitmap(context, category, isLargeVehicle = false, sizeDp = 12)
-            val truckBmp = renderRadarPassMarkerBitmap(context, category, isLargeVehicle = true, sizeDp = 12)
+            val carBmp = renderRadarPassMarkerBitmap(context, category, isLargeVehicle = false, sizeDp = 24)
+            val truckBmp = renderRadarPassMarkerBitmap(context, category, isLargeVehicle = true, sizeDp = 24)
 
-            assertEquals((12 * density).toInt(), carBmp.width)
-            assertEquals((12 * density).toInt(), carBmp.height)
-            assertEquals((12 * density).toInt(), truckBmp.width)
-            assertEquals((12 * density).toInt(), truckBmp.height)
+            assertEquals((carDims24.widthDp * density).roundToInt(), carBmp.width)
+            assertEquals((carDims24.heightDp * density).roundToInt(), carBmp.height)
+            assertEquals((truckDims24.widthDp * density).roundToInt(), truckBmp.width)
+            assertEquals((truckDims24.heightDp * density).roundToInt(), truckBmp.height)
+            assertTrue("Truck bitmap must be taller than car bitmap", truckBmp.height > carBmp.height)
 
-            assertTrue("Car bitmap ($category) must contain colored body pixels", countMatchingPixels(carBmp, targetColor) > 30)
-            assertTrue("Truck bitmap ($category) must contain colored body pixels", countMatchingPixels(truckBmp, targetColor) > 40)
-            assertTrue("Car bitmap ($category) must contain white halo/windshield pixels", countMatchingPixels(carBmp, TTColor.RadarMapIconOutlineLight.toArgb()) > 25)
-            assertTrue("Car and truck shapes must differ visually", countDifferingPixels(carBmp, truckBmp) > 25)
+            assertTrue("Car ($category) must contain colored body pixels", countMatchingPixels(carBmp, targetColor) > 120)
+            assertTrue("Truck ($category) must contain colored body pixels", countMatchingPixels(truckBmp, targetColor) > 200)
+            assertTrue("Car ($category) must contain white halo pixels", countMatchingPixels(carBmp, TTColor.RadarMapIconOutlineLight.toArgb()) > 60)
+            assertTrue("Truck ($category) must contain white halo pixels", countMatchingPixels(truckBmp, TTColor.RadarMapIconOutlineLight.toArgb()) > 90)
+            assertTrue("Car ($category) must contain dark windshield pixels", countMatchingPixels(carBmp, TTColor.RadarTopDownWindshield.toArgb()) > 80)
+            assertTrue("Truck ($category) must contain dark windshield pixels", countMatchingPixels(truckBmp, TTColor.RadarTopDownWindshield.toArgb()) > 30)
 
-            carBitmapsByCategory[category] = carBmp
-            truckBitmapsByCategory[category] = truckBmp
+            // Verify forward-UP orientation (0 deg North): headlights concentrated in top half, taillights in bottom half
+            val carHeadTop = countMatchingPixelsInRange(carBmp, TTColor.RadarTopDownHeadlight.toArgb(), 0, carBmp.height / 2, tolerance = 12)
+            val carHeadBottom = countMatchingPixelsInRange(carBmp, TTColor.RadarTopDownHeadlight.toArgb(), carBmp.height / 2, carBmp.height, tolerance = 12)
+            assertTrue(
+                "Car ($category) headlights must be in top half (front=North, top=$carHeadTop, bottom=$carHeadBottom)",
+                carHeadTop > 6 && carHeadTop > carHeadBottom * 3
+            )
+            if (category == RadarPassColorCategory.LOW_SPEED) {
+                assertEquals("Green car bottom half must have zero headlight pixels", 0, carHeadBottom)
+            }
+
+            val carTailBottom = countMatchingPixelsInRange(carBmp, TTColor.RadarTopDownTaillight.toArgb(), carBmp.height / 2, carBmp.height, tolerance = 16)
+            assertTrue("Car ($category) taillights must be in bottom half (rear=South, bottom=$carTailBottom)", carTailBottom > 6)
+
+            val truckHeadTop = countMatchingPixelsInRange(truckBmp, TTColor.RadarTopDownHeadlight.toArgb(), 0, truckBmp.height / 3, tolerance = 12)
+            val truckTailBottom = countMatchingPixelsInRange(truckBmp, TTColor.RadarTopDownTaillight.toArgb(), truckBmp.height * 2 / 3, truckBmp.height, tolerance = 16)
+            assertTrue("Truck ($category) headlights must be in cab front (top third, top=$truckHeadTop)", truckHeadTop > 6)
+            assertTrue("Truck ($category) taillights must be in trailer rear (bottom third, bottom=$truckTailBottom)", truckTailBottom > 6)
         }
 
-        // Export crisp Rule 8.5 visual self-inspection PNG comparing Light & Dark map tiles + zoom scaling
+        // Export Rule 8.5 visual preview PNG strictly to gitignored app/build/outputs/test-screenshots/
         val previewPng = generateVisualVerificationSheet(context, density)
         assertTrue("Visual preview PNG must exist and be non-empty", previewPng.exists() && previewPng.length() > 10_000L)
     }
@@ -353,7 +441,6 @@ class RadarPassMarkerMathTest {
     private fun buildSyntheticRadarPasses(count: Int): List<LocationMarker> {
         val list = ArrayList<LocationMarker>(count)
         for (i in 0 until count) {
-            // Spread 1,500 passes smoothly across ~60 km (~0.54 deg lat)
             val lat = 48.000 + (i.toDouble() / count) * 0.54
             val lng = 9.000 + (i.toDouble() / count) * 0.08
             val category = RadarPassColorCategory.entries[i % RadarPassColorCategory.entries.size]
@@ -363,12 +450,15 @@ class RadarPassMarkerMathTest {
                     position = LatLng(lat, lng),
                     iconResId = if (isLarge) R.drawable.ic_radar_map_truck else R.drawable.ic_radar_map_car,
                     title = "Vehicle Pass (36.0 km/h)",
+                    rotation = 12f,
+                    flat = true,
                     anchor = Offset(0.5f, 0.5f),
                     radarPass = RadarPassMarkerData(
                         passIndex = i + 1,
                         colorCategory = category,
                         isLargeVehicle = isLarge,
-                        approachSpeedMps = 10.0
+                        approachSpeedMps = 10.0,
+                        bearingDeg = 12f
                     )
                 )
             )
@@ -376,12 +466,21 @@ class RadarPassMarkerMathTest {
         return list
     }
 
-    private fun countMatchingPixels(bitmap: Bitmap, targetArgb: Int, tolerance: Int = 24): Int {
+    private fun countMatchingPixels(bitmap: Bitmap, targetArgb: Int, tolerance: Int = 24): Int =
+        countMatchingPixelsInRange(bitmap, targetArgb, 0, bitmap.height, tolerance)
+
+    private fun countMatchingPixelsInRange(
+        bitmap: Bitmap,
+        targetArgb: Int,
+        yStart: Int,
+        yEnd: Int,
+        tolerance: Int = 24
+    ): Int {
         val tr = (targetArgb shr 16) and 0xFF
         val tg = (targetArgb shr 8) and 0xFF
         val tb = targetArgb and 0xFF
         var count = 0
-        for (y in 0 until bitmap.height) {
+        for (y in yStart.coerceAtLeast(0) until yEnd.coerceAtMost(bitmap.height)) {
             for (x in 0 until bitmap.width) {
                 val p = bitmap.getPixel(x, y)
                 val a = (p ushr 24) and 0xFF
@@ -400,33 +499,25 @@ class RadarPassMarkerMathTest {
         return count
     }
 
-    private fun countDifferingPixels(a: Bitmap, b: Bitmap): Int {
-        var diff = 0
-        for (y in 0 until minOf(a.height, b.height)) {
-            for (x in 0 until minOf(a.width, b.width)) {
-                if (a.getPixel(x, y) != b.getPixel(x, y)) diff++
-            }
-        }
-        return diff
-    }
-
     /**
-     * Generates a clean multi-panel visual verification PNG (`ATT-8735_radar_map_icons_preview.png`)
-     * for `Rule 8.5` inspection via `read_file`, showing:
-     * 1. Enlarged 4x car & truck silhouettes across all 4 color states on Light & Dark map tiles.
-     * 2. True-scale (1:1 xxhdpi) zoom progression (`Zoom 13 [Hidden]` through `Zoom 19 [18dp]`)
-     *    over proportionally scaled Google Maps roads + route polylines demonstrating `<= half road width`.
+     * Generates a multi-panel visual verification PNG in gitignored
+     * `app/build/outputs/test-screenshots/ATT-9812_radar_map_icons_preview.png` for `Rule 8.5`
+     * inspection via `read_file`:
+     * 1. Enlarged top-down sedan & articulated truck across all 4 color states on Light & Dark tiles.
+     * 2. Road-heading rotation verification (`0°, 45°, 90°, 135°, 180°, 225°, 270°, 315°`) showing
+     *    flat top-down cars & trucks aligned cleanly with road travel direction on Light & Dark tiles.
+     * 3. True-to-scale (1:1 xxhdpi) ~2x doubled zoom buckets (`Zoom 13 [Hidden]` through `Zoom 19 [36 dp]`).
      */
     private fun generateVisualVerificationSheet(context: Context, density: Float): File {
         var dir = File(System.getProperty("user.dir") ?: ".")
         while (!File(dir, "app").exists() && dir.parentFile != null) {
             dir = dir.parentFile!!
         }
-        val outFile = File(dir, "docs/engineering/walkthroughs/img/ATT-8735_radar_map_icons_preview.png")
+        val outFile = File(dir, "app/build/outputs/test-screenshots/ATT-9812_radar_map_icons_preview.png")
         outFile.parentFile?.mkdirs()
 
-        val width = 1280
-        val height = 1040
+        val width = 1360
+        val height = 1480
         val sheet = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(sheet)
         canvas.drawColor(0xFFF6F7F9.toInt())
@@ -442,14 +533,15 @@ class RadarPassMarkerMathTest {
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF1B1B1F.toInt()
-            textSize = 17f
+            textSize = 16f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val darkLabelPaint = Paint(labelPaint).apply { color = 0xFFE3E2E6.toInt() }
+        val darkSub = Paint(subPaint).apply { color = 0xFFC4C6D0.toInt() }
 
-        canvas.drawText("ATT-8735: Radar Map Car & Truck Icons (4 Color States + Zoom Scaling)", 36f, 48f, titlePaint)
-        canvas.drawText("Priority: 1. Brown Close Pass (< threshold)  |  2. Red >= 54 km/h  |  3. Amber 25-54 km/h  |  4. Green < 25 km/h", 36f, 78f, subPaint)
+        canvas.drawText("ATT-9812: Top-Down Cockpit Radar Map Icons (~2x Scale + Road-Heading Rotation)", 36f, 48f, titlePaint)
+        canvas.drawText("Priority: 1. Brown Close Pass  |  2. Red >= 54 km/h  |  3. Amber 25-54 km/h  |  4. Green < 25 km/h  |  GPU flat=true rotation", 36f, 78f, subPaint)
 
         val categories = listOf(
             RadarPassColorCategory.LOW_SPEED to "Green (< 7 m/s)",
@@ -458,52 +550,35 @@ class RadarPassMarkerMathTest {
             RadarPassColorCategory.CLOSE_PASS to "Brown (Close Pass)"
         )
 
-        // Panel 1A: Light Map Tile Enlarged Gallery (Left)
-        drawMapTileBackdrop(canvas, RectF(36f, 104f, 624f, 470f), isDark = false)
-        canvas.drawText("Light Map Tile — Car (top) & Truck (bottom) @ 3x Preview", 56f, 134f, subPaint)
-        categories.forEachIndexed { idx, (cat, label) ->
-            val cx = 115f + idx * 142f
-            val carLarge = renderRadarPassMarkerBitmap(context, cat, isLargeVehicle = false, sizeDp = 28)
-            val truckLarge = renderRadarPassMarkerBitmap(context, cat, isLargeVehicle = true, sizeDp = 28)
-            canvas.drawBitmap(carLarge, null, Rect(cx.toInt() - 42, 162, cx.toInt() + 42, 246), null)
-            canvas.drawBitmap(truckLarge, null, Rect(cx.toInt() - 42, 290, cx.toInt() + 42, 374), null)
-            canvas.drawText(label, cx, 434f, labelPaint)
-        }
+        // Panel 1: Light & Dark Top-Down Car & Truck Enlarged Gallery
+        drawGalleryPanel(canvas, context, RectF(36f, 102f, 666f, 512f), categories, isDark = false, subPaint, labelPaint)
+        drawGalleryPanel(canvas, context, RectF(694f, 102f, 1324f, 512f), categories, isDark = true, darkSub, darkLabelPaint)
 
-        // Panel 1B: Dark Map Tile Enlarged Gallery (Right)
-        drawMapTileBackdrop(canvas, RectF(656f, 104f, 1244f, 470f), isDark = true)
-        val darkSub = Paint(subPaint).apply { color = 0xFFC4C6D0.toInt() }
-        canvas.drawText("Dark Map Tile — Car (top) & Truck (bottom) @ 3x Preview", 676f, 134f, darkSub)
-        categories.forEachIndexed { idx, (cat, label) ->
-            val cx = 735f + idx * 142f
-            val carLarge = renderRadarPassMarkerBitmap(context, cat, isLargeVehicle = false, sizeDp = 28)
-            val truckLarge = renderRadarPassMarkerBitmap(context, cat, isLargeVehicle = true, sizeDp = 28)
-            canvas.drawBitmap(carLarge, null, Rect(cx.toInt() - 42, 162, cx.toInt() + 42, 246), null)
-            canvas.drawBitmap(truckLarge, null, Rect(cx.toInt() - 42, 290, cx.toInt() + 42, 374), null)
-            canvas.drawText(label, cx, 434f, darkLabelPaint)
-        }
+        // Panel 2: Road-Heading Rotation Panel (8 bearings across 360 deg on Light & Dark)
+        canvas.drawText("Road-Heading Rotation Verification (flat = true, rotation = bearingDeg, nose aligned with road arrow)", 36f, 558f, titlePaint)
+        drawRotationPanel(canvas, context, RectF(36f, 578f, 666f, 898f), isDark = false, subPaint, labelPaint)
+        drawRotationPanel(canvas, context, RectF(694f, 578f, 1324f, 898f), isDark = true, darkSub, darkLabelPaint)
 
-        // Panel 2: True-to-Scale Zoom Progression vs Google Maps Road Width (Light & Dark)
-        canvas.drawText("True-to-Scale (xxhdpi 1:1) Zoom Buckets vs. Rendered Street Width (Icon <= Half Road Width)", 36f, 520f, titlePaint)
+        // Panel 3: True-to-Scale (~2x Doubled) Zoom Buckets on Light & Dark Eastbound Road (rotation = 90 deg)
+        canvas.drawText("True-to-Scale (xxhdpi 1:1) Doubled Zoom Buckets (16–36 dp Car / 21–47 dp Truck, Eastbound 90°)", 36f, 944f, titlePaint)
         val zoomSamples = listOf(
             Triple(13.0f, 10f, "Zoom 13\nHidden (0)"),
-            Triple(15.0f, 16f, "Zoom 15\n8 dp / ~16dp rd"),
-            Triple(16.0f, 20f, "Zoom 16\n10 dp / ~20dp rd"),
-            Triple(17.0f, 26f, "Zoom 17\n12 dp / ~26dp rd"),
-            Triple(18.0f, 34f, "Zoom 18\n15 dp / ~34dp rd"),
-            Triple(19.0f, 44f, "Zoom 19\n18 dp / ~44dp rd")
+            Triple(15.0f, 18f, "Zoom 15\n16 dp car"),
+            Triple(16.0f, 24f, "Zoom 16\n20 dp car"),
+            Triple(17.0f, 30f, "Zoom 17\n24 dp car"),
+            Triple(18.0f, 38f, "Zoom 18\n30 dp car"),
+            Triple(19.0f, 48f, "Zoom 19\n36 dp car")
         )
-
-        val colW = 194f
+        val colW = 208f
         zoomSamples.forEachIndexed { idx, (zoom, roadDp, caption) ->
             val left = 36f + idx * (colW + 8f)
-            val lightRect = RectF(left, 542f, left + colW, 742f)
-            val darkRect = RectF(left, 756f, left + colW, 956f)
+            val lightRect = RectF(left, 966f, left + colW, 1176f)
+            val darkRect = RectF(left, 1190f, left + colW, 1400f)
             drawZoomRoadStrip(canvas, context, lightRect, zoom, roadDp * density, isDark = false)
             drawZoomRoadStrip(canvas, context, darkRect, zoom, roadDp * density, isDark = true)
             val lines = caption.split("\n")
-            canvas.drawText(lines[0], left + colW / 2f, 990f, labelPaint)
-            canvas.drawText(lines[1], left + colW / 2f, 1014f, subPaint.apply { textAlign = Paint.Align.CENTER })
+            canvas.drawText(lines[0], left + colW / 2f, 1432f, labelPaint)
+            canvas.drawText(lines[1], left + colW / 2f, 1456f, subPaint.apply { textAlign = Paint.Align.CENTER })
             subPaint.textAlign = Paint.Align.LEFT
         }
 
@@ -513,30 +588,133 @@ class RadarPassMarkerMathTest {
         return outFile
     }
 
+    private fun drawGalleryPanel(
+        canvas: Canvas,
+        context: Context,
+        rect: RectF,
+        categories: List<Pair<RadarPassColorCategory, String>>,
+        isDark: Boolean,
+        headerPaint: Paint,
+        captionPaint: Paint
+    ) {
+        drawMapTileBackdrop(canvas, rect, isDark)
+        val modeName = if (isDark) "Dark / AMOLED Map Tile" else "Light Map Tile"
+        canvas.drawText("$modeName — Top-Down Car (top) & Articulated Truck (bottom)", rect.left + 20f, rect.top + 30f, headerPaint)
+        categories.forEachIndexed { idx, (cat, label) ->
+            val cx = rect.left + 86f + idx * 152f
+            val carBmp = renderRadarPassMarkerBitmap(context, cat, isLargeVehicle = false, sizeDp = 36)
+            val truckBmp = renderRadarPassMarkerBitmap(context, cat, isLargeVehicle = true, sizeDp = 36)
+            val carW = (carBmp.width * 0.92f).roundToInt()
+            val carH = (carBmp.height * 0.92f).roundToInt()
+            val truckW = (truckBmp.width * 0.92f).roundToInt()
+            val truckH = (truckBmp.height * 0.92f).roundToInt()
+            canvas.drawBitmap(carBmp, null, Rect((cx - carW / 2f).roundToInt(), (rect.top + 56f).roundToInt(), (cx + carW / 2f).roundToInt(), (rect.top + 56f + carH).roundToInt()), null)
+            canvas.drawBitmap(truckBmp, null, Rect((cx - truckW / 2f).roundToInt(), (rect.top + 190f).roundToInt(), (cx + truckW / 2f).roundToInt(), (rect.top + 190f + truckH).roundToInt()), null)
+            canvas.drawText(label, cx, rect.bottom - 18f, captionPaint)
+        }
+    }
+
+    private fun drawRotationPanel(
+        canvas: Canvas,
+        context: Context,
+        rect: RectF,
+        isDark: Boolean,
+        headerPaint: Paint,
+        captionPaint: Paint
+    ) {
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isDark) 0xFF14181F.toInt() else 0xFFEAECEF.toInt()
+        }
+        canvas.drawRoundRect(rect, 16f, 16f, bg)
+        canvas.drawText(if (isDark) "Dark Mode — 8 Compass Road Bearings" else "Light Mode — 8 Compass Road Bearings", rect.left + 20f, rect.top + 28f, headerPaint)
+
+        val roadCasing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isDark) 0xFF232830.toInt() else 0xFFD0D5DD.toInt()
+            strokeWidth = 46f
+            strokeCap = Paint.Cap.ROUND
+        }
+        val roadFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isDark) 0xFF343B46.toInt() else 0xFFFFFFFF.toInt()
+            strokeWidth = 42f
+            strokeCap = Paint.Cap.ROUND
+        }
+        val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isDark) TTColor.DarkMapTrackCyan.toArgb() else TTColor.RouteSelected.toArgb()
+            strokeWidth = 6f
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        val samples = listOf(
+            Triple(0f, RadarPassColorCategory.LOW_SPEED, false),
+            Triple(45f, RadarPassColorCategory.MODERATE_SPEED, false),
+            Triple(90f, RadarPassColorCategory.HIGH_SPEED, false),
+            Triple(135f, RadarPassColorCategory.CLOSE_PASS, true),
+            Triple(180f, RadarPassColorCategory.LOW_SPEED, false),
+            Triple(225f, RadarPassColorCategory.MODERATE_SPEED, true),
+            Triple(270f, RadarPassColorCategory.HIGH_SPEED, false),
+            Triple(315f, RadarPassColorCategory.CLOSE_PASS, false)
+        )
+
+        samples.forEachIndexed { idx, (bearing, cat, isTruck) ->
+            val col = idx % 4
+            val row = idx / 4
+            val cx = rect.left + 82f + col * 154f
+            val cy = rect.top + 104f + row * 136f
+            val rad = Math.toRadians(bearing.toDouble())
+            val dx = sin(rad).toFloat() * 44f
+            val dy = -cos(rad).toFloat() * 44f
+
+            canvas.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, roadCasing)
+            canvas.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, roadFill)
+            canvas.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, routePaint)
+
+            // Small forward direction arrowhead at leading tip of road segment
+            val tipX = cx + dx
+            val tipY = cy + dy
+            val backX = -sin(rad).toFloat()
+            val backY = cos(rad).toFloat()
+            val perpX = cos(rad).toFloat()
+            val perpY = sin(rad).toFloat()
+            canvas.drawLine(tipX, tipY, tipX + backX * 10f + perpX * 6f, tipY + backY * 10f + perpY * 6f, routePaint)
+            canvas.drawLine(tipX, tipY, tipX + backX * 10f - perpX * 6f, tipY + backY * 10f - perpY * 6f, routePaint)
+
+            val bmp = renderRadarPassMarkerBitmap(context, cat, isLargeVehicle = isTruck, sizeDp = 24)
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.rotate(bearing)
+            canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, null)
+            canvas.restore()
+
+            val tag = if (isTruck) "${bearing.toInt()}° Truck" else "${bearing.toInt()}° Car"
+            canvas.drawText(tag, cx, cy + 62f, captionPaint)
+        }
+    }
+
     private fun drawMapTileBackdrop(canvas: Canvas, rect: RectF, isDark: Boolean) {
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isDark) 0xFF1B2028.toInt() else 0xFFEAECEF.toInt()
         }
         canvas.drawRoundRect(rect, 16f, 16f, bg)
 
-        // Two horizontal simulated roads + route polyline right behind icon rows
         val roadPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isDark) 0xFF343B46.toInt() else 0xFFFFFFFF.toInt()
-            strokeWidth = 64f
+            strokeWidth = 68f
         }
         val roadCasingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isDark) 0xFF232830.toInt() else 0xFFD0D5DD.toInt()
-            strokeWidth = 68f
+            strokeWidth = 72f
         }
         val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isDark) TTColor.DarkMapTrackCyan.toArgb() else TTColor.RouteSelected.toArgb()
             strokeWidth = 10f
         }
 
-        listOf(204f, 332f).forEach { y ->
-            canvas.drawLine(rect.left + 12f, y, rect.right - 12f, y, roadCasingPaint)
-            canvas.drawLine(rect.left + 12f, y, rect.right - 12f, y, roadPaint)
-            canvas.drawLine(rect.left + 12f, y, rect.right - 12f, y, routePaint)
+        // Vertical Northbound roads under each column so front-UP vehicles sit cleanly on the road
+        for (idx in 0 until 4) {
+            val cx = rect.left + 86f + idx * 152f
+            canvas.drawLine(cx, rect.top + 44f, cx, rect.bottom - 44f, roadCasingPaint)
+            canvas.drawLine(cx, rect.top + 44f, cx, rect.bottom - 44f, roadPaint)
+            canvas.drawLine(cx, rect.top + 44f, cx, rect.bottom - 44f, routePaint)
         }
     }
 
@@ -554,6 +732,8 @@ class RadarPassMarkerMathTest {
         canvas.drawRoundRect(rect, 12f, 12f, bg)
 
         val cy = rect.centerY()
+        val laneOffset = rect.height() * 0.24f
+        val laneYs = floatArrayOf(cy - laneOffset, cy + laneOffset)
         val casingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isDark) 0xFF262B34.toInt() else 0xFFCFD8DC.toInt()
             strokeWidth = roadWidthPx + 4f
@@ -564,11 +744,13 @@ class RadarPassMarkerMathTest {
         }
         val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isDark) TTColor.DarkMapTrackCyan.toArgb() else TTColor.RouteSelected.toArgb()
-            strokeWidth = 8f
+            strokeWidth = 6f
         }
-        canvas.drawLine(rect.left + 6f, cy, rect.right - 6f, cy, casingPaint)
-        canvas.drawLine(rect.left + 6f, cy, rect.right - 6f, cy, roadPaint)
-        canvas.drawLine(rect.left + 6f, cy, rect.right - 6f, cy, routePaint)
+        laneYs.forEach { laneY ->
+            canvas.drawLine(rect.left + 6f, laneY, rect.right - 6f, laneY, casingPaint)
+            canvas.drawLine(rect.left + 6f, laneY, rect.right - 6f, laneY, roadPaint)
+            canvas.drawLine(rect.left + 6f, laneY, rect.right - 6f, laneY, routePaint)
+        }
 
         val bucket = resolveRadarPassZoomBucket(zoom)
         if (bucket == null) {
@@ -577,22 +759,22 @@ class RadarPassMarkerMathTest {
                 textSize = 15f
                 textAlign = Paint.Align.CENTER
             }
-            canvas.drawText("(0 radar icons)", rect.centerX(), rect.bottom - 16f, hiddenPaint)
+            canvas.drawText("(0 radar icons)", rect.centerX(), rect.bottom - 12f, hiddenPaint)
             return
         }
 
         val sizeDp = resolveRadarPassIconSizeDp(bucket)
-        val specs = listOf(
-            RadarPassColorCategory.LOW_SPEED to false,
-            RadarPassColorCategory.MODERATE_SPEED to false,
-            RadarPassColorCategory.HIGH_SPEED to false,
-            RadarPassColorCategory.CLOSE_PASS to true
+        val lanes = listOf(
+            Triple(RadarPassColorCategory.HIGH_SPEED, false, laneYs[0]),
+            Triple(RadarPassColorCategory.CLOSE_PASS, true, laneYs[1])
         )
-        val spacing = (rect.width() - 32f) / specs.size
-        specs.forEachIndexed { idx, (cat, isTruck) ->
+        lanes.forEach { (cat, isTruck, laneY) ->
             val bmp = renderRadarPassMarkerBitmap(context, cat, isLargeVehicle = isTruck, sizeDp = sizeDp)
-            val cx = rect.left + 16f + spacing * (idx + 0.5f)
-            canvas.drawBitmap(bmp, cx - bmp.width / 2f, cy - bmp.height / 2f, null)
+            canvas.save()
+            canvas.translate(rect.centerX(), laneY)
+            canvas.rotate(90f)
+            canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, null)
+            canvas.restore()
         }
     }
 }

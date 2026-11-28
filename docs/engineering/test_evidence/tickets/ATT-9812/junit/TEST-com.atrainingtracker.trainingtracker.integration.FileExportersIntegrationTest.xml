@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.integration.FileExportersIntegrationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-28T13:07:13.955Z" hostname="rainer-HP-EliteBook-850-G5" time="1.625">
+  <properties/>
+  <testcase name="testExportManager_exportStatusDatabase_lifecycleTransitions" classname="com.atrainingtracker.trainingtracker.integration.FileExportersIntegrationTest" time="0.447"/>
+  <testcase name="testGpxAndTcxWriters_fromRealSqlite_produceValidXml" classname="com.atrainingtracker.trainingtracker.integration.FileExportersIntegrationTest" time="0.387"/>
+  <testcase name="testFitFileWriter_fromRealSqlite_producesDecodableFitBinary" classname="com.atrainingtracker.trainingtracker.integration.FileExportersIntegrationTest" time="0.791"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.trainingtracker.EXPORT_STATUS_CHANGED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository$exportStatusUpdateReceiver$1@77f9bc4a], context=[android.app.ContextImpl@32a48c25], intentFilter=[android.content.IntentFilter@3ad2056d]]]
+Intent = Intent { act=com.trainingtracker.EXPORT_STATUS_CHANGED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository$exportStatusUpdateReceiver$1@77f9bc4a], context=[android.app.ContextImpl@32a48c25], intentFilter=[android.content.IntentFilter@3ad2056d]]]
+]]></system-err>
+</testsuite>
