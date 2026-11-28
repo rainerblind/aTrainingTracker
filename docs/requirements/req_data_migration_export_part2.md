@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.76  
+**Version**: 1.0.77  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1276,7 +1276,7 @@
 ### REQ-DAT-049: Authoritative Workout Deletion Cascade, Post-Commit `WorkoutMutationEvent` Stream & Reactive Analytics/Cache Invalidation (`ATT-9607`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-DAT-045`
-- **System Requirement(s)**: `Derived (SW-only)`
+- **System Requirement(s)**: Derived (SW-only) — Internal multi-store SQLite/sidecar deletion cascade (`WorkoutSummaries.db`, `ActiveDevices.db`, `.salvage` raw sidecars) and post-commit `WorkoutMutationEvent` reactive cache invalidation across ViewModels without external sensor, cloud API, or `.attbackup` schema changes.
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -1631,6 +1631,7 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.77` | 2026-11-28 | Lane 1 Author (`ATT-9849`, `--as agent1`) | `ATT-9849` | Added explicit `Derived (SW-only)` rationale to `REQ-DAT-049` `System Requirement(s)` (`--check-reverse-sys-trace` 100% pass). |
 | `1.0.76` | 2026-11-28 | Lane 1 Author (`ATT-9820`, `--as agent1`) | `ATT-9820` | Added and verified `REQ-MIG-064` (`[Verified]`, `.1`–`.3`) for pure-JVM `WorkoutTimestampSanitizer` opening cold-start outlier stripping (`2011-02-04 -> 2013-03-05`) and gap-bounded `timeActive_s` (`<= 300 s`) across `GpxWorkoutParser`, timer-less `TcxWorkoutParser`/`FitWorkoutParser`, and `LegacyImportEngine.recalculateStats()`, verified by `88/88` targeted tests PASS across `15` suites (`0` fail/err/skip, `0` new compiler warnings). |
 | `1.0.75` | 2026-11-27 | Lane 1 Author (`ATT-9778`, `--as agent1`) | `ATT-9778` | Stage 6 Bounce 1/5 heal: coalesced duplicate-timestamp incoming records and switched `WorkoutSensorMergeEngine.alignIncomingSamples` to per-sensor alignment (atomic GPS pair) so sparse missing streams are not shadowed by denser existing streams; removed unconditional `HRV_RMSSD`/`HRV_DFA_A1` insertion into `AccumulatedSensors` (relying on `HrvPostWorkoutRecomputer` conditional gating per `REQ-TRK-084.4`/`Rule 52`); added geodesic cumulative distance derivation (`Location.distanceBetween`) for GPS-only merges onto `0 m` workouts updating `DISTANCE_TOTAL_m`, `SPEED_AVERAGE_mps`, `DISTANCE_STREAM`, `GC_DATA`, and cluster matching; added 4 regression tests (`WorkoutSensorMergeEngineTest` `8/8`, `WorkoutSensorMergeIntegrationTest` `7/7`, `auto_gate.py` `296/296` across `57` suites) and refreshed SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-9778/`). |
 | `1.0.74` | 2026-11-27 | Lane 1 Author (`ATT-9778`, `--as agent1`) | `ATT-9778` | Promoted `REQ-MIG-063` to `[Verified]` after Gate 3 (`ATT-9781`) PASS implementation (`FitWorkoutParser.kt` UTC fix, `WorkoutSensorMergeRepository.kt` `949/1,500` LoC, `WorkoutSensorMergeEngine.kt` `750/1,500` LoC, format-aware `ExistingWorkoutsSnapshot.kt`, `LegacyImportEngine.kt` `ImportStatus.MERGED` + `FINISHED = 1` merge hook, `BulkImportBatchContext.kt`, `StravaBulkExportImporter.kt`, `AutoImportManager.kt`, `BackupRestoreViewModel.kt`, 9-locale `strings.xml` + `strings_auto_import.xml`, `docs/architecture.md` `v1.0.54`), `73/73` Tier-1 targeted tests PASS across `12` suites + `20/20` architecture/cleanliness contract tests (`0` fail/err/skip), `3/3` safety linters PASS, live `emulator-5554` `installDebug` smoke (`CRASH_LOGCAT_CLEAN`, `ATT-9778_emulator_boot.png`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9778/`). |

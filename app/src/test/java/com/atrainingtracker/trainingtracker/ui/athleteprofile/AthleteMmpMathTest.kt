@@ -32,7 +32,7 @@ import kotlin.math.pow
 
 /**
  * Pure-JVM unit tests for [AthleteMmpMath] and [NavRoutes.workouts] direct workoutId encoding
- * (`REQ-SET-138.2`, `REQ-SET-138.3`, `REQ-SET-138.4`, `TST-SET-138.2`, `ATT-9721`).
+ * (`REQ-SET-138.2`, `REQ-SET-138.3`, `REQ-SET-138.4`, `TST-SET-138.2`, `TST-SET-140.2`, `ATT-9721`, `ATT-9821`).
  */
 class AthleteMmpMathTest {
 
