@@ -453,6 +453,12 @@ fun TrackingTabsScreen(
         trackingTabsViewModel.onPageSelected(pagerState.currentPage)
     }
 
+    LaunchedEffect(screenMode, pagerState.currentPage) {
+        if (screenMode == ScreenMode.TRACKING && pagerState.currentPage == 0) {
+            controlViewModel.refreshMorningCheckStatus()
+        }
+    }
+
     val cockpitThemeState = resolveEffectiveCockpitThemeState(
         screenMode = screenMode,
         currentPage = pagerState.currentPage,

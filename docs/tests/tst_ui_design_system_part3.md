@@ -1325,11 +1325,11 @@
      - Execute `./gradlew processDebugResources` and `./gradlew testDebugUnitTest --tests "com.atrainingtracker.trainingtracker.ui.navigation.*"`.
      - Assert 100% pass rate.
 
-### TST-UI-525: **Configurable Morning HRV Check Launch Button on Start Tracking Screen Verification Suite (ATT-9764)** [Verified]
+### TST-UI-525: **Configurable Morning HRV Check Launch Button on Start Tracking Screen Verification Suite (ATT-9798)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Requirement(s)**: `REQ-UI-525`
-- **Component**: `TuningPreferencesDataStore.kt`, `MorningCheckSection.kt`, `DevicesDatabaseManager.java`, `DeviceDataRepository.kt`, `HrvReadinessDatabaseManager.kt`, `HrvReadinessRepository.kt`, `ControlTrackingViewModel.kt`, `TrackingTabsScreen.kt`, `ControlTrackingScreen.kt`, `MorningCheckCutoffScreenshotTest.kt`
-- **Jira**: `ATT-7532`, `ATT-7740`, `ATT-8469`, `ATT-9764`
+- **Component**: `TuningPreferencesDataStore.kt`, `MorningCheckSection.kt`, `DevicesDatabaseManager.java`, `DeviceDataRepository.kt`, `HrvReadinessDatabaseManager.kt`, `HrvReadinessRepository.kt`, `WorkoutSummariesDatabaseManager.java`, `WorkoutRepository.kt`, `ControlTrackingViewModel.kt`, `TrackingTabsScreen.kt`, `ControlTrackingScreen.kt`, `MorningCheckCutoffScreenshotTest.kt`, `WorkoutSummariesDateQueryTest.kt`, `HrvReadinessRepositoryTest.kt`
+- **Jira**: `ATT-7532`, `ATT-7740`, `ATT-8469`, `ATT-9764`, `ATT-9798`
 - **Test Description**:
   1. *Tuning Preferences DataStore & Config Verification (`TST-UI-525.1`, `TuningConfigTest.kt`)*:
      - Verify default values: `showMorningCheckOnStartScreen = true`, `DEFAULT_MORNING_CHECK_CUTOFF_HOUR = 8`, `MIN_MORNING_CHECK_CUTOFF_HOUR = 6`, `MAX_MORNING_CHECK_CUTOFF_HOUR = 11` (`ATT-7740`).
@@ -1337,12 +1337,13 @@
   2. *Paired HRM Sensor SQLite Query Verification (`TST-UI-525.2`, `DevicesDatabaseManagerTest.kt`)*:
      - Verify `hasPairedHeartRateDevices()` returns false when table is empty or contains only non-HRM paired devices (speed, cadence, radar).
      - Verify `hasPairedHeartRateDevices()` returns true when at least one `DeviceType.HRM` device with `PAIRED > 0` is present.
-  3. *Today's Morning Check SQLite Query Verification (`TST-UI-525.3`, `HrvReadinessDatabaseManagerTest.kt`)*:
-     - Verify `hasCompletedMorningCheck(dateIso)` returns false when no entries exist for `dateIso`.
-     - Verify `hasCompletedMorningCheck(dateIso)` returns true once an entry with `dateIso` is inserted.
+  3. *Today's Morning Check & Local-Day Workout SQLite Query Verification (`TST-UI-525.3`, `HrvReadinessDatabaseManagerTest.kt`, `WorkoutSummariesDateQueryTest.kt`)*:
+     - Verify `hasCompletedMorningCheck(dateIso)` returns false when no entries exist for `dateIso` and true once an entry with `dateIso` is inserted.
+     - Verify `WorkoutSummariesDatabaseManager.hasWorkoutOnDate(localDate, zoneId)` converts UTC `timeStart` accurately across positive/negative UTC offsets (`Europe/Berlin`, `America/New_York`, `UTC`), ignores unfinished workouts (`FINISHED = 0` or `NULL`), and flips back to `false` when today's sole workout is deleted (`ATT-9798`).
   4. *ControlTrackingViewModel Reactive Visibility Rules Verification (`TST-UI-525.4`, `ControlTrackingViewModelTest.kt`)*:
-     - Verify `isMorningHrvCheckVisible` evaluates to true when mode is `READY`, hour < cutoff, today's check is not completed, and EITHER `(showMorningCheckOnStartScreen == true && hasPairedHeartRateDevices == true)` OR `enableMorningSleepAndWellness == true` (even with zero paired HRM devices and `showMorningCheckOnStartScreen == false`) (`ATT-8469`).
-     - Verify `isMorningHrvCheckVisible` evaluates to false when: mode is `RECORDING` or `PAUSED`; both `showMorningCheckOnStartScreen` and `enableMorningSleepAndWellness` are false; `enableMorningSleepAndWellness` is false and no paired HRM; hour >= cutoff; or check (HRV reading or standalone wellness) is already completed today.
+     - Verify `isMorningHrvCheckVisible` evaluates to true when mode is `READY`, hour < cutoff, today's check is not completed, no finished workout exists today, and EITHER `(showMorningCheckOnStartScreen == true && hasPairedHeartRateDevices == true)` OR `enableMorningSleepAndWellness == true` (`ATT-8469`).
+     - Verify `isMorningHrvCheckVisible` evaluates to false when: mode is `RECORDING` or `PAUSED`; both `showMorningCheckOnStartScreen` and `enableMorningSleepAndWellness` are false; `enableMorningSleepAndWellness` is false and no paired HRM; hour >= cutoff; check (HRV reading or standalone wellness) is already completed today; or a workout exists/finishes today (`ATT-9798`).
+     - Verify immediate reactive updates (`ATT-9798`): `readinessMutationEvents` hides CTA immediately on HRV/wellness save and restores it on sole-entry deletion before cutoff; `workoutMutationEvents` / `TRACKING -> READY` completion hides CTA when a workout finishes today and restores it on sole-workout deletion before cutoff; prior-day workouts/checks leave CTA visible before cutoff.
      - Verify reactive time re-evaluation (`ATT-9764`): resuming past cutoff (`08:00 -> 11:00` via `refreshMorningCheckStatus()`) hides CTA even when `todayMorningCheckCompleted` stays `false`; resuming next morning before cutoff (`18:00 -> 07:00`) shows CTA again; staying on Start screen across `08:59 -> 09:00` or `23:59 -> 00:00` midnight rollover automatically updates `isMorningHrvCheckVisible` via `morningCheckBoundaryTicks()` under `StandardTestDispatcher` / `runTest` with clamped `[1_000 ms, 3_600_000 ms]` delays.
   5. *9-Language Localization Parity Verification (`TST-UI-525.5`, `TranslationParityTest.kt`)*:
      - Verify all 5 new string resources exist across all 9 locales with 100% parity, including `hrv_morning_check_start_button` ("Morgendlicher Check") and morning check tuning strings.
@@ -1350,8 +1351,10 @@
      - Render `MorningCheckSection` in Light & Dark themes verifying slider range `06:00..11:00` (`steps = 4`) and default `08:00`.
      - Verify slider remains visible and interactive when `enableMorningSleepAndWellness == true` even if `showMorningCheckOnStartScreen == false` (`ATT-8469`).
   7. *Targeted Unit Test Regression Suite (`TST-UI-525.7`)*:
-     - Execute `./gradlew testDebugUnitTest --tests "com.atrainingtracker.trainingtracker.settings.TuningConfigTest" --tests "com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingViewModelTest" --tests "com.atrainingtracker.trainingtracker.ui.settings.tuning.AdvancedTuningAccordionTest" --tests "com.atrainingtracker.trainingtracker.ui.settings.tuning.MorningCheckCutoffScreenshotTest"`.
+     - Execute `./gradlew :app:testDebugUnitTest --rerun --tests "*ControlTracking*" --tests "*HrvReadiness*" --tests "*WorkoutSummaries*" --tests "*TrackingTabs*" --tests "*UiPresentationIntegrationTest*" --tests "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest" --tests "com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest"`.
      - Assert 100% pass rate.
+  8. *HrvReadinessRepository Reactive Mutation Signal Verification (`TST-UI-525.8`, `HrvReadinessRepositoryTest.kt`)*:
+     - Verify `HrvReadinessRepository.readinessMutationEvents` emits on `insertEntry`, `updateEntry`, `setPrimaryReading`, and `deleteEntry`, and does not emit on no-op `deleteEntry` (`ATT-9798`).
 
 ### TST-UI-526: **Global Physiological Typography DFA α1 Verification Suite** [Verified]
 - **Target Release**: `V5.0.0`

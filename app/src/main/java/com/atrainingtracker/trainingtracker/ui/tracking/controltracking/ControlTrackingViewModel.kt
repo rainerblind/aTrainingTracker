@@ -209,6 +209,9 @@ class ControlTrackingViewModel @JvmOverloads constructor(
     private val _todayMorningCheckCompleted = MutableStateFlow(false)
     val todayMorningCheckCompleted: StateFlow<Boolean> = _todayMorningCheckCompleted.asStateFlow()
 
+    private val _hasTrackedWorkoutToday = MutableStateFlow(false)
+    val hasTrackedWorkoutToday: StateFlow<Boolean> = _hasTrackedWorkoutToday.asStateFlow()
+
     /**
      * Monotonic token incremented on every [refreshMorningCheckStatus] call so [combine] always
      * re-evaluates `timeProvider().hour` even when [_todayMorningCheckCompleted] remains `false`
@@ -230,6 +233,14 @@ class ControlTrackingViewModel @JvmOverloads constructor(
             runCatching {
                 workoutRepository.workoutMutationEvents.collect {
                     refreshFinishedWorkoutCount()
+                    refreshHasTrackedWorkoutToday()
+                }
+            }
+        }
+        viewModelScope.launch {
+            runCatching {
+                hrvReadinessRepository.readinessMutationEvents.collect {
+                    refreshMorningCheckStatus()
                 }
             }
         }
@@ -241,6 +252,7 @@ class ControlTrackingViewModel @JvmOverloads constructor(
                         (mode == TrackingMode.READY || mode == TrackingMode.IDLE)
                     ) {
                         refreshFinishedWorkoutCount()
+                        refreshHasTrackedWorkoutToday()
                     }
                     previousMode = mode
                 }
@@ -273,21 +285,41 @@ class ControlTrackingViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Queries whether today's morning check has been completed and updates [_todayMorningCheckCompleted] (ATT-7532 / REQ-UI-525.3).
+     * Queries whether a finished workout exists for today's local date and updates [_hasTrackedWorkoutToday] (`ATT-9798` / `REQ-UI-525.3`).
+     */
+    fun refreshHasTrackedWorkoutToday() {
+        viewModelScope.launch {
+            try {
+                _hasTrackedWorkoutToday.value = workoutRepository.hasWorkoutOnDate(dateProvider())
+            } catch (e: Throwable) {
+                if (DEBUG) runCatching { Log.e(TAG, "Error checking today's workout status", e) }
+            } finally {
+                _morningCheckEvaluationToken.update { it + 1L }
+            }
+        }
+    }
+
+    /**
+     * Queries whether today's morning check or a workout has been completed and updates [_todayMorningCheckCompleted]
+     * and [_hasTrackedWorkoutToday] (ATT-7532, ATT-9798 / REQ-UI-525.3).
      * Always increments [_morningCheckEvaluationToken] so [isMorningHrvCheckVisible] re-evaluates
      * `timeProvider().hour` even when [_todayMorningCheckCompleted] stays `false` (`ATT-9764`).
      */
     fun refreshMorningCheckStatus() {
         _morningCheckEvaluationToken.update { it + 1L }
         viewModelScope.launch {
+            val today = dateProvider()
             try {
-                val todayIso = dateProvider().toString()
-                _todayMorningCheckCompleted.value = hrvReadinessRepository.hasCompletedMorningCheck(todayIso)
+                _todayMorningCheckCompleted.value = hrvReadinessRepository.hasCompletedMorningCheck(today.toString())
             } catch (e: Throwable) {
                 if (DEBUG) runCatching { Log.e(TAG, "Error checking morning check status", e) }
-            } finally {
-                _morningCheckEvaluationToken.update { it + 1L }
             }
+            try {
+                _hasTrackedWorkoutToday.value = workoutRepository.hasWorkoutOnDate(today)
+            } catch (e: Throwable) {
+                if (DEBUG) runCatching { Log.e(TAG, "Error checking today's workout status", e) }
+            }
+            _morningCheckEvaluationToken.update { it + 1L }
         }
     }
 
@@ -313,22 +345,24 @@ class ControlTrackingViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Reactive visibility state for the morning check CTA button on the Start screen (ATT-7532, ATT-8469, ATT-9764 / REQ-UI-525.4).
+     * Reactive visibility state for the morning check CTA button on the Start screen (ATT-7532, ATT-8469, ATT-9764, ATT-9798 / REQ-UI-525.4).
      * Evaluates to true iff:
      * 1. [trackingMode] == [TrackingMode.READY]
      * 2. Either ([showMorningCheckOnStartScreen] == true && [hasPairedHeartRateDevices] == true) OR [enableMorningSleepAndWellness] == true
      * 3. Current hour < [morningCheckCutoffHour]
      * 4. [todayMorningCheckCompleted] == false
+     * 5. [hasTrackedWorkoutToday] == false
      */
     val isMorningHrvCheckVisible: StateFlow<Boolean> = combine(
         trackingMode.asFlow(),
         tuningPreferencesDataStore.tuningConfigFlow,
         hasPairedHeartRateDevices,
-        todayMorningCheckCompleted,
+        combine(todayMorningCheckCompleted, hasTrackedWorkoutToday, ::Pair),
         merge(_morningCheckEvaluationToken, morningCheckBoundaryTicks())
-    ) { mode, tuning, hasHrm, completedToday, _ ->
+    ) { mode, tuning, hasHrm, (completedToday, trackedWorkoutToday), _ ->
         mode == TrackingMode.READY &&
                 !completedToday &&
+                !trackedWorkoutToday &&
                 timeProvider().hour < tuning.morningCheckCutoffHour &&
                 ((tuning.showMorningCheckOnStartScreen && hasHrm) || tuning.enableMorningSleepAndWellness)
     }.stateIn(

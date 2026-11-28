@@ -48,6 +48,8 @@ import com.google.maps.android.PolyUtil;
 import org.jetbrains.annotations.NotNull;
 
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -599,6 +601,23 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         }
     }
 
+    /** Returns true if a finished workout started on [localDate] in the default local timezone (ATT-9798 / REQ-UI-525.3). */
+    public boolean hasWorkoutOnDate(@NonNull LocalDate localDate) { return hasWorkoutOnDate(localDate, ZoneId.systemDefault()); }
+
+    /** Returns true if a finished workout started on [localDate] in [zoneId] (converting UTC timeStart to local day bounds). */
+    public boolean hasWorkoutOnDate(@NonNull LocalDate localDate, @NonNull ZoneId zoneId) {
+        SQLiteDatabase db = getDatabase();
+        if (db == null || !db.isOpen()) return false;
+        long startS = localDate.atStartOfDay(zoneId).toInstant().getEpochSecond();
+        long endS = localDate.plusDays(1).atStartOfDay(zoneId).toInstant().getEpochSecond();
+        String query = "SELECT 1 FROM " + WorkoutSummaries.TABLE + " WHERE " + WorkoutSummaries.FINISHED + " = 1 AND "
+                + WorkoutSummaries.TIME_START + " IS NOT NULL AND CAST(strftime('%s', " + WorkoutSummaries.TIME_START
+                + ") AS INTEGER) >= ? AND CAST(strftime('%s', " + WorkoutSummaries.TIME_START + ") AS INTEGER) < ? LIMIT 1";
+        try (Cursor c = db.rawQuery(query, new String[]{String.valueOf(startS), String.valueOf(endS)})) {
+            return c != null && c.moveToFirst();
+        } catch (Exception e) { Log.e(TAG, "Error checking workout on date: " + localDate, e); return false; }
+    }
+
     /**
      * Returns the total count of finished workouts for a specific sportId.
      * Used for milestone workout auto-naming and jubilee celebration tracking (REQ-REV-001 / ATT-2308).
@@ -652,7 +671,6 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 WorkoutSummaries.TIME_START + " ASC"
         );
     }
-
 
     @Nullable
     public String getBaseFileName(long workoutId) {
@@ -1837,7 +1855,6 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         return oldWorkoutIds;
     }
 
-
     /**
      * Retrieves the start timestamp of a workout session, formatted for a specific timezone.
      */
@@ -1858,7 +1875,6 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
 
         return startTime;
     }
-
 
     /**
      * Surgically deletes a workout and its related metadata from the summary, accumulated sensors,
@@ -2270,10 +2286,6 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         return samples;
     }
 
-
-
-
-
     /**
      * DTO for aggregated workout statistics (Equipment or Sport Type).
      */
@@ -2336,7 +2348,6 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         return getStatsForColumn(WorkoutSummaries.SPORT_ID, sportTypeId);
     }
 
-
     /**
      * Aggregates statistics for a specific category within a time range.
      *
@@ -2397,12 +2408,10 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         return getStatsForPeriod(WorkoutSummaries.SPORT_ID, sportTypeId, startTimeS, endTimeS);
     }
 
-
     public static final class WorkoutSummaries {
         public static final String TABLE = "WorkoutSummaries";
         public static final String TABLE_EXTREMA_VALUES = "ExtremumValues";
         public static final String TABLE_ACCUMULATED_SENSORS = "AccumulatedSensors";
-
 
         public static final String C_ID = BaseColumns._ID;
 
@@ -2514,7 +2523,6 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
     public static class WorkoutSummariesDbHelper extends SQLiteOpenHelper {
         private final Context mContext;
 
-
         public static final String DB_NAME = "WorkoutSummaries.db";
         // public static final int DB_VERSION  = 4; // upgrade to Version 4 around November 2015
         // public static final int DB_VERSION  = 5; // upgrade to Version 5 at 1. December 2015
@@ -2542,8 +2550,6 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         // public static final int DB_VERSION = 31; // 15.11.2026 Added Polar H10 retry sync pending columns (ATT-7919)
         // public static final int DB_VERSION = 32; // 23.11.2026 Added epic workout flag column (ATT-9021 / REQ-DAT-050.1)
         public static final int DB_VERSION = 33; // 25.11.2026 Added RaceResults companion table & date index (ATT-9025 / REQ-DAT-051.1)
-        
-
 
         protected static final String CREATE_TABLE = "create table " + WorkoutSummaries.TABLE + " ("
                 + WorkoutSummaries.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
