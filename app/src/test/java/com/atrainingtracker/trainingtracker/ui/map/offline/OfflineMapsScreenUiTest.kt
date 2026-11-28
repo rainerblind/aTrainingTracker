@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -559,5 +560,275 @@ class OfflineMapsScreenUiTest {
         composeRule.onNodeWithTag("country_offline_empty_iso_RU").assertIsDisplayed()
         composeRule.onNodeWithTag("country_retry_iso_RU").performClick()
         assertEquals("iso_RU", retriedCountryKey)
+    }
+
+    @Test
+    fun offlineMapsScreen_prioritizedUserRegionCollapsesAndReExpandsEvenWithActiveDownloadAndInstalledMap() {
+        val bayern = OfflineMapCatalog.findById("de_bayern")!!
+        val bawu = OfflineMapCatalog.findById("de_baden_wuerttemberg")!!
+        val installedBayern = InstalledOfflineMap(
+            fileName = bayern.fileName,
+            absolutePath = "/files/maps/${bayern.fileName}",
+            displayName = bayern.displayName,
+            catalogRegionId = bayern.id,
+            fileSizeBytes = 620_000_000L,
+            creationDateMs = 1764028800000L,
+            boundingBox = bayern.boundingBox
+        )
+        val germanyGroup = OfflineMapCountryGroup(
+            countryKey = "iso_DE",
+            canonicalCountry = "Germany",
+            displayCountry = "Germany",
+            countryIsoCode = "DE",
+            continent = OfflineMapContinent.EUROPE,
+            regions = listOf(bawu, bayern),
+            remoteSubfolderPath = "europe/germany/",
+            isSubfolderLoaded = true,
+            isPrioritizedForUser = true
+        )
+        var uiState by mutableStateOf(
+            OfflineMapsUiState(
+                installedMaps = listOf(installedBayern),
+                recommendedRegions = listOf(bawu),
+                recommendationSource = OfflineMapRecommendationSource.LOCALE,
+                prioritizedCountryIso = "DE",
+                filteredCatalogRegions = listOf(bawu, bayern),
+                catalogCountryGroups = listOf(germanyGroup),
+                expandedCountryKeys = emptySet(),
+                collapsedCountryKeys = emptySet(),
+                downloadsByRegionId = mapOf(
+                    "de_baden_wuerttemberg" to OfflineMapDownloadState(
+                        regionId = "de_baden_wuerttemberg",
+                        status = OfflineMapDownloadStatus.RUNNING,
+                        bytesDownloaded = 110_000_000L,
+                        totalBytes = 440_000_000L,
+                        progressFraction = 0.25f
+                    )
+                )
+            )
+        )
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = uiState,
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onImportLocalClick = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {},
+                    onToggleCountryExpanded = { key ->
+                        val target = uiState.catalogCountryGroups.first { it.countryKey == key }
+                        val wasExpanded = isCountryGroupExpanded(
+                            group = target,
+                            expandedCountryKeys = uiState.expandedCountryKeys,
+                            collapsedCountryKeys = uiState.collapsedCountryKeys,
+                            searchQuery = uiState.searchQuery,
+                            downloadsByRegionId = uiState.downloadsByRegionId
+                        )
+                        uiState = uiState.copy(
+                            expandedCountryKeys = if (wasExpanded) {
+                                uiState.expandedCountryKeys - key
+                            } else {
+                                uiState.expandedCountryKeys + key
+                            },
+                            collapsedCountryKeys = if (wasExpanded) {
+                                uiState.collapsedCountryKeys + key
+                            } else {
+                                uiState.collapsedCountryKeys - key
+                            }
+                        )
+                    }
+                )
+            }
+        }
+
+        // Initially auto-expanded due to active download in prioritized Germany group
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_country_iso_DE"))
+        composeRule.onNodeWithTag("catalog_country_chevron_expanded_iso_DE", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("catalog_country_chevron_collapsed_iso_DE", useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_region_de_baden_wuerttemberg"))
+        composeRule.onNodeWithTag("catalog_region_de_baden_wuerttemberg").assertIsDisplayed()
+
+        // Tap 1 on prioritized header MUST collapse even though active download + installed + recommended exist
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_country_iso_DE"))
+        composeRule.onNodeWithTag("catalog_country_iso_DE").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("catalog_region_de_baden_wuerttemberg").assertDoesNotExist()
+        composeRule.onNodeWithTag("catalog_region_de_bayern").assertDoesNotExist()
+        composeRule.onNodeWithTag("catalog_country_chevron_collapsed_iso_DE", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("catalog_country_chevron_expanded_iso_DE", useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        // Tap 2 on prioritized header MUST re-expand cleanly
+        composeRule.onNodeWithTag("catalog_country_iso_DE").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("catalog_country_chevron_expanded_iso_DE", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_region_de_baden_wuerttemberg"))
+        composeRule.onNodeWithTag("catalog_region_de_baden_wuerttemberg").assertIsDisplayed()
+    }
+
+    @Test
+    fun offlineMapsScreen_unloadedSubfolderHidesMisleadingSingleCountAndUpdatesToLoadedCountAfterFetch() {
+        val nlFull = OfflineMapCatalog.findById("eu_netherlands")!!
+        val nlProvinces = (1..12).map { idx ->
+            OfflineMapRegion(
+                id = "dyn_europe_netherlands_prov_$idx",
+                displayName = "Netherlands — Province $idx",
+                continent = OfflineMapContinent.EUROPE,
+                country = "Netherlands",
+                relativePath = "europe/netherlands/prov-$idx.map",
+                fileName = "netherlands-prov-$idx.map",
+                approxSizeMb = 50 + idx,
+                boundingBox = OfflineMapBounds.UNKNOWN,
+                countryIsoCode = "NL",
+                isFullCountryPack = false
+            )
+        }
+        val unloadedNl = OfflineMapCountryGroup(
+            countryKey = "iso_NL",
+            canonicalCountry = "Netherlands",
+            displayCountry = "Netherlands",
+            countryIsoCode = "NL",
+            continent = OfflineMapContinent.EUROPE,
+            regions = listOf(nlFull),
+            remoteSubfolderPath = "europe/netherlands/",
+            isSubfolderLoaded = false
+        )
+        val loadedNl = unloadedNl.copy(
+            regions = listOf(nlFull) + nlProvinces,
+            isSubfolderLoaded = true
+        )
+        var uiState by mutableStateOf(
+            OfflineMapsUiState(
+                installedMaps = emptyList(),
+                recommendedRegions = emptyList(),
+                filteredCatalogRegions = listOf(nlFull),
+                catalogCountryGroups = listOf(unloadedNl),
+                expandedCountryKeys = emptySet(),
+                loadingCountryKeys = emptySet()
+            )
+        )
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = uiState,
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onImportLocalClick = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {},
+                    onToggleCountryExpanded = { key ->
+                        uiState = uiState.copy(
+                            expandedCountryKeys = uiState.expandedCountryKeys + key,
+                            loadingCountryKeys = uiState.loadingCountryKeys + key
+                        )
+                    }
+                )
+            }
+        }
+
+        // Before expanding, Netherlands has 1 bundled region + unloaded subfolder:
+        // MUST show "Sub-regions · Tap to load" and NEVER "1 region" / "1+ regions"
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_country_iso_NL"))
+        composeRule.onNodeWithTag("catalog_country_subtitle_iso_NL", useUnmergedTree = true)
+            .assertTextEquals("Sub-regions · Tap to load")
+        composeRule.onNodeWithText("1 region").assertDoesNotExist()
+        composeRule.onNodeWithText("1+ regions · Tap to load all").assertDoesNotExist()
+
+        // Tapping Netherlands expands and shows inline loading indicator below Full country pack
+        composeRule.onNodeWithTag("catalog_country_iso_NL").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("country_loading_iso_NL"))
+        composeRule.onNodeWithTag("country_loading_iso_NL").assertIsDisplayed()
+
+        // Once subfolder finishes loading 13 entries, subtitle updates accurately to "13 regions"
+        uiState = uiState.copy(
+            catalogCountryGroups = listOf(loadedNl),
+            loadingCountryKeys = emptySet()
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_country_iso_NL"))
+        composeRule.onNodeWithTag("catalog_country_subtitle_iso_NL", useUnmergedTree = true)
+            .assertTextEquals("13 regions")
+        composeRule.onNodeWithTag("country_loading_iso_NL").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xxhdpi")
+    fun offlineMapsScreen_germanDarkModeShowsUnloadedSubfolderPromptAndDistinctExpandedCollapsedChevrons() {
+        val groups = OfflineMapCatalog.groupRegionsByCountry(
+            catalogRegions = OfflineMapCatalog.ALL_REGIONS,
+            continent = OfflineMapContinent.EUROPE,
+            locale = java.util.Locale.GERMANY,
+            prioritizedCountryIso = "DE",
+            loadedSubfolderPaths = setOf("europe/germany/")
+        )
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = OfflineMapsUiState(
+                        installedMaps = emptyList(),
+                        recommendedRegions = emptyList(),
+                        prioritizedCountryIso = "DE",
+                        filteredCatalogRegions = OfflineMapCatalog.ALL_REGIONS,
+                        catalogCountryGroups = groups,
+                        expandedCountryKeys = setOf("iso_DE")
+                    ),
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onImportLocalClick = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {}
+                )
+            }
+        }
+
+        // Expanded prioritized Deutschland shows active expanded chevron & exact loaded count
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_country_iso_DE"))
+        composeRule.onNodeWithTag("catalog_country_chevron_expanded_iso_DE", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("catalog_country_subtitle_iso_DE", useUnmergedTree = true)
+            .assertTextEquals("16 Regionen")
+
+        // Collapsed unloaded Niederlande shows collapsed chevron & localized tap-to-load prompt (never "1+")
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("catalog_country_iso_NL"))
+        composeRule.onNodeWithTag("catalog_country_chevron_collapsed_iso_NL", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("catalog_country_subtitle_iso_NL", useUnmergedTree = true)
+            .assertTextEquals("Regionen · Tippen zum Laden")
     }
 }

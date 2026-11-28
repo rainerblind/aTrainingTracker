@@ -37,8 +37,9 @@
     <string name="offline_maps_search_clear">検索をクリア</string>
     <string name="offline_maps_catalog_empty">条件に一致する地域はありません。</string>
     <string name="offline_maps_region_size_approx">約%1$d MB</string>
+    <string name="offline_maps_country_single_region">1 地域</string>
     <string name="offline_maps_country_regions_count">%1$d 地域</string>
-    <string name="offline_maps_country_regions_partial_count">%1$d+ 地域 · タップしてすべて表示</string>
+    <string name="offline_maps_country_subregions_tap_to_load">サブ地域 · タップして読み込み</string>
     <string name="offline_maps_country_tap_to_load">タップして地域を読み込む</string>
     <string name="offline_maps_country_loading">地域を読み込み中…</string>
     <string name="offline_maps_country_offline_empty">オフラインのため地域を読み込めません。</string>

@@ -37,8 +37,9 @@
     <string name="offline_maps_search_clear">Zoekopdracht wissen</string>
     <string name="offline_maps_catalog_empty">Geen regio\'s gevonden voor dit filter.</string>
     <string name="offline_maps_region_size_approx">~%1$d MB</string>
+    <string name="offline_maps_country_single_region">1 regio</string>
     <string name="offline_maps_country_regions_count">%1$d regio\'s</string>
-    <string name="offline_maps_country_regions_partial_count">%1$d+ regio\'s · Tik om alle te laden</string>
+    <string name="offline_maps_country_subregions_tap_to_load">Subregio\'s · Tik om te laden</string>
     <string name="offline_maps_country_tap_to_load">Tik om regio\'s te laden</string>
     <string name="offline_maps_country_loading">Regio\'s laden…</string>
     <string name="offline_maps_country_offline_empty">Offline: kan regio\'s nu niet laden.</string>

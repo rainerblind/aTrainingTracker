@@ -257,6 +257,66 @@ class OfflineMapDirectoryBrowserTest {
     }
 
     @Test
+    fun viewModel_prioritizedUserRegionCollapsesAndReExpandsEvenWithActiveDownloadOrSearch() {
+        val vm = OfflineMapsViewModel(
+            application = context.applicationContext as Application,
+            ioDispatcher = Dispatchers.Unconfined,
+            observeWorkManager = false,
+            autoSyncRemoteCatalog = false,
+            localeProvider = { Locale.GERMANY },
+            authenticLocationProvider = { null }
+        )
+
+        val germany = vm.uiState.value.catalogCountryGroups.first { it.countryKey == "iso_DE" }
+        assertTrue("Germany must be prioritized user region", germany.isPrioritizedForUser)
+
+        // Active download in Germany auto-expands Germany initially
+        vm.applyDownloadSnapshot(
+            mapOf(
+                "de_bayern" to OfflineMapDownloadState(
+                    regionId = "de_bayern",
+                    status = OfflineMapDownloadStatus.RUNNING,
+                    bytesDownloaded = 100_000L,
+                    totalBytes = 1_000_000L,
+                    progressFraction = 0.1f
+                )
+            )
+        )
+        fun isDeExpanded(): Boolean {
+            val s = vm.uiState.value
+            val g = s.catalogCountryGroups.first { it.countryKey == "iso_DE" }
+            return isCountryGroupExpanded(
+                group = g,
+                expandedCountryKeys = s.expandedCountryKeys,
+                collapsedCountryKeys = s.collapsedCountryKeys,
+                searchQuery = s.searchQuery,
+                downloadsByRegionId = s.downloadsByRegionId
+            )
+        }
+        assertTrue("Active download should auto-expand Germany initially", isDeExpanded())
+
+        // Single header tap MUST collapse Germany even while download is active
+        vm.toggleCountryExpanded("iso_DE")
+        assertFalse("Prioritized Germany must collapse on first tap despite active download", isDeExpanded())
+        assertTrue("iso_DE" in vm.uiState.value.collapsedCountryKeys)
+        assertFalse("iso_DE" in vm.uiState.value.expandedCountryKeys)
+
+        // Next tap MUST re-expand Germany
+        vm.toggleCountryExpanded("iso_DE")
+        assertTrue("Prioritized Germany must re-expand on second tap", isDeExpanded())
+        assertFalse("iso_DE" in vm.uiState.value.collapsedCountryKeys)
+        assertTrue("iso_DE" in vm.uiState.value.expandedCountryKeys)
+
+        // Search auto-expands matching group fresh, and user can still collapse it during search
+        vm.toggleCountryExpanded("iso_DE")
+        assertFalse(isDeExpanded())
+        vm.updateSearchQuery("Bayern")
+        assertTrue("New search query should auto-expand matching country", isDeExpanded())
+        vm.toggleCountryExpanded("iso_DE")
+        assertFalse("User must be able to collapse matched country even while search is active", isDeExpanded())
+    }
+
+    @Test
     fun territorialPacks_neverMarkedFullCountryPackAndBoundedUtf8RejectsOversizedChunkedStreams() {
         val euHtml = """
             <table>

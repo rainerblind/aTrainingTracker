@@ -36,7 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -260,7 +260,7 @@ internal fun OfflineMapsScreenContent(
                 top = 12.dp,
                 bottom = 24.dp + navBarBottomPadding
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.Top
         ) {
             // 1. Storage, Base-Map Source, Render Theme & SAF Import Card
             item(key = "storage_and_controls") {
@@ -279,7 +279,8 @@ internal fun OfflineMapsScreenContent(
             item(key = "installed_header") {
                 SectionHeader(
                     title = stringResource(R.string.offline_maps_installed_section_title),
-                    count = uiState.installedMaps.size
+                    count = uiState.installedMaps.size,
+                    modifier = Modifier.padding(top = 12.dp)
                 )
             }
 
@@ -290,6 +291,7 @@ internal fun OfflineMapsScreenContent(
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(top = 12.dp)
                             .testTag("offline_maps_installed_empty")
                     ) {
                         Row(
@@ -325,7 +327,8 @@ internal fun OfflineMapsScreenContent(
                         downloadState = downloadState,
                         onUpdate = { matchingRegion?.let(onDownloadRegion) },
                         onCancelDownload = { matchingRegion?.let { onCancelDownload(it.id) } },
-                        onRequestDelete = { onRequestDelete(installedMap) }
+                        onRequestDelete = { onRequestDelete(installedMap) },
+                        modifier = Modifier.padding(top = 12.dp)
                     )
                 }
             }
@@ -336,7 +339,10 @@ internal fun OfflineMapsScreenContent(
                 uiState.selectedContinent == null
             ) {
                 item(key = "recommended_header") {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(top = 12.dp)
+                    ) {
                         SectionHeader(
                             title = stringResource(R.string.offline_maps_recommended_section_title)
                         )
@@ -368,7 +374,8 @@ internal fun OfflineMapsScreenContent(
                         downloadState = uiState.downloadsByRegionId[region.id],
                         onDownload = { onDownloadRegion(region) },
                         onCancel = { onCancelDownload(region.id) },
-                        tagPrefix = "recommended"
+                        tagPrefix = "recommended",
+                        modifier = Modifier.padding(top = 12.dp)
                     )
                 }
             }
@@ -379,12 +386,16 @@ internal fun OfflineMapsScreenContent(
                     title = stringResource(R.string.offline_maps_catalog_section_title),
                     count = effectiveCountryGroups.size,
                     isRefreshing = uiState.isRefreshingCatalog,
-                    onRefresh = onRefreshCatalog
+                    onRefresh = onRefreshCatalog,
+                    modifier = Modifier.padding(top = 12.dp)
                 )
             }
 
             item(key = "catalog_search_and_chips") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 12.dp)
+                ) {
                     OutlinedTextField(
                         value = uiState.searchQuery,
                         onValueChange = onSearchQueryChange,
@@ -460,7 +471,7 @@ internal fun OfflineMapsScreenContent(
                         text = stringResource(R.string.offline_maps_catalog_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp)
+                        modifier = Modifier.padding(top = 12.dp, bottom = 8.dp)
                     )
                 }
             } else {
@@ -478,18 +489,18 @@ internal fun OfflineMapsScreenContent(
                                 downloadState = uiState.downloadsByRegionId[region.id],
                                 onDownload = { onDownloadRegion(region) },
                                 onCancel = { onCancelDownload(region.id) },
-                                tagPrefix = "catalog"
+                                tagPrefix = "catalog",
+                                modifier = Modifier.padding(top = 12.dp)
                             )
                         }
                     } else {
-                        val hasActiveDownload = group.regions.any { region ->
-                            val st = uiState.downloadsByRegionId[region.id]?.status
-                            st == OfflineMapDownloadStatus.RUNNING ||
-                                st == OfflineMapDownloadStatus.ENQUEUED
-                        }
-                        val isExpanded = group.countryKey in uiState.expandedCountryKeys ||
-                            uiState.searchQuery.isNotBlank() ||
-                            hasActiveDownload
+                        val isExpanded = isCountryGroupExpanded(
+                            group = group,
+                            expandedCountryKeys = uiState.expandedCountryKeys,
+                            collapsedCountryKeys = uiState.collapsedCountryKeys,
+                            searchQuery = uiState.searchQuery,
+                            downloadsByRegionId = uiState.downloadsByRegionId
+                        )
                         val isLoadingCountry = group.countryKey in uiState.loadingCountryKeys
                         val installedCount = group.regions.count {
                             it.fileName.lowercase(Locale.ROOT) in installedByFileName
@@ -501,45 +512,49 @@ internal fun OfflineMapsScreenContent(
                                 isExpanded = isExpanded,
                                 isLoading = isLoadingCountry,
                                 installedCount = installedCount,
-                                onToggle = { onToggleCountryExpanded(group.countryKey) }
+                                onToggle = { onToggleCountryExpanded(group.countryKey) },
+                                modifier = Modifier.padding(top = 12.dp)
                             )
                         }
 
                         if (isExpanded) {
                             if (group.regions.isEmpty() && isLoadingCountry) {
                                 item(key = "country_loading_${group.countryKey}") {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.offline_maps_country_loading),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            } else if (group.regions.isEmpty()) {
-                                item(key = "country_offline_empty_${group.countryKey}") {
-                                    Surface(
-                                        tonalElevation = 1.dp,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 12.dp)
-                                            .testTag("country_offline_empty_${group.countryKey}")
+                                    ExpandedCountryChildRowContainer(
+                                        isFirst = true,
+                                        isLast = true,
+                                        modifier = Modifier.testTag("country_loading_${group.countryKey}")
                                     ) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                                .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.offline_maps_country_loading),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (group.regions.isEmpty()) {
+                                item(key = "country_offline_empty_${group.countryKey}") {
+                                    ExpandedCountryChildRowContainer(
+                                        isFirst = true,
+                                        isLast = true,
+                                        modifier = Modifier.testTag("country_offline_empty_${group.countryKey}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
@@ -563,27 +578,59 @@ internal fun OfflineMapsScreenContent(
                                     }
                                 }
                             } else {
-                                items(
+                                itemsIndexed(
                                     items = group.regions,
-                                    key = { "catalog_${it.id}" }
-                                ) { region ->
+                                    key = { _, it -> "catalog_${it.id}" }
+                                ) { index, region ->
                                     val isInstalled = region.fileName.lowercase(Locale.ROOT) in installedByFileName
                                     val subTitle = if (region.isFullCountryPack) {
                                         stringResource(R.string.offline_maps_full_country_label)
                                     } else {
                                         region.subRegionDisplayName()
                                     }
-                                    CatalogRegionCard(
-                                        region = region,
-                                        titleText = subTitle,
-                                        subtitleLead = group.displayCountry,
-                                        isInstalled = isInstalled,
-                                        downloadState = uiState.downloadsByRegionId[region.id],
-                                        onDownload = { onDownloadRegion(region) },
-                                        onCancel = { onCancelDownload(region.id) },
-                                        tagPrefix = "catalog",
-                                        modifier = Modifier.padding(start = 12.dp)
-                                    )
+                                    val isLastRow = !isLoadingCountry && index == group.regions.lastIndex
+                                    ExpandedCountryChildRowContainer(
+                                        isFirst = index == 0,
+                                        isLast = isLastRow
+                                    ) {
+                                        CatalogSubRegionRow(
+                                            region = region,
+                                            titleText = subTitle,
+                                            subtitleLead = group.displayCountry,
+                                            isInstalled = isInstalled,
+                                            downloadState = uiState.downloadsByRegionId[region.id],
+                                            onDownload = { onDownloadRegion(region) },
+                                            onCancel = { onCancelDownload(region.id) },
+                                            tagPrefix = "catalog"
+                                        )
+                                    }
+                                }
+                                if (isLoadingCountry) {
+                                    item(key = "country_loading_more_${group.countryKey}") {
+                                        ExpandedCountryChildRowContainer(
+                                            isFirst = false,
+                                            isLast = true,
+                                            modifier = Modifier.testTag("country_loading_${group.countryKey}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    strokeWidth = 2.dp
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.offline_maps_country_loading),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -855,13 +902,14 @@ private fun InstalledMapCard(
     downloadState: OfflineMapDownloadState?,
     onUpdate: () -> Unit,
     onCancelDownload: () -> Unit,
-    onRequestDelete: () -> Unit
+    onRequestDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val isActiveDownload = downloadState?.status == OfflineMapDownloadStatus.ENQUEUED ||
         downloadState?.status == OfflineMapDownloadStatus.RUNNING
 
     OutlinedCard(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("installed_map_${map.fileName}")
     ) {
