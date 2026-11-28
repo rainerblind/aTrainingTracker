@@ -22,6 +22,10 @@ import android.content.Context
 import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
@@ -34,20 +38,35 @@ class HrvReadinessRepository(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
+    private val _readinessMutationEvents = MutableSharedFlow<Unit>(
+        replay = 0,
+        extraBufferCapacity = 16,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val readinessMutationEvents: SharedFlow<Unit> = _readinessMutationEvents.asSharedFlow()
+
     suspend fun insertEntry(entry: HrvReadinessEntry): Long = withContext(ioDispatcher) {
-        databaseManager.insertEntry(entry)
+        databaseManager.insertEntry(entry).also { rowId ->
+            if (rowId > 0L) _readinessMutationEvents.tryEmit(Unit)
+        }
     }
 
     suspend fun updateEntry(entry: HrvReadinessEntry): Boolean = withContext(ioDispatcher) {
-        databaseManager.updateEntry(entry)
+        databaseManager.updateEntry(entry).also { updated ->
+            if (updated) _readinessMutationEvents.tryEmit(Unit)
+        }
     }
 
     suspend fun deleteEntry(id: Long): Boolean = withContext(ioDispatcher) {
-        databaseManager.deleteEntry(id)
+        databaseManager.deleteEntry(id).also { deleted ->
+            if (deleted) _readinessMutationEvents.tryEmit(Unit)
+        }
     }
 
     suspend fun setPrimaryReading(id: Long, isPrimary: Boolean = true): Boolean = withContext(ioDispatcher) {
-        databaseManager.setPrimaryReading(id, isPrimary)
+        databaseManager.setPrimaryReading(id, isPrimary).also { updated ->
+            if (updated) _readinessMutationEvents.tryEmit(Unit)
+        }
     }
 
     suspend fun getEntryById(id: Long): HrvReadinessEntry? = withContext(ioDispatcher) {

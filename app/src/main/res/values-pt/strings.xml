@@ -2393,7 +2393,7 @@
     <string name="supporter_period_year">ano</string>
     <string name="supporter_price_per_period">%1$s / %2$s</string>
     <string name="supporter_core_invariant_title" formatted="false">Recursos essenciais 100% gratuitos</string>
-    <string name="supporter_core_invariant_body" formatted="false">Gravação de treinos, mapas, telemetria de sensores e exportação GPX/TCX/FIT offline permanecem 100% gratuitos para sempre. As assinaturas financiam o desenvolvimento contínuo do aplicativo.</string>
+    <string name="supporter_core_invariant_body" formatted="false">Gravação de treinos, mapas, telemetria de sensores e exportação GPX/TCX/FIT offline permanecem 100% gratuitos e sem anúncios para sempre. Cada contribuição de apoiador vai diretamente para o desenvolvimento contínuo, a manutenção e a melhoria do aTrainingTracker — obrigado por ajudar a levar o app adiante!</string>
     <string name="swap_dialog_title">Limite de dispositivos (2/2 vagas ocupadas)</string>
     <string name="swap_dialog_select_device_to_unpair">Selecione o dispositivo a desemparelhar:</string>
     <string name="swap_dialog_message">Na versão base, até 2 dispositivos podem ser pareados simultaneamente (ex. GPS + Barômetro). Para parear \'%1$s\', desemparelhe um dispositivo existente ou apoie o desenvolvimento contínuo do aplicativo para desbloquear sensores ilimitados.</string>

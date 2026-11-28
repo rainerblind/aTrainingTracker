@@ -139,7 +139,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-
 /**
  * Domain representation of aggregated workout statistics for an equipment item or period (REQ-UI-511.1).
  */
@@ -374,6 +373,9 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     fun getBaseFileName(workoutId: Long): String? = summariesManager.getBaseFileName(workoutId)
     fun getOldWorkouts(daysToKeep: Int): List<Long> = summariesManager.getOldWorkouts(daysToKeep)
     fun getFinishedWorkoutCount(): Int = summariesManager.finishedWorkoutCount
+    /** Returns true if at least one finished workout exists for [localDate] in the local timezone (`REQ-UI-525.3`, `ATT-9798`). */
+    suspend fun hasWorkoutOnDate(localDate: java.time.LocalDate): Boolean =
+        withContext(Dispatchers.IO) { summariesManager.hasWorkoutOnDate(localDate) }
     fun getWorkoutTrainingLoadRecords(): List<WorkoutTrainingLoadSample> = summariesManager.workoutTrainingLoadRecords
     fun getCardioPowerDynamicsFitnessTrendSamples(minR2: Double): List<CardioPowerTrendSample> =
         summariesManager.getCardioPowerDynamicsFitnessTrendSamples(minR2)
@@ -2005,7 +2007,6 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         )
     }
 
-
     /**
      * Listens for workout state changes (Updates, Completion) broadcast by the [TrackerService].
      */
@@ -2815,7 +2816,6 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             markerList.add(LocationMarker(it, R.drawable.ic_distance, apexTitle))
         }
 
-
         // 2. Sensor Max/Min Markers (from Extremum table)
         extremaSensorTypes.forEach { sensor ->
             // Skip line distance as it's already added as the Apex above
@@ -3173,7 +3173,6 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             else -> -1
         }
     }
-
 
     init {
         // --- EVENT REGISTRATION ---
@@ -4963,6 +4962,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         launch(Dispatchers.IO) {
             WorkoutClusterEngine.getInstance(application)
                 .assignClusterToWorkout(application, workoutId, clusterId, forceIdentity = true)
+            WorkoutClusterRepository.getInstance(application).refreshClusters()
 
             // Single coalesced DB reload updating both _allWorkouts and _initialWorkoutLoaded (ATT-8128)
             reloadWorkoutDataInternal(workoutId, notifyInitialLoaded = true)
@@ -4993,6 +4993,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         launch(Dispatchers.IO) {
             WorkoutClusterEngine.getInstance(application)
                 .createNewClusterFromWorkout(application, workout.toClusterWorkoutSnapshot(), customName, hasCounter, customWorkoutName)
+            WorkoutClusterRepository.getInstance(application).refreshClusters()
 
             reloadWorkoutDataInternal(workout.id, notifyInitialLoaded = true)
         }
@@ -5010,6 +5011,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         launch(Dispatchers.IO) {
             WorkoutClusterEngine.getInstance(application)
                 .createNewClusterFromWorkout(application, workoutId, customName, hasCounter, customWorkoutName)
+            WorkoutClusterRepository.getInstance(application).refreshClusters()
 
             reloadWorkoutDataInternal(workoutId, notifyInitialLoaded = true)
         }

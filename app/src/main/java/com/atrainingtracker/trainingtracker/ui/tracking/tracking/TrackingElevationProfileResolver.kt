@@ -88,10 +88,12 @@ object TrackingElevationProfileResolver {
             )
         }
 
+        val sanitizedRecordedPath = com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizer
+            .sanitizeMonotonicPathPoints(recordedPathPoints)
         return ResolvedElevationProfileData(
-            pathPoints = recordedPathPoints,
+            pathPoints = sanitizedRecordedPath,
             climbs = emptyList(),
-            markerDistance = recordedPathPoints.lastOrNull()?.distance,
+            markerDistance = sanitizedRecordedPath.lastOrNull()?.distance,
             isRouteElevation = false,
             segmentIndex = null
         )

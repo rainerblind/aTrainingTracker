@@ -21,11 +21,15 @@ package com.atrainingtracker.trainingtracker.database.hrv
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -163,5 +167,49 @@ class HrvReadinessRepositoryTest {
         assertEquals(HrvSensorModality.ECG, ecgRes.todayEntry?.sensorModality)
         assertEquals(1, optRes.n60d)
         assertEquals(HrvSensorModality.OPTICAL_PPI, optRes.todayEntry?.sensorModality)
+    }
+
+    @Test
+    fun readinessMutationEvents_emitsOnInsertUpdateDeleteAndSetPrimary_TST_UI_525_8() = runTest(testDispatcher) {
+        var eventCount = 0
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            repository.readinessMutationEvents.collect { eventCount++ }
+        }
+
+        val entry = HrvReadinessEntry(
+            timestampMs = 1732080000000L,
+            dateIso = "2026-11-28",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = null,
+            rmssdMs = null,
+            lnRmssd = null,
+            hrvScore100 = null,
+            durationSec = null,
+            posture = HrvPosture.SUPINE,
+            sleepDurationMin = 450,
+            sleepQuality1To5 = 4
+        )
+
+        val insertedId = repository.insertEntry(entry)
+        assertTrue(insertedId > 0L)
+        assertEquals("Insert must emit readinessMutationEvents", 1, eventCount)
+
+        val updated = repository.updateEntry(entry.copy(id = insertedId, morningEnergy1To5 = 5))
+        assertTrue(updated)
+        assertEquals("Update must emit readinessMutationEvents", 2, eventCount)
+
+        val pinned = repository.setPrimaryReading(insertedId, true)
+        assertTrue(pinned)
+        assertEquals("setPrimaryReading must emit readinessMutationEvents", 3, eventCount)
+
+        val deletedMissing = repository.deleteEntry(999_999L)
+        assertFalse(deletedMissing)
+        assertEquals("No-op delete must not emit readinessMutationEvents", 3, eventCount)
+
+        val deleted = repository.deleteEntry(insertedId)
+        assertTrue(deleted)
+        assertEquals("Delete must emit readinessMutationEvents", 4, eventCount)
+
+        collectJob.cancel()
     }
 }

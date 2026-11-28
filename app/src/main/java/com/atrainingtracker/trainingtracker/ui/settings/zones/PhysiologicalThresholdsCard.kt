@@ -98,21 +98,24 @@ data class ZoneThresholdsValues(
 /**
  * Pure gating & ordering helper resolving which physiological threshold inputs are visible
  * and in strictly ascending left-to-right order (low -> high) for a given [zoneType],
- * [tuningConfig], and [showAdvancedThresholds] state (`REQ-SET-136.1`, `TST-SET-136.1`, `ATT-9767`).
+ * [tuningConfig], [showAdvancedThresholds], and [hasStoredLthr] state (`REQ-SET-136.1`,
+ * `TST-SET-136.1`, `ATT-9767`, `ATT-9807`).
  *
- * `LT1` / `LT2` visibility is decoupled from the unrelated *Aerobic Efficiency & Decoupling*
+ * `AeT (LT1)` / `LTHR (LT2)` visibility is decoupled from the unrelated *Aerobic Efficiency & Decoupling*
  * (`enableAerobicEfficiencyModel`) toggle:
  * - **HR (`HR_RUN`, `HR_BIKE`)**: Row 1 `[HR_REST_BPM | HR_MAX_*_BPM]`; Row 2
- *   `[LT1_HR_*_BPM | LTHR_*_BPM]` when [showAdvancedThresholds] is `true`, or `[LTHR_*_BPM]`
- *   (labeled simply `"LTHR"`, never orphaned `"LT2"`) when `enablePmcModel` is active.
+ *   `[LT1_HR_*_BPM ("AeT (LT1)") | LTHR_*_BPM ("LTHR (LT2)")]` when [showAdvancedThresholds] is `true`,
+ *   or `[LTHR_*_BPM]` (labeled simply `"LTHR"`, never orphaned `"LT2"`) when `enablePmcModel` is active
+ *   or [hasStoredLthr] is `true`.
  * - **Bike Power (`PWR_BIKE`)**: When Coggan or Critical Power is enabled and
- *   [showAdvancedThresholds] is `true`, places `LT1_PWR_BIKE_WATTS` left of `FTP_WATTS`
- *   (`Row 1: [LT1 | FTP]`, `Row 2: [CP | W']`).
+ *   [showAdvancedThresholds] is `true`, places `LT1_PWR_BIKE_WATTS` (`"AeT (LT1)"`) left of `FTP_WATTS`
+ *   (`Row 1: [AeT (LT1) | FTP]`, `Row 2: [CP | W']`).
  */
 fun resolveVisibleThresholdFields(
     zoneType: ZoneType,
     tuningConfig: TuningConfig,
-    showAdvancedThresholds: Boolean = false
+    showAdvancedThresholds: Boolean = false,
+    hasStoredLthr: Boolean = false
 ): List<AthleteMetricType> = when (zoneType) {
     ZoneType.PWR_BIKE -> buildList {
         val hasCorePower = tuningConfig.enableCogganPowerMetrics || tuningConfig.enableCriticalPowerModel
@@ -125,32 +128,27 @@ fun resolveVisibleThresholdFields(
             add(AthleteMetricType.W_PRIME_KJ)
         }
     }
-    ZoneType.HR_RUN -> buildList {
-        add(AthleteMetricType.HR_REST_BPM)
-        add(AthleteMetricType.HR_MAX_RUN_BPM)
-        if (showAdvancedThresholds) {
-            add(AthleteMetricType.LT1_HR_RUN_BPM)
-            add(AthleteMetricType.LTHR_RUN_BPM)
-        } else if (tuningConfig.enablePmcModel) {
-            add(AthleteMetricType.LTHR_RUN_BPM)
-        }
-    }
+    ZoneType.HR_RUN,
     ZoneType.HR_BIKE -> buildList {
+        val isRun = zoneType == ZoneType.HR_RUN
+        val hrMaxType = if (isRun) AthleteMetricType.HR_MAX_RUN_BPM else AthleteMetricType.HR_MAX_BIKE_BPM
+        val lt1Type = if (isRun) AthleteMetricType.LT1_HR_RUN_BPM else AthleteMetricType.LT1_HR_BIKE_BPM
+        val lthrType = if (isRun) AthleteMetricType.LTHR_RUN_BPM else AthleteMetricType.LTHR_BIKE_BPM
         add(AthleteMetricType.HR_REST_BPM)
-        add(AthleteMetricType.HR_MAX_BIKE_BPM)
+        add(hrMaxType)
         if (showAdvancedThresholds) {
-            add(AthleteMetricType.LT1_HR_BIKE_BPM)
-            add(AthleteMetricType.LTHR_BIKE_BPM)
-        } else if (tuningConfig.enablePmcModel) {
-            add(AthleteMetricType.LTHR_BIKE_BPM)
+            add(lt1Type)
+            add(lthrType)
+        } else if (tuningConfig.enablePmcModel || hasStoredLthr) {
+            add(lthrType)
         }
     }
 }
 
 /**
  * Resolves the localized label resource for [metricType] given the currently [visibleFields],
- * guaranteeing that `"LTHR / LT2"` is NEVER displayed as an orphaned `"LT2"` without its matching
- * `"LT1"` field visible (`REQ-SET-136.1`, `ATT-9767`).
+ * guaranteeing that `"LTHR (LT2)"` is NEVER displayed as an orphaned `"LT2"` without its matching
+ * `"AeT (LT1)"` field visible (`REQ-SET-136.1`, `ATT-9767`, `ATT-9807`).
  */
 fun resolveThresholdFieldLabelRes(
     metricType: AthleteMetricType,
@@ -200,21 +198,22 @@ fun PhysiologicalThresholdsCard(
     onOpenRecalculateDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val hasStoredAdvancedValue = when (zoneType) {
+    val hasStoredLt1 = when (zoneType) {
         ZoneType.PWR_BIKE -> values.lt1PwrBike != null
         ZoneType.HR_RUN,
-        ZoneType.HR_BIKE -> values.lt1Hr != null || (values.lthr != null && !tuningConfig.enablePmcModel)
+        ZoneType.HR_BIKE -> values.lt1Hr != null
     }
+    val hasStoredLthr = zoneType != ZoneType.PWR_BIKE && values.lthr != null
     var userToggledAdvanced by remember(zoneType) { mutableStateOf(false) }
-    var showAdvancedThresholds by remember(zoneType) { mutableStateOf(hasStoredAdvancedValue) }
-    LaunchedEffect(zoneType, hasStoredAdvancedValue) {
-        if (!userToggledAdvanced && hasStoredAdvancedValue && !showAdvancedThresholds) {
+    var showAdvancedThresholds by remember(zoneType) { mutableStateOf(hasStoredLt1) }
+    LaunchedEffect(zoneType, hasStoredLt1) {
+        if (!userToggledAdvanced && hasStoredLt1 && !showAdvancedThresholds) {
             showAdvancedThresholds = true
         }
     }
 
-    val visibleFields = remember(zoneType, tuningConfig, showAdvancedThresholds) {
-        resolveVisibleThresholdFields(zoneType, tuningConfig, showAdvancedThresholds)
+    val visibleFields = remember(zoneType, tuningConfig, showAdvancedThresholds, hasStoredLthr) {
+        resolveVisibleThresholdFields(zoneType, tuningConfig, showAdvancedThresholds, hasStoredLthr)
     }
     if (visibleFields.isEmpty()) return
 
@@ -585,7 +584,7 @@ fun PhysiologicalThresholdsCard(
                     ),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
@@ -897,9 +896,9 @@ fun CpWPrimeEstimatorDialog(
 }
 
 /**
- * Plain-language explanatory bottom sheet clarifying LT1 / AeT, LTHR / LT2 (or FTP),
+ * Plain-language explanatory bottom sheet clarifying AeT (LT1), LTHR (LT2) (or FTP),
  * ascending physiological order, and optional automatic defaults (`REQ-SET-136.1`, `ATT-9767`,
- * `docs/design_guidelines.md` §5.3 / §5.8 / Rule 73).
+ * `ATT-9807`, `docs/design_guidelines.md` §5.3 / §5.8 / Rule 73).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

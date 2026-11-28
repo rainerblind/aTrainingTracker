@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.components.core.GlobalTelemetryZoomToolbarTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-28T02:21:57.095Z" hostname="rainer-HP-EliteBook-850-G5" time="0.006">
+  <properties/>
+  <testcase name="testSourceCode_structuralParity" classname="com.atrainingtracker.trainingtracker.ui.components.core.GlobalTelemetryZoomToolbarTest" time="0.001"/>
+  <testcase name="testZoomMath_zoomOutStep_dividesByOneAndHalf_andClampsToMinZoom" classname="com.atrainingtracker.trainingtracker.ui.components.core.GlobalTelemetryZoomToolbarTest" time="0.001"/>
+  <testcase name="testDefaults_toolbarHeight_is36dp" classname="com.atrainingtracker.trainingtracker.ui.components.core.GlobalTelemetryZoomToolbarTest" time="0.003"/>
+  <testcase name="testZoomMath_zoomInStep_clampsToMaxZoom" classname="com.atrainingtracker.trainingtracker.ui.components.core.GlobalTelemetryZoomToolbarTest" time="0.0"/>
+  <testcase name="testZoomMath_zoomInStep_multipliesByOneAndHalf_andAnchorsCenter" classname="com.atrainingtracker.trainingtracker.ui.components.core.GlobalTelemetryZoomToolbarTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

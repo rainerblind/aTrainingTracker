@@ -50,6 +50,7 @@ import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -130,6 +131,8 @@ class ControlTrackingViewModelTest {
         val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
         WorkoutRepository.resetForTesting(mockWorkoutRepo)
         every { mockWorkoutRepo.hasUnfinishedWorkout() } answers { mockWorkoutSummariesDb.hasUnfinishedWorkout() }
+        every { mockWorkoutRepo.workoutMutationEvents } returns MutableSharedFlow()
+        coEvery { mockWorkoutRepo.hasWorkoutOnDate(any()) } returns false
 
         val mockTuningDataStore = mockk<TuningPreferencesDataStore>(relaxed = true)
         mockkObject(TuningPreferencesDataStore.Companion)
@@ -141,6 +144,7 @@ class ControlTrackingViewModelTest {
         val mockHrvRepo = mockk<HrvReadinessRepository>(relaxed = true)
         mockkObject(HrvReadinessRepository.Companion)
         every { HrvReadinessRepository.getInstance(any()) } returns mockHrvRepo
+        every { mockHrvRepo.readinessMutationEvents } returns MutableSharedFlow()
         coEvery { mockHrvRepo.hasCompletedMorningCheck(any()) } returns false
 
         mockkConstructor(android.content.Intent::class)
@@ -972,6 +976,150 @@ class ControlTrackingViewModelTest {
             1_000L,
             ControlTrackingViewModel.computeDelayToNextHourMillis(java.time.LocalTime.of(8, 59, 59, 999_000_000))
         )
+    }
+
+    @Test
+    fun isMorningHrvCheckVisible_reactsImmediatelyToReadinessMutationEvents_andReappearsOnDelete_ATT_9798() = runTest {
+        // ATT-9798 Criterion 1 & Criterion 4 (HRV + standalone wellness reactive hide/reappear)
+        val trackingModeLiveData = MutableLiveData(TrackingMode.READY)
+        every { mockBanalRepo.trackingMode } returns trackingModeLiveData
+
+        val configFlow = MutableStateFlow(
+            TuningConfig(
+                showMorningCheckOnStartScreen = false,
+                enableMorningSleepAndWellness = true,
+                morningCheckCutoffHour = 11
+            )
+        )
+        val mockTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuning.tuningConfigFlow } returns configFlow
+
+        val readinessEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+        var completedToday = false
+        val mockHrv = mockk<HrvReadinessRepository>(relaxed = true)
+        every { mockHrv.readinessMutationEvents } returns readinessEvents
+        coEvery { mockHrv.hasCompletedMorningCheck(any()) } answers { completedToday }
+
+        val viewModel = ControlTrackingViewModel(
+            application = application,
+            tuningPreferencesDataStore = mockTuning,
+            hrvReadinessRepository = mockHrv,
+            timeProvider = { java.time.LocalTime.of(7, 30) },
+            dateProvider = { java.time.LocalDate.of(2026, 11, 28) }
+        )
+
+        val values = mutableListOf<Boolean>()
+        val job = launch(testDispatcher) {
+            viewModel.isMorningHrvCheckVisible.collect { values.add(it) }
+        }
+        assertTrue("Expected button visible before morning check or workout", values.last())
+
+        // Standalone wellness or HRV entry saved -> readinessMutationEvents hides button immediately without ON_RESUME
+        completedToday = true
+        readinessEvents.tryEmit(Unit)
+        assertTrue(viewModel.todayMorningCheckCompleted.value)
+        assertFalse("Expected button to hide immediately on readinessMutationEvents", values.last())
+
+        // Sole morning check deleted while still before cutoff -> readinessMutationEvents restores visibility
+        completedToday = false
+        readinessEvents.tryEmit(Unit)
+        assertFalse(viewModel.todayMorningCheckCompleted.value)
+        assertTrue("Expected button to reappear immediately after sole check is deleted before cutoff", values.last())
+
+        job.cancel()
+    }
+
+    @Test
+    fun isMorningHrvCheckVisible_hidesWhenWorkoutExistsOrFinishesToday_andReappearsOnDelete_ATT_9798() = runTest {
+        // ATT-9798 Criteria 2, 3 & 4
+        val trackingModeLiveData = MutableLiveData(TrackingMode.READY)
+        every { mockBanalRepo.trackingMode } returns trackingModeLiveData
+
+        val configFlow = MutableStateFlow(
+            TuningConfig(
+                showMorningCheckOnStartScreen = true,
+                morningCheckCutoffHour = 11
+            )
+        )
+        val mockTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuning.tuningConfigFlow } returns configFlow
+
+        val mockHrv = mockk<HrvReadinessRepository>(relaxed = true)
+        every { mockHrv.readinessMutationEvents } returns MutableSharedFlow()
+        coEvery { mockHrv.hasCompletedMorningCheck(any()) } returns false
+
+        val workoutEvents = MutableSharedFlow<com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent>(
+            extraBufferCapacity = 4
+        )
+        val today = java.time.LocalDate.of(2026, 11, 28)
+        val yesterday = today.minusDays(1)
+        var currentDate = today
+        val workoutsByDate = mutableMapOf(yesterday to true, today to false)
+
+        val reactiveWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+        every { reactiveWorkoutRepo.workoutMutationEvents } returns workoutEvents
+        coEvery { reactiveWorkoutRepo.hasWorkoutOnDate(any()) } answers {
+            workoutsByDate[firstArg<java.time.LocalDate>()] ?: false
+        }
+        WorkoutRepository.resetForTesting(reactiveWorkoutRepo)
+
+        allDevicesFlow.value = listOf(createDeviceUiData(1L, DeviceType.HRM, "Polar H10"))
+
+        val viewModel = ControlTrackingViewModel(
+            application = application,
+            tuningPreferencesDataStore = mockTuning,
+            hrvReadinessRepository = mockHrv,
+            timeProvider = { java.time.LocalTime.of(8, 15) },
+            dateProvider = { currentDate }
+        )
+
+        val values = mutableListOf<Boolean>()
+        val job = launch(testDispatcher) {
+            viewModel.isMorningHrvCheckVisible.collect { values.add(it) }
+        }
+
+        // Criterion 3: Yesterday's workout exists, none today -> still visible
+        assertFalse(viewModel.hasTrackedWorkoutToday.value)
+        assertTrue("Expected button visible when only prior-day workouts exist", values.last())
+
+        // Criterion 2: Athlete tracks and finishes a workout today (TRACKING -> READY) -> hides immediately
+        trackingModeLiveData.value = TrackingMode.TRACKING
+        assertFalse(values.last())
+        workoutsByDate[today] = true
+        trackingModeLiveData.value = TrackingMode.READY
+        assertTrue(viewModel.hasTrackedWorkoutToday.value)
+        assertFalse("Expected button to stay hidden after finishing today's workout", values.last())
+
+        // Criterion 4: Today's sole workout is deleted before cutoff -> workoutMutationEvents restores visibility
+        workoutsByDate[today] = false
+        workoutEvents.tryEmit(com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent.Deleted(99L))
+        assertFalse(viewModel.hasTrackedWorkoutToday.value)
+        assertTrue("Expected button to reappear after deleting today's sole workout before cutoff", values.last())
+
+        // Criterion 2 (cold-start / resume): Workout already exists in DB on init -> hidden
+        workoutsByDate[today] = true
+        val coldStartVm = ControlTrackingViewModel(
+            application = application,
+            tuningPreferencesDataStore = mockTuning,
+            hrvReadinessRepository = mockHrv,
+            timeProvider = { java.time.LocalTime.of(8, 20) },
+            dateProvider = { currentDate }
+        )
+        val coldValues = mutableListOf<Boolean>()
+        val coldJob = launch(testDispatcher) {
+            coldStartVm.isMorningHrvCheckVisible.collect { coldValues.add(it) }
+        }
+        assertTrue(coldStartVm.hasTrackedWorkoutToday.value)
+        assertFalse("Expected button hidden on cold start when today's workout already exists in DB", coldValues.last())
+
+        // Next day morning resume before cutoff -> visible again
+        currentDate = today.plusDays(1)
+        coldStartVm.refreshMorningCheckStatus()
+        assertFalse(coldStartVm.hasTrackedWorkoutToday.value)
+        assertTrue("Expected button visible next morning before cutoff", coldValues.last())
+
+        coldJob.cancel()
+        job.cancel()
     }
 
     private fun createDeviceUiData(id: Long, deviceType: DeviceType, name: String): DeviceUiData {

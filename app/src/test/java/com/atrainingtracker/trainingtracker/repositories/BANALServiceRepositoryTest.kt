@@ -161,18 +161,19 @@ class BANALServiceRepositoryTest {
             content.contains("LatLng(s.latitude, s.longitude)")
         )
         assertTrue(
-            "rehydrateActiveWorkoutTelemetry must construct PathPoint with distance and altitude",
+            "rehydrateActiveWorkoutTelemetry must construct PathPoint with distance and nullable altitude",
             content.contains("com.atrainingtracker.trainingtracker.ui.map.PathPoint(") &&
-            content.contains("distance = s.distanceMeters ?: 0.0") &&
-            content.contains("altitude = s.altitude ?: 0.0")
+            content.contains("distance = s.distanceMeters") &&
+            content.contains("altitude = s.altitude")
         )
         assertTrue(
-            "rehydrateActiveWorkoutTelemetry must use SnapshotChunkedList.from()",
-            content.contains("SnapshotChunkedList.from(historicalTrack + currentLiveTrack)")
+            "rehydrateActiveWorkoutTelemetry must use SnapshotChunkedList.from() for track",
+            content.contains("SnapshotChunkedList.from(historicalTrack + _currentTrack.value)")
         )
         assertTrue(
-            "rehydrateActiveWorkoutTelemetry must update path points via SnapshotChunkedList",
-            content.contains("SnapshotChunkedList.from(historicalPathPoints + currentLivePathPoints)")
+            "rehydrateActiveWorkoutTelemetry must merge path points monotonically via ElevationProfilePathSanitizer (ATT-9816)",
+            content.contains("mergeRehydratedPathPoints(historicalPathPoints, _currentPathPoints.value)") &&
+            content.contains("SnapshotChunkedList.from(mergedPathPoints)")
         )
     }
 

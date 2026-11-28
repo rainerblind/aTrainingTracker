@@ -25,6 +25,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryState
 import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeWarningLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -168,5 +169,54 @@ class WPrimeBatteryGaugeBarLayoutTest {
             timestampMs = 0L
         )
         assertTrue(defaultStateDisabled.isStale)
+    }
+
+    @Test
+    fun testCanonicalZoneFillColorsAcrossAllFiveTiers_noLightStrokeRemap() {
+        // ATT-9794 / REQ-UI-416.2 / REQ-UI-416.3:
+        // Battery gauge bar fill must use canonical TTColor.Zone1..Zone5 (matching tile side bars
+        // and ZoneGaugeBar) rather than remapping to darkened Zone1StrokeLight in Light mode.
+        val now = 10_000L
+        val expectedByKj = listOf(
+            18.0 to TTColor.Zone1, // 90% FULL -> #7FFF00 Chartreuse
+            13.0 to TTColor.Zone2, // 65% NORMAL -> #008000 Green
+            7.0 to TTColor.Zone3,  // 35% LOW -> #FFA500 Orange
+            3.5 to TTColor.Zone4,  // 18% CRITICAL -> #FF0000 Red
+            1.0 to TTColor.Zone5   // 5% DEPLETED -> #9400D3 Violet
+        )
+
+        expectedByKj.forEach { (kj, expectedColor) ->
+            val state = WPrimeBatteryMath.calculateBatteryState(
+                remainingKj = kj,
+                totalKj = 20.0,
+                timestampMs = now,
+                nowMs = now
+            )
+            assertEquals(expectedColor, state.batteryColor)
+            assertEquals(expectedColor, resolveWPrimeBatteryFillColor(state.batteryColor))
+        }
+
+        // Explicit regression guard: Zone 1 fill must equal canonical TTColor.Zone1 (#7FFF00),
+        // never darkened TTColor.Zone1StrokeLight (#4D9900).
+        val zone1Fill = resolveWPrimeBatteryFillColor(TTColor.Zone1)
+        assertEquals(TTColor.Zone1, zone1Fill)
+        assertNotEquals(TTColor.Zone1StrokeLight, zone1Fill)
+
+        // Stale dimming preserves canonical hue with 0.35f alpha.
+        val staleFill = resolveWPrimeBatteryFillColor(TTColor.Zone1, trackAlpha = 0.35f)
+        assertEquals(TTColor.Zone1.copy(alpha = 0.35f), staleFill)
+
+        val file = findSourceFile(
+            "src/main/java/com/atrainingtracker/trainingtracker/ui/components/WPrimeBatteryGaugeBar.kt"
+        )
+        val content = file.readText()
+        assertFalse(
+            "WPrimeBatteryGaugeBar must not remap fill via TTColor.resolveZoneStrokeContrast",
+            content.contains("resolveZoneStrokeContrast")
+        )
+        assertTrue(
+            "WPrimeBatteryGaugeBar must resolve fill via resolveWPrimeBatteryFillColor",
+            content.contains("resolveWPrimeBatteryFillColor(state.batteryColor, trackAlpha)")
+        )
     }
 }

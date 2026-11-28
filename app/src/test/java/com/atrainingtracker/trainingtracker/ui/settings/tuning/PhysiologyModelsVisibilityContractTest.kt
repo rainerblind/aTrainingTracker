@@ -148,8 +148,17 @@ class PhysiologyModelsVisibilityContractTest {
         )
 
         val plotMetricsWhenEnabled = resolveVisiblePlotMetrics(enableCriticalPowerModel = true)
-        assertTrue(plotMetricsWhenEnabled.contains(PlotMetricType.CP))
-        assertTrue(plotMetricsWhenEnabled.contains(PlotMetricType.W_PRIME))
+        assertEquals(
+            listOf(
+                PlotMetricType.WEIGHT,
+                PlotMetricType.HR_REST,
+                PlotMetricType.FTP,
+                PlotMetricType.POWER_TO_WEIGHT,
+                PlotMetricType.CP,
+                PlotMetricType.W_PRIME
+            ),
+            plotMetricsWhenEnabled
+        )
 
         // Fallback to WEIGHT when CP/W_PRIME was selected and model is disabled
         assertEquals(

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.ChartHeaderInlineAlignmentUiTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-28T02:21:02.080Z" hostname="rainer-HP-EliteBook-850-G5" time="2.207">
+  <properties/>
+  <testcase name="elevationProfile_withoutMultiSourceOverlays_keepsInfoIconInlineRightAligned" classname="com.atrainingtracker.trainingtracker.ui.map.ChartHeaderInlineAlignmentUiTest" time="0.452"/>
+  <testcase name="landscapeMapDetailLayout_placesElevationHeaderIconsBelowZoomToolbarAndClickable" classname="com.atrainingtracker.trainingtracker.ui.map.ChartHeaderInlineAlignmentUiTest" time="1.185"/>
+  <testcase name="longGermanChartHeading_neverOverlapsInlineLayersIcon" classname="com.atrainingtracker.trainingtracker.ui.map.ChartHeaderInlineAlignmentUiTest" time="0.116"/>
+  <testcase name="mapDetailLayout_alignsElevationAndTelemetryHeaderIconsInlineWithCompactGap" classname="com.atrainingtracker.trainingtracker.ui.map.ChartHeaderInlineAlignmentUiTest" time="0.341"/>
+  <testcase name="landscapeDarkMode_alignsElevationAndSpeedHeaderIconsInlineAndRightEdgesMatch" classname="com.atrainingtracker.trainingtracker.ui.map.ChartHeaderInlineAlignmentUiTest" time="0.112"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

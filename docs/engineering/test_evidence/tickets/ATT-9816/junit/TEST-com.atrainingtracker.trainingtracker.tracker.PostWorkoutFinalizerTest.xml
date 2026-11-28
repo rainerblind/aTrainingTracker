@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-28T02:20:53.526Z" hostname="rainer-HP-EliteBook-850-G5" time="34.458">
+  <properties/>
+  <testcase name="finalizeLiveSession_isolatesStage1FailureSoDownstreamStagesStillExecute" classname="com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest" time="6.404"/>
+  <testcase name="finalizeLiveSession_activeSessionDeviceIdsProviderIsLazyAndStage5FaultIsolated" classname="com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest" time="3.829"/>
+  <testcase name="finalizeLiveSession_whenDeferHrPhysiologyTrue_skipsEfAndDynamicsWhilePersistingPowerMetrics" classname="com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest" time="3.739"/>
+  <testcase name="guessCommuteAndTrainer_verifiesXorTruthTable" classname="com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest" time="3.615"/>
+  <testcase name="finalizeLiveSession_discriminatesDetourViaPolylineAndPersistedFallback_TST_SET_097" classname="com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest" time="3.503"/>
+  <testcase name="finalizeLiveSession_runsAll7StagesAndReturnsMilestoneCelebration" classname="com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest" time="3.409"/>
+  <testcase name="finalizeLiveSession_persistsMmpPeakPowersAndAccumulatedSensorsForFullWindowsOnly_TST_DAT_052_2" classname="com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest" time="3.303"/>
+  <testcase name="finalizeLiveSession_respectsConfiguredClusterScoreThreshold_TST_SET_097" classname="com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest" time="3.38"/>
+  <testcase name="finalizeLiveSession_lazyProvidersNotEvaluatedWhenNotNeededAndFaultIsolatedWhenThrowing" classname="com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest" time="3.276"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

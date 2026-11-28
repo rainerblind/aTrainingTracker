@@ -354,6 +354,31 @@ fun ElevationProfile(
         return
     }
     if (pathPoints.size < 2) return
+    val isPreSanitizeTimeDomain = remember(xAxisDomain, pathPoints) {
+        val isTrulyTrackless = ProfileDomainMath.isTracklessWorkout(pathPoints) &&
+            pathPoints.none { it.distance > 0.0 }
+        isTrulyTrackless || (
+            xAxisDomain == ProfileXAxisDomain.TIME &&
+                ProfileDomainMath.isEffectiveTimeDomain(xAxisDomain, pathPoints)
+            )
+    }
+    val sanitizedPathPoints = remember(pathPoints, isPreSanitizeTimeDomain) {
+        if (isPreSanitizeTimeDomain) {
+            ElevationProfilePathSanitizer.sanitizeMonotonicTimePathPoints(pathPoints)
+        } else {
+            ElevationProfilePathSanitizer.sanitizeMonotonicPathPoints(pathPoints)
+        }
+    }
+    if (sanitizedPathPoints.size < 2) {
+        if (showEmptyState) {
+            ElevationProfileEmptyState(
+                fixedHeight = fixedHeight,
+                fillMaxContainerHeight = fillParentHeight,
+                modifier = modifier
+            )
+        }
+        return
+    }
 
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
@@ -374,9 +399,9 @@ fun ElevationProfile(
         if (hasMultiSourceOverlays) overlaySeries.filter { it.columnName in effectiveEnabledOverlayIds } else emptyList()
     }
 
-    val pathStartDist = pathPoints.firstOrNull()?.distance ?: 0.0
-    var internalZoomScale by remember(pathPoints) { mutableFloatStateOf(1.0f) }
-    var internalStartDist by remember(pathPoints) { mutableDoubleStateOf(pathStartDist) }
+    val pathStartDist = sanitizedPathPoints.firstOrNull()?.distance ?: 0.0
+    var internalZoomScale by remember(sanitizedPathPoints) { mutableFloatStateOf(1.0f) }
+    var internalStartDist by remember(sanitizedPathPoints) { mutableDoubleStateOf(pathStartDist) }
     val currentZoomScale = if (onZoomChanged != null) zoomScale else internalZoomScale
     val currentStartDist = if (onZoomChanged != null) (if (startDist != 0.0 || pathStartDist == 0.0) startDist else pathStartDist) else internalStartDist
 
@@ -393,13 +418,13 @@ fun ElevationProfile(
     val currentDistanceState = rememberUpdatedState(currentDistance)
     val curveCacheBuildListener = LocalTelemetryCurveCacheBuildListener.current
 
-    val cachedData = remember(pathPoints, unit, minAltitudeOverride, maxAltitudeOverride, effectiveSigma, climbGradientShading, segmentColorProvider, activeOverlaySeries) {
+    val cachedData = remember(sanitizedPathPoints, isPreSanitizeTimeDomain, unit, minAltitudeOverride, maxAltitudeOverride, effectiveSigma, climbGradientShading, segmentColorProvider, activeOverlaySeries) {
         val maxPoints = 500
-        val pathPointsDownsampled = if (pathPoints.size > maxPoints) {
-            val step = pathPoints.size / maxPoints
-            pathPoints.filterIndexed { index, _ -> index % step == 0 || index == pathPoints.size - 1 }
+        val pathPointsDownsampled = if (sanitizedPathPoints.size > maxPoints) {
+            val step = sanitizedPathPoints.size / maxPoints
+            sanitizedPathPoints.filterIndexed { index, _ -> index % step == 0 || index == sanitizedPathPoints.size - 1 }
         } else {
-            pathPoints
+            sanitizedPathPoints
         }
 
         val baseStartDist = pathPointsDownsampled.first().distance
@@ -445,6 +470,8 @@ fun ElevationProfile(
         for (i in 0 until pathPointsDownsampled.size - 1) {
             val p1 = pathPointsDownsampled[i]
             val p2 = pathPointsDownsampled[i + 1]
+            if (!isPreSanitizeTimeDomain && p2.distance < p1.distance) continue
+            if (isPreSanitizeTimeDomain && p2.timeSec < p1.timeSec) continue
             val sAlt1 = smoothedAltitudes[i]
             val sAlt2 = smoothedAltitudes[i + 1]
             val a1 = ((sAlt1 - min) / range).toFloat()
@@ -463,8 +490,9 @@ fun ElevationProfile(
         CachedProfileData(segments, min, max, totalDist, totalTimeSec, range, distStep, altStep, adaptiveHeight)
     }
 
-    val isTimeDomain = ProfileDomainMath.isEffectiveTimeDomain(xAxisDomain, totalDistance = cachedData.totalDist, totalTimeSec = cachedData.totalTimeSec)
-    val totalSpan = ProfileDomainMath.calculateTotalSpan(xAxisDomain, totalDistance = cachedData.totalDist, totalTimeSec = cachedData.totalTimeSec)
+    val effectiveXAxisDomain = if (isPreSanitizeTimeDomain) ProfileXAxisDomain.TIME else xAxisDomain
+    val isTimeDomain = ProfileDomainMath.isEffectiveTimeDomain(effectiveXAxisDomain, totalDistance = cachedData.totalDist, totalTimeSec = cachedData.totalTimeSec)
+    val totalSpan = ProfileDomainMath.calculateTotalSpan(effectiveXAxisDomain, totalDistance = cachedData.totalDist, totalTimeSec = cachedData.totalTimeSec)
     val visibleSpan = ElevationProfileZoomMath.calculateVisibleDistance(totalSpan, currentZoomScale)
 
     val altitudeFormatter = remember(unit) { AltitudeFormatter() }
@@ -513,13 +541,13 @@ fun ElevationProfile(
     // above the plot when the inline header hosts Layers + (i) and no summit climb badges require 24dp headroom.
     val totalCanvasHeight = fixedHeight ?: (cachedData.adaptiveHeight - 16.dp + effectiveTopPadding)
 
-    val altitudeHistogram = remember(pathPoints, cachedData.minAlt, cachedData.maxAlt, alignWithTelemetryCharts) {
-        if (!alignWithTelemetryCharts || pathPoints.isEmpty() || cachedData.maxAlt <= cachedData.minAlt) {
+    val altitudeHistogram = remember(sanitizedPathPoints, cachedData.minAlt, cachedData.maxAlt, alignWithTelemetryCharts) {
+        if (!alignWithTelemetryCharts || sanitizedPathPoints.isEmpty() || cachedData.maxAlt <= cachedData.minAlt) {
             emptyList()
         } else {
             val altColor = TTColor.Zone1
-            val altValues = pathPoints.map { it.altitude }
-            val timestamps = pathPoints.map { it.timeSec }
+            val altValues = sanitizedPathPoints.map { it.altitude }
+            val timestamps = sanitizedPathPoints.map { it.timeSec }
             TelemetryHistogramCalculator.computeLinearMarginalHistogram(
                 values = altValues,
                 timestamps = timestamps,
@@ -650,7 +678,7 @@ fun ElevationProfile(
             endPadding = endCanvasPadding,
             zoomScale = currentZoomScale,
             startDist = currentStartDist,
-            pathPoints = pathPoints,
+            pathPoints = sanitizedPathPoints,
             indexSemantics = ChartScrubIndexSemantics.FLOOR,
             onZoomChanged = updateZoom,
             onDistanceSelected = onDistanceSelected,
@@ -659,7 +687,7 @@ fun ElevationProfile(
         )
 
         val elevationDrawCacheBuilder: CacheDrawScope.() -> DrawResult = remember(
-            pathPoints,
+            sanitizedPathPoints,
             cachedData,
             isTimeDomain,
             currentStartDist,
@@ -718,6 +746,7 @@ fun ElevationProfile(
                         canvas.nativeCanvas.drawText(endLabel, width - endLabelWidth, height + 45f, highlightPaint)
 
                         val minSpacingPx = 24.dp.toPx()
+                        val boundaryClearancePx = 10.dp.toPx()
                         val isZoomedOrSliced = currentZoomScale > 1.01f || currentStartDist > 1.0
                         val startLabelWidth = if (isZoomedOrSliced) {
                             val startLabel = if (isTimeDomain) {
@@ -731,13 +760,19 @@ fun ElevationProfile(
                             0f
                         }
 
-                        val startClearanceThreshold = if (isZoomedOrSliced) startLabelWidth + minSpacingPx else minSpacingPx
-                        val endClearanceThreshold = width - endLabelWidth - minSpacingPx
+                        val startClearanceThreshold = if (isZoomedOrSliced) startLabelWidth + boundaryClearancePx else boundaryClearancePx
+                        val endClearanceThreshold = width - endLabelWidth - boundaryClearancePx
                         val initialLastDrawnRightX = if (isZoomedOrSliced) startLabelWidth else -1f
                         val xAxisStep = if (isTimeDomain) {
                             ElevationProfileZoomMath.calculateAdaptiveTimeStep(visibleSpan).toDouble()
                         } else {
-                            ElevationProfileZoomMath.calculateAdaptiveDistanceStep(visibleSpan, unit).toDouble()
+                            val sampleTickWidth = textPaint.measureText("88")
+                            ElevationProfileZoomMath.resolveReadableDistanceStep(
+                                visibleDist = visibleSpan,
+                                unit = unit,
+                                plotWidthPx = width,
+                                minTickPitchPx = minSpacingPx + sampleTickWidth
+                            )
                         }
                         drawXAxisTicks(
                             startValue = currentStartDist,
@@ -895,10 +930,10 @@ fun ElevationProfile(
                     }
 
                     currentDistanceState.value?.let { dist ->
-                        val activeIndex = TelemetryChartSearch.findFloorIndex(pathPoints, dist, isTimeDomain = false).coerceAtLeast(0)
-                        val activePoint = pathPoints.getOrNull(activeIndex) ?: pathPoints.firstOrNull()
-                        val pLeft = pathPoints[activeIndex]
-                        val pRight = pathPoints.getOrNull(activeIndex + 1)
+                        val activeIndex = TelemetryChartSearch.findFloorIndex(sanitizedPathPoints, dist, isTimeDomain = false).coerceAtLeast(0)
+                        val activePoint = sanitizedPathPoints.getOrNull(activeIndex) ?: sanitizedPathPoints.firstOrNull()
+                        val pLeft = sanitizedPathPoints[activeIndex]
+                        val pRight = sanitizedPathPoints.getOrNull(activeIndex + 1)
                         val interAlt = if (pRight != null && pRight.distance > pLeft.distance && pLeft.altitude != null && pRight.altitude != null) {
                             pLeft.altitude + ((dist - pLeft.distance) / (pRight.distance - pLeft.distance)) * (pRight.altitude - pLeft.altitude)
                         } else {
@@ -1026,11 +1061,11 @@ fun ElevationProfile(
 
         // Multi-metric telemetry floating badge in detailed view (REQ-UI-201 / ATT-1391)
         if (showZoomControls && showScrubbingBadge && currentDistance != null) {
-            val activeIndex = TelemetryChartSearch.findFloorIndex(pathPoints, currentDistance, isTimeDomain = false).coerceAtLeast(0)
-            val activePoint = pathPoints.getOrNull(activeIndex) ?: pathPoints.firstOrNull()
+            val activeIndex = TelemetryChartSearch.findFloorIndex(sanitizedPathPoints, currentDistance, isTimeDomain = false).coerceAtLeast(0)
+            val activePoint = sanitizedPathPoints.getOrNull(activeIndex) ?: sanitizedPathPoints.firstOrNull()
             if (activePoint != null) {
-                val pLeft = pathPoints[activeIndex]
-                val pRight = pathPoints.getOrNull(activeIndex + 1)
+                val pLeft = sanitizedPathPoints[activeIndex]
+                val pRight = sanitizedPathPoints.getOrNull(activeIndex + 1)
                 val interAlt = if (pRight != null && pRight.distance > pLeft.distance && pLeft.altitude != null && pRight.altitude != null) {
                     pLeft.altitude + ((currentDistance - pLeft.distance) / (pRight.distance - pLeft.distance)) * (pRight.altitude - pLeft.altitude)
                 } else {

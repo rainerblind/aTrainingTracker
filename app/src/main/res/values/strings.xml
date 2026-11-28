@@ -2596,8 +2596,8 @@
     <string name="supporter_period_month">month</string>
     <string name="supporter_period_year">year</string>
     <string name="supporter_price_per_period">%1$s / %2$s</string>
-    <string name="supporter_core_invariant_title" formatted="false">100% Free Core Invariant</string>
-    <string name="supporter_core_invariant_body" formatted="false">Core workout recording, map display, sensor telemetry, and offline GPX/TCX/FIT export remain 100% free and unmonetized forever. Subscriptions fund continuous development of the app.</string>
+    <string name="supporter_core_invariant_title" formatted="false">100% Free Core</string>
+    <string name="supporter_core_invariant_body" formatted="false">Core workout recording, map display, sensor telemetry, and offline GPX/TCX/FIT export remain 100% free and ad-free forever. Every Supporter contribution goes directly toward the ongoing development, maintenance, and improvement of aTrainingTracker—thank you for helping keep the app moving forward!</string>
     <string name="swap_dialog_title">Device Limit (2/2 Slots Used)</string>
     <string name="swap_dialog_select_device_to_unpair">Select device to unpair:</string>
     <string name="swap_dialog_message">In the base version, up to 2 devices can be paired simultaneously (e.g. GPS + Barometer). To pair \'%1$s\', unpair an existing device — or support the ongoing development of the app to unlock unlimited sensors.</string>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" tests="28" skipped="0" failures="0" errors="0" timestamp="2026-11-28T02:22:44.795Z" hostname="rainer-HP-EliteBook-850-G5" time="17.19">
+  <properties/>
+  <testcase name="testOnSensorTypeChanged_power_defaultsToThreeSecondsMovingAverage" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.602"/>
+  <testcase name="testGraphColor_allMetricScope_persistsGlobalAndResetsTileToGlobalDefault" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.647"/>
+  <testcase name="testOnFilterConfigDismissed_restoresDomainDefaultWhenSensorTypeChanged" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.599"/>
+  <testcase name="testGraphColor_thisTileScope_persistsColorToRepository" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.616"/>
+  <testcase name="testAvailableSensorTypes_reactivelyUpdatesOnDelayedTuningConfigEmission" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.614"/>
+  <testcase name="testDisplayElements_unsupportedSensor_barDisabled" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.607"/>
+  <testcase name="testColWeight_individualWeightSelection_updatesStateAndPersists" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.612"/>
+  <testcase name="testSaveChanges_newField_bestSensor_normalizesDeviceNameToNull" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.616"/>
+  <testcase name="testIsDynamicZoneSupported_gatedToHrPowerHrvAlpha1" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.601"/>
+  <testcase name="testIsMultiFieldRow_editingFieldInMultiFieldRow_isTrue" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.61"/>
+  <testcase name="testColWeight_editField_updatesColWeightAndPersistsWithoutSiblingUpdate" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.64"/>
+  <testcase name="testSaveChanges_specificDevice_preservesDeviceNameAndId" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.632"/>
+  <testcase name="testDisplayElements_saveChanges_unsupportedBarEnforcesShowValueTrueAndShowBarFalse" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.622"/>
+  <testcase name="testOnSensorTypeChanged_slope_defaultsToFiveSecondsMovingAverage" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.587"/>
+  <testcase name="testOnSensorTypeChanged_pace_defaultsToFiveSecondsMovingAverage" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.593"/>
+  <testcase name="testCalculateIsMultiFieldRow_pureLogic" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.61"/>
+  <testcase name="testOnSensorTypeChanged_accumulator_defaultsToInstantaneous" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.618"/>
+  <testcase name="testDisplayElements_saveChanges_persistsFlags" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.628"/>
+  <testcase name="testIsMultiFieldRow_editingFieldInSingleFieldRow_isFalse" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.59"/>
+  <testcase name="testIsMultiFieldRow_addingFieldToExistingRow_isTrue" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.605"/>
+  <testcase name="testSaveChanges_editField_bestSensor_normalizesDeviceNameToNull" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.627"/>
+  <testcase name="testDisplayElements_barSupportedSensors_defaultsAndMutualExclusion" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.612"/>
+  <testcase name="testViewSizeSerialization_namesAndValueOf" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.592"/>
+  <testcase name="testAvailableViewSizes_containsAllNineSizesIncludingXXHugeAndXXXHuge" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.613"/>
+  <testcase name="testIsMultiFieldRow_addingFieldToNewRow_isFalse" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.618"/>
+  <testcase name="testOnSensorTypeChanged_verticalSpeed_defaultsToFifteenSecondsMovingAverage" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.632"/>
+  <testcase name="testOnViewSizeChanged_updatesSelectedViewSizeToXXHugeAndXXXHuge" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.623"/>
+  <testcase name="testDisplayElements_sportDependentBarFeasibility" classname="com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelTest" time="0.623"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

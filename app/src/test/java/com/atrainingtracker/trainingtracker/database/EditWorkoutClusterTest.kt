@@ -634,8 +634,29 @@ class EditWorkoutClusterTest {
         every { mockSportDb.getBSportType(2L) } returns BSportType.BIKE
         every { mockSportDb.getBSportType(1L) } returns BSportType.RUN
 
-        // Execute move
-        clusterEngine.moveWorkoutToCluster(mockContext, workoutId, currentClusterId, newClusterId)
+        // Provide surviving member row (id = 98L) in currentClusterId for authoritative recomputation
+        val survivingId = 98L
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.LATITUDE, ExtremaType.START)
+        } returns LatLng(10.0, 10.0)
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.LATITUDE, ExtremaType.END)
+        } returns LatLng(10.1, 10.1)
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
+        } returns LatLng(10.2, 10.2)
+        val portSpy = spyk(SummariesManagerClusterWorkoutDataPort(mockContext))
+        every { portSpy.forEachRemainingWorkoutForClusterDesc(currentClusterId, any()) } answers {
+            secondArg<(ClusterWorkoutCandidateDto) -> Unit>()
+                .invoke(ClusterWorkoutCandidateDto(survivingId, "Surviving", "surv_98", 1L, 5000.0))
+        }
+        every { portSpy.forEachRemainingWorkoutForClusterDesc(newClusterId, any()) } answers {}
+        ClusterWorkoutDataPortRegistry.setTestOverride(portSpy)
+        try {
+            clusterEngine.moveWorkoutToCluster(mockContext, workoutId, currentClusterId, newClusterId)
+        } finally {
+            ClusterWorkoutDataPortRegistry.setTestOverride(null)
+        }
 
         // Verify final state of both clusters
         val finalOld = clustersDbState[currentClusterId]!!
@@ -746,11 +767,33 @@ class EditWorkoutClusterTest {
         every { mockSummariesManager.getMostFrequentSportIdForCluster(any()) } returns 1L
         every { mockSportDb.getBSportType(1L) } returns BSportType.RUN
 
+        val survivingId = 108L
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.LATITUDE, ExtremaType.START)
+        } returns LatLng(10.0, 10.0)
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.LATITUDE, ExtremaType.END)
+        } returns LatLng(10.1, 10.1)
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
+        } returns LatLng(10.2, 10.2)
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.ALTITUDE, ExtremaType.MIN)
+        } returns LatLng(10.00, 10.00)
+        every {
+            mockSummariesManager.getExtremaPosition(survivingId, SensorType.ALTITUDE, ExtremaType.MAX)
+        } returns LatLng(10.10, 10.10)
+        every { mockSummariesManager.getDouble(survivingId, WorkoutSummaries.BOUND_MIN_LAT) } returns 10.0
+        every { mockSummariesManager.getDouble(survivingId, WorkoutSummaries.BOUND_MIN_LNG) } returns 10.1
+        every { mockSummariesManager.getDouble(survivingId, WorkoutSummaries.BOUND_MAX_LAT) } returns 10.4
+        every { mockSummariesManager.getDouble(survivingId, WorkoutSummaries.BOUND_MAX_LNG) } returns 10.5
+
         val portSpy = spyk(SummariesManagerClusterWorkoutDataPort(mockContext))
-        every { portSpy.forEachWorkoutBoundsForCluster(oldClusterId, any()) } answers {
-            val cb = secondArg<(WorkoutBoundsDto) -> Unit>()
-            cb(WorkoutBoundsDto(minLat = 10.0, minLng = 10.1, maxLat = 10.4, maxLng = 10.5))
+        every { portSpy.forEachRemainingWorkoutForClusterDesc(oldClusterId, any()) } answers {
+            secondArg<(ClusterWorkoutCandidateDto) -> Unit>()
+                .invoke(ClusterWorkoutCandidateDto(survivingId, "Surviving", "surv_108", 1L, 5000.0))
         }
+        every { portSpy.forEachRemainingWorkoutForClusterDesc(newClusterId, any()) } answers {}
         ClusterWorkoutDataPortRegistry.setTestOverride(portSpy)
         try {
             clusterEngine.moveWorkoutToCluster(mockContext, workoutId, oldClusterId, newClusterId)

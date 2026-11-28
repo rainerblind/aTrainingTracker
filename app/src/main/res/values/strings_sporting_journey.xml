@@ -89,7 +89,5 @@
     <string name="sporting_journey_share_mechanical_work">Mechanical Output: %1$s kWh (%2$s e-bike range)</string>
     <string name="sporting_journey_share_trophies">Secret Trophies: %1$d / %2$d Unlocked</string>
     <string name="sporting_journey_share_footer" formatted="false">Recorded 100% offline with aTrainingTracker (2012–2026)</string>
-    <string name="sporting_journey_entry_supporter_screen">The Trophy Vault — My Sporting Journey</string>
-    <string name="sporting_journey_entry_supporter_desc">Explore your lifetime retrospective, Hidden Gems, and unlocked achievements.</string>
     <string name="sporting_journey_no_workouts">No completed workouts found for this selection.</string>
 </resources>

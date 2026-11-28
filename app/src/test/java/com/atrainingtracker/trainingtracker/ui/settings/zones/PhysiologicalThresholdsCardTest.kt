@@ -135,7 +135,23 @@ class PhysiologicalThresholdsCardTest {
             resolveThresholdFieldLabelRes(AthleteMetricType.LTHR_RUN_BPM, hrRunPmcCollapsed)
         )
 
-        // Advanced thresholds expanded: Row 1 [HRrest | HRmax], Row 2 [LT1 | LTHR/LT2] (coherent pair, ascending)
+        // Stored LTHR with PMC disabled and LT1 unset: keeps AeT (LT1) collapsed and renders plain "LTHR"
+        val hrBikeLthrOnlyNoPmc = resolveVisibleThresholdFields(
+            ZoneType.HR_BIKE,
+            allOff,
+            showAdvancedThresholds = false,
+            hasStoredLthr = true
+        )
+        assertEquals(
+            listOf(AthleteMetricType.HR_REST_BPM, AthleteMetricType.HR_MAX_BIKE_BPM, AthleteMetricType.LTHR_BIKE_BPM),
+            hrBikeLthrOnlyNoPmc
+        )
+        assertEquals(
+            R.string.zone_thresholds_field_lthr_only,
+            resolveThresholdFieldLabelRes(AthleteMetricType.LTHR_BIKE_BPM, hrBikeLthrOnlyNoPmc)
+        )
+
+        // Advanced thresholds expanded: Row 1 [HRrest | HRmax], Row 2 [AeT (LT1) | LTHR (LT2)] (coherent pair, ascending)
         val hrBikeExpanded = resolveVisibleThresholdFields(ZoneType.HR_BIKE, allOff, showAdvancedThresholds = true)
         assertEquals(
             listOf(
@@ -202,33 +218,150 @@ class PhysiologicalThresholdsCardTest {
         val hrMaxBounds = composeRule.onNodeWithTag("threshold_input_HR_MAX_RUN_BPM").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue("HRrest must appear to the left of HRmax", hrRestBounds.left < hrMaxBounds.left)
 
-        // Default PMC without LT1: shows plain "LTHR", NEVER orphaned "LTHR / LT2", no LT1 field or LT hint yet
+        // Default PMC without LT1: shows plain "LTHR", NEVER orphaned "LTHR (LT2)", no AeT (LT1) field or LT hint yet
         composeRule.onNodeWithTag("threshold_input_LTHR_RUN_BPM").assertIsDisplayed()
         composeRule.onNodeWithText(lthrOnlyLabel).assertIsDisplayed()
         composeRule.onNodeWithText(lthrWithLt2Label).assertDoesNotExist()
         composeRule.onNodeWithTag("threshold_input_LT1_HR_RUN_BPM").assertDoesNotExist()
         composeRule.onNodeWithTag("thresholds_lt_info_banner").assertDoesNotExist()
 
-        // Expanding Advanced Thresholds reveals coherent [LT1 / AeT | LTHR / LT2] ascending pair + inline info banner
+        // Expanding Advanced Thresholds reveals coherent [AeT (LT1) | LTHR (LT2)] ascending pair + inline info banner
         composeRule.onNodeWithTag("toggle_advanced_thresholds").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
         val lt1Bounds = composeRule.onNodeWithTag("threshold_input_LT1_HR_RUN_BPM").assertIsDisplayed().getUnclippedBoundsInRoot()
         val lthrBounds = composeRule.onNodeWithTag("threshold_input_LTHR_RUN_BPM").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue("LT1 must appear to the left of LTHR / LT2", lt1Bounds.left < lthrBounds.left)
+        assertTrue("AeT (LT1) must appear to the left of LTHR (LT2)", lt1Bounds.left < lthrBounds.left)
+        assertEquals("AeT (LT1)", lt1Label)
+        assertEquals("LTHR (LT2)", lthrWithLt2Label)
         composeRule.onNodeWithText(lt1Label).assertIsDisplayed()
         composeRule.onNodeWithText(lthrWithLt2Label).assertIsDisplayed()
         composeRule.onNodeWithTag("thresholds_lt_info_banner").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.zone_thresholds_lt_hint_hr)).assertIsDisplayed()
 
         // Tapping header "?" info button opens ThresholdsInfoBottomSheet and OK dismisses it
         composeRule.onNodeWithTag("thresholds_info_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("thresholds_info_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.zone_thresholds_info_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.zone_thresholds_info_lt1_hr)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.zone_thresholds_info_lt2_hr)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.zone_thresholds_info_order_hr)).assertIsDisplayed()
         composeRule.onNodeWithTag("thresholds_info_dismiss_button")
             .performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("thresholds_info_sheet").assertDoesNotExist()
+    }
+
+    @Test
+    fun allTabs_collapseAeTLt1ByDefaultWhenUnset_andAutoExpandOnlyWhenAeTLt1Set_TST_SET_136_1() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val zoneTypeState = mutableStateOf(ZoneType.HR_RUN)
+        val valuesState = mutableStateOf(ZoneThresholdsValues(hrMax = 190, hrRest = 50, lthr = 170, ftp = 260))
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                PhysiologicalThresholdsCard(
+                    zoneType = zoneTypeState.value,
+                    tuningConfig = TuningConfig(
+                        enableCogganPowerMetrics = true,
+                        enableCriticalPowerModel = true,
+                        enablePmcModel = true
+                    ),
+                    values = valuesState.value,
+                    onSaveThreshold = { _, _ -> },
+                    onSaveCpAndWPrime = { _, _ -> },
+                    onOpenRecalculateDialog = {}
+                )
+            }
+        }
+
+        // Unset LT1 -> collapsed by default across all 3 tabs
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("threshold_input_LT1_HR_RUN_BPM").assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.zone_thresholds_advanced_toggle_hr)).assertIsDisplayed()
+
+        composeRule.runOnIdle { zoneTypeState.value = ZoneType.HR_BIKE }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("threshold_input_LT1_HR_BIKE_BPM").assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.zone_thresholds_advanced_toggle_hr)).assertIsDisplayed()
+
+        composeRule.runOnIdle { zoneTypeState.value = ZoneType.PWR_BIKE }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("threshold_input_LT1_PWR_BIKE_WATTS").assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.zone_thresholds_advanced_toggle_pwr)).assertIsDisplayed()
+
+        // Stored AeT (LT1) -> auto-expanded across all 3 tabs
+        composeRule.runOnIdle {
+            valuesState.value = valuesState.value.copy(lt1Hr = 145, lt1PwrBike = 205)
+            zoneTypeState.value = ZoneType.HR_RUN
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("threshold_input_LT1_HR_RUN_BPM").assertIsDisplayed()
+        composeRule.onNodeWithText("AeT (LT1)").assertIsDisplayed()
+        composeRule.onNodeWithText("LTHR (LT2)").assertIsDisplayed()
+
+        composeRule.runOnIdle { zoneTypeState.value = ZoneType.HR_BIKE }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("threshold_input_LT1_HR_BIKE_BPM").assertIsDisplayed()
+        composeRule.onNodeWithText("AeT (LT1)").assertIsDisplayed()
+        composeRule.onNodeWithText("LTHR (LT2)").assertIsDisplayed()
+
+        composeRule.runOnIdle { zoneTypeState.value = ZoneType.PWR_BIKE }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("threshold_input_LT1_PWR_BIKE_WATTS").assertIsDisplayed()
+        composeRule.onNodeWithText("AeT (LT1)").assertIsDisplayed()
+    }
+
+    @Test
+    fun hrTabs_lthrOnlySetWithPmcDisabled_showsPlainLthrAndKeepsAeTLt1Collapsed_TST_SET_136_1() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val lthrOnlyLabel = context.getString(R.string.zone_thresholds_field_lthr_only)
+        val lthrWithLt2Label = context.getString(R.string.zone_thresholds_field_lthr)
+        val zoneTypeState = mutableStateOf(ZoneType.HR_RUN)
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                PhysiologicalThresholdsCard(
+                    zoneType = zoneTypeState.value,
+                    tuningConfig = TuningConfig(
+                        enablePmcModel = false,
+                        enableAerobicEfficiencyModel = false
+                    ),
+                    values = ZoneThresholdsValues(hrMax = 190, hrRest = 50, lthr = 170, lt1Hr = null),
+                    onSaveThreshold = { _, _ -> },
+                    onSaveCpAndWPrime = { _, _ -> },
+                    onOpenRecalculateDialog = {}
+                )
+            }
+        }
+
+        // Run HR: LTHR shown cleanly as plain "LTHR", AeT (LT1) stays collapsed
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("threshold_input_LTHR_RUN_BPM").assertIsDisplayed()
+        composeRule.onNodeWithText(lthrOnlyLabel).assertIsDisplayed()
+        composeRule.onNodeWithText(lthrWithLt2Label).assertDoesNotExist()
+        composeRule.onNodeWithTag("threshold_input_LT1_HR_RUN_BPM").assertDoesNotExist()
+        composeRule.onNodeWithTag("thresholds_lt_info_banner").assertDoesNotExist()
+
+        // Bike HR: LTHR shown cleanly as plain "LTHR", AeT (LT1) stays collapsed
+        composeRule.runOnIdle { zoneTypeState.value = ZoneType.HR_BIKE }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("threshold_input_LTHR_BIKE_BPM").assertIsDisplayed()
+        composeRule.onNodeWithText(lthrOnlyLabel).assertIsDisplayed()
+        composeRule.onNodeWithText(lthrWithLt2Label).assertDoesNotExist()
+        composeRule.onNodeWithTag("threshold_input_LT1_HR_BIKE_BPM").assertDoesNotExist()
+        composeRule.onNodeWithTag("thresholds_lt_info_banner").assertDoesNotExist()
+
+        // Legacy slash strings must not appear anywhere in threshold strings
+        assertFalse(context.getString(R.string.zone_thresholds_field_lt1_hr).contains("/"))
+        assertFalse(context.getString(R.string.zone_thresholds_field_lthr).contains("/"))
+        assertFalse(context.getString(R.string.zone_thresholds_advanced_toggle_pwr).contains("/"))
+        assertFalse(context.getString(R.string.zone_thresholds_lt_hint_hr).contains("/"))
+        assertFalse(context.getString(R.string.zone_thresholds_lt_hint_pwr).contains("/"))
+        assertFalse(context.getString(R.string.zone_thresholds_info_lt1_hr).contains("/"))
+        assertFalse(context.getString(R.string.zone_thresholds_info_lt2_hr).contains("/"))
+        assertFalse(context.getString(R.string.zone_thresholds_info_lt1_pwr).contains("/"))
     }
 
     @Test

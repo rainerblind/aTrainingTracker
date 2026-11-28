@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.100  
+**Version**: 1.0.101  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1103,18 +1103,18 @@
 
 ### TST-TRK-080: **Mid-Workout Telemetry, Live Map Track & Sparkline Rehydration Verification Suite** [Verified]
 - **Target Release**: `V5.0.0`
-- **Tickets**: `ATT-7877`
+- **Tickets**: `ATT-7877`, `ATT-9816`
 - **Requirement(s)**: `REQ-TRK-080` (`REQ-TRK-080.1`..`REQ-TRK-080.4`)
-- **Component**: `BANALServiceRepositoryTest.kt`, `LiveSparklineBufferTest.kt`, `TrackerServiceResumeTest.kt`
+- **Component**: `BANALServiceRepositoryTest.kt`, `ElevationProfilePathSanitizerTest.kt`, `LiveSparklineBufferTest.kt`, `TrackerServiceResumeTest.kt`
 - **Test Type**: Unit, Concurrency & Regression
 - **Verification Method**: Unit
 - **Procedure**:
   1. *Asynchronous Rehydration Gating & StartType Neutrality Test (`TST-TRK-080.1`, `BANALServiceRepositoryTest.kt`)*:
      • Verify observing `TrackingMode.TRACKING` / `PAUSED` with active workout ID triggers async rehydration on `Dispatchers.IO`.
      • Verify observing `TrackingMode.STOPPED` or fresh workout start (`START_NORMAL`) does NOT invoke database rehydration.
-  2. *Live Map Track & PathPoint Rehydration Parity Test (`TST-TRK-080.2`, `BANALServiceRepositoryTest.kt`)*:
+  2. *Live Map Track & PathPoint Rehydration Parity Test (`TST-TRK-080.2`, `BANALServiceRepositoryTest.kt`, `ElevationProfilePathSanitizerTest.kt`)*:
      • Mock `WorkoutSamplesDatabaseManager` returning historical GPS rows (`LATITUDE`, `LONGITUDE`, `DISTANCE_m`, `ALTITUDE`).
-     • Verify `_currentTrack` and `_currentPathPoints` are populated via `SnapshotChunkedList.from()` matching persisted coordinates and elevations exactly.
+     • Verify `_currentTrack` and `_currentPathPoints` are populated via `SnapshotChunkedList.from()` and merged monotonically via `ElevationProfilePathSanitizer.mergeRehydratedPathPoints`, eliminating duplicate overlapping tracks and backward distance regressions (`ATT-9816`).
   3. *LiveSparklineBuffer Backfill & Capacity Clamping Test (`TST-TRK-080.3`, `LiveSparklineBufferTest.kt`)*:
      • Instantiate `LiveSparklineBuffer(maxCapacity = 300)`. Call `backfillHistoricalSamples` with 400 floats.
      • Assert buffer contains only the most recent 300 samples, preserving chronological order and `currentSpanSeconds == 300`.
@@ -2744,3 +2744,4 @@
 | `1.0.98` | 2026-11-27 | Lane 3 Author (`ATT-9786`, `--as agent1`) | `ATT-9786` | Promoted `TST-FIL-057` (`.1`–`.3`, symmetric with `REQ-FIL-057`) to `[Verified]` with verbatim method citations (`150/150` PASS across 8 suites: `PhoneCarriageClassifierTest 33/33`, `SmartphoneImuCadenceEstimatorTest 13/13`, `OfflineTelemetryReplayHarnessTest 24/24`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new Detekt findings across main & test; live `:app:replayRawTelemetry` on `Norma #10` `2026-11-26_202109` `BIKE_FRONT_POCKET = 48.6%`, `0.0%` `RUN_*`, `0.0%` `BIKE_JERSEY_BACK`, `0.0%` `BIKE_HANDLEBAR`; `emulator-5554` smoke `0` crashes + `ATT-9786_emulator_smoke.png` `read_file` verified; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9786/`). |
 | `1.0.99` | 2026-11-27 | Lane 3 Author (`ATT-9785`, `--as agent1`) | `ATT-9785` | Added `[Planned]` `TST-FIL-058` (`.1`–`.3`, symmetric with `REQ-FIL-058`) covering startup DEM grace GPS deferral (baro-first & GPS-before-baro), post-grace cached GPS fallback + unpopulated-DEM `0L` guard, GPS-only immediate anchor, `shutDown()` restart parity, and LoC/ABI/Detekt contracts (`N/A - 0 string changes`). |
 | `1.0.100` | 2026-11-27 | Lane 3 Author (`ATT-9785`, `--as agent1`) | `ATT-9785` | Promoted `TST-FIL-058` (`.1`–`.3`, symmetric with `REQ-FIL-058`, incl. Gate 3 `reanchorOnResume(438.0)` `0 ms` watchpoint) to `[Verified]` with verbatim method citations (`93/93` PASS across 6 suites: `AltitudeAndSlopeDevice_ATTFusedTest 29/29`, `KinematicAltitudeSlopeEkfTest 21/21`, `BarometricBucketDispersionTest 5/5`, `OfflineTelemetryReplayHarnessTest 24/24`, `ArchitectureConformanceContractTest 11/11`, `InterfaceSignatureDriftContractTest 3/3`; `0` fail/err/skip, `0` new Detekt findings across main & test; `emulator-5554` smoke `0` crashes + `ATT-9785_emulator_smoke.png` `read_file` verified; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9785/`). |
+| `1.0.101` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Updated `TST-TRK-080.2` (`[Verified]`) with monotonic rehydration merge and live append regression tests (`ElevationProfilePathSanitizerTest 9/9`, `BANALServiceRepositoryTest 8/8`, `BANALServiceRepositoryMemoryTest 5/5`, `BANALServiceRepositoryPauseIsolationTest 1/1`, `docs/engineering/test_evidence/tickets/ATT-9816/`). |

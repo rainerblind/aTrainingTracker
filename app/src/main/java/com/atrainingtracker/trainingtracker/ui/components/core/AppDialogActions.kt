@@ -40,7 +40,7 @@ import com.atrainingtracker.R
  * - [SaveCancel]: For data-persisting dialogs. Cancel on left, primary "Save" ("Speichern") on right.
  * - [Confirm]: For informational or acknowledge sheets. Right-aligned primary "OK".
  * - [CancelOnly]: For selection sheets. Full-width text "Cancel" ("Abbrechen").
- * - [DestructiveConfirmButton]: Canonical red destructive confirmation button (`error` / `onError`).
+ * - [DestructiveConfirmButton]: Canonical borderless red destructive confirmation [TextButton] (`error`).
  */
 object AppDialogActions {
 
@@ -128,9 +128,10 @@ object AppDialogActions {
      * Canonical destructive confirmation button for all delete, purge, disconnect, and irreversible
      * confirmation dialogs across the application (REQ-UI-2807, docs/design_guidelines.md §5.3).
      *
-     * Uses Material 3 semantic [MaterialTheme.colorScheme.error] container with
-     * [MaterialTheme.colorScheme.onError] content color so Light, Dark, and AMOLED themes render
-     * an unmistakable high-contrast destructive CTA.
+     * Renders a borderless Material 3 [TextButton] with [MaterialTheme.colorScheme.error] text so
+     * Light, Dark, and AMOLED themes clearly indicate a destructive CTA without drawing excessive
+     * visual prominence via a solid red fill, while retaining standard Material 3 muted disabled
+     * content styling when [enabled] is `false`.
      */
     @Composable
     fun DestructiveConfirmButton(
@@ -140,13 +141,12 @@ object AppDialogActions {
         enabled: Boolean = true,
         maxLines: Int = 1
     ) {
-        Button(
+        TextButton(
             onClick = onClick,
             modifier = modifier,
             enabled = enabled,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.error,
-                contentColor = MaterialTheme.colorScheme.onError
+            colors = ButtonDefaults.textButtonColors(
+                contentColor = MaterialTheme.colorScheme.error
             )
         ) {
             Text(

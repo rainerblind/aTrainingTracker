@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.43  
+**Version**: 1.0.44  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1023,14 +1023,14 @@
 
 **Invariants**: Resource IDs `R.drawable.ic_google_drive` and `R.drawable.ic_health_connect` remain stable; zero changes to OAuth or Health Connect API logic.
 
-### REQ-UI-525: Configurable Morning HRV Check Launch Button on Start Tracking Screen (ATT-9764) [Verified]
+### REQ-UI-525: Configurable Morning HRV Check Launch Button on Start Tracking Screen (ATT-9798) [Verified]
 - **Target Release**: `V5.0.0`
-- **Tickets**: `ATT-7532`, `ATT-7740`, `ATT-8469`, `ATT-9764`
+- **Tickets**: `ATT-7532`, `ATT-7740`, `ATT-8469`, `ATT-9764`, `ATT-9798`
 - **Tests**: `TST-UI-525`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `TuningPreferencesDataStore.kt`, `DevicesDatabaseManager.java`, `DeviceDataRepository.kt`, `HrvReadinessDatabaseManager.kt`, `HrvReadinessRepository.kt`, `ControlTrackingViewModel.kt`, `TrackingTabsScreen.kt`, `ControlTrackingScreen.kt`, `MorningCheckSection.kt`, `AdvancedTuningScreen.kt`
+- **Implementation**: `TuningPreferencesDataStore.kt`, `DevicesDatabaseManager.java`, `DeviceDataRepository.kt`, `HrvReadinessDatabaseManager.kt`, `HrvReadinessRepository.kt`, `WorkoutSummariesDatabaseManager.java`, `WorkoutRepository.kt`, `ControlTrackingViewModel.kt`, `TrackingTabsScreen.kt`, `ControlTrackingScreen.kt`, `MorningCheckSection.kt`, `AdvancedTuningScreen.kt`
 - **Rationale**: Following `REQ-UI-513`, athletes performing waking morning HRV check-ins require an immediate 1-tap shortcut on the Start screen (`ControlTrackingScreen`) without navigating nested menus. To prevent cockpit clutter during active tracking and avoid irrelevant prompts for athletes without heart rate sensors, after today's reading has been taken, or past morning hours, the launcher must be strictly conditional and user-configurable.
 - **Description**:
   1. *Tuning Preferences Configuration (`REQ-UI-525.1`)*:
@@ -1039,16 +1039,19 @@
   2. *Paired Heart Rate Sensor Check (`REQ-UI-525.2`)*:
      - `DevicesDatabaseManager.java` SHALL provide `hasPairedHeartRateDevices(): Boolean` which queries SQLite `DEVICES` table for `PAIRED > 0 AND DEVICE_TYPE = 'HRM'`.
      - `DeviceDataRepository.kt` SHALL expose `hasPairedHeartRateDevices(): Boolean` forwarding this query.
-  3. *Today's Morning Check Completion Check (`REQ-UI-525.3`)*:
+  3. *Today's Morning Check & Tracked Workout Completion Check (`REQ-UI-525.3`)*:
      - `HrvReadinessDatabaseManager.kt` SHALL provide `hasCompletedMorningCheck(dateIso: String): Boolean` which queries SQLite `hrv_readiness.db` for the existence of any entry matching `dateIso`.
-     - `HrvReadinessRepository.kt` SHALL expose `hasCompletedMorningCheck(dateIso: String): Boolean`.
+     - `HrvReadinessRepository.kt` SHALL expose `hasCompletedMorningCheck(dateIso: String): Boolean` and emit a bounded reactive signal `readinessMutationEvents: SharedFlow<Unit>` whenever an HRV or standalone wellness entry is inserted, updated, deleted, or re-pinned (`ATT-9798`).
+     - `WorkoutSummariesDatabaseManager.java` and `WorkoutRepository.kt` SHALL expose `hasWorkoutOnDate(localDate: LocalDate): Boolean` (plus `ZoneId`-parameterized DB overload) checking whether any finished workout (`FINISHED = 1`, UTC `TIME_START` mapped to local `[startOfDay, nextDay)` epoch seconds) exists in `WorkoutSummaries.db` for `localDate` (`ATT-9798`).
   4. *Reactive Visibility & Navigation Contract on Start Tracking Screen (`REQ-UI-525.4`)*:
-     - `ControlTrackingViewModel.kt` SHALL expose `isMorningHrvCheckVisible: StateFlow<Boolean>` which evaluates to `true` iff ALL of the following conditions hold:
+     - `ControlTrackingViewModel.kt` SHALL expose `hasTrackedWorkoutToday: StateFlow<Boolean>` (refreshed on `init`, `workoutRepository.workoutMutationEvents`, `TrackingMode` completion `TRACKING`/`PAUSED -> READY`/`IDLE`, and `refreshMorningCheckStatus()`) and `isMorningHrvCheckVisible: StateFlow<Boolean>` which evaluates to `true` iff ALL of the following conditions hold:
        1. Tracking state is `TrackingMode.READY` (not `RECORDING`, `PAUSED`, or `STOPPED`).
        2. Start-screen morning check is active: either `(showMorningCheckOnStartScreen == true && hasPairedHeartRateDevices == true)` OR pure morning sleep & wellness is enabled (`enableMorningSleepAndWellness == true`) (`ATT-8469`).
        3. Local system time is before cutoff hour (`LocalTime.now().hour < morningCheckCutoffHour`).
        4. No morning HRV check entry exists for today's local date (`!hasCompletedMorningCheck(LocalDate.now().toString())`).
-     - `ControlTrackingViewModel.kt` SHALL combine a monotonic evaluation token (`_morningCheckEvaluationToken`, incremented on every `refreshMorningCheckStatus()` call on `ON_RESUME` so `MutableStateFlow` equality `false == false` never conflates away time re-evaluation) with a foreground-only hourly boundary ticker (`morningCheckBoundaryTicks()` using clamped next-hour delay `[1_000 ms, 3_600_000 ms]` and refreshing `hasCompletedMorningCheck(dateProvider().toString())` on midnight rollover), while `TrackingTabsScreen.kt` SHALL collect `isMorningHrvCheckVisible` via `collectAsStateWithLifecycle()` (`ATT-9764`).
+       5. No finished workout exists for today's local calendar day (`!hasTrackedWorkoutToday`) (`ATT-9798`).
+     - `ControlTrackingViewModel.kt` SHALL collect `hrvReadinessRepository.readinessMutationEvents` and `workoutRepository.workoutMutationEvents` for immediate reactive hiding on HRV/wellness save or workout completion and immediate restoration if today's sole check or workout is deleted while still before cutoff (`ATT-9798`).
+     - `ControlTrackingViewModel.kt` SHALL combine a monotonic evaluation token (`_morningCheckEvaluationToken`, incremented on every `refreshMorningCheckStatus()` call on `ON_RESUME` / Start-tab return so `MutableStateFlow` equality `false == false` never conflates away time re-evaluation) with a foreground-only hourly boundary ticker (`morningCheckBoundaryTicks()` using clamped next-hour delay `[1_000 ms, 3_600_000 ms]` and refreshing both `hasCompletedMorningCheck` and `hasWorkoutOnDate` on midnight rollover), while `TrackingTabsScreen.kt` SHALL collect `isMorningHrvCheckVisible` via `collectAsStateWithLifecycle()` and refresh on both `ON_RESUME` and returning to Start tab `page == 0` in `ScreenMode.TRACKING` (`ATT-9764`, `ATT-9798`).
      - In `ControlTrackingScreen.kt` / `TrackingTabsScreen.kt`, when `isMorningHrvCheckVisible == true`, `bottomContent` SHALL render a prominent "Morgendlicher Check" CTA button styled with `RoundedCornerShape(8.dp)`, `Icons.Default.Favorite` (or Heart icon), and localized text `R.string.hrv_morning_check_start_button`.
      - Clicking the CTA button SHALL trigger `onNavigateToMorningHrv` navigating to `NavRoutes.MORNING_HRV`.
      - Once a morning check entry (either chest-strap HRV reading or standalone sleep & wellness entry via `saveStandaloneWellness()`) is saved for today and the athlete navigates back to the Start screen, the button SHALL immediately auto-hide for the remainder of the calendar day.
@@ -1062,9 +1065,12 @@
 • *Given* an athlete with `enableMorningSleepAndWellness == true` and zero paired HRM sensors opens `ControlTrackingScreen` in `TrackingMode.READY` before cutoff hour on a day with no morning check recorded,
 • *When* the screen renders,
 • *Then* the "Morgendlicher Check" CTA button is visible in `bottomContent` and tapping it navigates to `NavRoutes.MORNING_HRV`.
-• *Given* the athlete completes and saves today's morning check (HRV check or standalone wellness via `saveStandaloneWellness()`) or the local time passes cutoff hour or both `showMorningCheckOnStartScreen` and `enableMorningSleepAndWellness` are disabled,
-• *When* `ControlTrackingScreen` renders or resumes,
-• *Then* the CTA button is hidden.
+• *Given* the athlete completes and saves today's morning check (HRV check or standalone wellness via `saveStandaloneWellness()`), or a finished workout exists/completes for today's local calendar day, or the local time passes cutoff hour, or both `showMorningCheckOnStartScreen` and `enableMorningSleepAndWellness` are disabled,
+• *When* `ControlTrackingScreen` renders, resumes, or receives reactive `readinessMutationEvents` / `workoutMutationEvents`,
+• *Then* the CTA button is hidden immediately without requiring an Activity restart; if today's sole check or workout is deleted while still before cutoff, the button reappears reactively (`ATT-9798`).
+• *Given* workouts and morning checks exist only for prior local dates before cutoff hour in `TrackingMode.READY`,
+• *When* `ControlTrackingScreen` renders,
+• *Then* the CTA button remains visible (`ATT-9798`).
 • *Given* the athlete opens `MorningCheckSection`,
 • *When* `enableMorningSleepAndWellness == true` and `showMorningCheckOnStartScreen == false`,
 • *Then* the cutoff hour slider (`morningCheckCutoffHour`) is visible and interactive.
@@ -1077,7 +1083,7 @@
 
 #### Requirement Archaeology & Chesterton's Fence Audit
 1. *Original Requirement ID & Target*: `REQ-UI-525` (`REQ-UI-525.1`, `REQ-UI-525.4`), targeting `TuningPreferencesDataStore.kt`, `TuningConfig.kt`, `MorningCheckSection.kt`, `ControlTrackingViewModel.kt`.
-2. *Historical Origin & Commit Trace*: Introduced in `ATT-7532` (commit `647ef674d06`), extended to `23:00` in `ATT-7740` (`6267d2c0`), relocated to `MorningCheckSection.kt` in `ATT-8117` (`f628f0a6`), amended in `ATT-7740` (Sprint `2026-47.1`), refined in `ATT-8469` (Sprint `2026-11-16_03_Nacht`), and refined in `ATT-9764` (Sprint `2026-11-27_01_Früh`).
+2. *Historical Origin & Commit Trace*: Introduced in `ATT-7532` (commit `647ef674d06`), extended to `23:00` in `ATT-7740` (`6267d2c0`), relocated to `MorningCheckSection.kt` in `ATT-8117` (`f628f0a6`), amended in `ATT-7740` (Sprint `2026-47.1`), refined in `ATT-8469` (Sprint `2026-11-16_03_Nacht`), refined in `ATT-9764` (Sprint `2026-11-27_01_Früh`), and refined in `ATT-9798` (Sprint `2026-11-27_03_Nacht`).
 3. *Root Reason for Existing Formulation*: Originally, morning check was exclusively linked to chest-strap HRV measurements, gating button visibility strictly on `showMorningCheckOnStartScreen && hasPairedHeartRateDevices`, and hiding the cutoff slider if `showMorningCheckOnStartScreen` was disabled.
 4. *Preservation of Core Invariants*: Invariants `TrackingMode == READY`, cutoff hour ceiling `6..11` (default `8`), daily single-completion auto-hide, zero DB schema migration, and strict architectural layering (`RepositoryUiCleanlinessContractTest` zero `*DatabaseManager` in `ui/`) remain strictly preserved.
 
@@ -1872,22 +1878,22 @@
   3. *Root Reason for Existing Formulation*: `SavedStateHandle` handled configuration changes and process-death restoration, omitting cross-restart disk persistence.
   4. *Preservation of Core Invariants*: `SavedStateHandle` config-change/process-death survival, `isNewlyDiscovered` recency pinning (`REQ-UI-334`), `DeviceSortOrder` comparator determinism (`REQ-UI-528.2`), `SettingsDataStore` non-blocking hot-path invariant (`REQ-SET-079`, zero `runBlocking`), and `DevicesTabbedViewModel` `@JvmOverloads` constructor compatibility (`Rule 3.5`) remain 100% preserved.
 
-### REQ-UI-2807: Unified Canonical Red Destructive Confirmation Buttons Across All Dialogs (`ATT-9799`) [Verified]
+### REQ-UI-2807: Unified Canonical Red Destructive Confirmation Buttons Across All Dialogs (`ATT-9799`, `ATT-9809`) [Verified]
 - **Tests**: `TST-UI-2807`
-- **Tickets**: `ATT-9799`
+- **Tickets**: `ATT-9799`, `ATT-9809`
 - **System Requirement(s)**: Derived (SW UI design system refining `REQ-UI-150`, `REQ-UI-129`, and `REQ-UI-061`)
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, On-Device Manual
 - **Implementation**: `AppDialogActions.kt`, `DeleteConfirmationDialog.kt`, `DeleteOldWorkoutsDialog.kt`, `DevicesTabbedScreen.kt`, `WorkoutClusterHeatmapScreen.kt`, `WorkoutClustersScreen.kt`, `ZoneHistoryDialog.kt`, `OfflineMapsScreen.kt`, `WorkoutPhotoPreviewBottomSheet.kt`, `DeleteLapConfirmationDialog.kt`, `CropWorkoutScreen.kt`, `StravaSettingsDialog.kt`, `WorkoutDiagnosticBottomSheet.kt`, `ImportBackupTabsScreen.kt`, `ClusterTuningSection.kt`, `docs/design_guidelines.md`
 - **Localization Parity**: `N/A - 0 new or modified UI strings`
-- **Rationale**: Destructive confirmation dialogs across the application previously rendered inconsistently: `DeleteConfirmationDialog` (including *Delete old workouts* step 2 in `WorkoutTabsScreen.kt:192`), `DeleteOldWorkoutsDialog`, and `DevicesTabbedScreen` rendered primary-blue `TextButton`s, while other dialogs split between ad-hoc borderless red `TextButton`s and inline filled red `Button`s. Standardizing one canonical error-colored confirmation CTA ensures unmistakable destructive hierarchy across Light, Dark, and AMOLED themes.
+- **Rationale**: Destructive confirmation dialogs across the application previously rendered inconsistently: `DeleteConfirmationDialog` (including *Delete old workouts* step 2 in `WorkoutTabsScreen.kt:192`), `DeleteOldWorkoutsDialog`, and `DevicesTabbedScreen` rendered primary-blue `TextButton`s, while other dialogs split between ad-hoc borderless red `TextButton`s and inline filled red `Button`s. Following Pixel 10 PO review (`ATT-9809`), `AppDialogActions.DestructiveConfirmButton` renders as a borderless red `TextButton` rather than a solid filled red pill so irreversible actions remain unmistakably marked in semantic error red without drawing excessive visual prominence (especially in Dark/AMOLED mode).
 - **Description**:
-  1. *Canonical Destructive Action Component (`REQ-UI-2807.1`)*: `AppDialogActions` SHALL expose `DestructiveConfirmButton(onClick, modifier, text, enabled, maxLines)` rendering a filled Material 3 `Button` with `ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)` and overflow-safe `Text`. This standard SHALL be documented in `docs/design_guidelines.md` (§5.3, `v1.0.4`).
+  1. *Canonical Destructive Action Component (`REQ-UI-2807.1`)*: `AppDialogActions` SHALL expose `DestructiveConfirmButton(onClick, modifier, text, enabled, maxLines)` rendering a borderless Material 3 `TextButton` with `ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)` (transparent container, red `error` text, standard muted disabled content color when `enabled = false`) and overflow-safe `Text`. This standard SHALL be documented in `docs/design_guidelines.md` (§5.3, `v1.0.5`).
   2. *App-Wide Destructive Dialog Unification (`REQ-UI-2807.2`)*: `DeleteConfirmationDialog` (covering `WorkoutTabsScreen.kt:192` *Delete old workouts*, `WorkoutDeleteDialog`, `SportTypesTabsScreen`, `AthleteProfileScreen`, `EquipmentTabsScreen`, `KnownLocationsScreen`, `RouteItem`) and all 13 remaining direct destructive confirmation `AlertDialog`s (`DeleteOldWorkoutsDialog`, `DevicesTabbedScreen`, `WorkoutClusterHeatmapScreen`, `WorkoutClustersScreen`, `ZoneHistoryDialog`, `OfflineMapsScreen`, `WorkoutPhotoPreviewBottomSheet`, `DeleteLapConfirmationDialog`, `CropWorkoutScreen`, `StravaSettingsDialog`, `WorkoutDiagnosticBottomSheet`, `ImportBackupTabsScreen`, `ClusterTuningSection`) SHALL delegate their destructive confirm CTA to `AppDialogActions.DestructiveConfirmButton`, pair it with a neutral borderless `TextButton` cancel CTA, and declare `containerColor = MaterialTheme.colorScheme.surface` and `tonalElevation = 0.dp`.
   3. *Static Regression Guardrail (`REQ-UI-2807.3`)*: `GlobalDeleteContextMenuAuditTest` SHALL scan every `.kt` file under `app/src/main/java/` and verify that every destructive confirmation `AlertDialog` delegates its `confirmButton` to `AppDialogActions.DestructiveConfirmButton` and declares `containerColor = MaterialTheme.colorScheme.surface` and `tonalElevation = 0.dp`, with deterministic negative and positive self-tests.
 - **Acceptance Criteria (Given-When-Then)**:
-  • *Given* any destructive confirmation dialog in the app (including *Delete old workouts* step 1 & step 2 in `WorkoutTabsScreen.kt`), *When* opened in Light, Dark, or AMOLED theme (in `en` or `de`), *Then* the destructive confirmation button renders with the canonical filled `MaterialTheme.colorScheme.error` / `onError` styling and zero text clipping/wrapping regressions.
+  • *Given* any destructive confirmation dialog in the app (including *Delete old workouts* step 1 & step 2 in `WorkoutTabsScreen.kt`), *When* opened in Light, Dark, or AMOLED theme (in `en` or `de`), *Then* the destructive confirmation button renders as a borderless red `TextButton` with `MaterialTheme.colorScheme.error` text, zero solid red container fill, muted disabled styling when `enabled = false`, and zero text clipping/wrapping regressions.
   • *Given* a synthetic `AlertDialog` using a primary-blue `TextButton` or ad-hoc red `TextButton` for deletion, *When* `GlobalDeleteContextMenuAuditTest` runs, *Then* the audit deterministically fails with the offending file and line number.
 - **Requirement Archaeology & Chesterton's Fence Audit**:
   1. *Original Requirement ID & Target*: Refines `REQ-UI-150` (`ATT-1034`, `AppDialogActions`), `REQ-UI-129` (`ATT-704`, two-step bulk workout deletion), and `REQ-UI-061` (global delete standards).
@@ -1937,3 +1943,4 @@
 | `1.0.39` | 2026-11-26 | Lane 3 Author (`ATT-9727`, `--as agent1`) | `ATT-9727` | Amended `REQ-UI-2783` (`REQ-UI-2783.2/.3`, `[Verified]`): added `ZoneProfileTarget.W_PRIME_BAL`, `SettingsDataStore.wPrimeDisplayOptions` (`w_prime_zone_show_*`), atomic 5-profile `saveAllZoneDisplayOptions`, CP-gated `WPrimeZoneDisplaySection` + 5-zone live preview in `Power (Bike)` Zones Settings, CP-gated `TrackingTabZoneDisplaySection` extraction (`SensorGridScreen.kt` `1,897` LoC), 9-locale `w_prime_zone_display_title`, and live cockpit wiring (`96/96 PASS` across 17 suites + `Rule 8.5` Light/Dark/AMOLED & live `emulator-5554` screenshots). |
 | `1.0.40` | 2026-11-27 | Lane 2 Author (`ATT-9774`, `--as agent1`) | `ATT-9774` | Aligned `REQ-UI-513.1` (`[Verified]`): updated `drawer__training` sequence to reflect `R.id.drawer_athlete_profile` as item 4 and `R.id.drawer_races_epics` (*Races & Epics*, `REQ-REV-019.1`) below it as item 5. |
 | `1.0.42` | 2026-11-27 | Lane 1 Author (`ATT-9799`, `--as agent1`) | `ATT-9799` | Added and verified `REQ-UI-2807` (`[Verified]`, `.1`–`.3`) unifying all destructive confirmation dialog buttons app-wide onto canonical filled red `AppDialogActions.DestructiveConfirmButton` (`error`/`onError`) across Light, Dark, and AMOLED themes (`76/76` targeted unit/UI/contract tests PASS across 14 suites, 8 Light/Dark/AMOLED & live `emulator-5554` PNGs visually verified via `read_file`, `0` crashes in `logcat -b crash -d`). |
+| `1.0.44` | 2026-11-28 | Lane 2 Author (`ATT-9809`, `--as agent1`) | `ATT-9809` | Refined `REQ-UI-2807` (`[Verified]`, `.1`–`.3`, `docs/design_guidelines.md` §5.3 `v1.0.5`): switched `AppDialogActions.DestructiveConfirmButton` from a filled red `Button` pill to a borderless red `TextButton` (`ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)`) with muted disabled state across Light, Dark, and AMOLED themes (`23/23` targeted unit/UI/audit tests PASS, 5 Robolectric Light/Dark/AMOLED `en`/`de` + 4 live `emulator-5554` Light/Dark PNGs visually verified via `read_file`, `0` crashes). |

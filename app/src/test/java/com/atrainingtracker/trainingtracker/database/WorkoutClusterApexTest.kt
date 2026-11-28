@@ -22,6 +22,7 @@ import android.content.Context
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
+import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
@@ -185,7 +186,27 @@ class WorkoutClusterApexTest {
             maxLng = 9.5
         )
 
-        clusterEngine.onWorkoutDeleted(mockContext, workoutToDelete)
+        val mockPort = mockk<ClusterWorkoutDataPort>(relaxed = true)
+        every { mockPort.forEachRemainingWorkoutForClusterDesc(42L, any()) } answers {
+            val cb = secondArg<(ClusterWorkoutCandidateDto) -> Unit>()
+            cb(ClusterWorkoutCandidateDto(101L, "Run 1", "f1", 1L, 10000.0))
+            cb(ClusterWorkoutCandidateDto(102L, "Run 2", "f2", 1L, 10000.0))
+        }
+        every { mockPort.getExtremaPosition(any(), SensorType.LATITUDE, ExtremaType.START) } returns LatLng(48.0, 9.0)
+        every { mockPort.getExtremaPosition(any(), SensorType.LATITUDE, ExtremaType.END) } returns LatLng(48.0, 9.0)
+        every {
+            mockPort.getExtremaPosition(101L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
+        } returns LatLng(48.010, 9.010)
+        every {
+            mockPort.getExtremaPosition(102L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
+        } returns LatLng(48.020, 9.020)
+        every { mockPort.getWorkoutRouteBounds(any()) } returns WorkoutBoundsDto(47.0, 8.0, 49.0, 10.0)
+        ClusterWorkoutDataPortRegistry.setTestOverride(mockPort)
+        try {
+            clusterEngine.onWorkoutDeleted(mockContext, workoutToDelete)
+        } finally {
+            ClusterWorkoutDataPortRegistry.setTestOverride(null)
+        }
 
         verify(exactly = 1) { mockDbManager.updateCluster(any()) }
         val updated = slot.captured
@@ -449,6 +470,21 @@ class WorkoutClusterApexTest {
         )
 
         val mockPort = mockk<ClusterWorkoutDataPort>(relaxed = true)
+        every { mockPort.forEachRemainingWorkoutForClusterDesc(43L, any()) } answers {
+            val cb = secondArg<(ClusterWorkoutCandidateDto) -> Unit>()
+            cb(ClusterWorkoutCandidateDto(199L, "Surv 1", "s1", 1L, 10000.0))
+            cb(ClusterWorkoutCandidateDto(200L, "Surv 2", "s2", 1L, 10000.0))
+        }
+        every { mockPort.getExtremaPosition(any(), SensorType.LATITUDE, ExtremaType.START) } returns LatLng(48.1, 9.1)
+        every { mockPort.getExtremaPosition(any(), SensorType.LATITUDE, ExtremaType.END) } returns LatLng(48.1, 9.1)
+        every {
+            mockPort.getExtremaPosition(any(), SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
+        } returns LatLng(48.2, 9.2)
+        every { mockPort.getExtremaPosition(199L, SensorType.ALTITUDE, ExtremaType.MIN) } returns LatLng(48.015, 9.015)
+        every { mockPort.getExtremaPosition(200L, SensorType.ALTITUDE, ExtremaType.MIN) } returns LatLng(48.025, 9.025)
+        every { mockPort.getExtremaPosition(199L, SensorType.ALTITUDE, ExtremaType.MAX) } returns LatLng(48.060, 9.060)
+        every { mockPort.getExtremaPosition(200L, SensorType.ALTITUDE, ExtremaType.MAX) } returns LatLng(48.060, 9.060)
+        every { mockPort.getWorkoutRouteBounds(any()) } returns WorkoutBoundsDto(null, null, null, null)
         ClusterWorkoutDataPortRegistry.setTestOverride(mockPort)
         try {
             clusterEngine.onWorkoutDeleted(mockContext, anchorWorkout)

@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
@@ -48,8 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
-import com.atrainingtracker.trainingtracker.ui.theme.TTColor
-import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
+import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
 import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryState
 
@@ -59,6 +59,16 @@ val W_PRIME_BATTERY_BADGE_MIN_WIDTH: Dp = 28.dp
 val W_PRIME_BATTERY_TERMINAL_WIDTH: Dp = 2.dp
 val W_PRIME_BATTERY_TERMINAL_HEIGHT: Dp = 6.dp
 val W_PRIME_BATTERY_CORNER_RADIUS: Dp = 3.dp
+
+/**
+ * Resolves the battery gauge bar fill [Color] directly from the canonical [batteryColor]
+ * (`TTColor.Zone1..Zone5`, REQ-UI-416.2 / REQ-UI-416.3 / ATT-9794) so filled bars match the
+ * tile's side bars, background tint, and `ZoneGaugeBar` across Light, Dark, and AMOLED themes.
+ */
+internal fun resolveWPrimeBatteryFillColor(
+    batteryColor: Color,
+    trackAlpha: Float = TTAlpha.High
+): Color = batteryColor.copy(alpha = trackAlpha)
 
 /**
  * High-visibility anaerobic battery gauge bar (REQ-UI-416, TST-UI-379.3).
@@ -92,8 +102,7 @@ fun WPrimeBatteryGaugeBar(
 
     val outlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = trackAlpha)
     val bodyBgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f * trackAlpha)
-    val isDarkSurface = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
-    val fillColor = TTColor.resolveZoneStrokeContrast(state.batteryColor, isDarkSurface).copy(alpha = trackAlpha)
+    val fillColor = resolveWPrimeBatteryFillColor(state.batteryColor, trackAlpha)
 
     Row(
         modifier = modifier

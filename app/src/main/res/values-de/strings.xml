@@ -2480,7 +2480,7 @@
     <string name="supporter_period_year">Jahr</string>
     <string name="supporter_price_per_period">%1$s / %2$s</string>
     <string name="supporter_core_invariant_title" formatted="false">100% Kostenlose Kernfunktionen</string>
-    <string name="supporter_core_invariant_body" formatted="false">Trainingsaufzeichnung, Kartenanzeige, Sensordaten und Offline-GPX/TCX/FIT-Exporte bleiben dauerhaft 100% kostenlos und werbefrei. Abonnements finanzieren die kontinuierliche Weiterentwicklung der App.</string>
+    <string name="supporter_core_invariant_body" formatted="false">Trainingsaufzeichnung, Kartenanzeige, Sensordaten und Offline-GPX/TCX/FIT-Exporte bleiben dauerhaft 100% kostenlos und werbefrei. Jeder Beitrag als Unterstützer fließt direkt in die laufende Weiterentwicklung, Pflege und Verbesserung von aTrainingTracker – danke, dass du hilfst, die App weiter voranzubringen!</string>
     <string name="swap_dialog_title">Geräte-Limit (2/2 Plätze belegt)</string>
     <string name="swap_dialog_select_device_to_unpair">Abzuwählendes Gerät auswählen:</string>
     <string name="swap_dialog_message">In der Basisversion können maximal 2 Geräte gleichzeitig gekoppelt sein (z. B. GPS + Barometer). Um „%1$s“ zu koppeln, wähle ein bestehendes Gerät ab – oder unterstütze die Weiterentwicklung der App und schalte damit unbegrenzt viele Sensoren frei.</string>

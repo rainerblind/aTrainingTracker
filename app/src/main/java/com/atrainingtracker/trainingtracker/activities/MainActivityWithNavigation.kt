@@ -515,6 +515,8 @@ class MainActivityWithNavigation :
         lifecycleScope.launch(ioDispatcher) {
             checkGpsEnabledIfPermitted()
             WorkoutRepository.getInstance(applicationContext).triggerHistoricalPowerPeakBackfillIfPending()
+            com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+                .getInstance(applicationContext).triggerDriftedClusterHealIfPending()
         }
 
         val dialog = GooglePlayServicesUtil.getErrorDialog(

@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "33651ff3b98184499f2b0171efc84be707753ab7",
+  "files": {
+    "evidence_summary.json": "bba0e2b9100736351791624641dadb060285811f55d53367f1d82a0dced20297",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.SecondaryTabbedHeadersContractTest.xml": "5ee35ca1f8cd6ff991f7c0a70ae2a2e3be851bcb5c5bbfaf9562dd32114b1e79",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCopyContractTest.xml": "008ee7f2afc87f0386e79b80be09b338121d908e8a0cbce001c65a0ba203fb6b",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest.xml": "5c913783ab35798834eba0afb2d6b191c13dcb10429403ad3ca4e68698b3df56",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterScreenLayoutUiTest.xml": "fb72dba1030b4a473619394402ed6ed15d96369553ca35fc866c78850280ade0",
+    "screenshots/ATT-9808_emu_supporter_de_light_bottom.png": "9da56d773862211488e0bb252253d64e5de2ee04e0f5baffe1bfc12be766a780",
+    "screenshots/ATT-9808_emu_supporter_de_light_top.png": "6a47272bad632711e31a1e499f01f34d1e2503d8f796a550cbf9ee289b95bf82",
+    "screenshots/ATT-9808_emu_supporter_en_dark_bottom.png": "c92f827e9589d0f829dbbe7ff3858c8bb87372c381c2f3ccac1dbdba58d4a344",
+    "screenshots/ATT-9808_emu_supporter_en_dark_top.png": "eb8d8f9c4d5bc8e118dd99e1e1aa333169ecf50567726b4f1c773035ae92f69e",
+    "screenshots/ATT-9808_robo_supporter_de_light.png": "359624c899f8d0448173050a1433254fc8dd5e84d6c13d878e62fe1c82610bf7",
+    "screenshots/ATT-9808_robo_supporter_en_dark.png": "8514108cdcf36d37daa90e7890556493b2b25fef93af7918801b2b907b60edee"
+  },
+  "run_started_utc": "2026-11-28T03:11:02.921390+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9808"
+}

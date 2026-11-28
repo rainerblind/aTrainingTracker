@@ -1,0 +1,26 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "ff0864f444cea8aa7ba46a7b9cb13e022471b97d",
+  "files": {
+    "evidence_summary.json": "72c543b46a9ace7fc92073999f5daecd0b1408f58178086fc64551aa496517e9",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest.xml": "e6d041376e61a926483c8b589d561fa28047fa0e6845ceeee7a15c258abbf341",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "c61aafbdb91d20991b6b47bbfd2840035731c614bd2599b33300ce6550eb3327",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.LiveWorkoutCardStateStoreTest.xml": "4d41ec2db9ffbb303ce4e1e1ef38081e0f7d7742dac641420ee47c244c2e245c",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.RepositoryUiCleanlinessContractTest.xml": "92c5473d5e56ecc4f132ac290f373791451b71eccf3967a6c5ed4c5a37349cff",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileContractAndLocalizationTest.xml": "2a722fc798b56773950d54db9e40767f952e605188fcb2689ae91210595faf8c",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileTabFlowIsolationTest.xml": "26c58dddf85adffa1eb2f97f416ed01b2e8d62e9aaad8cda7a938b696355e9a2",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileThresholdsSeparationTest.xml": "05c97af712abdae9ed953196cf8f29984baf90bb433bbfa48f6071b4d9f9f059",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelCardioPowerTest.xml": "e2595ea26979eb2b2a7cd11256b8a0e60dc25896aacc163e7eafe0f9916289ad",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelHrvTest.xml": "8db2cf6936a1e346db3afa1a14ead7b3766166acde7d199a4494f7b1eeca2d74",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelPmcDeletionTest.xml": "cb6b048f55f5d388129ce8374139d82f97d02d43b94ef7fd3ca1d3962909bbb1",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.HrvRampTestScreenTest.xml": "a34627a819b505dcc8add82cd6ab22b286096ae64e97dc094266b21adc6ec9b9",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.tuning.PhysiologyModelsVisibilityContractTest.xml": "3e0702db7733eb54025b9fa9a166ed41e4775763053de0d2a3eca81236024727",
+    "screenshots/ATT-9793_de_light_scrolled.png": "0ddfe17972c02aee51611103ba06a7f298798632f93a8bedb8b5323ad8672b59",
+    "screenshots/ATT-9793_de_light_top.png": "3d453738c1b7f838925654da3721ba8824c069f6b6891cd7a0a7815c5c544d6f",
+    "screenshots/ATT-9793_en_dark_scrolled.png": "10f857beef7b3abc18e315d6fbbb088cca238ca037ed9a593d14cc919fadbabb",
+    "screenshots/ATT-9793_en_dark_top.png": "22d9c274845e96f2509f15d9f0d650387581660c6ba6b3e8aa71b764f308e5c8"
+  },
+  "run_started_utc": "2026-11-27T22:35:58.470459+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9793"
+}

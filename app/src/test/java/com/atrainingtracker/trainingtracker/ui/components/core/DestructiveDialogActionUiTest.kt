@@ -66,8 +66,9 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Behavioral Compose UI, pixel-chromaticity, and Rule 8.5 Light/Dark/AMOLED screenshot tests
- * for canonical red destructive confirmation buttons (`REQ-UI-2807`, `TST-UI-2807`, `ATT-9799`).
+ * Behavioral Compose UI, pixel-chromaticity, borderless-fill, and Rule 8.5 Light/Dark/AMOLED
+ * screenshot tests for canonical red destructive confirmation [TextButton]s
+ * (`REQ-UI-2807`, `TST-UI-2807`, `ATT-9799`, `ATT-9809`).
  */
 // Linked test specs: TST-UI-2807
 @RunWith(RobolectricTestRunner::class)
@@ -78,16 +79,19 @@ class DestructiveDialogActionUiTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    private fun isRedDestructivePixel(pixel: Int): Boolean {
+        val alpha = AndroidColor.alpha(pixel)
+        val r = AndroidColor.red(pixel)
+        val g = AndroidColor.green(pixel)
+        val b = AndroidColor.blue(pixel)
+        return alpha >= 200 && r >= 140 && (r - g) >= 40 && (r - b) >= 40
+    }
+
     private fun countRedDestructivePixels(bitmap: Bitmap): Int {
         var count = 0
         for (y in 0 until bitmap.height) {
             for (x in 0 until bitmap.width) {
-                val pixel = bitmap.getPixel(x, y)
-                val alpha = AndroidColor.alpha(pixel)
-                val r = AndroidColor.red(pixel)
-                val g = AndroidColor.green(pixel)
-                val b = AndroidColor.blue(pixel)
-                if (alpha >= 200 && r >= 140 && (r - g) >= 40 && (r - b) >= 40) {
+                if (isRedDestructivePixel(bitmap.getPixel(x, y))) {
                     count++
                 }
             }
@@ -95,9 +99,45 @@ class DestructiveDialogActionUiTest {
         return count
     }
 
+    private fun countRedBorderPixels(bitmap: Bitmap): Int {
+        var count = 0
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w == 0 || h == 0) return 0
+        for (x in 0 until w) {
+            if (isRedDestructivePixel(bitmap.getPixel(x, 0))) count++
+            if (isRedDestructivePixel(bitmap.getPixel(x, h - 1))) count++
+        }
+        for (y in 1 until h - 1) {
+            if (isRedDestructivePixel(bitmap.getPixel(0, y))) count++
+            if (isRedDestructivePixel(bitmap.getPixel(w - 1, y))) count++
+        }
+        return count
+    }
+
+    private fun assertBorderlessRedTextButton(bitmap: Bitmap, label: String) {
+        val totalPixels = (bitmap.width * bitmap.height).coerceAtLeast(1)
+        val redPixels = countRedDestructivePixels(bitmap)
+        val redRatio = redPixels.toDouble() / totalPixels.toDouble()
+        val borderRedPixels = countRedBorderPixels(bitmap)
+        assertTrue(
+            "$label must render crisp red destructive text pixels, found $redPixels (total=$totalPixels)",
+            redPixels >= 80
+        )
+        assertTrue(
+            "$label must be a borderless red TextButton without a solid red fill, found redRatio=$redRatio ($redPixels/$totalPixels)",
+            redRatio < 0.25
+        )
+        assertEquals(
+            "$label perimeter must have zero red fill/border pixels, found $borderRedPixels",
+            0,
+            borderRedPixels
+        )
+    }
+
     private fun saveScreenshot(bitmap: Bitmap, fileName: String): File {
         val repoRoot = if (File("..", "app/build.gradle").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "app/build/outputs/att9799_screenshots/$fileName")
+        val outFile = File(repoRoot, "app/build/outputs/att9809_screenshots/$fileName")
         outFile.parentFile?.mkdirs()
         FileOutputStream(outFile).use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -145,17 +185,13 @@ class DestructiveDialogActionUiTest {
 
         listOf("btn_light", "btn_dark", "btn_amoled").forEach { tag ->
             val btnBmp = composeTestRule.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
-            val redPixels = countRedDestructivePixels(btnBmp)
-            assertTrue(
-                "DestructiveConfirmButton ($tag) must render unmistakable red error container pixels, found $redPixels",
-                redPixels >= 200
-            )
+            assertBorderlessRedTextButton(btnBmp, "DestructiveConfirmButton ($tag)")
             composeTestRule.onNodeWithTag(tag).performClick()
         }
         assertEquals(3, clickedCount)
 
         val gridBmp = composeTestRule.onNodeWithTag("destructive_themes_grid").captureToImage().asAndroidBitmap()
-        saveScreenshot(gridBmp, "ATT-9799_destructive_actions_light_dark_amoled_en.png")
+        saveScreenshot(gridBmp, "ATT-9809_destructive_actions_light_dark_amoled_en.png")
     }
 
     @Test
@@ -194,8 +230,13 @@ class DestructiveDialogActionUiTest {
             }
         }
 
+        listOf("btn_light_de", "btn_dark_de", "btn_amoled_de").forEach { tag ->
+            val btnBmp = composeTestRule.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+            assertBorderlessRedTextButton(btnBmp, "German DestructiveConfirmButton ($tag)")
+        }
+
         val gridBmp = composeTestRule.onNodeWithTag("destructive_themes_grid_de").captureToImage().asAndroidBitmap()
-        saveScreenshot(gridBmp, "ATT-9799_destructive_actions_light_dark_amoled_de.png")
+        saveScreenshot(gridBmp, "ATT-9809_destructive_actions_light_dark_amoled_de.png")
     }
 
     @Test
@@ -225,14 +266,10 @@ class DestructiveDialogActionUiTest {
         val confirmBmp = composeTestRule.onNodeWithTag("delete_old_workouts_confirm_btn")
             .captureToImage()
             .asAndroidBitmap()
-        val redPixels = countRedDestructivePixels(confirmBmp)
-        assertTrue(
-            "DeleteConfirmationDialog confirm button must render red error fill, found $redPixels red pixels",
-            redPixels >= 200
-        )
+        assertBorderlessRedTextButton(confirmBmp, "Light DeleteConfirmationDialog confirm button")
 
         val dialogBmp = composeTestRule.onNode(isDialog()).captureToImage().asAndroidBitmap()
-        saveScreenshot(dialogBmp, "ATT-9799_delete_old_workouts_step2_light_en.png")
+        saveScreenshot(dialogBmp, "ATT-9809_delete_old_workouts_step2_light_en.png")
 
         composeTestRule.onNodeWithTag("delete_old_workouts_confirm_btn").performClick()
         assertTrue("Confirm callback must fire", confirmed)
@@ -263,14 +300,10 @@ class DestructiveDialogActionUiTest {
         val confirmBmp = composeTestRule.onNodeWithTag("delete_old_workouts_confirm_btn_de")
             .captureToImage()
             .asAndroidBitmap()
-        val redPixels = countRedDestructivePixels(confirmBmp)
-        assertTrue(
-            "AMOLED DE DeleteConfirmationDialog confirm button must render red error fill, found $redPixels red pixels",
-            redPixels >= 200
-        )
+        assertBorderlessRedTextButton(confirmBmp, "AMOLED DE DeleteConfirmationDialog confirm button")
 
         val dialogBmp = composeTestRule.onNode(isDialog()).captureToImage().asAndroidBitmap()
-        saveScreenshot(dialogBmp, "ATT-9799_delete_old_workouts_step2_amoled_de.png")
+        saveScreenshot(dialogBmp, "ATT-9809_delete_old_workouts_step2_amoled_de.png")
 
         composeTestRule.onNodeWithText(cancelLabel).performClick()
         assertFalse("Cancel must not trigger onConfirm", confirmed)
@@ -306,17 +339,22 @@ class DestructiveDialogActionUiTest {
         composeTestRule.onNodeWithTag("disabled_destructive_btn").assertIsNotEnabled()
         assertFalse("Disabled destructive button must not fire callback", disabledClicked)
 
+        val disabledBmp = composeTestRule.onNodeWithTag("disabled_destructive_btn")
+            .captureToImage()
+            .asAndroidBitmap()
+        assertEquals(
+            "Disabled DestructiveConfirmButton must render muted disabled text without active error red pixels",
+            0,
+            countRedDestructivePixels(disabledBmp)
+        )
+
         val confirmBmp = composeTestRule.onNodeWithTag("workout_delete_confirm_btn_dark")
             .captureToImage()
             .asAndroidBitmap()
-        val redPixels = countRedDestructivePixels(confirmBmp)
-        assertTrue(
-            "Dark theme DeleteConfirmationDialog confirm button must render red error fill, found $redPixels red pixels",
-            redPixels >= 200
-        )
+        assertBorderlessRedTextButton(confirmBmp, "Dark DeleteConfirmationDialog confirm button")
 
         val dialogBmp = composeTestRule.onNode(isDialog()).captureToImage().asAndroidBitmap()
-        saveScreenshot(dialogBmp, "ATT-9799_workout_delete_dialog_dark_en.png")
+        saveScreenshot(dialogBmp, "ATT-9809_workout_delete_dialog_dark_en.png")
     }
 
     @Composable

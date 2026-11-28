@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P2`  
-**Version**: 1.0.114  
+**Version**: 1.0.115  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2309,7 +2309,7 @@
   2. *Live Map Track & PathPoint Rehydration (`REQ-TRK-080.2`)*:
      - Persisted GPS samples (`LATITUDE`, `LONGITUDE`, `DISTANCE_m`, and `ALTITUDE`) ordered chronologically by `TIME` SHALL be retrieved from `WorkoutSamples.db` and converted into `List<LatLng>` and `List<PathPoint>`.
      - `_currentTrack` and `_currentPathPoints` SHALL be atomically populated using `SnapshotChunkedList.from()`, preserving chunked memory bounds and immutability.
-     - Any live GPS location updates received concurrently while the asynchronous query is executing SHALL be merged monotonically at the tail, preventing dropped coordinates or out-of-order vertices.
+     - Any live GPS location updates received concurrently while the asynchronous query is executing SHALL be merged monotonically at the tail via `ElevationProfilePathSanitizer.mergeRehydratedPathPoints` (and live 1-Hz appends gated via `appendMonotonicLivePathPoint`), eliminating duplicate overlapping elevation curves and backward distance regressions (`ATT-9816`).
   3. *LiveSparklineBuffer Horizon Historical Backfill (`REQ-TRK-080.3`)*:
      - For registered `sparklineBuffers`, `LiveSparklineBuffer` SHALL support `backfillHistoricalSamples(samples: List<Float>)` protected by thread-safe synchronization (`synchronized(lock)`).
      - Query results for the corresponding numeric sensor column (`HR`, `SPEED_mps`, `POWER_W`, `CADENCE`, `ALTITUDE`) across the past `horizonSeconds` window SHALL populate the buffer up to its configured `maxCapacity`.
@@ -2460,3 +2460,4 @@
 | `1.0.112` | 2026-11-25 | Lane 2 Author (`ATT-9718`, `--as agent1`) | `ATT-9718` | Clarified & re-verified `REQ-TRK-064.2` (`[Verified]`) with mode-aware `RadarStatusBadgePill.kt` (Full-Screen horizontal dual-rim stadium pill & Edge Rail unclipped dynamic pill with `PlatformTextStyle(includeFontPadding = false)` + explicit `lineHeight` across `1.0x`/`1.3x` font scales), verified by `70/70` PASS (`RadarEdgeOverlayTest 48/48`, `RadarTopDownVehicleMarkerTest 6/6`, `ThemeColorCentralizationAuditTest 5/5`, `ArchitectureConformanceContractTest 11/11`), `Rule 8.5` Light/Dark/AMOLED PNG + live `emulator-5554` smoke (`0` crashes), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9718/`. |
 | `1.0.113` | 2026-11-26 | Lane 2 Author (`ATT-9726`, `--as agent1`) | `ATT-9726` | Amended `REQ-TRK-082` (`REQ-TRK-082.2/.3/.4`, `[Verified]`): enabled `"DYNAMIC_ZONE"` 5-zone sparkline rendering (`10/25/50/80%` * `totalWPrimeKj`, `Zone5..Zone1`, `invertedPolarity = false`, `useThemeStrokeContrast = true`), fixed `[0..totalWPrimeKj]` Y-axis bounds (guarded against `<= 0`/non-finite & synthetic placeholders), and `EditSensorFieldDialog` selection + 5-zone preview for `SensorType.W_PRIME_BAL` (extracted `TrackingSparklineResolver.kt` keeping `TrackingViewModel.kt` = `1,480` LoC `< 1,500`), verified by `119/119 PASS` targeted suites + `Rule 8.5` Light/Dark/AMOLED & live `emulator-5554` screenshots (`docs/engineering/test_evidence/tickets/ATT-9726/`). |
 | `1.0.114` | 2026-11-26 | Lane 2 Author (`ATT-9726`, `--as agent1`) | `ATT-9726` | Stage 6 Bounce 1/5 heal on `REQ-TRK-082`: added `exclusiveUpperCutoffs = true` for `W_PRIME_BAL` (exact `<` vs `>=` cutoff parity at `16.0/10.0/5.0/2.0 kJ`) and `NaN`/`Infinity` guards across `WPrimeBatteryMath`, `TrackingViewModel`, `TrackingSparklineResolver`, `resolveSparklineYAxisBounds`, and `computeSparklineY`. |
+| `1.0.115` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Reinforced & re-verified `REQ-TRK-080.2` (`[Verified]`): guarded live `_currentPathPoints` appends (`appendMonotonicLivePathPoint`) and async DB rehydration merges (`mergeRehydratedPathPoints`) in `BANALServiceRepository.kt` via `ElevationProfilePathSanitizer.kt` to prevent double overlapping live elevation curves (`ElevationProfilePathSanitizerTest`, `BANALServiceRepositoryTest`, `docs/engineering/test_evidence/tickets/ATT-9816/`). |

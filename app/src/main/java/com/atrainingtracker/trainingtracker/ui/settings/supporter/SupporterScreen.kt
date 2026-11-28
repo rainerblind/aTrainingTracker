@@ -19,8 +19,6 @@
 package com.atrainingtracker.trainingtracker.ui.settings.supporter
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,16 +34,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,13 +49,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -75,8 +68,6 @@ import com.atrainingtracker.trainingtracker.monetization.SupporterBillingClient
 import com.atrainingtracker.trainingtracker.monetization.SupporterOfferSelector
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
-import com.atrainingtracker.trainingtracker.ui.sportingjourney.SportingJourneySheet
-import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 
 /**
  * "Pay what you want" Supporter screen offering 5 subscription base plans
@@ -184,9 +175,14 @@ private fun SupporterTopBar(
     )
 }
 
+/**
+ * Scrollable body of [SupporterScreen] (REQ-SET-086.5, REQ-SET-086.7):
+ * presents the subtitle, optional active Pioneer/Supporter banner, the 100% Free Core promise
+ * card above the "Pay what you want" heading, and the 5 Silver-first subscription plan cards.
+ */
 @Composable
-private fun SupporterScreenBody(
-    modifier: Modifier,
+internal fun SupporterScreenBody(
+    modifier: Modifier = Modifier,
     effectiveTier: SupporterTier,
     isPioneerBanner: Boolean,
     isPioneerForTrial: Boolean,
@@ -202,6 +198,7 @@ private fun SupporterScreenBody(
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("supporter_screen_body")
     ) {
         Text(
             text = stringResource(R.string.supporter_screen_subtitle),
@@ -218,17 +215,14 @@ private fun SupporterScreenBody(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        var showSportingJourneySheet by remember { mutableStateOf(false) }
-        SupporterSportingJourneyCard(onClick = { showSportingJourneySheet = true })
+        SupporterCorePromiseCard()
         Spacer(modifier = Modifier.height(16.dp))
-        if (showSportingJourneySheet) {
-            SportingJourneySheet(onDismissRequest = { showSportingJourneySheet = false })
-        }
 
         Text(
             text = stringResource(R.string.supporter_screen_title),
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.testTag("supporter_plans_section_header")
         )
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -241,70 +235,25 @@ private fun SupporterScreenBody(
                 isPreSelected = plan.basePlanId == preSelectedPlanId,
                 isGarageMatch = isGarageMatchForPlan(plan, qualifiedLeague, effectiveTier),
                 resolvedOffer = resolvedOffers[plan.basePlanId],
+                modifier = Modifier.testTag("supporter_plan_card_${plan.basePlanId}"),
                 onSelectPlan = { onSelectPlan(plan) }
             )
             Spacer(modifier = Modifier.height(10.dp))
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-        SupporterTransparencyFooter()
         Spacer(modifier = Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun SupporterSportingJourneyCard(onClick: () -> Unit) {
-    Card(
+private fun SupporterCorePromiseCard() {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = TTColor.VaultCardBackground),
-        border = BorderStroke(1.dp, TTColor.VaultCardBorder)
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "🏆",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(end = 12.dp)
-                )
-                Column {
-                    Text(
-                        text = stringResource(R.string.sporting_journey_entry_supporter_screen),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.sporting_journey_entry_supporter_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Icon(
-                imageVector = Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = TTColor.VaultAmber
-            )
-        }
-    }
-}
-
-@Composable
-private fun SupporterTransparencyFooter() {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        modifier = Modifier.fillMaxWidth()
+            .testTag("supporter_core_promise_card")
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

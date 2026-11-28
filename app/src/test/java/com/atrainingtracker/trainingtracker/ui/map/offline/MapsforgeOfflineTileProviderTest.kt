@@ -292,11 +292,150 @@ class MapsforgeOfflineTileProviderTest {
         val pixel8Scale = MapsforgeOfflineTileProvider.computeNormalizedUserScaleFactor(256, 2.625f)
         assertEquals(1.0f, pixel8Scale * 2.625f, 1e-4f)
 
+        val hidpi512At2x = MapsforgeOfflineTileProvider.computeNormalizedUserScaleFactor(512, 2.0f)
+        assertEquals(1.0f, hidpi512At2x, 1e-4f)
+        assertEquals(2.0f, hidpi512At2x * 2.0f, 1e-4f)
+
+        val hidpi512Pixel10 = MapsforgeOfflineTileProvider.computeNormalizedUserScaleFactor(512, 2.625f)
+        assertEquals(2.0f, hidpi512Pixel10 * 2.625f, 1e-4f)
+
         val hidpi512Scale = MapsforgeOfflineTileProvider.computeNormalizedUserScaleFactor(512, 3.0f)
         assertEquals(2.0f, hidpi512Scale * 3.0f, 1e-4f)
 
         assertEquals(1.0f, MapsforgeOfflineTileProvider.computeNormalizedUserScaleFactor(256, 0f), 1e-4f)
         assertEquals(1.0f, MapsforgeOfflineTileProvider.computeNormalizedUserScaleFactor(256, Float.NaN), 1e-4f)
+    }
+
+    // Linked test specs: TST-MAP-074.1
+    @Test
+    fun selectTileSize_requiresAllFourHiDpiCapabilitiesAndFallsBackTo256Otherwise() {
+        val fourGiB = 4L * 1024L * 1024L * 1024L
+
+        // All 4 conditions satisfied (exact boundary and typical Pixel 10 flagship) -> 512x512
+        assertEquals(
+            512,
+            MapsforgeOfflineTileProvider.selectTileSize(
+                density = 2.0f,
+                isLowRamDevice = false,
+                memoryClassMb = 256,
+                totalMemBytes = fourGiB
+            )
+        )
+        assertEquals(
+            512,
+            MapsforgeOfflineTileProvider.selectTileSize(
+                density = 2.625f,
+                isLowRamDevice = false,
+                memoryClassMb = 512,
+                totalMemBytes = 12L * 1024L * 1024L * 1024L
+            )
+        )
+
+        // Fallback 1: density < 2.0f (or non-finite) -> 256x256
+        assertEquals(256, MapsforgeOfflineTileProvider.selectTileSize(1.99f, false, 512, fourGiB * 2))
+        assertEquals(256, MapsforgeOfflineTileProvider.selectTileSize(1.5f, false, 256, fourGiB * 2))
+        assertEquals(256, MapsforgeOfflineTileProvider.selectTileSize(Float.NaN, false, 512, fourGiB * 2))
+        assertEquals(256, MapsforgeOfflineTileProvider.selectTileSize(Float.POSITIVE_INFINITY, false, 512, fourGiB * 2))
+
+        // Fallback 2: isLowRamDevice = true even on HiDPI -> 256x256
+        assertEquals(256, MapsforgeOfflineTileProvider.selectTileSize(3.0f, true, 512, fourGiB * 2))
+
+        // Fallback 3: memoryClass < 256 even on HiDPI -> 256x256
+        assertEquals(256, MapsforgeOfflineTileProvider.selectTileSize(3.0f, false, 255, fourGiB * 2))
+        assertEquals(256, MapsforgeOfflineTileProvider.selectTileSize(2.625f, false, 192, fourGiB * 2))
+        assertEquals(256, MapsforgeOfflineTileProvider.selectTileSize(2.625f, false, 128, fourGiB * 2))
+
+        // Fallback 4: totalMem < 4 GiB even on HiDPI -> 256x256
+        assertEquals(256, MapsforgeOfflineTileProvider.selectTileSize(3.0f, false, 256, fourGiB - 1L))
+        assertEquals(256, MapsforgeOfflineTileProvider.selectTileSize(2.625f, false, 256, 3L * 1024L * 1024L * 1024L))
+        assertEquals(256, MapsforgeOfflineTileProvider.selectTileSize(2.625f, false, 256, 0L))
+    }
+
+    // Linked test specs: TST-MAP-074.1, TST-STB-027.3
+    @Test
+    fun computeDynamicCacheBytes_boundsCacheAcrossMemoryClassesAndModes() {
+        val mib = 1024 * 1024
+
+        // 256x256 standard mode: strictly <= 16 MiB, lower on constrained/low-RAM devices
+        assertEquals(4 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(256, 0, isLowRamDevice = false))
+        assertEquals(4 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(256, 64, isLowRamDevice = false))
+        assertEquals(8 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(256, 128, isLowRamDevice = false))
+        assertEquals(12 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(256, 192, isLowRamDevice = false))
+        assertEquals(16 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(256, 256, isLowRamDevice = false))
+        assertEquals(16 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(256, 512, isLowRamDevice = false))
+
+        // Low-RAM devices cap <= 8 MiB even with larger memoryClass
+        assertEquals(4 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(256, 64, isLowRamDevice = true))
+        assertEquals(8 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(256, 128, isLowRamDevice = true))
+        assertEquals(8 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(256, 256, isLowRamDevice = true))
+
+        // 512x512 HiDPI mode scales to 24-32 MiB ONLY when !isLowRamDevice && memoryClass >= 256
+        assertEquals(24 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(512, 256, isLowRamDevice = false))
+        assertEquals(32 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(512, 384, isLowRamDevice = false))
+        assertEquals(32 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(512, 512, isLowRamDevice = false))
+
+        // Safety guard: passing tileSize=512 with < 256 MiB or isLowRamDevice NEVER allocates 24-32 MiB
+        assertEquals(8 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(512, 128, isLowRamDevice = false))
+        assertEquals(12 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(512, 192, isLowRamDevice = false))
+        assertEquals(8 * mib, MapsforgeOfflineTileProvider.computeDynamicCacheBytes(512, 256, isLowRamDevice = true))
+
+        // PNG buffer tuning & SDK_INT == 0 fallback config
+        assertEquals(16 * 1024, MapsforgeOfflineTileProvider.computePngBufferBytes(256))
+        assertEquals(64 * 1024, MapsforgeOfflineTileProvider.computePngBufferBytes(512))
+        val jvmFallback = MapsforgeOfflineTileProvider.resolveTileConfig(context = null, sdkInt = 0)
+        assertEquals(256, jvmFallback.tileSize)
+        assertEquals(16 * mib, jvmFallback.maxCacheBytes)
+    }
+
+    // Linked test specs: TST-MAP-074.1, TST-STB-027.3
+    @Test
+    fun getTile_andTrimMemory_emit512x512HiDpiTilesAndEvictDynamicallyBoundedCache() {
+        val observedTileSizes = mutableListOf<Int>()
+        val resourceClears = AtomicInteger(0)
+        val fake512 = FakeTileEngine(loadedMapCount = 1, tagByte = 0x51)
+        val cacheCap = MapsforgeOfflineTileProvider.computeDynamicCacheBytes(
+            tileSize = 512,
+            memoryClassMb = 256,
+            isLowRamDevice = false
+        )
+        val provider = MapsforgeOfflineTileProvider(
+            tileSize = 512,
+            maxCacheBytes = cacheCap,
+            engineFactory = { _, _, size, _ ->
+                observedTileSizes.add(size)
+                fake512
+            },
+            resourceCacheClearer = { resourceClears.incrementAndGet() }
+        )
+
+        assertEquals(512, provider.tileSize)
+        assertEquals(24 * 1024 * 1024, provider.maxCacheBytes)
+        assertEquals(1, provider.reload(listOf(tempFolder.newFile("hidpi.map"))))
+        assertEquals(listOf(512), observedTileSizes)
+
+        val first = provider.getTile(2170, 1420, 12)
+        val cached = provider.getTile(2170, 1420, 12)
+        assertEquals(512, first.width)
+        assertEquals(512, first.height)
+        assertEquals(512, cached.width)
+        assertEquals(512, cached.height)
+        assertArrayEquals(first.data, cached.data)
+        assertEquals("Cache hit must avoid re-rasterizing 512x512 tile", 1, fake512.renderCalls.get())
+        assertEquals(4, provider.cacheSizeBytes())
+
+        // trimMemory() evicts 512x512 tile cache non-blockingly without disturbing active engine
+        assertFalse(provider.trimMemory())
+        assertEquals(0, resourceClears.get())
+        assertEquals(0, provider.cacheSizeBytes())
+        assertEquals(0, provider.cacheEntryCount())
+        assertTrue(provider.hasActiveEngine())
+
+        // Subsequent fetch re-renders 512x512 tile cleanly
+        val postTrim = provider.getTile(2170, 1420, 12)
+        assertEquals(512, postTrim.width)
+        assertEquals(512, postTrim.height)
+        assertEquals(2, fake512.renderCalls.get())
+        provider.close()
     }
 
     @Test
