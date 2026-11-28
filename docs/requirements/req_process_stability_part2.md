@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.74  
+**Version**: 1.0.75  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -3412,7 +3412,8 @@
      • `ActiveRouteDecorations` and `SegmentDecorations` SHALL memoize (`remember`) windowed arrow coordinates/bearings and orthogonal start/finish lines; `MapUtils.createTextMarkerBitmap` SHALL recycle intermediate `iconBitmap` after drawing onto `resultImage` and SHALL NEVER recycle bitmaps handed to `BitmapDescriptorFactory.fromBitmap()`.
   2. *In-Place User Location Marker Updates (`REQ-STB-027.2`)*:
      • `ATrainingTrackerMap` SHALL update the live user-location `Marker` in place via `rememberUpdatedMarkerState(position = loc)` instead of recreating `MarkerState` per 1-Hz GPS fix.
-  3. *Safe Process Memory-Pressure Cache Trimming (`REQ-STB-027.3`)*:
+  3. *Safe Process Memory-Pressure Cache Trimming & Dynamic Memory-Bounded Tile LRU (`REQ-STB-027.3`, refined in `ATT-9822`)*:
+     • `ByteBoundedTileLruCache` byte capacity SHALL be computed dynamically via `MapsforgeOfflineTileProvider.computeDynamicCacheBytes(...)` as a safe bounded fraction of `ActivityManager.memoryClass` (`4–16 MiB`, capped `<= 8 MiB` on `isLowRamDevice`, in `256x256` mode or when `memoryClass < 256`; scaling to `24–32 MiB` ONLY when capability-gated `512x512` mode is active with `!isLowRamDevice && memoryClass >= 256`).
      • `MapsforgeOfflineTileProvider.trimMemory()` SHALL evict ONLY `ByteBoundedTileLruCache` (`tileCache.evictAll()`) without closing open `MultiMapDataStore` handles or breaking singleton identity (`===`), and SHALL NEVER invoke `AndroidGraphicFactory.clearResourceMemoryCache()` while `activeEngine != null` holds a live `RenderThemeFuture`.
      • `AndroidGraphicFactory.clearResourceMemoryCache()` SHALL ONLY run (guarded by `OfflineMapGraphicInitializer.isInitialized()` + `runCatching`) when no live `RenderThemeFuture` exists (`MapsforgeOfflineTileProvider.close()` under `stateLock.write` after `previous.close()`, or `OfflineMapTileProviderManager.trimMemory(level)` when `activeEngine == null && installedMapCount == 0`).
      • Kotlin `MapMemoryTrimHelper` (`@JvmStatic trimMemory(level)` / `onLowMemory()`, encapsulating `@Suppress("DEPRECATION")` for `TRIM_MEMORY_RUNNING_LOW`/`CRITICAL`) called from `TrainingApplication.onTrimMemory(int)` and `onLowMemory()` SHALL dispatch trimming to `OfflineMapTileProviderManager`, `MapUtils.clearSensorMarkerCache()`, and `RadarPassMarkerIconCache.clear()` (`RadarPassMarkerMath.kt:351`) within `TrainingApplication.java <= 2,050` LoC.
@@ -3561,3 +3562,4 @@
 | `1.0.72` | 2026-11-27 | Lane 2 Author (`ATT-9500`, `--as agent1`) | `ATT-9500` | Hardened `REQ-PRO-119.2` (`baseline_manager.py manifest` resolves case-insensitive `sprint_<name>` & `sprint_<id>` test evidence and exits non-zero on `FAIL` governance / `NONE` evidence) and `REQ-PRO-091.1` (`qa-audit` & `sprint-metrics` `--repo-root`, detached/behind-HEAD guard, and `https://atrainingtracker.atlassian.net` browse URL standardization across `jira_util.py` and skill templates; Finding M16). |
 | `1.0.73` | 2026-11-27 | Lane 2 Author (`ATT-9503`, `--as agent1`) | `ATT-9503` | Tightened `REQ-PRO-089.1` global Kover floors to `70%` line / `50%` branch and extended `REQ-PRO-123.2`/`.4` with active Gradle `:app:pmdMain` (`config/pmd/ruleset.xml`, `app/pmd-baseline.xml` at `62` entries, `--require-pmd` CI ratchet) and Detekt baseline burn-down (`9,509 -> 9,153`). |
 | `1.0.74` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Added and verified `REQ-PRO-140` (`REQ-PRO-140.1`–`.4`): executed all 6 real-APK SYS.4 integration measures (`SYS-INT-001`..`SYS-INT-006` for `SYS-IF-01`..`SYS-IF-06`, `6/6 PASS`, `executes_android_app=true`, `logcat_clean=true`) on `emulator-5554` (`d4858b88`), tagged all 9 `INT-SWE` suites & `AppSmokeAndroidTest` with `SYS-IF-*`/`SYSREQ-*`, unified `SYS-INT-*` vs `SIM-*` IDs, and re-anchored all 21 `SYSREQ-*` Verification Methods to `SYS-INT-*`/`SYS-VRF-*`. |
+| `1.0.75` | 2026-11-28 | Lane 1 Author (`ATT-9822`, `--as agent1`) | `ATT-9822` | Refined & verified `REQ-STB-027.3` for dynamic `memoryClass`-bounded `ByteBoundedTileLruCache` capacity (`4–16 MiB` / `<= 8 MiB` low-RAM in `256x256` mode; `24–32 MiB` only in capable HiDPI `512x512` mode) while preserving non-blocking `trimMemory()` eviction (`107/107 PASS` across 12 suites + live `emulator-5554` smoke). |

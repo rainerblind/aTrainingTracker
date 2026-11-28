@@ -33,7 +33,8 @@ import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
  *
  * Ensures:
  * 1. All `ATrainingTrackerMap` surfaces share one referentially stable (`===`) tile provider and
- *    one bounded `16 MiB` PNG LRU cache across 1-Hz live tracking updates.
+ *    one capability-gated, memory-bounded PNG LRU cache (`<= 16 MiB` standard, `<= 8 MiB` low-RAM,
+ *    `24–32 MiB` only in `512x512` HiDPI mode) across 1-Hz live tracking updates.
  * 2. Zero background coroutines or `AndroidGraphicFactory.INSTANCE` accesses occur on plain-JVM /
  *    mocked contexts or when zero `.map` files are installed (Gate 3 Watchpoint 6).
  * 3. `ATT-8174` (map download/delete) and `ATT-8173` (theme switch) can hot-swap `.map` files and
@@ -72,7 +73,7 @@ object OfflineMapTileProviderManager {
 
         return synchronized(this) {
             lastObservedDarkMode = isDark
-            val provider = providerInstance ?: MapsforgeOfflineTileProvider().also {
+            val provider = providerInstance ?: createConfiguredProvider(context, sdkInt).also {
                 providerInstance = it
             }
             if (!initialScanCompleted && context != null && sdkInt > 0) {
@@ -153,7 +154,7 @@ object OfflineMapTileProviderManager {
         themeKey: String? = null
     ): Int {
         return synchronized(this) {
-            val provider = providerInstance ?: MapsforgeOfflineTileProvider().also {
+            val provider = providerInstance ?: createConfiguredProvider(context, sdkInt).also {
                 providerInstance = it
             }
             initialScanCompleted = true
@@ -245,6 +246,17 @@ object OfflineMapTileProviderManager {
      */
     @Suppress("DEPRECATION")
     fun onLowMemory(): Boolean = trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+
+    private fun createConfiguredProvider(
+        context: Context?,
+        sdkInt: Int
+    ): MapsforgeOfflineTileProvider {
+        val config = MapsforgeOfflineTileProvider.resolveTileConfig(context, sdkInt)
+        return MapsforgeOfflineTileProvider(
+            tileSize = config.tileSize,
+            maxCacheBytes = config.maxCacheBytes
+        )
+    }
 
     private fun ensureGraphicsInitialized(context: Context?, sdkInt: Int) {
         if (OfflineMapGraphicInitializer.isInitialized() || context == null) return

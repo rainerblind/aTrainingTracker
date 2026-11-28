@@ -18,6 +18,9 @@
 
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
 import android.util.Log
 import com.google.android.gms.maps.model.Tile
 import com.google.android.gms.maps.model.TileProvider
@@ -166,7 +169,7 @@ internal class MapsforgeVectorTileEngine private constructor(
         )
         val rendered: TileBitmap = databaseRenderer.executeJob(job) ?: return null
         return try {
-            val out = ByteArrayOutputStream(DEFAULT_PNG_BUFFER_BYTES)
+            val out = ByteArrayOutputStream(MapsforgeOfflineTileProvider.computePngBufferBytes(tileSize))
             rendered.compress(out)
             val bytes = out.toByteArray()
             if (bytes.isNotEmpty()) bytes else null
@@ -190,7 +193,6 @@ internal class MapsforgeVectorTileEngine private constructor(
 
     companion object {
         private const val TAG = "MapsforgeTileEngine"
-        private const val DEFAULT_PNG_BUFFER_BYTES = 16 * 1024
 
         /**
          * Opens all valid readable `.map` files into a single [MultiMapDataStore] using
@@ -244,7 +246,7 @@ internal class MapsforgeVectorTileEngine private constructor(
             // Gate 3 Watchpoint 1: standalone TileOverlay has no Mapsforge LabelLayer, so render labels
             // directly onto tiles (renderLabels = true, cacheLabels = false) with a zero-memory no-op
             // Mapsforge TileCache (avoiding DatabaseRenderer's tileCache.containsKey NPE while keeping
-            // RAM strictly bounded by MapsforgeOfflineTileProvider's 16 MiB PNG LRU).
+            // RAM strictly bounded by MapsforgeOfflineTileProvider's dynamic PNG LRU).
             val renderer = DatabaseRenderer(
                 multiStore,
                 graphicFactory,
@@ -278,11 +280,14 @@ internal class MapsforgeVectorTileEngine private constructor(
 
 /**
  * Thread-safe Google Maps [TileProvider] rendering on-device Mapsforge OpenStreetMap vector `.map`
- * files beneath `ATrainingTrackerMap` overlays (`REQ-MAP-071.2`).
+ * files beneath `ATrainingTrackerMap` overlays (`REQ-MAP-071.2`, `REQ-STB-027.3`).
  *
  * Concurrency & Memory Guarantees:
- * - Bounded pure-JVM PNG LRU cache (`16 MiB` default) prevents re-rasterization across 1-Hz live
- *   tracking updates (`REQ-MAP-051`) and viewport revisits.
+ * - Capability-gated HiDPI (`512x512 px`) vs standard (`256x256 px`) tile selection protects
+ *   older/low-RAM devices while delivering 2x linear sharpness on capable HiDPI hardware.
+ * - Dynamically bounded pure-JVM PNG LRU cache (`<= 16 MiB` standard, `<= 8 MiB` on low-RAM,
+ *   scaling up to `24–32 MiB` only in `512x512` mode with heap headroom) prevents re-rasterization
+ *   across 1-Hz live tracking updates (`REQ-MAP-051`) and viewport revisits.
  * - [ReentrantReadWriteLock] coordinates concurrent Google Maps tile-fetcher threads (read lock)
  *   against atomic [reload] / [close] hot-swaps (write lock) for `ATT-8174` & `ATT-8173`.
  * - [renderLock] serializes `DatabaseRenderer.executeJob` calls and coalesces duplicate tile hits.
@@ -291,10 +296,22 @@ internal class MapsforgeVectorTileEngine private constructor(
 class MapsforgeOfflineTileProvider internal constructor(
     val tileSize: Int = DEFAULT_TILE_SIZE,
     val textScale: Float = DEFAULT_TEXT_SCALE,
-    maxCacheBytes: Int = DEFAULT_MAX_CACHE_BYTES,
+    val maxCacheBytes: Int = DEFAULT_MAX_CACHE_BYTES,
     private val engineFactory: (List<File>, XmlRenderTheme, Int, Float) -> OfflineVectorTileEngine?,
     private val resourceCacheClearer: () -> Unit = ::clearAndroidGraphicFactoryResourceCacheSafely
 ) : TileProvider, Closeable {
+
+    init {
+        require(tileSize >= DEFAULT_TILE_SIZE) {
+            "tileSize must be >= $DEFAULT_TILE_SIZE, was $tileSize"
+        }
+    }
+
+    /** Resolved tile dimensions and byte-bounded LRU capacity for a device's capabilities. */
+    data class TileProviderConfig(
+        val tileSize: Int,
+        val maxCacheBytes: Int
+    )
 
     constructor(
         tileSize: Int = DEFAULT_TILE_SIZE,
@@ -415,9 +432,9 @@ class MapsforgeOfflineTileProvider internal constructor(
     }
 
     /**
-     * Evicts cached PNG tiles from the bounded `16 MiB` LRU without blocking the Android Main
-     * Thread, without closing open `.map` handles, and without breaking singleton identity
-     * (`REQ-STB-027.3`).
+     * Evicts cached PNG tiles from the bounded PNG LRU (`ByteBoundedTileLruCache`) without blocking
+     * the Android Main Thread, without closing open `.map` handles, and without breaking singleton
+     * identity (`REQ-STB-027.3`).
      *
      * Calls `tileCache.evictAll()` immediately (O(1), internally synchronized, never contends on
      * `stateLock` or `renderLock`). Attempts non-blocking `stateLock.writeLock().tryLock()` to
@@ -486,10 +503,125 @@ class MapsforgeOfflineTileProvider internal constructor(
         private const val TAG = "MapsforgeTileProvider"
 
         const val DEFAULT_TILE_SIZE: Int = 256
+        const val HIDPI_TILE_SIZE: Int = 512
+        const val HIDPI_MIN_DENSITY: Float = 2.0f
+        const val HIDPI_MIN_MEMORY_CLASS_MB: Int = 256
+        const val HIDPI_MIN_TOTAL_RAM_BYTES: Long = 4L * 1024L * 1024L * 1024L
+
         const val DEFAULT_TEXT_SCALE: Float = 1.0f
-        const val DEFAULT_MAX_CACHE_BYTES: Int = 16 * 1024 * 1024 // 16 MiB bounded PNG LRU
+        const val MIN_CACHE_BYTES: Int = 4 * 1024 * 1024 // 4 MiB floor
+        const val LOW_RAM_MAX_CACHE_BYTES: Int = 8 * 1024 * 1024 // 8 MiB ceiling for low-RAM devices
+        const val DEFAULT_MAX_CACHE_BYTES: Int = 16 * 1024 * 1024 // 16 MiB ceiling for 256x256 mode
+        const val HIDPI_MIN_CACHE_BYTES: Int = 24 * 1024 * 1024 // 24 MiB floor for 512x512 HiDPI mode
+        const val HIDPI_MAX_CACHE_BYTES: Int = 32 * 1024 * 1024 // 32 MiB ceiling for 512x512 HiDPI mode
+
+        const val DEFAULT_PNG_BUFFER_BYTES: Int = 16 * 1024
+        const val HIDPI_PNG_BUFFER_BYTES: Int = 64 * 1024
+
+        private const val BYTES_PER_MIB: Long = 1024L * 1024L
+        private const val STANDARD_CACHE_MEMORY_NUMERATOR: Long = 1L
+        private const val STANDARD_CACHE_MEMORY_DENOMINATOR: Long = 16L
+        private const val HIDPI_CACHE_MEMORY_NUMERATOR: Long = 3L
+        private const val HIDPI_CACHE_MEMORY_DENOMINATOR: Long = 32L
+
         const val MIN_ZOOM: Int = 0
         const val MAX_ZOOM: Int = 22
+
+        /**
+         * Selects `512x512 px` HiDPI tiles **only** when all four device-capability gates hold:
+         * `density >= 2.0f`, `!isLowRamDevice`, `memoryClassMb >= 256`, and `totalMemBytes >= 4 GiB`.
+         * Falls back cleanly to `256x256 px` on any constrained, low-RAM, or lower-density device.
+         */
+        @JvmStatic
+        fun selectTileSize(
+            density: Float,
+            isLowRamDevice: Boolean,
+            memoryClassMb: Int,
+            totalMemBytes: Long
+        ): Int {
+            val hasHiDpiDensity = density.isFinite() && density >= HIDPI_MIN_DENSITY
+            val hasHiDpiMemory = !isLowRamDevice &&
+                memoryClassMb >= HIDPI_MIN_MEMORY_CLASS_MB &&
+                totalMemBytes >= HIDPI_MIN_TOTAL_RAM_BYTES
+            return if (hasHiDpiDensity && hasHiDpiMemory) HIDPI_TILE_SIZE else DEFAULT_TILE_SIZE
+        }
+
+        /**
+         * Computes a safe byte-bounded [ByteBoundedTileLruCache] capacity relative to
+         * `ActivityManager.memoryClass` (`REQ-STB-027.3`):
+         * - `256x256` mode (or `isLowRamDevice` / `memoryClassMb < 256`): `6.25%` of `memoryClass`,
+         *   clamped to `[4 MiB, 8 MiB]` on `isLowRamDevice` and `[4 MiB, 16 MiB]` otherwise.
+         * - `512x512` mode with `!isLowRamDevice && memoryClassMb >= 256`: `9.375%` (`3/32`) of
+         *   `memoryClass`, clamped to `[24 MiB, 32 MiB]`.
+         */
+        @JvmStatic
+        fun computeDynamicCacheBytes(
+            tileSize: Int,
+            memoryClassMb: Int,
+            isLowRamDevice: Boolean
+        ): Int {
+            val safeMemoryClassMb = memoryClassMb.coerceAtLeast(0).toLong()
+            val memoryClassBytes = safeMemoryClassMb * BYTES_PER_MIB
+
+            if (tileSize >= HIDPI_TILE_SIZE && !isLowRamDevice && memoryClassMb >= HIDPI_MIN_MEMORY_CLASS_MB) {
+                val scaled = (memoryClassBytes * HIDPI_CACHE_MEMORY_NUMERATOR) / HIDPI_CACHE_MEMORY_DENOMINATOR
+                return scaled.coerceIn(HIDPI_MIN_CACHE_BYTES.toLong(), HIDPI_MAX_CACHE_BYTES.toLong()).toInt()
+            }
+
+            val standard = (memoryClassBytes * STANDARD_CACHE_MEMORY_NUMERATOR) / STANDARD_CACHE_MEMORY_DENOMINATOR
+            val maxStandard = if (isLowRamDevice) LOW_RAM_MAX_CACHE_BYTES.toLong() else DEFAULT_MAX_CACHE_BYTES.toLong()
+            return standard.coerceIn(MIN_CACHE_BYTES.toLong(), maxStandard).toInt()
+        }
+
+        /**
+         * Returns the initial `ByteArrayOutputStream` buffer capacity tuned for [tileSize]
+         * (`64 KiB` for `512x512` HiDPI tiles, `16 KiB` for `256x256` standard tiles).
+         */
+        @JvmStatic
+        fun computePngBufferBytes(tileSize: Int): Int =
+            if (tileSize >= HIDPI_TILE_SIZE) HIDPI_PNG_BUFFER_BYTES else DEFAULT_PNG_BUFFER_BYTES
+
+        /**
+         * Resolves capability-gated [TileProviderConfig] from Android [Context] display & memory
+         * metrics, falling back safely to `256x256` / `16 MiB` when `context == null` or `sdkInt <= 0`.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun resolveTileConfig(
+            context: Context?,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ): TileProviderConfig {
+            val activityManager = if (context != null && sdkInt > 0) {
+                runCatching { context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager }.getOrNull()
+            } else {
+                null
+            }
+            if (context == null || sdkInt <= 0 || activityManager == null) {
+                return TileProviderConfig(
+                    tileSize = DEFAULT_TILE_SIZE,
+                    maxCacheBytes = DEFAULT_MAX_CACHE_BYTES
+                )
+            }
+            val density = runCatching { context.resources?.displayMetrics?.density }.getOrNull() ?: 1.0f
+            val isLowRam = runCatching { activityManager.isLowRamDevice }.getOrDefault(true)
+            val memoryClassMb = runCatching { activityManager.memoryClass }.getOrDefault(0)
+            val totalMemBytes = runCatching {
+                ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }.totalMem
+            }.getOrDefault(0L)
+
+            val tileSize = selectTileSize(
+                density = density,
+                isLowRamDevice = isLowRam,
+                memoryClassMb = memoryClassMb,
+                totalMemBytes = totalMemBytes
+            )
+            val maxCacheBytes = computeDynamicCacheBytes(
+                tileSize = tileSize,
+                memoryClassMb = memoryClassMb,
+                isLowRamDevice = isLowRam
+            )
+            return TileProviderConfig(tileSize = tileSize, maxCacheBytes = maxCacheBytes)
+        }
 
         /**
          * Normalizes Mapsforge's `userScaleFactor` against `DisplayModel.getDeviceScaleFactor()` so

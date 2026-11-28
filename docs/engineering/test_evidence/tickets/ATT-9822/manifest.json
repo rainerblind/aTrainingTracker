@@ -1,0 +1,21 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "0e4db9bb310a3aa75f2f2429ae887fba63e66f88",
+  "files": {
+    "evidence_summary.json": "d2257492294fd859d6545d5498af3f4a4a3c310ca7c3022b8fed215a182030a1",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest.xml": "681e404177c39fc01bc3ec9df3ccd4ed0abfa13aa05a3563243b906d3f99a344",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "d31c581c9acd9701cbb595c8374df7f696f5e9f8c21ce2600092ed4d54f41107",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml": "1ff44eb1b632e80c25c9554626e953914bfebb79d1b7679e3d857cafd906321c",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml": "7bd5290e9daf2261d6f31c0f90e27fd51d7d0c0dae55f8a8eaddfc689fea9696",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapMemoryTrimHelperTest.xml": "fd2a03bff0fefb309ef2caf353e660a7dec34bafe3c9afd0bced400cef174d73",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.MapsforgeOfflineTileProviderTest.xml": "03bf02bfd23a95408fbd1c8dbfdfe9d928efc4e8e3a612d08090ca9cd33b685a",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferencesAndStorageTest.xml": "1edde60802754f55c406daeedddd43eeab4f4f139316389a0ffdb1f7926d96ca",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest.xml": "d6ec070855521a26e8145bab8e65a2ad72d2ac01e516ed747898b20d0a3b490a",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest.xml": "abd80da502742473f7d6d6ed6d86a026f03bb9797d0738cac83a9289fd282679",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageUiTest.xml": "1bfe462106cbcf7e6522ffe6fe8cb6046c3f87d3811c0f98bb17cd042ca0195c",
+    "screenshots/att9822_smoke.png": "b44e1f9c048d91e19a5ecd4cb3c48ebce6e5d30d1ed07dab0388c2799e3b4223"
+  },
+  "run_started_utc": "2026-11-28T03:25:22.061781+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9822"
+}

@@ -18,8 +18,10 @@
 
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
+import android.content.res.Configuration
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
 import com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore
@@ -37,6 +39,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -193,5 +196,46 @@ class OfflineMapPreferencesAndStorageTest {
         prefs.edit().putString(OfflineMapPreferences.KEY_RENDER_THEME, "CUSTOM").commit()
         OfflineMapPreferences.resetForTesting()
         assertEquals(OfflineMapRenderTheme.CUSTOM, OfflineMapPreferences.getRenderTheme(context))
+    }
+
+    // Linked test specs: TST-MAP-074.1, TST-STB-027.3
+    @Test
+    fun offlineMapTileProviderManager_selects512OnCapableHiDpiAnd256OnConstrainedDevices() {
+        val mib = 1024 * 1024
+        val hidpiConfig = Configuration(context.resources.configuration).apply {
+            densityDpi = 420 // 420 / 160 = 2.625f (Pixel 8 / Pixel 10 xxhdpi/420dpi)
+        }
+        val hidpiContext = context.createConfigurationContext(hidpiConfig)
+        assertTrue(hidpiContext.resources.displayMetrics.density >= 2.0f)
+        val activityManager = hidpiContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val shadowAm = Shadows.shadowOf(activityManager)
+
+        // Capable HiDPI device (density=2.625f, !isLowRam, memoryClass=512, totalMem=8 GiB) -> 512 px / 32 MiB
+        shadowAm.setIsLowRamDevice(false)
+        shadowAm.setMemoryClass(512)
+        val highMemInfo = ActivityManager.MemoryInfo().apply { totalMem = 8L * 1024L * 1024L * 1024L }
+        shadowAm.setMemoryInfo(highMemInfo)
+
+        val hidpiProvider = OfflineMapTileProviderManager.getOrCreateProvider(hidpiContext, sdkInt = 34)
+        assertEquals(512, hidpiProvider.tileSize)
+        assertEquals(32 * mib, hidpiProvider.maxCacheBytes)
+        assertSame(hidpiProvider, OfflineMapTileProviderManager.getOrCreateProvider(hidpiContext, sdkInt = 34))
+
+        // Constrained HiDPI device (density=2.625f, isLowRam=true) -> falls back to 256 px / <= 8 MiB
+        OfflineMapTileProviderManager.resetForTesting()
+        shadowAm.setIsLowRamDevice(true)
+        shadowAm.setMemoryClass(256)
+        val lowRamProvider = OfflineMapTileProviderManager.getOrCreateProvider(hidpiContext, sdkInt = 34)
+        assertEquals(256, lowRamProvider.tileSize)
+        assertEquals(8 * mib, lowRamProvider.maxCacheBytes)
+
+        // Mid-RAM HiDPI device (< 4 GiB totalMem) -> falls back to 256 px / <= 16 MiB
+        OfflineMapTileProviderManager.resetForTesting()
+        shadowAm.setIsLowRamDevice(false)
+        shadowAm.setMemoryClass(256)
+        shadowAm.setMemoryInfo(ActivityManager.MemoryInfo().apply { totalMem = 3L * 1024L * 1024L * 1024L })
+        val sub4GbProvider = OfflineMapTileProviderManager.getOrCreateProvider(hidpiContext, sdkInt = 34)
+        assertEquals(256, sub4GbProvider.tileSize)
+        assertEquals(16 * mib, sub4GbProvider.maxCacheBytes)
     }
 }
