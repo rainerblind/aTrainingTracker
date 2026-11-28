@@ -451,6 +451,7 @@ class WorkoutClusterApexMigrationTest {
         every { mockClusterDb.getAllClusters() } returns listOf(cluster)
         every { mockPrefs.getInt("last_cluster_bounds_repair_v5", 0) } returns 5
         every { mockPrefs.getInt(WorkoutClusterRepository.SP_KEY_LAST_APEX_REPAIR, 0) } returns 0
+        every { mockPrefs.getInt(WorkoutClusterRepository.SP_KEY_LAST_CENTROID_PREVIEW_REPAIR, 0) } returns 1
 
         // Mock empty query for scan
         val emptyCursor = mockk<Cursor>(relaxed = true)
