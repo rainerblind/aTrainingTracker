@@ -247,6 +247,43 @@ class MmpDensityCalculatorTest {
     }
 
     @Test
+    fun lookupAtDuration_snapZoneWithin3PercentLogDistanceReturnsExactAnchorValues_TST_SET_140_2() {
+        val grid = MmpDensityCalculator.computeGridFromDurationSamples(
+            samplesByDurationSec = mapOf(
+                5 to listOf(520.0, 560.0, 892.0),
+                60 to listOf(320.0, 340.0, 355.0, 410.0, 485.0),
+                300 to listOf(230.0, 236.0, 240.0, 244.0, 250.0, 270.0, 352.0)
+            ),
+            minSamplesPerColumn = 3
+        )
+        assertTrue(grid.isAvailable)
+
+        // Upper snap zone (t = 0.985 between 5s and 60s) -> must return exact 60s anchor metrics
+        val near1mFromLeft = 5.0 * Math.pow(60.0 / 5.0, 0.985)
+        val leftSnap = requireNotNull(grid.lookupAtDuration(near1mFromLeft))
+        assertEquals(60, leftSnap.durationSeconds)
+        assertEquals(485.0, leftSnap.maxWatts, 1e-6)
+        assertEquals(355.0, requireNotNull(leftSnap.medianWatts), 1e-6)
+        assertEquals(5, leftSnap.sampleCount)
+
+        // Lower snap zone (t = 0.02 between 60s and 300s) -> must return exact 60s anchor metrics
+        val near1mFromRight = 60.0 * Math.pow(300.0 / 60.0, 0.02)
+        val rightSnap = requireNotNull(grid.lookupAtDuration(near1mFromRight))
+        assertEquals(60, rightSnap.durationSeconds)
+        assertEquals(485.0, rightSnap.maxWatts, 1e-6)
+        assertEquals(355.0, requireNotNull(rightSnap.medianWatts), 1e-6)
+        assertEquals(5, rightSnap.sampleCount)
+
+        // Upper snap zone (t = 0.98 between 60s and 300s) -> must return exact 300s anchor metrics
+        val near5mFromLeft = 60.0 * Math.pow(300.0 / 60.0, 0.98)
+        val snap5m = requireNotNull(grid.lookupAtDuration(near5mFromLeft))
+        assertEquals(300, snap5m.durationSeconds)
+        assertEquals(352.0, snap5m.maxWatts, 1e-6)
+        assertEquals(244.0, requireNotNull(snap5m.medianWatts), 1e-6)
+        assertEquals(7, snap5m.sampleCount)
+    }
+
+    @Test
     fun performanceBenchmark_threeHourRideCompletesWellUnder50ms() {
         // 3-hour ride = 10,800 1-Hz samples with mixed intervals and descents
         val samples = List<Double?>(10_800) { i ->

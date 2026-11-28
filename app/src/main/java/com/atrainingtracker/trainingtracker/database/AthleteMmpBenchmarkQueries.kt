@@ -21,6 +21,8 @@ package com.atrainingtracker.trainingtracker.database
 import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
+import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -66,6 +68,9 @@ object AthleteMmpBenchmarkQueries {
 
     private const val MILLIS_PER_DAY = 86_400_000L
     private const val DAYS_42 = 42L
+
+    /** Minimum number of distinct valid power workouts required per duration before rendering longitudinal density (`REQ-SET-140.1`). */
+    const val MIN_WORKOUTS_FOR_DENSITY: Int = 3
 
     val BENCHMARK_DURATIONS_SEC: List<Int> = listOf(5, 60, 300, 1200)
 
@@ -180,6 +185,101 @@ object AthleteMmpBenchmarkQueries {
         }
 
         return BENCHMARK_DURATIONS_SEC.mapNotNull { bestByDuration[it] }
+    }
+
+    /**
+     * Queries all valid per-workout MMP peak samples (`5s`, `1m`, `5m`, `20m`) within [window] from [db]
+     * in a single SQLite pass (`REQ-SET-140.1`, `ATT-9821`).
+     *
+     * Groups strictly by `(e.workoutId, e.sensorType)` using `MAX(e.value)` so duplicate rows within
+     * a single workout cannot inflate workout sample counts, and applies the same `extremumType = 'MAX'`
+     * and `0 < value <= 2500 W` spike guard as [queryBenchmarks].
+     */
+    fun queryPeakDistributions(
+        db: SQLiteDatabase,
+        window: MmpTimeWindow,
+        nowMs: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Map<Int, List<Double>> {
+        if (!db.isOpen) return emptyMap()
+
+        val maxWatts = PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS
+        val startEpochSec = computeWindowStartEpochSec(window, nowMs, zoneId)
+        val epochExpr = "CAST(strftime('%s', w.${WorkoutSummaries.TIME_START}) AS INTEGER)"
+
+        val sqlBuilder = StringBuilder()
+            .append("SELECT e.").append(WorkoutSummaries.SENSOR_TYPE).append(" AS sensor_type, ")
+            .append("MAX(e.").append(WorkoutSummaries.VALUE).append(") AS peak_value ")
+            .append("FROM ").append(WorkoutSummaries.TABLE_EXTREMA_VALUES).append(" e ")
+            .append("INNER JOIN ").append(WorkoutSummaries.TABLE).append(" w ")
+            .append("ON e.").append(WorkoutSummaries.WORKOUT_ID).append(" = w.").append(WorkoutSummaries.C_ID).append(' ')
+            .append("WHERE e.").append(WorkoutSummaries.SENSOR_TYPE)
+            .append(" IN ('POWER_PEAK_5S', 'POWER_PEAK_1M', 'POWER_PEAK_5M', 'POWER_PEAK_20M') ")
+            .append("AND e.").append(WorkoutSummaries.EXTREMA_TYPE).append(" = ? ")
+            .append("AND e.").append(WorkoutSummaries.VALUE).append(" > 0 ")
+            .append("AND e.").append(WorkoutSummaries.VALUE).append(" <= ? ")
+
+        val args = mutableListOf(ExtremaType.MAX.name, maxWatts.toString())
+        if (startEpochSec != null) {
+            sqlBuilder.append("AND ").append(epochExpr).append(" IS NOT NULL ")
+                .append("AND ").append(epochExpr).append(" >= ? ")
+            args.add(startEpochSec.toString())
+        }
+        sqlBuilder.append("GROUP BY e.").append(WorkoutSummaries.WORKOUT_ID)
+            .append(", e.").append(WorkoutSummaries.SENSOR_TYPE)
+
+        val buckets = LinkedHashMap<Int, MutableList<Double>>(BENCHMARK_DURATIONS_SEC.size)
+        for (duration in BENCHMARK_DURATIONS_SEC) {
+            buckets[duration] = ArrayList()
+        }
+
+        db.rawQuery(sqlBuilder.toString(), args.toTypedArray()).use { cursor ->
+            val sensorIdx = cursor.getColumnIndex("sensor_type")
+            val valueIdx = cursor.getColumnIndex("peak_value")
+
+            while (cursor.moveToNext()) {
+                val sensorName = if (sensorIdx >= 0 && !cursor.isNull(sensorIdx)) cursor.getString(sensorIdx) else continue
+                val durationSec = SENSOR_TYPE_TO_DURATION_SEC[sensorName] ?: continue
+                if (valueIdx < 0 || cursor.isNull(valueIdx)) continue
+
+                val peakWatts = cursor.getDouble(valueIdx)
+                if (!peakWatts.isFinite() || peakWatts <= 0.0 || peakWatts > maxWatts) continue
+
+                buckets[durationSec]?.add(peakWatts)
+            }
+        }
+
+        val result = LinkedHashMap<Int, List<Double>>(BENCHMARK_DURATIONS_SEC.size)
+        for ((duration, values) in buckets) {
+            if (values.isNotEmpty()) {
+                result[duration] = values
+            }
+        }
+        return result
+    }
+
+    /**
+     * Queries longitudinal per-workout peak distributions for [window] and computes a 2D Gaussian-KDE
+     * [MmpDensityGrid] via shared [MmpDensityCalculator.computeGridFromDurationSamples] (`REQ-SET-140.1`,
+     * `ATT-9821`).
+     *
+     * Enforces [minWorkoutsPerColumn] (default `3`): any duration with fewer than `3` valid distinct
+     * power workouts is omitted, and windows with `< 3` power workouts return [MmpDensityGrid.EMPTY]
+     * (`isAvailable = false`) so isolated rides never render a misleading cloud.
+     */
+    fun queryDensityGrid(
+        db: SQLiteDatabase,
+        window: MmpTimeWindow,
+        nowMs: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        minWorkoutsPerColumn: Int = MIN_WORKOUTS_FOR_DENSITY
+    ): MmpDensityGrid {
+        val distributions = queryPeakDistributions(db, window, nowMs, zoneId)
+        if (distributions.isEmpty()) return MmpDensityGrid.EMPTY
+        return MmpDensityCalculator.computeGridFromDurationSamples(
+            samplesByDurationSec = distributions,
+            minSamplesPerColumn = minWorkoutsPerColumn.coerceAtLeast(1)
+        )
     }
 
     internal fun resolveTimestampMs(epochSec: Long, timeStartStr: String?): Long {

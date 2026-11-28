@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "1a93cc4467f36df81a7dfe809512d43c6eb0510b",
+  "files": {
+    "evidence_summary.json": "348d0566f7e6e27f388929d5e6b9af27051e8fb044c572130f06d8879249cf4d",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "207eeb896dd382c7e6aa902ae18c035ee2b9a25c2e9055d060d2034e43be4014",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest.xml": "e1773592f43852494763eb25ee0e21e0a289dd12410b6a8a570e44a4d15de2cb",
+    "junit/TEST-com.atrainingtracker.trainingtracker.localization.TranslationParityTest.xml": "80cc382a2c98379571055e54ea14e733bf1cd5db8441d23b15602b499fca1d9f",
+    "junit/TEST-com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculatorTest.xml": "20ec29724d979b86e959a3fbe429e16324a2ce3fe20c309bf70a9b2c8a7672f8",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMmpCurveCardTest.xml": "1ee44d7e03fe3836c96c72c9bcab2834f7985db4b9e2b0c9310a814d34b3c643",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMmpMathTest.xml": "6fc68040c1c92c5996bfb64110aae73cdad32da3c15e3009ffec24db9605c34d",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileContractAndLocalizationTest.xml": "443f03e5b3639619f1cd3cdbcce3b32c26a3d383099dd88f1ac4e52aa1b7b50b",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileTabFlowIsolationTest.xml": "619159f17b4ffa403d18c89da296f7361269a52d9f815ad1d0fa195770c1e859",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest.xml": "dedc1af5ff8887457f745828c170023f46205e2f3a8ad879415b2a090632cad2",
+    "screenshots/ATT-9821_density_de_dark_360dp.png": "05603ec041dfe46183dcea28469ff88c00a5287b5195f4141d67dd17f5ae360f",
+    "screenshots/ATT-9821_density_light_amoled.png": "bba3c75f55e31504f850564ec7731dd31716348307b984334c6006ed70bf7471",
+    "screenshots/ATT-9821_emulator_dark_density_on.png": "5b2d966241300d01f1c486b6b70230f76fee9d148d32eba19aeabd37e4014314",
+    "screenshots/ATT-9821_emulator_light_density_off.png": "964e388772a73fcbcb56de280584d50b077245dd871095712e5923500bb014fe",
+    "screenshots/ATT-9821_emulator_light_density_on.png": "29ae23b6c502df3d89c6730de1636913bb6d3d1c79f4135c81165e4ab17ab7fd",
+    "screenshots/ATT-9821_emulator_light_scrub.png": "a239bdf3280942eefb1f2cb69e9615328757a9d6f6eaab1bda1b1827f359ea5a"
+  },
+  "run_started_utc": "2026-11-28T09:19:18.968198+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9821"
+}

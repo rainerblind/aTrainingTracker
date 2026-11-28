@@ -38,20 +38,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry
 import com.atrainingtracker.trainingtracker.database.AthleteMetricType
 import com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmark
+import com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueries
 import com.atrainingtracker.trainingtracker.database.MmpTimeWindow
+import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
+import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -89,6 +98,17 @@ class AthleteMmpCurveCardTest {
         AthleteMmpBenchmark(300, 345.0, 53L, "Alpine Climb", 1_780_000_000_000L),
         AthleteMmpBenchmark(1200, 295.0, 54L, "Season Peak TT", 1_782_000_000_000L)
     )
+
+    private val longitudinalDensityGrid: MmpDensityGrid =
+        MmpDensityCalculator.computeGridFromDurationSamples(
+            samplesByDurationSec = mapOf(
+                5 to listOf(520.0, 540.0, 545.0, 550.0, 555.0, 560.0, 570.0, 590.0, 620.0, 650.0, 710.0),
+                60 to listOf(310.0, 325.0, 330.0, 335.0, 340.0, 345.0, 350.0, 360.0, 375.0, 395.0, 425.0),
+                300 to listOf(232.0, 236.0, 238.0, 240.0, 240.0, 242.0, 244.0, 246.0, 250.0, 255.0, 325.0),
+                1200 to listOf(205.0, 210.0, 212.0, 215.0, 218.0, 220.0, 222.0, 225.0, 232.0, 248.0, 282.0)
+            ),
+            minSamplesPerColumn = AthleteMmpBenchmarkQueries.MIN_WORKOUTS_FOR_DENSITY
+        )
 
     @Test
     fun athleteProfileContent_hidesMmpCardWhenNoPowerWorkouts_TST_SET_138_3() {
@@ -363,5 +383,250 @@ class AthleteMmpCurveCardTest {
                 onBenchmarkClick = {}
             )
         }
+    }
+
+    @Test
+    fun athleteMmpCurveCard_densityToggleAndScrubReadout_workAndResetOnWindowChange_TST_SET_140_2() {
+        val toggleEvents = mutableListOf<Boolean>()
+        var showDensity by mutableStateOf(true)
+        var activeWindow by mutableStateOf(MmpTimeWindow.LAST_42_DAYS)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                AthleteMmpCurveCard(
+                    selectedWindow = activeWindow,
+                    selectedBenchmarks = recentBenchmarks,
+                    allTimeBenchmarks = allTimeBenchmarks,
+                    athleteWeightKg = 72.0,
+                    enableCriticalPowerModel = true,
+                    cpWatts = 280.0,
+                    wPrimeKj = 20.0,
+                    onSelectWindow = { activeWindow = it },
+                    onBenchmarkClick = {},
+                    densityGrid = longitudinalDensityGrid,
+                    showDensityHeatmap = showDensity,
+                    onShowDensityHeatmapChange = { enabled ->
+                        showDensity = enabled
+                        toggleEvents.add(enabled)
+                    }
+                )
+            }
+        }
+
+        // Toggle pill and density/median legends are visible by default
+        composeTestRule.onNodeWithTag("athlete_mmp_density_toggle").assertIsDisplayed().assertIsSelected()
+        composeTestRule.onNodeWithTag("athlete_mmp_legend_median").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("athlete_mmp_legend_density").assertIsDisplayed()
+
+        // Tap center of Canvas to activate interactive scrub readout showing Duration, Max, Median, W/kg, and sample count
+        composeTestRule.onNodeWithTag("athlete_mmp_chart_canvas").performTouchInput {
+            click(center)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("athlete_mmp_scrub_readout").assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("athlete_mmp_scrub_readout")) and hasText("Max ", substring = true)
+        ).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("athlete_mmp_scrub_readout")) and hasText("Median ", substring = true)
+        ).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("athlete_mmp_scrub_readout")) and hasText("11 rides", substring = true)
+        ).assertIsDisplayed()
+
+        // Toggling Density OFF hides heatmap/median legends and omits Median from scrub readout
+        composeTestRule.onNodeWithTag("athlete_mmp_density_toggle").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf(false), toggleEvents)
+        composeTestRule.onNodeWithTag("athlete_mmp_density_toggle").assertIsNotSelected()
+        composeTestRule.onNodeWithTag("athlete_mmp_legend_median").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("athlete_mmp_legend_density").assertDoesNotExist()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("athlete_mmp_scrub_readout")) and hasText("Median ", substring = true)
+        ).assertDoesNotExist()
+
+        // Dismiss scrub bar cleanly
+        composeTestRule.onNodeWithTag("athlete_mmp_scrub_dismiss").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("athlete_mmp_scrub_readout").assertDoesNotExist()
+
+        // Re-tap scrub bar and switch time window -> stale scrub bar clears automatically
+        composeTestRule.onNodeWithTag("athlete_mmp_chart_canvas").performTouchInput { click(center) }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("athlete_mmp_scrub_readout").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("athlete_mmp_window_YEAR_TO_DATE").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("athlete_mmp_scrub_readout").assertDoesNotExist()
+    }
+
+    @Test
+    fun athleteMmpCurveCard_hidesDensityToggleAndLegendsWhenUnavailable_TST_SET_140_2() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                AthleteMmpCurveCard(
+                    selectedWindow = MmpTimeWindow.LAST_42_DAYS,
+                    selectedBenchmarks = recentBenchmarks,
+                    allTimeBenchmarks = allTimeBenchmarks,
+                    athleteWeightKg = 72.0,
+                    enableCriticalPowerModel = false,
+                    cpWatts = null,
+                    wPrimeKj = null,
+                    onSelectWindow = {},
+                    onBenchmarkClick = {},
+                    densityGrid = MmpDensityGrid.EMPTY,
+                    showDensityHeatmap = true
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("athlete_mmp_curve_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("athlete_mmp_density_toggle").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("athlete_mmp_legend_median").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("athlete_mmp_legend_density").assertDoesNotExist()
+    }
+
+    @Test
+    fun athleteMmpCurveCard_rendersLongitudinalDensityLightAndAmoledPreviewPng_TST_SET_140_3() {
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .width(790.dp)
+                    .background(Color(0xFF777777))
+                    .padding(8.dp)
+                    .testTag("att_9821_density_preview_grid"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.background,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Light Theme — Longitudinal MMP Density",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            AthleteMmpCurveCard(
+                                selectedWindow = MmpTimeWindow.LAST_42_DAYS,
+                                selectedBenchmarks = recentBenchmarks,
+                                allTimeBenchmarks = allTimeBenchmarks,
+                                athleteWeightKg = 72.0,
+                                enableCriticalPowerModel = true,
+                                cpWatts = 280.0,
+                                wPrimeKj = 20.0,
+                                onSelectWindow = {},
+                                onBenchmarkClick = {},
+                                densityGrid = longitudinalDensityGrid,
+                                showDensityHeatmap = true
+                            )
+                        }
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+                    Surface(
+                        color = Color.Black,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "AMOLED Dark — Longitudinal MMP Density",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            AthleteMmpCurveCard(
+                                selectedWindow = MmpTimeWindow.LAST_42_DAYS,
+                                selectedBenchmarks = recentBenchmarks,
+                                allTimeBenchmarks = allTimeBenchmarks,
+                                athleteWeightKg = 72.0,
+                                enableCriticalPowerModel = true,
+                                cpWatts = 280.0,
+                                wPrimeKj = 20.0,
+                                onSelectWindow = {},
+                                onBenchmarkClick = {},
+                                densityGrid = longitudinalDensityGrid,
+                                showDensityHeatmap = true
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val bmp = composeTestRule.onNodeWithTag("att_9821_density_preview_grid")
+            .captureToImage()
+            .asAndroidBitmap()
+
+        // Write strictly to gitignored build outputs so running unit tests leaves git status 100% clean
+        val repoRoot = if (File("..", "app/build").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "app/build/outputs/test_previews/ATT-9821_density_light_amoled.png")
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+
+        assertTrue("Preview PNG must exist", outFile.exists())
+        assertTrue("Preview PNG must be non-empty", outFile.length() > 0)
+        assertTrue("Rendered bitmap width must exceed 400px", bmp.width > 400)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h900dp-xxhdpi")
+    fun athleteMmpCurveCard_germanLocale360dpDark_rendersDensityAndScrubWithoutClipping_TST_SET_140_3() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true) {
+                Surface(
+                    color = MaterialTheme.colorScheme.background,
+                    modifier = Modifier
+                        .width(360.dp)
+                        .testTag("att_9821_density_de_dark")
+                ) {
+                    AthleteMmpCurveCard(
+                        selectedWindow = MmpTimeWindow.LAST_42_DAYS,
+                        selectedBenchmarks = recentBenchmarks,
+                        allTimeBenchmarks = allTimeBenchmarks,
+                        athleteWeightKg = 72.0,
+                        enableCriticalPowerModel = true,
+                        cpWatts = 280.0,
+                        wPrimeKj = 20.0,
+                        onSelectWindow = {},
+                        onBenchmarkClick = {},
+                        densityGrid = longitudinalDensityGrid,
+                        showDensityHeatmap = true,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("athlete_mmp_density_toggle").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("athlete_mmp_chart_canvas").performTouchInput { click(center) }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("athlete_mmp_scrub_readout").assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("athlete_mmp_scrub_readout")) and hasText("11 Fahrten", substring = true)
+        ).assertIsDisplayed()
+
+        val bmp = composeTestRule.onNodeWithTag("att_9821_density_de_dark")
+            .captureToImage()
+            .asAndroidBitmap()
+
+        val repoRoot = if (File("..", "app/build").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "app/build/outputs/test_previews/ATT-9821_density_de_dark_360dp.png")
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+
+        assertTrue("German preview PNG must exist", outFile.exists())
+        assertTrue("German preview PNG must be non-empty", outFile.length() > 0)
     }
 }

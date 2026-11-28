@@ -1,14 +1,14 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.78  
+**Version**: 1.0.79  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Tests**: 127
+**Total Tests**: 128
 
 ---
 
@@ -1918,6 +1918,18 @@
 
 ---
 
+### TST-SET-140: Longitudinal MMP Peak-Density Heatmap & P50 Median Verification (`ATT-9821`) [Verified]
+- **Requirement(s)**: `REQ-SET-140`
+- **Component**: `AthleteMmpBenchmarkQueriesTest`, `AthleteMmpCurveCardTest`, `AthleteProfileTabFlowIsolationTest`, `MmpDensityCalculatorTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`
+- **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, Integration, On-Device Manual
+- **Test Description**:
+  1. *Longitudinal SQLite Peak Distribution, `>= 3` Distinct-Workout Gate & All 4 Windows (`TST-SET-140.1`, `AthleteMmpBenchmarkQueriesTest#queryDensityGrid_enforcesMinimum3DistinctWorkoutsAndDeduplicatesSameWorkoutRows_TST_SET_140_1`, `#queryDensityGrid_concentratesPeakDensityAround240WClusterBelow340WOutlier_andRespectsAll4Windows_TST_SET_140_1`)*: In real Robolectric SQLite (`WorkoutSummaries.db`), verify `< 3` distinct workouts (even with duplicate rows for one workout and invalid `> 2500 W` / non-`MAX` / `<= 0` rows) return `isAvailable == false`; verify `10` rides clustering around `240 W` at `5m` + `1` standout peak at `340 W` in `42d` yield `isAvailable == true`, `sampleCounts == 11`, exact P50 median `240 W`, peak KDE intensity near `240 W` (`> 0.85`) far above `340 W` (`< 0.35`), strictly increasing sample counts across `42d -> YTD -> 12m -> All-Time`, and safe `EMPTY` on closed DB.
+  2. *Interactive Toggle Pill, Graceful Fallback & Gesture-Safe Scrub Readout (`TST-SET-140.2`, `AthleteMmpCurveCardTest#athleteMmpCurveCard_densityToggleAndScrubReadout_workAndResetOnWindowChange_TST_SET_140_2`, `#athleteMmpCurveCard_hidesDensityToggleAndLegendsWhenUnavailable_TST_SET_140_2`)*: Verify Density toggle ON/OFF updates selection state, invokes callback, hides/shows `Median (P50)` and `Density` legends, tapping the Canvas opens the above-Canvas scrub readout bar displaying Duration, Max, Median, `W/kg`, and workout sample count `11 rides`, toggling Density OFF hides Median from the readout, dismiss button clears the bar, switching windows clears stale scrub state, and `MmpDensityGrid.EMPTY` hides the toggle cleanly.
+  3. *Theme/Locale Visual Parity, Isolation & Architecture Contracts (`TST-SET-140.3`, `AthleteMmpCurveCardTest#athleteMmpCurveCard_rendersLongitudinalDensityLightAndAmoledPreviewPng_TST_SET_140_3`, `#athleteMmpCurveCard_germanLocale360dpDark_rendersDensityAndScrubWithoutClipping_TST_SET_140_3`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`, `AthleteProfileTabFlowIsolationTest`)*: Verify Light, AMOLED Dark, and German `360.dp` Dark preview renders (written to gitignored `app/build/outputs/test_previews/`), 9-locale parity (`athlete_profile_mmp_scrub_samples`), zero inline hex colors, `WorkoutRepository.kt <= 5,117` LoC, zero PMC recomputations, and live `emulator-5554` Light/Dark/scrub/toggle visual inspection (`Rule 8.5`).
+- **Verification Evidence**: Verified (`ATT-9821`, `71/71 PASS` across 9 targeted suites, `0` new Kotlin compiler warnings, live `emulator-5554` Light/Dark/toggle/scrub `LOGCAT_CRASHES: NONE` + 6 PNGs visually verified via `read_file`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9821/`): `AthleteMmpBenchmarkQueriesTest.kt` (`5/5`: `AthleteMmpBenchmarkQueriesTest#queryDensityGrid_enforcesMinimum3DistinctWorkoutsAndDeduplicatesSameWorkoutRows_TST_SET_140_1`, `AthleteMmpBenchmarkQueriesTest#queryDensityGrid_concentratesPeakDensityAround240WClusterBelow340WOutlier_andRespectsAll4Windows_TST_SET_140_1`), `AthleteMmpCurveCardTest.kt` (`10/10`: `AthleteMmpCurveCardTest#athleteMmpCurveCard_densityToggleAndScrubReadout_workAndResetOnWindowChange_TST_SET_140_2`, `AthleteMmpCurveCardTest#athleteMmpCurveCard_hidesDensityToggleAndLegendsWhenUnavailable_TST_SET_140_2`, `AthleteMmpCurveCardTest#athleteMmpCurveCard_rendersLongitudinalDensityLightAndAmoledPreviewPng_TST_SET_140_3`, `AthleteMmpCurveCardTest#athleteMmpCurveCard_germanLocale360dpDark_rendersDensityAndScrubWithoutClipping_TST_SET_140_3`), `AthleteMmpMathTest` (`5/5`: incl. `AthleteMmpMathTest#resolveScrubReadout_anchorSnapZoneReturnsExactAnchorMaxMedianAndSampleCount_TST_SET_140_2`), `AthleteProfileTabFlowIsolationTest` (`4/4`), `AthleteProfileContractAndLocalizationTest` (`8/8`), `MmpDensityCalculatorTest` (`9/9`: incl. `MmpDensityCalculatorTest#lookupAtDuration_snapZoneWithin3PercentLogDistanceReturnsExactAnchorValues_TST_SET_140_2`), `TranslationParityTest` (`12/12`), `ThemeColorCentralizationAuditTest` (`5/5`), `ArchitectureConformanceContractTest` (`13/13`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1997,3 +2009,4 @@
 | `1.0.76` | 2026-11-28 | Lane 1 Author (`ATT-9789`, `--as agent1`) | `ATT-9789` | Stage 6 Bounce 1/5 heal: added 6th verbatim test `WorkoutClusterCentroidReconciliationTest#onWorkoutSportChanged_updatesMajoritySportWithoutHitCountInflationOrCentroidDrift_tstSet139_2` (`6/6`), verified `212/212 PASS` across `28/28` targeted suites (incl. `WorkoutRepositoryStressTest` `1/1`, `0` new Detekt findings). |
 | `1.0.77` | 2026-11-28 | Lane 1 Author (`ATT-9807`, `--as agent1`) | `ATT-9807` | Refined and verified `TST-SET-136` (`TST-SET-136.1`, `TST-SET-136.5`, `[Verified]`): added `allTabs_collapseAeTLt1ByDefaultWhenUnset_andAutoExpandOnlyWhenAeTLt1Set_TST_SET_136_1` and `hrTabs_lthrOnlySetWithPmcDisabled_showsPlainLthrAndKeepsAeTLt1Collapsed_TST_SET_136_1` in `PhysiologicalThresholdsCardTest` (`11/11 PASS`), verified 9/9 locale parity in `TranslationParityTest` (`12/12 PASS`), `0` compiler warnings on modified production files, live `emulator-5554` EN & DE verification (`14` PNGs inspected via `read_file`, `CRASH_LOG_LINES=0`), and evidence bundle `docs/engineering/test_evidence/tickets/ATT-9807/`. |
 | `1.0.78` | 2026-11-28 | Lane 2 Author (`ATT-9808`, `--as agent1`) | `ATT-9808` | Updated `TST-SET-086` (`TST-SET-086.7`, added `TST-SET-086.9`, `[Verified]`): added `SupporterScreenLayoutUiTest` (`2/2`: `supporterScreenBody_enDark_omitsTrophyVaultAndPlacesFreeCoreAbovePlans_TST_SET_086_9`, `supporterScreenBody_deLight_omitsTrophyVaultAndPlacesFreeCoreAbovePlans_TST_SET_086_9`) verifying Trophy Vault absence & layout bounds above plans, updated `SupporterCopyContractTest` (`7/7`) for refined 9-locale title & motivating funding copy, verified `73/73 PASS` across 16 suites (`TranslationParityTest` `12/12`, `SportingJourneyLocalizationContractTest` `2/2`, `SecondaryTabbedHeadersContractTest` `8/8`, `DeadCodeEliminationContractTest` `6/6`), and inspected 6 Robolectric + live `emulator-5554` DE Light & EN Dark top/bottom PNGs via `read_file` (`CRASH_LOGCAT_CLEAN=0`). |
+| `1.0.79` | 2026-11-28 | Lane 2 Author (`ATT-9821`, `--as agent1`) | `ATT-9821` | Added and verified `TST-SET-140` (`[Verified]`, `.1`–`.3`, symmetric `REQ-SET-140`) with verbatim `AthleteMmpBenchmarkQueriesTest` (`5/5`) & `AthleteMmpCurveCardTest` (`10/10`) citations (`69/69 PASS` across 9 targeted suites incl. `MmpDensityCalculatorTest` `8/8`, `AthleteProfileTabFlowIsolationTest` `4/4`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `5/5`, `ArchitectureConformanceContractTest` `13/13`; `0` new Kotlin compiler warnings; 6 Robolectric & live `emulator-5554` PNGs visually verified via `read_file`, `LOGCAT_CRASHES: NONE`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9821/`). |

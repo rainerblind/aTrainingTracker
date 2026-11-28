@@ -5112,4 +5112,5 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
 
     fun getAthleteMmpBenchmarks(window: com.atrainingtracker.trainingtracker.database.MmpTimeWindow, nowMs: Long = System.currentTimeMillis()): List<com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmark> =
         com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueries.queryBenchmarks(summariesManager.database, window, nowMs)
+    fun getAthleteMmpDensityGrid(window: com.atrainingtracker.trainingtracker.database.MmpTimeWindow, nowMs: Long = System.currentTimeMillis()): com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid = com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueries.queryDensityGrid(summariesManager.database, window, nowMs)
 }

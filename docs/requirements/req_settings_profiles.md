@@ -1,14 +1,14 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.78  
+**Version**: 1.0.79  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Requirements**: 138
+**Total Requirements**: 139
 
 ---
 
@@ -3388,6 +3388,33 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 
 ---
 
+### REQ-SET-140: Longitudinal MMP Peak-Density Heatmap & P50 Median Curve in Fitness & Physiology (`ATT-9821`) [Verified]
+- **Tests**: `TST-SET-140`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `AthleteMmpBenchmarkQueries.kt`, `WorkoutRepository.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `AthleteMmpCurveCard.kt`, `MmpDensityCalculator.kt`, `MmpDensityHeatmapRenderer.kt`
+- **Localization Parity**: `9/9 locales` (`athlete_profile_mmp_scrub_samples` in `values*/strings_athlete_thresholds.xml`; reuses `workout_mmp_density_toggle`, `workout_mmp_legend_median`, `workout_mmp_scrub_max`, `workout_mmp_scrub_median`, `workout_mmp_scrub_dismiss_cd`, `workout_mmp_w_per_kg_format`)
+- **Rationale**: The Fitness & Physiology MMP Curve (`REQ-SET-138`) plots single-ride best peaks (`5s`, `1m`, `5m`, `20m`), which makes a one-off race peak visually indistinguishable from repeatable everyday training power. Overlaying a longitudinal peak-density heatmap and P50 median curve computed across existing `ExtremumValues` rows in `WorkoutSummaries.db` lets athletes distinguish typical training output from peak outliers across `42d`, `YTD`, `12m`, and `All-Time` without DB schema changes or scanning `WorkoutSamples.db` (`ATT-9821`, refining `REQ-SET-138` and sharing `ATT-9819`/`REQ-REV-024` infrastructure).
+- **Description**:
+  1. *Single-Pass Longitudinal Peak-Distribution Query & Minimum-Workout Threshold (`REQ-SET-140.1`)*: `AthleteMmpBenchmarkQueries.queryPeakDistributions()` SHALL query `WorkoutSummaries.db` `ExtremumValues INNER JOIN WorkoutSummaries` in a single SQLite pass grouped strictly by `(workoutId, sensorType)` (`MAX(value)`, `extremumType = 'MAX'`, `0 < value <= 2500 W`, filtered by `MmpTimeWindow` `startEpochSec`) so duplicate rows in a single workout never inflate workout counts. `AthleteMmpBenchmarkQueries.queryDensityGrid()` SHALL delegate directly to shared `MmpDensityCalculator.computeGridFromDurationSamples(..., minSamplesPerColumn = 3)` (`MIN_WORKOUTS_FOR_DENSITY = 3`), returning `MmpDensityGrid.EMPTY` (`isAvailable = false`) whenever fewer than `3` valid distinct power workouts exist in the active window. `WorkoutRepository.getAthleteMmpDensityGrid()` SHALL expose the query in 1 line (`WorkoutRepository.kt <= 5,117` LoC), and `AthleteProfileViewModel` SHALL hydrate all 4 windows asynchronously on `ioDispatcher` inside isolated `mmpUiState` (zero PMC/HRV/Cardio recomputation) while syncing the shared `SettingsDataStore.mmpDensityHeatmapEnabledFlow` / `setMmpDensityHeatmapEnabled()` preference (default ON).
+  2. *Longitudinal Heatmap Rendering, Toggle Pill & Gesture-Safe Scrub Readout (`REQ-SET-140.2`)*: `AthleteMmpCurveCard` SHALL reuse `MmpDensityHeatmapRenderer` (`rememberMmpDensityHeatmapBitmap`, `drawMmpDensityHeatmap`, `drawMmpMedianCurve`, `drawMmpScrubOverlay`) and centralized `TTColor.resolveMmpDensityRamp(isDarkSurface)` tokens (`0` inline hex colors) to render the horizontally interpolated 2D density cloud and dashed P50 median curve underneath the solid MMP max curve, CP/W' hyperbola, and All-Time PR dashed reference. A compact AMOLED-safe `"Density"` toggle pill SHALL appear strictly when `densityGrid.isAvailable == true` (hidden cleanly for `< 3` power workouts with classic curve fallback). Tapping or horizontally scrubbing the Canvas via `ChartGestureDisambiguator` SHALL display a dismissible readout bar **above** the Canvas showing **Duration**, **Max (MMP)** (`W` + optional `W/kg`), **Median (P50)** (`W` + optional `W/kg` when density is active), and **workout sample count `n`** (`R.string.athlete_profile_mmp_scrub_samples`), while clearing automatically on time-window switch and preserving 1-tap record-workout navigation (`onBenchmarkClick`).
+  3. *Localization, Theme Parity & Architecture Invariants (`REQ-SET-140.3`)*: All 9 `values*/strings_athlete_thresholds.xml` locales SHALL maintain 100% key parity (`athlete_profile_mmp_scrub_samples`), Light/Dark/AMOLED and `de` `360.dp` layouts SHALL render with zero clipped labels or overlapping curves (`Rule 8.5`), `WorkoutSummariesDatabaseManager.java`, `LiveMmpCurveChart.kt`, and `TrackingViewModel.kt` SHALL remain untouched, and zero SQLite schema migrations SHALL be introduced.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-SET-140` extending `REQ-SET-138` (`AthleteMmpCurveCard`, `AthleteMmpBenchmarkQueries`, `AthleteProfileViewModel`, `AthleteProfileScreen`) and reusing `REQ-REV-024` (`ATT-9819`) shared calculator, renderer, theme tokens, and DataStore toggle.
+  2. *Historical Origin & Commit Trace*: `ATT-9721` (`REQ-SET-138` MMP card), `ATT-9792` (dedicated `fitness_tab_mmp` tab), `ATT-9819` (`REQ-REV-024` `MmpDensityCalculator` + `MmpDensityHeatmapRenderer` + `TTColor.MmpDensity*` + `KEY_MMP_DENSITY_HEATMAP_ENABLED`).
+  3. *Root Reason for Existing Formulation*: `WorkoutSummaries.db` already stores precomputed `POWER_PEAK_5S / 1M / 5M / 20M` `MAX` rows per workout, enabling instantaneous single-pass longitudinal distributions without touching 1-Hz `WorkoutSamples.db` or violating `WorkoutSummariesDatabaseManager.java` (`3,142/3,148` LoC) / `WorkoutRepository.kt` (`5,116/5,117` LoC) monolith ceilings.
+  4. *Preservation of Core Invariants*: All 4 time windows (`42d`, `YTD`, `12m`, `All-Time`), CP/W' hyperbola, dashed All-Time PR overlay, clickable record-workout attribution tiles, dedicated `fitness_tab_mmp` tab, and `AthleteProfileViewModel` tab-flow isolation (`REQ-UI-2803.3`) remain 100% intact.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* 10 recent rides clustering around `240 W` at `5m` and 1 standout race peak at `340 W` in `42d`, *When* `AthleteMmpBenchmarkQueries.queryDensityGrid()` runs, *Then* `isAvailable == true`, `sampleCounts == 11`, exact P50 median is `240 W`, and peak KDE intensity concentrates around `240 W` far above the `340 W` outlier.
+• *Given* fewer than `3` valid distinct power workouts in the selected window, *When* `AthleteMmpCurveCard` renders, *Then* `densityGrid.isAvailable == false`, the Density toggle pill is hidden, and the classic MMP curve renders without error.
+• *Given* `>= 3` power workouts in the selected window, *When* the user toggles `"Density"` or taps/scrubs the Canvas, *Then* the preference persists via `SettingsDataStore`, the heatmap/median layers toggle cleanly, and the readout bar above the Canvas displays Duration, Max, Median, optional `W/kg`, and workout count `n`.
+
+**Invariants**: `WorkoutRepository.kt <= 5,117` LoC; `WorkoutSummariesDatabaseManager.java` untouched; `0` DB schema migrations; `0` hardcoded hex colors outside `Color.kt`; `9/9` locale parity; `0` PMC recomputations on MMP window/density toggles.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3467,3 +3494,4 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.76` | 2026-11-28 | Lane 1 Author (`ATT-9789`, `--as agent1`) | `ATT-9789` | Stage 6 Bounce 1/5 heal: fixed `WorkoutClusterEngine.onWorkoutSportChanged()` (`1,596/1,635` LoC) to reconcile via `recomputeAndPersistCluster(preserveLifetimeHitCount = true, removedCount = 0)` under `clusterLock` instead of delegating to `onWorkoutFinished()` (eliminating `+1` `hitCount` inflation and centroid drift on sport edits), added Robolectric SQLite verification (`WorkoutClusterCentroidReconciliationTest` `6/6`; `212/212 PASS` across `28/28` targeted suites, `0` new Detekt findings). |
 | `1.0.77` | 2026-11-28 | Lane 1 Author (`ATT-9807`, `--as agent1`) | `ATT-9807` | Refined and verified `REQ-SET-136` (`REQ-SET-136.1`, `REQ-SET-136.5`, `[Verified]`): replaced `LT1 / AeT` and `LTHR / LT2` with consistent parenthetical **`AeT (LT1)`** and **`LTHR (LT2)`** across field labels, collapsible toggle, inline info banner, and `?` `ThresholdsInfoBottomSheet` in all 9/9 locales (`values*/strings_athlete_thresholds.xml`), and enforced strict default-collapsed `AeT (LT1)` rule across `Run HR`, `Bike HR`, and `Bike Power` (auto-expanding only when `LT1` is set; rendering plain `LTHR` cleanly without expanding `AeT (LT1)` when only `LTHR` is set with `enablePmcModel = false`; `PhysiologicalThresholdsCardTest` `11/11`, `TranslationParityTest` `12/12`, live `emulator-5554` EN & DE `14` PNGs verified via `read_file`, `CRASH_LOG_LINES=0`). |
 | `1.0.78` | 2026-11-28 | Lane 2 Author (`ATT-9808`, `--as agent1`) | `ATT-9808` | Refined `REQ-SET-086` (`REQ-SET-086.5`, added `REQ-SET-086.7`, `[Verified]`): removed duplicate Trophy Vault / Sporting Journey card from `SupporterScreen.kt` (preserving primary `TrackingTabsScreen` reachability, aligning `REQ-SPT-001`, and removing 2 Supporter-only keys from 9/9 `strings_sporting_journey.xml`), relocated *100% Free Core* card (`SupporterCorePromiseCard`) above *Pay what you want* and the 5 plan cards, and refined 9/9 locale `supporter_core_invariant_title`/`_body` copy in `values*/strings.xml` to clearly and motivatingly highlight direct ongoing development funding (`73/73 PASS` across 16 suites incl. `SupporterScreenLayoutUiTest` `2/2`, `SupporterCopyContractTest` `7/7`, `TranslationParityTest` `12/12`; 6 Robolectric & live `emulator-5554` DE Light + EN Dark PNGs visually verified via `read_file`, `CRASH_LOGCAT_CLEAN=0`). |
+| `1.0.79` | 2026-11-28 | Lane 2 Author (`ATT-9821`, `--as agent1`) | `ATT-9821` | Added and verified `REQ-SET-140` (`[Verified]`, `.1`–`.3`, extending `REQ-SET-138` & reusing `ATT-9819`/`REQ-REV-024`) for single-pass SQLite longitudinal MMP peak distributions (`AthleteMmpBenchmarkQueries.queryPeakDistributions`/`queryDensityGrid`, `>= 3` distinct workouts gate), envelope-warped smooth diagonal sampling in `MmpDensityGrid.sampleIntensity`, 1-line `WorkoutRepository.getAthleteMmpDensityGrid` (`5,116/5,117` LoC), isolated async `AthleteProfileViewModel` density + shared `SettingsDataStore` toggle, `AthleteMmpCurveCard` 2D heatmap + dashed P50 median + gesture-safe above-Canvas scrub readout (`Duration`, `Max`, `Median`, `W/kg`, `n` rides), and 9/9 `strings_athlete_thresholds.xml` parity (`69/69 PASS` across 9 suites, `0` new Kotlin compiler warnings, 6 Robolectric & live `emulator-5554` Light/Dark/AMOLED/`de` PNGs visually verified via `read_file`, `LOGCAT_CRASHES: NONE`). |

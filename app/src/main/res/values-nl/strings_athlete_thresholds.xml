@@ -66,4 +66,5 @@
     <string name="athlete_profile_mmp_tap_hint">Tik op een record om de bijbehorende training te openen.</string>
     <string name="athlete_profile_mmp_benchmark_cd">%1$s piek %2$d W, %3$s</string>
     <string name="fitness_tab_mmp">Vermogenscurve (MMP)</string>
+    <string name="athlete_profile_mmp_scrub_samples">%1$d ritten</string>
 </resources>

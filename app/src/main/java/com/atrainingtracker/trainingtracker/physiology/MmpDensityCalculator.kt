@@ -148,24 +148,29 @@ data class MmpDensityGrid(
             0.0
         }
 
-        val interpMax = maxWatts[lo] + t * (maxWatts[hi] - maxWatts[lo])
-        val medLo = medianWatts.getOrNull(lo)?.takeIf { it.isFinite() && it > 0.0 }
-        val medHi = medianWatts.getOrNull(hi)?.takeIf { it.isFinite() && it > 0.0 }
-        val interpMed = if (medLo != null && medHi != null) {
-            medLo + t * (medHi - medLo)
-        } else {
-            medLo ?: medHi
+        // Snap cleanly to canonical anchors if within 3% log distance and evaluate exact anchor values
+        val effectiveT = when {
+            t <= 0.03 -> 0.0
+            t >= 0.97 -> 1.0
+            else -> t
         }
-        val countLo = sampleCounts.getOrNull(lo) ?: 0
-        val countHi = sampleCounts.getOrNull(hi) ?: 0
-        val interpCount = (countLo + t * (countHi - countLo)).roundToInt()
-
-        // Snap cleanly to canonical anchors if within 2% log distance
         val resolvedDuration = when {
             t <= 0.03 -> durationsSec[lo]
             t >= 0.97 -> durationsSec[hi]
             else -> snappedDur
         }
+
+        val interpMax = maxWatts[lo] + effectiveT * (maxWatts[hi] - maxWatts[lo])
+        val medLo = medianWatts.getOrNull(lo)?.takeIf { it.isFinite() && it > 0.0 }
+        val medHi = medianWatts.getOrNull(hi)?.takeIf { it.isFinite() && it > 0.0 }
+        val interpMed = if (medLo != null && medHi != null) {
+            medLo + effectiveT * (medHi - medLo)
+        } else {
+            medLo ?: medHi
+        }
+        val countLo = sampleCounts.getOrNull(lo) ?: 0
+        val countHi = sampleCounts.getOrNull(hi) ?: 0
+        val interpCount = (countLo + effectiveT * (countHi - countLo)).roundToInt()
 
         return MmpDensityReadout(
             durationSeconds = resolvedDuration,
@@ -222,17 +227,23 @@ data class MmpDensityGrid(
         val binWidth = gridMaxW / binCount.toDouble()
         if (watts > envelopeMaxW + binWidth * 0.25) return 0f
 
-        // Map watts to continuous bin center coordinate [0 .. binCount - 1]
-        val binCoord = ((watts / gridMaxW) * binCount.toDouble() - 0.5)
-            .coerceIn(0.0, (binCount - 1).toDouble())
-        val b0 = floor(binCoord).toInt().coerceIn(0, binCount - 1)
-        val b1 = ceil(binCoord).toInt().coerceIn(0, binCount - 1)
-        val ty = (binCoord - b0.toDouble()).toFloat().coerceIn(0f, 1f)
+        // Envelope-warped vertical sampling follows the downward power-duration slope smoothly across
+        // sparse longitudinal anchors (5s -> 1m -> 5m -> 20m) without horizontal shelf artifacts,
+        // while remaining bit-exact at every anchor column (tx = 0 or tx = 1).
+        fun sampleColumnAtWatts(col: FloatArray, targetWatts: Double): Float {
+            if (targetWatts <= 0.0 || targetWatts > gridMaxW) return 0f
+            val binCoord = ((targetWatts / gridMaxW) * binCount.toDouble() - 0.5)
+                .coerceIn(0.0, (binCount - 1).toDouble())
+            val b0 = floor(binCoord).toInt().coerceIn(0, binCount - 1)
+            val b1 = ceil(binCoord).toInt().coerceIn(0, binCount - 1)
+            val ty = (binCoord - b0.toDouble()).toFloat().coerceIn(0f, 1f)
+            return col[b0] + ty * (col[b1] - col[b0])
+        }
 
-        val colLo = normalizedIntensity[lo]
-        val colHi = normalizedIntensity[hi]
-        val vLo = colLo[b0] + ty * (colLo[b1] - colLo[b0])
-        val vHi = colHi[b0] + ty * (colHi[b1] - colHi[b0])
+        val wLo = if (envelopeMaxW > 0.0) watts * (maxWatts[lo] / envelopeMaxW) else watts
+        val wHi = if (envelopeMaxW > 0.0) watts * (maxWatts[hi] / envelopeMaxW) else watts
+        val vLo = sampleColumnAtWatts(normalizedIntensity[lo], wLo)
+        val vHi = sampleColumnAtWatts(normalizedIntensity[hi], wHi)
         val raw = (vLo + tx * (vHi - vLo)).coerceIn(0f, 1f)
 
         // Smooth feather right at the upper max envelope boundary

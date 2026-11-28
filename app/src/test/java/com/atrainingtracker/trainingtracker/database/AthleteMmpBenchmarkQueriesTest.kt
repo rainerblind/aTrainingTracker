@@ -26,6 +26,7 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -174,5 +175,99 @@ class AthleteMmpBenchmarkQueriesTest {
         assertTrue(AthleteMmpBenchmarkQueries.queryBenchmarks(db, MmpTimeWindow.ALL_TIME, fixedNowMs, utcZone).isEmpty())
         db.close()
         assertTrue(AthleteMmpBenchmarkQueries.queryBenchmarks(db, MmpTimeWindow.LAST_42_DAYS, fixedNowMs, utcZone).isEmpty())
+    }
+
+    @Test
+    fun queryDensityGrid_enforcesMinimum3DistinctWorkoutsAndDeduplicatesSameWorkoutRows_TST_SET_140_1() {
+        // 2 valid workouts in 42d (one containing duplicate rows for the same duration) -> must NOT pass >= 3 threshold!
+        insertWorkout(201L, "Ride 1", "2026-08-01 08:00:00")
+        insertPeak(201L, SensorType.POWER_PEAK_5M, 240.0)
+        insertPeak(201L, SensorType.POWER_PEAK_5M, 245.0) // duplicate row for same workout
+        insertPeak(201L, SensorType.POWER_PEAK_5M, 238.0) // third row for same workout
+
+        insertWorkout(202L, "Ride 2", "2026-08-05 08:00:00")
+        insertPeak(202L, SensorType.POWER_PEAK_5M, 250.0)
+
+        // Invalid rows (spike > 2500 W, non-MAX, <= 0) must not count toward threshold
+        insertWorkout(203L, "Corrupt Ride", "2026-08-08 08:00:00")
+        insertPeak(203L, SensorType.POWER_PEAK_5M, 2600.0)
+        insertPeak(203L, SensorType.POWER_PEAK_5M, 260.0, extremaType = ExtremaType.AVG)
+        insertPeak(203L, SensorType.POWER_PEAK_5M, 0.0)
+
+        val distBefore3 = AthleteMmpBenchmarkQueries.queryPeakDistributions(db, MmpTimeWindow.LAST_42_DAYS, fixedNowMs, utcZone)
+        assertEquals(2, distBefore3[300]?.size)
+
+        val gridBefore3 = AthleteMmpBenchmarkQueries.queryDensityGrid(db, MmpTimeWindow.LAST_42_DAYS, fixedNowMs, utcZone)
+        assertFalse("Fewer than 3 distinct power workouts must disable density grid", gridBefore3.isAvailable)
+
+        // Adding a 3rd valid distinct workout enables longitudinal density cleanly
+        insertWorkout(204L, "Ride 3", "2026-08-10 08:00:00")
+        insertPeak(204L, SensorType.POWER_PEAK_5M, 260.0)
+
+        val gridAt3 = AthleteMmpBenchmarkQueries.queryDensityGrid(db, MmpTimeWindow.LAST_42_DAYS, fixedNowMs, utcZone)
+        assertTrue("3 distinct valid power workouts must enable density grid", gridAt3.isAvailable)
+        assertEquals(listOf(300), gridAt3.durationsSec)
+        assertEquals(listOf(3), gridAt3.sampleCounts)
+        assertEquals(260.0, gridAt3.maxWatts.first(), 0.01)
+        assertEquals(250.0, gridAt3.medianWatts.first(), 0.01)
+    }
+
+    @Test
+    fun queryDensityGrid_concentratesPeakDensityAround240WClusterBelow340WOutlier_andRespectsAll4Windows_TST_SET_140_1() {
+        // 10 recent rides clustering tightly around 240 W at 5m + 1 race peak at 340 W inside 42d
+        val cluster5m = listOf(234.0, 236.0, 238.0, 239.0, 240.0, 240.0, 241.0, 242.0, 244.0, 246.0)
+        cluster5m.forEachIndexed { idx, w5m ->
+            val id = 300L + idx
+            val day = 1 + idx
+            insertWorkout(id, "Endurance $idx", "2026-08-${day.toString().padStart(2, '0')} 08:00:00")
+            insertPeak(id, SensorType.POWER_PEAK_5S, 540.0 + idx * 4.0)
+            insertPeak(id, SensorType.POWER_PEAK_1M, 330.0 + idx * 2.0)
+            insertPeak(id, SensorType.POWER_PEAK_5M, w5m)
+            insertPeak(id, SensorType.POWER_PEAK_20M, 210.0 + idx * 1.5)
+        }
+        // Single standout race peak inside 42d
+        insertWorkout(399L, "Race Peak", "2026-08-14 09:00:00")
+        insertPeak(399L, SensorType.POWER_PEAK_5S, 720.0)
+        insertPeak(399L, SensorType.POWER_PEAK_1M, 430.0)
+        insertPeak(399L, SensorType.POWER_PEAK_5M, 340.0)
+        insertPeak(399L, SensorType.POWER_PEAK_20M, 285.0)
+
+        // Older workouts across YTD, 12m, and All-Time windows
+        insertWorkout(401L, "Spring Race", "2026-03-15 08:00:00")
+        insertPeak(401L, SensorType.POWER_PEAK_5M, 300.0)
+
+        insertWorkout(402L, "Autumn Classic", "2025-11-10 08:00:00")
+        insertPeak(402L, SensorType.POWER_PEAK_5M, 310.0)
+
+        insertWorkout(403L, "Prior Year Peak", "2024-06-20 08:00:00")
+        insertPeak(403L, SensorType.POWER_PEAK_5M, 355.0)
+
+        val grid42d = AthleteMmpBenchmarkQueries.queryDensityGrid(db, MmpTimeWindow.LAST_42_DAYS, fixedNowMs, utcZone)
+        assertTrue(grid42d.isAvailable)
+        assertEquals(listOf(5, 60, 300, 1200), grid42d.durationsSec)
+        val idx5m = grid42d.durationsSec.indexOf(300)
+        assertEquals(11, grid42d.sampleCounts[idx5m])
+        assertEquals(340.0, grid42d.maxWatts[idx5m], 0.01)
+        // Exact median of [234,236,238,239,240, 240, 241,242,244,246,340] is 240.0 W
+        assertEquals(240.0, grid42d.medianWatts[idx5m], 0.01)
+
+        // Peak vertical KDE density at 5m must concentrate near ~240 W and exceed outlier intensity at 340 W
+        val intensityAt240 = grid42d.sampleIntensity(300.0, 240.0)
+        val intensityAt340 = grid42d.sampleIntensity(300.0, 340.0)
+        assertTrue("Expected intense cluster around 240 W ($intensityAt240)", intensityAt240 > 0.85f)
+        assertTrue("Outlier peak 340 W ($intensityAt340) must have much lower density than 240 W cluster ($intensityAt240)", intensityAt340 < 0.35f)
+
+        // Verify window sample counts strictly increase across 42d -> YTD -> 12m -> All-Time
+        val gridYtd = AthleteMmpBenchmarkQueries.queryDensityGrid(db, MmpTimeWindow.YEAR_TO_DATE, fixedNowMs, utcZone)
+        val grid12m = AthleteMmpBenchmarkQueries.queryDensityGrid(db, MmpTimeWindow.LAST_12_MONTHS, fixedNowMs, utcZone)
+        val gridAll = AthleteMmpBenchmarkQueries.queryDensityGrid(db, MmpTimeWindow.ALL_TIME, fixedNowMs, utcZone)
+        assertEquals(12, gridYtd.sampleCounts[gridYtd.durationsSec.indexOf(300)])
+        assertEquals(13, grid12m.sampleCounts[grid12m.durationsSec.indexOf(300)])
+        assertEquals(14, gridAll.sampleCounts[gridAll.durationsSec.indexOf(300)])
+        assertEquals(355.0, gridAll.maxWatts[gridAll.durationsSec.indexOf(300)], 0.01)
+
+        // Closed DB returns EMPTY safely
+        db.close()
+        assertFalse(AthleteMmpBenchmarkQueries.queryDensityGrid(db, MmpTimeWindow.ALL_TIME, fixedNowMs, utcZone).isAvailable)
     }
 }
