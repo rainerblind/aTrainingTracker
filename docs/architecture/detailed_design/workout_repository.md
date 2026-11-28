@@ -1,14 +1,14 @@
 # Detailed Design: WorkoutRepository (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-WKO`  
-**Version**: 1.0.8  
+**Version**: 1.0.9  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
-**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,113 LOC)  
+**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,116 LOC)  
 **Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `WorkoutPostProcessingCoordinator`  
 **SWE.2 Alignment**: `docs/architecture.md` §1, §3.3, §4.1, §4.9, §5.1 (`IF-SWE-02`, `IF-SWE-05`, `IF-SWE-06`, `IF-SWE-07`)  
-**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-TRK-091`
+**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-SET-139`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-TRK-091`
 
 ---
 
@@ -79,7 +79,7 @@ stateDiagram-v2
 
 ### 4.4 Resource Constraints
 * **Memory & Cache Ceilings (`REQ-PRO-130.1`)**: `_allWorkouts` retains encoded polylines/scalars only (lazy track loading, zero eager `LatLng` lists); multi-source overlays decimated to `MAX_OVERLAY_POINTS = 800`; `recentHrvThresholdsCache` capped via `LruCache(64)` (`HRV_THRESHOLD_CACHE_SIZE = 64`); `_workoutMutationEvents` bounded to `replay = 0`, `extraBufferCapacity = 64`, `BufferOverflow.DROP_OLDEST` (`REQ-DAT-049.3`).
-* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,113 / 5,117` LoC (`ArchitectureConformanceContractTest`).
+* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,116 / 5,117` LoC (`ArchitectureConformanceContractTest`).
 
 ---
 
@@ -108,3 +108,4 @@ stateDiagram-v2
 | `1.0.6` | 2026-11-25 | Lane 3 Author (`ATT-9025`, `--as agent1`) | `ATT-9025` | Delegated `RaceResults` companion table CRUD (`getRaceResultForWorkout`, `upsertRaceResult`, `deleteRaceResultForWorkout`, `getAllRaceResults`) to `RaceResultsStore` (`repositories/`) and linked `WorkoutSummariesRaceResultsMigrationTest` (`5,031 / 5,117` LOC, `REQ-DAT-051`). |
 | `1.0.7` | 2026-11-25 | Lane 3 Author (`ATT-9026`, `--as agent1`) | `ATT-9026` | Added reactive `raceResultsVersion` (`StateFlow<Long>`), suspend `loadRaceResultForWorkout`, and atomic `saveWorkoutWithRaceResult` (persisting `RaceResults` strictly before FIT export) (`5,060 / 5,117` LOC, `REQ-WKO-040`). |
 | `1.0.8` | 2026-11-27 | Lane 2 Author (`ATT-9523`, `--as agent1`) | `ATT-9523` | Removed dangling `REQ-WKO-016` citation (replaced with `REQ-WKO-035`, `REQ-WKO-040`), updated LoC (`5,113 / 5,117`), and added explicit §4.4 `Resource Constraints`. |
+| `1.0.9` | 2026-11-27 | Lane 1 Author (`ATT-9789`, `--as agent1`) | `ATT-9789` | Wired `WorkoutClusterRepository.refreshClusters()` post-commit in `assignClusterToWorkout()` and both `createNewClusterFromWorkout()` overloads for reactive cluster cache parity (`5,116 / 5,117` LoC, `REQ-SET-139.1`). |

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutClusterCentroidReconciliationTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-28T00:40:16.941Z" hostname="rainer-HP-EliteBook-850-G5" time="16.175">
+  <properties/>
+  <testcase name="healDriftedClustersIfPending_repairsIdempotentlyAndSerializesConcurrentRefresh_tstSet139_3" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterCentroidReconciliationTest" time="13.103"/>
+  <testcase name="unassignAndDeleteWorkout_recomputesExactSurvivingCentroidAndStripsPhantomPreviews_tstSet139_2" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterCentroidReconciliationTest" time="0.63"/>
+  <testcase name="createNewClusterFromMisassignedWorkout_healsPreviousCluster_tstSet139_1" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterCentroidReconciliationTest" time="0.699"/>
+  <testcase name="liveFinishAndRetentionPrunedCluster_preservesLifetimeHitCountAndAvoidsDoubleCounting_tstSet139_2" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterCentroidReconciliationTest" time="0.596"/>
+  <testcase name="onWorkoutSportChanged_updatesMajoritySportWithoutHitCountInflationOrCentroidDrift_tstSet139_2" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterCentroidReconciliationTest" time="0.513"/>
+  <testcase name="reassignFromOneHitAndMultiHitCluster_restoresExactSourceAndUpdatesTarget_tstSet139_1" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterCentroidReconciliationTest" time="0.632"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

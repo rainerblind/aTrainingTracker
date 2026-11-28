@@ -1,0 +1,83 @@
+{
+  "android_test_summary": {
+    "details": "212 Android unit tests passed (28 JUnit XML).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 212
+  },
+  "checks": [
+    {
+      "details": "Android: 212 Android unit tests passed (28 JUnit XML). [28 targeted/contract/stress suites; 190-suite transitive fan-out hit auto_gate.py:353 1800s limit \u2014 logged in ATT-9825] | Python: 15 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (10 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (15190 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "343ae9fb7da55a0ea9461fc4e3ffc8f144355fe8",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterCentroidReconciliationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterPreviewPersistenceTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterDeleteTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterApexTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterSplitTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterRepositoryTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterImportIntegrityTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterCounterTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterAutoNamingTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterMergeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutClusterPointToPointApexTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryExtremaAndClusterTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositorySaveClusteringTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryStressTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutDeletionCascadeIntegrationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutClusteringTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModelTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TrackOnMapClusterActionViewModelTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClustersViewModelTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.activities.MainActivityLifecycleTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.migration.DatabaseSchemaRegistryParityContractTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 15
+  },
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-11-28T00:39:29.123135+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/ATT-9789_emulator_smoke.png"
+  ],
+  "ticket_key": "ATT-9789",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

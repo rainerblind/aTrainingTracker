@@ -26,6 +26,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.google.android.gms.common.GooglePlayServicesUtil
@@ -66,6 +67,7 @@ class MainActivityLifecycleTest {
     private val testDispatcher = UnconfinedTestDispatcher()
     private lateinit var context: Context
     private lateinit var workoutRepoMock: WorkoutRepository
+    private lateinit var clusterRepoMock: WorkoutClusterRepository
 
     @Before
     fun setUp() {
@@ -74,6 +76,8 @@ class MainActivityLifecycleTest {
         context = ApplicationProvider.getApplicationContext()
         workoutRepoMock = mockk(relaxed = true)
         WorkoutRepository.resetForTesting(workoutRepoMock)
+        clusterRepoMock = mockk(relaxed = true)
+        WorkoutClusterRepository.resetForTesting(clusterRepoMock)
 
         mockkStatic(MapsInitializer::class)
         every { MapsInitializer.initialize(any(), any(), any()) } returns 0
@@ -101,6 +105,7 @@ class MainActivityLifecycleTest {
 
     @After
     fun tearDown() {
+        WorkoutClusterRepository.resetForTesting(null)
         WorkoutRepository.resetForTesting(null)
         TrackingViewsRepository.resetForTesting(null)
         unmockkAll()

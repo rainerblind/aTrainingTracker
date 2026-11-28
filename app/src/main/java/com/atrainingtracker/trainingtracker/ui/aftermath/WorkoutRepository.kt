@@ -4963,6 +4963,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         launch(Dispatchers.IO) {
             WorkoutClusterEngine.getInstance(application)
                 .assignClusterToWorkout(application, workoutId, clusterId, forceIdentity = true)
+            WorkoutClusterRepository.getInstance(application).refreshClusters()
 
             // Single coalesced DB reload updating both _allWorkouts and _initialWorkoutLoaded (ATT-8128)
             reloadWorkoutDataInternal(workoutId, notifyInitialLoaded = true)
@@ -4993,6 +4994,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         launch(Dispatchers.IO) {
             WorkoutClusterEngine.getInstance(application)
                 .createNewClusterFromWorkout(application, workout.toClusterWorkoutSnapshot(), customName, hasCounter, customWorkoutName)
+            WorkoutClusterRepository.getInstance(application).refreshClusters()
 
             reloadWorkoutDataInternal(workout.id, notifyInitialLoaded = true)
         }
@@ -5010,6 +5012,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         launch(Dispatchers.IO) {
             WorkoutClusterEngine.getInstance(application)
                 .createNewClusterFromWorkout(application, workoutId, customName, hasCounter, customWorkoutName)
+            WorkoutClusterRepository.getInstance(application).refreshClusters()
 
             reloadWorkoutDataInternal(workoutId, notifyInitialLoaded = true)
         }

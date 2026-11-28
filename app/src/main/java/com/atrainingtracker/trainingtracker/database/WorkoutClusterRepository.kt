@@ -82,6 +82,7 @@ class WorkoutClusterRepository internal constructor(
     private val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
     private val isRecalculatingLock = AtomicBoolean(false)
     private val lightweightLoadMutex = Mutex()
+    private val centroidRepairMutex = Mutex()
     // Declared above init {} so synchronous Dispatchers.Unconfined init never observes uninitialized state (REQ-PER-057.1/.2)
     private val hasCompletedFullRefresh = AtomicBoolean(false)
     private val clusterStateVersion = AtomicLong(0L)
@@ -258,6 +259,8 @@ class WorkoutClusterRepository internal constructor(
     companion object {
         private const val SP_KEY_LAST_BOUNDS_REPAIR = "last_cluster_bounds_repair_v5"
         const val SP_KEY_LAST_APEX_REPAIR = "last_apex_repair_v2"
+        const val SP_KEY_LAST_CENTROID_PREVIEW_REPAIR = "last_cluster_centroid_preview_repair_v1"
+        private const val CENTROID_PREVIEW_REPAIR_VERSION = 1
         @Volatile
         private var instance: WorkoutClusterRepository? = null
 
@@ -311,6 +314,14 @@ class WorkoutClusterRepository internal constructor(
             val engine = WorkoutClusterEngine.getInstance(context)
             engine.healLegacyPointToPointApexes(context)
             prefs.edit().putInt(SP_KEY_LAST_APEX_REPAIR, 2).apply()
+            currentClusters = clusterDb.getAllClusters()
+        }
+
+        // 0.15 Centroid & Preview Paths Self-Healing Migration (REQ-SET-139.3, ATT-9789)
+        if (prefs.getInt(SP_KEY_LAST_CENTROID_PREVIEW_REPAIR, 0) < CENTROID_PREVIEW_REPAIR_VERSION &&
+            currentClusters.isNotEmpty()
+        ) {
+            healDriftedClustersIfPending()
             currentClusters = clusterDb.getAllClusters()
         }
 
@@ -471,6 +482,56 @@ class WorkoutClusterRepository internal constructor(
             if (showProgress) {
                 _migrationStatus.value = null
             }
+        }
+    }
+
+    /**
+     * Triggers the one-time idempotent centroid and `preview_paths` self-healing repair pass
+     * on the persistent [repositoryScope] so it survives Activity destruction/rotation
+     * (`REQ-SET-139.3`, `ATT-9789`).
+     */
+    fun triggerDriftedClusterHealIfPending(): kotlinx.coroutines.Job = repositoryScope.launch(ioDispatcher) {
+        try {
+            healDriftedClustersIfPending()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            if (DEBUG) {
+                runCatching { android.util.Log.w("WorkoutClusterRepo", "Drifted cluster heal failed: ${t.message}") }
+            }
+        }
+    }
+
+    /**
+     * Mutex-serialized one-time repair reconciling drifted cluster centroids, altitude extrema,
+     * bounds, sport, and `preview_paths` against `WorkoutSummaries.db` (`REQ-SET-139.3`, `ATT-9789`).
+     * Persists [SP_KEY_LAST_CENTROID_PREVIEW_REPAIR] strictly upon clean completion and publishes
+     * healed rows to [_allClusters] under [statePublishLock].
+     */
+    suspend fun healDriftedClustersIfPending(): Int = withContext(ioDispatcher) {
+        if (prefs.getInt(SP_KEY_LAST_CENTROID_PREVIEW_REPAIR, 0) >= CENTROID_PREVIEW_REPAIR_VERSION) {
+            return@withContext 0
+        }
+        centroidRepairMutex.withLock {
+            if (prefs.getInt(SP_KEY_LAST_CENTROID_PREVIEW_REPAIR, 0) >= CENTROID_PREVIEW_REPAIR_VERSION) {
+                return@withLock 0
+            }
+            val existing = clusterDb.getAllClusters()
+            if (existing.isEmpty()) {
+                return@withLock 0
+            }
+            val healedCount = WorkoutClusterEngine.getInstance(context).healAllClusterCentroidsAndPreviews(context)
+            prefs.edit().putInt(SP_KEY_LAST_CENTROID_PREVIEW_REPAIR, CENTROID_PREVIEW_REPAIR_VERSION).apply()
+            if (healedCount > 0) {
+                val fresh = clusterDb.getAllClusters().sortedByDescending { it.hitCount }
+                synchronized(statePublishLock) {
+                    if (_allClusters.value.isNotEmpty()) {
+                        _allClusters.value = fresh
+                    }
+                    clusterStateVersion.incrementAndGet()
+                }
+            }
+            healedCount
         }
     }
 

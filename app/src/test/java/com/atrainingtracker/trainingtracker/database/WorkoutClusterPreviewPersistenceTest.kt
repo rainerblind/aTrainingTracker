@@ -75,6 +75,7 @@ class WorkoutClusterPreviewPersistenceTest {
         PreferenceManager.getDefaultSharedPreferences(context).edit()
             .putInt("last_cluster_bounds_repair_v5", 5)
             .putInt(WorkoutClusterRepository.SP_KEY_LAST_APEX_REPAIR, 2)
+            .putInt(WorkoutClusterRepository.SP_KEY_LAST_CENTROID_PREVIEW_REPAIR, 1)
             .commit()
     }
 
