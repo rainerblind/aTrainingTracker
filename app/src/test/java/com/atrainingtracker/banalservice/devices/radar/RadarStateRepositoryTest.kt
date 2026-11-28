@@ -18,6 +18,11 @@
 
 package com.atrainingtracker.banalservice.devices.radar
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -525,6 +530,119 @@ class RadarStateRepositoryTest {
                 RadarStateRepository.getState(RadarSource.BLE).isV2BondingRequired
             )
             assertEquals(null, RadarStateRepository.getState(RadarSource.BLE).v2BondingDeviceAddress)
+        }
+    }
+
+    /**
+     * TST-CON-061.3 / REQ-CON-061.3 (`ATT-9813`):
+     * Verifies reactive [RadarStateRepository.observePendingV2BondingPrompt] and synchronous
+     * [RadarStateRepository.getPendingV2BondingPrompt] reflect un-dismissed bonding status,
+     * clear reactively upon [RadarStateRepository.consumeV2BondingPromptIfPending], and re-arm
+     * cleanly after disconnect + reconnect.
+     */
+    @Test
+    fun testObservePendingV2BondingPrompt_reactiveDismissAndReconnectRearm_tstCon061_3() = runBlocking {
+        // Initially inactive
+        assertFalse(RadarStateRepository.getPendingV2BondingPrompt().isRequired)
+        assertEquals(
+            RadarV2BondingStatus(false, null),
+            RadarStateRepository.observePendingV2BondingPrompt().first()
+        )
+
+        // Connect unbonded BLE radar -> pending prompt becomes active
+        RadarStateRepository.updateThreatState(
+            RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+        )
+        RadarStateRepository.setV2BondingRequired(true, "C6:CC:E3:F5:F0:37")
+        assertEquals(
+            RadarV2BondingStatus(true, "C6:CC:E3:F5:F0:37"),
+            RadarStateRepository.getPendingV2BondingPrompt()
+        )
+        assertEquals(
+            RadarV2BondingStatus(true, "C6:CC:E3:F5:F0:37"),
+            RadarStateRepository.observePendingV2BondingPrompt().first()
+        )
+
+        // Active dismiss consumes latch -> pending prompt clears while underlying bonding-required stays true (for EditDeviceDialog)
+        assertTrue(RadarStateRepository.consumeV2BondingPromptIfPending("c6:cc:e3:f5:f0:37"))
+        assertTrue(RadarStateRepository.getV2BondingStatus().isRequired)
+        assertEquals(RadarV2BondingStatus(false, null), RadarStateRepository.getPendingV2BondingPrompt())
+        assertEquals(
+            RadarV2BondingStatus(false, null),
+            RadarStateRepository.observePendingV2BondingPrompt().first()
+        )
+
+        // Disconnect + reconnect unbonded -> latch resets and pending prompt re-arms
+        RadarStateRepository.updateThreatState(
+            RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED, source = RadarSource.BLE)
+        )
+        RadarStateRepository.updateThreatState(
+            RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+        )
+        RadarStateRepository.setV2BondingRequired(true, "C6:CC:E3:F5:F0:37")
+        assertEquals(
+            RadarV2BondingStatus(true, "C6:CC:E3:F5:F0:37"),
+            RadarStateRepository.getPendingV2BondingPrompt()
+        )
+    }
+
+    /**
+     * TST-CON-061.3 / REQ-CON-061.3 (`ATT-9813` Stage 6 Bounce 1 Heal):
+     * A continuous collector on [RadarStateRepository.observePendingV2BondingPrompt] MUST observe
+     * ZERO phantom `(isRequired = true)` re-emissions after the prompt was dismissed when bonding
+     * clears (`setV2BondingRequired(false, null)`), BLE disconnects (`DISCONNECTED`), or `reset()`
+     * runs.
+     */
+    @Test
+    fun testObservePendingV2BondingPrompt_zeroPhantomReEmissionOnBondClearDisconnectAndReset_tstCon061_3() = runBlocking {
+        val emissions = mutableListOf<RadarV2BondingStatus>()
+        val collectorJob = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            RadarStateRepository.observePendingV2BondingPrompt().collect { emissions.add(it) }
+        }
+        try {
+            // 1. Dismissed prompt + setV2BondingRequired(false, null) -> zero phantom true emissions
+            RadarStateRepository.updateThreatState(
+                RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+            )
+            RadarStateRepository.setV2BondingRequired(true, "C6:CC:E3:F5:F0:37")
+            assertTrue(RadarStateRepository.consumeV2BondingPromptIfPending("C6:CC:E3:F5:F0:37"))
+            assertFalse(RadarStateRepository.getPendingV2BondingPrompt().isRequired)
+
+            emissions.clear()
+            RadarStateRepository.setV2BondingRequired(false, null)
+            assertTrue(
+                "Clearing bonding after dismiss must emit zero phantom isRequired=true states, got: $emissions",
+                emissions.none { it.isRequired }
+            )
+
+            // 2. Dismissed prompt + BLE disconnect -> zero phantom true emissions
+            RadarStateRepository.setV2BondingRequired(true, "C6:CC:E3:F5:F0:37")
+            assertTrue(RadarStateRepository.consumeV2BondingPromptIfPending("C6:CC:E3:F5:F0:37"))
+
+            emissions.clear()
+            RadarStateRepository.updateThreatState(
+                RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED, source = RadarSource.BLE)
+            )
+            assertTrue(
+                "BLE disconnect after dismiss must emit zero phantom isRequired=true states, got: $emissions",
+                emissions.none { it.isRequired }
+            )
+
+            // 3. Dismissed prompt + reset() -> zero phantom true emissions
+            RadarStateRepository.updateThreatState(
+                RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+            )
+            RadarStateRepository.setV2BondingRequired(true, "C6:CC:E3:F5:F0:37")
+            assertTrue(RadarStateRepository.consumeV2BondingPromptIfPending("C6:CC:E3:F5:F0:37"))
+
+            emissions.clear()
+            RadarStateRepository.reset()
+            assertTrue(
+                "Repository reset() after dismiss must emit zero phantom isRequired=true states, got: $emissions",
+                emissions.none { it.isRequired }
+            )
+        } finally {
+            collectorJob.cancel()
         }
     }
 }
