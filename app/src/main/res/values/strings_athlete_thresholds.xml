@@ -65,4 +65,5 @@
     <string name="athlete_profile_mmp_period_empty">No power rides in this period — showing All-Time PR.</string>
     <string name="athlete_profile_mmp_tap_hint">Tap a benchmark to open the record workout.</string>
     <string name="athlete_profile_mmp_benchmark_cd">%1$s peak %2$d W, %3$s</string>
+    <string name="fitness_tab_mmp">Power Curve (MMP)</string>
 </resources>

@@ -65,4 +65,5 @@
     <string name="athlete_profile_mmp_period_empty">Nessuna uscita con potenza in questo periodo — mostrato il record assoluto.</string>
     <string name="athlete_profile_mmp_tap_hint">Tocca un record per aprire l\'allenamento corrispondente.</string>
     <string name="athlete_profile_mmp_benchmark_cd">Picco %1$s %2$d W, %3$s</string>
+    <string name="fitness_tab_mmp">Curva di potenza (MMP)</string>
 </resources>

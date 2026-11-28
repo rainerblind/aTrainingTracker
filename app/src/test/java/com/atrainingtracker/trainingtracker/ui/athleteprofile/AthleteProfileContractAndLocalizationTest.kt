@@ -259,10 +259,11 @@ class AthleteProfileContractAndLocalizationTest {
             source.contains("PrimaryScrollableTabRow(") && source.contains("HorizontalPager(")
         )
         assertTrue(
-            "AthleteProfileContent must include all 4 analytical hub tab titles (PMC, HRV, Body, Cardio-Power) (REQ-UI-513.4)",
+            "AthleteProfileContent must include all 5 analytical hub tab titles (Body, PMC, HRV, MMP, Cardio-Power) (REQ-UI-513.4, REQ-SET-138.2)",
             source.contains("R.string.fitness_tab_pmc") &&
                 source.contains("R.string.fitness_tab_hrv") &&
                 source.contains("R.string.fitness_tab_body") &&
+                source.contains("R.string.fitness_tab_mmp") &&
                 source.contains("R.string.fitness_tab_cardio_power")
         )
         assertTrue(
@@ -417,9 +418,8 @@ class AthleteProfileContractAndLocalizationTest {
     }
 
     @Test
-    fun `resolveFitnessHubTabs resolves exact tab ordering and conditional presence for all 4 permutations (REQ-UI-513_4, TST-UI-513_3a)`() {
-        // Permutation 1: Both enabled
-        val allEnabled = resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = true)
+    fun `resolveFitnessHubTabs resolves exact tab ordering and conditional presence for all permutations (REQ-UI-513_4, REQ-SET-138_2, TST-UI-513_3a)`() {
+        // Permutations without MMP benchmarks (default hasMmpBenchmarks = false)
         assertEquals(
             listOf(
                 R.string.fitness_tab_body,
@@ -427,44 +427,73 @@ class AthleteProfileContractAndLocalizationTest {
                 R.string.fitness_tab_hrv,
                 R.string.fitness_tab_cardio_power
             ),
-            allEnabled
+            resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = true)
         )
-
-        // Permutation 2: PMC disabled, Cardio-Power enabled
-        val pmcDisabled = resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = true)
         assertEquals(
             listOf(
                 R.string.fitness_tab_body,
                 R.string.fitness_tab_hrv,
                 R.string.fitness_tab_cardio_power
             ),
-            pmcDisabled
+            resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = true)
         )
-
-        // Permutation 3: PMC enabled, Cardio-Power disabled
-        val cardioDisabled = resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = false)
         assertEquals(
             listOf(
                 R.string.fitness_tab_body,
                 R.string.fitness_tab_pmc,
                 R.string.fitness_tab_hrv
             ),
-            cardioDisabled
+            resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = false)
         )
-
-        // Permutation 4: Both disabled
-        val bothDisabled = resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = false)
         assertEquals(
             listOf(
                 R.string.fitness_tab_body,
                 R.string.fitness_tab_hrv
             ),
-            bothDisabled
+            resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = false)
+        )
+
+        // Permutations with MMP benchmarks (hasMmpBenchmarks = true)
+        assertEquals(
+            listOf(
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_pmc,
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_mmp,
+                R.string.fitness_tab_cardio_power
+            ),
+            resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = true, hasMmpBenchmarks = true)
+        )
+        assertEquals(
+            listOf(
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_mmp,
+                R.string.fitness_tab_cardio_power
+            ),
+            resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = true, hasMmpBenchmarks = true)
+        )
+        assertEquals(
+            listOf(
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_pmc,
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_mmp
+            ),
+            resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = false, hasMmpBenchmarks = true)
+        )
+        assertEquals(
+            listOf(
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_mmp
+            ),
+            resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = false, hasMmpBenchmarks = true)
         )
     }
 
     @Test
-    fun `AthleteProfileScreen adheres to REQ-UI-513_4 hub tab ordering, pure helper binding, and dynamic clamping (TST-UI-513_3b)`() {
+    fun `AthleteProfileScreen adheres to REQ-UI-513_4 and REQ-SET-138_2 hub tab ordering, pure helper binding, and dynamic clamping (TST-UI-513_3b)`() {
         val screenFile = File(
             resolveModuleRoot(),
             "src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileScreen.kt"
@@ -472,17 +501,19 @@ class AthleteProfileContractAndLocalizationTest {
         assertTrue("AthleteProfileScreen.kt must exist", screenFile.exists())
         val source = screenFile.readText()
 
-        // Tab resolution delegated to resolveFitnessHubTabs pure helper with both state keys
+        // Tab resolution delegated to resolveFitnessHubTabs pure helper with all 3 conditional state keys
         assertTrue(
-            "AthleteProfileContent must remember tabTitleResIds using resolveFitnessHubTabs keyed on enablePmcModel and enableCardioPowerDynamics",
-            source.contains("remember(uiState.enablePmcModel, uiState.enableCardioPowerDynamics)") &&
-                source.contains("resolveFitnessHubTabs(uiState.enablePmcModel, uiState.enableCardioPowerDynamics)")
+            "AthleteProfileContent must remember tabTitleResIds using resolveFitnessHubTabs keyed on enablePmcModel, enableCardioPowerDynamics, and hasMmpBenchmarks",
+            source.contains("uiState.enablePmcModel") &&
+                source.contains("uiState.enableCardioPowerDynamics") &&
+                source.contains("uiState.hasMmpBenchmarks") &&
+                source.contains("resolveFitnessHubTabs(")
         )
 
-        // Pager state must clamp dynamically on tab contraction
+        // Pager state must preserve active tab identity and clamp dynamically on tab contraction
         assertTrue(
-            "AthleteProfileContent must safely clamp pagerState.currentPage on tabTitleResIds.size change",
-            source.contains("LaunchedEffect(tabTitleResIds.size)") &&
+            "AthleteProfileContent must safely preserve/clamp pagerState.currentPage on tabTitleResIds change",
+            source.contains("LaunchedEffect(tabTitleResIds)") &&
                 source.contains("pagerState.currentPage > tabTitleResIds.lastIndex") &&
                 source.contains("pagerState.scrollToPage(tabTitleResIds.lastIndex)")
         )
@@ -504,6 +535,18 @@ class AthleteProfileContractAndLocalizationTest {
             "AthleteProfileContent must not render dead pmc_disabled_guidance placeholder inside PMC page",
             source.contains("stringResource(R.string.pmc_disabled_guidance)")
         )
+
+        // 9-locale parity for fitness_tab_mmp in strings_athlete_thresholds.xml
+        val locales = listOf("values", "values-de", "values-es", "values-fr", "values-it", "values-ja", "values-nl", "values-pl", "values-pt")
+        val root = resolveModuleRoot()
+        for (locale in locales) {
+            val file = File(root, "src/main/res/$locale/strings_athlete_thresholds.xml")
+            assertTrue("Missing strings_athlete_thresholds.xml for $locale", file.exists())
+            assertTrue(
+                "Missing string key 'fitness_tab_mmp' in $locale/strings_athlete_thresholds.xml",
+                file.readText().contains("""name="fitness_tab_mmp"""")
+            )
+        }
     }
 }
 

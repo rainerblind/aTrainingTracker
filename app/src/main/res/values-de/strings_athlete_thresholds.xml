@@ -65,4 +65,5 @@
     <string name="athlete_profile_mmp_period_empty">Keine Leistungsfahrten in diesem Zeitraum — Allzeit-PR wird angezeigt.</string>
     <string name="athlete_profile_mmp_tap_hint">Wert antippen, um das Rekord-Workout zu öffnen.</string>
     <string name="athlete_profile_mmp_benchmark_cd">%1$s Bestwert %2$d W, %3$s</string>
+    <string name="fitness_tab_mmp">Leistungskurve (MMP)</string>
 </resources>

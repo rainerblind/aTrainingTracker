@@ -65,4 +65,5 @@
     <string name="athlete_profile_mmp_period_empty">この期間のパワー記録がありません — 自己ベストを表示中。</string>
     <string name="athlete_profile_mmp_tap_hint">記録をタップすると該当ワークアウトを開きます。</string>
     <string name="athlete_profile_mmp_benchmark_cd">%1$s 最高 %2$d W、%3$s</string>
+    <string name="fitness_tab_mmp">パワーカーブ (MMP)</string>
 </resources>

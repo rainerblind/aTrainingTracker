@@ -178,13 +178,14 @@ fun AthleteProfileScreen(
 }
 
 /**
- * Stateless UI content for the unified **Fitness & Physiology** hub (`REQ-UI-513.4`, Rule 23, Rule 38, Rule 41).
+ * Stateless UI content for the unified **Fitness & Physiology** hub (`REQ-UI-513.4`, `REQ-SET-138.2`, Rule 23, Rule 38, Rule 41).
  *
  * Hosts tabs in a [PrimaryScrollableTabRow] + [HorizontalPager] ordered by physiological hierarchy:
  * - Page 0: Body & Thresholds (`R.string.fitness_tab_body`)
- * - Page 1: PMC (conditional) (`R.string.fitness_tab_pmc`)
- * - Page 2: HRV & Readiness (`R.string.fitness_tab_hrv`)
- * - Page 3: Cardio-Power (conditional) (`R.string.fitness_tab_cardio_power`)
+ * - Conditional: PMC (`R.string.fitness_tab_pmc`)
+ * - Always: HRV & Readiness (`R.string.fitness_tab_hrv`)
+ * - Conditional: Power Curve (MMP) (`R.string.fitness_tab_mmp`, strictly when `hasMmpBenchmarks == true`)
+ * - Conditional: Cardio-Power (`R.string.fitness_tab_cardio_power`)
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -218,16 +219,35 @@ fun AthleteProfileContent(
     var showCardioInfoDialog by remember { mutableStateOf(false) }
     val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    val tabTitleResIds = remember(uiState.enablePmcModel, uiState.enableCardioPowerDynamics) {
-        resolveFitnessHubTabs(uiState.enablePmcModel, uiState.enableCardioPowerDynamics)
+    val tabTitleResIds = remember(
+        uiState.enablePmcModel,
+        uiState.enableCardioPowerDynamics,
+        uiState.hasMmpBenchmarks
+    ) {
+        resolveFitnessHubTabs(
+            enablePmcModel = uiState.enablePmcModel,
+            enableCardioPowerDynamics = uiState.enableCardioPowerDynamics,
+            hasMmpBenchmarks = uiState.hasMmpBenchmarks
+        )
     }
     val pagerState = rememberPagerState(
         initialPage = initialTab.coerceIn(0, (tabTitleResIds.size - 1).coerceAtLeast(0)),
         pageCount = { tabTitleResIds.size }
     )
-    LaunchedEffect(tabTitleResIds.size) {
-        if (pagerState.currentPage > tabTitleResIds.lastIndex && tabTitleResIds.isNotEmpty()) {
-            pagerState.scrollToPage(tabTitleResIds.lastIndex)
+    var previousTabIds by remember { mutableStateOf(tabTitleResIds) }
+    LaunchedEffect(tabTitleResIds) {
+        if (tabTitleResIds != previousTabIds) {
+            val previousSelectedResId = previousTabIds.getOrNull(pagerState.currentPage)
+            previousTabIds = tabTitleResIds
+            val preservedIndex = previousSelectedResId?.let { tabTitleResIds.indexOf(it) } ?: -1
+            when {
+                preservedIndex >= 0 && preservedIndex != pagerState.currentPage -> {
+                    pagerState.scrollToPage(preservedIndex)
+                }
+                pagerState.currentPage > tabTitleResIds.lastIndex && tabTitleResIds.isNotEmpty() -> {
+                    pagerState.scrollToPage(tabTitleResIds.lastIndex)
+                }
+            }
         }
     }
     val scope = rememberCoroutineScope()
@@ -296,10 +316,25 @@ fun AthleteProfileContent(
                         divider = {}
                     ) {
                         tabTitleResIds.forEachIndexed { index, titleResId ->
+                            val tabModifier = when (titleResId) {
+                                R.string.fitness_tab_mmp -> Modifier.testTag("fitness_hub_tab_mmp")
+                                R.string.fitness_tab_cardio_power -> Modifier.testTag("fitness_hub_tab_cardio_power")
+                                R.string.fitness_tab_body -> Modifier.testTag("fitness_hub_tab_body")
+                                R.string.fitness_tab_pmc -> Modifier.testTag("fitness_hub_tab_pmc")
+                                R.string.fitness_tab_hrv -> Modifier.testTag("fitness_hub_tab_hrv")
+                                else -> Modifier
+                            }
                             Tab(
                                 selected = pagerState.currentPage == index,
                                 onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                                text = { Text(stringResource(titleResId)) }
+                                modifier = tabModifier,
+                                text = {
+                                    Text(
+                                        text = stringResource(titleResId),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             )
                         }
                     }
@@ -682,24 +717,6 @@ fun AthleteProfileContent(
                     }
                 }
 
-                // 2b. Interactive Mean-Maximal Power (MMP) Curve Card (REQ-SET-138, ATT-9721)
-                // Cleanly hidden when the athlete has zero power workouts with MMP benchmarks.
-                if (uiState.hasMmpBenchmarks) {
-                    item(key = "athlete_mmp_curve_card") {
-                        AthleteMmpCurveCard(
-                            selectedWindow = uiState.selectedMmpTimeWindow,
-                            selectedBenchmarks = uiState.selectedMmpBenchmarks,
-                            allTimeBenchmarks = uiState.allTimeMmpBenchmarks,
-                            athleteWeightKg = uiState.latestWeightEntry?.value,
-                            enableCriticalPowerModel = uiState.enableCriticalPowerModel,
-                            cpWatts = uiState.latestCpEntry?.value,
-                            wPrimeKj = uiState.latestWPrimeEntry?.value,
-                            onSelectWindow = onSelectMmpTimeWindow,
-                            onBenchmarkClick = { workoutId -> onNavigateToWorkoutDetail?.invoke(workoutId) }
-                        )
-                    }
-                }
-
                 // 3. Interactive Time-Series Chart Card
                 item {
                     Card(
@@ -860,6 +877,32 @@ fun AthleteProfileContent(
                         )
                     }
                 }
+                        }
+                    }
+                    R.string.fitness_tab_mmp -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                top = 16.dp,
+                                end = 16.dp,
+                                bottom = 16.dp + navBarBottomPadding
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            item(key = "athlete_mmp_curve_card") {
+                                AthleteMmpCurveCard(
+                                    selectedWindow = uiState.selectedMmpTimeWindow,
+                                    selectedBenchmarks = uiState.selectedMmpBenchmarks,
+                                    allTimeBenchmarks = uiState.allTimeMmpBenchmarks,
+                                    athleteWeightKg = uiState.latestWeightEntry?.value,
+                                    enableCriticalPowerModel = uiState.enableCriticalPowerModel,
+                                    cpWatts = uiState.latestCpEntry?.value,
+                                    wPrimeKj = uiState.latestWPrimeEntry?.value,
+                                    onSelectWindow = onSelectMmpTimeWindow,
+                                    onBenchmarkClick = { workoutId -> onNavigateToWorkoutDetail?.invoke(workoutId) }
+                                )
+                            }
                         }
                     }
                     R.string.fitness_tab_cardio_power -> {

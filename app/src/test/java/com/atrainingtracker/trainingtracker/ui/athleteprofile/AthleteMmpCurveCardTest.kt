@@ -30,16 +30,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry
@@ -100,6 +106,7 @@ class AthleteMmpCurveCardTest {
             }
         }
 
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").assertDoesNotExist()
         composeTestRule.onNodeWithTag("athlete_mmp_curve_card").assertDoesNotExist()
     }
 
@@ -133,6 +140,15 @@ class AthleteMmpCurveCardTest {
             }
         }
 
+        // Tab 0 (Body & Thresholds) must NOT host the MMP card; dedicated MMP tab must be present
+        composeTestRule.onNodeWithTag("fitness_hub_tab_body").assertIsSelected()
+        composeTestRule.onNodeWithTag("athlete_mmp_curve_card").assertDoesNotExist()
+
+        // Navigate to the dedicated conditional Power Curve (MMP) tab
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").assertIsSelected()
+
         composeTestRule.onNodeWithTag("athlete_mmp_curve_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("athlete_mmp_legend_selected").assertIsDisplayed()
         composeTestRule.onNodeWithTag("athlete_mmp_legend_all_time").assertIsDisplayed()
@@ -148,6 +164,90 @@ class AthleteMmpCurveCardTest {
         // Tap 5m benchmark tile -> navigates to workoutId 103L
         composeTestRule.onNodeWithTag("athlete_mmp_benchmark_300s").performClick()
         assertEquals(listOf(103L), navigatedWorkoutIds)
+    }
+
+    @Test
+    fun athleteProfileContent_preservesSelectedTabWhenMmpTabAppearsAndClampsWhenRemoved_TST_SET_138_3() {
+        var hasMmp by mutableStateOf(false)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                AthleteProfileContent(
+                    uiState = AthleteProfileUiState(
+                        enablePmcModel = false,
+                        enableCardioPowerDynamics = true,
+                        selectedMmpTimeWindow = MmpTimeWindow.LAST_42_DAYS,
+                        selectedMmpBenchmarks = if (hasMmp) recentBenchmarks else emptyList(),
+                        allTimeMmpBenchmarks = if (hasMmp) allTimeBenchmarks else emptyList(),
+                        hasMmpBenchmarks = hasMmp
+                    ),
+                    onSelectPlotMetric = {},
+                    onSelectTimeRange = {},
+                    onSelectHistoryFilter = {},
+                    onAddEntry = { _, _, _ -> },
+                    onUpdateEntry = { _, _, _, _ -> },
+                    onDeleteEntry = { _, _ -> }
+                )
+            }
+        }
+
+        // Select Cardio-Power while MMP tab is absent ([Body, HRV, Cardio-Power])
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_cardio_power").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_cardio_power").assertIsSelected()
+
+        // Async MMP load completes -> MMP tab inserted before Cardio-Power; selection stays anchored on Cardio-Power
+        hasMmp = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").assertExists()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_cardio_power").assertIsSelected()
+
+        // Switch to MMP tab, then remove all power workouts -> MMP tab disappears and pager clamps cleanly
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").assertIsSelected()
+        composeTestRule.onNodeWithTag("athlete_mmp_curve_card").assertIsDisplayed()
+
+        hasMmp = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("athlete_mmp_curve_card").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h900dp")
+    fun athleteProfileContent_germanStressLocale_rendersDedicatedMmpTabCleanly_TST_SET_138_3() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                AthleteProfileContent(
+                    uiState = AthleteProfileUiState(
+                        enablePmcModel = true,
+                        enableCardioPowerDynamics = true,
+                        selectedMmpTimeWindow = MmpTimeWindow.LAST_42_DAYS,
+                        selectedMmpBenchmarks = recentBenchmarks,
+                        allTimeMmpBenchmarks = allTimeBenchmarks,
+                        hasMmpBenchmarks = true
+                    ),
+                    onSelectPlotMetric = {},
+                    onSelectTimeRange = {},
+                    onSelectHistoryFilter = {},
+                    onAddEntry = { _, _, _ -> },
+                    onUpdateEntry = { _, _, _, _ -> },
+                    onDeleteEntry = { _, _ -> }
+                )
+            }
+        }
+
+        // Tab 0 (Körper & Schwellen) stays uncluttered; German MMP tab is present and opens AthleteMmpCurveCard
+        composeTestRule.onNodeWithTag("athlete_mmp_curve_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp")
+            .performScrollTo()
+            .assertTextEquals("Leistungskurve (MMP)")
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").assertIsDisplayed().assertIsSelected()
+        composeTestRule.onNodeWithTag("athlete_mmp_curve_card").assertIsDisplayed()
     }
 
     @Test
