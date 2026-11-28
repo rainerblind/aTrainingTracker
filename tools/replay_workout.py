@@ -581,6 +581,9 @@ RADAR_PROFILES = {
         "is_stvzo": False,
         "has_light_control": True,
         "has_rearvue_control": False,
+        "supports_v2": False,
+        "allowed_light_modes": (0x00, 0x05, 0x01, 0x06, 0x07),
+        "allowed_traffic_presets": ("c", "f", "l", "0"),
     },
     "rtl516": {
         "model_number": "RTL516",
@@ -588,6 +591,9 @@ RADAR_PROFILES = {
         "is_stvzo": True,
         "has_light_control": True,
         "has_rearvue_control": False,
+        "supports_v2": False,
+        "allowed_light_modes": (0x00, 0x01),
+        "allowed_traffic_presets": ("c", "f", "l", "0"),
     },
     "rearvue820": {
         "model_number": "RearVue 820",
@@ -595,6 +601,9 @@ RADAR_PROFILES = {
         "is_stvzo": False,
         "has_light_control": True,
         "has_rearvue_control": True,
+        "supports_v2": True,
+        "allowed_light_modes": (0x00, 0x05, 0x01, 0x06, 0x07),
+        "allowed_traffic_presets": ("c", "f", "t", "p", "l", "0"),
     },
     "rvr315": {
         "model_number": "RVR315",
@@ -602,6 +611,9 @@ RADAR_PROFILES = {
         "is_stvzo": False,
         "has_light_control": False,
         "has_rearvue_control": False,
+        "supports_v2": False,
+        "allowed_light_modes": (),
+        "allowed_traffic_presets": ("c", "f", "l", "0"),
     },
 }
 
@@ -1214,16 +1226,22 @@ if HAS_DBUS:
         # Primary Radar Service (UUID 6a4e3200-667b-11e3-949a-0800200c9a66)
         def __init__(self, bus, index, kinematics_engine: Optional[Any] = None,
                      on_mode_changed: Optional[Callable[..., None]] = None,
-                     include_light_control: bool = True):
+                     include_light_control: bool = True,
+                     include_v2: bool = True):
             super().__init__(bus, index, RADAR_SERVICE_UUID, True)
             self.engine = kinematics_engine
-            self.v2_char = RadarV2Characteristic(bus, 0, self)
-            self.v1_char = RadarV1Characteristic(bus, 1, self)
-            self.add_characteristic(self.v2_char)
+            self.v2_char = None
+            char_index = 0
+            if include_v2:
+                self.v2_char = RadarV2Characteristic(bus, char_index, self)
+                self.add_characteristic(self.v2_char)
+                char_index += 1
+            self.v1_char = RadarV1Characteristic(bus, char_index, self)
             self.add_characteristic(self.v1_char)
+            char_index += 1
             self.light_char = None
             if include_light_control:
-                self.light_char = RadarLightControlCharacteristic(bus, 2, self, kinematics_engine, on_mode_changed)
+                self.light_char = RadarLightControlCharacteristic(bus, char_index, self, kinematics_engine, on_mode_changed)
                 self.add_characteristic(self.light_char)
 
     class BodySensorLocationCharacteristic(DBusCharacteristic):
@@ -1384,7 +1402,8 @@ class BleReplayServer:
             self.radar_service = RadarService(
                 bus, 5, self.radar_engine,
                 on_mode_changed=self._handle_light_mode_changed,
-                include_light_control=profile_cfg["has_light_control"]
+                include_light_control=profile_cfg["has_light_control"],
+                include_v2=profile_cfg["supports_v2"],
             )
             if profile_cfg["has_rearvue_control"]:
                 self.radar_control_service = RadarControlService(
@@ -1614,13 +1633,25 @@ class BleReplayServer:
             except Exception:
                 pass
 
+    def spawn_radar_preset(self, preset_key: str) -> bool:
+        """Spawns a radar traffic preset if supported by the active hardware profile."""
+        if not self.enable_radar or not self.radar_engine:
+            return False
+        key = str(preset_key).strip().lower()
+        profile_cfg = RADAR_PROFILES[self.radar_profile]
+        if key not in profile_cfg["allowed_traffic_presets"]:
+            return False
+        self.radar_engine.spawn_preset(key)
+        return True
+
     def tick_radar(self, dt: float = 0.2):
         if not self.enable_radar or not self.radar_engine:
             return
         self.radar_engine.tick(dt)
         if not self.is_radar_killed and not self.radar_engine.is_starving() and self.radar_service:
             targets = self.radar_engine.targets
-            self.radar_service.v2_char.send_threats(targets)
+            if self.radar_service.v2_char:
+                self.radar_service.v2_char.send_threats(targets)
             self.radar_service.v1_char.send_threats(targets)
 
     def kill_radar(self):
@@ -2741,19 +2772,19 @@ if HAS_PYQT6:
 
             self.btn_radar_car = QPushButton("+ Car")
             self.btn_radar_car.setFixedHeight(24)
-            self.btn_radar_car.clicked.connect(lambda: self.ble.radar_engine.spawn_preset('c') if self.ble.radar_engine else None)
+            self.btn_radar_car.clicked.connect(lambda: self.ble.spawn_radar_preset('c'))
 
             self.btn_radar_fast = QPushButton("+ Fast")
             self.btn_radar_fast.setFixedHeight(24)
-            self.btn_radar_fast.clicked.connect(lambda: self.ble.radar_engine.spawn_preset('f') if self.ble.radar_engine else None)
+            self.btn_radar_fast.clicked.connect(lambda: self.ble.spawn_radar_preset('f'))
 
             self.btn_radar_truck = QPushButton("+ Truck")
             self.btn_radar_truck.setFixedHeight(24)
-            self.btn_radar_truck.clicked.connect(lambda: self.ble.radar_engine.spawn_preset('t') if self.ble.radar_engine else None)
+            self.btn_radar_truck.clicked.connect(lambda: self.ble.spawn_radar_preset('t'))
 
             self.btn_radar_close = QPushButton("+ Close (<1.5m)")
             self.btn_radar_close.setFixedHeight(24)
-            self.btn_radar_close.clicked.connect(lambda: self.ble.radar_engine.spawn_preset('p') if self.ble.radar_engine else None)
+            self.btn_radar_close.clicked.connect(lambda: self.ble.spawn_radar_preset('p'))
 
             self.btn_radar_loop = QPushButton("Auto Loop")
             self.btn_radar_loop.setFixedHeight(24)
@@ -2761,14 +2792,19 @@ if HAS_PYQT6:
 
             self.btn_radar_clear = QPushButton("Clear")
             self.btn_radar_clear.setFixedHeight(24)
-            self.btn_radar_clear.clicked.connect(lambda: self.ble.radar_engine.spawn_preset('0') if self.ble.radar_engine else None)
+            self.btn_radar_clear.clicked.connect(lambda: self.ble.spawn_radar_preset('0'))
 
-            radar_row.addWidget(self.btn_radar_car)
-            radar_row.addWidget(self.btn_radar_fast)
-            radar_row.addWidget(self.btn_radar_truck)
-            radar_row.addWidget(self.btn_radar_close)
-            radar_row.addWidget(self.btn_radar_loop)
-            radar_row.addWidget(self.btn_radar_clear)
+            self._traffic_preset_buttons = [
+                ("c", self.btn_radar_car, "Spawn a standard car target (V1/V2)"),
+                ("f", self.btn_radar_fast, "Spawn a fast-approaching car target (V1/V2)"),
+                ("t", self.btn_radar_truck, "Spawn a Truck/Bus target (requires RearVue 820 V2 6a4e3204)"),
+                ("p", self.btn_radar_close, "Spawn a Close Pass (<1.5 m) 2D lateral target (requires RearVue 820 V2 6a4e3204)"),
+                ("l", self.btn_radar_loop, "Toggle randomized country-road traffic loop"),
+                ("0", self.btn_radar_clear, "Clear all active radar targets"),
+            ]
+
+            for _, btn, _ in self._traffic_preset_buttons:
+                radar_row.addWidget(btn)
             radar_box.addLayout(radar_row)
 
             # Scrollable timestamped light transition log
@@ -2938,12 +2974,22 @@ if HAS_PYQT6:
                     background-color: #383838;
                     border-color: #555555;
                 }
+                QPushButton:disabled {
+                    background-color: #1C1C1C;
+                    color: #666666;
+                    border: 1px solid #2A2A2A;
+                }
                 QComboBox {
                     background-color: #2A2A2A;
                     color: #FFFFFF;
                     border: 1px solid #444444;
                     border-radius: 6px;
                     padding: 4px 10px;
+                }
+                QComboBox:disabled {
+                    background-color: #1C1C1C;
+                    color: #666666;
+                    border: 1px solid #2A2A2A;
                 }
                 QSlider::groove:horizontal {
                     height: 6px;
@@ -3072,10 +3118,9 @@ if HAS_PYQT6:
                 self._update_hrv_ui()
 
         def on_toggle_radar_loop(self):
-            if self.ble.radar_engine:
+            if self.ble.radar_engine and self.ble.spawn_radar_preset('l'):
                 active = getattr(self.ble.radar_engine, 'country_loop_active', False)
-                self.ble.radar_engine.spawn_preset('l')
-                self.btn_radar_loop.setStyleSheet("background-color: #03DAC6; color: #000;" if not active else "")
+                self.btn_radar_loop.setStyleSheet("background-color: #03DAC6; color: #000;" if active else "")
 
         def _update_hrv_ui(self):
             self.lbl_hrv_rmssd_val.setText(f"{self.ble.current_hrv_rmssd:.1f} ms")
@@ -3088,6 +3133,35 @@ if HAS_PYQT6:
 
         def on_sim_light_mode_clicked(self, mode_byte: int):
             self.ble.set_simulator_light_mode(mode_byte)
+
+        def _apply_radar_profile_capabilities(self):
+            """Applies capability-based enable/disable gating across radar profile UI controls."""
+            profile_cfg = RADAR_PROFILES[self.ble.radar_profile]
+            radar_active = bool(self.ble.enable_radar and self.ble.radar_engine)
+            self.combo_radar_profile.setEnabled(radar_active)
+            self.lbl_stvzo_badge.setVisible(radar_active and bool(profile_cfg["is_stvzo"]))
+
+            for preset_key, btn, base_tip in self._traffic_preset_buttons:
+                allowed = radar_active and (preset_key in profile_cfg["allowed_traffic_presets"])
+                btn.setEnabled(allowed)
+                if not radar_active:
+                    btn.setToolTip("Disabled: Radar simulation is turned off (--no-radar)")
+                elif not allowed:
+                    btn.setToolTip(f"{base_tip} — disabled on {profile_cfg['display_name']} (V1-only)")
+                else:
+                    btn.setToolTip(base_tip)
+
+            for mode_byte, btn in self._light_mode_buttons:
+                allowed = radar_active and (mode_byte in profile_cfg["allowed_light_modes"])
+                btn.setEnabled(allowed)
+                if not radar_active:
+                    btn.setToolTip("Disabled: Radar simulation is turned off (--no-radar)")
+                elif not profile_cfg["has_light_control"]:
+                    btn.setToolTip(f"Disabled on {profile_cfg['display_name']} (Radar-only hardware has no tail light)")
+                elif not allowed:
+                    btn.setToolTip(f"Disabled on {profile_cfg['display_name']} (StVZO permits Off and Solid only)")
+                else:
+                    btn.setToolTip(f"Set tail light to {format_light_mode_display(mode_byte)}")
 
         def _apply_tail_light_indicator_style(self):
             profile_cfg = RADAR_PROFILES[self.ble.radar_profile]
@@ -3123,15 +3197,16 @@ if HAS_PYQT6:
 
         def _update_radar_ui(self):
             profile_cfg = RADAR_PROFILES[self.ble.radar_profile]
-            self.lbl_stvzo_badge.setVisible(profile_cfg["is_stvzo"])
+            self._apply_radar_profile_capabilities()
 
             if not self.ble.enable_radar or not self.ble.radar_engine:
                 self.lbl_radar_status.setText("RADAR DISABLED")
                 self.lbl_radar_status.setStyleSheet("color: #888888; font-size: 11px;")
                 self.lbl_radar_dist.setText("-- m")
                 self.lbl_radar_light_badge.setText("● Light: DISABLED")
+                self.btn_radar_loop.setStyleSheet("")
                 for _, btn in self._light_mode_buttons:
-                    btn.setEnabled(False)
+                    btn.setStyleSheet("")
                 self._apply_tail_light_indicator_style()
                 return
 
@@ -3143,7 +3218,10 @@ if HAS_PYQT6:
                 self.lbl_radar_dist.setText("-- m")
             else:
                 closest = min(t.range_m for t in active)
-                is_close_pass = any(abs(t.lateral_m) < 1.5 and t.range_m < 15.0 for t in active)
+                is_close_pass = bool(
+                    profile_cfg["supports_v2"]
+                    and any(abs(t.lateral_m) < 1.5 and t.range_m < 15.0 for t in active)
+                )
                 color = "#CF6679" if is_close_pass or closest < 20.0 else "#FFA726"
                 txt = f"{len(active)} VEHICLE{'S' if len(active) > 1 else ''} APPROACHING"
                 if is_close_pass:
@@ -3155,14 +3233,12 @@ if HAS_PYQT6:
             if not profile_cfg["has_light_control"]:
                 self.lbl_radar_light_badge.setText("● Light: N/A (RVR315)")
                 for _, btn in self._light_mode_buttons:
-                    btn.setEnabled(False)
                     btn.setStyleSheet("")
             else:
                 mode_name = RadarLightMode.name_of(eng.light_mode) if RadarLightMode else f"0x{eng.light_mode:02X}"
                 self.lbl_radar_light_badge.setText(f"● Light: {mode_name} (0x{eng.light_mode:02X})")
                 for mode_byte, btn in self._light_mode_buttons:
-                    allowed = not (profile_cfg["is_stvzo"] and mode_byte in (0x05, 0x06, 0x07))
-                    btn.setEnabled(allowed)
+                    allowed = mode_byte in profile_cfg["allowed_light_modes"]
                     if allowed and eng.light_mode == mode_byte:
                         btn_color = LIGHT_MODE_DISPLAY_COLORS.get(mode_byte, "#FFA726")
                         btn.setStyleSheet(
@@ -3313,8 +3389,6 @@ def run_headless_cli(engine: ReplayEngine, ble: BleReplayServer, gps: AdbGpsInje
     gps.reset_epoch(engine.current_point.time_sec)
     engine.play()
 
-    light_cycle = [0x00, 0x05, 0x01, 0x06, 0x07]
-
     try:
         while True:
             t_start = time.time()
@@ -3367,19 +3441,21 @@ def run_headless_cli(engine: ReplayEngine, ble: BleReplayServer, gps: AdbGpsInje
                     ble.inject_hrv_artifact('gap')
                     print("\n[*] Hotkey: Injected RF Gap (3s)")
                 elif k in ('v', 'V') and ble.radar_engine:
-                    cur_mode = ble.radar_engine.light_mode
-                    idx = light_cycle.index(cur_mode) if cur_mode in light_cycle else 0
-                    next_mode = light_cycle[(idx + 1) % len(light_cycle)]
-                    ble.set_simulator_light_mode(next_mode)
+                    allowed_modes = list(RADAR_PROFILES[ble.radar_profile]["allowed_light_modes"])
+                    if not allowed_modes:
+                        print(f"\n[!] Tail light unsupported on {RADAR_PROFILES[ble.radar_profile]['display_name']}")
+                    else:
+                        cur_mode = ble.radar_engine.light_mode
+                        idx = allowed_modes.index(cur_mode) if cur_mode in allowed_modes else -1
+                        next_mode = allowed_modes[(idx + 1) % len(allowed_modes)]
+                        ble.set_simulator_light_mode(next_mode)
                 elif k in ('c', 'f', 't', 'k', 'l', '0', 'w') and ble.radar_engine:
                     if k == 'w':
                         ble.radar_engine.trigger_watchdog_starvation(4.5)
-                    elif k == '0':
-                        ble.radar_engine.spawn_preset('0')
-                    elif k == 'k':
-                        ble.radar_engine.spawn_preset('p')
                     else:
-                        ble.radar_engine.spawn_preset(k)
+                        preset_key = 'p' if k == 'k' else k
+                        if not ble.spawn_radar_preset(preset_key):
+                            print(f"\n[!] Radar preset '{preset_key}' disabled on {RADAR_PROFILES[ble.radar_profile]['display_name']} (requires RearVue 820 V2)")
                 elif k in ('q', 'Q', '\x03'):
                     break
 

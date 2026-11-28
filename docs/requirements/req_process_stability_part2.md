@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.75  
+**Version**: 1.0.76  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -3348,8 +3348,8 @@
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Jira**: `ATT-6677`
-- **Refinement (`REQ-SIM-003.3`, `ATT-9795`)**: `BleReplayServer`, `ReplayGuiWindow`, and `--headless` CLI SHALL additionally support legacy `6a4e3202` `'notify'` (`StartNotify`/`StopNotify`), Garmin RearVue 820 Control Service `6a4e2f00` (`6a4e2f11` CCCD-gated write/indicate + `6a4e2f14` notify) synchronized with `6a4e3202`, Device Info Model Number `0x2A24` with selectable profiles (`--radar-profile rtl515|rtl516|rearvue820|rvr315`, including `rtl516` StVZO clamping and `rvr315` light-control omission), thread-safe `pyqtSignal(int, str, bool)` color-coded/animated tail-light display & scrollable transition log, bidirectional `Sim -> Phone` mode buttons, and timestamped headless CLI light-change event logging.
+- **Jira**: `ATT-6677`, `ATT-9795`, `ATT-9810`
+- **Refinement (`REQ-SIM-003.3`, `ATT-9795`, `ATT-9810`)**: `BleReplayServer`, `ReplayGuiWindow`, and `--headless` CLI SHALL additionally support legacy `6a4e3202` `'notify'` (`StartNotify`/`StopNotify`), Garmin RearVue 820 Control Service `6a4e2f00` (`6a4e2f11` CCCD-gated write/indicate + `6a4e2f14` notify) synchronized with `6a4e3202`, Device Info Model Number `0x2A24` with selectable profiles (`--radar-profile rtl515|rtl516|rearvue820|rvr315`, including `rtl516` StVZO clamping and `rvr315` light-control omission), thread-safe `pyqtSignal(int, str, bool)` color-coded/animated tail-light display & scrollable transition log, bidirectional `Sim -> Phone` mode buttons, timestamped headless CLI light-change event logging, and strict capability-based gating (`ATT-9810`): V1-only profiles (`rtl515`, `rtl516`, `rvr315`) omit V2 characteristic `6a4e3204` and disable/gray out V2-only traffic presets (`+ Truck`, `+ Close (<1.5m)`), `rtl516` (StVZO) disables non-StVZO light buttons (`Peloton`, `Night Flash`, `Day Flash`), `rvr315` disables all tail-light buttons, and `rearvue820` enables full V2 and 5-mode light controls on initial load and profile switches.
 
 ---
 
@@ -3563,3 +3563,4 @@
 | `1.0.73` | 2026-11-27 | Lane 2 Author (`ATT-9503`, `--as agent1`) | `ATT-9503` | Tightened `REQ-PRO-089.1` global Kover floors to `70%` line / `50%` branch and extended `REQ-PRO-123.2`/`.4` with active Gradle `:app:pmdMain` (`config/pmd/ruleset.xml`, `app/pmd-baseline.xml` at `62` entries, `--require-pmd` CI ratchet) and Detekt baseline burn-down (`9,509 -> 9,153`). |
 | `1.0.74` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Added and verified `REQ-PRO-140` (`REQ-PRO-140.1`–`.4`): executed all 6 real-APK SYS.4 integration measures (`SYS-INT-001`..`SYS-INT-006` for `SYS-IF-01`..`SYS-IF-06`, `6/6 PASS`, `executes_android_app=true`, `logcat_clean=true`) on `emulator-5554` (`d4858b88`), tagged all 9 `INT-SWE` suites & `AppSmokeAndroidTest` with `SYS-IF-*`/`SYSREQ-*`, unified `SYS-INT-*` vs `SIM-*` IDs, and re-anchored all 21 `SYSREQ-*` Verification Methods to `SYS-INT-*`/`SYS-VRF-*`. |
 | `1.0.75` | 2026-11-28 | Lane 1 Author (`ATT-9822`, `--as agent1`) | `ATT-9822` | Refined & verified `REQ-STB-027.3` for dynamic `memoryClass`-bounded `ByteBoundedTileLruCache` capacity (`4–16 MiB` / `<= 8 MiB` low-RAM in `256x256` mode; `24–32 MiB` only in capable HiDPI `512x512` mode) while preserving non-blocking `trimMemory()` eviction (`107/107 PASS` across 12 suites + live `emulator-5554` smoke). |
+| `1.0.76` | 2026-11-28 | Lane 1 Author (`ATT-9810`, `--as agent1`) | `ATT-9810` | Refined & verified `REQ-SIM-003.3` (`tools/replay_workout.py`): enforced strict capability-based UI/CLI/GATT gating across `rtl515`, `rtl516`, `rearvue820`, and `rvr315` (omitting `6a4e3204` and disabling `+ Truck`/`+ Close (<1.5m)` on V1-only profiles, disabling non-StVZO light buttons on `rtl516`, disabling all light buttons on `rvr315`, and enabling full V2 + 5-mode light controls on `rearvue820`). |
