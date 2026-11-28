@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 1 of 2)
 
 **Document ID**: `DOC-TST-TRK-P1`  
-**Version**: 1.0.128  
+**Version**: 1.0.130  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part1`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 86
+**Total Tests**: 87
 
 ---
 
@@ -1966,10 +1966,30 @@
   • Verify devices lacking `UUID_SERVICE_RADAR` are rejected cleanly without invoking `newDeviceFound`.
   • Verify dead `matchesScanRecord` helper is eliminated and scan filters build cleanly.
 
+### TST-CON-065: Bind-Race-Safe Cycling Resolution, Resume/Mid-Ride Radar Light Self-Healing & BLE/ANT+ Radar Sport Readiness [Verified]
+- **Requirement**: `REQ-CON-065`
+- **Verification Method**: Unit
+- **Target Suites**: `RadarLightControllerTest.kt`, `TrackerServiceRadarCyclingTest.kt`, `BANALServiceSportInferenceTest.kt`, `BTLERadarDeviceTest.kt`, `ANTBikeRadarDeviceTest.kt`
+- **Procedure & Expected Results**:
+  1. *`RadarLightController` Cycling Resolution, Resume Healing & Session State Machine (`TST-CON-065.1`, `RadarLightControllerTest.kt`)*:
+  • Verify `resolveIsCycling(null)` reads live `BANALService.getActiveBSportType()` and `getAuthoritativeActiveBSportType()` (`BIKE -> true`, `RUN`/`CONFLICT`-swallowed-as-`UNKNOWN -> false`, Tier-1 user-locked `OTHER -> false`, unlocked non-`CONFLICT` `UNKNOWN` with connected radar `-> true`, without radar `-> false`).
+  • Verify `onWorkoutResumed(ctx)` heals stale `isCyclingSession = false` to `true` and starts `SmartRadarLightEngine` when `BANALService == BIKE` (escalating threats `OFF`/`PELOTON -> SOLID -> DAY_FLASH`/`NIGHT_FLASH`), while preserving `false` when `UNKNOWN`, `RUN`, or `CONFLICT`.
+  • Verify `isWorkoutSessionOpen` keeps `onActiveSportTypeChanged()` a no-op in idle `READY`, updates `isCyclingSession` during pause without starting sensors, executes `BIKE -> RUN -> BIKE` demotion/re-promotion (clearing brake hold & commanding `OFF` unless `MANUAL` while preserving session/`appContext`), and promotes open sessions on mid-ride `registerRadarDevice()` strictly on `BIKE && !CONFLICT`.
+  2. *`TrackerService` Async Bind & Post-Discovery Lifecycle Sync (`TST-CON-065.2`, `TrackerServiceRadarCyclingTest.kt`)*:
+  • Verify `onStartCommand(START_NORMAL)` with `mBanalService == null` and live `BANALService == BIKE` activates `RadarLightController` as cycling.
+  • Verify `mBanalConnection.onServiceConnected()`, `onSearchingFinished()`, `mMultisportTransitionReceiver` (`RUN <-> BIKE`), and post-`mSearching == false` `updateActiveSessionDevices()` newly added radar ID re-synchronize `RadarLightController` (active & paused) while respecting Tier-1 `RUN`/`OTHER` lock & `CONFLICT`.
+  3. *BLE & ANT+ Bike Radar Sport Readiness & Leaf-Lock Single-Write (`TST-CON-065.3`, `BANALServiceSportInferenceTest.kt`, `BTLERadarDeviceTest.kt`, `ANTBikeRadarDeviceTest.kt`)*:
+  • Verify `DeviceManager.getSportType()` and `BANALService` infer `BSportType.BIKE` from connected BLE/ANT+ `DeviceType.BIKE_RADAR` while preserving Tier-1 lock and `RUN_SPEED + BIKE_RADAR` `authoritative == CONFLICT`.
+  • Verify `BTLERadarDevice.completeLightControlRegistration()` invokes `registerRadarDevice()` outside `mLightRegistrationLock` with strictly 1 GATT write (no duplicate on mid-ride activation, StVZO clamp preserved, concurrent disconnect epoch abort) and emits `SENSORS_CHANGED` for `FilterManager`; verify `ANTBikeRadarDevice` decodes `0x30`/`0x50` before `notifyStopSearching(true)`.
+  4. *Tier-1 Targeted Regression & Governance (`TST-CON-065.4`)*:
+  • Execute targeted unit, `ArchitectureConformanceContractTest`, and `DetailedDesignParityContractTest` suites with `--rerun` (`100%` pass; `N/A - 0 string changes`).
+
 ---
 
 ## Change History
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.130` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Promoted `TST-CON-065` to `[Verified]` (`206/206` PASS across 12 targeted unit/contract suites including `RadarLightControllerTest`, `TrackerServiceRadarCyclingTest`, `BANALServiceSportInferenceTest`, `BTLERadarDeviceTest`, `ANTBikeRadarDeviceTest`, `RadarBrakeLightConcurrencyStressTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`; `N/A - 0 string changes`). |
+| `1.0.129` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Added `[Planned]` `TST-CON-065` (`.1`–`.4`, symmetric with `REQ-CON-065`) covering bind-race-safe cycling resolution, resume/mid-ride radar light self-healing, `TrackerService` lifecycle sync, and BLE/ANT+ radar sport readiness (`N/A - 0 string changes`). |
 | `1.0.127` | 2026-11-22 | Interactive-PO (`ATT-9504`) | `ATT-9504` | Split `tst_tracking_cockpit.md` into `part1` + `part2` to keep all shards comfortably below 4,000 lines (`ATT-9504`). |

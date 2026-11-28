@@ -130,6 +130,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     private volatile boolean mHasHardwareBrakeSensor = false;
     private volatile String mModelNumber = null;
     private final Object mLightRegistrationLock = new Object();
+    private long mLightRegistrationEpoch = 0L;
     private boolean mAwaitingModelNumberForRegistration = false;
     private boolean mDisconnectedSinceConfigure = false;
     @Nullable
@@ -397,6 +398,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             mBondSessionActive = !mIsShutDown && !mBondDeviceShutDown;
         }
         syncLightControlSupported();
+        notifySensorsChanged();
         if (mHandler != null) {
             mHandler.removeCallbacks(mWatchdogRunnable);
             mHandler.postDelayed(mWatchdogRunnable, WATCHDOG_TIMEOUT_MS);
@@ -536,42 +538,56 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     private void completeLightControlRegistration(
             @Nullable BluetoothGatt sourceGatt, @Nullable String model, boolean isStvzo,
             boolean hasHardwareBrake, boolean reapplyActiveMode, boolean requirePending) {
-        final RadarLightMode modeToApply;
-        final boolean clamped;
-        final boolean isLegacyLightOnly;
+        final boolean wasPending;
+        boolean lightSupported, isLegacyLightOnly, curStvzo, curHasHardwareBrake;
+        long expectedEpoch;
         synchronized (mLightRegistrationLock) {
             if (mIsShutDown || mDisconnectedSinceConfigure
                     || (sourceGatt != null && mActiveRegistrationGatt != null && sourceGatt != mActiveRegistrationGatt)
                     || (requirePending && !mAwaitingModelNumberForRegistration)) return;
             if (mHandler != null) mHandler.removeCallbacks(mModelNumberFallbackRunnable);
-            boolean wasPending = mAwaitingModelNumberForRegistration;
+            wasPending = mAwaitingModelNumberForRegistration;
             mAwaitingModelNumberForRegistration = false;
             if (model != null) mModelNumber = model;
-            mIsStvzo = isStvzo;
-            mHasHardwareBrakeSensor = hasHardwareBrake;
-            boolean lightSupported = mIsLightControlSupported;
+            mIsStvzo = curStvzo = isStvzo;
+            mHasHardwareBrakeSensor = curHasHardwareBrake = hasHardwareBrake;
+            lightSupported = mIsLightControlSupported;
             isLegacyLightOnly = (mRadarControlWriteChar == null);
-            RadarLightController.registerRadarDevice(this, lightSupported, isStvzo, hasHardwareBrake);
-            RadarLightMode activeMode = RadarLightController.getCurrentMode().getValue();
-            boolean needsStvzoSelfHeal = isStvzo && activeMode != RadarLightMode.OFF && !activeMode.isStvzoCompliant();
-            if (lightSupported && activeMode != RadarLightMode.OFF && (reapplyActiveMode || wasPending || needsStvzoSelfHeal)) {
-                modeToApply = needsStvzoSelfHeal ? RadarLightMode.SOLID : activeMode;
-                clamped = modeToApply != activeMode;
-            } else {
-                modeToApply = null;
-                clamped = false;
+            expectedEpoch = ++mLightRegistrationEpoch;
+        }
+        final RadarLightMode preRegisterMode = RadarLightController.getCurrentMode().getValue();
+        boolean superseded = false, disconnected = false;
+        while (true) {
+            RadarLightController.registerRadarDevice(this, lightSupported, curStvzo, curHasHardwareBrake);
+            synchronized (mLightRegistrationLock) {
+                if (mIsShutDown || mDisconnectedSinceConfigure) { disconnected = true; break; }
+                if (mLightRegistrationEpoch == expectedEpoch
+                        && (sourceGatt == null || mActiveRegistrationGatt == null || sourceGatt == mActiveRegistrationGatt)) break;
+                superseded = true;
+                expectedEpoch = mLightRegistrationEpoch;
+                sourceGatt = mActiveRegistrationGatt;
+                curStvzo = mIsStvzo;
+                curHasHardwareBrake = mHasHardwareBrakeSensor;
+                lightSupported = mIsLightControlSupported;
+                isLegacyLightOnly = (mRadarControlWriteChar == null);
             }
         }
-        if (modeToApply != null) {
+        if (disconnected) { RadarLightController.unregisterRadarDevice(this); return; }
+        RadarLightMode activeMode = superseded ? RadarLightController.getCurrentMode().getValue() : preRegisterMode;
+        boolean needsStvzoSelfHeal = curStvzo && activeMode != RadarLightMode.OFF && !activeMode.isStvzoCompliant();
+        if (lightSupported && activeMode != RadarLightMode.OFF && ((!superseded && (reapplyActiveMode || wasPending)) || needsStvzoSelfHeal)) {
+            RadarLightMode modeToApply = needsStvzoSelfHeal ? RadarLightMode.SOLID : activeMode;
             boolean writeQueued = setLightMode(modeToApply);
-            if (writeQueued && clamped && isLegacyLightOnly) {
-                synchronized (mLightRegistrationLock) {
-                    if (!mIsShutDown && !mDisconnectedSinceConfigure
-                            && (sourceGatt == null || mActiveRegistrationGatt == null || sourceGatt == mActiveRegistrationGatt)) {
-                        RadarLightController.updateHardwareLightMode(modeToApply);
-                    }
-                }
+            if (writeQueued && modeToApply != activeMode && isLegacyLightOnly && isRegistrationEpochStillActive(sourceGatt, expectedEpoch)) {
+                RadarLightController.updateHardwareLightMode(modeToApply);
             }
+        }
+    }
+
+    private boolean isRegistrationEpochStillActive(@Nullable BluetoothGatt sourceGatt, long expectedEpoch) {
+        synchronized (mLightRegistrationLock) {
+            return !mIsShutDown && !mDisconnectedSinceConfigure && mLightRegistrationEpoch == expectedEpoch
+                    && (sourceGatt == null || mActiveRegistrationGatt == null || sourceGatt == mActiveRegistrationGatt);
         }
     }
 
@@ -762,14 +778,15 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             mTrackHistory.clear();
         }
         synchronized (mLightRegistrationLock) {
+            mLightRegistrationEpoch++;
             mDisconnectedSinceConfigure = true;
             mActiveRegistrationGatt = null;
             mAwaitingModelNumberForRegistration = false;
             mIsStvzo = false;
             mHasHardwareBrakeSensor = false;
             mModelNumber = null;
-            RadarLightController.unregisterRadarDevice(this);
         }
+        RadarLightController.unregisterRadarDevice(this);
         mLightControlCharacteristic = null;
         mRadarControlWriteChar = null;
         mRadarControlNotifyChar = null;

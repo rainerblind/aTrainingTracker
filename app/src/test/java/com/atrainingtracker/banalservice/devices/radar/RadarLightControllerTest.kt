@@ -1205,4 +1205,202 @@ class RadarLightControllerTest {
         assertEquals(RadarLightMode.OFF, RadarStateRepository.lightState.value.lightMode)
         verify { mockDevice.setLightMode(RadarLightMode.OFF) }
     }
+
+    /**
+     * TST-CON-065.1 / REQ-CON-065.1, REQ-CON-065.2 (ATT-9814):
+     * Verifies resolveIsCycling() across null binder + live BANALService BIKE/RUN/CONFLICT/user-locked OTHER/
+     * unlocked radar-connected states, and verifies onWorkoutResumed(ctx) heals stale isCyclingSession=false
+     * when BANALService == BIKE while preserving non-cycling on UNKNOWN/RUN/CONFLICT.
+     */
+    @Test
+    fun testResolveIsCyclingAndResumeHealing_handlesBindRaceConflictAndUserLock_tstCon065_1() {
+        val mockSensorManager = mockk<SensorManager>(relaxed = true)
+        val mockLightSensor = mockk<Sensor>(relaxed = true)
+        val mockLinAcc = mockk<Sensor>(relaxed = true)
+        val mockGravity = mockk<Sensor>(relaxed = true)
+        every { mockSensorManager.getDefaultSensor(Sensor.TYPE_LIGHT) } returns mockLightSensor
+        every { mockSensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) } returns mockLinAcc
+        every { mockSensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY) } returns mockGravity
+        every { mockSensorManager.registerListener(any(), any<Sensor>(), any()) } returns true
+
+        val mockContext = mockk<Context>(relaxed = true)
+        every { mockContext.applicationContext } returns mockContext
+        every { mockContext.getSystemService(Context.SENSOR_SERVICE) } returns mockSensorManager
+
+        val mockDevice = mockk<BTLERadarDevice>(relaxed = true)
+        every { mockDevice.setLightMode(any()) } returns true
+
+        val mockBanal = mockk<com.atrainingtracker.banalservice.BANALService>(relaxed = true)
+        var fakeNowMs = 1_000L
+        mockkStatic(android.os.SystemClock::class)
+        every { android.os.SystemClock.elapsedRealtime() } answers { fakeNowMs }
+        SmartRadarLightEngine.coroutineDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+        try {
+            com.atrainingtracker.banalservice.BANALService.setServiceInstanceForTesting(mockBanal)
+
+            // 1. null binder + live BANALService BIKE -> true
+            every { mockBanal.bSportType } returns com.atrainingtracker.banalservice.BSportType.BIKE
+            every { mockBanal.authoritativeBSportType } returns com.atrainingtracker.banalservice.BSportType.BIKE
+            every { mockBanal.isUserSportLocked } returns false
+            assertTrue("null binder with live BIKE must resolve true", RadarLightController.resolveIsCycling(null))
+
+            // 2. RUN_SPEED + BIKE_RADAR CONFLICT swallowed by getBSportType() into UNKNOWN -> MUST return false!
+            RadarLightController.registerRadarDevice(mockDevice, lightSupported = true, isStvzo = false)
+            every { mockBanal.bSportType } returns com.atrainingtracker.banalservice.BSportType.UNKNOWN
+            every { mockBanal.authoritativeBSportType } returns com.atrainingtracker.banalservice.BSportType.CONFLICT
+            every { mockBanal.isUserSportLocked } returns false
+            assertFalse("CONFLICT swallowed as UNKNOWN must NEVER resolve to cycling", RadarLightController.resolveIsCycling(null))
+
+            // 3. Tier-1 user-locked OTHER (UNKNOWN) -> MUST return false even with registered radar!
+            every { mockBanal.authoritativeBSportType } returns com.atrainingtracker.banalservice.BSportType.UNKNOWN
+            every { mockBanal.isUserSportLocked } returns true
+            assertFalse("Tier-1 user-locked OTHER must return false even with connected radar", RadarLightController.resolveIsCycling(null))
+
+            // 4. Unlocked, non-CONFLICT UNKNOWN with registered radar -> true; without radar -> false
+            every { mockBanal.isUserSportLocked } returns false
+            every { mockBanal.effectiveBSportType } returns com.atrainingtracker.banalservice.BSportType.UNKNOWN
+            assertTrue("Unlocked UNKNOWN with registered radar must resolve true", RadarLightController.resolveIsCycling(null))
+            RadarLightController.unregisterRadarDevice(mockDevice)
+            assertFalse("Unlocked UNKNOWN without radar must resolve false", RadarLightController.resolveIsCycling(null))
+
+            // 5. Stale isCyclingSession = false healed on onWorkoutResumed(ctx) when BANALService == BIKE
+            RadarLightController.registerRadarDevice(mockDevice, lightSupported = true, isStvzo = false)
+            RadarLightController.onPreferencesUpdated(
+                TuningConfig(radarLightControlMode = RadarLightControlMode.SMART_AUTOMATION)
+            )
+            RadarLightController.onWorkoutStarted(mockContext, isCycling = false)
+            assertFalse(SmartBrakeLightDetector.isListening)
+            assertFalse(SmartRadarLightEngine.isWorkoutActive)
+            RadarLightController.onWorkoutPaused()
+
+            // First try resume while CONFLICT -> must stay non-cycling
+            every { mockBanal.bSportType } returns com.atrainingtracker.banalservice.BSportType.UNKNOWN
+            every { mockBanal.authoritativeBSportType } returns com.atrainingtracker.banalservice.BSportType.CONFLICT
+            RadarLightController.onWorkoutResumed(mockContext)
+            assertFalse("CONFLICT on resume must keep non-cycling", SmartBrakeLightDetector.isListening)
+
+            // Now pause & resume while BANALService == BIKE -> heals stale false and starts SmartRadarLightEngine
+            RadarLightController.onWorkoutPaused()
+            every { mockBanal.bSportType } returns com.atrainingtracker.banalservice.BSportType.BIKE
+            every { mockBanal.authoritativeBSportType } returns com.atrainingtracker.banalservice.BSportType.BIKE
+            RadarLightController.onWorkoutResumed(mockContext)
+            assertTrue("Resume with live BIKE must heal stale false and start brake detector", SmartBrakeLightDetector.isListening)
+            assertTrue("Resume with live BIKE must start SmartRadarLightEngine", SmartRadarLightEngine.isWorkoutActive)
+
+            // Threat escalation works end-to-end via RadarStateRepository -> SmartRadarLightEngine -> RadarLightController
+            fakeNowMs = 10_000L
+            RadarStateRepository.updateThreatState(
+                RadarThreatState(
+                    connectionState = RadarConnectionState.CONNECTED,
+                    overallThreatLevel = ThreatLevel.APPROACHING,
+                    targets = listOf(RadarTarget(1, 50f, 12f, ThreatLevel.APPROACHING)),
+                    lastUpdateRealtimeMs = fakeNowMs,
+                    source = RadarSource.BLE
+                )
+            )
+            assertEquals(RadarLightMode.SOLID, RadarLightController.currentMode.value)
+            fakeNowMs = 15_000L
+            RadarStateRepository.updateThreatState(
+                RadarThreatState(
+                    connectionState = RadarConnectionState.CONNECTED,
+                    overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+                    targets = listOf(RadarTarget(1, 25f, 22f, ThreatLevel.FAST_APPROACHING)),
+                    lastUpdateRealtimeMs = fakeNowMs,
+                    source = RadarSource.BLE
+                )
+            )
+            assertEquals(RadarLightMode.DAY_FLASH, RadarLightController.currentMode.value)
+        } finally {
+            SmartRadarLightEngine.coroutineDispatcher = kotlinx.coroutines.Dispatchers.Default
+            unmockkStatic(android.os.SystemClock::class)
+            com.atrainingtracker.banalservice.BANALService.setServiceInstanceForTesting(null)
+        }
+    }
+
+    /**
+     * TST-CON-065.1 / REQ-CON-065.2 (ATT-9814):
+     * Verifies isWorkoutSessionOpen isolates idle READY, updates paused sessions without registering sensors,
+     * handles BIKE -> RUN -> BIKE demotion/re-promotion (incl. MANUAL preservation), and promotes open
+     * sessions on mid-ride registerRadarDevice() strictly on BIKE && !CONFLICT.
+     */
+    @Test
+    fun testSessionStateMachine_readyNoOp_pausedSync_bikeRunBikeDemotion_andMidRideRegister_tstCon065_1() {
+        val mockSensorManager = mockk<SensorManager>(relaxed = true)
+        val mockLightSensor = mockk<Sensor>(relaxed = true)
+        val mockLinAcc = mockk<Sensor>(relaxed = true)
+        val mockGravity = mockk<Sensor>(relaxed = true)
+        every { mockSensorManager.getDefaultSensor(Sensor.TYPE_LIGHT) } returns mockLightSensor
+        every { mockSensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) } returns mockLinAcc
+        every { mockSensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY) } returns mockGravity
+        every { mockSensorManager.registerListener(any(), any<Sensor>(), any()) } returns true
+
+        val mockContext = mockk<Context>(relaxed = true)
+        every { mockContext.applicationContext } returns mockContext
+        every { mockContext.getSystemService(Context.SENSOR_SERVICE) } returns mockSensorManager
+
+        val mockDevice = mockk<BTLERadarDevice>(relaxed = true)
+        every { mockDevice.setLightMode(any()) } returns true
+        RadarLightController.registerRadarDevice(mockDevice, lightSupported = true, isStvzo = false)
+        RadarLightController.onPreferencesUpdated(
+            TuningConfig(
+                radarLightControlMode = RadarLightControlMode.FIXED_WORKOUT_MODE,
+                radarLightDefaultMode = RadarLightMode.SOLID
+            )
+        )
+
+        // 1. Idle READY: onActiveSportTypeChanged MUST be a complete no-op
+        RadarLightController.onActiveSportTypeChanged(mockContext, isCycling = true, isPaused = false)
+        assertFalse("Idle READY must never start brake detector", SmartBrakeLightDetector.isListening)
+        assertEquals("Idle READY must never dispatch light mode", RadarLightMode.OFF, RadarLightController.currentMode.value)
+
+        // 2. BIKE -> RUN demotion clears brake hold & turns light OFF, preserving open session for RUN -> BIKE
+        RadarLightController.onWorkoutStarted(mockContext, isCycling = true)
+        assertEquals(RadarLightMode.SOLID, RadarLightController.currentMode.value)
+        RadarLightController.triggerBrakeLight(active = true, brakeMode = RadarLightMode.DAY_FLASH, nowMs = 1000L)
+        assertTrue(RadarLightController.isBrakeActive)
+
+        RadarLightController.onActiveSportTypeChanged(mockContext, isCycling = false, isPaused = false)
+        assertFalse("BIKE -> RUN demotion must clear active brake hold", RadarLightController.isBrakeActive)
+        assertFalse("BIKE -> RUN demotion must stop brake detector", SmartBrakeLightDetector.isListening)
+        assertEquals("BIKE -> RUN demotion must turn light OFF in non-MANUAL mode", RadarLightMode.OFF, RadarLightController.currentMode.value)
+        verify(exactly = 0) { mockDevice.disconnectLight() }
+
+        // RUN -> BIKE re-promotion succeeds because session & appContext were preserved
+        RadarLightController.onActiveSportTypeChanged(mockContext, isCycling = true, isPaused = false)
+        assertTrue("RUN -> BIKE re-promotion must restart brake detector", SmartBrakeLightDetector.isListening)
+        assertEquals(RadarLightMode.SOLID, RadarLightController.currentMode.value)
+
+        // 3. MANUAL mode preserved across BIKE -> RUN demotion
+        RadarLightController.onPreferencesUpdated(TuningConfig(radarLightControlMode = RadarLightControlMode.MANUAL))
+        RadarLightController.setLightMode(RadarLightMode.PELOTON)
+        RadarLightController.onActiveSportTypeChanged(mockContext, isCycling = false, isPaused = false)
+        assertEquals("MANUAL mode light must not be forced OFF on demotion", RadarLightMode.PELOTON, RadarLightController.currentMode.value)
+
+        // 4. Paused workout: mid-ride registerRadarDevice() with BANALService == BIKE updates isCyclingSession without starting sensors
+        RadarLightController.onWorkoutStopped(mockContext)
+        RadarLightController.reset()
+        RadarLightController.onPreferencesUpdated(
+            TuningConfig(radarLightControlMode = RadarLightControlMode.SMART_AUTOMATION)
+        )
+        RadarLightController.onWorkoutStarted(mockContext, isCycling = false)
+        RadarLightController.onWorkoutPaused()
+
+        val mockBanal = mockk<com.atrainingtracker.banalservice.BANALService>(relaxed = true)
+        every { mockBanal.bSportType } returns com.atrainingtracker.banalservice.BSportType.BIKE
+        every { mockBanal.authoritativeBSportType } returns com.atrainingtracker.banalservice.BSportType.BIKE
+        try {
+            com.atrainingtracker.banalservice.BANALService.setServiceInstanceForTesting(mockBanal)
+            RadarLightController.registerRadarDevice(mockDevice, lightSupported = true, isStvzo = false)
+            assertFalse("Paused registerRadarDevice must NOT start IMU sensors", SmartBrakeLightDetector.isListening)
+            assertFalse("Paused registerRadarDevice must NOT start ambient light sensors", SmartRadarLightEngine.isListening)
+
+            // Resume with no BANALService (simulating preserved isCyclingSession = true from paused promotion!)
+            com.atrainingtracker.banalservice.BANALService.setServiceInstanceForTesting(null)
+            RadarLightController.onWorkoutResumed(mockContext)
+            assertTrue("Resuming after paused radar promotion must activate brake detector", SmartBrakeLightDetector.isListening)
+            assertTrue("Resuming after paused radar promotion must activate SmartRadarLightEngine", SmartRadarLightEngine.isWorkoutActive)
+        } finally {
+            com.atrainingtracker.banalservice.BANALService.setServiceInstanceForTesting(null)
+        }
+    }
 }

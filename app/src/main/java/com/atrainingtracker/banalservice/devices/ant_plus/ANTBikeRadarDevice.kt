@@ -183,10 +183,10 @@ class ANTBikeRadarDevice(
                     val payloadCopy = broadcastMsg.payload?.clone()
                     handler.post {
                         if (isShutDown) return@post
+                        decodeBroadcastData(payloadCopy)
                         if (isSearching) {
                             notifyStopSearching(true)
                         }
-                        decodeBroadcastData(payloadCopy)
                     }
                 }
                 MessageFromAntType.CHANNEL_EVENT -> {
@@ -229,7 +229,7 @@ class ANTBikeRadarDevice(
     override fun isReceivingData(): Boolean =
         (lastPacketReceivedRealtimeMs > 0L &&
             SystemClock.elapsedRealtime() - lastPacketReceivedRealtimeMs <= WATCHDOG_TIMEOUT_MS) &&
-            RadarStateRepository.getState(RadarSource.ANT_PLUS).connectionState == RadarConnectionState.CONNECTED
+            RadarStateRepository.getThreatState(RadarSource.ANT_PLUS).connectionState == RadarConnectionState.CONNECTED
 
     override fun addSensors() {
         threatCountSensor = MySensor(this, SensorType.RADAR_THREAT_COUNT)
@@ -551,14 +551,34 @@ class ANTBikeRadarDevice(
         }
     }
 
+    private fun ensureAntConnectedOnMetadataPage() {
+        handler.removeCallbacks(watchdogRunnable)
+        handler.postDelayed(watchdogRunnable, WATCHDOG_TIMEOUT_MS)
+        if (RadarStateRepository.getThreatState(RadarSource.ANT_PLUS).connectionState != RadarConnectionState.CONNECTED) {
+            val targetsList = activeTargets.values.sortedBy { it.rangeMeters }
+            RadarStateRepository.updateThreatState(
+                RadarThreatState(
+                    connectionState = RadarConnectionState.CONNECTED,
+                    overallThreatLevel = computeOverallThreatLevel(targetsList),
+                    targets = targetsList,
+                    lastUpdateRealtimeMs = SystemClock.elapsedRealtime(),
+                    source = RadarSource.ANT_PLUS
+                )
+            )
+        }
+    }
+
     private fun parseSystemStatus(payload: ByteArray) {
         val state = payload[1].toInt() and 0xFF
         if (state == 2) {
             onWatchdogTimeout()
+        } else {
+            ensureAntConnectedOnMetadataPage()
         }
     }
 
     private fun parseManufacturerPage(payload: ByteArray) {
+        ensureAntConnectedOnMetadataPage()
         val manufacturerId = (payload[4].toInt() and 0xFF) or ((payload[5].toInt() and 0xFF) shl 8)
         detectedManufacturerId = manufacturerId
         val manufacturerName = Manufacturer.getName(manufacturerId)
@@ -569,10 +589,11 @@ class ANTBikeRadarDevice(
     }
 
     private fun parseProductInfoPage(payload: ByteArray) {
-        // Product information / serial page parsed safely without database mutation
+        ensureAntConnectedOnMetadataPage()
     }
 
     private fun parseBatteryStatusPage(payload: ByteArray) {
+        ensureAntConnectedOnMetadataPage()
         val descriptiveByte = payload[7].toInt() and 0xFF
         val batteryStatusCode = (descriptiveByte ushr 4) and 0x07
         val percentage = when (batteryStatusCode) {

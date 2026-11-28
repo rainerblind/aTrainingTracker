@@ -1,14 +1,14 @@
 # Detailed Design: TrackerService (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-TRK`  
-**Version**: 1.0.16  
+**Version**: 1.0.17  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
-**Unit**: `TrackerService` (`app/src/main/java/com/atrainingtracker/trainingtracker/tracker/TrackerService.java`, 3,213 LOC)  
-**Collaborators**: `TrackingMode` (`TrackingMode.kt`), `AutoPauseManager` / `AutoPauseState` (`AutoPauseManager.kt`), `SampleClockSynchronizer` (`SampleClockSynchronizer.kt`), `ClockTickSnapshot` / `ClockTickListener` (`ClockTickSnapshot.kt`), `LiveWorkoutBroadcastTracker` (`LiveWorkoutBroadcastTracker.kt`), `DebugHeapWatchdog` (`DebugHeapWatchdog.kt`), `MultisportLapCoordinator` (`MultisportLapCoordinator.kt`), `LapTelemetryExtractor` (`LapTelemetryExtractor.kt`), `PostWorkoutFinalizer` (`PostWorkoutFinalizer.kt`), `PostWorkoutPhysiologyRecomputer` (`PostWorkoutPhysiologyRecomputer.kt`), `WorkoutPostProcessingCoordinator` (`WorkoutPostProcessingCoordinator.kt`), `WorkoutPostProcessingService` (`WorkoutPostProcessingService.kt`), `WorkoutPostProcessingNotificationManager` (`WorkoutPostProcessingNotificationManager.kt`), `TrainingApplication`, `BANALServiceComm`, `LiveWorkoutSession`, `WorkoutRepository`  
+**Unit**: `TrackerService` (`app/src/main/java/com/atrainingtracker/trainingtracker/tracker/TrackerService.java`, 3,210 LOC)  
+**Collaborators**: `TrackingMode` (`TrackingMode.kt`), `AutoPauseManager` / `AutoPauseState` (`AutoPauseManager.kt`), `SampleClockSynchronizer` (`SampleClockSynchronizer.kt`), `ClockTickSnapshot` / `ClockTickListener` (`ClockTickSnapshot.kt`), `LiveWorkoutBroadcastTracker` (`LiveWorkoutBroadcastTracker.kt`), `DebugHeapWatchdog` (`DebugHeapWatchdog.kt`), `MultisportLapCoordinator` (`MultisportLapCoordinator.kt`), `LapTelemetryExtractor` (`LapTelemetryExtractor.kt`), `PostWorkoutFinalizer` (`PostWorkoutFinalizer.kt`), `PostWorkoutPhysiologyRecomputer` (`PostWorkoutPhysiologyRecomputer.kt`), `WorkoutPostProcessingCoordinator` (`WorkoutPostProcessingCoordinator.kt`), `WorkoutPostProcessingService` (`WorkoutPostProcessingService.kt`), `WorkoutPostProcessingNotificationManager` (`WorkoutPostProcessingNotificationManager.kt`), `RadarLightController` (`RadarLightController.kt`), `TrainingApplication`, `BANALServiceComm`, `LiveWorkoutSession`, `WorkoutRepository`  
 **SWE.2 Alignment**: `docs/architecture.md` §3.1, §3.3, §4.2, §4.9 (`IF-SWE-03`, `IF-SWE-05`, `IF-SWE-06`)  
-**Requirement Trace**: `REQ-PRO-114.1`, `REQ-ARC-008.1`, `REQ-CON-056.2`, `REQ-FIL-046.1`, `REQ-STB-020.1`, `REQ-STB-020.2`, `REQ-STB-022.1`, `REQ-STB-022.2`, `REQ-STB-025.1`, `REQ-STB-025.2`, `REQ-STB-025.3`, `REQ-TRK-009`, `REQ-TRK-010`, `REQ-TRK-018`, `REQ-TRK-026`, `REQ-TRK-033`, `REQ-TRK-034`, `REQ-TRK-076`, `REQ-TRK-090`, `REQ-TRK-091`, `REQ-TRK-093`, `REQ-TRK-094`, `REQ-TRK-095`, `REQ-TRK-096`, `REQ-TRK-099`
+**Requirement Trace**: `REQ-PRO-114.1`, `REQ-ARC-008.1`, `REQ-CON-056.2`, `REQ-CON-065`, `REQ-FIL-046.1`, `REQ-STB-020.1`, `REQ-STB-020.2`, `REQ-STB-022.1`, `REQ-STB-022.2`, `REQ-STB-025.1`, `REQ-STB-025.2`, `REQ-STB-025.3`, `REQ-TRK-009`, `REQ-TRK-010`, `REQ-TRK-018`, `REQ-TRK-026`, `REQ-TRK-033`, `REQ-TRK-034`, `REQ-TRK-076`, `REQ-TRK-090`, `REQ-TRK-091`, `REQ-TRK-093`, `REQ-TRK-094`, `REQ-TRK-095`, `REQ-TRK-096`, `REQ-TRK-099`
 
 ---
 
@@ -117,7 +117,7 @@ stateDiagram-v2
 ### 4.4 Resource Constraints
 * **CPU, Tick Latency & Heap**: `< 50 ms` 1-Hz tick execution (`REQ-NFR-003`), `< 5%` single-core CPU (`REQ-NFR-004`), `< 40 MB` dedicated heap footprint (`REQ-NFR-005`), and `BuildConfig.DEBUG`-only `DebugHeapWatchdog` (`>= 70%` one-shot `.hprof` trigger, `REQ-STB-022`).
 * **Battery & WakeLock**: `PARTIAL_WAKE_LOCK` (`aTrainingTracker:TrackingLock`) strictly acquired via `acquireWakeLock()` and released via `releaseWakeLock()` (`REQ-NFR-009`), supporting `< 5%/h` screen-off / `<= 8.0%/h` mixed / `<= 12.0%/h` screen-on endurance budgets (`REQ-NFR-006`).
-* **Teardown & Batching Ceilings**: Non-blocking `< 100 ms` `onDestroy()` shutdown (`REQ-TRK-076.1`); `RR_FLUSH_BATCH_THRESHOLD = 100` beats / `30_000 ms` flush window; `TrackerService.java` bounded at `3,213 / 3,220` LoC (`ArchitectureConformanceContractTest`).
+* **Teardown & Batching Ceilings**: Non-blocking `< 100 ms` `onDestroy()` shutdown (`REQ-TRK-076.1`); `RR_FLUSH_BATCH_THRESHOLD = 100` beats / `30_000 ms` flush window; `TrackerService.java` bounded at `3,210 / 3,220` LoC (`ArchitectureConformanceContractTest`).
 
 ---
 
@@ -133,6 +133,7 @@ stateDiagram-v2
 | `DebugHeapWatchdogTest`, `TrackerServiceHeapWatchdogTest` | `BuildConfig.DEBUG`-only release no-op, 30 s CSV logging + 20-file pruning, one-shot 2-sample `>= 70%` `.hprof` capture + disk/restart/error/2-file guards, and `TrackerService` lifecycle hooks (`TST-STB-022.1`–`TST-STB-022.4`) |
 | `MultisportLapCoordinatorTest`, `TrackerServiceMultisportMonotonicLapTest` | Retroactive multisport named laps, UTC `TIME_START`, committed transition window monotonic `LAP_NR` / decoupled `WorkoutSummaries.LAPS` enforcement on `mDbExecutor`, dual-column `TIME_TOTAL IS NULL` + UTC fallback SQL, multi-threaded concurrency stress, and `endWorkout()` finalization reconciliation (`TST-FIL-031`, `TST-TRK-090`, `TST-TRK-096`) |
 | `ClockDeviceResilienceTest`, `ClockTrackerSynchronizationTest` | Single-authority monotonic `ClockDevice` scheduling, suspend-aware UTC quantization (awake GC burst `+1 s` & `60 s` deep-sleep recovery), `350`-tick phase-locked `ClockDevice -> SampleClockSynchronizer -> TrackerService` recording across pause/resume edges, `onServiceConnected()` zombie-listener guard, and `10`-row burst-flush UTC `Samples.TIME` integrity (`TST-TRK-099`) |
+| `TrackerServiceRadarCyclingTest` | Bind-race-safe `onStartCommand(START_NORMAL)` cycling activation with `mBanalService == null` & live `BANALService == BIKE`, post-bind/post-search/multisport/post-`mSearching == false` `updateActiveSessionDevices()` radar sync across active & paused ticks, and `CONFLICT` / Tier-1 non-cycling preservation (`TST-CON-065.2`) |
 
 ---
 
@@ -157,3 +158,4 @@ stateDiagram-v2
 | `1.0.14` | 2026-11-25 | Lane 3 Author (`ATT-9695`, `--as agent1`) | `ATT-9695` | Propagated auto-resolved `BSportType` (`propagateResolvedBSportType()` -> `BANALServiceComm.setResolvedBSportType()` / `BANALService.updateActiveResolvedBSportType()`) in `createNewWorkout()`, `onSearchingFinished()`, and `applyResumedState()` so phone-only walks (`Spaziergang` -> `RUN`) activate `SpeedAndLocationDevice_ATTFused` walking `CADENCE`/`STRIDES` (`TrackerService.java` `3,193 / 3,220 LOC`, `REQ-FIL-046.1`, `TST-FIL-046.1`). |
 | `1.0.15` | 2026-11-27 | Lane 3 Author (`ATT-9788`, `--as agent1`) | `ATT-9788` | Replaced independent `mScheduler.scheduleAtFixedRate(tracker, 0, 1, SECONDS)` with single-authority `ClockDevice` -> `ClockTickListener` -> `SampleClockSynchronizer` non-blocking `mScheduler.execute` dispatch (`isSamplingActive && !mIsStopping` `onServiceConnected()` guard, pre-pause `mTimeTotal_s`/`mTimeActive_s` sync, atomic `TIME_TOTAL`/`TIME_ACTIVE`/`TIME_LAP`/`TIME_OF_DAY` snapshot application leaving `LAP_NR` untouched, and explicit capture-time UTC `WorkoutSamplesDbHelper.TIME` stamping; `TrackerService.java` `<= 3,220` LOC, `REQ-TRK-099`, `TST-TRK-099`). |
 | `1.0.16` | 2026-11-27 | Lane 2 Author (`ATT-9523`, `--as agent1`) | `ATT-9523` | Added explicit §4.4 `Resource Constraints` (`REQ-NFR-003`..`006`, `REQ-NFR-009`, `3,213 / 3,220` LoC ceiling). |
+| `1.0.17` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Routed `onStartCommand()`, `mBanalConnection.onServiceConnected()`, `onSearchingFinished()`, `mMultisportTransitionReceiver`, `onUserSelectedSportTypeChanged()`, `updateActiveSessionDevices()` (newly added remote device post-`mSearching == false`), and `sampleAndWriteToDb()` through `RadarLightController.resolveIsCycling()` & `onActiveSportTypeChanged()` (`TrackerService.java` `3,210 / 3,220` LOC, `-3` net, `REQ-CON-065`, `TST-CON-065.2`). |

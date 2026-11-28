@@ -1,14 +1,14 @@
 # Detailed Design: BANALService & DeviceManager (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-BANAL`  
-**Version**: 1.0.14  
+**Version**: 1.0.15  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Units**: `BANALService` (`app/src/main/java/com/atrainingtracker/banalservice/BANALService.java`, 1,135 LOC), `DeviceManager` (`app/src/main/java/com/atrainingtracker/banalservice/devices/DeviceManager.java`, 1,695 LOC), `MySensorManager` (`MySensorManager.java`, 733 LOC), `ProxySensor` (`ProxySensor.java`, 196 LOC), `FilterManager` (`FilterManager.kt`, 387 LOC), `MyDevice` (`MyDevice.java`, 301 LOC), `MyRemoteDevice` (`MyRemoteDevice.java`, 186 LOC), `MyANTDevice` (`MyANTDevice.java`, 459 LOC), `ClockDevice` (`ClockDevice.java`), `DeviceSearchPeriodicRetryCoordinator` (`DeviceSearchPeriodicRetryCoordinator.kt`)  
 **Collaborators**: `SportTypesRepository`, `BANALServiceComm`, `PrimaryHrSensorArbitrator`, `ClockTickSnapshot`, `ClockTickListener`, `SensorReconnectBackoffPolicy`, `KinematicSportTypeDiscriminator`, `MovingSpeedSummary`, `MultisportTransitionDetector`, `MultisportTransitionBridge`  
 **SWE.2 Alignment**: `docs/architecture.md` §3.2, §4.2, §4.7, §4.8, §4.9 (`IF-SWE-03`, `IF-SWE-04`)  
-**Requirement Trace**: `REQ-PRO-114.1`, `REQ-ARC-008.2`, `REQ-SEN-021`, `REQ-TRK-024`, `REQ-TRK-055`, `REQ-TRK-077`, `REQ-TRK-099`, `REQ-CON-051`, `REQ-FIL-029`, `REQ-CON-052`, `REQ-FIL-030`, `REQ-CON-054`, `REQ-FIL-046`
+**Requirement Trace**: `REQ-PRO-114.1`, `REQ-ARC-008.2`, `REQ-SEN-021`, `REQ-TRK-024`, `REQ-TRK-055`, `REQ-TRK-077`, `REQ-TRK-099`, `REQ-CON-051`, `REQ-FIL-029`, `REQ-CON-052`, `REQ-FIL-030`, `REQ-CON-054`, `REQ-FIL-046`, `REQ-CON-065`
 
 ---
 
@@ -117,7 +117,7 @@ stateDiagram-v2
 | `SmartphoneImuCadenceEstimatorTest` | Shared `ImuCadenceDsp`, `BIKE_FRONT_POCKET` coasting zero gate, `BIKE_JERSEY_BACK` harmonic disambiguation/prominence gate, strict `BIKE_HANDLEBAR` suppression & `RUN_*` glance blanking + gyro-absent step-period fallback (`TST-FIL-029.2`, `TST-FIL-029.3`) |
 | `SpeedAndLocationDevice_ATTFusedTest` | 50-Hz `TYPE_ACCELEROMETER` lifecycle across `LocationUnavailable()`, per-sensor monotonic timestamps, dynamic `CADENCE`/`STRIDES` registration, listener-safe mid-run `STRIDES` retention, non-`RUN` dwell stride baseline sync, `SPORT_TYPE_CHANGED_BY_USER_INTENT` & `onAccumulatorsReset()` (`TST-FIL-029.2`, `TST-FIL-029.3`) |
 | `SpeedAndLocationDevice_ATTFusedBANALServiceIntegrationTest` | End-to-end Robolectric smartphone-only `BANALService` sport resolution (`cServiceInstance` / `getActiveBSportType()` without test hints), `WALKING_TRANSITION` + running `STRIDES` registration, `BIKE` broadcast teardown, `onDestroy()` cleanup (`TST-FIL-029.3`), and sensorless kinematic `RUN` inference with anti-circular `getAuthoritativeBSportType() == UNKNOWN` isolation & `onAccumulatorsReset()` (`TST-FIL-030.2`) |
-| `BANALServiceSportInferenceTest` | 4-tier `BSportType` precedence (`User [incl. OTHER/WALK] > Hardware > Kinematic > UNKNOWN`), `getAuthoritativeBSportType()` isolation, unified `getSportTypeId*`, `RESET_ACCUMULATORS_INTENT` preserving user selection while clearing Tier 3 + `MovingSpeedSummary`, and `onDestroy()` full clear (`TST-FIL-030.3`) |
+| `BANALServiceSportInferenceTest` | 4-tier `BSportType` precedence (`User [incl. OTHER/WALK] > Hardware > Kinematic > UNKNOWN`), `getAuthoritativeBSportType()` isolation, BLE & ANT+ `DeviceType.BIKE_RADAR` -> `BIKE` inference + `RUN_SPEED + BIKE_RADAR` `authoritative == CONFLICT` exposure, unified `getSportTypeId*`, `RESET_ACCUMULATORS_INTENT`, and `onDestroy()` full clear (`TST-FIL-030.3`, `TST-CON-065.3`) |
 | `ClockDeviceResilienceTest`, `ClockTrackerSynchronizationTest` | Monotonic `ClockDevice` `ScheduledExecutorService` lifecycle & teardown ordering, suspend-aware UTC quantization, atomic `activeAtTick` pause gating, listener fault isolation, and end-to-end `BANALServiceComm.addClockTickListener` synchronization (`TST-TRK-099`) |
 
 ---
@@ -141,3 +141,4 @@ stateDiagram-v2
 | `1.0.12` | 2026-11-25 | Lane 3 Author (`ATT-9695`, `--as agent1`) | `ATT-9695` | Added volatile Tier-4 `mResolvedBSportType` (`setResolvedBSportType` on `BANALService`/`BANALServiceComm`/static `updateActiveResolvedBSportType`, cleared in `clearInferredSportTelemetry()`) and `getEffectiveBSportType()` / `getEffectiveActiveBSportType()` (`User > Multisport > HW > Kinematic > Resolved`) for `SpeedAndLocationDevice_ATTFused` walking cadence/stride gating while preserving `getAuthoritativeBSportType()` & `getBSportType()` unchanged (`BANALService.java` `1,121 LOC`, `REQ-FIL-046`, `TST-FIL-046`). |
 | `1.0.13` | 2026-11-27 | Lane 3 Author (`ATT-9788`, `--as agent1`) | `ATT-9788` | Upgraded `ClockDevice` from wall-clock `java.util.Timer` to monotonic single-thread daemon `ScheduledExecutorService` with leaf-locked `CLOCK_BOOTTIME`/`CLOCK_MONOTONIC` deep-sleep UTC recovery, atomic `activeAtTick` `TIME_ACTIVE`/`TIME_LAP` increment, pre-deactivation `shutDown()` ordering, and `ClockTickSnapshot` / `ClockTickListener` bridged through `DeviceManager` (`1,695 / 1,708` LOC) and `BANALServiceComm` (`1,135 / 1,500` LOC) (`REQ-TRK-099`, `TST-TRK-099`). |
 | `1.0.14` | 2026-11-27 | Lane 2 Author (`ATT-9523`, `--as agent1`) | `ATT-9523` | Documented `ProxySensor` pass-through delegation (`mSourceSensor`, `mSourceLock`, `MAX_LISTENER_ATTACH_RETRIES`), `FilterManager` smoothing separation, `MyDevice` -> `MyRemoteDevice` -> `MyANTDevice` (`mAntDeviceNumber`, `pccReleaseHandle`, `requestAccess`, `releaseAccess`) abstraction, and §4.4 `Resource Constraints`. |
+| `1.0.15` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Verified BLE & ANT+ `DeviceType.BIKE_RADAR` -> `BSportType.BIKE` inference & `RUN_SPEED + BIKE_RADAR` `CONFLICT` authoritative exposure (`BANALServiceSportInferenceTest`, `BTLERadarDevice` `FilterManager` `SENSORS_CHANGED` & leaf `mLightRegistrationLock`, `ANTBikeRadarDevice` first-packet decode-before-stop; `REQ-CON-065`, `TST-CON-065.3`). |

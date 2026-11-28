@@ -24,6 +24,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.settings.RadarLightControlMode
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
@@ -114,6 +116,7 @@ object RadarLightController {
     var isBrakeActive: Boolean = false
         private set
 
+    private var isWorkoutSessionOpen: Boolean = false
     private var isWorkoutActive: Boolean = false
     private var isCyclingSession: Boolean = false
     private var appContext: Context? = null
@@ -144,9 +147,60 @@ object RadarLightController {
         System.nanoTime() / 1_000_000L
     }
 
+    private fun hasConnectedRadarDevice(): Boolean {
+        if (synchronized(controllerLock) { activeRadarDevice != null }) return true
+        return RadarStateRepository.getThreatState(RadarSource.BLE).connectionState == RadarConnectionState.CONNECTED ||
+            RadarStateRepository.getThreatState(RadarSource.ANT_PLUS).connectionState == RadarConnectionState.CONNECTED
+    }
+
+    /**
+     * Resolves whether the current session should activate cycling radar tail-light & brake automation
+     * (`REQ-CON-065.1`). Executes strictly outside [controllerLock].
+     *
+     * Precedence:
+     * 1. Bound [banalService] `bSportType`, falling back to [BANALService.getActiveBSportType] when unbound.
+     * 2. Explicit [BSportType.BIKE] -> `true`; [BSportType.RUN] or [BSportType.CONFLICT] -> `false`.
+     * 3. Authoritative [BANALService.getAuthoritativeActiveBSportType] checked so `CONFLICT` (`RUN_SPEED + BIKE_RADAR`)
+     *    swallowed into `UNKNOWN` by `getBSportType()` never falsely resolves to cycling (`false`).
+     * 4. Tier-1 user lock (`OTHER`/`UNKNOWN` locked) -> `false`.
+     * 5. Unlocked, non-`CONFLICT` `UNKNOWN`: checks [BANALService.getEffectiveActiveBSportType] then connected Bike Radar.
+     */
+    @JvmStatic
+    fun resolveIsCycling(banalService: BANALService.BANALServiceComm?): Boolean {
+        val binderSport = runCatching { banalService?.bSportType }.getOrNull()
+        val sport = binderSport ?: runCatching { BANALService.getActiveBSportType() }.getOrDefault(BSportType.UNKNOWN)
+        if (sport == BSportType.BIKE) return true
+        if (sport == BSportType.RUN || sport == BSportType.CONFLICT) return false
+
+        val authSport = runCatching { BANALService.getAuthoritativeActiveBSportType() }.getOrDefault(BSportType.UNKNOWN)
+        if (authSport == BSportType.CONFLICT || authSport == BSportType.RUN) return false
+        if (authSport == BSportType.BIKE) return true
+
+        val userLocked = (runCatching { banalService?.userSelectedBSportType }.getOrNull() != null) ||
+            runCatching { BANALService.isActiveUserSportLocked() }.getOrDefault(false)
+        if (userLocked) return false
+
+        val effectiveSport = runCatching { BANALService.getEffectiveActiveBSportType() }.getOrDefault(BSportType.UNKNOWN)
+        if (effectiveSport == BSportType.BIKE) return true
+        if (effectiveSport == BSportType.RUN) return false
+
+        return hasConnectedRadarDevice()
+    }
+
+    private fun resolveCyclingForResume(): Boolean {
+        val liveSport = runCatching { BANALService.getActiveBSportType() }.getOrDefault(BSportType.UNKNOWN)
+        if (liveSport == BSportType.BIKE) return true
+        if (liveSport == BSportType.RUN || liveSport == BSportType.CONFLICT) return false
+        val authSport = runCatching { BANALService.getAuthoritativeActiveBSportType() }.getOrDefault(BSportType.UNKNOWN)
+        if (authSport == BSportType.CONFLICT || authSport == BSportType.RUN) return false
+        if (runCatching { BANALService.isActiveUserSportLocked() }.getOrDefault(false)) return false
+        return synchronized(controllerLock) { isCyclingSession }
+    }
+
     /**
      * Binds a connected [RadarLightDeviceClient] peripheral (BLE or ANT+) to the controller.
-     * Invokes [SmartBrakeLightDetector] and [RadarStateRepository] strictly outside [controllerLock].
+     * Invokes [BANALService], [SmartBrakeLightDetector], [SmartRadarLightEngine], and [RadarStateRepository]
+     * strictly outside [controllerLock] (`REQ-CON-056.4`, `REQ-CON-065.2`).
      */
     @JvmStatic
     @JvmOverloads
@@ -156,7 +210,10 @@ object RadarLightController {
         isStvzo: Boolean = false,
         hasHardwareBrakeSensor: Boolean = false
     ) {
+        val liveSport = runCatching { BANALService.getActiveBSportType() }.getOrDefault(BSportType.UNKNOWN)
+        val authSport = runCatching { BANALService.getAuthoritativeActiveBSportType() }.getOrDefault(BSportType.UNKNOWN)
         val workoutCycling: Boolean
+        val promotedToCycling: Boolean
         val ctx: Context?
         synchronized(controllerLock) {
             activeRadarDevice = device
@@ -164,6 +221,11 @@ object RadarLightController {
             _isStvzo.value = isStvzo
             _hasHardwareBrakeSensor.value = hasHardwareBrakeSensor
             _isAutoBypassed.value = hasHardwareBrakeSensor
+            promotedToCycling = isWorkoutSessionOpen && !isCyclingSession &&
+                liveSport == BSportType.BIKE && authSport != BSportType.CONFLICT
+            if (promotedToCycling) {
+                isCyclingSession = true
+            }
             workoutCycling = isWorkoutActive && isCyclingSession
             ctx = appContext
         }
@@ -175,6 +237,9 @@ object RadarLightController {
         }
         RadarStateRepository.updateLightState {
             it.copy(isLightControlSupported = lightSupported, isAutoMode = _isAutoMode.value)
+        }
+        if (workoutCycling && (promotedToCycling || lightSupported)) {
+            activateCyclingWorkout(ctx, preserveExistingMode = !promotedToCycling)
         }
         Log.i(TAG, "Registered radar device (lightSupported=$lightSupported, isStvzo=$isStvzo, hasHardwareBrake=$hasHardwareBrakeSensor)")
     }
@@ -668,48 +733,60 @@ object RadarLightController {
         return ActiveLightConfig(control, preferred)
     }
 
-    /**
-     * Workout start hook (REQ-CON-031.4, REQ-CON-034, REQ-CON-035.7).
-     */
-    @JvmStatic
-    @JvmOverloads
-    fun onWorkoutStarted(context: Context? = null, isCycling: Boolean = true) {
-        synchronized(controllerLock) {
-            isCyclingSession = isCycling
-            if (!isCycling) {
-                Log.d(TAG, "Non-cycling workout started; skipping radar light and brake detection")
-                return
-            }
-            isWorkoutActive = true
-            if (context != null) {
-                appContext = context.applicationContext
-            }
-        }
+    private fun activateCyclingWorkout(context: Context?, preserveExistingMode: Boolean) {
         val config = resolveActiveConfig(context)
-        if (config.controlMode == RadarLightControlMode.MANUAL || (!config.isAutoMode && config.defaultMode == RadarLightMode.OFF)) {
-            Log.d(TAG, "Radar light control is MANUAL/OFF; skipping automatic mode dispatch")
-        } else if (config.isAutoMode) {
-            _isAutoMode.value = true
-            RadarStateRepository.updateLightState { it.copy(isAutoMode = true) }
-        } else {
-            _isAutoMode.value = false
-            setLightMode(config.defaultMode)
-            SmartRadarLightEngine.onManualOverride(config.defaultMode)
-            RadarStateRepository.updateLightState { it.copy(isAutoMode = false, lightMode = config.defaultMode) }
+        if (!preserveExistingMode) {
+            if (config.controlMode == RadarLightControlMode.MANUAL || (!config.isAutoMode && config.defaultMode == RadarLightMode.OFF)) {
+                Log.d(TAG, "Radar light control is MANUAL/OFF; skipping automatic mode dispatch")
+            } else if (config.isAutoMode) {
+                _isAutoMode.value = true
+                RadarStateRepository.updateLightState { it.copy(isAutoMode = true) }
+            } else {
+                _isAutoMode.value = false
+                setLightMode(config.defaultMode)
+                SmartRadarLightEngine.onManualOverride(config.defaultMode)
+                RadarStateRepository.updateLightState { it.copy(isAutoMode = false, lightMode = config.defaultMode) }
+            }
+        } else if (!config.isAutoMode && config.controlMode != RadarLightControlMode.MANUAL) {
+            if (_currentMode.value == RadarLightMode.OFF && config.defaultMode != RadarLightMode.OFF) {
+                setLightMode(config.defaultMode)
+            }
         }
         val ctx = context?.applicationContext ?: synchronized(controllerLock) { appContext }
         val isLightAvailable = _isLightControlAvailable.value
         if (ctx != null && isLightAvailable && SmartBrakeLightDetector.isEnabled && !SmartBrakeLightDetector.isAutoBypassed) {
             SmartBrakeLightDetector.startListening(ctx)
         }
-        if (ctx != null && isCycling && config.isAutoMode) {
+        if (ctx != null && config.isAutoMode) {
             SmartRadarLightEngine.start(ctx)
         }
     }
 
     /**
+     * Workout start hook (REQ-CON-031.4, REQ-CON-034, REQ-CON-035.7, REQ-CON-065.2).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun onWorkoutStarted(context: Context? = null, isCycling: Boolean = true) {
+        synchronized(controllerLock) {
+            isWorkoutSessionOpen = true
+            isWorkoutActive = true
+            isCyclingSession = isCycling
+            if (context != null) {
+                appContext = context.applicationContext
+            }
+            if (!isCycling) {
+                Log.d(TAG, "Non-cycling workout started; skipping radar light and brake detection")
+                return
+            }
+        }
+        activateCyclingWorkout(context, preserveExistingMode = false)
+    }
+
+    /**
      * Workout pause hook: stops IMU and ambient light listening, clears pending brake holds,
      * and reverts from active brake light to pre-brake mode outside [controllerLock].
+     * Preserves [isWorkoutSessionOpen], [isCyclingSession], and [appContext] across pauses.
      */
     @JvmStatic
     fun onWorkoutPaused() {
@@ -734,36 +811,80 @@ object RadarLightController {
     }
 
     /**
-     * Workout resume hook: resumes IMU and ambient light listening and preserves current active light mode.
+     * Workout resume hook: re-evaluates live [BANALService] cycling state when [isCycling] is `null`,
+     * resumes IMU and ambient light listening, and preserves current active light mode (`REQ-CON-065.2`).
      */
     @JvmStatic
     @JvmOverloads
     fun onWorkoutResumed(context: Context? = null, isCycling: Boolean? = null) {
-        val cycling = isCycling ?: synchronized(controllerLock) { isCyclingSession }
-        if (!cycling) {
-            Log.d(TAG, "Non-cycling workout resumed; skipping radar light and brake detection")
-            return
-        }
+        val cycling = isCycling ?: resolveCyclingForResume()
         synchronized(controllerLock) {
+            isWorkoutSessionOpen = true
             isWorkoutActive = true
-            isCyclingSession = true
+            isCyclingSession = cycling
             if (context != null) {
                 appContext = context.applicationContext
             }
         }
-        val config = resolveActiveConfig(context)
-        if (!config.isAutoMode && config.controlMode != RadarLightControlMode.MANUAL) {
-            if (_currentMode.value == RadarLightMode.OFF && config.defaultMode != RadarLightMode.OFF) {
-                setLightMode(config.defaultMode)
+        if (!cycling) {
+            Log.d(TAG, "Non-cycling workout resumed; skipping radar light and brake detection")
+            return
+        }
+        activateCyclingWorkout(context, preserveExistingMode = true)
+    }
+
+    /**
+     * Synchronizes cycling session state when active sport or connected sensors change mid-workout
+     * (`REQ-CON-065.2`). No-op outside an open workout (`!isWorkoutSessionOpen`).
+     * Never registers sensors while paused, and on `BIKE -> RUN` demotion clears brake hold and turns
+     * tail light OFF (unless `MANUAL`) while preserving [isWorkoutSessionOpen]/[isWorkoutActive]/[appContext]
+     * for subsequent `RUN -> BIKE` brick transitions.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun onActiveSportTypeChanged(context: Context?, isCycling: Boolean, isPaused: Boolean = false) {
+        val promote: Boolean
+        val demote: Boolean
+        val ctx: Context?
+        synchronized(controllerLock) {
+            if (!isWorkoutSessionOpen) return
+            if (context != null) {
+                appContext = context.applicationContext
+            }
+            val wasCycling = isCyclingSession
+            val effectivelyPaused = isPaused || !isWorkoutActive
+            isCyclingSession = isCycling
+            if (wasCycling == isCycling) return
+            ctx = appContext
+            if (!isCycling) {
+                isBrakeActive = false
+                brakeEpoch++
+                brakeHoldUntilRealtimeMs = 0L
+                preBrakeMode = RadarLightMode.OFF
+                pendingTargetMode = null
+                pendingAutoTransition = false
+                pendingDebounceGen = 0L
+                try {
+                    handler.removeCallbacks(brakeHoldRunnable)
+                    handler.removeCallbacks(debouncedDispatchRunnable)
+                } catch (_: Exception) {}
+                demote = true
+                promote = false
+            } else {
+                demote = false
+                promote = !effectivelyPaused
             }
         }
-        val ctx = context?.applicationContext ?: synchronized(controllerLock) { appContext }
-        val isLightAvailable = _isLightControlAvailable.value
-        if (ctx != null && isLightAvailable && SmartBrakeLightDetector.isEnabled && !SmartBrakeLightDetector.isAutoBypassed) {
-            SmartBrakeLightDetector.startListening(ctx)
-        }
-        if (ctx != null && cycling && config.isAutoMode) {
-            SmartRadarLightEngine.start(ctx)
+        if (demote) {
+            SmartBrakeLightDetector.stopListening()
+            SmartBrakeLightDetector.resetMotionState()
+            SmartRadarLightEngine.stop()
+            val config = resolveActiveConfig(context ?: ctx, syncEngine = false)
+            if (config.controlMode != RadarLightControlMode.MANUAL) {
+                setLightMode(RadarLightMode.OFF)
+            }
+        } else if (promote) {
+            activateCyclingWorkout(context ?: ctx, preserveExistingMode = false)
         }
     }
 
@@ -775,6 +896,7 @@ object RadarLightController {
     @JvmOverloads
     fun onWorkoutStopped(context: Context? = null) {
         synchronized(controllerLock) {
+            isWorkoutSessionOpen = false
             isWorkoutActive = false
             isCyclingSession = false
             isBrakeActive = false
@@ -908,6 +1030,7 @@ object RadarLightController {
     fun reset() {
         synchronized(controllerLock) {
             activeRadarDevice = null
+            isWorkoutSessionOpen = false
             isWorkoutActive = false
             isCyclingSession = false
             appContext = null
