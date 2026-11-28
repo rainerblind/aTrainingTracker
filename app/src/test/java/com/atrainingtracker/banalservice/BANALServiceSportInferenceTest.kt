@@ -194,6 +194,67 @@ class BANALServiceSportInferenceTest {
         }
     }
 
+    // TST-CON-065.3: Connected BLE & ANT+ DeviceType.BIKE_RADAR infer BSportType.BIKE via DeviceManager
+    // while preserving Tier-1 user lock (RUN/OTHER) and exposing authoritative CONFLICT with RUN_SPEED.
+    @Test
+    fun bikeRadarSportInference_bleAndAntInferBike_preservesUserLockAndAuthoritativeConflict_tstCon065_3() {
+        val controller = Robolectric.buildService(BANALService::class.java).create()
+        val service = controller.get()
+        val binder = service.onBind(Intent()) as BANALService.BANALServiceComm
+        val realDm = BANALService.getDeviceManager()!!
+        val remoteDevicesField = DeviceManager::class.java.getDeclaredField("mMyRemoteDevices")
+        remoteDevicesField.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val remoteDevices = remoteDevicesField.get(realDm) as MutableMap<Long, com.atrainingtracker.banalservice.devices.MyRemoteDevice>
+
+        try {
+            remoteDevices.clear()
+            assertEquals(BSportType.UNKNOWN, service.bSportType)
+
+            // 1. Receiving BLE Bike Radar -> DeviceManager & BANALService infer BSportType.BIKE
+            val bleRadar = mockk<com.atrainingtracker.banalservice.devices.MyRemoteDevice>(relaxed = true)
+            every { bleRadar.deviceType } returns com.atrainingtracker.banalservice.devices.DeviceType.BIKE_RADAR
+            every { bleRadar.isReceivingData } returns true
+            remoteDevices[101L] = bleRadar
+
+            assertEquals(BSportType.BIKE, realDm.sportType)
+            assertEquals(BSportType.BIKE, service.bSportType)
+            assertEquals(BSportType.BIKE, BANALService.getActiveBSportType())
+            assertEquals(BSportType.BIKE, BANALService.getAuthoritativeActiveBSportType())
+
+            // 2. Receiving ANT+ Bike Radar alone also infers BSportType.BIKE
+            remoteDevices.clear()
+            val antRadar = mockk<com.atrainingtracker.banalservice.devices.MyRemoteDevice>(relaxed = true)
+            every { antRadar.deviceType } returns com.atrainingtracker.banalservice.devices.DeviceType.BIKE_RADAR
+            every { antRadar.isReceivingData } returns true
+            remoteDevices[102L] = antRadar
+            assertEquals(BSportType.BIKE, realDm.sportType)
+            assertEquals(BSportType.BIKE, service.bSportType)
+
+            // 3. Adding RUN_SPEED produces authoritative CONFLICT (swallowed to UNKNOWN by getBSportType())
+            val runSpeed = mockk<com.atrainingtracker.banalservice.devices.MyRemoteDevice>(relaxed = true)
+            every { runSpeed.deviceType } returns com.atrainingtracker.banalservice.devices.DeviceType.RUN_SPEED
+            every { runSpeed.isReceivingData } returns true
+            remoteDevices[103L] = runSpeed
+
+            assertEquals(BSportType.CONFLICT, realDm.sportType)
+            assertEquals(BSportType.CONFLICT, service.authoritativeBSportType)
+            assertEquals(BSportType.CONFLICT, BANALService.getAuthoritativeActiveBSportType())
+            assertEquals(BSportType.UNKNOWN, service.bSportType)
+
+            // 4. Tier-1 explicit user lock (RUN or OTHER) strictly overrides connected Bike Radar
+            remoteDevices.remove(103L)
+            assertEquals(BSportType.BIKE, service.bSportType)
+            binder.setUserSelectedSportTypeId(1L) // OTHER (BSportType.UNKNOWN)
+            assertEquals(BSportType.UNKNOWN, service.bSportType)
+            assertEquals(BSportType.UNKNOWN, service.authoritativeBSportType)
+            assertEquals(true, BANALService.isActiveUserSportLocked())
+        } finally {
+            remoteDevices.clear()
+            controller.destroy()
+        }
+    }
+
     private fun setStaticDeviceManager(dm: DeviceManager?) {
         val field = BANALService::class.java.getDeclaredField("cDeviceManager")
         field.isAccessible = true

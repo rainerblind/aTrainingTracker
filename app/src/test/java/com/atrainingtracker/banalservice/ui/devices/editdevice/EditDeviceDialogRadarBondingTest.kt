@@ -21,7 +21,9 @@ package com.atrainingtracker.banalservice.ui.devices.editdevice
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -37,12 +39,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -57,12 +61,19 @@ import com.atrainingtracker.banalservice.devices.radar.RadarConnectionState
 import com.atrainingtracker.banalservice.devices.radar.RadarSource
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
 import com.atrainingtracker.banalservice.devices.radar.RadarThreatState
-import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingSnackbarEffect
+import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingPromptBanner
+import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingPromptOverlay
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.DarkOnWarningContainer
+import com.atrainingtracker.trainingtracker.ui.theme.DarkWarningAction
+import com.atrainingtracker.trainingtracker.ui.theme.DarkWarningContainer
+import com.atrainingtracker.trainingtracker.ui.theme.LightOnWarningContainer
+import com.atrainingtracker.trainingtracker.ui.theme.LightWarningAction
+import com.atrainingtracker.trainingtracker.ui.theme.LightWarningContainer
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -76,8 +87,9 @@ import java.io.FileOutputStream
 
 /**
  * Behavioral Robolectric Compose UI test suite for [RadarV2BondingHintCard],
- * [shouldShowRadarV2BondingHint], [RadarV2BondingSnackbarEffect], German 360dp fit,
- * and `Rule 8.5` Light/Dark PNG capture (`REQ-CON-061.3`, `TST-CON-061.3`, `ATT-8731`).
+ * [shouldShowRadarV2BondingHint], [RadarV2BondingPromptOverlay], [RadarV2BondingPromptBanner],
+ * Light/Dark/AMOLED + German `360dp` visual fit, and `Rule 8.5` PNG capture
+ * (`REQ-CON-061.3`, `TST-CON-061.3`, `ATT-8731`, `ATT-9813`).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -199,27 +211,18 @@ class EditDeviceDialogRadarBondingTest {
             }
         }
 
-        // Capture composite PNG before click so Light shows default and Dark shows Initiated state
         val bitmap = composeTestRule.onNodeWithTag("RadarBondingPreviewComposite")
             .captureToImage()
             .asAndroidBitmap()
-        val imgDir = resolveWalkthroughImgDir()
-        if (imgDir != null) {
-            imgDir.mkdirs()
-            val outFile = File(imgDir, "ATT-8731_radar_v2_bonding_card_light_dark.png")
-            FileOutputStream(outFile).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
-            }
-        }
+        writeTestScreenshot("ATT-8731_radar_v2_bonding_card_light_dark.png", bitmap)
 
-        // Verify interactive click transitions Light card to BONDING_INITIATED state
-        composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("RadarV2BondingPairButton"))[0].performClick()
+        composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPairButton"))[0].performClick()
         composeTestRule.waitForIdle()
         assertEquals(1, pairClicks)
         assertEquals(RadarBondActionResult.BONDING_INITIATED, actionResult)
         assertEquals(
             2,
-            composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("RadarV2BondingInitiatedHint")).fetchSemanticsNodes().size
+            composeTestRule.onAllNodes(hasTestTag("RadarV2BondingInitiatedHint")).fetchSemanticsNodes().size
         )
     }
 
@@ -248,11 +251,122 @@ class EditDeviceDialogRadarBondingTest {
         )
     }
 
+    /**
+     * TST-CON-061.3 / REQ-CON-061.3 (`ATT-9813`):
+     * Verifies [RadarV2BondingPromptOverlay] stays visible indefinitely (surviving 60 s clock
+     * advancement without auto-dismissing), suppresses without burning the latch during
+     * `TRACKING`/`PAUSED`, auto-clears on `READY -> TRACKING`, explicit Close (`×`) click,
+     * `BOND_BONDED` clear, radar disconnect, and Pair CTA tap (forwarding MAC to callback).
+     */
     @Test
-    fun testRadarV2BondingSnackbarEffect_suppressesTrackingWithoutBurningLatch_andCancelsOnReadyToTracking_tstCon061_3() {
+    fun testRadarV2BondingPromptOverlay_persistentUntilDismissedOrCleared_andSuppressesTracking_tstCon061_3() {
         var isAllowedToShow by mutableStateOf(false)
-        lateinit var hostStateRef: SnackbarHostState
         var pairedMac: String? = null
+
+        fun connectUnbondedRadar() {
+            RadarStateRepository.updateThreatState(
+                RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+            )
+            RadarStateRepository.setV2BondingRequired(true, "C6:CC:E3:F5:F0:37")
+        }
+
+        fun disconnectRadar() {
+            RadarStateRepository.updateThreatState(
+                RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED, source = RadarSource.BLE)
+            )
+        }
+
+        connectUnbondedRadar()
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    RadarV2BondingPromptOverlay(
+                        isAllowedToShow = isAllowedToShow,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        onPairAction = { _, mac -> pairedMac = mac }
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        // 1. TRACKING/PAUSED (isAllowedToShow = false): hidden & session latch preserved
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+        assertTrue(RadarStateRepository.getPendingV2BondingPrompt().isRequired)
+
+        // 2. Transition to READY: prompt appears and stays visible indefinitely (60 s clock advance)
+        composeTestRule.runOnUiThread { isAllowedToShow = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarV2BondingPromptBanner").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_v2_bonding_hint_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_v2_bonding_snackbar_message)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_v2_bonding_pair_action)).assertIsDisplayed()
+
+        composeTestRule.mainClock.advanceTimeBy(60_000L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarV2BondingPromptBanner").assertIsDisplayed()
+
+        // 3. READY -> TRACKING: prompt hides immediately & consumes session latch
+        composeTestRule.runOnUiThread { isAllowedToShow = false }
+        composeTestRule.waitForIdle()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+
+        // Returning to READY in the same connection does not re-spam
+        composeTestRule.runOnUiThread { isAllowedToShow = true }
+        composeTestRule.waitForIdle()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+
+        // 4. Disconnect + reconnect -> prompt re-arms; explicit Close button dismisses it
+        disconnectRadar()
+        composeTestRule.waitForIdle()
+        connectUnbondedRadar()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarV2BondingPromptBanner").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("RadarV2BondingPromptDismissButton").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+        assertFalse(RadarStateRepository.getPendingV2BondingPrompt().isRequired)
+
+        // 5. Disconnect + reconnect -> BOND_BONDED clear auto-dismisses prompt
+        disconnectRadar()
+        composeTestRule.waitForIdle()
+        connectUnbondedRadar()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarV2BondingPromptBanner").assertIsDisplayed()
+
+        RadarStateRepository.setV2BondingRequired(false, null)
+        composeTestRule.waitForIdle()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+
+        // 6. Re-enable unbonded -> radar disconnect auto-dismisses prompt
+        connectUnbondedRadar()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarV2BondingPromptBanner").assertIsDisplayed()
+
+        disconnectRadar()
+        composeTestRule.waitForIdle()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+
+        // 7. Reconnect unbonded -> Pair action invokes callback with MAC and dismisses prompt
+        connectUnbondedRadar()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarV2BondingPromptPairButton").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("C6:CC:E3:F5:F0:37", pairedMac)
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * TST-CON-061.3 / REQ-CON-061.3 (`ATT-9813` Stage 6 Bounce 1 Heal):
+     * Rapid double-tap on `RadarV2BondingPromptPairButton` while `AnimatedVisibility` is still
+     * playing its exit animation MUST invoke `onPairAction` strictly ONCE (never a second time
+     * with `null` MAC or duplicate address).
+     */
+    @Test
+    fun testRadarV2BondingPromptOverlay_rapidDoubleTapDuringExitAnimation_invokesPairActionStrictlyOnce_tstCon061_3() {
+        val invokedAddresses = mutableListOf<String?>()
 
         RadarStateRepository.updateThreatState(
             RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
@@ -260,69 +374,63 @@ class EditDeviceDialogRadarBondingTest {
         RadarStateRepository.setV2BondingRequired(true, "C6:CC:E3:F5:F0:37")
 
         composeTestRule.setContent {
-            val snackbarHostState = remember { SnackbarHostState() }
-            hostStateRef = snackbarHostState
             ATrainingTrackerTheme(darkTheme = false) {
-                Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
-                    Column(modifier = Modifier.padding(padding)) {
-                        RadarV2BondingSnackbarEffect(
-                            snackbarHostState = snackbarHostState,
-                            isAllowedToShow = isAllowedToShow,
-                            onPairAction = { _, mac -> pairedMac = mac }
-                        )
-                    }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    RadarV2BondingPromptOverlay(
+                        isAllowedToShow = true,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        onPairAction = { _, mac -> invokedAddresses.add(mac) }
+                    )
                 }
             }
         }
 
         composeTestRule.waitForIdle()
-        // 1. In TRACKING/PAUSED (isAllowedToShow = false): zero snackbar & latch NOT burned
-        assertNull("TRACKING/PAUSED must suppress bonding snackbar", hostStateRef.currentSnackbarData)
+        composeTestRule.onNodeWithTag("RadarV2BondingPromptPairButton").assertIsDisplayed()
 
-        // 2. Transition to READY (isAllowedToShow = true): snackbar appears because latch was preserved
-        composeTestRule.runOnUiThread { isAllowedToShow = true }
+        // Pause auto-advance so the banner remains mid-exit-animation after Tap 1
+        composeTestRule.mainClock.autoAdvance = false
+        try {
+            // Tap 1: consumes latch and triggers pairing
+            composeTestRule.onNodeWithTag("RadarV2BondingPromptPairButton").performClick()
+            // Advance only 32ms (~2 frames): still mid exit transition with button composed
+            composeTestRule.mainClock.advanceTimeBy(32L)
+            // Tap 2 while exit animation is still running: must be strictly suppressed!
+            if (composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptPairButton")).fetchSemanticsNodes().isNotEmpty()) {
+                composeTestRule.onNodeWithTag("RadarV2BondingPromptPairButton").performClick()
+            }
+            // Complete exit animation
+            composeTestRule.mainClock.advanceTimeBy(1_000L)
+        } finally {
+            composeTestRule.mainClock.autoAdvance = true
+        }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText(context.getString(R.string.radar_v2_bonding_snackbar_message)).assertIsDisplayed()
-        composeTestRule.onNodeWithText(context.getString(R.string.radar_v2_bonding_pair_action_short)).assertIsDisplayed()
 
-        // 3. Transition READY -> TRACKING (isAllowedToShow = false): active snackbar immediately dismissed
-        composeTestRule.runOnUiThread { isAllowedToShow = false }
-        composeTestRule.waitForIdle()
-        assertNull("Transitioning READY -> TRACKING must dismiss active bonding snackbar", hostStateRef.currentSnackbarData)
-
-        // 4. Returning to READY in the same connection does NOT spam a second snackbar
-        composeTestRule.runOnUiThread { isAllowedToShow = true }
-        composeTestRule.waitForIdle()
-        assertNull("One-shot latch must prevent duplicate snackbar in same connection session", hostStateRef.currentSnackbarData)
-
-        // 5. After disconnect + reconnect, snackbar fires once again and Pair action triggers callback
-        RadarStateRepository.updateThreatState(
-            RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED, source = RadarSource.BLE)
+        assertEquals(
+            "Rapid double-tap during exit animation must invoke onPairAction strictly once with the radar MAC",
+            listOf("C6:CC:E3:F5:F0:37"),
+            invokedAddresses
         )
-        composeTestRule.waitForIdle()
-        RadarStateRepository.updateThreatState(
-            RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
-        )
-        RadarStateRepository.setV2BondingRequired(true, "C6:CC:E3:F5:F0:37")
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithText(context.getString(R.string.radar_v2_bonding_pair_action_short)).performClick()
-        composeTestRule.waitForIdle()
-        assertEquals("C6:CC:E3:F5:F0:37", pairedMac)
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
     }
 
     /**
-     * TST-CON-061.3 / REQ-CON-061.3 (ATT-8731 Bounce 1 Heal):
-     * RadarV2BondingSnackbarEffect MUST dismiss strictly its own RadarV2BondingSnackbarVisuals
-     * when isAllowedToShow is/becomes false, NEVER dismissing unrelated active snackbars
-     * (e.g., CRITICAL low-battery or Polar PMD warnings) on initial TRACKING or READY -> TRACKING.
+     * TST-CON-061.3 / REQ-CON-061.3 (`ATT-9813`):
+     * Because [RadarV2BondingPromptOverlay] is decoupled from [SnackbarHostState], a persistent
+     * bonding prompt NEVER blocks or deadlocks unrelated critical alerts (low-battery, Polar PMD,
+     * sensor discovery) AND transitioning `READY -> TRACKING` never dismisses unrelated snackbars.
      */
     @Test
-    fun testRadarV2BondingSnackbarEffect_neverDismissesUnrelatedSnackbar_onInitialTrackingOrReadyToTracking_tstCon061_3() {
+    fun testRadarV2BondingPromptOverlay_coexistsWithUnrelatedSnackbarWithoutBlockingOrDismissing_tstCon061_3() {
         var isAllowedToShow by mutableStateOf(true)
         var showUnrelatedTrigger by mutableStateOf(0)
         lateinit var hostStateRef: SnackbarHostState
         val unrelatedMessage = "Critical sensor battery: 5%"
+
+        RadarStateRepository.updateThreatState(
+            RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+        )
+        RadarStateRepository.setV2BondingRequired(true, "C6:CC:E3:F5:F0:37")
 
         composeTestRule.setContent {
             val snackbarHostState = remember { SnackbarHostState() }
@@ -337,10 +445,10 @@ class EditDeviceDialogRadarBondingTest {
             }
             ATrainingTrackerTheme(darkTheme = false) {
                 Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
-                    Column(modifier = Modifier.padding(padding)) {
-                        RadarV2BondingSnackbarEffect(
-                            snackbarHostState = snackbarHostState,
+                    Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                        RadarV2BondingPromptOverlay(
                             isAllowedToShow = isAllowedToShow,
+                            modifier = Modifier.align(Alignment.BottomCenter),
                             onPairAction = { _, _ -> }
                         )
                     }
@@ -348,14 +456,20 @@ class EditDeviceDialogRadarBondingTest {
             }
         }
 
-        // 1. Show unrelated critical snackbar in READY (no radar connected)
+        composeTestRule.waitForIdle()
+        // 1. Persistent bonding prompt is displayed in READY
+        composeTestRule.onNodeWithTag("RadarV2BondingPromptBanner").assertIsDisplayed()
+
+        // 2. Urgent unrelated snackbar fires while persistent prompt is visible -> NOT blocked!
         composeTestRule.runOnUiThread { showUnrelatedTrigger = 1 }
         composeTestRule.waitForIdle()
+        assertEquals(unrelatedMessage, hostStateRef.currentSnackbarData?.visuals?.message)
         composeTestRule.onNodeWithText(unrelatedMessage).assertIsDisplayed()
 
-        // 2. Transition READY -> TRACKING (isAllowedToShow = false): unrelated snackbar MUST survive!
+        // 3. READY -> TRACKING hides bonding prompt while unrelated critical snackbar survives
         composeTestRule.runOnUiThread { isAllowedToShow = false }
         composeTestRule.waitForIdle()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
         assertEquals(
             "Unrelated snackbar must survive READY -> TRACKING transition",
             unrelatedMessage,
@@ -364,12 +478,169 @@ class EditDeviceDialogRadarBondingTest {
         composeTestRule.onNodeWithText(unrelatedMessage).assertIsDisplayed()
     }
 
-    private fun resolveWalkthroughImgDir(): File? {
-        val candidates = listOf(
-            File("docs/engineering/walkthroughs/img"),
-            File("../docs/engineering/walkthroughs/img"),
-            File("../../docs/engineering/walkthroughs/img")
+    /**
+     * TST-CON-061.3 / Rule 8.5 (`ATT-9813`):
+     * Renders [RadarV2BondingPromptBanner] across Light, Dark, and AMOLED themes, verifies WCAG AAA
+     * contrast tokens (>= 7:1) and >= 48.dp close touch target, and writes preview PNG strictly
+     * into gitignored `app/build/outputs/test-screenshots/`.
+     */
+    @Test
+    fun testRadarV2BondingPromptBanner_rendersLightDarkAmoledAndCapturesPreviewPng_tstCon061_3() {
+        assertTrue(
+            "Light prompt text contrast must meet WCAG AAA (>= 7.0)",
+            TTColor.calculateContrastRatio(LightOnWarningContainer, LightWarningContainer) >= 7.0
         )
-        return candidates.firstOrNull { it.parentFile?.exists() == true }
+        assertTrue(
+            "Light prompt CTA contrast must meet WCAG AAA (>= 7.0)",
+            TTColor.calculateContrastRatio(LightWarningContainer, LightWarningAction) >= 7.0
+        )
+        assertTrue(
+            "Dark/AMOLED prompt text contrast must meet WCAG AAA (>= 7.0)",
+            TTColor.calculateContrastRatio(DarkOnWarningContainer, DarkWarningContainer) >= 7.0
+        )
+        assertTrue(
+            "Dark/AMOLED prompt CTA contrast must meet WCAG AAA (>= 7.0)",
+            TTColor.calculateContrastRatio(DarkWarningContainer, DarkWarningAction) >= 7.0
+        )
+
+        composeTestRule.setContent {
+            Column(
+                modifier = Modifier
+                    .width(412.dp)
+                    .testTag("RadarPromptThemesComposite")
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "Light Theme",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                            RadarV2BondingPromptBanner(onPairClick = {}, onDismissClick = {})
+                        }
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true, amoled = false) {
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "Dark Theme",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                            RadarV2BondingPromptBanner(onPairClick = {}, onDismissClick = {})
+                        }
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "AMOLED Theme",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                            RadarV2BondingPromptBanner(onPairClick = {}, onDismissClick = {})
+                        }
+                    }
+                }
+            }
+        }
+
+        assertEquals(3, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+        val closeBounds = composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptDismissButton"))[0].getBoundsInRoot()
+        assertTrue("Dismiss button width must be >= 48.dp", (closeBounds.right - closeBounds.left) >= 48.dp)
+        assertTrue("Dismiss button height must be >= 48.dp", (closeBounds.bottom - closeBounds.top) >= 48.dp)
+
+        val bitmap = composeTestRule.onNodeWithTag("RadarPromptThemesComposite")
+            .captureToImage()
+            .asAndroidBitmap()
+        writeTestScreenshot("ATT-9813_bonding_prompt_light_dark_amoled.png", bitmap)
+    }
+
+    /**
+     * TST-CON-061.3 / Rule 8.5 (`ATT-9813`):
+     * Verifies German (`de`) stress locale rendering at narrow `360dp` width in Light & Dark modes
+     * with single-line Pair CTA (`<= 56.dp`) and `>= 48.dp` dismiss target.
+     */
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xxhdpi")
+    fun testRadarV2BondingPromptBanner_german360dp_singleLineButtonAndCleanLayout_tstCon061_3() {
+        composeTestRule.setContent {
+            Column(
+                modifier = Modifier
+                    .width(360.dp)
+                    .testTag("RadarPromptDe360Composite")
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "Deutsch 360dp (Hell)",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                            RadarV2BondingPromptBanner(onPairClick = {}, onDismissClick = {})
+                        }
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "Deutsch 360dp (AMOLED)",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                            RadarV2BondingPromptBanner(onPairClick = {}, onDismissClick = {})
+                        }
+                    }
+                }
+            }
+        }
+
+        assertEquals(2, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+        val pairBounds = composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptPairButton"))[0].getBoundsInRoot()
+        assertTrue(
+            "German Pair CTA height (${pairBounds.bottom - pairBounds.top}) must stay single-line compact (<= 56.dp)",
+            (pairBounds.bottom - pairBounds.top) <= 56.dp
+        )
+        val dismissBounds = composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptDismissButton"))[0].getBoundsInRoot()
+        assertTrue(
+            "Dismiss button and Pair CTA must stay vertically separated",
+            pairBounds.top >= dismissBounds.bottom
+        )
+
+        val bitmap = composeTestRule.onNodeWithTag("RadarPromptDe360Composite")
+            .captureToImage()
+            .asAndroidBitmap()
+        writeTestScreenshot("ATT-9813_bonding_prompt_de_360dp.png", bitmap)
+    }
+
+    private fun writeTestScreenshot(fileName: String, bitmap: Bitmap) {
+        val projectRoot = generateSequence(File(System.getProperty("user.dir") ?: ".")) { it.parentFile }
+            .firstOrNull { File(it, "app").isDirectory }
+            ?: return
+        val outDir = File(projectRoot, "app/build/outputs/test-screenshots")
+        outDir.mkdirs()
+        FileOutputStream(File(outDir, fileName)).use { fos ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+        }
     }
 }

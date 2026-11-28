@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryCropTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-28T13:10:34.157Z" hostname="rainer-HP-EliteBook-850-G5" time="2.098">
+  <properties/>
+  <testcase name="testTransactionSafetyOnDiskFullOrMidBatchFailure" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryCropTest" time="0.251"/>
+  <testcase name="testFragmentationThresholdEvaluatesCorrectly" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryCropTest" time="0.251"/>
+  <testcase name="testReconcilePendingCropRecoveryDeletesOrphanedSnapshots" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryCropTest" time="0.255"/>
+  <testcase name="testSQLiteTransactionRollback_guaranteesZeroPartialDeletionOnFailure" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryCropTest" time="0.26"/>
+  <testcase name="testCrashRecoveryPreservesBackupOnFailureAndDeletesOnSuccess" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryCropTest" time="0.249"/>
+  <testcase name="testNonContiguousIdPruningPreservesExpectedRows" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryCropTest" time="0.247"/>
+  <testcase name="testCropWorkout_rethrowsCancellationException" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryCropTest" time="0.246"/>
+  <testcase name="testCropMutexSerializesConcurrentExportAndCrop" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryCropTest" time="0.339"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialogRadarBondingTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-28T12:14:09.572Z" hostname="rainer-HP-EliteBook-850-G5" time="4.695">
+  <properties/>
+  <testcase name="testRadarV2BondingPromptOverlay_persistentUntilDismissedOrCleared_andSuppressesTracking_tstCon061_3" classname="com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialogRadarBondingTest" time="2.275"/>
+  <testcase name="testRadarV2BondingPromptBanner_german360dp_singleLineButtonAndCleanLayout_tstCon061_3" classname="com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialogRadarBondingTest" time="0.691"/>
+  <testcase name="testRadarV2BondingHintCard_rendersInteractiveCtaAndCapturesLightDarkPng_tstCon061_3" classname="com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialogRadarBondingTest" time="0.412"/>
+  <testcase name="testRadarV2BondingPromptBanner_rendersLightDarkAmoledAndCapturesPreviewPng_tstCon061_3" classname="com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialogRadarBondingTest" time="0.439"/>
+  <testcase name="testRadarV2BondingPromptOverlay_coexistsWithUnrelatedSnackbarWithoutBlockingOrDismissing_tstCon061_3" classname="com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialogRadarBondingTest" time="0.392"/>
+  <testcase name="testRadarV2BondingPromptOverlay_rapidDoubleTapDuringExitAnimation_invokesPairActionStrictlyOnce_tstCon061_3" classname="com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialogRadarBondingTest" time="0.215"/>
+  <testcase name="testShouldShowRadarV2BondingHint_macNormalizationAndProtocolMatrix_tstCon061_3" classname="com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialogRadarBondingTest" time="0.123"/>
+  <testcase name="testRadarV2BondingHintCard_german360dp_singleLineButtonFit_tstCon061_3" classname="com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialogRadarBondingTest" time="0.147"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

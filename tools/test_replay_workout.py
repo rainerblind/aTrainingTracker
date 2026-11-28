@@ -600,21 +600,38 @@ class TestPyQt6GuiContracts(unittest.TestCase):
             window._update_radar_ui()
             self.assertIn("DAY_FLASH", window.lbl_radar_light_badge.text())
 
-        # 3. Radar Preset Buttons
+        # 3. Radar Preset Buttons (default rtl515 is V1-only: Car/Fast/Loop/Clear enabled; Truck/Close disabled)
         self.assertIsNotNone(window.btn_radar_car)
         self.assertIsNotNone(window.btn_radar_fast)
         self.assertIsNotNone(window.btn_radar_truck)
         self.assertIsNotNone(window.btn_radar_close)
         self.assertIsNotNone(window.btn_radar_clear)
         self.assertIsNotNone(window.btn_radar_loop)
+        self.assertTrue(window.btn_radar_car.isEnabled())
+        self.assertTrue(window.btn_radar_fast.isEnabled())
+        self.assertFalse(window.btn_radar_truck.isEnabled())
+        self.assertFalse(window.btn_radar_close.isEnabled())
+        self.assertTrue(window.btn_radar_loop.isEnabled())
+        self.assertTrue(window.btn_radar_clear.isEnabled())
 
-        # Trigger presets via button clicks
+        # Trigger V1-supported presets via button clicks
         window.btn_radar_car.click()
         self.assertEqual(len(ble.radar_engine.targets), 1)
         self.assertEqual(ble.radar_engine.targets[0].target_id, 1)
 
         window.btn_radar_fast.click()
         self.assertEqual(len(ble.radar_engine.targets), 2)
+
+        # Switch to RearVue 820 to unlock V2 presets (Truck & Close Pass)
+        window.combo_radar_profile.setCurrentIndex(2)  # RearVue 820
+        self.app.processEvents()
+        self.assertTrue(window.btn_radar_truck.isEnabled())
+        self.assertTrue(window.btn_radar_close.isEnabled())
+
+        window.btn_radar_truck.click()
+        truck_targets = [t for t in ble.radar_engine.targets if t.target_id == 3]
+        self.assertEqual(len(truck_targets), 1)
+        self.assertEqual(truck_targets[0].size_category, VehicleSizeCategory.TRUCK_OR_BUS)
 
         window.btn_radar_close.click()
         close_targets = [t for t in ble.radar_engine.targets if t.target_id == 4]
@@ -759,7 +776,7 @@ class TestPyQt6GuiContracts(unittest.TestCase):
         self.assertFalse(window.btn_light_day_flash.isEnabled())
         self.assertIn("[StVZO clamped]", window.txt_light_log.toPlainText())
 
-        # 4. Switch GUI profile to RVR315 (Radar-Only) -> disables all 5 light mode buttons
+        # 4. Switch GUI profile to RVR315 (Radar-Only) -> disables all 5 light mode buttons & V2 presets
         window.combo_radar_profile.setCurrentIndex(3)  # RVR315
         self.app.processEvents()
         self.assertEqual(ble.radar_profile, "rvr315")
@@ -771,6 +788,90 @@ class TestPyQt6GuiContracts(unittest.TestCase):
         self.assertFalse(window.btn_light_day_flash.isEnabled())
 
         window.close()
+
+    def test_radar_profile_capability_gating_across_all_profiles(self):
+        """TST-SIM-003.3 & .5 (ATT-9810): Verifies initial-load & live-switch UI enable/disable gating for all 4 profiles and --no-radar."""
+        sample_path = os.path.join(os.path.dirname(__file__), "sample_workout.tcx")
+        if not os.path.exists(sample_path):
+            sample_path = "tools/sample_workout.tcx"
+        points = TcxParser.parse_file(sample_path)
+
+        expected = {
+            "rtl515": {
+                "idx": 0,
+                "stvzo_badge": False,
+                "v2_presets": False,
+                "light": {0x00: True, 0x05: True, 0x01: True, 0x06: True, 0x07: True},
+            },
+            "rtl516": {
+                "idx": 1,
+                "stvzo_badge": True,
+                "v2_presets": False,
+                "light": {0x00: True, 0x05: False, 0x01: True, 0x06: False, 0x07: False},
+            },
+            "rearvue820": {
+                "idx": 2,
+                "stvzo_badge": False,
+                "v2_presets": True,
+                "light": {0x00: True, 0x05: True, 0x01: True, 0x06: True, 0x07: True},
+            },
+            "rvr315": {
+                "idx": 3,
+                "stvzo_badge": False,
+                "v2_presets": False,
+                "light": {0x00: False, 0x05: False, 0x01: False, 0x06: False, 0x07: False},
+            },
+        }
+
+        def assert_window_matches(win, profile_key):
+            spec = expected[profile_key]
+            self.assertEqual(win.combo_radar_profile.currentIndex(), spec["idx"])
+            self.assertTrue(win.combo_radar_profile.isEnabled())
+            self.assertEqual(win.lbl_stvzo_badge.isVisibleTo(win), spec["stvzo_badge"])
+            self.assertTrue(win.btn_radar_car.isEnabled())
+            self.assertTrue(win.btn_radar_fast.isEnabled())
+            self.assertTrue(win.btn_radar_loop.isEnabled())
+            self.assertTrue(win.btn_radar_clear.isEnabled())
+            self.assertEqual(win.btn_radar_truck.isEnabled(), spec["v2_presets"], f"{profile_key} btn_radar_truck")
+            self.assertEqual(win.btn_radar_close.isEnabled(), spec["v2_presets"], f"{profile_key} btn_radar_close")
+            for mode_byte, btn in win._light_mode_buttons:
+                self.assertEqual(btn.isEnabled(), spec["light"][mode_byte], f"{profile_key} light 0x{mode_byte:02X}")
+
+        # 1. Verify initial-load gating for every profile
+        for profile_key in ("rtl515", "rtl516", "rearvue820", "rvr315"):
+            engine = ReplayEngine(points)
+            ble = BleReplayServer(enabled=False, radar_profile=profile_key)
+            gps = AdbGpsInjector(enabled=False)
+            win = ReplayGuiWindow(sample_path, engine, ble, gps)
+            assert_window_matches(win, profile_key)
+            win.close()
+
+        # 2. Verify live switching across all 4 profiles and back to rtl515
+        engine = ReplayEngine(points)
+        ble = BleReplayServer(enabled=False, radar_profile="rtl515")
+        gps = AdbGpsInjector(enabled=False)
+        win = ReplayGuiWindow(sample_path, engine, ble, gps)
+        for profile_key in ("rtl516", "rearvue820", "rvr315", "rtl515"):
+            win.combo_radar_profile.setCurrentIndex(expected[profile_key]["idx"])
+            self.app.processEvents()
+            assert_window_matches(win, profile_key)
+        win.close()
+
+        # 3. Verify --no-radar disables all radar controls
+        engine_off = ReplayEngine(points)
+        ble_off = BleReplayServer(enabled=False, enable_radar=False)
+        gps_off = AdbGpsInjector(enabled=False)
+        win_off = ReplayGuiWindow(sample_path, engine_off, ble_off, gps_off)
+        self.assertFalse(win_off.combo_radar_profile.isEnabled())
+        self.assertFalse(win_off.btn_radar_car.isEnabled())
+        self.assertFalse(win_off.btn_radar_fast.isEnabled())
+        self.assertFalse(win_off.btn_radar_truck.isEnabled())
+        self.assertFalse(win_off.btn_radar_close.isEnabled())
+        self.assertFalse(win_off.btn_radar_loop.isEnabled())
+        self.assertFalse(win_off.btn_radar_clear.isEnabled())
+        for _, btn in win_off._light_mode_buttons:
+            self.assertFalse(btn.isEnabled())
+        win_off.close()
 
 
 class TestAdbGpsInjector(unittest.TestCase):
@@ -1531,14 +1632,16 @@ class TestBidirectionalRadarLightControlAndProfiles(unittest.TestCase):
             "[00:13:02] Phone -> SOLID (0x01) [StVZO clamped]"
         )
 
-        # 2. RVR315 (radar-only: omits 6a4e3202 and 6a4e2f00)
+        # 2. RVR315 (radar-only & V1-only: omits 6a4e3204, 6a4e3202, and 6a4e2f00)
         server_rvr = BleReplayServer(enabled=False, radar_profile="rvr315")
         model_rvr = bytes(int(b) for b in server_rvr.device_info_service.model_char.ReadValue({}))
         self.assertEqual(model_rvr.decode('utf-8'), "RVR315")
+        self.assertIsNone(server_rvr.radar_service.v2_char)
         self.assertIsNone(server_rvr.radar_service.light_char)
         self.assertIsNone(server_rvr.radar_control_service)
         chrc_uuids = [c.uuid for c in server_rvr.radar_service.get_characteristics()]
-        self.assertEqual(chrc_uuids, [RADAR_V2_CHARACTERISTIC_UUID, RADAR_V1_CHARACTERISTIC_UUID])
+        self.assertEqual(chrc_uuids, [RADAR_V1_CHARACTERISTIC_UUID])
+        self.assertNotIn(RADAR_V2_CHARACTERISTIC_UUID, chrc_uuids)
         self.assertNotIn(RADAR_LIGHT_CONTROL_UUID, chrc_uuids)
         self.assertFalse(server_rvr.set_simulator_light_mode(RadarLightMode.SOLID))
 
@@ -1593,6 +1696,40 @@ class TestBidirectionalRadarLightControlAndProfiles(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             server.set_radar_profile("invalid_model")
+
+    def test_v2_characteristic_and_preset_gating_by_profile(self):
+        """TST-SIM-003.3 (ATT-9810): Ensures 6a4e3204 V2 char and Truck/Close-Pass presets are gated to rearvue820 only."""
+        # V1-only profiles omit 6a4e3204 and reject V2-only presets ('t', 'p')
+        for v1_profile in ("rtl515", "rtl516", "rvr315"):
+            server = BleReplayServer(enabled=False, radar_profile=v1_profile)
+            self.assertIsNone(server.radar_service.v2_char, f"{v1_profile} must omit 6a4e3204")
+            self.assertIsNotNone(server.radar_service.v1_char, f"{v1_profile} must expose 6a4e3203")
+            chrc_uuids = [c.uuid for c in server.radar_service.get_characteristics()]
+            self.assertNotIn(RADAR_V2_CHARACTERISTIC_UUID, chrc_uuids)
+            self.assertIn(RADAR_V1_CHARACTERISTIC_UUID, chrc_uuids)
+
+            self.assertFalse(server.spawn_radar_preset("t"), f"{v1_profile} must reject Truck preset")
+            self.assertFalse(server.spawn_radar_preset("p"), f"{v1_profile} must reject Close Pass preset")
+            self.assertEqual(len(server.radar_engine.targets), 0)
+
+            self.assertTrue(server.spawn_radar_preset("c"))
+            self.assertEqual(len(server.radar_engine.targets), 1)
+            server.tick_radar(0.2)  # Must tick safely with v2_char=None
+
+        # RearVue 820 enables 6a4e3204 and accepts V2-only presets
+        rv_server = BleReplayServer(enabled=False, radar_profile="rearvue820")
+        self.assertIsNotNone(rv_server.radar_service.v2_char)
+        rv_uuids = [c.uuid for c in rv_server.radar_service.get_characteristics()]
+        self.assertIn(RADAR_V2_CHARACTERISTIC_UUID, rv_uuids)
+        self.assertTrue(rv_server.spawn_radar_preset("t"))
+        self.assertTrue(rv_server.spawn_radar_preset("p"))
+        self.assertEqual(len(rv_server.radar_engine.targets), 2)
+
+        # Switching back to rtl515 removes 6a4e3204 and re-gates V2 presets
+        rv_server.set_radar_profile("rtl515")
+        self.assertIsNone(rv_server.radar_service.v2_char)
+        self.assertFalse(rv_server.spawn_radar_preset("t"))
+        self.assertFalse(rv_server.spawn_radar_preset("p"))
 
 
 class TestCliParserAndStdLibCompliance(unittest.TestCase):

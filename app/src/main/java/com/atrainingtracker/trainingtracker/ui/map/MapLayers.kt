@@ -502,10 +502,11 @@ fun MarkerLayer(
 }
 
 /**
- * High-scalability map layer for 1,000+ radar vehicle pass icons (`REQ-RAD-006`, `ATT-8735`):
+ * High-scalability map layer for 1,000+ radar vehicle pass icons (`REQ-RAD-006`, `ATT-8735`, `ATT-9812`):
  * - Emits `0` markers when zoomed out below [RADAR_MARKER_MIN_VISIBLE_ZOOM].
  * - Culls active markers to [visibleBounds] (plus margin) when zoomed in.
- * - Shares `O(1)` cached `BitmapDescriptor`s keyed by `(colorCategory, isLargeVehicle, zoomBucket)`.
+ * - Shares `O(1)` cached top-down `BitmapDescriptor`s keyed by `(colorCategory, isLargeVehicle, zoomBucket)`.
+ * - Rotates each flat marker on the GPU along local road/track heading (`flat = true, rotation = bearingDeg`).
  * - Keys markers stably by `(passIndex, lat, lng)` with zero drag-coroutine overhead.
  */
 @Composable
@@ -542,13 +543,22 @@ internal fun RadarPassMarkerLayer(
                     zoomBucket = zoomBucket
                 )
             }
-            val markerState = remember(radarPass.passIndex, markerData.position.latitude, markerData.position.longitude) {
+            val markerState = remember(
+                radarPass.passIndex,
+                markerData.position.latitude,
+                markerData.position.longitude
+            ) {
                 MarkerState(position = markerData.position)
             }
+            val bearingDeg = normalizeRadarPassBearingDeg(
+                if (radarPass.bearingDeg != 0f) radarPass.bearingDeg else markerData.rotation
+            )
             Marker(
                 state = markerState,
                 icon = icon,
                 title = markerData.title,
+                rotation = bearingDeg,
+                flat = true,
                 anchor = Offset(0.5f, 0.5f),
                 alpha = markerData.alpha,
                 zIndex = resolveRadarPassZIndex(radarPass.colorCategory),

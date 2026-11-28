@@ -748,6 +748,7 @@ public class TrackerService extends Service {
                     () -> mWorkoutID, () -> mBaseFileName, () -> mIsStopping, getWorkoutRepository(),
                     mTableInitializationFuture, mDbExecutor,
                     id -> { mBroadcastTracker.onDiscreteEdge(id); return kotlin.Unit.INSTANCE; });
+            syncRadarLightCyclingState(mBanalService);
         }
     };
     private volatile String mBaseFileName;
@@ -924,6 +925,7 @@ public class TrackerService extends Service {
                     mBanalService.setIndoorMode(isIndoor);
                 } catch (Throwable ignored) {
                 }
+                syncRadarLightCyclingState(mBanalService);
             }
 
             // ATT-3045: Ensure location devices are checked/initialized defensively when service connects
@@ -1200,18 +1202,9 @@ public class TrackerService extends Service {
             }
         }
         if (startType == StartType.START_NORMAL || startType == StartType.RESUME_BY_USER || startType == StartType.RESUME_AUTOMATICALLY) {
-            BSportType sportType = (mBanalService != null) ? mBanalService.getBSportType() : null;
-            if (sportType == null) {
-                try {
-                    sportType = getSportTypesRepository().getBSportType(getSportTypeId());
-                } catch (Throwable ignored) {
-                }
-            }
-            boolean isCycling = (sportType == null || sportType == BSportType.BIKE);
             try {
-                RadarLightController.onWorkoutStarted(this, isCycling);
-            } catch (Throwable ignored) {
-            }
+                RadarLightController.onWorkoutStarted(this, RadarLightController.resolveIsCycling(mBanalService));
+            } catch (Throwable ignored) {}
 
             long sportTypeId = getSportTypeId();
             boolean isIndoor = false;
@@ -2315,6 +2308,7 @@ public class TrackerService extends Service {
         long sportTypeId = getSportTypeId();
         BSportType bSport = getSportTypesRepository().getBSportType(sportTypeId);
         propagateResolvedBSportType(bSport);
+        syncRadarLightCyclingState(banalService);
         try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.updateSportState(sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error updating SmartphoneRawTelemetryRecorder sport state: " + t.getMessage()); }
         String gcData = banalService.getGCDataString();
 
@@ -2345,11 +2339,7 @@ public class TrackerService extends Service {
             BANALService.setStaticIndoorMode(isIndoor);
         }
 
-        if (bSport == BSportType.BIKE) {
-            RadarLightController.onWorkoutStarted(this, true);
-        } else {
-            RadarLightController.onWorkoutStopped(this);
-        }
+        syncRadarLightCyclingState(mBanalService);
 
         final boolean finalIsIndoor = isIndoor;
         mTableInitializationFuture.thenAcceptAsync(v -> {
@@ -2569,18 +2559,25 @@ public class TrackerService extends Service {
         updateActiveSessionDevices(mBanalService);
     }
 
+    private void syncRadarLightCyclingState(@Nullable final BANALServiceComm banalService) {
+        try { RadarLightController.onActiveSportTypeChanged(this, RadarLightController.resolveIsCycling(banalService), TrainingApplication.isPaused()); } catch (Throwable ignored) {}
+    }
+
     private void updateActiveSessionDevices(@Nullable final BANALServiceComm banalService) {
         if (banalService != null && mWorkoutID > 0) {
+            boolean newDeviceAdded = false;
             try {
                 for (long deviceDbId : banalService.getDatabaseIdsOfActiveRemoteDevices()) {
                     if (deviceDbId >= 0 && mActiveSessionDeviceIds.add(deviceDbId)) {
                         if (DEBUG) Log.d(TAG, "New active session device detected: " + deviceDbId);
                         getDeviceDataRepository().recordActiveDevice(mWorkoutID, deviceDbId);
+                        newDeviceAdded = true;
                     }
                 }
             } catch (Throwable t) {
                 Log.e(TAG, "Error updating active session devices", t);
             }
+            if (newDeviceAdded) syncRadarLightCyclingState(banalService);
         }
     }
 
@@ -2634,7 +2631,7 @@ public class TrackerService extends Service {
             return;
         }
 
-        boolean isCycling = (banalService.getBSportType() == null || banalService.getBSportType() == BSportType.BIKE);
+        boolean isCycling = RadarLightController.resolveIsCycling(banalService);
         if (isCycling && RadarLightController.isLightControlAvailable().getValue()) {
             SensorData<Number> speedData = banalService.getBestSensorData(SensorType.SPEED_mps);
             if (speedData != null && speedData.getValue() != null) {

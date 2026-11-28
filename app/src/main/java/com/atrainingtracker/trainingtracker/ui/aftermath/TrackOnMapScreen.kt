@@ -118,8 +118,10 @@ fun TrackOnMapScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val preferenceManager = remember { MyPreferenceManager.getInstance(context.applicationContext) }
+    val settingsDataStore = remember { SettingsDataStore.getInstance(context) }
     val tuningDataStore = remember { TuningPreferencesDataStore.getInstance(context) }
     val tuningConfig by tuningDataStore.tuningConfigFlow.collectAsState(initial = TuningConfig())
+    val persistedMmpDensityEnabled by settingsDataStore.mmpDensityHeatmapEnabledFlow.collectAsState(initial = true)
     val persistedDetailPrefs by preferenceManager.workoutDetailPreferencesFlow.collectAsState(initial = WorkoutDetailPreferences())
     val activeDetailPrefs = detailPreferences ?: persistedDetailPrefs
     val persistedTabsConfig by preferenceManager.workoutDetailTabsOrderFlow.collectAsState(initial = null)
@@ -455,6 +457,12 @@ fun TrackOnMapScreen(
         activityCarriageTimeline = activityCarriageTimeline,
         workoutMmpSnapshot = workoutMmpSnapshot,
         athleteWeightKg = athleteWeightKg,
+        showMmpDensityHeatmap = persistedMmpDensityEnabled,
+        onShowMmpDensityHeatmapChange = { enabled ->
+            coroutineScope.launch {
+                settingsDataStore.setMmpDensityHeatmapEnabled(enabled)
+            }
+        },
         initialSection = initialSection,
         isTabsConfigReady = isTabsConfigReady,
         isSectionDataLoading = isAftermathLoading,

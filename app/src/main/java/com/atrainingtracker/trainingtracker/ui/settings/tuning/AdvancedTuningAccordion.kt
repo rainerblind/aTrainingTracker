@@ -50,6 +50,7 @@ import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
 import com.atrainingtracker.trainingtracker.settings.ProfileXAxisDomain
 import com.atrainingtracker.trainingtracker.settings.RadarAudioAlertMode
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
+import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionType
@@ -256,18 +257,28 @@ object TuningSubtitleFormatter {
     )
 
     /**
-     * Formats active Radar edge, alert mode, and tail light mode subtitle (REQ-UI-512, ATT-6702).
+     * Formats active Radar overlay mode, alert mode, and tail light mode subtitle (REQ-UI-512, ATT-6702, ATT-9815).
      */
     fun formatCyclingRadarSubtitle(
         edgeSide: RadarEdgeSide,
         alertMode: RadarAudioAlertMode,
         lightMode: RadarLightMode,
-        context: Context
+        context: Context,
+        overlayMode: RadarOverlayMode = if (edgeSide == RadarEdgeSide.FULL_SCREEN) {
+            RadarOverlayMode.SMART_OVERLAY
+        } else {
+            RadarOverlayMode.COMPACT_STRIP
+        }
     ): String {
-        val edgeStr = when (edgeSide) {
-            RadarEdgeSide.LEFT -> context.getString(R.string.radar_overlay_edge_left)
-            RadarEdgeSide.FULL_SCREEN -> context.getString(R.string.radar_overlay_mode_fullscreen)
-            RadarEdgeSide.RIGHT -> context.getString(R.string.radar_overlay_edge_right)
+        val modeStr = when (overlayMode) {
+            RadarOverlayMode.SMART_OVERLAY -> context.getString(R.string.radar_overlay_mode_fullscreen)
+            RadarOverlayMode.COMPACT_STRIP -> {
+                val edgeStr = when (edgeSide) {
+                    RadarEdgeSide.LEFT -> context.getString(R.string.radar_overlay_edge_left)
+                    RadarEdgeSide.RIGHT, RadarEdgeSide.FULL_SCREEN -> context.getString(R.string.radar_overlay_edge_right)
+                }
+                "${context.getString(R.string.radar_overlay_mode_compact_strip)} ($edgeStr)"
+            }
         }
         val alertStr = when (alertMode) {
             RadarAudioAlertMode.ALL_ALERTS -> context.getString(R.string.radar_alert_mode_all)
@@ -275,7 +286,7 @@ object TuningSubtitleFormatter {
             RadarAudioAlertMode.FAST_ONLY -> context.getString(R.string.radar_alert_mode_fast_only)
             RadarAudioAlertMode.MUTED -> context.getString(R.string.radar_alert_mode_muted)
         }
-        return "$edgeStr · $alertStr · ${context.getString(lightMode.titleResId)}"
+        return "$modeStr · $alertStr · ${context.getString(lightMode.titleResId)}"
     }
 
     fun formatCyclingRadarSubtitle(config: TuningConfig, context: Context): String =
@@ -283,7 +294,12 @@ object TuningSubtitleFormatter {
             edgeSide = config.radarEdgeSide,
             alertMode = config.radarAudioAlertMode,
             lightMode = config.radarLightDefaultMode,
-            context = context
+            context = context,
+            overlayMode = if (config.radarEdgeSide == RadarEdgeSide.FULL_SCREEN) {
+                RadarOverlayMode.SMART_OVERLAY
+            } else {
+                config.radarOverlayMode
+            }
         )
 
     /**

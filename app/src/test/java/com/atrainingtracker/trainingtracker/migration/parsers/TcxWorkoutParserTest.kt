@@ -379,4 +379,81 @@ class TcxWorkoutParserTest {
             pool.shutdownNow()
         }
     }
+
+    /**
+     * TST-MIG-064.3: Verifies TCX without explicit `<TotalTimeSeconds>` lap active-time metadata
+     * strips opening cold-start outliers and sums gap-bounded trackpoint deltas (`<= 300s`).
+     */
+    @Test
+    fun testParseTcx_withoutExplicitLapTime_stripsColdStartAndExcludesLargeGap_TST_MIG_064_3() {
+        val tcxNoLapTimer = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+              <Activities>
+                <Activity Sport="Running">
+                  <Id>2011-02-04T13:45:21Z</Id>
+                  <Lap StartTime="2011-02-04T13:45:21Z">
+                    <DistanceMeters>5000.0</DistanceMeters>
+                    <Track>
+                      <Trackpoint><Time>2011-02-04T13:45:21Z</Time></Trackpoint>
+                      <Trackpoint><Time>2026-06-10T07:00:00Z</Time></Trackpoint>
+                      <Trackpoint><Time>2026-06-10T07:02:00Z</Time></Trackpoint>
+                      <Trackpoint><Time>2026-06-10T10:02:00Z</Time></Trackpoint>
+                      <Trackpoint><Time>2026-06-10T10:03:00Z</Time></Trackpoint>
+                    </Track>
+                  </Lap>
+                </Activity>
+              </Activities>
+            </TrainingCenterDatabase>
+        """.trimIndent()
+
+        val workout = TcxWorkoutParser.parse(tcxNoLapTimer.byteInputStream(), mockContext).getOrThrow()
+        assertEquals("2026-06-10 07:00:00", workout.firstTime)
+        assertEquals("2026-06-10 10:03:00", workout.lastTime)
+        // 120s + (3h gap excluded) + 60s = 180s
+        assertEquals(180, workout.activeTimeSeconds)
+        assertEquals(4, workout.bufferedSamples.size)
+        assertEquals("2026-06-10 07:00:00", workout.parsedLaps[0].startTime)
+        assertEquals(180.0, workout.parsedLaps[0].activeTimeSeconds!!, 0.001)
+    }
+
+    /**
+     * TST-MIG-064.3: Verifies multi-lap timer-less TCX prunes an opening `<Lap>` whose samples were
+     * all cold-start outliers and folds its distance into the first retained authentic lap.
+     */
+    @Test
+    fun testParseTcx_multiLapWithoutLapTime_prunesAllOutlierOpeningLap_TST_MIG_064_3() {
+        val tcxMultiLap = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+              <Activities>
+                <Activity Sport="Running">
+                  <Id>2011-02-04T13:45:21Z</Id>
+                  <Lap StartTime="2011-02-04T13:45:21Z">
+                    <DistanceMeters>150.0</DistanceMeters>
+                    <Track>
+                      <Trackpoint><Time>2011-02-04T13:45:21Z</Time></Trackpoint>
+                    </Track>
+                  </Lap>
+                  <Lap StartTime="2026-06-10T07:00:00Z">
+                    <DistanceMeters>3000.0</DistanceMeters>
+                    <Track>
+                      <Trackpoint><Time>2026-06-10T07:00:00Z</Time></Trackpoint>
+                      <Trackpoint><Time>2026-06-10T07:05:00Z</Time></Trackpoint>
+                    </Track>
+                  </Lap>
+                </Activity>
+              </Activities>
+            </TrainingCenterDatabase>
+        """.trimIndent()
+
+        val workout = TcxWorkoutParser.parse(tcxMultiLap.byteInputStream(), mockContext).getOrThrow()
+        assertEquals("2026-06-10 07:00:00", workout.firstTime)
+        assertEquals("2026-06-10 07:05:00", workout.lastTime)
+        assertEquals(1, workout.parsedLaps.size)
+        assertEquals("2026-06-10 07:00:00", workout.parsedLaps[0].startTime)
+        assertEquals(3150.0, workout.parsedLaps[0].distanceMeters, 0.001)
+        assertEquals(300, workout.activeTimeSeconds)
+        assertEquals(2, workout.bufferedSamples.size)
+    }
 }

@@ -819,4 +819,37 @@ class ANTBikeRadarDeviceTest {
         com.atrainingtracker.banalservice.devices.radar.RadarLightController.setAutoMode()
         assertTrue(RadarStateRepository.getState().isAutoMode)
     }
+
+    /**
+     * TST-CON-065.3 / REQ-CON-065.3 (ATT-9814):
+     * Verifies valid non-target ANT+ metadata pages (0x50 Manufacturer, 0x52 Battery, 0x01 non-fault)
+     * immediately mark RadarSource.ANT_PLUS CONNECTED so isReceivingData() == true (inferring BSportType.BIKE),
+     * while 0x01 fault state (state == 2) still transitions to DISCONNECTED_ERROR.
+     */
+    @Test
+    fun testMetadataPages_markAntPlusConnectedForSportInference_andSystemFaultStillDisconnects_tstCon065_3() {
+        assertFalse(radarDevice.isReceivingData())
+
+        // Page 0x50 (Manufacturer ID = Garmin = 1) arrives before any 0x30 target page
+        val manufacturerPage = byteArrayOf(
+            0x50.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(),
+            0x01.toByte(), 0x00.toByte(), 0x00.toByte(), 0x00.toByte()
+        )
+        radarDevice.decodeBroadcastData(manufacturerPage)
+
+        assertEquals(
+            RadarConnectionState.CONNECTED,
+            RadarStateRepository.getThreatState(RadarSource.ANT_PLUS).connectionState
+        )
+        assertTrue("ANT+ radar receiving valid metadata page must report isReceivingData() == true", radarDevice.isReceivingData())
+
+        // Page 0x01 with state == 2 (shutdown/error) must still trigger DISCONNECTED_ERROR
+        val faultPage = byteArrayOf(0x01.toByte(), 0x02.toByte(), 0, 0, 0, 0, 0, 0)
+        radarDevice.decodeBroadcastData(faultPage)
+        assertEquals(
+            RadarConnectionState.DISCONNECTED_ERROR,
+            RadarStateRepository.getThreatState(RadarSource.ANT_PLUS).connectionState
+        )
+        assertFalse("Fault page state == 2 must make isReceivingData() == false", radarDevice.isReceivingData())
+    }
 }

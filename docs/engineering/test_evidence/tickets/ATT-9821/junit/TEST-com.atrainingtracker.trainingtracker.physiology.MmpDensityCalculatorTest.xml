@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculatorTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-28T09:18:27.889Z" hostname="rainer-HP-EliteBook-850-G5" time="0.858">
+  <properties/>
+  <testcase name="lookupAtDuration_interpolatesSmoothlyAndClampsOutOfBounds" classname="com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculatorTest" time="0.432"/>
+  <testcase name="prefixSumRollingMaxAndMedian_matchNaiveBruteForceExactly" classname="com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculatorTest" time="0.056"/>
+  <testcase name="bimodalIntervalWorkout_detectsTwoDistinctClustersAt5mBeneathMaxEnvelope" classname="com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculatorTest" time="0.08"/>
+  <testcase name="sharedLongitudinalKdeHelper_enforcesMinSamplesAndFindsModalCluster" classname="com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculatorTest" time="0.045"/>
+  <testcase name="performanceBenchmark_threeHourRideCompletesWellUnder50ms" classname="com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculatorTest" time="0.202"/>
+  <testcase name="edgeCases_emptyShortZeroNullAndSpikesReturnUnavailableSafely" classname="com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculatorTest" time="0.002"/>
+  <testcase name="coastingExclusion_normalizesPedalingClusterToPeakBrightnessDespite35PctZeroWatts" classname="com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculatorTest" time="0.013"/>
+  <testcase name="steadyRide_producesExactMaxMedianAndSingleTightPeakBand" classname="com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculatorTest" time="0.012"/>
+  <testcase name="lookupAtDuration_snapZoneWithin3PercentLogDistanceReturnsExactAnchorValues_TST_SET_140_2" classname="com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculatorTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -71,6 +71,7 @@ data class OfflineMapsUiState(
     val catalogRegionsById: Map<String, OfflineMapRegion> = emptyMap(),
     val catalogCountryGroups: List<OfflineMapCountryGroup> = emptyList(),
     val expandedCountryKeys: Set<String> = emptySet(),
+    val collapsedCountryKeys: Set<String> = emptySet(),
     val loadingCountryKeys: Set<String> = emptySet(),
     val isRefreshingCatalog: Boolean = false,
     val catalogSource: OfflineMapCatalogSource = OfflineMapCatalogSource.BUNDLED_STATIC,
@@ -310,10 +311,17 @@ class OfflineMapsViewModel @JvmOverloads constructor(
 
                 // If user forced refresh while countries are expanded, refresh those expanded subfolders too
                 if (forceRefresh) {
-                    val expandedKeys = _uiState.value.expandedCountryKeys
-                    for (group in _uiState.value.catalogCountryGroups) {
+                    val stateSnapshot = _uiState.value
+                    for (group in stateSnapshot.catalogCountryGroups) {
                         val subPath = group.remoteSubfolderPath
-                        if (group.countryKey in expandedKeys && subPath != null) {
+                        val isGroupExpanded = isCountryGroupExpanded(
+                            group = group,
+                            expandedCountryKeys = stateSnapshot.expandedCountryKeys,
+                            collapsedCountryKeys = stateSnapshot.collapsedCountryKeys,
+                            searchQuery = stateSnapshot.searchQuery,
+                            downloadsByRegionId = stateSnapshot.downloadsByRegionId
+                        )
+                        if (isGroupExpanded && subPath != null) {
                             snapshot = OfflineMapDirectoryBrowser.syncCountrySubfolder(
                                 context = app,
                                 relativeDir = subPath,
@@ -351,22 +359,47 @@ class OfflineMapsViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Expands or collapses a Country section in the catalog (`REQ-MAP-072.2`, `REQ-MAP-072.4`).
-     * Expanding a country whose remote Mapsforge v5 subfolder has not been cached yet triggers
-     * a lazy HTTPS fetch for that country's sub-regions.
+     * Expands or collapses a Country section in the catalog (`REQ-MAP-072.2`, `REQ-MAP-072.4`,
+     * `ATT-9806`).
+     *
+     * Evaluates effective expanded state via [isCountryGroupExpanded] so tapping ANY expanded
+     * country header — including the prioritized user country (`Deutschland`), countries with
+     * active/queued downloads, installed/recommended regions, or search matches — reliably
+     * collapses on the first tap and re-expands on the next tap. Expanding a country whose remote
+     * Mapsforge v5 subfolder has not been cached yet triggers a lazy HTTPS fetch.
      */
     fun toggleCountryExpanded(countryKey: String) {
         val current = _uiState.value
-        val wasExpanded = countryKey in current.expandedCountryKeys
+        val targetGroup = current.catalogCountryGroups.firstOrNull { it.countryKey == countryKey }
+        val wasExpanded = if (targetGroup != null) {
+            isCountryGroupExpanded(
+                group = targetGroup,
+                expandedCountryKeys = current.expandedCountryKeys,
+                collapsedCountryKeys = current.collapsedCountryKeys,
+                searchQuery = current.searchQuery,
+                downloadsByRegionId = current.downloadsByRegionId
+            )
+        } else {
+            countryKey in current.expandedCountryKeys && countryKey !in current.collapsedCountryKeys
+        }
         val nextExpanded = if (wasExpanded) {
             current.expandedCountryKeys - countryKey
         } else {
             current.expandedCountryKeys + countryKey
         }
-        _uiState.update { it.copy(expandedCountryKeys = nextExpanded) }
+        val nextCollapsed = if (wasExpanded) {
+            current.collapsedCountryKeys + countryKey
+        } else {
+            current.collapsedCountryKeys - countryKey
+        }
+        _uiState.update {
+            it.copy(
+                expandedCountryKeys = nextExpanded,
+                collapsedCountryKeys = nextCollapsed
+            )
+        }
 
         if (!wasExpanded && autoSyncRemoteCatalog) {
-            val targetGroup = current.catalogCountryGroups.firstOrNull { it.countryKey == countryKey }
             val subPath = targetGroup?.remoteSubfolderPath
             if (subPath != null && !targetGroup.isSubfolderLoaded && countryKey !in current.loadingCountryKeys) {
                 loadCountrySubfolder(countryKey, subPath, forceRefresh = false)
@@ -428,8 +461,16 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         val locale = localeProvider()
         val snapshot = latestCatalogSnapshot
         _uiState.update { state ->
+            val nextCollapsed = if (state.searchQuery != query) {
+                emptySet()
+            } else {
+                state.collapsedCountryKeys
+            }
             applyCatalogProjection(
-                state = state.copy(searchQuery = query),
+                state = state.copy(
+                    searchQuery = query,
+                    collapsedCountryKeys = nextCollapsed
+                ),
                 snapshot = snapshot,
                 locale = locale
             )
@@ -638,5 +679,30 @@ class OfflineMapsViewModel @JvmOverloads constructor(
 
     fun clearFeedback() {
         _uiState.update { it.copy(feedback = null) }
+    }
+}
+
+/**
+ * Resolves whether a collapsible country group is currently expanded (`REQ-MAP-072.4`, `ATT-9806`).
+ *
+ * Explicit user collapse overrides ([collapsedCountryKeys]) ALWAYS take precedence over implicit
+ * auto-expansion (`searchQuery.isNotBlank()` or active/queued downloads), guaranteeing that the
+ * prioritized user region (`Deutschland`) and any other country group can be collapsed reliably
+ * on a single header tap and re-expanded cleanly on the next tap.
+ */
+internal fun isCountryGroupExpanded(
+    group: OfflineMapCountryGroup,
+    expandedCountryKeys: Set<String>,
+    collapsedCountryKeys: Set<String>,
+    searchQuery: String,
+    downloadsByRegionId: Map<String, OfflineMapDownloadState>
+): Boolean {
+    if (group.countryKey in collapsedCountryKeys) return false
+    if (group.countryKey in expandedCountryKeys) return true
+    if (searchQuery.isNotBlank()) return true
+    return group.regions.any { region ->
+        val st = downloadsByRegionId[region.id]?.status
+        st == OfflineMapDownloadStatus.RUNNING ||
+            st == OfflineMapDownloadStatus.ENQUEUED
     }
 }

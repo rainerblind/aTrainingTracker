@@ -288,7 +288,14 @@ class WorkoutRepositoryMarkerTest {
         assertEquals("Expected 5 radar pass markers", 5, radarMarkers.size)
         assertTrue("No radar marker should use legacy bike_radar pin", radarMarkers.none { it.iconResId == R.drawable.bike_radar })
         assertTrue("All radar markers must be centered at Offset(0.5, 0.5)", radarMarkers.all { it.anchor == Offset(0.5f, 0.5f) })
+        assertTrue("All radar markers must be flat for road-heading rotation", radarMarkers.all { it.flat })
         assertEquals(listOf(1, 2, 3, 4, 5), radarMarkers.map { it.radarPass!!.passIndex })
+        // ATT-9812: All 5 passes lie along a NE track (~33.6° clockwise from North); rotation matches bearingDeg
+        radarMarkers.forEach { marker ->
+            val bearing = marker.radarPass!!.bearingDeg
+            assertEquals("Marker rotation must match RadarPassMarkerData.bearingDeg", bearing, marker.rotation, 0.001f)
+            assertTrue("NE track pass bearing should be ~30°..40° (actual=$bearing)", bearing in 28f..42f)
+        }
 
         // Pass 1: Green Car
         assertEquals(RadarPassColorCategory.LOW_SPEED, radarMarkers[0].radarPass!!.colorCategory)
@@ -317,6 +324,50 @@ class WorkoutRepositoryMarkerTest {
         assertEquals(R.drawable.ic_radar_map_car, radarMarkers[4].iconResId)
         assertTrue(radarMarkers[4].title!!.contains("Car"))
         assertFalse(radarMarkers[4].title!!.contains("Truck"))
+    }
+
+    /**
+     * TST-RAD-006 (ATT-9812): Verifies local road/track heading `bearingDeg` uses adjacent non-pass
+     * GPS samples across cardinal turns (East -> South -> West) and falls back deterministically
+     * to `0f` when no adjacent distinct GPS trackpoint exists.
+     */
+    @Test
+    fun testWorkoutMarkers_radarPassBearing_tracksCardinalTurnsAndFallsBackToZeroOnSinglePoint() = runBlocking {
+        // Scenario 1: East -> South -> West track with non-pass GPS samples bracketing each pass
+        val turnRows = listOf(
+            mapOf(SensorType.LATITUDE.name to 48.1370, SensorType.LONGITUDE.name to 11.5750, SensorType.RADAR_VEHICLE_COUNT.name to 0),
+            mapOf(SensorType.LATITUDE.name to 48.1370, SensorType.LONGITUDE.name to 11.5760, SensorType.RADAR_VEHICLE_COUNT.name to 1, SensorType.RADAR_APPROACH_SPEED_mps.name to 8.0),
+            mapOf(SensorType.LATITUDE.name to 48.1370, SensorType.LONGITUDE.name to 11.5770, SensorType.RADAR_VEHICLE_COUNT.name to 1),
+            mapOf(SensorType.LATITUDE.name to 48.1360, SensorType.LONGITUDE.name to 11.5770, SensorType.RADAR_VEHICLE_COUNT.name to 2, SensorType.RADAR_APPROACH_SPEED_mps.name to 16.0),
+            mapOf(SensorType.LATITUDE.name to 48.1350, SensorType.LONGITUDE.name to 11.5770, SensorType.RADAR_VEHICLE_COUNT.name to 2),
+            mapOf(SensorType.LATITUDE.name to 48.1350, SensorType.LONGITUDE.name to 11.5760, SensorType.RADAR_VEHICLE_COUNT.name to 3, SensorType.RADAR_APPROACH_SPEED_mps.name to 5.0),
+            mapOf(SensorType.LATITUDE.name to 48.1350, SensorType.LONGITUDE.name to 11.5750, SensorType.RADAR_VEHICLE_COUNT.name to 3)
+        )
+        every { mockSamplesSqlite.query(any(), any(), any(), any(), any(), any(), any()) } returns buildRadarSamplesCursor(turnRows)
+
+        val workoutData = createWorkoutData(
+            startLatLng = startPos,
+            endLatLng = endPos,
+            radarTrafficSummary = RadarTrafficSummary(totalVehicles = 3)
+        )
+        val radarMarkers = repository.getWorkoutMarkers(workoutData).filter { it.radarPass != null }
+        assertEquals(3, radarMarkers.size)
+        assertEquals(90f, radarMarkers[0].radarPass!!.bearingDeg, 2.0f)
+        assertEquals(180f, radarMarkers[1].radarPass!!.bearingDeg, 2.0f)
+        assertEquals(270f, radarMarkers[2].radarPass!!.bearingDeg, 2.0f)
+
+        // Scenario 2: Single GPS point workout -> deterministic 0f fallback
+        val singleRow = listOf(
+            mapOf(SensorType.LATITUDE.name to 48.1370, SensorType.LONGITUDE.name to 11.5760, SensorType.RADAR_VEHICLE_COUNT.name to 1, SensorType.RADAR_APPROACH_SPEED_mps.name to 10.0)
+        )
+        every { mockSamplesSqlite.query(any(), any(), any(), any(), any(), any(), any()) } returns buildRadarSamplesCursor(singleRow)
+        val singleMarkers = repository.getWorkoutMarkers(
+            createWorkoutData(radarTrafficSummary = RadarTrafficSummary(totalVehicles = 1))
+        ).filter { it.radarPass != null }
+        assertEquals(1, singleMarkers.size)
+        assertEquals(0f, singleMarkers[0].radarPass!!.bearingDeg, 0.001f)
+        assertEquals(0f, singleMarkers[0].rotation, 0.001f)
+        assertTrue(singleMarkers[0].flat)
     }
 
     private fun buildRadarSamplesCursor(rows: List<Map<String, Any?>>): Cursor {

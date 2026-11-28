@@ -48,6 +48,7 @@ data class ParsedWorkoutData(
     val stravaActivityId: String? = null,
     val firstTime: String? = null,
     val lastTime: String? = null,
+    val activeTimeSeconds: Int? = null,
     val points: List<LatLng> = emptyList(),
     val altitudes: List<Double> = emptyList(),
     val distances: List<Double> = emptyList(),

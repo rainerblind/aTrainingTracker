@@ -40,12 +40,16 @@
     <string name="radar_passing_distance_short">Dist sorp</string>
     <string name="radar_large_vehicle_count">Veicoli grandi radar</string>
     <string name="radar_large_vehicle_count_short">Veic gran</string>
-    <!-- Radar Edge Overlay (ATT-5085 / REQ-TRK-062) -->
+    <!-- Radar Edge Overlay (ATT-5085 / REQ-TRK-062 / ATT-9815) -->
     <string name="radar_overlay_settings_title">Sovrapposizione radar</string>
+    <string name="radar_overlay_mode_title">Modalità overlay</string>
+    <string name="radar_overlay_mode_compact_strip">Barra compatta</string>
+    <string name="radar_overlay_mode_fullscreen">Smart Overlay</string>
+    <string name="radar_overlay_mode_compact_strip_desc">Striscia laterale sottile con indicatori colorati lungo il bordo dello schermo</string>
+    <string name="radar_overlay_mode_smart_overlay_desc">Veicoli sul bordo per radar 1D; corsie 2D a tutta larghezza per radar V2</string>
     <string name="radar_overlay_edge_side">Bordo dello schermo</string>
     <string name="radar_overlay_edge_left">Bordo sinistro</string>
-    <string name="radar_overlay_mode_fullscreen">Schermo intero</string>
-    <string name="radar_fullscreen_marker_style_title">Stile veicoli (schermo intero)</string>
+    <string name="radar_fullscreen_marker_style_title">Stile veicoli (Smart Overlay)</string>
     <string name="radar_fullscreen_marker_style_badge">Badge compatto</string>
     <string name="radar_fullscreen_marker_style_top_down">Vista dall\'alto</string>
     <string name="radar_fullscreen_marker_style_badge_desc">Grandi capsule di distanza ad alto contrasto con icone dei veicoli</string>

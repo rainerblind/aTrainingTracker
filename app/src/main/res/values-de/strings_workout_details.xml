@@ -77,4 +77,9 @@
     <string name="workout_mmp_table_pct_42_days_caption" formatted="false">% des 42-Tage-PR</string>
     <string name="workout_mmp_first_baseline_caption">Erste erfasste Leistungsbasis</string>
     <string name="workout_mmp_no_42d_baseline_caption">Keine anderen Leistungsfahrten in den letzten 42 Tagen</string>
+    <string name="workout_mmp_density_toggle">Dichte</string>
+    <string name="workout_mmp_legend_median">Median (P50)</string>
+    <string name="workout_mmp_scrub_max">Max %1$d W</string>
+    <string name="workout_mmp_scrub_median">Median %1$d W</string>
+    <string name="workout_mmp_scrub_dismiss_cd">Auswahl aufheben</string>
 </resources>

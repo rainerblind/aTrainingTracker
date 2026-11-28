@@ -28,7 +28,7 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.ui.devices.polar.PolarPmdStreamWarningEffect
-import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingSnackbarEffect
+import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingPromptOverlay
 import com.atrainingtracker.util.safeUnregisterReceiver
 import com.atrainingtracker.trainingtracker.ui.tracking.tracking.CockpitStatus
 import com.atrainingtracker.trainingtracker.ui.tracking.tracking.NonRecordingStatusBanner
@@ -139,6 +139,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarLightController
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
 import com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManager
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
+import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlay
 import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarLightQuickSwitchSheet
 import com.atrainingtracker.trainingtracker.ui.tracking.LapSummaryDialog
@@ -252,10 +253,6 @@ fun TrackingTabsScreen(
 
     val trackingViews by trackingTabsViewModel.trackingViews.collectAsState(initial = emptyList())
     val trackingMode by trackingTabsViewModel.trackingMode.observeAsState(TrackingMode.READY)
-    RadarV2BondingSnackbarEffect(
-        snackbarHostState = snackbarHostState,
-        isAllowedToShow = (trackingMode == TrackingMode.READY)
-    )
     val screenMode by trackingTabsViewModel.screenMode.collectAsState()
 
     var isAutoPaused by remember { mutableStateOf(TrainingApplication.isAutoPaused()) }
@@ -1035,37 +1032,24 @@ fun TrackingTabsScreen(
                         connectionState = radarState.connectionState
                     )
                     if (isRadarActive) {
+                        val isSmartOverlay = tuningConfig.radarOverlayMode == RadarOverlayMode.SMART_OVERLAY || tuningConfig.radarEdgeSide == RadarEdgeSide.FULL_SCREEN
+                        val preferredEdgeSide = if (tuningConfig.radarEdgeSide == RadarEdgeSide.LEFT) RadarEdgeSide.LEFT else RadarEdgeSide.RIGHT
                         RadarEdgeOverlay(
                             radarState = radarState,
-                            edgeSide = tuningConfig.radarEdgeSide,
+                            edgeSide = preferredEdgeSide,
                             clearMode = tuningConfig.radarClearMode,
                             trafficOrientation = tuningConfig.radarTrafficOrientation,
                             fullScreenMarkerStyle = tuningConfig.radarFullScreenMarkerStyle,
-                            onBadgeClick = {
-                                showRadarLightQuickSwitch = true
-                            },
+                            overlayMode = if (isSmartOverlay) RadarOverlayMode.SMART_OVERLAY else RadarOverlayMode.COMPACT_STRIP,
+                            onBadgeClick = { showRadarLightQuickSwitch = true },
                             onReconnectClick = {
                                 context.sendBroadcast(
-                                    Intent(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES).apply {
-                                        `package` = context.packageName
-                                    }
+                                    Intent(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES).apply { `package` = context.packageName }
                                 )
                             },
                             modifier = Modifier
-                                .align(
-                                    when (tuningConfig.radarEdgeSide) {
-                                        RadarEdgeSide.LEFT -> Alignment.CenterStart
-                                        RadarEdgeSide.RIGHT -> Alignment.CenterEnd
-                                        RadarEdgeSide.FULL_SCREEN -> Alignment.Center
-                                    }
-                                )
-                                .then(
-                                    if (tuningConfig.radarEdgeSide == RadarEdgeSide.FULL_SCREEN) {
-                                        Modifier.fillMaxSize()
-                                    } else {
-                                        Modifier.fillMaxHeight()
-                                    }
-                                )
+                                .align(if (isSmartOverlay) Alignment.Center else if (preferredEdgeSide == RadarEdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd)
+                                .then(if (isSmartOverlay) Modifier.fillMaxSize() else Modifier.fillMaxHeight())
                                 .zIndex(1.2f)
                         )
                     }
@@ -1226,6 +1210,11 @@ fun TrackingTabsScreen(
                     }
                 )
             }
+
+            RadarV2BondingPromptOverlay(
+                isAllowedToShow = (trackingMode == TrackingMode.READY),
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (visibleButtonCount > 0) 64.dp else 8.dp)
+            )
 
             SnackbarHost(
                 hostState = snackbarHostState,

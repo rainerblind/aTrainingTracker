@@ -23,6 +23,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
 import com.atrainingtracker.trainingtracker.settings.RadarAudioAlertMode
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
+import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import io.mockk.every
 import io.mockk.mockk
@@ -46,8 +47,9 @@ class RadarAccordionSectionTest {
     }
 
     @Test
-    fun testFormatCyclingRadarSubtitle_idleState_displaysEdgeAlertAndLight() {
+    fun testFormatCyclingRadarSubtitle_idleState_displaysCompactStripEdgeAlertAndLight() {
         val mockContext = mockk<Context>()
+        every { mockContext.getString(R.string.radar_overlay_mode_compact_strip) } returns "Compact Strip"
         every { mockContext.getString(R.string.radar_overlay_edge_right) } returns "Right Edge"
         every { mockContext.getString(R.string.radar_alert_mode_all) } returns "All Alerts"
         every { mockContext.getString(R.string.radar_light_mode_day_flash) } returns "Day Flash"
@@ -59,12 +61,13 @@ class RadarAccordionSectionTest {
             context = mockContext
         )
 
-        assertEquals("Right Edge · All Alerts · Day Flash", subtitle)
+        assertEquals("Compact Strip (Right Edge) · All Alerts · Day Flash", subtitle)
     }
 
     @Test
     fun testFormatCyclingRadarSubtitle_idleState_leftEdgeMutedSolid() {
         val mockContext = mockk<Context>()
+        every { mockContext.getString(R.string.radar_overlay_mode_compact_strip) } returns "Compact Strip"
         every { mockContext.getString(R.string.radar_overlay_edge_left) } returns "Left Edge"
         every { mockContext.getString(R.string.radar_alert_mode_muted) } returns "Muted"
         every { mockContext.getString(R.string.radar_light_mode_solid) } returns "Solid"
@@ -76,34 +79,44 @@ class RadarAccordionSectionTest {
             context = mockContext
         )
 
-        assertEquals("Left Edge · Muted · Solid", subtitle)
+        assertEquals("Compact Strip (Left Edge) · Muted · Solid", subtitle)
     }
 
     @Test
-    fun testFormatCyclingRadarSubtitle_idleState_fullScreen() {
+    fun testFormatCyclingRadarSubtitle_idleState_smartOverlayAndLegacyFullScreen() {
         val mockContext = mockk<Context>()
-        every { mockContext.getString(R.string.radar_overlay_mode_fullscreen) } returns "Full Screen"
+        every { mockContext.getString(R.string.radar_overlay_mode_fullscreen) } returns "Smart Overlay"
         every { mockContext.getString(R.string.radar_alert_mode_all) } returns "All Alerts"
         every { mockContext.getString(R.string.radar_light_mode_day_flash) } returns "Day Flash"
 
-        val subtitle = TuningSubtitleFormatter.formatCyclingRadarSubtitle(
+        val subtitleLegacy = TuningSubtitleFormatter.formatCyclingRadarSubtitle(
             edgeSide = RadarEdgeSide.FULL_SCREEN,
             alertMode = RadarAudioAlertMode.ALL_ALERTS,
             lightMode = RadarLightMode.DAY_FLASH,
             context = mockContext
         )
+        assertEquals("Smart Overlay · All Alerts · Day Flash", subtitleLegacy)
 
-        assertEquals("Full Screen · All Alerts · Day Flash", subtitle)
+        val subtitleExplicit = TuningSubtitleFormatter.formatCyclingRadarSubtitle(
+            edgeSide = RadarEdgeSide.LEFT,
+            alertMode = RadarAudioAlertMode.ALL_ALERTS,
+            lightMode = RadarLightMode.DAY_FLASH,
+            context = mockContext,
+            overlayMode = RadarOverlayMode.SMART_OVERLAY
+        )
+        assertEquals("Smart Overlay · All Alerts · Day Flash", subtitleExplicit)
     }
 
     @Test
     fun testFormatCyclingRadarSubtitle_withTuningConfig() {
         val mockContext = mockk<Context>()
+        every { mockContext.getString(R.string.radar_overlay_mode_compact_strip) } returns "Compact Strip"
         every { mockContext.getString(R.string.radar_overlay_edge_right) } returns "Right Edge"
         every { mockContext.getString(R.string.radar_alert_mode_all) } returns "All Alerts"
         every { mockContext.getString(R.string.radar_light_mode_day_flash) } returns "Day Flash"
 
         val config = TuningConfig(
+            radarOverlayMode = RadarOverlayMode.COMPACT_STRIP,
             radarEdgeSide = RadarEdgeSide.RIGHT,
             radarAudioAlertMode = RadarAudioAlertMode.ALL_ALERTS,
             radarLightDefaultMode = RadarLightMode.DAY_FLASH
@@ -114,7 +127,7 @@ class RadarAccordionSectionTest {
             context = mockContext
         )
 
-        assertEquals("Right Edge · All Alerts · Day Flash", subtitle)
+        assertEquals("Compact Strip (Right Edge) · All Alerts · Day Flash", subtitle)
     }
 
     @Test

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-11-28T08:27:51.588Z" hostname="rainer-HP-EliteBook-850-G5" time="27.007">
+  <properties/>
+  <testcase name="testDecoupledCascade_bluetoothDismissedStartsTrackingWithoutBgOrBatteryDetour" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" time="2.184"/>
+  <testcase name="testDecoupledCascade_allGrantedDispatchesStart" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" time="2.006"/>
+  <testcase name="testBatteryOptimization_launchesDirectActionRequestIgnoreBatteryOptimizations" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" time="2.377"/>
+  <testcase name="testFailSafeBatteryOptimizationLaunch_doesNotCrashOnActivityNotFoundException" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" time="2.032"/>
+  <testcase name="testPreciseLocationRequirement_fineLocationGrantedSatisfiesLocation" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" time="2.069"/>
+  <testcase name="testPreciseLocationRequirement_coarseOnlyDoesNotSatisfyLocation" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" time="2.009"/>
+  <testcase name="testDecoupledCascade_notificationDismissedWithPairedSensorsMissingBtTransitionsToBtRationale" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" time="2.035"/>
+  <testcase name="testMinimalStart1Cascade_defaultSmartphoneSensorsStartsImmediatelyWithoutBtBgOrBatteryDetour" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" time="2.01"/>
+  <testcase name="testMinimalCascade_noActiveLocationSensorSkipsLocationRequest" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" time="2.006"/>
+  <testcase name="testDecoupledCascade_missingLocationTransitionsToForeground" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" time="2.095"/>
+  <testcase name="testDecoupledCascade_locationGrantedMissingNotificationTransitionsToNotificationRationale" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" time="2.119"/>
+  <testcase name="testWarningBadgePredicate_logicMatchesPermissionState" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" time="2.025"/>
+  <testcase name="testOnStartTracking_dispatchesStartTrackingBroadcast" classname="com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingPermissionTest" time="2.04"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

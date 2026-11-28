@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-11-28T06:50:32.888Z" hostname="rainer-HP-EliteBook-850-G5" time="4.973">
+  <properties/>
+  <testcase name="offlineMapsScreen_unloadedSubfolderHidesMisleadingSingleCountAndUpdatesToLoadedCountAfterFetch" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.558"/>
+  <testcase name="offlineMapsScreen_collapsesMultiRegionCountriesExpandsOnTapAndRefreshesCatalog" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.941"/>
+  <testcase name="offlineMapsScreen_displaysControlsInstalledMapsDeleteDialogAndActions" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.64"/>
+  <testcase name="offlineMapsScreen_filtersCatalogViaSearchField" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.404"/>
+  <testcase name="offlineMapsScreen_germanStressLocaleShowsAutoLightDarkSummaryWithoutManualStylePicker" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.21"/>
+  <testcase name="offlineMapsScreen_germanStressLocaleRendersCountryGroupAndUserRegionBadgeCleanly" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.334"/>
+  <testcase name="offlineMapsScreen_showsDownloadingAndQueuedStatesSeparatelyAndCancelsQueuedRegion" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.259"/>
+  <testcase name="offlineMapsScreen_failedDownloadAllowsCollapseAndOfflineEmptyCountryShowsRetryFeedback" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.253"/>
+  <testcase name="offlineMapsScreen_germanDarkModeShowsUnloadedSubfolderPromptAndDistinctExpandedCollapsedChevrons" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.475"/>
+  <testcase name="offlineMapsScreen_prioritizedUserRegionCollapsesAndReExpandsEvenWithActiveDownloadAndInstalledMap" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.37"/>
+  <testcase name="offlineMapsScreen_germanStressLocaleRendersQueuedBadgeAndCancelWithoutTruncation" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.227"/>
+  <testcase name="navigationSection_rendersOfflineMapsEntryPointAndDispatchesClick" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.302"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

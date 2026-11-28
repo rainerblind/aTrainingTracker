@@ -40,12 +40,16 @@
     <string name="radar_passing_distance_short">Inhaalafst</string>
     <string name="radar_large_vehicle_count">Radar grote voertuigen</string>
     <string name="radar_large_vehicle_count_short">Grote voert</string>
-    <!-- Radar Edge Overlay (ATT-5085 / REQ-TRK-062) -->
+    <!-- Radar Edge Overlay (ATT-5085 / REQ-TRK-062 / ATT-9815) -->
     <string name="radar_overlay_settings_title">Radar-overlay</string>
+    <string name="radar_overlay_mode_title">Overlay-modus</string>
+    <string name="radar_overlay_mode_compact_strip">Compacte balk</string>
+    <string name="radar_overlay_mode_fullscreen">Smart Overlay</string>
+    <string name="radar_overlay_mode_compact_strip_desc">Smalle zijbalk met gekleurde voertuigstippen langs de schermrand</string>
+    <string name="radar_overlay_mode_smart_overlay_desc">Voertuigen langs de rand bij 1D-radar; volledige 2D-rijstroken bij V2-radar</string>
     <string name="radar_overlay_edge_side">Schermrand</string>
     <string name="radar_overlay_edge_left">Linkerrand</string>
-    <string name="radar_overlay_mode_fullscreen">Volledig scherm</string>
-    <string name="radar_fullscreen_marker_style_title">Voertuigstijl (volledig scherm)</string>
+    <string name="radar_fullscreen_marker_style_title">Voertuigstijl (Smart Overlay)</string>
     <string name="radar_fullscreen_marker_style_badge">Compacte badge</string>
     <string name="radar_fullscreen_marker_style_top_down">Bovenaanzicht</string>
     <string name="radar_fullscreen_marker_style_badge_desc">Grote contrastrijke afstandscapsules met voertuigiconen</string>

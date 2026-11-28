@@ -40,12 +40,16 @@
     <string name="radar_passing_distance_short">追越間隔</string>
     <string name="radar_large_vehicle_count">レーダー大型車数</string>
     <string name="radar_large_vehicle_count_short">大型車</string>
-    <!-- Radar Edge Overlay (ATT-5085 / REQ-TRK-062) -->
+    <!-- Radar Edge Overlay (ATT-5085 / REQ-TRK-062 / ATT-9815) -->
     <string name="radar_overlay_settings_title">レーダーオーバーレイ</string>
+    <string name="radar_overlay_mode_title">オーバーレイモード</string>
+    <string name="radar_overlay_mode_compact_strip">コンパクトバー</string>
+    <string name="radar_overlay_mode_fullscreen">スマートオーバーレイ</string>
+    <string name="radar_overlay_mode_compact_strip_desc">画面端に色付きターゲットドットを表示するスリムバー</string>
+    <string name="radar_overlay_mode_smart_overlay_desc">1Dレーダーは画面端に車両表示、V2レーダーは全幅2D車線表示</string>
     <string name="radar_overlay_edge_side">画面端の位置</string>
     <string name="radar_overlay_edge_left">左端</string>
-    <string name="radar_overlay_mode_fullscreen">フルスクリーン</string>
-    <string name="radar_fullscreen_marker_style_title">全画面の車両表示スタイル</string>
+    <string name="radar_fullscreen_marker_style_title">スマートオーバーレイの車両スタイル</string>
     <string name="radar_fullscreen_marker_style_badge">コンパクト表示</string>
     <string name="radar_fullscreen_marker_style_top_down">トップダウン車両</string>
     <string name="radar_fullscreen_marker_style_badge_desc">車両アイコン付きの高コントラスト大型距離カプセル</string>

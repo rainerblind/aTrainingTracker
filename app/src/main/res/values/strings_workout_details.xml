@@ -77,4 +77,9 @@
     <string name="workout_mmp_table_pct_42_days_caption" formatted="false">% of 42-Day PR</string>
     <string name="workout_mmp_first_baseline_caption">First recorded power baseline</string>
     <string name="workout_mmp_no_42d_baseline_caption">No other power rides in prior 42 days</string>
+    <string name="workout_mmp_density_toggle">Density</string>
+    <string name="workout_mmp_legend_median">Median (P50)</string>
+    <string name="workout_mmp_scrub_max">Max %1$d W</string>
+    <string name="workout_mmp_scrub_median">Median %1$d W</string>
+    <string name="workout_mmp_scrub_dismiss_cd">Clear selection</string>
 </resources>

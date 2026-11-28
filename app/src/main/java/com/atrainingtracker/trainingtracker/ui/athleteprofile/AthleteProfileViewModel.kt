@@ -36,6 +36,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvReadiness
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendMetricMode
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendSeries
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
 import com.atrainingtracker.trainingtracker.physiology.PmcDailyPoint
 import com.atrainingtracker.trainingtracker.physiology.PmcSummaryResult
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
@@ -259,7 +260,9 @@ data class AthleteProfileUiState(
     val selectedMmpTimeWindow: MmpTimeWindow = MmpTimeWindow.LAST_42_DAYS,
     val selectedMmpBenchmarks: List<AthleteMmpBenchmark> = emptyList(),
     val allTimeMmpBenchmarks: List<AthleteMmpBenchmark> = emptyList(),
-    val hasMmpBenchmarks: Boolean = false
+    val hasMmpBenchmarks: Boolean = false,
+    val selectedMmpDensityGrid: MmpDensityGrid? = null,
+    val showMmpDensityHeatmap: Boolean = true
 )
 
 /**
@@ -327,7 +330,9 @@ data class AthleteMmpUiState(
     val selectedMmpTimeWindow: MmpTimeWindow = MmpTimeWindow.LAST_42_DAYS,
     val selectedMmpBenchmarks: List<AthleteMmpBenchmark> = emptyList(),
     val allTimeMmpBenchmarks: List<AthleteMmpBenchmark> = emptyList(),
-    val hasMmpBenchmarks: Boolean = false
+    val hasMmpBenchmarks: Boolean = false,
+    val selectedMmpDensityGrid: MmpDensityGrid? = null,
+    val showMmpDensityHeatmap: Boolean = true
 )
 
 /**
@@ -370,6 +375,8 @@ class AthleteProfileViewModel @JvmOverloads constructor(
 
     private val _selectedMmpTimeWindow = MutableStateFlow(MmpTimeWindow.LAST_42_DAYS)
     private val _mmpBenchmarksByWindow = MutableStateFlow<Map<MmpTimeWindow, List<AthleteMmpBenchmark>>>(emptyMap())
+    private val _mmpDensityByWindow = MutableStateFlow<Map<MmpTimeWindow, MmpDensityGrid>>(emptyMap())
+    private val _showMmpDensityHeatmap = MutableStateFlow(true)
 
     private val enableCriticalPowerFlow = tuningDataStore.tuningConfigFlow
         .map { it.enableCriticalPowerModel }
@@ -590,18 +597,23 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         initialValue = AthleteCardioTabUiState()
     )
 
-    /** Isolated MMP Curve state flow (`REQ-SET-138`, `REQ-UI-2803.3`) — switching windows triggers zero PMC recomputation. */
+    /** Isolated MMP Curve state flow (`REQ-SET-138`, `REQ-SET-140`, `REQ-UI-2803.3`) — switching windows or density toggles triggers zero PMC recomputation. */
     val mmpUiState: StateFlow<AthleteMmpUiState> = combine(
         _selectedMmpTimeWindow,
-        _mmpBenchmarksByWindow
-    ) { selectedWindow, benchmarksByWindow ->
+        _mmpBenchmarksByWindow,
+        _mmpDensityByWindow,
+        _showMmpDensityHeatmap
+    ) { selectedWindow, benchmarksByWindow, densityByWindow, showDensity ->
         val allTime = benchmarksByWindow[MmpTimeWindow.ALL_TIME].orEmpty()
         val selected = benchmarksByWindow[selectedWindow].orEmpty()
+        val densityGrid = densityByWindow[selectedWindow]?.takeIf { it.isAvailable }
         AthleteMmpUiState(
             selectedMmpTimeWindow = selectedWindow,
             selectedMmpBenchmarks = selected,
             allTimeMmpBenchmarks = allTime,
-            hasMmpBenchmarks = allTime.isNotEmpty()
+            hasMmpBenchmarks = allTime.isNotEmpty(),
+            selectedMmpDensityGrid = densityGrid,
+            showMmpDensityHeatmap = showDensity
         )
     }.stateIn(
         scope = viewModelScope,
@@ -658,7 +670,9 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             selectedMmpTimeWindow = mmp.selectedMmpTimeWindow,
             selectedMmpBenchmarks = mmp.selectedMmpBenchmarks,
             allTimeMmpBenchmarks = mmp.allTimeMmpBenchmarks,
-            hasMmpBenchmarks = mmp.hasMmpBenchmarks
+            hasMmpBenchmarks = mmp.hasMmpBenchmarks,
+            selectedMmpDensityGrid = mmp.selectedMmpDensityGrid,
+            showMmpDensityHeatmap = mmp.showMmpDensityHeatmap
         )
     }.stateIn(
         scope = viewModelScope,
@@ -692,6 +706,11 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             settingsDataStore.hrMaxFlow.collect { hrMax ->
                 _hrMaxBpm.value = hrMax
+            }
+        }
+        viewModelScope.launch {
+            settingsDataStore.mmpDensityHeatmapEnabledFlow.collect { enabled ->
+                _showMmpDensityHeatmap.value = enabled
             }
         }
         viewModelScope.launch(ioDispatcher) {
@@ -750,6 +769,14 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             }
         }
         _mmpBenchmarksByWindow.value = mmpMap
+        val mmpDensityMap = MmpTimeWindow.entries.associateWith { window ->
+            try {
+                workoutRepository.getAthleteMmpDensityGrid(window, nowMs)
+            } catch (_: Throwable) {
+                MmpDensityGrid.EMPTY
+            }
+        }
+        _mmpDensityByWindow.value = mmpDensityMap
     }
 
     fun loadHrvData() {
@@ -816,6 +843,13 @@ class AthleteProfileViewModel @JvmOverloads constructor(
 
     fun selectMmpTimeWindow(window: MmpTimeWindow) {
         _selectedMmpTimeWindow.value = window
+    }
+
+    fun setMmpDensityHeatmapEnabled(enabled: Boolean) {
+        _showMmpDensityHeatmap.value = enabled
+        viewModelScope.launch {
+            settingsDataStore.setMmpDensityHeatmapEnabled(enabled)
+        }
     }
 
     fun selectTimeRange(range: MetricsTimeRange) {

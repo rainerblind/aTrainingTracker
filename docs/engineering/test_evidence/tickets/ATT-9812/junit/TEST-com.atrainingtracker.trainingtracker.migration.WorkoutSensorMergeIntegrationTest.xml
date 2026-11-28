@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.WorkoutSensorMergeIntegrationTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-28T13:08:09.997Z" hostname="rainer-HP-EliteBook-850-G5" time="1.078">
+  <properties/>
+  <testcase name="ac2_missingRrIntervals_provisionsHrvColumnsAndPersistsBeats" classname="com.atrainingtracker.trainingtracker.migration.WorkoutSensorMergeIntegrationTest" time="0.204"/>
+  <testcase name="ac4_metadataPartialStreamAndExportStatusProtection" classname="com.atrainingtracker.trainingtracker.migration.WorkoutSensorMergeIntegrationTest" time="0.12"/>
+  <testcase name="ac3_gpsAddition_rebuildsPolylineBoundsKnownLocationAndClusterWithoutOverwritingMetadata" classname="com.atrainingtracker.trainingtracker.migration.WorkoutSensorMergeIntegrationTest" time="0.128"/>
+  <testcase name="ac5_zeroWriteNoOp_liveTrackingIsolation_andCrossDbCompensatoryRollback" classname="com.atrainingtracker.trainingtracker.migration.WorkoutSensorMergeIntegrationTest" time="0.268"/>
+  <testcase name="ac1_crossFormatFitOverTcxUnderEuropeBerlinTz_mergesPowerCadenceDynamicsAndEmitsMutationEvent" classname="com.atrainingtracker.trainingtracker.migration.WorkoutSensorMergeIntegrationTest" time="0.141"/>
+  <testcase name="bounce1_gpsOnlyMergeOntoZeroDistanceWorkout_derivesGeodesicDistanceAndMatchesCluster" classname="com.atrainingtracker.trainingtracker.migration.WorkoutSensorMergeIntegrationTest" time="0.123"/>
+  <testcase name="bounce1_shortRrSeriesUnder32Beats_persistsRrWithoutPhantomHrvDfaA1" classname="com.atrainingtracker.trainingtracker.migration.WorkoutSensorMergeIntegrationTest" time="0.092"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.trainingtracker.EXPORT_STATUS_CHANGED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository$exportStatusUpdateReceiver$1@656e778b], context=[android.app.ContextImpl@435f258c], intentFilter=[android.content.IntentFilter@2f27cec1]]]
+]]></system-err>
+</testsuite>

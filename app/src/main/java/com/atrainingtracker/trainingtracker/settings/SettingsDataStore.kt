@@ -269,6 +269,8 @@ class SettingsDataStore private constructor(
         val KEY_SPORT_HR_MAX_SEEDED = booleanPreferencesKey("sport_hr_max_seeded")
         // Historical MMP Power Peak Backfill Completion Flag (ATT-9720 / REQ-DAT-052.4)
         val KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1 = booleanPreferencesKey("historical_power_peak_backfill_v1")
+        // MMP 2D Power-Duration Density Heatmap Toggle (ATT-9819 / REQ-REV-024.3, shared with ATT-9821; default ON)
+        val KEY_MMP_DENSITY_HEATMAP_ENABLED = booleanPreferencesKey("mmp_density_heatmap_enabled")
         val KEY_CYCLING_CP_WATTS = intPreferencesKey("cycling_cp_watts")
         val KEY_CYCLING_W_PRIME_KJ = floatPreferencesKey("cycling_w_prime_kj")
         val KEY_HR_MAX_RUN = intPreferencesKey("hr_max_run")
@@ -1463,6 +1465,24 @@ class SettingsDataStore private constructor(
     suspend fun setHistoricalPowerPeakBackfillCompleted(completed: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1] = completed
+        }
+    }
+
+    /**
+     * Persisted toggle controlling visibility of the 2D MMP Power-Duration Density Heatmap & P50
+     * median curve across Workout Details (`ATT-9819`) and Fitness & Physiology (`ATT-9821`).
+     * Defaults to `true` (ON) (`REQ-REV-024.3`).
+     */
+    val mmpDensityHeatmapEnabledFlow: Flow<Boolean> = dataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs -> prefs[KEY_MMP_DENSITY_HEATMAP_ENABLED] ?: true }
+
+    /**
+     * Persists the athlete's preferred visibility state for the MMP density heatmap overlay (`REQ-REV-024.3`).
+     */
+    suspend fun setMmpDensityHeatmapEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_MMP_DENSITY_HEATMAP_ENABLED] = enabled
         }
     }
 }

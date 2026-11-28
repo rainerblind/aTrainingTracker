@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-28T08:28:39.432Z" hostname="rainer-HP-EliteBook-850-G5" time="3.081">
+  <properties/>
+  <testcase name="powerZonesTab_hidesWPrimeDisplaySection_whenCriticalPowerDisabled" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" time="1.027"/>
+  <testcase name="captureWPrimeZoneDisplayAndCockpitPreview_LightDarkAmoled" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" time="0.842"/>
+  <testcase name="hrBikeTab_neverShowsWPrimeDisplaySection_evenWhenCriticalPowerEnabled" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" time="0.334"/>
+  <testcase name="powerZonesTab_showsWPrimeDisplaySection_persistsTogglesAndApplyToAll_whenCriticalPowerEnabled" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" time="0.608"/>
+  <testcase name="wPrimeBatteryGaugeBar_lightModeZone1_rendersCanonicalZone1Color" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" time="0.16"/>
+  <testcase name="sensorFieldView_wPrimeBal_respectsSideBarsAndClearsOnStale" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" time="0.11"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[System.logW: A resource failed to call SQLiteConnection.close. 
+System.logW: A resource failed to call SQLiteConnectionPool.close. 
+System.logW: A resource failed to call SQLiteConnection.close. 
+System.logW: A resource failed to call SQLiteConnectionPool.close. 
+System.logW: A resource failed to call SQLiteConnection.close. 
+System.logW: A resource failed to call SQLiteConnectionPool.close. 
+System.logW: A resource failed to call SQLiteConnection.close. 
+System.logW: A resource failed to call SQLiteConnectionPool.close. 
+System.logW: A resource failed to call SQLiteConnection.close. 
+System.logW: A resource failed to call SQLiteConnectionPool.close. 
+System.logW: A resource failed to call SQLiteConnection.close. 
+System.logW: A resource failed to call SQLiteConnectionPool.close. 
+System.logW: A resource failed to call SQLiteConnection.close. 
+System.logW: A resource failed to call SQLiteConnectionPool.close. 
+System.logW: A resource failed to call SQLiteConnection.close. 
+System.logW: A resource failed to call SQLiteConnectionPool.close. 
+]]></system-err>
+</testsuite>

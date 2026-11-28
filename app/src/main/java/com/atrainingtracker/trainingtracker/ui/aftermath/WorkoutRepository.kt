@@ -88,10 +88,6 @@ import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusDat
 import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository
 import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusGroupData
 import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
-import com.atrainingtracker.trainingtracker.ui.map.RadarPassColorCategory
-import com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerData
-import com.atrainingtracker.trainingtracker.ui.map.resolveRadarPassColorCategory
-import androidx.compose.ui.geometry.Offset
 import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
@@ -2842,92 +2838,17 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             }
         }
 
-        // 4. Radar Vehicle Pass Markers (REQ-RAD-006 / ATT-5088 / ATT-8735, REQ-TRK-073.5)
+        // 4. Radar Vehicle Pass Markers (REQ-RAD-006 / ATT-5088 / ATT-8735 / ATT-9812, REQ-TRK-073.5)
         val radarSummary = workoutData.radarTrafficSummary
         val fileBaseName = workoutData.fileBaseName
         if (radarSummary != null && radarSummary.totalVehicles > 0 && !fileBaseName.isNullOrBlank()) {
-            try {
-                var prevVehicles = 0
-                var prevLargeVehicles = 0
-                var passIndex = 0
-                val closePassThresholdM = if (android.os.Build.VERSION.SDK_INT == 0) {
-                    1.5f
-                } else {
-                    try {
-                        TuningPreferencesDataStore.getInstance(context).getTuningConfig().radarClosePassThresholdM
-                    } catch (_: Throwable) {
-                        1.5f
-                    }
-                }
-                streamSamples(fileBaseName) { sample ->
-                    val vehCount = sample.radarVehicleCount
-                    val largeVehCount = sample.radarLargeVehicleCount
-                    if (vehCount != null && vehCount > prevVehicles) {
-                        prevVehicles = vehCount
-                        val isLargeVehicle = if (largeVehCount != null && largeVehCount > prevLargeVehicles) {
-                            prevLargeVehicles = largeVehCount
-                            true
-                        } else {
-                            false
-                        }
-                        val lat = sample.latitude
-                        val lng = sample.longitude
-                        if (lat != null && lng != null && GeoUtils.isValidGpsCoordinate(lat, lng)) {
-                            passIndex++
-                            val approachSpeedMps = sample.radarApproachSpeedMps ?: 0.0
-                            val appSpdKph = approachSpeedMps * 3.6
-                            val passDistM = sample.radarPassingDistanceM
-                            val colorCategory = resolveRadarPassColorCategory(
-                                approachSpeedMps = approachSpeedMps,
-                                passingDistanceM = passDistM,
-                                closePassThresholdM = closePassThresholdM
-                            )
-                            val isClosePass = colorCategory == RadarPassColorCategory.CLOSE_PASS
-                            val isHighThreat = colorCategory == RadarPassColorCategory.HIGH_SPEED || (sample.radarThreatCount ?: 0) >= 2
-                            val title = when {
-                                isClosePass -> {
-                                    val vehDesc = if (isLargeVehicle) {
-                                        application.getString(R.string.radar_vehicle_size_truck)
-                                    } else {
-                                        application.getString(R.string.radar_vehicle_size_car)
-                                    }
-                                    application.getString(
-                                        R.string.radar_marker_close_pass_title,
-                                        String.format(Locale.getDefault(), "%.1f", passDistM),
-                                        vehDesc,
-                                        String.format(Locale.getDefault(), "%.1f", appSpdKph)
-                                    )
-                                }
-                                isHighThreat -> {
-                                    application.getString(R.string.radar_marker_high_threat_title, String.format(Locale.getDefault(), "%.1f", appSpdKph))
-                                }
-                                else -> {
-                                    application.getString(R.string.radar_marker_pass_title, String.format(Locale.getDefault(), "%.1f", appSpdKph))
-                                }
-                            }
-                            markerList.add(
-                                LocationMarker(
-                                    position = LatLng(lat, lng),
-                                    iconResId = if (isLargeVehicle) R.drawable.ic_radar_map_truck else R.drawable.ic_radar_map_car,
-                                    title = title,
-                                    anchor = Offset(0.5f, 0.5f),
-                                    radarPass = RadarPassMarkerData(
-                                        passIndex = passIndex,
-                                        colorCategory = colorCategory,
-                                        isLargeVehicle = isLargeVehicle,
-                                        approachSpeedMps = approachSpeedMps,
-                                        passingDistanceM = passDistM
-                                    )
-                                )
-                            )
-                        }
-                    } else if (largeVehCount != null && largeVehCount > prevLargeVehicles) {
-                        prevLargeVehicles = largeVehCount
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to stream radar markers for $fileBaseName", e)
-            }
+            RadarPassMarkerExtractor.extract(
+                application = application,
+                context = context,
+                fileBaseName = fileBaseName,
+                streamSamples = { baseName, consumer -> streamSamples(baseName, consumer) },
+                destination = markerList
+            )
         }
 
         markerList
@@ -5112,4 +5033,5 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
 
     fun getAthleteMmpBenchmarks(window: com.atrainingtracker.trainingtracker.database.MmpTimeWindow, nowMs: Long = System.currentTimeMillis()): List<com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmark> =
         com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueries.queryBenchmarks(summariesManager.database, window, nowMs)
+    fun getAthleteMmpDensityGrid(window: com.atrainingtracker.trainingtracker.database.MmpTimeWindow, nowMs: Long = System.currentTimeMillis()): com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid = com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueries.queryDensityGrid(summariesManager.database, window, nowMs)
 }

@@ -49,6 +49,7 @@ import com.atrainingtracker.trainingtracker.settings.RadarAudioRoute
 import com.atrainingtracker.trainingtracker.settings.RadarClearMode
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
+import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.SubordinateTuningToggleItem
@@ -92,11 +93,44 @@ fun RadarSettingsSection(
             color = MaterialTheme.colorScheme.onSurface
         )
 
-        // Edge Side Selection
+        val effectiveOverlayMode = if (tuningConfig.radarEdgeSide == RadarEdgeSide.FULL_SCREEN) {
+            RadarOverlayMode.SMART_OVERLAY
+        } else {
+            tuningConfig.radarOverlayMode
+        }
+        val effectiveEdgeSide = if (tuningConfig.radarEdgeSide == RadarEdgeSide.LEFT) {
+            RadarEdgeSide.LEFT
+        } else {
+            RadarEdgeSide.RIGHT
+        }
+
+        // Overlay Mode Selection (Compact Strip vs. Smart Overlay — ATT-9815)
+        TuningSegmentedButtonRow(
+            title = stringResource(R.string.radar_overlay_mode_title),
+            options = listOf(RadarOverlayMode.COMPACT_STRIP, RadarOverlayMode.SMART_OVERLAY),
+            selectedOption = effectiveOverlayMode,
+            onOptionSelected = { mode ->
+                coroutineScope.launch {
+                    actualDataStore.updateRadarOverlayMode(mode)
+                }
+            },
+            helperText = when (effectiveOverlayMode) {
+                RadarOverlayMode.COMPACT_STRIP -> stringResource(R.string.radar_overlay_mode_compact_strip_desc)
+                RadarOverlayMode.SMART_OVERLAY -> stringResource(R.string.radar_overlay_mode_smart_overlay_desc)
+            },
+            labelProvider = { mode ->
+                when (mode) {
+                    RadarOverlayMode.COMPACT_STRIP -> stringResource(R.string.radar_overlay_mode_compact_strip)
+                    RadarOverlayMode.SMART_OVERLAY -> stringResource(R.string.radar_overlay_mode_fullscreen)
+                }
+            }
+        )
+
+        // Screen Edge Selection (Left vs. Right — applies to Compact Strip and 1D Smart Overlay)
         TuningSegmentedButtonRow(
             title = stringResource(R.string.radar_overlay_edge_side),
-            options = listOf(RadarEdgeSide.LEFT, RadarEdgeSide.FULL_SCREEN, RadarEdgeSide.RIGHT),
-            selectedOption = tuningConfig.radarEdgeSide,
+            options = listOf(RadarEdgeSide.LEFT, RadarEdgeSide.RIGHT),
+            selectedOption = effectiveEdgeSide,
             onOptionSelected = { side ->
                 coroutineScope.launch {
                     actualDataStore.updateRadarEdgeSide(side)
@@ -105,14 +139,13 @@ fun RadarSettingsSection(
             labelProvider = { side ->
                 when (side) {
                     RadarEdgeSide.LEFT -> stringResource(R.string.radar_overlay_edge_left)
-                    RadarEdgeSide.FULL_SCREEN -> stringResource(R.string.radar_overlay_mode_fullscreen)
-                    RadarEdgeSide.RIGHT -> stringResource(R.string.radar_overlay_edge_right)
+                    RadarEdgeSide.RIGHT, RadarEdgeSide.FULL_SCREEN -> stringResource(R.string.radar_overlay_edge_right)
                 }
             }
         )
 
-        // Full-Screen Vehicle Marker Style Selection (REQ-TRK-098.1, ATT-8959) vs Clear State Mode (REQ-TRK-062.5b)
-        if (tuningConfig.radarEdgeSide == RadarEdgeSide.FULL_SCREEN) {
+        // Smart Overlay Vehicle Marker Style Selection (REQ-TRK-098.1, ATT-8959) vs Clear State Mode (REQ-TRK-062.5b)
+        if (effectiveOverlayMode == RadarOverlayMode.SMART_OVERLAY) {
             TuningSegmentedButtonRow(
                 title = stringResource(R.string.radar_fullscreen_marker_style_title),
                 options = listOf(

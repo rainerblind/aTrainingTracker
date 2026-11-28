@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-28T13:14:57.337Z" hostname="rainer-HP-EliteBook-850-G5" time="1.833">
+  <properties/>
+  <testcase name="resolveStandardMarkerIdentityKey_preventsDuplicateTitleCollisionAndKeepsDragStable" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="0.126"/>
+  <testcase name="resolveRadarPassZoomBucket_hidesBelowThresholdAndScalesMonotonicallyDoubledSizes" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="0.078"/>
+  <testcase name="radarPassMarkerIconCache_1500PassesAcrossAllZoomsAndAngles_strictlyBoundedO1WithInstanceReuse" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="0.412"/>
+  <testcase name="computeRadarPassBearingDeg_andStreamTracker_orientAlongRoadAndFallbackDeterministically" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="0.123"/>
+  <testcase name="renderRadarPassMarkerBitmap_topDownCarsAndTrucks_rendersCrispForwardAlignedIconsAndPreviewPng" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="0.809"/>
+  <testcase name="cullRadarPassMarkers_1500SyntheticPasses_emitsZeroWhenZoomedOutAndCullsToViewportWhenZoomedIn" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="0.113"/>
+  <testcase name="resolveRadarPassColorCategory_enforcesStrictPriorityAndThresholdBoundaries" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="0.094"/>
+  <testcase name="resolveBufferedViewportBounds_preservesIdentityOnMinorPanAndUpdatesOnEdgeOrZoomIn" classname="com.atrainingtracker.trainingtracker.ui.map.RadarPassMarkerMathTest" time="0.077"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

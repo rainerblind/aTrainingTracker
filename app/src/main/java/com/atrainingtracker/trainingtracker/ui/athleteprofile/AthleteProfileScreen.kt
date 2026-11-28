@@ -160,6 +160,7 @@ fun AthleteProfileScreen(
         onSelectCardioMetric = viewModel::selectCardioTrendMetric,
         onSelectCardioTimeRange = viewModel::selectTimeRange,
         onSelectMmpTimeWindow = viewModel::selectMmpTimeWindow,
+        onToggleMmpDensityHeatmap = viewModel::setMmpDensityHeatmapEnabled,
         onSelectHistoryFilter = viewModel::selectHistoryFilter,
         onAddEntry = viewModel::addEntry,
         onUpdateEntry = viewModel::updateEntry,
@@ -197,6 +198,7 @@ fun AthleteProfileContent(
     onSelectCardioMetric: (CardioTrendMetric) -> Unit = {},
     onSelectCardioTimeRange: (MetricsTimeRange) -> Unit = onSelectTimeRange,
     onSelectMmpTimeWindow: (MmpTimeWindow) -> Unit = {},
+    onToggleMmpDensityHeatmap: (Boolean) -> Unit = {},
     onSelectHistoryFilter: (AthleteMetricType?) -> Unit,
     onAddEntry: (AthleteMetricType, Double, Long) -> Unit,
     onUpdateEntry: (Long, AthleteMetricType, Double, Long) -> Unit,
@@ -900,7 +902,10 @@ fun AthleteProfileContent(
                                     cpWatts = uiState.latestCpEntry?.value,
                                     wPrimeKj = uiState.latestWPrimeEntry?.value,
                                     onSelectWindow = onSelectMmpTimeWindow,
-                                    onBenchmarkClick = { workoutId -> onNavigateToWorkoutDetail?.invoke(workoutId) }
+                                    onBenchmarkClick = { workoutId -> onNavigateToWorkoutDetail?.invoke(workoutId) },
+                                    densityGrid = uiState.selectedMmpDensityGrid,
+                                    showDensityHeatmap = uiState.showMmpDensityHeatmap,
+                                    onShowDensityHeatmapChange = onToggleMmpDensityHeatmap
                                 )
                             }
                         }

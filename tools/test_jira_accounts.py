@@ -5526,6 +5526,95 @@ class TestATT9800RetroLifecycle(unittest.TestCase):
 
     @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
     @patch("jira_util.jira_request")
+    def test_att9818_close_retro_handles_dict_adf_comments(self, mock_request, _mock_cfg):
+        """ATT-9818: close_retro_ticket & _weekly_rollup_already_posted extract Jira Cloud dict ADF comments without NameError."""
+        def _adf_doc(text):
+            return {
+                "version": 1,
+                "type": "doc",
+                "content": [
+                    {
+                        "type": "paragraph",
+                        "content": [{"type": "text", "text": text}],
+                    }
+                ],
+            }
+
+        transition_posts = []
+        retro_issue = {
+            "key": "ATT-9735",
+            "fields": {
+                "summary": "Review & Retro - Schicht 2026-11-27_01_Früh",
+                "issuetype": {"name": "Feature", "subtask": False},
+                "status": {"name": "Zu erledigen"},
+                "labels": ["process", "retro"],
+                "customfield_10020": [{"id": 486, "name": "2026-11-27_01_Früh", "state": "active"}],
+                "comment": {
+                    "comments": [
+                        {"body": _adf_doc("h2. Quantitative Sprint Process Metrics (PA 4.1 & PA 4.2) — Sprint 2026-11-27_01_Früh")}
+                    ]
+                },
+            },
+        }
+        weekly_comments_payload = {
+            "comments": [
+                {
+                    "body": _adf_doc(
+                        "h3. [Schicht-Retro-Rollup: 2026-11-27_01_Früh] (ATT-9735)\n"
+                        "* Source Retro: Sprint Review & Retrospective (`docs/engineering/retros/Sprint_Review_and_Retro_ATT-9735.md`)"
+                    )
+                }
+            ]
+        }
+
+        def mock_jira(url, method="GET", payload=None, role="coordinator"):
+            if "/rest/api/2/issue/ATT-9735" in url and "/transitions" not in url and "/comment" not in url:
+                return retro_issue
+            if "/rest/api/3/search/jql" in url or "/rest/api/2/search" in url:
+                return {
+                    "issues": [
+                        {
+                            "key": "ATT-8223",
+                            "fields": {
+                                "summary": "Wochen Review & Retro - 2026-KW47",
+                                "status": {"name": "Zu erledigen"},
+                                "labels": ["process", "retro", "weekly-retro"],
+                            },
+                        }
+                    ],
+                    "isLast": True,
+                }
+            if "/rest/api/3/issue/ATT-8223/comment" in url:
+                return weekly_comments_payload
+            if "/rest/api/3/issue/ATT-9735/transitions" in url:
+                if method == "GET":
+                    return {"transitions": [{"id": "41", "name": "Erledigt", "to": {"name": "Erledigt"}}]}
+                if method == "POST":
+                    transition_posts.append(payload)
+                    return {}
+            return {}
+
+        mock_request.side_effect = mock_jira
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._write_retro_file(tmpdir, "ATT-9735")
+            res = jira_util.close_retro_ticket("ATT-9735", role="coordinator", repo_root=tmpdir)
+        self.assertTrue(res)
+        self.assertEqual(transition_posts, [{"transition": {"id": "41"}}])
+
+        # Also verify _weekly_rollup_already_posted works on dict ADF comments (and returns False when absent)
+        self.assertTrue(
+            jira_util._weekly_rollup_already_posted(
+                "ATT-8223", "[Schicht-Retro-Rollup: 2026-11-27_01_Früh]", role="coordinator"
+            )
+        )
+        self.assertFalse(
+            jira_util._weekly_rollup_already_posted(
+                "ATT-8223", "[Schicht-Retro-Rollup: 2026-11-28_01_Früh]", role="coordinator"
+            )
+        )
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
+    @patch("jira_util.jira_request")
     def test_tst_pro_139_1_close_retro_rejects_non_coordinator_roles(self, mock_request, _mock_cfg):
         """TST-PRO-139.1: close-retro strictly rejects agent1, agent2, and qa roles."""
         for bad_role in ("agent1", "agent2", "qa"):

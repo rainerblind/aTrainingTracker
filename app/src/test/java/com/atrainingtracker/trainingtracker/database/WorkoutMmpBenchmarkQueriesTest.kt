@@ -191,6 +191,24 @@ class WorkoutMmpBenchmarkQueriesTest {
         assertTrue((snapshot.sessionPeaks[60] ?: 0.0) in 260.0..280.0)
         assertFalse(snapshot.sessionPeaks.containsKey(300))
         assertTrue(snapshot.allTimePrExcludingCurrent.isEmpty())
+        // Single-pass loader also populates the rolling-window density grid cleanly
+        assertTrue(snapshot.hasDensityGrid)
+        val densityGrid = requireNotNull(snapshot.densityGrid)
+        assertTrue(densityGrid.durationsSec.contains(5))
+        assertTrue(densityGrid.durationsSec.contains(60))
+        assertEquals(250.0, densityGrid.medianWatts[0], 5.0)
+    }
+
+    @Test
+    fun persistedPeaksWithoutSamplesTable_gracefullyDegradesWithNullDensityGrid() {
+        insertWorkout(40L, "2026-11-26 11:00:00", "missing_samples_table")
+        insertExtrema(40L, SensorType.POWER_PEAK_5S, ExtremaType.MAX, 750.0)
+        insertExtrema(40L, SensorType.POWER_PEAK_1M, ExtremaType.MAX, 410.0)
+
+        val snapshot = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(summariesDb, samplesDb, 40L)
+        assertTrue(snapshot.hasSessionPeaks)
+        assertFalse(snapshot.hasDensityGrid)
+        assertEquals(null, snapshot.densityGrid)
     }
 
     @Test

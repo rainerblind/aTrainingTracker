@@ -33,6 +33,7 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManager
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
+import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -84,6 +85,9 @@ class RadarSettingsSectionTest {
         mockDataStore = mockk(relaxed = true)
         every { mockDataStore.tuningConfigFlow } returns configFlow
         every { mockDataStore.getTuningConfig() } answers { configFlow.value }
+        coEvery { mockDataStore.updateRadarOverlayMode(any()) } coAnswers {
+            configFlow.value = configFlow.value.copy(radarOverlayMode = firstArg())
+        }
         coEvery { mockDataStore.updateRadarEdgeSide(any()) } coAnswers {
             configFlow.value = configFlow.value.copy(radarEdgeSide = firstArg())
         }
@@ -155,25 +159,40 @@ class RadarSettingsSectionTest {
     }
 
     /**
-     * TST-PRO-132.4 / TST-TRK-062.5: Verifies clear-state selector visibility is bound to
-     * radarEdgeSide != FULL_SCREEN and clicking Full Screen updates DataStore and hides it.
+     * TST-PRO-132.4 / TST-TRK-062.5 (ATT-9815): Verifies Compact Strip vs. Smart Overlay mode selector,
+     * persistent Left/Right Screen Edge preference in both modes, and conditional Clear State visibility.
      */
     @Test
     fun testRadarClearMode_conditionalVisibility_andEdgeSideClickUpdatesDataStore() {
-        renderSection(TuningConfig(radarEdgeSide = RadarEdgeSide.RIGHT))
+        renderSection(
+            TuningConfig(
+                radarOverlayMode = RadarOverlayMode.COMPACT_STRIP,
+                radarEdgeSide = RadarEdgeSide.RIGHT
+            )
+        )
 
         val clearModeTitle = context.getString(R.string.radar_overlay_clear_mode)
-        composeTestRule.onNodeWithText(clearModeTitle)
-            .performScrollTo()
-            .assertIsDisplayed()
+        val compactStripLabel = context.getString(R.string.radar_overlay_mode_compact_strip)
+        val smartOverlayLabel = context.getString(R.string.radar_overlay_mode_fullscreen)
+        assertEquals("Compact Strip", compactStripLabel)
+        assertEquals("Smart Overlay", smartOverlayLabel)
 
-        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_mode_fullscreen))
-            .performScrollTo()
-            .performClick()
+        composeTestRule.onNodeWithText(compactStripLabel).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(smartOverlayLabel).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(clearModeTitle).performScrollTo().assertIsDisplayed()
+
+        // Switch to Smart Overlay -> Clear Mode hides while Left/Right Screen Edge stays interactive
+        composeTestRule.onNodeWithText(smartOverlayLabel).performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
-        coVerify { mockDataStore.updateRadarEdgeSide(RadarEdgeSide.FULL_SCREEN) }
+        coVerify { mockDataStore.updateRadarOverlayMode(RadarOverlayMode.SMART_OVERLAY) }
         composeTestRule.onNodeWithText(clearModeTitle).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_edge_left))
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+        coVerify { mockDataStore.updateRadarEdgeSide(RadarEdgeSide.LEFT) }
     }
 
     /**
@@ -406,5 +425,33 @@ class RadarSettingsSectionTest {
             mockDataStore.updateRadarFullScreenMarkerStyle(RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES)
         }
         composeTestRule.onNodeWithText(topDownDesc).assertIsDisplayed()
+    }
+
+    /**
+     * TST-TRK-062.6 / ATT-9815: Verifies renamed overlay mode labels ("Compact Strip" / "Smart Overlay",
+     * DE: "Kompakte Leiste" / "Smart-Overlay") across all 9 locales fit cleanly within 2-button width budgets
+     * and eliminate legacy "Full Screen" / "Vollbild" wording.
+     */
+    @Test
+    fun overlayModeLabels_renamedAcrossAll9LocalesAndFitSingleLineBudget() {
+        val locales = listOf("values", "values-de", "values-es", "values-fr", "values-it", "values-ja", "values-nl", "values-pl", "values-pt")
+        assertEquals("Compact Strip", getXmlString(File("src/main/res/values/strings_radar.xml"), "radar_overlay_mode_compact_strip"))
+        assertEquals("Smart Overlay", getXmlString(File("src/main/res/values/strings_radar.xml"), "radar_overlay_mode_fullscreen"))
+        assertEquals("Kompakte Leiste", getXmlString(File("src/main/res/values-de/strings_radar.xml"), "radar_overlay_mode_compact_strip"))
+        assertEquals("Smart-Overlay", getXmlString(File("src/main/res/values-de/strings_radar.xml"), "radar_overlay_mode_fullscreen"))
+
+        for (loc in locales) {
+            val file = File("src/main/res/$loc/strings_radar.xml")
+            val compact = getXmlString(file, "radar_overlay_mode_compact_strip")
+            val smart = getXmlString(file, "radar_overlay_mode_fullscreen")
+            val styleTitle = getXmlString(file, "radar_fullscreen_marker_style_title")
+            assertNotNull("radar_overlay_mode_compact_strip missing in $loc", compact)
+            assertNotNull("radar_overlay_mode_fullscreen missing in $loc", smart)
+            assertNotNull("radar_fullscreen_marker_style_title missing in $loc", styleTitle)
+            assertTrue("Compact Strip label '$compact' in $loc must fit <= 18 chars", compact!!.length <= 18)
+            assertTrue("Smart Overlay label '$smart' in $loc must fit <= 18 chars", smart!!.length <= 18)
+            assertTrue("Legacy 'Vollbild' must not remain in $loc", !smart.contains("Vollbild", ignoreCase = true))
+            assertTrue("Legacy 'Full Screen' must not remain in $loc", !smart.contains("Full Screen", ignoreCase = true))
+        }
     }
 }

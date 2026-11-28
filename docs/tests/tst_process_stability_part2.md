@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.70  
+**Version**: 1.0.71  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1729,8 +1729,8 @@
 ### TST-SIM-003: Developer Workout Replay BLE HRV & Radar Verification Suite (`tools/test_replay_workout.py`) [Verified]
 - **Requirement(s)**: `REQ-SIM-003`
 - **Component**: `tools/replay_workout.py`, `tools/test_replay_workout.py`
-- **Jira**: `ATT-6677`, `ATT-9795`
-- **Test Description**: Verifies BLE 0x2A37 Bit 4 RR packing & Auto-HRV intensity mapping (`TST-SIM-003.1`, `.2`), Garmin Varia UUIDs & payload serialization, legacy `6a4e3202` write/notify, RearVue 820 `6a4e2f11`/`6a4e2f14` write/indicate/notify, `0x2A24` hardware profiles (`rtl515`, `rtl516` StVZO clamping, `rearvue820`, `rvr315` omission), bidirectional simulator mode push, transition history recording & headless event log formatting (`TST-SIM-003.3`), 5 Hz kinematics presets & overtake removal (`TST-SIM-003.4`), and PyQt6 visual light GUI controls, CLI argument parsing & stdlib compliance (`TST-SIM-003.5`).
+- **Jira**: `ATT-6677`, `ATT-9795`, `ATT-9810`
+- **Test Description**: Verifies BLE 0x2A37 Bit 4 RR packing & Auto-HRV intensity mapping (`TST-SIM-003.1`, `.2`), Garmin Varia UUIDs & payload serialization, legacy `6a4e3202` write/notify, RearVue 820 `6a4e2f11`/`6a4e2f14` write/indicate/notify, `0x2A24` hardware profiles (`rtl515`, `rtl516` StVZO clamping, `rearvue820`, `rvr315` omission), capability-based `6a4e3204` V2 characteristic and preset gating (`ATT-9810`), bidirectional simulator mode push, transition history recording & headless event log formatting (`TST-SIM-003.3`), 5 Hz kinematics presets & overtake removal (`TST-SIM-003.4`), and PyQt6 visual light GUI controls, initial/live-switch profile enable/disable widget states across all 4 profiles (`rtl515`, `rtl516`, `rearvue820`, `rvr315`) plus `--no-radar`, CLI argument parsing & stdlib compliance (`TST-SIM-003.5`).
 
 ---
 
@@ -1902,3 +1902,4 @@
 | `1.0.68` | 2026-11-27 | Lane 2 Author (`ATT-9503`, `--as agent1`) | `ATT-9503` | Updated `TST-PRO-089` (Kover global floor `70%`/`50%`) and `TST-PRO-123` (Gradle `:app:pmdMain` + `config/pmd/ruleset.xml` + `app/pmd-baseline.xml` at `62` entries + Detekt burn-down `9,509 -> 9,153`). |
 | `1.0.69` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Added and verified `TST-PRO-140` (`TST-PRO-140.1`–`.4`): real-APK `SystemInterfaceIntegrationAndroidTest` `6/6 PASS` on `emulator-5554` (`d4858b88`, `executes_android_app=true`, `logcat_clean=true`), `53/53` Python tests (`test_sys4_apk_integration.py`, `test_doc_and_system_contracts.py`, `test_simulator_self_tests.py`, `test_generate_release_verification_summary.py`), and all 5 `System*ContractTest` suites passing. |
 | `1.0.70` | 2026-11-28 | Lane 1 Author (`ATT-9822`, `--as agent1`) | `ATT-9822` | Updated & verified `TST-STB-027.3` (`MapsforgeOfflineTileProviderTest` `15/15 PASS`, `MapMemoryTrimHelperTest` `3/3 PASS`) covering dynamic `memoryClass`-bounded `ByteBoundedTileLruCache` calculation across low/mid/high heaps & `256`/`512` modes plus `512x512` `trimMemory()` eviction. |
+| `1.0.71` | 2026-11-28 | Lane 1 Author (`ATT-9810`, `--as agent1`) | `ATT-9810` | Updated & verified `TST-SIM-003` (`tools/test_replay_workout.py` `74/74 PASS`, `tools/test_ble_radar_simulator.py` `9/9 PASS`) covering profile-based `6a4e3204` V2 characteristic and preset gating plus PyQt6 enable/disable widget states across `rtl515`, `rtl516`, `rearvue820`, `rvr315`, and `--no-radar`. |

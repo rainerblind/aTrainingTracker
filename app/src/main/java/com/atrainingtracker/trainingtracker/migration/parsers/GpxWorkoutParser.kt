@@ -84,6 +84,7 @@ object GpxWorkoutParser : WorkoutParser {
 
             val foundSensors = mutableSetOf<SensorType>()
             val bufferedSamples = mutableListOf<ContentValues>()
+            val timestampSamples = mutableListOf<TimestampSample>()
 
             var prevLat: Double? = null
             var prevLng: Double? = null
@@ -172,9 +173,11 @@ object GpxWorkoutParser : WorkoutParser {
                     }
 
                     var ptEpochMs: Long? = null
+                    var ptFormattedTime: String? = null
                     time?.let { rawTime ->
                         val formatted = WorkoutTimestampParser.formatIsoToUtcDbString(rawTime)
                         ptEpochMs = WorkoutTimestampParser.parseIsoToEpochMillis(rawTime)
+                        ptFormattedTime = formatted
 
                         values.put("time", formatted)
                         if (firstTime == null) firstTime = formatted
@@ -244,8 +247,16 @@ object GpxWorkoutParser : WorkoutParser {
 
                     distances.add(cumDist)
 
-                    if (values.containsKey("time")) {
+                    val formattedSampleTime = ptFormattedTime
+                    if (formattedSampleTime != null) {
                         bufferedSamples.add(values)
+                        timestampSamples.add(
+                            TimestampSample(
+                                lapNr = lapNr,
+                                epochMs = ptEpochMs,
+                                dbTime = formattedSampleTime
+                            )
+                        )
                     }
                 }
 
@@ -294,6 +305,19 @@ object GpxWorkoutParser : WorkoutParser {
                 firstTime = parsedLaps.first().startTime
             }
 
+            // Sanitize opening cold-start outlier timestamps & compute gap-bounded active time (REQ-MIG-064)
+            val appliedTimeline = WorkoutTimestampSanitizer.applyToParsedWorkout(
+                timestampSamples = timestampSamples,
+                bufferedSamples = bufferedSamples,
+                parsedLaps = parsedLaps,
+                initialFirstTime = firstTime,
+                initialLastTime = lastTime,
+                updateLapDurations = true
+            )
+            firstTime = appliedTimeline.firstTime
+            lastTime = appliedTimeline.lastTime
+            val sanitizedActiveTimeSeconds = appliedTimeline.activeTimeSeconds
+
             val sportTypeManager = SportTypeDatabaseManager.getInstance(context)
             var bSportType = BSportType.UNKNOWN
             var resolvedSportId = -1L
@@ -319,7 +343,7 @@ object GpxWorkoutParser : WorkoutParser {
 
             // Infer sport from movement speed if still unknown (ATT-1116)
             if (bSportType == BSportType.UNKNOWN && cumDist > 0) {
-                val activeTimeSec = if (parsedLaps.any { it.totalTimeSeconds > 0 }) {
+                val activeTimeSec = sanitizedActiveTimeSeconds ?: if (parsedLaps.any { it.totalTimeSeconds > 0 }) {
                     parsedLaps.sumOf { it.totalTimeSeconds }.roundToInt()
                 } else {
                     points.size.coerceAtLeast(altitudes.size).coerceAtLeast(distances.size)
@@ -349,6 +373,7 @@ object GpxWorkoutParser : WorkoutParser {
                     resolvedSportId = resolvedSportId,
                     firstTime = firstTime,
                     lastTime = lastTime,
+                    activeTimeSeconds = sanitizedActiveTimeSeconds,
                     points = points,
                     altitudes = altitudes,
                     distances = distances,

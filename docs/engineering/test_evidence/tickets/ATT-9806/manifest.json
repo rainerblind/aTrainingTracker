@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "f891215aa0e9460ecb15467ef05f4ebe02d9d79f",
+  "files": {
+    "evidence_summary.json": "045b0fae98f6b0170166c6144655d31c5726c063a869ad583a064fcf702400d9",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest.xml": "e6092fbc71353141cc909736f6e24c6522cc7c7125d629b63c26885521db3921",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest.xml": "648b18f9050e94ecaf1998d5d0440212107d500ecea187ddd41fe618cfefc63d",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest.xml": "01ce807c34dbd45ba5d7df9ab884f1649c36004f3a396efa83fe2b527926514d",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest.xml": "1c40a031e174b2b82272ab2dd2cc91fa4d44680b0001a45d05e55d8ed094f25e",
+    "screenshots/att9806_de_light_collapsed.png": "a1abf7c33c390e1a31590ef485e17517f1a71fe68c807c36212cd8046ead5a1b",
+    "screenshots/att9806_de_light_expanded.png": "74279b5b2ae168a1d50c1be2a5cad374d69d62007e522d1a188efb6c9a1a18d3",
+    "screenshots/att9806_de_light_niederlande.png": "f3832b2ebf962a5e009735958c66bf5a4c7c8e7a2b6ebb1d2fd96d331eb5853e",
+    "screenshots/att9806_en_dark_collapsed.png": "9f590fce6bf9dab68682d8b720f6f1a243cc2bebf3460f27628796360051a5c1",
+    "screenshots/att9806_en_dark_expanded.png": "01d19733bbe1c495da098d74f83e48ee0096513056d1426a2eb2c907c45095eb",
+    "screenshots/att9806_en_dark_portugal_full_group.png": "0ac7b0437a110149c245f299a91d6c480c4207cf7b1a6ececad2cec9db5bfe68"
+  },
+  "run_started_utc": "2026-11-28T06:45:54.034488+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9806"
+}

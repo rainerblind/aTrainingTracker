@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
 import com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmark
 import com.atrainingtracker.trainingtracker.database.MmpTimeWindow
+import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
 import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import com.atrainingtracker.trainingtracker.ui.tracking.MmpXAxisBounds
 import org.junit.Assert.assertEquals
@@ -27,6 +28,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.pow
 
 /**
  * Pure-JVM unit tests for [AthleteMmpMath] and [NavRoutes.workouts] direct workoutId encoding
@@ -99,5 +101,58 @@ class AthleteMmpMathTest {
         assertEquals("workouts?workoutId=42", NavRoutes.workouts(pushed = false, workoutId = 42L))
         assertEquals("workouts?pushed=true", NavRoutes.workouts(pushed = true, workoutId = -1L))
         assertEquals("workouts?pushed=true", NavRoutes.workouts(pushed = true, workoutId = 0L))
+    }
+
+    @Test
+    fun resolveScrubReadout_anchorSnapZoneReturnsExactAnchorMaxMedianAndSampleCount_TST_SET_140_2() {
+        val benchmarks = listOf(
+            AthleteMmpBenchmark(5, 892.0, 1L, "Sprint", 1_790_000_000_000L),
+            AthleteMmpBenchmark(60, 485.0, 2L, "1m Peak", 1_790_000_000_000L),
+            AthleteMmpBenchmark(300, 352.0, 3L, "5m Peak", 1_790_000_000_000L),
+            AthleteMmpBenchmark(1200, 308.0, 4L, "20m Peak", 1_790_000_000_000L)
+        )
+        val grid = MmpDensityCalculator.computeGridFromDurationSamples(
+            samplesByDurationSec = mapOf(
+                5 to listOf(540.0, 560.0, 580.0, 620.0, 892.0),
+                60 to listOf(320.0, 335.0, 340.0, 355.0, 380.0, 410.0, 485.0),
+                300 to listOf(235.0, 238.0, 240.0, 242.0, 245.0, 250.0, 260.0, 280.0, 352.0),
+                1200 to listOf(205.0, 215.0, 220.0, 230.0, 308.0)
+            ),
+            minSamplesPerColumn = 3
+        )
+
+        // Tap inside upper 3% snap zone approaching 1m from left (t = 0.985 between 5s and 60s -> ~57.8s)
+        val approaching1m = 5.0 * (60.0 / 5.0).pow(0.985)
+        val snappedLeft1m = requireNotNull(
+            AthleteMmpMath.resolveScrubReadout(
+                durationSec = approaching1m,
+                selectedBenchmarks = benchmarks,
+                densityGrid = grid,
+                athleteWeightKg = 72.0,
+                includeMedian = true
+            )
+        )
+        assertEquals(60, snappedLeft1m.durationSeconds)
+        assertEquals(485.0, snappedLeft1m.maxWatts, 1e-6)
+        assertEquals(485, snappedLeft1m.maxRoundedWatts)
+        assertEquals(355.0, requireNotNull(snappedLeft1m.medianWatts), 1e-6)
+        assertEquals(7, snappedLeft1m.sampleCount)
+
+        // Tap inside lower 3% snap zone leaving 1m toward 5m (t = 0.02 between 60s and 300s -> ~61.96s)
+        val leaving1m = 60.0 * (300.0 / 60.0).pow(0.02)
+        val snappedRight1m = requireNotNull(
+            AthleteMmpMath.resolveScrubReadout(
+                durationSec = leaving1m,
+                selectedBenchmarks = benchmarks,
+                densityGrid = grid,
+                athleteWeightKg = 72.0,
+                includeMedian = true
+            )
+        )
+        assertEquals(60, snappedRight1m.durationSeconds)
+        assertEquals(485.0, snappedRight1m.maxWatts, 1e-6)
+        assertEquals(485, snappedRight1m.maxRoundedWatts)
+        assertEquals(355.0, requireNotNull(snappedRight1m.medianWatts), 1e-6)
+        assertEquals(7, snappedRight1m.sampleCount)
     }
 }

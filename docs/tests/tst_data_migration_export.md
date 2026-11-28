@@ -1,14 +1,14 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.75  
+**Version**: 1.0.76  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 149
+**Total Tests**: 150
 
 ---
 
@@ -2814,10 +2814,31 @@
 
 ---
 
+### TST-MIG-064: **GPX / Workout Import Cold-Start Timestamp Outlier Sanitization & Gap-Bounded `timeActive_s` Verification** [Verified]
+- **Requirement(s)**: `REQ-MIG-064`
+- **Component**: `WorkoutTimestampSanitizer`, `ParsedWorkoutData`, `GpxWorkoutParser`, `TcxWorkoutParser`, `FitWorkoutParser`, `LegacyImportEngine`
+- **Jira**: `ATT-9820`
+- **Test Code**:
+  - `WorkoutTimestampSanitizerTest.kt` (`6/6` PASS): pure-JVM tests verifying 760-day (`2011-02-04 -> 2013-03-05`) cold-start stripping, multi-point (`1970 -> 2011 -> 2013`) & backward opening cold-start stripping, overnight/multi-hour break exclusion while preserving real Day-1 segments, continuous 14-hour ultra ride (`50,400 s`), mid-ride & trailing backward timestamp jitter immunity, and single-point/empty/malformed inputs.
+  - `GpxWorkoutParserTest.kt` (`8/8` PASS): `testParseGpx_strips760DayColdStartTimestampAndPreservesSportInference_TST_MIG_064_2` (`2011-02-04 -> 2013-03-05` + `BSportType.BIKE` inference), `testParseGpx_excludesLargeMidRideGapAndFoldsAllOutlierOpeningSegment_TST_MIG_064_2`, plus all 6 existing `TST-MIG-035`/`TST-MIG-055`/`TST-MIG-058.3` tests.
+  - `TcxWorkoutParserTest.kt` (`5/5` PASS): `testParseTcx_withoutExplicitLapTime_stripsColdStartAndExcludesLargeGap_TST_MIG_064_3` + all 4 existing TCX tests.
+  - `FitWorkoutParserTest.kt` (`8/8` PASS): `testParseFit_withoutLapMetadata_stripsColdStartAndExcludesLargeGap_TST_MIG_064_3` + all 7 existing FIT tests.
+  - `LegacyImportEngineGpxTest.kt` (`6/6` PASS): `importFromGpx_760DayColdStartTimestamp_producesAuthenticStartActiveTotalAndSpeed_TST_MIG_064_4` (`TIME_START = 2013-03-05 09:00:00`, `TIME_ACTIVE_s = 14400`, `TIME_TOTAL_s = 14400`, `SPEED_AVERAGE_mps ~= 6.47`, `0` `2011-02-04` samples), `importFromGpx_midRideMultiHourPauseAndContinuousUltraRide_distinguishActiveVsTotalTime_TST_MIG_064_4` (`7200/14400` pause ride & `43200/43200` 12h ultra ride).
+  - Regression & cleanliness suites (`55/55` PASS): `WorkoutTimestampParserTest` (`4/4`), `LegacyImportEngineResultTest` (`4/4`), `LegacyImportEngineSparseDataTest` (`1/1`), `LegacyImportEngineFitTest` (`4/4`), `LegacyImportEngineLapTest` (`7/7`), `LegacyImportEnginePowerPeakTest` (`1/1`), `WorkoutImportAtomicityTest` (`10/10`), `FitLosslessRoundTripTest` (`9/9`), `StravaBulkExportImporterTest` (`6/6`), `RepositoryEngineCleanlinessContractTest` (`9/9`).
+- **Verification Evidence**: Verified (`ATT-9820`, `tier-b`; `88/88` targeted unit, integration & contract tests PASS across `15` suites via incremental `./gradlew :app:testDebugUnitTest --rerun`, `0` fail, `0` err, `0` skip, `0` new compiler warnings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9820/`).
+- **Test Description**:
+  1. *Pure-JVM Cold-Start & Gap-Bounded Timeline Sanitization (`TST-MIG-064.1` — `WorkoutTimestampSanitizerTest.kt`)*: Verify 760-day (`2011-02-04 -> 2013-03-05`), multi-point, and backward opening outlier prefixes are stripped; verify multi-hour/overnight breaks are excluded from `activeTimeSeconds` without dropping legitimate Day-1 tracks; verify continuous 14-hour ultra rides and `<= 300 s` pauses are preserved; verify mid-ride/trailing backward jitter, single-point, empty, and malformed inputs.
+  2. *`GpxWorkoutParser` Cold-Start, Mid-Ride Gap, Multi-Segment Fold & Sport Inference (`TST-MIG-064.2` — `GpxWorkoutParserTest.kt`)*: Verify opening `2011-02-04` sample removal, authentic `firstTime`/`lastTime`/`activeTimeSeconds`/`parsedLaps`, `BSportType.BIKE` speed inference, mid-ride 3h gap exclusion, all-outlier opening `<trkseg>` folding, and preservation of all `TST-MIG-055.2`/`TST-MIG-058.3` contracts.
+  3. *Timer-Less TCX & FIT Parity (`TST-MIG-064.3` — `TcxWorkoutParserTest.kt`, `FitWorkoutParserTest.kt`)*: Verify TCX lacking `<TotalTimeSeconds>` and FIT lacking `LapMesg` strip cold-start outliers and exclude multi-hour gaps from `activeTimeSeconds` while explicit TCX/FIT lap timer metadata remains unchanged.
+  4. *End-to-End `LegacyImportEngine` GPX Import & Regression (`TST-MIG-064.4` — `LegacyImportEngineGpxTest.kt`, sibling `migration.*` & `RepositoryEngineCleanlinessContractTest`)*: Verify exact Pixel 10 `43265684` (`93,174 m`) reproduction yields authentic `TIME_START`, `TIME_ACTIVE_s`, `TIME_TOTAL_s`, `SPEED_AVERAGE_mps`, `Laps`, and zero `2011-02-04` sample rows; verify mid-ride pause (`7200/14400`) vs continuous 12h ultra (`43200/43200`); verify zero regressions across all `migration.*` and cleanliness contract suites.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.76` | 2026-11-28 | Lane 1 Author (`ATT-9820`, `--as agent1`) | `ATT-9820` | Added and verified `TST-MIG-064` (`TST-MIG-064.1`–`TST-MIG-064.4`, symmetric with `REQ-MIG-064`): `88/88` targeted unit, integration & contract tests PASS across `15` suites (`WorkoutTimestampSanitizerTest` `6/6`, `WorkoutTimestampParserTest` `4/4`, `GpxWorkoutParserTest` `8/8`, `TcxWorkoutParserTest` `5/5`, `FitWorkoutParserTest` `8/8`, `LegacyImportEngineGpxTest` `6/6`, `LegacyImportEngineResultTest` `4/4`, `LegacyImportEngineSparseDataTest` `1/1`, `LegacyImportEngineFitTest` `4/4`, `LegacyImportEngineLapTest` `7/7`, `LegacyImportEnginePowerPeakTest` `1/1`, `WorkoutImportAtomicityTest` `10/10`, `FitLosslessRoundTripTest` `9/9`, `StravaBulkExportImporterTest` `6/6`, `RepositoryEngineCleanlinessContractTest` `9/9`; `0` fail/err/skip, `0` new compiler warnings). |
 | `1.0.75` | 2026-11-27 | Lane 1 Author (`ATT-9778`, `--as agent1`) | `ATT-9778` | Stage 6 Bounce 1/5 heal: added 2 pure-JVM tests in `WorkoutSensorMergeEngineTest` (`8/8`: sparse missing-sensor non-shadowing & duplicate-timestamp split-record coalescing with atomic GPS) and 2 Robolectric SQLite tests in `WorkoutSensorMergeIntegrationTest` (`7/7`: `< 32`-beat RR merge without phantom `HRV_DFA_A1` and GPS-only merge onto `0 m` workout deriving geodesic distance & matching pre-existing cluster); `auto_gate.py` `296/296` PASS across `57` suites (`0` fail/err/skip) and refreshed SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-9778/`). |
 | `1.0.74` | 2026-11-27 | Lane 1 Author (`ATT-9778`, `--as agent1`) | `ATT-9778` | Promoted `TST-MIG-063` to `[Verified]` (`73/73` Tier-1 targeted unit, Robolectric SQLite integration & localization tests PASS across `12` suites: `WorkoutSensorMergeEngineTest` `6/6`, `WorkoutSensorMergeIntegrationTest` `5/5`, `BackupRestoreViewModelMergeTest` `4/4`, `BackupRestoreViewModelFitTest` `6/6`, `ExistingWorkoutsSnapshotTest` `6/6`, `LegacyImportEngineFitTest` `4/4`, `LegacyImportEngineDeduplicationTest` `9/9`, `LegacyImportEngineCloudRecoveryTest` `5/5`, `StravaBulkExportImporterTest` `6/6`, `AutoImportManagerTest` `8/8`, `AutoImportLocalizationTest` `2/2`, `TranslationParityTest` `12/12`; plus `ArchitectureConformanceContractTest` `11/11` & `RepositoryEngineCleanlinessContractTest` `9/9`; `3/3` safety linters PASS; live `emulator-5554` boot smoke `CRASH_LOGCAT_CLEAN` + `ATT-9778_emulator_boot.png`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9778/`). |
 | `1.0.73` | 2026-11-27 | Lane 2 Author (`ATT-9778`, `--as agent1`) | `ATT-9778` | Gate 3 (`ATT-9781`) Rev 2 test-spec alignment: added `Europe/Berlin` UTC FIT cross-format merge, HRV sample-column auto-provisioning, `STRAVA`/`UNWANTED`/`RAW_SENSOR` export status preservation, cycling-dynamics extrema, metadata-preserving cluster + `KnownLocationsRepository.recordWorkoutStart`, all-format single-file merge summary, Health Connect non-duplication on `MERGED`, and `WorkoutClusterEngine.kt` `+0 LoC` ratchet checks. |

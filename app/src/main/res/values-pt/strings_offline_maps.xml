@@ -37,8 +37,9 @@
     <string name="offline_maps_search_clear">Limpar pesquisa</string>
     <string name="offline_maps_catalog_empty">Nenhuma região corresponde ao filtro.</string>
     <string name="offline_maps_region_size_approx">~%1$d MB</string>
+    <string name="offline_maps_country_single_region">1 região</string>
     <string name="offline_maps_country_regions_count">%1$d regiões</string>
-    <string name="offline_maps_country_regions_partial_count">%1$d+ regiões · Toque para carregar tudo</string>
+    <string name="offline_maps_country_subregions_tap_to_load">Sub-regiões · Toque para carregar</string>
     <string name="offline_maps_country_tap_to_load">Toque para carregar regiões</string>
     <string name="offline_maps_country_loading">Carregando regiões…</string>
     <string name="offline_maps_country_offline_empty">Offline: não foi possível carregar as regiões agora.</string>

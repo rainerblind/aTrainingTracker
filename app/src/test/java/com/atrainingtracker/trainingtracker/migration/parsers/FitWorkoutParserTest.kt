@@ -679,4 +679,161 @@ class FitWorkoutParserTest {
             tempFile.delete()
         }
     }
+
+    /**
+     * TST-MIG-064.3: Verifies FIT file lacking `LapMesg` active-time metadata strips opening
+     * cold-start outlier timestamps and excludes large mid-ride gaps from `activeTimeSeconds`.
+     */
+    @Test
+    fun testParseFit_withoutLapMetadata_stripsColdStartAndExcludesLargeGap_TST_MIG_064_3() {
+        val tempFile = File.createTempFile("fit_no_lap_gap", ".fit")
+        try {
+            val coldStartMs = java.time.Instant.parse("2011-02-04T13:45:21Z").toEpochMilli()
+            val rideStartMs = java.time.Instant.parse("2026-06-10T08:00:00Z").toEpochMilli()
+            val afterPauseMs = java.time.Instant.parse("2026-06-10T10:30:00Z").toEpochMilli()
+
+            val encoder = FileEncoder(tempFile, Fit.ProtocolVersion.V2_0)
+            encoder.write(FileIdMesg().apply {
+                type = com.garmin.fit.File.ACTIVITY
+                manufacturer = Manufacturer.GARMIN
+                product = 1
+                timeCreated = DateTime(Date(rideStartMs))
+            })
+            // Stale cold-start record + morning segment (08:00..08:02) + 2.5h pause + afternoon (10:30..10:31)
+            encoder.write(RecordMesg().apply { timestamp = DateTime(Date(coldStartMs)) })
+            encoder.write(RecordMesg().apply { timestamp = DateTime(Date(rideStartMs)) })
+            encoder.write(RecordMesg().apply { timestamp = DateTime(Date(rideStartMs + 60_000L)) })
+            encoder.write(RecordMesg().apply { timestamp = DateTime(Date(rideStartMs + 120_000L)) })
+            encoder.write(RecordMesg().apply { timestamp = DateTime(Date(afterPauseMs)) })
+            encoder.write(RecordMesg().apply { timestamp = DateTime(Date(afterPauseMs + 60_000L)) })
+            encoder.write(SessionMesg().apply {
+                sport = Sport.CYCLING
+                startTime = DateTime(Date(rideStartMs))
+            })
+            encoder.close()
+
+            val workout = FitWorkoutParser.parse(tempFile, mockContext).getOrThrow()
+            assertEquals("2026-06-10 08:00:00", workout.firstTime)
+            assertEquals("2026-06-10 10:31:00", workout.lastTime)
+            assertEquals(180, workout.activeTimeSeconds)
+            assertEquals(5, workout.bufferedSamples.size)
+            assertEquals(1, workout.parsedLaps.size)
+            assertEquals("2026-06-10 08:00:00", workout.parsedLaps[0].startTime)
+            assertEquals(180.0, workout.parsedLaps[0].activeTimeSeconds!!, 0.001)
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    /**
+     * TST-MIG-064.3: Verifies FIT `LapMesg` carrying `totalElapsedTime` (without `totalTimerTime`)
+     * and stale `2011-02-04` startTime still sanitizes `lap.startTime`, `lap.activeTimeSeconds`,
+     * `lap.totalTimeSeconds`, and `BSportType.UNKNOWN` speed inference.
+     */
+    @Test
+    fun testParseFit_lapWithElapsedTimeOnlyAndColdStart_sanitizesStartActiveTimeAndSportInference_TST_MIG_064_3() {
+        val tempFile = File.createTempFile("fit_elapsed_only", ".fit")
+        try {
+            val coldStartMs = java.time.Instant.parse("2011-02-04T13:45:21Z").toEpochMilli()
+            val rideStartMs = java.time.Instant.parse("2026-06-10T08:00:00Z").toEpochMilli()
+            val afterPauseMs = java.time.Instant.parse("2026-06-10T10:30:00Z").toEpochMilli()
+
+            val encoder = FileEncoder(tempFile, Fit.ProtocolVersion.V2_0)
+            encoder.write(FileIdMesg().apply {
+                type = com.garmin.fit.File.ACTIVITY
+                manufacturer = Manufacturer.GARMIN
+                product = 1
+                timeCreated = DateTime(Date(rideStartMs))
+            })
+            encoder.write(RecordMesg().apply {
+                timestamp = DateTime(Date(coldStartMs))
+                distance = 0f
+            })
+            encoder.write(RecordMesg().apply {
+                timestamp = DateTime(Date(rideStartMs))
+                distance = 0f
+            })
+            encoder.write(RecordMesg().apply {
+                timestamp = DateTime(Date(rideStartMs + 120_000L))
+                distance = 1200f // 10 m/s -> BIKE (> 7.0 m/s)
+            })
+            encoder.write(RecordMesg().apply {
+                timestamp = DateTime(Date(afterPauseMs))
+                distance = 1200f
+            })
+            encoder.write(RecordMesg().apply {
+                timestamp = DateTime(Date(afterPauseMs + 60_000L))
+                distance = 1800f // total 1800m / 180s = 10.0 m/s -> BIKE
+            })
+            // LapMesg has totalElapsedTime (inflated) and NO totalTimerTime, plus stale startTime
+            encoder.write(LapMesg().apply {
+                startTime = DateTime(Date(coldStartMs))
+                totalElapsedTime = 65_678_870f
+                totalDistance = 1800f
+            })
+            encoder.write(SessionMesg().apply {
+                sport = Sport.GENERIC
+                startTime = DateTime(Date(coldStartMs))
+            })
+            encoder.close()
+
+            val workout = FitWorkoutParser.parse(tempFile, mockContext).getOrThrow()
+            assertEquals("2026-06-10 08:00:00", workout.firstTime)
+            assertEquals("2026-06-10 10:31:00", workout.lastTime)
+            assertEquals(180, workout.activeTimeSeconds)
+            assertEquals(1, workout.parsedLaps.size)
+            assertEquals("2026-06-10 08:00:00", workout.parsedLaps[0].startTime)
+            assertEquals(180.0, workout.parsedLaps[0].activeTimeSeconds!!, 0.001)
+            assertEquals(9_060.0, workout.parsedLaps[0].totalTimeSeconds, 0.001)
+            assertEquals(BSportType.BIKE, workout.bSportType)
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    /**
+     * TST-MIG-064.3: Verifies multi-lap timer-less FIT prunes an opening lap whose samples were
+     * all cold-start outliers and folds its distance into the first retained authentic lap.
+     */
+    @Test
+    fun testParseFit_multiLapWithoutTimerTime_prunesAllOutlierOpeningLap_TST_MIG_064_3() {
+        val tempFile = File.createTempFile("fit_multilap_outlier", ".fit")
+        try {
+            val coldStartMs = java.time.Instant.parse("2011-02-04T13:45:21Z").toEpochMilli()
+            val lap1StartMs = java.time.Instant.parse("2026-06-10T08:00:00Z").toEpochMilli()
+
+            val encoder = FileEncoder(tempFile, Fit.ProtocolVersion.V2_0)
+            encoder.write(FileIdMesg().apply {
+                type = com.garmin.fit.File.ACTIVITY
+                manufacturer = Manufacturer.GARMIN
+                product = 1
+                timeCreated = DateTime(Date(lap1StartMs))
+            })
+            encoder.write(LapMesg().apply {
+                startTime = DateTime(Date(coldStartMs))
+                totalDistance = 250f
+            })
+            encoder.write(LapMesg().apply {
+                startTime = DateTime(Date(lap1StartMs))
+                totalDistance = 1500f
+            })
+            encoder.write(RecordMesg().apply { timestamp = DateTime(Date(coldStartMs)) })
+            encoder.write(RecordMesg().apply { timestamp = DateTime(Date(lap1StartMs)) })
+            encoder.write(RecordMesg().apply { timestamp = DateTime(Date(lap1StartMs + 120_000L)) })
+            encoder.write(SessionMesg().apply {
+                sport = Sport.CYCLING
+                startTime = DateTime(Date(lap1StartMs))
+            })
+            encoder.close()
+
+            val workout = FitWorkoutParser.parse(tempFile, mockContext).getOrThrow()
+            assertEquals("2026-06-10 08:00:00", workout.firstTime)
+            assertEquals(1, workout.parsedLaps.size)
+            assertEquals("2026-06-10 08:00:00", workout.parsedLaps[0].startTime)
+            assertEquals(1750.0, workout.parsedLaps[0].distanceMeters, 0.001)
+            assertEquals(120, workout.activeTimeSeconds)
+        } finally {
+            tempFile.delete()
+        }
+    }
 }

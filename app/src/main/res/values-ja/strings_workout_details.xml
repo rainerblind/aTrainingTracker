@@ -77,4 +77,9 @@
     <string name="workout_mmp_table_pct_42_days_caption" formatted="false">42日間 PR に対する割合 (%)</string>
     <string name="workout_mmp_first_baseline_caption">初のパワー記録ベースライン</string>
     <string name="workout_mmp_no_42d_baseline_caption">直近42日間に他のパワー記録はありません</string>
+    <string name="workout_mmp_density_toggle">密度</string>
+    <string name="workout_mmp_legend_median">中央値 (P50)</string>
+    <string name="workout_mmp_scrub_max">最大 %1$d W</string>
+    <string name="workout_mmp_scrub_median">中央値 %1$d W</string>
+    <string name="workout_mmp_scrub_dismiss_cd">選択を解除</string>
 </resources>

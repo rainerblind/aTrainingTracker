@@ -59,7 +59,7 @@ import com.atrainingtracker.banalservice.ui.devices.PairingProtocolBottomSheet
 import com.atrainingtracker.banalservice.ui.devices.devicelist.*
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.banalservice.ui.devices.polar.PolarPmdStreamWarningEffect
-import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingSnackbarEffect
+import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingPromptOverlay
 import com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialog
 import androidx.compose.foundation.rememberScrollState
 import com.atrainingtracker.trainingtracker.ui.common.filters.FilterActionButton
@@ -192,7 +192,6 @@ fun DevicesTabbedScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     PolarPmdStreamWarningEffect(snackbarHostState)
-    RadarV2BondingSnackbarEffect(snackbarHostState = snackbarHostState, isAllowedToShow = true)
     val haptic = LocalHapticFeedback.current
 
     LaunchedEffect(tabViewModel) {
@@ -583,6 +582,15 @@ fun DevicesTabbedScreen(
                             contentDescription = stringResource(R.string.devices_pair_sensor)
                         )
                     }
+
+                    // --- PERSISTENT RADAR V2 BONDING PROMPT (REQ-CON-061.3 / ATT-9813) ---
+                    RadarV2BondingPromptOverlay(
+                        isAllowedToShow = true,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 80.dp)
+                            .navigationBarsPadding()
+                    )
 
                     // --- DISCOVERY SNACKBAR HOST (ATT-3099) ---
                     SnackbarHost(

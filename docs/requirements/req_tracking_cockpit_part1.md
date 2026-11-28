@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P1`  
-**Version**: 1.0.27  
+**Version**: 1.0.29  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part1`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 110
+**Total Requirements**: 111
 
 ---
 
@@ -3918,12 +3918,33 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
   - *Given* a BLE StVZO radar (`RTL516` or `010-03180-10`) with active `DAY_FLASH`, *When* `configureServices` runs followed by `UUID_CHARACTERISTIC_MODEL_NUMBER` completion, *Then* `RadarLightController.registerRadarDevice` is called only after model evaluation with `isStvzo = true` and any initial light write is clamped to `SOLID`.
 - **Invariants**: `BTLERadarDevice.java <= 1,500` LoC; `isReceivingData()` untouched (`ATT-8109`); `WATCHDOG_TIMEOUT_MS == 3500L`; absent-DIS FIFO queue order preserved; `0` string edits.
 
+### REQ-CON-065: Bind-Race-Safe Cycling Resolution, Resume/Mid-Ride Radar Light Self-Healing & BLE/ANT+ Radar Sport Readiness [Verified]
+- **Tests**: `TST-CON-065`
+- **System Requirement(s)**: `SYSREQ-TRK-007`, `SYSREQ-TRK-001`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `RadarLightController.kt`, `TrackerService.java`, `BTLERadarDevice.java`, `ANTBikeRadarDevice.kt`
+- **Rationale**: On Pixel 10 (`2026-11-27`), `TrackerService.onStartCommand()` ran while `mBanalService` was still `null` (async `bindService()`), falling back via `getDefaultSportTypeId()` to `BSportType.UNKNOWN` (`isCycling = false`) even when `BANALService.getActiveBSportType()` was `BSportType.BIKE`; `RadarLightController.onWorkoutResumed(ctx)` then reused stale `isCyclingSession = false`, preventing `SmartRadarLightEngine` from escalating tail-light modes (`ATT-9814`, refining `REQ-CON-031.4`, `REQ-CON-034`, `REQ-CON-055.2`, `REQ-CON-056.4`, `REQ-FIL-030.3`).
+- **Description**:
+  1. *Bind-Race-Safe & `CONFLICT`-Aware Cycling Resolution (`REQ-CON-065.1`)*: `RadarLightController.resolveIsCycling(banalService)` SHALL read `banalService?.bSportType` falling back to `BANALService.getActiveBSportType()` when unbound, and SHALL check `BANALService.getAuthoritativeActiveBSportType()` strictly outside `controllerLock`, returning `true` for `BSportType.BIKE`, `false` for `BSportType.RUN`/`CONFLICT` (including when `getBSportType()` maps `CONFLICT` to `UNKNOWN`), `false` when Tier-1 user-locked to `OTHER`/`UNKNOWN` (`isActiveUserSportLocked()`), and `true` when unlocked non-`CONFLICT` `UNKNOWN` has `getEffectiveActiveBSportType() == BIKE` or an actively registered/connected Bike Radar.
+  2. *Session-Open/Paused State Machine, Resume Healing & `BIKE <-> RUN` Sync (`REQ-CON-065.2`)*: `RadarLightController` MUST track `isWorkoutSessionOpen` (preserved across `onWorkoutPaused()`, cleared only on `onWorkoutStopped()`/`reset()`) alongside `isWorkoutActive`/`appContext` even when `isCycling == false`. `onWorkoutResumed(ctx, isCycling = null)` SHALL query live `BANALService.getActiveBSportType()` & `getAuthoritativeActiveBSportType()` (`BIKE -> true`, `RUN`/`CONFLICT`/locked -> `false`, unlocked non-`CONFLICT` `UNKNOWN` -> preserve `isCyclingSession`). `onActiveSportTypeChanged(ctx, isCycling, isPaused)` SHALL be a no-op when `!isWorkoutSessionOpen`, update `isCyclingSession` without starting sensors when paused, and on `BIKE -> RUN` demotion clear `isCyclingSession` & brake hold while preserving session/`appContext` (for `BIKE -> RUN -> BIKE`), stopping `SmartBrakeLightDetector` & `SmartRadarLightEngine` and commanding `OFF` unless `MANUAL`. `registerRadarDevice()` SHALL read `BANALService` sport outside `controllerLock` and promote open sessions on `BIKE && !CONFLICT` (starting sensors/lights only when `isWorkoutActive`). `TrackerService` SHALL sync cycling state on `onStartCommand()`, `onServiceConnected()`, `onSearchingFinished()`, `mMultisportTransitionReceiver`, `onUserSelectedSportTypeChanged()`, `updateActiveSessionDevices()` (on newly added remote device post-`mSearching == false`), and `sampleAndWriteToDb()`.
+  3. *Leaf-Lock BLE Registration, Single-Write Deduplication & ANT+ Discovery Readiness (`REQ-CON-065.3`)*: `BTLERadarDevice.completeLightControlRegistration()` and `resetConnectionState()` MUST release `mLightRegistrationLock` (guarded by monotonic `mLightRegistrationEpoch` + disconnect/GATT checks) BEFORE invoking `RadarLightController.registerRadarDevice()`/`unregisterRadarDevice()`, snapshotting `preRegisterMode` beforehand so cycling activation from `OFF` emits strictly 1 GATT write while preserving `REQ-CON-055.2` StVZO clamping. `configureServices()` SHALL invoke `notifySensorsChanged()` upon `CONNECTED` for `FilterManager` (`FilterManager.kt:67`). `ANTBikeRadarDevice` SHALL decode the first packet before `notifyStopSearching(true)`, mark `ANT_PLUS` `CONNECTED` on valid non-fault pages (`0x30`, `0x31`, `0x01` `state != 2`, `0x50`–`0x52`), and read `getThreatState(RadarSource.ANT_PLUS)` in `isReceivingData()`.
+  4. *Lock-Ordering & LoC Compliance (`REQ-CON-065.4`)*: `controllerLock` and `mLightRegistrationLock` MUST remain pure leaf locks (`REQ-CON-056.4`), `TrackerService.java <= 3,220` LoC, `BTLERadarDevice.java <= 1,500` LoC, `0` string edits (`N/A - 0 string changes`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `BANALService` is active with `BSportType.BIKE` and `TrackerService.mBanalService == null`, *When* `onStartCommand(START_NORMAL)` runs, *Then* `RadarLightController` activates cycling lighting and starts `SmartRadarLightEngine`; *Given* `RUN_SPEED + BIKE_RADAR` (`authoritative == CONFLICT`), *Then* `resolveIsCycling(...) == false` and `onWorkoutResumed(ctx)` stays non-cycling.
+  - *Given* an active cycling workout, *When* `BIKE -> RUN` demotion runs, *Then* brake hold clears, sensors/engine stop, light commands `OFF` (unless `MANUAL`), and session stays open for `RUN -> BIKE`; *Given* a paused workout, sport sync updates `isCyclingSession` without starting sensors until resume; *Given* idle `READY`, `onActiveSportTypeChanged()` is a no-op.
+  - *Given* `TrackerService.mSearching == false` when a BLE radar finishes `configureServices()`, *Then* `registerRadarDevice()` promotes immediately outside `mLightRegistrationLock` with 1 GATT write and `updateActiveSessionDevices()` syncs `TrackerService` within 1 s; ANT+ first packet (`0x30`/`0x50`) sets `isReceivingData() == true` before `notifyStopSearching(true)`.
+- **Invariants**: Pure leaf `controllerLock` & `mLightRegistrationLock` (`REQ-CON-056.4`); Tier-1 `RUN`/`OTHER` lock & `CONFLICT` non-cycling (`REQ-FIL-030.3`); `BTLERadarDevice.isReceivingData()` untouched (`TST-CON-044.1`); `TrackerService.java <= 3,220` LoC; `BTLERadarDevice.java <= 1,500` LoC; `0` string edits.
+
 ---
 
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.29` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Promoted `REQ-CON-065` to `[Verified]` after Stage 4–5 implementation (`RadarLightController.kt` `1,072` LoC, `TrackerService.java` `3,210/3,220` LoC, `BTLERadarDevice.java` `1,485/1,500` LoC, `ANTBikeRadarDevice.kt` `672` LoC), `206/206` PASS across 12 targeted unit/contract suites (`0` fail, `0` err, `0` skip, `0` new warnings), and clean `emulator-5554` APK install & cold-boot smoke (`0` crashes). |
+| `1.0.28` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Added `[Planned]` `REQ-CON-065` (`.1`–`.4`, `SYSREQ-TRK-007`, `SYSREQ-TRK-001`) for bind-race-safe cycling resolution, resume/mid-ride radar light self-healing, and BLE/ANT+ radar search-to-`BIKE` readiness (`TST-CON-065`, `N/A - 0 string changes`). |
 | `1.0.25` | 2026-11-22 | Lane 3 Author (`ATT-8123`, `--as agent1`) | `ATT-8123` | Bounce 1 concurrency hardening & sprint sync (`ATT-6178`): marked `mLightControlCharacteristic`/`mRadarControlWriteChar`/`mRadarControlNotifyChar` `volatile` with local snapshot in `setLightMode()`, guarded fallback timer posting under `mLightRegistrationLock`, and gated clamped legacy `updateHardwareLightMode()` on `writeQueued && clamped && isLegacyLightOnly` + post-write disconnect re-check (`141/141` PASS). |
 | `1.0.24` | 2026-11-22 | Lane 3 Author (`ATT-8123`, `--as agent1`) | `ATT-8123` | Promoted `REQ-CON-055` to `[Verified]` after Stage 4–5 implementation (`RadarLightQuickSwitchSheet.kt` required callbacks, `BTLERadarDevice.java` `1,455` LoC atomic `mLightRegistrationLock` deferred StVZO GATT registration + bounded fallbacks + late-StVZO self-heal), `140/140` targeted tests PASS across 8 suites (`0` fail, `0` err, `0` skip), Compose preview + live `emulator-5554` boot smoke (`0` crashes). |
 | `1.0.23` | 2026-11-22 | Lane 3 Author (`ATT-8123`, `--as agent1`) | `ATT-8123` | Added `[Planned]` `REQ-CON-055` (`SYSREQ-TRK-002`, `SYSREQ-TRK-007`) for required `RadarLightQuickSwitchSheet` action callbacks and StVZO-safe deferred BLE GATT registration with bounded fallbacks and disconnect isolation (`N/A - 0 string changes`). |

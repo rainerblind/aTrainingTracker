@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveModelsTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-28T06:16:48.414Z" hostname="rainer-HP-EliteBook-850-G5" time="0.147">
+  <properties/>
+  <testcase name="buildUiModel_returnsNullForNonPowerOrSpikeOnlySnapshots" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveModelsTest" time="0.015"/>
+  <testcase name="buildUiModel_distinguishesNewPrTiedPrAndBelowPr_withoutSelfComparison" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveModelsTest" time="0.032"/>
+  <testcase name="buildUiModel_firstPowerWorkout_marksFirstBaselineWithZeroFalseBreakthroughs" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveModelsTest" time="0.0"/>
+  <testcase name="durationToLogFraction_maps5sTo20mAcrossFullWidthWithoutDeadZone" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveModelsTest" time="0.0"/>
+  <testcase name="computeNiceYAxisMaxWatts_providesHeadroomAndCleanThreeStepDivisions" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveModelsTest" time="0.0"/>
+  <testcase name="buildUiModel_withDensityGrid_extendsXAxisAndResolvesScrubReadoutWithMaxAndMedian" classname="com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveModelsTest" time="0.099"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

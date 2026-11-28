@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.tracker.TrackerServiceResilienceTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-28T10:48:50.181Z" hostname="rainer-HP-EliteBook-850-G5" time="4.339">
+  <properties/>
+  <testcase name="testIllegalStateExceptionDuringStartForegroundCaughtGracefully" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceResilienceTest" time="0.217"/>
+  <testcase name="testVolatileBanalServiceAndLocalSnapshotPreventsMidTickNullPointerException" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceResilienceTest" time="1.721"/>
+  <testcase name="testOnDestroySkipsEndWorkoutWhenTrackingInterrupted" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceResilienceTest" time="0.198"/>
+  <testcase name="testOnDestroyCallsEndWorkoutWhenTrackingNotInterrupted" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceResilienceTest" time="0.184"/>
+  <testcase name="testSamplingLoopContinuesAfterTransientUncheckedException" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceResilienceTest" time="1.619"/>
+  <testcase name="testRecreationWithoutBackgroundLocationStopsSelfAndReturnsSticky" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceResilienceTest" time="0.196"/>
+  <testcase name="testSecurityExceptionDuringStartForegroundCaughtGracefully" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceResilienceTest" time="0.204"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+]]></system-err>
+</testsuite>

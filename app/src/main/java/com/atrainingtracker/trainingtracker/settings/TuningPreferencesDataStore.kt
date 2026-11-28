@@ -64,7 +64,16 @@ enum class ProfileXAxisDomain {
 }
 
 /**
+ * Cycling radar live overlay presentation mode (REQ-TRK-062.5, ATT-9815).
+ */
+enum class RadarOverlayMode {
+    COMPACT_STRIP,
+    SMART_OVERLAY
+}
+
+/**
  * Radar edge overlay positioning on screen (REQ-TRK-062.5).
+ * Note: [FULL_SCREEN] is retained for legacy DataStore upgrade compatibility and resolves to [RadarOverlayMode.SMART_OVERLAY].
  */
 enum class RadarEdgeSide {
     LEFT,
@@ -134,6 +143,7 @@ object TuningPreferencesDefaults {
     val COCKPIT_FONT_FAMILY = CockpitFontFamily.SYSTEM_DEFAULT
     val COCKPIT_FONT_WEIGHT = CockpitFontWeight.SEMI_BOLD
     val SENSOR_FIELD_VARIANT = SensorFieldVariant.CLASSIC_SEAMLESS
+    val RADAR_OVERLAY_MODE = RadarOverlayMode.COMPACT_STRIP
     val RADAR_EDGE_SIDE = RadarEdgeSide.RIGHT
     val RADAR_FULL_SCREEN_MARKER_STYLE = RadarFullScreenMarkerStyle.COMPACT_BADGE
     val RADAR_CLEAR_MODE = RadarClearMode.SLIM_RAIL
@@ -488,6 +498,7 @@ data class TuningConfig(
     val dfaA1ThresholdT1: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1,
     val dfaA1ThresholdT2: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2,
     val hrvArtifactGateThresholdPercent: Float = TuningPreferencesDefaults.DEFAULT_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT,
+    val radarOverlayMode: RadarOverlayMode = TuningPreferencesDefaults.RADAR_OVERLAY_MODE,
     val radarEdgeSide: RadarEdgeSide = TuningPreferencesDefaults.RADAR_EDGE_SIDE,
     val radarFullScreenMarkerStyle: RadarFullScreenMarkerStyle = TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE,
     val radarClearMode: RadarClearMode = TuningPreferencesDefaults.RADAR_CLEAR_MODE,
@@ -703,6 +714,7 @@ class TuningPreferencesDataStore private constructor(
         val KEY_DFA_A1_THRESHOLD_T1: Preferences.Key<Float> = floatPreferencesKey("tuning_dfa_a1_threshold_t1")
         val KEY_DFA_A1_THRESHOLD_T2: Preferences.Key<Float> = floatPreferencesKey("tuning_dfa_a1_threshold_t2")
         val KEY_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT: Preferences.Key<Float> = floatPreferencesKey("tuning_hrv_artifact_gate_threshold_percent")
+        val KEY_RADAR_OVERLAY_MODE: Preferences.Key<String> = stringPreferencesKey("tuning_radar_overlay_mode")
         val KEY_RADAR_EDGE_SIDE: Preferences.Key<String> = stringPreferencesKey("tuning_radar_edge_side")
         val KEY_RADAR_FULL_SCREEN_MARKER_STYLE: Preferences.Key<String> = stringPreferencesKey("tuning_radar_full_screen_marker_style")
         val KEY_RADAR_CLEAR_MODE: Preferences.Key<String> = stringPreferencesKey("tuning_radar_clear_mode")
@@ -891,6 +903,7 @@ class TuningPreferencesDataStore private constructor(
             KEY_MORNING_CHECK_CUTOFF_HOUR,
             KEY_DFA_A1_THRESHOLD_T1,
             KEY_DFA_A1_THRESHOLD_T2,
+            KEY_RADAR_OVERLAY_MODE,
             KEY_RADAR_EDGE_SIDE,
             KEY_RADAR_FULL_SCREEN_MARKER_STYLE,
             KEY_RADAR_CLEAR_MODE,
@@ -1223,6 +1236,7 @@ class TuningPreferencesDataStore private constructor(
     private val syncLock = Any()
     private val activeEdits = java.util.concurrent.atomic.AtomicInteger(0)
     private val completedEdits = java.util.concurrent.atomic.AtomicLong(0L)
+    private val pendingCollectResync = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun syncCachedConfig(cfg: TuningConfig) {
         _tuningConfigStateFlow.value = cfg
@@ -1235,16 +1249,19 @@ class TuningPreferencesDataStore private constructor(
     private suspend inline fun editAndSync(crossinline transform: (MutablePreferences) -> Unit) {
         activeEdits.incrementAndGet()
         try {
-            val updated = dataStore.edit { prefs ->
-                transform(prefs)
-            }
+            val updated = dataStore.edit { prefs -> transform(prefs) }
             val cfg = mapPreferencesToConfig(updated)
             synchronized(syncLock) {
                 completedEdits.incrementAndGet()
                 syncCachedConfig(cfg)
             }
         } finally {
-            activeEdits.decrementAndGet()
+            if (activeEdits.decrementAndGet() == 0 && pendingCollectResync.compareAndSet(true, false)) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    val latest = mapPreferencesToConfig(dataStore.data.first())
+                    synchronized(syncLock) { if (activeEdits.get() == 0) syncCachedConfig(latest) }
+                }
+            }
         }
     }
 
@@ -1299,8 +1316,8 @@ data class AutoPausePreferences(
         val rawVariantStr = prefs[KEY_SENSOR_FIELD_VARIANT]
         val sensorFieldVariant = SensorFieldVariant.fromStorage(rawVariantStr)
 
-        val rawRadarEdgeSideStr = prefs[KEY_RADAR_EDGE_SIDE]
-        val radarEdgeSide = safeEnumValueOf(rawRadarEdgeSideStr, TuningPreferencesDefaults.RADAR_EDGE_SIDE)
+        val radarOverlayMode = resolveRadarOverlayMode(prefs)
+        val radarEdgeSide = resolveRadarEdgeSide(prefs)
 
         val rawRadarMarkerStyleStr = prefs[KEY_RADAR_FULL_SCREEN_MARKER_STYLE]
         val radarFullScreenMarkerStyle = safeEnumValueOf(rawRadarMarkerStyleStr, TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE)
@@ -1455,6 +1472,7 @@ data class AutoPausePreferences(
             dfaA1ThresholdT1 = prefs[KEY_DFA_A1_THRESHOLD_T1] ?: TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1,
             dfaA1ThresholdT2 = prefs[KEY_DFA_A1_THRESHOLD_T2] ?: TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2,
             hrvArtifactGateThresholdPercent = prefs[KEY_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT] ?: TuningPreferencesDefaults.DEFAULT_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT,
+            radarOverlayMode = radarOverlayMode,
             radarEdgeSide = radarEdgeSide,
             radarFullScreenMarkerStyle = radarFullScreenMarkerStyle,
             radarClearMode = radarClearMode,
@@ -1481,22 +1499,15 @@ data class AutoPausePreferences(
     init {
         appScope.launch {
             dataStore.data.collect { initialPrefs ->
-                var candidatePrefs = initialPrefs
-                var editsBefore = completedEdits.get()
-                while (true) {
-                    val cfg = mapPreferencesToConfig(candidatePrefs)
-                    val applied = synchronized(syncLock) {
-                        if (activeEdits.get() == 0 && completedEdits.get() == editsBefore) {
-                            syncCachedConfig(cfg)
-                            true
-                        } else {
-                            false
-                        }
+                val editsBefore = completedEdits.get()
+                if (activeEdits.get() > 0) { pendingCollectResync.set(true); return@collect }
+                val cfg = mapPreferencesToConfig(initialPrefs)
+                synchronized(syncLock) {
+                    if (activeEdits.get() == 0 && completedEdits.get() == editsBefore) {
+                        syncCachedConfig(cfg)
+                    } else if (activeEdits.get() > 0) {
+                        pendingCollectResync.set(true)
                     }
-                    if (applied) break
-                    kotlinx.coroutines.yield()
-                    editsBefore = completedEdits.get()
-                    candidatePrefs = dataStore.data.first()
                 }
             }
         }
@@ -1713,7 +1724,10 @@ data class AutoPausePreferences(
             prefs[KEY_DFA_A1_THRESHOLD_T1] = clampedDfaA1T1
             prefs[KEY_DFA_A1_THRESHOLD_T2] = clampedDfaA1T2
             PREF_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT.write(prefs, config.hrvArtifactGateThresholdPercent)
-            prefs[KEY_RADAR_EDGE_SIDE] = config.radarEdgeSide.name
+            val effectiveOverlayMode = if (config.radarEdgeSide == RadarEdgeSide.FULL_SCREEN) RadarOverlayMode.SMART_OVERLAY else config.radarOverlayMode
+            val effectiveEdgeSide = if (config.radarEdgeSide == RadarEdgeSide.FULL_SCREEN) TuningPreferencesDefaults.RADAR_EDGE_SIDE else config.radarEdgeSide
+            prefs[KEY_RADAR_OVERLAY_MODE] = effectiveOverlayMode.name
+            prefs[KEY_RADAR_EDGE_SIDE] = effectiveEdgeSide.name
             prefs[KEY_RADAR_FULL_SCREEN_MARKER_STYLE] = config.radarFullScreenMarkerStyle.name
             prefs[KEY_RADAR_CLEAR_MODE] = config.radarClearMode.name
             prefs[KEY_RADAR_AUDIO_ALERT_MODE] = config.radarAudioAlertMode.name
@@ -1901,9 +1915,24 @@ data class AutoPausePreferences(
         }
     }
 
-    val radarEdgeSideFlow: Flow<RadarEdgeSide> = dataStore.data.map { prefs ->
-        safeEnumValueOf(prefs[KEY_RADAR_EDGE_SIDE], TuningPreferencesDefaults.RADAR_EDGE_SIDE)
+    private fun resolveRadarOverlayMode(prefs: Preferences): RadarOverlayMode {
+        val rawMode = prefs[KEY_RADAR_OVERLAY_MODE]
+        if (rawMode != null) return safeEnumValueOf(rawMode, TuningPreferencesDefaults.RADAR_OVERLAY_MODE)
+        return if (safeEnumValueOf(prefs[KEY_RADAR_EDGE_SIDE], TuningPreferencesDefaults.RADAR_EDGE_SIDE) == RadarEdgeSide.FULL_SCREEN) {
+            RadarOverlayMode.SMART_OVERLAY
+        } else {
+            RadarOverlayMode.COMPACT_STRIP
+        }
     }
+
+    private fun resolveRadarEdgeSide(prefs: Preferences): RadarEdgeSide {
+        val parsed = safeEnumValueOf(prefs[KEY_RADAR_EDGE_SIDE], TuningPreferencesDefaults.RADAR_EDGE_SIDE)
+        return if (parsed == RadarEdgeSide.FULL_SCREEN) TuningPreferencesDefaults.RADAR_EDGE_SIDE else parsed
+    }
+
+    val radarOverlayModeFlow: Flow<RadarOverlayMode> = dataStore.data.map { resolveRadarOverlayMode(it) }
+
+    val radarEdgeSideFlow: Flow<RadarEdgeSide> = dataStore.data.map { resolveRadarEdgeSide(it) }
 
     val radarFullScreenMarkerStyleFlow: Flow<RadarFullScreenMarkerStyle> = dataStore.data.map { prefs ->
         safeEnumValueOf(prefs[KEY_RADAR_FULL_SCREEN_MARKER_STYLE], TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE)
@@ -1913,9 +1942,28 @@ data class AutoPausePreferences(
         safeEnumValueOf(prefs[KEY_RADAR_CLEAR_MODE], TuningPreferencesDefaults.RADAR_CLEAR_MODE)
     }
 
+    suspend fun updateRadarOverlayMode(mode: RadarOverlayMode) {
+        editAndSync { prefs ->
+            prefs[KEY_RADAR_OVERLAY_MODE] = mode.name
+            if (prefs[KEY_RADAR_EDGE_SIDE] == RadarEdgeSide.FULL_SCREEN.name) {
+                prefs[KEY_RADAR_EDGE_SIDE] = TuningPreferencesDefaults.RADAR_EDGE_SIDE.name
+            }
+        }
+    }
+
     suspend fun updateRadarEdgeSide(side: RadarEdgeSide) {
-        dataStore.edit { prefs ->
-            prefs[KEY_RADAR_EDGE_SIDE] = side.name
+        editAndSync { prefs ->
+            if (side == RadarEdgeSide.FULL_SCREEN) {
+                prefs[KEY_RADAR_OVERLAY_MODE] = RadarOverlayMode.SMART_OVERLAY.name
+                if (prefs[KEY_RADAR_EDGE_SIDE] == null || prefs[KEY_RADAR_EDGE_SIDE] == RadarEdgeSide.FULL_SCREEN.name) {
+                    prefs[KEY_RADAR_EDGE_SIDE] = TuningPreferencesDefaults.RADAR_EDGE_SIDE.name
+                }
+            } else {
+                if (prefs[KEY_RADAR_OVERLAY_MODE] == null && prefs[KEY_RADAR_EDGE_SIDE] == RadarEdgeSide.FULL_SCREEN.name) {
+                    prefs[KEY_RADAR_OVERLAY_MODE] = RadarOverlayMode.SMART_OVERLAY.name
+                }
+                prefs[KEY_RADAR_EDGE_SIDE] = side.name
+            }
         }
     }
 

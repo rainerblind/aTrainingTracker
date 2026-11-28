@@ -71,6 +71,7 @@ import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.trainingtracker.settings.RadarClearMode
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
+import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -195,7 +196,10 @@ class RadarTopDownVehicleMarkerTest {
 
         assertTrue("Marker 1 left must stay inside overlay on Frame 1", b1.left.value >= overlayBounds.left.value - 0.5f)
         assertTrue("Marker 2 right must stay inside overlay on Frame 1", b2.right.value <= overlayBounds.right.value + 0.5f)
-        assertTrue("Marker 3 bottom must stay inside overlay on Frame 1", b3.bottom.value <= overlayBounds.bottom.value + 0.5f)
+        assertTrue(
+            "Distant 160m marker must progressively emerge from the bottom edge (top inside overlay, bottom entering from edge)",
+            b3.top.value < overlayBounds.bottom.value && b3.bottom.value > overlayBounds.bottom.value - b3.height.value
+        )
         assertTrue("CAR marker height must exceed UNKNOWN_OR_LIGHT", b2.height > b1.height)
         assertTrue("TRUCK_OR_BUS marker height must exceed CAR", b3.height > b2.height)
 
@@ -497,8 +501,12 @@ class RadarTopDownVehicleMarkerTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8959_radar_top_down_preview.png")
+        val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
+        val outFile = if (java.lang.Boolean.getBoolean("att.exportScreenshots")) {
+            File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8959_radar_top_down_preview.png")
+        } else {
+            File(repoRoot, "app/build/outputs/test-screenshots/ATT-8959_radar_top_down_preview.png")
+        }
         outFile.parentFile?.mkdirs()
         FileOutputStream(outFile).use { out ->
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)

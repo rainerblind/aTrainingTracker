@@ -82,6 +82,7 @@ import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.trainingtracker.settings.RadarClearMode
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
+import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -866,8 +867,7 @@ class RadarEdgeOverlayTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8679_radar_edge_overlay_preview.png")
+        val outFile = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-8679_radar_edge_overlay_preview.png")
         outFile.parentFile?.mkdirs()
         FileOutputStream(outFile).use { out ->
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -943,9 +943,13 @@ class RadarEdgeOverlayTest {
             assertTrue("Text '$label' right must stay inside marker", textBounds.right.value <= markerBounds.right.value + 0.5f)
             assertTrue("Marker $id left must stay inside overlay", markerBounds.left.value >= overlayBounds.left.value - 0.5f)
             assertTrue("Marker $id right must stay inside overlay", markerBounds.right.value <= overlayBounds.right.value + 0.5f)
-            assertTrue("Marker $id top must stay inside overlay", markerBounds.top.value >= overlayBounds.top.value - 0.5f)
-            assertTrue("Marker $id bottom must stay inside overlay", markerBounds.bottom.value <= overlayBounds.bottom.value + 0.5f)
+            assertTrue("Marker $id must intersect overlay vertically", markerBounds.bottom.value > overlayBounds.top.value && markerBounds.top.value < overlayBounds.bottom.value)
         }
+        val b15 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val b128 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val b160 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_3", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("128m marker must stay fully inside vertical overlay bounds", b128.top.value >= overlayBounds.top.value && b128.bottom.value <= overlayBounds.bottom.value)
+        assertTrue("Upward ordering must hold (15m < 128m < 160m)", b15.top < b128.top && b128.top < b160.top)
     }
 
     /**
@@ -1334,7 +1338,10 @@ class RadarEdgeOverlayTest {
         assertTrue("Marker 1 must measure non-zero width on Frame 1", marker1Frame1.width > 0.dp)
         assertTrue("Marker 1 right must clamp inside overlay on Frame 1", marker1Frame1.right.value <= overlayBounds.right.value + 0.5f)
         assertTrue("Marker 2 left must clamp inside overlay on Frame 1", marker2Frame1.left.value >= overlayBounds.left.value - 0.5f)
-        assertTrue("Marker 2 bottom must clamp inside overlay on Frame 1", marker2Frame1.bottom.value <= overlayBounds.bottom.value + 0.5f)
+        assertTrue(
+            "Marker 2 at max range (175m) must emerge progressively from very bottom edge (top < bottom, rear clipped below bottom)",
+            marker2Frame1.top.value < overlayBounds.bottom.value && marker2Frame1.bottom.value > overlayBounds.bottom.value
+        )
 
         composeTestRule.runOnUiThread { range = 100f }
         composeTestRule.mainClock.autoAdvance = true
@@ -1708,8 +1715,7 @@ class RadarEdgeOverlayTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8733_radar_fullscreen_markers_preview.png")
+        val outFile = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-8733_radar_fullscreen_markers_preview.png")
         outFile.parentFile?.mkdirs()
         FileOutputStream(outFile).use { out ->
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -1806,8 +1812,7 @@ class RadarEdgeOverlayTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8958_radar_fullscreen_preview.png")
+        val outFile = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-8958_radar_fullscreen_preview.png")
         outFile.parentFile?.mkdirs()
         FileOutputStream(outFile).use { out ->
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -2227,7 +2232,7 @@ class RadarEdgeOverlayTest {
         composeTestRule.waitForIdle()
         assertEquals(1, badgeClicks)
 
-        val outsidePx = with(composeTestRule.density) { Offset(40.dp.toPx(), 40.dp.toPx()) }
+        val outsidePx = with(composeTestRule.density) { Offset(180.dp.toPx(), 240.dp.toPx()) }
         composeTestRule.onRoot().performTouchInput { click(outsidePx) }
         composeTestRule.waitForIdle()
         assertEquals("Tap outside badge must pass through to underlying content", 1, backgroundClicks)
@@ -2505,12 +2510,499 @@ class RadarEdgeOverlayTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-9718_radar_status_badge_preview.png")
+        val outFile = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-9718_radar_status_badge_preview.png")
         outFile.parentFile?.mkdirs()
         FileOutputStream(outFile).use { out ->
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         assertTrue("ATT-9718 preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0)
+    }
+
+    /**
+     * TST-TRK-089.1 / ATT-9815: Pure math verification of 1D Left/Right edge alignment vs. 2D
+     * full-width positioning and full edge-to-edge bottom-entry / top-exit vertical coordinate mapping.
+     */
+    @Test
+    fun smartOverlayMath_1dEdgeAlignmentVs2dLanes_andFullBottomToTopEntryExit() {
+        val v1Target = RadarTarget(
+            targetId = 1,
+            rangeMeters = 80f,
+            approachSpeedMps = 12f,
+            threatLevel = ThreatLevel.APPROACHING
+        )
+        val v2PassingTarget = RadarTarget(
+            targetId = 2,
+            rangeMeters = 80f,
+            approachSpeedMps = 12f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -2.2f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+
+        val widthPx = 400f
+        val markerW = 80
+        val insetPx = 4f
+
+        // 1D mode aligns strictly along LEFT or RIGHT edge regardless of traffic orientation
+        val x1dLeft = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
+            target = v1Target,
+            has2DLateralData = false,
+            preferredEdgeSide = RadarEdgeSide.LEFT,
+            trafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
+            usableWidthPx = widthPx,
+            markerWidthPx = markerW,
+            edgeInsetPx = insetPx
+        )
+        assertEquals(4, x1dLeft)
+
+        val x1dRight = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
+            target = v1Target,
+            has2DLateralData = false,
+            preferredEdgeSide = RadarEdgeSide.RIGHT,
+            trafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
+            usableWidthPx = widthPx,
+            markerWidthPx = markerW,
+            edgeInsetPx = insetPx
+        )
+        assertEquals(316, x1dRight)
+
+        // 2D mode preserves full-width lateral positioning (~0.4067 * 400 - 40 = 123px in RHT)
+        val x2dPassing = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
+            target = v2PassingTarget,
+            has2DLateralData = true,
+            preferredEdgeSide = RadarEdgeSide.RIGHT,
+            trafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
+            usableWidthPx = widthPx,
+            markerWidthPx = markerW,
+            edgeInsetPx = insetPx
+        )
+        assertTrue("2D passing vehicle ($x2dPassing) must position across interior lane, not pinned to right edge ($x1dRight)", x2dPassing in 100..220)
+
+        // Full vertical bottom-entry to top-exit travel
+        val heightPx = 600f
+        val markerH = 100
+        val yEntry = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(1.0f, heightPx, markerH)
+        val yMid = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(0.5f, heightPx, markerH)
+        val yApproachingExit = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(0.05f, heightPx, markerH)
+        val yExited = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(0.0f, heightPx, markerH)
+
+        // At 1.0 (max range): front ~22% peeking above bottom edge, rear clipped below bottom
+        assertEquals(578, yEntry)
+        assertTrue("Entry marker top must be above bottom edge", yEntry < heightPx)
+        assertTrue("Entry marker bottom must extend below bottom edge for progressive roll-in", yEntry + markerH > heightPx)
+
+        // Strictly monotonic upward progression
+        assertTrue("Mid must be above entry", yMid < yEntry)
+        assertTrue("Approaching exit must be above mid", yApproachingExit < yMid)
+        assertTrue("Approaching exit (5%) must partially cross top edge", yApproachingExit < 0 && yApproachingExit + markerH > 0)
+        assertTrue("Full exit (0m) must sit completely past top edge including perspective scale overhang", yExited + markerH <= 0)
+    }
+
+    /**
+     * TST-TRK-089.1 / ATT-9815: Behavioral Compose UI test verifying Smart Overlay 1D (BLE V1 & ANT+)
+     * aligns vehicles along LEFT vs. RIGHT screen edge without obstructing center cockpit, while
+     * 2D BLE V2 preserves full-width lane positioning and lane guides, and longitudinal motion travels
+     * smoothly from bottom-edge entry (140m) through mid-screen (70m) to top-edge exit (0m).
+     */
+    @Test
+    fun smartOverlay_1dEdgeAlignedLeftRight_vs2dFullWidth_andBottomToTopClippedTravel() {
+        val v1TargetAt80m = RadarTarget(
+            targetId = 1,
+            rangeMeters = 80f,
+            approachSpeedMps = 12f,
+            threatLevel = ThreatLevel.APPROACHING
+        )
+        val ant1dTarget = RadarTarget(
+            targetId = 1,
+            rangeMeters = 80f,
+            approachSpeedMps = 12f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 0.0f,
+            laneState = LaneState.IN_RIDER_LANE
+        )
+        val v2PassingTarget = RadarTarget(
+            targetId = 1,
+            rangeMeters = 80f,
+            approachSpeedMps = 12f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -1.5f,
+            laneState = LaneState.CHANGING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+
+        var activeState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(v1TargetAt80m),
+                source = RadarSource.BLE
+            )
+        )
+        var preferredSide by mutableStateOf(RadarEdgeSide.RIGHT)
+        var markerStyle by mutableStateOf(RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Box(modifier = Modifier.width(400.dp).height(600.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = activeState,
+                        edgeSide = preferredSide,
+                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                        fullScreenMarkerStyle = markerStyle
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val overlayBounds = composeTestRule.onNodeWithTag("RadarFullScreenThreatOverlay", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val centerX = (overlayBounds.left.value + overlayBounds.right.value) / 2f
+
+        // 1. BLE V1 (1D) on RIGHT edge: hugs right edge, leaves center unobstructed, zero lane guides
+        val v1RightBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertDoesNotExist()
+        assertTrue(
+            "1D V1 RIGHT marker (${v1RightBounds.left}..${v1RightBounds.right}) must hug right edge away from center ($centerX)",
+            v1RightBounds.left.value > centerX + 60f && v1RightBounds.right.value >= overlayBounds.right.value - 12f
+        )
+
+        // 2. BLE V1 (1D) on LEFT edge: hugs left edge, leaves center unobstructed
+        composeTestRule.runOnIdle { preferredSide = RadarEdgeSide.LEFT }
+        composeTestRule.waitForIdle()
+        val v1LeftBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertTrue(
+            "1D V1 LEFT marker (${v1LeftBounds.left}..${v1LeftBounds.right}) must hug left edge away from center ($centerX)",
+            v1LeftBounds.right.value < centerX - 60f && v1LeftBounds.left.value <= overlayBounds.left.value + 12f
+        )
+
+        // 3. ANT+ 1D (lateralOffset == 0f, IN_RIDER_LANE): also aligns cleanly to configured LEFT edge
+        composeTestRule.runOnIdle {
+            activeState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(ant1dTarget),
+                source = RadarSource.ANT_PLUS
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertDoesNotExist()
+        val antLeftBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertTrue("ANT+ 1D marker must hug configured LEFT edge", antLeftBounds.left.value <= overlayBounds.left.value + 12f)
+
+        // 4. BLE V2 (2D lateral data): renders lane guides and full-width centered passing lane (~50% = 200dp)
+        composeTestRule.runOnIdle {
+            activeState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(v2PassingTarget),
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertIsDisplayed()
+        val v2CenterBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val v2CenterX = (v2CenterBounds.left.value + v2CenterBounds.right.value) / 2f
+        assertEquals("2D V2 changing-lane vehicle must center near 0.50f (200dp)", centerX, v2CenterX, 12f)
+
+        // 5. Full-height bottom-entry (140m) -> top-exit (0m) travel across BOTH TOP_DOWN and COMPACT_BADGE
+        // Emit All Clear first to reset the monotonic 175m V2 latch back to 140m V1 scale (REQ-TRK-073.1)
+        for (style in listOf(RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES, RadarFullScreenMarkerStyle.COMPACT_BADGE)) {
+            composeTestRule.runOnIdle {
+                markerStyle = style
+                preferredSide = RadarEdgeSide.RIGHT
+                activeState = RadarState(
+                    connectionState = RadarConnectionState.CONNECTED,
+                    overallThreatLevel = ThreatLevel.NONE,
+                    targets = emptyList(),
+                    source = RadarSource.BLE
+                )
+            }
+            composeTestRule.waitForIdle()
+
+            composeTestRule.runOnIdle {
+                activeState = RadarState(
+                    connectionState = RadarConnectionState.CONNECTED,
+                    overallThreatLevel = ThreatLevel.APPROACHING,
+                    targets = listOf(v1TargetAt80m.copy(rangeMeters = 140f)),
+                    source = RadarSource.BLE
+                )
+            }
+            composeTestRule.waitForIdle()
+            val entryBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertTrue(
+                "$style @ 140m must peek in from very bottom edge (top=${entryBounds.top}, bottom=${entryBounds.bottom}, containerBottom=${overlayBounds.bottom})",
+                entryBounds.top.value < overlayBounds.bottom.value && entryBounds.bottom.value > overlayBounds.bottom.value
+            )
+
+            composeTestRule.runOnIdle {
+                activeState = RadarState(
+                    connectionState = RadarConnectionState.CONNECTED,
+                    overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+                    targets = listOf(v1TargetAt80m.copy(rangeMeters = 0f, threatLevel = ThreatLevel.FAST_APPROACHING)),
+                    source = RadarSource.BLE
+                )
+            }
+            composeTestRule.waitForIdle()
+            val exitBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertTrue(
+                "$style @ 0m must exit past very top edge (bottom=${exitBounds.bottom}, containerTop=${overlayBounds.top})",
+                exitBounds.bottom.value <= overlayBounds.top.value + 0.5f
+            )
+        }
+    }
+
+    /**
+     * TST-TRK-089 / Rule 8.5 (ATT-9815): Captures composite visual verification PNG into
+     * docs/engineering/test_evidence/tickets/ATT-9815/screenshots/att9815_smart_overlay_1d_2d_entry_exit.png
+     * covering: (1) 1D V1 Right-Edge Light (with cockpit metrics unobstructed + bottom-entry car at 140m + mid car at 70m + top-exit car at 8m),
+     * (2) 1D V1 Left-Edge Dark AMOLED, and (3) 2D V2 Full-Width Light with lane guides.
+     */
+    @Test
+    fun captureAtt9815SmartOverlayEvidenceCompositePng() {
+        val v1EntryMidExitState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 1, rangeMeters = 8f, approachSpeedMps = 22f, threatLevel = ThreatLevel.FAST_APPROACHING),
+                RadarTarget(targetId = 2, rangeMeters = 72f, approachSpeedMps = 13f, threatLevel = ThreatLevel.APPROACHING),
+                RadarTarget(targetId = 3, rangeMeters = 138f, approachSpeedMps = 10f, threatLevel = ThreatLevel.APPROACHING)
+            ),
+            source = RadarSource.BLE
+        )
+        val v2FullWidthState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(
+                    targetId = 1,
+                    rangeMeters = 32f,
+                    approachSpeedMps = 22f,
+                    threatLevel = ThreatLevel.FAST_APPROACHING,
+                    lateralOffsetMeters = -2.2f,
+                    laneState = LaneState.PASSING_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.CAR
+                ),
+                RadarTarget(
+                    targetId = 2,
+                    rangeMeters = 105f,
+                    approachSpeedMps = 12f,
+                    threatLevel = ThreatLevel.APPROACHING,
+                    lateralOffsetMeters = 0.0f,
+                    laneState = LaneState.IN_RIDER_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+                ),
+                RadarTarget(
+                    targetId = 3,
+                    rangeMeters = 172f,
+                    approachSpeedMps = 9f,
+                    threatLevel = ThreatLevel.APPROACHING,
+                    lateralOffsetMeters = -1.2f,
+                    laneState = LaneState.CHANGING_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT
+                )
+            ),
+            source = RadarSource.BLE
+        )
+
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .width(780.dp)
+                    .background(TTColor.RadarRailTrack)
+                    .padding(12.dp)
+                    .testTag("Att9815SmartOverlayComposite"),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Panel 1: 1D V1 Right-Edge Light (showing center cockpit metrics unobstructed + entry/mid/exit)
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(244.dp).height(460.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("1D V1 Right Edge (Light)", fontSize = 11.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                Column(
+                                    modifier = Modifier.fillMaxSize().padding(12.dp),
+                                    verticalArrangement = Arrangement.SpaceEvenly,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text("31.4 km/h", fontSize = 26.sp)
+                                    Text("245 W", fontSize = 26.sp)
+                                    Text("152 bpm", fontSize = 26.sp)
+                                }
+                                RadarEdgeOverlay(
+                                    radarState = v1EntryMidExitState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 2: 1D V1 Left-Edge Dark AMOLED
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(color = Color.Black, modifier = Modifier.width(244.dp).height(460.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("1D V1 Left Edge (AMOLED)", color = Color.White, fontSize = 11.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                Column(
+                                    modifier = Modifier.fillMaxSize().padding(12.dp),
+                                    verticalArrangement = Arrangement.SpaceEvenly,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text("31.4 km/h", color = Color.White, fontSize = 26.sp)
+                                    Text("245 W", color = Color.White, fontSize = 26.sp)
+                                    Text("152 bpm", color = Color.White, fontSize = 26.sp)
+                                }
+                                RadarEdgeOverlay(
+                                    radarState = v1EntryMidExitState,
+                                    edgeSide = RadarEdgeSide.LEFT,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 3: 2D V2 Full-Width Light (lane guides + entry/mid/passing)
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(244.dp).height(460.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("2D V2 Full Width (Light)", fontSize = 11.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = v2FullWidthState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val bmp = composeTestRule.onNodeWithTag("Att9815SmartOverlayComposite")
+            .captureToImage()
+            .asAndroidBitmap()
+
+        val outFile = resolveScreenshotOutputFile("docs/engineering/test_evidence/tickets/ATT-9815/screenshots/att9815_smart_overlay_1d_2d_entry_exit.png")
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("ATT-9815 evidence composite PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0)
+    }
+
+    /**
+     * TST-TRK-089.1 / Rule 8.5 (ATT-9815 Stage 6): Verifies that RadarStatusBadgePill moves to TopStart
+     * when Smart Overlay renders 1D targets on the RIGHT edge (preventing overlap/truncation with 0m-15m
+     * right-edge vehicle capsules), stays at TopEnd on 1D LEFT edge (zero overlap with left-edge markers),
+     * and stays at TopEnd in 2D BLE V2 mode.
+     */
+    @Test
+    fun smartOverlay_statusBadgePill_avoids1dEdgeMarkerCollision_onRightAndLeftEdges() {
+        val v1CloseTarget = RadarTarget(
+            targetId = 1,
+            rangeMeters = 8f,
+            approachSpeedMps = 22f,
+            threatLevel = ThreatLevel.FAST_APPROACHING
+        )
+        val v2Target = RadarTarget(
+            targetId = 1,
+            rangeMeters = 32f,
+            approachSpeedMps = 22f,
+            threatLevel = ThreatLevel.FAST_APPROACHING,
+            lateralOffsetMeters = -2.2f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        var activeState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+                targets = listOf(v1CloseTarget),
+                source = RadarSource.BLE
+            )
+        )
+        var preferredSide by mutableStateOf(RadarEdgeSide.RIGHT)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Box(modifier = Modifier.width(360.dp).height(600.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = activeState,
+                        edgeSide = preferredSide,
+                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val overlayBounds = composeTestRule.onNodeWithTag("RadarEdgeOverlay").getUnclippedBoundsInRoot()
+        val overlayCenterX = (overlayBounds.left.value + overlayBounds.right.value) / 2f
+
+        // 1. 1D RIGHT edge @ 8m: badge sits on TopStart, marker sits on RIGHT edge -> strictly non-overlapping horizontally
+        val badgeRightMode = composeTestRule.onNodeWithTag("RadarStatusBadge").getUnclippedBoundsInRoot()
+        val markerRightMode = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "1D RIGHT mode must align RadarStatusBadge to TopStart (badge=${badgeRightMode.left}..${badgeRightMode.right}, center=$overlayCenterX)",
+            badgeRightMode.right.value < overlayCenterX
+        )
+        assertTrue(
+            "1D RIGHT mode RadarStatusBadge (${badgeRightMode.right}) must not overlap right-edge marker (${markerRightMode.left})",
+            badgeRightMode.right.value < markerRightMode.left.value
+        )
+
+        // 2. 1D LEFT edge @ 8m: badge sits on TopEnd, marker sits on LEFT edge -> strictly non-overlapping horizontally
+        composeTestRule.runOnIdle { preferredSide = RadarEdgeSide.LEFT }
+        composeTestRule.waitForIdle()
+        val badgeLeftMode = composeTestRule.onNodeWithTag("RadarStatusBadge").getUnclippedBoundsInRoot()
+        val markerLeftMode = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "1D LEFT mode must align RadarStatusBadge to TopEnd (badge=${badgeLeftMode.left}..${badgeLeftMode.right}, center=$overlayCenterX)",
+            badgeLeftMode.left.value > overlayCenterX
+        )
+        assertTrue(
+            "1D LEFT mode RadarStatusBadge (${badgeLeftMode.left}) must not overlap left-edge marker (${markerLeftMode.right})",
+            markerLeftMode.right.value < badgeLeftMode.left.value
+        )
+
+        // 3. 2D BLE V2 mode (even with preferredSide=RIGHT): badge remains at TopEnd
+        composeTestRule.runOnIdle {
+            preferredSide = RadarEdgeSide.RIGHT
+            activeState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+                targets = listOf(v2Target),
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.waitForIdle()
+        val badge2dMode = composeTestRule.onNodeWithTag("RadarStatusBadge").getUnclippedBoundsInRoot()
+        assertTrue(
+            "2D V2 mode must keep RadarStatusBadge at TopEnd (badge=${badge2dMode.left}..${badge2dMode.right}, center=$overlayCenterX)",
+            badge2dMode.left.value > overlayCenterX
+        )
+    }
+
+    private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {
+        val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
+        return if (java.lang.Boolean.getBoolean("att.exportScreenshots")) {
+            File(repoRoot, trackedRelativePath)
+        } else {
+            File(repoRoot, "app/build/outputs/test-screenshots/${File(trackedRelativePath).name}")
+        }
     }
 }

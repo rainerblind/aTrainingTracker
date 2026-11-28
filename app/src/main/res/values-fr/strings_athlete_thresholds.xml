@@ -66,4 +66,5 @@
     <string name="athlete_profile_mmp_tap_hint">Touchez un record pour ouvrir la séance correspondante.</string>
     <string name="athlete_profile_mmp_benchmark_cd">Pic %1$s %2$d W, %3$s</string>
     <string name="fitness_tab_mmp">Courbe de puissance (MMP)</string>
+    <string name="athlete_profile_mmp_scrub_samples">%1$d sorties</string>
 </resources>

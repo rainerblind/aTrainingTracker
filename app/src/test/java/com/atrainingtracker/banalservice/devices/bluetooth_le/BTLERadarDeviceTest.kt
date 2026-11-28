@@ -54,6 +54,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
+import io.mockk.spyk
 import io.mockk.unmockkAll
 import io.mockk.verify
 import org.junit.After
@@ -2092,5 +2093,178 @@ class BTLERadarDeviceTest {
         radarDevice.configureServices(mockGatt)
         assertFalse("Post-shutDown configureServices() must never set isV2BondingRequired", RadarStateRepository.getState().isV2BondingRequired)
         assertFalse("Post-shutDown configureServices() must never register bond receiver", radarDevice.isBondReceiverRegisteredForTesting)
+    }
+
+    /**
+     * TST-CON-065.3 / REQ-CON-065.3, REQ-CON-065.4 (ATT-9814):
+     * Verifies BTLERadarDevice.configureServices() emits SENSORS_CHANGED for FilterManager upon CONNECTED,
+     * completeLightControlRegistration() invokes registerRadarDevice() outside mLightRegistrationLock with
+     * strictly 1 GATT write (no duplicate write on mid-ride cycling activation), and a concurrent disconnect
+     * interleaving mid-registration unregisters cleanly via mLightRegistrationEpoch.
+     */
+    @Test
+    fun testConfigureServices_singleWriteDedup_sensorsChanged_andConcurrentDisconnectAbort_tstCon065_3() {
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockService = mockk<BluetoothGattService>(relaxed = true)
+        val mockLightChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { mockLightChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_LIGHT_CONTROL
+        every { mockLightChar.properties } returns BluetoothGattCharacteristic.PROPERTY_WRITE
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns mockService
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR_CONTROL) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns null
+        every { mockService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_LIGHT_CONTROL) } returns mockLightChar
+        every { mockService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1) } returns null
+        every { mockService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2) } returns null
+        every { SettingsDataStoreJavaHelper.isRadarV1OnlyOverrideEnabled(any()) } returns false
+
+        // 1. Mid-ride cycling workout in FIXED_WORKOUT_MODE (DAY_FLASH) with initial mode == OFF:
+        //    configureServices() -> registerRadarDevice() must emit strictly 1 GATT write (no duplicate!).
+        RadarLightController.onPreferencesUpdated(
+            com.atrainingtracker.trainingtracker.settings.TuningConfig(
+                radarLightControlMode = com.atrainingtracker.trainingtracker.settings.RadarLightControlMode.FIXED_WORKOUT_MODE,
+                radarLightDefaultMode = RadarLightMode.DAY_FLASH
+            )
+        )
+        RadarLightController.onWorkoutStarted(mockContext, isCycling = true)
+        assertEquals(RadarLightMode.OFF, RadarLightController.currentMode.value)
+
+        val spiedRadar = spyk(radarDevice)
+        spiedRadar.mBluetoothGatt = mockGatt
+        spiedRadar.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+        spiedRadar.configureServices(mockGatt)
+
+        // Verify SENSORS_CHANGED broadcast was sent for FilterManager
+        verify(atLeast = 1) {
+            mockContext.sendBroadcast(any())
+        }
+        // Verify strictly 1 WriteCharacteristicOp for DAY_FLASH (zero duplicate write!)
+        verify(exactly = 1) {
+            spiedRadar.enqueueWriteCharacteristic(mockLightChar, any())
+        }
+        assertTrue("No duplicate WriteCharacteristicOp may remain queued", spiedRadar.gattQueueForTesting.isEmpty())
+        assertEquals(RadarLightMode.DAY_FLASH, RadarLightController.currentMode.value)
+
+        // 2. Concurrent disconnect during registration aborts cleanly and unregisters radar device
+        spiedRadar.disconnectFromGatt()
+        assertFalse("Disconnect must unregister radar light control", RadarLightController.isLightControlAvailable.value)
+        assertEquals(RadarLightMode.OFF, RadarLightController.currentMode.value)
+    }
+
+    /**
+     * TST-CON-065.3 / REQ-CON-065.3, REQ-CON-065.4 (ATT-9814 Bounce 1):
+     * Exercises the exact post-registerRadarDevice epoch-mismatch disconnect branch when
+     * disconnectFromGatt() arrives concurrently while registerRadarDevice() is in flight outside
+     * mLightRegistrationLock: must call unregisterRadarDevice(), leave light control unavailable,
+     * and enqueue zero post-registration GATT light writes.
+     */
+    @Test
+    fun testCompleteLightControlRegistration_concurrentDisconnectMidRegistration_unregistersCleanly_tstCon065_3() {
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockService = mockk<BluetoothGattService>(relaxed = true)
+        val mockLightChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { mockLightChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_LIGHT_CONTROL
+        every { mockLightChar.properties } returns BluetoothGattCharacteristic.PROPERTY_WRITE
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns mockService
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR_CONTROL) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns null
+        every { mockService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_LIGHT_CONTROL) } returns mockLightChar
+        every { mockService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1) } returns null
+        every { mockService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2) } returns null
+        every { SettingsDataStoreJavaHelper.isRadarV1OnlyOverrideEnabled(any()) } returns false
+
+        RadarLightController.updateHardwareLightMode(RadarLightMode.SOLID)
+        val spiedRadar = spyk(radarDevice)
+        spiedRadar.mBluetoothGatt = mockGatt
+        spiedRadar.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+
+        var disconnectInjected = false
+        mockkStatic(RadarLightController::class)
+        try {
+            every {
+                RadarLightController.registerRadarDevice(any(), any(), any(), any())
+            } answers {
+                if (!disconnectInjected) {
+                    disconnectInjected = true
+                    // Simulate concurrent BLE disconnect interleaving before registerRadarDevice commits!
+                    spiedRadar.disconnectFromGatt()
+                }
+                callOriginal()
+            }
+
+            spiedRadar.configureServices(mockGatt)
+
+            assertTrue("Disconnect must have been injected mid-registration", disconnectInjected)
+            // Must unregister BOTH on disconnectFromGatt() and on post-registerRadarDevice disconnected re-check
+            verify(atLeast = 2) { RadarLightController.unregisterRadarDevice(spiedRadar) }
+            assertFalse("Stale registration must not remain registered after mid-flight disconnect", RadarLightController.isLightControlAvailable.value)
+            verify(exactly = 0) { spiedRadar.enqueueWriteCharacteristic(mockLightChar, any()) }
+        } finally {
+            io.mockk.unmockkStatic(RadarLightController::class)
+        }
+    }
+
+    /**
+     * TST-CON-065.3 / REQ-CON-065.3, REQ-CON-065.4 (ATT-9814 Bounce 1):
+     * Exercises the exact worst-case StVZO epoch-mismatch race where a newer late Model Number
+     * callback (RTL516, isStvzo=true) completes concurrently while a stale timeout fallback
+     * (isStvzo=false) is in flight inside registerRadarDevice() and executes AFTER the newer call:
+     * must NEVER call unregisterRadarDevice(), must restore authoritative isStvzo=true, and must
+     * leave active DAY_FLASH clamped to StVZO-compliant SOLID.
+     */
+    @Test
+    @Suppress("DEPRECATION")
+    fun testCompleteLightControlRegistration_concurrentStvzoModelRacingStaleFallback_preservesStvzoAndNeverUnregisters_tstCon065_3() {
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockRadarService = mockk<BluetoothGattService>(relaxed = true)
+        val mockDisService = mockk<BluetoothGattService>(relaxed = true)
+        val mockModelChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        val mockLegacyLightChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns mockRadarService
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR_CONTROL) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns mockDisService
+        every { mockDisService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_MODEL_NUMBER) } returns mockModelChar
+        every { mockModelChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_MODEL_NUMBER
+        every { mockModelChar.getStringValue(0) } returns "Garmin Varia RTL516"
+        every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2) } returns null
+        every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1) } returns null
+        every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_LIGHT_CONTROL) } returns mockLegacyLightChar
+        every { mockLegacyLightChar.properties } returns BluetoothGattCharacteristic.PROPERTY_WRITE
+        every { SettingsDataStoreJavaHelper.isRadarV1OnlyOverrideEnabled(any()) } returns false
+
+        RadarLightController.updateHardwareLightMode(RadarLightMode.DAY_FLASH)
+        radarDevice.configureServices(mockGatt)
+        assertFalse("Registration must stay deferred awaiting DIS model read", RadarLightController.isLightControlAvailable.value)
+
+        var newerModelInjected = false
+        mockkStatic(RadarLightController::class)
+        try {
+            every {
+                RadarLightController.registerRadarDevice(any(), any(), any(), any())
+            } answers {
+                val stvzoArg = arg<Boolean>(2)
+                if (!stvzoArg && !newerModelInjected) {
+                    newerModelInjected = true
+                    // Newer RTL516 StVZO model callback runs concurrently to completion FIRST,
+                    // then this stale fallback's callOriginal() runs AFTER it with isStvzo=false!
+                    radarDevice.onOtherCharacteristicUpdateForTesting(mockGatt, mockModelChar)
+                }
+                callOriginal()
+            }
+
+            // Trigger stale timeout fallback (isStvzo=false) which races with RTL516 (isStvzo=true)
+            radarDevice.modelNumberFallbackRunnableForTesting.run()
+
+            assertTrue("Newer StVZO model callback must have raced mid-fallback", newerModelInjected)
+            verify(exactly = 0) { RadarLightController.unregisterRadarDevice(any()) }
+            assertTrue("Newer connected registration must remain active", RadarLightController.isLightControlAvailable.value)
+            assertTrue("Authoritative isStvzo=true must survive stale fallback overwrite", RadarLightController.isStvzo.value)
+            assertEquals("Active DAY_FLASH must remain clamped to StVZO-compliant SOLID", RadarLightMode.SOLID, RadarLightController.currentMode.value)
+        } finally {
+            io.mockk.unmockkStatic(RadarLightController::class)
+        }
     }
 }

@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -76,8 +77,6 @@ import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -133,14 +132,17 @@ internal fun resolveTopDownVehicleVisualSpec(
 }
 
 /**
- * Touch-transparent, top-down ("GTA-1 style") overhead vehicle marker for Full-Screen Radar mode
- * aligned with forward riding direction (bottom -> top) with integrated tabular distance badge
- * and single-pass `.layout` Frame-1 bounds clamping (REQ-TRK-098.2/.3, ATT-8959).
+ * Touch-transparent, top-down ("GTA-1 style") overhead vehicle marker for Smart Overlay Radar mode
+ * aligned with forward riding direction (bottom -> top) with integrated tabular distance badge,
+ * 1D Left/Right edge alignment vs. 2D lateral positioning, and full bottom-to-top clipped
+ * entry/exit kinematics (REQ-TRK-098.2/.3, ATT-8959, ATT-9815).
  */
 @Composable
 internal fun RadarTopDownVehicleMarker(
     target: RadarTarget,
     maxRangeMeters: Float,
+    has2DLateralData: Boolean,
+    preferredEdgeSide: RadarEdgeSide,
     trafficOrientation: RadarTrafficOrientation,
     usableWidthPx: Float,
     usableHeightPx: Float
@@ -155,7 +157,7 @@ internal fun RadarTopDownVehicleMarker(
         animationSpec = tween(durationMillis = 150, easing = LinearEasing),
         label = "topDownTarget_${target.targetId}_pos"
     )
-    val horizontalFraction = RadarOverlayMath.calculateFullScreenHorizontalFraction(target, trafficOrientation)
+    val edgeInsetPx = with(LocalDensity.current) { RadarOverlayMath.SMART_OVERLAY_1D_EDGE_INSET_DP.dp.toPx() }
 
     val baseThreatColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
     val contentColor = if (target.threatLevel == ThreatLevel.APPROACHING) {
@@ -171,18 +173,21 @@ internal fun RadarTopDownVehicleMarker(
                 val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
                 val fraction = animatedFractionState.value
                 val perspectiveScale = 0.94f + (1.0f - fraction) * 0.12f
-                val scaleOverhangX = (perspectiveScale - 1f).coerceAtLeast(0f) * placeable.width * 0.5f
-                val scaleOverhangY = (perspectiveScale - 1f).coerceAtLeast(0f) * placeable.height * 0.5f
-
-                val minX = ceil(scaleOverhangX).toInt()
-                val maxX = floor(usableWidthPx - placeable.width - scaleOverhangX).toInt().coerceAtLeast(minX)
-                val desiredCenterX = horizontalFraction * usableWidthPx
-                val xOffsetPx = (desiredCenterX - placeable.width / 2f).roundToInt().coerceIn(minX, maxX)
-
-                val minY = ceil(scaleOverhangY).toInt()
-                val maxY = floor(usableHeightPx - placeable.height - scaleOverhangY).toInt().coerceAtLeast(minY)
-                val travelHeightPx = (maxY - minY).toFloat().coerceAtLeast(0f)
-                val yOffsetPx = (minY + fraction * travelHeightPx).roundToInt().coerceIn(minY, maxY)
+                val xOffsetPx = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
+                    target = target,
+                    has2DLateralData = has2DLateralData,
+                    preferredEdgeSide = preferredEdgeSide,
+                    trafficOrientation = trafficOrientation,
+                    usableWidthPx = usableWidthPx,
+                    markerWidthPx = placeable.width,
+                    perspectiveScale = perspectiveScale,
+                    edgeInsetPx = edgeInsetPx
+                )
+                val yOffsetPx = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(
+                    normalizedFraction = fraction,
+                    usableHeightPx = usableHeightPx,
+                    markerHeightPx = placeable.height
+                )
 
                 layout(placeable.width, placeable.height) {
                     placeable.placeRelative(xOffsetPx, yOffsetPx)

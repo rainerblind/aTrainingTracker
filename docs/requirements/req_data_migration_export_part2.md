@@ -1,14 +1,14 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.75  
+**Version**: 1.0.76  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Requirements**: 48
+**Total Requirements**: 49
 
 ---
 
@@ -1598,10 +1598,40 @@
 
 ---
 
+### REQ-MIG-064: GPX / Workout Import Cold-Start Timestamp Outlier Sanitization & Gap-Bounded `timeActive_s` (`ATT-9820`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MIG-064`
+- **System Requirement(s)**: `SYSREQ-DEX-002`, `SYSREQ-DEX-004`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `WorkoutTimestampSanitizer.kt`, `ParsedWorkoutData.kt`, `GpxWorkoutParser.kt`, `TcxWorkoutParser.kt`, `FitWorkoutParser.kt`, `LegacyImportEngine.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: GPX files (and TCX/FIT files lacking explicit lap active-time metadata) frequently begin with a stale GPS cold-start timestamp before lock (e.g., `2011-02-04 13:45:21` jumping 760 days to `2013-03-05`), or contain mid-ride multi-hour/overnight breaks. Because `GpxWorkoutParser` assigned `parsedLap.totalTimeSeconds = lapLastTime - lapFirstTime` and `LegacyImportEngine.recalculateStats()` copied that wall-clock span directly into `TIME_ACTIVE_s` (and used non-UTC `SimpleDateFormat` for `TIME_TOTAL_s` or `points.size` for timer-less TCX/FIT), a single stale opening timestamp inflated `timeTotal_s` and `timeActive_s` to 760 days (`65,678,870 s`), corrupted `timeStart` and `speedAverage_mps`, and broke speed-based sport inference (`ATT-9820`, extending `REQ-MIG-030`, `REQ-MIG-038`, `REQ-MIG-055`).
+- **Description**:
+  1. *Shared Pure-JVM Cold-Start Outlier Detection & Stripping (`REQ-MIG-064.1`)*: `WorkoutTimestampSanitizer` (`migration/parsers/`, zero `android.*` imports) SHALL detect isolated opening cold-start timestamp prefixes (`<= 5` samples spanning `<= 120 s` separated by `>= 4 h` from a larger main track `>= 2` samples, or `>= 24 h` for extreme multi-day jumps, across both forward and backward opening jumps), strip those stale leading samples from `bufferedSamples`, fold any all-outlier opening `<trkseg>` distance cleanly into the retained first lap, and re-anchor `firstTime`, `lastTime` (monotonic), and `parsedLaps[].startTime` onto the authentic workout.
+  2. *Gap-Bounded Active Moving Time Calculation (`REQ-MIG-064.2`)*: For GPX (always) and TCX/FIT lacking explicit lap timer metadata (`<TotalTimeSeconds>` / `totalTimerTime <= 0`), `WorkoutTimestampSanitizer` SHALL compute `activeTimeSeconds` (`TIME_ACTIVE_s`) by summing consecutive monotonic positive trackpoint deltas strictly within `DEFAULT_MAX_ACTIVE_GAP_MS = 300_000L` (5 minutes), ignoring negative/backward timestamp jitter and excluding multi-hour/multi-day gaps while preserving continuous multi-hour ultra/bikepacking rides and `1 s–300 s` GPS/Smart-Recording/UltraTrac intervals.
+  3. *Parser & `LegacyImportEngine` Integration (`REQ-MIG-064.3`)*: `ParsedWorkoutData` and `ParsedLap` SHALL expose default-null `activeTimeSeconds`; `GpxWorkoutParser`, `TcxWorkoutParser`, and `FitWorkoutParser` SHALL track `TimestampSample` anchors directly without reading back `ContentValues`; `GpxWorkoutParser` SHALL feed sanitized `activeTimeSeconds` into `BSportType.UNKNOWN` speed inference; and `LegacyImportEngine.recalculateStats()` SHALL persist sanitized `TIME_ACTIVE_s`, DST-safe UTC `TIME_TOTAL_s` (`WorkoutTimestampParser.computeDurationSeconds`), `SPEED_AVERAGE_mps`, and `Laps.TIME_TOTAL_s`, while leaving explicit TCX `<TotalTimeSeconds>` and FIT `totalTimerTime` untouched.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Fixes defect in `REQ-MIG-030` (`GpxWorkoutParser.kt`), `REQ-MIG-038` (`ParsedWorkoutData.kt`, `LegacyImportEngine.kt`), and `REQ-MIG-055` (`WorkoutTimestampParser.kt`), extending `TcxWorkoutParser.kt` and `FitWorkoutParser.kt`.
+2. *Historical Origin & Commit Trace*: `ATT-1116` (GPX import), `ATT-3552` (`LegacyImportEngine` parser split), `ATT-6045` (`WorkoutTimestampParser`), `ATT-8127` (`GpxWorkoutParser` sub-second epoch parsing).
+3. *Root Reason for Existing Formulation*: `GpxWorkoutParser` had no pause/timer metadata in GPX XML and computed lap duration strictly from `lapFirstTime` to `lapLastTime`, which `LegacyImportEngine` treated as `activeTime`.
+4. *Preservation of Core Invariants*: `ParsedLap.totalTimeSeconds` elapsed semantics in `TST-MIG-055.2` (`300.0`, `9000.0`, `600.0`), malformed raw-timestamp fallback (`"not-a-timestamp"`), `TST-MIG-058.3` peak `maxSpeed`, explicit TCX `<TotalTimeSeconds>`, explicit FIT `totalTimerTime`, and `RepositoryEngineCleanlinessContractTest` (`0` DB manager imports in `LegacyImportEngine`) stay 100% preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a 93 km GPX ride starting with a stale `2011-02-04 13:45:21` GPS cold-start trackpoint followed by 4 hours of `2013-03-05` trackpoints, *When* parsed and imported via `GpxWorkoutParser` / `LegacyImportEngine`, *Then* `TIME_START == "2013-03-05 09:00:00"`, `TIME_ACTIVE_s == 14400`, `TIME_TOTAL_s == 14400`, `SPEED_AVERAGE_mps` reflects `~6.47 m/s`, and `WorkoutSamples` contains zero `2011-02-04` rows.
+• *Given* a GPX (or timer-less TCX/FIT) with two 1-hour riding blocks separated by a 2–3 hour pause, and a continuous 12-hour ultra ride at 120 s intervals, *When* imported, *Then* the pause-containing ride records `TIME_ACTIVE_s == 7200` and `TIME_TOTAL_s == 14400`, while the continuous ultra ride preserves `TIME_ACTIVE_s == 43200` and `TIME_TOTAL_s == 43200`.
+
+**Invariants**: Explicit TCX `<TotalTimeSeconds>` and FIT `totalTimerTime` unchanged; `TST-MIG-055.2` `ParsedLap.totalTimeSeconds` and malformed-timestamp fallback unchanged; `0` DB/UI/`strings*.xml` edits; `LegacyImportEngine.kt <= 1,500` LoC.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.76` | 2026-11-28 | Lane 1 Author (`ATT-9820`, `--as agent1`) | `ATT-9820` | Added and verified `REQ-MIG-064` (`[Verified]`, `.1`–`.3`) for pure-JVM `WorkoutTimestampSanitizer` opening cold-start outlier stripping (`2011-02-04 -> 2013-03-05`) and gap-bounded `timeActive_s` (`<= 300 s`) across `GpxWorkoutParser`, timer-less `TcxWorkoutParser`/`FitWorkoutParser`, and `LegacyImportEngine.recalculateStats()`, verified by `88/88` targeted tests PASS across `15` suites (`0` fail/err/skip, `0` new compiler warnings). |
 | `1.0.75` | 2026-11-27 | Lane 1 Author (`ATT-9778`, `--as agent1`) | `ATT-9778` | Stage 6 Bounce 1/5 heal: coalesced duplicate-timestamp incoming records and switched `WorkoutSensorMergeEngine.alignIncomingSamples` to per-sensor alignment (atomic GPS pair) so sparse missing streams are not shadowed by denser existing streams; removed unconditional `HRV_RMSSD`/`HRV_DFA_A1` insertion into `AccumulatedSensors` (relying on `HrvPostWorkoutRecomputer` conditional gating per `REQ-TRK-084.4`/`Rule 52`); added geodesic cumulative distance derivation (`Location.distanceBetween`) for GPS-only merges onto `0 m` workouts updating `DISTANCE_TOTAL_m`, `SPEED_AVERAGE_mps`, `DISTANCE_STREAM`, `GC_DATA`, and cluster matching; added 4 regression tests (`WorkoutSensorMergeEngineTest` `8/8`, `WorkoutSensorMergeIntegrationTest` `7/7`, `auto_gate.py` `296/296` across `57` suites) and refreshed SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-9778/`). |
 | `1.0.74` | 2026-11-27 | Lane 1 Author (`ATT-9778`, `--as agent1`) | `ATT-9778` | Promoted `REQ-MIG-063` to `[Verified]` after Gate 3 (`ATT-9781`) PASS implementation (`FitWorkoutParser.kt` UTC fix, `WorkoutSensorMergeRepository.kt` `949/1,500` LoC, `WorkoutSensorMergeEngine.kt` `750/1,500` LoC, format-aware `ExistingWorkoutsSnapshot.kt`, `LegacyImportEngine.kt` `ImportStatus.MERGED` + `FINISHED = 1` merge hook, `BulkImportBatchContext.kt`, `StravaBulkExportImporter.kt`, `AutoImportManager.kt`, `BackupRestoreViewModel.kt`, 9-locale `strings.xml` + `strings_auto_import.xml`, `docs/architecture.md` `v1.0.54`), `73/73` Tier-1 targeted tests PASS across `12` suites + `20/20` architecture/cleanliness contract tests (`0` fail/err/skip), `3/3` safety linters PASS, live `emulator-5554` `installDebug` smoke (`CRASH_LOGCAT_CLEAN`, `ATT-9778_emulator_boot.png`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9778/`). |
 | `1.0.73` | 2026-11-27 | Lane 2 Author (`ATT-9778`, `--as agent1`) | `ATT-9778` | Gate 3 (`ATT-9781`) Rev 2 plan/spec hardening: added `FitWorkoutParser` UTC fix, metadata-preserving `assignClusterPreservingMetadata` (`+0 LoC` on `WorkoutClusterEngine.kt`) + `KnownLocationsRepository.recordWorkoutStart`, `HRV_DFA_A1`/`HRV_RMSSD`/`HRV_ARTIFACT_RATE` auto-provisioning, surgical `ExportType.FILE` (`!= UNWANTED`) invalidation, persisted-row summary derivation, cycling-dynamics extrema, all-format single-file merge summary, localized `AutoImportManager` status & Health Connect non-duplication, and cross-DB in-memory Strava join. |
