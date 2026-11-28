@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositorySaveClusteringTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-28T08:24:45.512Z" hostname="rainer-HP-EliteBook-850-G5" time="10.628">
+  <properties/>
+  <testcase name="testSaveWorkout_whenClustered_updatesCentroidsWithoutReassigningCluster" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositorySaveClusteringTest" time="2.29"/>
+  <testcase name="testReloadWorkouts_reloadsDistinctWorkoutIds_TST_PER_048_1" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositorySaveClusteringTest" time="1.975"/>
+  <testcase name="testSaveWorkout_whenUnclustered_preservesUnclusteredStatusWithoutCreatingCluster" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositorySaveClusteringTest" time="2.216"/>
+  <testcase name="testClusterMutations_onRenamedMergedDeleted_updatesInMemoryWorkoutsPreservingWorkoutName_TST_PER_048_1" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositorySaveClusteringTest" time="2.016"/>
+  <testcase name="testSaveWorkout_afterUnassignCluster_preservesUnclusteredStatusOnCustomNameEdit" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositorySaveClusteringTest" time="2.131"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

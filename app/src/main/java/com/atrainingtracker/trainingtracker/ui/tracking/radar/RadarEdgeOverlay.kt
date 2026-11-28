@@ -67,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -108,6 +109,7 @@ import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.trainingtracker.settings.RadarClearMode
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
+import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -122,6 +124,9 @@ object RadarOverlayMath {
     const val MAX_RADAR_RANGE_V2_METERS = 175.0f
     const val THREAT_ESCALATE_CONSECUTIVE_FRAMES = 3
     const val THREAT_DEESCALATE_CONSECUTIVE_FRAMES = 4
+    const val SMART_OVERLAY_ENTRY_VISIBLE_FRACTION = 0.22f
+    const val SMART_OVERLAY_1D_EDGE_INSET_DP = 4.0f
+    const val SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION = 0.03f
 
     /**
      * Per-target display hysteresis state preventing frame-to-frame red/orange oscillation (REQ-TRK-089.2).
@@ -286,6 +291,60 @@ object RadarOverlayMath {
     }
 
     /**
+     * Computes horizontal pixel offset for a Smart Overlay vehicle marker (REQ-TRK-089.1, ATT-9815):
+     * - When [has2DLateralData] is true (BLE V2 2D stream), positions laterally across the full overlay
+     *   width using [calculateFullScreenHorizontalFraction], clamped inside viewport horizontal bounds.
+     * - When [has2DLateralData] is false (1D BLE V1 / ANT+ stream), aligns cleanly along the user's
+     *   configured [preferredEdgeSide] (`LEFT` or `RIGHT`) with minimal [edgeInsetPx] so center cockpit
+     *   telemetry tiles remain unobstructed.
+     */
+    fun calculateSmartOverlayHorizontalOffsetPx(
+        target: RadarTarget,
+        has2DLateralData: Boolean,
+        preferredEdgeSide: RadarEdgeSide,
+        trafficOrientation: RadarTrafficOrientation,
+        usableWidthPx: Float,
+        markerWidthPx: Int,
+        perspectiveScale: Float = 1.0f,
+        edgeInsetPx: Float = 0f
+    ): Int {
+        val scaleOverhangX = (perspectiveScale - 1f).coerceAtLeast(0f) * markerWidthPx * 0.5f
+        val minX = ceil(scaleOverhangX).toInt()
+        val maxX = floor(usableWidthPx - markerWidthPx - scaleOverhangX).toInt().coerceAtLeast(minX)
+        return if (has2DLateralData) {
+            val horizontalFraction = calculateFullScreenHorizontalFraction(target, trafficOrientation)
+            val desiredCenterX = horizontalFraction * usableWidthPx
+            (desiredCenterX - markerWidthPx / 2f).roundToInt().coerceIn(minX, maxX)
+        } else if (preferredEdgeSide == RadarEdgeSide.LEFT) {
+            (minX + edgeInsetPx).roundToInt().coerceIn(minX, maxX)
+        } else {
+            (maxX - edgeInsetPx).roundToInt().coerceIn(minX, maxX)
+        }
+    }
+
+    /**
+     * Computes vertical pixel offset for a Smart Overlay vehicle marker across the full edge-to-edge
+     * height of the overlay (REQ-TRK-089.1, ATT-9815):
+     * - At [normalizedFraction] = `1.0f` (max range), the marker emerges from the very bottom edge with
+     *   only [SMART_OVERLAY_ENTRY_VISIBLE_FRACTION] (~22% front tip) visible while its rear is clipped
+     *   cleanly below the container bottom boundary.
+     * - As [normalizedFraction] approaches `0.0f` (0 m passing), the marker travels linearly upward
+     *   across the full container height and exits completely past the very top edge.
+     */
+    fun calculateSmartOverlayVerticalOffsetPx(
+        normalizedFraction: Float,
+        usableHeightPx: Float,
+        markerHeightPx: Int
+    ): Int {
+        val clampedFraction = normalizedFraction.coerceIn(0.0f, 1.0f)
+        val maxScaleOverhangY = ceil(markerHeightPx * SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION)
+        val topExitY = -(markerHeightPx + maxScaleOverhangY)
+        val bottomEntryY = usableHeightPx - markerHeightPx * SMART_OVERLAY_ENTRY_VISIBLE_FRACTION
+        val travelSpanPx = (bottomEntryY - topExitY).coerceAtLeast(0f)
+        return (topExitY + clampedFraction * travelSpanPx).roundToInt()
+    }
+
+    /**
      * Checks if the radar is in fail-safe disconnect / error mode (REQ-TRK-062.4).
      */
     fun isFailSafeDisconnect(connectionState: RadarConnectionState): Boolean {
@@ -365,8 +424,15 @@ fun RadarEdgeOverlay(
     fullScreenMarkerStyle: RadarFullScreenMarkerStyle = TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE,
     modifier: Modifier = Modifier,
     onBadgeClick: () -> Unit = {},
-    onReconnectClick: (() -> Unit)? = null
+    onReconnectClick: (() -> Unit)? = null,
+    overlayMode: RadarOverlayMode = if (edgeSide == RadarEdgeSide.FULL_SCREEN) {
+        RadarOverlayMode.SMART_OVERLAY
+    } else {
+        RadarOverlayMode.COMPACT_STRIP
+    }
 ) {
+    val isSmartOverlay = overlayMode == RadarOverlayMode.SMART_OVERLAY || edgeSide == RadarEdgeSide.FULL_SCREEN
+    val preferredEdgeSide = if (edgeSide == RadarEdgeSide.LEFT) RadarEdgeSide.LEFT else RadarEdgeSide.RIGHT
     val hasActiveThreats = radarState.targets.isNotEmpty() || radarState.overallThreatLevel != ThreatLevel.NONE
     val isConnected = radarState.connectionState == RadarConnectionState.CONNECTED
     val isClear = isConnected && !hasActiveThreats
@@ -399,14 +465,14 @@ fun RadarEdgeOverlay(
         rangeLatchSession.resolve(radarState)
     }
 
-    if (edgeSide == RadarEdgeSide.FULL_SCREEN) {
-        // FULL_SCREEN Mode (REQ-TRK-062.1a, REQ-TRK-062.3a, REQ-TRK-062.5b, REQ-TRK-089)
+    if (isSmartOverlay) {
+        // SMART_OVERLAY Mode (REQ-TRK-062.1a, REQ-TRK-062.3a, REQ-TRK-062.5b, REQ-TRK-089, ATT-9815)
         // Per-target threat-level hysteresis prevents 8-Hz V1 boundary jitter from flashing red/orange.
         val threatHysteresisSession = remember { RadarThreatHysteresisSession() }
         val fullScreenRadarState = remember(radarState) {
             threatHysteresisSession.stabilize(radarState)
         }
-        val showLaneGuides = RadarOverlayMath.hasFullScreen2DLateralData(fullScreenRadarState)
+        val has2DLateralData = RadarOverlayMath.hasFullScreen2DLateralData(fullScreenRadarState)
 
         Box(
             modifier = modifier
@@ -414,22 +480,25 @@ fun RadarEdgeOverlay(
                 .navigationBarsPadding()
                 .testTag("RadarEdgeOverlay")
         ) {
-            // Full-screen vehicle threat overlay (zero pointer capture)
+            // Smart Overlay vehicle threat layer: full height, clipped at container bounds, zero pointer capture
             if (hasActiveThreats) {
                 RadarFullScreenThreatOverlay(
                     radarState = fullScreenRadarState,
                     maxRangeMeters = maxRangeMeters,
-                    showLaneGuides = showLaneGuides,
+                    has2DLateralData = has2DLateralData,
+                    preferredEdgeSide = preferredEdgeSide,
                     trafficOrientation = trafficOrientation,
                     markerStyle = fullScreenMarkerStyle,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 36.dp, bottom = 12.dp)
+                        .clipToBounds()
                 )
             }
 
             if (showStatusBadge) {
-                // Top Status Badge Pill (only clickable element in full-screen overlay; solid opaque dual-rim stadium pill)
+                // Top Status Badge Pill (only clickable element in full-screen overlay; solid opaque dual-rim stadium pill).
+                // On 1D RIGHT edge, place pill at TopStart so approaching 0m-15m right-edge capsules never collide (Rule 8.5, ATT-9815).
+                val alignBadgeTopStart = !has2DLateralData && preferredEdgeSide == RadarEdgeSide.RIGHT
                 RadarStatusBadgePill(
                     radarState = fullScreenRadarState,
                     isDisconnectError = isDisconnectError,
@@ -443,8 +512,12 @@ fun RadarEdgeOverlay(
                         }
                     },
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 8.dp, end = 8.dp)
+                        .align(if (alignBadgeTopStart) Alignment.TopStart else Alignment.TopEnd)
+                        .padding(
+                            top = 8.dp,
+                            start = if (alignBadgeTopStart) 8.dp else 0.dp,
+                            end = if (alignBadgeTopStart) 0.dp else 8.dp
+                        )
                 )
             }
         }
@@ -672,7 +745,8 @@ private fun RadarFullScreenLaneGuides(
 private fun RadarFullScreenThreatOverlay(
     radarState: RadarState,
     maxRangeMeters: Float,
-    showLaneGuides: Boolean,
+    has2DLateralData: Boolean,
+    preferredEdgeSide: RadarEdgeSide,
     trafficOrientation: RadarTrafficOrientation,
     markerStyle: RadarFullScreenMarkerStyle = TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE,
     modifier: Modifier = Modifier
@@ -692,7 +766,7 @@ private fun RadarFullScreenThreatOverlay(
         val usableHeightPx = constraints.maxHeight.toFloat()
         val usableWidthPx = constraints.maxWidth.toFloat()
 
-        if (showLaneGuides) {
+        if (has2DLateralData) {
             RadarFullScreenLaneGuides(guideColor = guideColor)
         }
 
@@ -706,6 +780,8 @@ private fun RadarFullScreenThreatOverlay(
                     RadarFullScreenMarkerStyle.COMPACT_BADGE -> RadarFullScreenVehicleMarker(
                         target = target,
                         maxRangeMeters = maxRangeMeters,
+                        has2DLateralData = has2DLateralData,
+                        preferredEdgeSide = preferredEdgeSide,
                         trafficOrientation = trafficOrientation,
                         usableWidthPx = usableWidthPx,
                         usableHeightPx = usableHeightPx
@@ -713,6 +789,8 @@ private fun RadarFullScreenThreatOverlay(
                     RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES -> RadarTopDownVehicleMarker(
                         target = target,
                         maxRangeMeters = maxRangeMeters,
+                        has2DLateralData = has2DLateralData,
+                        preferredEdgeSide = preferredEdgeSide,
                         trafficOrientation = trafficOrientation,
                         usableWidthPx = usableWidthPx,
                         usableHeightPx = usableHeightPx
@@ -725,14 +803,16 @@ private fun RadarFullScreenThreatOverlay(
 
 /**
  * Touch-transparent, elevated, handlebar-legible stadium capsule marker for a single approaching
- * radar vehicle in FULL_SCREEN mode with neutral V1/V2 iconography, enlarged tabular distance
- * readout, 100% solid opaque threat fill, dual-rim framing, and single-pass `.layout` clamping
- * (REQ-TRK-089.1/.2/.3, ATT-8958).
+ * radar vehicle in Smart Overlay mode with neutral V1/V2 iconography, enlarged tabular distance
+ * readout, 100% solid opaque threat fill, dual-rim framing, 1D Left/Right edge alignment vs. 2D
+ * lateral positioning, and full bottom-to-top clipped entry/exit kinematics (REQ-TRK-089, ATT-9815).
  */
 @Composable
 private fun RadarFullScreenVehicleMarker(
     target: RadarTarget,
     maxRangeMeters: Float,
+    has2DLateralData: Boolean,
+    preferredEdgeSide: RadarEdgeSide,
     trafficOrientation: RadarTrafficOrientation,
     usableWidthPx: Float,
     usableHeightPx: Float
@@ -747,7 +827,7 @@ private fun RadarFullScreenVehicleMarker(
         animationSpec = tween(durationMillis = 150, easing = LinearEasing),
         label = "fullScreenTarget_${target.targetId}_pos"
     )
-    val horizontalFraction = RadarOverlayMath.calculateFullScreenHorizontalFraction(target, trafficOrientation)
+    val edgeInsetPx = with(LocalDensity.current) { RadarOverlayMath.SMART_OVERLAY_1D_EDGE_INSET_DP.dp.toPx() }
 
     val baseThreatColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
     val contentColor = if (target.threatLevel == ThreatLevel.APPROACHING) {
@@ -764,18 +844,21 @@ private fun RadarFullScreenVehicleMarker(
                 val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
                 val fraction = animatedFractionState.value
                 val perspectiveScale = 0.94f + (1.0f - fraction) * 0.12f
-                val scaleOverhangX = (perspectiveScale - 1f).coerceAtLeast(0f) * placeable.width * 0.5f
-                val scaleOverhangY = (perspectiveScale - 1f).coerceAtLeast(0f) * placeable.height * 0.5f
-
-                val minX = ceil(scaleOverhangX).toInt()
-                val maxX = floor(usableWidthPx - placeable.width - scaleOverhangX).toInt().coerceAtLeast(minX)
-                val desiredCenterX = horizontalFraction * usableWidthPx
-                val xOffsetPx = (desiredCenterX - placeable.width / 2f).roundToInt().coerceIn(minX, maxX)
-
-                val minY = ceil(scaleOverhangY).toInt()
-                val maxY = floor(usableHeightPx - placeable.height - scaleOverhangY).toInt().coerceAtLeast(minY)
-                val travelHeightPx = (maxY - minY).toFloat().coerceAtLeast(0f)
-                val yOffsetPx = (minY + fraction * travelHeightPx).roundToInt().coerceIn(minY, maxY)
+                val xOffsetPx = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
+                    target = target,
+                    has2DLateralData = has2DLateralData,
+                    preferredEdgeSide = preferredEdgeSide,
+                    trafficOrientation = trafficOrientation,
+                    usableWidthPx = usableWidthPx,
+                    markerWidthPx = placeable.width,
+                    perspectiveScale = perspectiveScale,
+                    edgeInsetPx = edgeInsetPx
+                )
+                val yOffsetPx = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(
+                    normalizedFraction = fraction,
+                    usableHeightPx = usableHeightPx,
+                    markerHeightPx = placeable.height
+                )
 
                 layout(placeable.width, placeable.height) {
                     placeable.placeRelative(xOffsetPx, yOffsetPx)

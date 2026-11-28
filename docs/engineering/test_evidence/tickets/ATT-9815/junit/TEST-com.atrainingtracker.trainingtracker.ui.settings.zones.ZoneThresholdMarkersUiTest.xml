@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-28T08:26:45.028Z" hostname="rainer-HP-EliteBook-850-G5" time="6.253">
+  <properties/>
+  <testcase name="zoneThresholdOverviewBar_combinesCloseFtpCpAndDisplaysProportionalSegments_TST_SET_137_3" classname="com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest" time="1.884"/>
+  <testcase name="trackingViewModel_liveCockpitZoneGauge_togglesThresholdMarkersAndExpertGating_TST_SET_137_3" classname="com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest" time="2.109"/>
+  <testcase name="zoneGaugeBar_rendersThresholdMarkersOnlyWhenNonEmpty_withAccessibilityDescription_TST_SET_137_3" classname="com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest" time="0.205"/>
+  <testcase name="cockpitZoneGaugeState_respectsShowThresholdMarkersAndExpertGating_TST_SET_137_3" classname="com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest" time="0.134"/>
+  <testcase name="settingsScreenContent_overviewBarAlwaysVisible_andToggleUpdatesLivePreviewMarkers_TST_SET_137_3" classname="com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest" time="1.921"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[System.logW: A resource failed to call close. 
+System.logW: A resource failed to call close. 
+System.logW: A resource failed to call close. 
+System.logW: A resource failed to call close. 
+System.logW: A resource failed to call close. 
+System.logW: A resource failed to call close. 
+System.logW: A resource failed to call close. 
+System.logW: A resource failed to call close. 
+System.logW: A resource failed to call close. 
+System.logW: A resource failed to call close. 
+System.logW: A resource failed to call close. 
+System.logW: A resource failed to call close. 
+]]></system-err>
+</testsuite>

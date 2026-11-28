@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.BackupRestoreViewModelMergeTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-28T08:22:04.950Z" hostname="rainer-HP-EliteBook-850-G5" time="12.287">
+  <properties/>
+  <testcase name="nineLocaleMergedSummaryStrings_haveCompleteParityAndMatchingFormatSpecifiers" classname="com.atrainingtracker.trainingtracker.migration.BackupRestoreViewModelMergeTest" time="3.022"/>
+  <testcase name="multiFileBatchAndCloudRecovery_reportDistinctMergedCountsAndReconcileOnMergedOnly" classname="com.atrainingtracker.trainingtracker.migration.BackupRestoreViewModelMergeTest" time="2.957"/>
+  <testcase name="autoImportManager_crossFormatMerge_doesNotFastSkipOrReEnqueueHealthConnect" classname="com.atrainingtracker.trainingtracker.migration.BackupRestoreViewModelMergeTest" time="3.134"/>
+  <testcase name="singleFileMerge_acrossFitTcxGpx_emitsSingleMergedSuccessWithWorkoutId" classname="com.atrainingtracker.trainingtracker.migration.BackupRestoreViewModelMergeTest" time="3.174"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogComposeTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-28T08:25:39.466Z" hostname="rainer-HP-EliteBook-850-G5" time="5.697">
+  <properties/>
+  <testcase name="dismissMissingAdapterDialog_persistsSuppressionAfterDialogExitsComposition_andBlocksReopening" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogComposeTest" time="2.75"/>
+  <testcase name="activityBroadcastLifecycle_dismissSuppressesRepeatedBroadcasts_andTuningReenableRestores" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogComposeTest" time="1.271"/>
+  <testcase name="viewStatusAction_opensStatusSheetWithoutMutatingSuppressionPreference" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogComposeTest" time="1.006"/>
+  <testcase name="coldStartBroadcast_beforeInitialDataStoreEmission_neverShowsWhenPersistedTrue" classname="com.atrainingtracker.trainingtracker.ui.ant.AntMissingAdapterDialogComposeTest" time="0.67"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.atrainingtracker.ADAPTER_NOT_DETECTED pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation$mAntAdapterMissingReceiver$1@7c041413], context=[android.app.ContextImpl@244c2a2a], intentFilter=[android.content.IntentFilter@3ff071f9]]]
+Intent = Intent { act=com.atrainingtracker.ADAPTER_NOT_DETECTED pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation$mAntAdapterMissingReceiver$1@7c041413], context=[android.app.ContextImpl@244c2a2a], intentFilter=[android.content.IntentFilter@3ff071f9]]]
+Intent = Intent { act=com.atrainingtracker.ADAPTER_NOT_DETECTED pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation$mAntAdapterMissingReceiver$1@7c041413], context=[android.app.ContextImpl@244c2a2a], intentFilter=[android.content.IntentFilter@3ff071f9]]]
+Intent = Intent { act=com.atrainingtracker.ADAPTER_NOT_DETECTED pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation$mAntAdapterMissingReceiver$1@7c041413], context=[android.app.ContextImpl@244c2a2a], intentFilter=[android.content.IntentFilter@3ff071f9]]]
+Intent = Intent { act=com.atrainingtracker.ADAPTER_NOT_DETECTED pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation$mAntAdapterMissingReceiver$1@7c041413], context=[android.app.ContextImpl@244c2a2a], intentFilter=[android.content.IntentFilter@3ff071f9]]]
+Intent = Intent { act=com.atrainingtracker.ADAPTER_NOT_DETECTED pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation$mAntAdapterMissingReceiver$1@4c38cc6d], context=[android.app.ContextImpl@4dedbc82], intentFilter=[android.content.IntentFilter@19e0eeaa]]]
+]]></system-err>
+</testsuite>

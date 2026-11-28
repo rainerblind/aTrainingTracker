@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.tuning.RadarAccordionSectionTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-28T08:26:43.590Z" hostname="rainer-HP-EliteBook-850-G5" time="0.021">
+  <properties/>
+  <testcase name="testFormatCyclingRadarSubtitle_idleState_smartOverlayAndLegacyFullScreen" classname="com.atrainingtracker.trainingtracker.ui.settings.tuning.RadarAccordionSectionTest" time="0.008"/>
+  <testcase name="testFormatCyclingRadarSubtitle_idleState_displaysCompactStripEdgeAlertAndLight" classname="com.atrainingtracker.trainingtracker.ui.settings.tuning.RadarAccordionSectionTest" time="0.004"/>
+  <testcase name="testStringResourceTuningCatCyclingRadarExists" classname="com.atrainingtracker.trainingtracker.ui.settings.tuning.RadarAccordionSectionTest" time="0.0"/>
+  <testcase name="testFormatCyclingRadarSubtitle_withTuningConfig" classname="com.atrainingtracker.trainingtracker.ui.settings.tuning.RadarAccordionSectionTest" time="0.004"/>
+  <testcase name="testTuningSection_containsCyclingRadar" classname="com.atrainingtracker.trainingtracker.ui.settings.tuning.RadarAccordionSectionTest" time="0.0"/>
+  <testcase name="testFormatCyclingRadarSubtitle_idleState_leftEdgeMutedSolid" classname="com.atrainingtracker.trainingtracker.ui.settings.tuning.RadarAccordionSectionTest" time="0.004"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

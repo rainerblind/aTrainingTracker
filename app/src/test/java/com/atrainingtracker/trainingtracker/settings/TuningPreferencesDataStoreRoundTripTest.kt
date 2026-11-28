@@ -11,6 +11,8 @@
 package com.atrainingtracker.trainingtracker.settings
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.preferencesOf
 import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
 import com.atrainingtracker.trainingtracker.climbs.ClimbScoringFormula
@@ -20,6 +22,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.typography.CockpitFontWe
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -143,7 +146,9 @@ class TuningPreferencesDataStoreRoundTripTest {
                 dfaA1ThresholdT1 = 0.95f,
                 dfaA1ThresholdT2 = 0.65f,
                 hrvArtifactGateThresholdPercent = 4.0f,
+                radarOverlayMode = RadarOverlayMode.SMART_OVERLAY,
                 radarEdgeSide = RadarEdgeSide.LEFT,
+                radarFullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES,
                 radarClearMode = RadarClearMode.AUTO_HIDE_3S,
                 radarAudioAlertMode = RadarAudioAlertMode.FAST_ONLY,
                 radarAlertVolume = 55,
@@ -177,7 +182,7 @@ class TuningPreferencesDataStoreRoundTripTest {
                 "autoPauseDebounceSec"
             )
             val fields = TuningConfig::class.java.declaredFields.filter { !Modifier.isStatic(it.modifiers) }
-            assertEquals("Expected all 103 TuningConfig backing fields to be inspected", 103, fields.size)
+            assertEquals("Expected all 105 TuningConfig backing fields to be inspected", 105, fields.size)
             for (field in fields) {
                 field.isAccessible = true
                 if (field.name !in excludedFromDiffCheck) {
@@ -294,5 +299,83 @@ class TuningPreferencesDataStoreRoundTripTest {
             !it.isSynthetic && Modifier.isPublic(it.modifiers)
         }
         assertTrue("TuningPreferencesDataStore must keep non-public constructors", publicCtors.isEmpty())
+    }
+
+    /**
+     * TST-TRK-062.5 / ATT-9815: Verifies lossless upgrade migration from legacy KEY_RADAR_EDGE_SIDE = "FULL_SCREEN"
+     * to RadarOverlayMode.SMART_OVERLAY + RadarEdgeSide.RIGHT, and independent persistence of overlayMode and edgeSide.
+     */
+    @Test
+    fun radarOverlayMode_migratesLegacyFullScreenAndPersistsIndependentEdgeSide() = runTest(UnconfinedTestDispatcher()) {
+        val backing = InMemoryPreferencesDataStore(
+            preferencesOf(TuningPreferencesDataStore.KEY_RADAR_EDGE_SIDE to RadarEdgeSide.FULL_SCREEN.name)
+        )
+        val (store, _) = createStore(backing)
+
+        val migrated = store.tuningConfigFlow.first()
+        assertEquals(RadarOverlayMode.SMART_OVERLAY, migrated.radarOverlayMode)
+        assertEquals(RadarEdgeSide.RIGHT, migrated.radarEdgeSide)
+
+        // Switching edge to LEFT keeps SMART_OVERLAY active
+        store.updateRadarEdgeSide(RadarEdgeSide.LEFT)
+        val afterEdgeSwitch = store.tuningConfigFlow.first()
+        assertEquals(RadarOverlayMode.SMART_OVERLAY, afterEdgeSwitch.radarOverlayMode)
+        assertEquals(RadarEdgeSide.LEFT, afterEdgeSwitch.radarEdgeSide)
+
+        // Switching mode to COMPACT_STRIP preserves LEFT edge preference
+        store.updateRadarOverlayMode(RadarOverlayMode.COMPACT_STRIP)
+        val afterModeSwitch = store.tuningConfigFlow.first()
+        assertEquals(RadarOverlayMode.COMPACT_STRIP, afterModeSwitch.radarOverlayMode)
+        assertEquals(RadarEdgeSide.LEFT, afterModeSwitch.radarEdgeSide)
+    }
+
+    /**
+     * Regression test (ATT-9815 Stage 6): When an external DataStore edit occurs while an `editAndSync`
+     * mutation is in flight (`activeEdits > 0`), `init`'s collector must flag `pendingCollectResync` so
+     * `editAndSync`'s `finally` block re-syncs `_tuningConfigStateFlow` / `getTuningConfig()` without
+     * losing the concurrent edit or livelocking.
+     */
+    @Test
+    fun editAndSync_interleavedExternalEdit_resyncsCachedConfigWithoutStaleLoss() = runTest(UnconfinedTestDispatcher()) {
+        val delegate = InMemoryPreferencesDataStore(preferencesOf())
+        var injectInterleavedEdit = false
+        val interleavedDataStore = object : DataStore<Preferences> {
+            override val data: Flow<Preferences> get() = delegate.data
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                val updated = delegate.updateData(transform)
+                if (injectInterleavedEdit) {
+                    injectInterleavedEdit = false
+                    // Simulate a concurrent external `dataStore.edit` firing while `activeEdits > 0`
+                    // (after `editAndSync` captures `updated`, before `editAndSync` decrements `activeEdits`).
+                    delegate.updateData { current ->
+                        current.toMutablePreferences().apply {
+                            this[TuningPreferencesDataStore.KEY_ENABLE_COGGAN_POWER_METRICS] = true
+                        }.toPreferences()
+                    }
+                }
+                return updated
+            }
+        }
+        val mockContext = mockk<Context>(relaxed = true)
+        every { mockContext.applicationContext } returns mockContext
+        val store = TuningPreferencesDataStore.createForTesting(
+            context = mockContext,
+            testScope = backgroundScope,
+            dataStoreOverride = interleavedDataStore
+        )
+
+        injectInterleavedEdit = true
+        store.updateRadarOverlayMode(RadarOverlayMode.SMART_OVERLAY)
+
+        val cached = store.getTuningConfig()
+        assertEquals(RadarOverlayMode.SMART_OVERLAY, cached.radarOverlayMode)
+        assertTrue(
+            "Interleaved external dataStore.edit during editAndSync must be reflected in cached TuningConfig",
+            cached.enableCogganPowerMetrics
+        )
+        assertTrue(
+            "Interleaved external dataStore.edit during editAndSync must be reflected in tuningConfigStateFlow",
+            store.tuningConfigStateFlow.value.enableCogganPowerMetrics
+        )
     }
 }
