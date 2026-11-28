@@ -687,8 +687,10 @@ class TestSprintMetrics(unittest.TestCase):
             {"key": "ATT-4", "fields": {"summary": "In Work", "status": {"name": "In Bearbeitung"}, "priority": {"name": "Medium"}, "customfield_10016": 2.0, "subtasks": []}},
         ]
         metrics = parse_sprint_gate_metrics(parent_issues, {"id": 458, "name": "Sprint 2026-11-17_03_Nacht"})
-        self.assertEqual(metrics["throughput"]["completed_tickets"], 3)
-        self.assertEqual(metrics["throughput"]["completion_rate_percent"], 75.0)
+        # ATT-9848: Final Review (Agent) (ATT-3) is unmerged WIP and must be excluded from completed velocity.
+        self.assertEqual(metrics["throughput"]["completed_tickets"], 2)
+        self.assertEqual(metrics["throughput"]["completion_rate_percent"], 50.0)
+        self.assertEqual(metrics["throughput"]["completed_story_points"], 4.0)
         self.assertEqual(metrics["quality_gates"]["human_accepted_tickets"], 1)
         self.assertEqual(metrics["quality_gates"]["human_acceptance_rate_percent"], 25.0)
         self.assertEqual(metrics["process_version"], "aaa-v2")
@@ -1099,6 +1101,133 @@ class TestSprintMetrics(unittest.TestCase):
         self.assertEqual(updated[0]["po_acceptance_split"]["with_po_comment"], 2)
         reloaded = load_historical_metrics(filepath=self.metrics_file)[0]
         self.assertEqual(reloaded["quality_gates"]["po_acceptance_split"]["accepted_with_bug_escape"], 1)
+
+    def test_small_n_overall_ftpr_suppresses_false_spc_alert_and_evaluates_e2e_ftpr(self):
+        """ATT-9848 AC-1: N < 8 Gate 1-5 subtasks tag OVERALL_FTPR Insufficient Sample without false SPC alert while evaluating E2E FTPR & N >= 8."""
+        history = [
+            {
+                "process_version": "aaa-v2",
+                "quality_gates": {
+                    "overall_ftpr_percent": 62.0,
+                    "end_to_end_ftpr_percent": 75.0,
+                    "total_subtasks_evaluated": 40,
+                    "total_e2e_evaluated": 55,
+                    "human_acceptance_rate_percent": 100.0,
+                },
+                "throughput": {"total_tickets": 15, "completed_tickets": 15, "completed_story_points": 35.0},
+            },
+            {
+                "process_version": "aaa-v2",
+                "quality_gates": {
+                    "overall_ftpr_percent": 64.0,
+                    "end_to_end_ftpr_percent": 78.0,
+                    "total_subtasks_evaluated": 38,
+                    "total_e2e_evaluated": 52,
+                    "human_acceptance_rate_percent": 100.0,
+                },
+                "throughput": {"total_tickets": 14, "completed_tickets": 14, "completed_story_points": 33.0},
+            },
+        ]
+
+        # 1. N=1 and N=4 at 0.0% Gate 3 FTPR with healthy E2E FTPR (>= 8 E2E samples) -> NO false PA 4.2 Special Cause alert
+        for n_sub in (1, 4):
+            curr_small = {
+                "process_version": "aaa-v2",
+                "sprint_name": f"2026-11-27_n{n_sub}",
+                "quality_gates": {
+                    "overall_ftpr_percent": 0.0,
+                    "end_to_end_ftpr_percent": 73.7,
+                    "total_subtasks_evaluated": n_sub,
+                    "total_e2e_evaluated": 15 + n_sub,
+                    "human_acceptance_rate_percent": 100.0,
+                    "gates": {f"gate_{g}": {"name": f"Gate {g}", "total_subtasks": 0, "passed_first_time": 0, "revisions": 0} for g in range(1, 7)},
+                    "swiss_cheese": {},
+                },
+                "throughput": {"total_tickets": 15, "completed_tickets": 15, "completion_rate_percent": 100.0, "completed_story_points": 41.0},
+            }
+            spc_small = calculate_spc_limits(history, current_metrics=curr_small)
+            self.assertEqual(spc_small["warnings"], [], f"Unexpected alert for n={n_sub}: {spc_small['warnings']}")
+            lim = spc_small["limits"]["overall_ftpr"]
+            self.assertTrue(lim.get("small_sample"))
+            self.assertEqual(lim.get("sample_n"), n_sub)
+            self.assertEqual(lim.get("status_note"), f"Insufficient Sample (n={n_sub})")
+            self.assertFalse(spc_small["limits"]["end_to_end_ftpr"].get("small_sample", False))
+
+            md = format_metrics_markdown(curr_small, spc=spc_small)
+            self.assertIn(f"* *OVERALL_FTPR*: Insufficient Sample (n={n_sub})", md)
+            self.assertIn("In Statistical Control", md)
+
+        # 2. Genuine degradation on E2E FTPR (n_e2e >= 8) MUST still trigger PA 4.2 Special Cause Variation
+        curr_bad_e2e = {
+            "process_version": "aaa-v2",
+            "quality_gates": {
+                "overall_ftpr_percent": 0.0,
+                "end_to_end_ftpr_percent": 20.0,
+                "total_subtasks_evaluated": 4,
+                "total_e2e_evaluated": 19,
+                "human_acceptance_rate_percent": 100.0,
+            },
+            "throughput": {"total_tickets": 15, "completed_tickets": 15, "completed_story_points": 41.0},
+        }
+        spc_bad_e2e = calculate_spc_limits(history, current_metrics=curr_bad_e2e)
+        self.assertTrue(
+            any("Special Cause Variation on END_TO_END_FTPR" in w for w in spc_bad_e2e["warnings"]),
+            spc_bad_e2e["warnings"],
+        )
+        self.assertFalse(any("OVERALL_FTPR" in w for w in spc_bad_e2e["warnings"]))
+
+        # 3. N >= 8 (N=8) Gate 1-5 degradation MUST still fire PA 4.2 Special Cause Variation on OVERALL_FTPR
+        curr_n8 = {
+            "process_version": "aaa-v2",
+            "quality_gates": {
+                "overall_ftpr_percent": 0.0,
+                "end_to_end_ftpr_percent": 75.0,
+                "total_subtasks_evaluated": 8,
+                "total_e2e_evaluated": 24,
+                "human_acceptance_rate_percent": 100.0,
+            },
+            "throughput": {"total_tickets": 15, "completed_tickets": 15, "completed_story_points": 41.0},
+        }
+        spc_n8 = calculate_spc_limits(history, current_metrics=curr_n8)
+        self.assertTrue(
+            any("Special Cause Variation on OVERALL_FTPR" in w for w in spc_n8["warnings"]),
+            spc_n8["warnings"],
+        )
+
+    def test_completed_velocity_excludes_unmerged_final_review_agent_wip(self):
+        """ATT-9848 AC-2: Exclude unmerged Final Review (Agent) WIP from completed_tickets and completed_story_points."""
+        parent_issues = [
+            {
+                "key": f"ATT-97{i:02d}",
+                "fields": {
+                    "summary": f"Merged Ticket {i}",
+                    "status": {"name": "Erledigt" if i < 2 else "Final Review (Human)"},
+                    "priority": {"name": "Medium"},
+                    "customfield_10016": 3.0 if i < 11 else 2.0,  # 11*3 + 4*2 = 41.0 SP
+                    "subtasks": [],
+                },
+            }
+            for i in range(15)
+        ] + [
+            {
+                "key": "ATT-9791",
+                "fields": {
+                    "summary": "Unmerged WIP in Stage 6",
+                    "status": {"name": "Final Review (Agent)"},
+                    "priority": {"name": "Medium"},
+                    "customfield_10016": 2.0,
+                    "subtasks": [],
+                },
+            }
+        ]
+
+        metrics = parse_sprint_gate_metrics(parent_issues, {"id": 488, "name": "2026-11-27_03_Nacht"})
+        tp = metrics["throughput"]
+        self.assertEqual(tp["total_tickets"], 16)
+        self.assertEqual(tp["completed_tickets"], 15)
+        self.assertEqual(tp["total_story_points"], 43.0)
+        self.assertEqual(tp["completed_story_points"], 41.0)
+        self.assertEqual(tp["completion_rate_percent"], round((15 / 16) * 100.0, 1))
 
 
 if __name__ == "__main__":

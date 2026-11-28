@@ -61,6 +61,7 @@ FINAL_REVIEW_ESCALATED_RE = re.compile(
 
 DEFAULT_METRICS_PATH = "docs/engineering/metrics/process_metrics.jsonl"
 ACTIVE_PROCESS_VERSION = "aaa-v2"
+MIN_SPC_SUBTASK_SAMPLE = 8
 SEVERITY_LEVELS = ("Critical", "Major", "Minor", "Cosmetic")
 NON_FIX_RESOLUTION_LABELS = {
     "resolution-rejected": "Rejected",
@@ -626,7 +627,8 @@ def parse_sprint_gate_metrics(
         fields = issue.get("fields", {})
         status_name = fields.get("status", {}).get("name", "").lower()
         is_human_accepted = status_name in TERMINAL_CLOSED_STATUSES
-        is_completed = is_human_accepted or status_name in ("final review (human)", "final review (agent)", "final review")
+        # ATT-9848: Exclude unmerged 'Final Review (Agent)' WIP from completed throughput/velocity.
+        is_completed = is_human_accepted or status_name in ("final review (human)", "final review")
 
         if is_completed:
             completed_tickets += 1
@@ -914,6 +916,7 @@ def parse_sprint_gate_metrics(
             "overall_ftpr_percent": overall_ftpr,
             "end_to_end_ftpr_percent": end_to_end_ftpr,
             "total_subtasks_evaluated": total_evaluated_subtasks,
+            "total_e2e_evaluated": total_evaluated_e2e,
             "total_unverified_subtasks": total_unverified_subtasks,
             "gates": gates_summary,
             "swiss_cheese": {
@@ -971,15 +974,28 @@ def _compute_percentage_spc_bounds(values, sample_sizes=None):
     return round(mu, 2), round(sigma, 2), lcl, ucl, "clamped_normal"
 
 
+def _extract_e2e_subtasks_denom(metrics_record):
+    """Extract total evaluated Gates 1-6 sample count for End-to-End FTPR p-chart weighting."""
+    qg = metrics_record.get("quality_gates", {})
+    if qg.get("total_e2e_evaluated") is not None:
+        return qg.get("total_e2e_evaluated")
+    g1_5 = qg.get("total_subtasks_evaluated")
+    g6 = (qg.get("gates") or {}).get("gate_6", {}).get("total_subtasks")
+    if g1_5 is not None or g6 is not None:
+        return (g1_5 or 0) + (g6 or 0)
+    return None
+
+
 def calculate_spc_limits(history, current_metrics=None):
     """
     PA 4.2 Statistical Process Control [Target / Not Yet Claimed]:
     Partitions history by process_version so baseline changes reset control bands,
     computes binomial p-chart / [0, 100]-clamped bounds for percentage metrics,
+    suppresses false Special Cause alerts when Gate FTPR sample size n < 8 (ATT-9848),
     and flags Special Cause Variations when current_metrics falls out of control.
     """
     if not history:
-        return {"has_history": False, "warnings": [], "limits": {}}
+        return {"has_history": False, "warnings": [], "info_notes": [], "limits": {}}
 
     if current_metrics is not None:
         target_version = current_metrics.get("process_version", "legacy")
@@ -998,6 +1014,7 @@ def calculate_spc_limits(history, current_metrics=None):
             "sample_size": 0,
             "limits": {},
             "warnings": [],
+            "info_notes": [],
         }
 
     keys_to_track = [
@@ -1005,6 +1022,12 @@ def calculate_spc_limits(history, current_metrics=None):
             "overall_ftpr",
             lambda m: m.get("quality_gates", {}).get("overall_ftpr_percent"),
             lambda m: m.get("quality_gates", {}).get("total_subtasks_evaluated"),
+            True,
+        ),
+        (
+            "end_to_end_ftpr",
+            lambda m: m.get("quality_gates", {}).get("end_to_end_ftpr_percent"),
+            _extract_e2e_subtasks_denom,
             True,
         ),
         (
@@ -1029,6 +1052,7 @@ def calculate_spc_limits(history, current_metrics=None):
 
     spc_results = {}
     warnings = []
+    info_notes = []
 
     for name, extractor, denom_extractor, is_pct in keys_to_track:
         paired = [
@@ -1076,7 +1100,21 @@ def calculate_spc_limits(history, current_metrics=None):
             if curr_val is not None:
                 # For rates (FTPR, acceptance), dropping below LCL is an alert
                 if is_pct:
-                    if curr_val < lcl:
+                    curr_denom = denom_extractor(current_metrics) if denom_extractor else None
+                    is_small_ftpr_sample = (
+                        name in ("overall_ftpr", "end_to_end_ftpr")
+                        and curr_denom is not None
+                        and curr_denom < MIN_SPC_SUBTASK_SAMPLE
+                    )
+                    if is_small_ftpr_sample:
+                        note = f"Insufficient Sample (n={curr_denom})"
+                        spc_results[name]["small_sample"] = True
+                        spc_results[name]["sample_n"] = curr_denom
+                        spc_results[name]["status_note"] = note
+                        info_notes.append(
+                            f"{name.upper()}: {note} — PA 4.2 Special Cause alert suppressed for n < {MIN_SPC_SUBTASK_SAMPLE}."
+                        )
+                    elif curr_val < lcl:
                         warnings.append(
                             f"⚠️ PA 4.2 Special Cause Variation on {name.upper()}: "
                             f"{curr_val}% is below Lower Control Limit (LCL: {lcl}%, mu: {round(mu_r, 1)}%, sigma: {round(sigma_r, 1)}%). "
@@ -1113,6 +1151,7 @@ def calculate_spc_limits(history, current_metrics=None):
         "sample_size": len(filtered_history),
         "limits": spc_results,
         "warnings": warnings,
+        "info_notes": info_notes,
     }
 
 
@@ -1386,7 +1425,12 @@ def format_metrics_markdown(metrics, spc=None, history=None):
             f"h3. {spc_num}. Statistical Process Control (SPC — PA 4.2, Sample Size: {spc.get('sample_size')} Sprints)",
         ])
         for k, v in spc.get("limits", {}).items():
-            lines.append(f"* *{k.upper()}*: mu={v['mu']}, sigma={v['sigma']} -> Control Band [LCL: {v['lcl']}, UCL: {v['ucl']}]")
+            if v.get("status_note"):
+                lines.append(
+                    f"* *{k.upper()}*: {v['status_note']} (informational; mu={v['mu']}, sigma={v['sigma']}, Control Band [LCL: {v['lcl']}, UCL: {v['ucl']}])"
+                )
+            else:
+                lines.append(f"* *{k.upper()}*: mu={v['mu']}, sigma={v['sigma']} -> Control Band [LCL: {v['lcl']}, UCL: {v['ucl']}]")
 
         if spc.get("warnings"):
             lines.append("")

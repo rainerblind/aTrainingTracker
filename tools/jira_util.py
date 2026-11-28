@@ -4407,10 +4407,12 @@ def format_weekly_metrics_rollup(metrics, spc=None, retro_key=None):
     marker = f"[Schicht-Scorecard-Rollup: {s_name}]"
 
     retro_ref = f" ({retro_key})" if retro_key else ""
+    overall_note = ((spc or {}).get("limits", {}).get("overall_ftpr", {}) or {}).get("status_note")
+    overall_note_str = f" [{overall_note}]" if overall_note else ""
     lines = [
         f"h3. {marker}{retro_ref}",
         f"* *Throughput*: {tp.get('completed_tickets', 0)}/{tp.get('total_tickets', 0)} tickets ({tp.get('completion_rate_percent', 0)}%) | *Velocity*: {tp.get('completed_story_points', 0)} SP",
-        f"* *Gate 1–5 FTPR*: *{qg.get('overall_ftpr_percent', 0)}%* ({qg.get('total_subtasks_evaluated', 0)} sub-tasks)"
+        f"* *Gate 1–5 FTPR*: *{qg.get('overall_ftpr_percent', 0)}%* ({qg.get('total_subtasks_evaluated', 0)} sub-tasks){overall_note_str}"
         + (f" | *End-to-End (1–6)*: *{qg.get('end_to_end_ftpr_percent')}%*" if "end_to_end_ftpr_percent" in qg else "")
         + (f" | *Stage 6 FTPR*: *{gate6.get('ftpr_percent')}%*" if gate6 else ""),
     ]
