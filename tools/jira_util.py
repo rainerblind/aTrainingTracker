@@ -4389,8 +4389,7 @@ def _weekly_rollup_already_posted(weekly_key, marker, role="coordinator"):
         base = config["JIRA_URL"].rstrip("/")
         res = jira_request(f"{base}/rest/api/3/issue/{weekly_key}/comment?maxResults=100", role=role)
         for c in (res or {}).get("comments", []):
-            body = c.get("body", "")
-            text = adf_to_text(body) if isinstance(body, dict) else str(body)
+            text = extract_text_from_comment_body(c.get("body", ""))
             if marker in text:
                 return True
     except Exception:
@@ -4661,7 +4660,7 @@ def close_retro_ticket(
         except Exception:
             raw_comments = []
     comment_texts = [
-        adf_to_text(c.get("body", "")) if isinstance(c.get("body"), dict) else str(c.get("body") or "")
+        extract_text_from_comment_body(c.get("body", ""))
         for c in raw_comments
     ]
     if not any("Quantitative Sprint Process Metrics" in txt for txt in comment_texts):
@@ -4712,8 +4711,7 @@ def close_retro_ticket(
     expected_retro_filename = os.path.basename(expected_retro_path)
     rollup_verified = False
     for c in w_comments:
-        body = c.get("body", "")
-        txt = adf_to_text(body) if isinstance(body, dict) else str(body or "")
+        txt = extract_text_from_comment_body(c.get("body", ""))
         if "[Schicht-Retro-Rollup:" not in txt:
             continue
         if sprint_name and f"[Schicht-Retro-Rollup: {sprint_name}]" in txt:
