@@ -1651,6 +1651,7 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertIn("Current Top Model of Google Gemini + Current Top Model of Anthropic Claude", desc)
             self.assertIn("Claude Non-Simulation Protocol", desc)
             self.assertIn("PENDING / EXTERNAL HANDOFF REQUIRED", desc)
+            self.assertNotIn("ATT-8138", desc)
 
             # Deduplication test: when overdue and already open
             mock_create.reset_mock()
@@ -1701,6 +1702,21 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertTrue(mock_create.call_args[1].get("rank_top"))
             self.assertFalse(mock_create.call_args[1].get("add_to_sprint"))
             self.assertEqual(mock_create.call_args[1].get("parent_key"), "ATT-232")
+            audit_desc = mock_create.call_args[1].get("description", "")
+            self.assertIn(".agents/rules/aspice_governance.md", audit_desc)
+            self.assertIn("ATT-9537", audit_desc)
+            self.assertIn("tier-a", audit_desc)
+            self.assertIn("auto_gate.py", audit_desc)
+            self.assertIn("Stage 6", audit_desc)
+            self.assertIn("method_scorecard.jsonl", audit_desc)
+            self.assertIn("retired Gate 1/2/4/5 prose subtasks", audit_desc)
+            self.assertIn("docs/engineering/aspice_audits/", audit_desc)
+            self.assertIn("ATT-9494", audit_desc)
+            self.assertIn("docs/engineering/qa_audits/weekly_qa_", audit_desc)
+            self.assertIn("ATT-9546", audit_desc)
+            self.assertIn("docs/engineering/test_evidence/weekly_", audit_desc)
+            self.assertIn("REQ-PRO-136", audit_desc)
+            self.assertNotIn("ATT-8138", audit_desc)
 
             # Deduplication test: when overdue and already open
             mock_create.reset_mock()
@@ -4278,6 +4294,7 @@ class TestProcessStabilityLegacyTsts(unittest.TestCase):
                 self.assertTrue(mock_create.call_args[1].get("rank_top"))
                 self.assertFalse(mock_create.call_args[1].get("add_to_sprint"))
                 self.assertEqual(mock_create.call_args[1].get("parent_key"), "ATT-232")
+                self.assertNotIn("ATT-8138", mock_create.call_args[1].get("description", ""))
 
                 mock_create.reset_mock()
                 mock_search.return_value = [

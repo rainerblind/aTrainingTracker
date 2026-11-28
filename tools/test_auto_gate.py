@@ -5,8 +5,11 @@ Unit tests for tools/auto_gate.py (ATT-9543 automated gates & ATT-9544 evidence 
 
 import json
 import os
+import re
+import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -252,6 +255,619 @@ class TestAutoGate(unittest.TestCase):
         self.assertEqual(len(live_baseline), 12)
         self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/tracker/TrackerService.java"], 3220)
         self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt"], 1635)
+
+    def test_partition_test_batches_deterministic_and_validated(self):
+        """ATT-9844: Deterministic chunking splits 120 suites with batch_size=45 into 45+45+30."""
+        suites = [f"com.example.Suite{i:03d}Test" for i in range(120)]
+        batches = auto_gate.partition_test_batches(suites, batch_size=45)
+        self.assertEqual([len(b) for b in batches], [45, 45, 30])
+        self.assertEqual([item for b in batches for item in b], suites)
+        self.assertEqual(auto_gate.partition_test_batches([], batch_size=45), [])
+        self.assertEqual([len(b) for b in auto_gate.partition_test_batches(suites[:90], batch_size=45)], [45, 45])
+        with self.assertRaises(ValueError):
+            auto_gate.partition_test_batches(suites, batch_size=0)
+        with self.assertRaises(ValueError):
+            auto_gate.partition_test_batches(suites, batch_size=-5)
+
+    def test_run_android_tests_batches_120_suites_and_aggregates_evidence_bundle(self):
+        """ATT-9844 AC-2: 120 suites run in 3 bounded calls (45+45+30) and aggregate into one SHA-256 bundle."""
+        import verify_requirement_governance as vrg
+
+        suites = [f"com.example.Suite{i:03d}Test" for i in range(120)]
+        recorded_batches = []
+
+        def fake_run_cmd(cmd, cwd, timeout=900):
+            self.assertEqual(cmd[:3], ["./gradlew", ":app:testDebugUnitTest", "--rerun"])
+            batch_tests = [cmd[idx + 1] for idx, tok in enumerate(cmd) if tok == "--tests"]
+            recorded_batches.append(batch_tests)
+
+            xml_dir = os.path.join(cwd, "app", "build", "test-results", "testDebugUnitTest")
+            # Simulate real Gradle Test task behavior wiping previous test-results dir on each run
+            if os.path.isdir(xml_dir):
+                shutil.rmtree(xml_dir)
+            os.makedirs(xml_dir, exist_ok=True)
+            for tc in batch_tests:
+                xml_file = os.path.join(xml_dir, f"TEST-{tc}.xml")
+                with open(xml_file, "w", encoding="utf-8") as fh:
+                    fh.write(
+                        f'<testsuite name="{tc}" tests="1" failures="0" errors="0">'
+                        f'<testcase classname="{tc}" name="passes"/>'
+                        f"</testsuite>"
+                    )
+            return 0, "BUILD SUCCESSFUL", ""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("auto_gate._run_cmd", side_effect=fake_run_cmd), \
+                 patch("auto_gate.get_head_sha", return_value="abc123def456"):
+                res = auto_gate.run_android_tests(suites, repo_root=tmp, batch_size=45)
+
+            self.assertTrue(res["passed"], res)
+            self.assertEqual([len(b) for b in recorded_batches], [45, 45, 30])
+            self.assertEqual(res["batches_executed"], 3)
+            self.assertEqual(res["batches_total"], 3)
+            self.assertEqual(res["ran"], 120)
+            self.assertEqual(len(res["xml_files"]), 120)
+
+            gate_result = {
+                "ticket_key": "ATT-9844",
+                "risk_tier": "tier-c",
+                "commit_sha": "abc123def456",
+                "run_started_utc": "2026-11-28T15:00:00+00:00",
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": res["xml_files"],
+                "android_test_summary": {k: v for k, v in res.items() if k != "xml_files"},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [{"name": "dependent_unit_tests", "passed": True, "details": res["details"]}],
+            }
+            ok, bundle_rel, msgs = auto_gate.build_evidence_bundle(gate_result, repo_root=tmp)
+            self.assertTrue(ok, msgs)
+
+            junit_dir = os.path.join(tmp, bundle_rel, "junit")
+            self.assertEqual(len(os.listdir(junit_dir)), 120)
+            v_ok, v_msgs = vrg.verify_ticket_evidence_bundle("ATT-9844", repo_root=tmp)
+            self.assertTrue(v_ok, v_msgs)
+
+    def test_run_android_tests_fails_immediately_on_first_failing_batch(self):
+        """ATT-9844 AC-2: Failure in batch 2 stops execution before batch 3 and propagates failing test name."""
+        suites = [f"com.example.Suite{i:03d}Test" for i in range(120)]
+        calls = []
+
+        def fake_fail_batch_2(cmd, cwd, timeout=900):
+            batch_tests = [cmd[idx + 1] for idx, tok in enumerate(cmd) if tok == "--tests"]
+            calls.append(len(batch_tests))
+            batch_idx = len(calls)
+            xml_dir = os.path.join(cwd, "app", "build", "test-results", "testDebugUnitTest")
+            if os.path.isdir(xml_dir):
+                shutil.rmtree(xml_dir)
+            os.makedirs(xml_dir, exist_ok=True)
+            for tc in batch_tests:
+                with open(os.path.join(xml_dir, f"TEST-{tc}.xml"), "w", encoding="utf-8") as fh:
+                    if batch_idx == 2 and tc == batch_tests[0]:
+                        fh.write(
+                            f'<testsuite name="{tc}" tests="1" failures="1" errors="0">'
+                            f'<testcase classname="{tc}" name="failsInBatch2"><failure message="boom"/></testcase>'
+                            f"</testsuite>"
+                        )
+                    else:
+                        fh.write(
+                            f'<testsuite name="{tc}" tests="1" failures="0" errors="0">'
+                            f'<testcase classname="{tc}" name="passes"/>'
+                            f"</testsuite>"
+                        )
+            return (1 if batch_idx == 2 else 0), "", ""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("auto_gate._run_cmd", side_effect=fake_fail_batch_2):
+                res = auto_gate.run_android_tests(suites, repo_root=tmp, batch_size=45)
+
+        self.assertFalse(res["passed"])
+        self.assertEqual(calls, [45, 45])
+        self.assertEqual(res["batches_executed"], 2)
+        self.assertEqual(res["batches_total"], 3)
+        self.assertIn("com.example.Suite045Test.failsInBatch2", res["failing_tests"])
+        self.assertIn("batch 2/3", res["details"])
+
+        # Non-zero exit code without JUnit XMLs (e.g. compile failure in batch 1) also stops immediately
+        compile_calls = []
+
+        def fake_compile_error(cmd, cwd, timeout=900):
+            compile_calls.append(cmd)
+            return 1, "", "Compilation failed"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("auto_gate._run_cmd", side_effect=fake_compile_error):
+                res2 = auto_gate.run_android_tests(suites, repo_root=tmp, batch_size=45)
+
+        self.assertFalse(res2["passed"])
+        self.assertEqual(len(compile_calls), 1)
+        self.assertEqual(res2["batches_executed"], 1)
+        self.assertTrue(any("batch 1/3 exited non-zero" in m for m in res2["failing_tests"]))
+
+    def test_reuse_junit_xmls_respects_freshness_and_skip_tests(self):
+        """ATT-9844: --reuse-junit-xmls reuses fresh passing XMLs, rejects stale/failing XMLs, and guards --skip-tests."""
+        with tempfile.TemporaryDirectory() as tmp:
+            src_dir = os.path.join(tmp, "app", "src", "main", "java", "com", "example")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(src_dir)
+            os.makedirs(xml_dir)
+
+            src_file = os.path.join(src_dir, "Changed.kt")
+            with open(src_file, "w", encoding="utf-8") as fh:
+                fh.write("class Changed\n")
+
+            fresh_tc = "com.example.FreshTest"
+            stale_tc = "com.example.StaleTest"
+            missing_tc = "com.example.MissingTest"
+
+            stale_xml = os.path.join(xml_dir, f"TEST-{stale_tc}.xml")
+            with open(stale_xml, "w", encoding="utf-8") as fh:
+                fh.write(
+                    f'<testsuite name="{stale_tc}" tests="1" failures="0">'
+                    f'<testcase classname="{stale_tc}" name="ok"/></testsuite>'
+                )
+            # Make stale_xml strictly older than Changed.kt and fresh_xml strictly newer
+            now = time.time()
+            os.utime(stale_xml, (now - 100, now - 100))
+            os.utime(src_file, (now - 50, now - 50))
+
+            fresh_xml = os.path.join(xml_dir, f"TEST-{fresh_tc}.xml")
+            with open(fresh_xml, "w", encoding="utf-8") as fh:
+                fh.write(
+                    f'<testsuite name="{fresh_tc}" tests="1" failures="0">'
+                    f'<testcase classname="{fresh_tc}" name="ok"/></testsuite>'
+                )
+            os.utime(fresh_xml, (now, now))
+
+            executed = []
+
+            def fake_run_stale_and_missing(cmd, cwd, timeout=900):
+                batch_tests = [cmd[idx + 1] for idx, tok in enumerate(cmd) if tok == "--tests"]
+                executed.extend(batch_tests)
+                if os.path.isdir(xml_dir):
+                    shutil.rmtree(xml_dir)
+                os.makedirs(xml_dir, exist_ok=True)
+                for tc in batch_tests:
+                    with open(os.path.join(xml_dir, f"TEST-{tc}.xml"), "w", encoding="utf-8") as fh:
+                        fh.write(
+                            f'<testsuite name="{tc}" tests="1" failures="0">'
+                            f'<testcase classname="{tc}" name="ok"/></testsuite>'
+                        )
+                return 0, "", ""
+
+            with patch("auto_gate._run_cmd", side_effect=fake_run_stale_and_missing):
+                res = auto_gate.run_android_tests(
+                    [fresh_tc, stale_tc, missing_tc],
+                    repo_root=tmp,
+                    batch_size=45,
+                    reuse_junit_xmls=True,
+                    changed_files=["app/src/main/java/com/example/Changed.kt"],
+                )
+
+            self.assertTrue(res["passed"], res)
+            self.assertEqual(executed, [stale_tc, missing_tc])
+            self.assertEqual(res["reused_xml_count"], 1)
+            self.assertEqual(res["ran"], 3)
+            self.assertEqual(len(res["xml_files"]), 3)
+
+            # --skip-tests --reuse-junit-xmls passes when all selected XMLs are fresh & passing
+            collected = auto_gate.collect_reused_junit_xmls(
+                [stale_tc, missing_tc], repo_root=tmp, changed_files=["app/src/main/java/com/example/Changed.kt"]
+            )
+            self.assertTrue(collected["passed"], collected)
+            self.assertEqual(collected["ran"], 2)
+
+            # Missing XML under --skip-tests --reuse-junit-xmls must fail loudly
+            collected_missing = auto_gate.collect_reused_junit_xmls(
+                [stale_tc, "com.example.NeverRanTest"], repo_root=tmp
+            )
+            self.assertFalse(collected_missing["passed"])
+            self.assertTrue(any("NeverRanTest" in m for m in collected_missing["failing_tests"]))
+
+    def test_max_dependent_suites_guardrail(self):
+        """ATT-9844: --max-dependent-suites fails loudly instead of silently dropping suites."""
+        with tempfile.TemporaryDirectory() as tmp:
+            test_dir = os.path.join(tmp, "app", "src", "test", "java", "com", "example")
+            os.makedirs(test_dir)
+            changed = []
+            for idx in range(3):
+                rel = f"app/src/test/java/com/example/S{idx}Test.kt"
+                with open(os.path.join(tmp, rel), "w", encoding="utf-8") as fh:
+                    fh.write("class T\n")
+                changed.append(rel)
+
+            with patch("auto_gate.run_android_tests") as mock_android:
+                res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-9998",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=changed,
+                    max_dependent_suites=2,
+                )
+            mock_android.assert_not_called()
+            self.assertEqual(res["verdict"], "FAIL")
+            self.assertTrue(any("exceeding --max-dependent-suites=2" in m for m in res["failing_tests"]))
+
+    def test_cli_batch_size_and_flags_validation(self):
+        """ATT-9844: CLI validates --batch-size/--max-dependent-suites and forwards flags."""
+        with self.assertRaises(SystemExit) as cm:
+            auto_gate.main(["--ticket", "ATT-9999", "--tier", "tier-c", "--batch-size", "0"])
+        self.assertNotEqual(cm.exception.code, 0)
+
+        with self.assertRaises(SystemExit) as cm2:
+            auto_gate.main(["--ticket", "ATT-9999", "--tier", "tier-c", "--max-dependent-suites", "0"])
+        self.assertNotEqual(cm2.exception.code, 0)
+
+        fake_res = {
+            "schema_version": "1.0.0",
+            "ticket_key": "ATT-9999",
+            "risk_tier": "tier-c",
+            "commit_sha": "deadbeef1234",
+            "run_started_utc": "2026-11-28T15:00:00+00:00",
+            "ui_touching": False,
+            "checks": [],
+            "verdict": "PASS",
+            "failing_tests": [],
+        }
+        with patch("auto_gate.run_automated_gates", return_value=fake_res) as mock_gates:
+            rc = auto_gate.main([
+                "--ticket", "ATT-9999",
+                "--tier", "tier-c",
+                "--batch-size", "25",
+                "--reuse-junit-xmls",
+                "--max-dependent-suites", "100",
+            ])
+        self.assertEqual(rc, 0)
+        mock_gates.assert_called_once_with(
+            ticket_key="ATT-9999",
+            tier="tier-c",
+            repo_root=auto_gate.REPO_ROOT,
+            base_ref="develop",
+            run_tests=True,
+            batch_size=25,
+            reuse_junit_xmls=True,
+            max_dependent_suites=100,
+        )
+
+    def test_app_build_gradle_hardwires_256m_codecache_in_unit_tests(self):
+        """ATT-9844 AC-1: app/build.gradle testOptions.unitTests.all hard-wires 256m CodeCache without dropping existing jvmArgs."""
+        gradle_path = os.path.join(REPO_ROOT, "app", "build.gradle")
+        with open(gradle_path, "r", encoding="utf-8") as fh:
+            content = fh.read()
+        m = re.search(r"unitTests\.all\s*\{([\s\S]*?)\n\s{8}\}", content)
+        self.assertIsNotNone(m, "Could not locate unitTests.all block in app/build.gradle")
+        block = m.group(1)
+        for expected_flag in (
+            "-XX:ReservedCodeCacheSize=256m",
+            "-XX:+TieredCompilation",
+            "-XX:TieredStopAtLevel=1",
+            "-Dfile.encoding=UTF-8",
+            'minHeapSize = "256m"',
+            'maxHeapSize = "768m"',
+        ):
+            self.assertIn(expected_flag, block)
+
+    def test_run_android_tests_clears_stale_xml_before_batch_so_compile_error_surfaces(self):
+        """ATT-9844 Stage 6 fix: Stale TEST-*.xml in xml_dir is cleared before batch execution."""
+        suites = ["com.example.Suite000Test", "com.example.Suite001Test"]
+        with tempfile.TemporaryDirectory() as tmp:
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(xml_dir)
+            stale_main = os.path.join(xml_dir, "TEST-com.example.Suite000Test.xml")
+            stale_inner = os.path.join(xml_dir, "TEST-com.example.Suite000Test$Nested.xml")
+            stale_fail = os.path.join(xml_dir, "TEST-com.example.Suite001Test.xml")
+            with open(stale_main, "w", encoding="utf-8") as fh:
+                fh.write('<testsuite name="com.example.Suite000Test" tests="1" failures="0"><testcase classname="com.example.Suite000Test" name="oldPass"/></testsuite>')
+            with open(stale_inner, "w", encoding="utf-8") as fh:
+                fh.write('<testsuite name="com.example.Suite000Test$Nested" tests="1" failures="0"><testcase classname="com.example.Suite000Test$Nested" name="oldInner"/></testsuite>')
+            with open(stale_fail, "w", encoding="utf-8") as fh:
+                fh.write('<testsuite name="com.example.Suite001Test" tests="1" failures="1"><testcase classname="com.example.Suite001Test" name="oldFail"><failure message="stale"/></testcase></testsuite>')
+
+            def fake_compile_failure(cmd, cwd, timeout=900):
+                # Gradle aborts before running tests and does not touch xml_dir
+                return 1, "", "e: Compilation error"
+
+            with patch("auto_gate._run_cmd", side_effect=fake_compile_failure):
+                res = auto_gate.run_android_tests(suites, repo_root=tmp, batch_size=45)
+
+            self.assertFalse(os.path.exists(stale_main))
+            self.assertFalse(os.path.exists(stale_inner))
+            self.assertFalse(os.path.exists(stale_fail))
+            self.assertFalse(res["passed"])
+            self.assertEqual(res["ran"], 0)
+            self.assertEqual(res["xml_files"], [])
+            self.assertTrue(any("exited non-zero" in m for m in res["failing_tests"]), res["failing_tests"])
+            self.assertFalse(any("oldFail" in m for m in res["failing_tests"]), res["failing_tests"])
+
+    def test_reuse_junit_xmls_invalidated_by_version_catalog_and_test_resources(self):
+        """ATT-9844 Stage 6 fix: Changes to gradle/libs.versions.toml or app/src/test/resources/*.json invalidate reused XMLs."""
+        for rel_changed in (
+            "gradle/libs.versions.toml",
+            "app/src/test/resources/sample_workout.json",
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                changed_abs = os.path.join(tmp, rel_changed)
+                os.makedirs(os.path.dirname(changed_abs), exist_ok=True)
+                xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+                os.makedirs(xml_dir)
+
+                tc = "com.example.ResourceDependentTest"
+                xml_path = os.path.join(xml_dir, f"TEST-{tc}.xml")
+                with open(xml_path, "w", encoding="utf-8") as fh:
+                    fh.write(
+                        f'<testsuite name="{tc}" tests="1" failures="0">'
+                        f'<testcase classname="{tc}" name="ok"/></testsuite>'
+                    )
+                with open(changed_abs, "w", encoding="utf-8") as fh:
+                    fh.write('{"v": 2}\n' if rel_changed.endswith(".json") else '[versions]\nkotlin = "2.1.0"\n')
+
+                now = time.time()
+                os.utime(xml_path, (now - 100, now - 100))
+                os.utime(changed_abs, (now - 10, now - 10))
+
+                executed = []
+
+                def fake_rerun(cmd, cwd, timeout=900):
+                    batch_tests = [cmd[idx + 1] for idx, tok in enumerate(cmd) if tok == "--tests"]
+                    executed.extend(batch_tests)
+                    for item in batch_tests:
+                        with open(os.path.join(xml_dir, f"TEST-{item}.xml"), "w", encoding="utf-8") as fh:
+                            fh.write(
+                                f'<testsuite name="{item}" tests="1" failures="0">'
+                                f'<testcase classname="{item}" name="ok"/></testsuite>'
+                            )
+                    return 0, "", ""
+
+                with patch("auto_gate._run_cmd", side_effect=fake_rerun):
+                    res = auto_gate.run_android_tests(
+                        [tc],
+                        repo_root=tmp,
+                        batch_size=45,
+                        reuse_junit_xmls=True,
+                        changed_files=[rel_changed],
+                    )
+
+                self.assertTrue(res["passed"], res)
+                self.assertEqual(executed, [tc], f"Expected {rel_changed} to invalidate reused XML")
+                self.assertEqual(res["reused_xml_count"], 0)
+
+    def test_detekt_fast_skips_when_zero_kotlin_files_modified(self):
+        """ATT-9845 AC-2: Non-Kotlin diffs (Python/docs/XML/deleted .kt) skip Detekt with zero Gradle invocation."""
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("auto_gate._run_cmd") as mock_cmd:
+                res = auto_gate.run_detekt_check(
+                    [
+                        "tools/auto_gate.py",
+                        "docs/engineering/retros/sample.md",
+                        "app/src/main/res/values/strings.xml",
+                        "app/src/main/java/com/example/DeletedFile.kt",
+                    ],
+                    repo_root=tmp,
+                )
+            mock_cmd.assert_not_called()
+            self.assertTrue(res["passed"])
+            self.assertTrue(res["skipped"])
+            self.assertEqual(res["details"], "Detekt skipped (0 modified .kt files).")
+
+            with patch("auto_gate._run_cmd") as mock_cmd_gate, \
+                 patch("auto_gate.run_python_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "details": "ok"}), \
+                 patch("auto_gate.run_android_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "ok"}):
+                gate_res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-9845",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["tools/auto_gate.py"],
+                )
+            mock_cmd_gate.assert_not_called()
+            self.assertEqual(gate_res["verdict"], "PASS")
+            detekt_chk = next(c for c in gate_res["checks"] if c["name"] == "detekt_diff")
+            self.assertTrue(detekt_chk["passed"])
+            self.assertIn("0 modified .kt files", detekt_chk["details"])
+
+    def test_detekt_passes_when_modified_main_and_test_kt_files_are_clean(self):
+        """ATT-9845: Clean modified main + test .kt files pass even if unmodified files have pre-existing findings."""
+        with tempfile.TemporaryDirectory() as tmp:
+            main_kt = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "CleanMain.kt")
+            test_kt = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "CleanMainTest.kt")
+            os.makedirs(os.path.dirname(main_kt), exist_ok=True)
+            os.makedirs(os.path.dirname(test_kt), exist_ok=True)
+            with open(main_kt, "w", encoding="utf-8") as fh:
+                fh.write("class CleanMain\n")
+            with open(test_kt, "w", encoding="utf-8") as fh:
+                fh.write("class CleanMainTest\n")
+
+            def fake_detekt(cmd, cwd, timeout=900):
+                self.assertEqual(cmd, ["./gradlew", ":app:detekt", "--continue"])
+                xml_path = os.path.join(cwd, "app", "build", "reports", "detekt", "detekt.xml")
+                os.makedirs(os.path.dirname(xml_path), exist_ok=True)
+                with open(xml_path, "w", encoding="utf-8") as xfh:
+                    xfh.write(
+                        '<?xml version="1.0" encoding="UTF-8"?>\n'
+                        '<checkstyle version="4.3">\n'
+                        f'<file name="{os.path.join(cwd, "app/src/main/java/com/example/LegacyDebt.kt")}">\n'
+                        '  <error line="12" column="5" severity="warning" message="Pre-existing debt" source="detekt.LongMethod" />\n'
+                        "</file>\n"
+                        "</checkstyle>\n"
+                    )
+                # :app:detekt exits non-zero when maxIssues: 0 sees pre-existing debt in unmodified files
+                return 1, "", "Analysis failed with 1 weighted issues."
+
+            with patch("auto_gate._run_cmd", side_effect=fake_detekt):
+                res = auto_gate.run_detekt_check(
+                    [
+                        "app/src/main/java/com/example/CleanMain.kt",
+                        "app/src/test/java/com/example/CleanMainTest.kt",
+                    ],
+                    repo_root=tmp,
+                )
+
+            self.assertTrue(res["passed"], res)
+            self.assertFalse(res["skipped"])
+            self.assertEqual(res["findings"], [])
+            self.assertEqual(res["ignored_unmodified_findings"], 1)
+            self.assertIn("0 findings across 2 modified .kt file(s)", res["details"])
+
+    def test_detekt_fails_on_modified_main_or_test_kt_finding_with_exact_diagnostics(self):
+        """ATT-9845 AC-1: Findings in modified main or test .kt fail auto_gate with file:line [RuleId] diagnostics."""
+        for rel_target, rule_src, msg in (
+            ("app/src/main/java/com/example/DirtyMain.kt", "detekt.MagicNumber", "This expression contains a magic number."),
+            ("app/src/test/java/com/example/DirtyMainTest.kt", "detekt.MaxLineLength", "Line detected, which is longer than 120."),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                full_target = os.path.join(tmp, rel_target)
+                os.makedirs(os.path.dirname(full_target), exist_ok=True)
+                with open(full_target, "w", encoding="utf-8") as fh:
+                    fh.write("class Dirty\n")
+
+                def fake_detekt_fail(cmd, cwd, timeout=900, _rel=rel_target, _src=rule_src, _msg=msg):
+                    xml_path = os.path.join(cwd, "app", "build", "reports", "detekt", "detekt.xml")
+                    os.makedirs(os.path.dirname(xml_path), exist_ok=True)
+                    with open(xml_path, "w", encoding="utf-8") as xfh:
+                        xfh.write(
+                            '<?xml version="1.0" encoding="UTF-8"?>\n'
+                            '<checkstyle version="4.3">\n'
+                            f'<file name="{os.path.join(cwd, "app/src/main/java/com/example/Unmodified.kt")}">\n'
+                            '  <error line="99" column="1" severity="warning" message="Ignore me" source="detekt.LongMethod" />\n'
+                            "</file>\n"
+                            f'<file name="{os.path.join(cwd, _rel)}">\n'
+                            f'  <error line="42" column="9" severity="warning" message="{_msg}" source="{_src}" />\n'
+                            "</file>\n"
+                            "</checkstyle>\n"
+                        )
+                    return 1, "", "Analysis failed"
+
+                with patch("auto_gate._run_cmd", side_effect=fake_detekt_fail), \
+                     patch("auto_gate.run_python_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "details": "ok"}), \
+                     patch("auto_gate.run_android_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "ok"}):
+                    gate_res = auto_gate.run_automated_gates(
+                        ticket_key="ATT-9845",
+                        tier="tier-c",
+                        repo_root=tmp,
+                        changed_files=[rel_target],
+                    )
+
+                self.assertEqual(gate_res["verdict"], "FAIL")
+                expected_rule = rule_src.split(".", 1)[1]
+                expected_diag = f"{rel_target}:42 [{expected_rule}] {msg}"
+                self.assertEqual(gate_res["detekt_findings"], [expected_diag])
+                md = auto_gate.render_gate_report_markdown(gate_res)
+                self.assertIn(expected_diag, md)
+                self.assertNotIn("Unmodified.kt:99", md)
+
+    def test_detekt_clears_stale_xml_and_fails_on_gradle_error_without_report(self):
+        """ATT-9845: Stale detekt.xml is deleted before Gradle runs so a failing build never passes on stale XML."""
+        with tempfile.TemporaryDirectory() as tmp:
+            kt_path = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "Broken.kt")
+            xml_path = os.path.join(tmp, "app", "build", "reports", "detekt", "detekt.xml")
+            os.makedirs(os.path.dirname(kt_path), exist_ok=True)
+            os.makedirs(os.path.dirname(xml_path), exist_ok=True)
+            with open(kt_path, "w", encoding="utf-8") as fh:
+                fh.write("class Broken\n")
+            # Pre-existing clean XML from an earlier run
+            with open(xml_path, "w", encoding="utf-8") as xfh:
+                xfh.write('<?xml version="1.0" encoding="UTF-8"?><checkstyle version="4.3"></checkstyle>')
+
+            def fake_gradle_crash(cmd, cwd, timeout=900):
+                # Gradle aborts on syntax/config error without generating detekt.xml
+                return 1, "", "e: Syntax error in Broken.kt"
+
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle_crash):
+                res = auto_gate.run_detekt_check(
+                    ["app/src/main/java/com/example/Broken.kt"],
+                    repo_root=tmp,
+                )
+
+            self.assertFalse(os.path.exists(xml_path))
+            self.assertFalse(res["passed"])
+            self.assertIn("without producing app/build/reports/detekt/detekt.xml", res["details"])
+
+    def test_detekt_cross_worktree_path_normalization(self):
+        """ATT-9845: Paths from other worktrees, symlinks, or backslashes normalize to repo-relative app/src/.../*.kt."""
+        with tempfile.TemporaryDirectory() as tmp:
+            rel_main = "app/src/main/java/com/example/WorktreeFile.kt"
+            rel_test = "app/src/test/java/com/example/WorktreeFileTest.kt"
+            for rel in (rel_main, rel_test):
+                full = os.path.join(tmp, rel)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "w", encoding="utf-8") as fh:
+                    fh.write("class W\n")
+
+            xml_path = os.path.join(tmp, "detekt.xml")
+            with open(xml_path, "w", encoding="utf-8") as xfh:
+                xfh.write(
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<checkstyle version="4.3">\n'
+                    '<file name="/home/rainer/AndroidStudioProjects/other_worktree/app/src/main/java/com/example/WorktreeFile.kt">\n'
+                    '  <error line="7" column="3" severity="warning" message="Too long" source="detekt.LongMethod" />\n'
+                    "</file>\n"
+                    '<file name="C:\\repo\\app\\src\\test\\java\\com\\example\\WorktreeFileTest.kt">\n'
+                    '  <error line="19" column="1" severity="warning" message="Line too long" source="detekt.MaxLineLength" />\n'
+                    "</file>\n"
+                    '<file name="/other/worktree/app/src/main/java/com/example/NotInDiff.kt">\n'
+                    '  <error line="5" column="1" severity="warning" message="Ignored" source="detekt.MagicNumber" />\n'
+                    "</file>\n"
+                    "</checkstyle>\n"
+                )
+
+            parsed = auto_gate.parse_detekt_xml(xml_path, [rel_main, rel_test], repo_root=tmp)
+            self.assertIsNone(parsed["parse_error"])
+            self.assertEqual(
+                parsed["findings"],
+                [
+                    f"{rel_main}:7 [LongMethod] Too long",
+                    f"{rel_test}:19 [MaxLineLength] Line too long",
+                ],
+            )
+            self.assertEqual(parsed["ignored_unmodified_findings"], 1)
+
+    def test_cli_skip_detekt_flag_forwarded_and_nonzero_exit_on_detekt_fail(self):
+        """ATT-9845: --skip-detekt forwards run_detekt=False and CLI exits 1 on Detekt violation printing file:line."""
+        fake_pass = {
+            "schema_version": "1.0.0",
+            "ticket_key": "ATT-9845",
+            "risk_tier": "tier-c",
+            "commit_sha": "deadbeef1234",
+            "run_started_utc": "2026-11-28T16:30:00+00:00",
+            "ui_touching": False,
+            "checks": [{"name": "detekt_diff", "passed": True, "details": "Skipped (--skip-detekt)."}],
+            "verdict": "PASS",
+            "failing_tests": [],
+            "detekt_findings": [],
+        }
+        with patch("auto_gate.run_automated_gates", return_value=fake_pass) as mock_gates:
+            rc = auto_gate.main(["--ticket", "ATT-9845", "--tier", "tier-c", "--skip-detekt"])
+        self.assertEqual(rc, 0)
+        mock_gates.assert_called_once_with(
+            ticket_key="ATT-9845",
+            tier="tier-c",
+            repo_root=auto_gate.REPO_ROOT,
+            base_ref="develop",
+            run_tests=True,
+            batch_size=auto_gate.DEFAULT_BATCH_SIZE,
+            reuse_junit_xmls=False,
+            max_dependent_suites=None,
+            run_detekt=False,
+        )
+
+        fake_fail = {
+            "schema_version": "1.0.0",
+            "ticket_key": "ATT-9845",
+            "risk_tier": "tier-c",
+            "commit_sha": "deadbeef1234",
+            "run_started_utc": "2026-11-28T16:30:00+00:00",
+            "ui_touching": False,
+            "checks": [{
+                "name": "detekt_diff",
+                "passed": False,
+                "details": "Detekt found 1 violation(s) in 1 modified .kt file(s): app/src/test/java/com/example/FooTest.kt:14 [MaxLineLength] Line too long",
+            }],
+            "verdict": "FAIL",
+            "failing_tests": [],
+            "detekt_findings": ["app/src/test/java/com/example/FooTest.kt:14 [MaxLineLength] Line too long"],
+        }
+        with patch("auto_gate.run_automated_gates", return_value=fake_fail):
+            rc_fail = auto_gate.main(["--ticket", "ATT-9845", "--tier", "tier-c"])
+        self.assertEqual(rc_fail, 1)
 
 
 if __name__ == "__main__":

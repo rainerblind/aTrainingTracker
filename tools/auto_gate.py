@@ -23,9 +23,12 @@ import sys
 import xml.etree.ElementTree as ET
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+DEFAULT_BATCH_SIZE = 45
 PLACEHOLDER_RE = re.compile(r"\b(TODO|TBD|FIXME|XXX)\b|<TICKET_KEY>")
 MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 UI_PATH_HINTS = ("/ui/", "compose", "res/layout/", "res/drawable/", "Theme.kt", "Screen.kt", "Dialog.kt", "Sheet.kt")
+DETEKT_SOURCE_PREFIXES = ("app/src/main/", "app/src/test/", "app/src/androidTest/")
+DETEKT_XML_REL_PATH = os.path.join("app", "build", "reports", "detekt", "detekt.xml")
 
 
 def get_head_sha(repo_root=REPO_ROOT):
@@ -343,34 +346,423 @@ def run_python_tests(test_files, repo_root=REPO_ROOT):
     }
 
 
-def run_android_tests(test_classes, repo_root=REPO_ROOT):
-    """Run selected Gradle unit tests via ./gradlew --rerun --tests and parse JUnit XML."""
-    if not test_classes:
-        return {"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "No Android tests selected."}
-    cmd = ["./gradlew", ":app:testDebugUnitTest", "--rerun"]
-    for tc in test_classes:
-        cmd.extend(["--tests", tc])
-    rc, out, err = _run_cmd(cmd, cwd=repo_root, timeout=1800)
+def partition_test_batches(test_classes, batch_size=DEFAULT_BATCH_SIZE):
+    """Partition test_classes deterministically into sequential chunks of at most batch_size."""
+    if batch_size is None:
+        batch_size = DEFAULT_BATCH_SIZE
+    if batch_size < 1:
+        raise ValueError(f"batch_size must be >= 1, got {batch_size}")
+    items = list(test_classes)
+    return [items[i : i + batch_size] for i in range(0, len(items), batch_size)]
+
+
+def _is_android_build_input(rel_path):
+    """Return True if repo-relative rel_path is an Android source, resource, asset, or Gradle build input."""
+    norm = rel_path.replace("\\", "/").lstrip("./")
+    if norm.startswith(("app/build/", ".gradle/", ".kotlin/")):
+        return False
+    if norm.startswith(("app/src/", "gradle/", "app/build.gradle", "build.gradle", "settings.gradle")):
+        return True
+    if norm == "gradle.properties":
+        return True
+    return norm.endswith((".kt", ".java", ".xml", ".gradle", ".kts", ".properties", ".toml"))
+
+
+def _max_changed_source_mtime(changed_files, repo_root=REPO_ROOT):
+    """Return max st_mtime across existing Android/Gradle input files in changed_files, or None."""
+    if not changed_files:
+        return None
+    latest = None
+    for rel in changed_files:
+        if not _is_android_build_input(rel):
+            continue
+        full = os.path.join(repo_root, rel)
+        if os.path.isfile(full):
+            try:
+                mtime = os.path.getmtime(full)
+                if latest is None or mtime > latest:
+                    latest = mtime
+            except OSError:
+                pass
+    return latest
+
+
+def _clear_batch_junit_xmls(xml_dir, test_classes):
+    """Remove pre-existing JUnit XMLs for test_classes before executing a Gradle batch."""
+    if not os.path.isdir(xml_dir) or not test_classes:
+        return
+    exact_names = {f"TEST-{tc}.xml" for tc in test_classes}
+    inner_prefixes = tuple(f"TEST-{tc}$" for tc in test_classes)
+    for fname in os.listdir(xml_dir):
+        if fname in exact_names or (fname.endswith(".xml") and fname.startswith(inner_prefixes)):
+            target = os.path.join(xml_dir, fname)
+            if os.path.isfile(target):
+                os.remove(target)
+
+
+def _stage_xml_file(src_path, stage_dir):
+    """Copy a JUnit XML file into stage_dir so subsequent Gradle batch runs cannot delete it."""
+    os.makedirs(stage_dir, exist_ok=True)
+    dst_path = os.path.join(stage_dir, os.path.basename(src_path))
+    shutil.copy2(src_path, dst_path)
+    return dst_path
+
+
+def _find_reusable_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=None, allow_failing=False):
+    """
+    Identify existing JUnit XMLs in app/build/test-results/testDebugUnitTest/ that are fresh
+    (not older than any changed source/test file) and valid.
+    Returns (reusable_map {tc: xml_path}, missing_or_stale_list, failing_xmls).
+    """
     xml_dir = os.path.join(repo_root, "app", "build", "test-results", "testDebugUnitTest")
-    xml_files = []
-    if os.path.isdir(xml_dir):
-        for tc in test_classes:
-            cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
-            if os.path.isfile(cand):
-                xml_files.append(cand)
+    min_mtime = _max_changed_source_mtime(changed_files, repo_root=repo_root)
+    reusable = {}
+    missing_or_stale = []
+    failing_xmls = []
+
+    for tc in test_classes:
+        cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
+        if not os.path.isfile(cand):
+            missing_or_stale.append(tc)
+            continue
+        try:
+            if min_mtime is not None and os.path.getmtime(cand) < min_mtime:
+                missing_or_stale.append(tc)
+                continue
+        except OSError:
+            missing_or_stale.append(tc)
+            continue
+        parsed = parse_junit_xml_files([cand])
+        if parsed["total"] <= 0:
+            missing_or_stale.append(tc)
+            continue
+        if parsed["failures"] > 0 or parsed["errors"] > 0:
+            if allow_failing:
+                reusable[tc] = cand
+                failing_xmls.extend(parsed["failing_tests"])
+            else:
+                missing_or_stale.append(tc)
+            continue
+        reusable[tc] = cand
+
+    return reusable, missing_or_stale, failing_xmls
+
+
+def collect_reused_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=None):
+    """
+    Collect and verify existing fresh JUnit XMLs for --skip-tests --reuse-junit-xmls.
+    Fails cleanly if any selected test lacks a fresh XML or if any collected XML reports failures.
+    """
+    if not test_classes:
+        return {
+            "passed": True,
+            "ran": 0,
+            "failing_tests": [],
+            "xml_files": [],
+            "batches_executed": 0,
+            "batches_total": 0,
+            "reused_xml_count": 0,
+            "details": "Skipped (--skip-tests); no Android tests selected.",
+        }
+    reusable, missing_or_stale, _ = _find_reusable_junit_xmls(
+        test_classes, repo_root=repo_root, changed_files=changed_files, allow_failing=True
+    )
+    xml_files = [reusable[tc] for tc in test_classes if tc in reusable]
     parsed = parse_junit_xml_files(xml_files)
     failing = list(parsed["failing_tests"])
-    if rc != 0 and not failing:
-        failing.append("Gradle :app:testDebugUnitTest exited non-zero (check compilation/test logs)")
+    if missing_or_stale:
+        failing.append(
+            f"Missing or stale JUnit XML for {len(missing_or_stale)} suite(s): {', '.join(missing_or_stale[:5])}"
+            + (" ..." if len(missing_or_stale) > 5 else "")
+        )
+    passed = (not missing_or_stale) and parsed["failures"] == 0 and parsed["errors"] == 0
     return {
-        "passed": rc == 0 and parsed["failures"] == 0 and parsed["errors"] == 0,
+        "passed": passed,
         "ran": parsed["total"],
         "failing_tests": failing,
         "xml_files": xml_files,
+        "batches_executed": 0,
+        "batches_total": 0,
+        "reused_xml_count": len(xml_files),
         "details": (
-            f"{parsed['total']} Android unit tests passed ({len(xml_files)} JUnit XML)."
-            if not failing
-            else f"Failed Android test(s): {', '.join(failing)}"
+            f"Reused {parsed['total']} Android unit test results ({len(xml_files)} fresh JUnit XML)."
+            if passed
+            else f"JUnit XML reuse failed: {'; '.join(failing)}"
+        ),
+    }
+
+
+def run_android_tests(
+    test_classes,
+    repo_root=REPO_ROOT,
+    batch_size=DEFAULT_BATCH_SIZE,
+    reuse_junit_xmls=False,
+    changed_files=None,
+):
+    """
+    Run selected Gradle unit tests in bounded sequential batches via ./gradlew --rerun --tests,
+    failing fast on the first failing batch and staging all JUnit XMLs for bundle aggregation.
+    """
+    if batch_size is None:
+        batch_size = DEFAULT_BATCH_SIZE
+    if batch_size < 1:
+        raise ValueError(f"batch_size must be >= 1, got {batch_size}")
+
+    if not test_classes:
+        return {
+            "passed": True,
+            "ran": 0,
+            "failing_tests": [],
+            "xml_files": [],
+            "batches_executed": 0,
+            "batches_total": 0,
+            "batch_size": batch_size,
+            "reused_xml_count": 0,
+            "details": "No Android tests selected.",
+        }
+
+    xml_dir = os.path.join(repo_root, "app", "build", "test-results", "testDebugUnitTest")
+    stage_root = os.path.join(repo_root, "app", "build", "test-results", "auto_gate_batches")
+
+    reused_sources = {}
+    pending_tests = list(test_classes)
+    if reuse_junit_xmls:
+        reused_sources, pending_tests, _ = _find_reusable_junit_xmls(
+            test_classes, repo_root=repo_root, changed_files=changed_files, allow_failing=False
+        )
+
+    if os.path.isdir(stage_root):
+        shutil.rmtree(stage_root)
+
+    staged_xml_by_tc = {}
+    for tc, src in reused_sources.items():
+        staged_xml_by_tc[tc] = _stage_xml_file(src, os.path.join(stage_root, "reused"))
+
+    batches = partition_test_batches(pending_tests, batch_size=batch_size)
+    batches_executed = 0
+    failed_batch_idx = None
+    batch_failure_msgs = []
+
+    for batch_idx, batch in enumerate(batches, start=1):
+        _clear_batch_junit_xmls(xml_dir, batch)
+        cmd = ["./gradlew", ":app:testDebugUnitTest", "--rerun"]
+        for tc in batch:
+            cmd.extend(["--tests", tc])
+        rc, out, err = _run_cmd(cmd, cwd=repo_root, timeout=1800)
+        batches_executed += 1
+
+        batch_stage_dir = os.path.join(stage_root, f"batch_{batch_idx}")
+        batch_xmls = []
+        if os.path.isdir(xml_dir):
+            for tc in batch:
+                cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
+                if os.path.isfile(cand):
+                    staged = _stage_xml_file(cand, batch_stage_dir)
+                    staged_xml_by_tc[tc] = staged
+                    batch_xmls.append(staged)
+
+        batch_parsed = parse_junit_xml_files(batch_xmls)
+        batch_failing = list(batch_parsed["failing_tests"])
+        if rc != 0 or batch_parsed["failures"] > 0 or batch_parsed["errors"] > 0:
+            if rc != 0 and not batch_failing:
+                batch_failing.append(
+                    f"Gradle :app:testDebugUnitTest batch {batch_idx}/{len(batches)} exited non-zero (rc={rc}; check compilation/test logs)"
+                )
+            batch_failure_msgs.extend(batch_failing)
+            failed_batch_idx = batch_idx
+            break
+
+    xml_files = [staged_xml_by_tc[tc] for tc in test_classes if tc in staged_xml_by_tc]
+    parsed = parse_junit_xml_files(xml_files)
+    failing = list(parsed["failing_tests"])
+    for msg in batch_failure_msgs:
+        if msg not in failing:
+            failing.append(msg)
+
+    passed = (failed_batch_idx is None) and parsed["failures"] == 0 and parsed["errors"] == 0
+    reused_count = len(reused_sources)
+    if passed:
+        extra = f", {reused_count} reused" if reused_count else ""
+        details = (
+            f"{parsed['total']} Android unit tests passed "
+            f"({len(xml_files)} JUnit XML, {batches_executed} batch(es){extra})."
+        )
+    else:
+        batch_note = f" in batch {failed_batch_idx}/{len(batches)}" if failed_batch_idx is not None else ""
+        details = f"Failed Android test(s){batch_note}: {', '.join(failing)}"
+
+    return {
+        "passed": passed,
+        "ran": parsed["total"],
+        "failing_tests": failing,
+        "xml_files": xml_files,
+        "batches_executed": batches_executed,
+        "batches_total": len(batches),
+        "batch_size": batch_size,
+        "reused_xml_count": reused_count,
+        "details": details,
+    }
+
+
+def _normalize_repo_rel_path(path, repo_root=REPO_ROOT):
+    """Normalize an absolute, worktree, or relative path to forward-slash repo-relative form."""
+    raw = str(path or "").strip().replace("\\", "/")
+    if not raw:
+        return ""
+    for base in {os.path.abspath(repo_root), os.path.realpath(repo_root)}:
+        norm_base = base.replace("\\", "/").rstrip("/") + "/"
+        if raw.startswith(norm_base):
+            return raw[len(norm_base):].lstrip("./")
+    if "/app/src/" in raw:
+        return "app/src/" + raw.rsplit("/app/src/", 1)[1].lstrip("./")
+    return raw.lstrip("./")
+
+
+def discover_modified_kotlin_files(changed_files, repo_root=REPO_ROOT):
+    """Return sorted existing repo-relative .kt paths under app/src/{main,test,androidTest}/."""
+    kt_files = set()
+    for path in (changed_files or []):
+        norm = _normalize_repo_rel_path(path, repo_root=repo_root)
+        if norm.startswith(DETEKT_SOURCE_PREFIXES) and norm.endswith(".kt"):
+            if os.path.isfile(os.path.join(repo_root, norm)):
+                kt_files.add(norm)
+    return sorted(kt_files)
+
+
+def parse_detekt_xml(xml_path, target_files, repo_root=REPO_ROOT):
+    """
+    Parse Detekt Checkstyle XML report and filter findings strictly to target_files.
+    Returns dict with formatted 'findings' ('rel/path.kt:line [RuleId] message'),
+    'ignored_unmodified_findings', and 'parse_error'.
+    """
+    target_set = {_normalize_repo_rel_path(f, repo_root=repo_root) for f in (target_files or [])}
+    findings = []
+    ignored_count = 0
+    try:
+        root = ET.parse(xml_path).getroot()
+    except Exception as exc:
+        return {
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "parse_error": f"Detekt XML parse error ({xml_path}): {exc}",
+        }
+
+    for file_el in root.findall("file"):
+        rel_path = _normalize_repo_rel_path(file_el.attrib.get("name", ""), repo_root=repo_root)
+        errors = file_el.findall("error")
+        if rel_path in target_set:
+            for err in errors:
+                line = err.attrib.get("line", "?")
+                source = err.attrib.get("source", "")
+                rule_id = source[len("detekt."):] if source.startswith("detekt.") else (source or "Detekt")
+                message = " ".join((err.attrib.get("message") or "").split())
+                findings.append(f"{rel_path}:{line} [{rule_id}] {message}")
+        else:
+            ignored_count += len(errors)
+
+    return {
+        "findings": findings,
+        "ignored_unmodified_findings": ignored_count,
+        "parse_error": None,
+    }
+
+
+def run_detekt_check(changed_files, repo_root=REPO_ROOT, timeout=900):
+    """
+    ATT-9845: Run diff-scoped Detekt verification over modified/added .kt files.
+    Fast-skips with zero Gradle overhead when 0 .kt files are modified.
+    Clears stale detekt.xml before invoking ./gradlew :app:detekt --continue so
+    Gradle failures never reuse a stale report.
+    """
+    modified_kt = discover_modified_kotlin_files(changed_files, repo_root=repo_root)
+    if not modified_kt:
+        return {
+            "passed": True,
+            "skipped": True,
+            "modified_kt_files": [],
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": "Detekt skipped (0 modified .kt files).",
+        }
+
+    xml_path = os.path.join(repo_root, DETEKT_XML_REL_PATH)
+    if os.path.isfile(xml_path):
+        os.remove(xml_path)
+
+    try:
+        rc, out, err = _run_cmd(["./gradlew", ":app:detekt", "--continue"], cwd=repo_root, timeout=timeout)
+    except OSError as exc:
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_kt_files": modified_kt,
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": f"Detekt failed to invoke ./gradlew: {exc}",
+        }
+
+    if not os.path.isfile(xml_path):
+        tail = " ".join(((err or "") + " " + (out or "")).strip().splitlines()[-3:])
+        suffix = f": {tail[:240]}" if tail else ""
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_kt_files": modified_kt,
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": (
+                f"Detekt failed without producing {DETEKT_XML_REL_PATH.replace(os.sep, '/')} "
+                f"(rc={rc}){suffix}"
+            ),
+        }
+
+    parsed = parse_detekt_xml(xml_path, modified_kt, repo_root=repo_root)
+    if parsed["parse_error"]:
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_kt_files": modified_kt,
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": parsed["parse_error"],
+        }
+
+    findings = parsed["findings"]
+    ignored = parsed["ignored_unmodified_findings"]
+
+    if findings:
+        safe_findings = "; ".join(f.replace("|", "\\|") for f in findings)
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_kt_files": modified_kt,
+            "findings": findings,
+            "ignored_unmodified_findings": ignored,
+            "details": (
+                f"Detekt found {len(findings)} violation(s) in {len(modified_kt)} modified .kt file(s): "
+                f"{safe_findings}"
+            ),
+        }
+
+    if rc != 0 and ignored == 0:
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_kt_files": modified_kt,
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": f"Detekt exited non-zero (rc={rc}) with 0 findings in XML report.",
+        }
+
+    return {
+        "passed": True,
+        "skipped": False,
+        "modified_kt_files": modified_kt,
+        "findings": [],
+        "ignored_unmodified_findings": ignored,
+        "details": (
+            f"Detekt passed (0 findings across {len(modified_kt)} modified .kt file(s)"
+            + (f"; {ignored} pre-existing finding(s) in unmodified files ignored)." if ignored else ").")
         ),
     }
 
@@ -382,8 +774,19 @@ def run_automated_gates(
     base_ref="develop",
     changed_files=None,
     run_tests=True,
+    batch_size=DEFAULT_BATCH_SIZE,
+    reuse_junit_xmls=False,
+    max_dependent_suites=None,
+    run_detekt=True,
 ):
     """Execute machine-checkable gates for a ticket and return a structured result dict."""
+    if batch_size is None:
+        batch_size = DEFAULT_BATCH_SIZE
+    if batch_size < 1:
+        raise ValueError(f"batch_size must be >= 1, got {batch_size}")
+    if max_dependent_suites is not None and max_dependent_suites < 1:
+        raise ValueError(f"max_dependent_suites must be >= 1, got {max_dependent_suites}")
+
     run_started_utc = dt.datetime.now(dt.timezone.utc).isoformat()
     commit_sha = get_head_sha(repo_root)
     files = changed_files if changed_files is not None else discover_changed_files(repo_root, base_ref)
@@ -392,9 +795,48 @@ def run_automated_gates(
 
     checks = []
 
-    # 1. Dependent Tests
-    py_res = run_python_tests(selected["python_tests"], repo_root) if run_tests else {"passed": True, "ran": 0, "failing_tests": [], "details": "Skipped (--skip-tests)."}
-    and_res = run_android_tests(selected["android_tests"], repo_root) if run_tests else {"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "Skipped (--skip-tests)."}
+    # 1. Dependent Tests (with optional suite ceiling guardrail)
+    suite_count = len(selected["android_tests"])
+    if max_dependent_suites is not None and suite_count > max_dependent_suites:
+        cap_msg = (
+            f"Selected {suite_count} Android test suite(s), exceeding --max-dependent-suites={max_dependent_suites}."
+        )
+        py_res = {"passed": True, "ran": 0, "failing_tests": [], "details": "Skipped due to suite cap breach."}
+        and_res = {
+            "passed": False,
+            "ran": 0,
+            "failing_tests": [cap_msg],
+            "xml_files": [],
+            "batches_executed": 0,
+            "batches_total": 0,
+            "batch_size": batch_size,
+            "reused_xml_count": 0,
+            "details": cap_msg,
+        }
+    elif run_tests:
+        py_res = run_python_tests(selected["python_tests"], repo_root)
+        and_res = run_android_tests(
+            selected["android_tests"],
+            repo_root,
+            batch_size=batch_size,
+            reuse_junit_xmls=reuse_junit_xmls,
+            changed_files=files,
+        )
+    else:
+        py_res = {"passed": True, "ran": 0, "failing_tests": [], "details": "Skipped (--skip-tests)."}
+        if reuse_junit_xmls:
+            and_res = collect_reused_junit_xmls(
+                selected["android_tests"], repo_root=repo_root, changed_files=files
+            )
+        else:
+            and_res = {
+                "passed": True,
+                "ran": 0,
+                "failing_tests": [],
+                "xml_files": [],
+                "details": "Skipped (--skip-tests).",
+            }
+
     all_failing = py_res["failing_tests"] + and_res["failing_tests"]
     checks.append({
         "name": "dependent_unit_tests",
@@ -403,7 +845,34 @@ def run_automated_gates(
         "failing_tests": all_failing,
     })
 
-    # 2. Safety Linters (when app/src/main/ touched)
+    # 2. Diff-Scoped Detekt Verification (ATT-9845)
+    if max_dependent_suites is not None and suite_count > max_dependent_suites:
+        detekt_res = {
+            "passed": True,
+            "skipped": True,
+            "modified_kt_files": [],
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": "Skipped due to suite cap breach.",
+        }
+    elif run_detekt:
+        detekt_res = run_detekt_check(files, repo_root=repo_root)
+    else:
+        detekt_res = {
+            "passed": True,
+            "skipped": True,
+            "modified_kt_files": [],
+            "findings": [],
+            "ignored_unmodified_findings": 0,
+            "details": "Skipped (--skip-detekt).",
+        }
+    checks.append({
+        "name": "detekt_diff",
+        "passed": detekt_res["passed"],
+        "details": detekt_res["details"],
+    })
+
+    # 3. Safety Linters (when app/src/main/ touched)
     if any(f.startswith("app/src/main/") for f in files):
         linter_errors = []
         for linter in ("tools/lint_cursor_safety.py", "tools/lint_lifecycle_safety.py", "tools/lint_safe_enum.py"):
@@ -457,6 +926,8 @@ def run_automated_gates(
         "android_xml_files": and_res.get("xml_files", []),
         "python_test_summary": py_res,
         "android_test_summary": {k: v for k, v in and_res.items() if k != "xml_files"},
+        "detekt_summary": detekt_res,
+        "detekt_findings": detekt_res.get("findings", []),
         "checks": checks,
         "verdict": "PASS" if overall_pass else "FAIL",
         "failing_tests": all_failing,
@@ -552,6 +1023,7 @@ def build_evidence_bundle(
         "screenshots": copied_shots,
         "android_test_summary": result.get("android_test_summary"),
         "python_test_summary": result.get("python_test_summary"),
+        "detekt_summary": result.get("detekt_summary"),
         "checks": result.get("checks"),
     }
     summary_path = os.path.join(bundle_dir, "evidence_summary.json")
@@ -601,6 +1073,11 @@ def render_gate_report_markdown(result, bundle_rel_dir=None):
     if result.get("failing_tests"):
         lines.append("")
         lines.append(f"**Failing Test(s)**: {', '.join(f'`{t}`' for t in result['failing_tests'])}")
+    if result.get("detekt_findings"):
+        lines.append("")
+        lines.append("**Detekt Violation(s)**:")
+        for finding in result["detekt_findings"]:
+            lines.append(f"- `{finding}`")
     if bundle_rel_dir:
         lines.append(f"**Evidence Bundle**: `{bundle_rel_dir}`")
     return "\n".join(lines)
@@ -628,6 +1105,24 @@ def main(argv=None):
     parser.add_argument("--tier", default="tier-b", choices=("tier-a", "tier-b", "tier-c"), help="Ticket risk tier")
     parser.add_argument("--base-ref", default="develop", help="Git base ref for changed-file discovery")
     parser.add_argument("--skip-tests", action="store_true", help="Skip test execution (lint-only dry run)")
+    parser.add_argument("--skip-detekt", action="store_true", help="Skip diff-scoped Detekt verification (ATT-9845)")
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=DEFAULT_BATCH_SIZE,
+        help=f"Maximum Android test classes per ./gradlew invocation (default: {DEFAULT_BATCH_SIZE})",
+    )
+    parser.add_argument(
+        "--reuse-junit-xmls",
+        action="store_true",
+        help="Reuse fresh passing JUnit XMLs under app/build/test-results/testDebugUnitTest/ instead of re-running unchanged suites",
+    )
+    parser.add_argument(
+        "--max-dependent-suites",
+        type=int,
+        default=None,
+        help="Optional safety ceiling on selected Android test suites (fails loudly if exceeded)",
+    )
     parser.add_argument("--write-bundle", action="store_true", help="Generate docs/engineering/test_evidence/tickets/<KEY>/ bundle with SHA-256 manifest (ATT-9544)")
     parser.add_argument("--screenshot", action="append", default=[], help="Path to before/after UI screenshot to include in bundle (repeatable)")
     parser.add_argument("--ci-url", default=None, help="Optional CI run URL to record in evidence bundle")
@@ -636,13 +1131,24 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="Output JSON verdict")
     args = parser.parse_args(argv)
 
-    result = run_automated_gates(
+    if args.batch_size < 1:
+        parser.error("--batch-size must be >= 1")
+    if args.max_dependent_suites is not None and args.max_dependent_suites < 1:
+        parser.error("--max-dependent-suites must be >= 1")
+
+    gate_kwargs = dict(
         ticket_key=args.ticket,
         tier=args.tier,
         repo_root=REPO_ROOT,
         base_ref=args.base_ref,
         run_tests=not args.skip_tests,
+        batch_size=args.batch_size,
+        reuse_junit_xmls=args.reuse_junit_xmls,
+        max_dependent_suites=args.max_dependent_suites,
     )
+    if args.skip_detekt:
+        gate_kwargs["run_detekt"] = False
+    result = run_automated_gates(**gate_kwargs)
     bundle_rel = None
     if args.write_bundle:
         b_ok, bundle_rel, b_msgs = build_evidence_bundle(

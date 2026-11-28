@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.28  
+**Version**: 1.0.29  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2882,7 +2882,7 @@
 ### REQ-MAP-069: Full-Screen Workout Map Mode with Optional Technical Track Source Toggles [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-072`
-- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` (Post-workout geographic inspection & map layer control)
+- **System Requirement(s)**: `SYSREQ-TRK-004` (Post-workout geographic inspection & map layer control)
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -2912,7 +2912,7 @@
 ### REQ-MAP-070: Collapsible Metric Scrubber Graph & Bidirectional Position Sync on Full-Screen Workout Map [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-073`
-- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` (Post-workout geographic & telemetry inspection)
+- **System Requirement(s)**: `SYSREQ-TRK-004` (Post-workout geographic & telemetry inspection)
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -3078,3 +3078,4 @@
 | `1.0.24` | 2026-11-27 | Lane 2 Author (`ATT-9770`, `--as agent1`) | `ATT-9770` | Added `[Planned]` sub-requirement `REQ-MAP-072.5` specifying resumable HTTP `Range` (`206`/`200`/`416`) `.part` + `.part.meta` persistence across transient interruptions, bounded exponential `Result.retry()` preserving `OfflineMapDownloadQueue` active slots, explicit cancel/terminal cleanup, and `FOREGROUND_SERVICE_TYPE_DATA_SYNC` foreground `WorkManager` execution. |
 | `1.0.25` | 2026-11-27 | Lane 2 Author (`ATT-9770`, `--as agent1`) | `ATT-9770` | Promoted `REQ-MAP-072.5` to `[Verified]` (`OfflineMapPartialDownloadStore`, `OfflineMapDownloadWorker`, `OfflineMapDownloadQueue`, `AndroidManifest.xml`, 9-locale notification strings) following 10 targeted unit/Robolectric/manifest/localization/contract suites PASS and live Android 15 `emulator-5554` `dataSync` FGS download of `monaco.map` (`354,495` bytes, `notificationType: 1`, zero leftovers/errors). |
 | `1.0.27` | 2026-11-28 | Lane 1 Author (`ATT-9806`, `--as agent1`) | `ATT-9806` | Refined & verified (`[Verified]`) `REQ-MAP-072.4` (`OfflineMapsViewModel`, `OfflineMapsScreen`, `OfflineMapsCatalogComponents`, 9-locale `strings_offline_maps.xml`): explicit collapse override (`collapsedCountryKeys` / `isCountryGroupExpanded`) so prioritized user region (`Deutschland`) and active-download/search groups collapse reliably on 1 tap, cohesive M3 expanded accordion hierarchy (`secondaryContainer` header, circular `primary` `ExpandLess` badge, `0.dp`-seam `surfaceContainerLow` child group with `3.dp` `primary` rail, zero nested cards), and truthful pre-expand unloaded subfolder subtitles (`Regionen · Tippen zum Laden` instead of misleading `"1+"`), verified via `133/133` targeted unit tests + 6 live `emulator-5554` `de` Light & `en` Dark screenshots inspected via `read_file`. |
+| `1.0.29` | 2026-11-28 | Lane 1 Author (`ATT-9849`, `--as agent1`) | `ATT-9849` | Removed contradictory `Derived (SW-only) — Refining` prefix on `REQ-MAP-069` and `REQ-MAP-070` so both cleanly declare `SYSREQ-TRK-004` without double-counting in `TST-PRO-103.2`. |

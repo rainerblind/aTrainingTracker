@@ -1,0 +1,55 @@
+{
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "details": "32 Android unit tests passed (3 JUnit XML, 1 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 32,
+    "reused_xml_count": 0
+  },
+  "checks": [
+    {
+      "details": "Android: 32 Android unit tests passed (3 JUnit XML, 1 batch(es)). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Tier C fast lane: zero stage deliverables required.",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (0 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (15910 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "66e1b347a294f19c9c3bedd06f8a53d590ba478f",
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.testing.GoldenScreenshotOutputTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvOpticalPpiUiTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-c",
+  "run_started_utc": "2026-11-28T17:34:35.730602+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [],
+  "ticket_key": "ATT-9847",
+  "ui_touching": false,
+  "verdict": "PASS"
+}

@@ -4407,10 +4407,12 @@ def format_weekly_metrics_rollup(metrics, spc=None, retro_key=None):
     marker = f"[Schicht-Scorecard-Rollup: {s_name}]"
 
     retro_ref = f" ({retro_key})" if retro_key else ""
+    overall_note = ((spc or {}).get("limits", {}).get("overall_ftpr", {}) or {}).get("status_note")
+    overall_note_str = f" [{overall_note}]" if overall_note else ""
     lines = [
         f"h3. {marker}{retro_ref}",
         f"* *Throughput*: {tp.get('completed_tickets', 0)}/{tp.get('total_tickets', 0)} tickets ({tp.get('completion_rate_percent', 0)}%) | *Velocity*: {tp.get('completed_story_points', 0)} SP",
-        f"* *Gate 1–5 FTPR*: *{qg.get('overall_ftpr_percent', 0)}%* ({qg.get('total_subtasks_evaluated', 0)} sub-tasks)"
+        f"* *Gate 1–5 FTPR*: *{qg.get('overall_ftpr_percent', 0)}%* ({qg.get('total_subtasks_evaluated', 0)} sub-tasks){overall_note_str}"
         + (f" | *End-to-End (1–6)*: *{qg.get('end_to_end_ftpr_percent')}%*" if "end_to_end_ftpr_percent" in qg else "")
         + (f" | *Stage 6 FTPR*: *{gate6.get('ftpr_percent')}%*" if gate6 else ""),
     ]
@@ -4871,7 +4873,7 @@ def ensure_weekly_review_ticket(role="coordinator", force=False):
         f"   - Scenario-gap diagnostic: run `./gradlew :app:koverXmlReportDebug --max-workers=2` and inspect `{target_domain}` coverage to spot untested real-world edge cases (never write artificial coverage-padding tests)\n"
         "3. Claude Non-Simulation Protocol (ATT-8426): Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If external Claude API / CLI execution is unavailable, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
         f"4. Reconcile findings into docs/engineering/code_reviews/{datetime.now().strftime('%Y-%m-%d')}_dual_vendor_code_review.md.\n"
-        "5. File discovered defects/refactorings as Jira tickets under ATT-232 / ATT-8138.\n"
+        "5. File discovered defects/refactorings as Jira tickets under Epic ATT-232 (or relevant active domain/remediation Epic).\n"
         f"6. Update {target_domain} status to AUDITED in docs/engineering/code_reviews/coverage_matrix.md once both vendor evaluations complete.\n"
     )
     new_key = create_issue(
@@ -4951,19 +4953,22 @@ def ensure_weekly_aspice_audit_ticket(role="coordinator", force=False):
 
     iso_year, iso_week, _ = datetime.now().isocalendar()
     week_label = f"{iso_year}-KW{iso_week:02d}"
+    evidence_target = f"weekly_{iso_year}_KW{iso_week:02d}"
     summary = f"Weekly Dual-Vendor Gemini and Claude ASPICE 4.0 Cross-Audit ({week_label})"
     desc = (
         f"h2. Mandatory Weekly Dual-Vendor ASPICE 4.0 Cross-Audit ({week_label})\n"
         f"*Cadence*: Weekly dual-vendor ASPICE 4.0 process and evidence cross-audit (REQ-PRO-096 / ATT-8212 / ATT-8426).\n"
-        f"*Dual AI Vendors*: Current Top Model of Google Gemini + Current Top Model of Anthropic Claude (REQ-PRO-096.1).\n\n"
+        f"*Dual AI Vendors*: Current Top Model of Google Gemini + Current Top Model of Anthropic Claude (REQ-PRO-096.1).\n"
+        "*Process Baseline*: `.agents/rules/aspice_governance.md` and Lean AAA v2 tailoring (`ATT-9537` — risk-tiered `tier-a`/`tier-b`/`tier-c` workflows).\n\n"
         "h3. Audit Scope & Protocol (SUP.1 / GP 2.1.6)\n"
-        "1. Independent cross-vendor compliance evaluation across ASPICE VDA processes (SWE.1–SWE.6, SUP.1, SUP.8, SUP.9, SUP.10, MAN.3).\n"
-        "2. Verification of quality gate records (Gates 1–5), First-Time Pass Rate (FTPR) integrity, and role separation.\n"
-        "3. Traceability verification between System and Software requirements (SYS.2 <-> SYS.3).\n"
-        "4. Weekly Kover coverage snapshot (`./gradlew :app:koverXmlReportDebug --max-workers=2` + `python3 tools/generate_test_evidence.py --target weekly_<KW>`), verifying meaningful scenario coverage and critical subsystem floors without coverage-padding.\n"
-        "5. Claude Non-Simulation Protocol (ATT-8426): Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If external Claude execution is unavailable, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
-        f"6. Reconcile findings into docs/engineering/aspice_audits/{datetime.now().strftime('%Y-%m-%d')}_dual_vendor_aspice_audit.md.\n"
-        "7. File discovered defects or process non-conformances as Jira tickets under Epic ATT-232 / ATT-8138.\n"
+        "1. *Prior-Audit Delta & Deduplication*: Read the latest prior report in `docs/engineering/aspice_audits/` and query open remediation tickets in Jira (`ATT-9494`, `ATT-9537`, `ATT-232`). Report remediation delta (resolved vs. still open) rather than re-filing already-open findings.\n"
+        "2. *Lean AAA v2 Compliance (`ATT-9537`)*: Evaluate independent cross-vendor compliance across ASPICE VDA processes (SWE.1–SWE.6, SUP.1, SUP.8, SUP.9, SUP.10, MAN.3) against `.agents/rules/aspice_governance.md`: verify `tier-a` Gate 3 plan reviews, `tools/auto_gate.py` machine gate tables & SHA-256 evidence bundles (`docs/engineering/test_evidence/tickets/<KEY>/`), Stage 6 Cold Reviews, FTPR/escape integrity, role separation, and `docs/engineering/metrics/method_scorecard.jsonl`. Do NOT flag intentionally retired Gate 1/2/4/5 prose subtasks as non-conformances.\n"
+        f"3. *Weekly Second-Vendor QA Sample (`ATT-9546`, `Rule 3.5`)*: Cross-check `docs/engineering/qa_audits/weekly_qa_{week_label}.md` (2 sampled tickets + 1 process check audited by Anthropic Claude, or tagged fallback if quota-exhausted).\n"
+        "4. *Traceability Verification*: Verify System-to-Software requirements traceability (`SYS.2 <-> SYS.3`) and living documentation status parity.\n"
+        f"5. *Weekly Kover Snapshot Reuse (`REQ-PRO-136`)*: Reuse `docs/engineering/test_evidence/{evidence_target}.md` & `.json` when already produced by the Weekly Full Test Suite pillar instead of re-running Kover unnecessarily; otherwise run `./gradlew :app:koverXmlReportDebug --max-workers=2` + `python3 tools/generate_test_evidence.py --target {evidence_target}`, verifying meaningful scenario coverage without coverage-padding.\n"
+        "6. *Claude Non-Simulation Protocol (`ATT-8426`)*: Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If external Claude execution is unavailable, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
+        f"7. Reconcile findings & delta into `docs/engineering/aspice_audits/{datetime.now().strftime('%Y-%m-%d')}_dual_vendor_aspice_audit.md`.\n"
+        "8. File net-new defects or process non-conformances (deduplicated against open `ATT-9494` / `ATT-9537` / `ATT-232` tickets) as Jira tickets under Epic `ATT-232` (or active ASPICE remediation Epic `ATT-9494` / `ATT-9537`).\n"
     )
     new_key = create_issue(
         summary=summary,
@@ -5079,7 +5084,7 @@ def ensure_weekly_emulator_sweep_ticket(role="coordinator", force=False):
         "and all 9 supported locales (`en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`) on the reference AVD.\n"
         "2. Verify zero `FATAL EXCEPTION` / `ANR` / `IllegalFormat*` crashes in `logcat` and zero clipped/overlapping `uiautomator dump` bounds.\n"
         f"3. Archive sweep report & screenshots under `docs/engineering/emulator_sweeps/{datetime.now().strftime('%Y-%m-%d')}_sweep.md`.\n"
-        "4. File any discovered UI, OS-level, or localization defects as Backlog Bugs under Epic ATT-232 / ATT-8138.\n"
+        "4. File any discovered UI, OS-level, or localization defects as Backlog Bugs under Epic ATT-232 (or relevant active domain Epic).\n"
     )
     new_key = create_issue(
         summary=summary,

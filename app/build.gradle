@@ -131,6 +131,9 @@ android {
             minHeapSize = "256m"
             maxHeapSize = "768m"
             jvmArgs "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", "-Dfile.encoding=UTF-8"
+            jvmArgs("-XX:ReservedCodeCacheSize=256m")
+            def updateGoldenProp = System.getProperty("updateGoldenScreenshots") ?: (project.hasProperty("updateGoldenScreenshots") ? project.property("updateGoldenScreenshots").toString() : null)
+            if (updateGoldenProp != null) systemProperty "updateGoldenScreenshots", updateGoldenProp
             testLogging {
                 events "failed"
                 exceptionFormat "full"
