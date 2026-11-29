@@ -4020,16 +4020,75 @@ def move_issues_to_sprint_guarded(target_sprint_id, issue_keys, role="coordinato
     return keys_list
 
 
-def select_greedy_bin_pack_tickets(ranked_issues, max_lanes=3, max_sp_per_lane=None, require_tier=False):
-    """
-    Multi-Lane Greedy Bin-Packing (ATT-8030, ATT-8162, REQ-PRO-097.2, ATT-9540):
-    Iterates ranked issues in strict ORDER BY rank ASC (never top[:X]) and packs tickets
-    into up to `max_lanes` disjoint Parent Epic lanes in `Zu erledigen`.
+TERMINAL_LANE_STATUSES = {
+    "final review (human)",
+    "erledigt",
+    "done",
+    "closed",
+    "abgebrochen",
+}
 
-    If `max_sp_per_lane` is specified (e.g. 13 SP), each lane accumulates tickets belonging to its
-    designated Epic up to `max_sp_per_lane`. When a lane reaches capacity, excess tickets of that Epic
-    remain in the queue without blocking subsequent disjoint Epics from filling remaining lanes.
-    If `max_sp_per_lane` is None, exactly one ticket is chosen per disjoint Epic lane.
+
+def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", config=None):
+    """
+    Inspects regular (non-Subtask, non-ceremony-retro) issues already in `target_sprint_id`
+    and returns `(active_epics, occupied_lanes)` for issues still occupying a lane
+    (i.e. status NOT in terminal states like 'Final Review (Human)' or 'Erledigt').
+    """
+    if config is None:
+        config = get_config(role=role)
+    base = config["JIRA_URL"].rstrip("/")
+    active_epics = set()
+    occupied_lanes = 0
+    start_at = 0
+    while True:
+        url = (
+            f"{base}/rest/agile/1.0/sprint/{int(target_sprint_id)}/issue"
+            f"?startAt={start_at}&maxResults=100&fields=summary,status,issuetype,parent,labels"
+        )
+        res = jira_request(url, role=role)
+        issues = res.get("issues") or []
+        for issue in issues:
+            fields = issue.get("fields") or {}
+            itype = (fields.get("issuetype") or {}).get("name", "").lower()
+            if itype in ("sub-task", "subtask"):
+                continue
+            if is_ceremony_retro_ticket(issue):
+                continue
+            status_name = ((fields.get("status") or {}).get("name", "") or "").strip().lower()
+            if status_name in TERMINAL_LANE_STATUSES:
+                continue
+            parent_obj = fields.get("parent") or {}
+            epic_key = parent_obj.get("key") or f"__NO_EPIC__:{issue.get('key')}"
+            active_epics.add(epic_key)
+            occupied_lanes += 1
+        start_at += len(issues)
+        total = int(res.get("total", len(issues)))
+        if not issues or start_at >= total:
+            break
+    return active_epics, occupied_lanes
+
+
+def select_greedy_bin_pack_tickets(
+    ranked_issues,
+    max_lanes=3,
+    max_sp_per_lane=None,
+    require_tier=False,
+    active_epics=None,
+    occupied_lanes=None,
+):
+    """
+    Multi-Lane Just-in-Time (JIT) Disjoint-Epic Pull & Legacy Bin-Packing (ATT-8030, ATT-8162, REQ-PRO-097.2, ATT-9540):
+    Iterates ranked issues in strict ORDER BY rank ASC (never top[:X]) and selects eligible
+    `Zu erledigen` tickets across disjoint Parent Epics.
+
+    - **Default JIT mode (`max_sp_per_lane=None`)**: Pulls strictly **1 ticket per free lane**
+      across disjoint Epics, automatically excluding any `active_epics` already in-flight in the
+      target sprint and capping total active lanes (`occupied_lanes + len(newly_opened_lanes) <= max_lanes`).
+      This guarantees strict PO rank order (`ORDER BY rank ASC`) across all Epics so lower-ranked
+      follow-up tickets never leapfrog higher-ranked tickets from a 4th+ Epic.
+    - **Optional legacy batch mode (`max_sp_per_lane=<float>`)**: Accumulates multiple tickets per
+      opened Epic lane up to `max_sp_per_lane`.
 
     If `require_tier=True` (enforced by `pack_sprint_from_po_queue`), any eligible candidate lacking a
     canonical `tier-a`/`tier-b`/`tier-c` label causes refusal with an actionable classification prompt.
@@ -4070,6 +4129,12 @@ def select_greedy_bin_pack_tickets(ranked_issues, max_lanes=3, max_sp_per_lane=N
             )
             sys.exit(1)
 
+    excluded_epics = {str(e).strip() for e in (active_epics or []) if e}
+    used_lanes = int(occupied_lanes) if occupied_lanes is not None else len(excluded_epics)
+    available_lanes = max(0, int(max_lanes) - used_lanes)
+    if available_lanes == 0:
+        return []
+
     selected = []
     lane_epics = []
     lane_sp = {}
@@ -4091,6 +4156,10 @@ def select_greedy_bin_pack_tickets(ranked_issues, max_lanes=3, max_sp_per_lane=N
         parent_obj = fields.get("parent") or {}
         epic_key = parent_obj.get("key") or f"__NO_EPIC__:{issue.get('key')}"
 
+        if epic_key in excluded_epics:
+            # Another lane is already executing this Epic right now; skip to prevent merge collision.
+            continue
+
         # Story Points extraction (default 3.0 SP per ATT-8162); skip oversized > 8 SP (13/21 SP) tickets requiring mandatory split
         raw_sp = fields.get(STORY_POINTS_FIELD)
         try:
@@ -4101,24 +4170,30 @@ def select_greedy_bin_pack_tickets(ranked_issues, max_lanes=3, max_sp_per_lane=N
             continue
 
         if epic_key in lane_sp:
-            # Epic is already assigned to an active lane
+            # Epic is already assigned to a newly opened lane in this call
             if max_sp_per_lane is not None:
                 if lane_sp[epic_key] + issue_sp <= max_sp_per_lane:
                     lane_sp[epic_key] += issue_sp
                     selected.append(issue)
                 # Excess tickets exceeding max_sp_per_lane remain in Vom PO Freigegeben
         else:
-            # Epic not yet assigned; can we open a new lane?
-            if len(lane_epics) < max_lanes:
+            # Epic not yet assigned; can we open a free lane?
+            if len(lane_epics) < available_lanes:
                 lane_epics.append(epic_key)
                 lane_sp[epic_key] = issue_sp
                 selected.append(issue)
+                if max_sp_per_lane is None and len(lane_epics) >= available_lanes:
+                    break
 
     return selected
 
 
 def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=None, role="coordinator", require_tier=True):
-    """Pulls PO-approved tickets out of 'Vom PO Freigegeben' (ID 447) into target sprint via greedy bin-packing."""
+    """
+    Pulls PO-approved tickets out of 'Vom PO Freigegeben' (ID 447) into target sprint.
+    In default JIT mode (`max_sp_per_lane=None`), inspects in-flight tickets in `target_sprint_id`
+    and pulls strictly 1 highest-ranked disjoint-Epic ticket per free lane.
+    """
     if role != "coordinator":
         print("Error: pack-sprint is restricted to '--as coordinator'.", file=sys.stderr)
         sys.exit(1)
@@ -4126,13 +4201,36 @@ def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=Non
         print(f"Error: Target sprint cannot be a protected pseudo-sprint (ID {target_sprint_id}).", file=sys.stderr)
         sys.exit(1)
     config = get_config()
-    base = config['JIRA_URL'].rstrip('/')
+    active_epics = set()
+    occupied_lanes = 0
+    if max_sp_per_lane is None:
+        active_epics, occupied_lanes = get_active_sprint_lane_occupancy(target_sprint_id, role=role, config=config)
+        if occupied_lanes >= int(max_lanes):
+            epics_desc = ", ".join(sorted(active_epics)) if active_epics else "none"
+            print(
+                f"All {max_lanes} lane(s) in sprint {target_sprint_id} are already occupied "
+                f"({occupied_lanes} active; Epics: {epics_desc}). No tickets pulled."
+            )
+            return []
     jql = f"project = ATT AND sprint = {PO_RELEASED_QUEUE_SPRINT_ID} AND issuetype != Sub-task ORDER BY rank ASC"
     ranked = paged_jql_search(jql, ["summary", "status", "issuetype", "parent", "labels", STORY_POINTS_FIELD], role=role, config=config)
-    chosen = select_greedy_bin_pack_tickets(ranked, max_lanes=max_lanes, max_sp_per_lane=max_sp_per_lane, require_tier=require_tier)
+    chosen = select_greedy_bin_pack_tickets(
+        ranked,
+        max_lanes=max_lanes,
+        max_sp_per_lane=max_sp_per_lane,
+        require_tier=require_tier,
+        active_epics=active_epics if max_sp_per_lane is None else None,
+        occupied_lanes=occupied_lanes if max_sp_per_lane is None else None,
+    )
     keys = [c["key"] for c in chosen]
     if not keys:
-        print(f"No eligible 'Zu erledigen' tickets found in '{PO_RELEASED_QUEUE_NAME}' (ID {PO_RELEASED_QUEUE_SPRINT_ID}).")
+        if active_epics:
+            print(
+                f"No eligible disjoint-Epic 'Zu erledigen' tickets found in '{PO_RELEASED_QUEUE_NAME}' "
+                f"(ID {PO_RELEASED_QUEUE_SPRINT_ID}; excluded active Epics: {', '.join(sorted(active_epics))})."
+            )
+        else:
+            print(f"No eligible 'Zu erledigen' tickets found in '{PO_RELEASED_QUEUE_NAME}' (ID {PO_RELEASED_QUEUE_SPRINT_ID}).")
         return []
     tier_counts = {"tier-a": 0, "tier-b": 0, "tier-c": 0, "unclassified": 0}
     total_sp = 0.0
@@ -4141,6 +4239,12 @@ def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=Non
         tier_counts[t] += 1
         sp_raw = (c.get("fields") or {}).get(STORY_POINTS_FIELD)
         total_sp += float(sp_raw) if sp_raw is not None else 3.0
+    if max_sp_per_lane is None:
+        epics_desc = ", ".join(sorted(active_epics)) if active_epics else "none"
+        print(
+            f"JIT Pull: filling {len(keys)} free lane(s) (occupied={occupied_lanes}/{max_lanes}, "
+            f"excluded active Epics={epics_desc})."
+        )
     print(
         f"Packed Tier Mix: tier-a={tier_counts['tier-a']}, tier-b={tier_counts['tier-b']}, "
         f"tier-c={tier_counts['tier-c']} (total {len(keys)} tickets, {total_sp:g} SP)."
@@ -7259,7 +7363,7 @@ USAGE_TEXT = (
     "  add-label KEY LABEL[,LABEL2]                          Append label(s) to an issue idempotently\n"
     "  link-issue FROM_KEY TO_KEY [LINK_TYPE]                Create Jira issueLink (default: Relates; NEVER link unrelated Beifang)\n"
     "  pack-sprint TARGET_SPRINT_ID [--lanes N] [--max-sp-per-lane SP]\n"
-    "                                                        Pull disjoint-Epic tickets from Vom PO Freigegeben (447) in rank order\n"
+    "                                                        JIT pull 1 highest-ranked disjoint-Epic ticket per free lane from Vom PO Freigegeben (447) respecting active sprint Epics (optional --max-sp-per-lane for legacy batch cap)\n"
     "  return-unstarted [SPRINT_ARG]                         Return untouched Zu erledigen sprint tickets to Vom PO Freigegeben (447)\n"
     "  swap-po-queue FUTURE_SPRINT_ID                        Keep Vom PO Freigegeben (447) positioned right above Product Backlog\n"
     "  carryover-wip FROM_SPRINT TO_SPRINT                   Move in-flight WIP directly across Schicht boundaries\n"

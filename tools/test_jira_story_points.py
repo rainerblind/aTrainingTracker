@@ -361,6 +361,70 @@ class TestRiskTiers(unittest.TestCase):
         self.assertIn("Packed Tier Mix: tier-a=1, tier-b=0, tier-c=1", stdout_capture.getvalue())
         mock_move.assert_called_once()
 
+    def test_jit_pack_pulls_one_per_free_lane_and_respects_active_epics(self):
+        """JIT pull (max_sp_per_lane=None) excludes active lane Epics and pulls the top-ranked 4th Epic without leapfrogging."""
+        ranked = [
+            {"key": "ATT-9859", "fields": {"issuetype": {"name": "Feature"}, "summary": "Same as active lane 1", "status": {"name": "Zu erledigen"}, "labels": ["tier-a"], "parent": {"key": "ATT-166"}, jira_util.STORY_POINTS_FIELD: 5.0}},
+            {"key": "ATT-9907", "fields": {"issuetype": {"name": "Bug"}, "summary": "Same as active lane 2", "status": {"name": "Zu erledigen"}, "labels": ["tier-b"], "parent": {"key": "ATT-235"}, jira_util.STORY_POINTS_FIELD: 2.0}},
+            {"key": "ATT-8313", "fields": {"issuetype": {"name": "Verbesserung"}, "summary": "Weekly Code Review", "status": {"name": "Zu erledigen"}, "labels": ["tier-c"], "parent": {"key": "ATT-232"}, jira_util.STORY_POINTS_FIELD: 2.0}},
+            {"key": "ATT-9895", "fields": {"issuetype": {"name": "Feature"}, "summary": "Lower ranked epic", "status": {"name": "Zu erledigen"}, "labels": ["tier-a"], "parent": {"key": "ATT-68"}, jira_util.STORY_POINTS_FIELD: 5.0}},
+        ]
+        packed = jira_util.select_greedy_bin_pack_tickets(
+            ranked, max_lanes=3, max_sp_per_lane=None, require_tier=True,
+            active_epics={"ATT-166", "ATT-235"}, occupied_lanes=2,
+        )
+        self.assertEqual([i["key"] for i in packed], ["ATT-8313"])
+
+    def test_jit_pack_returns_empty_when_all_lanes_occupied(self):
+        ranked = [
+            {"key": "ATT-8313", "fields": {"issuetype": {"name": "Verbesserung"}, "summary": "Weekly Code Review", "status": {"name": "Zu erledigen"}, "labels": ["tier-c"], "parent": {"key": "ATT-232"}, jira_util.STORY_POINTS_FIELD: 2.0}},
+        ]
+        packed = jira_util.select_greedy_bin_pack_tickets(
+            ranked, max_lanes=3, max_sp_per_lane=None, require_tier=True,
+            active_epics={"ATT-68", "ATT-166", "ATT-235"}, occupied_lanes=3,
+        )
+        self.assertEqual(packed, [])
+
+    def test_jit_pack_does_not_leapfrog_4th_epic_with_lower_ranked_followups(self):
+        """At Schicht start (0 occupied lanes), JIT mode pulls strictly 1 ticket per lane so follow-ups do not leapfrog a 4th Epic."""
+        ranked = [
+            {"key": "ATT-1", "fields": {"issuetype": {"name": "Feature"}, "summary": "E1 #1", "status": {"name": "Zu erledigen"}, "labels": ["tier-b"], "parent": {"key": "EPIC-1"}, jira_util.STORY_POINTS_FIELD: 2.0}},
+            {"key": "ATT-2", "fields": {"issuetype": {"name": "Feature"}, "summary": "E2 #1", "status": {"name": "Zu erledigen"}, "labels": ["tier-b"], "parent": {"key": "EPIC-2"}, jira_util.STORY_POINTS_FIELD: 2.0}},
+            {"key": "ATT-3", "fields": {"issuetype": {"name": "Feature"}, "summary": "E3 #1", "status": {"name": "Zu erledigen"}, "labels": ["tier-b"], "parent": {"key": "EPIC-3"}, jira_util.STORY_POINTS_FIELD: 2.0}},
+            {"key": "ATT-8313", "fields": {"issuetype": {"name": "Verbesserung"}, "summary": "E4 #1", "status": {"name": "Zu erledigen"}, "labels": ["tier-c"], "parent": {"key": "EPIC-4"}, jira_util.STORY_POINTS_FIELD: 2.0}},
+            {"key": "ATT-5", "fields": {"issuetype": {"name": "Feature"}, "summary": "E1 #2", "status": {"name": "Zu erledigen"}, "labels": ["tier-b"], "parent": {"key": "EPIC-1"}, jira_util.STORY_POINTS_FIELD: 2.0}},
+        ]
+        packed = jira_util.select_greedy_bin_pack_tickets(ranked, max_lanes=3, max_sp_per_lane=None, require_tier=True)
+        self.assertEqual([i["key"] for i in packed], ["ATT-1", "ATT-2", "ATT-3"])
+
+    @patch("jira_util.move_issues_to_sprint_guarded")
+    @patch("jira_util.paged_jql_search")
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config")
+    def test_jit_pack_sprint_from_po_queue_ignores_terminal_and_retro_tickets(self, mock_cfg, mock_req, mock_search, mock_move):
+        """Terminal ('Final Review (Human)', 'Erledigt') and Review & Retro tickets do not occupy active JIT lanes."""
+        mock_cfg.return_value = self.mock_config
+        mock_req.return_value = {
+            "total": 4,
+            "issues": [
+                {"key": "ATT-9837", "fields": {"issuetype": {"name": "Feature"}, "summary": "Done lane 1", "status": {"name": "Final Review (Human)"}, "parent": {"key": "ATT-68"}, "labels": ["tier-a"]}},
+                {"key": "ATT-9859", "fields": {"issuetype": {"name": "Feature"}, "summary": "Active lane 2", "status": {"name": "Implementation"}, "parent": {"key": "ATT-166"}, "labels": ["tier-a"]}},
+                {"key": "ATT-9903", "fields": {"issuetype": {"name": "Bug"}, "summary": "Active lane 3", "status": {"name": "Test"}, "parent": {"key": "ATT-235"}, "labels": ["tier-a"]}},
+                {"key": "ATT-9919", "fields": {"issuetype": {"name": "Feature"}, "summary": "Review & Retro - Schicht 2026-11-29_02_Spät", "status": {"name": "Zu erledigen"}, "parent": None, "labels": []}},
+            ],
+        }
+        mock_search.return_value = [
+            {"key": "ATT-9861", "fields": {"issuetype": {"name": "Verbesserung"}, "summary": "Blocked by active ATT-166", "status": {"name": "Zu erledigen"}, "labels": ["tier-b"], "parent": {"key": "ATT-166"}, jira_util.STORY_POINTS_FIELD: 3.0}},
+            {"key": "ATT-8313", "fields": {"issuetype": {"name": "Verbesserung"}, "summary": "Weekly Code Review", "status": {"name": "Zu erledigen"}, "labels": ["tier-c"], "parent": {"key": "ATT-232"}, jira_util.STORY_POINTS_FIELD: 2.0}},
+            {"key": "ATT-9895", "fields": {"issuetype": {"name": "Feature"}, "summary": "Lower ranked ATT-68", "status": {"name": "Zu erledigen"}, "labels": ["tier-a"], "parent": {"key": "ATT-68"}, jira_util.STORY_POINTS_FIELD: 5.0}},
+        ]
+        stdout_capture = io.StringIO()
+        with patch("sys.stdout", stdout_capture):
+            keys = jira_util.pack_sprint_from_po_queue(493, max_lanes=3, role="coordinator")
+        self.assertEqual(keys, ["ATT-8313"])
+        self.assertIn("JIT Pull: filling 1 free lane(s) (occupied=2/3, excluded active Epics=ATT-166, ATT-235)", stdout_capture.getvalue())
+        mock_move.assert_called_once_with(493, ["ATT-8313"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID)
+
     @patch("jira_util.add_comment")
     @patch("jira_util.jira_request")
     @patch("jira_util.get_config")
