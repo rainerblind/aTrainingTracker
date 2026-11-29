@@ -650,7 +650,7 @@ public class BANALService
         mMovingSpeedSummary = null;
         mVehicleDrivingAlertDismissed = false;
         mVehicleDrivingDetector.reset();
-        if (cServiceInstance == this) VehicleDrivingBridge.refreshSportSpeedPriorsAsync(this, mVehicleDrivingDetector);
+        if (this.equals(cServiceInstance)) VehicleDrivingBridge.refreshSportSpeedPriorsAsync(this, mVehicleDrivingDetector);
     }
 
     /** Returns the service-owned pure-JVM motorized vehicle driving detector (REQ-FIL-059.4). */
