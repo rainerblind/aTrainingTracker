@@ -260,6 +260,29 @@ class KinematicSportTypeDiscriminator @JvmOverloads constructor(
     @Synchronized
     fun getMovingSpeedSummary(): MovingSpeedSummary? = movingHistogram.snapshot(totalCoastingSeconds)
 
+    /** Returns recent 1.5-s raw gyroscope RMS in `rad/s`, or `null` when absent/stale (`REQ-FIL-059.2`). */
+    @Synchronized
+    fun latestGyroRmsRadPerSec(nowMs: Long): Double? {
+        val fresh = nowMs >= 0L &&
+            lastGyroTimestampMs != Long.MIN_VALUE &&
+            (nowMs - lastGyroTimestampMs) in 0L..IMU_STALE_MS &&
+            gyroRingSize >= 5
+        return if (fresh) sqrt(gyroMagSqSum / gyroRingSize) else null
+    }
+
+    /**
+     * Returns recent 2-s `2–4 Hz` accelerometer impact RMS in `m/s²`,
+     * or `null` when absent/stale (`REQ-FIL-059.2`).
+     */
+    @Synchronized
+    fun latestImpactRmsMps2(nowMs: Long): Double? {
+        val fresh = nowMs >= 0L &&
+            lastAccTimestampMs != Long.MIN_VALUE &&
+            (nowMs - lastAccTimestampMs) in 0L..IMU_STALE_MS &&
+            impactRing.size >= 25
+        return if (fresh) impactRing.recentRms(100) else null
+    }
+
     @Synchronized
     fun onAccSample(axMps2: Double, ayMps2: Double, azMps2: Double, timestampMs: Long) {
         if (!axMps2.isFinite() || !ayMps2.isFinite() || !azMps2.isFinite() || timestampMs < 0L) return

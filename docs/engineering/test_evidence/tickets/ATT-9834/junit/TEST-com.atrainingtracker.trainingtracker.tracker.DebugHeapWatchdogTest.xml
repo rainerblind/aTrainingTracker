@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.tracker.DebugHeapWatchdogTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-11-29T02:09:17.357Z" hostname="rainer-HP-EliteBook-850-G5" time="0.332">
+  <properties/>
+  <testcase name="hprofCapture_requiresConsecutiveHighWater_capsOnePerSession_andPrunesToLatest2" classname="com.atrainingtracker.trainingtracker.tracker.DebugHeapWatchdogTest" time="0.017"/>
+  <testcase name="hprofCapture_skipsWhenFreeSpaceBelow1Gb_andShieldsExceptions" classname="com.atrainingtracker.trainingtracker.tracker.DebugHeapWatchdogTest" time="0.007"/>
+  <testcase name="periodicSampling_writes30sCsvRowsAndIgnoresIntermediateTicks" classname="com.atrainingtracker.trainingtracker.tracker.DebugHeapWatchdogTest" time="0.003"/>
+  <testcase name="backgroundExecutor_runsOffCallingThreadWithDaemonThreadName" classname="com.atrainingtracker.trainingtracker.tracker.DebugHeapWatchdogTest" time="0.002"/>
+  <testcase name="onTickBanalService_queriesActiveDevicesOnlyOncePer30Seconds" classname="com.atrainingtracker.trainingtracker.tracker.DebugHeapWatchdogTest" time="0.062"/>
+  <testcase name="releaseMode_noOpsCompletelyWithZeroFilesThreadsOrProviderCalls" classname="com.atrainingtracker.trainingtracker.tracker.DebugHeapWatchdogTest" time="0.001"/>
+  <testcase name="sawtoothWindow_clearsAcrossAllFourResetPathsAndAgesOutBeyond10Samples" classname="com.atrainingtracker.trainingtracker.tracker.DebugHeapWatchdogTest" time="0.014"/>
+  <testcase name="emptyFilesDirFromRelaxedMockContext_isSafelyIgnoredWithoutCreatingRelativeDirs" classname="com.atrainingtracker.trainingtracker.tracker.DebugHeapWatchdogTest" time="0.2"/>
+  <testcase name="deferredBaseFileNameOnResume_autoBindsAndPrunesOldCsvLogsBeyond20" classname="com.atrainingtracker.trainingtracker.tracker.DebugHeapWatchdogTest" time="0.013"/>
+  <testcase name="sawtoothCapture_replays20261125SpikeSequence_dumpsOnceOnThirdCrossing" classname="com.atrainingtracker.trainingtracker.tracker.DebugHeapWatchdogTest" time="0.011"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -22,6 +22,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
 import com.atrainingtracker.banalservice.odometry.SportSpeedPriors
+import com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent
 import java.io.File
 import java.util.Locale
 
@@ -176,7 +177,9 @@ data class OfflineReplayScorecard(
     val coldStartTimeToMotionSec: Double?,
     val phoneTotalStrides: Int = 0,
     val multisportEstablishedSport: BSportType = BSportType.UNKNOWN,
-    val multisportTransitionCount: Int = 0
+    val multisportTransitionCount: Int = 0,
+    val vehicleDrivingDetectedCount: Int = 0,
+    val vehicleDrivingEvents: List<VehicleDrivingEvent> = emptyList()
 ) {
     /**
      * Formats a concise human-readable scorecard table for CLI output.

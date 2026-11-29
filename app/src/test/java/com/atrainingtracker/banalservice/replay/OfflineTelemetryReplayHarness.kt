@@ -29,6 +29,7 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.RawTelemetry
 import com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel
 import com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryReader
 import com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow
+import com.atrainingtracker.banalservice.odometry.AltitudeSource
 import com.atrainingtracker.banalservice.odometry.BarometricBucketDispersion
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmoother
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother
@@ -45,6 +46,9 @@ import com.atrainingtracker.banalservice.odometry.RawOdometrySample
 import com.atrainingtracker.banalservice.odometry.SmartphoneImuCadenceEstimator
 import com.atrainingtracker.banalservice.odometry.SportContextHint
 import com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf
+import com.atrainingtracker.banalservice.odometry.VehicleDrivingDetector
+import com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent
+import com.atrainingtracker.banalservice.odometry.VehicleDrivingTelemetry
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -143,6 +147,8 @@ object OfflineTelemetryReplayHarness {
         val gyroProjector = QuaternionGyroProjector()
         val sportDiscriminator = KinematicSportTypeDiscriminator(sportSpeedPriors = config.sportSpeedPriors)
         val multisportDetector = MultisportTransitionDetector(sportSpeedPriors = config.sportSpeedPriors)
+        val vehicleDrivingDetector = VehicleDrivingDetector(sportSpeedPriors = config.sportSpeedPriors)
+        val vehicleDrivingEvents = ArrayList<VehicleDrivingEvent>()
         val odometryEkf = UnicycleOdometryEkf(recordSnapshots = true)
         val altitudeEkf = KinematicAltitudeSlopeEkf(
             is3StateMode = config.altitude3StateEnabled,
@@ -495,17 +501,49 @@ object OfflineTelemetryReplayHarness {
                     hardwareSportType = if (hasEverSeenWheel) BSportType.BIKE else BSportType.UNKNOWN
                 )
                 val secInt = (tMs / 1_000L).toInt()
+                val tickAnchor = MultisportTelemetryAnchor(tMs, secInt, secInt, ekfTotalDistanceM)
+                val footstrikeActive = classifier.hasActiveRunFootstrike(tMs)
                 val ev = multisportDetector.onTick(
                     carriageMode = newMode,
                     kinematicSport = lastInferredSport,
                     hardwareSignals = hwSignals,
-                    anchor = MultisportTelemetryAnchor(tMs, secInt, secInt, ekfTotalDistanceM),
+                    anchor = tickAnchor,
                     isTracking = true,
                     isPausedOrAutoPaused = false,
                     isUserSportLocked = false,
-                    hasActiveRunFootstrike = classifier.hasActiveRunFootstrike(tMs)
+                    hasActiveRunFootstrike = footstrikeActive
                 )
                 if (ev != null) multisportTransitionCount++
+                val effectiveSport = if (lastInferredSport != BSportType.UNKNOWN) {
+                    lastInferredSport
+                } else {
+                    resolvedStateSport
+                }
+                val vdAlt = if (altitudeEkf.isInitialized) altitudeEkf.altitude else lastGnssAlt
+                val vdAltSrc = when {
+                    altitudeEkf.isInitialized -> AltitudeSource.FUSED_OR_BARO_MSL
+                    lastGnssAlt != null -> AltitudeSource.GNSS_WGS84
+                    else -> AltitudeSource.NONE
+                }
+                val vdEvent = vehicleDrivingDetector.onTick(
+                    VehicleDrivingTelemetry(
+                        carriageMode = newMode,
+                        sportContext = effectiveSport,
+                        isUserSportLocked = false,
+                        hardwareSignals = hwSignals,
+                        anchor = tickAnchor,
+                        isTracking = true,
+                        isPausedOrAutoPaused = false,
+                        monotonicTimestampMs = tMs,
+                        altitudeM = vdAlt,
+                        altitudeSource = vdAltSrc,
+                        fusedSlopePercent = if (altitudeEkf.isInitialized) altitudeEkf.slope * 100.0 else null,
+                        hasActiveRunFootstrike = footstrikeActive,
+                        gyroRmsRadPerSec = sportDiscriminator.latestGyroRmsRadPerSec(tMs),
+                        impactRmsMps2 = sportDiscriminator.latestImpactRmsMps2(tMs)
+                    )
+                )
+                if (vdEvent != null) vehicleDrivingEvents.add(vdEvent)
             }
             syncCadenceSportHint(tMs)
             if (newMode != currentMode) {
@@ -664,6 +702,13 @@ object OfflineTelemetryReplayHarness {
                                 timestampMs = tMs,
                                 latitude = if (accValid) lat else null,
                                 longitude = if (accValid) lon else null
+                            )
+                            vehicleDrivingDetector.onGnssSample(
+                                speedMps = if (spd.isFinite()) spd else null,
+                                accuracyMeters = if (acc.isFinite()) acc else null,
+                                altitudeM = if (alt.isFinite()) alt else null,
+                                altitudeSource = if (alt.isFinite()) AltitudeSource.GNSS_WGS84 else AltitudeSource.NONE,
+                                monotonicTimestampMs = tMs
                             )
                             updateCarriageIfDue(tMs, force = true)
                             if (accValid && acc <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS) {
@@ -886,7 +931,9 @@ object OfflineTelemetryReplayHarness {
             coldStartTimeToMotionSec = coldStartSec,
             phoneTotalStrides = phoneTotalStrides,
             multisportEstablishedSport = multisportDetector.currentEstablishedSport,
-            multisportTransitionCount = multisportTransitionCount
+            multisportTransitionCount = multisportTransitionCount,
+            vehicleDrivingDetectedCount = vehicleDrivingEvents.size,
+            vehicleDrivingEvents = vehicleDrivingEvents
         )
         return OfflineReplayResult(scorecard = scorecard, series = finalSeries)
     }

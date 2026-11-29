@@ -1860,4 +1860,88 @@ class OfflineTelemetryReplayHarnessTest {
         }
         return LiveDemReplayStats(asc, desc, minSlope, maxSlope, slopeGe15, ekf.altitude, lastDem)
     }
+
+    // TST-FIL-059.5: End-to-end replay of run -> stop -> 40 km/h car surviving RUN->BIKE coasting flip
+    @Test
+    fun replay_runToUrbanCarSurvivesCoastingFlip_tstFil059_5() {
+        val baseEpochMs = 1_760_000_000_000L
+        val lat0 = 48.0
+        val lon0 = 11.0
+        val metersPerDegLat = 111_132.0
+        val carRows = ArrayList<PhoneRawTelemetryRow>()
+        var distM = 0.0
+        for (sec in 0..62) {
+            val tNs = sec * 1_000_000_000L
+            val epochMs = baseEpochMs + sec * 1_000L
+            val spd = when {
+                sec <= 24 -> 3.1
+                sec <= 34 -> 0.0
+                else -> 11.1
+            }
+            if (sec > 0) distM += spd
+            val lat = lat0 + distM / metersPerDegLat
+            carRows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat, lon0, 400.0, spd, 0.0, 8.0))
+            carRows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.BARO, 966.0, 400.0))
+            for (step in 0 until 50) {
+                val sampleNs = tNs + step * 20_000_000L
+                val sampleMs = epochMs + step * 20L
+                val phase = 2.0 * Math.PI * 2.8 * (sec + step * 0.02)
+                val az = if (sec <= 24) 9.81 + 4.0 * kotlin.math.sin(phase) else 9.81
+                val gz = if (sec <= 24) 0.9 * kotlin.math.sin(phase) else 0.02
+                carRows.add(PhoneRawTelemetryRow(sampleNs, sampleMs, PhoneRawChannel.ACC, 0.0, 0.0, az))
+                carRows.add(PhoneRawTelemetryRow(sampleNs, sampleMs, PhoneRawChannel.GYRO, 0.01, 0.01, gz))
+            }
+            if (sec <= 24) {
+                for (k in 0..2) {
+                    val sNs = tNs + k * 357_000_000L
+                    carRows.add(PhoneRawTelemetryRow(sNs, epochMs + k * 357L, PhoneRawChannel.STEP, 1.0))
+                }
+            }
+        }
+        val carResult = OfflineTelemetryReplayHarness.replayParsed(carRows, emptyList())
+        assertEquals(1, carResult.scorecard.vehicleDrivingDetectedCount)
+        val carEv = carResult.scorecard.vehicleDrivingEvents.single()
+        assertEquals(
+            com.atrainingtracker.banalservice.odometry.VehicleDrivingTriggerReason.RUN_EXCEEDED_SPEED_CEILING,
+            carEv.triggerReason
+        )
+        assertTrue(carEv.preDriveExitAnchor.activeTimeS in 15..34)
+    }
+
+    // TST-FIL-059.5: Steep -6% alpine cycling descent at 68 km/h emits zero vehicle driving events
+    @Test
+    fun replay_steepAlpineCyclingDescentEmitsZeroVehicleEvents_tstFil059_5() {
+        val baseEpochMs = 1_760_000_000_000L
+        val lat0 = 48.0
+        val lon0 = 11.0
+        val metersPerDegLat = 111_132.0
+        val descentRows = ArrayList<PhoneRawTelemetryRow>()
+        var dDistM = 0.0
+        var dAltM = 1_800.0
+        for (sec in 0..65) {
+            val tNs = sec * 1_000_000_000L
+            val epochMs = baseEpochMs + sec * 1_000L
+            val spd = 18.9
+            if (sec > 0) {
+                dDistM += spd
+                dAltM -= spd * 0.06
+            }
+            val lat = lat0 + dDistM / metersPerDegLat
+            descentRows.add(
+                PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.STATE, 0.0, BSportType.BIKE.ordinal.toDouble())
+            )
+            descentRows.add(
+                PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat, lon0, dAltM, spd, 0.0, 8.0)
+            )
+            descentRows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.BARO, 815.0, dAltM))
+            for (step in 0 until 10) {
+                val sampleNs = tNs + step * 100_000_000L
+                val sampleMs = epochMs + step * 100L
+                descentRows.add(PhoneRawTelemetryRow(sampleNs, sampleMs, PhoneRawChannel.ACC, 0.0, 0.0, 9.81))
+                descentRows.add(PhoneRawTelemetryRow(sampleNs, sampleMs, PhoneRawChannel.GYRO, 0.02, 0.02, 0.02))
+            }
+        }
+        val descentResult = OfflineTelemetryReplayHarness.replayParsed(descentRows, emptyList())
+        assertEquals(0, descentResult.scorecard.vehicleDrivingDetectedCount)
+    }
 }
