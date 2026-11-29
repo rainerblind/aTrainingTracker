@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryHistoricalZoneTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-29T12:14:18.666Z" hostname="rainer-HP-EliteBook-850-G5" time="6.644">
+  <properties/>
+  <testcase name="testGetWorkoutStartTimeMsParsesUtcFormat" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryHistoricalZoneTest" time="3.319"/>
+  <testcase name="testLoadWorkoutDetailTelemetryAttachesEffectiveThresholdsAtWorkoutStartTime" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryHistoricalZoneTest" time="3.325"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

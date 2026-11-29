@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.filters.ProxySensorAndFilterManagerIdKeyTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-29T12:02:44.869Z" hostname="rainer-HP-EliteBook-850-G5" time="15.585">
+  <properties/>
+  <testcase name="testFilterManager_rebindFilter_ingestsInitialValueStrictlyOnceInMovingAverage_tstUi2800_3" classname="com.atrainingtracker.banalservice.filters.ProxySensorAndFilterManagerIdKeyTest" time="11.231"/>
+  <testcase name="testEndToEndDeviceRenameSurvival_filterManagerViewModelAndSparklinesStayLive_tstUi2800_3" classname="com.atrainingtracker.banalservice.filters.ProxySensorAndFilterManagerIdKeyTest" time="3.936"/>
+  <testcase name="testProxySensor_addSensorListener_concurrentSwapDuringAttachReattachesCleanly_tstUi2800_3" classname="com.atrainingtracker.banalservice.filters.ProxySensorAndFilterManagerIdKeyTest" time="0.108"/>
+  <testcase name="testResolveSensor_whenDeviceFoundByIdButSensorMissing_doesNotFallbackToDeviceName_tstUi2800_3" classname="com.atrainingtracker.banalservice.filters.ProxySensorAndFilterManagerIdKeyTest" time="0.151"/>
+  <testcase name="testProxySensor_addSensorListener_deliversSingleInitialValueWithoutLeadingNull_tstUi2800_3" classname="com.atrainingtracker.banalservice.filters.ProxySensorAndFilterManagerIdKeyTest" time="0.158"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

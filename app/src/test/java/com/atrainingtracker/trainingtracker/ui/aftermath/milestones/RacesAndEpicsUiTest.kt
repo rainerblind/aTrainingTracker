@@ -19,22 +19,49 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.navigation.AppNavigationDrawer
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +69,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.io.FileOutputStream
 import java.lang.reflect.Field
 import java.time.LocalDateTime
 
@@ -307,5 +336,322 @@ class RacesAndEpicsUiTest {
 
         composeTestRule.onNodeWithTag(MilestoneTestTags.EPICS_HALL_OF_FAME).assertIsDisplayed()
         composeTestRule.onNodeWithText("Dolomites Epic Century").assertIsDisplayed()
+    }
+
+    private fun createTempPhotoEntry(
+        workoutId: Long,
+        photoId: Long,
+        topColor: Int,
+        bottomColor: Int,
+        caption: String
+    ): WorkoutPhotoEntry {
+        val file = File(context.cacheDir, "att9843_test_${workoutId}_$photoId.jpg")
+        val bmp = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, 160f, topColor, bottomColor, Shader.TileMode.CLAMP)
+        }
+        canvas.drawRect(0f, 0f, 160f, 160f, paint)
+        FileOutputStream(file).use { out ->
+            bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        }
+        bmp.recycle()
+        return WorkoutPhotoEntry(
+            id = photoId,
+            workoutId = workoutId,
+            filePath = file.absolutePath,
+            takenAtMs = 1_760_000_000_000L + photoId * 1_000L,
+            caption = caption
+        )
+    }
+
+    private fun sampleHalfMarathonResult(
+        workoutId: Long,
+        ageGroup: String = "M40",
+        placeAgeGroup: Int = 2
+    ): RaceResult = RaceResult(
+        id = 1L,
+        workoutId = workoutId,
+        distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+        officialDistanceM = 21_097.5,
+        officialTimeMs = 5_112_000L,
+        placeOverall = 14,
+        totalFinishers = 1_240,
+        ageGroup = ageGroup,
+        placeAgeGroup = placeAgeGroup,
+        totalAgeGroupFinishers = 180,
+        bibNumber = "1482"
+    )
+
+    private fun waitForPhotoThumbnailsToDecode() {
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule.onAllNodes(
+                hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate),
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isEmpty()
+        }
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun raceCards_renderOfficialResultStripPodiumBadgesAndGracefullyOmitWhenAbsent() {
+        val raceWithResult = buildWorkout(
+            id = 101L,
+            name = "Berlin Half Marathon",
+            race = true,
+            distanceM = 21_100.0,
+            activeTimeSec = 5_112L,
+            description = "Negative split through Tiergarten."
+        )
+        val raceWithoutResult = buildWorkout(id = 102L, name = "Local Park 5K", race = true)
+        val races = listOf(raceWithResult, raceWithoutResult)
+        val results = listOf(sampleHalfMarathonResult(workoutId = 101L))
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RacesAndEpicsContent(
+                    uiState = RacesAndEpicsUiState(
+                        raceWorkouts = races,
+                        raceResults = results,
+                        raceStats = calculateMilestoneAggregateStats(races),
+                        raceOfficialStats = calculateRaceHallOfFameOfficialStats(races, results)
+                    ),
+                    isPlayServiceAvailable = false,
+                    onWorkoutClick = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_HALL_OF_FAME_OFFICIAL_HIGHLIGHTS).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_HALL_OF_FAME_PODIUMS)
+            .assertIsDisplayed()
+            .assertTextContains(context.getString(R.string.milestones_hof_podiums, 1))
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_HALL_OF_FAME_TOP_TEN)
+            .assertIsDisplayed()
+            .assertTextContains(context.getString(R.string.milestones_hof_top_ten_pct, 1))
+
+        assertOfficialResultStripDisplayed(workoutId = 101L)
+        composeTestRule.onNodeWithTag(MilestoneTestTags.officialResultStrip(102L), useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    private fun assertOfficialResultStripDisplayed(workoutId: Long) {
+        composeTestRule.onNodeWithTag(MilestoneTestTags.officialResultStrip(workoutId), useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.officialDistanceBadge(workoutId), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assert(hasAnyDescendant(hasText(context.getString(R.string.race_result_preset_half_marathon))))
+        composeTestRule.onNodeWithTag(MilestoneTestTags.officialTime(workoutId), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextContains("1:25:12")
+        composeTestRule.onNodeWithTag(MilestoneTestTags.overallPlacementBadge(workoutId), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assert(hasAnyDescendant(hasText("14", substring = true)))
+            .assert(hasAnyDescendant(hasText("Top 1.1%", substring = true)))
+        composeTestRule.onNodeWithTag(MilestoneTestTags.ageGroupPlacementBadge(workoutId), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assert(hasAnyDescendant(hasText("#2 M40")))
+        composeTestRule.onNodeWithTag(MilestoneTestTags.bibBadge(workoutId), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assert(hasAnyDescendant(hasText("1482", substring = true)))
+    }
+
+    @Test
+    fun hallOfFame_omitsOfficialHighlightsWhenNoOfficialPlacementsRecorded() {
+        val raceWithoutPlacements = buildWorkout(id = 105L, name = "Charity 10K", race = true)
+        val timeOnlyResult = RaceResult(
+            id = 2L,
+            workoutId = 105L,
+            distanceCategory = RaceDistanceCategory.CAT_10K,
+            officialTimeMs = 2_580_000L
+        )
+        val races = listOf(raceWithoutPlacements)
+        val results = listOf(timeOnlyResult)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RacesAndEpicsContent(
+                    uiState = RacesAndEpicsUiState(
+                        raceWorkouts = races,
+                        raceResults = results,
+                        raceStats = calculateMilestoneAggregateStats(races),
+                        raceOfficialStats = calculateRaceHallOfFameOfficialStats(races, results)
+                    ),
+                    isPlayServiceAvailable = false,
+                    onWorkoutClick = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_HALL_OF_FAME).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_HALL_OF_FAME_OFFICIAL_HIGHLIGHTS).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.officialResultStrip(105L), useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun showcaseCards_renderPhotoStripWhenPresentOmitWhenZeroAndTapOpensDetail() {
+        val raceWithPhotos = buildWorkout(id = 201L, name = "City Marathon", race = true)
+        val epicWithPhotos = buildWorkout(id = 202L, name = "Stelvio Ride", sportType = BSportType.BIKE, epic = true)
+        val epicWithoutPhotos = buildWorkout(id = 203L, name = "Forest Loop", sportType = BSportType.BIKE, epic = true)
+        val racePhotos = listOf(
+            createTempPhotoEntry(201L, 1L, 0xFF1565C0.toInt(), 0xFF90CAF9.toInt(), "Start"),
+            createTempPhotoEntry(201L, 2L, 0xFFE65100.toInt(), 0xFFFFCC80.toInt(), "Medal")
+        )
+        val epicPhotos = listOf(
+            createTempPhotoEntry(202L, 10L, 0xFF2E7D32.toInt(), 0xFFA5D6A7.toInt(), "Climb"),
+            createTempPhotoEntry(202L, 11L, 0xFF4527A0.toInt(), 0xFFB39DDB.toInt(), "Summit"),
+            createTempPhotoEntry(202L, 12L, 0xFF00695C.toInt(), 0xFF80CBC4.toInt(), "Descent")
+        )
+        val clickedIds = mutableListOf<Long>()
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RacesAndEpicsContent(
+                    uiState = RacesAndEpicsUiState(
+                        raceWorkouts = listOf(raceWithPhotos),
+                        epicWorkouts = listOf(epicWithPhotos, epicWithoutPhotos),
+                        raceStats = calculateMilestoneAggregateStats(listOf(raceWithPhotos)),
+                        epicStats = calculateMilestoneAggregateStats(listOf(epicWithPhotos, epicWithoutPhotos)),
+                        workoutPhotos = mapOf(201L to racePhotos, 202L to epicPhotos)
+                    ),
+                    isPlayServiceAvailable = false,
+                    onWorkoutClick = { clickedIds.add(it.id) }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(MilestoneTestTags.photoStrip(201L), useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.photoThumbnail(201L, 0), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performClick()
+
+        composeTestRule.onNodeWithTag(MilestoneTestTags.TAB_EPICS).performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(MilestoneTestTags.photoStrip(202L), useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.photoThumbnail(202L, 1), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.photoStrip(203L), useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(listOf(201L, 202L), clickedIds)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w1140dp-h920dp-xhdpi")
+    fun captureVisualPreview_lightDarkAmoledShowcaseCards() {
+        val sampleRace = buildWorkout(
+            id = 301L,
+            name = "Berlin Half Marathon",
+            race = true,
+            epic = true,
+            distanceM = 21_100.0,
+            ascentM = 95L,
+            activeTimeSec = 5_112L,
+            description = "Negative split through Tiergarten and strong final kick."
+        )
+        val sampleResult = sampleHalfMarathonResult(workoutId = 301L)
+        val photos = listOf(
+            createTempPhotoEntry(301L, 31L, 0xFF1565C0.toInt(), 0xFF90CAF9.toInt(), "Start"),
+            createTempPhotoEntry(301L, 32L, 0xFFEF6C00.toInt(), 0xFFFFE082.toInt(), "Finish"),
+            createTempPhotoEntry(301L, 33L, 0xFF2E7D32.toInt(), 0xFFA5D6A7.toInt(), "Medal")
+        )
+        val stats = calculateMilestoneAggregateStats(listOf(sampleRace))
+        val officialStats = calculateRaceHallOfFameOfficialStats(listOf(sampleRace), listOf(sampleResult))
+
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier.testTag("att9843_themes_preview").padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(false to false, true to false, true to true).forEach { (dark, amoled) ->
+                    ATrainingTrackerTheme(darkTheme = dark, amoled = amoled, setWindowColors = false) {
+                        Surface(modifier = Modifier.width(360.dp)) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                MilestoneHallOfFameCard(MilestoneTab.RACES, stats, officialStats = officialStats)
+                                MilestoneWorkoutCard(
+                                    workout = sampleRace,
+                                    tab = MilestoneTab.RACES,
+                                    isPlayServiceAvailable = false,
+                                    onClick = {},
+                                    raceResult = sampleResult,
+                                    photos = photos
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        waitForPhotoThumbnailsToDecode()
+
+        val bmp = composeTestRule.onNodeWithTag("att9843_themes_preview").captureToImage().asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-9843_races_light_dark_amoled.png"
+        )
+        assertTrue(outFile.exists() && outFile.length() > 0)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1150dp-xhdpi")
+    fun captureVisualPreview_germanStressLocaleDark() {
+        val sampleRace = buildWorkout(
+            id = 401L,
+            name = "Berliner Halbmarathon",
+            race = true,
+            distanceM = 21_100.0,
+            ascentM = 95L,
+            activeTimeSec = 5_112L,
+            description = "Gleichmäßiges Tempo bis Kilometer 18, starker Endspurt ins Ziel."
+        )
+        val sampleResult = sampleHalfMarathonResult(workoutId = 401L, ageGroup = "M40-44", placeAgeGroup = 1)
+        val sampleEpic = buildWorkout(
+            id = 402L,
+            name = "Stilfser Joch & Gavia Alpenrunde",
+            sportType = BSportType.BIKE,
+            epic = true,
+            distanceM = 148_500.0,
+            ascentM = 3_840L,
+            activeTimeSec = 23_400L,
+            description = "48 Kehren bei Sonnenaufgang in dünner Höhenluft."
+        )
+        val racePhotos = listOf(
+            createTempPhotoEntry(401L, 41L, 0xFF1565C0.toInt(), 0xFF90CAF9.toInt(), "Start"),
+            createTempPhotoEntry(401L, 42L, 0xFFD84315.toInt(), 0xFFFFAB91.toInt(), "Ziel")
+        )
+        val epicPhotos = listOf(
+            createTempPhotoEntry(402L, 43L, 0xFF2E7D32.toInt(), 0xFFA5D6A7.toInt(), "Passhöhe"),
+            createTempPhotoEntry(402L, 44L, 0xFF00695C.toInt(), 0xFF80CBC4.toInt(), "Kehren"),
+            createTempPhotoEntry(402L, 45L, 0xFF4527A0.toInt(), 0xFFB39DDB.toInt(), "Abfahrt")
+        )
+        val raceStats = calculateMilestoneAggregateStats(listOf(sampleRace))
+        val officialStats = calculateRaceHallOfFameOfficialStats(listOf(sampleRace), listOf(sampleResult))
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, amoled = false, setWindowColors = false) {
+                Surface(modifier = Modifier.testTag("att9843_de_stress_preview")) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MilestoneHallOfFameCard(MilestoneTab.RACES, raceStats, officialStats = officialStats)
+                        MilestoneWorkoutCard(
+                            sampleRace, MilestoneTab.RACES, false, {},
+                            raceResult = sampleResult, photos = racePhotos
+                        )
+                        MilestoneWorkoutCard(sampleEpic, MilestoneTab.EPICS, false, {}, photos = epicPhotos)
+                    }
+                }
+            }
+        }
+        waitForPhotoThumbnailsToDecode()
+
+        val bmp = composeTestRule.onNodeWithTag("att9843_de_stress_preview").captureToImage().asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-9843_races_de_stress.png"
+        )
+        assertTrue(outFile.exists() && outFile.length() > 0)
     }
 }

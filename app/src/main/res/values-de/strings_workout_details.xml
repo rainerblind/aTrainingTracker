@@ -63,6 +63,10 @@
     <string name="milestones_empty_epics_title">Noch keine epischen Einheiten</string>
     <string name="milestones_empty_epics_hint">Markiere unvergessliche Touren unter „Einheit bearbeiten“ als Episch, um sie hier anzuzeigen.</string>
     <string name="milestones_notes_label">Notizen</string>
+    <string name="milestones_official_rank_total_pct">#%1$s / %2$s · Top %3$s%%</string>
+    <string name="milestones_hof_podiums">Podestplätze: %1$d</string>
+    <string name="milestones_hof_top_ten_pct">Top 10%%: %1$d</string>
+    <string name="milestones_photo_thumbnail_cd">Trainingsfoto %1$d</string>
     <string name="workout_detail_tab_power_curve">Leistungskurve</string>
     <string name="workout_mmp_card_title">Leistungskurve (MMP)</string>
     <string name="workout_mmp_legend_session">Diese Fahrt</string>

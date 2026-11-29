@@ -63,6 +63,10 @@
     <string name="milestones_empty_epics_title">エピック記録はまだありません</string>
     <string name="milestones_empty_epics_hint">ワークアウト編集で思い出の記録に「エピック」をオンにするとここに表示されます。</string>
     <string name="milestones_notes_label">メモ</string>
+    <string name="milestones_official_rank_total_pct">%1$s位 / %2$s人 · 上位 %3$s%%</string>
+    <string name="milestones_hof_podiums">表彰台: %1$d</string>
+    <string name="milestones_hof_top_ten_pct">上位10%%: %1$d</string>
+    <string name="milestones_photo_thumbnail_cd">ワークアウト写真 %1$d</string>
     <string name="workout_detail_tab_power_curve">パワーカーブ</string>
     <string name="workout_mmp_card_title">パワーカーブ (MMP)</string>
     <string name="workout_mmp_legend_session">今回</string>

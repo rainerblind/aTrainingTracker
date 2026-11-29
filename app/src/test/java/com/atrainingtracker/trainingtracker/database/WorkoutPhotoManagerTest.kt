@@ -284,4 +284,27 @@ class WorkoutPhotoManagerTest {
         assertEquals(103L, photos[0].id)
         assertEquals(workoutStart + 600_000L, photos[0].dateTakenMs)
     }
+
+    @Test
+    fun testGetPhotosForWorkouts_batchesMultipleWorkoutsAndBoundsPerWorkout() {
+        val db = WorkoutSummariesDatabaseManager.getInstance(context)
+        db.insertPhoto(501L, "/tmp/w501_1.jpg", 1_000L, null, null, "Start")
+        db.insertPhoto(501L, "/tmp/w501_2.jpg", 2_000L, null, null, "Finish")
+        db.insertPhoto(501L, "/tmp/w501_3.jpg", 3_000L, null, null, "Medal")
+        db.insertPhoto(502L, "/tmp/w502_1.jpg", 4_000L, null, null, "Summit")
+
+        assertTrue(WorkoutPhotoManager.getPhotosForWorkouts(context, emptyList()).isEmpty())
+        assertTrue(WorkoutPhotoManager.getPhotosForWorkouts(context, listOf(-1L, 0L)).isEmpty())
+
+        val batched = WorkoutPhotoManager.getPhotosForWorkouts(
+            context = context,
+            workoutIds = listOf(501L, 502L, 503L, 501L),
+            maxPerWorkout = 2
+        )
+
+        assertEquals(setOf(501L, 502L), batched.keys)
+        assertEquals(listOf("/tmp/w501_1.jpg", "/tmp/w501_2.jpg"), batched[501L]?.map { it.filePath })
+        assertEquals(listOf("/tmp/w502_1.jpg"), batched[502L]?.map { it.filePath })
+        assertNull(batched[503L])
+    }
 }

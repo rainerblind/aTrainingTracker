@@ -651,6 +651,68 @@ object TTColor {
         return resolveEpicBadgeColors(isDark)
     }
 
+    // Race Podium (#1 Gold, #2 Silver, #3 Bronze) Badge Tokens (REQ-REV-019.5, ATT-9843)
+    // Calibrated for WCAG AAA text contrast on Light, Dark, and AMOLED surfaces.
+    val PodiumSilverContainerLight = Color(0xFFE8EDF3)
+    val PodiumSilverOnContainerLight = Color(0xFF2B3645)
+    val PodiumSilverAccentLight = Color(0xFF5B6B7F)
+    val PodiumSilverContainerDark = Color(0xFF252C36)
+    val PodiumSilverOnContainerDark = Color(0xFFE2E8F0)
+    val PodiumSilverAccentDark = Color(0xFFB0BEC5)
+
+    val PodiumBronzeContainerLight = Color(0xFFFBECE4)
+    val PodiumBronzeOnContainerLight = Color(0xFF5D2D0E)
+    val PodiumBronzeAccentLight = Color(0xFFA65117)
+    val PodiumBronzeContainerDark = Color(0xFF382114)
+    val PodiumBronzeOnContainerDark = Color(0xFFFBD3B5)
+    val PodiumBronzeAccentDark = Color(0xFFDF8B4F)
+
+    /**
+     * Theme-aware color triple for celebratory `#1–#3` race podium badges (`REQ-REV-019.5`, `ATT-9843`).
+     */
+    data class PodiumBadgeColors(
+        val container: Color,
+        val onContainer: Color,
+        val accent: Color
+    )
+
+    private const val PODIUM_PLACE_FIRST = 1
+    private const val PODIUM_PLACE_SECOND = 2
+    private const val PODIUM_PLACE_THIRD = 3
+    private const val DARK_SURFACE_LUMINANCE_THRESHOLD = 0.5
+
+    /**
+     * Pure theme-aware resolver for `#1` (Gold), `#2` (Silver), and `#3` (Bronze) podium badges
+     * supporting Light, Dark, and AMOLED surfaces. Returns `null` for non-podium placements.
+     */
+    fun resolvePodiumBadgeColors(place: Int, isDark: Boolean): PodiumBadgeColors? = when (place) {
+        PODIUM_PLACE_FIRST -> {
+            val gold = resolveEpicBadgeColors(isDark)
+            PodiumBadgeColors(gold.container, gold.onContainer, gold.accent)
+        }
+        PODIUM_PLACE_SECOND -> if (isDark) {
+            PodiumBadgeColors(PodiumSilverContainerDark, PodiumSilverOnContainerDark, PodiumSilverAccentDark)
+        } else {
+            PodiumBadgeColors(PodiumSilverContainerLight, PodiumSilverOnContainerLight, PodiumSilverAccentLight)
+        }
+        PODIUM_PLACE_THIRD -> if (isDark) {
+            PodiumBadgeColors(PodiumBronzeContainerDark, PodiumBronzeOnContainerDark, PodiumBronzeAccentDark)
+        } else {
+            PodiumBadgeColors(PodiumBronzeContainerLight, PodiumBronzeOnContainerLight, PodiumBronzeAccentLight)
+        }
+        else -> null
+    }
+
+    /**
+     * Composable convenience returning [PodiumBadgeColors] for `#1–#3` placements derived from the
+     * active [MaterialTheme.colorScheme] surface luminance (Light, Dark, and AMOLED parity).
+     */
+    @Composable
+    fun podiumBadgeColors(place: Int): PodiumBadgeColors? {
+        val isDark = relativeLuminance(MaterialTheme.colorScheme.surface) < DARK_SURFACE_LUMINANCE_THRESHOLD
+        return resolvePodiumBadgeColors(place = place, isDark = isDark)
+    }
+
     fun getCarriageModeColor(
         mode: com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
     ): Color = when (mode) {

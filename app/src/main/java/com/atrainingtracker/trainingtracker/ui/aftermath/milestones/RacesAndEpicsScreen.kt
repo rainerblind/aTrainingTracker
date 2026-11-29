@@ -89,6 +89,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRetrySyncCoordinator
+import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreen
@@ -207,6 +208,8 @@ fun RacesAndEpicsScreen(
 
             BackHandler {
                 selectedWorkoutIdForDetails = null
+                viewModel.refreshRaceResults()
+                viewModel.refreshMilestonePhotos(force = true)
             }
         } else {
             RacesAndEpicsContent(
@@ -257,6 +260,7 @@ fun RacesAndEpicsScreen(
                         onBack = {
                             selectedWorkoutIdForEdit = null
                             viewModel.refreshRaceResults()
+                            viewModel.refreshMilestonePhotos(force = true)
                             WorkoutNavigationEvents.reset()
                         }
                     )
@@ -345,6 +349,8 @@ fun RacesAndEpicsContent(
                             races = uiState.raceWorkouts,
                             raceResults = uiState.raceResults,
                             stats = uiState.raceStats,
+                            raceOfficialStats = uiState.raceOfficialStats,
+                            workoutPhotos = uiState.workoutPhotos,
                             listState = racesListState,
                             historyListState = raceHistoryListState,
                             headerHeightDp = headerContentHeightDp,
@@ -359,6 +365,7 @@ fun RacesAndEpicsContent(
                         MilestoneTab.EPICS -> EpicsTabContent(
                             epics = uiState.epicWorkouts,
                             stats = uiState.epicStats,
+                            workoutPhotos = uiState.workoutPhotos,
                             listState = epicsListState,
                             headerHeightDp = headerContentHeightDp,
                             isPlayServiceAvailable = isPlayServiceAvailable,
@@ -477,6 +484,8 @@ fun RacesTabContent(
     onWorkoutClick: (WorkoutData) -> Unit,
     modifier: Modifier = Modifier,
     raceResults: List<RaceResult> = emptyList(),
+    raceOfficialStats: RaceHallOfFameOfficialStats = RaceHallOfFameOfficialStats(),
+    workoutPhotos: Map<Long, List<WorkoutPhotoEntry>> = emptyMap(),
     historyListState: LazyListState = rememberLazyListState(),
     onWorkoutClickById: (Long) -> Unit = { id ->
         races.find { it.id == id }?.let(onWorkoutClick)
@@ -487,6 +496,21 @@ fun RacesTabContent(
     racesSubViewContent: (@Composable (RacesSubView, List<WorkoutData>, MilestoneAggregateStats) -> Unit)? = null
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val raceResultsByWorkoutId = remember(raceResults) {
+        buildMap(raceResults.size) {
+            for (result in raceResults) {
+                val wid = result.workoutId
+                if (wid != null) put(wid, result)
+            }
+        }
+    }
+    val effectiveOfficialStats = remember(races, raceResults, raceOfficialStats) {
+        if (raceOfficialStats.officialResultsCount > 0 || raceResults.isEmpty()) {
+            raceOfficialStats
+        } else {
+            calculateRaceHallOfFameOfficialStats(races, raceResults)
+        }
+    }
     val effectiveHeaderSlot: @Composable () -> Unit = racesHeaderExtensionSlot ?: {
         RacesSubViewSwitcher(
             selected = racesSubView,
@@ -571,7 +595,8 @@ fun RacesTabContent(
         item(key = "races_hall_of_fame") {
             MilestoneHallOfFameCard(
                 tab = MilestoneTab.RACES,
-                stats = stats
+                stats = stats,
+                officialStats = effectiveOfficialStats
             )
         }
         items(items = races, key = { it.id }) { workout ->
@@ -579,7 +604,9 @@ fun RacesTabContent(
                 workout = workout,
                 tab = MilestoneTab.RACES,
                 isPlayServiceAvailable = isPlayServiceAvailable,
-                onClick = { onWorkoutClick(workout) }
+                onClick = { onWorkoutClick(workout) },
+                raceResult = raceResultsByWorkoutId[workout.id],
+                photos = workoutPhotos[workout.id].orEmpty()
             )
         }
         item(key = "races_bottom_spacer") {
@@ -589,7 +616,7 @@ fun RacesTabContent(
 }
 
 /**
- * Dedicated Epic Workouts tab composable (`REQ-REV-019.2`, `ATT-9023`).
+ * Dedicated Epic Workouts tab composable (`REQ-REV-019.2`, `REQ-REV-019.6`, `ATT-9023`, `ATT-9843`).
  */
 @Composable
 fun EpicsTabContent(
@@ -599,7 +626,8 @@ fun EpicsTabContent(
     headerHeightDp: Dp,
     isPlayServiceAvailable: Boolean,
     onWorkoutClick: (WorkoutData) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    workoutPhotos: Map<Long, List<WorkoutPhotoEntry>> = emptyMap()
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -636,7 +664,8 @@ fun EpicsTabContent(
                 workout = workout,
                 tab = MilestoneTab.EPICS,
                 isPlayServiceAvailable = isPlayServiceAvailable,
-                onClick = { onWorkoutClick(workout) }
+                onClick = { onWorkoutClick(workout) },
+                photos = workoutPhotos[workout.id].orEmpty()
             )
         }
         item(key = "epics_bottom_spacer") {

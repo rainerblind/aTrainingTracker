@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelHrvTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-29T12:22:12.311Z" hostname="rainer-HP-EliteBook-850-G5" time="7.938">
+  <properties/>
+  <testcase name="testHrvPostureAndMetricModeSelection" classname="com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelHrvTest" time="2.141"/>
+  <testcase name="testHrvState_emptyOnboardingWhenNoEntries" classname="com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelHrvTest" time="1.351"/>
+  <testcase name="testHrvState_populatedWhenEntriesExist" classname="com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelHrvTest" time="1.446"/>
+  <testcase name="testSelectTimeRange_synchronizesPmcAndCardioRanges" classname="com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelHrvTest" time="1.471"/>
+  <testcase name="testDeleteHrvReading_callsRepositoryAndReloads" classname="com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelHrvTest" time="1.529"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

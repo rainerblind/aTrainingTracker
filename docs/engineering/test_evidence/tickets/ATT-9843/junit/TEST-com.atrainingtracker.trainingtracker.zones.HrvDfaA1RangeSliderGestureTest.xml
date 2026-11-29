@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.zones.HrvDfaA1RangeSliderGestureTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-11-29T12:32:46.145Z" hostname="rainer-HP-EliteBook-850-G5" time="24.692">
+  <properties/>
+  <testcase name="testZoneSettingsScreen_tab3PreservesVerticalScrollAndOutsideSwipe" classname="com.atrainingtracker.trainingtracker.zones.HrvDfaA1RangeSliderGestureTest" time="21.138"/>
+  <testcase name="testCaptureLightAndDarkHrvGuidedTestCtaScreenshot_rule85" classname="com.atrainingtracker.trainingtracker.zones.HrvDfaA1RangeSliderGestureTest" time="0.88"/>
+  <testcase name="testLocalDragState_preventsSnapBackWhenDataStoreUpdatesLag" classname="com.atrainingtracker.trainingtracker.zones.HrvDfaA1RangeSliderGestureTest" time="0.183"/>
+  <testcase name="testCaptureLightAndDarkHrvSliderScreenshot_rule85" classname="com.atrainingtracker.trainingtracker.zones.HrvDfaA1RangeSliderGestureTest" time="0.409"/>
+  <testcase name="testHrvDfaA1SettingsContent_germanGuidedTestCtaRendersSingleLineAt360dp" classname="com.atrainingtracker.trainingtracker.zones.HrvDfaA1RangeSliderGestureTest" time="0.205"/>
+  <testcase name="testHrvDfaA1SettingsContent_omitsGaugeToggleAndRendersPreviewBar" classname="com.atrainingtracker.trainingtracker.zones.HrvDfaA1RangeSliderGestureTest" time="0.334"/>
+  <testcase name="testRightwardAndLeftwardSliderDrags_doNotTriggerHorizontalPagerTabSwitch" classname="com.atrainingtracker.trainingtracker.zones.HrvDfaA1RangeSliderGestureTest" time="0.408"/>
+  <testcase name="testCaptureLightAndDarkHrvZoneDisplayScreenshot_rule85" classname="com.atrainingtracker.trainingtracker.zones.HrvDfaA1RangeSliderGestureTest" time="0.589"/>
+  <testcase name="testHrvDfaA1SettingsContent_placesGuidedTestCtaBetweenGuidanceAndZoneControls" classname="com.atrainingtracker.trainingtracker.zones.HrvDfaA1RangeSliderGestureTest" time="0.343"/>
+  <testcase name="testHrvThresholdControlRow_withShowSliderTrueTogglesGestureIsolation" classname="com.atrainingtracker.trainingtracker.zones.HrvDfaA1RangeSliderGestureTest" time="0.203"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

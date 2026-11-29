@@ -20,14 +20,20 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import com.atrainingtracker.trainingtracker.ui.navigation.createDrawerGroups
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
+import java.util.Locale
 
 /**
  * Pure JVM unit tests for Races & Epics milestone filtering, Hall-of-Fame aggregation,
@@ -167,5 +173,104 @@ class RacesAndEpicsModelsTest {
         assertEquals(R.drawable.ic_races_epics, item!!.iconRes)
         assertEquals(R.string.drawer_races_epics, item.titleRes)
         assertTrue("drawer_races_epics icon must enable theme-aware monochrome tinting", item.tintIcon)
+    }
+
+    @Test
+    fun hasShowcaseDisplayableResult_rejectsEmptyOrUrlOnlyAndAcceptsOfficialMetrics() {
+        assertFalse(RaceResult(workoutId = 1L).hasShowcaseDisplayableResult())
+        assertFalse(
+            RaceResult(workoutId = 1L, resultsUrl = "https://results.example.com/1")
+                .hasShowcaseDisplayableResult()
+        )
+        assertFalse(
+            RaceResult(workoutId = 1L, distanceCategory = RaceDistanceCategory.CAT_CUSTOM)
+                .hasShowcaseDisplayableResult()
+        )
+
+        assertTrue(
+            RaceResult(workoutId = 1L, distanceCategory = RaceDistanceCategory.CAT_10K)
+                .hasShowcaseDisplayableResult()
+        )
+        assertTrue(RaceResult(workoutId = 1L, officialDistanceM = 15_000.0).hasShowcaseDisplayableResult())
+        assertTrue(RaceResult(workoutId = 1L, officialTimeMs = 2_400_000L).hasShowcaseDisplayableResult())
+        assertTrue(RaceResult(workoutId = 1L, placeOverall = 14).hasShowcaseDisplayableResult())
+        assertTrue(RaceResult(workoutId = 1L, placeAgeGroup = 2).hasShowcaseDisplayableResult())
+        assertTrue(RaceResult(workoutId = 1L, bibNumber = "1482").hasShowcaseDisplayableResult())
+    }
+
+    @Test
+    fun calculateRaceHallOfFameOfficialStats_countsUniquePodiumsTopTenAndIgnoresUnlinked() {
+        val races = listOf(
+            sampleWorkout(10L, "Half Marathon", race = true),
+            sampleWorkout(11L, "City 10K", race = true),
+            sampleWorkout(12L, "Trail 20K", race = true),
+            sampleWorkout(13L, "Marathon Without Placements", race = true)
+        )
+        val results = listOf(
+            // Dual overall + AG podium -> counts as 1 unique podium race, 1 overall, 1 AG, and Top 10%
+            RaceResult(
+                workoutId = 10L,
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialTimeMs = 4_800_000L,
+                placeOverall = 2,
+                totalFinishers = 500,
+                placeAgeGroup = 1,
+                totalAgeGroupFinishers = 80
+            ),
+            // Non-podium overall Top 10% + AG podium #3 -> counts as 1 podium race and Top 10%
+            RaceResult(
+                workoutId = 11L,
+                distanceCategory = RaceDistanceCategory.CAT_10K,
+                officialTimeMs = 2_310_000L,
+                placeOverall = 14,
+                totalFinishers = 1_240,
+                placeAgeGroup = 3,
+                totalAgeGroupFinishers = 90
+            ),
+            // Outside Top 10% and non-podium
+            RaceResult(
+                workoutId = 12L,
+                officialDistanceM = 20_000.0,
+                placeOverall = 80,
+                totalFinishers = 400
+            ),
+            // Time-only without placements
+            RaceResult(
+                workoutId = 13L,
+                distanceCategory = RaceDistanceCategory.CAT_MARATHON,
+                officialTimeMs = 11_400_000L
+            ),
+            // Unlinked standalone & non-race workout must be ignored for active Races Hall-of-Fame
+            RaceResult(workoutId = null, placeOverall = 1, totalFinishers = 100),
+            RaceResult(workoutId = 999L, placeOverall = 1, totalFinishers = 100)
+        )
+
+        val stats = calculateRaceHallOfFameOfficialStats(races, results)
+        assertEquals(4, stats.officialResultsCount)
+        assertEquals(2, stats.podiumCount)
+        assertEquals(1, stats.overallPodiums)
+        assertEquals(2, stats.ageGroupPodiums)
+        assertEquals(2, stats.topTenPercentCount)
+        assertTrue(stats.hasPlacementHighlights)
+
+        val noPlacementsStats = calculateRaceHallOfFameOfficialStats(
+            races = listOf(sampleWorkout(13L, "Marathon", race = true)),
+            raceResults = listOf(RaceResult(workoutId = 13L, officialTimeMs = 11_400_000L))
+        )
+        assertEquals(1, noPlacementsStats.officialResultsCount)
+        assertFalse(noPlacementsStats.hasPlacementHighlights)
+    }
+
+    @Test
+    fun podiumBadgeColors_andIntegerFormatting_workAcrossThemesAndLocales() {
+        for (isDark in listOf(false, true)) {
+            assertNotNull(TTColor.resolvePodiumBadgeColors(1, isDark))
+            assertNotNull(TTColor.resolvePodiumBadgeColors(2, isDark))
+            assertNotNull(TTColor.resolvePodiumBadgeColors(3, isDark))
+            assertNull(TTColor.resolvePodiumBadgeColors(0, isDark))
+            assertNull(TTColor.resolvePodiumBadgeColors(4, isDark))
+        }
+        assertEquals("1,240", formatMilestoneInteger(1_240, Locale.US))
+        assertEquals("1.240", formatMilestoneInteger(1_240, Locale.GERMANY))
     }
 }

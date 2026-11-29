@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,16 +33,22 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,20 +56,36 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
+import com.atrainingtracker.trainingtracker.helpers.PhotoTrackOverlayComposer
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
+import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormatting
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutPathPreviewMap
 import com.atrainingtracker.trainingtracker.ui.components.EmptyStatePlaceholder
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
@@ -71,7 +94,14 @@ import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
+import kotlin.math.roundToInt
+
+private val SHOWCASE_PHOTO_THUMBNAIL_DP = 80.dp
+private const val SHOWCASE_PHOTO_MIN_DECODE_PX = 192
+private const val SHOWCASE_PHOTO_MAX_DECODE_PX = 320
 
 /**
  * Celebratory Hall-of-Fame aggregate summary card displayed at the top of each milestone tab
@@ -81,11 +111,13 @@ import java.time.LocalDateTime
  * warm gold/amber (`TTColor.epicBadgeColors()`) for [MilestoneTab.EPICS], ensuring Light, Dark,
  * and AMOLED parity with zero inline hex literals.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MilestoneHallOfFameCard(
     tab: MilestoneTab,
     stats: MilestoneAggregateStats,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    officialStats: RaceHallOfFameOfficialStats = RaceHallOfFameOfficialStats()
 ) {
     val formatters = LocalMetricFormatter.current
     val isRace = tab == MilestoneTab.RACES
@@ -190,6 +222,98 @@ fun MilestoneHallOfFameCard(
                     modifier = Modifier.weight(1f)
                 )
             }
+
+            if (isRace && officialStats.hasPlacementHighlights) {
+                HorizontalDivider(color = accentColor.copy(alpha = 0.25f))
+                HallOfFameOfficialHighlightsRow(
+                    officialStats = officialStats,
+                    accentColor = accentColor
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HallOfFameOfficialHighlightsRow(
+    officialStats: RaceHallOfFameOfficialStats,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val podiumGold = TTColor.podiumBadgeColors(place = 1)
+    FlowRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(MilestoneTestTags.RACES_HALL_OF_FAME_OFFICIAL_HIGHLIGHTS),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        if (officialStats.podiumCount > 0 && podiumGold != null) {
+            HallOfFameHighlightPill(
+                icon = Icons.Filled.EmojiEvents,
+                text = stringResource(R.string.milestones_hof_podiums, officialStats.podiumCount),
+                containerColor = podiumGold.container,
+                contentColor = podiumGold.onContainer,
+                accentColor = podiumGold.accent,
+                fontWeight = FontWeight.Bold,
+                tag = MilestoneTestTags.RACES_HALL_OF_FAME_PODIUMS
+            )
+        }
+        if (officialStats.topTenPercentCount > 0) {
+            HallOfFameHighlightPill(
+                icon = Icons.Filled.Star,
+                text = stringResource(R.string.milestones_hof_top_ten_pct, officialStats.topTenPercentCount),
+                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                accentColor = accentColor,
+                fontWeight = FontWeight.SemiBold,
+                tag = MilestoneTestTags.RACES_HALL_OF_FAME_TOP_TEN
+            )
+        }
+    }
+}
+
+@Composable
+private fun HallOfFameHighlightPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    accentColor: Color,
+    fontWeight: FontWeight,
+    tag: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor,
+        contentColor = contentColor,
+        border = BorderStroke(0.75.dp, accentColor.copy(alpha = 0.55f)),
+        modifier = modifier
+            .semantics(mergeDescendants = true) {}
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = fontWeight,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -240,7 +364,9 @@ fun MilestoneWorkoutCard(
     tab: MilestoneTab,
     isPlayServiceAvailable: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    raceResult: RaceResult? = null,
+    photos: List<WorkoutPhotoEntry> = emptyList()
 ) {
     val isRaceTab = tab == MilestoneTab.RACES
     val epicColors = TTColor.epicBadgeColors()
@@ -250,6 +376,7 @@ fun MilestoneWorkoutCard(
         epicColors.accent
     }
     val storyText = resolveMilestoneStoryText(workout)
+    val displayableRaceResult = raceResult?.takeIf { isRaceTab && it.hasShowcaseDisplayableResult() }
 
     ElevatedCard(
         modifier = modifier
@@ -335,7 +462,15 @@ fun MilestoneWorkoutCard(
                     }
                 }
 
-                // 2. Route / Map Preview (when GPS polyline is present and Play Services are available)
+                // 2. Official Race Result Strip (strictly on Races tab when a displayable RaceResult exists)
+                if (displayableRaceResult != null) {
+                    MilestoneOfficialResultStrip(
+                        workoutId = workout.id,
+                        raceResult = displayableRaceResult
+                    )
+                }
+
+                // 3. Route / Map Preview (when GPS polyline is present and Play Services are available)
                 if (isPlayServiceAvailable && workout.mapPolyline.isNotBlank()) {
                     val startTitle = workout.startLocationName?.takeIf { it.isNotBlank() }?.let {
                         "${stringResource(R.string.Start)}: $it"
@@ -360,20 +495,399 @@ fun MilestoneWorkoutCard(
                     }
                 }
 
-                // 3. Headline Telemetry Metrics differentiated for Races vs. Epics
+                // 4. Headline Telemetry Metrics differentiated for Races vs. Epics
                 if (isRaceTab) {
                     RaceHeadlineMetricsRow(workout = workout)
                 } else {
                     EpicHeadlineMetricsRow(workout = workout)
                 }
 
-                // 4. Story / Workout Notes Front-and-Center
+                // 5. Compact Attached Workout Photo Strip (omitted completely when 0 photos)
+                if (photos.isNotEmpty()) {
+                    MilestoneWorkoutPhotoStrip(
+                        workoutId = workout.id,
+                        photos = photos,
+                        onPhotoClick = onClick
+                    )
+                }
+
+                // 6. Story / Workout Notes Front-and-Center
                 if (storyText != null) {
                     MilestoneStoryCallout(
                         storyText = storyText,
                         accentColor = accentColor
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Compact Official Race Result Strip rendered on Race showcase cards (`REQ-REV-019.5`, `ATT-9843`).
+ *
+ * Highlights official distance category, official chip time, optional bib badge, overall placement
+ * & top percentile, and age-group/gender placement pills with celebratory `#1–#3` podium styling.
+ */
+@Composable
+private fun MilestoneOfficialResultStrip(
+    workoutId: Long,
+    raceResult: RaceResult,
+    modifier: Modifier = Modifier
+) {
+    val distanceLabel = resolveOfficialDistanceLabel(raceResult)
+    val officialTimeText = raceResult.officialTimeMs
+        ?.takeIf { it > 0L }
+        ?.let { RaceResultFormatting.formatOfficialTime(it) }
+    val bib = raceResult.bibNumber?.trim()?.takeIf { it.isNotEmpty() }
+    val hasHeadlineRow = distanceLabel != null || officialTimeText != null || bib != null
+    val hasPlacementRow = hasAnyOfficialPlacement(raceResult)
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(MilestoneTestTags.officialResultStrip(workoutId)),
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (hasHeadlineRow) {
+                OfficialResultHeadlineRow(
+                    workoutId = workoutId,
+                    distanceLabel = distanceLabel,
+                    officialTimeText = officialTimeText,
+                    bib = bib
+                )
+            }
+            if (hasPlacementRow) {
+                OfficialResultPlacementsRow(
+                    workoutId = workoutId,
+                    raceResult = raceResult
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun resolveOfficialDistanceLabel(raceResult: RaceResult): String? {
+    val formatters = LocalMetricFormatter.current
+    val preset = RaceDistancePreset.fromCategoryKey(raceResult.distanceCategory)
+    val officialDistanceM = raceResult.officialDistanceM
+    return when {
+        preset != null && preset != RaceDistancePreset.PRESET_CUSTOM -> stringResource(preset.labelRes)
+        officialDistanceM != null && officialDistanceM.isFinite() && officialDistanceM > 0.0 ->
+            formatters.distance.format_with_units(officialDistanceM)
+        else -> null
+    }
+}
+
+private fun hasAnyOfficialPlacement(raceResult: RaceResult): Boolean =
+    (raceResult.placeOverall ?: 0) > 0 ||
+        (raceResult.placeAgeGroup ?: 0) > 0 ||
+        (raceResult.placeGender ?: 0) > 0
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OfficialResultHeadlineRow(
+    workoutId: Long,
+    distanceLabel: String?,
+    officialTimeText: String?,
+    bib: String?
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Filled.EmojiEvents,
+            contentDescription = stringResource(R.string.race_result_summary_title),
+            tint = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.size(16.dp)
+        )
+        if (distanceLabel != null) {
+            OfficialDistancePill(workoutId = workoutId, label = distanceLabel)
+        }
+        if (officialTimeText != null) {
+            Text(
+                text = officialTimeText,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.testTag(MilestoneTestTags.officialTime(workoutId))
+            )
+        }
+        if (bib != null) {
+            OfficialBibPill(workoutId = workoutId, bib = bib)
+        }
+    }
+}
+
+@Composable
+private fun OfficialDistancePill(workoutId: Long, label: String) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        modifier = Modifier
+            .semantics(mergeDescendants = true) {}
+            .testTag(MilestoneTestTags.officialDistanceBadge(workoutId))
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
+private fun OfficialBibPill(workoutId: Long, bib: String) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .semantics(mergeDescendants = true) {}
+            .testTag(MilestoneTestTags.bibBadge(workoutId))
+    ) {
+        Text(
+            text = stringResource(R.string.race_result_bib_badge, bib),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OfficialResultPlacementsRow(
+    workoutId: Long,
+    raceResult: RaceResult
+) {
+    val placeOverall = raceResult.placeOverall?.takeIf { it > 0 }
+    val placeAg = raceResult.placeAgeGroup?.takeIf { it > 0 }
+    val placeGender = raceResult.placeGender?.takeIf { it > 0 }
+
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        if (placeOverall != null) {
+            MilestonePlacementPill(
+                text = formatOverallPlacementPillText(placeOverall, raceResult.totalFinishers),
+                place = placeOverall,
+                tag = MilestoneTestTags.overallPlacementBadge(workoutId)
+            )
+        }
+        if (placeAg != null) {
+            val agCategory = raceResult.ageGroup?.trim()?.takeIf { it.isNotEmpty() }
+                ?: stringResource(R.string.race_result_age_group_fallback)
+            MilestonePlacementPill(
+                text = stringResource(R.string.race_result_placement_only, placeAg, agCategory),
+                place = placeAg,
+                tag = MilestoneTestTags.ageGroupPlacementBadge(workoutId)
+            )
+        }
+        if (placeGender != null) {
+            MilestonePlacementPill(
+                text = stringResource(
+                    R.string.race_result_placement_only,
+                    placeGender,
+                    stringResource(R.string.race_result_gender_category)
+                ),
+                place = placeGender,
+                tag = MilestoneTestTags.genderPlacementBadge(workoutId)
+            )
+        }
+    }
+}
+
+@Composable
+private fun formatOverallPlacementPillText(placeOverall: Int, totalFinishers: Int?): String {
+    val validTotal = totalFinishers?.takeIf { it >= placeOverall }
+    val pct = validTotal?.let { RaceResultFormatting.formatTopPercentile(placeOverall, it) }
+    return if (validTotal != null && pct != null) {
+        stringResource(
+            R.string.milestones_official_rank_total_pct,
+            formatMilestoneInteger(placeOverall),
+            formatMilestoneInteger(validTotal),
+            pct
+        )
+    } else {
+        stringResource(
+            R.string.race_result_placement_only,
+            placeOverall,
+            stringResource(R.string.race_result_overall_category)
+        )
+    }
+}
+
+@Composable
+private fun MilestonePlacementPill(
+    text: String,
+    place: Int,
+    tag: String,
+    modifier: Modifier = Modifier
+) {
+    val podiumColors = TTColor.podiumBadgeColors(place)
+    val containerColor = podiumColors?.container ?: MaterialTheme.colorScheme.secondaryContainer
+    val contentColor = podiumColors?.onContainer ?: MaterialTheme.colorScheme.onSecondaryContainer
+    val border = podiumColors?.let { BorderStroke(0.75.dp, it.accent.copy(alpha = 0.65f)) }
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor,
+        contentColor = contentColor,
+        border = border,
+        modifier = modifier
+            .semantics(mergeDescendants = true) {}
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (podiumColors != null) {
+                Icon(
+                    imageVector = Icons.Filled.EmojiEvents,
+                    contentDescription = null,
+                    tint = podiumColors.accent,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (podiumColors != null) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * Compact edge-rounded horizontal photo strip displayed on [MilestoneWorkoutCard] whenever
+ * `photos.isNotEmpty()` (`REQ-REV-019.6`, `ATT-9843`).
+ *
+ * Thumbnail bitmaps decode strictly off the main thread (`Dispatchers.IO`) via
+ * [PhotoTrackOverlayComposer.decodeSampledBitmap].
+ */
+@Composable
+private fun MilestoneWorkoutPhotoStrip(
+    workoutId: Long,
+    photos: List<WorkoutPhotoEntry>,
+    onPhotoClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(MilestoneTestTags.photoStrip(workoutId)),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        itemsIndexed(
+            items = photos,
+            key = { index, photo -> if (photo.id > 0L) photo.id else -(index + 1L) }
+        ) { index, photo ->
+            MilestonePhotoThumbnail(
+                workoutId = workoutId,
+                index = index,
+                photo = photo,
+                onClick = onPhotoClick
+            )
+        }
+    }
+}
+
+@Composable
+private fun MilestonePhotoThumbnail(
+    workoutId: Long,
+    index: Int,
+    photo: WorkoutPhotoEntry,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val targetMaxDim = remember(density) {
+        (SHOWCASE_PHOTO_THUMBNAIL_DP.value * density.density)
+            .roundToInt()
+            .coerceIn(SHOWCASE_PHOTO_MIN_DECODE_PX, SHOWCASE_PHOTO_MAX_DECODE_PX)
+    }
+
+    var bitmap by remember(photo.filePath, targetMaxDim) { mutableStateOf<Bitmap?>(null) }
+    var isLoading by remember(photo.filePath, targetMaxDim) { mutableStateOf(true) }
+
+    LaunchedEffect(photo.filePath, targetMaxDim) {
+        bitmap = withContext(Dispatchers.IO) {
+            PhotoTrackOverlayComposer.decodeSampledBitmap(context, photo.uri, maxDim = targetMaxDim)
+        }
+        isLoading = false
+    }
+
+    val contentDescription = photo.caption?.trim()?.takeIf { it.isNotEmpty() }
+        ?: stringResource(R.string.milestones_photo_thumbnail_cd, index + 1)
+
+    Surface(
+        modifier = modifier
+            .size(SHOWCASE_PHOTO_THUMBNAIL_DP)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .testTag(MilestoneTestTags.photoThumbnail(workoutId, index)),
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            val loadedBitmap = bitmap
+            if (loadedBitmap != null) {
+                Image(
+                    bitmap = loadedBitmap.asImageBitmap(),
+                    contentDescription = contentDescription,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.PhotoCamera,
+                    contentDescription = contentDescription,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp)
+                )
             }
         }
     }
@@ -720,6 +1234,23 @@ private fun previewSampleEpicWorkout(): WorkoutData = WorkoutData(
 @Composable
 private fun PreviewRaceShowcase() {
     val sample = previewSampleRaceWorkout()
+    val sampleResult = RaceResult(
+        id = 1L,
+        workoutId = sample.id,
+        distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+        officialDistanceM = 21_097.5,
+        officialTimeMs = 5_112_000L,
+        placeOverall = 14,
+        totalFinishers = 1_240,
+        ageGroup = "M40",
+        placeAgeGroup = 2,
+        totalAgeGroupFinishers = 180,
+        bibNumber = "1482"
+    )
+    val samplePhotos = listOf(
+        WorkoutPhotoEntry(id = 1L, workoutId = sample.id, filePath = "/preview/finish.jpg", caption = "Finish line"),
+        WorkoutPhotoEntry(id = 2L, workoutId = sample.id, filePath = "/preview/medal.jpg", caption = "Medal")
+    )
     ATrainingTrackerTheme {
         Surface {
             Column(
@@ -728,13 +1259,16 @@ private fun PreviewRaceShowcase() {
             ) {
                 MilestoneHallOfFameCard(
                     tab = MilestoneTab.RACES,
-                    stats = calculateMilestoneAggregateStats(listOf(sample))
+                    stats = calculateMilestoneAggregateStats(listOf(sample)),
+                    officialStats = calculateRaceHallOfFameOfficialStats(listOf(sample), listOf(sampleResult))
                 )
                 MilestoneWorkoutCard(
                     workout = sample,
                     tab = MilestoneTab.RACES,
                     isPlayServiceAvailable = false,
-                    onClick = {}
+                    onClick = {},
+                    raceResult = sampleResult,
+                    photos = samplePhotos
                 )
             }
         }
@@ -746,6 +1280,11 @@ private fun PreviewRaceShowcase() {
 @Composable
 private fun PreviewEpicShowcase() {
     val sample = previewSampleEpicWorkout()
+    val samplePhotos = listOf(
+        WorkoutPhotoEntry(id = 10L, workoutId = sample.id, filePath = "/preview/stelvio_1.jpg", caption = "Hairpins"),
+        WorkoutPhotoEntry(id = 11L, workoutId = sample.id, filePath = "/preview/stelvio_2.jpg", caption = "Summit"),
+        WorkoutPhotoEntry(id = 12L, workoutId = sample.id, filePath = "/preview/stelvio_3.jpg", caption = "Bormio")
+    )
     ATrainingTrackerTheme {
         Surface {
             Column(
@@ -760,7 +1299,8 @@ private fun PreviewEpicShowcase() {
                     workout = sample,
                     tab = MilestoneTab.EPICS,
                     isPlayServiceAvailable = false,
-                    onClick = {}
+                    onClick = {},
+                    photos = samplePhotos
                 )
             }
         }

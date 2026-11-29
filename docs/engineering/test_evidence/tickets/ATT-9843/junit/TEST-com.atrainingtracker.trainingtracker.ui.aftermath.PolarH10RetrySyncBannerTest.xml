@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.PolarH10RetrySyncBannerTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-29T12:13:08.625Z" hostname="rainer-HP-EliteBook-850-G5" time="17.814">
+  <properties/>
+  <testcase name="rePairingSensorOnResume_clearsHintReEnablesSyncNowAndLaunchesSync" classname="com.atrainingtracker.trainingtracker.ui.aftermath.PolarH10RetrySyncBannerTest" time="14.444"/>
+  <testcase name="syncNow_completionEmitsWorkoutIdForTelemetryRefresh" classname="com.atrainingtracker.trainingtracker.ui.aftermath.PolarH10RetrySyncBannerTest" time="0.159"/>
+  <testcase name="initialAsyncPairingCheck_avoidsFrame0FalseUnpairedFlicker_thenDisablesWhenUnpaired" classname="com.atrainingtracker.trainingtracker.ui.aftermath.PolarH10RetrySyncBannerTest" time="0.269"/>
+  <testcase name="unpairedVeritySensor_disablesSyncNowKeepsDismissEnabledAndShowsHintOverStaleError" classname="com.atrainingtracker.trainingtracker.ui.aftermath.PolarH10RetrySyncBannerTest" time="0.287"/>
+  <testcase name="syncNow_survivesBannerLeavingAndReenteringCompositionWithoutForgottenScopeException" classname="com.atrainingtracker.trainingtracker.ui.aftermath.PolarH10RetrySyncBannerTest" time="0.473"/>
+  <testcase name="syncNow_failureDisplaysLocalizedErrorMessage" classname="com.atrainingtracker.trainingtracker.ui.aftermath.PolarH10RetrySyncBannerTest" time="0.273"/>
+  <testcase name="captureLightDarkUnpairedAndPairedBannerPng_rule85" classname="com.atrainingtracker.trainingtracker.ui.aftermath.PolarH10RetrySyncBannerTest" time="1.157"/>
+  <testcase name="unpairedH10Sensor_disablesSyncNowAndShowsH10UnpairedHint" classname="com.atrainingtracker.trainingtracker.ui.aftermath.PolarH10RetrySyncBannerTest" time="0.192"/>
+  <testcase name="rePairingViaDeviceDataRepositoryAllDevices_reactivelyReEnablesSyncNow" classname="com.atrainingtracker.trainingtracker.ui.aftermath.PolarH10RetrySyncBannerTest" time="0.56"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
