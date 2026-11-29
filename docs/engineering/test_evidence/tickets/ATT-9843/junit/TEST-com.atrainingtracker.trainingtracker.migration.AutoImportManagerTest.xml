@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.AutoImportManagerTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-29T12:06:23.586Z" hostname="rainer-HP-EliteBook-850-G5" time="26.958">
+  <properties/>
+  <testcase name="testDownloadDropboxWithRetry_exhaustedRateLimitRetriesSkipsFinalTailSleep_TST_MIG_061_3" classname="com.atrainingtracker.trainingtracker.migration.AutoImportManagerTest" time="5.47"/>
+  <testcase name="testCooldownSuppressesImmediateRepeat" classname="com.atrainingtracker.trainingtracker.migration.AutoImportManagerTest" time="3.017"/>
+  <testcase name="testSyncWhenAutoImportDisabledReturnsEarly" classname="com.atrainingtracker.trainingtracker.migration.AutoImportManagerTest" time="2.886"/>
+  <testcase name="testSyncIncremental_rejectsZipSlipArchiveAndImportsValidZipSibling_TST_MIG_061_3" classname="com.atrainingtracker.trainingtracker.migration.AutoImportManagerTest" time="3.223"/>
+  <testcase name="testSyncIncremental_installsBulkImportBatchContextAndRefreshesClimbsOnceWhenClimbsPersisted" classname="com.atrainingtracker.trainingtracker.migration.AutoImportManagerTest" time="3.205"/>
+  <testcase name="testDownloadDropboxWithRetry_backsOffOnRateLimitExceptionAndSucceeds_TST_MIG_061_3" classname="com.atrainingtracker.trainingtracker.migration.AutoImportManagerTest" time="3.268"/>
+  <testcase name="testPreDownloadDeduplicationAndIncrementalSync_TST_MIG_050_2" classname="com.atrainingtracker.trainingtracker.migration.AutoImportManagerTest" time="2.961"/>
+  <testcase name="testSyncIncremental_rejectsTraversalFilenamesBeforeDownloadAndImportsValidSibling_TST_MIG_061_3" classname="com.atrainingtracker.trainingtracker.migration.AutoImportManagerTest" time="2.928"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

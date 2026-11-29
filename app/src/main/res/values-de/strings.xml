@@ -60,6 +60,7 @@
     <string name="initializing">Initialisierung</string>
     <string name="show_HW_details">zeige HW details</string>
     <string name="play_services_not_installed">Google Play Services ist auf diesem Gerät nicht installiert.</string>
+    <string name="google_maps_unavailable">Google Maps ist auf diesem Gerät nicht verfügbar.</string>
     <string name="Preferences">Einstellungen</string>
     <string name="start_tracking">Aufzeichnung starten</string>
     <string name="stop_tracking">Aufzeichnung beenden</string>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:40:43.795Z" hostname="rainer-HP-EliteBook-850-G5" time="9.005">
+  <properties/>
+  <testcase name="testSharedPreferencesNeverMutatedWithTransientNowString" classname="com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest" time="1.136"/>
+  <testcase name="testIsSyncingTransitionsDuringSyncAndResetsOnCompletion" classname="com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest" time="0.58"/>
+  <testcase name="testUpdateRouteSummary_runsClusterSyncOnIoDispatcherAndReloadsWhenMissing_TST_GEO_003" classname="com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest" time="3.073"/>
+  <testcase name="testSyncClusterNameChange_updatesRouteWithoutCallingClusterEngine_TST_PER_048_2" classname="com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest" time="0.679"/>
+  <testcase name="testIsSyncingInitialStateIsFalse" classname="com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest" time="0.58"/>
+  <testcase name="testIsSyncingEmitsTrueWhileSyncingIsActive" classname="com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest" time="0.686"/>
+  <testcase name="testNineLanguageParityForLastUpdateOfRoutesNow" classname="com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest" time="0.996"/>
+  <testcase name="testUpdateRouteSummary_propagatesToClusterRepositoryWithoutRecursion_TST_PER_048_2" classname="com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest" time="0.665"/>
+  <testcase name="testIsSyncingResetsToFalseOnExceptionInFinally" classname="com.atrainingtracker.trainingtracker.repositories.RoutesRepositorySyncTest" time="0.61"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

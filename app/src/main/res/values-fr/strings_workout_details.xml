@@ -63,6 +63,10 @@
     <string name="milestones_empty_epics_title">Aucune sortie épique pour le moment</string>
     <string name="milestones_empty_epics_hint">Marquez vos sorties inoubliables comme Épique dans Modifier la séance pour les retrouver ici.</string>
     <string name="milestones_notes_label">Notes</string>
+    <string name="milestones_official_rank_total_pct">#%1$s / %2$s · Top %3$s %%</string>
+    <string name="milestones_hof_podiums">Podiums : %1$d</string>
+    <string name="milestones_hof_top_ten_pct">Top 10 %% : %1$d</string>
+    <string name="milestones_photo_thumbnail_cd">Photo d\'entraînement %1$d</string>
     <string name="workout_detail_tab_power_curve">Courbe de puissance</string>
     <string name="workout_mmp_card_title">Courbe de puissance (MMP)</string>
     <string name="workout_mmp_legend_session">Cette sortie</string>

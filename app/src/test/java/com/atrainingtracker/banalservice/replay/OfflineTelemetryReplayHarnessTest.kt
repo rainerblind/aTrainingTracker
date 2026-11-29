@@ -53,7 +53,8 @@ import kotlin.math.sin
  *
  * Intentionally runs on plain JVM without Robolectric to enforce zero Android runtime dependency.
  */
-// Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049, TST-FIL-050, TST-FIL-054
+// Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049,
+// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061
 class OfflineTelemetryReplayHarnessTest {
 
     @get:Rule
@@ -1314,6 +1315,94 @@ class OfflineTelemetryReplayHarnessTest {
         assertTrue(burstWindow.all { it.carriageMode == PhoneCarriageMode.BIKE_FRONT_POCKET })
 
         assertPixel10Norma10ZeroRunFlipsReplay()
+    }
+
+    private fun buildJacketBackPocketMultiStopRows(): List<PhoneRawTelemetryRow> {
+        val baseEpochMs = 1_760_000_000_000L
+        val metersPerDegLat = 111_111.0
+        val rows = ArrayList<PhoneRawTelemetryRow>(10_000)
+        rows.add(
+            PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 1.0, BSportType.BIKE.ordinal.toDouble(), -1.0)
+        )
+        var lat = 48.1351
+        var nextStepMs = 600L
+        for (tMs in 0L..85_000L step 20L) {
+            val sec = tMs / 1000.0
+            val tNs = tMs * 1_000_000L
+            val epochMs = baseEpochMs + tMs
+            val walking = tMs < 18_000L
+            val mountBump = tMs in 18_000L..21_999L
+            val cornerBump = tMs in 50_000L..53_999L
+            val phase = 2.0 * PI * (if (walking) 0.9 else 1.05) * sec
+            val pitchDeg = when {
+                walking -> 72.0 + 8.0 * sin(phase)
+                mountBump || cornerBump -> 56.0 + 16.0 * sin(phase)
+                else -> 54.0 + 4.5 * sin(phase)
+            }
+            val halfRad = Math.toRadians(pitchDeg) * 0.5
+            rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.ROTVEC, sin(halfRad), 0.0, 0.0, cos(halfRad)))
+            val yawAmp = if (mountBump || cornerBump) 0.68 else if (walking) 0.25 else 0.34
+            val yaw = yawAmp * sin(phase)
+            rows.add(
+                PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GYRO, 0.25 * sin(phase), 0.15 * cos(phase), yaw)
+            )
+            rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.ACC, 0.25 * sin(phase), 0.2 * cos(phase), 9.81))
+            if (tMs % 200L == 0L) {
+                val baroAlt = 442.0 + (if (walking) 0.25 else 2.60) * sin(PI * sec)
+                rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.BARO, 954.0, baroAlt))
+            }
+            if (walking && tMs >= nextStepMs) {
+                rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.STEP))
+                nextStepMs += 600L
+            }
+            if (tMs % 1_000L == 0L) {
+                val spd = if (walking) 1.2 else 6.2
+                lat += spd / metersPerDegLat
+                rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat, 11.5820, 442.0, spd, 0.0, 4.0))
+            }
+        }
+        return rows
+    }
+
+    private fun assertPixel10JacketBackPocketSession(filename: String, minCyclingJerseyPct: Double) {
+        val rawFile = resolveArchivedPhoneRawFile(filename) ?: return
+        val res = OfflineTelemetryReplayHarness.replay(
+            ReplayInputs(phoneRawFile = rawFile, config = ReplayConfig(enableErtsSmoothing = false))
+        )
+        val cyclingTicks = res.series.filter { it.carriageMode.isCyclingMode() }
+        val jbCount = cyclingTicks.count { it.carriageMode == PhoneCarriageMode.BIKE_JERSEY_BACK }
+        val jbCyclingPct = 100.0 * jbCount / cyclingTicks.size.coerceAtLeast(1)
+        val hbPct = res.scorecard.carriageModeDistributionPct[PhoneCarriageMode.BIKE_HANDLEBAR] ?: 0.0
+        assertEquals("$filename must emit 0.0% committed BIKE_HANDLEBAR (was $hbPct%)", 0.0, hbPct, 1e-6)
+        assertTrue(
+            "$filename cycling JB share >= $minCyclingJerseyPct% (was $jbCyclingPct%, $jbCount/${cyclingTicks.size})",
+            jbCyclingPct >= minCyclingJerseyPct
+        )
+    }
+
+    // REQ-FIL-061.4 / TST-FIL-061.3: Synthetic multi-stop jacket-back-pocket replay and archived Pixel 10
+    // rides (2026-11-28_114905, 2026-11-28_090621, 2026-11-26_202109) classify >= 75% cycling BIKE_JERSEY_BACK.
+    @Test
+    fun replay_jacketBackPocketClothingBaroAndPixel10Sessions_classifiesJerseyBack_tstFil061_3() {
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(
+            buildJacketBackPocketMultiStopRows(),
+            emptyList(),
+            ReplayConfig(enableErtsSmoothing = false)
+        )
+        val synCycling = synRes.series.filter { it.carriageMode.isCyclingMode() }
+        val synJbPct = 100.0 * synCycling.count { it.carriageMode == PhoneCarriageMode.BIKE_JERSEY_BACK } /
+            synCycling.size.coerceAtLeast(1)
+        assertTrue("Synthetic jacket back pocket cycling JB share >= 80% (was $synJbPct%)", synJbPct >= 80.0)
+        assertEquals(
+            "Synthetic jacket back pocket must emit 0.0% BIKE_HANDLEBAR",
+            0.0,
+            synRes.scorecard.carriageModeDistributionPct[PhoneCarriageMode.BIKE_HANDLEBAR] ?: 0.0,
+            1e-6
+        )
+
+        assertPixel10JacketBackPocketSession("2026-11-28_114905.phone_raw.csv.gz", 75.0)
+        assertPixel10JacketBackPocketSession("2026-11-28_090621.phone_raw.csv.gz", 75.0)
+        assertPixel10JacketBackPocketSession("2026-11-26_202109.phone_raw.csv.gz", 75.0)
     }
 
     companion object {

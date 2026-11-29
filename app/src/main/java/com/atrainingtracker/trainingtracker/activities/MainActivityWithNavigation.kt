@@ -107,7 +107,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTab
 import com.dsi.ant.plugins.antplus.pccbase.AntPluginPcc
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GooglePlayServicesUtil
-import com.google.android.gms.maps.MapsInitializer
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
 import java.util.LinkedList
 
 /**
@@ -474,13 +474,8 @@ class MainActivityWithNavigation :
 
         enableEdgeToEdge()
 
-        // Initialize Google Maps SDK explicitly to prevent IBitmapDescriptorFactory errors in Compose
-        MapsInitializer.initialize(applicationContext, MapsInitializer.Renderer.LATEST) { renderer ->
-            when (renderer) {
-                MapsInitializer.Renderer.LATEST -> Log.d(TAG, "The latest version of the Google Maps renderer is in use.")
-                MapsInitializer.Renderer.LEGACY -> Log.d(TAG, "The legacy version of the Google Maps renderer is in use.")
-            }
-        }
+        // Guarded Google Maps SDK initialization (REQ-STB-029.2, ATT-9880)
+        GoogleMapsAvailabilityGuard.safeInitialize(applicationContext)
 
         (application as? TrainingApplication)?.let { mTrainingApplication = it }
 
@@ -519,11 +514,15 @@ class MainActivityWithNavigation :
                 .getInstance(applicationContext).triggerDriftedClusterHealIfPending()
         }
 
-        val dialog = GooglePlayServicesUtil.getErrorDialog(
-            GooglePlayServicesUtil.isGooglePlayServicesAvailable(this),
-            this,
-            REQUEST_INSTALL_GOOGLE_PLAY_SERVICE
-        )
+        val dialog = runCatching {
+            GooglePlayServicesUtil.getErrorDialog(
+                GooglePlayServicesUtil.isGooglePlayServicesAvailable(this),
+                this,
+                REQUEST_INSTALL_GOOGLE_PLAY_SERVICE
+            )
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to query Google Play Services error dialog", err)
+        }.getOrNull()
         if (dialog != null) {
             mPlayServicesErrorDialog = dialog
             if (TrainingApplication.showInstallPlayServicesDialog()) {
@@ -747,6 +746,8 @@ class MainActivityWithNavigation :
 
         when (requestCode) {
             REQUEST_INSTALL_GOOGLE_PLAY_SERVICE -> {
+                GoogleMapsAvailabilityGuard.invalidateCache()
+                GoogleMapsAvailabilityGuard.safeInitialize(applicationContext)
                 if (GooglePlayServicesUtil.isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS) {
                     // Google Play Services available
                 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManagerDeduplicationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:41:22.497Z" hostname="rainer-HP-EliteBook-850-G5" time="3.626">
+  <properties/>
+  <testcase name="testGetAllSegmentSummaries_deduplicatesDuplicateRows" classname="com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManagerDeduplicationTest" time="1.633"/>
+  <testcase name="testInsertSegmentStreams_clearsExistingStreamsBeforeInserting" classname="com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManagerDeduplicationTest" time="0.995"/>
+  <testcase name="testAddOrUpdateSegment_whenLegacyDuplicatesExist_prunesSecondaryRows" classname="com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManagerDeduplicationTest" time="0.998"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

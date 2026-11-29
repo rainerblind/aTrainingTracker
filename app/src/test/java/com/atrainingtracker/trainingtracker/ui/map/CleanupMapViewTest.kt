@@ -26,6 +26,7 @@ import com.google.android.gms.maps.OnMapReadyCallback
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -159,5 +160,29 @@ class CleanupMapViewTest {
         // Double onDestroy is safe and idempotent on real CleanupMapView
         mapView.onDestroy()
         assertTrue(mapView.teardownCoordinator.isDestroyed)
+    }
+
+    @After
+    fun tearDown() {
+        GoogleMapsAvailabilityGuard.resetForTesting()
+    }
+
+    // Linked test specs: TST-STB-029.2
+    @Test
+    fun onStartGuarded_catchesGrapheneOsNpeAndMarksGoogleMapsUnavailable() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val reportedStages = mutableListOf<String>()
+        GoogleMapsAvailabilityGuard.setReadyForTesting(true)
+        GoogleMapsAvailabilityGuard.nonFatalReporter = { stage, _ -> reportedStages.add(stage) }
+
+        val coordinator = MapViewTeardownCoordinator()
+        coordinator.onStartGuarded(
+            superStart = {
+                throw NullPointerException("GmsCoreFileServerClientHooks.isInGmsCoreDeDataDirAndShouldCacheFds")
+            }
+        )
+
+        assertFalse(GoogleMapsAvailabilityGuard.isGoogleMapsReady(context))
+        assertEquals(listOf("CleanupMapView.onStart"), reportedStages)
     }
 }

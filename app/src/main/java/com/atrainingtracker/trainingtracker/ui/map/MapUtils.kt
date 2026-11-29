@@ -354,11 +354,11 @@ fun vectorToBitmap(
     if (resId == -1) {
         val hsv = FloatArray(3)
         android.graphics.Color.colorToHSV(tint.toArgb(), hsv)
-        return BitmapDescriptorFactory.defaultMarker(hsv[0])
+        return runCatching { BitmapDescriptorFactory.defaultMarker(hsv[0]) }.getOrNull()
     }
 
     val drawable = ContextCompat.getDrawable(context, resId)?.mutate()
-        ?: return BitmapDescriptorFactory.defaultMarker()
+        ?: return runCatching { BitmapDescriptorFactory.defaultMarker() }.getOrNull()
 
     val density = context.resources.displayMetrics.density
     val sizePx = (sizeDp * density).toInt()

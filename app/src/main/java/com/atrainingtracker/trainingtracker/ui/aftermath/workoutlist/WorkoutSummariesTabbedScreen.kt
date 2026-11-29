@@ -75,9 +75,8 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.toWorkoutDetailSectionT
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModel
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModelFactory
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
 import com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModel
-import com.google.android.gms.common.ConnectionResult
-import com.google.android.gms.common.GoogleApiAvailability
 import kotlinx.coroutines.launch
 
 /**
@@ -100,7 +99,7 @@ fun WorkoutSummariesTabbedScreen(
     val hasDismissedReliabilityPrompt: Boolean? by tuningDataStore.hasDismissedBackgroundReliabilityPromptFlow.collectAsState(initial = null)
 
     val isPlayAvailable = remember(context) {
-        GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
+        GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
     }
 
     LaunchedEffect(Unit) {

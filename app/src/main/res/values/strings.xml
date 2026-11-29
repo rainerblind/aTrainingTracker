@@ -63,6 +63,7 @@
     <string name="initializing">initializing</string>
     <string name="show_HW_details">show HW details</string>
     <string name="play_services_not_installed">Google Play services is not installed on this device.</string>
+    <string name="google_maps_unavailable">Google Maps is unavailable on this device.</string>
     <string name="Preferences">Preferences</string>
     <string name="start_tracking">Start Tracking</string>
     <string name="stop_tracking">Stop Tracking</string>

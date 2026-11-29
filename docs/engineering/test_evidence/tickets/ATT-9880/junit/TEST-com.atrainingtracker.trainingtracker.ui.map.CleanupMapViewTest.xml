@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.CleanupMapViewTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:48:26.462Z" hostname="rainer-HP-EliteBook-850-G5" time="0.661">
+  <properties/>
+  <testcase name="cleanupMapView_preservesLiteModeOptionsAndMarksDestroyedOnOnDestroy" classname="com.atrainingtracker.trainingtracker.ui.map.CleanupMapViewTest" time="0.12"/>
+  <testcase name="onStartGuarded_catchesGrapheneOsNpeAndMarksGoogleMapsUnavailable" classname="com.atrainingtracker.trainingtracker.ui.map.CleanupMapViewTest" time="0.058"/>
+  <testcase name="onDestroy_isolatesExceptionsAcrossTeardownSteps" classname="com.atrainingtracker.trainingtracker.ui.map.CleanupMapViewTest" time="0.36"/>
+  <testcase name="onDestroy_clearsMapSetsMapTypeNoneCallsLowMemorySuperDestroyAndRemoveAllViewsInOrder" classname="com.atrainingtracker.trainingtracker.ui.map.CleanupMapViewTest" time="0.058"/>
+  <testcase name="lateGetMapAsyncCallbackAfterDestroy_clearsMapAndDropsCallerCallback" classname="com.atrainingtracker.trainingtracker.ui.map.CleanupMapViewTest" time="0.065"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

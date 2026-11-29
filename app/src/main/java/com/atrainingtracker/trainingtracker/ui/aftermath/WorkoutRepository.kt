@@ -2855,6 +2855,15 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     }
 
     /**
+     * Batch-loads bounded attached photos for multiple workouts (`REQ-REV-019.6`, `ATT-9843`).
+     */
+    fun getWorkoutPhotosForWorkouts(
+        workoutIds: Collection<Long>,
+        maxPerWorkout: Int = WorkoutPhotoManager.DEFAULT_MAX_SHOWCASE_PHOTOS_PER_WORKOUT
+    ): Map<Long, List<WorkoutPhotoEntry>> =
+        WorkoutPhotoManager.getPhotosForWorkouts(application, workoutIds, maxPerWorkout)
+
+    /**
      * Attaches an athlete-selected photo URI to the workout.
      */
     suspend fun addWorkoutPhoto(workoutId: Long, sourceUri: Uri, caption: String? = null): WorkoutPhotoEntry? {

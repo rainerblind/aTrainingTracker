@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialogTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:49:52.426Z" hostname="rainer-HP-EliteBook-850-G5" time="9.689">
+  <properties/>
+  <testcase name="testFindActivity_withNonActivityContext_returnsNull" classname="com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialogTest" time="8.072"/>
+  <testcase name="testDropboxSettingsDialogFragment_isEliminatedForPureComposeSingleAuthority" classname="com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialogTest" time="0.17"/>
+  <testcase name="testFindActivity_withDeeplyNestedContextWrappers_unwrapsActivity" classname="com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialogTest" time="0.203"/>
+  <testcase name="testFindActivity_withDirectActivity_returnsActivity" classname="com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialogTest" time="0.182"/>
+  <testcase name="testBackupIntervalPersistence_updatesSharedPreferences" classname="com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialogTest" time="0.172"/>
+  <testcase name="testGranularDropboxPreferences_commitAndReadBack" classname="com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialogTest" time="0.178"/>
+  <testcase name="testFindActivity_withContextThemeWrapper_unwrapsActivity" classname="com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialogTest" time="0.154"/>
+  <testcase name="testSingleAuthorityCredentialCapture_persistsCredentialAndEnablesUpload" classname="com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialogTest" time="0.418"/>
+  <testcase name="testFindActivity_withSingleContextWrapper_unwrapsActivity" classname="com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialogTest" time="0.14"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

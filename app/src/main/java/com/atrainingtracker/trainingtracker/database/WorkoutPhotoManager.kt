@@ -52,6 +52,8 @@ object WorkoutPhotoManager {
     private const val PHOTO_DEDUP_TIMESTAMP_TOLERANCE_MS = 2_000L
     private const val MAX_REMOTE_PHOTO_BYTES = 25L * 1024L * 1024L
     private const val REMOTE_PHOTO_CALL_TIMEOUT_SECONDS = 30L
+    private const val BATCH_QUERY_CHUNK_SIZE = 200
+    const val DEFAULT_MAX_SHOWCASE_PHOTOS_PER_WORKOUT = 12
 
     private val EXIF_DATE_FORMAT = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).apply {
         timeZone = TimeZone.getDefault()
@@ -730,6 +732,104 @@ object WorkoutPhotoManager {
     fun getPhotosForWorkout(context: Context, workoutId: Long): List<WorkoutPhotoEntry> {
         val photos = WorkoutSummariesDatabaseManager.getInstance(context).getPhotosForWorkout(workoutId)
         return selfHealPhotos(context, workoutId, photos)
+    }
+
+    /**
+     * Batch-loads attached [WorkoutPhotoEntry] records for multiple [workoutIds] in chunked
+     * `IN (...)` SQLite queries, strictly bounding each workout's list to [maxPerWorkout]
+     * (`REQ-REV-019.6`, `ATT-9843`).
+     *
+     * Must be invoked off the main thread (`Dispatchers.IO`). Skips `WorkoutSamples.db` EXIF
+     * coordinate self-healing since list showcase thumbnails only display image files.
+     */
+    fun getPhotosForWorkouts(
+        context: Context,
+        workoutIds: Collection<Long>,
+        maxPerWorkout: Int = DEFAULT_MAX_SHOWCASE_PHOTOS_PER_WORKOUT
+    ): Map<Long, List<WorkoutPhotoEntry>> {
+        val uniqueIds = workoutIds.asSequence().filter { it > 0L }.distinct().toList()
+        if (uniqueIds.isEmpty() || maxPerWorkout <= 0) return emptyMap()
+
+        val result = LinkedHashMap<Long, MutableList<WorkoutPhotoEntry>>()
+        try {
+            val db = WorkoutSummariesDatabaseManager.getInstance(context).database
+            for (chunk in uniqueIds.chunked(BATCH_QUERY_CHUNK_SIZE)) {
+                queryWorkoutPhotoChunk(db, chunk, maxPerWorkout, result)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error batch-loading photos for ${uniqueIds.size} workouts", e)
+        }
+        return result
+    }
+
+    private fun queryWorkoutPhotoChunk(
+        db: SQLiteDatabase,
+        chunk: List<Long>,
+        maxPerWorkout: Int,
+        result: MutableMap<Long, MutableList<WorkoutPhotoEntry>>
+    ) {
+        val columns = arrayOf(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID,
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_ID,
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.PHOTO_FILE_PATH,
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.PHOTO_TAKEN_AT_MS,
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.PHOTO_LATITUDE,
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.PHOTO_LONGITUDE,
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.PHOTO_CAPTION
+        )
+        val placeholders = chunk.joinToString(",") { "?" }
+        val workoutIdCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_ID
+        val idColName = WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID
+        val selection = "$workoutIdCol IN ($placeholders)"
+        val selectionArgs = chunk.map { it.toString() }.toTypedArray()
+        val orderBy = "$workoutIdCol ASC, $idColName ASC"
+
+        db.query(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE_WORKOUT_PHOTOS,
+            columns,
+            selection,
+            selectionArgs,
+            null,
+            null,
+            orderBy
+        ).use { cursor ->
+            collectChunkPhotosFromCursor(cursor, maxPerWorkout, result)
+        }
+    }
+
+    private fun collectChunkPhotosFromCursor(
+        cursor: android.database.Cursor,
+        maxPerWorkout: Int,
+        result: MutableMap<Long, MutableList<WorkoutPhotoEntry>>
+    ) {
+        val idCol = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID)
+        val wIdCol = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_ID)
+        val fileCol = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.PHOTO_FILE_PATH)
+        val timeCol = cursor.getColumnIndexOrThrow(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.PHOTO_TAKEN_AT_MS
+        )
+        val latCol = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.PHOTO_LATITUDE)
+        val lngCol = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.PHOTO_LONGITUDE)
+        val capCol = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.PHOTO_CAPTION)
+
+        while (cursor.moveToNext()) {
+            val workoutId = cursor.getLong(wIdCol)
+            val list = result.getOrPut(workoutId) { ArrayList() }
+            val filePath = if (list.size < maxPerWorkout) cursor.getString(fileCol) else null
+            if (filePath != null) {
+                list.add(
+                    WorkoutPhotoEntry(
+                        id = cursor.getLong(idCol),
+                        workoutId = workoutId,
+                        filePath = filePath,
+                        takenAtMs = if (cursor.isNull(timeCol)) null else cursor.getLong(timeCol),
+                        latitude = if (cursor.isNull(latCol)) null else cursor.getDouble(latCol),
+                        longitude = if (cursor.isNull(lngCol)) null else cursor.getDouble(lngCol),
+                        caption = if (cursor.isNull(capCol)) null else cursor.getString(capCol)
+                    )
+                )
+            }
+        }
     }
 
     fun deletePhoto(context: Context, photoId: Long): Boolean {

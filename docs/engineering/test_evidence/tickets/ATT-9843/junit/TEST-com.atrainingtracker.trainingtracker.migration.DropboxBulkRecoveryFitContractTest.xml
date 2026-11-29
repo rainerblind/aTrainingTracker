@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.DropboxBulkRecoveryFitContractTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-29T12:04:58.707Z" hostname="rainer-HP-EliteBook-850-G5" time="6.149">
+  <properties/>
+  <testcase name="testWorkerChannelRouting_whenFitImportFailsOrSucceeds_talliesAccurately" classname="com.atrainingtracker.trainingtracker.migration.DropboxBulkRecoveryFitContractTest" time="1.484"/>
+  <testcase name="testPreDispatchDropboxEntryDeduplication_filtersFitDuplicatesAcrossFolders" classname="com.atrainingtracker.trainingtracker.migration.DropboxBulkRecoveryFitContractTest" time="1.625"/>
+  <testcase name="testTargetPathsAndExtensions_resolvesCorrectlyPerFormat" classname="com.atrainingtracker.trainingtracker.migration.DropboxBulkRecoveryFitContractTest" time="1.523"/>
+  <testcase name="testPreDownloadDuplicateSkipping_skipsExistingFitWorkouts" classname="com.atrainingtracker.trainingtracker.migration.DropboxBulkRecoveryFitContractTest" time="1.516"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

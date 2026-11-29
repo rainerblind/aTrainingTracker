@@ -214,6 +214,35 @@ fun WorkoutSummaryCompact(
  * Strictly card-scoped live updates: subscribes to [liveSnapshotFlow] ONLY when
  * `!workoutData.finished`, filtering to matching `workoutId` with `distinctUntilChanged()`.
  */
+private fun readMatchingLiveSnapshot(
+    workoutId: Long,
+    liveSnapshotFlow: StateFlow<LiveWorkoutCardSnapshot?>
+): LiveWorkoutCardSnapshot? =
+    liveSnapshotFlow.value?.takeIf { it.workoutId == workoutId }
+
+/**
+ * Observes [liveSnapshotFlow] strictly for an unfinished workout matching [workoutId],
+ * suppressing non-matching emissions (`REQ-PER-047.2`).
+ */
+@Composable
+internal fun rememberMatchingLiveSnapshot(
+    workoutId: Long,
+    finished: Boolean,
+    liveSnapshotFlow: StateFlow<LiveWorkoutCardSnapshot?>
+): LiveWorkoutCardSnapshot? {
+    if (finished) return null
+    val matchingFlow = remember(workoutId, liveSnapshotFlow) {
+        liveSnapshotFlow
+            .map { it?.takeIf { snapshot -> snapshot.workoutId == workoutId } }
+            .distinctUntilChanged()
+    }
+    val initialSnapshot = remember(workoutId, liveSnapshotFlow) {
+        readMatchingLiveSnapshot(workoutId, liveSnapshotFlow)
+    }
+    val collected by matchingFlow.collectAsStateWithLifecycle(initialValue = initialSnapshot)
+    return collected
+}
+
 @Composable
 fun WorkoutSummaryCompact(
     workoutData: WorkoutData,
@@ -224,19 +253,11 @@ fun WorkoutSummaryCompact(
     liveSnapshotFlow: StateFlow<LiveWorkoutCardSnapshot?> = LiveWorkoutCardStateStore.snapshot
 ) {
     val formatters = LocalMetricFormatter.current
-    val activeSnapshot: LiveWorkoutCardSnapshot? = if (!workoutData.finished) {
-        val matchingFlow = remember(workoutData.id, liveSnapshotFlow) {
-            liveSnapshotFlow
-                .map { it?.takeIf { snapshot -> snapshot.workoutId == workoutData.id } }
-                .distinctUntilChanged()
-        }
-        val collected by matchingFlow.collectAsStateWithLifecycle(
-            initialValue = liveSnapshotFlow.value?.takeIf { it.workoutId == workoutData.id }
-        )
-        collected
-    } else {
-        null
-    }
+    val activeSnapshot = rememberMatchingLiveSnapshot(
+        workoutId = workoutData.id,
+        finished = workoutData.finished,
+        liveSnapshotFlow = liveSnapshotFlow
+    )
     val effectiveWorkoutData = remember(workoutData, activeSnapshot, formatters) {
         applyLiveSnapshot(
             workoutData = workoutData,

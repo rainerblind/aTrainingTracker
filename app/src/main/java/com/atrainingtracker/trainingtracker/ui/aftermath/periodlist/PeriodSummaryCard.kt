@@ -60,6 +60,8 @@ import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsUnavailablePlaceholder
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -618,6 +620,16 @@ private fun PeriodMultiWorkoutMap(
         return
     }
 
+    val context = LocalContext.current
+    val isInspection = androidx.compose.ui.platform.LocalInspectionMode.current
+    val isGoogleMapsReady = remember(context, isInspection) {
+        !isInspection && GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
+    }
+    if (!isGoogleMapsReady) {
+        GoogleMapsUnavailablePlaceholder(modifier = Modifier.fillMaxSize(), onClick = onMapClick)
+        return
+    }
+
     // 2. Calculate the Bounds for all points in all paths
     val finalBounds = remember(allPaths, bounds) {
         if (bounds != null) bounds
@@ -652,7 +664,6 @@ private fun PeriodMultiWorkoutMap(
         }
     }
 
-    val context = LocalContext.current
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val mapProperties = remember(isDark, context, precomputedVisuals) {
         if (precomputedVisuals?.heatmapProvider != null) {

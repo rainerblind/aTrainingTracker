@@ -22,6 +22,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -680,7 +681,12 @@ private fun KnownLocationThumbnailMap(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
-        if (LocalInspectionMode.current) {
+        val isInspection = LocalInspectionMode.current
+        val context = LocalContext.current
+        val isGoogleMapsReady = remember(context, isInspection) {
+            isInspection || GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
+        }
+        if (isInspection || !isGoogleMapsReady) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -713,7 +719,6 @@ private fun KnownLocationThumbnailMap(
             return@Surface
         }
 
-        val context = LocalContext.current
         val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
         val mapProperties = remember(isDark, context) {
             DarkMapStyle.resolveMapProperties(isDark, context)

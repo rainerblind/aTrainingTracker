@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsUiTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:45:50.148Z" hostname="rainer-HP-EliteBook-850-G5" time="3.572">
+  <properties/>
+  <testcase name="drawer_displaysRacesAndEpicsItemAndDispatchesSelection" classname="com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsUiTest" time="0.927"/>
+  <testcase name="showcaseTabs_filterWorkoutsSwitchTabsAndHandleCardClick" classname="com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsUiTest" time="1.814"/>
+  <testcase name="emptyStates_displayLocalizedGuidanceForBothTabs" classname="com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsUiTest" time="0.344"/>
+  <testcase name="racesTabExtensionSlot_rendersHookForAtt9027HistoryEvaluation" classname="com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsUiTest" time="0.234"/>
+  <testcase name="initialTabEpics_restoresEpicsTabDirectlyAfterDetailDrillDown" classname="com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsUiTest" time="0.252"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

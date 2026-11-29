@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.climbs.ClimbDetectorTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:30:41.891Z" hostname="rainer-HP-EliteBook-850-G5" time="0.071">
+  <properties/>
+  <testcase name="detectClimbs_advancesInLinearTimeOnLargeRoute" classname="com.atrainingtracker.trainingtracker.climbs.ClimbDetectorTest" time="0.06"/>
+  <testcase name="testDetectClimbs_rejectsAltitudeStepSpikesAndExtremeGradients" classname="com.atrainingtracker.trainingtracker.climbs.ClimbDetectorTest" time="0.0"/>
+  <testcase name="detectClimbs_detectsValidClimbAndCalculatesCategory" classname="com.atrainingtracker.trainingtracker.climbs.ClimbDetectorTest" time="0.008"/>
+  <testcase name="detectClimbs_detectsSteepClimbEmbeddedInGentleAscent" classname="com.atrainingtracker.trainingtracker.climbs.ClimbDetectorTest" time="0.001"/>
+  <testcase name="detectClimbs_assignsCorrectClimbCategories" classname="com.atrainingtracker.trainingtracker.climbs.ClimbDetectorTest" time="0.0"/>
+  <testcase name="detectClimbs_ignoresFlatOrDescendingTracks" classname="com.atrainingtracker.trainingtracker.climbs.ClimbDetectorTest" time="0.0"/>
+  <testcase name="detectClimbs_detachesPathPointsFromInputList" classname="com.atrainingtracker.trainingtracker.climbs.ClimbDetectorTest" time="0.001"/>
+  <testcase name="detectClimbs_toleratesMicroDipsWithinClimb" classname="com.atrainingtracker.trainingtracker.climbs.ClimbDetectorTest" time="0.0"/>
+  <testcase name="detectClimbs_usesLocaleAwareGradeFormattingInClimbTitle" classname="com.atrainingtracker.trainingtracker.climbs.ClimbDetectorTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

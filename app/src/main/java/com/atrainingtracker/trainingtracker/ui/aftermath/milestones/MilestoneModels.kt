@@ -19,8 +19,12 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 
 import androidx.compose.runtime.Immutable
+import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
+import java.text.NumberFormat
+import java.util.Locale
 
 /**
  * Primary tabs of the dedicated Races & Epics showcase destination (`REQ-REV-019.1`, `ATT-9023`).
@@ -52,7 +56,23 @@ data class MilestoneAggregateStats(
 )
 
 /**
- * Immutable UI state for [RacesAndEpicsScreen] (`REQ-REV-019`, `REQ-REV-020`, `ATT-9023`, `ATT-9027`).
+ * Official placement highlights displayed in the Races Hall-of-Fame summary card
+ * (`REQ-REV-019.5`, `ATT-9843`).
+ */
+@Immutable
+data class RaceHallOfFameOfficialStats(
+    val officialResultsCount: Int = 0,
+    val podiumCount: Int = 0,
+    val overallPodiums: Int = 0,
+    val ageGroupPodiums: Int = 0,
+    val topTenPercentCount: Int = 0
+) {
+    val hasPlacementHighlights: Boolean
+        get() = podiumCount > 0 || topTenPercentCount > 0
+}
+
+/**
+ * Immutable UI state for [RacesAndEpicsScreen] (`REQ-REV-019`, `REQ-REV-020`, `ATT-9023`, `ATT-9027`, `ATT-9843`).
  */
 @Immutable
 data class RacesAndEpicsUiState(
@@ -60,7 +80,9 @@ data class RacesAndEpicsUiState(
     val epicWorkouts: List<WorkoutData> = emptyList(),
     val raceResults: List<RaceResult> = emptyList(),
     val raceStats: MilestoneAggregateStats = MilestoneAggregateStats(),
+    val raceOfficialStats: RaceHallOfFameOfficialStats = RaceHallOfFameOfficialStats(),
     val epicStats: MilestoneAggregateStats = MilestoneAggregateStats(),
+    val workoutPhotos: Map<Long, List<WorkoutPhotoEntry>> = emptyMap(),
     val isLoading: Boolean = false
 )
 
@@ -112,6 +134,83 @@ fun calculateMilestoneAggregateStats(workouts: List<WorkoutData>): MilestoneAggr
     )
 }
 
+private const val MILESTONE_PODIUM_MAX_PLACE = 3
+private const val MILESTONE_TOP_TEN_PERCENT_THRESHOLD = 0.10
+
+/**
+ * Returns `true` when [this] carries at least one official race attribute rendered in the
+ * Races showcase card's Official Result Strip (`REQ-REV-019.5`, `ATT-9843`).
+ */
+fun RaceResult.hasShowcaseDisplayableResult(): Boolean {
+    val hasPreset = RaceDistancePreset.fromCategoryKey(distanceCategory)
+        ?.takeIf { it != RaceDistancePreset.PRESET_CUSTOM } != null
+    val hasDistance = officialDistanceM != null && officialDistanceM.isFinite() && officialDistanceM > 0.0
+    val hasTime = officialTimeMs != null && officialTimeMs > 0L
+    val hasPlacements = (placeOverall != null && placeOverall > 0) ||
+        (placeAgeGroup != null && placeAgeGroup > 0) ||
+        (placeGender != null && placeGender > 0)
+    val hasBib = !bibNumber.isNullOrBlank()
+    return hasPreset || hasDistance || hasTime || hasPlacements || hasBib
+}
+
+/**
+ * Computes official podium and top-10% highlights across active [races] linked to [raceResults]
+ * for the Races Hall-of-Fame card (`REQ-REV-019.5`, `ATT-9843`).
+ *
+ * A race finishing on both the overall and age-group podium counts once toward
+ * [RaceHallOfFameOfficialStats.podiumCount] while still recording separate
+ * [RaceHallOfFameOfficialStats.overallPodiums] and [RaceHallOfFameOfficialStats.ageGroupPodiums] totals.
+ */
+fun calculateRaceHallOfFameOfficialStats(
+    races: List<WorkoutData>,
+    raceResults: List<RaceResult>
+): RaceHallOfFameOfficialStats {
+    if (races.isEmpty() || raceResults.isEmpty()) return RaceHallOfFameOfficialStats()
+    val activeRaceIds = races.mapTo(HashSet()) { it.id }
+    val activeResults = collectUniqueActiveRaceResults(activeRaceIds, raceResults)
+    val overallPodiums = activeResults.count { isPodiumPlace(it.placeOverall) }
+    val ageGroupPodiums = activeResults.count { isPodiumPlace(it.placeAgeGroup) }
+    val podiumRaces = activeResults.count { isPodiumPlace(it.placeOverall) || isPodiumPlace(it.placeAgeGroup) }
+    val topTenPercentRaces = activeResults.count { result ->
+        isTopTenPercentPlacement(result.placeOverall, result.totalFinishers) ||
+            isTopTenPercentPlacement(result.placeAgeGroup, result.totalAgeGroupFinishers)
+    }
+    return RaceHallOfFameOfficialStats(
+        officialResultsCount = activeResults.size,
+        podiumCount = podiumRaces,
+        overallPodiums = overallPodiums,
+        ageGroupPodiums = ageGroupPodiums,
+        topTenPercentCount = topTenPercentRaces
+    )
+}
+
+private fun collectUniqueActiveRaceResults(
+    activeRaceIds: Set<Long>,
+    raceResults: List<RaceResult>
+): List<RaceResult> {
+    val seenWorkoutIds = HashSet<Long>()
+    return raceResults.filter { result ->
+        val wid = result.workoutId
+        wid != null && wid in activeRaceIds && result.hasShowcaseDisplayableResult() && seenWorkoutIds.add(wid)
+    }
+}
+
+private fun isPodiumPlace(place: Int?): Boolean =
+    place != null && place in 1..MILESTONE_PODIUM_MAX_PLACE
+
+private fun isTopTenPercentPlacement(place: Int?, totalFinishers: Int?): Boolean =
+    place != null &&
+        totalFinishers != null &&
+        place >= 1 &&
+        totalFinishers >= place &&
+        (place.toDouble() / totalFinishers.toDouble()) <= MILESTONE_TOP_TEN_PERCENT_THRESHOLD
+
+/**
+ * Locale-aware grouped integer formatter for finisher counts (e.g. `1,240` in `en`, `1.240` in `de`).
+ */
+fun formatMilestoneInteger(value: Int, locale: Locale = Locale.getDefault()): String =
+    NumberFormat.getIntegerInstance(locale).format(value)
+
 /**
  * Resolves the primary story/notes snippet to highlight on a milestone workout card.
  * Prefers [WorkoutData.description] and falls back to [WorkoutData.goal] when description is blank.
@@ -123,13 +222,16 @@ fun resolveMilestoneStoryText(workout: WorkoutData): String? {
 }
 
 /**
- * Test tags for [RacesAndEpicsScreen] and [MilestoneShowcaseComponents] (`TST-REV-020`, `ATT-9023`).
+ * Test tags for [RacesAndEpicsScreen] and [MilestoneShowcaseComponents] (`TST-REV-020`, `ATT-9023`, `ATT-9843`).
  */
 object MilestoneTestTags {
     const val SCREEN = "races_epics_screen"
     const val TAB_RACES = "races_epics_tab_races"
     const val TAB_EPICS = "races_epics_tab_epics"
     const val RACES_HALL_OF_FAME = "races_epics_races_hall_of_fame"
+    const val RACES_HALL_OF_FAME_OFFICIAL_HIGHLIGHTS = "races_epics_hof_official_highlights"
+    const val RACES_HALL_OF_FAME_PODIUMS = "races_epics_hof_podiums"
+    const val RACES_HALL_OF_FAME_TOP_TEN = "races_epics_hof_top_ten"
     const val EPICS_HALL_OF_FAME = "races_epics_epics_hall_of_fame"
     const val RACES_EXTENSION_SLOT = "races_epics_races_extension_slot"
     const val EMPTY_RACES = "races_epics_empty_races"
@@ -138,6 +240,15 @@ object MilestoneTestTags {
     const val WORKOUT_MAP_PREVIEW = "races_epics_workout_map_preview"
 
     fun workoutCard(workoutId: Long): String = "races_epics_card_$workoutId"
+    fun officialResultStrip(workoutId: Long): String = "races_epics_official_result_$workoutId"
+    fun officialDistanceBadge(workoutId: Long): String = "races_epics_official_distance_$workoutId"
+    fun officialTime(workoutId: Long): String = "races_epics_official_time_$workoutId"
+    fun overallPlacementBadge(workoutId: Long): String = "races_epics_overall_place_$workoutId"
+    fun ageGroupPlacementBadge(workoutId: Long): String = "races_epics_ag_place_$workoutId"
+    fun genderPlacementBadge(workoutId: Long): String = "races_epics_gender_place_$workoutId"
+    fun bibBadge(workoutId: Long): String = "races_epics_bib_$workoutId"
+    fun photoStrip(workoutId: Long): String = "races_epics_photo_strip_$workoutId"
+    fun photoThumbnail(workoutId: Long, index: Int): String = "races_epics_photo_${workoutId}_$index"
 }
 
 /**

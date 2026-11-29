@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsContractTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:49:50.459Z" hostname="rainer-HP-EliteBook-850-G5" time="1.95">
+  <properties/>
+  <testcase name="advancedTuningScreen_displaysAppLanguageCardAndLaunchesActionAppLocaleSettings_TST_LOC_003_2" classname="com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsContractTest" time="1.009"/>
+  <testcase name="apiGating_returnsFalseBelowTiramisuAndTrueAtAndAboveTiramisu_TST_LOC_003_2" classname="com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsContractTest" time="0.094"/>
+  <testcase name="appLanguageCard_hiddenBelowApi33_andDispatchesIntentOnApi33Plus_TST_LOC_003_2" classname="com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsContractTest" time="0.109"/>
+  <testcase name="launchAppLanguageSettings_catchesActivityNotFoundExceptionAndShowsToast_TST_LOC_003_2" classname="com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsContractTest" time="0.142"/>
+  <testcase name="advancedTuningScreen_rendersAppLanguageCardCleanlyInGerman_TST_LOC_003_3" classname="com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsContractTest" time="0.297"/>
+  <testcase name="advancedTuningScreen_rendersAppLanguageCardCleanlyInPolish_TST_LOC_003_3" classname="com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsContractTest" time="0.299"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

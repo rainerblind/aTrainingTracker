@@ -1,7 +1,7 @@
 # Living Test Specification: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-TST-REVIEWS`  
-**Version**: 1.0.20  
+**Version**: 1.0.22  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -260,9 +260,9 @@
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
-- **Requirement(s)**: `REQ-REV-019` (`REQ-REV-019.1`..`REQ-REV-019.4`)
-- **Component**: `NavRoutes.kt`, `AppNavigationDrawer.kt`, `ATrainingTrackerApp.kt`, `MilestoneModels.kt`, `RacesAndEpicsViewModel.kt`, `MilestoneShowcaseComponents.kt`, `RacesAndEpicsScreen.kt`, `RacesAndEpicsModelsTest.kt`, `RacesAndEpicsUiTest.kt`
-- **Jira**: `ATT-9023` | **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-REV-019` (`REQ-REV-019.1`..`REQ-REV-019.6`)
+- **Component**: `NavRoutes.kt`, `AppNavigationDrawer.kt`, `ATrainingTrackerApp.kt`, `Color.kt`, `WorkoutPhotoManager.kt`, `WorkoutRepository.kt`, `MilestoneModels.kt`, `RacesAndEpicsViewModel.kt`, `MilestoneShowcaseComponents.kt`, `RacesAndEpicsScreen.kt`, `WorkoutPhotoManagerTest.kt`, `RacesAndEpicsModelsTest.kt`, `RacesAndEpicsViewModelTest.kt`, `RacesAndEpicsUiTest.kt`
+- **Jira**: `ATT-9023`, `ATT-9774`, `ATT-9843` | **Target Release**: `V5.0.0`
 - **Test Description**:
   1. *Filtering, Hall-of-Fame Aggregation, Story Resolution & Drawer Route Contracts (`TST-REV-020.1`, `RacesAndEpicsModelsTest.kt`)*:
   • Verify `filterRaceWorkouts` and `filterEpicWorkouts` return strictly matching workouts sorted newest-first, include dual-tagged (`race && epic`) workouts in both lists, and exclude routine `commute`/`trainer` sessions.
@@ -271,7 +271,14 @@
   • Render `AppNavigationDrawer` verifying `drawer_races_epics` displays and dispatches `R.id.drawer_races_epics` on tap.
   • Render `RacesAndEpicsContent` verifying Races tab filtering, Hall-of-Fame card, workout notes, card tap drill-down callback, tab switching to Epic Workouts, empty states on both tabs, `ATT-9027` `racesHeaderExtensionSlot` hook rendering, and `initialTab = MilestoneTab.EPICS` restoration after detail drill-down.
   3. *Navigation, Reflection, Localization, Theme, Architecture & Live Emulator Visual Inspection (`TST-REV-020.3`)*:
-  • Execute `NavigationDrawerStateTest`, `NavigationDrawerAndDialogContractTest`, `AppNavigationDrawerTest`, `AppNavigationDrawerContractTest`, `SingleActivityNavigationTest`, `AthleteProfileContractAndLocalizationTest`, `AndroidViewModelReflectionContractTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` (`96/96 PASS`), plus live `emulator-5554` verification capturing 6 Light/Dark/Drill-Down screenshots inspected via `read_file` (`Rule 8.5`).
+  • Execute `NavigationDrawerStateTest`, `NavigationDrawerAndDialogContractTest`, `AppNavigationDrawerTest`, `AppNavigationDrawerContractTest`, `SingleActivityNavigationTest`, `AthleteProfileContractAndLocalizationTest`, `AndroidViewModelReflectionContractTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` (`96/96 PASS`), plus live `emulator-5554` verification capturing Light/Dark/Drill-Down screenshots inspected via `read_file` (`Rule 8.5`).
+  4. *Official Race Result Strip, Podium Badges & Hall-of-Fame Placement Highlights (`TST-REV-020.4`, `RacesAndEpicsModelsTest.kt`, `RacesAndEpicsUiTest.kt`)*:
+  • Verify `calculateRaceHallOfFameOfficialStats` accurately counts unique podium races (`#1–#3` overall or age-group without double-counting dual overall+AG podiums on the same race) and `Top <= 10%` finishes while ignoring invalid/non-race/unlinked rows, and verify `hasShowcaseDisplayableResult` rejects empty/URL-only `RaceResult` records.
+  • Render `RacesAndEpicsContent` verifying a Race card with `HALF_MARATHON` + `5_112_000 ms` + `#14 / 1,240` + AG `#2 M40` + bib `#1482` displays the Official Result Strip, distance badge, formatted chip time, overall rank/percentile, highlighted podium badge, and bib badge, while a Race card without a `RaceResult` omits the Official Result Strip cleanly, and `MilestoneHallOfFameCard` renders Podiums & Top-10% pills when present and omits them when absent.
+  5. *Batched Workout Photo Loading, Thumbnail Strip & Multi-Theme / Stress-Locale Visual Verification (`TST-REV-020.5`, `WorkoutPhotoManagerTest.kt`, `RacesAndEpicsUiTest.kt`)*:
+  • Verify `WorkoutPhotoManager.getPhotosForWorkouts` batch-loads photos for multiple workout IDs in a single chunked SQLite query, enforces `maxPerWorkout` bounding, preserves per-workout insertion order, and returns an empty map for empty/non-matching ID sets.
+  • Render `RacesAndEpicsContent` verifying Epic and Race cards with attached photos display the compact `LazyRow` photo strip (`photoStrip(id)`, tapping a thumbnail invokes `onWorkoutClick`), while workouts with `0` photos omit the photo strip completely.
+  • Capture and inspect Light, Dark, AMOLED, and German (`de`) stress-locale PNG screenshots plus live `emulator-5554` Races & Epics screenshots via `read_file` (`Rule 8.5`).
 
 ### TST-REV-021: **Race History Evaluation & Trends Verification Suite** [Verified]
 - **Priority**: Medium
@@ -380,3 +387,5 @@
 | `1.0.18` | 2026-11-27 | Lane 2 Author (`ATT-9765`, `--as agent1`) | `ATT-9765` | Expanded and verified `TST-REV-023` (`TST-REV-023.3`..`TST-REV-023.7`): added `WorkoutDetailPowerCurveTabUiTest` (`4/4`) & `WorkoutDetailTabsTest` (`24/24`, covering `v4|`->`v5|` custom migration, `hasPowerCurve` filtering, 9-locale parity), updated dependent tab suites (`WorkoutMmpCurveCardUiTest` `4/4`, `WorkoutMmpCurveModelsTest` `5/5`, `HrvThresholdSummaryCardTest` `11/11`, `WorkoutDetailTabsConfigFocusUiTest` `3/3`, `WorkoutDetailSectionOrderUiTest` `5/5`, `WorkoutDetailSectionNavigationUiTest` `5/5`, `WorkoutDetailTabbedContentTest` `7/7`, `ActivityCarriageSyncBarUiTest` `8/8`, `AdvancedTuningAccordionTest` `17/17`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `11/11`; `116/116 PASS`, `0` new warnings), plus `en` Light, `de` Dark stress-locale & live `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`, `0` crashes/ANRs). |
 | `1.0.19` | 2026-11-27 | Lane 2 Author (`ATT-9774`, `--as agent1`) | `ATT-9774` | Updated `TST-REV-020.1` (`[Verified]`): added `drawer_races_epics` below `drawer_athlete_profile` placement verification in `RacesAndEpicsModelsTest` & `NavigationDrawerStateTest`. |
 | `1.0.20` | 2026-11-28 | Lane 2 Author (`ATT-9819`, `--as agent1`) | `ATT-9819` | Added and verified `TST-REV-024` (`TST-REV-024.1`..`TST-REV-024.4`): `MmpDensityCalculatorTest` (`8/8`), `WorkoutMmpBenchmarkQueriesTest` (`5/5`), `WorkoutMmpCurveModelsTest` (`6/6`), `WorkoutMmpCurveCardUiTest` (`8/8`), `WorkoutDetailPowerCurveTabUiTest` (`4/4`), `TranslationParityTest` (`12/12`), `ThemeColorCentralizationAuditTest` (`5/5`), and `ArchitectureConformanceContractTest` (`13/13`) (`61/61 PASS`, `0` new compiler warnings), plus Light/AMOLED/`de` Dark previews and 4 live `emulator-5554` Light/Dark/Scrub/Toggle screenshots inspected via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |
+| `1.0.21` | 2026-11-29 | Lane 2 Author (`ATT-9843`, `--as agent1`) | `ATT-9843` | Expanded and verified `TST-REV-020` (`TST-REV-020.4`..`TST-REV-020.5`): `RacesAndEpicsModelsTest` (`9/9`), `RacesAndEpicsUiTest` (`10/10`), `WorkoutPhotoManagerTest` (`12/12`), `RaceHistoryEvaluatorTest` (`7/7`), `RaceHistoryEvaluationUiTest` (`4/4`), `TranslationParityTest` (`12/12`), `ThemeColorCentralizationAuditTest` (`5/5`), `ArchitectureConformanceContractTest` (`13/13`), `AndroidViewModelReflectionContractTest` (`2/2`), and `TryWithResourcesCursorAuditTest` (`5/5`) (`79/79 PASS`, `0` new compiler warnings, `0` added-line Detekt findings), plus 6 Light/Dark/AMOLED/`de` & live `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |
+| `1.0.22` | 2026-11-29 | Lane 2 Author (`ATT-9843`, `--as agent1`) | `ATT-9843` | Stage 6 Bounce 1/5 heal: added `RacesAndEpicsViewModelTest` (`2/2 PASS`, verifying forced photo reload on re-entry with unchanged `milestoneIds` and transient IO failure cache preservation), eliminated both Kotlin compiler warnings (`WorkoutPhotoManager.kt` & `MilestoneShowcaseComponents.kt`), re-verified `81/81` targeted tests PASS (`0` compiler warnings on touched lines, `0` added-line Detekt findings). |

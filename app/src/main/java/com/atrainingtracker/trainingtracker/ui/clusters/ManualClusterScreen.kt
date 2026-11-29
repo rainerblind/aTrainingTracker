@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.luminance
 import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsUnavailablePlaceholder
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.*
@@ -88,13 +90,19 @@ fun ManualClusterScreen(
     var selectionMode by remember { mutableStateOf(SelectionMode.NONE) }
     
     val currentLocation by viewModel.currentLocation.collectAsStateWithLifecycle()
+    val isGoogleMapsReady = remember(context) {
+        GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
+    }
     val cameraPositionState = rememberCameraPositionState()
-    
-    // Zoom to current location on first load if available
-    LaunchedEffect(currentLocation) {
+
+    // Zoom to current location on first load only when Google Maps SDK is ready (REQ-STB-029.3)
+    LaunchedEffect(currentLocation, isGoogleMapsReady) {
+        if (!isGoogleMapsReady) return@LaunchedEffect
         currentLocation?.let {
             if (cameraPositionState.position.target.latitude == 0.0) {
-                cameraPositionState.move(CameraUpdateFactory.newLatLngZoom(it, 15f))
+                runCatching {
+                    cameraPositionState.move(CameraUpdateFactory.newLatLngZoom(it, 15f))
+                }
             }
         }
     }
@@ -236,61 +244,71 @@ fun ManualClusterScreen(
             var isMapLoaded by remember { mutableStateOf(false) }
 
             Box(modifier = Modifier.weight(0.55f).fillMaxWidth().background(if (isDark) TTColor.DarkMapCanvas else Color.White)) {
-                GoogleMap(
-                    modifier = Modifier.fillMaxSize(),
-                    cameraPositionState = cameraPositionState,
-                    mapViewFactory = ::CleanupMapView,
-                    onMapLoaded = { isMapLoaded = true },
-                    onMapClick = { latLng ->
-                        when (selectionMode) {
-                            SelectionMode.START -> {
-                                startPos = latLng
-                                selectionMode = SelectionMode.NONE // Auto-disable to allow panning
+                if (isGoogleMapsReady) {
+                    GoogleMap(
+                        modifier = Modifier.fillMaxSize(),
+                        cameraPositionState = cameraPositionState,
+                        mapViewFactory = ::CleanupMapView,
+                        onMapLoaded = { isMapLoaded = true },
+                        onMapClick = { latLng ->
+                            when (selectionMode) {
+                                SelectionMode.START -> {
+                                    startPos = latLng
+                                    selectionMode = SelectionMode.NONE // Auto-disable to allow panning
+                                }
+                                SelectionMode.END -> {
+                                    endPos = latLng
+                                    selectionMode = SelectionMode.NONE
+                                }
+                                SelectionMode.APEX -> {
+                                    apexPos = latLng
+                                    selectionMode = SelectionMode.NONE
+                                }
+                                SelectionMode.NONE -> {}
                             }
-                            SelectionMode.END -> {
-                                endPos = latLng
-                                selectionMode = SelectionMode.NONE
-                            }
-                            SelectionMode.APEX -> {
-                                apexPos = latLng
-                                selectionMode = SelectionMode.NONE
-                            }
-                            SelectionMode.NONE -> {}
+                        },
+                        uiSettings = MapUiSettings(
+                            myLocationButtonEnabled = true,
+                            zoomControlsEnabled = false
+                        ),
+                        properties = mapProperties
+                    ) {
+                        startPos?.let {
+                            Marker(
+                                state = rememberMarkerState(position = it).apply { position = it },
+                                icon = remember {
+                                    createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint)
+                                },
+                                title = stringResource(R.string.start)
+                            )
                         }
-                    },
-                    uiSettings = MapUiSettings(
-                        myLocationButtonEnabled = true,
-                        zoomControlsEnabled = false
-                    ),
-                    properties = mapProperties
-                ) {
-                    startPos?.let {
-                        Marker(
-                            state = rememberMarkerState(position = it).apply { position = it },
-                            icon = remember { createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint) },
-                            title = stringResource(R.string.start)
-                        )
+                        endPos?.let {
+                            Marker(
+                                state = rememberMarkerState(position = it).apply { position = it },
+                                icon = remember {
+                                    createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint)
+                                },
+                                title = stringResource(R.string.end)
+                            )
+                        }
+                        apexPos?.let {
+                            Marker(
+                                state = rememberMarkerState(position = it).apply { position = it },
+                                icon = remember {
+                                    createSensorMarker(context, R.drawable.ic_distance, TTColor.ApexPoint)
+                                },
+                                title = apexLabel
+                            )
+                        }
                     }
-                    endPos?.let {
-                        Marker(
-                            state = rememberMarkerState(position = it).apply { position = it },
-                            icon = remember { createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint) },
-                            title = stringResource(R.string.end)
-                        )
-                    }
-                    apexPos?.let {
-                        Marker(
-                            state = rememberMarkerState(position = it).apply { position = it },
-                            icon = remember { createSensorMarker(context, R.drawable.ic_distance, TTColor.ApexPoint) },
-                            title = apexLabel
-                        )
-                    }
-                }
 
-                DarkMapAntiFlashOverlay(
-                    isMapLoaded = isMapLoaded,
-                    isDark = isDark
-                )
+                    DarkMapAntiFlashOverlay(
+                        isMapLoaded = isMapLoaded,
+                        isDark = isDark
+                    )
+                } else {
+                    GoogleMapsUnavailablePlaceholder(modifier = Modifier.fillMaxSize())
+                }
                 
                 if (selectionMode != SelectionMode.NONE) {
                     val modeLabel = when (selectionMode) {

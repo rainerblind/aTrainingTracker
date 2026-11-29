@@ -59,6 +59,7 @@
     <string name="initializing">初期化中</string>
     <string name="show_HW_details">ハードウェア詳細を表示</string>
     <string name="play_services_not_installed">Google Play 開発者サービスがインストールされていません。</string>
+    <string name="google_maps_unavailable">このデバイスでは Google マップを利用できません。</string>
     <string name="Preferences">設定</string>
     <string name="start_tracking">トレーニング開始</string>
     <string name="stop_tracking">トレーニング停止</string>

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-29T12:30:02.781Z" hostname="rainer-HP-EliteBook-850-G5" time="10.433">
+  <properties/>
+  <testcase name="customXmlThemeImport_validatesXxeSafetyImportsActivatesTogglesAndClearsCleanly" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest" time="9.371"/>
+  <testcase name="renderThemeResolution_followsAutoLightDarkAndTrackingTabOverrideAndMigratesLegacyPrefs" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest" time="0.507"/>
+  <testcase name="bundledThemes_parseCleanlyViaMapsforgeRenderThemeHandlerAndCoverOutdoorFeatures" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest" time="0.427"/>
+  <testcase name="syncRenderTheme_invalidatesTileCacheOnLightDarkToggleAndNoOpsWhenUnchanged" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest" time="0.127"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Nov 29, 2026 1:30:12 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 6 : zoom-min = 13
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 14
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 13
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 5 : zoom-min = 14
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 5 : zoom-min = 15
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 5 : zoom-min = 14
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 13
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 11
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 13
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 10
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 9
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 15
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 12
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 7 : zoom-min = 12
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 7 : zoom-min = 13
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 7 : zoom-min = 16
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 6 : zoom-min = 15
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 7 : zoom-min = 14
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 6 : zoom-min = 16
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 6 : zoom-min = 13
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 14
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 13
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 5 : zoom-min = 14
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 5 : zoom-min = 15
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 5 : zoom-min = 14
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 13
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 11
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 13
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 10
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 9
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 15
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element pathText 6 : zoom-min = 12
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 7 : zoom-min = 12
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 7 : zoom-min = 13
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 7 : zoom-min = 16
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 6 : zoom-min = 15
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 7 : zoom-min = 14
+Nov 29, 2026 1:30:13 PM org.mapsforge.map.rendertheme.XmlUtils logUnknownAttribute
+WARNING: unknown attribute in element caption 6 : zoom-min = 16
+]]></system-err>
+</testsuite>

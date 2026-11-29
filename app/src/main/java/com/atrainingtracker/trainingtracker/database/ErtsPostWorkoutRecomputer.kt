@@ -42,6 +42,7 @@ import kotlin.math.sqrt
 import com.atrainingtracker.database.inTransaction
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.Dispatchers
@@ -812,12 +813,66 @@ object ErtsPostWorkoutRecomputer {
         return ExtendedRtsOdometrySmoother.smoothSamples(rawSamples)
     }
 
+    private fun resolveGnssFixAt(
+        rawRows: List<RawSampleRow>,
+        smoothedOdometry: List<SmoothedOdometryPoint>?,
+        idx: Int
+    ): Pair<Double, Double>? {
+        val row = rawRows[idx]
+        if (!ExtendedRtsOdometrySmoother.hasValidGnssFix(row.latitude, row.longitude)) return null
+        val odom = smoothedOdometry?.getOrNull(idx)
+        return if (odom != null && ExtendedRtsOdometrySmoother.hasValidGnssFix(odom.latitude, odom.longitude)) {
+            odom.latitude to odom.longitude
+        } else {
+            row.latitude!! to row.longitude!!
+        }
+    }
+
+    /**
+     * Computes horizontal GNSS displacement (m) across a pause boundary at [pauseIdx] via pure-JVM
+     * [GeoUtils.haversineDistanceMeters], bounded by adjacent [isPauseBoundary] limits and
+     * [ExtendedRtsAltitudeSlopeSmoother.SAME_LOCATION_REF_LOOKAHEAD_MS] (`REQ-FIL-060.4`).
+     */
+    internal fun computePauseDisplacementMeters(
+        rawRows: List<RawSampleRow>,
+        smoothedOdometry: List<SmoothedOdometryPoint>?,
+        pauseIdx: Int
+    ): Double? {
+        if (pauseIdx !in 1 until rawRows.size) return null
+        var preFix: Pair<Double, Double>? = null
+        var j = pauseIdx - 1
+        while (j >= 0 && preFix == null) {
+            if (j < pauseIdx - 1 && isPauseBoundary(rawRows, j + 1)) break
+            preFix = resolveGnssFixAt(rawRows, smoothedOdometry, j)
+            j--
+        }
+        var postFix: Pair<Double, Double>? = null
+        if (preFix != null) {
+            val pauseTs = rawRows[pauseIdx].timestampMs
+            val winMs = ExtendedRtsAltitudeSlopeSmoother.SAME_LOCATION_REF_LOOKAHEAD_MS
+            var k = pauseIdx
+            while (k < rawRows.size && postFix == null) {
+                val ts = rawRows[k].timestampMs
+                val expired = ts > pauseTs && pauseTs <= Long.MAX_VALUE - winMs && ts > pauseTs + winMs
+                if (expired || (k > pauseIdx && isPauseBoundary(rawRows, k))) break
+                postFix = resolveGnssFixAt(rawRows, smoothedOdometry, k)
+                k++
+            }
+        }
+        return if (preFix != null && postFix != null) {
+            GeoUtils.haversineDistanceMeters(preFix.first, preFix.second, postFix.first, postFix.second)
+        } else null
+    }
+
     private fun runAltitudeSmoothing(
         rawRows: List<RawSampleRow>,
         smoothedOdometry: List<SmoothedOdometryPoint>?
     ): List<SmoothedAltitudeSlopePoint> {
         val rawAltSamples = rawRows.mapIndexed { idx, row ->
             val speed = smoothedOdometry?.getOrNull(idx)?.speedMps ?: row.speedMps ?: 0.0
+            val pauseDispM = if (isPauseBoundary(rawRows, idx)) {
+                computePauseDisplacementMeters(rawRows, smoothedOdometry, idx)
+            } else null
             RawAltitudeSample(
                 timestampMs = row.timestampMs,
                 rawAltitudeM = row.rawAltitude ?: Double.NaN,
@@ -825,7 +880,8 @@ object ErtsPostWorkoutRecomputer {
                 smoothedSpeedMps = speed,
                 carriageMode = row.effectiveCarriageMode,
                 baroResetStep = row.baroResetStep,
-                isPauseGap = row.isPauseGap
+                isPauseGap = row.isPauseGap,
+                pauseDisplacementMeters = pauseDispM
             )
         }
         return ExtendedRtsAltitudeSlopeSmoother.smooth(rawAltSamples)

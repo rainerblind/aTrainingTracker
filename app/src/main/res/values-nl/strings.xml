@@ -59,6 +59,7 @@
     <string name="initializing">initialiseren</string>
     <string name="show_HW_details">HW details tonen</string>
     <string name="play_services_not_installed">Google Play services is niet geïnstalleerd.</string>
+    <string name="google_maps_unavailable">Google Maps is niet beschikbaar op dit apparaat.</string>
     <string name="Preferences">Instellingen</string>
     <string name="start_tracking">Training starten</string>
     <string name="stop_tracking">Training stoppen</string>

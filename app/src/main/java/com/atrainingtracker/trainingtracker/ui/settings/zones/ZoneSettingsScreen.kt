@@ -40,6 +40,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
@@ -722,7 +723,7 @@ fun WPrimeZoneDisplaySection(
             viewSize = ViewSize.NORMAL,
             label = stringResource(R.string.w_prime_bal_short),
             filterDescription = "",
-            value = String.format(Locale.getDefault(), "%.1f", previewRemainingKj),
+            value = String.format(LocalConfiguration.current.locales[0], "%.1f", previewRemainingKj),
             units = "kJ",
             zoneColor = previewBatteryState.batteryColor,
             zoneDisplayOptions = displayOptions,

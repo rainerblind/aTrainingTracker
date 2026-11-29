@@ -64,6 +64,8 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
 import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsUnavailablePlaceholder
 import com.atrainingtracker.trainingtracker.ui.map.LapSegmentUtils
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
@@ -556,8 +558,11 @@ fun LapEditBottomSheet(
                         Spacer(modifier = Modifier.height(with(density) { navBarBottomPx.toDp() }))
 
                         // Section 7: Map Segment (Always included in popup, revealed when swiped up)
-                        if (isPlayServiceAvailable && workoutData.mapPolyline.isNotEmpty()) {
+                        if (workoutData.mapPolyline.isNotEmpty()) {
                             val context = LocalContext.current
+                            val canRenderGoogleMap = isPlayServiceAvailable && remember(context) {
+                                GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
+                            }
                             val allPoints = remember(workoutData.mapPolyline) {
                                 try {
                                     PolyUtil.decode(workoutData.mapPolyline)
@@ -590,84 +595,87 @@ fun LapEditBottomSheet(
                                         .fillMaxWidth()
                                         .height(200.dp)
                                 ) {
-                                    val cameraPositionState = rememberCameraPositionState()
-                                    var isMapLoaded by remember { mutableStateOf(false) }
-                                    val context = LocalContext.current
-                                    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                                    val mapProperties = remember(isDark, context) {
-                                        DarkMapStyle.resolveMapProperties(isDark, context)
-                                    }
+                                    if (!canRenderGoogleMap) {
+                                        GoogleMapsUnavailablePlaceholder(modifier = Modifier.fillMaxSize())
+                                    } else {
+                                        val cameraPositionState = rememberCameraPositionState()
+                                        var isMapLoaded by remember { mutableStateOf(false) }
+                                        val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                                        val mapProperties = remember(isDark, context) {
+                                            DarkMapStyle.resolveMapProperties(isDark, context)
+                                        }
 
-                                    LaunchedEffect(workoutBounds, isMapLoaded) {
-                                        if (isMapLoaded && workoutBounds != null) {
-                                            try {
-                                                cameraPositionState.animate(
-                                                    CameraUpdateFactory.newLatLngBounds(workoutBounds, 70),
-                                                    durationMs = 500
-                                                )
-                                            } catch (e: Exception) {
+                                        LaunchedEffect(workoutBounds, isMapLoaded) {
+                                            if (isMapLoaded && workoutBounds != null) {
                                                 try {
-                                                    cameraPositionState.move(
-                                                        CameraUpdateFactory.newLatLngBounds(workoutBounds, 70)
+                                                    cameraPositionState.animate(
+                                                        CameraUpdateFactory.newLatLngBounds(workoutBounds, 70),
+                                                        durationMs = 500
                                                     )
-                                                } catch (ignored: Exception) {}
+                                                } catch (e: Exception) {
+                                                    try {
+                                                        cameraPositionState.move(
+                                                            CameraUpdateFactory.newLatLngBounds(workoutBounds, 70)
+                                                        )
+                                                    } catch (ignored: Exception) {}
+                                                }
                                             }
                                         }
-                                    }
 
-                                    Box(modifier = Modifier.fillMaxSize()) {
-                                        GoogleMap(
-                                            modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White),
-                                            cameraPositionState = cameraPositionState,
-                                            mapViewFactory = ::CleanupMapView,
-                                            uiSettings = MapUiSettings(
-                                                zoomControlsEnabled = false,
-                                                compassEnabled = false,
-                                                mapToolbarEnabled = false,
-                                                myLocationButtonEnabled = false,
-                                                scrollGesturesEnabled = true,
-                                                zoomGesturesEnabled = true,
-                                                rotationGesturesEnabled = false,
-                                                tiltGesturesEnabled = false
-                                            ),
-                                            properties = mapProperties,
-                                            onMapLoaded = { isMapLoaded = true }
-                                        ) {
-                                            // Full workout polyline in subtle muted color
-                                            Polyline(
-                                                points = allPoints,
-                                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                                                width = 5f,
-                                                zIndex = 1f
-                                            )
-
-                                            // Highlighted active lap segment in vibrant primary color
-                                            if (lapSegment.isNotEmpty()) {
+                                        Box(modifier = Modifier.fillMaxSize()) {
+                                            GoogleMap(
+                                                modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White),
+                                                cameraPositionState = cameraPositionState,
+                                                mapViewFactory = ::CleanupMapView,
+                                                uiSettings = MapUiSettings(
+                                                    zoomControlsEnabled = false,
+                                                    compassEnabled = false,
+                                                    mapToolbarEnabled = false,
+                                                    myLocationButtonEnabled = false,
+                                                    scrollGesturesEnabled = true,
+                                                    zoomGesturesEnabled = true,
+                                                    rotationGesturesEnabled = false,
+                                                    tiltGesturesEnabled = false
+                                                ),
+                                                properties = mapProperties,
+                                                onMapLoaded = { isMapLoaded = true }
+                                            ) {
+                                                // Full workout polyline in subtle muted color
                                                 Polyline(
-                                                    points = lapSegment,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    width = 10f,
-                                                    zIndex = 2f
+                                                    points = allPoints,
+                                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                                    width = 5f,
+                                                    zIndex = 1f
                                                 )
 
-                                                lapSegment.firstOrNull()?.let { startPoint ->
-                                                    Marker(
-                                                        state = remember(startPoint) { MarkerState(position = startPoint) },
-                                                        icon = remember { createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint) },
-                                                        zIndex = 3f
+                                                // Highlighted active lap segment in vibrant primary color
+                                                if (lapSegment.isNotEmpty()) {
+                                                    Polyline(
+                                                        points = lapSegment,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        width = 10f,
+                                                        zIndex = 2f
                                                     )
-                                                }
 
-                                                lapSegment.lastOrNull()?.let { stopPoint ->
-                                                    Marker(
-                                                        state = remember(stopPoint) { MarkerState(position = stopPoint) },
-                                                        icon = remember { createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint) },
-                                                        zIndex = 3f
-                                                    )
+                                                    lapSegment.firstOrNull()?.let { startPoint ->
+                                                        Marker(
+                                                            state = remember(startPoint) { MarkerState(position = startPoint) },
+                                                            icon = remember { createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint) },
+                                                            zIndex = 3f
+                                                        )
+                                                    }
+
+                                                    lapSegment.lastOrNull()?.let { stopPoint ->
+                                                        Marker(
+                                                            state = remember(stopPoint) { MarkerState(position = stopPoint) },
+                                                            icon = remember { createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint) },
+                                                            zIndex = 3f
+                                                        )
+                                                    }
                                                 }
                                             }
+                                            DarkMapAntiFlashOverlay(isMapLoaded = isMapLoaded, isDark = isDark)
                                         }
-                                        DarkMapAntiFlashOverlay(isMapLoaded = isMapLoaded, isDark = isDark)
                                     }
                                 }
                             } else {

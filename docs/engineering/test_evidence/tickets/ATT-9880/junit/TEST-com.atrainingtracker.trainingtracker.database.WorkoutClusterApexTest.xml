@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:31:07.249Z" hostname="rainer-HP-EliteBook-850-G5" time="13.138">
+  <properties/>
+  <testcase name="testFindApexFromPoints_SinglePointOrEmptyFallback" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexTest" time="1.407"/>
+  <testcase name="testLearnFromRoute_doesNotOverwriteAccumulatedApexMean" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexTest" time="1.433"/>
+  <testcase name="testWithRemovedWorkout_reversesCentroidsAndAltitudeExtremaWithHitCountGuard" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexTest" time="1.434"/>
+  <testcase name="testLearnFromWorkout_maintainsRunningArithmeticMeanOfApex" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexTest" time="1.452"/>
+  <testcase name="testFindApexFromPoints_OutAndBackRoute" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexTest" time="1.381"/>
+  <testcase name="testOnWorkoutDeleted_reversesArithmeticMeanOfApex" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexTest" time="1.767"/>
+  <testcase name="testFindApexFromPoints_CurvedRouteSelectsMaxDisplacementOnTrack" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexTest" time="1.405"/>
+  <testcase name="testOnWorkoutDeleted_reversesAltitudeExtremaFromInMemorySnapshot" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexTest" time="1.449"/>
+  <testcase name="testWithAddedWorkout_encapsulatesCentroidsBoundsAndAltitudeExtrema" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexTest" time="1.409"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

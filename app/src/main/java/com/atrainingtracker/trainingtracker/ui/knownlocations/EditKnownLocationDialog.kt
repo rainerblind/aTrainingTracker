@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.knownlocations
 
 import androidx.compose.foundation.BorderStroke
 import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -562,7 +563,12 @@ fun LocationMiniMap(
     radius: Double,
     modifier: Modifier = Modifier
 ) {
-    if (LocalInspectionMode.current) {
+    val isInspection = LocalInspectionMode.current
+    val context = LocalContext.current
+    val isGoogleMapsReady = remember(context, isInspection) {
+        isInspection || GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
+    }
+    if (isInspection || !isGoogleMapsReady) {
         // Visual schematic map representation for Compose Previews
         Box(
             modifier = modifier
@@ -608,7 +614,6 @@ fun LocationMiniMap(
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(latLng, 15f)
     }
-    val context = LocalContext.current
     val heartMarkerIcon = remember(context) {
         createCenteredHeartGlyphMarker(
             context = context,
