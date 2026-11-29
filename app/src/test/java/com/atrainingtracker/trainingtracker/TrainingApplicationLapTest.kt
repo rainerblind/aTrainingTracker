@@ -48,8 +48,6 @@ class TrainingApplicationLapTest {
 
         override fun getPackageName(): String = "com.atrainingtracker.trainingtracker"
 
-        override fun getApplicationContext(): Context = this
-
         override fun notifyTrackingStateChanged() {
             val intent = mockk<Intent>(relaxed = true)
             every { intent.action } returns TRACKING_STATE_CHANGED
