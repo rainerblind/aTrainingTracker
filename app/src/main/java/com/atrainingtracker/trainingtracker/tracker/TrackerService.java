@@ -682,6 +682,7 @@ public class TrackerService extends Service {
     }
 
     private RadarAlertManager mRadarAlertManager;
+    private VehicleDrivingAlertManager mVehicleDrivingAlertManager;
 
     @VisibleForTesting
     @Nullable
@@ -1027,6 +1028,7 @@ public class TrackerService extends Service {
         } catch (Throwable t) {
             Log.w(TAG, "Failed to initialize RadarAlertManager", t);
         }
+        mVehicleDrivingAlertManager = VehicleDrivingAlertManager.createAndStart(this);
 
         acquireWakeLock();
     }
@@ -1512,6 +1514,8 @@ public class TrackerService extends Service {
             }
             mRadarAlertManager = null;
         }
+        VehicleDrivingAlertManager.onTrackerServiceStopped(mVehicleDrivingAlertManager, fromOnDestroy);
+        if (fromOnDestroy) mVehicleDrivingAlertManager = null;
 
         RadarLightController.onWorkoutStopped(this);
         try {

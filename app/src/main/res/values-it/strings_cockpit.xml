@@ -81,4 +81,15 @@
     <!-- MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4) -->
     <string name="config_tracking__mmp_pr_window_title">Finestra riferimento PR</string>
     <string name="live_mmp_ref_window_badge">PR %1$s</string>
+    <!-- Live Car-Driving Alert (REQ-TRK-100 / ATT-9836) -->
+    <string name="vehicle_driving_channel_name">Promemoria guida in auto</string>
+    <string name="vehicle_driving_channel_description">Avvisi ad alta priorità quando viene rilevata la guida in auto durante un allenamento attivo.</string>
+    <string name="vehicle_driving_alert_title">Guida rilevata?</string>
+    <string name="vehicle_driving_alert_body">La registrazione è ancora attiva. Interrompi il tracciamento o ignora questo avviso.</string>
+    <string name="vehicle_driving_action_stop_tracking">Ferma tracciamento</string>
+    <string name="vehicle_driving_action_not_driving">Non sto guidando</string>
+    <string name="vehicle_driving_tts_prompt">Guida rilevata. La registrazione dell\'allenamento è ancora attiva.</string>
+    <string name="tuning_car_driving_reminder_title">Promemoria guida in auto</string>
+    <string name="tuning_car_driving_reminder_desc">Avvisa con notifica, suono, voce e banner nel Cockpit se viene rilevata la guida durante la registrazione.</string>
+    <string name="tuning_car_driving_reminder_audio_title">Suono e avviso vocale</string>
 </resources>

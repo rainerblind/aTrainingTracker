@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" tests="34" skipped="0" failures="0" errors="0" timestamp="2026-11-29T15:48:51.656Z" hostname="rainer-HP-EliteBook-850-G5" time="8.188">
+  <properties/>
+  <testcase name="releasePreviewSynthesizer_releasesPreviewSynthesizerCleanly" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="4.459"/>
+  <testcase name="onRadarStateUpdated_whenLaneChangeOccurs_triggersLaneChangeTickCue" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.423"/>
+  <testcase name="onRadarStateUpdated_disconnectError_triggersDisconnectChimeAndLongVibration" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.103"/>
+  <testcase name="onRadarStateUpdated_allClearTransition_triggersAllClearChime" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.106"/>
+  <testcase name="onRadarStateUpdated_whenSpeakerRouteSelected_collapsesToCenteredStereo" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.107"/>
+  <testcase name="onRadarStateUpdated_laneChangeCooldownAndMultiCar_preventsFlutterAndTracksAllTargets" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.108"/>
+  <testcase name="testDefaultTimeProvider_usesMonotonicClock" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.104"/>
+  <testcase name="onRadarStateUpdated_whenSystemDefaultWithoutHeadphones_collapsesToCenteredStereo" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.202"/>
+  <testcase name="pelotonModeSync_whenDisabled_doesNotSuppressApproach" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.103"/>
+  <testcase name="onRadarStateUpdated_debouncing_preventsRepeatedAlertsOnContinuousTelemetry" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.109"/>
+  <testcase name="urbanCongestion_warmupPreserved_whenSinglePassingVehicleDetected" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.109"/>
+  <testcase name="speakerBoost_boostsVolumeDuringChimeAndRestoresAfterwards" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.134"/>
+  <testcase name="onRadarStateUpdated_fastThreatEscalation_selectsFastApproachingTargetKinematics" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.109"/>
+  <testcase name="hapticDisabled_suppressesVibration" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.124"/>
+  <testcase name="speakerBoost_onSystemDefaultWithoutHeadphones_boostsVolumeAndRestoresAfterwards" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.125"/>
+  <testcase name="snooze_restOfRide_suppressesAllAlerts_untilResumeAudioCalled" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.124"/>
+  <testcase name="onRadarStateUpdated_withPassingTarget_computesStereoPanningAndPitch" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.111"/>
+  <testcase name="snooze_preservesHaptics_whenAudioMuted" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.12"/>
+  <testcase name="onRadarStateUpdated_fastApproachEscalationWithinDebounceCooldown_triggersFastThreatChime" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.097"/>
+  <testcase name="alertMode_muted_suppressesAudioChimes" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.083"/>
+  <testcase name="stop_cleansUpPendingVolumeRestoreRunnableAndRestoresVolume" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.089"/>
+  <testcase name="resumeAudio_overridesPelotonMute_allowingApproachChime" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.09"/>
+  <testcase name="onRadarStateUpdated_fastApproachEscalation_triggersFastThreatChime" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.09"/>
+  <testcase name="toggleRadarAudioSnooze_togglesBetweenSnooze15mAndResume" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.078"/>
+  <testcase name="pelotonModeSync_whenEnabled_suppressesApproach_andPreservesFastThreat" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.088"/>
+  <testcase name="smartUrbanCongestionFilter_suppressesApproachAfterCongestionWindow_andPreservesFastThreat" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.115"/>
+  <testcase name="testDebounceCooldown_unaffectedByWallClockTimeShift" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.085"/>
+  <testcase name="playPreview_executesPreviewsCorrectly" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.088"/>
+  <testcase name="onRadarStateUpdated_rapidOscillationWithinDebounceWindow_isDebounced" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.08"/>
+  <testcase name="speakerBoost_onSystemDefaultWithHeadphones_doesNotBoostSpeakerVolume" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.081"/>
+  <testcase name="snooze_15m_suppressesRoutineAlerts_andAutoExpires" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.083"/>
+  <testcase name="reactiveConfigCaching_updatesConfigFromFlowWithoutSynchronousPerFrameQueries" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.088"/>
+  <testcase name="onRadarStateUpdated_approachTransition_triggersApproachChimeAndHaptic" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.083"/>
+  <testcase name="snooze_fastOnly_suppressesRoutineAlerts_butPlaysFastThreat" classname="com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManagerTest" time="0.085"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

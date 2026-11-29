@@ -81,4 +81,15 @@
     <!-- MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4) -->
     <string name="config_tracking__mmp_pr_window_title">Okres odniesienia PR</string>
     <string name="live_mmp_ref_window_badge">PR %1$s</string>
+    <!-- Live Car-Driving Alert (REQ-TRK-100 / ATT-9836) -->
+    <string name="vehicle_driving_channel_name">Przypomnienie o jeździe autem</string>
+    <string name="vehicle_driving_channel_description">Alerty o wysokim priorytecie po wykryciu jazdy samochodem podczas aktywnego treningu.</string>
+    <string name="vehicle_driving_alert_title">Wykryto jazdę autem?</string>
+    <string name="vehicle_driving_alert_body">Nagrywanie treningu nadal trwa. Zatrzymaj zapis lub odrzuć to ostrzeżenie.</string>
+    <string name="vehicle_driving_action_stop_tracking">Zatrzymaj zapis</string>
+    <string name="vehicle_driving_action_not_driving">Nie prowadzę</string>
+    <string name="vehicle_driving_tts_prompt">Wykryto jazdę samochodem. Nagrywanie treningu nadal trwa.</string>
+    <string name="tuning_car_driving_reminder_title">Przypomnienie o jeździe autem</string>
+    <string name="tuning_car_driving_reminder_desc">Ostrzega powiadomieniem, dźwiękiem, komunikatem głosowym i banerem w Kokpicie po wykryciu jazdy.</string>
+    <string name="tuning_car_driving_reminder_audio_title">Dźwięk i komunikat głosowy</string>
 </resources>

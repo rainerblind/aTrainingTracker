@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" tests="20" skipped="0" failures="0" errors="0" timestamp="2026-11-29T15:49:08.273Z" hostname="rainer-HP-EliteBook-850-G5" time="8.603">
+  <properties/>
+  <testcase name="testRefreshClimbs_freeRideSharesStoredReferenceAndSkipsUnchangedCopies" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.74"/>
+  <testcase name="testRouteContext_providesRouteClimbIndexAndTotal" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.603"/>
+  <testcase name="testOnClimb_retainsTrackingDuringMidClimbPauseWithNullBearing" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.415"/>
+  <testcase name="testLiveClimb_lastSegmentIndex_propagatesAndAdvancesOnClimb" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.402"/>
+  <testcase name="testOnClimb_calculatesProgressAndRemainingElevationCorrectly" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.407"/>
+  <testcase name="testOffRoute_clearsActiveClimbWhenRiderDeviatesBeyond100Meters" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.385"/>
+  <testcase name="testAllStoredClimbs_deduplicatesOverlappingClimbsOnRefresh" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.378"/>
+  <testcase name="testProcessLocation_sparsePath_interpolatesProgressAndAltitudeContinuously" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.384"/>
+  <testcase name="testLiveClimb_summitReached_resetsLastSegmentIndexToNull" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.382"/>
+  <testcase name="testProcessLocation_trueOffRoute_dismissesClimb" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.384"/>
+  <testcase name="testRefreshClimbs_serializesConcurrentCallsWithMutex" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.408"/>
+  <testcase name="testApproachingClimb_rejectedWhenBearingIsNull" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.383"/>
+  <testcase name="testApproachingClimb_ignoresWhenHeadingDivergesBeyond45Degrees" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.387"/>
+  <testcase name="testStartGate_transitionsToOnClimbWhenWithin30Meters" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.368"/>
+  <testcase name="testSummitGate_transitionsToFinished" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.396"/>
+  <testcase name="testProcessLocation_midSegmentSparseTrack_preventsFalseOffRoute" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.399"/>
+  <testcase name="testApproachingClimb_detectsClimbWithinThresholdAndAlignedHeading" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.398"/>
+  <testcase name="testProcessLocation_singlePointPath_safeFallback" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.452"/>
+  <testcase name="testRefreshClimbs_clearsActiveLiveClimbIfDeletedFromDatabase" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.469"/>
+  <testcase name="testAllStoredClimbs_emitsStoredClimbs_andUpdatesOnRefresh" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepositoryTest" time="0.461"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

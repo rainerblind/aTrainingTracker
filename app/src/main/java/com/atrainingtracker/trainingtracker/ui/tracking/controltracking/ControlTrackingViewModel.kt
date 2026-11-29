@@ -37,6 +37,9 @@ import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManager
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertStateRepository
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertUiState
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -119,6 +122,18 @@ class ControlTrackingViewModel @JvmOverloads constructor(
 
     val trackingMode = banalServiceRepository.trackingMode
     val activeSensors = banalServiceRepository.activeSensors
+
+    /** Reactive car-driving reminder banner state synced with notification actions (`REQ-TRK-100`). */
+    val vehicleDrivingAlertState: StateFlow<VehicleDrivingAlertUiState> =
+        VehicleDrivingAlertStateRepository.alertState
+
+    fun stopTrackingFromVehicleDrivingAlert() {
+        VehicleDrivingAlertManager.handleStopTrackingAction(application)
+    }
+
+    fun dismissVehicleDrivingAlertForCurrentWorkout() {
+        VehicleDrivingAlertManager.handleDismissNotDrivingAction(application)
+    }
 
 
     /**************************************************

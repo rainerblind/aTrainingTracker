@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.116  
+**Version**: 1.0.117  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 130
+**Total Tests**: 131
 
 ---
 
@@ -2629,6 +2629,37 @@
      • Verified that when DEM (`438.0 m`, `lastUpdateTimestamp <= timestampMs`) is already populated on `MySensorManager` prior to any `calculateMetrics()` call, `handlePressureMeasurement()` -> `ingestFilteredBaroAltitude()` consumes DEM first and immediately publishes `438.0 m` (never `312.94 m`); verified pre-tracking `READY` with `isEffectiveDem && isEffectiveGps` defers cold GPS (`444.03 m`, `lastGpsUpdateTimestampMs == 0L`, `mAltitudeSensor?.value == null`) until DEM (`438.0 m`) anchors; verified 2-State barometer-only mode (`!isEffectiveDem && !isEffectiveGps`) publishes `312.94 m` immediately on sample #1 in `READY` and `TRACKING`.
   3. *Regression, LoC Ceiling, ABI & SWE.3 Parity Contracts (`TST-FIL-063.3` — `AltitudeAndSlopeDevice_ATTFusedTest.kt`, `KinematicAltitudeSlopeEkfTest.kt`, `BarometricBucketDispersionTest.kt`, `OfflineTelemetryReplayHarnessTest.kt`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`)*:
      • Verified `103/103` PASS across `7` Tier-1 targeted/contract suites (`AltitudeAndSlopeDevice_ATTFusedTest 31/31`, `KinematicAltitudeSlopeEkfTest 21/21`, `BarometricBucketDispersionTest 5/5`, `OfflineTelemetryReplayHarnessTest 27/27`, `ArchitectureConformanceContractTest 13/13`, `InterfaceSignatureDriftContractTest 3/3`, `DetailedDesignParityContractTest 3/3`), `AltitudeAndSlopeDevice_ATTFused.kt = 616/1,500` LoC, `0` new compiler warnings, `0` added-line Detekt findings, and `fusion_ekf.md` `v1.0.5` parity (`Localization Parity: N/A - 0 string changes`).
+### TST-TRK-100: **Live Car-Driving Alert Notification, Audio/TTS, Cockpit Banner, Settings & 9-Locale Verification Suite (`ATT-9836`)** [Verified]
+- **Requirement(s)**: `REQ-TRK-100` (`REQ-TRK-100.1`, `REQ-TRK-100.2`, `REQ-TRK-100.3`, `REQ-TRK-100.4`, `REQ-TRK-100.5`)
+- **Component**: `VehicleDrivingAlertManager.kt`, `VehicleDrivingAlertStateRepository.kt`, `TrackerService.java`, `VehicleDrivingAlertBanner.kt`, `TrackingTabsScreen.kt`, `TrackingTabsViewModel.kt`, `ControlTrackingViewModel.kt`, `TuningPreferencesDefaults.kt`, `TuningPreferencesDataStore.kt`, `SensorsGpsFilterSection.kt`, `AdvancedTuningScreen.kt`, `AndroidManifest.xml`, `values*/strings_cockpit.xml`
+- **Jira**: `ATT-9836` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, Integration, On-Device Manual
+- **Verified By**:
+  - `VehicleDrivingAlertManagerTest#testDrivingDetected_whenEnabledAndTracking_postsHighPriorityNotificationAudioTtsAndBanner_tstTrk100_1`
+  - `VehicleDrivingAlertManagerTest#testDrivingDetected_respectsDoNotDisturbMutedRingerAndAudioSubToggle_tstTrk100_1`
+  - `VehicleDrivingAlertManagerTest#testStopTrackingActionAndManualStop_clearBannerCancelNotificationAndDispatchStop_tstTrk100_2`
+  - `VehicleDrivingAlertManagerTest#testDismissNotDrivingAction_suppressesRemainderOfWorkoutWithoutStoppingTracking_tstTrk100_3`
+  - `VehicleDrivingAlertManagerTest#testSettingsOptOut_disabledReminderSuppressesNotificationsAudioAndBanner_tstTrk100_4`
+  - `VehicleDrivingAlertManagerTest#testDismissBeforeChimeDelay_cancelsPendingDelayedTtsAndAbandonsAudioFocus_tstTrk100_3`
+  - `VehicleDrivingAlertManagerTest#testTtsInitError_releasesFailedTtsAndAbandonsAudioFocusImmediately_tstTrk100_1`
+  - `VehicleDrivingAlertManagerTest#testInit_loadsInitialConfigOnceWithoutDuplicateDataStoreRead_tstTrk100_4`
+  - `VehicleDrivingAlertBannerTest#testBannerActions_invokeCallbacksAndEnforce48dpTouchTargets_tstTrk100_2_3`
+  - `VehicleDrivingAlertBannerTest#testOverlayVisibility_respectsVisibleFlag_tstTrk100_1`
+  - `VehicleDrivingAlertBannerTest#testCaptureVehicleDrivingBannerThemesScreenshot_lightDarkAmoled_tstTrk100_5`
+  - `VehicleDrivingAlertBannerTest#testGerman360dpStressLocale_buttonsStaySingleLineAndCapturePng_tstTrk100_5`
+  - `VehicleDrivingAlertSettingsTest#testTuningPreferencesDataStore_carDrivingReminderDefaultsRoundTripAndReset_tstTrk100_4`
+  - `VehicleDrivingAlertSettingsTest#testSensorsGpsFilterSection_rendersCarDrivingReminderAndSubordinateAudioToggle_tstTrk100_4`
+  - `TuningPreferencesDataStoreRoundTripTest#saveTuningConfig_roundTripsAllPersistedFieldsIncluding4AutoPauseKeys_TST_SET_123_1`
+- **Test Description**:
+  1. *Notification Channel, Actions, Audio Focus & DND/Mute Respect (`TST-TRK-100.1` — `VehicleDrivingAlertManagerTest.kt`)*:
+     • Verify `VEHICLE_DRIVING_DETECTED_INTENT` during active tracking posts notification `8050` on `IMPORTANCE_HIGH` lock-screen channel `vehicle_driving_alert` with `"Stop Tracking"` & `"I'm not driving"` `FLAG_IMMUTABLE` actions, activates `VehicleDrivingAlertStateRepository`, requests `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, triggers chime + haptics + localized TTS, abandons audio focus on completion/error/stop, respects DND/silent ringer & audio sub-toggle, and leaves tracking running uninterrupted.
+  2. *Stop Tracking Action & Manual-Stop Auto-Cancel (`TST-TRK-100.2` — `VehicleDrivingAlertManagerTest.kt`, `VehicleDrivingAlertBannerTest.kt`)*:
+     • Verify triggering `"Stop Tracking"` from either notification `PendingIntent` or Compose banner clears `VehicleDrivingAlertStateRepository`, cancels notification `8050`, abandons audio focus, and dispatches package-scoped `REQUEST_STOP_TRACKING`; verify `onTrackingStopped()` auto-cancels notification and banner on manual workout stop.
+  3. *Dismiss ("I'm not driving") & Per-Workout Suppression (`TST-TRK-100.3` — `VehicleDrivingAlertManagerTest.kt`, `VehicleDrivingAlertBannerTest.kt`)*:
+     • Verify triggering `"I'm not driving"` from either notification `PendingIntent` or Compose banner clears both surfaces, calls `BANALService.dismissActiveVehicleDrivingAlertForCurrentWorkout()`, keeps tracking active, and suppresses subsequent alerts for the same workout until reset.
+  4. *Settings Persistence, Opt-Out & Tuning Guidelines (`TST-TRK-100.4` — `VehicleDrivingAlertManagerTest.kt`, `VehicleDrivingAlertSettingsTest.kt`, `TuningDesignGuidelinesContractTest`)*:
+     • Verify `carDrivingReminderEnabled` (default `true`) and `carDrivingReminderAudioEnabled` (default `true`) round-trip through `TuningPreferencesDataStore`, render via `TuningToggleItem` / `SubordinateTuningToggleItem` in `SensorsGpsFilterSection`, and disabling `carDrivingReminderEnabled` triggers zero notifications, audio/TTS, or banners.
+  5. *Compose Banner Multi-Theme / 360dp German Ergonomics, 9-Locale Parity & Architecture Contracts (`TST-TRK-100.5` — `VehicleDrivingAlertBannerTest.kt`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`)*:
+     • Render `VehicleDrivingAlertBanner` via Robolectric `createComposeRule()` across Light, Dark, AMOLED, and `360dp` German (`de`) verifying single-line non-wrapping action buttons, `>= 48.dp` height, callback dispatch, `Rule 8.5` PNG capture & `read_file` audit, 100% 9-locale parity, zero raw hex colors, and LoC/SWE.2 conformance.
 
 ---
 
@@ -2870,3 +2901,5 @@
 | `1.0.114` | 2026-11-29 | Lane 3 Author (`ATT-9855`, `--as agent1`) | `ATT-9855` | Promoted `TST-FIL-062` (`.1`–`.3`, symmetric with `REQ-FIL-062`) to `[Verified]` with 4 verbatim `TestClass#testMethod` citations (`189/189` PASS across `10` Tier-1 targeted/contract suites: `PhoneCarriageClassifierTest 37/37`, `OfflineTelemetryReplayHarnessTest 27/27`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `ErtsPostWorkoutRecomputerTest 27/27`, `SmartphoneImuCadenceEstimatorTest 13/13`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 13/13`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `0` added-line Detekt findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9855/`). |
 | `1.0.115` | 2026-11-29 | Lane 3 Author (`ATT-9854`, `--as agent1`) | `ATT-9854` | Added `[Planned]` `TST-FIL-063` (`.1`–`.3`, symmetric with `REQ-FIL-063`) covering indoor `> 10 s` pre-start `READY` raw ISA suppression & fresh tracking grace + `onAccumulatorsReset()`, pre-publish DEM/GPS anchoring in `ingestFilteredBaroAltitude()` & 2-State immediate publication, and regression/LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
 | `1.0.116` | 2026-11-29 | Lane 2 Author (`ATT-9854`, `--as agent1`) | `ATT-9854` | Promoted `TST-FIL-063` (`.1`–`.3`, symmetric with `REQ-FIL-063`) to `[Verified]` with 6 verbatim `TestClass#testMethod` citations (`103/103` PASS across `7` Tier-1 targeted/contract suites: `AltitudeAndSlopeDevice_ATTFusedTest 31/31`, `KinematicAltitudeSlopeEkfTest 21/21`, `BarometricBucketDispersionTest 5/5`, `OfflineTelemetryReplayHarnessTest 27/27`, `ArchitectureConformanceContractTest 13/13`, `InterfaceSignatureDriftContractTest 3/3`, `DetailedDesignParityContractTest 3/3`; `0` fail/err/skip, `0` new compiler warnings, `0` added-line Detekt findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9854/`). |
+| `1.0.115` | 2026-11-29 | Lane 1 Author (`ATT-9836`, `--as agent1`) | `ATT-9836` | Added & verified `TST-TRK-100` (`.1`–`.5`, symmetric with `REQ-TRK-100`) with 12 verbatim `TestClass#testMethod` citations (`96/96` PASS across 14 Tier-1 targeted/contract suites: `VehicleDrivingAlertManagerTest 5/5`, `VehicleDrivingAlertBannerTest 4/4`, `VehicleDrivingAlertSettingsTest 2/2`, `TranslationParityTest 12/12`, `ThemeColorCentralizationAuditTest 5/5`, `TuningDesignGuidelinesContractTest 5/5`, `ArchitectureConformanceContractTest 13/13`, `ManifestAndBuildConfigContractTest 7/7`, `MergedManifestFgsAuditTest 7/7`, `TuningPreferencesDataStoreIsolationTest 4/4`, `TuningPreferencesDataStoreRoundTripTest 5/5`, `TuningConfigTest 5/5`, `TrackerServiceStateMachineCharacterisationTest 9/9`, `TrackingTabsViewModelTest 13/13`; `0` added-line Detekt/PMD findings; `4` `Rule 8.5` PNGs incl. Light/Dark/AMOLED, DE-360dp & live `emulator-5554` verified; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9836/`). |
+| `1.0.116` | 2026-11-29 | Lane 1 Author (`ATT-9836`, `--as agent1`) | `ATT-9836` | Stage 6 Bounce 1/5 heal on `TST-TRK-100` (`14` verbatim `TestClass#testMethod` citations, `98/98` PASS across 14 suites incl. `VehicleDrivingAlertManagerTest 7/7` verifying `CATEGORY_REMINDER` + silent notification/channel flags, 300ms chime->TTS sequencing, cancel-on-dismiss, and `onTtsInitialized(ERROR)` `releaseTtsLocked()` + immediate audio-focus release; `0` added-line Detekt/PMD findings; refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9836/`). |

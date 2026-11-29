@@ -34,6 +34,9 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.LapEvent
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManager
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertStateRepository
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertUiState
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewInfo
@@ -114,6 +117,18 @@ class TrackingTabsViewModel(
 
     val lapEvent: LiveData<LapEvent?> = banalServiceRepository.lapEvent
     fun clearLapEvent() = banalServiceRepository.clearLapEvent()
+
+    /** Reactive car-driving reminder banner state synced with notification actions (`REQ-TRK-100`). */
+    val vehicleDrivingAlertState: StateFlow<VehicleDrivingAlertUiState> =
+        VehicleDrivingAlertStateRepository.alertState
+
+    fun stopTrackingFromVehicleDrivingAlert() {
+        VehicleDrivingAlertManager.handleStopTrackingAction(getApplication())
+    }
+
+    fun dismissVehicleDrivingAlertForCurrentWorkout() {
+        VehicleDrivingAlertManager.handleDismissNotDrivingAction(getApplication())
+    }
 
     // Screen mode is now local to the ViewModel to prevent background state leakage (ATT-245)
     private val _screenMode = MutableStateFlow(ScreenMode.TRACKING)
