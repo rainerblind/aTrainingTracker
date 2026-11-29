@@ -35,11 +35,13 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +54,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.google.android.gms.maps.model.BitmapDescriptor
-import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.maps.android.compose.GoogleMap
@@ -211,6 +212,8 @@ fun ATrainingTrackerMap(
     shouldTakeSnapshot: Boolean = false,
     onSnapshotReady: (Bitmap) -> Unit = {},
     onSnapshotError: (() -> Unit)? = null,
+    savedCameraStateProvider: (() -> SavedMapCameraState?)? = null,
+    onSaveCameraState: ((SavedMapCameraState) -> Unit)? = null,
     
     // Modular Data Layers (DSL)
     content: MapContentScope.() -> Unit
@@ -240,17 +243,52 @@ fun ATrainingTrackerMap(
     val currentLocation by currentLocationFlow.collectAsStateWithLifecycle()
     val primaryColor = MaterialTheme.colorScheme.primary
 
-    // 1. Initial State & Controllers
+    // 1. Initial State & Controllers (REQ-STB-032 / ATT-9907: restore camera state across teardown)
     var isMapLoaded by remember { mutableStateOf(false) }
-    val initialLocation = remember(context) {
-        MapInitialLocationResolver.resolveInitialLocation(context, currentLocationFlow.value)
+    val restoredCameraState = remember { savedCameraStateProvider?.invoke() }
+    val hasRestoredCamera = restoredCameraState != null &&
+        isPersistableCameraPosition(restoredCameraState.cameraPosition)
+    val initialLocation = remember(context, restoredCameraState) {
+        restoredCameraState?.cameraPosition?.target?.takeIf { hasRestoredCamera }
+            ?: MapInitialLocationResolver.resolveInitialLocation(context, currentLocationFlow.value)
+    }
+    val initialCameraPosition = remember(context, initialBounds, restoredCameraState) {
+        resolveInitialCameraPosition(
+            zoomFocus = zoomFocus,
+            initialBounds = initialBounds,
+            initialLocation = initialLocation,
+            currentLocation = currentLocationFlow.value,
+            userBearing = userBearing,
+            userSpeed = userSpeed,
+            savedCameraState = restoredCameraState
+        )
     }
     val cameraPositionState = rememberCameraPositionState {
-        if (initialBounds == null) {
-            position = CameraPosition.fromLatLngZoom(
-                initialLocation,
-                MapInitialLocationResolver.DEFAULT_INITIAL_ZOOM
-            )
+        if (initialCameraPosition != null) {
+            position = initialCameraPosition
+        }
+    }
+    if (onSaveCameraState != null) {
+        val latestSaveCallback by rememberUpdatedState(onSaveCameraState)
+        val latestZoomFocus by rememberUpdatedState(zoomFocus)
+        val latestLocation by rememberUpdatedState(currentLocation)
+        val latestBearing by rememberUpdatedState(userBearing)
+        val latestSpeed by rememberUpdatedState(userSpeed)
+        DisposableEffect(cameraPositionState) {
+            onDispose {
+                val finalPos = cameraPositionState.position
+                if (isPersistableCameraPosition(finalPos)) {
+                    val isFollowMe = latestZoomFocus == MapZoomFocus.FOLLOW_ME
+                    latestSaveCallback(
+                        SavedMapCameraState(
+                            cameraPosition = finalPos,
+                            lastFollowMeLocation = if (isFollowMe) latestLocation else null,
+                            lastFollowMeBearing = if (isFollowMe) latestBearing else null,
+                            lastFollowMeSpeed = if (isFollowMe) latestSpeed else null
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -302,7 +340,8 @@ fun ATrainingTrackerMap(
         isMapLoaded = isMapLoaded,
         context = context,
         boundsFocusTrigger = boundsFocusTrigger,
-        initialLocation = initialLocation
+        initialLocation = initialLocation,
+        skipInitialAutoFit = hasRestoredCamera
     )
     
     // 4. THE MAP
@@ -373,6 +412,7 @@ fun ATrainingTrackerMap(
                     .fillMaxSize()
                     .background(if (isDark) TTColor.DarkMapCanvas else Color.White),
                 cameraPositionState = cameraPositionState,
+                googleMapOptionsFactory = { createInitialGoogleMapOptions(initialCameraPosition) },
                 mapViewFactory = ::CleanupMapView,
                 contentPadding = contentPadding,
                 onMapClick = { latLng -> onMapClick?.invoke(latLng) },
@@ -480,7 +520,8 @@ fun ATrainingTrackerMap(
                     speed = userSpeed,
                     currentLocation = currentLocation,
                     cameraPositionState = cameraPositionState,
-                    viewportHeightDp = maxHeight.value
+                    viewportHeightDp = maxHeight.value,
+                    restoredCameraState = restoredCameraState
                 )
 
                 currentLocation?.let { loc ->

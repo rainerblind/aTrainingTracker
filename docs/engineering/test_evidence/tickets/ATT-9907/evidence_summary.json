@@ -1,0 +1,121 @@
+{
+  "android_test_summary": {
+    "batch_size": 25,
+    "batches_executed": 2,
+    "batches_total": 2,
+    "details": "290 Android unit tests passed (48 JUnit XML, 2 batch(es), 23 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 290,
+    "reused_xml_count": 23
+  },
+  "checks": [
+    {
+      "details": "Android: 290 Android unit tests passed (48 JUnit XML, 2 batch(es), 23 reused). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Skipped (--skip-detekt).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (6 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (17903 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "30c8f6a277e70c81fe5e07f252817c2fd06d1c6c",
+  "detekt_summary": {
+    "details": "Skipped (--skip-detekt).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [],
+    "passed": true,
+    "skipped": true
+  },
+  "junit_xml_files": [
+    "junit/TEST-com.atrainingtracker.banalservice.filters.ProxySensorAndFilterManagerIdKeyTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.MyHelperRadarUnitsTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.integration.UiPresentationIntegrationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.settings.DataStoreHotPathContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.ProcessStabilityComposeUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetVisualContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMapOfflineModeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.ElevationProfileEmptyStateContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapBehaviorsTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapCameraPersistenceTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutScrubSynchronizationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapPolylineMemoryStabilityTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapScreenWithTrackTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.segments.LiveSegmentSheetContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.segments.LiveSegmentSheetLayoutTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.BikePowerCockpitDefaultsAndGatingTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldStyleContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldViewGraphOnlyLayoutTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.TrackingTabWysiwygContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.TrackingTabsPolishContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.CockpitRecompositionBoundsComposeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridBottomSheetGestureTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridLandscapeLayoutTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridMapDecouplingComposeTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenClimbSuppressionTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenElevationProfileTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenLayoutTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenReorderTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenRouteIntegrationTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingMapIsolationContractTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabConfigZoneDisplayTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelGridTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelHrvTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelLiveDriftTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelMapLifecycleTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelMapStateTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelMmpTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelSensorNullSafetyTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelSparklineTest.xml",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelWPrimeZoneDisplayTest.xml"
+  ],
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-11-29T20:25:38.659194+00:00",
+  "schema_version": "1.0.0",
+  "screenshots": [
+    "screenshots/ATT-9907_map_after_return.png",
+    "screenshots/ATT-9907_map_before_switch.png"
+  ],
+  "ticket_key": "ATT-9907",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

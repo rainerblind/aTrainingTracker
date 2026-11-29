@@ -36,6 +36,7 @@ import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldState
 import com.atrainingtracker.trainingtracker.ui.tracking.ElevationProfileScope
+import com.atrainingtracker.trainingtracker.ui.map.SavedMapCameraState
 import com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldDialog
 import com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModel
 import com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldViewModelFactory
@@ -171,6 +172,10 @@ fun TrackingTabGridContent(
     }
 
     val currentActivityType by viewModel.activityType.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
+    val savedMapCameraStateProvider = remember(viewModel) { { viewModel.savedMapCameraState } }
+    val onSaveMapCameraState: (SavedMapCameraState) -> Unit = remember(viewModel) {
+        viewModel::updateSavedMapCameraState
+    }
 
     // Map the UI state and interactions to the SensorGridScreen (REQ-UI-2793: pass mapStateFlow directly without parent collection)
     SensorGridScreen(
@@ -183,7 +188,9 @@ fun TrackingTabGridContent(
         tabToggleActions = tabToggleActions,
         isTabActive = isTabActive,
         activityType = currentActivityType,
-        mapStateFlow = viewModel.mapState
+        mapStateFlow = viewModel.mapState,
+        savedMapCameraStateProvider = savedMapCameraStateProvider,
+        onSaveMapCameraState = onSaveMapCameraState
     )
 
     // Handle Dialogs (Edit field / Add sensor)

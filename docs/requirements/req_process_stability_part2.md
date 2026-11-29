@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.88  
+**Version**: 1.0.90  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 111
+**Total Requirements**: 112
 
 ---
 
@@ -3595,6 +3595,34 @@
 
 ---
 
+### REQ-STB-032: Map Tab Camera Position Preservation Across `CleanupMapView` Teardown (`ATT-9907`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-032`
+- **System Requirement(s)**: Derived (SW-only) — Preserves live tracking map camera position across inactive-tab `CleanupMapView` teardown/recreation without animated zoom-in from world/overview zoom while keeping `REQ-STB-028` memory cleanup and `REQ-STB-031` readiness gating intact (`SYSREQ-TRK-001`, `SYSREQ-TRK-003`).
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Implementation**: `MapCameraPersistence.kt`, `ATrainingTrackerMap.kt`, `MapBehaviors.kt`, `TrackingViewModel.kt`, `TrackingTabGridContent.kt`, `SensorGridScreen.kt`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: During PO Abnahme of `ATT-9827` on Pixel 10, switching away from the Tracking `Map` tab and back triggered `CleanupMapView` teardown (`REQ-STB-028.1`), discarding `rememberCameraPositionState`, creating a fresh `MapView` without `GoogleMapOptions.camera(...)` at `(0, 0) zoom 0` -> `DEFAULT_INITIAL_ZOOM = 14.0f`, and running a `400 ms` `followMeController` zoom-in animation to `20.0f / tilt 70°` on every tab switch (`ATT-9907`).
+- **Description**:
+  1. *Validated Per-Tab Camera State Capture (`REQ-STB-032.1`, `MapCameraPersistence.kt`, `TrackingViewModel.kt`, `TrackingTabGridContent.kt`, `SensorGridScreen.kt`, `ATrainingTrackerMap.kt`)*: `TrackingViewModel` SHALL retain a per-tab `@Volatile var savedMapCameraState: SavedMapCameraState?` (outside `TrackingScreenState`/`TrackingMapState` so saving triggers 0 recompositions). When `ATrainingTrackerMap` disposes on tab switch or orientation change, `DisposableEffect.onDispose` SHALL capture `cameraPositionState.position` plus the active Follow-Me telemetry snapshot `(currentLocation, userBearing, userSpeed)` only when `isPersistableCameraPosition(pos)` holds (`zoom > 0f`, finite zoom/tilt/bearing, valid non-Null-Island `target`).
+  2. *Frame-0 Native Seeding & No World-View Flash (`REQ-STB-032.2`, `MapCameraPersistence.kt`, `ATrainingTrackerMap.kt`)*: `resolveInitialCameraPosition(...)` SHALL restore `savedCameraState.cameraPosition` verbatim when telemetry is unchanged or non-Follow-Me, seed directly at live `currentLocation` with preserved/Follow-Me zoom, tilt, and bearing when moving or on first Follow-Me open (eliminating `14.0f` city-overview resets), and preserve `EXPLICIT_BOUNDS` screens untouched. `ATrainingTrackerMap` SHALL pass the resolved `CameraPosition` to BOTH `rememberCameraPositionState` AND `GoogleMap(..., googleMapOptionsFactory = { createInitialGoogleMapOptions(initialCameraPosition) })`.
+  3. *Instant First Follow-Me Snap, Manual-Pan Preservation & Bounds-Fit Guard (`REQ-STB-032.3`, `MapBehaviors.kt`)*: `followMeController` SHALL accept `restoredCameraState: SavedMapCameraState? = null`: when restored Follow-Me inputs still match `(currentLocation, bearing, speed)`, it SHALL skip redundant re-animation (preserving settled Follow-Me and manual pan/zoom verbatim until new telemetry arrives); on first live Follow-Me sync after mount (first open or movement while away), it SHALL snap instantaneously via `cameraPositionState.move(...)` before resuming smooth `400 ms` `animate(...)` on subsequent 1-Hz ticks. `MapBoundsController` SHALL honor `skipInitialAutoFit` when restoring a saved camera.
+  4. *`ATT-9827` Teardown, `ATT-9903` Readiness Gate & Offline OSM Parity (`REQ-STB-032.4`)*: Inactive Tracking tabs SHALL continue tearing down `CleanupMapView.onDestroy()` (`REQ-STB-028.1`), gating inactive upstream flows (`REQ-STB-028.4`), preserving `rememberGoogleMapsReadinessState()` (`REQ-STB-031`), keeping `SensorGridScreen` recomposition-isolated (`REQ-UI-2793`), and providing identical camera preservation across Google Maps and Offline OSM `TileOverlay` (`REQ-MAP-071.4`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-STB-032` (`REQ-STB-032.1`–`.4`), direct PO follow-up to `REQ-STB-028` (`ATT-9827`).
+  2. *Historical Origin & Commit Trace*: `ATT-9827` (`REQ-STB-028.1`/`.4`) introduced `CleanupMapView` teardown on inactive tabs to eliminate `66.81 MiB` detached `MapView` memory leaks.
+  3. *Root Reason for Existing Formulation*: `ATrainingTrackerMap` kept `rememberCameraPositionState` composition-local and omitted `googleMapOptionsFactory`, assuming `MapView` stayed mounted across tab switches.
+  4. *Preservation of Core Invariants*: Preserves 100% of `CleanupMapView` teardown, `beyondViewportPageCount = 0`, 3-mode `TrackingMapStateFlowBuilder` gating, `REQ-STB-031` async readiness gate, `SensorGridScreen` zero-recomposition isolation, and `EXPLICIT_BOUNDS` screens.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* the user views the Tracking `Map` tab (Google Maps or Offline OSM), switches to another tab (`CleanupMapView.onDestroy()` executes), and returns, *When* the Map tab remounts, *Then* `GoogleMapOptions` and `CameraPositionState` seed directly at the preserved `CameraPosition` (or current location at Follow-Me zoom/tilt via `move`) with zero zoom-in from world view or zoom `14.0f`.
+  • *Given* invalid/uninitialized `(0, 0) zoom 0` camera state on premature dispose, *When* `updateSavedMapCameraState` is called, *Then* any previously valid saved camera state is preserved untouched.
+  • *Given* stationary GPS after a user manually pans/zooms and switches tabs, *When* returning to the Map tab, *Then* `followMeController` skips redundant re-animation and preserves the manual camera until new telemetry arrives.
+- **Invariants**: `CleanupMapView.onDestroy()` still fires on every tab leave; `TrackingViewModel.kt <= 1,420` LoC; `SensorGridScreen.kt <= 1,945` LoC; `Localization Parity: N/A - 0 UI string changes`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3687,3 +3715,5 @@
 | `1.0.86` | 2026-11-29 | Lane 3 Author (`ATT-9903`, `--as agent1`) | `ATT-9903` | Added `[Planned]` `REQ-STB-031` (`REQ-STB-031.1`–`.4`, `Derived (SW-only)` enforcing `SYSREQ-TRK-001`/`003`) for off-main-thread external/cache storage pre-warm, generation-fenced deferred `@MainThread safeInitialize`, reactive `StateFlow<MapsReadinessState>` (`WARMING_UP`/`READY`/`UNAVAILABLE`), and non-blocking Compose gating across all 7 `GoogleMap` hosts + 5 screen providers against `ContextImpl.mSync` ANRs. |
 | `1.0.87` | 2026-11-29 | Lane 3 Author (`ATT-9903`, `--as agent1`) | `ATT-9903` | Gate 3 (`ATT-9920`) Rev 2 hardening on `REQ-STB-031.1`/`.3`/`.4`: unconditional Compose `LaunchedEffect` retry + silent `UNAVAILABLE -> READY` transient auto-recovery, `@Volatile` fast-path + off-lock single GMS probe (`probeAlreadyPassed = true`), static non-animating `GoogleMapsWarmingUpPlaceholder` (`waitForIdle()` safe), inline Robolectric/JVM executor, `OfflineMapStorage.MAPS_DIR_NAME` pre-warm, `LapEditBottomSheet` precedence, and `isGoogleMapsReady` latch sync. |
 | `1.0.88` | 2026-11-29 | Lane 3 Author (`ATT-9903`, `--as agent1`) | `ATT-9903` | Promoted `REQ-STB-031` (`REQ-STB-031.1`–`.4`) to `[Verified]` after Stage 4/5 verification (`118/118` PASS across 15 targeted JVM/Robolectric/Compose/contract suites, `:app:pmdMain` `0` new violations, `GoogleMapsAvailabilityGuard.kt` `420/420` LoC, `Rule 8.5` Light/Dark placeholder + live `emulator-5554` cold-start & Map PNGs inspected with `0` crashes/ANRs, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9903/`). |
+| `1.0.89` | 2026-11-29 | Lane 3 Author (`ATT-9907`, `--as agent1`) | `ATT-9907` | Added `[Planned]` `REQ-STB-032` (`REQ-STB-032.1`–`.4`, `Derived (SW-only)`) for per-tab `TrackingViewModel` camera preservation, Frame-0 `GoogleMapOptions.camera(...)` seeding, instant first Follow-Me `move()` / unchanged-input skip, and Google Maps + Offline OSM parity across `CleanupMapView` teardown. |
+| `1.0.90` | 2026-11-29 | Lane 3 Author (`ATT-9907`, `--as agent1`) | `ATT-9907` | Promoted `REQ-STB-032` (`REQ-STB-032.1`–`.4`) to `[Verified]` after Stage 4/5 verification (`103/103` PASS across 15 targeted JVM/Robolectric/Compose/contract suites including `MapCameraPersistenceTest` `8/8`, `0` new Detekt or compiler findings across all 7 touched files, all LoC budgets met, and live `emulator-5554` Map -> `padrão` -> Map pixel-identical camera preservation verified via `Rule 8.5` PNG inspection with `0` crashes/ANRs). |

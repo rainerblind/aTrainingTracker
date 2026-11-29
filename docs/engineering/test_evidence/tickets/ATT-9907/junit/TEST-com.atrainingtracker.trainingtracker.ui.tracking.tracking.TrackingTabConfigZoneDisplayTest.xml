@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabConfigZoneDisplayTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-29T20:23:38.917Z" hostname="rainer-HP-EliteBook-850-G5" time="5.564">
+  <properties/>
+  <testcase name="testSensorGridConfigurationMode_zoneDisplayControlsPersistImmediately" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabConfigZoneDisplayTest" time="3.909"/>
+  <testcase name="testSensorGridConfigurationMode_withCriticalPowerEnabled_exposesAndPersistsWPrimeProfile_ATT_9727" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabConfigZoneDisplayTest" time="0.465"/>
+  <testcase name="testCaptureZoneDisplayTileAndTabsScreenshot_LightAndDark" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabConfigZoneDisplayTest" time="1.052"/>
+  <testcase name="testDefaultZoneProfileTarget_mapsAllActivityTypes" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabConfigZoneDisplayTest" time="0.138"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
