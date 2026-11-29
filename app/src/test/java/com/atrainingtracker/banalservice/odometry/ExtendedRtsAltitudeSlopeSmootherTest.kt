@@ -1234,4 +1234,33 @@ class ExtendedRtsAltitudeSlopeSmootherTest {
         val outBase = ExtendedRtsAltitudeSlopeSmoother.smooth(singleBase)
         assertEquals(outBase, ExtendedRtsAltitudeSlopeSmoother.smooth(singleWithDisp))
     }
+
+    // REQ-FIL-061.3 / TST-FIL-061.2: BIKE_JERSEY_BACK aligned baro profile (ertsBaroVarianceM2 = 1.5)
+    // suppresses 1.5-3.5 m/s clothing baro pumping on a flat ride without elevation/ascent regression.
+    @Test
+    fun testBikeJerseyBackClothingBaroPumping_smoothsCleanlyWithoutElevationRegression_tstFil061_2() {
+        val baseTs = 180_000_000L
+        val samples = (0 until 120).map { t ->
+            val pumpNoise = 2.4 * kotlin.math.sin(kotlin.math.PI * t) + 0.8 * kotlin.math.cos(0.7 * t)
+            RawAltitudeSample(
+                timestampMs = baseTs + t * 1_000L,
+                rawAltitudeM = 445.0 + pumpNoise,
+                referenceAltitudeM = 445.0,
+                smoothedSpeedMps = 6.0,
+                isStandstill = false,
+                carriageMode = PhoneCarriageMode.BIKE_JERSEY_BACK
+            )
+        }
+        val smoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(samples)
+        val maxAltErr = smoothed.maxOf { abs(it.altitudeM - 445.0) }
+        val totalAscent = smoothed.last().ascentM
+        assertTrue(
+            "BIKE_JERSEY_BACK clothing pumping max altitude error <= 2.5 m (was $maxAltErr m)",
+            maxAltErr <= 2.5
+        )
+        assertTrue(
+            "BIKE_JERSEY_BACK clothing pumping flat ride ascent <= 2.0 m (was $totalAscent m)",
+            totalAscent <= 2.0
+        )
+    }
 }

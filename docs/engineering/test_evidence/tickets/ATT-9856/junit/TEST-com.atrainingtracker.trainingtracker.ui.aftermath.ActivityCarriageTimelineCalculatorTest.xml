@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.ActivityCarriageTimelineCalculatorTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-29T10:17:39.236Z" hostname="rainer-HP-EliteBook-850-G5" time="0.032">
+  <properties/>
+  <testcase name="coalesce_unknownGapStrictlyOver5sRetained_andCountedInSummaryDenominators" classname="com.atrainingtracker.trainingtracker.ui.aftermath.ActivityCarriageTimelineCalculatorTest" time="0.023"/>
+  <testcase name="coalesce_clampsPauseDeltaT_andGuardsNegativeOrNaNDistance" classname="com.atrainingtracker.trainingtracker.ui.aftermath.ActivityCarriageTimelineCalculatorTest" time="0.001"/>
+  <testcase name="coalesce_bakeryTourMultiPhase_preservesExactChronologicalOrderAndPercentages" classname="com.atrainingtracker.trainingtracker.ui.aftermath.ActivityCarriageTimelineCalculatorTest" time="0.0"/>
+  <testcase name="coalesce_unknownSliversUpTo5sAbsorbed_andEqualAdjacentModesMerged" classname="com.atrainingtracker.trainingtracker.ui.aftermath.ActivityCarriageTimelineCalculatorTest" time="0.001"/>
+  <testcase name="coalesce_genuineShortActiveModes1To5s_neverDebounced" classname="com.atrainingtracker.trainingtracker.ui.aftermath.ActivityCarriageTimelineCalculatorTest" time="0.0"/>
+  <testcase name="coalesce_emptyOrOnlyUnknownSamples_returnsNull" classname="com.atrainingtracker.trainingtracker.ui.aftermath.ActivityCarriageTimelineCalculatorTest" time="0.007"/>
+  <testcase name="coalesce_zeroDistanceIndoorWorkout_yieldsZeroDistancePercentagesAndPositiveDurationWeights" classname="com.atrainingtracker.trainingtracker.ui.aftermath.ActivityCarriageTimelineCalculatorTest" time="0.0"/>
+  <testcase name="accumulator_streamingSingleAndMultiSampleMatchesCoalesce" classname="com.atrainingtracker.trainingtracker.ui.aftermath.ActivityCarriageTimelineCalculatorTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

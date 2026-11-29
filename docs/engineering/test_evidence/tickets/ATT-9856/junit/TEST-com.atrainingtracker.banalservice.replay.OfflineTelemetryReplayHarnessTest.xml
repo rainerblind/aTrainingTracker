@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" tests="27" skipped="0" failures="0" errors="0" timestamp="2026-11-29T10:19:02.584Z" hostname="rainer-HP-EliteBook-850-G5" time="327.722">
+  <properties/>
+  <testcase name="replay_singleSchemaV2MultiDevicePolarSidecar_routesH10AndVeritySeparately_tstExp053_4" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.289"/>
+  <testcase name="writeCsv_emitsDotDecimalOneHzRowsWithCanonicalHeader" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.217"/>
+  <testcase name="replay_steepAlpineCyclingDescentEmitsZeroVehicleEvents_tstFil059_5" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.044"/>
+  <testcase name="diff_compareBaselineAndCandidate_computesExactQuantitativeDeltas" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.688"/>
+  <testcase name="replay_thirteenHzPocketJitterAndStationaryStopWithCoarseGnssSpikes_zeroPhantomAscent_tstExp052_2" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.187"/>
+  <testcase name="replay_climbWithBaroDropoutTailFlush_preservesMonotonicLastAltStepWithoutDoublePredict_tstExp052_2" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.021"/>
+  <testcase name="replay_phoneOnlyWalkAndCyclingBakeryStop_emitsWalkCadenceStridesAndSuppressesBakeryWalk_tstFil046_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="15.691"/>
+  <testcase name="replay_runToUrbanCarSurvivesCoastingFlip_tstFil059_5" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.088"/>
+  <testcase name="replay_syntheticRunningWorkout_pairedPhoneAndPolar_isBitExactDeterministicAcrossRuns" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="1.321"/>
+  <testcase name="replay_syntheticRunningWorkout_phoneOnly_computesCarriageCadenceEkfAndErtsMetrics" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.34"/>
+  <testcase name="replay_stationaryIndoorGnssSpikesAndArchivedEssenGehen_zeroBikeFlipWhileCyclingPreserved_tstFil049_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="64.311"/>
+  <testcase name="replay_walkingWithDinnerStopAndArchivedPixel10Sessions_zeroPhantomBikeLocksAndCyclingPreserved_tstFil047_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="62.759"/>
+  <testcase name="replay_syntheticRunningWorkout_polarOnly_computesH10AndVerityCadenceAndDynamics" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.362"/>
+  <testcase name="replay_waistBeltTiltDriftAndArchivedPixel10Run_eliminatesPhantomRunHandheldBursts_tstFil052_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="13.691"/>
+  <testcase name="replay_indoorArrivalUntrustedGnssWalkAndArchivedPixel10Walk_zeroBikePocketFlips_tstFil053_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="8.825"/>
+  <testcase name="replay_mixedGnssAndDivergentGnssFused_autoAndGpsIsolateRawGpsWhileFusedSelectsFused_TST_EXP_047_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.511"/>
+  <testcase name="replay_veritySenseGyroOnlySidecar_preservesUnscaledDegPerSecAndRoutesSenseModel" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.079"/>
+  <testcase name="replay_jacketBackPocketClothingBaroAndPixel10Sessions_classifiesJerseyBack_tstFil061_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="16.219"/>
+  <testcase name="replay_downhillCoastingAndArchivedPixel10Ride_zeroBikeJerseyBackSwapsAndWalksPreserved_tstFil050_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="62.914"/>
+  <testcase name="polarMetadataAndReader_executeOnPureJvmWithoutRobolectric" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.011"/>
+  <testcase name="replay_startupReanchorResetHysteresisAndArchivedPixel10TruthBounds_tstExp052_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="64.515"/>
+  <testcase name="replay_pixel10Run20261126DemJumpsAndCrossSportReplays_suppressesAscentInflationAndSlopeSpikes_tstFil054_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="4.367"/>
+  <testcase name="replay_gnssFusedOnlySidecar_autoFallsBackToGnssFused_TST_EXP_047_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.387"/>
+  <testcase name="groundTruth_verify_passesWithinBoundsAndReportsExplicitViolationsOnRegression" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.294"/>
+  <testcase name="replay_legacyV1DuplicateGnssRowsWithInterleavedImu_deduplicatesCleanlyAndMatchesCleanReplay_TST_EXP_047_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="0.305"/>
+  <testcase name="replay_flatHandlebarRoundTripAndPixel10ZumBaecker63_classifiesHandlebarZeroJerseyBack_tstFil056_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="6.138"/>
+  <testcase name="replay_norma10RoadVibrationAndCyclingAccelBursts_zeroRunFlips_tstFil057_3" classname="com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest" time="3.144"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

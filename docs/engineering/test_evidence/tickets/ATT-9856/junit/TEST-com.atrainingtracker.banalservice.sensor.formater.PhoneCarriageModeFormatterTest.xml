@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.sensor.formater.PhoneCarriageModeFormatterTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-29T10:17:30.607Z" hostname="rainer-HP-EliteBook-850-G5" time="1.266">
+  <properties/>
+  <testcase name="testSensorTypeContract_appendedAtOrdinal67UnfilteredDimensionless" classname="com.atrainingtracker.banalservice.sensor.formater.PhoneCarriageModeFormatterTest" time="0.026"/>
+  <testcase name="testFormat_handlesSentinelsAndAllModesWithFallback" classname="com.atrainingtracker.banalservice.sensor.formater.PhoneCarriageModeFormatterTest" time="0.001"/>
+  <testcase name="testFormatWithContext_prefersLocalizedContextString" classname="com.atrainingtracker.banalservice.sensor.formater.PhoneCarriageModeFormatterTest" time="1.239"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

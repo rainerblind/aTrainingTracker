@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.101  
+**Version**: 1.0.103  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 77
+**Total Requirements**: 78
 
 ---
 
@@ -2432,6 +2432,35 @@
 
 ---
 
+### REQ-FIL-061: Kinematics-Anchored Jacket Back Pocket Classification, Post-Mount Refinement & Baro Profile Alignment (`ATT-9856`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-061`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010` — Recalibrates `BIKE_JERSEY_BACK` vs `BIKE_FRONT_POCKET` scoring, post-mount cycling refinement, and `BIKE_JERSEY_BACK` barometric noise parameters across `PhoneCarriageClassifier.kt` and `PhoneCarriageMode.kt` (`REQ-FIL-028.1`, `REQ-FIL-028.3`, `REQ-FIL-050.2`, `REQ-FIL-056.1`).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PhoneCarriageClassifier.kt`, `PhoneCarriageMode.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Across three Pixel 10 jacket-back-pocket cycling rides (`2026-11-28_114905`, `2026-11-28_090621`, `2026-11-26_202109`), winter jacket wind/fabric pumping produced `baroStepRms` medians of `1.55–2.67 m/s` (`p10–p90 = 0.93–4.91 m/s`) while kinematics stayed unmistakably torso-coupled (`swingSd` p50 `2.88–3.52°`, `yawRes` p50 `0.24–0.25 rad/s`) vs. trouser front pocket (`2026-11-22_081402`: `swingSd` p50 `17.68°`, `yawRes` p50 `0.71 rad/s`). A `3.6`-point baro bias (`JB -1.0` vs `FP +2.6` at `baro >= 0.35 m/s`), workout-global `STARTUP_REFINEMENT_WINDOW_MS` (`candidateSinceMs - firstSampleTimestampMs <= 10 s`) expiring before cycling leg mount-up (`t >= 29 s` or post-stop remount), and a `4 s` `JB -> FP` vs `60 s` `FP -> JB` ratchet trapped `74%–100%` of cycling ticks in `BIKE_FRONT_POCKET` (`ATT-9856`).
+- **Description**:
+  1. *Kinematics-Anchored `BIKE_JERSEY_BACK` vs `BIKE_FRONT_POCKET` Scoring (`REQ-FIL-061.1`)*: `PhoneCarriageClassifier.scoreBikeJerseyBack()` SHALL anchor torso classification on orientation and yaw (`meanInclinationDeg in 28.0..75.0 -> +2.2`, `20.0..<28.0 -> +0.4`, `< 18.0 -> -2.5`; `swingSdDeg in 1.2..6.5 -> +2.8`, `6.5..8.5 -> +1.0`, `< 1.2 -> +0.4`, `8.5..11.5 -> -2.5`, `> 11.5 -> -3.5`; `yawResidualRms in 0.06..0.32 -> +2.4`, `<= 0.42 -> +0.8`, `< 0.06 -> +0.4`, `> 0.42 -> -1.5`) and SHALL NOT penalize clothing/wind barometric pumping (`baroStepRms >= 0.15 -> +0.8`, `< 0.15 -> +0.2`). `scoreBikeFrontPocket()` SHALL reserve high scores for genuine thigh-coupled pedaling kinematics (`swingSdDeg >= 12.0 -> +4.4`, `>= 9.0 -> +3.4`, `>= 7.5 -> +1.8`, `>= 6.0 -> +0.2`, `< 6.0 -> -2.8`; `meanInclinationDeg < 18.0 && swingSdDeg < 8.5 -> -2.5`; `yawResidualRms >= 0.42 -> +2.8`, `>= 0.35 -> +2.0`, `>= 0.24 -> +0.8`, `< 0.24 -> -2.0`; `baroStepRms >= 0.35 -> +1.0`, `>= 0.26 -> +0.4`, `< 0.26 -> -0.8`; `dominantFreqHz in 0.80..1.75 -> +1.0` when `o == null || o.swingSdDeg >= 6.0`, else `+0.2`). `scoreBikeHandlebar()` SHALL remain unchanged (`REQ-FIL-056.1`).
+  2. *Per-Leg Post-Mount Refinement & Bump-Resistant `JB -> FP` Dwell (`REQ-FIL-061.2`)*: `PhoneCarriageClassifier` SHALL track `cyclingRegimeSinceMs` (reset to `Long.MIN_VALUE` in `reset()` and on leaving cycling; set to `effectiveNowMs` when `committedMode` transitions from a non-`UNKNOWN`, non-cycling mode into any `isCyclingMode()`, keeping `Long.MIN_VALUE` on cold `UNKNOWN -> BIKE_*` startup). `inStartupRefinement` SHALL hold when `candidateSinceMs - firstSampleTimestampMs <= STARTUP_REFINEMENT_WINDOW_MS` (`10_000L` ms) OR `(cyclingRegimeSinceMs > Long.MIN_VALUE && (candidateSinceMs - cyclingRegimeSinceMs) in 0L..POST_MOUNT_REFINEMENT_WINDOW_MS)` (`15_000L` ms, non-negative delta guard), allowing post-stop mount-up transients initially committed as `BIKE_FRONT_POCKET` to refine cleanly to `BIKE_JERSEY_BACK` in `4 s` while preserving `60 s` downhill coasting immunity (`REQ-FIL-050.2`). `requiredDwellMs(BIKE_JERSEY_BACK, BIKE_FRONT_POCKET)` SHALL enforce `maxOf(mountHysteresisMs, JERSEY_TO_FRONT_POCKET_HYSTERESIS_MIN_MS)` (`6_000L` ms) so brief `4 s` cornering/road bumps cannot flip established `BIKE_JERSEY_BACK` into `BIKE_FRONT_POCKET`, while sustained thigh pedaling still upgrades without a handling burst (`REQ-FIL-050.3`).
+  3. *`BIKE_JERSEY_BACK` Barometric Profile Alignment (`REQ-FIL-061.3`)*: `PhoneCarriageMode.BIKE_JERSEY_BACK.profile` SHALL set `baroMedianWindowSize = 7`, `baroMaxSlewRateMps = 0.85`, `rBaroM2 = 1.5`, and `ertsBaroVarianceM2 = 1.5` (preserving all gyro/yaw/chord/pinning parameters and integer codes `-1..7`), tolerating `1.5–3.5 m/s` jacket-pocket barometric pumping cleanly across live EKF and ERTS while remaining strictly between `BIKE_HANDLEBAR` (`0.25`) and `BIKE_FRONT_POCKET` (`2.0`).
+  4. *Empirical Replay Parity, Zero Regressions & LoC/ABI/SWE.3 Invariants (`REQ-FIL-061.4`)*: Replaying Pixel 10 jacket-pocket rides (`2026-11-28_114905`, `2026-11-28_090621`, `2026-11-26_202109`) SHALL classify `>= 75%` of cycling ticks as `BIKE_JERSEY_BACK` (`0.0%` `BIKE_HANDLEBAR`, `0` `RUN_*` flips on `Norma #10`); `2026-11-22_081402` SHALL retain `0.0%` `BIKE_JERSEY_BACK` & `>= 53%` `BIKE_FRONT_POCKET`; `2026-11-27_060307` SHALL retain `> 95%` `BIKE_HANDLEBAR` & `0.0%` `BIKE_JERSEY_BACK`; `PhoneCarriageClassifier.kt` SHALL remain strictly `<= 1,500` LoC (`<= 1,498`) with unchanged `@JvmOverloads` ABI, `0` new Detekt findings, and synchronized `docs/architecture/detailed_design/fusion_ekf.md` (`REQ-PRO-114`).
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* jacket back pocket telemetry (`inc = 49°–57°`, `swingSD = 2.6°–4.1°`, `yawRes = 0.22–0.27 rad/s`, `baroStepRms = 1.7–3.5 m/s`) including post-stop mount-up swings and `4 s` cornering bumps, *When* evaluated by `PhoneCarriageClassifier`, *Then* `BIKE_JERSEY_BACK` wins cleanly and commits `BIKE_JERSEY_BACK` without trapping in `BIKE_FRONT_POCKET`.
+• *Given* true trouser front pocket telemetry (`swingSD >= 9°`, `yawRes >= 0.35 rad/s`, `0.80–1.75 Hz` pedaling, `baro = 1.0–2.5 m/s`) and `25 s` mid-leg downhill coasting (`TST-FIL-050.2`), *When* evaluated, *Then* `BIKE_FRONT_POCKET` commits and holds across coasting (`0.0%` `BIKE_JERSEY_BACK` on `2026-11-22_081402`).
+• *Given* flat/angled handlebar telemetry (`ATT-9787`, `2026-11-27_060307`), `BIKE_JERSEY_BACK.profile` live/ERTS baro filtering, and all existing `PhoneCarriageClassifierTest` / `ErtsPostWorkoutRecomputerTest` / `OfflineTelemetryReplayHarnessTest` suites, *When* executed, *Then* `100%` pass with zero regressions.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-FIL-061` refining `REQ-FIL-028.1`/`.3`, `REQ-FIL-050.2`/`.3`, and `REQ-FIL-056.1`/`.2` (`fp_50` boundary alignment in `TST-FIL-056.2`) in `PhoneCarriageClassifier.kt` and `PhoneCarriageMode.kt`.
+2. *Historical Origin & Commit Trace*: `fee3e805` (`ATT-8890`), `fb010da7` (`ATT-9710`), `709e6796` (`ATT-9787`), `9e2c2087` (`ATT-9786`).
+3. *Root Reason for Existing Formulation*: `ATT-8890`/`ATT-9787` assumed jersey back pockets stay baro-quiet (`0.15..0.34 m/s`) and `ATT-9787` modeled `fp_50` (`sd = 6.22°`, `yaw = 0.27`, `baro = 0.88`) using that baro boundary; `ATT-9710` anchored `STARTUP_REFINEMENT_WINDOW_MS` at workout start `t = 0` before multi-stop jacket-pocket field telemetry (`114905`, `090621`, `202109`) showed post-stop mount-up transients and `1.5–3.5 m/s` jacket baro pumping.
+4. *Preservation of Core Invariants*: Preserves `BIKE_HANDLEBAR` flat/angled/aero separation (`REQ-FIL-056`), downhill coasting `60 s` immunity & handling-gated mid-ride swaps (`REQ-FIL-050`), `BIKE_JERSEY_BACK -> BIKE_FRONT_POCKET` no-handling upgrade (`tstFil050_2`), cycling road-vibration footstrike guard (`REQ-FIL-057`), `PhoneCarriageMode` codes `-1..7`, `@JvmOverloads` ABI, and `PhoneCarriageClassifier.kt <= 1,500` LoC.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2641,3 +2670,5 @@
 | `1.0.99` | 2026-11-29 | Lane 3 Author (`ATT-9857`, `--as agent1`) | `ATT-9857` | Added `[Planned]` `REQ-FIL-060` (`.1`–`.4`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-005`, refining `REQ-FIL-045.3`) for post-workout ERTS same-location pause altitude continuity prior, 5-sample-median DEM-cliff-gated post-pause bias equilibration, continuous pause hysteresis anchor carryover, and `ErtsPostWorkoutRecomputer` Haversine pause-displacement wiring (`N/A - 0 string changes`). |
 | `1.0.100` | 2026-11-29 | Lane 3 Author (`ATT-9857`, `--as agent1`) | `ATT-9857` | Gate 3 (`ATT-9887`) Rev 2 hardening on `[Planned]` `REQ-FIL-060` (`.1`–`.4`): bounded `computePostPauseBaroBiasDriftM()` strictly to `POST_PAUSE_DRIFT_WINDOW_MS = 180_000L` (`180 s`), added `sawResetSinceLastPair` across unpaired `referenceAltitudeM == null` reset steps, time-bounded prior `endRefAltM` symmetrically to final `10_000L` ms, applied decaying `qBias(t)`/`varBaro` symmetrically in both `isStandstill` and moving branches, and mandated DRY `GeoUtils.haversineDistanceMeters()` + `ExtendedRtsOdometrySmoother.hasValidGnssFix()` + `isPauseBoundary()` scan bounds. |
 | `1.0.101` | 2026-11-29 | Lane 3 Author (`ATT-9857`, `--as agent1`) | `ATT-9857` | Promoted `REQ-FIL-060` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-9887`) PASS, Stage 4 implementation (`ExtendedRtsAltitudeSlopeSmoother.kt` `975/980` LoC, `ErtsPostWorkoutRecomputer.kt` `1,428/1,430` LoC, `fusion_ekf.md` `v1.0.2`, `0` new compiler warnings, `0` added-line Detekt findings, `0` UI/string/DB edits), Tier-1 targeted verification (`159/159` PASS across `10` suites), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9857/`, and `docs/engineering/walkthroughs/ATT-9857_walkthrough.md`. |
+| `1.0.102` | 2026-11-29 | Lane 3 Author (`ATT-9856`, `--as agent1`) | `ATT-9856` | Added `[Planned]` `REQ-FIL-061` (`.1`–`.4`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-028.1`/`.3`, `REQ-FIL-050.2`/`.3`, `REQ-FIL-056.1`/`.2`) for kinematics-anchored `BIKE_JERSEY_BACK` vs `BIKE_FRONT_POCKET` scoring under clothing baro noise, per-leg `15 s` post-mount refinement + `6 s` `JB -> FP` bump dwell, and `BIKE_JERSEY_BACK.profile` baro variance/median/slew alignment (`N/A - 0 string changes`). |
+| `1.0.103` | 2026-11-29 | Lane 3 Author (`ATT-9856`, `--as agent1`) | `ATT-9856` | Promoted `REQ-FIL-061` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-9892`) PASS + all 3 watchpoints (non-negative delta guard `in 0L..POST_MOUNT_REFINEMENT_WINDOW_MS`, thigh-swing `>= 12.0°` / `> 11.5°` & vertical-pocket `yaw >= 0.24` refinement for `SpeedAndLocationDevice_ATTFusedTest`, `PhoneCarriageClassifier.kt` `1,494/1,500` LoC, `PhoneCarriageMode.kt` `256/1,500` LoC, `fusion_ekf.md` `v1.0.3`, `0` new compiler warnings, `0` UI/string/DB edits), Tier-1 targeted verification (`237/237` PASS across `12` suites incl. Pixel 10 `114905`/`090621`/`202109`/`081402`/`060307` replays), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9856/`, and `docs/engineering/walkthroughs/ATT-9856_walkthrough.md`. |

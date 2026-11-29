@@ -94,6 +94,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         private const val HANDLING_DEBOUNCE_MS = 700L
         private const val HANDLING_MEMORY_MS = 15_000L
         private const val STARTUP_REFINEMENT_WINDOW_MS = 10_000L
+        private const val POST_MOUNT_REFINEMENT_WINDOW_MS = 15_000L
         const val UNLIKELY_TRANSITION_FALLBACK_DWELL_MS = 60_000L
         private const val STATIONARY_SPEED_MPS = 0.15
         private const val QUIET_IMU_STATIONARY_SPEED_MPS = 1.8
@@ -132,6 +133,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         private const val EASY_RUN_IMPACT_RMS_MPS2 = 1.8
         private const val EASY_RUN_MIN_STEP_HZ = 2.15
         private const val INTRA_RUN_HYSTERESIS_MIN_MS = 6_000L
+        private const val JERSEY_TO_FRONT_POCKET_HYSTERESIS_MIN_MS = 6_000L
         private const val WAIST_TO_HANDHELD_HYSTERESIS_MIN_MS = 10_000L
         private const val WALK_MIN_SPEED_MPS = 0.35
         private const val WALK_MAX_SPEED_MPS = 2.50
@@ -200,6 +202,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     private var candidateMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN
     private var candidateSinceMs: Long = Long.MIN_VALUE
     private var nonStationarySinceMs: Long = Long.MIN_VALUE
+    private var cyclingRegimeSinceMs: Long = Long.MIN_VALUE
 
     val currentMode: PhoneCarriageMode
         @Synchronized get() = committedMode
@@ -258,6 +261,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         candidateMode = PhoneCarriageMode.UNKNOWN
         candidateSinceMs = Long.MIN_VALUE
         nonStationarySinceMs = Long.MIN_VALUE
+        cyclingRegimeSinceMs = Long.MIN_VALUE
     }
 
     @Synchronized
@@ -514,10 +518,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         if (committedMode == PhoneCarriageMode.UNKNOWN) {
             val elapsedMs = effectiveNowMs - firstSampleTimestampMs
             if (elapsedMs >= MIN_WARMUP_MS || hasStrongDirectEvidence(effectiveNowMs, rawCandidate)) {
-                committedMode = rawCandidate
-                candidateMode = rawCandidate
-                candidateSinceMs = effectiveNowMs
-                nonStationarySinceMs = Long.MIN_VALUE
+                commitMode(rawCandidate, effectiveNowMs, seedCandidateSinceMs = effectiveNowMs)
             }
             return committedMode
         }
@@ -530,10 +531,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         }
 
         if (committedMode.isRunningMode() && rawCandidate == PhoneCarriageMode.RUN_HANDHELD && isGlanceActive(effectiveNowMs)) {
-            committedMode = rawCandidate
-            candidateMode = rawCandidate
-            candidateSinceMs = Long.MIN_VALUE
-            nonStationarySinceMs = Long.MIN_VALUE
+            commitMode(rawCandidate, effectiveNowMs)
             return committedMode
         }
 
@@ -552,10 +550,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
                 dismountHysteresisMs
             }
             if (effectiveNowMs - nonStationarySinceMs >= exitDwellMs) {
-                committedMode = rawCandidate
-                candidateMode = rawCandidate
-                candidateSinceMs = Long.MIN_VALUE
-                nonStationarySinceMs = Long.MIN_VALUE
+                commitMode(rawCandidate, effectiveNowMs)
             }
             return committedMode
         }
@@ -569,7 +564,9 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
 
         val baseDwellMs = requiredDwellMs(committedMode, rawCandidate)
         val canTransition = if (isUnlikelyDirectSwap(committedMode, rawCandidate)) {
-            val inStartupRefinement = candidateSinceMs - firstSampleTimestampMs <= STARTUP_REFINEMENT_WINDOW_MS
+            val inStartupRefinement = candidateSinceMs - firstSampleTimestampMs <= STARTUP_REFINEMENT_WINDOW_MS ||
+                (cyclingRegimeSinceMs > Long.MIN_VALUE &&
+                    (candidateSinceMs - cyclingRegimeSinceMs) in 0L..POST_MOUNT_REFINEMENT_WINDOW_MS)
             val handlingRecent = lastHandlingEventMs > Long.MIN_VALUE &&
                 effectiveNowMs >= lastHandlingEventMs &&
                 (effectiveNowMs - lastHandlingEventMs) <= HANDLING_MEMORY_MS
@@ -582,10 +579,22 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             effectiveNowMs - candidateSinceMs >= baseDwellMs
         }
         if (canTransition) {
-            committedMode = rawCandidate
-            candidateSinceMs = Long.MIN_VALUE
+            commitMode(rawCandidate, effectiveNowMs)
         }
         return committedMode
+    }
+
+    private fun commitMode(newMode: PhoneCarriageMode, nowMs: Long, seedCandidateSinceMs: Long = Long.MIN_VALUE) {
+        val prevMode = committedMode
+        cyclingRegimeSinceMs = when {
+            !newMode.isCyclingMode() -> Long.MIN_VALUE
+            !prevMode.isCyclingMode() -> if (prevMode == PhoneCarriageMode.UNKNOWN) Long.MIN_VALUE else nowMs
+            else -> cyclingRegimeSinceMs
+        }
+        committedMode = newMode
+        candidateMode = newMode
+        candidateSinceMs = seedCandidateSinceMs
+        nonStationarySinceMs = Long.MIN_VALUE
     }
 
     /**
@@ -613,16 +622,15 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
      * - `WALKING_TRANSITION -> RUN_*`, `RUN_* -> STATIONARY`, `STATIONARY <-> *`, `BIKE_* <-> WALKING_TRANSITION`:
      *   fast `dismountHysteresisMs` (2.0 s default).
      */
-    private fun requiredDwellMs(from: PhoneCarriageMode, to: PhoneCarriageMode): Long {
-        return when {
-            from.isRunningMode() && to == PhoneCarriageMode.WALKING_TRANSITION -> mountHysteresisMs
-            from == PhoneCarriageMode.RUN_WAIST_HIP && to == PhoneCarriageMode.RUN_HANDHELD -> {
-                maxOf(mountHysteresisMs, WAIST_TO_HANDHELD_HYSTERESIS_MIN_MS)
-            }
-            from.isRunningMode() && to.isRunningMode() -> maxOf(mountHysteresisMs, INTRA_RUN_HYSTERESIS_MIN_MS)
-            from.isWalkingOrStationary() || to.isWalkingOrStationary() -> dismountHysteresisMs
-            else -> mountHysteresisMs
-        }
+    private fun requiredDwellMs(from: PhoneCarriageMode, to: PhoneCarriageMode): Long = when {
+        from.isRunningMode() && to == PhoneCarriageMode.WALKING_TRANSITION -> mountHysteresisMs
+        from == PhoneCarriageMode.RUN_WAIST_HIP && to == PhoneCarriageMode.RUN_HANDHELD ->
+            maxOf(mountHysteresisMs, WAIST_TO_HANDHELD_HYSTERESIS_MIN_MS)
+        from.isRunningMode() && to.isRunningMode() -> maxOf(mountHysteresisMs, INTRA_RUN_HYSTERESIS_MIN_MS)
+        from == PhoneCarriageMode.BIKE_JERSEY_BACK && to == PhoneCarriageMode.BIKE_FRONT_POCKET ->
+            maxOf(mountHysteresisMs, JERSEY_TO_FRONT_POCKET_HYSTERESIS_MIN_MS)
+        from.isWalkingOrStationary() || to.isWalkingOrStationary() -> dismountHysteresisMs
+        else -> mountHysteresisMs
     }
 
     private fun hasStrongDirectEvidence(nowMs: Long, candidate: PhoneCarriageMode): Boolean {
@@ -922,25 +930,23 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         return score
     }
 
-    private fun scoreBikeJerseyBack(
-        o: OrientationStats?,
-        yawResidualRms: Double?,
-        baroStepRms: Double?
-    ): Double {
+    private fun scoreBikeJerseyBack(o: OrientationStats?, yawResidualRms: Double?, baroStepRms: Double?): Double {
         var score = 0.0
         if (o != null) {
             score += when {
-                o.meanInclinationDeg in 28.0..75.0 -> 2.0
+                o.meanInclinationDeg in 28.0..75.0 -> 2.2
                 o.meanInclinationDeg >= 20.0 && o.meanInclinationDeg < 28.0 -> 0.4
                 o.meanInclinationDeg < 18.0 -> -2.5
                 else -> 0.0
             }
-            score += if (o.swingSdDeg in 1.2..8.5) 2.0 else if (o.swingSdDeg < 1.2) 0.4 else -2.0
+            score += if (o.swingSdDeg in 1.2..6.5) 2.8 else if (o.swingSdDeg > 6.5 && o.swingSdDeg <= 8.5) 1.0
+                else if (o.swingSdDeg < 1.2) 0.4 else if (o.swingSdDeg <= 11.5) -2.5 else -3.5
         }
-        if (yawResidualRms != null)
-            score += if (yawResidualRms in 0.06..0.28) 2.2 else if (yawResidualRms < 0.06) 0.4 else -1.5
-        if (baroStepRms != null)
-            score += if (baroStepRms in 0.15..0.34) 2.0 else if (baroStepRms < 0.15) 0.2 else -1.0
+        if (yawResidualRms != null) {
+            score += if (yawResidualRms in 0.06..0.32) 2.4 else if (yawResidualRms > 0.32 && yawResidualRms <= 0.42) 0.8
+                else if (yawResidualRms < 0.06) 0.4 else -1.5
+        }
+        if (baroStepRms != null) score += if (baroStepRms >= 0.15) 0.8 else 0.2
         return score
     }
 
@@ -952,17 +958,17 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     ): Double {
         var score = 0.0
         if (o != null) {
-            score += if (o.swingSdDeg >= 9.0) 2.6 else if (o.swingSdDeg >= 5.5) 1.0 else -2.5
+            score += if (o.swingSdDeg >= 12.0) 4.4 else if (o.swingSdDeg >= 9.0) 3.4
+                else if (o.swingSdDeg >= 7.5) 1.8 else if (o.swingSdDeg >= 6.0) 0.2 else -2.8
             if (o.meanInclinationDeg < 18.0 && o.swingSdDeg < 8.5) score -= 2.5
         }
         if (yawResidualRms != null) {
-            score += if (yawResidualRms >= 0.35) 2.6 else if (yawResidualRms >= 0.25) 1.0 else -2.0
+            score += if (yawResidualRms >= 0.42) 2.8 else if (yawResidualRms >= 0.35) 2.0
+                else if (yawResidualRms >= 0.24) 0.8 else -2.0
         }
-        if (baroStepRms != null) {
-            score += if (baroStepRms >= 0.35) 2.6 else if (baroStepRms >= 0.26) 0.8 else -1.0
-        }
+        if (baroStepRms != null) score += if (baroStepRms >= 0.35) 1.0 else if (baroStepRms >= 0.26) 0.4 else -0.8
         if (dominantFreqHz != null && dominantFreqHz in 0.80..1.75) {
-            score += 0.8
+            score += if (o == null || o.swingSdDeg >= 6.0) 1.0 else 0.2
         }
         return score
     }
@@ -1463,9 +1469,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         if (firstSampleTimestampMs == Long.MIN_VALUE || timestampMs < firstSampleTimestampMs) {
             firstSampleTimestampMs = timestampMs
         }
-        if (timestampMs > lastEventTimestampMs) {
-            lastEventTimestampMs = timestampMs
-        }
+        if (timestampMs > lastEventTimestampMs) lastEventTimestampMs = timestampMs
     }
 
     private fun pruneWindows(nowMs: Long) {
@@ -1473,21 +1477,15 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         while (gravitySamples.isNotEmpty() && gravitySamples.peekFirst()!!.timestampMs < cutoff) {
             gravitySamples.removeFirst()
         }
-        while (gyroSamples.isNotEmpty() && gyroSamples.peekFirst()!!.timestampMs < cutoff) {
-            gyroSamples.removeFirst()
-        }
-        while (baroSamples.isNotEmpty() && baroSamples.peekFirst()!!.timestampMs < cutoff) {
-            baroSamples.removeFirst()
-        }
+        while (gyroSamples.isNotEmpty() && gyroSamples.peekFirst()!!.timestampMs < cutoff) gyroSamples.removeFirst()
+        while (baroSamples.isNotEmpty() && baroSamples.peekFirst()!!.timestampMs < cutoff) baroSamples.removeFirst()
         while (positionSamples.isNotEmpty() && positionSamples.peekFirst()!!.timestampMs < cutoff) {
             positionSamples.removeFirst()
         }
         while (gnssSpeedSamples.isNotEmpty() && gnssSpeedSamples.peekFirst()!!.timestampMs < cutoff) {
             gnssSpeedSamples.removeFirst()
         }
-        while (stepTimestampsMs.isNotEmpty() && stepTimestampsMs.peekFirst()!! < cutoff) {
-            stepTimestampsMs.removeFirst()
-        }
+        while (stepTimestampsMs.isNotEmpty() && stepTimestampsMs.peekFirst()!! < cutoff) stepTimestampsMs.removeFirst()
         val glanceCutoff = nowMs - GLANCE_MEMORY_MS
         while (glanceTimestampsMs.isNotEmpty() && glanceTimestampsMs.peekFirst()!! < glanceCutoff) {
             glanceTimestampsMs.removeFirst()

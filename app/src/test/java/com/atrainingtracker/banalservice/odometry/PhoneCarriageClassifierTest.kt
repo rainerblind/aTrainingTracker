@@ -32,7 +32,7 @@ import kotlin.math.sin
  * dismount timeline, and missing-sensor fallback (REQ-FIL-028.1, TST-FIL-028.1, ATT-8890).
  */
 // Linked test specs: TST-FIL-028, TST-FIL-034, TST-FIL-035, TST-FIL-039, TST-FIL-043, TST-FIL-044,
-// TST-FIL-047, TST-FIL-050, TST-FIL-052, TST-FIL-053, TST-FIL-056
+// TST-FIL-047, TST-FIL-050, TST-FIL-052, TST-FIL-053, TST-FIL-056, TST-FIL-057, TST-FIL-061
 class PhoneCarriageClassifierTest {
 
     private fun quaternionFromEulerXDeg(tiltDeg: Double): FloatArray {
@@ -3104,9 +3104,9 @@ class PhoneCarriageClassifierTest {
             )
         }
 
-        // 4. True BIKE_FRONT_POCKET (inc = 50-55 deg, swingSd = 6-10 deg, baro = 1.0-2.5 m/s)
+        // 4. True BIKE_FRONT_POCKET (inc = 50-55 deg, thigh swingSd >= 9 deg, yaw >= 0.35, baro = 0.9-2.5 m/s)
         val pocketEnvelopes = listOf(
-            BikeMountEnvelope("fp_50", 50.0, 8.8, 0.38, 0.90),
+            BikeMountEnvelope("fp_50", 50.0, 13.0, 0.52, 0.90),
             BikeMountEnvelope("fp_55", 55.0, 14.5, 0.72, 1.90)
         )
         for (env in pocketEnvelopes) {
@@ -3254,5 +3254,118 @@ class PhoneCarriageClassifierTest {
         }
         assertTrue("T2 dismount accel-only jog must classify RUN_*", t2Clf.currentMode.isRunningMode())
         assertTrue(t2Clf.hasActiveRunFootstrike(17_000L))
+    }
+
+    // REQ-FIL-061.1 / REQ-FIL-061.2 / TST-FIL-061.1: Jacket back pocket under 1.7-3.5 m/s clothing baro noise,
+    // post-stop mount-up refinement within 15 s, 4 s cornering bump immunity, backward-timestamp & reset() guards.
+    @Test
+    fun testJacketBackPocketClothingBaroPostMountRefinementAndCornerBumpImmunity_tstFil061_1() {
+        val jacketEnvelopes = listOf(
+            BikeMountEnvelope("jb_114905_leg1", 50.0, 3.7, 0.31, 2.20),
+            BikeMountEnvelope("jb_114905_leg5", 55.1, 5.0, 0.38, 3.55),
+            BikeMountEnvelope("jb_090621_leg1", 50.9, 4.2, 0.31, 1.75),
+            BikeMountEnvelope("jb_202109_norma", 54.0, 5.8, 0.38, 2.95)
+        )
+        for (env in jacketEnvelopes) {
+            assertCyclingMountClassifies(
+                env,
+                oscFreqHz = 1.0,
+                speedMps = 6.2,
+                expected = PhoneCarriageMode.BIKE_JERSEY_BACK,
+                label = "Jacket back pocket ${env.name} with clothing baro noise must classify BIKE_JERSEY_BACK"
+            )
+        }
+
+        // Multi-stop timeline past global 10 s startup window: WALKING -> mount swing (FP) -> refine JB -> 4 s bump
+        val clf = PhoneCarriageClassifier()
+        clf.setSportContext(SportContextHint.CYCLING)
+        feedWindow50Hz(
+            clf, 0L, 20_000L, basePitchDeg = 72.0, pitchAmpDeg = 8.0, oscFreqHz = 0.9,
+            yawAmpRadPerSec = 0.25, baroAmpM = 0.30, speedMps = 1.2, stepFreqHz = 1.7
+        )
+        assertEquals(PhoneCarriageMode.WALKING_TRANSITION, clf.currentMode)
+
+        // Mount-up transient (4 s): initially enters cycling as BIKE_FRONT_POCKET past global 10 s startup window
+        val mounted = feedWindow50Hz(
+            clf, 20_020L, 4_000L, basePitchDeg = 58.0, pitchAmpDeg = 18.0, oscFreqHz = 1.15,
+            yawAmpRadPerSec = 0.72, baroAmpM = 2.80, speedMps = 5.5
+        )
+        assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET, mounted)
+
+        // Settle into steady jacket back pocket kinematics (12 s): must refine to BIKE_JERSEY_BACK within 15 s window
+        val refined = feedWindow50Hz(
+            clf, 24_040L, 12_000L, basePitchDeg = 54.0, pitchAmpDeg = 4.6, oscFreqHz = 1.0,
+            yawAmpRadPerSec = 0.34, baroAmpM = 2.80, speedMps = 6.3
+        )
+        assertEquals(
+            "Post-stop mount swing must refine FP -> BIKE_JERSEY_BACK within 15 s",
+            PhoneCarriageMode.BIKE_JERSEY_BACK,
+            refined
+        )
+
+        // Mid-leg 4 s cornering/road bump (< 6 s JB->FP dwell) must NOT flip out of BIKE_JERSEY_BACK
+        val afterBump = feedWindow50Hz(
+            clf, 36_060L, 4_000L, basePitchDeg = 56.0, pitchAmpDeg = 16.0, oscFreqHz = 1.25,
+            yawAmpRadPerSec = 0.68, baroAmpM = 3.20, speedMps = 6.0
+        )
+        assertEquals(
+            "Mid-leg 4 s cornering bump must not flip BIKE_JERSEY_BACK -> FP",
+            PhoneCarriageMode.BIKE_JERSEY_BACK,
+            afterBump
+        )
+
+        // Watchpoint 1: Lagged/backward timestamp & reset() preserve monotonic non-negative post-mount delta guard
+        assertPostMountResetAndBackwardTimestampGuard(clf)
+    }
+
+    private fun assertPostMountResetAndBackwardTimestampGuard(clf: PhoneCarriageClassifier) {
+        assertEquals(PhoneCarriageMode.BIKE_JERSEY_BACK, clf.classify(15_000L))
+        clf.reset()
+        assertEquals(PhoneCarriageMode.UNKNOWN, clf.currentMode)
+        feedWindow50Hz(
+            clf, 0L, 12_000L, basePitchDeg = 60.0, pitchAmpDeg = 20.0, oscFreqHz = 1.35,
+            yawAmpRadPerSec = 0.78, baroAmpM = 1.80, speedMps = 7.0
+        )
+        assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET, clf.currentMode)
+        val postResetCoast = feedWindow50Hz(
+            clf, 12_020L, 18_000L, basePitchDeg = 52.0, pitchAmpDeg = 4.0, oscFreqHz = 1.0,
+            yawAmpRadPerSec = 0.28, baroAmpM = 2.00, speedMps = 7.5
+        )
+        assertEquals(
+            "reset() must clear cyclingRegimeSinceMs so cold coasting stays FP",
+            PhoneCarriageMode.BIKE_FRONT_POCKET,
+            postResetCoast
+        )
+    }
+
+    // REQ-FIL-061.1 / REQ-FIL-061.3 / TST-FIL-061.2: True trouser front pocket classification preserved
+    // and BIKE_JERSEY_BACK.profile aligned for 1.5-3.5 m/s jacket-pocket baro pumping.
+    @Test
+    fun testTrueFrontPocketAndBikeJerseyBackBaroProfileAlignment_tstFil061_2() {
+        val frontPocketCases = listOf(
+            BikeMountEnvelope("fp_moderate", 54.0, 14.5, 0.58, 1.20),
+            BikeMountEnvelope("fp_vigorous", 58.0, 24.0, 0.90, 2.50)
+        )
+        for (env in frontPocketCases) {
+            assertCyclingMountClassifies(
+                env,
+                oscFreqHz = 1.30,
+                speedMps = 6.8,
+                expected = PhoneCarriageMode.BIKE_FRONT_POCKET,
+                label = "True front pocket ${env.name} must classify BIKE_FRONT_POCKET"
+            )
+        }
+
+        val jb = PhoneCarriageMode.BIKE_JERSEY_BACK.profile
+        val hb = PhoneCarriageMode.BIKE_HANDLEBAR.profile
+        val fp = PhoneCarriageMode.BIKE_FRONT_POCKET.profile
+        assertEquals(3, PhoneCarriageMode.BIKE_JERSEY_BACK.code)
+        assertEquals(7, jb.baroMedianWindowSize)
+        assertEquals(0.85, jb.baroMaxSlewRateMps, 1e-9)
+        assertEquals(1.5, jb.rBaroM2, 1e-9)
+        assertEquals(1.5, jb.ertsBaroVarianceM2, 1e-9)
+        assertTrue(jb.rBaroM2 > hb.rBaroM2 && jb.rBaroM2 < fp.rBaroM2)
+        assertEquals(4.0, jb.gyroNoiseScale, 1e-9)
+        assertEquals(8.0, jb.ertsGyroNoiseScale, 1e-9)
     }
 }

@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.110  
+**Version**: 1.0.112  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 127
+**Total Tests**: 128
 
 ---
 
@@ -2569,6 +2569,27 @@
 
 ---
 
+### TST-FIL-061: **Jacket Back Pocket Clothing-Baro Classification, Post-Mount Refinement & Baro Profile Verification Suite (`ATT-9856`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-061` (`REQ-FIL-061.1`–`REQ-FIL-061.4`)
+- **Component**: `PhoneCarriageClassifier.kt`, `PhoneCarriageMode.kt`
+- **Jira**: `ATT-9856` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Automated Test Methods**:
+  - `PhoneCarriageClassifierTest#testJacketBackPocketClothingBaroPostMountRefinementAndCornerBumpImmunity_tstFil061_1`
+  - `PhoneCarriageClassifierTest#testTrueFrontPocketAndBikeJerseyBackBaroProfileAlignment_tstFil061_2`
+  - `PhoneCarriageClassifierTest#testCyclingMountSeparation_angledStemJerseyBackFrontPocketAndFlatGust_tstFil056_2`
+  - `ExtendedRtsAltitudeSlopeSmootherTest#testBikeJerseyBackClothingBaroPumping_smoothsCleanlyWithoutElevationRegression_tstFil061_2`
+  - `OfflineTelemetryReplayHarnessTest#replay_jacketBackPocketClothingBaroAndPixel10Sessions_classifiesJerseyBack_tstFil061_3`
+- **Test Description**:
+  1. *Jacket Back Pocket Clothing-Baro & Multi-Leg Mount/Corner-Bump Stability (`TST-FIL-061.1` — `PhoneCarriageClassifierTest.kt`)*:
+     • Verified jacket back pocket envelopes (`inc = 49°–57°`, `swingSD = 2.6°–4.1°`, `yawRes = 0.22–0.27 rad/s`, `baroStepRms = 1.7–3.5 m/s`) classify cleanly as `BIKE_JERSEY_BACK`; verified multi-stop timeline (`WALKING_TRANSITION` -> `4 s` mount-up transient entering cycling as `BIKE_FRONT_POCKET` at `t > 20 s` -> steady torso cycling) refines to `BIKE_JERSEY_BACK` within `POST_MOUNT_REFINEMENT_WINDOW_MS` (`15 s`), mid-leg `4 s` cornering bump (`< 6 s` `JERSEY_TO_FRONT_POCKET_HYSTERESIS_MIN_MS`) produces `0` false flips, and backward timestamps + `reset()` preserve the non-negative delta guard.
+  2. *True Front Pocket, Downhill Coasting, Handlebar & `BIKE_JERSEY_BACK` Baro Profile Verification (`TST-FIL-061.2` — `PhoneCarriageClassifierTest.kt`, `ExtendedRtsAltitudeSlopeSmootherTest.kt`, `SpeedAndLocationDevice_ATTFusedTest.kt`)*:
+     • Verified true trouser front pocket (`swingSD = 10°–18°`, `yawRes = 0.40–0.65 rad/s`, `baro = 1.0–2.5 m/s`, `1.1–1.5 Hz` pedaling, plus aligned `fp_50` at `sd >= 9°`, `yaw >= 0.35` in `tstFil056_2` and vertical front-pocket quaternion projection in `SpeedAndLocationDevice_ATTFusedTest 43/43`) classifies `BIKE_FRONT_POCKET`, downhill coasting `60 s` immunity & `JB -> FP` sustained pedaling upgrade (`tstFil050_2`) remain intact, flat/angled handlebar (`tstFil056_1`/`.2`) stays `BIKE_HANDLEBAR`, and `PhoneCarriageMode.BIKE_JERSEY_BACK.profile` (`7`, `0.85`, `1.5`, `1.5`) suppresses `1.5–3.5 m/s` baro pumping cleanly in ERTS (`<= 2.5 m` alt err, `<= 2.0 m` flat ascent).
+  3. *Synthetic & Archived Pixel 10 Jacket-Pocket Replays + Regression & Contract Suites (`TST-FIL-061.3` — `OfflineTelemetryReplayHarnessTest.kt`, `ErtsPostWorkoutRecomputerTest.kt`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`)*:
+     • Verified synthetic multi-stop jacket-pocket replay (`>= 80%` cycling `JB`, `0%` `HB`) and archived Pixel 10 recordings (`2026-11-28_114905`, `2026-11-28_090621`, `2026-11-26_202109`) achieve `>= 75%` cycling `BIKE_JERSEY_BACK` (`0.0%` `HB`, `0` `RUN_*` flips on `Norma #10`), while `2026-11-22_081402` keeps `0.0%` `JB` & `>= 53%` `FP` and `2026-11-27_060307` keeps `> 95%` `HB` & `0.0%` `JB`; verified `237/237` PASS across `12` suites, `PhoneCarriageClassifier.kt = 1,494/1,500` LoC, `0` ABI drift, and `fusion_ekf.md` `v1.0.3` parity (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2801,3 +2822,5 @@
 | `1.0.108` | 2026-11-29 | Lane 3 Author (`ATT-9857`, `--as agent1`) | `ATT-9857` | Added `[Planned]` `TST-FIL-060` (`.1`–`.4`, symmetric with `REQ-FIL-060`) covering `2026-11-28_114905`/`090621` & 4-pause shop-pause rebound parity, relocated-pause (`400 -> 500 m` & `500 m` XY) re-anchoring, urban DEM cliff / 1–2 tick spike / baro-reset drift-detector immunity & single-segment parity, and end-to-end `ErtsPostWorkoutRecomputer` SQLite & LoC/SWE.3 contracts (`N/A - 0 string changes`). |
 | `1.0.109` | 2026-11-29 | Lane 3 Author (`ATT-9857`, `--as agent1`) | `ATT-9857` | Gate 3 (`ATT-9887`) Rev 2 alignment on `[Planned]` `TST-FIL-060` (`.1`–`.4`): added standstill-at-resume parity (`TST-FIL-060.1`), trailing `> 10 s` prior-segment DEM outage `endRefAltM = NaN` check (`TST-FIL-060.2`), late-ride `t = 1200..2400 s` `+6 m` weather drift + early `+12 m` urban DEM plateau & unpaired `referenceAltitudeM == null` reset-step checks (`TST-FIL-060.3`), and `GeoUtils.haversineDistanceMeters()` / `(0.0, 0.0)` Null-Island / adjacent-`isPauseBoundary()` bounds (`TST-FIL-060.4`). |
 | `1.0.110` | 2026-11-29 | Lane 3 Author (`ATT-9857`, `--as agent1`) | `ATT-9857` | Promoted `TST-FIL-060` (`.1`–`.4`, symmetric with `REQ-FIL-060`) to `[Verified]` with 8 verbatim `TestClass#testMethod` citations (`159/159` PASS across `10` Tier-1 targeted/contract suites: `ExtendedRtsAltitudeSlopeSmootherTest 20/20`, `ErtsPostWorkoutRecomputerTest 27/27`, `ExtendedRtsOdometrySmootherTest 15/15`, `KinematicAltitudeSlopeEkfTest 21/21`, `AltitudeAndSlopeDevice_ATTFusedTest 29/29`, `TrackerServiceErtsFinalizationTest 2/2`, `OfflineTelemetryReplayHarnessTest 26/26`, `ArchitectureConformanceContractTest 13/13`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `0` new added-line Detekt findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9857/`). |
+| `1.0.111` | 2026-11-29 | Lane 3 Author (`ATT-9856`, `--as agent1`) | `ATT-9856` | Added `[Planned]` `TST-FIL-061` (`.1`–`.3`, symmetric with `REQ-FIL-061`) covering jacket back pocket clothing-baro (`1.7–3.5 m/s`) + post-stop mount refinement + `4 s` corner-bump immunity, true trouser front pocket / coasting / handlebar separation + `BIKE_JERSEY_BACK.profile` baro alignment, synthetic & Pixel 10 (`114905`, `090621`, `202109`, `081402`, `060307`) replays, and LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
+| `1.0.112` | 2026-11-29 | Lane 3 Author (`ATT-9856`, `--as agent1`) | `ATT-9856` | Promoted `TST-FIL-061` (`.1`–`.3`, symmetric with `REQ-FIL-061`) to `[Verified]` with 5 verbatim `TestClass#testMethod` citations (`237/237` PASS across `12` Tier-1 targeted/contract suites: `PhoneCarriageClassifierTest 35/35`, `OfflineTelemetryReplayHarnessTest 27/27`, `ExtendedRtsAltitudeSlopeSmootherTest 21/21`, `ErtsPostWorkoutRecomputerTest 27/27`, `AltitudeAndSlopeDevice_ATTFusedTest 29/29`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `SmartphoneImuCadenceEstimatorTest 13/13`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 13/13`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9856/`). |

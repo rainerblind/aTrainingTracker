@@ -145,15 +145,15 @@ enum class PhoneCarriageMode(
             yawWindowSec = 1.0,
             enableGlanceGating = false,
             glanceOrientationShiftDeg = Double.POSITIVE_INFINITY,
-            baroMedianWindowSize = 5,
-            baroMaxSlewRateMps = 1.0,
-            rBaroM2 = 0.6,
+            baroMedianWindowSize = 7,
+            baroMaxSlewRateMps = 0.85,
+            rBaroM2 = 1.5,
             minChordHeadingSpeedMps = UnicycleOdometryEkf.MIN_DOPPLER_SPEED_MPS,
             chordHeadingVarianceRad2 = 0.16,
             forceStationaryPinning = false,
             ertsGyroNoiseScale = 8.0,
             ertsYawHalfWidthSamples = 1,
-            ertsBaroVarianceM2 = 0.6
+            ertsBaroVarianceM2 = 1.5
         )
     ),
     BIKE_FRONT_POCKET(
