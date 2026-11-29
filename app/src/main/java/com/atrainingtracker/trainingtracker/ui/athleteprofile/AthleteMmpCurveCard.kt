@@ -332,7 +332,7 @@ fun AthleteMmpCurveCard(
     showDensityHeatmap: Boolean? = null,
     onShowDensityHeatmapChange: ((Boolean) -> Unit)? = null
 ) {
-    val currentLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val currentLocale = LocalConfiguration.current.locales[0]
     val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val densityPalette = remember(isDarkSurface) { TTColor.resolveMmpDensityRamp(isDarkSurface) }
 

@@ -96,15 +96,12 @@ import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.trainingtracker.tracker.LiveExtremaLabels
 import com.atrainingtracker.trainingtracker.tracker.LiveWorkoutCardSnapshot
 import com.atrainingtracker.trainingtracker.tracker.LiveWorkoutCardStateStore
 import com.atrainingtracker.trainingtracker.tracker.applyLiveSnapshot
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 /**
  * A comprehensive summary of a workout.
@@ -137,19 +134,11 @@ fun WorkoutSummary(
     // Card-scoped live telemetry overlay (REQ-PER-047.2):
     // Finished cards NEVER subscribe to liveSnapshotFlow; unfinished non-matching cards suppress
     // non-matching emissions via distinctUntilChanged().
-    val activeSnapshot: LiveWorkoutCardSnapshot? = if (!workoutData.finished) {
-        val matchingFlow = remember(workoutData.id, liveSnapshotFlow) {
-            liveSnapshotFlow
-                .map { it?.takeIf { snapshot -> snapshot.workoutId == workoutData.id } }
-                .distinctUntilChanged()
-        }
-        val collected by matchingFlow.collectAsStateWithLifecycle(
-            initialValue = liveSnapshotFlow.value?.takeIf { it.workoutId == workoutData.id }
-        )
-        collected
-    } else {
-        null
-    }
+    val activeSnapshot = rememberMatchingLiveSnapshot(
+        workoutId = workoutData.id,
+        finished = workoutData.finished,
+        liveSnapshotFlow = liveSnapshotFlow
+    )
     val displayWorkoutData = remember(workoutData, activeSnapshot, liveExtremaLabels, formatters) {
         applyLiveSnapshot(
             workoutData = workoutData,

@@ -18,9 +18,11 @@
 
 package com.atrainingtracker.trainingtracker
 
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.util.Log
+import com.atrainingtracker.banalservice.devices.radar.RadarLightController
 import com.atrainingtracker.trainingtracker.TrackingMode
 import io.mockk.*
 import org.junit.After
@@ -37,6 +39,8 @@ class TrainingApplicationLapTest {
 
     private class TestableTrainingApplication : TrainingApplication() {
         val broadcastedIntents = mutableListOf<Intent>()
+
+        override fun getApplicationContext(): Context = this
 
         override fun sendBroadcast(intent: Intent) {
             broadcastedIntents.add(intent)
@@ -64,6 +68,7 @@ class TrainingApplicationLapTest {
 
     @Before
     fun setUp() {
+        RadarLightController.reset()
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
@@ -80,6 +85,7 @@ class TrainingApplicationLapTest {
 
     @After
     fun tearDown() {
+        RadarLightController.reset()
         setStaticField(TrainingApplication::class.java, "cSharedPreferences", null)
         unmockkAll()
         TrainingApplication.cTrackingMode = TrackingMode.READY

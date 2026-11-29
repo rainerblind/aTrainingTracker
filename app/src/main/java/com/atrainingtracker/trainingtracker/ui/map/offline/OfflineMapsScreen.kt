@@ -74,7 +74,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -103,7 +104,7 @@ fun OfflineMapsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val context = LocalContext.current
+    val resources = LocalResources.current
 
     val importDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -125,31 +126,31 @@ fun OfflineMapsScreen(
         val feedback = uiState.feedback ?: return@LaunchedEffect
         val message = when (feedback) {
             is OfflineMapsFeedback.ImportSucceeded ->
-                context.getString(R.string.offline_maps_feedback_import_success, feedback.mapName)
+                resources.getString(R.string.offline_maps_feedback_import_success, feedback.mapName)
             OfflineMapsFeedback.ImportInvalidHeader ->
-                context.getString(R.string.offline_maps_feedback_import_invalid)
+                resources.getString(R.string.offline_maps_feedback_import_invalid)
             OfflineMapsFeedback.ImportInsufficientSpace ->
-                context.getString(R.string.offline_maps_feedback_import_space)
+                resources.getString(R.string.offline_maps_feedback_import_space)
             OfflineMapsFeedback.ImportFailed ->
-                context.getString(R.string.offline_maps_feedback_import_failed)
+                resources.getString(R.string.offline_maps_feedback_import_failed)
             is OfflineMapsFeedback.DeleteSucceeded ->
-                context.getString(R.string.offline_maps_feedback_delete_success, feedback.mapName)
+                resources.getString(R.string.offline_maps_feedback_delete_success, feedback.mapName)
             OfflineMapsFeedback.DeleteFailed ->
-                context.getString(R.string.offline_maps_feedback_delete_failed)
+                resources.getString(R.string.offline_maps_feedback_delete_failed)
             is OfflineMapsFeedback.DownloadStarted ->
-                context.getString(R.string.offline_maps_feedback_download_started, feedback.regionName)
+                resources.getString(R.string.offline_maps_feedback_download_started, feedback.regionName)
             OfflineMapsFeedback.DownloadUnavailable ->
-                context.getString(R.string.offline_maps_feedback_download_unavailable)
+                resources.getString(R.string.offline_maps_feedback_download_unavailable)
             is OfflineMapsFeedback.ThemeImportSucceeded ->
-                context.getString(R.string.offline_map_feedback_theme_import_success, feedback.themeName)
+                resources.getString(R.string.offline_map_feedback_theme_import_success, feedback.themeName)
             OfflineMapsFeedback.ThemeImportInvalid ->
-                context.getString(R.string.offline_map_feedback_theme_import_invalid)
+                resources.getString(R.string.offline_map_feedback_theme_import_invalid)
             OfflineMapsFeedback.ThemeImportTooLarge ->
-                context.getString(R.string.offline_map_feedback_theme_import_large)
+                resources.getString(R.string.offline_map_feedback_theme_import_large)
             OfflineMapsFeedback.ThemeImportFailed ->
-                context.getString(R.string.offline_map_feedback_theme_import_failed)
+                resources.getString(R.string.offline_map_feedback_theme_import_failed)
             OfflineMapsFeedback.ThemeRemoved ->
-                context.getString(R.string.offline_map_feedback_theme_removed)
+                resources.getString(R.string.offline_map_feedback_theme_removed)
         }
         snackbarHostState.showSnackbar(message)
         viewModel.clearFeedback()
@@ -204,7 +205,7 @@ internal fun OfflineMapsScreenContent(
     val installedByFileName = remember(uiState.installedMaps) {
         uiState.installedMaps.associateBy { it.fileName.lowercase(Locale.ROOT) }
     }
-    val currentLocale = Locale.getDefault()
+    val currentLocale = LocalConfiguration.current.locales[0]
     val effectiveCountryGroups = remember(
         uiState.catalogCountryGroups,
         uiState.filteredCatalogRegions,
