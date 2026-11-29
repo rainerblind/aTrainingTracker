@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.activities.PermissionOnboardingLaunchContractTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-28T23:38:55.948Z" hostname="rainer-HP-EliteBook-850-G5" time="15.571">
+  <properties/>
+  <testcase name="cleanInstall_coldStartDoesNotReferenceOrAutoLaunchPermissionOnboardingSheetInAppRoot" classname="com.atrainingtracker.trainingtracker.activities.PermissionOnboardingLaunchContractTest" time="8.647"/>
+  <testcase name="settingsOnDemand_tappingPermissionsCardInAdvancedTuningOpensPermissionOnboardingSheet" classname="com.atrainingtracker.trainingtracker.activities.PermissionOnboardingLaunchContractTest" time="6.923"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

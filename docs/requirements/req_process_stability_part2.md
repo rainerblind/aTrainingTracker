@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.79  
+**Version**: 1.0.81  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 108
+**Total Requirements**: 109
 
 ---
 
@@ -3515,6 +3515,33 @@
 
 ---
 
+### REQ-STB-030: Guarded `TuningPreferencesDataStore` Mock-Context Isolation & Test Singleton Teardown (`ATT-9846`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-030`
+- **System Requirement(s)**: Derived (SW-only) — Hermetic JVM test-worker isolation and guarded coroutine exception handling in `TuningPreferencesDataStore` and `SettingsDataStore` without altering real Android/Robolectric persistence (`SYS.2`/`SYS.3`: `NONE`).
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `SafeDataStoreResolver.kt`, `TuningPreferencesDataStore.kt`, `SettingsDataStore.kt`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Plain-JVM unit tests passing relaxed MockK `Context` instances (whose `filesDir` resolves to an uninitialized `File` proxy) to `TuningPreferencesDataStore.getInstance(context)` or `createForTesting(context)` must never leak unhandled `NullPointerException`s onto `Dispatchers.Default` into subsequent `runTest` suites (`UncaughtExceptionsBeforeTest`), and unit tests calling `getInstance`/`setInstanceForTesting` must reset singletons cleanly in `@After`.
+- **Description**:
+  1. *Shared Safe DataStore Resolution & `isRealDataStore` Guard (`REQ-STB-030.1`, `SafeDataStoreResolver.kt`, `TuningPreferencesDataStore.kt`)*: `SafeDataStoreResolver.kt` SHALL expose `hasUsableFilesDir(context)` alongside `resolveSafePreferencesDataStore(...)`. `TuningPreferencesDataStore` SHALL resolve its backing `DataStore<Preferences>` via `resolveSafePreferencesDataStore(this.context) { it.dataStore }` and set `isRealDataStore = (dataStoreOverride == null) && hasUsableFilesDir(this.context)` so relaxed MockK `Context`s isolate to an in-memory `DataStore` without touching disk or cold-start `SharedPreferences`, while real Android / Robolectric `Context`s with valid `filesDir` preserve identical disk-backed persistence.
+  2. *Supervised Exception-Handled DataStore Scope & Collection (`REQ-STB-030.2`, `SafeDataStoreResolver.kt`, `TuningPreferencesDataStore.kt`, `SettingsDataStore.kt`)*: `TuningPreferencesDataStore.getInstance(context)` and `createForTesting(...)` default `testScope` (and `SettingsDataStore.createForTesting(...)` default `testScope`) SHALL reuse `safeDataStoreScope(Dispatchers.Default, ...)` and `dataStore.safeData(...)` (`.catch` + guarded `Log.w`, ignoring plain-JVM `"not mocked"` `RuntimeException`s) instead of raw `CoroutineScope(SupervisorJob() + Dispatchers.Default)`, keeping `TuningPreferencesDataStore.kt <= 2,410` LoC and `SettingsDataStore.kt <= 1,500` LoC.
+  3. *Test Singleton Teardown Sweep (`REQ-STB-030.3`, `app/src/test/`)*: All unit and Robolectric test classes invoking `TuningPreferencesDataStore.getInstance` / `setInstanceForTesting` or `SettingsDataStore.getInstance` / `setInstanceForTesting` SHALL restore `setInstanceForTesting(null)` in `@After`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-STB-030` (`REQ-STB-030.1`–`REQ-STB-030.3`), complementing `REQ-TRK-079.1` (`ATT-7874`), `REQ-SET-128` (`ATT-8121`), and `ATT-9817` (`SafeDataStoreResolver.kt`).
+  2. *Historical Origin & Commit Trace*: `ATT-7874`, `ATT-8121`, `ATT-9817` (`145038ff`), and `Sprint_Review_and_Retro_ATT-9784.md` / `Sprint_Review_and_Retro_ATT-9804.md`.
+  3. *Root Reason for Existing Formulation*: `TuningPreferencesDataStore.getInstance()` retained raw `CoroutineScope(SupervisorJob() + Dispatchers.Default)` and unconditional `isRealDataStore = (dataStoreOverride == null)` after `ATT-9817` hardened `SettingsDataStore`.
+  4. *Preservation of Core Invariants*: Real Android / Robolectric disk-backed DataStore persistence, private constructor encapsulation (`REQ-TRK-079.1`), and `TuningPreferencesDataStore.kt <= 2,410` / `SettingsDataStore.kt <= 1,500` LoC ceilings remain strictly intact.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a plain-JVM test passing a relaxed MockK `Context` to `TuningPreferencesDataStore.getInstance(mockContext)`, *When* subsequent `runTest` blocks execute on the same JVM worker, *Then* zero uncaught `Dispatchers.Default` `NullPointerException`s leak.
+  • *Given* a real Robolectric/Android `Context` with a valid `filesDir`, *When* reading and writing tuning preferences, *Then* DataStore persistence behaves identically with zero regressions.
+  • *Given* all tests referencing `TuningPreferencesDataStore` or `SettingsDataStore` `getInstance`, *When* executed in any order, *Then* `@After` `setInstanceForTesting(null)` leaves zero cross-test singleton contamination.
+- **Invariants**: Real Android / Robolectric persistence unchanged; `TuningPreferencesDataStore.kt <= 2,410` LoC; `SettingsDataStore.kt <= 1,500` LoC; `Localization Parity: N/A - 0 UI string changes`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3598,3 +3625,5 @@
 | `1.0.77` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Added `[Planned]` `REQ-STB-028` (`REQ-STB-028.1`–`.5`, `Derived (SW-only)` enforcing `SYSREQ-TRK-001`/`003`/`004`/`010`) for `CleanupMapView` pre-destroy teardown, viewport culling of map overlays & direction arrows, bounded-overview `LiveClimbsRepository` + lazy active-climb hydration, `flatMapLatest` gating in `TrackingViewModel.observeMapState()`, and pre-compiled `TRAILING_VARIANT_REGEX`. |
 | `1.0.78` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Gate 3 Rev 2 hardening on `REQ-STB-028.2/.3/.4`: added Null-Island validation & `MapSegment` `minLat..maxLng` population + `key(arrow.position)`, `minAlt`/`maxAlt` overview preservation + `lastSegmentIndex = null`/`hydratedClimbId`/`inFlightHydrationId` + `ClimbOnMapScreen` `getFullClimbById(id)` hydration, and 3-mode `(showMap, showElevationProfile, isUiActive)` gating via extracted `TrackingMapStateFlowBuilder`. |
 | `1.0.79` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Promoted `REQ-STB-028` (`REQ-STB-028.1`–`.5`) to `[Verified]` after Stage 4/5 verification (`75/75 PASS` across 12 targeted JVM/Robolectric/Compose/contract suites, `TrackingViewModel.kt` `1,386/1,500` LoC, `emulator-5554` live map/tab verification with 3 inspected screenshots & `0` crashes, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9827/`). |
+| `1.0.80` | 2026-11-28 | Lane 1 Author (`ATT-9846`, `--as agent1`) | `ATT-9846` | Added `[Planned]` `REQ-STB-030` (`REQ-STB-030.1`–`.3`) for `TuningPreferencesDataStore` reuse of `SafeDataStoreResolver` (`hasUsableFilesDir`, `resolveSafePreferencesDataStore`, `safeDataStoreScope`, `safeData`) and `@After` test-singleton teardown sweep. |
+| `1.0.81` | 2026-11-28 | Lane 1 Author (`ATT-9846`, `--as agent1`) | `ATT-9846` | Promoted `REQ-STB-030` (`REQ-STB-030.1`–`.3`) to `[Verified]` (`143/143 PASS` across 19 targeted unit, Robolectric & contract suites; `TuningPreferencesDataStore.kt` `2405/2410` LoC, `SettingsDataStore.kt` `1492/1500` LoC). |

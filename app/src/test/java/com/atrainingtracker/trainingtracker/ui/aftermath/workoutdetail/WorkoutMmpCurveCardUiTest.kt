@@ -61,6 +61,7 @@ import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.tracking.MmpPrReferenceWindowSelector
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -84,6 +85,11 @@ class WorkoutMmpCurveCardUiTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
+
+    @After
+    fun tearDown() {
+        SettingsDataStore.setInstanceForTesting(null)
+    }
 
     private val breakthroughSnapshot = WorkoutMmpBenchmarkQueries.Snapshot(
         workoutId = 42L,

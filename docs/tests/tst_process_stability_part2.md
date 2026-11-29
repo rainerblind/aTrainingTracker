@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.74  
+**Version**: 1.0.76  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 108
+**Total Tests**: 109
 
 ---
 
@@ -1850,6 +1850,25 @@
 
 ---
 
+### TST-STB-030: **Guarded `TuningPreferencesDataStore` Mock-Context Isolation & Test Singleton Teardown Suite (`ATT-9846`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-STB-030` (`REQ-STB-030.1`–`REQ-STB-030.3`)
+- **Component**: `SafeDataStoreResolver.kt`, `TuningPreferencesDataStore.kt`, `SettingsDataStore.kt`, `TuningPreferencesDataStoreIsolationTest.kt`, `TuningPreferencesDataStoreLifecycleTest.kt`
+- **Jira**: `ATT-9846`
+- **Test Description**:
+  1. *Relaxed MockK `Context` & Uncaught `Dispatchers.Default` Isolation (`TST-STB-030.1`, `TuningPreferencesDataStoreIsolationTest.kt`)*:
+     • *Given* a relaxed MockK `Context` (`mockk<Context>(relaxed = true)` whose `filesDir` yields an uninitialized proxy / empty path) passed to `TuningPreferencesDataStore.getInstance(mockContext)` (and `SettingsDataStore.getInstance(mockContext)`), *When* subsequent `runTest` blocks execute on the same JVM worker, *Then* zero uncaught `NullPointerException`s leak from `Dispatchers.Default` (`UncaughtExceptionsBeforeTest` never fires) and `isRealDataStore` remains `false`.
+     • *Given* a throwing `DataStore.data` flow passed via `TuningPreferencesDataStore.createForTesting(...)` without a custom `testScope`, *When* `init` collects `dataStore.safeData(...)` on `safeDataStoreScope`, *Then* the error is absorbed cleanly without leaking onto `Dispatchers.Default` into subsequent `runTest` blocks.
+  2. *Real Disk Persistence & `hasUsableFilesDir` Parity (`TST-STB-030.2`, `TuningPreferencesDataStoreIsolationTest.kt`, `TuningPreferencesDataStoreLifecycleTest.kt`)*:
+     • *Given* a `Context` with a valid `TemporaryFolder` `filesDir`, *When* reading and writing tuning preferences via `TuningPreferencesDataStore.getInstance(context)`, *Then* `hasUsableFilesDir(context)` is `true` and disk-backed DataStore persistence behaves identically.
+  3. *Cross-Test Singleton Teardown & LoC Compliance (`TST-STB-030.3`, `HrvDfaA1RangeSliderGestureTest.kt`, `ZoneThresholdMarkersUiTest.kt`, `EditSensorFieldZoneDisplayTest.kt`, `TrackingTabConfigZoneDisplayTest.kt`, `WorkoutMmpCurveCardUiTest.kt`, `TrackingViewsRealSqliteMigrationTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+     • Verify all 6 audited test suites reset `setInstanceForTesting(null)` in `@After` and pass alongside `RoutesRepositorySyncTest`, `DeviceDataRepositoryEquipmentSyncTest`, `PolarH10OfflineControllerTest`, `DeviceManagerDiscoveryTest`, and `ArchitectureConformanceContractTest` (`TuningPreferencesDataStore.kt <= 2,410` LoC, `SettingsDataStore.kt <= 1,500` LoC).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1928,3 +1947,5 @@
 | `1.0.72` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Added `[Planned]` `TST-STB-028` (`TST-STB-028.1`–`.5`) covering `CleanupMapView` pre-destroy teardown, viewport overlay & direction-arrow culling, bounded climb overview & lazy hydration, inactive/non-map `TrackingViewModel` gating, pre-compiled `TRAILING_VARIANT_REGEX`, LoC ceilings, and live `emulator-5554` smoke. |
 | `1.0.73` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Gate 3 Rev 2 hardening on `TST-STB-028.2/.3/.4`: added Null-Island bounds & `key(arrow.position)` pan tests, `minAlt`/`maxAlt` + switchback `ClimbDeduplicator` parity + `lastSegmentIndex = null`/`hydratedClimbId`/`ClimbOnMapScreen` hydration tests, and 3-mode `showElevationProfile` gating tests. |
 | `1.0.74` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Promoted `TST-STB-028` (`TST-STB-028.1`–`.5`) to `[Verified]` (`75/75 PASS` across 12 targeted suites: `CleanupMapViewTest` `4/4`, `MapOverlayViewportCullingTest` `5/5`, `MapMemoryChurnAndZoomIsolationTest` `4/4`, `MapPreviewLiteModeTest` `6/6`, `LiveClimbsBoundedOverviewTest` `3/3`, `LiveClimbsRepositoryTest` `20/20`, `ClimbsDatabaseManagerTest` `10/10`, `TrackingViewModelMapLifecycleTest` `1/1`, `TrackingViewModelMapStateTest` `6/6`, `SensorGridMapDecouplingComposeTest` `2/2`, `WorkoutClusterSimilarityMathTest` `1/1`, `ArchitectureConformanceContractTest` `13/13`; `emulator-5554` live verification + SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9827/`). |
+| `1.0.75` | 2026-11-28 | Lane 1 Author (`ATT-9846`, `--as agent1`) | `ATT-9846` | Added `[Planned]` `TST-STB-030` (`TST-STB-030.1`–`.3`) covering relaxed MockK `Context` / throwing flow `Dispatchers.Default` isolation, real `filesDir` persistence parity, `@After` singleton teardown across 6 audited suites, and LoC contracts. |
+| `1.0.76` | 2026-11-28 | Lane 1 Author (`ATT-9846`, `--as agent1`) | `ATT-9846` | Promoted `TST-STB-030` (`TST-STB-030.1`–`.3`) to `[Verified]` (`143/143 PASS` across 19 targeted suites including `TuningPreferencesDataStoreIsolationTest` `3/3`, `RoutesRepositorySyncTest` `9/9`, `DeviceDataRepositoryEquipmentSyncTest` `8/8`, `PolarH10OfflineControllerTest` `27/27`, `DeviceManagerDiscoveryTest` `5/5`, and all 6 teardown-updated Robolectric suites). |

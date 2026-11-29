@@ -23,33 +23,64 @@ import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import java.io.File
+
+/**
+ * Logs DataStore failures via [Log.w], ignoring plain-JVM `"not mocked"` [RuntimeException]s.
+ */
+@Suppress("TooGenericExceptionCaught")
+internal fun safeLogDataStoreWarn(tag: String, message: String, throwable: Throwable) {
+    try {
+        Log.w(tag, message, throwable)
+    } catch (e: RuntimeException) {
+        if (e.message?.contains("not mocked") != true) throw e
+    }
+}
 
 /**
  * Creates a supervised [CoroutineScope] for DataStore background work whose exception handler logs
  * real production failures via [Log.w], ignoring only plain-JVM `"not mocked"` [RuntimeException]s.
  */
-@Suppress("TooGenericExceptionCaught")
 internal fun safeDataStoreScope(dispatcher: CoroutineDispatcher, tag: String): CoroutineScope =
     CoroutineScope(
         SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, throwable ->
-            try {
-                Log.w(tag, "Uncaught DataStore coroutine exception", throwable)
-            } catch (e: RuntimeException) {
-                if (e.message?.contains("not mocked") != true) throw e
-            }
+            safeLogDataStoreWarn(tag, "Uncaught DataStore coroutine exception", throwable)
         }
     )
 
 /**
- * Resolves [realProvider] only when [context] exposes a real non-empty [Context.getFilesDir]
- * whose [File] constructor accepts child paths without throwing (`coding_standards.md` §5.5 & §5.9).
+ * Returns `true` only when [context] exposes a real non-empty [Context.getFilesDir] whose [File]
+ * constructor accepts child paths without throwing (`coding_standards.md` §5.5 & §5.9).
+ */
+internal fun hasUsableFilesDir(context: Context): Boolean {
+    val appContext = context.applicationContext ?: context
+    return runCatching {
+        val dir = appContext.filesDir
+        dir != null && !dir.path.isNullOrEmpty() && File(dir, "datastore").path.isNotEmpty()
+    }.getOrDefault(false)
+}
+
+/**
+ * Wraps [DataStore.data] with a defensive `.catch` handler that logs unexpected failures via
+ * [safeLogDataStoreWarn] and falls back to [emptyPreferences] rather than crashing background scopes.
+ */
+internal fun DataStore<Preferences>.safeData(tag: String): Flow<Preferences> =
+    data.catch { throwable ->
+        if (throwable is CancellationException) throw throwable
+        safeLogDataStoreWarn(tag, "Error collecting DataStore preferences", throwable)
+        emit(emptyPreferences())
+    }
+
+/**
+ * Resolves [realProvider] only when [hasUsableFilesDir] holds for [context].
  *
  * In plain-JVM unit tests using relaxed MockK [Context] instances, `filesDir` yields an
  * uninitialized `File` proxy (`parent.path == null`) that would poison the process-wide
@@ -62,11 +93,7 @@ internal fun resolveSafePreferencesDataStore(
     realProvider: (Context) -> DataStore<Preferences>
 ): DataStore<Preferences> {
     val appContext = context.applicationContext ?: context
-    val hasUsableFilesDir = runCatching {
-        val dir = appContext.filesDir
-        dir != null && !dir.path.isNullOrEmpty() && File(dir, "datastore").path.isNotEmpty()
-    }.getOrDefault(false)
-    return if (hasUsableFilesDir) realProvider(appContext) else FallbackInMemoryPreferencesDataStore()
+    return if (hasUsableFilesDir(appContext)) realProvider(appContext) else FallbackInMemoryPreferencesDataStore()
 }
 
 private class FallbackInMemoryPreferencesDataStore : DataStore<Preferences> {

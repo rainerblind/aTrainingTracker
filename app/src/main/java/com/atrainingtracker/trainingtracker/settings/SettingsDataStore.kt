@@ -41,7 +41,6 @@ import com.atrainingtracker.trainingtracker.zones.ZoneValidator
 import com.atrainingtracker.util.safeEnumValueOfOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -161,7 +160,7 @@ class SettingsDataStore private constructor(
         internal fun createForTesting(
             context: Context,
             dataStore: DataStore<Preferences> = (context.applicationContext ?: context).dataStore,
-            testScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            testScope: CoroutineScope = safeDataStoreScope(Dispatchers.Default, "SettingsDataStore")
         ): SettingsDataStore {
             val appContext = context.applicationContext ?: context
             return SettingsDataStore(appContext, dataStore, testScope)

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-11-28T23:39:27.796Z" hostname="rainer-HP-EliteBook-850-G5" time="28.397">
+  <properties/>
+  <testcase name="testCreateNewClusterFromWorkout_formatsClusterWorkoutName_forcesIdentity" classname="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" time="3.686"/>
+  <testcase name="testUnassignClusterFromWorkout_hitCountDropsToZero_clearsPreviewPaths" classname="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" time="1.999"/>
+  <testcase name="testStripHitCount_removesSequentialCounters" classname="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" time="2.013"/>
+  <testcase name="testSummariesManagerClusterWorkoutDataPort_getWorkoutRouteBounds_returnsTypedDto" classname="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" time="2.021"/>
+  <testcase name="testUnassignClusterFromWorkout_decrementsOldClusterHitCountAndClearsClusterId" classname="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" time="2.045"/>
+  <testcase name="testGetClusterScores_reconcilesStaleHitCountAgainstWorkoutSummaries" classname="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" time="2.153"/>
+  <testcase name="testMoveWorkoutToCluster_updatesAltitudeExtremaAndRecalculatesBounds" classname="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" time="2.225"/>
+  <testcase name="testCreateNewClusterFromWorkout_withCustomWorkoutName_preservesCustomName" classname="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" time="2.021"/>
+  <testcase name="testCreateNewClusterFromWorkout_insertsNewClusterAndAssignsWorkout" classname="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" time="2.015"/>
+  <testcase name="testAssignClusterToWorkout_usesAuthoritativeCountFromWorkoutSummaries" classname="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" time="2.091"/>
+  <testcase name="testAssignClusterToWorkout_negativeOrZeroClusterId_delegatesToUnassign" classname="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" time="2.016"/>
+  <testcase name="testMoveWorkoutToCluster_preservesUpdatedCentroidsAndSynchronizesSport" classname="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" time="2.083"/>
+  <testcase name="testCreateNewClusterFromWorkout_propagatesTypedBounds" classname="com.atrainingtracker.trainingtracker.database.EditWorkoutClusterTest" time="2.027"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

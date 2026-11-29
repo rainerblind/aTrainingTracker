@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" tests="22" skipped="0" failures="0" errors="0" timestamp="2026-11-28T23:37:50.636Z" hostname="rainer-HP-EliteBook-850-G5" time="29.166">
+  <properties/>
+  <testcase name="testStartTracking_whenStartInAutoPauseEnabled_andSpeedSourcePresent_startsInAutoPaused" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.402"/>
+  <testcase name="testOnTrackingAborted_resetsWasAutoPaused" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.079"/>
+  <testcase name="testStartTracking_whenSecurityExceptionThrown_recoversGracefully" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.093"/>
+  <testcase name="testTrackingStopped_preservesUntouchedSemantics_doesNotResetModeOrPauseLocks" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.329"/>
+  <testcase name="testSetTracking_callsNotifyTrackingStateChanged" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.065"/>
+  <testcase name="testUpdateTimeAndDistanceToNotification_whenNotTracking_suppressesNotification" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.086"/>
+  <testcase name="testStopTracking_whenTrackerServiceNotRunning_fallsBackToStopService" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.097"/>
+  <testcase name="testStopTracking_whenTrackerServiceIsRunning_dispatchesActionStopViaStartService" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.51"/>
+  <testcase name="testStartTracking_normal_delegatesToStartForegroundService" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.39"/>
+  <testcase name="testResumeFromPaused_whenManualPaused_setsWasAutoPausedFalse" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.373"/>
+  <testcase name="testStartTracking_whenIllegalStateExceptionThrown_recoversGracefully" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.417"/>
+  <testcase name="testStartTracking_whenStartInAutoPauseEnabled_butNoSpeedSource_startsInTracking" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.386"/>
+  <testcase name="testStopTracking_whenFgsStartPendingAndServiceNotYetRunning_suppressesStopService_TST_TRK_095_1" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.383"/>
+  <testcase name="testResetTrackingStateOnAbort_nullAndNonNullContextParity" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.369"/>
+  <testcase name="testStravaSyncPreferences_all18MethodsDistinctKeysNeverStringsAndNullSafety" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.39"/>
+  <testcase name="testStartTracking_afterDeferredPreStartStop_clearsPendingStopForNewStart_TST_TRK_095_1" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.385"/>
+  <testcase name="testOnTrackingAborted_resetsAllStateCancelsNotificationAndBroadcastsReset" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.379"/>
+  <testcase name="testStopTracking_resetsPauseLocksBeforeDispatchAndActiveStateAfterDispatch" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.453"/>
+  <testcase name="testResetTrackingStateOnAbort_resetsWasAutoPaused" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.381"/>
+  <testcase name="testResumeFromPaused_whenAutoPaused_setsWasAutoPausedTrue" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.396"/>
+  <testcase name="testStopTracking_resetsWasAutoPaused" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.442"/>
+  <testcase name="testStartTracking_resumeFromCrash_passesResumeByUser" classname="com.atrainingtracker.trainingtracker.TrainingApplicationTrackingTest" time="1.361"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

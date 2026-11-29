@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Requirements Specification (Master Index)
 
 **Document ID**: `DOC-REQ-INDEX`  
-**Version**: 1.0.242  
+**Version**: 1.0.244  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -27,11 +27,11 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [UI Components & Design System (Part 5)](requirements/req_ui_design_system_part5.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 56 | 56 | 0 | 0 |
 | [UI Components & Design System (Part 6)](requirements/req_ui_design_system_part6.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 51 | 51 | 0 | 0 |
 | [Engineering Process, Stability & Architecture (Part 1)](requirements/req_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `LIV`, `NFR`, `PRO`, `SEC`, `STB`, `TOOL`, `TST` | 110 | 84 | 26 | 0 |
-| [Engineering Process, Stability & Architecture (Part 2)](requirements/req_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 108 | 106 | 1 | 1 |
+| [Engineering Process, Stability & Architecture (Part 2)](requirements/req_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 109 | 107 | 1 | 1 |
 | [Jubilee Milestones & App Reviews](requirements/req_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 23 | 23 | 0 | 0 |
 | [Store Presence](requirements/req_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Requirements**: 1438 across 18 domain shards.
+**Total Living Requirements**: 1439 across 18 domain shards.
 
 ---
 
@@ -148,3 +148,5 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | `1.0.238` | 2026-11-28 | Lane 2 Author (`ATT-9817`, `--as agent1`) | `ATT-9817` | Added `[Planned]` `REQ-DAT-053` (`.1`–`.5`) in `req_data_migration_export_part2.md` (`v1.0.77`) for duration-aware MMP PR ceilings, SQLite v34 `excludeFromPrs` flag & UI toggle, and configurable rolling PR reference windows, and synchronized master index (`Total=1436`, `Planned=1` in Part 2). |
 | `1.0.239` | 2026-11-28 | Lane 2 Author (`ATT-9817`, `--as agent1`) | `ATT-9817` | Gate 3 (`ATT-9832`) Rev 2 refinement of `[Planned]` `REQ-DAT-053` in `req_data_migration_export_part2.md` (`v1.0.78`): layering isolation (`WorkoutMmpRepositoryHelper`), all 5 monolith ceilings, `TrackingTabGridContent`/`TrackOnMapAftermathViewModel` wiring, `Rule 82` hydration & live-spike guard. |
 | `1.0.240` | 2026-11-28 | Lane 2 Author (`ATT-9817`, `--as agent1`) | `ATT-9817` | Promoted `REQ-DAT-053` (`.1`–`.5`) to `[Verified]` in `req_data_migration_export_part2.md` (`v1.0.79`) and synchronized master index (`Total=1436`, `Verified=50`, `Planned=0` in Part 2). |
+| `1.0.243` | 2026-11-28 | Lane 1 Author (`ATT-9846`, `--as agent1`) | `ATT-9846` | Added `[Planned]` `REQ-STB-030` (`.1`–`.3`) in `req_process_stability_part2.md` (`v1.0.80`) for `TuningPreferencesDataStore` `SafeDataStoreResolver` reuse and `@After` singleton teardown sweep, and synchronized master index (`Total=1439`, `Planned=2` in Part 2). |
+| `1.0.244` | 2026-11-28 | Lane 1 Author (`ATT-9846`, `--as agent1`) | `ATT-9846` | Promoted `REQ-STB-030` (`.1`–`.3`) to `[Verified]` in `req_process_stability_part2.md` (`v1.0.81`, `143/143 PASS` across 19 suites) and synchronized master index (`Total=1439`, `Verified=107`, `Planned=1` in Part 2). |

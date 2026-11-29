@@ -60,6 +60,7 @@ import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -88,6 +89,11 @@ class TrackingTabConfigZoneDisplayTest {
 
     private val context: Context
         get() = ApplicationProvider.getApplicationContext()
+
+    @After
+    fun tearDown() {
+        SettingsDataStore.setInstanceForTesting(null)
+    }
 
     @Test
     fun testDefaultZoneProfileTarget_mapsAllActivityTypes() {

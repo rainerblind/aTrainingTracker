@@ -33,7 +33,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.preference.PreferenceManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -598,8 +597,9 @@ class TuningPreferencesDataStore private constructor(
     dataStoreOverride: DataStore<Preferences>? = null
 ) {
     private val context: Context = context.applicationContext ?: context
-    private val dataStore: DataStore<Preferences> = dataStoreOverride ?: this.context.dataStore
-    private val isRealDataStore: Boolean = (dataStoreOverride == null)
+    private val dataStore: DataStore<Preferences> =
+        dataStoreOverride ?: resolveSafePreferencesDataStore(this.context) { it.dataStore }
+    private val isRealDataStore: Boolean = (dataStoreOverride == null) && hasUsableFilesDir(this.context)
 
     companion object {
         val KEY_ELEVATION_X_AXIS_DOMAIN: Preferences.Key<String> = stringPreferencesKey("tuning_elevation_x_axis_domain")
@@ -1159,7 +1159,7 @@ class TuningPreferencesDataStore private constructor(
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: TuningPreferencesDataStore(
                     context.applicationContext ?: context,
-                    CoroutineScope(SupervisorJob() + Dispatchers.Default)
+                    safeDataStoreScope(Dispatchers.Default, "TuningPreferencesDataStore")
                 ).also { INSTANCE = it }
             }
         }
@@ -1167,7 +1167,7 @@ class TuningPreferencesDataStore private constructor(
         @VisibleForTesting
         fun createForTesting(
             context: Context,
-            testScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            testScope: CoroutineScope = safeDataStoreScope(Dispatchers.Default, "TuningPreferencesDataStore"),
             dataStoreOverride: DataStore<Preferences>? = null
         ): TuningPreferencesDataStore {
             return TuningPreferencesDataStore(context.applicationContext ?: context, testScope, dataStoreOverride)
@@ -1498,7 +1498,7 @@ data class AutoPausePreferences(
 
     init {
         appScope.launch {
-            dataStore.data.collect { initialPrefs ->
+            dataStore.safeData("TuningPreferencesDataStore").collect { initialPrefs ->
                 val editsBefore = completedEdits.get()
                 if (activeEdits.get() > 0) { pendingCollectResync.set(true); return@collect }
                 val cfg = mapPreferencesToConfig(initialPrefs)
