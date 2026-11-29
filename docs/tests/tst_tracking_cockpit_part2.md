@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.112  
+**Version**: 1.0.114  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 128
+**Total Tests**: 129
 
 ---
 
@@ -2590,6 +2590,26 @@
 
 ---
 
+### TST-FIL-062: **Post-Pause `WALKING_TRANSITION` Cycling Remount Accel-ACF Guard Verification Suite (`ATT-9855`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-062` (`REQ-FIL-062.1`–`REQ-FIL-062.3`)
+- **Component**: `PhoneCarriageClassifier.kt`
+- **Jira**: `ATT-9855` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit
+- **Automated Test Methods**:
+  - `PhoneCarriageClassifierTest#testPostPauseWalkingTransitionCyclingRemount_blocksRoadVibrationAccelAcf_tstFil062_1`
+  - `PhoneCarriageClassifierTest#testWalkingTransitionToRun_preservedForRunningUnknownAndCyclingWithHardwareSteps_tstFil062_2`
+  - `PhoneCarriageClassifierTest#testAccelFootstrikeGuard_preservesDeniedPermRunnersHardwareStepsAndT2Dismount_tstFil057_2`
+  - `PhoneCarriageClassifierTest#testTriathlonT2SlowJoggerWithHandheldGlance_crossDeviceHardwareAndAccelFootstrikes_TST_FIL_044_2`
+- **Test Description**:
+  1. *Post-Pause `WALKING_TRANSITION -> BIKE_*` Remount Road-Vibration Immunity (`TST-FIL-062.1` — `PhoneCarriageClassifierTest.kt`)*:
+     • Verified `2026-11-28_090621` `TT 636..644` -> `230 s` pause (`accResampler`/`impactRing` reset) -> `9 s` (`450` samples) `3.7 Hz` bumpy-pavement accel-ACF burst with `0` hardware steps: non-vacuous `UNKNOWN` control triggers `hasActiveRunFootstrike() == true` and `RUN_*`; Subcase A (`CYCLING`, `stepDetectorRegistered = true`, `SportSpeedPriors.DEFAULT`, `3.4 -> 5.4 m/s`) and Subcase B (`CYCLING`, `stepDetectorRegistered = false`, `4.65 -> 5.43 m/s >= 4.5 m/s` on both `DEFAULT` and fresh-install `3.5 m/s` priors) both block accel footstrikes (`hasActiveRunFootstrike() == false`), emit `0` `RUN_*` ticks, and commit `BIKE_*`.
+  2. *Preserved `WALKING_TRANSITION -> RUN_*` Running Transitions (`TST-FIL-062.2` — `PhoneCarriageClassifierTest.kt`)*:
+     • Verified accelerating from `WALKING_TRANSITION` to `2.8–3.8 m/s` transitions cleanly to `RUN_*` with `hasActiveRunFootstrike() == true` across `RUNNING` (`stepReg = false/true`), `UNKNOWN` (`stepReg = false/true`), and `CYCLING` with genuine hardware `TYPE_STEP_DETECTOR` events (`2.75 Hz >= 2.25 Hz`), alongside unchanged Triathlon T2 permission-denied accel-only joggers (`TST_FIL_044_2` at `2.0 m/s`, `tstFil057_2` at `2.8 m/s`).
+  3. *Regression, LoC Ceiling, ABI & SWE.3 Parity Contracts (`TST-FIL-062.3` — `PhoneCarriageClassifierTest.kt`, `OfflineTelemetryReplayHarnessTest.kt`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`)*:
+     • Verified `189/189` PASS across `10` suites (`PhoneCarriageClassifierTest 37/37`, `OfflineTelemetryReplayHarnessTest 27/27`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `ErtsPostWorkoutRecomputerTest 27/27`, `SmartphoneImuCadenceEstimatorTest 13/13`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 13/13`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`), `PhoneCarriageClassifier.kt = 1,493/1,500` LoC, `0` new compiler warnings, `0` added-line Detekt findings, and `fusion_ekf.md` `v1.0.4` parity (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2824,3 +2844,5 @@
 | `1.0.110` | 2026-11-29 | Lane 3 Author (`ATT-9857`, `--as agent1`) | `ATT-9857` | Promoted `TST-FIL-060` (`.1`–`.4`, symmetric with `REQ-FIL-060`) to `[Verified]` with 8 verbatim `TestClass#testMethod` citations (`159/159` PASS across `10` Tier-1 targeted/contract suites: `ExtendedRtsAltitudeSlopeSmootherTest 20/20`, `ErtsPostWorkoutRecomputerTest 27/27`, `ExtendedRtsOdometrySmootherTest 15/15`, `KinematicAltitudeSlopeEkfTest 21/21`, `AltitudeAndSlopeDevice_ATTFusedTest 29/29`, `TrackerServiceErtsFinalizationTest 2/2`, `OfflineTelemetryReplayHarnessTest 26/26`, `ArchitectureConformanceContractTest 13/13`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `0` new added-line Detekt findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9857/`). |
 | `1.0.111` | 2026-11-29 | Lane 3 Author (`ATT-9856`, `--as agent1`) | `ATT-9856` | Added `[Planned]` `TST-FIL-061` (`.1`–`.3`, symmetric with `REQ-FIL-061`) covering jacket back pocket clothing-baro (`1.7–3.5 m/s`) + post-stop mount refinement + `4 s` corner-bump immunity, true trouser front pocket / coasting / handlebar separation + `BIKE_JERSEY_BACK.profile` baro alignment, synthetic & Pixel 10 (`114905`, `090621`, `202109`, `081402`, `060307`) replays, and LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
 | `1.0.112` | 2026-11-29 | Lane 3 Author (`ATT-9856`, `--as agent1`) | `ATT-9856` | Promoted `TST-FIL-061` (`.1`–`.3`, symmetric with `REQ-FIL-061`) to `[Verified]` with 5 verbatim `TestClass#testMethod` citations (`237/237` PASS across `12` Tier-1 targeted/contract suites: `PhoneCarriageClassifierTest 35/35`, `OfflineTelemetryReplayHarnessTest 27/27`, `ExtendedRtsAltitudeSlopeSmootherTest 21/21`, `ErtsPostWorkoutRecomputerTest 27/27`, `AltitudeAndSlopeDevice_ATTFusedTest 29/29`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `SmartphoneImuCadenceEstimatorTest 13/13`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 13/13`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9856/`). |
+| `1.0.113` | 2026-11-29 | Lane 3 Author (`ATT-9855`, `--as agent1`) | `ATT-9855` | Added `[Planned]` `TST-FIL-062` (`.1`–`.3`, symmetric with `REQ-FIL-062`) covering post-pause `WALKING_TRANSITION -> BIKE_*` cycling remount accel-ACF immunity (`stepDetectorRegistered = true` at `3.4 -> 5.4 m/s` and `false` at `>= 4.5 m/s`), preserved `WALKING_TRANSITION -> RUN_*` transitions (`RUNNING`/`UNKNOWN`, `CYCLING` + HW steps `>= 2.25 Hz`, T2 `2.0–2.8 m/s`), and LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
+| `1.0.114` | 2026-11-29 | Lane 3 Author (`ATT-9855`, `--as agent1`) | `ATT-9855` | Promoted `TST-FIL-062` (`.1`–`.3`, symmetric with `REQ-FIL-062`) to `[Verified]` with 4 verbatim `TestClass#testMethod` citations (`189/189` PASS across `10` Tier-1 targeted/contract suites: `PhoneCarriageClassifierTest 37/37`, `OfflineTelemetryReplayHarnessTest 27/27`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `ErtsPostWorkoutRecomputerTest 27/27`, `SmartphoneImuCadenceEstimatorTest 13/13`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 13/13`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `0` added-line Detekt findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9855/`). |

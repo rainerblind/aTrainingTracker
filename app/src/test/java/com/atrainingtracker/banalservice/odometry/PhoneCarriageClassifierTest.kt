@@ -32,7 +32,7 @@ import kotlin.math.sin
  * dismount timeline, and missing-sensor fallback (REQ-FIL-028.1, TST-FIL-028.1, ATT-8890).
  */
 // Linked test specs: TST-FIL-028, TST-FIL-034, TST-FIL-035, TST-FIL-039, TST-FIL-043, TST-FIL-044,
-// TST-FIL-047, TST-FIL-050, TST-FIL-052, TST-FIL-053, TST-FIL-056, TST-FIL-057, TST-FIL-061
+// TST-FIL-047, TST-FIL-050, TST-FIL-052, TST-FIL-053, TST-FIL-056, TST-FIL-057, TST-FIL-061, TST-FIL-062
 class PhoneCarriageClassifierTest {
 
     private fun quaternionFromEulerXDeg(tiltDeg: Double): FloatArray {
@@ -3367,5 +3367,130 @@ class PhoneCarriageClassifierTest {
         assertTrue(jb.rBaroM2 > hb.rBaroM2 && jb.rBaroM2 < fp.rBaroM2)
         assertEquals(4.0, jb.gyroNoiseScale, 1e-9)
         assertEquals(8.0, jb.ertsGyroNoiseScale, 1e-9)
+    }
+
+    private fun runPostPauseWalkingRemount(
+        hint: SportContextHint,
+        stepDetectorRegistered: Boolean,
+        startSpeedMps: Double,
+        endSpeedMps: Double,
+        priors: SportSpeedPriors = SportSpeedPriors.DEFAULT
+    ): Pair<List<PhoneCarriageMode>, Boolean> {
+        val clf = PhoneCarriageClassifier()
+        clf.setSportContext(hint)
+        clf.setStepDetectorRegistered(stepDetectorRegistered)
+        clf.setSportSpeedPriors(priors)
+        feedWindow50Hz(
+            clf, 0L, 6_000L, basePitchDeg = 74.0, pitchAmpDeg = 8.0, oscFreqHz = 0.9,
+            yawAmpRadPerSec = 0.24, baroAmpM = 0.25, speedMps = 1.2
+        )
+        assertEquals(PhoneCarriageMode.WALKING_TRANSITION, clf.currentMode)
+
+        // Advance past 230 s shop pause (resetting accResampler/impactRing) and feed 9 s (>= 2 s / 100 samples)
+        // of 3.7 Hz bumpy-pavement accel bursts during post-pause acceleration with 0 hardware steps.
+        val pauseEndMs = 236_000L
+        val remountDurationMs = 9_000L
+        val emitted = mutableListOf<PhoneCarriageMode>()
+        var sawFootstrike = false
+        for (t in (pauseEndMs + 20L)..(pauseEndMs + remountDurationMs) step 20L) {
+            val dtSec = (t - pauseEndMs) / 1000.0
+            val phase = 2.0 * PI * 1.05 * dtSec
+            val bumpPhase = 2.0 * PI * 3.7 * dtSec
+            clf.ingestRotationVector(quaternionFromEulerXDeg(53.0 + 4.5 * sin(phase)), t)
+            clf.ingestGyro(0.30 * sin(phase), 0.30, t)
+            clf.ingestAccelerometer(0.4 * sin(bumpPhase), -0.3 * cos(bumpPhase), 9.81 + 3.2 * sin(bumpPhase), t)
+            if (t % 200L == 0L) clf.ingestBarometerAltitude(480.0 + 2.0 * sin(PI * dtSec), t)
+            if (t % 1_000L == 0L) {
+                val frac = (t - pauseEndMs).toDouble() / remountDurationMs.toDouble()
+                val spd = startSpeedMps + (endSpeedMps - startSpeedMps) * frac
+                clf.ingestGnssSpeed(spd, bearingDeg = 295.0, accuracyMeters = 10.0, timestampMs = t)
+                emitted.add(clf.classify(t))
+                if (clf.hasActiveRunFootstrike(t)) sawFootstrike = true
+            }
+        }
+        return emitted to sawFootstrike
+    }
+
+    // REQ-FIL-062.1 / TST-FIL-062.1: Post-pause WALKING_TRANSITION cycling remounts (2026-11-28_090621 TT 874..883)
+    // block bumpy road-vibration accel-ACF spikes instead of flipping to RUN_WAIST_HIP.
+    @Test
+    fun testPostPauseWalkingTransitionCyclingRemount_blocksRoadVibrationAccelAcf_tstFil062_1() {
+        // Non-vacuous control: identical 230 s post-pause 3.7 Hz accel burst under UNKNOWN triggers footstrike & RUN_*.
+        val (controlModes, controlFootstrike) = runPostPauseWalkingRemount(
+            SportContextHint.UNKNOWN, stepDetectorRegistered = false, startSpeedMps = 3.4, endSpeedMps = 4.2
+        )
+        assertTrue("Control burst after 230 s pause must trigger accel footstrike", controlFootstrike)
+        assertTrue("Control UNKNOWN remount must emit RUN_*", controlModes.any { it.isRunningMode() })
+
+        // Subcase A: stepDetectorRegistered = true, 0 HW steps, 3.4 -> 5.4 m/s on SportSpeedPriors.DEFAULT.
+        val (modesA, footstrikeA) = runPostPauseWalkingRemount(
+            SportContextHint.CYCLING, stepDetectorRegistered = true, startSpeedMps = 3.4, endSpeedMps = 5.4
+        )
+        assertFalse("CYCLING remount (stepReg=true, 0 HW steps) must block accel footstrike", footstrikeA)
+        assertTrue("Subcase A must never emit RUN_* (was $modesA)", modesA.none { it.isRunningMode() })
+        assertTrue("Subcase A must commit BIKE_* (was ${modesA.last()})", modesA.last().isCyclingMode())
+
+        // Subcase B: stepDetectorRegistered = false, cycling-band 4.65 -> 5.43 m/s (>= 4.5 m/s & >= 3.5 m/s priors).
+        val freshPriors = SportSpeedPriors(maxWalkSpeedMps = 2.0, minBikeSpeedMps = 3.5, maxRunSpeedMps = 5.5)
+        for (priors in listOf(SportSpeedPriors.DEFAULT, freshPriors)) {
+            val (modesB, footstrikeB) = runPostPauseWalkingRemount(
+                SportContextHint.CYCLING, stepDetectorRegistered = false,
+                startSpeedMps = 4.65, endSpeedMps = 5.43, priors = priors
+            )
+            assertFalse("Subcase B (priors=$priors) must block accel footstrike >= 4.5 m/s", footstrikeB)
+            assertTrue("Subcase B (priors=$priors) must never emit RUN_*", modesB.none { it.isRunningMode() })
+            assertTrue("Subcase B (priors=$priors) must commit BIKE_*", modesB.last().isCyclingMode())
+        }
+    }
+
+    private fun assertWalkingTransitionAcceleratesToRun(
+        hint: SportContextHint,
+        stepDetectorRegistered: Boolean,
+        emitHardwareSteps: Boolean
+    ) {
+        val clf = PhoneCarriageClassifier()
+        clf.setSportContext(hint)
+        clf.setStepDetectorRegistered(stepDetectorRegistered)
+        feedWindow50Hz(
+            clf, 0L, 6_000L, basePitchDeg = 74.0, pitchAmpDeg = 8.0, oscFreqHz = 0.9,
+            yawAmpRadPerSec = 0.24, baroAmpM = 0.25, speedMps = 1.2
+        )
+        assertEquals(PhoneCarriageMode.WALKING_TRANSITION, clf.currentMode)
+
+        var lastStepMs = 6_000L
+        for (t in 6_020L..14_000L step 20L) {
+            val sec = t / 1000.0
+            val stridePhase = 2.0 * PI * 1.375 * sec
+            val strikePhase = 2.0 * PI * 2.75 * sec
+            clf.ingestRotationVector(quaternionFromEulerXDeg(76.0 + 11.0 * sin(stridePhase)), t)
+            clf.ingestGyro(0.34 * sin(stridePhase), 0.34, t)
+            clf.ingestAccelerometer(0.5 * sin(strikePhase), -0.4 * cos(strikePhase), 9.81 + 4.2 * sin(strikePhase), t)
+            if (emitHardwareSteps && t - lastStepMs >= 364L) {
+                clf.ingestStepEvent(t)
+                lastStepMs = t
+            }
+            if (t % 1_000L == 0L) {
+                val spd = 2.8 + 1.0 * ((t - 6_000L) / 8_000.0)
+                clf.ingestGnssSpeed(spd, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                clf.classify(t)
+            }
+        }
+        val tag = "hint=$hint, stepReg=$stepDetectorRegistered, hwSteps=$emitHardwareSteps"
+        assertTrue(
+            "WALKING_TRANSITION -> RUN_* must work ($tag, was ${clf.currentMode})",
+            clf.currentMode.isRunningMode()
+        )
+        assertTrue("hasActiveRunFootstrike must be true ($tag)", clf.hasActiveRunFootstrike(14_000L))
+    }
+
+    // REQ-FIL-062.2 / TST-FIL-062.2: WALKING_TRANSITION -> RUN_* stays intact for RUNNING/UNKNOWN
+    // (with or without step detector) and for CYCLING when genuine hardware TYPE_STEP_DETECTOR events exist.
+    @Test
+    fun testWalkingTransitionToRun_preservedForRunningUnknownAndCyclingWithHardwareSteps_tstFil062_2() {
+        assertWalkingTransitionAcceleratesToRun(SportContextHint.RUNNING, false, false)
+        assertWalkingTransitionAcceleratesToRun(SportContextHint.RUNNING, true, false)
+        assertWalkingTransitionAcceleratesToRun(SportContextHint.UNKNOWN, false, false)
+        assertWalkingTransitionAcceleratesToRun(SportContextHint.UNKNOWN, true, false)
+        assertWalkingTransitionAcceleratesToRun(SportContextHint.CYCLING, true, true)
     }
 }

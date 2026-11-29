@@ -892,8 +892,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         val runMaskSpeed = maxOf(RUN_CYCLING_MASK_SPEED_MPS, sportSpeedPriors.maxRunSpeedMps)
         if (stepDetectorRegistered && effectiveSpeed != null && effectiveSpeed >= runMaskSpeed) return true
         val cyclingGuard = committedMode.isCyclingMode() ||
-            (sportHint == SportContextHint.CYCLING && !committedMode.isRunningMode() &&
-                committedMode != PhoneCarriageMode.WALKING_TRANSITION)
+            (sportHint == SportContextHint.CYCLING && !committedMode.isRunningMode())
         val speedEval = bikeSpeedEvalMps ?: effectiveSpeed
         val speedGuard = minOf(sportSpeedPriors.maxRunSpeedMps, ACCEL_ONLY_CYCLING_GUARD_SPEED_MPS)
         return cyclingGuard && (stepDetectorRegistered || (speedEval != null && speedEval >= speedGuard))

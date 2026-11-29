@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.103  
+**Version**: 1.0.105  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 78
+**Total Requirements**: 79
 
 ---
 
@@ -2461,6 +2461,33 @@
 
 ---
 
+### REQ-FIL-062: Extend Cycling Accel-ACF Footstrike Guard to Post-Pause `WALKING_TRANSITION` Remounts (`ATT-9855`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-062`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010` — Extends `PhoneCarriageClassifier.isAccelOnlyFootstrikeBlocked()` cycling context guard across `WALKING_TRANSITION` remounts (`REQ-FIL-057.1`, `REQ-FIL-057.2`).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `PhoneCarriageClassifier.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Following `ATT-9786` (`REQ-FIL-057`), `PhoneCarriageClassifier.isAccelOnlyFootstrikeBlocked()` explicitly excluded `committedMode != PhoneCarriageMode.WALKING_TRANSITION` from `cyclingGuard`. After a mid-ride stop/pause where the cyclist walked briefly before pausing (`committedMode == WALKING_TRANSITION`), remounting the bike and accelerating (`3.4 -> 5.4 m/s`, `< 5.5 m/s` `runMaskSpeed`) over bumpy pavement in a `Sport = BIKE` (`sportHint == SportContextHint.CYCLING`) workout with `0` hardware steps (`stepFreqHz == null`) still allowed road-vibration accel-ACF spikes (`rms >= 1.2 m/s²`, `acf >= 0.42`, `2.25–4.2 Hz`; e.g. Pixel 10 `2026-11-28_090621` `TT 874..882`) to trigger `suppressCyclingForFootstrikes` and `runningPrior += 5.0`, emitting `9 s` of false `RUN_WAIST_HIP` (`5`) and bogus running cadence (`ATT-9855`).
+- **Description**:
+  1. *Post-Pause `WALKING_TRANSITION` Remount Coverage in `isAccelOnlyFootstrikeBlocked()` (`REQ-FIL-062.1`)*: `PhoneCarriageClassifier.isAccelOnlyFootstrikeBlocked(effectiveSpeed, bikeSpeedEvalMps)` SHALL define `cyclingGuard = committedMode.isCyclingMode() || (sportHint == SportContextHint.CYCLING && !committedMode.isRunningMode())`, removing the `committedMode != PhoneCarriageMode.WALKING_TRANSITION` exclusion. When `stepFreqHz == null` under `sportHint == SportContextHint.CYCLING` and `committedMode == PhoneCarriageMode.WALKING_TRANSITION`, accel-only footstrike admission SHALL be blocked whenever `stepDetectorRegistered == true` OR `(bikeSpeedEvalMps ?: effectiveSpeed) >= minOf(sportSpeedPriors.maxRunSpeedMps, ACCEL_ONLY_CYCLING_GUARD_SPEED_MPS)` (`4.5 m/s`), ensuring both `evaluateRawCandidate()` (`suppressCyclingForFootstrikes` / `runningPrior`) and `hasActiveRunFootstrike()` transition cleanly to `BIKE_*` without emitting `RUN_WAIST_HIP`.
+  2. *Hardware-Step, Non-Cycling Sport & Triathlon T2 Preservation (`REQ-FIL-062.2`)*: Transitions from `WALKING_TRANSITION -> RUN_*` SHALL remain fully intact when: (a) `sportHint == SportContextHint.RUNNING` or `SportContextHint.UNKNOWN` (with `stepDetectorRegistered == false` or `true` below `runMaskSpeed`), (b) genuine hardware `TYPE_STEP_DETECTOR` running cadence (`stepFreqHz >= ACTIVE_FOOTSTRIKE_MIN_HZ` = `2.25 Hz`) is present even under `sportHint == SportContextHint.CYCLING`, or (c) `sportHint == SportContextHint.CYCLING` with `stepDetectorRegistered == false` at running speeds `< minOf(sportSpeedPriors.maxRunSpeedMps, 4.5)` (preserving Triathlon T2 permission-denied accel-only joggers in `TST-FIL-044.2` at `2.0 m/s` and `TST-FIL-057.2` at `2.8 m/s`).
+  3. *LoC Ceiling, ABI & SWE.3 Parity (`REQ-FIL-062.3`)*: `PhoneCarriageClassifier.kt` SHALL remain strictly `<= 1,498 / 1,500` LoC (shrinking `1,494 -> 1,493` LoC) with unchanged `@JvmOverloads` ABI, `PhoneCarriageMode` codes `-1..7`, `0` new Detekt/compiler warnings, `0` UI/string/DB edits, and synchronized `docs/architecture/detailed_design/fusion_ekf.md` (`REQ-PRO-114`).
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `sportHint == CYCLING`, `committedMode == WALKING_TRANSITION`, `stepDetectorRegistered == true` with `0` hardware steps (`stepFreqHz == null`) — or `stepDetectorRegistered == false` at `>= 4.5 m/s` — and post-pause remount acceleration (`3.4 -> 5.4 m/s`) over bumpy pavement with `>= 2.25 Hz` accel-ACF bursts, *When* `PhoneCarriageClassifier` evaluates the transition, *Then* `isAccelOnlyFootstrikeBlocked()` returns `true`, `hasActiveRunFootstrike()` returns `false`, and mode transitions directly to `BIKE_*` without emitting `RUN_WAIST_HIP`.
+• *Given* `sportHint == RUNNING` or `UNKNOWN` (`stepDetectorRegistered` `false` or `true`), OR `sportHint == CYCLING` with genuine hardware `TYPE_STEP_DETECTOR` events (`>= 2.25 Hz`), OR `sportHint == CYCLING` with `stepDetectorRegistered == false` at `2.0–2.8 m/s` (`< 4.5 m/s`, Triathlon T2 dismount), *When* accelerating from `WALKING_TRANSITION` to running speed, *Then* transition to `RUN_*` continues working unchanged.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Refines `REQ-FIL-057.1` / `REQ-FIL-057.2` (`PhoneCarriageClassifier.kt:891-900`) via net-new `REQ-FIL-062`.
+2. *Historical Origin & Commit Trace*: `9e2c2087` (`ATT-9786`, introduced `isAccelOnlyFootstrikeBlocked()`), building on `REQ-FIL-044.2` (`ATT-9467`, Triathlon T2 `2.0 m/s` jogger) and `REQ-FIL-034.4`/`REQ-FIL-039.1`.
+3. *Root Reason for Existing Formulation*: `ATT-9786` excluded `committedMode != WALKING_TRANSITION` to preserve Triathlon T2 accel-only joggers (`2.0 m/s` / `2.8 m/s`) exiting `WALKING_TRANSITION` under `sportHint == CYCLING`, overlooking that T2 accel-only tests run at `stepDetectorRegistered == false` and `< 4.5 m/s` (which `stepDetectorRegistered || speedEval >= speedGuard` already allows), whereas `WALKING_TRANSITION` is the exact pre-remount state on post-pause cycling rides.
+4. *Preservation of Core Invariants*: Preserves hardware `TYPE_STEP_DETECTOR` unconditional authority (`:484`, `:740`), permission-denied T2 dismount joggers (`2.0 m/s`, `2.8 m/s < 4.5 m/s`), `RUNNING`/`UNKNOWN` accel-only transitions, already-running `!committedMode.isRunningMode()` batching-gap immunity, `Norma #10` / `Zum Bäcker #63` / jacket-pocket replays (`REQ-FIL-056`, `REQ-FIL-057`, `REQ-FIL-061`), `@JvmOverloads` ABI, and `PhoneCarriageClassifier.kt <= 1,500` LoC.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2672,3 +2699,5 @@
 | `1.0.101` | 2026-11-29 | Lane 3 Author (`ATT-9857`, `--as agent1`) | `ATT-9857` | Promoted `REQ-FIL-060` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-9887`) PASS, Stage 4 implementation (`ExtendedRtsAltitudeSlopeSmoother.kt` `975/980` LoC, `ErtsPostWorkoutRecomputer.kt` `1,428/1,430` LoC, `fusion_ekf.md` `v1.0.2`, `0` new compiler warnings, `0` added-line Detekt findings, `0` UI/string/DB edits), Tier-1 targeted verification (`159/159` PASS across `10` suites), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9857/`, and `docs/engineering/walkthroughs/ATT-9857_walkthrough.md`. |
 | `1.0.102` | 2026-11-29 | Lane 3 Author (`ATT-9856`, `--as agent1`) | `ATT-9856` | Added `[Planned]` `REQ-FIL-061` (`.1`–`.4`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-028.1`/`.3`, `REQ-FIL-050.2`/`.3`, `REQ-FIL-056.1`/`.2`) for kinematics-anchored `BIKE_JERSEY_BACK` vs `BIKE_FRONT_POCKET` scoring under clothing baro noise, per-leg `15 s` post-mount refinement + `6 s` `JB -> FP` bump dwell, and `BIKE_JERSEY_BACK.profile` baro variance/median/slew alignment (`N/A - 0 string changes`). |
 | `1.0.103` | 2026-11-29 | Lane 3 Author (`ATT-9856`, `--as agent1`) | `ATT-9856` | Promoted `REQ-FIL-061` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-9892`) PASS + all 3 watchpoints (non-negative delta guard `in 0L..POST_MOUNT_REFINEMENT_WINDOW_MS`, thigh-swing `>= 12.0°` / `> 11.5°` & vertical-pocket `yaw >= 0.24` refinement for `SpeedAndLocationDevice_ATTFusedTest`, `PhoneCarriageClassifier.kt` `1,494/1,500` LoC, `PhoneCarriageMode.kt` `256/1,500` LoC, `fusion_ekf.md` `v1.0.3`, `0` new compiler warnings, `0` UI/string/DB edits), Tier-1 targeted verification (`237/237` PASS across `12` suites incl. Pixel 10 `114905`/`090621`/`202109`/`081402`/`060307` replays), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9856/`, and `docs/engineering/walkthroughs/ATT-9856_walkthrough.md`. |
+| `1.0.104` | 2026-11-29 | Lane 3 Author (`ATT-9855`, `--as agent1`) | `ATT-9855` | Added `[Planned]` `REQ-FIL-062` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-057.1`/`.2`) extending `PhoneCarriageClassifier.isAccelOnlyFootstrikeBlocked()` cycling accel-ACF guard to cover post-pause `WALKING_TRANSITION` remounts while preserving hardware-step, `RUNNING`/`UNKNOWN`, and permission-denied T2 dismount transitions (`PhoneCarriageClassifier.kt <= 1,498 / 1,500` LoC, `N/A - 0 string changes`). |
+| `1.0.105` | 2026-11-29 | Lane 3 Author (`ATT-9855`, `--as agent1`) | `ATT-9855` | Promoted `REQ-FIL-062` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9906`) PASS + all 3 watchpoints (`PhoneCarriageClassifier.kt` `1,493/1,500` LoC, `fusion_ekf.md` `v1.0.4`, `0` new compiler warnings, `0` added-line Detekt findings, `0` UI/string/DB edits), Tier-1 targeted verification (`189/189` PASS across `10` unit/replay/contract suites), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9855/`, and `docs/engineering/walkthroughs/ATT-9855_walkthrough.md`. |

@@ -1,0 +1,39 @@
+# Stage 1 Analysis: `ATT-9855` — Extend Cycling Accel-ACF Guard to Post-Pause `WALKING_TRANSITION` Remounts
+
+**Ticket**: `ATT-9855` (`1 SP`, `tier-a`, Bug, `severity-minor`) | **Target Release**: `V5.0.0` | **Epic**: `ATT-166` | **Branch**: `feature/ATT-9855`
+
+## 1. Problem Domain & Code-Grounded Forensic Root Cause Analysis
+Following `ATT-9786` (`REQ-FIL-057`, commit `9e2c2087`), `PhoneCarriageClassifier` blocks road-vibration accelerometer ACF bursts from triggering `suppressCyclingForFootstrikes` while already committed to `BIKE_*`. However, after a mid-ride stop/pause where the cyclist walked briefly before pausing (`committedMode == PhoneCarriageMode.WALKING_TRANSITION`), remounting the bike and accelerating (`3.4 -> 5.4 m/s`, below `RUN_CYCLING_MASK_SPEED_MPS = 5.5 m/s`) over bumpy pavement in a `Sport = BIKE` (`sportHint == SportContextHint.CYCLING`) workout with `0` hardware `TYPE_STEP_DETECTOR` events (`stepFreqHz == null`) still bypasses the guard, emitting `9 s` of false `RUN_WAIST_HIP (5)` and bogus running cadence (`40.7 spm`).
+
+### Verified Failure Chain (`Rule 8.7`)
+| Stage / Symbol | Verified Location | Exact Mechanism |
+| :--- | :--- | :--- |
+| Over-Broad `WALKING_TRANSITION` Exclusion | `PhoneCarriageClassifier.kt:891-900` | `isAccelOnlyFootstrikeBlocked(effectiveSpeed, bikeSpeedEvalMps)` defines `cyclingGuard = committedMode.isCyclingMode() || (sportHint == SportContextHint.CYCLING && !committedMode.isRunningMode() && committedMode != PhoneCarriageMode.WALKING_TRANSITION)`. While `committedMode == WALKING_TRANSITION` and `effectiveSpeed < 5.5 m/s`, `cyclingGuard` evaluates to `false` even when `stepDetectorRegistered == true` (`0` HW steps) or `speedEval >= speedGuard` (`4.5 m/s`). |
+| Accel-Only Admission & Cycling Mask | `PhoneCarriageClassifier.kt:652-654, 740-751, 815` | With `stepFreqHz == null` and `accelOnlyBlocked == false`, bumpy road-vibration accel-ACF (`>= 2.25 Hz`, RMS `>= 1.2 m/s²`, ACF `>= 0.42`) sets `admittedRunStepFreqHz = accelEval.footstrikeFreqHz`, flipping `hasActiveRunningCadence = true`, `suppressCyclingForFootstrikes = true` (all `BIKE_*` scores = `-Infinity`), and `runningPrior += 5.0` -> forces `WALKING_TRANSITION -> RUN_WAIST_HIP`. |
+| Footstrike Query Parity | `PhoneCarriageClassifier.kt:475-491` | `hasActiveRunFootstrike(nowMs)` checks hardware `stepFreqHz >= 2.25` first (`:484`), then calls `isAccelOnlyFootstrikeBlocked(effSpd, bikeSpd)` (`:488`); fixing `isAccelOnlyFootstrikeBlocked()` fixes both `evaluateRawCandidate()` and `hasActiveRunFootstrike()` identically. |
+
+## 2. Independent Peer Review & Verification (4-Augen-Prinzip)
+1. **Empirical Sidecar Audit (`2026-11-28_090621.phone_raw.csv.gz`)**: Direct 4-s sliding-window ACF scan confirms `0` hardware `STEP` events across the entire session and a genuine road-vibration accel-ACF burst on post-pause departure (`t=868..872 s`: RMS `1.25–2.22 m/s²`, peak ACF `0.51–0.65` @ `3.73–3.88 Hz`). *(Note: the raw sidecar `STATE` metadata logged `bSport = 0.0 (UNKNOWN)`; `UNKNOWN` at `3.7–4.2 m/s` must remain unblocked for permission-denied/auto-detect runners per `REQ-FIL-034.4` / `REQ-FIL-057.2`, confirming the fix is strictly and correctly scoped to `sportHint == SportContextHint.CYCLING` per `ATT-1250`.)*
+2. **Truth-Table Verification of Removing `committedMode != WALKING_TRANSITION`**:
+   - `CYCLING` + `WALKING_TRANSITION` + `stepDetectorRegistered = true` + `stepFreqHz = null` (`3.4 -> 5.4 m/s`): `cyclingGuard = true` -> blocked -> transitions directly to `BIKE_*` (`cyclingPrior = +2.5` vs `runningPrior = 0.0`, beating `RUN_WAIST_HIP` by `>= 6.5` pts).
+   - `CYCLING` + `WALKING_TRANSITION` + `stepDetectorRegistered = false` + `speedEval >= 4.5 m/s`: `cyclingGuard = true` & `speedEval >= speedGuard` -> blocked -> transitions directly to `BIKE_*`.
+   - `CYCLING` + `WALKING_TRANSITION` + `stepDetectorRegistered = false` + `2.0–2.8 m/s` (`< 4.5 m/s`): `!stepDetectorRegistered && speedEval < 4.5` -> **NOT blocked** -> preserves both Triathlon T2 accel-only tests (`TST_FIL_044_2` at `2.0 m/s`, `PhoneCarriageClassifierTest.kt:2063-2134`, and `tstFil057_2` at `2.8 m/s`, `PhoneCarriageClassifierTest.kt:3235-3257`)!
+   - `CYCLING` + `WALKING_TRANSITION` + `stepDetectorRegistered = true` + genuine HW steps (`stepFreqHz >= 2.25 Hz`): short-circuits before `isAccelOnlyFootstrikeBlocked()` (`:484`, `:740`) -> **NOT blocked** -> transitions to `RUN_*`.
+   - `RUNNING` or `UNKNOWN` + `WALKING_TRANSITION` (`2.8–4.0 m/s`, `stepDetectorRegistered` `true`/`false`): `cyclingGuard = false` & `speed < 5.5` -> **NOT blocked** -> transitions to `RUN_*`.
+   - `CYCLING` + `WALKING_TRANSITION` + residual walking HW steps (`1.7 Hz < 2.25 Hz`): `:654` sets `effectiveRunStepFreqHz = 1.7` (ignoring accel ACF) and `:488` blocks accel fallback -> safe.
+3. **LoC Budget Headroom**: `PhoneCarriageClassifier.kt` is currently `1,494 / 1,500` LoC (`ArchitectureConformanceContractTest`). Removing `&& committedMode != PhoneCarriageMode.WALKING_TRANSITION` **shrinks** the file to **`1,493 / 1,500` LoC** (`-1` LoC).
+
+## 3. Scope Boundaries & Chesterton's Fence (`REQ-PRO-022`)
+- **In Scope**: `PhoneCarriageClassifier.kt` (`isAccelOnlyFootstrikeBlocked`), `PhoneCarriageClassifierTest.kt`, and SWE.3 `docs/architecture/detailed_design/fusion_ekf.md` (`REQ-PRO-114`).
+- **Out of Scope**: `SmartphoneImuCadenceEstimator.kt`, `SpeedAndLocationDevice_ATTFused.kt`, `PhoneCarriageMode.kt`, `SportSpeedPriors.kt`, `MultisportTransitionDetector.kt`, SQLite schemas, UI, and `strings*.xml` (`0` edits).
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  1. *Original Requirement ID & Target*: Refines `REQ-FIL-057.1` / `REQ-FIL-057.2` (`PhoneCarriageClassifier.kt:891-900`) via net-new `REQ-FIL-062`.
+  2. *Historical Origin & Commit Trace*: `9e2c2087` (`ATT-9786`), building on `REQ-FIL-044.2` (`ATT-9467`, T2 `2.0 m/s` jogger) and `REQ-FIL-034.4`/`REQ-FIL-039.1`.
+  3. *Root Reason for Existing Formulation*: `ATT-9786` excluded `WALKING_TRANSITION` to avoid blocking Triathlon T2 accel-only joggers exiting `WALKING_TRANSITION` under `CYCLING`, overlooking that T2 accel-only tests run at `stepDetectorRegistered == false` and `< 4.5 m/s` (already permitted by `stepDetectorRegistered || speedEval >= speedGuard`), while `WALKING_TRANSITION` is the standard pre-remount state on cycling pauses.
+  4. *Preservation of Core Invariants*: Preserves unconditional HW `TYPE_STEP_DETECTOR` authority (`:484`, `:740`), T2 permission-denied accel-only joggers (`2.0`/`2.8 m/s < 4.5`), `RUNNING`/`UNKNOWN` transitions, already-running `!committedMode.isRunningMode()` batching-gap immunity, `PhoneCarriageMode` codes `-1..7`, `@JvmOverloads` ABI, and `PhoneCarriageClassifier.kt <= 1,500` LoC.
+
+## 4. Change Impact Analysis (`REQ-PRO-064` / ASPICE SUP.10)
+- **Affected Requirements**: Adds `REQ-FIL-062` (`.1`–`.3`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010` (`0` external sensor/HAL/RF/cloud API changes -> `SYS.2`/`SYS.3` unchanged).
+- **Affected Architecture Elements**: `PhoneCarriageClassifier.kt` (`1,494 -> 1,493 / 1,500` LoC), SWE.3 `docs/architecture/detailed_design/fusion_ekf.md` (`v1.0.3 -> v1.0.4`). Pure-JVM `O(1)` boolean expression; zero Android framework dependencies, zero heap allocations.
+- **Verification Impact & Test Surface**: `TST-FIL-062.1`–`.3` in `PhoneCarriageClassifierTest.kt` + regression on `OfflineTelemetryReplayHarnessTest`, `SpeedAndLocationDevice_ATTFusedTest`, `SmartphoneImuCadenceEstimatorTest`, `KinematicSportTypeDiscriminatorTest`, `MultisportTransitionDetectorTest`, and architecture/ABI/SWE.3 contract suites.
+- **Risk Assessment & Invariants**: `HIGH` (`tier-a`, core sensor-fusion carriage classifier); `1 SP` (Fibonacci) confirmed. Invariants: pure-JVM math, unchanged `@JvmOverloads` ABI & enum codes `-1..7`, `0` UI/string/DB edits (`non-UI` ticket), `PhoneCarriageClassifier.kt <= 1,498 / 1,500` LoC (`1,493`), `0` new Detekt/compiler warnings.
