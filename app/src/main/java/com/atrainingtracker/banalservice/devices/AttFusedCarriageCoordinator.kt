@@ -1,0 +1,318 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+ */
+
+package com.atrainingtracker.banalservice.devices
+
+import android.content.Context
+import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder
+import com.atrainingtracker.banalservice.odometry.AttFusedTimestampNormalizer
+import com.atrainingtracker.banalservice.odometry.CarriageFilterProfile
+import com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminator
+import com.atrainingtracker.banalservice.odometry.MultisportTransitionBridge
+import com.atrainingtracker.banalservice.odometry.MultisportTransitionDetector
+import com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifier
+import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
+import com.atrainingtracker.banalservice.odometry.SportContextHint
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
+
+/**
+ * Cohesive coordinator owning [PhoneCarriageClassifier], [KinematicSportTypeDiscriminator],
+ * [MultisportTransitionDetector], rolling yaw-rate averaging, 250-ms throttled carriage
+ * classification, and smooth noise/window exponential adaptation (`REQ-FIL-028`, `REQ-FIL-064.1`).
+ */
+@Suppress("MagicNumber", "TooGenericExceptionCaught")
+class AttFusedCarriageCoordinator(
+    private val context: Context,
+    private val timestampNormalizer: AttFusedTimestampNormalizer,
+    private val currentTimeMillisProvider: () -> Long,
+    private val host: AttFusedHorizontalController.HorizontalHost
+) {
+    companion object {
+        private const val YAW_RATE_WINDOW_SEC = 1.0
+        private const val CARRIAGE_CLASSIFY_INTERVAL_MS = 250L
+        private const val MODE_SENSOR_EMISSION_INTERVAL_MS = 1_000L
+        private const val MODE_ADAPTATION_TAU_SEC = 0.75
+        private const val GLANCE_YAW_THRESHOLD_RADPS = 0.35
+        private const val GLANCE_NOISE_SCALE_FLOOR = 40.0
+    }
+
+    private data class YawRateSample(val yawRateRadPerSec: Double, val dtSec: Double)
+
+    val carriageClassifier = PhoneCarriageClassifier()
+    val sportDiscriminator = KinematicSportTypeDiscriminator()
+    val multisportDetector = MultisportTransitionDetector()
+
+    @Volatile
+    var currentCarriageMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN
+        private set
+
+    @Volatile
+    private var lastPublishedInferredSport: BSportType = BSportType.UNKNOWN
+
+    @Volatile
+    private var lastObservedSportHint: SportContextHint = SportContextHint.UNKNOWN
+
+    private val yawRateLock = Any()
+    private val yawRateWindow = java.util.ArrayDeque<YawRateSample>()
+    private var yawRateWindowDurationSec: Double = 0.0
+    private var yawRateWeightedSum: Double = 0.0
+    private var effectiveGyroNoiseScale: Double = 1.0
+    private var effectiveYawWindowSec: Double = YAW_RATE_WINDOW_SEC
+    private var lastStableYawRateRadPerSec: Double = 0.0
+    private var cachedCarriageMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN
+    private var lastEmittedCarriageMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN
+    private var cachedTargetYawWindowSec: Double = YAW_RATE_WINDOW_SEC
+    private var lastClassifyTimestampMs: Long = Long.MIN_VALUE
+    private var lastModeEmissionTimestampMs: Long = Long.MIN_VALUE
+    private var lastAdaptationTimestampMs: Long = Long.MIN_VALUE
+    private var lastMultisportTickMs: Long = Long.MIN_VALUE
+    private var classifyEvaluationCount: Int = 0
+    private var modeEmissionCount: Int = 0
+
+    fun refreshSportSpeedPriorsAsync() {
+        SportSpeedPriorsLoader.loadAsyncInto(
+            context, carriageClassifier, sportDiscriminator, multisportDetector
+        ) { host.isShuttingDown }
+    }
+
+    fun prepareYawForEkf(
+        worldYawRate: Double,
+        mode: PhoneCarriageMode,
+        timestampMs: Long
+    ): Triple<Double, Double, Boolean> {
+        val isGlanceSpike = mode.profile.enableGlanceGating &&
+            carriageClassifier.isGlanceActive(timestampMs) &&
+            abs(worldYawRate) > GLANCE_YAW_THRESHOLD_RADPS
+        return synchronized(yawRateLock) {
+            val baseScale = effectiveGyroNoiseScale
+            if (isGlanceSpike) {
+                Triple(lastStableYawRateRadPerSec * 0.5, max(baseScale, GLANCE_NOISE_SCALE_FLOOR), true)
+            } else {
+                lastStableYawRateRadPerSec = worldYawRate
+                Triple(worldYawRate, baseScale, false)
+            }
+        }
+    }
+
+    fun recordWorldYawRate(worldYawRate: Double, dtSec: Double) {
+        if (!worldYawRate.isFinite() || !dtSec.isFinite() || dtSec <= 0.0) return
+        val averagedYawRate = synchronized(yawRateLock) {
+            val targetWindowSec = effectiveYawWindowSec.coerceAtLeast(0.1)
+            yawRateWindow.addLast(YawRateSample(worldYawRate, dtSec))
+            yawRateWindowDurationSec += dtSec
+            yawRateWeightedSum += worldYawRate * dtSec
+            while (yawRateWindow.size > 1 && yawRateWindowDurationSec > targetWindowSec) {
+                val oldest = yawRateWindow.removeFirst()
+                yawRateWindowDurationSec = max(0.0, yawRateWindowDurationSec - oldest.dtSec)
+                yawRateWeightedSum -= oldest.yawRateRadPerSec * oldest.dtSec
+            }
+            if (yawRateWindowDurationSec > 0.0) yawRateWeightedSum / yawRateWindowDurationSec else worldYawRate
+        }
+        host.onEmitYawRate(averagedYawRate)
+    }
+
+    fun updateCarriageClassification(timestampMs: Long, forceClassify: Boolean = false): PhoneCarriageMode {
+        val shouldClassify = synchronized(yawRateLock) {
+            forceClassify || lastClassifyTimestampMs == Long.MIN_VALUE ||
+                (timestampMs > lastClassifyTimestampMs &&
+                    (timestampMs - lastClassifyTimestampMs) >= CARRIAGE_CLASSIFY_INTERVAL_MS)
+        }
+        val mode: PhoneCarriageMode
+        val profile: CarriageFilterProfile
+        val targetYawWindowSec: Double
+        if (shouldClassify) {
+            val classified = performClassificationStep(timestampMs)
+            mode = classified.first
+            profile = mode.profile
+            targetYawWindowSec = classified.second
+        } else {
+            synchronized(yawRateLock) {
+                mode = cachedCarriageMode
+                profile = mode.profile
+                targetYawWindowSec = cachedTargetYawWindowSec
+            }
+        }
+        adaptNoiseAndWindow(timestampMs, profile, targetYawWindowSec)
+        return mode
+    }
+
+    fun publishInferredSportTelemetry(inferredSport: BSportType, timestampMs: Long) {
+        val summary = sportDiscriminator.getMovingSpeedSummary()
+        try {
+            val service = context as? BANALService
+            if (service != null) service.setInferredSportTelemetry(inferredSport, summary)
+            else BANALService.updateActiveInferredSportTelemetry(inferredSport, summary)
+        } catch (_: Throwable) {
+            // Minimal test contexts may omit BANALService telemetry bridge.
+        }
+        if (inferredSport != lastPublishedInferredSport) {
+            lastPublishedInferredSport = inferredSport
+            host.onSportHintChanged(timestampMs)
+        }
+    }
+
+    fun updateObservedSportHint(hint: SportContextHint) {
+        lastObservedSportHint = hint
+    }
+
+    fun reset() {
+        synchronized(yawRateLock) {
+            yawRateWindow.clear()
+            yawRateWindowDurationSec = 0.0
+            yawRateWeightedSum = 0.0
+            effectiveGyroNoiseScale = 1.0
+            effectiveYawWindowSec = YAW_RATE_WINDOW_SEC
+            lastStableYawRateRadPerSec = 0.0
+            cachedCarriageMode = PhoneCarriageMode.UNKNOWN
+            currentCarriageMode = PhoneCarriageMode.UNKNOWN
+            lastEmittedCarriageMode = PhoneCarriageMode.UNKNOWN
+            cachedTargetYawWindowSec = YAW_RATE_WINDOW_SEC
+            lastClassifyTimestampMs = Long.MIN_VALUE
+            lastModeEmissionTimestampMs = Long.MIN_VALUE
+            lastAdaptationTimestampMs = Long.MIN_VALUE
+            lastMultisportTickMs = Long.MIN_VALUE
+        }
+        carriageClassifier.reset()
+        sportDiscriminator.reset()
+        multisportDetector.reset()
+        lastPublishedInferredSport = BSportType.UNKNOWN
+        lastObservedSportHint = SportContextHint.UNKNOWN
+        clearBanalInferredTelemetry()
+        host.onEmitCarriageMode(PhoneCarriageMode.UNKNOWN.code)
+    }
+
+    fun classifyEvaluationCountForTest(): Int = synchronized(yawRateLock) { classifyEvaluationCount }
+    fun modeEmissionCountForTest(): Int = synchronized(yawRateLock) { modeEmissionCount }
+    fun yawRateWindowSizeForTest(): Int = synchronized(yawRateLock) { yawRateWindow.size }
+    fun effectiveGyroNoiseScaleForTest(): Double = synchronized(yawRateLock) { effectiveGyroNoiseScale }
+    fun effectiveYawWindowSecForTest(): Double = synchronized(yawRateLock) { effectiveYawWindowSec }
+
+    private fun performClassificationStep(timestampMs: Long): Pair<PhoneCarriageMode, Double> {
+        carriageClassifier.setSportContext(host.resolveCarriageSportContextHint())
+        val mode = carriageClassifier.classify(timestampMs)
+        val inferredSport = sportDiscriminator.onCarriageMode(mode, timestampMs)
+        publishInferredSportTelemetry(inferredSport, timestampMs)
+        evaluateMultisportTransitionIfDue(mode, inferredSport, timestampMs)
+        val hint = host.resolveSportContextHint()
+        val targetYaw = resolveTargetYawWindow(mode, timestampMs)
+
+        var modeChanged = false
+        val shouldEmitSensor = synchronized(yawRateLock) {
+            modeChanged = mode != cachedCarriageMode
+            cachedCarriageMode = mode
+            currentCarriageMode = mode
+            if (modeChanged) SmartphoneRawTelemetryRecorder.updateCarriageMode(mode.code, currentTimeMillisProvider())
+            cachedTargetYawWindowSec = targetYaw
+            lastClassifyTimestampMs = if (lastClassifyTimestampMs == Long.MIN_VALUE) {
+                timestampMs
+            } else {
+                max(lastClassifyTimestampMs, timestampMs)
+            }
+            classifyEvaluationCount++
+            val isNew = mode != lastEmittedCarriageMode || lastModeEmissionTimestampMs == Long.MIN_VALUE
+            val due = lastModeEmissionTimestampMs != Long.MIN_VALUE &&
+                timestampMs > lastModeEmissionTimestampMs &&
+                (timestampMs - lastModeEmissionTimestampMs) >= MODE_SENSOR_EMISSION_INTERVAL_MS
+            val emit = isNew || due
+            if (emit) {
+                lastEmittedCarriageMode = mode
+                lastModeEmissionTimestampMs = if (lastModeEmissionTimestampMs == Long.MIN_VALUE) {
+                    timestampMs
+                } else {
+                    max(lastModeEmissionTimestampMs, timestampMs)
+                }
+                modeEmissionCount++
+            }
+            emit
+        }
+        if (shouldEmitSensor) host.onEmitCarriageMode(mode.code)
+        if (hint != lastObservedSportHint) {
+            lastObservedSportHint = hint
+            host.onSportHintChanged(timestampMs)
+        } else if (modeChanged) {
+            host.onCarriageModeChanged(mode, hint, timestampMs)
+        }
+        return mode to targetYaw
+    }
+
+    private fun resolveTargetYawWindow(mode: PhoneCarriageMode, timestampMs: Long): Double {
+        if (mode != PhoneCarriageMode.RUN_BICEP_ARM) return mode.profile.yawWindowSec
+        val fStep = carriageClassifier.currentStepFrequencyHz(timestampMs)
+        return if (fStep != null && fStep > 1.5) (2.0 / fStep).coerceIn(1.0, 2.0) else mode.profile.yawWindowSec
+    }
+
+    private fun adaptNoiseAndWindow(timestampMs: Long, profile: CarriageFilterProfile, targetYaw: Double) {
+        synchronized(yawRateLock) {
+            val dtSec = when {
+                lastAdaptationTimestampMs == Long.MIN_VALUE -> {
+                    lastAdaptationTimestampMs = timestampMs
+                    0.0
+                }
+                timestampMs <= lastAdaptationTimestampMs -> 0.0
+                else -> {
+                    val delta = (timestampMs - lastAdaptationTimestampMs) / 1000.0
+                    lastAdaptationTimestampMs = timestampMs
+                    delta.coerceIn(0.0, 5.0)
+                }
+            }
+            if (dtSec > 0.0) {
+                val alpha = 1.0 - exp(-dtSec / MODE_ADAPTATION_TAU_SEC)
+                effectiveGyroNoiseScale += alpha * (profile.gyroNoiseScale - effectiveGyroNoiseScale)
+                if (abs(profile.gyroNoiseScale - effectiveGyroNoiseScale) < 1e-4) {
+                    effectiveGyroNoiseScale = profile.gyroNoiseScale
+                }
+                effectiveYawWindowSec += alpha * (targetYaw - effectiveYawWindowSec)
+                if (abs(targetYaw - effectiveYawWindowSec) < 1e-4) effectiveYawWindowSec = targetYaw
+            }
+        }
+    }
+
+    private fun evaluateMultisportTransitionIfDue(mode: PhoneCarriageMode, sport: BSportType, timestampMs: Long) {
+        val shouldTick = synchronized(yawRateLock) {
+            val due = lastMultisportTickMs == Long.MIN_VALUE ||
+                (timestampMs > lastMultisportTickMs &&
+                    (timestampMs - lastMultisportTickMs) >= MODE_SENSOR_EMISSION_INTERVAL_MS)
+            if (due) lastMultisportTickMs = timestampMs
+            due
+        }
+        if (!shouldTick) return
+        val event = MultisportTransitionBridge.evaluateAndDispatch(
+            context, multisportDetector, mode, sport,
+            timestampNormalizer.toWallClockEpochMs(timestampMs),
+            carriageClassifier.hasActiveRunFootstrike(timestampMs)
+        )
+        if (event != null) host.onSportHintChanged(timestampMs)
+    }
+
+    private fun clearBanalInferredTelemetry() {
+        try {
+            val service = context as? BANALService
+            if (service != null) service.clearInferredSportTelemetry()
+            else {
+                BANALService.updateActiveInferredSportTelemetry(BSportType.UNKNOWN, null)
+                BANALService.updateActiveResolvedBSportType(BSportType.UNKNOWN)
+            }
+        } catch (_: Throwable) {
+            // Minimal test contexts may omit BANALService telemetry bridge.
+        }
+    }
+}

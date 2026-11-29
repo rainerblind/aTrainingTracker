@@ -1,0 +1,15 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "dd2f949e70b46db3d0d9d3aea9527c0a511fa0c4",
+  "files": {
+    "evidence_summary.json": "008db862936a48033440cec7aa3017697160068dfdc498218e3831aaf8545dcd",
+    "junit/TEST-com.atrainingtracker.banalservice.devices.AltitudeAndSlopeDevice_ATTFusedTest.xml": "fe02f4d3302c93eb356dc3cd441e6380c3b3afe5d1f8705c009e4f51f7b5cb7f",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest.xml": "7e78a563930dfaeb6fc083c30dfa128fa2db382128660b0c9fc83becfe90e0ae",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "6f64e14aabd47ae1479ea8ec8d77c80010be244c5d3f12d8c34170f778a09017",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml": "f57eed67c0fe1816e30521ef485d130197ff5c02d4387b0c48a094f436f4126d",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml": "d1f33b5a1b4277c867b8f6d64a2900803d2028783bef8be4841b872fe664951d"
+  },
+  "run_started_utc": "2026-11-29T15:02:31.928196+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9854"
+}

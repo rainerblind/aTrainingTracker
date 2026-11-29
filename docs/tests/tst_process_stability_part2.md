@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.80  
+**Version**: 1.0.85  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 110
+**Total Tests**: 112
 
 ---
 
@@ -1889,6 +1889,46 @@
 
 ---
 
+### TST-STB-031: **Async External-Storage Pre-Warm & Reactive Google Maps Readiness Gate Suite (`ATT-9903`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-031` (`REQ-STB-031.1`–`REQ-STB-031.4`)
+- **Component**: `GoogleMapsAvailabilityGuard.kt`, `TrainingApplication.java`, `MainActivityWithNavigation.kt`, `ATrainingTrackerMap.kt`, `PathPreviewMap.kt`, `TrackOnMapScreen.kt`, `PeriodsScreen.kt`, `PeriodSummaryCard.kt`, `RacesAndEpicsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `WorkoutClustersScreen.kt`, `ManualClusterScreen.kt`, `LapEditBottomSheet.kt`, `KnownLocationsScreen.kt`, `EditKnownLocationDialog.kt`, `GoogleMapsAvailabilityGuardTest.kt`, `GoogleMapsAvailabilityGuardComposeTest.kt`, `CleanupMapViewTest.kt`
+- **Jira**: `ATT-9903`
+- **Test Description**:
+  1. *Off-Main-Thread Pre-Warm Sequencing, Off-Lock Single Probe & Deduplication (`TST-STB-031.1`, `GoogleMapsAvailabilityGuardTest.kt`)*:
+     • Verify `prewarmAndInitializeAsync(context)` executes `storagePrewarmer` off-main-thread strictly before posting `safeInitialize` (`probeAlreadyPassed = true`) via `mainThreadPoster`, deduplicates concurrent startup/Compose invocations (`1` pre-warm, strictly `1×` GMS probe off `probeLock`, `1` `MapsInitializer` call), keeps `readinessState == WARMING_UP` with `0` `MapsInitializer` calls while pre-warm is blocked, and emits `MapsReadinessState.READY` upon completion.
+  2. *Resilient Storage I/O Errors, Generation Fencing, Silent Transient Recovery & Startup Lifecycle (`TST-STB-031.2`, `GoogleMapsAvailabilityGuardTest.kt`, `MainActivityLifecycleTest.kt`, `MainActivityIntentLifecycleTest.kt`, `MainActivityGoogleDriveStartupRecoveryTest.kt`, `PeriodsNavigationFilterTest.kt`)*:
+     • Verify throwing `storagePrewarmer` (`SecurityException`/`IOException`) logs gracefully and still reaches `READY`; verify stale in-flight background callbacks are dropped when `invalidateCache()`, `recordFailureAndMarkUnavailable()`, or `resetForTesting()` bumps `stateGeneration`; verify `isGoogleMapsReady` latching `false` syncs `_readinessState = UNAVAILABLE`; verify silent transient non-`SUCCESS` auto-recovery (`UNAVAILABLE -> READY` with zero `WARMING_UP` flicker); verify GrapheneOS `gmscompat` NPE latches `UNAVAILABLE` without posting `MapsInitializer`; verify `MainActivityWithNavigation` startup and `REQUEST_INSTALL_GOOGLE_PLAY_SERVICE` recovery run cleanly without synchronous `MapsInitializer` blocking.
+  3. *Reactive Compose Static Warmup Placeholder, Snapshot Safety & State Transitions (`TST-STB-031.3`, `GoogleMapsAvailabilityGuardComposeTest.kt`, `ClusterImperialAndLocaleUiTest.kt`, `ClusterThumbnailPathPreviewDelegationTest.kt`, `KnownLocationCardComposeUiTest.kt`, `ClusterNamingDialogPathPreviewTest.kt`)*:
+     • With `backgroundExecutor = {}` pinning `WARMING_UP`, verify `waitForIdle()` succeeds immediately on static `GoogleMapsWarmingUpPlaceholder`, `ATrainingTrackerMap` (`shouldTakeSnapshot = true`) displays `GoogleMapsWarmingUpPlaceholder` without unavailable copy or premature `onSnapshotError`, `ManualClusterScreen` (non-null `currentLocation`) displays warming-up placeholder without `CameraUpdateFactory` crash, `LapEditBottomSheet` maps `WARMING_UP` / `!isPlayServiceAvailable || UNAVAILABLE` cleanly (never `NoGpsTrackCard`), `PathPreviewMap` & `LocationMiniMap` render Canvas fallbacks, live `WARMING_UP -> UNAVAILABLE` reactively switches to `GoogleMapsUnavailablePlaceholder` and fires `onSnapshotError`, and Compose transient `UNAVAILABLE -> READY` auto-recovery succeeds. Capture and inspect Light/Dark warming-up + unavailable PNG.
+  4. *Contracts, Robolectric/JVM Isolation & Live Emulator Smoke (`TST-STB-031.4`, `CleanupMapViewTest.kt`, `MapPreviewLiteModeTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+     • Verify `CleanupMapView` teardown & `onStart()` guard, `liteMode(true)` preservation, LoC ceilings (`GoogleMapsAvailabilityGuard.kt <= 420` / monolith baselines), zero `UncaughtExceptionsBeforeTest`/Robolectric thread races, and live `emulator-5554` cold start + Map screen smoke verification (`0` ANRs/crashes, inspected PNG).
+
+---
+
+### TST-STB-032: **Map Tab Camera Position Preservation Across `CleanupMapView` Teardown Suite (`ATT-9907`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-032` (`REQ-STB-032.1`–`REQ-STB-032.4`)
+- **Component**: `MapCameraPersistence.kt`, `ATrainingTrackerMap.kt`, `MapBehaviors.kt`, `TrackingViewModel.kt`, `TrackingTabGridContent.kt`, `SensorGridScreen.kt`, `MapCameraPersistenceTest.kt`, `CleanupMapViewTest.kt`, `SensorGridMapDecouplingComposeTest.kt`, `TrackingViewModelMapLifecycleTest.kt`
+- **Jira**: `ATT-9907`
+- **Test Description**:
+  1. *Camera Validation & Initial Camera Resolution (`TST-STB-032.1`, `MapCameraPersistenceTest.kt`)*:
+     • Verify `isPersistableCameraPosition` rejects null, `(0, 0)` Null Island, `zoom <= 0f`, and non-finite coordinates/zoom/tilt/bearing while accepting valid positions; verify `resolveInitialCameraPosition` restores saved positions verbatim when telemetry is unchanged or non-Follow-Me, seeds directly at live `currentLocation` + preserved/Follow-Me zoom/tilt/bearing when moving or on first Follow-Me open (never zoom `14.0f`), preserves `EXPLICIT_BOUNDS` (`null`), and seeds `createInitialGoogleMapOptions(pos).camera` identically.
+  2. *Per-Tab `TrackingViewModel` Retention & Zero-Recomposition Isolation (`TST-STB-032.2`, `MapCameraPersistenceTest.kt`, `SensorGridMapDecouplingComposeTest.kt`)*:
+     • Verify `TrackingViewModel.updateSavedMapCameraState` persists valid `SavedMapCameraState` across `setUiActive(false) -> setUiActive(true)` cycles without modifying `uiState`/`mapState` references, ignores invalid `(0, 0) zoom 0` captures, and `SensorGridScreen` preserves zero parent recompositions on 1-Hz GPS updates.
+  3. *Follow-Me Instant First Snap & Manual-Pan Preservation (`TST-STB-032.3`, `MapCameraPersistenceTest.kt`, `TrackingViewModelMapStateTest.kt`, `FollowMeCameraZoomTest.kt`)*:
+     • Verify `SavedMapCameraState.matchesFollowMeInputs` distinguishes unchanged stationary inputs from moved GPS/speed/bearing or null->non-null GPS lock; verify `followMeController` skips re-animation when restored inputs match, uses `move(...)` on first live Follow-Me sync, and uses `animate(..., 400)` on subsequent live GPS updates.
+  4. *`CleanupMapView` Teardown, Offline OSM Parity, Contracts & Live Emulator Smoke (`TST-STB-032.4`, `CleanupMapViewTest.kt`, `TrackingViewModelMapLifecycleTest.kt`, `ATrainingTrackerMapOfflineModeTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+     • Verify `CleanupMapView.onDestroy()` & inactive-tab flow gating (`REQ-STB-028`), Offline OSM `TileOverlay` parity (`REQ-MAP-071.4`), LoC budgets, and live `emulator-5554` Map tab -> other tab -> Map tab switch verification (`0` crashes/ANRs, before/after PNGs inspected via `read_file`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1973,3 +2013,8 @@
 | `1.0.78` | 2026-11-28 | Lane 2 Author (`ATT-9880`, `--as agent1`) | `ATT-9880` | Gate 3 (`ATT-9884`) Rev 2 hardening on `TST-STB-029.1`–`.4`: off-main-thread `safeInitialize` non-poisoning, `CleanupMapView.onStart()` catch, `MapUtils.vectorToBitmap` NPE guard, `ManualClusterScreen` non-null `currentLocation`, `LapEditBottomSheet` GPS placeholder vs `NoGpsTrackCard`, `LocationMiniMap`, and added `MainActivityIntentLifecycleTest`, `MainActivityGoogleDriveStartupRecoveryTest`, `ClusterThumbnailPathPreviewDelegationTest`. |
 | `1.0.79` | 2026-11-28 | Lane 2 Author (`ATT-9880`, `--as agent1`) | `ATT-9880` | Promoted `TST-STB-029` (`TST-STB-029.1`–`.4`) to `[Verified]` (`96/96 PASS` across 14 targeted suites: `GoogleMapsAvailabilityGuardTest` `11/11`, `GoogleMapsAvailabilityGuardComposeTest` `5/5`, `CleanupMapViewTest` `5/5`, `MapPreviewLiteModeTest` `6/6`, `MainActivityLifecycleTest` `16/16`, `MainActivityIntentLifecycleTest` `10/10`, `MainActivityGoogleDriveStartupRecoveryTest` `3/3`, `PeriodsNavigationFilterTest` `1/1`, `ClusterImperialAndLocaleUiTest` `2/2`, `ClusterThumbnailPathPreviewDelegationTest` `4/4`, `KnownLocationCardComposeUiTest` `4/4`, `ClusterNamingDialogPathPreviewTest` `4/4`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `13/13`; live `emulator-5554` Map smoke + Light/Dark/`de` PNGs + SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9880/`). |
 | `1.0.80` | 2026-11-29 | Lane 2 Author (`ATT-9880`, `--as agent1`) | `ATT-9880` | Stage 6 BOUNCE 1/5 healing on `TST-STB-029.1`/`.2`/`.4`: added transient non-`SUCCESS` Play Services / `MapsInitializer` auto-recovery unit tests (`GoogleMapsAvailabilityGuardTest` `12/12 PASS`) and recaptured `ATT-9880_emulator_map.png` during an active replayed workout. |
+| `1.0.81` | 2026-11-29 | Lane 3 Author (`ATT-9903`, `--as agent1`) | `ATT-9903` | Added `[Planned]` `TST-STB-031` (`TST-STB-031.1`–`.4`) covering off-main-thread storage pre-warm sequencing, deduplication, generation-fenced cancellation, resilient I/O error recovery, reactive Compose warming-up placeholder & snapshot safety, LoC contracts, and live `emulator-5554` cold-start Map smoke. |
+| `1.0.82` | 2026-11-29 | Lane 3 Author (`ATT-9903`, `--as agent1`) | `ATT-9903` | Gate 3 (`ATT-9920`) Rev 2 hardening on `TST-STB-031.1`–`.4`: added `1×` single-probe off-lock assertion, `isGoogleMapsReady` latch sync, silent transient `UNAVAILABLE -> READY` Compose/JVM recovery, `backgroundExecutor = {}` `waitForIdle()` static-placeholder Compose checks, `LapEditBottomSheet` precedence, and inline Robolectric/JVM isolation. |
+| `1.0.83` | 2026-11-29 | Lane 3 Author (`ATT-9903`, `--as agent1`) | `ATT-9903` | Promoted `TST-STB-031` (`TST-STB-031.1`–`.4`) to `[Verified]` (`118/118` PASS across 15 targeted suites: `GoogleMapsAvailabilityGuardTest` `19/19`, `GoogleMapsAvailabilityGuardComposeTest` `11/11`, `CleanupMapViewTest` `5/5`, `MapPreviewLiteModeTest` `6/6`, `OfflineRouteCoverageCheckerTest` `12/12`, `OfflineRouteCoverageUiTest` `8/8`, `MainActivityLifecycleTest` `16/16`, `MainActivityIntentLifecycleTest` `10/10`, `MainActivityGoogleDriveStartupRecoveryTest` `3/3`, `PeriodsNavigationFilterTest` `1/1`, `ClusterImperialAndLocaleUiTest` `2/2`, `ClusterThumbnailPathPreviewDelegationTest` `4/4`, `KnownLocationCardComposeUiTest` `4/4`, `ClusterNamingDialogPathPreviewTest` `4/4`, `ArchitectureConformanceContractTest` `13/13`; `:app:pmdMain` clean; live `emulator-5554` cold start + Map PNGs + SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9903/`). |
+| `1.0.84` | 2026-11-29 | Lane 3 Author (`ATT-9907`, `--as agent1`) | `ATT-9907` | Added `[Planned]` `TST-STB-032` (`TST-STB-032.1`–`.4`) covering camera validation & Frame-0 `GoogleMapOptions` seeding, per-tab `TrackingViewModel` retention & zero-recomposition isolation, Follow-Me instant `move()` / unchanged-snapshot skip, `CleanupMapView` + Offline OSM parity, and live `emulator-5554` tab-switch verification. |
+| `1.0.85` | 2026-11-29 | Lane 3 Author (`ATT-9907`, `--as agent1`) | `ATT-9907` | Promoted `TST-STB-032` (`TST-STB-032.1`–`.4`) to `[Verified]` (`103/103` PASS across 15 targeted suites: `MapCameraPersistenceTest` `8/8`, `CleanupMapViewTest` `5/5`, `MapBehaviorsTest` `6/6`, `FollowMeCameraZoomTest` `8/8`, `FollowMeCameraTargetTest` `10/10`, `FollowMeUnifiedAnchorContractTest` `2/2`, `MapMemoryChurnAndZoomIsolationTest` `4/4`, `ATrainingTrackerMapOfflineModeTest` `4/4`, `GoogleMapsAvailabilityGuardTest` `19/19`, `GoogleMapsAvailabilityGuardComposeTest` `11/11`, `SensorGridMapDecouplingComposeTest` `2/2`, `TrackingViewModelMapStateTest` `6/6`, `TrackingViewModelMapLifecycleTest` `2/2`, `TrackingMapIsolationContractTest` `3/3`, `ArchitectureConformanceContractTest` `13/13`; `0` new Detekt/compiler warnings; live `emulator-5554` before/after tab-switch PNGs inspected via `read_file`). |

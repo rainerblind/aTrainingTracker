@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.devices.DeviceSearchPeriodicRetryCoordinatorTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:00:17.136Z" hostname="rainer-HP-EliteBook-850-G5" time="0.904">
+  <properties/>
+  <testcase name="testDisableWhilePending_clearsDelayAndInvokesGiveUpCallback" classname="com.atrainingtracker.banalservice.devices.DeviceSearchPeriodicRetryCoordinatorTest" time="0.112"/>
+  <testcase name="testStaleRunnableIdentityCheck_doesNotRemoveReplacementOrInvokeRetry" classname="com.atrainingtracker.banalservice.devices.DeviceSearchPeriodicRetryCoordinatorTest" time="0.081"/>
+  <testcase name="testEnqueueDeviceForPeriodicResearch_enforcesIdentityGuardAndClearsDelayWhenSessionReset" classname="com.atrainingtracker.banalservice.devices.DeviceSearchPeriodicRetryCoordinatorTest" time="0.096"/>
+  <testcase name="testScheduleRetry_whenDisabled_cancelsAndReturnsFalse" classname="com.atrainingtracker.banalservice.devices.DeviceSearchPeriodicRetryCoordinatorTest" time="0.088"/>
+  <testcase name="testHandleSearchStopped_neverConnectedDeviceGivesUpWithZeroTimers_whileMiaDeviceSchedulesRetry" classname="com.atrainingtracker.banalservice.devices.DeviceSearchPeriodicRetryCoordinatorTest" time="0.089"/>
+  <testcase name="testOnTrackingModeChanged_workoutEndCancelsPendingAndResetsOnlyDisconnectedDevices" classname="com.atrainingtracker.banalservice.devices.DeviceSearchPeriodicRetryCoordinatorTest" time="0.192"/>
+  <testcase name="testHandleSearchStopped_keepAliveDevice_removesDeviceTriesAndSkipsTries2ToN_TST_SET_125_3" classname="com.atrainingtracker.banalservice.devices.DeviceSearchPeriodicRetryCoordinatorTest" time="0.088"/>
+  <testcase name="testShutDown_cancelsAllPendingAndSuppressesLateCallbacks" classname="com.atrainingtracker.banalservice.devices.DeviceSearchPeriodicRetryCoordinatorTest" time="0.077"/>
+  <testcase name="testScheduleRetry_progressesThroughConfiguredPresetsAndResetsOnSuccess" classname="com.atrainingtracker.banalservice.devices.DeviceSearchPeriodicRetryCoordinatorTest" time="0.08"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

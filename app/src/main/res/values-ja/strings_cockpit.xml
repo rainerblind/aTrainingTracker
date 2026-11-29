@@ -81,4 +81,15 @@
     <!-- MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4) -->
     <string name="config_tracking__mmp_pr_window_title">PR比較期間</string>
     <string name="live_mmp_ref_window_badge">%1$s PR</string>
+    <!-- Live Car-Driving Alert (REQ-TRK-100 / ATT-9836) -->
+    <string name="vehicle_driving_channel_name">運転リマインダー</string>
+    <string name="vehicle_driving_channel_description">ワークアウト記録中に車の運転を検出したときの高優先度アラート。</string>
+    <string name="vehicle_driving_alert_title">運転を検出しましたか？</string>
+    <string name="vehicle_driving_alert_body">ワークアウトの記録が続いています。記録を停止するか、この通知を閉じてください。</string>
+    <string name="vehicle_driving_action_stop_tracking">記録を停止</string>
+    <string name="vehicle_driving_action_not_driving">運転していない</string>
+    <string name="vehicle_driving_tts_prompt">運転を検出しました。ワークアウトの記録が続いています。</string>
+    <string name="tuning_car_driving_reminder_title">運転リマインダー</string>
+    <string name="tuning_car_driving_reminder_desc">記録中に車の運転を検出した場合、通知・音声・コックピットバナーでお知らせします。</string>
+    <string name="tuning_car_driving_reminder_audio_title">効果音と音声案内</string>
 </resources>

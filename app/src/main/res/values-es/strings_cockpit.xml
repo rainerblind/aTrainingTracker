@@ -81,4 +81,15 @@
     <!-- MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4) -->
     <string name="config_tracking__mmp_pr_window_title">Ventana de referencia PR</string>
     <string name="live_mmp_ref_window_badge">PR %1$s</string>
+    <!-- Live Car-Driving Alert (REQ-TRK-100 / ATT-9836) -->
+    <string name="vehicle_driving_channel_name">Aviso de conducción</string>
+    <string name="vehicle_driving_channel_description">Alertas de alta prioridad cuando se detecta conducción en coche durante un entrenamiento activo.</string>
+    <string name="vehicle_driving_alert_title">¿Conducción detectada?</string>
+    <string name="vehicle_driving_alert_body">El registro del entrenamiento sigue activo. Detén el registro o descarta este aviso.</string>
+    <string name="vehicle_driving_action_stop_tracking">Detener registro</string>
+    <string name="vehicle_driving_action_not_driving">No conduzco</string>
+    <string name="vehicle_driving_tts_prompt">Conducción detectada. El registro del entrenamiento sigue activo.</string>
+    <string name="tuning_car_driving_reminder_title">Aviso de conducción</string>
+    <string name="tuning_car_driving_reminder_desc">Avisa con notificación, sonido, voz y banner en el Cockpit si se detecta conducción durante la grabación.</string>
+    <string name="tuning_car_driving_reminder_audio_title">Sonido y aviso de voz</string>
 </resources>

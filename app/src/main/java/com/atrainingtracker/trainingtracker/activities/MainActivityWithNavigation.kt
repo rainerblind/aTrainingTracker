@@ -474,8 +474,8 @@ class MainActivityWithNavigation :
 
         enableEdgeToEdge()
 
-        // Guarded Google Maps SDK initialization (REQ-STB-029.2, ATT-9880)
-        GoogleMapsAvailabilityGuard.safeInitialize(applicationContext)
+        // Async storage pre-warm + deferred Google Maps SDK initialization (REQ-STB-031.2, ATT-9903)
+        GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(applicationContext)
 
         (application as? TrainingApplication)?.let { mTrainingApplication = it }
 
@@ -747,7 +747,7 @@ class MainActivityWithNavigation :
         when (requestCode) {
             REQUEST_INSTALL_GOOGLE_PLAY_SERVICE -> {
                 GoogleMapsAvailabilityGuard.invalidateCache()
-                GoogleMapsAvailabilityGuard.safeInitialize(applicationContext)
+                GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(applicationContext)
                 if (GooglePlayServicesUtil.isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS) {
                     // Google Play Services available
                 }

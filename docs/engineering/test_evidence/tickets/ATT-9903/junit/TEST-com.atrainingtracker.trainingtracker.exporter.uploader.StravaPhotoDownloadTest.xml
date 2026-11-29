@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.exporter.uploader.StravaPhotoDownloadTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:17:40.427Z" hostname="rainer-HP-EliteBook-850-G5" time="2.221">
+  <properties/>
+  <testcase name="testDownloadStravaPhotos_preferenceDefaultsToFalseAndIsNullSafe" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaPhotoDownloadTest" time="0.093"/>
+  <testcase name="testStravaActivityParser_parsePhotosSummaryFallbackAndZeroHint" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaPhotoDownloadTest" time="0.075"/>
+  <testcase name="testStravaUploader_whenPhotoDownloadDisabled_skipsPhotosApiAndDiscardsPhotoData" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaPhotoDownloadTest" time="0.588"/>
+  <testcase name="importStravaPhotos rejects non-https urls without network call" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaPhotoDownloadTest" time="0.081"/>
+  <testcase name="parser rejects cleartext http urls while keeping https urls" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaPhotoDownloadTest" time="0.051"/>
+  <testcase name="importStravaPhotos rejects path traversal uniqueId values without network call" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaPhotoDownloadTest" time="0.066"/>
+  <testcase name="testWorkoutPhotoManager_importStravaPhotos_preservesMultipleDistinctPhotosWithoutTimestampOrExif" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaPhotoDownloadTest" time="0.379"/>
+  <testcase name="testStravaActivityParser_parseActivityPhotos_extractsBestUrlTimestampAndValidCoordinates" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaPhotoDownloadTest" time="0.051"/>
+  <testcase name="importStravaPhotos rejects non-image content types and cleans temp files" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaPhotoDownloadTest" time="0.101"/>
+  <testcase name="testStravaUploader_photosEndpointFailureFallsBackToPhotosSummaryAndRemainsNonFatal" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaPhotoDownloadTest" time="0.339"/>
+  <testcase name="testWorkoutPhotoManager_importStravaPhotos_deduplicatesBulkImportCameraTimestampAndSha256" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaPhotoDownloadTest" time="0.098"/>
+  <testcase name="testStravaUploader_whenPhotoDownloadEnabled_fetchesDownloadsInterpolatesAndDeduplicates" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaPhotoDownloadTest" time="0.298"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

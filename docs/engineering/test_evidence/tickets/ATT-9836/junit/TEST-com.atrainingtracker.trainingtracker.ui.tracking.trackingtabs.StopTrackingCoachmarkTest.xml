@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.StopTrackingCoachmarkTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-29T16:15:30.972Z" hostname="rainer-HP-EliteBook-850-G5" time="10.962">
+  <properties/>
+  <testcase name="shouldAutoAcknowledgeStopTrackingCoachmark prevents premature dismissal on READY to TRACKING transition" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.StopTrackingCoachmarkTest" time="7.136"/>
+  <testcase name="all 9 supported locales define non-empty stop tracking coachmark strings" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.StopTrackingCoachmarkTest" time="0.388"/>
+  <testcase name="TuningPreferencesDataStore registers KEY_HAS_SEEN_STOP_TRACKING_HINT in ALL_KEYS for factory reset" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.StopTrackingCoachmarkTest" time="0.178"/>
+  <testcase name="shouldShowStopTrackingCoachmark returns false while DataStore is still loading (null)" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.StopTrackingCoachmarkTest" time="0.101"/>
+  <testcase name="shouldShowStopTrackingCoachmark evaluates visibility matrix accurately" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.StopTrackingCoachmarkTest" time="0.094"/>
+  <testcase name="ViewModel session state survives configuration changes and resets on READY transition" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.StopTrackingCoachmarkTest" time="2.019"/>
+  <testcase name="StopTrackingCoachmarkBanner and TrackingTabsScreen enforce zero-jump overlay, 4-inch telemetry clearance, and 48dp touch targets" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.StopTrackingCoachmarkTest" time="0.244"/>
+  <testcase name="shouldAutoAcknowledgeStopTrackingCoachmark suppresses dismissal during in-flight pager scroll animations" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.StopTrackingCoachmarkTest" time="0.108"/>
+  <testcase name="synchronous optimistic dismissal suppresses coachmark immediately even when DataStore write is delayed or interrupted" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.StopTrackingCoachmarkTest" time="0.684"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[WARNING: A Java agent has been loaded dynamically (/home/rainer/.gradle/caches/modules-2/files-2.1/net.bytebuddy/byte-buddy-agent/1.18.2/62f38a6faf7f069d661b79a07d566f504b0b20c4/byte-buddy-agent-1.18.2.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+]]></system-err>
+</testsuite>

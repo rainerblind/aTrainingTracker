@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" tests="19" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:45:27.604Z" hostname="rainer-HP-EliteBook-850-G5" time="0.958">
+  <properties/>
+  <testcase name="testDisablingMultipleOptionsAtomically" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.421"/>
+  <testcase name="testSetCustomDisplayBrightnessClamping" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.029"/>
+  <testcase name="testUpdateCockpitThemeModeBackToSystem" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.024"/>
+  <testcase name="testSetDisplayBrightnessSettingsAtomicUpdateAndListener" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.019"/>
+  <testcase name="testDefaultCustomDisplayBrightness" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.016"/>
+  <testcase name="testLieblingsortCockpitFeedbackPreferenceAndListener" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.018"/>
+  <testcase name="testDefaultFallbackWhenPreferencesUnset" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.016"/>
+  <testcase name="testUpdateCockpitThemeModeToAlwaysDark" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.018"/>
+  <testcase name="testDisplayOptionSubtitlesAndCapitalizationParity" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.249"/>
+  <testcase name="testDefaultCockpitThemeModeIsSystem" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.016"/>
+  <testcase name="testUpdatingDisplayOptionsUpdatesGetters" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.015"/>
+  <testcase name="testUpdateBatterySaverMode" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.014"/>
+  <testcase name="testSetDisplayBrightnessModeUpdatesSharedPreferences" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.016"/>
+  <testcase name="testDefaultDisplayOptionsContainsAllRequiredKeys" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.014"/>
+  <testcase name="testReEnablingAllOptions" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.015"/>
+  <testcase name="testLegacyBatterySaverPreferenceFallback" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.014"/>
+  <testcase name="testDefaultDisplayBrightnessModeIsAuto" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.014"/>
+  <testcase name="testInvalidCockpitThemeModeFallsBackToSystem" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.014"/>
+  <testcase name="testDefaultBatterySaverIsEnabled" classname="com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsTest" time="0.014"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

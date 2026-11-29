@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodReactiveProjectionTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:36:45.530Z" hostname="rainer-HP-EliteBook-850-G5" time="3.277">
+  <properties/>
+  <testcase name="testObsoletePeriodSummariesDiskCleanup_doesNotSetPrefFlagWhenDeleteFails_TST_PER_056_4" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodReactiveProjectionTest" time="0.305"/>
+  <testcase name="testPeriodSummariesDatabaseManagerExcised_andRegistryExcludesIt_TST_PER_056_1" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodReactiveProjectionTest" time="1.624"/>
+  <testcase name="testReactiveProjection_multiSportMultiYearDstLocaleEmptyGapsAndRange_TST_PER_056_2" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodReactiveProjectionTest" time="0.334"/>
+  <testcase name="testReactiveProjection_5000WorkoutsCompletesQuicklyInMemory_TST_PER_056_2" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodReactiveProjectionTest" time="0.689"/>
+  <testcase name="testReactiveProjection_cropEditSportChangeDeleteAndNonPeriodDedup_TST_PER_056_3" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodReactiveProjectionTest" time="0.074"/>
+  <testcase name="testObsoletePeriodSummariesDiskCleanup_deletesAllVariantsOnceEvenWithLegacyPref_TST_PER_056_4" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodReactiveProjectionTest" time="0.057"/>
+  <testcase name="testLegacyAttBackupContainingPeriodSummariesDb_validatesRestoresAndPurges_TST_PER_056_4" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodReactiveProjectionTest" time="0.192"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

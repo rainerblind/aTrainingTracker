@@ -81,4 +81,15 @@
     <!-- MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4) -->
     <string name="config_tracking__mmp_pr_window_title">PR Reference Window</string>
     <string name="live_mmp_ref_window_badge">%1$s PR</string>
+    <!-- Live Car-Driving Alert (REQ-TRK-100 / ATT-9836) -->
+    <string name="vehicle_driving_channel_name">Car-Driving Reminder</string>
+    <string name="vehicle_driving_channel_description">High-priority alerts when car driving is detected during an active workout.</string>
+    <string name="vehicle_driving_alert_title">Driving detected?</string>
+    <string name="vehicle_driving_alert_body">Workout tracking is still running. Stop tracking or dismiss if you are not driving.</string>
+    <string name="vehicle_driving_action_stop_tracking">Stop Tracking</string>
+    <string name="vehicle_driving_action_not_driving">I\'m not driving</string>
+    <string name="vehicle_driving_tts_prompt">Driving detected. Workout tracking is still running.</string>
+    <string name="tuning_car_driving_reminder_title">Car-Driving Reminder</string>
+    <string name="tuning_car_driving_reminder_desc">Alert with notification, sound, voice prompt, and Cockpit banner if driving is detected while recording.</string>
+    <string name="tuning_car_driving_reminder_audio_title">Sound &amp; Voice Prompt</string>
 </resources>

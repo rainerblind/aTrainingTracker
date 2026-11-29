@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryMemoryTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:26:35.973Z" hostname="rainer-HP-EliteBook-850-G5" time="2.638">
+  <properties/>
+  <testcase name="testDeviceTelemetry_valueEqualityEliminatesStateFlowChurn" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryMemoryTest" time="0.3"/>
+  <testcase name="testTrackBreadcrumbs_stationaryJitterSuppressesSpiderwebPoints" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryMemoryTest" time="0.837"/>
+  <testcase name="testPathPoints_doesNotAppendWhenTrackingModeIsNotTracking" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryMemoryTest" time="0.216"/>
+  <testcase name="testAllActiveDevicesTelemetry_populatesHrHealthTierAndModalityFromArbitrator" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryMemoryTest" time="1.013"/>
+  <testcase name="testPathPoints_stationaryTicksDoNotAppendDuplicatePoints" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryMemoryTest" time="0.27"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -60,8 +60,10 @@ import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
-import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
 import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsUnavailablePlaceholder
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsWarmingUpPlaceholder
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -620,15 +622,21 @@ private fun PeriodMultiWorkoutMap(
         return
     }
 
-    val context = LocalContext.current
     val isInspection = androidx.compose.ui.platform.LocalInspectionMode.current
-    val isGoogleMapsReady = remember(context, isInspection) {
-        !isInspection && GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
+    val mapsReadinessState = if (isInspection) {
+        MapsReadinessState.UNAVAILABLE
+    } else {
+        rememberGoogleMapsReadinessState()
     }
-    if (!isGoogleMapsReady) {
-        GoogleMapsUnavailablePlaceholder(modifier = Modifier.fillMaxSize(), onClick = onMapClick)
+    if (isInspection || mapsReadinessState != MapsReadinessState.READY) {
+        if (!isInspection && mapsReadinessState == MapsReadinessState.WARMING_UP) {
+            GoogleMapsWarmingUpPlaceholder(modifier = Modifier.fillMaxSize(), onClick = onMapClick)
+        } else {
+            GoogleMapsUnavailablePlaceholder(modifier = Modifier.fillMaxSize(), onClick = onMapClick)
+        }
         return
     }
+    val context = LocalContext.current
 
     // 2. Calculate the Bounds for all points in all paths
     val finalBounds = remember(allPaths, bounds) {

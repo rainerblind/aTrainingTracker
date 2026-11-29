@@ -20,7 +20,8 @@ package com.atrainingtracker.trainingtracker.ui.knownlocations
 
 import androidx.compose.foundation.BorderStroke
 import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
-import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -564,11 +565,12 @@ fun LocationMiniMap(
     modifier: Modifier = Modifier
 ) {
     val isInspection = LocalInspectionMode.current
-    val context = LocalContext.current
-    val isGoogleMapsReady = remember(context, isInspection) {
-        isInspection || GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
+    val mapsReadinessState = if (isInspection) {
+        MapsReadinessState.UNAVAILABLE
+    } else {
+        rememberGoogleMapsReadinessState()
     }
-    if (isInspection || !isGoogleMapsReady) {
+    if (isInspection || mapsReadinessState != MapsReadinessState.READY) {
         // Visual schematic map representation for Compose Previews
         Box(
             modifier = modifier
@@ -611,6 +613,7 @@ fun LocationMiniMap(
         return
     }
 
+    val context = LocalContext.current
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(latLng, 15f)
     }

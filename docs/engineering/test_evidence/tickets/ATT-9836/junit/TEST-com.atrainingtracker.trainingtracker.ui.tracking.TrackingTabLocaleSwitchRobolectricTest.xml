@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.TrackingTabLocaleSwitchRobolectricTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-29T16:10:14.248Z" hostname="rainer-HP-EliteBook-850-G5" time="4.438">
+  <properties/>
+  <testcase name="repository_reLocalizesFreshlyCreatedAndLegacyDefaultTabsWhilePreservingCustomNames_tstTrk097_2" classname="com.atrainingtracker.trainingtracker.ui.tracking.TrackingTabLocaleSwitchRobolectricTest" time="3.736"/>
+  <testcase name="composeUi_relocalizesRetainedGermanTabViewInfoAcrossLocaleSwitchesAndPreservesCustom_tstTrk097_3" classname="com.atrainingtracker.trainingtracker.ui.tracking.TrackingTabLocaleSwitchRobolectricTest" time="0.312"/>
+  <testcase name="composeUi_trackingTabHeadersAndScrollableTabs_singleLineZeroOverflowAcrossStressLocales_TST_LOC_004_2" classname="com.atrainingtracker.trainingtracker.ui.tracking.TrackingTabLocaleSwitchRobolectricTest" time="0.39"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

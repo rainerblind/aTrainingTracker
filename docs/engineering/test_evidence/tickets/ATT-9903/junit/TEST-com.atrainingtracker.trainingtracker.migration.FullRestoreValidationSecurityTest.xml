@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.FullRestoreValidationSecurityTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:21:59.020Z" hostname="rainer-HP-EliteBook-850-G5" time="4.618">
+  <properties/>
+  <testcase name="testPerformFullRestore_rejectsCorruptDatabaseIntegrityCheckFailed" classname="com.atrainingtracker.trainingtracker.migration.FullRestoreValidationSecurityTest" time="0.686"/>
+  <testcase name="testPerformFullRestore_recoversFromInterruptedRestoreViaEmergencyRollback" classname="com.atrainingtracker.trainingtracker.migration.FullRestoreValidationSecurityTest" time="0.539"/>
+  <testcase name="testPerformFullRestore_rejectsArchiveMissingDatabasesDirectory" classname="com.atrainingtracker.trainingtracker.migration.FullRestoreValidationSecurityTest" time="0.543"/>
+  <testcase name="testPerformFullRestore_rejectsForwardSchemaVersionDowngrade" classname="com.atrainingtracker.trainingtracker.migration.FullRestoreValidationSecurityTest" time="0.539"/>
+  <testcase name="testExecuteEmergencyRollback_abortsIfRollbackSnapshotMissingOrEmpty" classname="com.atrainingtracker.trainingtracker.migration.FullRestoreValidationSecurityTest" time="0.518"/>
+  <testcase name="testRestoreJournalManager_recoversInterruptedRestoreOnStartup" classname="com.atrainingtracker.trainingtracker.migration.FullRestoreValidationSecurityTest" time="0.533"/>
+  <testcase name="testPerformFullRestore_succeedsWithValidBackup" classname="com.atrainingtracker.trainingtracker.migration.FullRestoreValidationSecurityTest" time="0.651"/>
+  <testcase name="testValidateBackupArchive_returnsLocalizedErrorStringResourceIds" classname="com.atrainingtracker.trainingtracker.migration.FullRestoreValidationSecurityTest" time="0.607"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

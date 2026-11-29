@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.MapCameraPersistenceTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-29T20:27:06.085Z" hostname="rainer-HP-EliteBook-850-G5" time="6.669">
+  <properties/>
+  <testcase name="mapBoundsController_skipsInitialAutoFitWhenCameraPositionWasRestored" classname="com.atrainingtracker.trainingtracker.ui.map.MapCameraPersistenceTest" time="1.054"/>
+  <testcase name="followMeController_skipsRedundantAnimationWhenRestoredInputsMatchAndAnimatesOnNextTick" classname="com.atrainingtracker.trainingtracker.ui.map.MapCameraPersistenceTest" time="0.566"/>
+  <testcase name="followMeController_snapsWithMoveOnFirstLiveSyncThenAnimatesSubsequentTicks" classname="com.atrainingtracker.trainingtracker.ui.map.MapCameraPersistenceTest" time="0.498"/>
+  <testcase name="resolveInitialCameraPosition_restoresSavedCameraStationaryAndMoved" classname="com.atrainingtracker.trainingtracker.ui.map.MapCameraPersistenceTest" time="0.128"/>
+  <testcase name="isPersistableCameraPosition_rejectsInvalidAndAcceptsValidCameras" classname="com.atrainingtracker.trainingtracker.ui.map.MapCameraPersistenceTest" time="0.097"/>
+  <testcase name="resolveInitialCameraPosition_seedsFreshFollowMeAndPreservesExplicitBounds" classname="com.atrainingtracker.trainingtracker.ui.map.MapCameraPersistenceTest" time="0.094"/>
+  <testcase name="trackingViewModel_persistsCameraStateAcrossInactiveCyclesWithoutRecompositionOrCorruption" classname="com.atrainingtracker.trainingtracker.ui.map.MapCameraPersistenceTest" time="4.115"/>
+  <testcase name="matchesFollowMeInputs_handlesBearingWraparoundAndDetectsMovement" classname="com.atrainingtracker.trainingtracker.ui.map.MapCameraPersistenceTest" time="0.115"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

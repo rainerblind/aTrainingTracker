@@ -32,6 +32,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import com.atrainingtracker.trainingtracker.ui.settings.tuning.SubordinateTuningToggleItem
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSegmentedButtonRow
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningToggleItem
@@ -59,7 +60,11 @@ fun SensorsGpsFilterSection(
     rawSensorRetentionPolicy: RawSensorRetentionPolicy = TuningPreferencesDefaults.RAW_SENSOR_RETENTION_POLICY,
     onRawSensorRetentionPolicyChange: (RawSensorRetentionPolicy) -> Unit = {},
     recordSmartphoneRawTelemetryEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_RECORD_SMARTPHONE_RAW_TELEMETRY_ENABLED,
-    onRecordSmartphoneRawTelemetryChange: (Boolean) -> Unit = {}
+    onRecordSmartphoneRawTelemetryChange: (Boolean) -> Unit = {},
+    carDrivingReminderEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_CAR_DRIVING_REMINDER_ENABLED,
+    onCarDrivingReminderChange: (Boolean) -> Unit = {},
+    carDrivingReminderAudioEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_CAR_DRIVING_REMINDER_AUDIO_ENABLED,
+    onCarDrivingReminderAudioChange: (Boolean) -> Unit = {}
 ) {
     val currentLocale = LocalConfiguration.current.locales[0]
     Column(
@@ -150,6 +155,23 @@ fun SensorsGpsFilterSection(
             policy = rawSensorRetentionPolicy,
             onPolicyChange = onRawSensorRetentionPolicyChange
         )
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+        // Live Car-Driving Reminder (REQ-TRK-100.4 / ATT-9836)
+        TuningToggleItem(
+            title = stringResource(R.string.tuning_car_driving_reminder_title),
+            isChecked = carDrivingReminderEnabled,
+            onCheckedChange = onCarDrivingReminderChange,
+            summary = stringResource(R.string.tuning_car_driving_reminder_desc)
+        )
+        if (carDrivingReminderEnabled) {
+            SubordinateTuningToggleItem(
+                title = stringResource(R.string.tuning_car_driving_reminder_audio_title),
+                isChecked = carDrivingReminderAudioEnabled,
+                onCheckedChange = onCarDrivingReminderAudioChange
+            )
+        }
     }
 }
 

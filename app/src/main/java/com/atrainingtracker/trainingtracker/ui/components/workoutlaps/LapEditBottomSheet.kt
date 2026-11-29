@@ -64,8 +64,10 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
 import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
-import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
 import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsUnavailablePlaceholder
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsWarmingUpPlaceholder
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.LapSegmentUtils
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
@@ -560,9 +562,7 @@ fun LapEditBottomSheet(
                         // Section 7: Map Segment (Always included in popup, revealed when swiped up)
                         if (workoutData.mapPolyline.isNotEmpty()) {
                             val context = LocalContext.current
-                            val canRenderGoogleMap = isPlayServiceAvailable && remember(context) {
-                                GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
-                            }
+                            val mapsReadinessState = rememberGoogleMapsReadinessState()
                             val allPoints = remember(workoutData.mapPolyline) {
                                 try {
                                     PolyUtil.decode(workoutData.mapPolyline)
@@ -595,8 +595,12 @@ fun LapEditBottomSheet(
                                         .fillMaxWidth()
                                         .height(200.dp)
                                 ) {
-                                    if (!canRenderGoogleMap) {
+                                    val isMapsUnavailable = !isPlayServiceAvailable ||
+                                        mapsReadinessState == MapsReadinessState.UNAVAILABLE
+                                    if (isMapsUnavailable) {
                                         GoogleMapsUnavailablePlaceholder(modifier = Modifier.fillMaxSize())
+                                    } else if (mapsReadinessState == MapsReadinessState.WARMING_UP) {
+                                        GoogleMapsWarmingUpPlaceholder(modifier = Modifier.fillMaxSize())
                                     } else {
                                         val cameraPositionState = rememberCameraPositionState()
                                         var isMapLoaded by remember { mutableStateOf(false) }

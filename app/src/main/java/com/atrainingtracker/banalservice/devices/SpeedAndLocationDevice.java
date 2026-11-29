@@ -272,7 +272,9 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
         mLatitudeSensor = new MySensor<Double>(this, SensorType.LATITUDE);
         mAccuracySensor = new MySensor<Double>(this, SensorType.ACCURACY);
         mBearingSensor = new MySensor<Double>(this, SensorType.BEARING);
-        mAltitudeSensor = new MySensor<Double>(this, SensorType.ALTITUDE);
+        if (!managesOwnAltitudeSensor()) {
+            mAltitudeSensor = new MySensor<Double>(this, SensorType.ALTITUDE);
+        }
         mSpeedSensor = new MySensor<Double>(this, SensorType.SPEED_mps);
         mPaceSensor = new MySensor<Double>(this, SensorType.PACE_spm);
         mLineDistanceSensor = new MySensor<Double>(this, SensorType.LINE_DISTANCE_m);
@@ -283,7 +285,9 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
         addSensor(mLatitudeSensor);
         addSensor(mAccuracySensor);
         addSensor(mBearingSensor);
-        addSensor(mAltitudeSensor);
+        if (!managesOwnAltitudeSensor() && mAltitudeSensor != null) {
+            addSensor(mAltitudeSensor);
+        }
         addSensor(mSpeedSensor);
         addSensor(mLineDistanceSensor);
         addSensor(mPaceSensor);
@@ -296,7 +300,9 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
 
     @Override
     protected void newLap() {
-        mLapDistanceSensor.reset();
+        if (mLapDistanceSensor != null) {
+            mLapDistanceSensor.reset();
+        }
     }
 
     @Override
@@ -597,6 +603,16 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
         return false;
     }
 
+    /**
+     * Returns {@code true} when a unified 3D subclass (e.g. {@code AttFusedDevice}) exclusively
+     * owns {@link SensorType#ALTITUDE} lifecycle and publication so {@link #addSensors()} and
+     * {@link #onNewLocation(Location)} do not create, shadow, or overwrite EKF altitude with raw
+     * GNSS altitude (REQ-FIL-064.2, ATT-9859).
+     */
+    protected boolean managesOwnAltitudeSensor() {
+        return false;
+    }
+
     public void onNewLocation(Location location) {
         if (DEBUG) Log.i(TAG, "onNewLocation()");
 
@@ -835,10 +851,12 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                 mLongitudeSensor.newValue(lonToPublish);
                 mLatitudeSensor.newValue(latToPublish);
                 mAccuracySensor.newValue(location.getAccuracy() + 0.0);
-                double altToPublish = LocationCompat.hasMslAltitude(location)
-                        ? LocationCompat.getMslAltitudeMeters(location)
-                        : location.getAltitude();
-                mAltitudeSensor.newValue(altToPublish);
+                if (!managesOwnAltitudeSensor() && mAltitudeSensor != null) {
+                    double altToPublish = LocationCompat.hasMslAltitude(location)
+                            ? LocationCompat.getMslAltitudeMeters(location)
+                            : location.getAltitude();
+                    mAltitudeSensor.newValue(altToPublish);
+                }
 
                 if (mIsStationaryPinned && mStationaryAnchor != null) {
                     mLineDistanceSensor.newValue(mStationaryAnchor.distanceTo(mStartLocation) + 0.0);

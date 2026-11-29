@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriterHrvTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:17:57.554Z" hostname="rainer-HP-EliteBook-850-G5" time="5.808">
+  <properties/>
+  <testcase name="testFitFileWriter_omitsHrvMesgWhenNoRrIntervals" classname="com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriterHrvTest" time="3.441"/>
+  <testcase name="testFitFileWriter_writesHrvMesgWhenRrIntervalsExist" classname="com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriterHrvTest" time="2.366"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

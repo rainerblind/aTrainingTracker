@@ -254,6 +254,7 @@ fun TrackingTabsScreen(
     val trackingViews by trackingTabsViewModel.trackingViews.collectAsState(initial = emptyList())
     val trackingMode by trackingTabsViewModel.trackingMode.observeAsState(TrackingMode.READY)
     val screenMode by trackingTabsViewModel.screenMode.collectAsState()
+    val vehicleDrivingAlertState by trackingTabsViewModel.vehicleDrivingAlertState.collectAsStateWithLifecycle()
 
     var isAutoPaused by remember { mutableStateOf(TrainingApplication.isAutoPaused()) }
     var editingDeviceId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -988,6 +989,13 @@ fun TrackingTabsScreen(
                             }
                         }
                     }
+
+                    VehicleDrivingAlertOverlay(
+                        visible = screenMode == ScreenMode.TRACKING && vehicleDrivingAlertState.isActive,
+                        onStopTracking = { trackingTabsViewModel.stopTrackingFromVehicleDrivingAlert() },
+                        onNotDriving = { trackingTabsViewModel.dismissVehicleDrivingAlertForCurrentWorkout() },
+                        modifier = Modifier.align(Alignment.TopCenter).zIndex(VEHICLE_DRIVING_OVERLAY_Z_INDEX)
+                    )
 
                     androidx.compose.animation.AnimatedVisibility(
                         visible = showStopTrackingCoachmark,

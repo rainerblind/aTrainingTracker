@@ -55,13 +55,16 @@ fun MapBoundsController(
     isMapLoaded: Boolean,
     context: Context,
     boundsFocusTrigger: Long = 0L,
-    initialLocation: LatLng? = null
+    initialLocation: LatLng? = null,
+    skipInitialAutoFit: Boolean = false
 ) {
     // Flag to ensure we only fit the bounds once per session/focus change.
     // ATT-440 & ATT-1151: Track explicit bounds and trigger to allow dynamic region switching and refitting.
     var lastFittedExplicitBounds by remember(zoomFocus) { mutableStateOf<LatLngBounds?>(null) }
     var lastTrigger by remember(zoomFocus) { mutableStateOf(0L) }
-    var hasFittedInitialBounds by remember(zoomFocus, initialBounds != null) { mutableStateOf(false) }
+    var hasFittedInitialBounds by remember(zoomFocus, initialBounds != null, skipInitialAutoFit) {
+        mutableStateOf(skipInitialAutoFit && zoomFocus != MapZoomFocus.EXPLICIT_BOUNDS)
+    }
 
     LaunchedEffect(tracks, markers, segments, routes, isMapLoaded, hasFittedInitialBounds, initialBounds, boundsFocusTrigger, currentLocation, initialLocation) {
         // --- ATT-352 & ATT-1151: Explicit bounds camera fitting & dynamic region switching ---
@@ -345,9 +348,45 @@ fun stepFollowMeSmoothing(
     )
 }
 
+private const val FOLLOW_ME_ANIMATION_DURATION_MS = 400
+
+internal suspend fun applyFollowMeCameraUpdate(
+    cameraPositionState: CameraPositionState,
+    cameraPosition: CameraPosition,
+    animate: Boolean
+) {
+    val update = CameraUpdateFactory.newCameraPosition(cameraPosition)
+    if (animate) {
+        cameraPositionState.animate(update, FOLLOW_ME_ANIMATION_DURATION_MS)
+    } else {
+        cameraPositionState.move(update)
+    }
+}
+
+private fun resolveInitialFollowMeZoom(
+    restoredCameraState: SavedMapCameraState?,
+    speed: Float,
+    baseZoom: Float,
+    speedZoomEnabled: Boolean,
+    cruisingZoom: Float
+): Float = restoredCameraState?.cameraPosition?.zoom?.takeIf { it.isFinite() && it > 0f }
+    ?: calculateFollowMeTargetZoom(
+        speedMps = speed,
+        baseZoom = baseZoom,
+        speedZoomEnabled = speedZoomEnabled,
+        cruisingZoom = cruisingZoom
+    )
+
+private fun isRestoredFollowMeMatch(
+    restoredCameraState: SavedMapCameraState?,
+    currentLocation: LatLng?,
+    bearing: Float,
+    speed: Float
+): Boolean = restoredCameraState?.matchesFollowMeInputs(currentLocation, bearing, speed) == true
+
 /**
  * Manages the "Follow Me" camera behavior with smoothed bearing, speed-dependent zoom, and tilt
- * (REQ-MAP-042 / REQ-MAP-046 / REQ-MAP-048 / REQ-MAP-052 / ATT-3775).
+ * (REQ-MAP-042 / REQ-MAP-046 / REQ-MAP-048 / REQ-MAP-052 / REQ-STB-032 / ATT-3775 / ATT-9907).
  * Returns the smoothed bearing for use in the user location marker.
  */
 @Composable
@@ -364,18 +403,29 @@ fun followMeController(
     lookaheadPaddingPercent: Float = TuningPreferencesDefaults.DEFAULT_MAP_FOLLOW_ME_LOOKAHEAD_PADDING_PERCENT,
     viewportHeightDp: Float = 0f,
     speedSmoothingAlpha: Float = TuningPreferencesDefaults.DEFAULT_MAP_FOLLOW_ME_SPEED_SMOOTHING_ALPHA,
-    bearingSmoothingAlpha: Float = TuningPreferencesDefaults.DEFAULT_MAP_FOLLOW_ME_BEARING_SMOOTHING_ALPHA
+    bearingSmoothingAlpha: Float = TuningPreferencesDefaults.DEFAULT_MAP_FOLLOW_ME_BEARING_SMOOTHING_ALPHA,
+    restoredCameraState: SavedMapCameraState? = null
 ): Float {
-    var filteredBearing by remember { mutableFloatStateOf(bearing) }
-    var filteredSpeed by remember { mutableFloatStateOf(speed) }
-    var activeZoom by remember { mutableFloatStateOf(baseZoom) }
+    val initialActiveZoom = remember(restoredCameraState) {
+        resolveInitialFollowMeZoom(restoredCameraState, speed, baseZoom, speedZoomEnabled, cruisingZoom)
+    }
+    var filteredBearing by remember { mutableFloatStateOf(restoredCameraState?.cameraPosition?.bearing ?: bearing) }
+    var filteredSpeed by remember { mutableFloatStateOf(restoredCameraState?.lastFollowMeSpeed ?: speed) }
+    var activeZoom by remember { mutableFloatStateOf(initialActiveZoom) }
+    var previousZoomFocus by remember { mutableStateOf(zoomFocus) }
+    var hasAppliedInitialCamera by remember {
+        mutableStateOf(isRestoredFollowMeMatch(restoredCameraState, currentLocation, bearing, speed))
+    }
+    var skipRestoredSnapshotMatch by remember { mutableStateOf(hasAppliedInitialCamera) }
 
     LaunchedEffect(zoomFocus) {
-        if (zoomFocus == MapZoomFocus.FOLLOW_ME) {
+        if (previousZoomFocus != MapZoomFocus.FOLLOW_ME && zoomFocus == MapZoomFocus.FOLLOW_ME) {
             filteredBearing = bearing
             filteredSpeed = speed
             activeZoom = baseZoom
+            skipRestoredSnapshotMatch = false
         }
+        previousZoomFocus = zoomFocus
     }
 
     LaunchedEffect(
@@ -383,7 +433,10 @@ fun followMeController(
         cruisingZoom, tiltAngle, lookaheadPaddingPercent, viewportHeightDp,
         speedSmoothingAlpha, bearingSmoothingAlpha
     ) {
-        if (zoomFocus == MapZoomFocus.FOLLOW_ME && currentLocation != null) {
+        val shouldSkip = skipRestoredSnapshotMatch &&
+            isRestoredFollowMeMatch(restoredCameraState, currentLocation, bearing, speed)
+        if (zoomFocus == MapZoomFocus.FOLLOW_ME && currentLocation != null && !shouldSkip) {
+            skipRestoredSnapshotMatch = false
             do {
                 val step = stepFollowMeSmoothing(
                     currentFilteredSpeed = filteredSpeed,
@@ -400,40 +453,33 @@ fun followMeController(
                 filteredSpeed = step.filteredSpeed
                 filteredBearing = step.filteredBearing
                 activeZoom = step.activeZoom
-                val effectiveZoom = step.effectiveZoom
-
                 val effectiveTilt = tiltAngle.coerceIn(0f, 70f)
                 val cameraTarget = calculateFollowMeCameraTarget(
                     currentLocation = currentLocation,
                     bearing = filteredBearing,
-                    zoom = effectiveZoom,
+                    zoom = step.effectiveZoom,
                     lookaheadPaddingPercent = lookaheadPaddingPercent,
                     viewportHeightDp = viewportHeightDp,
                     tiltAngle = effectiveTilt
                 )
+                val targetCameraPosition = CameraPosition.builder()
+                    .target(cameraTarget)
+                    .bearing(filteredBearing)
+                    .zoom(step.effectiveZoom)
+                    .tilt(effectiveTilt)
+                    .build()
                 try {
-                    cameraPositionState.animate(
-                        CameraUpdateFactory.newCameraPosition(
-                            CameraPosition.builder()
-                                .target(cameraTarget)
-                                .bearing(filteredBearing)
-                                .zoom(effectiveZoom)
-                                .tilt(effectiveTilt)
-                                .build()
-                        ),
-                        400
-                    )
+                    applyFollowMeCameraUpdate(cameraPositionState, targetCameraPosition, hasAppliedInitialCamera)
+                    hasAppliedInitialCamera = true
                 } catch (e: Exception) {
                     Log.e("FollowMeController", "Error updating camera position", e)
                 }
 
-                if (!step.isConverged) {
-                    kotlinx.coroutines.delay(1000L)
-                }
+                if (!step.isConverged) kotlinx.coroutines.delay(1000L)
             } while (!step.isConverged)
         }
     }
-    
+
     return filteredBearing
 }
 

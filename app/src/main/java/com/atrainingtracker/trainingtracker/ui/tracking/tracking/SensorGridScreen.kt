@@ -147,6 +147,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMap
 import com.atrainingtracker.trainingtracker.ui.map.MapContentScope
+import com.atrainingtracker.trainingtracker.ui.map.SavedMapCameraState
 import com.atrainingtracker.trainingtracker.ui.map.offline.CockpitMapLayersButton
 import com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository
 import com.atrainingtracker.trainingtracker.routes.ForkDecisionState
@@ -246,7 +247,9 @@ fun SensorGridScreen(
     tabToggleActions: TabToggleActions = TabToggleActions.Empty,
     isTabActive: Boolean = true,
     activityType: ActivityType = ActivityType.getDefaultActivityType(),
-    mapStateFlow: StateFlow<TrackingMapState>? = null
+    mapStateFlow: StateFlow<TrackingMapState>? = null,
+    savedMapCameraStateProvider: (() -> SavedMapCameraState?)? = null,
+    onSaveMapCameraState: ((SavedMapCameraState) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val tuningDataStore = remember { TuningPreferencesDataStore.getInstance(context) }
@@ -480,7 +483,10 @@ fun SensorGridScreen(
                                         .fillMaxWidth()
                                         .weight(1f, fill = true)
                                 ) {
-                                    TrackingMapSlot(mapStateFlow, state.mapState, currentLocationFlow, Modifier.fillMaxSize(), isTabActive)
+                                    TrackingMapSlot(
+                                        mapStateFlow, state.mapState, currentLocationFlow, Modifier.fillMaxSize(),
+                                        isTabActive, savedMapCameraStateProvider, onSaveMapCameraState
+                                    )
                                 }
 
                                 if (state.showElevationProfile) {
@@ -960,7 +966,10 @@ fun SensorGridScreen(
                                 .fillMaxWidth()
                                 .weight(1f, fill = true) // Consumes all remaining vertical space (REQ-UI-358)
                         ) {
-                            TrackingMapSlot(mapStateFlow, state.mapState, currentLocationFlow, Modifier.fillMaxSize(), isTabActive)
+                            TrackingMapSlot(
+                                mapStateFlow, state.mapState, currentLocationFlow, Modifier.fillMaxSize(),
+                                isTabActive, savedMapCameraStateProvider, onSaveMapCameraState
+                            )
                         }
                     }
 
@@ -1331,12 +1340,20 @@ private fun TrackingMapSlot(
     fallbackMapState: TrackingMapState,
     currentLocationFlow: StateFlow<LatLng?>,
     modifier: Modifier,
-    isTabActive: Boolean
+    isTabActive: Boolean,
+    savedMapCameraStateProvider: (() -> SavedMapCameraState?)? = null,
+    onSaveMapCameraState: ((SavedMapCameraState) -> Unit)? = null
 ) {
     if (mapStateFlow != null) {
-        TrackingMapContainer(mapStateFlow, currentLocationFlow, modifier, isTabActive)
+        TrackingMapContainer(
+            mapStateFlow, currentLocationFlow, modifier, isTabActive,
+            savedMapCameraStateProvider, onSaveMapCameraState
+        )
     } else {
-        TrackingMapContainer(fallbackMapState, currentLocationFlow, modifier, isTabActive)
+        TrackingMapContainer(
+            fallbackMapState, currentLocationFlow, modifier, isTabActive,
+            savedMapCameraStateProvider, onSaveMapCameraState
+        )
     }
 }
 
@@ -1348,10 +1365,14 @@ fun TrackingMapContainer(
     mapStateFlow: StateFlow<TrackingMapState>,
     currentLocationFlow: StateFlow<LatLng?>,
     modifier: Modifier = Modifier,
-    isTabActive: Boolean = true
+    isTabActive: Boolean = true,
+    savedMapCameraStateProvider: (() -> SavedMapCameraState?)? = null,
+    onSaveMapCameraState: ((SavedMapCameraState) -> Unit)? = null
 ) {
     val mapState by mapStateFlow.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
-    TrackingMapContainer(mapState, currentLocationFlow, modifier, isTabActive)
+    TrackingMapContainer(
+        mapState, currentLocationFlow, modifier, isTabActive, savedMapCameraStateProvider, onSaveMapCameraState
+    )
 }
 
 /**
@@ -1364,7 +1385,9 @@ fun TrackingMapContainer(
     mapState: TrackingMapState,
     currentLocationFlow: StateFlow<LatLng?>,
     modifier: Modifier = Modifier,
-    isTabActive: Boolean = true
+    isTabActive: Boolean = true,
+    savedMapCameraStateProvider: (() -> SavedMapCameraState?)? = null,
+    onSaveMapCameraState: ((SavedMapCameraState) -> Unit)? = null
 ) {
     if (mapState.showMap && isTabActive) {
         val mapContent: MapContentScope.() -> Unit = remember(
@@ -1392,6 +1415,8 @@ fun TrackingMapContainer(
                 bSportType = mapState.bSportType,
                 currentLocationFlow = currentLocationFlow,
                 modifier = Modifier.fillMaxSize(),
+                savedCameraStateProvider = savedMapCameraStateProvider,
+                onSaveCameraState = onSaveMapCameraState,
                 content = mapContent
             )
             CockpitMapLayersButton(

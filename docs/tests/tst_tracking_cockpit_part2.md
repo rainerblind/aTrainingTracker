@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.114  
+**Version**: 1.0.120  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 129
+**Total Tests**: 132
 
 ---
 
@@ -2610,6 +2610,76 @@
 
 ---
 
+### TST-FIL-063: **Pre-Start Indoor Unanchored ISA Suppression & Pre-Publish DEM Anchoring Verification Suite (`ATT-9854`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-063` (`REQ-FIL-063.1`–`REQ-FIL-063.3`)
+- **Component**: `AltitudeAndSlopeDevice_ATTFused.kt`
+- **Jira**: `ATT-9854` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit
+- **Automated Test Methods**:
+  - `AltitudeAndSlopeDevice_ATTFusedTest#testIndoorPreStartWait_suppressesRawIsaPreservesFreshTrackingGraceAndReset_tstFil063_1`
+  - `AltitudeAndSlopeDevice_ATTFusedTest#testPrePublishDemAnchoringInBaroCallbackAndTwoStateParity_tstFil063_2`
+  - `AltitudeAndSlopeDevice_ATTFusedTest#testStartupReferenceGrace_eliminatesCliffAndPreservesOfflineFallback_TST_FIL_040_3`
+  - `AltitudeAndSlopeDevice_ATTFusedTest#testStartupDemGrace_defersGpsUntilDemAnchorsWithoutPhantomDescent_tstFil058_1`
+  - `AltitudeAndSlopeDevice_ATTFusedTest#testStartupDemGrace_fallsBackToGpsAfterGraceAndAnchorsImmediatelyWhenDemDisabled_tstFil058_2`
+  - `AltitudeAndSlopeDevice_ATTFusedTest#testReanchorOnResume_bothThreeStateAndTwoState_preventsStepAndAscentJump_TST_STB_025_3`
+- **Test Description**:
+  1. *Indoor Pre-Start Wait Suppression & Fresh Tracking Grace (`TST-FIL-063.1` — `AltitudeAndSlopeDevice_ATTFusedTest.kt`)*:
+     • Verified 3-State mode (`isEffectiveDem = true`) initialized indoors in pre-tracking `READY` (`isTracking() == false`, `isPaused() == true`) and Start-in-Auto-Pause (`isTracking() == true`, `isAutoPaused() == true`) receiving raw ISA pressure (`312.94 m`) for `12 s` with no DEM/GPS never publishes `312.94 m` (`mAltitudeSensor?.value == null`), then (a) when DEM (`438.0 m`) arrives before tracking starts, anchors immediately on baro flush (`438.0 m`, `0.0 m` ascent/descent) and survives `onAccumulatorsReset()`; (b) when recording resumes before DEM arrives, preserves a fresh `5 s` startup grace (`null` at `+2 s`, offline fallback at `>= +5 s`); and (c) post-offline `onAccumulatorsReset()` clears stale unanchored ISA values/grace clocks and restores fresh `5 s` grace before anchoring DEM (`438.0 m`).
+  2. *Pre-Publication DEM/GPS Anchor Consumption & 2-State Parity (`TST-FIL-063.2` — `AltitudeAndSlopeDevice_ATTFusedTest.kt`)*:
+     • Verified that when DEM (`438.0 m`, `lastUpdateTimestamp <= timestampMs`) is already populated on `MySensorManager` prior to any `calculateMetrics()` call, `handlePressureMeasurement()` -> `ingestFilteredBaroAltitude()` consumes DEM first and immediately publishes `438.0 m` (never `312.94 m`); verified pre-tracking `READY` with `isEffectiveDem && isEffectiveGps` defers cold GPS (`444.03 m`, `lastGpsUpdateTimestampMs == 0L`, `mAltitudeSensor?.value == null`) until DEM (`438.0 m`) anchors; verified 2-State barometer-only mode (`!isEffectiveDem && !isEffectiveGps`) publishes `312.94 m` immediately on sample #1 in `READY` and `TRACKING`.
+  3. *Regression, LoC Ceiling, ABI & SWE.3 Parity Contracts (`TST-FIL-063.3` — `AltitudeAndSlopeDevice_ATTFusedTest.kt`, `KinematicAltitudeSlopeEkfTest.kt`, `BarometricBucketDispersionTest.kt`, `OfflineTelemetryReplayHarnessTest.kt`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`)*:
+     • Verified `103/103` PASS across `7` Tier-1 targeted/contract suites (`AltitudeAndSlopeDevice_ATTFusedTest 31/31`, `KinematicAltitudeSlopeEkfTest 21/21`, `BarometricBucketDispersionTest 5/5`, `OfflineTelemetryReplayHarnessTest 27/27`, `ArchitectureConformanceContractTest 13/13`, `InterfaceSignatureDriftContractTest 3/3`, `DetailedDesignParityContractTest 3/3`), `AltitudeAndSlopeDevice_ATTFused.kt = 616/1,500` LoC, `0` new compiler warnings, `0` added-line Detekt findings, and `fusion_ekf.md` `v1.0.5` parity (`Localization Parity: N/A - 0 string changes`).
+### TST-TRK-100: **Live Car-Driving Alert Notification, Audio/TTS, Cockpit Banner, Settings & 9-Locale Verification Suite (`ATT-9836`)** [Verified]
+- **Requirement(s)**: `REQ-TRK-100` (`REQ-TRK-100.1`, `REQ-TRK-100.2`, `REQ-TRK-100.3`, `REQ-TRK-100.4`, `REQ-TRK-100.5`)
+- **Component**: `VehicleDrivingAlertManager.kt`, `VehicleDrivingAlertStateRepository.kt`, `TrackerService.java`, `VehicleDrivingAlertBanner.kt`, `TrackingTabsScreen.kt`, `TrackingTabsViewModel.kt`, `ControlTrackingViewModel.kt`, `TuningPreferencesDefaults.kt`, `TuningPreferencesDataStore.kt`, `SensorsGpsFilterSection.kt`, `AdvancedTuningScreen.kt`, `AndroidManifest.xml`, `values*/strings_cockpit.xml`
+- **Jira**: `ATT-9836` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, Integration, On-Device Manual
+- **Verified By**:
+  - `VehicleDrivingAlertManagerTest#testDrivingDetected_whenEnabledAndTracking_postsHighPriorityNotificationAudioTtsAndBanner_tstTrk100_1`
+  - `VehicleDrivingAlertManagerTest#testDrivingDetected_respectsDoNotDisturbMutedRingerAndAudioSubToggle_tstTrk100_1`
+  - `VehicleDrivingAlertManagerTest#testStopTrackingActionAndManualStop_clearBannerCancelNotificationAndDispatchStop_tstTrk100_2`
+  - `VehicleDrivingAlertManagerTest#testDismissNotDrivingAction_suppressesRemainderOfWorkoutWithoutStoppingTracking_tstTrk100_3`
+  - `VehicleDrivingAlertManagerTest#testSettingsOptOut_disabledReminderSuppressesNotificationsAudioAndBanner_tstTrk100_4`
+  - `VehicleDrivingAlertManagerTest#testDismissBeforeChimeDelay_cancelsPendingDelayedTtsAndAbandonsAudioFocus_tstTrk100_3`
+  - `VehicleDrivingAlertManagerTest#testTtsInitError_releasesFailedTtsAndAbandonsAudioFocusImmediately_tstTrk100_1`
+  - `VehicleDrivingAlertManagerTest#testInit_loadsInitialConfigOnceWithoutDuplicateDataStoreRead_tstTrk100_4`
+  - `VehicleDrivingAlertBannerTest#testBannerActions_invokeCallbacksAndEnforce48dpTouchTargets_tstTrk100_2_3`
+  - `VehicleDrivingAlertBannerTest#testOverlayVisibility_respectsVisibleFlag_tstTrk100_1`
+  - `VehicleDrivingAlertBannerTest#testCaptureVehicleDrivingBannerThemesScreenshot_lightDarkAmoled_tstTrk100_5`
+  - `VehicleDrivingAlertBannerTest#testGerman360dpStressLocale_buttonsStaySingleLineAndCapturePng_tstTrk100_5`
+  - `VehicleDrivingAlertSettingsTest#testTuningPreferencesDataStore_carDrivingReminderDefaultsRoundTripAndReset_tstTrk100_4`
+  - `VehicleDrivingAlertSettingsTest#testSensorsGpsFilterSection_rendersCarDrivingReminderAndSubordinateAudioToggle_tstTrk100_4`
+  - `TuningPreferencesDataStoreRoundTripTest#saveTuningConfig_roundTripsAllPersistedFieldsIncluding4AutoPauseKeys_TST_SET_123_1`
+- **Test Description**:
+  1. *Notification Channel, Actions, Audio Focus & DND/Mute Respect (`TST-TRK-100.1` — `VehicleDrivingAlertManagerTest.kt`)*:
+     • Verify `VEHICLE_DRIVING_DETECTED_INTENT` during active tracking posts notification `8050` on `IMPORTANCE_HIGH` lock-screen channel `vehicle_driving_alert` with `"Stop Tracking"` & `"I'm not driving"` `FLAG_IMMUTABLE` actions, activates `VehicleDrivingAlertStateRepository`, requests `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, triggers chime + haptics + localized TTS, abandons audio focus on completion/error/stop, respects DND/silent ringer & audio sub-toggle, and leaves tracking running uninterrupted.
+  2. *Stop Tracking Action & Manual-Stop Auto-Cancel (`TST-TRK-100.2` — `VehicleDrivingAlertManagerTest.kt`, `VehicleDrivingAlertBannerTest.kt`)*:
+     • Verify triggering `"Stop Tracking"` from either notification `PendingIntent` or Compose banner clears `VehicleDrivingAlertStateRepository`, cancels notification `8050`, abandons audio focus, and dispatches package-scoped `REQUEST_STOP_TRACKING`; verify `onTrackingStopped()` auto-cancels notification and banner on manual workout stop.
+  3. *Dismiss ("I'm not driving") & Per-Workout Suppression (`TST-TRK-100.3` — `VehicleDrivingAlertManagerTest.kt`, `VehicleDrivingAlertBannerTest.kt`)*:
+     • Verify triggering `"I'm not driving"` from either notification `PendingIntent` or Compose banner clears both surfaces, calls `BANALService.dismissActiveVehicleDrivingAlertForCurrentWorkout()`, keeps tracking active, and suppresses subsequent alerts for the same workout until reset.
+  4. *Settings Persistence, Opt-Out & Tuning Guidelines (`TST-TRK-100.4` — `VehicleDrivingAlertManagerTest.kt`, `VehicleDrivingAlertSettingsTest.kt`, `TuningDesignGuidelinesContractTest`)*:
+     • Verify `carDrivingReminderEnabled` (default `true`) and `carDrivingReminderAudioEnabled` (default `true`) round-trip through `TuningPreferencesDataStore`, render via `TuningToggleItem` / `SubordinateTuningToggleItem` in `SensorsGpsFilterSection`, and disabling `carDrivingReminderEnabled` triggers zero notifications, audio/TTS, or banners.
+  5. *Compose Banner Multi-Theme / 360dp German Ergonomics, 9-Locale Parity & Architecture Contracts (`TST-TRK-100.5` — `VehicleDrivingAlertBannerTest.kt`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`)*:
+     • Render `VehicleDrivingAlertBanner` via Robolectric `createComposeRule()` across Light, Dark, AMOLED, and `360dp` German (`de`) verifying single-line non-wrapping action buttons, `>= 48.dp` height, callback dispatch, `Rule 8.5` PNG capture & `read_file` audit, 100% 9-locale parity, zero raw hex colors, and LoC/SWE.2 conformance.
+
+---
+
+### TST-FIL-064: **Modular 3D Fusion Controllers, Unified `AttFusedDevice`, Direct Baro/DEM & Master Toggles Verification Suite (`ATT-9859`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-064` (`REQ-FIL-064.1`–`REQ-FIL-064.4`)
+- **Component**: `AttFusedHorizontalController.kt`, `AttFusedCarriageCoordinator.kt`, `AttFusedCadenceController.kt`, `AttFusedVerticalController.kt`, `AttFusedDemResolver.kt`, `AttFusedDevice.kt`, `AttFusedDeviceHardwareHelper.kt`, `SpeedAndLocationDevice_ATTFused.kt`, `AltitudeAndSlopeDevice_ATTFused.kt`, `AttFusedPreferences.kt`, `AttFusedAltitudePreferences.kt`, `SpeedAndLocationDevice.java`
+- **Jira**: `ATT-9859` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit
+- **Test Description**:
+  1. *Unified 3D `AttFusedDevice` & Single `TYPE_PRESSURE` Listener (`TST-FIL-064.1` — `AttFusedDeviceTest.kt`)*:
+     • `AttFusedDeviceTest#singlePressureListenerRegisteredAndDispatchesToBothEngines`, `AttFusedDeviceTest#directBarometerAndDemAnchorWithoutLegacyPairingAndPreventRawGpsOverwrite`, `AttFusedDeviceTest#directGpsReferenceObeysPreStartRecordingGuardAndStartupDemGrace`, `AttFusedDeviceTest#verticalSensorsSurviveLocationUnavailableAndUnregisterCleanlyOnNoGpsShutdown`, `AttFusedDeviceTest#reanchorOnResumeIndoorSuppressionAndAccumulatorsResetWorkEndToEnd`.
+  2. *Direct Hardware Barometer & `ElevationCacheDatabaseManager` / Async `ElevationService` DEM Resolution (`TST-FIL-064.2` — `AttFusedDemResolverTest.kt`, `AttFusedDeviceTest.kt`)*:
+     • `AttFusedDemResolverTest#demCacheHitEmitsImmediatelyWithoutNetworkCall`, `AttFusedDemResolverTest#routeSeedEmitsImmediatelyThenUpgradesSelfAndNeighborSeedViaElevationService`, `AttFusedDemResolverTest#corruptZeroRouteSeedIsSkippedUntilDemUpgradeCompletes`, `AttFusedDemResolverTest#nullIslandAndDuplicateE5CoordinatesAreRejected`, `AttFusedDemResolverTest#singleFlightGuardPreventsConcurrentDuplicateElevationRequests`, `AttFusedDemResolverTest#shutDownSuppressesInFlightAndQueuedCallbacks`.
+  3. *Independent Horizontal/Vertical Master Toggles & Preference Guards (`TST-FIL-064.3` — `AttFusedMasterTogglesTest.kt`, `AttFusedDeviceTest.kt`)*:
+     • `AttFusedMasterTogglesTest#masterTogglesDefaultToTrueAndPersistIndependently`, `AttFusedMasterTogglesTest#directBarometerAndDemAvailableWithoutLegacyDevicePairing`, `AttFusedMasterTogglesTest#directBarometerUnavailableWhenHardwareSensorAbsent`, `AttFusedMasterTogglesTest#directDemAndGpsUnavailableWhenLocationPermissionRevoked`, `AttFusedMasterTogglesTest#altitudeMasterToggleGatesDirectEffectiveStateToAllFalse`, `AttFusedDeviceTest#altitudeDisabledAxisIsolationNeverCreatesDeadAltitudeSensor`, `AttFusedDeviceTest#positionDisabledAxisIsolationRunsVerticalOnlyAndShutsDownCleanly`, `AttFusedDeviceTest#positionEnabledWithGnssSubToggleOffStillAnchorsVerticalDemAndGps`, `AttFusedDeviceTest#lateLocationOrResolverAccessAfterShutDownNeverCreatesDemResolverOrExecutor`.
+  4. *Legacy Shim Parity, EKF/Replay/NFR Regression, LoC Ceilings & SWE.2/SWE.3 Contracts (`TST-FIL-064.4` — Existing Suites)*:
+     • 100% PASS across `SpeedAndLocationDevice_ATTFusedTest`, `SpeedAndLocationDevice_ATTFusedBANALServiceIntegrationTest`, `AltitudeAndSlopeDevice_ATTFusedTest`, `SportSpeedPriorsLoaderTest`, `MeasuredNfrBenchmarkTest`, `EditDeviceDialogGuardsTest`, `EditDeviceDialogAltitudeGuardsTest`, `UnicycleOdometryEkfTest`, `KinematicAltitudeSlopeEkfTest`, `PhoneCarriageClassifierTest`, `OfflineTelemetryReplayHarnessTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`; all new/modified `.kt` files `<= 780` LoC, `0` added Detekt/compiler warnings, `:app:pmdMain` PASS, `fusion_ekf.md` `v1.0.6` parity (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2846,3 +2916,11 @@
 | `1.0.112` | 2026-11-29 | Lane 3 Author (`ATT-9856`, `--as agent1`) | `ATT-9856` | Promoted `TST-FIL-061` (`.1`–`.3`, symmetric with `REQ-FIL-061`) to `[Verified]` with 5 verbatim `TestClass#testMethod` citations (`237/237` PASS across `12` Tier-1 targeted/contract suites: `PhoneCarriageClassifierTest 35/35`, `OfflineTelemetryReplayHarnessTest 27/27`, `ExtendedRtsAltitudeSlopeSmootherTest 21/21`, `ErtsPostWorkoutRecomputerTest 27/27`, `AltitudeAndSlopeDevice_ATTFusedTest 29/29`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `SmartphoneImuCadenceEstimatorTest 13/13`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 13/13`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9856/`). |
 | `1.0.113` | 2026-11-29 | Lane 3 Author (`ATT-9855`, `--as agent1`) | `ATT-9855` | Added `[Planned]` `TST-FIL-062` (`.1`–`.3`, symmetric with `REQ-FIL-062`) covering post-pause `WALKING_TRANSITION -> BIKE_*` cycling remount accel-ACF immunity (`stepDetectorRegistered = true` at `3.4 -> 5.4 m/s` and `false` at `>= 4.5 m/s`), preserved `WALKING_TRANSITION -> RUN_*` transitions (`RUNNING`/`UNKNOWN`, `CYCLING` + HW steps `>= 2.25 Hz`, T2 `2.0–2.8 m/s`), and LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
 | `1.0.114` | 2026-11-29 | Lane 3 Author (`ATT-9855`, `--as agent1`) | `ATT-9855` | Promoted `TST-FIL-062` (`.1`–`.3`, symmetric with `REQ-FIL-062`) to `[Verified]` with 4 verbatim `TestClass#testMethod` citations (`189/189` PASS across `10` Tier-1 targeted/contract suites: `PhoneCarriageClassifierTest 37/37`, `OfflineTelemetryReplayHarnessTest 27/27`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `ErtsPostWorkoutRecomputerTest 27/27`, `SmartphoneImuCadenceEstimatorTest 13/13`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 13/13`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `0` added-line Detekt findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9855/`). |
+| `1.0.115` | 2026-11-29 | Lane 3 Author (`ATT-9854`, `--as agent1`) | `ATT-9854` | Added `[Planned]` `TST-FIL-063` (`.1`–`.3`, symmetric with `REQ-FIL-063`) covering indoor `> 10 s` pre-start `READY` raw ISA suppression & fresh tracking grace + `onAccumulatorsReset()`, pre-publish DEM/GPS anchoring in `ingestFilteredBaroAltitude()` & 2-State immediate publication, and regression/LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
+| `1.0.116` | 2026-11-29 | Lane 2 Author (`ATT-9854`, `--as agent1`) | `ATT-9854` | Promoted `TST-FIL-063` (`.1`–`.3`, symmetric with `REQ-FIL-063`) to `[Verified]` with 6 verbatim `TestClass#testMethod` citations (`103/103` PASS across `7` Tier-1 targeted/contract suites: `AltitudeAndSlopeDevice_ATTFusedTest 31/31`, `KinematicAltitudeSlopeEkfTest 21/21`, `BarometricBucketDispersionTest 5/5`, `OfflineTelemetryReplayHarnessTest 27/27`, `ArchitectureConformanceContractTest 13/13`, `InterfaceSignatureDriftContractTest 3/3`, `DetailedDesignParityContractTest 3/3`; `0` fail/err/skip, `0` new compiler warnings, `0` added-line Detekt findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9854/`). |
+| `1.0.115` | 2026-11-29 | Lane 1 Author (`ATT-9836`, `--as agent1`) | `ATT-9836` | Added & verified `TST-TRK-100` (`.1`–`.5`, symmetric with `REQ-TRK-100`) with 12 verbatim `TestClass#testMethod` citations (`96/96` PASS across 14 Tier-1 targeted/contract suites: `VehicleDrivingAlertManagerTest 5/5`, `VehicleDrivingAlertBannerTest 4/4`, `VehicleDrivingAlertSettingsTest 2/2`, `TranslationParityTest 12/12`, `ThemeColorCentralizationAuditTest 5/5`, `TuningDesignGuidelinesContractTest 5/5`, `ArchitectureConformanceContractTest 13/13`, `ManifestAndBuildConfigContractTest 7/7`, `MergedManifestFgsAuditTest 7/7`, `TuningPreferencesDataStoreIsolationTest 4/4`, `TuningPreferencesDataStoreRoundTripTest 5/5`, `TuningConfigTest 5/5`, `TrackerServiceStateMachineCharacterisationTest 9/9`, `TrackingTabsViewModelTest 13/13`; `0` added-line Detekt/PMD findings; `4` `Rule 8.5` PNGs incl. Light/Dark/AMOLED, DE-360dp & live `emulator-5554` verified; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9836/`). |
+| `1.0.116` | 2026-11-29 | Lane 1 Author (`ATT-9836`, `--as agent1`) | `ATT-9836` | Stage 6 Bounce 1/5 heal on `TST-TRK-100` (`14` verbatim `TestClass#testMethod` citations, `98/98` PASS across 14 suites incl. `VehicleDrivingAlertManagerTest 7/7` verifying `CATEGORY_REMINDER` + silent notification/channel flags, 300ms chime->TTS sequencing, cancel-on-dismiss, and `onTtsInitialized(ERROR)` `releaseTtsLocked()` + immediate audio-focus release; `0` added-line Detekt/PMD findings; refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9836/`). |
+| `1.0.117` | 2026-11-29 | Lane 2 Author (`ATT-9859`, `--as agent1`) | `ATT-9859` | Added `[Planned]` `TST-FIL-064` (`.1`–`.4`, symmetric with `REQ-FIL-064`) covering unified 3D `AttFusedDevice` & single `TYPE_PRESSURE` listener, direct hardware barometer & `AttFusedDemResolver` without legacy pairing, independent horizontal/vertical master toggles, legacy shim parity, and LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
+| `1.0.118` | 2026-11-29 | Lane 2 Author (`ATT-9859`, `--as agent1`) | `ATT-9859` | Gate 3 (`ATT-9921`) Rev 2 alignment on `[Planned]` `TST-FIL-064.1`–`.4`: added zero-leak no-GPS `shutDown()` vertical unregistration, zero dead `mAltitudeSensor` when altitude disabled, monotonic buffered GPS/DEM obeying `ATT-9854` startup DEM grace & `isActivelyRecording()`, `@Volatile isShutDown` post-shutdown DEM callback suppression, and `SportSpeedPriorsLoaderTest` + `MeasuredNfrBenchmarkTest` regression coverage. |
+| `1.0.119` | 2026-11-29 | Lane 2 Author (`ATT-9859`, `--as agent1`) | `ATT-9859` | Promoted `TST-FIL-064` (`.1`–`.4`, symmetric with `REQ-FIL-064`) to `[Verified]` with `18` verbatim `TestClass#testMethod` citations (`AttFusedDeviceTest 7/7`, `AttFusedDemResolverTest 6/6`, `AttFusedMasterTogglesTest 5/5`) + `100%` PASS across legacy shims, guards, EKF, replay, NFR, and contract suites (`104/104` targeted run + `auto_gate.py` impacted suite, `:app:pmdMain` PASS, `0` new compiler/Detekt warnings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9859/`). |
+| `1.0.120` | 2026-11-29 | Lane 2 Author (`ATT-9859`, `--as agent1`) | `ATT-9859` | Stage 6 Bounce 1/5 heal on `TST-FIL-064.3` (`20` verbatim `TestClass#testMethod` citations, `AttFusedDeviceTest 9/9`): added `positionEnabledWithGnssSubToggleOffStillAnchorsVerticalDemAndGps` (vertical fallback when horizontal GNSS sub-toggle is OFF) and `lateLocationOrResolverAccessAfterShutDownNeverCreatesDemResolverOrExecutor` (`synchronized(this)` `mIsShuttingDown` guard preventing post-shutdown `AttFusedDemResolver` executor leak); rebased cleanly onto `sprint/2026-11-29_02_Spät` (`80d9c316`), `0` Detekt/PMD/compiler warnings, refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9859/`. |

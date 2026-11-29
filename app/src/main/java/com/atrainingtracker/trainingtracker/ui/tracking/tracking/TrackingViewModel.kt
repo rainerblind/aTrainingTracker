@@ -52,6 +52,8 @@ import com.atrainingtracker.trainingtracker.ui.map.MapSegment
 import com.atrainingtracker.trainingtracker.ui.map.MapRoute
 import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
+import com.atrainingtracker.trainingtracker.ui.map.SavedMapCameraState
+import com.atrainingtracker.trainingtracker.ui.map.isPersistableCameraPosition
 import com.atrainingtracker.trainingtracker.ui.map.toMapRoute
 import com.google.android.gms.maps.model.LatLng
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
@@ -163,6 +165,17 @@ class TrackingViewModel @JvmOverloads constructor(
 
     fun setUiActive(isActive: Boolean) {
         _isUiActive.value = isActive
+    }
+
+    // Preserves Map tab camera state across inactive-tab CleanupMapView teardown (REQ-STB-032 / ATT-9907)
+    @Volatile
+    var savedMapCameraState: SavedMapCameraState? = null
+        private set
+
+    fun updateSavedMapCameraState(state: SavedMapCameraState) {
+        if (isPersistableCameraPosition(state.cameraPosition)) {
+            savedMapCameraState = state
+        }
     }
 
     private val _activityType = MutableStateFlow<ActivityType>(ActivityType.getDefaultActivityType())

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.BackupStagingReuseTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:20:53.517Z" hostname="rainer-HP-EliteBook-850-G5" time="3.506">
+  <properties/>
+  <testcase name="analyzeImportThenClearStateOrOnCleared_purgesStagedDirectory_TST_MIG_061_5" classname="com.atrainingtracker.trainingtracker.migration.BackupStagingReuseTest" time="0.964"/>
+  <testcase name="performIncrementalImport_whenArchiveContentChanged_fallsBackToFreshExtract_TST_MIG_061_5" classname="com.atrainingtracker.trainingtracker.migration.BackupStagingReuseTest" time="0.905"/>
+  <testcase name="analyzeImportThenPerformIncrementalImport_unzipsExactlyOnceAndCleansUp_TST_MIG_061_5" classname="com.atrainingtracker.trainingtracker.migration.BackupStagingReuseTest" time="1.031"/>
+  <testcase name="importEngine_performIncrementalImportFromStaging_rejectsOutOfCacheDirectory_TST_MIG_061_5" classname="com.atrainingtracker.trainingtracker.migration.BackupStagingReuseTest" time="0.605"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

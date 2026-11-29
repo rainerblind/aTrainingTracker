@@ -147,6 +147,12 @@ fun AdvancedTuningScreen(
     var dfaA1ThresholdT1 by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1) }; var dfaA1ThresholdT2 by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2) }; var hrvArtifactGateThresholdPercent by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT) }
     var rawSensorRetentionPolicy by remember { mutableStateOf(TuningPreferencesDefaults.RAW_SENSOR_RETENTION_POLICY) }
     var recordSmartphoneRawTelemetryEnabled by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_RECORD_SMARTPHONE_RAW_TELEMETRY_ENABLED) }
+    var carDrivingReminderEnabled by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_CAR_DRIVING_REMINDER_ENABLED)
+    }
+    var carDrivingReminderAudioEnabled by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_CAR_DRIVING_REMINDER_AUDIO_ENABLED)
+    }
     var enableMorningSleepAndWellness by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_SLEEP_AND_WELLNESS) }
     var enableSleepDurationAndQuality by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_SLEEP_DURATION_AND_QUALITY) }
     var enableMorningEnergy by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_ENERGY) }
@@ -220,6 +226,8 @@ fun AdvancedTuningScreen(
         dfaA1ThresholdT1 = config.dfaA1ThresholdT1; dfaA1ThresholdT2 = config.dfaA1ThresholdT2; hrvArtifactGateThresholdPercent = config.hrvArtifactGateThresholdPercent
         rawSensorRetentionPolicy = config.rawSensorRetentionPolicy
         recordSmartphoneRawTelemetryEnabled = config.recordSmartphoneRawTelemetryEnabled
+        carDrivingReminderEnabled = config.carDrivingReminderEnabled
+        carDrivingReminderAudioEnabled = config.carDrivingReminderAudioEnabled
         enableMorningSleepAndWellness = config.enableMorningSleepAndWellness
         enableSleepDurationAndQuality = config.enableSleepDurationAndQuality
         enableMorningEnergy = config.enableMorningEnergy
@@ -288,7 +296,9 @@ fun AdvancedTuningScreen(
             showMorningCheckOnStartScreen = showMorningCheckOnStartScreen,
             morningCheckCutoffHour = morningCheckCutoffHour,
             defaultPoolLengthMeters = defaultPoolLengthMeters,
-            defaultPoolLengthUnit = defaultPoolLengthUnit
+            defaultPoolLengthUnit = defaultPoolLengthUnit,
+            carDrivingReminderEnabled = carDrivingReminderEnabled,
+            carDrivingReminderAudioEnabled = carDrivingReminderAudioEnabled
         )
         scope.launch {
             tuningDataStore.saveTuningConfig(newConfig)
@@ -497,7 +507,11 @@ fun AdvancedTuningScreen(
                     rawSensorRetentionPolicy = rawSensorRetentionPolicy,
                     onRawSensorRetentionPolicyChange = { rawSensorRetentionPolicy = it },
                     recordSmartphoneRawTelemetryEnabled = recordSmartphoneRawTelemetryEnabled,
-                    onRecordSmartphoneRawTelemetryChange = { recordSmartphoneRawTelemetryEnabled = it }
+                    onRecordSmartphoneRawTelemetryChange = { recordSmartphoneRawTelemetryEnabled = it },
+                    carDrivingReminderEnabled = carDrivingReminderEnabled,
+                    onCarDrivingReminderChange = { carDrivingReminderEnabled = it },
+                    carDrivingReminderAudioEnabled = carDrivingReminderAudioEnabled,
+                    onCarDrivingReminderAudioChange = { carDrivingReminderAudioEnabled = it }
                 )
             }
 

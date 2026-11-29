@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.devices.FreshInstallLocationInitTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-29T17:59:38.143Z" hostname="rainer-HP-EliteBook-850-G5" time="11.588">
+  <properties/>
+  <testcase name="testSpeedAndLocationDeviceGPS_checkOrReRegister_isIdempotentWhenAlreadyRegistered" classname="com.atrainingtracker.banalservice.devices.FreshInstallLocationInitTest" time="2.367"/>
+  <testcase name="testTrainingApplication_structuralWiring_callsCheckOrInitializeLocationDevices" classname="com.atrainingtracker.banalservice.devices.FreshInstallLocationInitTest" time="2.293"/>
+  <testcase name="testTrackerService_structuralWiring_callsCheckOrInitializeLocationDevices" classname="com.atrainingtracker.banalservice.devices.FreshInstallLocationInitTest" time="2.251"/>
+  <testcase name="testDeviceManager_whenPermissionGrantedPostInit_instantiatesGpsDevice" classname="com.atrainingtracker.banalservice.devices.FreshInstallLocationInitTest" time="2.367"/>
+  <testcase name="testSpeedAndLocationDeviceGPS_reregisterUpdates_whenInitiallyUnavailable" classname="com.atrainingtracker.banalservice.devices.FreshInstallLocationInitTest" time="2.31"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

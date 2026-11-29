@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-29T20:27:12.916Z" hostname="rainer-HP-EliteBook-850-G5" time="5.427">
+  <properties/>
+  <testcase name="zoneThresholdOverviewBar_combinesCloseFtpCpAndDisplaysProportionalSegments_TST_SET_137_3" classname="com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest" time="0.388"/>
+  <testcase name="trackingViewModel_liveCockpitZoneGauge_togglesThresholdMarkersAndExpertGating_TST_SET_137_3" classname="com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest" time="3.677"/>
+  <testcase name="zoneGaugeBar_rendersThresholdMarkersOnlyWhenNonEmpty_withAccessibilityDescription_TST_SET_137_3" classname="com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest" time="0.181"/>
+  <testcase name="cockpitZoneGaugeState_respectsShowThresholdMarkersAndExpertGating_TST_SET_137_3" classname="com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest" time="0.11"/>
+  <testcase name="settingsScreenContent_overviewBarAlwaysVisible_andToggleUpdatesLivePreviewMarkers_TST_SET_137_3" classname="com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest" time="1.07"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

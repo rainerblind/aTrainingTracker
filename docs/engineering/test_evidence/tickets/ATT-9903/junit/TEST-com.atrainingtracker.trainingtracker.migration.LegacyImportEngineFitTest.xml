@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineFitTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:22:10.633Z" hostname="rainer-HP-EliteBook-850-G5" time="13.767">
+  <properties/>
+  <testcase name="importFromFit_handlesCorruptedFileGracefully" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineFitTest" time="3.644"/>
+  <testcase name="importFromFit_skipsDuplicateWhenAlreadyExisting" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineFitTest" time="3.3"/>
+  <testcase name="importFromFit_parsesTrackpointsElevationAndTimestamps" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineFitTest" time="3.508"/>
+  <testcase name="importFromFit_handlesIndoorWorkoutWithoutGpsCoordinates" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineFitTest" time="3.315"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.TrackOnMapClusterActionViewModelTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-29T16:09:28.916Z" hostname="rainer-HP-EliteBook-850-G5" time="10.028">
+  <properties/>
+  <testcase name="moveOrAssignWorkoutToCluster_nonGpsWorkout_usesAssignClusterToWorkout" classname="com.atrainingtracker.trainingtracker.ui.map.TrackOnMapClusterActionViewModelTest" time="3.142"/>
+  <testcase name="getCandidateClustersForWorkout_forwardsDecodedPolylineToClusterScoring_TST_SET_097" classname="com.atrainingtracker.trainingtracker.ui.map.TrackOnMapClusterActionViewModelTest" time="1.644"/>
+  <testcase name="getCandidateClustersForWorkout_nonGpsWorkout_fallsBackToAllClustersWithNaN" classname="com.atrainingtracker.trainingtracker.ui.map.TrackOnMapClusterActionViewModelTest" time="1.706"/>
+  <testcase name="moveOrAssignWorkoutToCluster_gpsWorkout_usesMoveWorkoutToCluster" classname="com.atrainingtracker.trainingtracker.ui.map.TrackOnMapClusterActionViewModelTest" time="1.745"/>
+  <testcase name="trackOnMapAftermathViewModel_clusterActionsDelegateToRepository" classname="com.atrainingtracker.trainingtracker.ui.map.TrackOnMapClusterActionViewModelTest" time="1.79"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

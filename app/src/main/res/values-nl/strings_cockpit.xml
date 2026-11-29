@@ -81,4 +81,15 @@
     <!-- MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4) -->
     <string name="config_tracking__mmp_pr_window_title">PR-referentieperiode</string>
     <string name="live_mmp_ref_window_badge">%1$s PR</string>
+    <!-- Live Car-Driving Alert (REQ-TRK-100 / ATT-9836) -->
+    <string name="vehicle_driving_channel_name">Autorit-herinnering</string>
+    <string name="vehicle_driving_channel_description">Meldingen met hoge prioriteit wanneer autorijden wordt gedetecteerd tijdens een actieve training.</string>
+    <string name="vehicle_driving_alert_title">Autorit gedetecteerd?</string>
+    <string name="vehicle_driving_alert_body">De opname loopt nog. Stop het opnemen of sluit deze melding als je niet rijdt.</string>
+    <string name="vehicle_driving_action_stop_tracking">Opname stoppen</string>
+    <string name="vehicle_driving_action_not_driving">Ik rijd niet</string>
+    <string name="vehicle_driving_tts_prompt">Autorit gedetecteerd. De trainingsopname loopt nog.</string>
+    <string name="tuning_car_driving_reminder_title">Autorit-herinnering</string>
+    <string name="tuning_car_driving_reminder_desc">Waarschuwt met melding, geluid, spraakmelding en Cockpit-banner als autorijden tijdens opname wordt gedetecteerd.</string>
+    <string name="tuning_car_driving_reminder_audio_title">Geluid &amp; spraakmelding</string>
 </resources>

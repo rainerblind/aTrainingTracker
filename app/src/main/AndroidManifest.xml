@@ -100,6 +100,10 @@
             <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
             <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
         </intent>
+        <!-- Android 11+ TextToSpeech engine visibility for spoken car-driving reminder (REQ-TRK-100.1 / ATT-9836) -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
