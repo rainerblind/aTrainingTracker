@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.114  
+**Version**: 1.0.116  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 129
+**Total Tests**: 130
 
 ---
 
@@ -2610,6 +2610,28 @@
 
 ---
 
+### TST-FIL-063: **Pre-Start Indoor Unanchored ISA Suppression & Pre-Publish DEM Anchoring Verification Suite (`ATT-9854`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-063` (`REQ-FIL-063.1`–`REQ-FIL-063.3`)
+- **Component**: `AltitudeAndSlopeDevice_ATTFused.kt`
+- **Jira**: `ATT-9854` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit
+- **Automated Test Methods**:
+  - `AltitudeAndSlopeDevice_ATTFusedTest#testIndoorPreStartWait_suppressesRawIsaPreservesFreshTrackingGraceAndReset_tstFil063_1`
+  - `AltitudeAndSlopeDevice_ATTFusedTest#testPrePublishDemAnchoringInBaroCallbackAndTwoStateParity_tstFil063_2`
+  - `AltitudeAndSlopeDevice_ATTFusedTest#testStartupReferenceGrace_eliminatesCliffAndPreservesOfflineFallback_TST_FIL_040_3`
+  - `AltitudeAndSlopeDevice_ATTFusedTest#testStartupDemGrace_defersGpsUntilDemAnchorsWithoutPhantomDescent_tstFil058_1`
+  - `AltitudeAndSlopeDevice_ATTFusedTest#testStartupDemGrace_fallsBackToGpsAfterGraceAndAnchorsImmediatelyWhenDemDisabled_tstFil058_2`
+  - `AltitudeAndSlopeDevice_ATTFusedTest#testReanchorOnResume_bothThreeStateAndTwoState_preventsStepAndAscentJump_TST_STB_025_3`
+- **Test Description**:
+  1. *Indoor Pre-Start Wait Suppression & Fresh Tracking Grace (`TST-FIL-063.1` — `AltitudeAndSlopeDevice_ATTFusedTest.kt`)*:
+     • Verified 3-State mode (`isEffectiveDem = true`) initialized indoors in pre-tracking `READY` (`isTracking() == false`, `isPaused() == true`) and Start-in-Auto-Pause (`isTracking() == true`, `isAutoPaused() == true`) receiving raw ISA pressure (`312.94 m`) for `12 s` with no DEM/GPS never publishes `312.94 m` (`mAltitudeSensor?.value == null`), then (a) when DEM (`438.0 m`) arrives before tracking starts, anchors immediately on baro flush (`438.0 m`, `0.0 m` ascent/descent) and survives `onAccumulatorsReset()`; (b) when recording resumes before DEM arrives, preserves a fresh `5 s` startup grace (`null` at `+2 s`, offline fallback at `>= +5 s`); and (c) post-offline `onAccumulatorsReset()` clears stale unanchored ISA values/grace clocks and restores fresh `5 s` grace before anchoring DEM (`438.0 m`).
+  2. *Pre-Publication DEM/GPS Anchor Consumption & 2-State Parity (`TST-FIL-063.2` — `AltitudeAndSlopeDevice_ATTFusedTest.kt`)*:
+     • Verified that when DEM (`438.0 m`, `lastUpdateTimestamp <= timestampMs`) is already populated on `MySensorManager` prior to any `calculateMetrics()` call, `handlePressureMeasurement()` -> `ingestFilteredBaroAltitude()` consumes DEM first and immediately publishes `438.0 m` (never `312.94 m`); verified pre-tracking `READY` with `isEffectiveDem && isEffectiveGps` defers cold GPS (`444.03 m`, `lastGpsUpdateTimestampMs == 0L`, `mAltitudeSensor?.value == null`) until DEM (`438.0 m`) anchors; verified 2-State barometer-only mode (`!isEffectiveDem && !isEffectiveGps`) publishes `312.94 m` immediately on sample #1 in `READY` and `TRACKING`.
+  3. *Regression, LoC Ceiling, ABI & SWE.3 Parity Contracts (`TST-FIL-063.3` — `AltitudeAndSlopeDevice_ATTFusedTest.kt`, `KinematicAltitudeSlopeEkfTest.kt`, `BarometricBucketDispersionTest.kt`, `OfflineTelemetryReplayHarnessTest.kt`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`)*:
+     • Verified `103/103` PASS across `7` Tier-1 targeted/contract suites (`AltitudeAndSlopeDevice_ATTFusedTest 31/31`, `KinematicAltitudeSlopeEkfTest 21/21`, `BarometricBucketDispersionTest 5/5`, `OfflineTelemetryReplayHarnessTest 27/27`, `ArchitectureConformanceContractTest 13/13`, `InterfaceSignatureDriftContractTest 3/3`, `DetailedDesignParityContractTest 3/3`), `AltitudeAndSlopeDevice_ATTFused.kt = 616/1,500` LoC, `0` new compiler warnings, `0` added-line Detekt findings, and `fusion_ekf.md` `v1.0.5` parity (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2846,3 +2868,5 @@
 | `1.0.112` | 2026-11-29 | Lane 3 Author (`ATT-9856`, `--as agent1`) | `ATT-9856` | Promoted `TST-FIL-061` (`.1`–`.3`, symmetric with `REQ-FIL-061`) to `[Verified]` with 5 verbatim `TestClass#testMethod` citations (`237/237` PASS across `12` Tier-1 targeted/contract suites: `PhoneCarriageClassifierTest 35/35`, `OfflineTelemetryReplayHarnessTest 27/27`, `ExtendedRtsAltitudeSlopeSmootherTest 21/21`, `ErtsPostWorkoutRecomputerTest 27/27`, `AltitudeAndSlopeDevice_ATTFusedTest 29/29`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `SmartphoneImuCadenceEstimatorTest 13/13`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 13/13`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9856/`). |
 | `1.0.113` | 2026-11-29 | Lane 3 Author (`ATT-9855`, `--as agent1`) | `ATT-9855` | Added `[Planned]` `TST-FIL-062` (`.1`–`.3`, symmetric with `REQ-FIL-062`) covering post-pause `WALKING_TRANSITION -> BIKE_*` cycling remount accel-ACF immunity (`stepDetectorRegistered = true` at `3.4 -> 5.4 m/s` and `false` at `>= 4.5 m/s`), preserved `WALKING_TRANSITION -> RUN_*` transitions (`RUNNING`/`UNKNOWN`, `CYCLING` + HW steps `>= 2.25 Hz`, T2 `2.0–2.8 m/s`), and LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
 | `1.0.114` | 2026-11-29 | Lane 3 Author (`ATT-9855`, `--as agent1`) | `ATT-9855` | Promoted `TST-FIL-062` (`.1`–`.3`, symmetric with `REQ-FIL-062`) to `[Verified]` with 4 verbatim `TestClass#testMethod` citations (`189/189` PASS across `10` Tier-1 targeted/contract suites: `PhoneCarriageClassifierTest 37/37`, `OfflineTelemetryReplayHarnessTest 27/27`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `ErtsPostWorkoutRecomputerTest 27/27`, `SmartphoneImuCadenceEstimatorTest 13/13`, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 13/13`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `0` added-line Detekt findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9855/`). |
+| `1.0.115` | 2026-11-29 | Lane 3 Author (`ATT-9854`, `--as agent1`) | `ATT-9854` | Added `[Planned]` `TST-FIL-063` (`.1`–`.3`, symmetric with `REQ-FIL-063`) covering indoor `> 10 s` pre-start `READY` raw ISA suppression & fresh tracking grace + `onAccumulatorsReset()`, pre-publish DEM/GPS anchoring in `ingestFilteredBaroAltitude()` & 2-State immediate publication, and regression/LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
+| `1.0.116` | 2026-11-29 | Lane 2 Author (`ATT-9854`, `--as agent1`) | `ATT-9854` | Promoted `TST-FIL-063` (`.1`–`.3`, symmetric with `REQ-FIL-063`) to `[Verified]` with 6 verbatim `TestClass#testMethod` citations (`103/103` PASS across `7` Tier-1 targeted/contract suites: `AltitudeAndSlopeDevice_ATTFusedTest 31/31`, `KinematicAltitudeSlopeEkfTest 21/21`, `BarometricBucketDispersionTest 5/5`, `OfflineTelemetryReplayHarnessTest 27/27`, `ArchitectureConformanceContractTest 13/13`, `InterfaceSignatureDriftContractTest 3/3`, `DetailedDesignParityContractTest 3/3`; `0` fail/err/skip, `0` new compiler warnings, `0` added-line Detekt findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9854/`). |

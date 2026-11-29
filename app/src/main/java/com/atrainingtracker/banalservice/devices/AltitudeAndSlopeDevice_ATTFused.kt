@@ -289,11 +289,13 @@ open class AltitudeAndSlopeDevice_ATTFused @JvmOverloads constructor(
         val rawAlt = SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, pressureHpa).toDouble()
         if (!rawAlt.isFinite()) return
 
-        if (mFirstBaroTimestampMs < 0L || timestampMs < mFirstBaroTimestampMs) {
-            mFirstBaroTimestampMs = timestampMs
-        }
-        if (mStartupGraceStartTimestampMs < 0L || timestampMs < mStartupGraceStartTimestampMs) {
-            mStartupGraceStartTimestampMs = timestampMs
+        if (isActivelyRecording()) {
+            if (mFirstBaroTimestampMs < 0L || timestampMs < mFirstBaroTimestampMs) {
+                mFirstBaroTimestampMs = timestampMs
+            }
+            if (mStartupGraceStartTimestampMs < 0L || timestampMs < mStartupGraceStartTimestampMs) {
+                mStartupGraceStartTimestampMs = timestampMs
+            }
         }
 
         if (mLastBaroEmitTimestampMs < 0L || !ekf.isInitialized || timestampMs < mLastBaroEmitTimestampMs) {
@@ -360,6 +362,14 @@ open class AltitudeAndSlopeDevice_ATTFused @JvmOverloads constructor(
     @VisibleForTesting
     internal fun baroDispersionVarForTest(): Double = mBaroBucket.dispersionVarM2
 
+    @VisibleForTesting
+    internal fun resetAccumulatorsForTest() {
+        onAccumulatorsReset()
+    }
+
+    private fun isActivelyRecording(): Boolean =
+        TrainingApplication.isTracking() && !TrainingApplication.isPaused() && !TrainingApplication.isAutoPaused()
+
     private fun ingestFilteredBaroAltitude(
         rawAltM: Double,
         timestampMs: Long,
@@ -374,6 +384,9 @@ open class AltitudeAndSlopeDevice_ATTFused @JvmOverloads constructor(
 
         ekf.setMode(isEffectiveDem || isEffectiveGps)
         ekf.updateBarometer(slewAlt, varBaro = varBaro, isStandstill = isStandstill, speedMps = speed)
+        if (ekf.is3StateMode && !ekf.hasReferenceAnchor) {
+            checkReferenceAltitudeFromSensors(timestampMs, maxRefTimestampMs = timestampMs)
+        }
         publishAltitudeAndMetrics(speed, timestampMs)
     }
 
@@ -437,56 +450,57 @@ open class AltitudeAndSlopeDevice_ATTFused @JvmOverloads constructor(
         publishAltitudeAndMetrics(speed, nowMs)
     }
 
-    private fun checkReferenceAltitudeFromSensors(nowMs: Long) {
-        var demConsumed = false
-        if (isEffectiveDem) {
-            val demSensor = mMySensorManager.getSensorForDeviceType(
-                SensorType.ALTITUDE,
-                DeviceType.ALTITUDE_FROM_POSITION
-            )
-            if (demSensor != null && demSensor.lastUpdateTimestamp > mLastDemUpdateTimestampMs) {
-                val demVal = (demSensor.value as? Number)?.toDouble()
-                if (demVal != null && !demVal.isNaN()) {
-                    mLastDemUpdateTimestampMs = demSensor.lastUpdateTimestamp
-                    if (ekf.updateReferenceAltitude(demVal, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)) {
-                        resetAscentDescentAnchor()
-                    }
-                    demConsumed = true
-                }
-            } else if (demSensor != null &&
-                demSensor.lastUpdateTimestamp > 0L &&
-                (nowMs - demSensor.lastUpdateTimestamp) in 0L..DEM_STALENESS_THRESHOLD_MS
-            ) {
-                demConsumed = true
-            }
-        }
-
+    private fun checkReferenceAltitudeFromSensors(nowMs: Long, maxRefTimestampMs: Long = Long.MAX_VALUE) {
+        val demConsumed = tryConsumeDemReference(nowMs, maxRefTimestampMs)
         // REQ-FIL-020.1 / REQ-FIL-058.1: DEM precedence over GPS, deferring GPS during startup DEM grace
         if (isEffectiveGps && !demConsumed && !shouldDeferGpsForStartupDemGrace(nowMs)) {
-            val gpsSensor = mMySensorManager.getSensorForDeviceType(
-                SensorType.ALTITUDE,
-                DeviceType.SPEED_AND_LOCATION_GPS
-            ) ?: mMySensorManager.getSensorForDeviceType(
-                SensorType.ALTITUDE,
-                DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED
-            ) ?: mMySensorManager.getSensorForDeviceType(
-                SensorType.ALTITUDE,
-                DeviceType.SPEED_AND_LOCATION_ATT_FUSED
-            )
-            if (gpsSensor != null && gpsSensor.lastUpdateTimestamp > mLastGpsUpdateTimestampMs) {
-                val gpsVal = (gpsSensor.value as? Number)?.toDouble()
-                if (gpsVal != null && !gpsVal.isNaN()) {
-                    mLastGpsUpdateTimestampMs = gpsSensor.lastUpdateTimestamp
-                    if (ekf.updateReferenceAltitude(gpsVal, KinematicAltitudeSlopeEkf.DEFAULT_VAR_GPS)) {
-                        resetAscentDescentAnchor()
-                    }
-                }
+            tryConsumeGpsReference(maxRefTimestampMs)
+        }
+    }
+
+    private fun tryConsumeDemReference(nowMs: Long, maxRefTimestampMs: Long): Boolean {
+        if (!isEffectiveDem) return false
+        val demSensor = mMySensorManager.getSensorForDeviceType(
+            SensorType.ALTITUDE,
+            DeviceType.ALTITUDE_FROM_POSITION
+        ) ?: return false
+        val demTs = demSensor.lastUpdateTimestamp
+        if (demTs > mLastDemUpdateTimestampMs && demTs <= maxRefTimestampMs) {
+            val demVal = (demSensor.value as? Number)?.toDouble() ?: return false
+            if (demVal.isNaN()) return false
+            mLastDemUpdateTimestampMs = demTs
+            if (ekf.updateReferenceAltitude(demVal, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)) {
+                resetAscentDescentAnchor()
             }
+            return true
+        }
+        return demTs > 0L && (nowMs - demTs) in 0L..DEM_STALENESS_THRESHOLD_MS
+    }
+
+    private fun tryConsumeGpsReference(maxRefTimestampMs: Long) {
+        val gpsSensor = mMySensorManager.getSensorForDeviceType(
+            SensorType.ALTITUDE,
+            DeviceType.SPEED_AND_LOCATION_GPS
+        ) ?: mMySensorManager.getSensorForDeviceType(
+            SensorType.ALTITUDE,
+            DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED
+        ) ?: mMySensorManager.getSensorForDeviceType(
+            SensorType.ALTITUDE,
+            DeviceType.SPEED_AND_LOCATION_ATT_FUSED
+        ) ?: return
+        val gpsTs = gpsSensor.lastUpdateTimestamp
+        if (gpsTs <= mLastGpsUpdateTimestampMs || gpsTs > maxRefTimestampMs) return
+        val gpsVal = (gpsSensor.value as? Number)?.toDouble() ?: return
+        if (gpsVal.isNaN()) return
+        mLastGpsUpdateTimestampMs = gpsTs
+        if (ekf.updateReferenceAltitude(gpsVal, KinematicAltitudeSlopeEkf.DEFAULT_VAR_GPS)) {
+            resetAscentDescentAnchor()
         }
     }
 
     private fun shouldDeferGpsForStartupDemGrace(nowMs: Long): Boolean {
         if (!isEffectiveDem || ekf.hasReferenceAnchor || mLastDemUpdateTimestampMs > 0L) return false
+        if (!isActivelyRecording()) return true
         if (mStartupGraceStartTimestampMs < 0L) {
             mStartupGraceStartTimestampMs = if (mFirstBaroTimestampMs >= 0L) mFirstBaroTimestampMs else nowMs
         }
@@ -520,24 +534,39 @@ open class AltitudeAndSlopeDevice_ATTFused @JvmOverloads constructor(
     }
 
     @Synchronized
+    protected override fun onAccumulatorsReset() {
+        super.onAccumulatorsReset()
+        resetAscentDescentAnchor()
+        if (ekf.is3StateMode && !ekf.hasReferenceAnchor) {
+            mFirstBaroTimestampMs = -1L
+            mStartupGraceStartTimestampMs = -1L
+            if (mAltitudeSensor?.value != null) {
+                mAltitudeSensor?.newValue(null)
+            }
+        }
+    }
+
+    @Synchronized
     private fun resetAscentDescentAnchor() {
         mAscentDescentAnchorAltitude = Double.NaN
         mLastAltitude = Double.NaN
     }
 
+    private fun shouldDeferUnanchoredPublication(nowMs: Long): Boolean {
+        if (!ekf.is3StateMode || ekf.hasReferenceAnchor) return false
+        if (!isActivelyRecording()) return true
+        if (mFirstBaroTimestampMs < 0L) {
+            mFirstBaroTimestampMs = if (mStartupGraceStartTimestampMs >= 0L) mStartupGraceStartTimestampMs else nowMs
+        }
+        if (mStartupGraceStartTimestampMs < 0L) {
+            mStartupGraceStartTimestampMs = mFirstBaroTimestampMs
+        }
+        return (nowMs - mFirstBaroTimestampMs) in 0L until STARTUP_REFERENCE_GRACE_MS
+    }
+
     @Synchronized
     private fun publishAltitudeAndMetrics(speedMps: Double, nowMs: Long = System.currentTimeMillis()) {
-        if (!ekf.isInitialized) return
-
-        // REQ-FIL-040.3: Defer unanchored 3-State publication during initial STARTUP_REFERENCE_GRACE_MS
-        // so raw QNH pressure offsets never emit a 35+ m startup cliff before DEM/GPS lock arrives.
-        if (ekf.is3StateMode &&
-            !ekf.hasReferenceAnchor &&
-            mFirstBaroTimestampMs >= 0L &&
-            (nowMs - mFirstBaroTimestampMs) in 0L until STARTUP_REFERENCE_GRACE_MS
-        ) {
-            return
-        }
+        if (!ekf.isInitialized || shouldDeferUnanchoredPublication(nowMs)) return
 
         val currentAlt = ekf.altitude
         mAltitudeSensor?.newValue(currentAlt)

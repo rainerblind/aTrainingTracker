@@ -1429,4 +1429,127 @@ class AltitudeAndSlopeDevice_ATTFusedTest {
         assertEquals("GPS-only mode must anchor immediately at t=2 s", 12_000L, gpsOnlyDev.lastGpsUpdateTimestampMs)
         assertTrue(gpsOnlyDev.ekf.hasReferenceAnchor)
     }
+
+    private fun feedIndoorIsaWait(device: AltitudeAndSlopeDevice_ATTFused, startMs: Long, seconds: Int) {
+        val p313 = pressureForAltM(312.94)
+        for (sec in 0..seconds) {
+            device.handlePressureMeasurement(p313, startMs + sec * 1_000L)
+            device.calculateMetrics(startMs + sec * 1_000L)
+            assertEquals("Unanchored raw ISA must not publish during wait", null, device.mAltitudeSensor?.value)
+        }
+    }
+
+    private fun assertStartInAutoPauseAndFreshTrackingGrace() {
+        every { AttFusedAltitudePreferences.isEffectiveDemActive(any()) } returns true
+        every { AttFusedAltitudePreferences.isEffectiveGpsActive(any()) } returns false
+        var demVal: Double? = null
+        var demTs = 0L
+        bindRefSensors({ demVal }, { demTs }, { null }, { 0L })
+
+        val dev = AltitudeAndSlopeDevice_ATTFused(mockContext, mockSensorManager, autoStartScheduler = false)
+        dev.refreshCachedPreferences()
+
+        // Start-in-Auto-Pause indoors (isTracking=true, isAutoPaused=true) for 12 s: must not burn grace
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns true
+        feedIndoorIsaWait(dev, startMs = 1_000L, seconds = 12)
+
+        // Auto-pause ends -> fresh 5 s grace starts at t=14 s; offline fallback only at >= 19 s
+        every { TrainingApplication.isAutoPaused() } returns false
+        dev.handlePressureMeasurement(pressureForAltM(312.94), 14_000L)
+        dev.calculateMetrics(16_000L)
+        assertEquals("Fresh grace must still defer at +2 s after recording starts", null, dev.mAltitudeSensor?.value)
+        dev.calculateMetrics(19_000L)
+        assertEquals(312.94, (dev.mAltitudeSensor?.value as Number).toDouble(), 1.0)
+
+        // Post-offline onAccumulatorsReset() clears stale unanchored ISA & grace clocks
+        dev.resetAccumulatorsForTest()
+        assertEquals("Unanchored ISA must clear on accumulator reset", null, dev.mAltitudeSensor?.value)
+        dev.handlePressureMeasurement(pressureForAltM(312.94), 25_000L)
+        dev.calculateMetrics(27_000L)
+        assertEquals("Fresh 5 s grace must apply after reset", null, dev.mAltitudeSensor?.value)
+        demVal = 438.0
+        demTs = 28_000L
+        dev.calculateMetrics(28_000L)
+        assertEquals(438.0, (dev.mAltitudeSensor?.value as Number).toDouble(), 0.5)
+    }
+
+    // REQ-FIL-063.1 / TST-FIL-063.1: Indoor READY (>10 s) & Start-in-Auto-Pause suppress raw ISA (312.94 m),
+    // preserve fresh 5 s tracking grace, and clean up unanchored state on onAccumulatorsReset() while keeping anchors.
+    @Test
+    fun testIndoorPreStartWait_suppressesRawIsaPreservesFreshTrackingGraceAndReset_tstFil063_1() {
+        every { AttFusedAltitudePreferences.isEffectiveDemActive(any()) } returns true
+        every { AttFusedAltitudePreferences.isEffectiveGpsActive(any()) } returns false
+        var demVal: Double? = null
+        var demTs = 0L
+        bindRefSensors({ demVal }, { demTs }, { null }, { 0L })
+
+        val device = AltitudeAndSlopeDevice_ATTFused(mockContext, mockSensorManager, autoStartScheduler = false)
+        device.refreshCachedPreferences()
+
+        // 1. Pre-start indoor READY wait for 12 s: raw ISA 312.94 m must never publish
+        every { TrainingApplication.isTracking() } returns false
+        every { TrainingApplication.isPaused() } returns true
+        feedIndoorIsaWait(device, startMs = 1_000L, seconds = 12)
+
+        // 2. User walks outside in READY -> DEM 438.0 m arrives before Start -> anchors immediately on baro flush
+        demVal = 438.0
+        demTs = 14_000L
+        device.handlePressureMeasurement(pressureForAltM(312.94), 14_500L)
+        assertTrue("EKF must anchor on DEM prior to tracking start", device.ekf.hasReferenceAnchor)
+        assertEquals(438.0, (device.mAltitudeSensor?.value as Number).toDouble(), 0.5)
+        assertEquals(0.0, (device.mAscentSensor?.value as? Number)?.toDouble() ?: 0.0, 1e-6)
+        assertEquals(0.0, (device.mDescentSensor?.value as? Number)?.toDouble() ?: 0.0, 1e-6)
+
+        // 3. Start tracking (RESET_ACCUMULATORS_INTENT): valid DEM anchor survives intact for r=0
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        device.resetAccumulatorsForTest()
+        assertEquals(438.0, (device.mAltitudeSensor?.value as Number).toDouble(), 0.5)
+
+        assertStartInAutoPauseAndFreshTrackingGrace()
+    }
+
+    // REQ-FIL-063.2 / REQ-FIL-063.3 / TST-FIL-063.2: Pre-populated DEM anchors directly inside baro callback before
+    // calculateMetrics(), READY DEM+GPS defers cold GPS, and 2-State publishes immediately in READY & TRACKING.
+    @Test
+    fun testPrePublishDemAnchoringInBaroCallbackAndTwoStateParity_tstFil063_2() {
+        // 1. DEM already populated on MySensorManager before any calculateMetrics() call
+        every { AttFusedAltitudePreferences.isEffectiveDemActive(any()) } returns true
+        every { AttFusedAltitudePreferences.isEffectiveGpsActive(any()) } returns false
+        bindRefSensors({ 438.0 }, { 9_000L }, { null }, { 0L })
+
+        val demReadyDev = AltitudeAndSlopeDevice_ATTFused(mockContext, mockSensorManager, autoStartScheduler = false)
+        demReadyDev.refreshCachedPreferences()
+        demReadyDev.handlePressureMeasurement(pressureForAltM(312.94), 10_000L)
+        assertTrue("Baro callback must consume available DEM immediately", demReadyDev.ekf.hasReferenceAnchor)
+        assertEquals(438.0, (demReadyDev.mAltitudeSensor?.value as Number).toDouble(), 0.5)
+
+        // 2. Pre-tracking READY with DEM+GPS defers cold GPS (444.03 m) until DEM arrives
+        every { AttFusedAltitudePreferences.isEffectiveDemActive(any()) } returns true
+        every { AttFusedAltitudePreferences.isEffectiveGpsActive(any()) } returns true
+        every { TrainingApplication.isTracking() } returns false
+        every { TrainingApplication.isPaused() } returns true
+        var demVal: Double? = null
+        var demTs = 0L
+        bindRefSensors({ demVal }, { demTs }, { 444.03 }, { 10_000L })
+        val readyDualDev = AltitudeAndSlopeDevice_ATTFused(mockContext, mockSensorManager, autoStartScheduler = false)
+        readyDualDev.refreshCachedPreferences()
+        readyDualDev.handlePressureMeasurement(pressureForAltM(312.94), 20_000L)
+        assertEquals("Cold GPS must stay deferred in READY", 0L, readyDualDev.lastGpsUpdateTimestampMs)
+        assertEquals(null, readyDualDev.mAltitudeSensor?.value)
+        demVal = 438.0
+        demTs = 21_000L
+        readyDualDev.handlePressureMeasurement(pressureForAltM(312.94), 21_500L)
+        assertEquals(438.0, (readyDualDev.mAltitudeSensor?.value as Number).toDouble(), 0.5)
+
+        // 3. 2-State barometer-only mode publishes immediately in READY and TRACKING
+        every { AttFusedAltitudePreferences.isEffectiveDemActive(any()) } returns false
+        every { AttFusedAltitudePreferences.isEffectiveGpsActive(any()) } returns false
+        val twoStateDev = AltitudeAndSlopeDevice_ATTFused(mockContext, mockSensorManager, autoStartScheduler = false)
+        twoStateDev.refreshCachedPreferences()
+        twoStateDev.handlePressureMeasurement(pressureForAltM(312.94), 30_000L)
+        assertEquals(312.94, (twoStateDev.mAltitudeSensor?.value as Number).toDouble(), 1.0)
+    }
 }

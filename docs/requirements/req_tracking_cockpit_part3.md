@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.105  
+**Version**: 1.0.107  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 79
+**Total Requirements**: 80
 
 ---
 
@@ -2488,6 +2488,34 @@
 
 ---
 
+### REQ-FIL-063: Prevent Unanchored Raw ISA Altitude Publication After Pre-Start Wait & Anchor Before Baro Publish (`ATT-9854`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-063`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008` — Eliminates raw `1013.25 hPa` ISA altitude leaks on workout row `0` in `AltitudeAndSlopeDevice_ATTFused` after indoor pre-start waits while preserving `5 s` offline fallback during active tracking and immediate 2-State publication (`REQ-FIL-020.1`, `REQ-FIL-040.3`, `REQ-FIL-058`).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `AltitudeAndSlopeDevice_ATTFused.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: In `AltitudeAndSlopeDevice_ATTFused`, `handlePressureMeasurement()` previously stamped `mFirstBaroTimestampMs` and `mStartupGraceStartTimestampMs` during pre-tracking `TrackingMode.READY` (while `calculateMetrics()` returned early because `TrainingApplication.isPaused()` is `true` in `READY`), expiring `STARTUP_REFERENCE_GRACE_MS` (`5 s`) indoors and publishing unanchored raw ISA altitude (`312.94 m` vs `438.0 m` DEM) onto `mAltitudeSensor`. Furthermore, `ingestFilteredBaroAltitude()` published without checking already-available DEM/GPS references, leaving row `0` at `312.94 m` (`-125.06 m` offset) followed by a `+125.06 m` jump at row `1` (`ATT-9854`, Pixel 10 `2026-11-28_090621`).
+- **Description**:
+  1. *Pre-Tracking Unanchored 3-State Suppression & Tracking-Gated Grace Clock (`REQ-FIL-063.1`)*: `AltitudeAndSlopeDevice_ATTFused` SHALL seed `mFirstBaroTimestampMs` and `mStartupGraceStartTimestampMs` strictly while `TrainingApplication.isTracking()` is `true` (never burning `STARTUP_REFERENCE_GRACE_MS = 5_000L` during pre-tracking `READY` waits). While `ekf.is3StateMode && !ekf.hasReferenceAnchor`, `publishAltitudeAndMetrics()` (via `shouldDeferUnanchoredPublication(nowMs)`) SHALL suppress publication whenever `!TrainingApplication.isTracking()` or `(nowMs - mFirstBaroTimestampMs) in 0L until STARTUP_REFERENCE_GRACE_MS` (seeding `mFirstBaroTimestampMs` on first active-tracking tick if still `-1L`), and `shouldDeferGpsForStartupDemGrace(nowMs)` SHALL return `true` while `!TrainingApplication.isTracking()` (when `isEffectiveDem && !ekf.hasReferenceAnchor && mLastDemUpdateTimestampMs == 0L`). Overridden `onAccumulatorsReset()` SHALL reset the ascent/descent hysteresis anchor and, when unanchored in 3-State mode, clear grace timestamps (`-1L`) and any stale unanchored `mAltitudeSensor` value (`null`) without discarding an already-valid reference anchor.
+  2. *Pre-Publication Reference Consumption in `ingestFilteredBaroAltitude()` (`REQ-FIL-063.2`)*: Inside `ingestFilteredBaroAltitude()`, when `ekf.is3StateMode && !ekf.hasReferenceAnchor`, `AltitudeAndSlopeDevice_ATTFused` SHALL invoke `checkReferenceAltitudeFromSensors(timestampMs, maxRefTimestampMs = timestampMs)` after `ekf.updateBarometer()` and before `publishAltitudeAndMetrics()` so any already-populated DEM/GPS reference (`lastUpdateTimestamp <= maxRefTimestampMs`, honoring `REQ-FIL-020.1` DEM precedence and `REQ-FIL-058` startup DEM grace) anchors the EKF before publication in both `READY` and `TRACKING` without consuming synthetic future-timestamped references.
+  3. *2-State, Offline Fallback, Resume & Contract Invariants (`REQ-FIL-063.3`)*: 2-State barometer-only mode (`!isEffectiveDem && !isEffectiveGps`) and `reanchorOnResume()` MUST continue publishing immediately (`0 ms` delay); active-tracking offline 3-State fallback at `>= STARTUP_REFERENCE_GRACE_MS` (`5 s`) and `REQ-FIL-058` GPS fallback MUST remain intact. `AltitudeAndSlopeDevice_ATTFused.kt` SHALL remain strictly `<= 1,500` LoC (`<= 630` target) with unchanged public ABI, `0` new Detekt/compiler warnings, `0` UI/string/DB edits, and synchronized `docs/architecture/detailed_design/fusion_ekf.md` (`REQ-PRO-114`).
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* 3-State mode (`isEffectiveDem == true`) sitting indoors in pre-tracking `READY` (`!isTracking()`) receiving raw ISA pressure (`312.94 m`) for `> 10 s` with no DEM/GPS, *When* DEM (`438.0 m`) arrives before tracking starts (or at `t = 2 s` after tracking starts), *Then* `mAltitudeSensor` NEVER emits `312.94 m`, immediately publishes `438.0 m` on anchor with `0.0 m` phantom ascent/descent, and exhibits zero `+125 m` startup cliff on row `0`.
+• *Given* DEM (`438.0 m`, `lastUpdateTimestamp <= timestampMs`) is already populated on `MySensorManager` before `calculateMetrics()` runs, *When* a pressure sample triggers `ingestFilteredBaroAltitude()`, *Then* `checkReferenceAltitudeFromSensors()` anchors EKF on DEM first and publishes `438.0 m` immediately.
+• *Given* 2-State barometer-only mode (`!isEffectiveDem && !isEffectiveGps`), *When* pressure events arrive (whether `isTracking()` is `false` or `true`), *Then* barometric altitude publishes immediately with zero regression; active-tracking offline 3-State fallback at `>= 5 s` (`TST-FIL-040.3`) and `REQ-FIL-058` GPS deferral remain unchanged.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-FIL-063` refining `REQ-FIL-040.3` and `REQ-FIL-058.1`/`.2` strictly in `AltitudeAndSlopeDevice_ATTFused.kt`.
+2. *Historical Origin & Commit Trace*: `ad12299e` (`ATT-9602`, introduced `STARTUP_REFERENCE_GRACE_MS = 5_000L` & `mFirstBaroTimestampMs` in `publishAltitudeAndMetrics()`) and `15cebf5d` (`ATT-9785`, added `mStartupGraceStartTimestampMs` & `shouldDeferGpsForStartupDemGrace()`).
+3. *Root Reason for Existing Formulation*: `REQ-FIL-040.3` and `REQ-FIL-058` assumed barometer ingestion started concurrently with workout tracking and relied on 1-Hz `calculateMetrics()` to consume DEM; in production, `BANALService` registers `TYPE_PRESSURE` in `TrackingMode.READY` (while `calculateMetrics()` is paused because `isPaused() == (cTrackingMode != TRACKING)`), silently burning the `5 s` grace indoors and publishing unanchored ISA altitude before `r=0`.
+4. *Preservation of Core Invariants*: Preserves active-tracking `5 s` offline fallback (`tstFil040_3`), `5 s` DEM-over-GPS grace & cached GPS fallback (`tstFil058_1`/`2`), `0 ms` 2-State & `reanchorOnResume()` publication (`testHandlePressureMeasurement`, `TST_STB_025_3`), `0.0 m` bogus descent on late DEM (`tstFil022_3`), `@Synchronized` thread safety, public `@JvmOverloads` ABI, and `AltitudeAndSlopeDevice_ATTFused.kt <= 1,500` LoC.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2701,3 +2729,5 @@
 | `1.0.103` | 2026-11-29 | Lane 3 Author (`ATT-9856`, `--as agent1`) | `ATT-9856` | Promoted `REQ-FIL-061` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-9892`) PASS + all 3 watchpoints (non-negative delta guard `in 0L..POST_MOUNT_REFINEMENT_WINDOW_MS`, thigh-swing `>= 12.0°` / `> 11.5°` & vertical-pocket `yaw >= 0.24` refinement for `SpeedAndLocationDevice_ATTFusedTest`, `PhoneCarriageClassifier.kt` `1,494/1,500` LoC, `PhoneCarriageMode.kt` `256/1,500` LoC, `fusion_ekf.md` `v1.0.3`, `0` new compiler warnings, `0` UI/string/DB edits), Tier-1 targeted verification (`237/237` PASS across `12` suites incl. Pixel 10 `114905`/`090621`/`202109`/`081402`/`060307` replays), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9856/`, and `docs/engineering/walkthroughs/ATT-9856_walkthrough.md`. |
 | `1.0.104` | 2026-11-29 | Lane 3 Author (`ATT-9855`, `--as agent1`) | `ATT-9855` | Added `[Planned]` `REQ-FIL-062` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010`, refining `REQ-FIL-057.1`/`.2`) extending `PhoneCarriageClassifier.isAccelOnlyFootstrikeBlocked()` cycling accel-ACF guard to cover post-pause `WALKING_TRANSITION` remounts while preserving hardware-step, `RUNNING`/`UNKNOWN`, and permission-denied T2 dismount transitions (`PhoneCarriageClassifier.kt <= 1,498 / 1,500` LoC, `N/A - 0 string changes`). |
 | `1.0.105` | 2026-11-29 | Lane 3 Author (`ATT-9855`, `--as agent1`) | `ATT-9855` | Promoted `REQ-FIL-062` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9906`) PASS + all 3 watchpoints (`PhoneCarriageClassifier.kt` `1,493/1,500` LoC, `fusion_ekf.md` `v1.0.4`, `0` new compiler warnings, `0` added-line Detekt findings, `0` UI/string/DB edits), Tier-1 targeted verification (`189/189` PASS across `10` unit/replay/contract suites), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9855/`, and `docs/engineering/walkthroughs/ATT-9855_walkthrough.md`. |
+| `1.0.106` | 2026-11-29 | Lane 3 Author (`ATT-9854`, `--as agent1`) | `ATT-9854` | Added `[Planned]` `REQ-FIL-063` (`.1`–`.3`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008`, refining `REQ-FIL-040.3` & `REQ-FIL-058`) preventing unanchored raw ISA altitude publication after indoor pre-start waits and consuming available DEM/GPS references prior to baro publication in `AltitudeAndSlopeDevice_ATTFused.kt` (`<= 630/1,500` LoC, `N/A - 0 string changes`). |
+| `1.0.107` | 2026-11-29 | Lane 2 Author (`ATT-9854`, `--as agent1`) | `ATT-9854` | Promoted `REQ-FIL-063` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-9918`) PASS + all 4 watchpoints (`isActivelyRecording()` covering indoor `READY` & Start-in-Auto-Pause, `super.onAccumulatorsReset()` + non-null clear guard, causal `tryConsumeDemReference`/`tryConsumeGpsReference` extraction with `0` added-line Detekt findings, `AltitudeAndSlopeDevice_ATTFused.kt` `616/1,500` LoC, `fusion_ekf.md` `v1.0.5`, `0` new compiler warnings, `0` UI/string/DB edits), Tier-1 targeted verification (`103/103` PASS across `7` unit/replay/contract suites), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9854/`, and `docs/engineering/walkthroughs/ATT-9854_walkthrough.md`. |
