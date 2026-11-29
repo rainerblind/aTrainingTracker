@@ -1,0 +1,516 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+ */
+
+package com.atrainingtracker.banalservice.devices
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorManager
+import android.location.Location
+import android.location.LocationManager
+import android.location.LocationProvider
+import android.util.Log
+import androidx.core.content.ContextCompat
+import androidx.core.location.LocationCompat
+import androidx.preference.PreferenceManager
+import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.sensor.MySensor
+import com.atrainingtracker.banalservice.sensor.MySensorManager
+import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManager
+import com.atrainingtracker.trainingtracker.database.ElevationCacheItem
+import com.atrainingtracker.trainingtracker.elevation.ElevationService
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkConstructor
+import io.mockk.mockkStatic
+import io.mockk.unmockkAll
+import io.mockk.verify
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.AbstractExecutorService
+import java.util.concurrent.TimeUnit
+import kotlin.math.pow
+
+/**
+ * Unit tests verifying unified 3D [AttFusedDevice] composition, single `TYPE_PRESSURE` listener,
+ * pairing-free direct baro/DEM anchoring, `ATT-9854` causal pre-start/grace guards,
+ * `managesOwnAltitudeSensor()`, `LocationUnavailable()` vertical preservation, axis master toggles,
+ * and zero-leak shutdown (`REQ-FIL-064.1`–`.4`, `TST-FIL-064.1`–`.3`, `ATT-9859`).
+ */
+class AttFusedDeviceTest {
+
+    private lateinit var mockContext: Context
+    private lateinit var mockSensorManager: MySensorManager
+    private lateinit var mockDevicesDb: DevicesDatabaseManager
+    private lateinit var mockLocationManager: LocationManager
+    private lateinit var mockHwSensorManager: SensorManager
+    private lateinit var mockPressureSensor: Sensor
+    private lateinit var mockAccelSensor: Sensor
+    private lateinit var mockGyroSensor: Sensor
+    private lateinit var mockRotSensor: Sensor
+    private lateinit var mockCacheDb: ElevationCacheDatabaseManager
+    private lateinit var mockElevationService: ElevationService
+    private val prefsMap = mutableMapOf<String, Boolean>()
+    private var fakeMonoMs = 10_000L
+    private var fakeWallMs = 1_700_000_000_000L
+
+    private class InlineExecutor : AbstractExecutorService() {
+        private var down = false
+        override fun shutdown() { down = true }
+        override fun shutdownNow(): MutableList<Runnable> { down = true; return mutableListOf() }
+        override fun isShutdown(): Boolean = down
+        override fun isTerminated(): Boolean = down
+        override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = true
+        override fun execute(command: Runnable) { if (!down) command.run() }
+    }
+
+    private inner class TestableAttFusedDevice(
+        demResolverFactory: (((Double) -> Unit) -> AttFusedDemResolver)? = { cb ->
+            AttFusedDemResolver(
+                elevationCacheDbProvider = { mockCacheDb },
+                elevationService = mockElevationService,
+                executor = InlineExecutor(),
+                wallClockMsProvider = { fakeWallMs },
+                onElevationResolved = cb
+            )
+        }
+    ) : AttFusedDevice(
+        context = mockContext,
+        mySensorManager = mockSensorManager,
+        autoStartScheduler = false,
+        demResolverFactory = demResolverFactory
+    ) {
+        override fun currentTimeMillis(): Long = fakeWallMs
+        override fun elapsedRealtimeNanos(): Long = fakeMonoMs * 1_000_000L
+        override fun hasActivityRecognitionPermission(): Boolean = false
+        fun invokeLocationUnavailableForTest() = LocationUnavailable()
+    }
+
+    @Before
+    fun setUp() {
+        prefsMap.clear()
+        fakeMonoMs = 10_000L
+        fakeWallMs = 1_700_000_000_000L
+        setupStaticMocks()
+        setupAndroidManagers()
+        setupSharedPreferences()
+        setupMockIntents()
+    }
+
+    private fun setupStaticMocks() {
+        mockkStatic(Log::class)
+        every { Log.d(any<String>(), any<String>()) } returns 0
+        every { Log.i(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.e(any<String>(), any<String>()) } returns 0
+
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+        every { TrainingApplication.havePermission(any()) } returns true
+
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        every { SettingsDataStoreJavaHelper.getGpsAccuracyThreshold(any()) } returns 200.0f
+        every { SettingsDataStoreJavaHelper.getSlopeMinSpeed(any()) } returns 0.5f
+
+        mockkStatic(SensorManager::class)
+        every { SensorManager.getAltitude(any(), any()) } answers {
+            val p = secondArg<Float>()
+            (44330.0 * (1.0 - (p / 1013.25).pow(0.19029495718363465))).toFloat()
+        }
+
+        mockkStatic(LocationCompat::class)
+        every { LocationCompat.hasMslAltitude(any()) } returns false
+    }
+
+    @Suppress("DEPRECATION")
+    private fun setupAndroidManagers() {
+        mockContext = mockk(relaxed = true)
+        mockSensorManager = mockk(relaxed = true)
+        mockDevicesDb = mockk(relaxed = true)
+        mockLocationManager = mockk(relaxed = true)
+        mockHwSensorManager = mockk(relaxed = true)
+        mockPressureSensor = mockk(relaxed = true)
+        mockAccelSensor = mockk(relaxed = true)
+        mockGyroSensor = mockk(relaxed = true)
+        mockRotSensor = mockk(relaxed = true)
+        mockCacheDb = mockk(relaxed = true)
+        mockElevationService = mockk(relaxed = true)
+
+        every { mockPressureSensor.type } returns Sensor.TYPE_PRESSURE
+        every { mockAccelSensor.type } returns Sensor.TYPE_ACCELEROMETER
+        every { mockGyroSensor.type } returns Sensor.TYPE_GYROSCOPE
+        every { mockRotSensor.type } returns Sensor.TYPE_GAME_ROTATION_VECTOR
+
+        every { mockContext.packageName } returns "com.atrainingtracker"
+        every { mockContext.getSystemService(Context.LOCATION_SERVICE) } returns mockLocationManager
+        every { mockContext.getSystemService(Context.SENSOR_SERVICE) } returns mockHwSensorManager
+        val mockProvider = mockk<LocationProvider>(relaxed = true)
+        every { mockLocationManager.getProvider(LocationManager.GPS_PROVIDER) } returns mockProvider
+        every { mockHwSensorManager.getDefaultSensor(Sensor.TYPE_PRESSURE) } returns mockPressureSensor
+        every { mockHwSensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) } returns mockAccelSensor
+        every { mockHwSensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) } returns mockGyroSensor
+        every { mockHwSensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) } returns mockRotSensor
+
+        mockkStatic(DevicesDatabaseManager::class)
+        every { DevicesDatabaseManager.getInstance(any()) } returns mockDevicesDb
+        every { mockDevicesDb.speedAndLocationAttFusedDeviceId } returns 9859L
+        every { mockDevicesDb.getSmartphoneDeviceId(any()) } returns -1L
+        every { mockDevicesDb.isPaired(any()) } returns false
+
+        mockkStatic(ContextCompat::class)
+        every { ContextCompat.registerReceiver(any(), any(), any(), any()) } returns null
+        every {
+            ContextCompat.checkSelfPermission(any(), Manifest.permission.ACCESS_FINE_LOCATION)
+        } returns PackageManager.PERMISSION_GRANTED
+    }
+
+    @After
+    fun tearDown() {
+        unmockkAll()
+    }
+
+    private fun setupSharedPreferences() {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+        mockkStatic(PreferenceManager::class)
+        every { PreferenceManager.getDefaultSharedPreferences(any()) } returns prefs
+        every { prefs.getBoolean(any(), any()) } answers { prefsMap[firstArg()] ?: secondArg() }
+        every { prefs.edit() } returns editor
+        every { editor.putBoolean(any(), any()) } answers {
+            prefsMap[firstArg()] = secondArg()
+            editor
+        }
+        every { editor.apply() } returns Unit
+    }
+
+    private fun setupMockIntents() {
+        mockkConstructor(Intent::class)
+        every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
+        every { anyConstructed<Intent>().putExtra(any<String>(), any<Double>()) } answers { self as Intent }
+        every { anyConstructed<Intent>().putExtra(any<String>(), any<Float>()) } answers { self as Intent }
+        every { anyConstructed<Intent>().putExtra(any<String>(), any<Int>()) } answers { self as Intent }
+        every { anyConstructed<Intent>().putExtra(any<String>(), any<Long>()) } answers { self as Intent }
+        every { anyConstructed<Intent>().putExtra(any<String>(), any<String>()) } answers { self as Intent }
+        every { anyConstructed<Intent>().putExtra(any<String>(), any<Boolean>()) } answers { self as Intent }
+    }
+
+    private fun pressureEvent(hpa: Float, monoMs: Long): SensorEvent {
+        val ev = mockk<SensorEvent>(relaxed = true)
+        ev.sensor = mockPressureSensor
+        ev.timestamp = monoMs * 1_000_000L
+        val valuesField = SensorEvent::class.java.getField("values")
+        valuesField.set(ev, floatArrayOf(hpa))
+        return ev
+    }
+
+    private fun gpsLocation(
+        lat: Double,
+        lon: Double,
+        altM: Double? = null,
+        speedMps: Float = 3.0f,
+        monoMs: Long = fakeMonoMs
+    ): Location {
+        val loc = mockk<Location>(relaxed = true)
+        every { loc.latitude } returns lat
+        every { loc.longitude } returns lon
+        every { loc.accuracy } returns 5.0f
+        every { loc.hasSpeed() } returns true
+        every { loc.speed } returns speedMps
+        every { loc.hasBearing() } returns true
+        every { loc.bearing } returns 90.0f
+        every { loc.hasAltitude() } returns (altM != null)
+        every { loc.altitude } returns (altM ?: 0.0)
+        every { loc.elapsedRealtimeNanos } returns monoMs * 1_000_000L
+        every { loc.time } returns fakeWallMs
+        return loc
+    }
+
+    @Test
+    fun singlePressureListenerRegisteredAndDispatchesToBothEngines() {
+        val device = TestableAttFusedDevice()
+
+        verify(exactly = 1) {
+            mockHwSensorManager.registerListener(device, mockPressureSensor, SensorManager.SENSOR_DELAY_NORMAL)
+        }
+        assertTrue(device.verticalController.isEffectiveBarometer)
+
+        device.onSensorChanged(pressureEvent(985.0f, 10_000L))
+        device.onSensorChanged(pressureEvent(984.9f, 10_500L))
+
+        assertTrue(device.verticalController.baroFilter.isInitialized())
+        assertEquals(10_500L, device.horizontalController.lastBaroTimestampMsForTest)
+        device.shutDown()
+    }
+
+    @Test
+    fun directBarometerAndDemAnchorWithoutLegacyPairingAndPreventRawGpsOverwrite() {
+        AttFusedAltitudePreferences.setDemEnabled(mockContext, true)
+        val lat = 48.77580
+        val lon = 9.18290
+        val cachedDem = ElevationCacheItem(
+            latE5 = ElevationCacheDatabaseManager.toE5(lat),
+            lonE5 = ElevationCacheDatabaseManager.toE5(lon),
+            altitude = 248.0,
+            source = ElevationCacheDatabaseManager.SOURCE_DEM_CACHE,
+            updatedAt = fakeWallMs
+        )
+        every { mockCacheDb.getElevationItem(lat, lon, 2) } returns cachedDem
+
+        val device = TestableAttFusedDevice()
+        // Legacy pairing checks remain false, yet direct mode activates both barometer & DEM.
+        assertFalse(AttFusedAltitudePreferences.isBarometerAvailable(mockContext))
+        assertFalse(AttFusedAltitudePreferences.isDemAvailable(mockContext))
+        assertTrue(device.verticalController.isEffectiveBarometer)
+        assertTrue(device.verticalController.isEffectiveDem)
+
+        // Feed pressure + GPS fix with bogus 999.0 m raw GPS altitude.
+        device.onSensorChanged(pressureEvent(985.0f, 10_000L))
+        device.onLocationChanged(gpsLocation(lat, lon, altM = 999.0, monoMs = 10_000L))
+        device.calculateVerticalMetrics(10_000L)
+
+        assertTrue(device.verticalEkf.hasReferenceAnchor)
+        val emittedAlt = device.mVerticalAltitudeSensor?.value?.toDouble()
+        assertNotNull(emittedAlt)
+        assertEquals(248.0, emittedAlt!!, 2.0)
+
+        // Subsequent GPS fix with bogus 999.0 m raw altitude MUST NOT overwrite EKF mVerticalAltitudeSensor.
+        fakeMonoMs = 11_000L
+        device.onLocationChanged(gpsLocation(lat + 0.0001, lon, altM = 999.0, monoMs = 11_000L))
+        val altAfterRawGps = device.mVerticalAltitudeSensor?.value?.toDouble()
+        assertEquals(248.0, altAfterRawGps!!, 2.0)
+        device.shutDown()
+    }
+
+    @Test
+    fun directGpsReferenceObeysPreStartRecordingGuardAndStartupDemGrace() {
+        AttFusedAltitudePreferences.setDemEnabled(mockContext, true)
+        AttFusedAltitudePreferences.setGpsEnabled(mockContext, true)
+        every { mockCacheDb.getElevationItem(any<Double>(), any<Double>(), any<Int>()) } returns null
+        every { TrainingApplication.isTracking() } returns false
+
+        val device = TestableAttFusedDevice()
+        // Pre-start wait: barometer + GPS arrive while not tracking -> MUST NOT publish unanchored ISA altitude.
+        device.onSensorChanged(pressureEvent(985.0f, 10_000L))
+        device.onLocationChanged(gpsLocation(48.7758, 9.1829, altM = 310.0, monoMs = 10_000L))
+        device.calculateVerticalMetrics(10_000L)
+        assertNull(device.mVerticalAltitudeSensor?.value)
+        assertFalse(device.verticalEkf.hasReferenceAnchor)
+
+        // Start tracking: within 5s startup DEM grace, GPS reference is deferred.
+        every { TrainingApplication.isTracking() } returns true
+        fakeMonoMs = 12_000L
+        device.onSensorChanged(pressureEvent(985.0f, 12_000L))
+        device.onLocationChanged(gpsLocation(48.7759, 9.1829, altM = 310.0, monoMs = 12_000L))
+        device.calculateVerticalMetrics(12_000L)
+        assertFalse(device.verticalEkf.hasReferenceAnchor)
+        assertNull(device.mVerticalAltitudeSensor?.value)
+
+        // After 5s startup DEM grace expires (12_000 -> 17_500 = 5.5s >= 5s), buffered GPS anchors cleanly.
+        fakeMonoMs = 17_500L
+        device.onSensorChanged(pressureEvent(985.0f, 17_500L))
+        device.onLocationChanged(gpsLocation(48.7760, 9.1829, altM = 310.0, monoMs = 17_500L))
+        device.calculateVerticalMetrics(17_500L)
+        assertTrue(device.verticalEkf.hasReferenceAnchor)
+        assertEquals(310.0, device.mVerticalAltitudeSensor?.value?.toDouble()!!, 2.0)
+        device.shutDown()
+    }
+
+    @Test
+    fun verticalSensorsSurviveLocationUnavailableAndUnregisterCleanlyOnNoGpsShutdown() {
+        val device = TestableAttFusedDevice()
+        val verticalSensors = listOfNotNull(
+            device.mVerticalAltitudeSensor, device.mSlopeSensor, device.mVerticalSpeedSensor,
+            device.mAscentSensor, device.mDescentSensor
+        )
+        assertEquals(5, verticalSensors.size)
+
+        // Simulate GPS dropout: vertical sensors MUST remain registered and present in device map.
+        device.invokeLocationUnavailableForTest()
+        assertNotNull(device.getSensor(SensorType.ALTITUDE))
+        assertNotNull(device.getSensor(SensorType.SLOPE))
+        assertNotNull(device.getSensor(SensorType.ASCENT))
+        verticalSensors.forEach { sensor ->
+            verify(exactly = 0) { mockSensorManager.unregisterSensor(sensor) }
+        }
+
+        // Shutdown WITHOUT ever getting a GPS lock: all 5 vertical sensors MUST cleanly unregister.
+        device.shutDown()
+        verticalSensors.forEach { sensor ->
+            verify(exactly = 1) { mockSensorManager.unregisterSensor(sensor) }
+        }
+        assertNull(device.mVerticalAltitudeSensor)
+        assertNull(device.getSensor(SensorType.ALTITUDE))
+    }
+
+    @Test
+    fun altitudeDisabledAxisIsolationNeverCreatesDeadAltitudeSensor() {
+        AttFusedPreferences.setAltitudeFusionEnabled(mockContext, false)
+
+        val device = TestableAttFusedDevice()
+
+        assertTrue(device.isPositionFusionEnabled)
+        assertFalse(device.isAltitudeFusionEnabled)
+        assertNull(device.mVerticalAltitudeSensor)
+        assertNull(device.getSensor(SensorType.ALTITUDE))
+        assertNull(device.getSensor(SensorType.SLOPE))
+        assertNull(device.getSensor(SensorType.ASCENT))
+        assertNotNull(device.getSensor(SensorType.SPEED_mps))
+        assertNotNull(device.mWorldYawRateSensor)
+        assertNotNull(device.mActivityAndCarriageModeSensor)
+
+        // Single TYPE_PRESSURE listener still registers for horizontal carriage classification.
+        verify(exactly = 1) {
+            mockHwSensorManager.registerListener(device, mockPressureSensor, SensorManager.SENSOR_DELAY_NORMAL)
+        }
+        device.shutDown()
+    }
+
+    @Test
+    fun positionDisabledAxisIsolationRunsVerticalOnlyAndShutsDownCleanly() {
+        AttFusedPreferences.setPositionFusionEnabled(mockContext, false)
+        AttFusedAltitudePreferences.setDemEnabled(mockContext, true)
+        val lat = 48.77580
+        val lon = 9.18290
+        every { mockCacheDb.getElevationItem(lat, lon, 2) } returns ElevationCacheItem(
+            latE5 = ElevationCacheDatabaseManager.toE5(lat),
+            lonE5 = ElevationCacheDatabaseManager.toE5(lon),
+            altitude = 415.0,
+            source = ElevationCacheDatabaseManager.SOURCE_DEM_CACHE,
+            updatedAt = fakeWallMs
+        )
+
+        val device = TestableAttFusedDevice()
+        assertFalse(device.isPositionFusionEnabled)
+        assertTrue(device.isAltitudeFusionEnabled)
+        assertNull(device.getSensor(SensorType.SPEED_mps))
+        assertNull(device.mWorldYawRateSensor)
+        assertNull(device.mActivityAndCarriageModeSensor)
+        assertNotNull(device.mVerticalAltitudeSensor)
+        val altSensor: MySensor<Number> = device.mVerticalAltitudeSensor!!
+
+        // Vertical-only location feeds DEM & anchors barometric EKF.
+        device.onSensorChanged(pressureEvent(970.0f, 10_000L))
+        device.onLocationChanged(gpsLocation(lat, lon, altM = 420.0, monoMs = 10_000L))
+        device.calculateVerticalMetrics(10_000L)
+        assertTrue(device.verticalEkf.hasReferenceAnchor)
+        assertEquals(415.0, (altSensor.value as Number).toDouble(), 2.0)
+
+        // Clean no-GPS horizontal shutdown unregisters all 5 vertical sensors with zero leaks.
+        device.shutDown()
+        verify(exactly = 1) { mockSensorManager.unregisterSensor(altSensor) }
+    }
+
+    @Test
+    fun reanchorOnResumeIndoorSuppressionAndAccumulatorsResetWorkEndToEnd() {
+        AttFusedAltitudePreferences.setDemEnabled(mockContext, true)
+        val device = TestableAttFusedDevice()
+
+        // 0-ms resume re-anchoring (REQ-STB-025.3).
+        device.reanchorOnResume(525.0)
+        assertTrue(device.verticalEkf.hasReferenceAnchor)
+        assertEquals(525.0, device.verticalEkf.altitude, 0.1)
+
+        // Indoor mode suppresses GPS speed & distance accumulation (REQ-TRK-077.1).
+        device.setIndoorMode(true)
+        assertTrue(device.isIndoorMode)
+        device.onLocationChanged(gpsLocation(48.7758, 9.1829, altM = 300.0, speedMps = 4.0f, monoMs = 11_000L))
+        assertEquals(0.0, (device.getSensor(SensorType.SPEED_mps)?.value as? Number)?.toDouble() ?: 0.0, 0.01)
+
+        // Accumulator reset resets horizontal EKF while preserving valid vertical anchor (REQ-FIL-063.1).
+        device.setIndoorMode(false)
+        device.resetAccumulatorsForTest()
+        assertTrue(device.verticalEkf.hasReferenceAnchor)
+        assertFalse(device.horizontalController.hasValidGnssAnchor)
+        device.shutDown()
+        assertFalse(device.verticalEkf.hasReferenceAnchor)
+    }
+
+    @Test
+    fun positionEnabledWithGnssSubToggleOffStillAnchorsVerticalDemAndGps() {
+        AttFusedPreferences.setPositionFusionEnabled(mockContext, true)
+        AttFusedPreferences.setGnssEnabled(mockContext, false)
+        AttFusedAltitudePreferences.setDemEnabled(mockContext, true)
+        val lat = 48.77580
+        val lon = 9.18290
+        every { mockCacheDb.getElevationItem(lat, lon, 2) } returns ElevationCacheItem(
+            latE5 = ElevationCacheDatabaseManager.toE5(lat),
+            lonE5 = ElevationCacheDatabaseManager.toE5(lon),
+            altitude = 264.0,
+            source = ElevationCacheDatabaseManager.SOURCE_DEM_CACHE,
+            updatedAt = fakeWallMs
+        )
+
+        val device = TestableAttFusedDevice()
+        verify(exactly = 1) {
+            mockLocationManager.requestLocationUpdates(
+                LocationManager.GPS_PROVIDER, any<Long>(), any<Float>(), device
+            )
+        }
+
+        device.onSensorChanged(pressureEvent(985.0f, 10_000L))
+        device.onLocationChanged(gpsLocation(lat, lon, altM = 310.0, monoMs = 10_000L))
+        device.calculateVerticalMetrics(10_000L)
+
+        // Horizontal GNSS stays off, while vertical DEM anchoring succeeds without starvation.
+        assertFalse(device.horizontalController.hasValidGnssAnchor)
+        assertTrue(device.verticalEkf.hasReferenceAnchor)
+        assertEquals(264.0, device.mVerticalAltitudeSensor?.value?.toDouble()!!, 2.0)
+        device.shutDown()
+    }
+
+    @Test
+    fun lateLocationOrResolverAccessAfterShutDownNeverCreatesDemResolverOrExecutor() {
+        AttFusedAltitudePreferences.setDemEnabled(mockContext, true)
+        var factoryCalls = 0
+        val device = TestableAttFusedDevice(
+            demResolverFactory = { cb ->
+                factoryCalls++
+                AttFusedDemResolver(
+                    elevationCacheDbProvider = { mockCacheDb },
+                    elevationService = mockElevationService,
+                    executor = InlineExecutor(),
+                    wallClockMsProvider = { fakeWallMs },
+                    onElevationResolved = cb
+                )
+            }
+        )
+        assertEquals(0, factoryCalls)
+
+        device.shutDown()
+        device.onLocationChanged(gpsLocation(48.77580, 9.18290, altM = 300.0, monoMs = 11_000L))
+        assertNull(device.getOrCreateDemResolver())
+        assertEquals(0, factoryCalls)
+        verify(exactly = 0) { mockCacheDb.getElevationItem(any<Double>(), any<Double>(), any<Int>()) }
+    }
+}

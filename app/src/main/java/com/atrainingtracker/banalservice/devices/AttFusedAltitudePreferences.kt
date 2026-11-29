@@ -20,21 +20,37 @@ package com.atrainingtracker.banalservice.devices
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import androidx.core.content.ContextCompat
 import androidx.preference.PreferenceManager
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
 
 /**
  * Manages user configuration toggles and hardware/pairing availability guards for ATT Altitude & Slope Fusion
- * (REQ-FIL-016.5, TST-FIL-016.5, ATT-6279).
+ * (REQ-FIL-016.5, TST-FIL-016.5, ATT-6279, REQ-FIL-064.3, ATT-9859).
  */
 object AttFusedAltitudePreferences {
     const val KEY_USE_BAROMETER = "pref_att_fused_alt_use_barometer"
     const val KEY_USE_DEM = "pref_att_fused_alt_use_dem"
     const val KEY_USE_GPS = "pref_att_fused_alt_use_gps"
     const val KEY_USE_SPEED = "pref_att_fused_alt_use_speed"
+
+    fun isPositionFusionEnabled(context: Context): Boolean =
+        AttFusedPreferences.isPositionFusionEnabled(context)
+
+    fun setPositionFusionEnabled(context: Context, enabled: Boolean) {
+        AttFusedPreferences.setPositionFusionEnabled(context, enabled)
+    }
+
+    fun isAltitudeFusionEnabled(context: Context): Boolean =
+        AttFusedPreferences.isAltitudeFusionEnabled(context)
+
+    fun setAltitudeFusionEnabled(context: Context, enabled: Boolean) {
+        AttFusedPreferences.setAltitudeFusionEnabled(context, enabled)
+    }
 
     fun isBarometerEnabled(context: Context): Boolean =
         PreferenceManager.getDefaultSharedPreferences(context).getBoolean(KEY_USE_BAROMETER, true)
@@ -91,7 +107,7 @@ object AttFusedAltitudePreferences {
             (attFusedId != -1L && db.isPaired(attFusedId))
     }
 
-    @Suppress("UnusedParameter")
+    @Suppress("UnusedParameter", "FunctionOnlyReturningConstant")
     fun isSpeedAvailable(context: Context): Boolean = true
 
     // --- Effective Active States ---
@@ -121,4 +137,42 @@ object AttFusedAltitudePreferences {
 
     fun isEffectiveSpeedActive(context: Context): Boolean =
         isSpeedEnabled(context) && isSpeedAvailable(context)
+
+    // --- Pairing-Free Direct Checks for Unified AttFusedDevice (REQ-FIL-064.3, ATT-9859) ---
+
+    fun isDirectBarometerAvailable(context: Context): Boolean {
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return false
+        return sm.getDefaultSensor(Sensor.TYPE_PRESSURE) != null
+    }
+
+    fun isDirectDemAvailable(context: Context): Boolean = hasFineLocationPermission(context)
+
+    fun isDirectGpsAvailable(context: Context): Boolean = hasFineLocationPermission(context)
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun hasFineLocationPermission(context: Context): Boolean = try {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    } catch (_: Throwable) {
+        false
+    }
+
+    fun isDirectEffectiveBarometerActive(context: Context): Boolean =
+        isAltitudeFusionEnabled(context) && isBarometerEnabled(context) && isDirectBarometerAvailable(context)
+
+    fun isDirectEffectiveDemActive(context: Context): Boolean =
+        isAltitudeFusionEnabled(context) && isDemEnabled(context) && isDirectDemAvailable(context)
+
+    fun isDirectEffectiveGpsActive(context: Context): Boolean =
+        isAltitudeFusionEnabled(context) && isGpsEnabled(context) && isDirectGpsAvailable(context)
+
+    fun isDirectEffectiveSpeedActive(context: Context): Boolean =
+        isAltitudeFusionEnabled(context) && isSpeedEnabled(context) && isSpeedAvailable(context)
+
+    fun getDirectEffectiveState(context: Context): EffectiveState = EffectiveState(
+        isBarometerActive = isDirectEffectiveBarometerActive(context),
+        isDemActive = isDirectEffectiveDemActive(context),
+        isGpsActive = isDirectEffectiveGpsActive(context),
+        isSpeedActive = isDirectEffectiveSpeedActive(context)
+    )
 }

@@ -27,14 +27,32 @@ import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
 
 /**
- * Manages user toggles and hardware/pairing availability guards for ATT Odometry Fusion
- * (REQ-SEN-028.4, TST-SEN-028.5).
+ * Manages user toggles and hardware/pairing availability guards for ATT Odometry & 3D Fusion
+ * (REQ-SEN-028.4, TST-SEN-028.5, REQ-FIL-064.3, ATT-9859).
  */
 object AttFusedPreferences {
+    const val KEY_POSITION_FUSION_ENABLED = "pref_att_fused_position_enabled"
+    const val KEY_ALTITUDE_FUSION_ENABLED = "pref_att_fused_altitude_enabled"
     const val KEY_USE_GNSS = "pref_att_fused_use_gnss"
     const val KEY_USE_WHEEL = "pref_att_fused_use_wheel"
     const val KEY_USE_GYRO = "pref_att_fused_use_gyro"
     const val KEY_USE_AUTOCALIB = "pref_att_fused_use_autocalib"
+
+    fun isPositionFusionEnabled(context: Context): Boolean =
+        PreferenceManager.getDefaultSharedPreferences(context).getBoolean(KEY_POSITION_FUSION_ENABLED, true)
+
+    fun setPositionFusionEnabled(context: Context, enabled: Boolean) {
+        PreferenceManager.getDefaultSharedPreferences(context)
+            .edit().putBoolean(KEY_POSITION_FUSION_ENABLED, enabled).apply()
+    }
+
+    fun isAltitudeFusionEnabled(context: Context): Boolean =
+        PreferenceManager.getDefaultSharedPreferences(context).getBoolean(KEY_ALTITUDE_FUSION_ENABLED, true)
+
+    fun setAltitudeFusionEnabled(context: Context, enabled: Boolean) {
+        PreferenceManager.getDefaultSharedPreferences(context)
+            .edit().putBoolean(KEY_ALTITUDE_FUSION_ENABLED, enabled).apply()
+    }
 
     fun isGnssEnabled(context: Context): Boolean =
         PreferenceManager.getDefaultSharedPreferences(context).getBoolean(KEY_USE_GNSS, true)
