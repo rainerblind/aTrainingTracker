@@ -97,7 +97,8 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModel
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModelFactory
-import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModel
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.LayoutConstants
@@ -121,9 +122,7 @@ fun RacesAndEpicsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val isPlayAvailable = remember(context) {
-        GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
-    }
+    val isPlayAvailable = rememberGoogleMapsReadinessState() != MapsReadinessState.UNAVAILABLE
 
     LaunchedEffect(Unit) {
         viewModel.loadWorkoutsIfNeeded()

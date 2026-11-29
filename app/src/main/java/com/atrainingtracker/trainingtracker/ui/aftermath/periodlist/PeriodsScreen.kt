@@ -38,7 +38,8 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModel
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModelFactory
-import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModel
 import java.time.LocalDate
 import java.time.ZoneId
@@ -96,9 +97,7 @@ fun PeriodsScreen(
     val context = LocalContext.current
     val currentLocale = LocalConfiguration.current.locales[0]
 
-    val isPlayAvailable = remember(context) {
-        GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
-    }
+    val isPlayAvailable = rememberGoogleMapsReadinessState() != MapsReadinessState.UNAVAILABLE
 
     LaunchedEffect(Unit) {
         viewModel.loadPeriods()

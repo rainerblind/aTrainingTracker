@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.80  
+**Version**: 1.0.83  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 110
+**Total Tests**: 111
 
 ---
 
@@ -1889,6 +1889,26 @@
 
 ---
 
+### TST-STB-031: **Async External-Storage Pre-Warm & Reactive Google Maps Readiness Gate Suite (`ATT-9903`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-031` (`REQ-STB-031.1`–`REQ-STB-031.4`)
+- **Component**: `GoogleMapsAvailabilityGuard.kt`, `TrainingApplication.java`, `MainActivityWithNavigation.kt`, `ATrainingTrackerMap.kt`, `PathPreviewMap.kt`, `TrackOnMapScreen.kt`, `PeriodsScreen.kt`, `PeriodSummaryCard.kt`, `RacesAndEpicsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `WorkoutClustersScreen.kt`, `ManualClusterScreen.kt`, `LapEditBottomSheet.kt`, `KnownLocationsScreen.kt`, `EditKnownLocationDialog.kt`, `GoogleMapsAvailabilityGuardTest.kt`, `GoogleMapsAvailabilityGuardComposeTest.kt`, `CleanupMapViewTest.kt`
+- **Jira**: `ATT-9903`
+- **Test Description**:
+  1. *Off-Main-Thread Pre-Warm Sequencing, Off-Lock Single Probe & Deduplication (`TST-STB-031.1`, `GoogleMapsAvailabilityGuardTest.kt`)*:
+     • Verify `prewarmAndInitializeAsync(context)` executes `storagePrewarmer` off-main-thread strictly before posting `safeInitialize` (`probeAlreadyPassed = true`) via `mainThreadPoster`, deduplicates concurrent startup/Compose invocations (`1` pre-warm, strictly `1×` GMS probe off `probeLock`, `1` `MapsInitializer` call), keeps `readinessState == WARMING_UP` with `0` `MapsInitializer` calls while pre-warm is blocked, and emits `MapsReadinessState.READY` upon completion.
+  2. *Resilient Storage I/O Errors, Generation Fencing, Silent Transient Recovery & Startup Lifecycle (`TST-STB-031.2`, `GoogleMapsAvailabilityGuardTest.kt`, `MainActivityLifecycleTest.kt`, `MainActivityIntentLifecycleTest.kt`, `MainActivityGoogleDriveStartupRecoveryTest.kt`, `PeriodsNavigationFilterTest.kt`)*:
+     • Verify throwing `storagePrewarmer` (`SecurityException`/`IOException`) logs gracefully and still reaches `READY`; verify stale in-flight background callbacks are dropped when `invalidateCache()`, `recordFailureAndMarkUnavailable()`, or `resetForTesting()` bumps `stateGeneration`; verify `isGoogleMapsReady` latching `false` syncs `_readinessState = UNAVAILABLE`; verify silent transient non-`SUCCESS` auto-recovery (`UNAVAILABLE -> READY` with zero `WARMING_UP` flicker); verify GrapheneOS `gmscompat` NPE latches `UNAVAILABLE` without posting `MapsInitializer`; verify `MainActivityWithNavigation` startup and `REQUEST_INSTALL_GOOGLE_PLAY_SERVICE` recovery run cleanly without synchronous `MapsInitializer` blocking.
+  3. *Reactive Compose Static Warmup Placeholder, Snapshot Safety & State Transitions (`TST-STB-031.3`, `GoogleMapsAvailabilityGuardComposeTest.kt`, `ClusterImperialAndLocaleUiTest.kt`, `ClusterThumbnailPathPreviewDelegationTest.kt`, `KnownLocationCardComposeUiTest.kt`, `ClusterNamingDialogPathPreviewTest.kt`)*:
+     • With `backgroundExecutor = {}` pinning `WARMING_UP`, verify `waitForIdle()` succeeds immediately on static `GoogleMapsWarmingUpPlaceholder`, `ATrainingTrackerMap` (`shouldTakeSnapshot = true`) displays `GoogleMapsWarmingUpPlaceholder` without unavailable copy or premature `onSnapshotError`, `ManualClusterScreen` (non-null `currentLocation`) displays warming-up placeholder without `CameraUpdateFactory` crash, `LapEditBottomSheet` maps `WARMING_UP` / `!isPlayServiceAvailable || UNAVAILABLE` cleanly (never `NoGpsTrackCard`), `PathPreviewMap` & `LocationMiniMap` render Canvas fallbacks, live `WARMING_UP -> UNAVAILABLE` reactively switches to `GoogleMapsUnavailablePlaceholder` and fires `onSnapshotError`, and Compose transient `UNAVAILABLE -> READY` auto-recovery succeeds. Capture and inspect Light/Dark warming-up + unavailable PNG.
+  4. *Contracts, Robolectric/JVM Isolation & Live Emulator Smoke (`TST-STB-031.4`, `CleanupMapViewTest.kt`, `MapPreviewLiteModeTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+     • Verify `CleanupMapView` teardown & `onStart()` guard, `liteMode(true)` preservation, LoC ceilings (`GoogleMapsAvailabilityGuard.kt <= 420` / monolith baselines), zero `UncaughtExceptionsBeforeTest`/Robolectric thread races, and live `emulator-5554` cold start + Map screen smoke verification (`0` ANRs/crashes, inspected PNG).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1973,3 +1993,6 @@
 | `1.0.78` | 2026-11-28 | Lane 2 Author (`ATT-9880`, `--as agent1`) | `ATT-9880` | Gate 3 (`ATT-9884`) Rev 2 hardening on `TST-STB-029.1`–`.4`: off-main-thread `safeInitialize` non-poisoning, `CleanupMapView.onStart()` catch, `MapUtils.vectorToBitmap` NPE guard, `ManualClusterScreen` non-null `currentLocation`, `LapEditBottomSheet` GPS placeholder vs `NoGpsTrackCard`, `LocationMiniMap`, and added `MainActivityIntentLifecycleTest`, `MainActivityGoogleDriveStartupRecoveryTest`, `ClusterThumbnailPathPreviewDelegationTest`. |
 | `1.0.79` | 2026-11-28 | Lane 2 Author (`ATT-9880`, `--as agent1`) | `ATT-9880` | Promoted `TST-STB-029` (`TST-STB-029.1`–`.4`) to `[Verified]` (`96/96 PASS` across 14 targeted suites: `GoogleMapsAvailabilityGuardTest` `11/11`, `GoogleMapsAvailabilityGuardComposeTest` `5/5`, `CleanupMapViewTest` `5/5`, `MapPreviewLiteModeTest` `6/6`, `MainActivityLifecycleTest` `16/16`, `MainActivityIntentLifecycleTest` `10/10`, `MainActivityGoogleDriveStartupRecoveryTest` `3/3`, `PeriodsNavigationFilterTest` `1/1`, `ClusterImperialAndLocaleUiTest` `2/2`, `ClusterThumbnailPathPreviewDelegationTest` `4/4`, `KnownLocationCardComposeUiTest` `4/4`, `ClusterNamingDialogPathPreviewTest` `4/4`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `13/13`; live `emulator-5554` Map smoke + Light/Dark/`de` PNGs + SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9880/`). |
 | `1.0.80` | 2026-11-29 | Lane 2 Author (`ATT-9880`, `--as agent1`) | `ATT-9880` | Stage 6 BOUNCE 1/5 healing on `TST-STB-029.1`/`.2`/`.4`: added transient non-`SUCCESS` Play Services / `MapsInitializer` auto-recovery unit tests (`GoogleMapsAvailabilityGuardTest` `12/12 PASS`) and recaptured `ATT-9880_emulator_map.png` during an active replayed workout. |
+| `1.0.81` | 2026-11-29 | Lane 3 Author (`ATT-9903`, `--as agent1`) | `ATT-9903` | Added `[Planned]` `TST-STB-031` (`TST-STB-031.1`–`.4`) covering off-main-thread storage pre-warm sequencing, deduplication, generation-fenced cancellation, resilient I/O error recovery, reactive Compose warming-up placeholder & snapshot safety, LoC contracts, and live `emulator-5554` cold-start Map smoke. |
+| `1.0.82` | 2026-11-29 | Lane 3 Author (`ATT-9903`, `--as agent1`) | `ATT-9903` | Gate 3 (`ATT-9920`) Rev 2 hardening on `TST-STB-031.1`–`.4`: added `1×` single-probe off-lock assertion, `isGoogleMapsReady` latch sync, silent transient `UNAVAILABLE -> READY` Compose/JVM recovery, `backgroundExecutor = {}` `waitForIdle()` static-placeholder Compose checks, `LapEditBottomSheet` precedence, and inline Robolectric/JVM isolation. |
+| `1.0.83` | 2026-11-29 | Lane 3 Author (`ATT-9903`, `--as agent1`) | `ATT-9903` | Promoted `TST-STB-031` (`TST-STB-031.1`–`.4`) to `[Verified]` (`118/118` PASS across 15 targeted suites: `GoogleMapsAvailabilityGuardTest` `19/19`, `GoogleMapsAvailabilityGuardComposeTest` `11/11`, `CleanupMapViewTest` `5/5`, `MapPreviewLiteModeTest` `6/6`, `OfflineRouteCoverageCheckerTest` `12/12`, `OfflineRouteCoverageUiTest` `8/8`, `MainActivityLifecycleTest` `16/16`, `MainActivityIntentLifecycleTest` `10/10`, `MainActivityGoogleDriveStartupRecoveryTest` `3/3`, `PeriodsNavigationFilterTest` `1/1`, `ClusterImperialAndLocaleUiTest` `2/2`, `ClusterThumbnailPathPreviewDelegationTest` `4/4`, `KnownLocationCardComposeUiTest` `4/4`, `ClusterNamingDialogPathPreviewTest` `4/4`, `ArchitectureConformanceContractTest` `13/13`; `:app:pmdMain` clean; live `emulator-5554` cold start + Map PNGs + SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9903/`). |

@@ -69,7 +69,8 @@ import com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath
 import com.atrainingtracker.trainingtracker.ui.components.workoutlaps.CreateLapOnMapSheet
 import com.atrainingtracker.trainingtracker.ui.components.workoutlaps.LapEditBottomSheet
 import com.atrainingtracker.trainingtracker.ui.components.workoutlaps.MoveLapBoundaryOnMapSheet
-import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 
 @Composable
 fun TrackOnMapScreen(
@@ -183,9 +184,7 @@ fun TrackOnMapScreen(
     var moveBoundaryLapNr by rememberSaveable { mutableLongStateOf(1L) }
     var candidateSplitIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var activeEditingLap by remember { mutableStateOf<LapData?>(null) }
-    val isPlayServiceAvailable = remember(context) {
-        GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
-    }
+    val isPlayServiceAvailable = rememberGoogleMapsReadinessState() != MapsReadinessState.UNAVAILABLE
     val lapStartMarkerTitle = stringResource(R.string.marker_lap_start)
     val lapEndMarkerTitle = stringResource(R.string.marker_lap_end)
 

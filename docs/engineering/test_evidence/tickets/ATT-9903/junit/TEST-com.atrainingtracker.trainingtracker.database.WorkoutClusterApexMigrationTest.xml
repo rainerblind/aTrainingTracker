@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexMigrationTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:08:15.424Z" hostname="rainer-HP-EliteBook-850-G5" time="15.25">
+  <properties/>
+  <testcase name="testWorkoutClusterRepository_triggersApexMigrationOnce" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexMigrationTest" time="3.185"/>
+  <testcase name="testLegacyImportEngine_usesUnifiedApexAndForwardsPolyline" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexMigrationTest" time="2.371"/>
+  <testcase name="testHealLegacyPointToPointApexes_recomputesDegenerateApexAndUpdatesClusterCentroid" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexMigrationTest" time="2.437"/>
+  <testcase name="testHealLegacyPointToPointApexes_healsWorkoutWithOvershootGreaterThan50m" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexMigrationTest" time="2.408"/>
+  <testcase name="testHealLegacyPointToPointApexes_preservesClosedLoopRoute" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexMigrationTest" time="2.468"/>
+  <testcase name="testWorkoutDataMapper_resolveAuthoritativeApex_pointToPointParity" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterApexMigrationTest" time="2.379"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

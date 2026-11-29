@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.exporter.uploader.StravaUploaderRadarSummaryTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:17:49.481Z" hostname="rainer-HP-EliteBook-850-G5" time="8.02">
+  <properties/>
+  <testcase name="doUpdate_withRadarSummaryEnabled_appendsFormattedSummaryToExistingNotesWithDoubleNewline" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaUploaderRadarSummaryTest" time="4.734"/>
+  <testcase name="doUpdate_withRadarSummaryDisabled_preservesExistingDescriptionWithoutSummary" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaUploaderRadarSummaryTest" time="0.818"/>
+  <testcase name="doUpdate_withRadarSummaryEnabled_appendsFormattedSummaryToEmptyDescription" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaUploaderRadarSummaryTest" time="0.82"/>
+  <testcase name="doUpdate_withRadarSummaryEnabled_doesNotDuplicateIfAlreadyPresent" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaUploaderRadarSummaryTest" time="0.85"/>
+  <testcase name="doUpdate_withZeroVehicles_doesNotAppendSummary" classname="com.atrainingtracker.trainingtracker.exporter.uploader.StravaUploaderRadarSummaryTest" time="0.798"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

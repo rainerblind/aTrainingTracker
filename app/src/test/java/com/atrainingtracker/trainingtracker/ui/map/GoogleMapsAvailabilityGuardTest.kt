@@ -22,6 +22,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapStorage
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.maps.MapsInitializer
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
@@ -31,6 +32,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,15 +40,17 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Pure-JVM verification tests for [GoogleMapsAvailabilityGuard] and [vectorToBitmap]
- * (`REQ-STB-029.1`, `REQ-STB-029.2`, `TST-STB-029.1`, `TST-STB-029.2`, `ATT-9880`).
+ * (`REQ-STB-029`, `REQ-STB-031`, `TST-STB-029`, `TST-STB-031`, `ATT-9880`, `ATT-9903`).
  */
-// Linked test specs: TST-STB-029, TST-STB-029.1, TST-STB-029.2
+// Linked test specs: TST-STB-029, TST-STB-029.1, TST-STB-029.2, TST-STB-031, TST-STB-031.1, TST-STB-031.2
 class GoogleMapsAvailabilityGuardTest {
 
     private lateinit var mockContext: Context
@@ -346,5 +350,209 @@ class GoogleMapsAvailabilityGuardTest {
             unmockkStatic(ContextCompat::class)
             unmockkStatic(android.graphics.Color::class)
         }
+    }
+
+    // Linked test specs: TST-STB-031.1
+    @Test
+    fun prewarmAndInitializeAsync_runsStoragePrewarmStrictlyBeforeMainThreadInitWithSingleProbe() {
+        val events = Collections.synchronizedList(mutableListOf<String>())
+        val counts = IntArray(4) // 0:prewarm, 1:status, 2:resources, 3:mapsInit
+        val queuedBg = Collections.synchronizedList(mutableListOf<Runnable>())
+        val queuedMain = Collections.synchronizedList(mutableListOf<Runnable>())
+
+        GoogleMapsAvailabilityGuard.backgroundExecutor = { queuedBg.add(it) }
+        GoogleMapsAvailabilityGuard.mainThreadPoster = { events.add("mainPost"); queuedMain.add(it) }
+        GoogleMapsAvailabilityGuard.storagePrewarmer = { counts[0]++; events.add("prewarm") }
+        GoogleMapsAvailabilityGuard.playServicesStatusProvider = {
+            counts[1]++; events.add("probe:status"); ConnectionResult.SUCCESS
+        }
+        GoogleMapsAvailabilityGuard.gmsResourcesProber = { counts[2]++; events.add("probe:resources") }
+        GoogleMapsAvailabilityGuard.mapsInitializerInvoker = { _, onReady ->
+            counts[3]++; events.add("mapsInit"); onReady(MapsInitializer.Renderer.LATEST); ConnectionResult.SUCCESS
+        }
+
+        invokeConcurrently(8) { GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(mockContext) }
+
+        assertEquals(MapsReadinessState.WARMING_UP, GoogleMapsAvailabilityGuard.readinessState.value)
+        assertEquals(1, queuedBg.size)
+        assertEquals(0, counts[3])
+
+        queuedBg.single().run()
+        assertEquals(MapsReadinessState.WARMING_UP, GoogleMapsAvailabilityGuard.readinessState.value)
+        assertEquals(1, queuedMain.size)
+        assertEquals(0, counts[3])
+
+        queuedMain.single().run()
+        assertEquals(MapsReadinessState.READY, GoogleMapsAvailabilityGuard.readinessState.value)
+        assertTrue(GoogleMapsAvailabilityGuard.isGoogleMapsReady(mockContext))
+        assertEquals(listOf(1, 1, 1, 1), counts.toList())
+        assertEquals(listOf("prewarm", "probe:status", "probe:resources", "mainPost", "mapsInit"), events)
+    }
+
+    private fun invokeConcurrently(workers: Int, block: () -> Unit) {
+        val startLatch = CountDownLatch(1)
+        val doneLatch = CountDownLatch(workers)
+        val pool = Executors.newFixedThreadPool(workers)
+        try {
+            repeat(workers) {
+                pool.execute { startLatch.await(); block(); doneLatch.countDown() }
+            }
+            startLatch.countDown()
+            doneLatch.await()
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    // Linked test specs: TST-STB-031.1
+    @Test
+    fun defaultStoragePrewarm_touchesAllExternalAndCacheDirectoriesEvenWhenOneThrows() {
+        every { mockContext.getExternalFilesDirs(null) } throws SecurityException("FUSE busy")
+        every { mockContext.getExternalFilesDir(OfflineMapStorage.MAPS_DIR_NAME) } returns File("/tmp/maps")
+        every { mockContext.externalCacheDirs } returns arrayOf(File("/tmp/ext_cache"))
+        every { mockContext.cacheDir } returns File("/tmp/cache")
+        every { mockContext.filesDir } returns File("/tmp/files")
+
+        GoogleMapsAvailabilityGuard.playServicesStatusProvider = { ConnectionResult.SUCCESS }
+        GoogleMapsAvailabilityGuard.gmsResourcesProber = { }
+        GoogleMapsAvailabilityGuard.mapsInitializerInvoker = { _, _ -> ConnectionResult.SUCCESS }
+
+        GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(mockContext)
+
+        assertEquals(MapsReadinessState.READY, GoogleMapsAvailabilityGuard.readinessState.value)
+        verify(exactly = 1) { mockContext.getExternalFilesDirs(null) }
+        verify(exactly = 1) { mockContext.getExternalFilesDir(OfflineMapStorage.MAPS_DIR_NAME) }
+        verify(exactly = 1) { mockContext.externalCacheDirs }
+        verify(exactly = 1) { mockContext.cacheDir }
+        verify(exactly = 1) { mockContext.filesDir }
+    }
+
+    // Linked test specs: TST-STB-031.2
+    @Test
+    fun prewarmAndInitializeAsync_storagePrewarmerThrows_degradesGracefullyToReady() {
+        GoogleMapsAvailabilityGuard.storagePrewarmer = { throw SecurityException("Storage unmounted") }
+        GoogleMapsAvailabilityGuard.playServicesStatusProvider = { ConnectionResult.SUCCESS }
+        GoogleMapsAvailabilityGuard.gmsResourcesProber = { }
+        GoogleMapsAvailabilityGuard.mapsInitializerInvoker = { _, _ -> ConnectionResult.SUCCESS }
+
+        GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(mockContext)
+
+        assertEquals(MapsReadinessState.READY, GoogleMapsAvailabilityGuard.readinessState.value)
+        assertTrue(GoogleMapsAvailabilityGuard.isGoogleMapsReady(mockContext))
+    }
+
+    // Linked test specs: TST-STB-031.2
+    @Test
+    fun prewarmAndInitializeAsync_staleCallbacksFencedByGenerationAfterFailureOrInvalidate() {
+        val queuedBg = mutableListOf<Runnable>()
+        val queuedMain = mutableListOf<Runnable>()
+        val initCalls = AtomicInteger(0)
+
+        GoogleMapsAvailabilityGuard.backgroundExecutor = { queuedBg.add(it) }
+        GoogleMapsAvailabilityGuard.mainThreadPoster = { queuedMain.add(it) }
+        GoogleMapsAvailabilityGuard.storagePrewarmer = { }
+        GoogleMapsAvailabilityGuard.playServicesStatusProvider = { ConnectionResult.SUCCESS }
+        GoogleMapsAvailabilityGuard.gmsResourcesProber = { }
+        GoogleMapsAvailabilityGuard.mapsInitializerInvoker = { _, _ ->
+            initCalls.incrementAndGet()
+            ConnectionResult.SUCCESS
+        }
+        GoogleMapsAvailabilityGuard.nonFatalReporter = { _, _ -> }
+
+        // Case A: runtime failure recorded while background prewarm is still queued
+        GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(mockContext)
+        GoogleMapsAvailabilityGuard.recordFailureAndMarkUnavailable(
+            "CleanupMapView.onStart",
+            IllegalStateException("fail")
+        )
+        queuedBg.removeFirst().run()
+        assertEquals(0, queuedMain.size)
+        assertEquals(0, initCalls.get())
+        assertEquals(MapsReadinessState.UNAVAILABLE, GoogleMapsAvailabilityGuard.readinessState.value)
+
+        // Case B: invalidateCache() called after background step posted main runnable
+        GoogleMapsAvailabilityGuard.invalidateCache()
+        GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(mockContext)
+        queuedBg.removeFirst().run()
+        assertEquals(1, queuedMain.size)
+        GoogleMapsAvailabilityGuard.invalidateCache()
+        queuedMain.removeFirst().run()
+        assertEquals(0, initCalls.get())
+        assertEquals(MapsReadinessState.WARMING_UP, GoogleMapsAvailabilityGuard.readinessState.value)
+    }
+
+    // Linked test specs: TST-STB-031.2
+    @Test
+    fun prewarmAndInitializeAsync_grapheneOsNpe_latchesUnavailableWithoutPostingMapsInit() {
+        val prewarmCalls = AtomicInteger(0)
+        val probeCalls = AtomicInteger(0)
+        val mainPosts = AtomicInteger(0)
+        val initCalls = AtomicInteger(0)
+
+        GoogleMapsAvailabilityGuard.storagePrewarmer = { prewarmCalls.incrementAndGet() }
+        GoogleMapsAvailabilityGuard.playServicesStatusProvider = { ConnectionResult.SUCCESS }
+        GoogleMapsAvailabilityGuard.gmsResourcesProber = {
+            probeCalls.incrementAndGet()
+            throw NullPointerException("GmsCoreFileServerClientHooks")
+        }
+        GoogleMapsAvailabilityGuard.mainThreadPoster = { mainPosts.incrementAndGet(); it.run() }
+        GoogleMapsAvailabilityGuard.mapsInitializerInvoker = { _, _ ->
+            initCalls.incrementAndGet()
+            ConnectionResult.SUCCESS
+        }
+        GoogleMapsAvailabilityGuard.nonFatalReporter = { _, _ -> }
+
+        GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(mockContext)
+        GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(mockContext)
+
+        assertEquals(MapsReadinessState.UNAVAILABLE, GoogleMapsAvailabilityGuard.readinessState.value)
+        assertEquals(1, prewarmCalls.get())
+        assertEquals(1, probeCalls.get())
+        assertEquals(0, mainPosts.get())
+        assertEquals(0, initCalls.get())
+    }
+
+    // Linked test specs: TST-STB-031.2
+    @Test
+    fun prewarmAndInitializeAsync_transientNonSuccess_recoversSilentlyWithoutWarmingUpFlicker() {
+        var playStatus = ConnectionResult.SERVICE_UPDATING
+        val queuedBg = mutableListOf<Runnable>()
+        val queuedMain = mutableListOf<Runnable>()
+
+        GoogleMapsAvailabilityGuard.backgroundExecutor = { queuedBg.add(it) }
+        GoogleMapsAvailabilityGuard.mainThreadPoster = { queuedMain.add(it) }
+        GoogleMapsAvailabilityGuard.storagePrewarmer = { }
+        GoogleMapsAvailabilityGuard.playServicesStatusProvider = { playStatus }
+        GoogleMapsAvailabilityGuard.gmsResourcesProber = { }
+        GoogleMapsAvailabilityGuard.mapsInitializerInvoker = { _, _ -> ConnectionResult.SUCCESS }
+
+        GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(mockContext)
+        queuedBg.removeFirst().run()
+        assertEquals(MapsReadinessState.UNAVAILABLE, GoogleMapsAvailabilityGuard.readinessState.value)
+        assertTrue(queuedMain.isEmpty())
+
+        // Silent retry after Play Services finishes updating: stays UNAVAILABLE (never flickers WARMING_UP)
+        playStatus = ConnectionResult.SUCCESS
+        GoogleMapsAvailabilityGuard.prewarmAndInitializeAsync(mockContext)
+        assertEquals(
+            "Retry from transient UNAVAILABLE must not flicker WARMING_UP",
+            MapsReadinessState.UNAVAILABLE,
+            GoogleMapsAvailabilityGuard.readinessState.value
+        )
+        queuedBg.removeFirst().run()
+        assertEquals(1, queuedMain.size)
+        queuedMain.removeFirst().run()
+        assertEquals(MapsReadinessState.READY, GoogleMapsAvailabilityGuard.readinessState.value)
+    }
+
+    // Linked test specs: TST-STB-031.2
+    @Test
+    fun isGoogleMapsReady_whenProbeThrows_syncsReadinessStateToUnavailable() {
+        GoogleMapsAvailabilityGuard.playServicesStatusProvider = { ConnectionResult.SUCCESS }
+        GoogleMapsAvailabilityGuard.gmsResourcesProber = { throw NullPointerException("gmscompat") }
+        GoogleMapsAvailabilityGuard.nonFatalReporter = { _, _ -> }
+
+        assertFalse(GoogleMapsAvailabilityGuard.isGoogleMapsReady(mockContext))
+        assertEquals(MapsReadinessState.UNAVAILABLE, GoogleMapsAvailabilityGuard.readinessState.value)
     }
 }

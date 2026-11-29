@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.integration.ViewModelRepositoryIntegrationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:18:41.867Z" hostname="rainer-HP-EliteBook-850-G5" time="1.224">
+  <properties/>
+  <testcase name="testWorkoutRepository_directQuery_realSqliteResolution" classname="com.atrainingtracker.trainingtracker.integration.ViewModelRepositoryIntegrationTest" time="0.343"/>
+  <testcase name="testWorkoutSummariesViewModel_observesRealSqliteFlowEmissions" classname="com.atrainingtracker.trainingtracker.integration.ViewModelRepositoryIntegrationTest" time="0.561"/>
+  <testcase name="testBanalServiceRepository_reactiveStateFlows" classname="com.atrainingtracker.trainingtracker.integration.ViewModelRepositoryIntegrationTest" time="0.319"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

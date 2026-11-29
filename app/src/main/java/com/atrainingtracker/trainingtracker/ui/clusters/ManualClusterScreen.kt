@@ -47,8 +47,10 @@ import androidx.compose.ui.graphics.luminance
 import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
-import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
 import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsUnavailablePlaceholder
+import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsWarmingUpPlaceholder
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.*
@@ -90,9 +92,8 @@ fun ManualClusterScreen(
     var selectionMode by remember { mutableStateOf(SelectionMode.NONE) }
     
     val currentLocation by viewModel.currentLocation.collectAsStateWithLifecycle()
-    val isGoogleMapsReady = remember(context) {
-        GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
-    }
+    val mapsReadinessState = rememberGoogleMapsReadinessState()
+    val isGoogleMapsReady = mapsReadinessState == MapsReadinessState.READY
     val cameraPositionState = rememberCameraPositionState()
 
     // Zoom to current location on first load only when Google Maps SDK is ready (REQ-STB-029.3)
@@ -306,6 +307,8 @@ fun ManualClusterScreen(
                         isMapLoaded = isMapLoaded,
                         isDark = isDark
                     )
+                } else if (mapsReadinessState == MapsReadinessState.WARMING_UP) {
+                    GoogleMapsWarmingUpPlaceholder(modifier = Modifier.fillMaxSize())
                 } else {
                     GoogleMapsUnavailablePlaceholder(modifier = Modifier.fillMaxSize())
                 }

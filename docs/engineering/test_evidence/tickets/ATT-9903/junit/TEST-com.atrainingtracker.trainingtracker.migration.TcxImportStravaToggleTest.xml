@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.TcxImportStravaToggleTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:23:27.399Z" hostname="rainer-HP-EliteBook-850-G5" time="6.018">
+  <properties/>
+  <testcase name="testImportFromTcx_uploadToStravaFalseVsTrue_persistsFlagAndSchedulesExport_TST_MIG_025" classname="com.atrainingtracker.trainingtracker.migration.TcxImportStravaToggleTest" time="0.742"/>
+  <testcase name="testPreImportTuningBottomSheet_showsSwitchWhenStravaConnectedAndPersistsToggle_TST_MIG_025" classname="com.atrainingtracker.trainingtracker.migration.TcxImportStravaToggleTest" time="0.361"/>
+  <testcase name="testPreImportTuningBottomSheet_hidesSwitchWhenStravaDisconnected_TST_MIG_025" classname="com.atrainingtracker.trainingtracker.migration.TcxImportStravaToggleTest" time="0.326"/>
+  <testcase name="testBulkRecoverFromDropbox_forwardsUploadToStravaFlag_TST_MIG_025" classname="com.atrainingtracker.trainingtracker.migration.TcxImportStravaToggleTest" time="4.587"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

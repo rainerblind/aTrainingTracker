@@ -62,7 +62,8 @@ import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutList
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutListActions
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesViewModel
-import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModel
 import com.atrainingtracker.trainingtracker.ui.map.toMapTrack
 
@@ -284,10 +285,7 @@ fun WorkoutClustersScreen(
                     summariesViewModel.getFilteredWorkouts(clusterId = cluster.id)
                 }
                 val clusterWorkouts by clusterWorkoutsFlow.collectAsStateWithLifecycle(initialValue = emptyList<WorkoutData>())
-                val clusterContext = LocalContext.current
-                val isPlayAvailable = remember(clusterContext) {
-                    GoogleMapsAvailabilityGuard.isGoogleMapsReady(clusterContext)
-                }
+                val isPlayAvailable = rememberGoogleMapsReadinessState() != MapsReadinessState.UNAVAILABLE
 
                 Box(modifier = Modifier.padding(padding)) {
                     WorkoutList(

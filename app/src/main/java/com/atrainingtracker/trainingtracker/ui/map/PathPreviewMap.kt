@@ -379,10 +379,11 @@ fun PathPreviewMap(
     }
     val isDark = MaterialTheme.colorScheme.surface.luminance() < DARK_LUMINANCE_THRESHOLD
 
-    val context = LocalContext.current
     val isInspection = LocalInspectionMode.current
-    val isGoogleMapsReady = remember(context, isInspection) {
-        isInspection || GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
+    val mapsReadinessState = if (isInspection) {
+        MapsReadinessState.UNAVAILABLE
+    } else {
+        rememberGoogleMapsReadinessState()
     }
 
     Box(
@@ -390,7 +391,7 @@ fun PathPreviewMap(
             .background(if (isDark) TTColor.DarkMapCanvas else Color.White)
             .onSizeChanged { containerSize = it }
     ) {
-        if (isInspection || !isGoogleMapsReady) {
+        if (isInspection || mapsReadinessState != MapsReadinessState.READY) {
             PathPreviewInspectionCanvas(
                 allPaths = allPaths,
                 additionalPaths = additionalPaths,

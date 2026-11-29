@@ -223,16 +223,18 @@ fun ATrainingTrackerMap(
         }
         return
     }
-    val isGoogleMapsReady = remember(context) {
-        GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
-    }
-    if (!isGoogleMapsReady) {
-        LaunchedEffect(shouldTakeSnapshot) {
-            if (shouldTakeSnapshot) {
-                onSnapshotError?.invoke()
+    val mapsReadinessState = rememberGoogleMapsReadinessState()
+    if (mapsReadinessState != MapsReadinessState.READY) {
+        if (mapsReadinessState == MapsReadinessState.WARMING_UP) {
+            GoogleMapsWarmingUpPlaceholder(modifier = modifier)
+        } else {
+            LaunchedEffect(shouldTakeSnapshot) {
+                if (shouldTakeSnapshot) {
+                    onSnapshotError?.invoke()
+                }
             }
+            GoogleMapsUnavailablePlaceholder(modifier = modifier)
         }
-        GoogleMapsUnavailablePlaceholder(modifier = modifier)
         return
     }
     val currentLocation by currentLocationFlow.collectAsStateWithLifecycle()

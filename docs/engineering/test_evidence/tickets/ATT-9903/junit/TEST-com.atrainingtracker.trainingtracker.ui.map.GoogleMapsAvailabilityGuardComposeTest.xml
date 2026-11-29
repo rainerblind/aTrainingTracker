@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-11-29T17:52:51.751Z" hostname="rainer-HP-EliteBook-850-G5" time="30.083">
+  <properties/>
+  <testcase name="rememberGoogleMapsReadinessState_recoversDirectlyFromTransientUnavailableWithoutWarmingUpFlicker" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="17.01"/>
+  <testcase name="aTrainingTrackerMap_whenUnavailable_rendersPlaceholderAndFiresOnSnapshotError" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.534"/>
+  <testcase name="lapEditBottomSheet_whenUnavailableWithGpsPolyline_rendersPlaceholderNotNoGpsCard" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="8.377"/>
+  <testcase name="manualClusterScreen_whenUnavailableWithNonNullLocation_rendersPlaceholderWithoutCameraCrash" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="1.393"/>
+  <testcase name="manualClusterPathPreviewAndMiniMap_whileWarmingUp_renderNonBlockingPlaceholdersAndCanvas" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.612"/>
+  <testcase name="pathPreviewMapAndLocationMiniMap_whenUnavailable_renderCanvasFallbacksSafely" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.149"/>
+  <testcase name="aTrainingTrackerMap_whileWarmingUp_rendersStaticPlaceholderAndDefersSnapshotErrorUntilUnavailable" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.145"/>
+  <testcase name="lapEditBottomSheet_whenPlayServiceUnavailableWhileWarmingUp_showsUnavailablePlaceholder" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.618"/>
+  <testcase name="lapEditBottomSheet_whileWarmingUp_rendersWarmingUpOrUnavailableByPlayPrecedenceNotNoGpsCard" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.565"/>
+  <testcase name="captureWarmingUpAndUnavailableGalleryScreenshot_lightAndDark" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.465"/>
+  <testcase name="captureFallbackPlaceholderScreenshot_lightDarkAndGermanDe" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.213"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[WARNING: A Java agent has been loaded dynamically (/home/rainer/.gradle/caches/modules-2/files-2.1/net.bytebuddy/byte-buddy-agent/1.18.2/62f38a6faf7f069d661b79a07d566f504b0b20c4/byte-buddy-agent-1.18.2.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+]]></system-err>
+</testsuite>
