@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.routes.RouteClimbsRepositoryTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:40:52.806Z" hostname="rainer-HP-EliteBook-850-G5" time="1.646">
+  <properties/>
+  <testcase name="testRoutesRepository_enrichesRouteFromClimbsDatabase" classname="com.atrainingtracker.trainingtracker.routes.RouteClimbsRepositoryTest" time="0.43"/>
+  <testcase name="testRouteWithPath_defaultClimbsIsEmpty" classname="com.atrainingtracker.trainingtracker.routes.RouteClimbsRepositoryTest" time="0.399"/>
+  <testcase name="testToMapRoute_propagatesClimbsToMapRoute" classname="com.atrainingtracker.trainingtracker.routes.RouteClimbsRepositoryTest" time="0.401"/>
+  <testcase name="testRoutesRepository_fallbackOnTheFlyDetectionWhenDatabaseReturnsEmpty" classname="com.atrainingtracker.trainingtracker.routes.RouteClimbsRepositoryTest" time="0.416"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.exporter.writer.TCXFileWriterSchemaComplianceTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:35:29.702Z" hostname="rainer-HP-EliteBook-850-G5" time="0.758">
+  <properties/>
+  <testcase name="testBikeTcxExport_formatsCadenceAndWattsStrictlyAsIntegers_TST_EXP_004" classname="com.atrainingtracker.trainingtracker.exporter.writer.TCXFileWriterSchemaComplianceTest" time="0.572"/>
+  <testcase name="testRunTcxExport_formatsRunCadenceStrictlyAsIntegers_TST_EXP_004" classname="com.atrainingtracker.trainingtracker.exporter.writer.TCXFileWriterSchemaComplianceTest" time="0.186"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

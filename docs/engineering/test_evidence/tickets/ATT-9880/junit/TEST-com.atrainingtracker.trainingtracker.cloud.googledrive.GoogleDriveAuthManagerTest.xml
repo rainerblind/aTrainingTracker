@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManagerTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:31:41.265Z" hostname="rainer-HP-EliteBook-850-G5" time="2.129">
+  <properties/>
+  <testcase name="testGetSignInOptions_configuresScopeAndEmail" classname="com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManagerTest" time="0.505"/>
+  <testcase name="testAcquireBearerToken_whenAccountIsNull_returnsFailure" classname="com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManagerTest" time="0.761"/>
+  <testcase name="testScope_isStrictlyLeastPrivilegeDriveFile" classname="com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManagerTest" time="0.422"/>
+  <testcase name="testDisconnect_wipesCredentialsFromPreferences" classname="com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManagerTest" time="0.441"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

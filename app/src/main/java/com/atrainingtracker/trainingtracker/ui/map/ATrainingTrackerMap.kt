@@ -216,6 +216,25 @@ fun ATrainingTrackerMap(
     content: MapContentScope.() -> Unit
 ) {
     val context = LocalContext.current
+    val isInspection = LocalInspectionMode.current
+    if (isInspection) {
+        Box(modifier = modifier.background(Color.LightGray), contentAlignment = Alignment.Center) {
+            Text("Map Singleton (Renders on Device)")
+        }
+        return
+    }
+    val isGoogleMapsReady = remember(context) {
+        GoogleMapsAvailabilityGuard.isGoogleMapsReady(context)
+    }
+    if (!isGoogleMapsReady) {
+        LaunchedEffect(shouldTakeSnapshot) {
+            if (shouldTakeSnapshot) {
+                onSnapshotError?.invoke()
+            }
+        }
+        GoogleMapsUnavailablePlaceholder(modifier = modifier)
+        return
+    }
     val currentLocation by currentLocationFlow.collectAsStateWithLifecycle()
     val primaryColor = MaterialTheme.colorScheme.primary
 
@@ -284,14 +303,6 @@ fun ATrainingTrackerMap(
         initialLocation = initialLocation
     )
     
-    // Render Preview Check
-    if (LocalInspectionMode.current) {
-        Box(modifier = modifier.background(Color.LightGray), contentAlignment = Alignment.Center) {
-            Text("Map Singleton (Renders on Device)")
-        }
-        return
-    }
-
     // 4. THE MAP
     val isDark = darkTheme ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
     val baseSourceFlow = remember(context) { OfflineMapPreferences.observeBaseSource(context) }

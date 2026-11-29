@@ -59,6 +59,7 @@
     <string name="initializing">inicjalizacja</string>
     <string name="show_HW_details">szczegóły sprzętowe</string>
     <string name="play_services_not_installed">Usługi Google Play nie są zainstalowane.</string>
+    <string name="google_maps_unavailable">Mapy Google są niedostępne na tym urządzeniu.</string>
     <string name="Preferences">Ustawienia</string>
     <string name="start_tracking">Rozpocznij trening</string>
     <string name="stop_tracking">Zatrzymaj trening</string>

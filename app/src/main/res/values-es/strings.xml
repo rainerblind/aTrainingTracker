@@ -59,6 +59,7 @@
     <string name="initializing">inicializando</string>
     <string name="show_HW_details">mostrar detalles HW</string>
     <string name="play_services_not_installed">Google Play Services no está instalado en este dispositivo.</string>
+    <string name="google_maps_unavailable">Google Maps no está disponible en este dispositivo.</string>
     <string name="Preferences">Preferencias</string>
     <string name="start_tracking">Iniciar entrenamiento</string>
     <string name="stop_tracking">Detener entrenamiento</string>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.googledrive.GoogleDriveSettingsDialogTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:49:31.237Z" hostname="rainer-HP-EliteBook-850-G5" time="0.467">
+  <properties/>
+  <testcase name="testGoogleDrivePreferences_commitAndReadBack" classname="com.atrainingtracker.trainingtracker.ui.settings.googledrive.GoogleDriveSettingsDialogTest" time="0.151"/>
+  <testcase name="testGoogleDriveSettingsDialog_disconnectedStateWhenNoCredentials" classname="com.atrainingtracker.trainingtracker.ui.settings.googledrive.GoogleDriveSettingsDialogTest" time="0.099"/>
+  <testcase name="testBackupIntervalPersistence_updatesSharedPreferences" classname="com.atrainingtracker.trainingtracker.ui.settings.googledrive.GoogleDriveSettingsDialogTest" time="0.101"/>
+  <testcase name="testLastBackupTimestamp_readFromPreferences" classname="com.atrainingtracker.trainingtracker.ui.settings.googledrive.GoogleDriveSettingsDialogTest" time="0.114"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

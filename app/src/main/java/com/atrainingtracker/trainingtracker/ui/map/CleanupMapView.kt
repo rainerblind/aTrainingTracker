@@ -76,6 +76,22 @@ internal class MapViewTeardownCoordinator {
         runCatching { removeAllViews() }
     }
 
+    /**
+     * Defense-in-depth wrapper around `MapView.onStart()` (`REQ-STB-029.2`, `ATT-9880`), catching
+     * GrapheneOS `gmscompat` or broken Play Services failures at the exact Crashlytics frame.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    fun onStartGuarded(
+        superStart: () -> Unit,
+        onFailure: (String, Throwable) -> Unit = GoogleMapsAvailabilityGuard::recordFailureAndMarkUnavailable
+    ) {
+        try {
+            superStart()
+        } catch (t: Throwable) {
+            onFailure("CleanupMapView.onStart", t)
+        }
+    }
+
     companion object {
         fun clearGoogleMap(googleMap: GoogleMap) {
             runCatching { googleMap.clear() }
@@ -102,6 +118,10 @@ class CleanupMapView(
             delegate = { wrapped -> super.getMapAsync(wrapped) },
             callback = callback
         )
+    }
+
+    override fun onStart() {
+        teardownCoordinator.onStartGuarded(superStart = { super.onStart() })
     }
 
     override fun onDestroy() {

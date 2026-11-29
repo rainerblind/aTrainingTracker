@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:48:27.171Z" hostname="rainer-HP-EliteBook-850-G5" time="1.828">
+  <properties/>
+  <testcase name="safeInitialize_mapsInitializerReturnsNonSuccess_returnsFalseWithoutPermanentCachePoisoning" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardTest" time="0.012"/>
+  <testcase name="isGoogleMapsReady_healthyPlayServicesAndResources_cachesTrueAcrossThreads" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardTest" time="0.005"/>
+  <testcase name="safeInitialize_mapsInitializerThrowsRuntimeException_catchesAndMarksUnavailable" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardTest" time="0.003"/>
+  <testcase name="safeInitialize_healthyDevice_initializesExactlyOnceAndCachesTrue" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardTest" time="0.003"/>
+  <testcase name="isGoogleMapsReady_grapheneOsGmscompatNpe_catchesReportsOnceAndCachesFalse" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardTest" time="0.626"/>
+  <testcase name="isGoogleMapsReady_transientPlayServicesStatus_recoversAutomaticallyWhenSuccessWithoutReset" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardTest" time="0.002"/>
+  <testcase name="vectorToBitmap_whenBitmapDescriptorFactoryUninitialized_returnsNullSafely" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardTest" time="1.167"/>
+  <testcase name="recordFailureAndMarkUnavailable_flipsHealthyCacheToFalseAndReports" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardTest" time="0.002"/>
+  <testcase name="invalidateCache_allowsCleanReprobeAfterLatchedThrowableFailure" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardTest" time="0.002"/>
+  <testcase name="safeInitialize_whenGmsResourcesProbeFails_skipsMapsInitializer" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardTest" time="0.002"/>
+  <testcase name="safeInitialize_offMainThreadOnAndroidSdk_skipsWithoutPoisoningCache" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardTest" time="0.002"/>
+  <testcase name="isGoogleMapsReady_missingPlayServices_returnsFalseWithoutProbingResourcesOrReporting" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

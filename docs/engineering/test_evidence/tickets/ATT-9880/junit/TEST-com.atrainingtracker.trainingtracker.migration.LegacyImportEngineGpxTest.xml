@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineGpxTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:38:34.535Z" hostname="rainer-HP-EliteBook-850-G5" time="22.21">
+  <properties/>
+  <testcase name="importFromGpx_midRidePauseAndUltraRide_distinguishActiveVsTotalTime_TST_MIG_064_4" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineGpxTest" time="4.561"/>
+  <testcase name="importFromGpx_parsesGarminTpxExtensionsAndPower" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineGpxTest" time="3.524"/>
+  <testcase name="importFromGpx_multiSegmentCreatesDistinctLaps" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineGpxTest" time="3.471"/>
+  <testcase name="importFromGpx_parsesTrackpointsElevationAndTimestamps" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineGpxTest" time="3.57"/>
+  <testcase name="importFromGpx_skipsExistingWorkout" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineGpxTest" time="3.366"/>
+  <testcase name="importFromGpx_760DayColdStartTimestamp_producesAuthenticStartActiveTotalAndSpeed_TST_MIG_064_4" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEngineGpxTest" time="3.718"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

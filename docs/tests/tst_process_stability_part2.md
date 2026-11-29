@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.76  
+**Version**: 1.0.80  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 109
+**Total Tests**: 110
 
 ---
 
@@ -1850,6 +1850,26 @@
 
 ---
 
+### TST-STB-029: **Google Maps Availability Guard, Startup Initializer Safety & Graceful Fallback Suite (`ATT-9880`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-029` (`REQ-STB-029.1`–`REQ-STB-029.4`)
+- **Component**: `GoogleMapsAvailabilityGuard.kt`, `TrainingApplication.java`, `MainActivityWithNavigation.kt`, `CleanupMapView.kt`, `MapUtils.kt`, `ATrainingTrackerMap.kt`, `PathPreviewMap.kt`, `TrackOnMapScreen.kt`, `PeriodsScreen.kt`, `PeriodSummaryCard.kt`, `RacesAndEpicsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `WorkoutClustersScreen.kt`, `ManualClusterScreen.kt`, `LapEditBottomSheet.kt`, `KnownLocationsScreen.kt`, `EditKnownLocationDialog.kt`, `GoogleMapsAvailabilityGuardTest.kt`, `GoogleMapsAvailabilityGuardComposeTest.kt`, `CleanupMapViewTest.kt`, `TranslationParityTest.kt`
+- **Jira**: `ATT-9880`
+- **Test Description**:
+  1. *GMS Resource Probe, Transient-Status Recovery, Caching & Concurrency (`TST-STB-029.1`, `GoogleMapsAvailabilityGuardTest.kt`)*:
+     • Verify healthy Play Services + `getResourcesForApplication("com.google.android.gms")` returns `true` and caches after 1 probe (including concurrent threads); verify `SUCCESS` + `NullPointerException` (GrapheneOS `gmscompat`) catches cleanly, invokes non-fatal reporter once, and latches `false`; verify transient non-`SUCCESS` statuses (`SERVICE_UPDATING`, `SERVICE_VERSION_UPDATE_REQUIRED`, `SERVICE_MISSING`) return `false` without probing resources or permanently poisoning `cachedReady` and recover automatically to `true` once `SUCCESS` is returned without reset; verify `recordFailureAndMarkUnavailable`, `invalidateCache()`, and `resetForTesting()` reset/update state cleanly.
+  2. *Safe `@MainThread` Startup Initializer, `CleanupMapView.onStart()` & `MapUtils` (`TST-STB-029.2`, `GoogleMapsAvailabilityGuardTest.kt`, `CleanupMapViewTest.kt`, `MainActivityLifecycleTest.kt`, `MainActivityIntentLifecycleTest.kt`, `MainActivityGoogleDriveStartupRecoveryTest.kt`, `PeriodsNavigationFilterTest.kt`)*:
+     • Verify `safeInitialize(context)` invokes `MapsInitializer.initialize(..., Renderer.LATEST, ...)` once on healthy devices, does not poison `cachedReady` on off-main-thread calls (`SDK_INT != 0`), catches `RuntimeException`/`NullPointerException` and latches `false`, returns `false` without permanent cache poisoning on transient non-`SUCCESS` `MapsInitializer` status (recovering on subsequent `SUCCESS`), and skips `MapsInitializer` when resource probe fails; verify `CleanupMapView.onStart()` catches `Throwable` and marks unavailable; verify `MapUtils.vectorToBitmap` catches `BitmapDescriptorFactory` NPE; verify `MainActivityWithNavigation` startup and `REQUEST_INSTALL_GOOGLE_PLAY_SERVICE` re-init.
+  3. *Compose Fallback Rendering, CameraUpdate, Lap Card & Snapshot Safety (`TST-STB-029.3`, `GoogleMapsAvailabilityGuardComposeTest.kt`, `ClusterImperialAndLocaleUiTest.kt`, `ClusterThumbnailPathPreviewDelegationTest.kt`, `ClusterNamingDialogPathPreviewTest.kt`, `KnownLocationCardComposeUiTest.kt`)*:
+     • Verify that with `isGoogleMapsReady == false`, `ATrainingTrackerMap` renders `GoogleMapsUnavailablePlaceholder` and triggers `onSnapshotError` when `shouldTakeSnapshot = true`, `ManualClusterScreen` with non-null `currentLocation` renders placeholder without `CameraUpdateFactory` crash, `LapEditBottomSheet` with GPS polyline renders placeholder inside `200.dp` card (not `NoGpsTrackCard`), `PathPreviewMap` & `LocationMiniMap` render Canvas fallbacks, and `GoogleMapsUnavailablePlaceholder` renders cleanly in Light & Dark themes.
+  4. *9-Language Localization Parity, Contracts & Live Active-Workout Emulator Smoke (`TST-STB-029.4`, `TranslationParityTest.kt`, `MapPreviewLiteModeTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+     • Verify 9-locale parity for `google_maps_unavailable`, LoC budgets (`<= 1,500` / monolith baseline), `CleanupMapView`/`liteMode(true)` preservation, and live `emulator-5554` active replayed workout Map tab verification (`0` crashes, inspected non-idle PNG).
+
+---
+
 ### TST-STB-030: **Guarded `TuningPreferencesDataStore` Mock-Context Isolation & Test Singleton Teardown Suite (`ATT-9846`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: High
@@ -1949,3 +1969,7 @@
 | `1.0.74` | 2026-11-28 | Lane 3 Author (`ATT-9827`, `--as agent1`) | `ATT-9827` | Promoted `TST-STB-028` (`TST-STB-028.1`–`.5`) to `[Verified]` (`75/75 PASS` across 12 targeted suites: `CleanupMapViewTest` `4/4`, `MapOverlayViewportCullingTest` `5/5`, `MapMemoryChurnAndZoomIsolationTest` `4/4`, `MapPreviewLiteModeTest` `6/6`, `LiveClimbsBoundedOverviewTest` `3/3`, `LiveClimbsRepositoryTest` `20/20`, `ClimbsDatabaseManagerTest` `10/10`, `TrackingViewModelMapLifecycleTest` `1/1`, `TrackingViewModelMapStateTest` `6/6`, `SensorGridMapDecouplingComposeTest` `2/2`, `WorkoutClusterSimilarityMathTest` `1/1`, `ArchitectureConformanceContractTest` `13/13`; `emulator-5554` live verification + SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9827/`). |
 | `1.0.75` | 2026-11-28 | Lane 1 Author (`ATT-9846`, `--as agent1`) | `ATT-9846` | Added `[Planned]` `TST-STB-030` (`TST-STB-030.1`–`.3`) covering relaxed MockK `Context` / throwing flow `Dispatchers.Default` isolation, real `filesDir` persistence parity, `@After` singleton teardown across 6 audited suites, and LoC contracts. |
 | `1.0.76` | 2026-11-28 | Lane 1 Author (`ATT-9846`, `--as agent1`) | `ATT-9846` | Promoted `TST-STB-030` (`TST-STB-030.1`–`.3`) to `[Verified]` (`143/143 PASS` across 19 targeted suites including `TuningPreferencesDataStoreIsolationTest` `3/3`, `RoutesRepositorySyncTest` `9/9`, `DeviceDataRepositoryEquipmentSyncTest` `8/8`, `PolarH10OfflineControllerTest` `27/27`, `DeviceManagerDiscoveryTest` `5/5`, and all 6 teardown-updated Robolectric suites). |
+| `1.0.77` | 2026-11-28 | Lane 2 Author (`ATT-9880`, `--as agent1`) | `ATT-9880` | Added `[Planned]` `TST-STB-029` (`TST-STB-029.1`–`.4`) covering `GoogleMapsAvailabilityGuard` GMS resource probe/caching/concurrency, safe startup `MapsInitializer`, Compose fallback & `onSnapshotError` rendering, 9-language `google_maps_unavailable` parity, and live `emulator-5554` verification. |
+| `1.0.78` | 2026-11-28 | Lane 2 Author (`ATT-9880`, `--as agent1`) | `ATT-9880` | Gate 3 (`ATT-9884`) Rev 2 hardening on `TST-STB-029.1`–`.4`: off-main-thread `safeInitialize` non-poisoning, `CleanupMapView.onStart()` catch, `MapUtils.vectorToBitmap` NPE guard, `ManualClusterScreen` non-null `currentLocation`, `LapEditBottomSheet` GPS placeholder vs `NoGpsTrackCard`, `LocationMiniMap`, and added `MainActivityIntentLifecycleTest`, `MainActivityGoogleDriveStartupRecoveryTest`, `ClusterThumbnailPathPreviewDelegationTest`. |
+| `1.0.79` | 2026-11-28 | Lane 2 Author (`ATT-9880`, `--as agent1`) | `ATT-9880` | Promoted `TST-STB-029` (`TST-STB-029.1`–`.4`) to `[Verified]` (`96/96 PASS` across 14 targeted suites: `GoogleMapsAvailabilityGuardTest` `11/11`, `GoogleMapsAvailabilityGuardComposeTest` `5/5`, `CleanupMapViewTest` `5/5`, `MapPreviewLiteModeTest` `6/6`, `MainActivityLifecycleTest` `16/16`, `MainActivityIntentLifecycleTest` `10/10`, `MainActivityGoogleDriveStartupRecoveryTest` `3/3`, `PeriodsNavigationFilterTest` `1/1`, `ClusterImperialAndLocaleUiTest` `2/2`, `ClusterThumbnailPathPreviewDelegationTest` `4/4`, `KnownLocationCardComposeUiTest` `4/4`, `ClusterNamingDialogPathPreviewTest` `4/4`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `13/13`; live `emulator-5554` Map smoke + Light/Dark/`de` PNGs + SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9880/`). |
+| `1.0.80` | 2026-11-29 | Lane 2 Author (`ATT-9880`, `--as agent1`) | `ATT-9880` | Stage 6 BOUNCE 1/5 healing on `TST-STB-029.1`/`.2`/`.4`: added transient non-`SUCCESS` Play Services / `MapsInitializer` auto-recovery unit tests (`GoogleMapsAvailabilityGuardTest` `12/12 PASS`) and recaptured `ATT-9880_emulator_map.png` during an active replayed workout. |

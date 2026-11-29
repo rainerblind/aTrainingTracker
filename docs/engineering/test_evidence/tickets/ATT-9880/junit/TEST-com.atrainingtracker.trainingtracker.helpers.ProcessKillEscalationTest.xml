@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.helpers.ProcessKillEscalationTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:35:01.923Z" hostname="rainer-HP-EliteBook-850-G5" time="3.813">
+  <properties/>
+  <testcase name="testBatteryOptimizationButton_trueWhenNotIgnoring" classname="com.atrainingtracker.trainingtracker.helpers.ProcessKillEscalationTest" time="0.738"/>
+  <testcase name="testStage2_secondKill_escalationLevelTwo" classname="com.atrainingtracker.trainingtracker.helpers.ProcessKillEscalationTest" time="0.637"/>
+  <testcase name="testStage1_stravaDisabled_setsFlagFalse" classname="com.atrainingtracker.trainingtracker.helpers.ProcessKillEscalationTest" time="0.624"/>
+  <testcase name="testStage1_stravaActive_setsFlagTrue" classname="com.atrainingtracker.trainingtracker.helpers.ProcessKillEscalationTest" time="0.584"/>
+  <testcase name="testRequiredStringResourcesExist" classname="com.atrainingtracker.trainingtracker.helpers.ProcessKillEscalationTest" time="0.605"/>
+  <testcase name="testStage3_thirdKill_escalationLevelThreeOrMore" classname="com.atrainingtracker.trainingtracker.helpers.ProcessKillEscalationTest" time="0.624"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

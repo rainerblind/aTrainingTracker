@@ -1538,7 +1538,7 @@ public class TrainingApplication extends Application {
         ContextCompat.registerReceiver(this, mPauseTrackingReceiver, new IntentFilter(REQUEST_PAUSE_TRACKING), ContextCompat.RECEIVER_NOT_EXPORTED);
         ContextCompat.registerReceiver(this, mResumeFromPaused, new IntentFilter(REQUEST_RESUME_FROM_PAUSED), ContextCompat.RECEIVER_NOT_EXPORTED);
 
-        com.google.android.gms.maps.MapsInitializer.initialize(this);
+        com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard.safeInitialize(this);
         // ATT-8175 / REQ-MAP-071.1: Safe Mapsforge AndroidGraphicFactory bootstrap (SDK_INT == 0 guarded)
         com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapGraphicInitializer.initialize(this);
 

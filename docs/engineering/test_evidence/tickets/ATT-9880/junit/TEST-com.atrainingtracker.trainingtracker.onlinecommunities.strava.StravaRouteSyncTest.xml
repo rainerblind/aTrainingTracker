@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaRouteSyncTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:40:38.503Z" hostname="rainer-HP-EliteBook-850-G5" time="0.834">
+  <properties/>
+  <testcase name="testStravaRouteJsonDecoding" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaRouteSyncTest" time="0.198"/>
+  <testcase name="testConstants_PreferenceAndStorageKeys" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaRouteSyncTest" time="0.095"/>
+  <testcase name="testStravaStreamJsonDecoding" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaRouteSyncTest" time="0.127"/>
+  <testcase name="testNullAccessToken_ReturnsFalse" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaRouteSyncTest" time="0.412"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

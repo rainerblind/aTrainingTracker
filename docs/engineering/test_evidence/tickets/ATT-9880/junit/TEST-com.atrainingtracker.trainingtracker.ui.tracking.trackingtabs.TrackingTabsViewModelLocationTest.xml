@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:52:01.284Z" hostname="rainer-HP-EliteBook-850-G5" time="23.306">
+  <properties/>
+  <testcase name="testInsideGeofenceDispatchesAltimeterCalibrationAndReflectsCalibratedState" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.969"/>
+  <testcase name="testInsideGeofenceEmitsLocationCalibrationStatus" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.589"/>
+  <testcase name="testOuterGeofenceRimPass_suppressesCalibrationAndReportsStandby_tstFil051_2" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.714"/>
+  <testcase name="testCalibrateAltitude_withMatchedLocation_updatesExistingRecordAndCalibrates" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.881"/>
+  <testcase name="testStationaryCoarseToTrustedAccuracy_reactivelyTriggersCalibration_tstFil051_2" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.597"/>
+  <testcase name="testMovingFromInsideToOutsideGeofenceUpdatesStatus" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.596"/>
+  <testcase name="testFailedBinderDispatchWhileCalibrated_doesNotLatchAndRetries_tstFil051_2" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.579"/>
+  <testcase name="testNullCurrentLocationEmitsNull" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.586"/>
+  <testcase name="testOutsideGeofenceEmitsNull" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.571"/>
+  <testcase name="testEmpiricalThreePixel10SessionsReplay_inTrackingTabsViewModel_tstFil051_3" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.603"/>
+  <testcase name="testCalibrateAltitude_withoutMatchedLocation_calibratesDirectly" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.745"/>
+  <testcase name="testMidWorkoutDriftEnvelopeAndDemStartRisingEdgeSeed_tstFil051_2" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.581"/>
+  <testcase name="testCalibrationGating_dispatchesOnlyOnGeofenceTransition" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.721"/>
+  <testcase name="testMultipleOverlappingLocationsSelectsClosest" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelLocationTest" time="1.573"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

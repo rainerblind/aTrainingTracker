@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.ClusterNamingDialogPathPreviewTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:37:09.969Z" hostname="rainer-HP-EliteBook-850-G5" time="21.166">
+  <properties/>
+  <testcase name="testCreateSensorMarker_cachesNonNullDescriptorsAcrossConsecutiveQueuePresentations_TST_MIG_062" classname="com.atrainingtracker.trainingtracker.migration.ClusterNamingDialogPathPreviewTest" time="13.603"/>
+  <testcase name="testClusterNamingDialog_rendersPathPreviewMapAcrossConsecutiveQueueItems_TST_MIG_062" classname="com.atrainingtracker.trainingtracker.migration.ClusterNamingDialogPathPreviewTest" time="7.085"/>
+  <testcase name="testCreateSensorMarker_neverCachesNullDescriptorWhenMapsNotInitialized_TST_MIG_062" classname="com.atrainingtracker.trainingtracker.migration.ClusterNamingDialogPathPreviewTest" time="0.343"/>
+  <testcase name="testTryApplyPreviewBounds_handlesBothIllegalStateAndNullPointerException_TST_MIG_062" classname="com.atrainingtracker.trainingtracker.migration.ClusterNamingDialogPathPreviewTest" time="0.134"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

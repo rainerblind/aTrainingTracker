@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" tests="21" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:30:57.686Z" hostname="rainer-HP-EliteBook-850-G5" time="9.549">
+  <properties/>
+  <testcase name="testGenerateWorkoutName_zeroOrNegativeDistance_omitsDistanceSuffix" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.541"/>
+  <testcase name="testGenerateWorkoutName_startOnly_withDistance_metric" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.453"/>
+  <testcase name="testGenerateWorkoutName_pointToPoint_run" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.504"/>
+  <testcase name="testGenerateWorkoutName_backwardCompatibility_omittedDistanceParam" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.46"/>
+  <testcase name="testGenerateWorkoutName_pointToPoint_bike" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.439"/>
+  <testcase name="testFormatSessionDistance_imperialPrecision" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.439"/>
+  <testcase name="testLocationWithoutName_usesCoordinateFallback" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.429"/>
+  <testcase name="testGenerateWorkoutName_destinationOnly" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.435"/>
+  <testcase name="testGenerateWorkoutName_startOnly" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.445"/>
+  <testcase name="testGenerateWorkoutName_roundTrip_withDistance_metric" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.438"/>
+  <testcase name="testClusterSeedName_nullLocation_returnsNull" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.446"/>
+  <testcase name="testGenerateWorkoutName_roundTrip_bike" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.447"/>
+  <testcase name="testFormatSessionDistance_metricPrecision" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.441"/>
+  <testcase name="testGenerateWorkoutName_pointToPoint_other" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.439"/>
+  <testcase name="testGenerateWorkoutName_pointToPoint_doesNotAppendDistance" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.466"/>
+  <testcase name="testGenerateWorkoutName_roundTrip_other" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.443"/>
+  <testcase name="testGenerateWorkoutName_destinationOnly_doesNotAppendDistance" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.5"/>
+  <testcase name="testGenerateWorkoutName_roundTrip_distanceWithinRadius" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.467"/>
+  <testcase name="testClusterSeedName_seedFromLocation" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.433"/>
+  <testcase name="testGenerateWorkoutName_neitherKnown_returnsNull" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.437"/>
+  <testcase name="testGenerateWorkoutName_roundTrip_run" classname="com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelperTest" time="0.444"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
