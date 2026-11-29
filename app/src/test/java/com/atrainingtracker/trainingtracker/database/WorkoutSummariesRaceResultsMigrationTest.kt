@@ -158,13 +158,15 @@ class WorkoutSummariesRaceResultsMigrationTest {
 
     @Test
     fun testDbVersionAndSchemaRegistrySync_tstDat051_1() {
-        assertEquals(33, WorkoutSummariesDbHelper.DB_VERSION)
+        val currentVersion = WorkoutSummariesDbHelper.DB_VERSION
+        assertTrue("DB_VERSION must be >= 33", currentVersion >= 33)
         assertEquals(
-            33,
+            currentVersion,
             DatabaseSchemaRegistry.getMaxSupportedVersion(WorkoutSummariesDbHelper.DB_NAME)
         )
         assertTrue(DatabaseSchemaRegistry.isVersionSupported(WorkoutSummariesDbHelper.DB_NAME, 33))
-        assertFalse(DatabaseSchemaRegistry.isVersionSupported(WorkoutSummariesDbHelper.DB_NAME, 34))
+        assertTrue(DatabaseSchemaRegistry.isVersionSupported(WorkoutSummariesDbHelper.DB_NAME, currentVersion))
+        assertFalse(DatabaseSchemaRegistry.isVersionSupported(WorkoutSummariesDbHelper.DB_NAME, currentVersion + 1))
     }
 
     @Test

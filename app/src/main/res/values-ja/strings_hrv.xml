@@ -96,6 +96,7 @@
     <string name="morning_hrv_summary_sdnn">SDNN: %1$.1f ms</string>
     <string name="morning_hrv_summary_artifact_rate">アーティファクト率: %1$.1f%%</string>
     <string name="morning_hrv_saved_toast">朝のHRV測定値を保存しました</string>
+    <string name="morning_hrv_auto_saved_toast">朝のHRV測定値を自動保存しました</string>
     <string name="morning_hrv_error_no_rr">RR間隔が記録されていません。心拍数センサーの接続を確認してください。</string>
     <string name="morning_hrv_beat_count">%1$d 拍</string>
     <string name="morning_hrv_status_optimal">最適な自律神経準備状態</string>
@@ -105,6 +106,7 @@
     <string name="morning_hrv_calibration_weekly_progress">週間測定 %1$d日目 / %2$d日</string>
     <string name="morning_hrv_calibration_complete">調整完了</string>
     <string name="morning_hrv_btn_saved">保存済み</string>
+    <string name="morning_hrv_auto_saved_indicator">自動保存済み</string>
 
     <!-- Longitudinal HRV Readiness Trend in Periods Screen (ATT-3557 / REQ-PER-033) -->
     <string name="hrv_readiness_trend_title">HRV回復トレンド</string>

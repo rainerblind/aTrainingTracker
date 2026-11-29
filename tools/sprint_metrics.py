@@ -100,9 +100,11 @@ def is_weekly_retro_ticket(issue_or_fields):
         return True
     if re.search(r"^\s*wochen\s+review\b", summary, re.IGNORECASE):
         return True
-    if re.search(r"\b(?:20\d{2}-)?KW\d+\b", summary, re.IGNORECASE):
-        return True
     if re.search(r"^\s*weekly\s+review\s*(?:&|and)\s*retro", summary, re.IGNORECASE):
+        return True
+    if re.search(r"\b(?:20\d{2}-)?KW\d+\b", summary, re.IGNORECASE) and re.search(
+        r"\bretro(?:spective)?\b", summary, re.IGNORECASE
+    ):
         return True
     return False
 

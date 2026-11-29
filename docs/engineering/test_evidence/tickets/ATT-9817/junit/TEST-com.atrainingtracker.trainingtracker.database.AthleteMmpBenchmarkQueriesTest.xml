@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:29:41.816Z" hostname="rainer-HP-EliteBook-850-G5" time="0.359">
+  <properties/>
+  <testcase name="queryDensityGrid_concentratesPeakDensityAround240WClusterBelow340WOutlier_andRespectsAll4Windows_TST_SET_140_1" classname="com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest" time="0.101"/>
+  <testcase name="queryDensityGrid_enforcesMinimum3DistinctWorkoutsAndDeduplicatesSameWorkoutRows_TST_SET_140_1" classname="com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest" time="0.049"/>
+  <testcase name="queryBenchmarks_breaksExactWattTiesDeterministicallyByLatestWorkoutThenId_TST_SET_138_1" classname="com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest" time="0.05"/>
+  <testcase name="queryBenchmarks_filtersWindows42dYtd12mAllTime_andEnforcesSpikeGuard_TST_SET_138_1" classname="com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest" time="0.053"/>
+  <testcase name="queryBenchmarksAndPeakDistributions_enforceDurationCeilingsAndExcludeFromPrs_TST_DAT_053" classname="com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest" time="0.055"/>
+  <testcase name="queryBenchmarks_emptyDbAndClosedDbReturnEmptyCleanly_TST_SET_138_1" classname="com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest" time="0.051"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.TcxImportPeriodAndClusterIntegrationTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:41:12.887Z" hostname="rainer-HP-EliteBook-850-G5" time="14.527">
+  <properties/>
+  <testcase name="testTST_MIG_023_directRepositoryNotificationPipelineInvoked" classname="com.atrainingtracker.trainingtracker.migration.TcxImportPeriodAndClusterIntegrationTest" time="3.372"/>
+  <testcase name="testTST_MIG_024_candidateSportsInferredForUnknownSport_and_nameMatchDiscount_and_bSportPersisted" classname="com.atrainingtracker.trainingtracker.migration.TcxImportPeriodAndClusterIntegrationTest" time="2.632"/>
+  <testcase name="testTST_MIG_023_reactivePeriodProjection_syncsImportedWorkoutsAutomatically" classname="com.atrainingtracker.trainingtracker.migration.TcxImportPeriodAndClusterIntegrationTest" time="2.784"/>
+  <testcase name="testTST_STB_021_3_bulkImportBatchDefersReloadAndReconcilesOnce" classname="com.atrainingtracker.trainingtracker.migration.TcxImportPeriodAndClusterIntegrationTest" time="2.806"/>
+  <testcase name="testTST_STB_021_3_singleFileImportSuppressesDuplicateLocalBroadcast" classname="com.atrainingtracker.trainingtracker.migration.TcxImportPeriodAndClusterIntegrationTest" time="2.933"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -208,6 +208,35 @@ object PowerPhysiologyCalculator {
     /** Maximum physiologically plausible cycling power sample in Watts (spike rejection ceiling, `REQ-DAT-052.1`). */
     const val MAX_PLAUSIBLE_POWER_WATTS: Double = 2500.0
 
+    /** Duration-dependent upper physiological PR ceilings in Watts (`REQ-DAT-053.1`, `ATT-9817`). */
+    const val MAX_PLAUSIBLE_PR_5S_WATTS: Double = 2500.0
+    const val MAX_PLAUSIBLE_PR_1M_WATTS: Double = 1200.0
+    const val MAX_PLAUSIBLE_PR_5M_WATTS: Double = 700.0
+    const val MAX_PLAUSIBLE_PR_20M_WATTS: Double = 600.0
+
+    private const val PR_CEILING_DURATION_5S_SEC: Int = 5
+    private const val PR_CEILING_DURATION_1M_SEC: Int = 60
+    private const val PR_CEILING_DURATION_5M_SEC: Int = 300
+
+    /**
+     * Returns the upper physiological PR plausibility ceiling in Watts for [durationSec] (`REQ-DAT-053.1`).
+     */
+    @JvmStatic
+    fun maxPlausiblePrWatts(durationSec: Int): Double = when {
+        durationSec <= PR_CEILING_DURATION_5S_SEC -> MAX_PLAUSIBLE_PR_5S_WATTS
+        durationSec <= PR_CEILING_DURATION_1M_SEC -> MAX_PLAUSIBLE_PR_1M_WATTS
+        durationSec <= PR_CEILING_DURATION_5M_SEC -> MAX_PLAUSIBLE_PR_5M_WATTS
+        else -> MAX_PLAUSIBLE_PR_20M_WATTS
+    }
+
+    /**
+     * Returns `true` iff [watts] is finite, strictly positive, and within the duration-dependent
+     * physiological PR ceiling for [durationSec] (`REQ-DAT-053.1`).
+     */
+    @JvmStatic
+    fun isPlausiblePrPower(durationSec: Int, watts: Double): Boolean =
+        durationSec > 0 && watts.isFinite() && watts > 0.0 && watts <= maxPlausiblePrWatts(durationSec)
+
     /** Maximum contiguous timestamp gap in seconds before splitting MMP integration segments (`REQ-DAT-052.1`). */
     const val DEFAULT_MMP_MAX_GAP_SECONDS: Long = 15L
 

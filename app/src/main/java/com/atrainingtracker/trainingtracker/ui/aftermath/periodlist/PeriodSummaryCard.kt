@@ -57,6 +57,7 @@ import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
 import com.atrainingtracker.trainingtracker.ui.components.MappableListItem
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
+import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
@@ -669,6 +670,7 @@ private fun PeriodMultiWorkoutMap(
             googleMapOptionsFactory = {
                 createPeriodMapOptions(visuals.heatmapProvider != null)
             },
+            mapViewFactory = ::CleanupMapView,
             onMapLoaded = { isMapLoaded = true },
             uiSettings = MapUiSettings(
                 zoomControlsEnabled = false,

@@ -48,13 +48,22 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
@@ -109,7 +118,10 @@ data class MorningHrvUiState(
     val signalQualityResult: HrvSignalQualityResult? = null,
     val computedEntry: HrvReadinessEntry? = null,
     val readinessResult: HrvReadinessResult? = null,
+    val savedEntryId: Long? = null,
+    val savedWellnessEntryId: Long? = null,
     val isSaved: Boolean = false,
+    val isAutoSaved: Boolean = false,
     val isWellnessSaved: Boolean = false,
     val errorMessageResId: Int? = null,
     val errorMessage: String? = null,
@@ -165,6 +177,17 @@ data class MorningHrvUiState(
     val isRrSignalLostDuringMeasurement: Boolean
         get() = (phase == MorningHrvPhase.STABILIZING || phase == MorningHrvPhase.MEASURING) &&
             !isRrStreamAvailable
+
+    /**
+     * Whether discarding the completed reading is recommended to protect the 60-day SWC baseline
+     * (`REQ-PER-032.5`, `REQ-TRK-068.3`).
+     */
+    val recommendDiscard: Boolean
+        get() = highArtifactWarning ||
+            signalQualityStatus in MorningHrvCheckViewModel.DISCARD_RECOMMENDED_STATUSES ||
+            (phase == MorningHrvPhase.COMPLETED &&
+                (signalQualityStatus == HrvSignalQualityStatus.INSUFFICIENT_DATA ||
+                    (computedEntry?.rmssdMs ?: 0.0) <= 0.0))
 }
 
 /**
@@ -186,9 +209,24 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     private val rrStalenessJob = AtomicReference<Job?>(null)
     private val rrBeatGeneration = AtomicLong(0L)
     private val hadActiveHrSensorInRepo = AtomicBoolean(false)
+    private val persistenceMutex = Mutex()
 
     private val _uiState: MutableStateFlow<MorningHrvUiState>
     val uiState: StateFlow<MorningHrvUiState>
+
+    private val _autoSavedEvents = MutableSharedFlow<Unit>(
+        replay = 0,
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val autoSavedEvents: SharedFlow<Unit> = _autoSavedEvents.asSharedFlow()
+
+    private val _toastMessageResEvents = MutableSharedFlow<Int>(
+        replay = 0,
+        extraBufferCapacity = TOAST_EVENT_BUFFER_CAPACITY,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val toastMessageResEvents: SharedFlow<Int> = _toastMessageResEvents.asSharedFlow()
 
     private val rrBeatListener = RrBeatListener { event ->
         handleRrBeat(event)
@@ -278,6 +316,14 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             }
         }
 
+        launchHealthConnectSleepPrefill(application)
+        if (TrainingApplication.isHealthConnectHrvImportEnabled()) {
+            launchHealthConnectHrvImport(application)
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun launchHealthConnectSleepPrefill(application: Application) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val sleepMinutes = HealthConnectManager.getLastNightSleepDurationMinutes(application)
@@ -288,52 +334,68 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                 Log.w("MorningHrvCheckVM", "Health Connect sleep prefill omitted: ${e.message}")
             }
         }
+    }
 
-        if (TrainingApplication.isHealthConnectHrvImportEnabled()) {
-            viewModelScope.launch(Dispatchers.IO) {
-                try {
-                    HealthConnectHrvImporter.importRecentHrv(
-                        context = application,
-                        daysBack = 14,
-                        repository = hrvReadinessRepository
-                    )
-                } catch (e: Exception) {
-                    Log.w("MorningHrvCheckVM", "Background Health Connect HRV refresh failed: ${e.message}")
-                }
+    @Suppress("TooGenericExceptionCaught")
+    private fun launchHealthConnectHrvImport(application: Application) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                HealthConnectHrvImporter.importRecentHrv(
+                    context = application,
+                    daysBack = HEALTH_CONNECT_IMPORT_DAYS_BACK,
+                    repository = hrvReadinessRepository
+                )
+            } catch (e: Exception) {
+                Log.w("MorningHrvCheckVM", "Background Health Connect HRV refresh failed: ${e.message}")
             }
         }
     }
 
     /**
-     * Updates subjective sleep duration in minutes (`REQ-HRV-038`, `REQ-HRV-040`).
+     * Updates subjective sleep duration in minutes (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`).
      */
     fun setSleepDurationMinutes(minutes: Int) {
-        _uiState.update { it.copy(sleepDurationMinutes = minutes) }
+        _uiState.update { it.copy(sleepDurationMinutes = minutes, isWellnessSaved = false) }
     }
 
     /**
-     * Updates subjective sleep quality on a 1-5 scale (`REQ-HRV-038`, `REQ-HRV-040`).
+     * Updates subjective sleep quality on a 1-5 scale (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`).
      */
     fun setSleepQuality(quality: Int) {
-        _uiState.update { it.copy(sleepQuality1To5 = quality.coerceIn(1, 5)) }
+        _uiState.update {
+            it.copy(
+                sleepQuality1To5 = quality.coerceIn(MIN_WELLNESS_RATING, MAX_WELLNESS_RATING),
+                isWellnessSaved = false
+            )
+        }
     }
 
     /**
-     * Updates subjective morning energy / feel on a 1-5 scale (`REQ-HRV-038`, `REQ-HRV-040`).
+     * Updates subjective morning energy / feel on a 1-5 scale (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`).
      */
     fun setMorningEnergy(energy: Int) {
-        _uiState.update { it.copy(morningEnergy1To5 = energy.coerceIn(1, 5)) }
+        _uiState.update {
+            it.copy(
+                morningEnergy1To5 = energy.coerceIn(MIN_WELLNESS_RATING, MAX_WELLNESS_RATING),
+                isWellnessSaved = false
+            )
+        }
     }
 
     /**
-     * Updates muscle soreness on a 1-5 scale (`REQ-HRV-038`, `REQ-HRV-040`).
+     * Updates muscle soreness on a 1-5 scale (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`).
      */
     fun setMuscleSoreness(soreness: Int) {
-        _uiState.update { it.copy(muscleSoreness1To5 = soreness.coerceIn(1, 5)) }
+        _uiState.update {
+            it.copy(
+                muscleSoreness1To5 = soreness.coerceIn(MIN_WELLNESS_RATING, MAX_WELLNESS_RATING),
+                isWellnessSaved = false
+            )
+        }
     }
 
     /**
-     * Toggles inclusion of a context tag (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-054`).
+     * Toggles inclusion of a context tag (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`, `REQ-HRV-054`).
      *
      * Selecting `Alcohol` initializes [MorningHrvUiState.alcoholPortions] to `1`;
      * deselecting `Alcohol` clears it back to `null`.
@@ -353,14 +415,15 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             }
             state.copy(
                 selectedContextTags = updatedTags,
-                alcoholPortions = updatedPortions
+                alcoholPortions = updatedPortions,
+                isWellnessSaved = false
             )
         }
     }
 
     /**
      * Sets the consumed alcohol portion count (`1..4`, where `4` represents `4+`) while the
-     * `Alcohol` context tag is selected (`REQ-HRV-054`). Ignored when `Alcohol` is deselected.
+     * `Alcohol` context tag is selected (`REQ-HRV-041`, `REQ-HRV-054`). Ignored when `Alcohol` is deselected.
      */
     fun setAlcoholPortions(portions: Int) {
         _uiState.update { state ->
@@ -371,7 +434,8 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                     alcoholPortions = portions.coerceIn(
                         HrvContextTagCodec.MIN_ALCOHOL_PORTIONS,
                         HrvContextTagCodec.MAX_ALCOHOL_PORTIONS
-                    )
+                    ),
+                    isWellnessSaved = false
                 )
             }
         }
@@ -441,6 +505,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         resetRrStalenessWatchdog()
 
         _uiState.update {
+            val startingFreshAfterCompletion = it.phase == MorningHrvPhase.COMPLETED
             it.copy(
                 phase = MorningHrvPhase.STABILIZING,
                 remainingSec = it.stabilizationDurationSec,
@@ -451,7 +516,11 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                 signalQualityResult = null,
                 computedEntry = null,
                 readinessResult = null,
+                savedEntryId = null,
+                savedWellnessEntryId = if (startingFreshAfterCompletion) null else it.savedWellnessEntryId,
                 isSaved = false,
+                isAutoSaved = false,
+                isWellnessSaved = if (startingFreshAfterCompletion) false else it.isWellnessSaved,
                 errorMessageResId = null,
                 errorMessage = null
             )
@@ -490,37 +559,97 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
      * Cancels the active measurement and returns to READY state (`REQ-PER-032.1`).
      */
     fun cancelMeasurement() {
+        clearMeasurementStateAtomically(clearPersistedWellnessIfCombined = false)
+    }
+
+    /**
+     * Discards the completed measurement: if an HRV row was auto-saved or manually saved in this
+     * session (`savedEntryId != null`), deletes it from `HrvReadiness.db` (recomputing primary flags
+     * and emitting `readinessMutationEvents`) and resets UI state to `READY` (`REQ-PER-032.5`).
+     */
+    suspend fun discardReading(): Boolean = withContext(NonCancellable) {
+        persistenceMutex.withLock {
+            val previousState = clearMeasurementStateAtomically(clearPersistedWellnessIfCombined = true)
+            val idToDelete = previousState.savedEntryId ?: return@withLock false
+            hrvReadinessRepository.deleteEntry(idToDelete)
+        }
+    }
+
+    /** ViewModel-owned UI trigger for discarding a reading without losing SQLite deletes on nav/rotation. */
+    fun onDiscardClicked() {
+        viewModelScope.launch(dispatcher) {
+            discardReading()
+        }
+    }
+
+    /** ViewModel-owned UI trigger for manually saving a reading and emitting confirmation toast. */
+    fun onSaveClicked() {
+        viewModelScope.launch(dispatcher) {
+            if (saveReading() > 0) {
+                _toastMessageResEvents.tryEmit(R.string.morning_hrv_saved_toast)
+            }
+        }
+    }
+
+    /** ViewModel-owned UI trigger for saving morning wellness and emitting confirmation toast. */
+    fun onSaveStandaloneWellnessClicked() {
+        viewModelScope.launch(dispatcher) {
+            if (saveStandaloneWellness() > 0) {
+                _toastMessageResEvents.tryEmit(R.string.morning_hrv_wellness_saved_toast)
+            }
+        }
+    }
+
+    /**
+     * Resets the screen state back to READY after completion or discard, deleting any persisted
+     * session HRV row asynchronously (`REQ-PER-032.5`).
+     */
+    fun resetMeasurement() {
+        val previousState = clearMeasurementStateAtomically(clearPersistedWellnessIfCombined = true)
+        val idToDelete = previousState.savedEntryId
+        if (idToDelete != null) {
+            viewModelScope.launch(dispatcher) {
+                withContext(NonCancellable) {
+                    persistenceMutex.withLock {
+                        hrvReadinessRepository.deleteEntry(idToDelete)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun clearMeasurementStateAtomically(
+        clearPersistedWellnessIfCombined: Boolean
+    ): MorningHrvUiState {
         timerJob?.cancel()
         timerJob = null
         bufferedBeats.clear()
         if (!_uiState.value.isRrStreamAvailable) {
             cancelRrStalenessWatchdog()
         }
-        _uiState.update {
-            it.copy(
+        return _uiState.getAndUpdate { current ->
+            val deletingCombinedRow = clearPersistedWellnessIfCombined && current.savedEntryId != null
+            current.copy(
                 phase = MorningHrvPhase.READY,
                 remainingSec = 0,
                 beatCount = 0,
                 artifactRatePct = null,
                 highArtifactWarning = false,
-                currentHeartRateBpm = if (it.isHrSensorAvailable) it.currentHeartRateBpm else null,
-                isOpticalPpiSession = if (it.isRrStreamAvailable) it.isOpticalPpiSession else false,
+                currentHeartRateBpm = if (current.isHrSensorAvailable) current.currentHeartRateBpm else null,
+                isOpticalPpiSession = if (current.isRrStreamAvailable) current.isOpticalPpiSession else false,
                 signalQualityStatus = HrvSignalQualityStatus.INSUFFICIENT_DATA,
                 signalQualityResult = null,
                 computedEntry = null,
                 readinessResult = null,
+                savedEntryId = null,
+                savedWellnessEntryId = if (deletingCombinedRow) null else current.savedWellnessEntryId,
                 isSaved = false,
+                isAutoSaved = false,
+                isWellnessSaved = if (deletingCombinedRow) false else current.isWellnessSaved,
                 errorMessageResId = null,
                 errorMessage = null
             )
         }
-    }
-
-    /**
-     * Resets the screen state back to READY after completion or discard.
-     */
-    fun resetMeasurement() {
-        cancelMeasurement()
     }
 
     /**
@@ -576,11 +705,12 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Handles real-time RR beat events from [banalServiceRepository] (`REQ-PER-032.3`, `REQ-HRV-049.2`, `REQ-HRV-052.1`).
+     * Handles real-time RR beat events from [banalServiceRepository]
+     * (`REQ-PER-032.3`, `REQ-HRV-049.2`, `REQ-HRV-052.1`).
      */
     fun handleRrBeat(event: RrBeatEvent) {
         val hasValidRrMs = event.rrMs > 0.0 && event.rrMs.isFinite()
-        val hr = if (hasValidRrMs) (60000.0 / event.rrMs).roundToInt() else null
+        val hr = if (hasValidRrMs) (MS_PER_MINUTE / event.rrMs).roundToInt() else null
         val hasValidLiveBeat = hasValidRrMs && event.artifactFlag != RrBeatEvent.ARTIFACT_GAP
 
         if (hasValidLiveBeat) {
@@ -588,40 +718,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         }
 
         if (_uiState.value.phase == MorningHrvPhase.MEASURING) {
-            bufferedBeats.add(event)
-            val currentBeats = bufferedBeats.toList()
-            val isOptical = currentBeats.any { it.isOpticalPpi }
-            val causalResult = artifactFilter.filterLiveCausal(currentBeats)
-            val (rate, isHigh) = if (causalResult.totalCount > 0) {
-                val pct = causalResult.artifactRatePercent
-                val evaluatedInputCount = if (causalResult.inputArtifactFlags.isNotEmpty()) {
-                    causalResult.inputArtifactFlags.size
-                } else {
-                    causalResult.totalCount
-                }
-                val flaggedInputCount = if (causalResult.inputArtifactFlags.isNotEmpty()) {
-                    causalResult.inputArtifactFlags.count { it != RrBeatEvent.ARTIFACT_NORMAL }
-                } else {
-                    causalResult.artifactCount
-                }
-                val meetsWarmupGate = evaluatedInputCount >= LIVE_ARTIFACT_WARNING_MIN_BEATS &&
-                    flaggedInputCount >= LIVE_ARTIFACT_WARNING_MIN_COUNT
-                Pair(pct, meetsWarmupGate && pct > ARTIFACT_THRESHOLD_PCT)
-            } else {
-                Pair(_uiState.value.artifactRatePct, _uiState.value.highArtifactWarning)
-            }
-
-            _uiState.update {
-                it.copy(
-                    currentHeartRateBpm = hr ?: it.currentHeartRateBpm,
-                    beatCount = currentBeats.size,
-                    artifactRatePct = rate,
-                    highArtifactWarning = isHigh,
-                    isOpticalPpiSession = isOptical,
-                    isHrSensorAvailable = if (hasValidLiveBeat) true else it.isHrSensorAvailable,
-                    isRrStreamAvailable = if (hasValidLiveBeat) true else it.isRrStreamAvailable
-                )
-            }
+            handleMeasuringRrBeat(event, hr, hasValidLiveBeat)
         } else if (hasValidLiveBeat) {
             _uiState.update {
                 it.copy(
@@ -634,8 +731,48 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun handleMeasuringRrBeat(event: RrBeatEvent, hr: Int?, hasValidLiveBeat: Boolean) {
+        bufferedBeats.add(event)
+        val currentBeats = bufferedBeats.toList()
+        val isOptical = currentBeats.any { it.isOpticalPpi }
+        val (rate, isHigh) = evaluateLiveCausalArtifactWarning(currentBeats)
+
+        _uiState.update {
+            it.copy(
+                currentHeartRateBpm = hr ?: it.currentHeartRateBpm,
+                beatCount = currentBeats.size,
+                artifactRatePct = rate,
+                highArtifactWarning = isHigh,
+                isOpticalPpiSession = isOptical,
+                isHrSensorAvailable = if (hasValidLiveBeat) true else it.isHrSensorAvailable,
+                isRrStreamAvailable = if (hasValidLiveBeat) true else it.isRrStreamAvailable
+            )
+        }
+    }
+
+    private fun evaluateLiveCausalArtifactWarning(
+        currentBeats: List<RrBeatEvent>
+    ): Pair<Double?, Boolean> {
+        val causalResult = artifactFilter.filterLiveCausal(currentBeats)
+        if (causalResult.totalCount <= 0) {
+            return Pair(_uiState.value.artifactRatePct, _uiState.value.highArtifactWarning)
+        }
+        val pct = causalResult.artifactRatePercent
+        val evaluatedInputCount = causalResult.inputArtifactFlags.size.takeIf { it > 0 }
+            ?: causalResult.totalCount
+        val flaggedInputCount = if (causalResult.inputArtifactFlags.isNotEmpty()) {
+            causalResult.inputArtifactFlags.count { it != RrBeatEvent.ARTIFACT_NORMAL }
+        } else {
+            causalResult.artifactCount
+        }
+        val meetsWarmupGate = evaluatedInputCount >= LIVE_ARTIFACT_WARNING_MIN_BEATS &&
+            flaggedInputCount >= LIVE_ARTIFACT_WARNING_MIN_COUNT
+        return Pair(pct, meetsWarmupGate && pct > ARTIFACT_THRESHOLD_PCT)
+    }
+
     /**
-     * Post-hoc full-window centered filtering and readiness calculation (`REQ-PER-032.4`, `REQ-PER-032.5`, `REQ-HRV-049.2`).
+     * Post-hoc full-window centered filtering and readiness calculation
+     * (`REQ-PER-032.4`, `REQ-PER-032.5`, `REQ-HRV-049.2`).
      */
     suspend fun completeMeasurement() {
         val beats = bufferedBeats.toList()
@@ -698,6 +835,96 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             sensorModality = modality
         )
 
+        if (canAutoSaveCompletedReading(isHighArtifact, qualityResult.status, rmssdMs)) {
+            autoSaveCompletedMeasurement(
+                entry = entry,
+                artifactRate = artifactRate,
+                isHighArtifact = isHighArtifact,
+                qualityResult = qualityResult,
+                isOptical = isOptical,
+                modality = modality,
+                dateIso = dateIso
+            )
+        } else {
+            publishUnsavedCompletedState(
+                entry = entry,
+                artifactRate = artifactRate,
+                isHighArtifact = isHighArtifact,
+                qualityResult = qualityResult,
+                isOptical = isOptical,
+                modality = modality,
+                dateIso = dateIso
+            )
+        }
+    }
+
+    private suspend fun autoSaveCompletedMeasurement(
+        entry: HrvReadinessEntry,
+        artifactRate: Double,
+        isHighArtifact: Boolean,
+        qualityResult: HrvSignalQualityResult,
+        isOptical: Boolean,
+        modality: HrvSensorModality,
+        dateIso: String
+    ) = withContext(NonCancellable) {
+        persistenceMutex.withLock {
+            if (_uiState.value.phase != MorningHrvPhase.MEASURING) return@withLock
+            val persisted = persistHrvMeasurementLocked(entry)
+            if (persisted != null) {
+                val readiness = hrvReadinessRepository.calculateReadiness(
+                    persisted.dateIso,
+                    persisted.posture,
+                    persisted.sensorModality
+                )
+                _uiState.update {
+                    it.copy(
+                        phase = MorningHrvPhase.COMPLETED,
+                        remainingSec = 0,
+                        artifactRatePct = artifactRate,
+                        highArtifactWarning = isHighArtifact,
+                        signalQualityStatus = qualityResult.status,
+                        signalQualityResult = qualityResult,
+                        computedEntry = persisted,
+                        readinessResult = readiness,
+                        savedEntryId = persisted.id,
+                        isSaved = true,
+                        isAutoSaved = true,
+                        isOpticalPpiSession = isOptical
+                    )
+                }
+                _autoSavedEvents.tryEmit(Unit)
+                _toastMessageResEvents.tryEmit(R.string.morning_hrv_auto_saved_toast)
+            } else {
+                publishUnsavedCompletedState(
+                    entry = entry,
+                    artifactRate = artifactRate,
+                    isHighArtifact = isHighArtifact,
+                    qualityResult = qualityResult,
+                    isOptical = isOptical,
+                    modality = modality,
+                    dateIso = dateIso
+                )
+            }
+        }
+    }
+
+    private fun canAutoSaveCompletedReading(
+        isHighArtifact: Boolean,
+        qualityStatus: HrvSignalQualityStatus,
+        rmssdMs: Double
+    ): Boolean = !isHighArtifact &&
+        qualityStatus == HrvSignalQualityStatus.VALID &&
+        rmssdMs > 0.0
+
+    private suspend fun publishUnsavedCompletedState(
+        entry: HrvReadinessEntry,
+        artifactRate: Double,
+        isHighArtifact: Boolean,
+        qualityResult: HrvSignalQualityResult,
+        isOptical: Boolean,
+        modality: HrvSensorModality,
+        dateIso: String
+    ) {
         val existingEntries = hrvReadinessRepository.getAllEntries(entry.posture, modality)
         val candidateList = existingEntries.filter { it.dateIso != dateIso } + entry
         val initialResult = HrvReadinessCalculator.calculateReadiness(dateIso, entry.posture, candidateList, modality)
@@ -712,88 +939,154 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                 signalQualityResult = qualityResult,
                 computedEntry = entry,
                 readinessResult = initialResult,
+                savedEntryId = null,
                 isSaved = false,
+                isAutoSaved = false,
                 isOpticalPpiSession = isOptical
             )
         }
     }
 
+    private suspend fun persistHrvMeasurementLocked(baseEntry: HrvReadinessEntry): HrvReadinessEntry? {
+        val existingWellnessId = _uiState.value.savedWellnessEntryId
+        if (existingWellnessId != null) {
+            val existing = hrvReadinessRepository.getEntryById(existingWellnessId)
+            if (existing != null) {
+                val merged = existing.copy(
+                    timestampMs = baseEntry.timestampMs,
+                    dateIso = baseEntry.dateIso,
+                    timezoneId = baseEntry.timezoneId,
+                    restingHrBpm = baseEntry.restingHrBpm,
+                    rmssdMs = baseEntry.rmssdMs,
+                    lnRmssd = baseEntry.lnRmssd,
+                    hrvScore100 = baseEntry.hrvScore100,
+                    sdnnMs = baseEntry.sdnnMs,
+                    artifactRatePct = baseEntry.artifactRatePct,
+                    durationSec = baseEntry.durationSec,
+                    posture = baseEntry.posture,
+                    isPrimaryForDay = baseEntry.isPrimaryForDay,
+                    sensorModality = baseEntry.sensorModality
+                )
+                if (hrvReadinessRepository.updateEntry(merged)) {
+                    return merged
+                }
+            }
+        }
+        val rowId = hrvReadinessRepository.insertEntry(baseEntry)
+        return if (rowId > 0) baseEntry.copy(id = rowId) else null
+    }
+
     /**
-     * Persists a standalone morning wellness entry without chest-strap HRV measurements (`REQ-HRV-040`).
+     * Persists morning wellness inputs: merges in-place via `updateEntry` into an existing session
+     * HRV or wellness row (`savedEntryId ?: savedWellnessEntryId`) with zero duplicates (`REQ-HRV-041`),
+     * or inserts a standalone no-strap wellness row (`REQ-HRV-040`).
      */
-    suspend fun saveStandaloneWellness(): Long {
-        val state = _uiState.value
-        val nowMs = System.currentTimeMillis()
-        val dateIso = LocalDate.now().toString()
-        val timezoneId = ZoneId.systemDefault().id
+    suspend fun saveStandaloneWellness(): Long = withContext(NonCancellable) {
+        persistenceMutex.withLock {
+            val state = _uiState.value
+            val existingRowId = state.savedEntryId ?: state.savedWellnessEntryId
+            if (existingRowId != null) {
+                val existing = hrvReadinessRepository.getEntryById(existingRowId)
+                if (existing != null) {
+                    val merged = applyEnabledWellnessFields(existing, state)
+                    if (hrvReadinessRepository.updateEntry(merged)) {
+                        _uiState.update { current ->
+                            val updatedEntry = if (current.savedEntryId == existingRowId) {
+                                merged
+                            } else {
+                                current.computedEntry
+                            }
+                            current.copy(
+                                isWellnessSaved = true,
+                                savedWellnessEntryId = existingRowId,
+                                computedEntry = updatedEntry
+                            )
+                        }
+                        return@withLock existingRowId
+                    }
+                }
+            }
+
+            val entry = buildStandaloneWellnessEntry(state)
+            val rowId = hrvReadinessRepository.insertEntry(entry)
+            if (rowId > 0) {
+                _uiState.update {
+                    it.copy(
+                        isWellnessSaved = true,
+                        savedWellnessEntryId = rowId
+                    )
+                }
+            }
+            rowId
+        }
+    }
+
+    private fun applyEnabledWellnessFields(
+        target: HrvReadinessEntry,
+        state: MorningHrvUiState
+    ): HrvReadinessEntry {
         val tagsString = if (state.enableContextTags && state.selectedContextTags.isNotEmpty()) {
             HrvContextTagCodec.encode(state.selectedContextTags, state.effectiveAlcoholPortions)
-        } else null
-
-        val entry = HrvReadinessEntry(
-            timestampMs = nowMs,
-            dateIso = dateIso,
-            timezoneId = timezoneId,
-            restingHrBpm = null,
-            rmssdMs = null,
-            lnRmssd = null,
-            hrvScore100 = null,
-            sdnnMs = null,
-            artifactRatePct = null,
-            durationSec = null,
-            posture = state.posture,
-            isPrimaryForDay = true,
+        } else {
+            null
+        }
+        return target.copy(
             sleepDurationMin = if (state.enableSleepDurationAndQuality) state.sleepDurationMinutes else null,
             sleepQuality1To5 = if (state.enableSleepDurationAndQuality) state.sleepQuality1To5 else null,
             morningEnergy1To5 = if (state.enableMorningEnergy) state.morningEnergy1To5 else null,
             muscleSoreness1To5 = if (state.enableMuscleSoreness) state.muscleSoreness1To5 else null,
             contextTags = tagsString
         )
-
-        val rowId = hrvReadinessRepository.insertEntry(entry)
-        if (rowId > 0) {
-            _uiState.update {
-                it.copy(isWellnessSaved = true)
-            }
-        }
-        return rowId
     }
 
+    private fun buildStandaloneWellnessEntry(state: MorningHrvUiState): HrvReadinessEntry =
+        applyEnabledWellnessFields(
+            target = HrvReadinessEntry(
+                timestampMs = System.currentTimeMillis(),
+                dateIso = LocalDate.now().toString(),
+                timezoneId = ZoneId.systemDefault().id,
+                restingHrBpm = null,
+                rmssdMs = null,
+                lnRmssd = null,
+                hrvScore100 = null,
+                sdnnMs = null,
+                artifactRatePct = null,
+                durationSec = null,
+                posture = state.posture,
+                isPrimaryForDay = true
+            ),
+            state = state
+        )
+
     /**
-     * Persists the computed reading to `HrvReadiness.db` and recalculates baseline readiness (`REQ-PER-032.5`, `REQ-HRV-041`).
+     * Explicitly persists a non-auto-saved (e.g. poor-quality) reading to `HrvReadiness.db` with
+     * subjective wellness columns left `null` (or merged into an earlier session
+     * `savedWellnessEntryId`), recalculates baseline readiness, and returns the persisted row ID
+     * idempotently (`REQ-PER-032.5`, `REQ-TRK-068.3`).
      */
-    suspend fun saveReading(): Long {
-        val baseEntry = _uiState.value.computedEntry ?: return -1L
-        val state = _uiState.value
-        val tagsString = if (state.enableContextTags && state.selectedContextTags.isNotEmpty()) {
-            HrvContextTagCodec.encode(state.selectedContextTags, state.effectiveAlcoholPortions)
-        } else null
+    suspend fun saveReading(): Long = withContext(NonCancellable) {
+        persistenceMutex.withLock {
+            val state = _uiState.value
+            state.savedEntryId?.let { return@withLock it }
+            val baseEntry = state.computedEntry ?: return@withLock -1L
 
-        val entry = if (state.enableMorningSleepAndWellness) {
-            baseEntry.copy(
-                sleepDurationMin = if (state.enableSleepDurationAndQuality) state.sleepDurationMinutes else null,
-                sleepQuality1To5 = if (state.enableSleepDurationAndQuality) state.sleepQuality1To5 else null,
-                morningEnergy1To5 = if (state.enableMorningEnergy) state.morningEnergy1To5 else null,
-                muscleSoreness1To5 = if (state.enableMuscleSoreness) state.muscleSoreness1To5 else null,
-                contextTags = tagsString
+            val persisted = persistHrvMeasurementLocked(baseEntry) ?: return@withLock -1L
+            val updatedResult = hrvReadinessRepository.calculateReadiness(
+                persisted.dateIso,
+                persisted.posture,
+                persisted.sensorModality
             )
-        } else {
-            baseEntry
-        }
-
-        val rowId = hrvReadinessRepository.insertEntry(entry)
-        if (rowId > 0) {
-            val updatedResult = hrvReadinessRepository.calculateReadiness(entry.dateIso, entry.posture, entry.sensorModality)
             _uiState.update {
                 it.copy(
                     isSaved = true,
-                    isWellnessSaved = true,
-                    computedEntry = entry,
+                    isAutoSaved = false,
+                    savedEntryId = persisted.id,
+                    computedEntry = persisted,
                     readinessResult = updatedResult
                 )
             }
+            persisted.id
         }
-        return rowId
     }
 
     public override fun onCleared() {
@@ -811,16 +1104,28 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         const val DURATION_STANDARD_SEC = 60
         const val DURATION_EXTENDED_SEC = 120
         const val RR_STREAM_STALE_TIMEOUT_MS = 5_000L
+        const val MIN_WELLNESS_RATING = 1
+        const val MAX_WELLNESS_RATING = 5
+        private const val HEALTH_CONNECT_IMPORT_DAYS_BACK = 14
+        private const val MS_PER_MINUTE = 60000.0
+        private const val TOAST_EVENT_BUFFER_CAPACITY = 4
+
+        internal val DISCARD_RECOMMENDED_STATUSES = setOf(
+            HrvSignalQualityStatus.SMOOTHED_STREAM,
+            HrvSignalQualityStatus.QUANTIZED_SYNTHETIC,
+            HrvSignalQualityStatus.HIGH_ARTIFACTS
+        )
 
         /**
-         * Computes bias-free rMSSD by excluding successive pairs adjacent to artifacts (`REQ-PER-032.4`, `REQ-MIG-061.2`).
+         * Computes bias-free rMSSD by excluding successive pairs adjacent to artifacts
+         * (`REQ-PER-032.4`, `REQ-MIG-061.2`).
          */
         @JvmStatic
         fun calculateRmssd(beats: List<FilteredRrBeat>): Double {
-            return com.atrainingtracker.banalservice.devices.hrv.HrvRmssdCalculator.computeBiasFreeRmssd(
-                beats = beats,
-                minValidPairs = com.atrainingtracker.banalservice.devices.hrv.HrvRmssdCalculator.RESTING_CHECK_MIN_VALID_PAIRS
-            ) ?: 0.0
+            val minPairs = com.atrainingtracker.banalservice.devices.hrv.HrvRmssdCalculator
+                .RESTING_CHECK_MIN_VALID_PAIRS
+            return com.atrainingtracker.banalservice.devices.hrv.HrvRmssdCalculator
+                .computeBiasFreeRmssd(beats = beats, minValidPairs = minPairs) ?: 0.0
         }
 
         /**

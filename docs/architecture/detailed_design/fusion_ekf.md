@@ -1,14 +1,14 @@
 # Detailed Design: Sensor Fusion, Phone Carriage & EKF/ERTS Engines (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-FUSION`  
-**Version**: 1.0.0  
+**Version**: 1.0.1  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
-**Units**: `SpeedAndLocationDevice_ATTFused` (`app/src/main/java/com/atrainingtracker/banalservice/devices/SpeedAndLocationDevice_ATTFused.kt`, 1,495 LOC), `AltitudeAndSlopeDevice_ATTFused` (`app/src/main/java/com/atrainingtracker/banalservice/devices/AltitudeAndSlopeDevice_ATTFused.kt`, 571 LOC), `PhoneCarriageClassifier` (`app/src/main/java/com/atrainingtracker/banalservice/odometry/PhoneCarriageClassifier.kt`, 1,496 LOC), `PhoneCarriageMode` (`PhoneCarriageMode.kt`), `UnicycleOdometryEkf` (`UnicycleOdometryEkf.kt`, 888 LOC), `KinematicAltitudeSlopeEkf` (`KinematicAltitudeSlopeEkf.kt`, 812 LOC), `ExtendedRtsOdometrySmoother` (`ExtendedRtsOdometrySmoother.kt`, 1,042 LOC), `ExtendedRtsAltitudeSlopeSmoother` (`ExtendedRtsAltitudeSlopeSmoother.kt`, 825 LOC)  
-**Collaborators**: `BarometricAltitudeFilter`, `BarometricBucketDispersion`, `QuaternionGyroProjector`, `AttFusedTimestampNormalizer`, `WheelCircumferenceCalibrator`, `SmartphoneImuCadenceEstimator`, `ImuCadenceDsp`, `KinematicSportTypeDiscriminator`, `MultisportTransitionDetector`, `AttFusedPreferences`, `AttFusedAltitudePreferences`, `MySensorManager`, `ErtsPostWorkoutRecomputer`  
+**Units**: `SpeedAndLocationDevice_ATTFused` (`app/src/main/java/com/atrainingtracker/banalservice/devices/SpeedAndLocationDevice_ATTFused.kt`, 1,498 LOC), `AltitudeAndSlopeDevice_ATTFused` (`app/src/main/java/com/atrainingtracker/banalservice/devices/AltitudeAndSlopeDevice_ATTFused.kt`, 587 LOC), `PhoneCarriageClassifier` (`app/src/main/java/com/atrainingtracker/banalservice/odometry/PhoneCarriageClassifier.kt`, 1,496 LOC), `PhoneCarriageMode` (`PhoneCarriageMode.kt`), `UnicycleOdometryEkf` (`UnicycleOdometryEkf.kt`, 888 LOC), `KinematicAltitudeSlopeEkf` (`KinematicAltitudeSlopeEkf.kt`, 812 LOC), `ExtendedRtsOdometrySmoother` (`ExtendedRtsOdometrySmoother.kt`, 1,042 LOC), `ExtendedRtsAltitudeSlopeSmoother` (`ExtendedRtsAltitudeSlopeSmoother.kt`, 825 LOC)  
+**Collaborators**: `BarometricAltitudeFilter`, `BarometricBucketDispersion`, `QuaternionGyroProjector`, `AttFusedTimestampNormalizer`, `WheelCircumferenceCalibrator`, `SmartphoneImuCadenceEstimator`, `ImuCadenceDsp`, `KinematicSportTypeDiscriminator`, `MultisportTransitionDetector`, `VehicleDrivingDetector`, `VehicleDrivingBridge`, `AttFusedPreferences`, `AttFusedAltitudePreferences`, `MySensorManager`, `ErtsPostWorkoutRecomputer`  
 **SWE.2 Alignment**: `docs/architecture.md` §2, §3.2, §3.5, §4.8, §4.9 (`IF-SWE-04`, `IF-SWE-05`)  
-**Requirement Trace**: `REQ-FIL-007`, `REQ-FIL-009`, `REQ-FIL-016`, `REQ-FIL-017`, `REQ-FIL-020`, `REQ-FIL-023`, `REQ-FIL-026`, `REQ-FIL-028`, `REQ-FIL-029`, `REQ-FIL-030`, `REQ-FIL-031`, `REQ-FIL-032`, `REQ-FIL-033`, `REQ-FIL-037`, `REQ-FIL-040`, `REQ-FIL-041`, `REQ-FIL-042`, `REQ-FIL-046`, `REQ-FIL-048`, `REQ-FIL-054`, `REQ-STB-023`, `REQ-STB-025`, `REQ-PRO-114`
+**Requirement Trace**: `REQ-FIL-007`, `REQ-FIL-009`, `REQ-FIL-016`, `REQ-FIL-017`, `REQ-FIL-020`, `REQ-FIL-023`, `REQ-FIL-026`, `REQ-FIL-028`, `REQ-FIL-029`, `REQ-FIL-030`, `REQ-FIL-031`, `REQ-FIL-032`, `REQ-FIL-033`, `REQ-FIL-037`, `REQ-FIL-040`, `REQ-FIL-041`, `REQ-FIL-042`, `REQ-FIL-046`, `REQ-FIL-048`, `REQ-FIL-054`, `REQ-FIL-059`, `REQ-STB-023`, `REQ-STB-025`, `REQ-PRO-114`
 
 ---
 
@@ -95,7 +95,7 @@ stateDiagram-v2
 ### 4.4 Resource Constraints
 * **EKF Snapshot & Heap Ceiling (`REQ-STB-023.1`)**: Live `SpeedAndLocationDevice_ATTFused` instantiates `UnicycleOdometryEkf(recordSnapshots = false)` (`0` retained live snapshots); offline `UnicycleOdometryEkf` caps snapshot ring size at `MAX_SNAPSHOTS = 4096` (`ArrayDeque` drop-oldest).
 * **CPU & Latency Ceilings**: 50-Hz IMU updates use closed-form $5 \times 5$ and $3 \times 3$ scalar/Joseph algebra with zero external matrix allocations; `ExtendedRtsOdometrySmoother` executes 14,400 samples (4-hour workout) in `< 50 ms`; `BarometricBucketDispersion` aggregates sub-second barometer bursts into `950 ms` (`BARO_AGGREGATION_WINDOW_MS`) buckets.
-* **Unit LoC Ceilings**: `SpeedAndLocationDevice_ATTFused.kt` (`1,495 / 1,500` LoC), `PhoneCarriageClassifier.kt` (`1,496 / 1,500` LoC), `AltitudeAndSlopeDevice_ATTFused.kt` (`571 / 1,500` LoC), `UnicycleOdometryEkf.kt` (`888 / 1,500` LoC), `KinematicAltitudeSlopeEkf.kt` (`812 / 1,500` LoC), `ExtendedRtsOdometrySmoother.kt` (`1,042 / 1,500` LoC), `ExtendedRtsAltitudeSlopeSmoother.kt` (`825 / 1,500` LoC) (`ArchitectureConformanceContractTest`).
+* **Unit LoC Ceilings**: `SpeedAndLocationDevice_ATTFused.kt` (`1,498 / 1,500` LoC), `PhoneCarriageClassifier.kt` (`1,496 / 1,500` LoC), `AltitudeAndSlopeDevice_ATTFused.kt` (`587 / 1,500` LoC), `UnicycleOdometryEkf.kt` (`888 / 1,500` LoC), `KinematicAltitudeSlopeEkf.kt` (`812 / 1,500` LoC), `ExtendedRtsOdometrySmoother.kt` (`1,042 / 1,500` LoC), `ExtendedRtsAltitudeSlopeSmoother.kt` (`825 / 1,500` LoC), `VehicleDrivingDetector.kt` (`<= 520 / 1,500` LoC), `VehicleDrivingBridge.kt` (`<= 260 / 1,500` LoC) (`ArchitectureConformanceContractTest`).
 
 ---
 
@@ -109,6 +109,7 @@ stateDiagram-v2
 | `SpeedAndLocationDevice_ATTFusedTest`, `SpeedAndLocationDevice_ATTFusedBANALServiceIntegrationTest` | 50-Hz IMU lifecycle, `AttFusedTimestampNormalizer`, dynamic `CADENCE`/`STRIDES` registration, carriage-gated cadence/strides, kinematic sport inference (`TST-FIL-029`, `TST-FIL-030`, `TST-FIL-042`) |
 | `AltitudeAndSlopeDevice_ATTFusedTest` | Barometer bucket dispersion (`950 ms`), `STARTUP_REFERENCE_GRACE_MS = 5_000L`, `2.0 m` ascent/descent hysteresis, `STANDSTILL_SLOPE_CLEAR_DELAY_MS` (`TST-FIL-016`, `TST-FIL-040`) |
 | `ExtendedRtsOdometrySmootherTest`, `AttFusedTimestampNormalizerTest` | Post-workout forward/backward RTS smoothing, stationary covariance freeze, monotonic `elapsedRealtime` timestamp anchoring (`TST-FIL-017`, `TST-FIL-032`, `TST-FIL-042`) |
+| `VehicleDrivingDetectorTest`, `VehicleDrivingBridgeAndServiceTest`, `OfflineTelemetryReplayHarnessTest` | Pure-JVM 1-Hz motorized vehicle driving detection, `establishedPreDriveSport` coasting-flip latch, datum-safe `dh/ds` grade ring (`|dh/dt| <= 15 m/s`), alpine cycling descent/skiing/e-bike/GPS-spike immunity, pre-EKF GNSS forwarding, and offline replay parity (`TST-FIL-059`) |
 
 ---
 
@@ -117,3 +118,4 @@ stateDiagram-v2
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-17 | Lane 2 Author (`ATT-9523`, `--as agent1`) | `ATT-9523` | Initial SWE.3 living detailed design specification for Sensor Fusion, `PhoneCarriageClassifier`, live EKF (`UnicycleOdometryEkf`, `KinematicAltitudeSlopeEkf`), and post-workout ERTS smoothers (`ExtendedRtsOdometrySmoother`, `ExtendedRtsAltitudeSlopeSmoother`) (Finding C-09 AC 2). |
+| `1.0.1` | 2026-11-28 | Lane 3 Author (`ATT-9834`, `--as agent1`) | `ATT-9834` | Added `VehicleDrivingDetector` & `VehicleDrivingBridge` collaborators, pre-EKF GNSS forwarding in `SpeedAndLocationDevice_ATTFused` (`1,498 / 1,500` LoC), read-only IMU RMS accessors in `KinematicSportTypeDiscriminator`, and `TST-FIL-059` traceability (`REQ-FIL-059`, `REQ-PRO-114`). |

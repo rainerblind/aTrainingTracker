@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutClusterStatsTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:31:38.604Z" hostname="rainer-HP-EliteBook-850-G5" time="2.838">
+  <properties/>
+  <testcase name="testNullHandlingInCursor" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterStatsTest" time="0.65"/>
+  <testcase name="testSportAdaptiveVelocity" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterStatsTest" time="0.257"/>
+  <testcase name="testCursorExtractionSingleCluster" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterStatsTest" time="0.28"/>
+  <testcase name="testMultipleWorkoutsAggregation" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterStatsTest" time="0.274"/>
+  <testcase name="testRelativeRecencyFormatter" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterStatsTest" time="0.291"/>
+  <testcase name="testRepositoryStatsFlowIntegration" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterStatsTest" time="0.284"/>
+  <testcase name="testDefaultEmptyStats" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterStatsTest" time="0.258"/>
+  <testcase name="testGroupByAllClustersQuery" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterStatsTest" time="0.275"/>
+  <testcase name="testSingleWorkoutStats" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterStatsTest" time="0.268"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -60,6 +60,7 @@ fun MappablePathLayer(
     currentZoom: Float = 0f,
     context: Context? = null,
     directionIcons: Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>? = null,
+    visibleBounds: MapViewportBounds? = null,
     onPathClick: (Long) -> Unit = {}
 ) {
     // 1. Core Path Rendering (Handles both Solid and X-Ray styles)
@@ -88,14 +89,16 @@ fun MappablePathLayer(
             alpha = alpha,
             currentZoom = currentZoom,
             context = context,
-            directionIcons = directionIcons
+            directionIcons = directionIcons,
+            visibleBounds = visibleBounds
         )
     } else if (path is MapRoute && path.isActiveNavigation && directionIcons != null) {
         ActiveRouteDecorations(
             route = path,
             alpha = alpha,
             currentZoom = currentZoom,
-            directionIcons = directionIcons
+            directionIcons = directionIcons,
+            visibleBounds = visibleBounds
         )
     }
 
@@ -173,12 +176,43 @@ internal fun computeSegmentEndLines(path: List<PathPoint>): SegmentEndLines? {
     )
 }
 
+internal const val MAX_VISIBLE_DIRECTION_ARROWS_PER_PATH = 30
+
+/**
+ * Filters precomputed direction chevrons to [visibleBounds] and caps rendered markers per path to
+ * [maxVisible] via uniform striding (`REQ-STB-028.2`, `ATT-9827`).
+ */
+internal fun filterVisibleDirectionArrows(
+    arrows: List<DirectionArrowPlacement>,
+    visibleBounds: MapViewportBounds?,
+    maxVisible: Int = MAX_VISIBLE_DIRECTION_ARROWS_PER_PATH
+): List<DirectionArrowPlacement> {
+    val inBounds = when {
+        arrows.isEmpty() || maxVisible <= 0 -> emptyList()
+        visibleBounds == null -> arrows
+        else -> arrows.filter { visibleBounds.contains(it.position) }
+    }
+    return if (inBounds.size <= maxVisible) {
+        inBounds
+    } else {
+        val stride = kotlin.math.ceil(inBounds.size.toDouble() / maxVisible.toDouble()).toInt().coerceAtLeast(1)
+        val thinned = ArrayList<DirectionArrowPlacement>(maxVisible)
+        var index = 0
+        while (index < inBounds.size && thinned.size < maxVisible) {
+            thinned.add(inBounds[index])
+            index += stride
+        }
+        thinned
+    }
+}
+
 @Composable
 private fun ActiveRouteDecorations(
     route: MapRoute,
     alpha: Float,
     currentZoom: Float,
-    directionIcons: Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>
+    directionIcons: Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>,
+    visibleBounds: MapViewportBounds? = null
 ) {
     if (currentZoom > 13f && route.path.size >= 2) {
         val arrowIcon = when {
@@ -194,16 +228,21 @@ private fun ActiveRouteDecorations(
         }
 
         val arrows = remember(route.path, step) { computeDirectionArrows(route.path, step) }
-        arrows.forEach { arrow ->
-            Marker(
-                state = remember(arrow.position) { MarkerState(position = arrow.position) },
-                icon = arrowIcon,
-                rotation = arrow.bearing,
-                flat = true,
-                anchor = Offset(0.5f, 0.5f),
-                alpha = alpha,
-                zIndex = route.zIndex + 1.0f
-            )
+        val visibleArrows = remember(arrows, visibleBounds) {
+            filterVisibleDirectionArrows(arrows, visibleBounds)
+        }
+        visibleArrows.forEach { arrow ->
+            key(arrow.position) {
+                Marker(
+                    state = remember(arrow.position) { MarkerState(position = arrow.position) },
+                    icon = arrowIcon,
+                    rotation = arrow.bearing,
+                    flat = true,
+                    anchor = Offset(0.5f, 0.5f),
+                    alpha = alpha,
+                    zIndex = route.zIndex + 1.0f
+                )
+            }
         }
     }
 }
@@ -217,7 +256,8 @@ private fun SegmentDecorations(
     alpha: Float,
     currentZoom: Float,
     context: Context,
-    directionIcons: Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>
+    directionIcons: Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>,
+    visibleBounds: MapViewportBounds? = null
 ) {
     val style = LocalMapStyle.current
     
@@ -230,16 +270,21 @@ private fun SegmentDecorations(
         }
 
         val arrows = remember(segment.path) { computeDirectionArrows(segment.path, 20) }
-        arrows.forEach { arrow ->
-            Marker(
-                state = remember(arrow.position) { MarkerState(position = arrow.position) },
-                icon = arrowIcon,
-                rotation = arrow.bearing,
-                flat = true,
-                anchor = Offset(0.5f, 0.5f),
-                alpha = alpha,
-                zIndex = style.segmentZIndex
-            )
+        val visibleArrows = remember(arrows, visibleBounds) {
+            filterVisibleDirectionArrows(arrows, visibleBounds)
+        }
+        visibleArrows.forEach { arrow ->
+            key(arrow.position) {
+                Marker(
+                    state = remember(arrow.position) { MarkerState(position = arrow.position) },
+                    icon = arrowIcon,
+                    rotation = arrow.bearing,
+                    flat = true,
+                    anchor = Offset(0.5f, 0.5f),
+                    alpha = alpha,
+                    zIndex = style.segmentZIndex
+                )
+            }
         }
     }
 
@@ -260,13 +305,36 @@ private fun SegmentDecorations(
         )
 
         if (currentZoom > 14f && segment.showStartAndFinishText) {
-            val textSize = when {
-                currentZoom > 17f -> 22f
-                currentZoom > 15f -> 18f
-                else -> 14f
-            }
-            val sportIcon = if (segment.bSportType == BSportType.RUN) R.drawable.bsport_run else R.drawable.bsport_bike
+            SegmentStartFinishLabels(
+                segment = segment,
+                endLines = endLines,
+                alpha = alpha,
+                currentZoom = currentZoom,
+                context = context,
+                visibleBounds = visibleBounds
+            )
+        }
+    }
+}
 
+@Composable
+private fun SegmentStartFinishLabels(
+    segment: MapSegment,
+    endLines: SegmentEndLines,
+    alpha: Float,
+    currentZoom: Float,
+    context: Context,
+    visibleBounds: MapViewportBounds?
+) {
+    val textSize = when {
+        currentZoom > 17f -> 22f
+        currentZoom > 15f -> 18f
+        else -> 14f
+    }
+    val sportIcon = if (segment.bSportType == BSportType.RUN) R.drawable.bsport_run else R.drawable.bsport_bike
+
+    if (visibleBounds == null || visibleBounds.contains(endLines.startPoint)) {
+        key(endLines.startPoint) {
             Marker(
                 state = remember(endLines.startPoint) { MarkerState(position = endLines.startPoint) },
                 icon = remember(segment.name, textSize) {
@@ -275,7 +343,11 @@ private fun SegmentDecorations(
                 anchor = Offset(0.5f, -0.2f),
                 alpha = alpha
             )
+        }
+    }
 
+    if (visibleBounds == null || visibleBounds.contains(endLines.endPoint)) {
+        key(endLines.endPoint) {
             Marker(
                 state = remember(endLines.endPoint) { MarkerState(position = endLines.endPoint) },
                 icon = remember(segment.name, textSize) {

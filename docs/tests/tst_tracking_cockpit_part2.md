@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.103  
+**Version**: 1.0.107  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 125
+**Total Tests**: 126
 
 ---
 
@@ -587,11 +587,11 @@
   2. *Cockpit DFA a1 Zone 2 Suppression Tests (`TST-TRK-068.2`, `HrvZoneIndicatorTest.kt`, `TrackingViewModelHrvTest.kt`)*:
   • Verify `HrvZoneIndicator.calculateZoneColor` and `TrackingViewModel` suppress green Zone 2 color when `isSmoothedStream` is true.
   • Verify valid unsmoothed streams maintain normal `TTColor.Zone2` rendering.
-  3. *MorningHrvCheckScreen Smoothed Signal Warning Card & Dynamic Action Button Tests (`TST-TRK-068.3`, `MorningHrvCheckScreenTest.kt`)*:
+  3. *MorningHrvCheckScreen Smoothed Signal Warning Card & Dynamic Action Button Tests (`TST-TRK-068.3`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testHighArtifactCompletion_doesNotAutoSaveAndKeepsInMemoryPreview_TST_TRK_068_3`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testQuantizedSyntheticCompletion_doesNotAutoSave_andManualSaveKeepsWellnessNull_TST_TRK_068_3`, `MorningHrvAutoSaveScreenTest#testCompletedPoorQuality_showsWarningAndDiscardSaveAboveWellness_TST_TRK_068_3`, `MorningHrvAutoSaveScreenTest#testCompletedPoorQualitySideBySideButtons_stressLocales_360dp_fontScale1_3_TST_TRK_068_3`)*:
   • Verify `SmoothedSignalWarningCard` renders when `uiState.signalQualityStatus` is `SMOOTHED_STREAM` or `QUANTIZED_SYNTHETIC`.
   • Verify independent co-existence with `highArtifactWarning`.
-  • Verify action button dynamic prominence: when `recommendDiscard == true`, *Verwerfen* renders as primary filled `Button` and *Speichern* renders as secondary `OutlinedButton`; when `false`, *Speichern* is filled `Button`.
-  • Verify action button constraints apply `Modifier.heightIn(min = 52.dp)` with single-line truncation protection.
+  • Verify poor-quality readings (`recommendDiscard == true`) do not auto-save and render *Verwerfen* (Discard) as primary filled `Button` + *Speichern* (Save) as secondary `OutlinedButton` directly beneath `ReadinessResultCard` (above `MorningWellnessInputCard`), while auto-saved clean readings display the saved indicator in `ReadinessResultCard` and secondary `OutlinedButton` *Verwerfen*.
+  • Verify action button constraints apply `Modifier.heightIn(min = 52.dp)` with single-line `softWrap = false` truncation protection across stress locales (`de`/`pl`).
   4. *HrvAlpha1ScatterCard Warning Banner Tests (`TST-TRK-068.4`, `HrvAlpha1ScatterCardTest.kt`)*:
   • Verify inline warning banner renders when `isSmoothedStream == true` and is hidden when false.
   5. *9-Language Translation Parity & Copy Polish Tests (`TST-TRK-068.5`, `TranslationParityTest.kt`)*:
@@ -2524,6 +2524,25 @@
 
 ---
 
+### TST-FIL-059: **On-Device Motorized Vehicle Driving Detection, Descent Immunity, Bridge & Replay Verification Suite (`ATT-9834`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-059` (`REQ-FIL-059.1`–`REQ-FIL-059.5`)
+- **Component**: `VehicleDrivingDetector.kt`, `VehicleDrivingBridge.kt`, `KinematicSportTypeDiscriminator.kt`, `SpeedAndLocationDevice.java`, `SpeedAndLocationDevice_ATTFused.kt`, `BANALService.java`, `OfflineTelemetryReplayHarness.kt`
+- **Jira**: `ATT-9834` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Urban Post-Run Car Detection (incl. Mid-Dwell `RUN -> BIKE` Coasting Flip), Bike Drop-to-Silent Boost & Pre-Drive Anchor (`TST-FIL-059.1` — `VehicleDrivingDetectorTest#urbanCarAfterRun_detectsWithPreDriveExitAnchorEvenWhenKinematicSportFlipsToBike_tstFil059_1`, `VehicleDrivingDetectorTest#carAfterBikeRide_priorBikeSensorsSilent_detectsWithCorroboratedDwellAndExitAnchor_tstFil059_1`, `VehicleDrivingDetectorTest#bakeryStopReset_directAccelerationAnchor_andSportSpeedPriorsScaling_tstFil059_1`)*:
+     • Verify `BSportType.RUN` stop (`STATIONARY`/`WALKING_TRANSITION`) followed by `40 km/h` (`11.1 m/s`) flat drive (`acc <= 25 m`, `0` footstrikes, quiet IMU) emits `VehicleDrivingEvent` (`RUN_EXCEEDED_SPEED_CEILING`) after `18 s` unpaused dwell with run-stop `preDriveExitAnchor`, including when passive kinematic `sportContext` flips to `BIKE` (`hasActiveBikeHardware = false`) at `t + 5 s` (`establishedPreDriveSport` latch); verify `BSportType.BIKE` with prior active bike HW gone silent after `STATIONARY` (`<= 60 s` recency) + `55 km/h` (`15.3 m/s`) at `grade >= -1.5%` emits with `hadPriorActiveBikeHardware == true` (`15 s` corroborated dwell) and pre-drive `exitAnchor`; verify direct acceleration without stop gap, bakery-stop same-sport reset, and `SportSpeedPriors` ceiling scaling.
+  2. *Fast Cycling Descent, Altitude Datum-Switch, Vertical Spike & Highway Threshold Matrix (`TST-FIL-059.2` — `VehicleDrivingDetectorTest#alpineCyclingDescent_includingDatumSwitchAndVerticalSpike_emitsZeroEvents_tstFil059_2`, `VehicleDrivingDetectorTest#downhillSkiingAndBaroFreeImmunity_andHighwayThresholds_tstFil059_2`)*:
+     • Verify steep alpine cycling descent (`-6%`, `68 km/h` / `18.9 m/s`, coasting `0 RPM`, `60+ s`) — including a transient `FUSED_OR_BARO_MSL -> GNSS_WGS84` (`+47.5 m`) source/datum switch and `|dh/dt| > 15 m/s` spike — emits `0` events; verify `-3.5%` boundary and `grade == null` `UNKNOWN`/downhill-skiing (`-15%`, `16 m/s`) immunity; verify `>= 70.2 km/h` (`19.5 m/s`) mild-grade (`-2%`) and `>= 90 km/h` (`25.0 m/s`) extreme-highway triggers after continuous dwell.
+  3. *Hardware/Footstrike Vetoes, GPS Spike/Staleness Rejection & Pause/Reset Hygiene (`TST-FIL-059.3` — `VehicleDrivingDetectorTest#activeBikeHardwareAndActiveFootstrike_strictlyVetoDetection_tstFil059_3`, `VehicleDrivingDetectorTest#gpsSpikesStalenessPauseFreezeAndStopReset_rejectFalsePositives_tstFil059_3`)*:
+     • Verify active bike wheel/cadence/power (`> 0`, e.g. flat `50 km/h` e-bike) and active running footstrikes (`hasActiveRunFootstrike == true`) strictly veto detection; verify `3–5 s` `90 km/h` GPS jump, `acc > 25 m`, `> 70 m/s` teleportation spike, `> 5 s` stale GNSS, pause/auto-pause timer freeze (`lastCandidateTickMs`, `dt <= 5 s`) + grade-ring clear, and `!isTracking` full reset emit `0` false positives.
+  4. *Default GPS/GoogleFused `BANALService` Ownership, Bridge Codec & Synchronized Dismissal Latch (`TST-FIL-059.4` — `VehicleDrivingBridgeAndServiceTest#intentCodec_roundTripsAllFieldsAndSetsPackageScope_tstFil059_4`, `VehicleDrivingBridgeAndServiceTest#defaultGpsOnlyUserWithoutAttFused_detectsDrivingViaClockTickListenerAndBroadcastsPackageScoped_tstFil059_4`, `VehicleDrivingBridgeAndServiceTest#dismissVehicleDrivingAlert_suppressesBothServiceAndDetector_andResetsOnNewWorkoutAndDestroy_tstFil059_4`)*:
+     • Verify `VehicleDrivingBridge.toIntent`/`fromIntent` round-trip with mandatory `setPackage(packageName)`, default GPS/GoogleFused detection via `BANALService` `ClockTickListener` when `ATT_FUSED == null`, `SpeedAndLocationDevice.onNewLocation` (MSL-preferred) & `ATTFused` pre-EKF forwarding, synchronized `dismissVehicleDrivingAlertForCurrentWorkout()` latch on service + detector, and automatic reset on `RESET_ACCUMULATORS_INTENT` and `onDestroy()`.
+  5. *Offline Replayability (incl. Live Coasting Flip) & Architecture/LoC/ABI Contracts (`TST-FIL-059.5` — `OfflineTelemetryReplayHarnessTest#replay_runToUrbanCarSurvivesCoastingFlip_tstFil059_5`, `OfflineTelemetryReplayHarnessTest#replay_steepAlpineCyclingDescentEmitsZeroVehicleEvents_tstFil059_5`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`)*:
+     • Verify `OfflineTelemetryReplayHarness` detects synthetic run-to-`40 km/h`-car drive (`vehicleDrivingDetectedCount == 1` with valid `preDriveExitAnchor` even when live `KinematicSportTypeDiscriminator` flips `RUN -> BIKE` during coasting) and emits `0` events on alpine cycling descent; verify `SpeedAndLocationDevice_ATTFused.kt <= 1,500` LoC (`1,498/1,500`), `0` edits to `PhoneCarriageClassifier.kt`/`DeviceManager.java`/`TrackerService.java`, `0` DB migrations, `0` added-line Detekt findings, and SWE.2/SWE.3 parity.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2749,3 +2768,7 @@
 | `1.0.101` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Updated `TST-TRK-080.2` (`[Verified]`) with monotonic rehydration merge and live append regression tests (`ElevationProfilePathSanitizerTest 9/9`, `BANALServiceRepositoryTest 8/8`, `BANALServiceRepositoryMemoryTest 5/5`, `BANALServiceRepositoryPauseIsolationTest 1/1`, `docs/engineering/test_evidence/tickets/ATT-9816/`). |
 | `1.0.102` | 2026-11-28 | Lane 3 Author (`ATT-9815`, `--as agent1`) | `ATT-9815` | Updated & re-verified `TST-TRK-062.5/.6`, `TST-TRK-089.1`, and `TST-TRK-098` (`[Verified]`): `112/112` PASS across 9 suites (`RadarEdgeOverlayTest 51/51`, `RadarTopDownVehicleMarkerTest 6/6`, `RadarSettingsSectionTest 10/10`, `RadarAccordionSectionTest 6/6`, `TuningPreferencesDataStoreRoundTripTest 4/4`, `TuningConfigTest 5/5`, `TranslationParityTest 12/12`, `ThemeColorCentralizationAuditTest 5/5`, `ArchitectureConformanceContractTest 13/13`), `Rule 8.5` visual verification & SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9815/`. |
 | `1.0.103` | 2026-11-28 | Lane 1 Author (`ATT-9813`, `--as agent1`) | `ATT-9813` | Refined `TST-CON-061.3` (`[Verified]`, symmetric with `REQ-CON-061.3`, incl. Stage 6 Bounce 1 heal) verifying theme-matched persistent dismissible `RadarV2BondingPromptOverlay` / `RadarV2BondingPromptBanner` across Light/Dark/AMOLED & German `360dp`, 60 s persistence, explicit Close/Pair/`BOND_BONDED`/disconnect/`READY->TRACKING` clearing, exit-animation rapid double-tap single-fire guard, unrelated `SnackbarHost` coexistence, and atomic `RadarStateRepository.observePendingV2BondingPrompt` with zero phantom re-emissions (`54/54` targeted PASS + `365/365` `auto_gate.py` PASS across 33 suites; `Rule 8.5` PNGs + live `emulator-5554` smoke verified, `0` crashes; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9813/`). |
+| `1.0.104` | 2026-11-28 | Lane 1 Author (`ATT-9833`, `--as agent1`) | `ATT-9833` | Updated `TST-TRK-068.3` for decoupled result-card action placement directly beneath `ReadinessResultCard` and poor-quality auto-save guard. |
+| `1.0.105` | 2026-11-28 | Lane 3 Author (`ATT-9834`, `--as agent1`) | `ATT-9834` | Added `[Planned]` `TST-FIL-059` (`.1`–`.5`, symmetric with `REQ-FIL-059`) covering urban post-run car detection, bike drop-to-silent boost & pre-drive anchor, alpine cycling descent & skiing immunity, active bike HW/footstrike vetoes, GPS spike & pause/reset hygiene, `VehicleDrivingBridge` / `BANALService` broadcast + per-workout dismissal latch, `OfflineTelemetryReplayHarness` replayability, and LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
+| `1.0.106` | 2026-11-28 | Lane 3 Author (`ATT-9834`, `--as agent1`) | `ATT-9834` | Gate 3 (`ATT-9885`) Rev 2 hardening on `[Planned]` `TST-FIL-059` (`.1`–`.5`): added explicit coverage for mid-dwell passive `RUN -> BIKE` coasting flip (`TST-FIL-059.1` & live replay `TST-FIL-059.5`), `FUSED_OR_BARO_MSL -> GNSS_WGS84` `+47.5 m` datum switch & `|dh/dt| > 15 m/s` vertical spike rejection (`TST-FIL-059.2`), `> 5 s` GNSS staleness & pause grade-ring clear (`TST-FIL-059.3`), and default GPS/GoogleFused `BANALService` `ClockTickListener` detection + synchronized dismissal + `setPackage` verification (`TST-FIL-059.4`). |
+| `1.0.107` | 2026-11-29 | Lane 3 Author (`ATT-9834`, `--as agent1`) | `ATT-9834` | Promoted `TST-FIL-059` (`.1`–`.5`, symmetric with `REQ-FIL-059`) to `[Verified]` with 12 verbatim `TestClass#testMethod` citations (`252/252` PASS across `32` Tier-1 targeted/contract suites; post-Detekt-fix `f028f519` `36/36` PASS across `VehicleDrivingDetectorTest 7/7`, `VehicleDrivingBridgeAndServiceTest 3/3`, `OfflineTelemetryReplayHarnessTest 26/26`; `0` Detekt findings on all 4 new `.kt` files & all added `.kt` lines; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9834/`). |

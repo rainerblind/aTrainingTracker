@@ -608,6 +608,8 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                                 : com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.GNSS;
                 com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.recordLocation(
                         location, location.getTime() > 0L ? location.getTime() : System.currentTimeMillis(), rawChannel);
+                com.atrainingtracker.banalservice.odometry.VehicleDrivingBridge.forwardLocationSample(
+                        mContext, location);
             }
             double accuracyThreshold = SettingsDataStoreJavaHelper.getGpsAccuracyThreshold(mContext);
             if (DEBUG)

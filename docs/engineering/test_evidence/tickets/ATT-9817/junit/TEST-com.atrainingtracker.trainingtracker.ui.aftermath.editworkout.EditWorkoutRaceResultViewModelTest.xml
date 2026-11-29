@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutRaceResultViewModelTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:58:52.245Z" hostname="rainer-HP-EliteBook-850-G5" time="3.707">
+  <properties/>
+  <testcase name="testExplicitClearResultAction_deletesPersistedRaceResultOnSave" classname="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutRaceResultViewModelTest" time="0.975"/>
+  <testcase name="testSelect10KPresetAndSave_persistsOfficialRaceResultAtomically" classname="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutRaceResultViewModelTest" time="0.94"/>
+  <testcase name="testValidationBlocksSaveWhileRaceOn_butDoesNotBlockWhenRaceToggledOff" classname="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutRaceResultViewModelTest" time="0.919"/>
+  <testcase name="testNonDestructiveUntogglePolicy_togglingRaceOffPreservesExistingRaceResultInDb" classname="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutRaceResultViewModelTest" time="0.873"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

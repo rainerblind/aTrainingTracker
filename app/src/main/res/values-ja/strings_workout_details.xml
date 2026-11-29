@@ -82,4 +82,18 @@
     <string name="workout_mmp_scrub_max">最大 %1$d W</string>
     <string name="workout_mmp_scrub_median">中央値 %1$d W</string>
     <string name="workout_mmp_scrub_dismiss_cd">選択を解除</string>
+    <!-- MMP PR Benchmark Protection & Rolling Windows (ATT-9817 / REQ-DAT-053) -->
+    <string name="workout_mmp_ref_90_days">90日間PR</string>
+    <string name="workout_mmp_ref_12_months">12か月PR</string>
+    <string name="workout_mmp_ref_42_days_short">42日</string>
+    <string name="workout_mmp_ref_90_days_short">90日</string>
+    <string name="workout_mmp_ref_12_months_short">12月</string>
+    <string name="workout_mmp_ref_all_time_short">全期間</string>
+    <string name="workout_mmp_table_pct_90_days_caption" formatted="false">90日間PR比 (%)</string>
+    <string name="workout_mmp_table_pct_12_months_caption" formatted="false">12か月PR比 (%)</string>
+    <string name="workout_mmp_no_window_baseline_caption">選択期間に他のパワー記録がありません</string>
+    <string name="workout_mmp_exclude_from_prs_title">PRから除外</string>
+    <string name="workout_mmp_exclude_from_prs_subtitle">記録は残し、PR基準とパワーカーブから除外</string>
+    <string name="workout_mmp_excluded_badge">PR対象外</string>
+    <string name="workout_mmp_excluded_banner_desc">このワークアウトはPR基準およびパワーカーブ集計から除外されています。</string>
 </resources>

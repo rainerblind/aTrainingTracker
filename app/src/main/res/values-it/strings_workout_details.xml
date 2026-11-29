@@ -82,4 +82,18 @@
     <string name="workout_mmp_scrub_max">Max %1$d W</string>
     <string name="workout_mmp_scrub_median">Mediana %1$d W</string>
     <string name="workout_mmp_scrub_dismiss_cd">Cancella selezione</string>
+    <!-- MMP PR Benchmark Protection & Rolling Windows (ATT-9817 / REQ-DAT-053) -->
+    <string name="workout_mmp_ref_90_days">PR 90 giorni</string>
+    <string name="workout_mmp_ref_12_months">PR 12 mesi</string>
+    <string name="workout_mmp_ref_42_days_short">42g</string>
+    <string name="workout_mmp_ref_90_days_short">90g</string>
+    <string name="workout_mmp_ref_12_months_short">12m</string>
+    <string name="workout_mmp_ref_all_time_short">Tutto</string>
+    <string name="workout_mmp_table_pct_90_days_caption" formatted="false">% del PR 90 giorni</string>
+    <string name="workout_mmp_table_pct_12_months_caption" formatted="false">% del PR 12 mesi</string>
+    <string name="workout_mmp_no_window_baseline_caption">Nessun\'altra uscita con potenza nel periodo</string>
+    <string name="workout_mmp_exclude_from_prs_title">Escludi dai PR</string>
+    <string name="workout_mmp_exclude_from_prs_subtitle">Mantieni allenamento, escludi da record e curve di potenza</string>
+    <string name="workout_mmp_excluded_badge">Escluso dai PR</string>
+    <string name="workout_mmp_excluded_banner_desc">Questo allenamento è escluso dai PR e dalle curve di potenza.</string>
 </resources>

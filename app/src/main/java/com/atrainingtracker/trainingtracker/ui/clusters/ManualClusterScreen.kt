@@ -44,6 +44,7 @@ import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.luminance
+import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -238,6 +239,7 @@ fun ManualClusterScreen(
                 GoogleMap(
                     modifier = Modifier.fillMaxSize(),
                     cameraPositionState = cameraPositionState,
+                    mapViewFactory = ::CleanupMapView,
                     onMapLoaded = { isMapLoaded = true },
                     onMapClick = { latLng ->
                         when (selectionMode) {

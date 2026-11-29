@@ -1023,6 +1023,15 @@ class TestSprintMetrics(unittest.TestCase):
         self.assertTrue(is_per_schicht_retro_ceremony_ticket({"fields": {"summary": "Review & Retro ", "issuetype": {"name": "Feature", "subtask": False}}}))
         self.assertFalse(is_per_schicht_retro_ceremony_ticket({"fields": {"summary": "Review & Retro - 2026-KW48", "issuetype": {"name": "Verbesserung", "subtask": False}}}))
         self.assertTrue(is_weekly_retro_ticket({"fields": {"summary": "Wochen Review & Retro - 2026-KW48", "labels": ["weekly-retro"]}}))
+        # Operational weekly review/audit/sweep/test-suite tickets with (YYYY-KWxx) MUST NOT be misclassified as retro ceremonies
+        for operational_summary, operational_labels in [
+            ("Weekly Full Test Suite, Static Analysis & Finding Remediation (2026-KW48)", ["process", "tier-c", "verification", "weekly-review", "weekly-test-suite"]),
+            ("Weekly Multi-OS & 9-Language Emulator UI Verification Sweep (2026-KW48)", ["emulator-sweep", "localization", "process", "tier-c", "weekly-review"]),
+            ("Weekly Dual-Vendor Gemini and Claude ASPICE 4.0 Cross-Audit (2026-KW48)", ["aspice-audit", "dual-vendor", "process", "tier-c", "weekly-review"]),
+        ]:
+            issue = {"fields": {"summary": operational_summary, "labels": operational_labels, "issuetype": {"name": "Verbesserung", "subtask": False}}}
+            self.assertFalse(is_weekly_retro_ticket(issue), f"Must not classify as weekly retro: {operational_summary}")
+            self.assertFalse(is_ceremony_retro_ticket(issue), f"Must not classify as ceremony retro: {operational_summary}")
 
     def test_sprint_metrics_po_acceptance_followup_split_and_comment_coverage(self):
         """PO Acceptance stats in sprint_metrics track linked follow-ups (clean/refinement/bug) & [PO Review Comment] coverage."""

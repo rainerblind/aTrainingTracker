@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutPhotoManagerTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:31:41.919Z" hostname="rainer-HP-EliteBook-850-G5" time="4.329">
+  <properties/>
+  <testcase name="testCalculateWorkoutTimeWindow_customTolerance" classname="com.atrainingtracker.trainingtracker.database.WorkoutPhotoManagerTest" time="2.192"/>
+  <testcase name="testQueryWorkoutTimePhotos_fallbackToDateAddedWhenDateTakenZero" classname="com.atrainingtracker.trainingtracker.database.WorkoutPhotoManagerTest" time="1.202"/>
+  <testcase name="testUpdatePhotoCoordinatesInDatabase" classname="com.atrainingtracker.trainingtracker.database.WorkoutPhotoManagerTest" time="0.093"/>
+  <testcase name="testInterpolateCoordinatesFromPoints" classname="com.atrainingtracker.trainingtracker.database.WorkoutPhotoManagerTest" time="0.1"/>
+  <testcase name="testSelfHealPhotos_nullIslandCoordinatesResetToNullWhenNoTrack" classname="com.atrainingtracker.trainingtracker.database.WorkoutPhotoManagerTest" time="0.092"/>
+  <testcase name="testQueryWorkoutTimePhotos_invalidTimestamps_returnsEmptyList" classname="com.atrainingtracker.trainingtracker.database.WorkoutPhotoManagerTest" time="0.089"/>
+  <testcase name="testQueryWorkoutTimePhotos_matchingWindow" classname="com.atrainingtracker.trainingtracker.database.WorkoutPhotoManagerTest" time="0.106"/>
+  <testcase name="testGetWorkoutPhotosDirCreatesAndReturnsExpectedPath" classname="com.atrainingtracker.trainingtracker.database.WorkoutPhotoManagerTest" time="0.082"/>
+  <testcase name="testCalculateWorkoutTimeWindow_defaultTolerance" classname="com.atrainingtracker.trainingtracker.database.WorkoutPhotoManagerTest" time="0.081"/>
+  <testcase name="testExtractExifMetadata_emptyFile_returnsNullCoordinates" classname="com.atrainingtracker.trainingtracker.database.WorkoutPhotoManagerTest" time="0.209"/>
+  <testcase name="testParseExifDateTime" classname="com.atrainingtracker.trainingtracker.database.WorkoutPhotoManagerTest" time="0.079"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

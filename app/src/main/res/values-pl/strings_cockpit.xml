@@ -78,4 +78,7 @@
     <string name="lap_name_bike">Rower</string>
     <string name="lap_name_transition">Strefa zmian</string>
     <string name="lap_name_run">Bieg</string>
+    <!-- MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4) -->
+    <string name="config_tracking__mmp_pr_window_title">Okres odniesienia PR</string>
+    <string name="live_mmp_ref_window_badge">PR %1$s</string>
 </resources>

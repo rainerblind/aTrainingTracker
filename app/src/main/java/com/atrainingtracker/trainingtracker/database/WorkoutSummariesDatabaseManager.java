@@ -176,6 +176,9 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         // epic (ATT-9021 / REQ-DAT-050.1)
         values.put(WorkoutSummaries.EPIC, workoutData.getEpic() ? 1 : 0);
 
+        // excludeFromPrs (ATT-9817 / REQ-DAT-053.2)
+        values.put(WorkoutSummaries.EXCLUDE_FROM_PRS, workoutData.getExcludeFromPrs() ? 1 : 0);
+
         // rpe and feel (ATT-6879)
         if (workoutData.getRpe() != null) {
             values.put(WorkoutSummaries.RPE, workoutData.getRpe());
@@ -911,45 +914,12 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
     }
 
     /**
-     * Retrieves the athlete's historical peak power PR benchmarks (5s, 1m, 5m, 20m) across all past workouts (REQ-TRK-058.6, REQ-DAT-052.5).
-     *
-     * @return Map of duration in seconds (5, 60, 300, 1200) to historical peak power in Watts.
+     * Retrieves the athlete's historical peak power PR benchmarks (5s, 1m, 5m, 20m) across eligible past workouts
+     * enforcing duration-dependent physiological ceilings and `excludeFromPrs = 0` (`REQ-TRK-058.6`, `REQ-DAT-052.5`, `REQ-DAT-053.1`/`.2`).
      */
     @NonNull
     public Map<Integer, Double> getHistoricalPowerBenchmarks() {
-        Map<Integer, Double> benchmarks = new HashMap<>();
-        double maxWatts = com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS;
-        String sql = "SELECT " + WorkoutSummaries.SENSOR_TYPE + ", MAX(" + WorkoutSummaries.VALUE + ") AS max_val "
-                + "FROM " + WorkoutSummaries.TABLE_EXTREMA_VALUES + " "
-                + "WHERE " + WorkoutSummaries.SENSOR_TYPE + " IN ('POWER_PEAK_5S', 'POWER_PEAK_1M', 'POWER_PEAK_5M', 'POWER_PEAK_20M') "
-                + "AND " + WorkoutSummaries.EXTREMA_TYPE + " = '" + ExtremaType.MAX.name() + "' "
-                + "AND " + WorkoutSummaries.VALUE + " > 0 AND " + WorkoutSummaries.VALUE + " <= " + ((int) maxWatts) + " "
-                + "GROUP BY " + WorkoutSummaries.SENSOR_TYPE;
-        try (Cursor cursor = getDatabase().rawQuery(sql, null)) {
-            if (cursor != null) {
-                int typeIdx = cursor.getColumnIndex(WorkoutSummaries.SENSOR_TYPE);
-                int valIdx = cursor.getColumnIndex("max_val");
-                while (cursor.moveToNext()) {
-                    String sensorTypeStr = cursor.getString(typeIdx);
-                    if (cursor.isNull(valIdx)) continue;
-                    double val = cursor.getDouble(valIdx);
-                    if (Double.isFinite(val) && val > 0.0 && val <= maxWatts) {
-                        if (SensorType.POWER_PEAK_5S.name().equals(sensorTypeStr)) {
-                            benchmarks.put(5, val);
-                        } else if (SensorType.POWER_PEAK_1M.name().equals(sensorTypeStr)) {
-                            benchmarks.put(60, val);
-                        } else if (SensorType.POWER_PEAK_5M.name().equals(sensorTypeStr)) {
-                            benchmarks.put(300, val);
-                        } else if (SensorType.POWER_PEAK_20M.name().equals(sensorTypeStr)) {
-                            benchmarks.put(1200, val);
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to load historical power benchmarks", e);
-        }
-        return benchmarks;
+        return WorkoutMmpBenchmarkQueries.queryHistoricalPowerBenchmarks(getDatabase());
     }
 
     /**
@@ -2461,6 +2431,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         public static final String POLAR_EXPECTED_END_MS = "polarExpectedEndMs"; // added in Version 31 (ATT-7919)
         public static final String POLAR_SYNC_PENDING = "polarSyncPending"; // added in Version 31 (ATT-7919)
         public static final String EPIC = "epic"; // added in Version 32 (ATT-9021 / REQ-DAT-050.1)
+        public static final String EXCLUDE_FROM_PRS = "excludeFromPrs"; // added in Version 34 (ATT-9817 / REQ-DAT-053.2)
         // new entries in version 5 of the DB
         @Deprecated
         public static final String EXTREMA_VALUES_CALCULATED = "extremumValuesCalculated";
@@ -2549,7 +2520,8 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         // public static final int DB_VERSION = 30; // 11.11.2026 Added rpe and feel columns (ATT-6879)
         // public static final int DB_VERSION = 31; // 15.11.2026 Added Polar H10 retry sync pending columns (ATT-7919)
         // public static final int DB_VERSION = 32; // 23.11.2026 Added epic workout flag column (ATT-9021 / REQ-DAT-050.1)
-        public static final int DB_VERSION = 33; // 25.11.2026 Added RaceResults companion table & date index (ATT-9025 / REQ-DAT-051.1)
+        // public static final int DB_VERSION = 33; // 25.11.2026 Added RaceResults companion table & date index (ATT-9025 / REQ-DAT-051.1)
+        public static final int DB_VERSION = 34; // 28.11.2026 Added excludeFromPrs workout flag column (ATT-9817 / REQ-DAT-053.2)
 
         protected static final String CREATE_TABLE = "create table " + WorkoutSummaries.TABLE + " ("
                 + WorkoutSummaries.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -2598,7 +2570,8 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 + WorkoutSummaries.POLAR_EXPECTED_START_MS + " int DEFAULT 0, "  // added in Version 31 (ATT-7919)
                 + WorkoutSummaries.POLAR_EXPECTED_END_MS + " int DEFAULT 0, "  // added in Version 31 (ATT-7919)
                 + WorkoutSummaries.POLAR_SYNC_PENDING + " int DEFAULT 0, "  // added in Version 31 (ATT-7919)
-                + WorkoutSummaries.EPIC + " int DEFAULT 0)";  // added in Version 32 (ATT-9021)
+                + WorkoutSummaries.EPIC + " int DEFAULT 0, "  // added in Version 32 (ATT-9021)
+                + WorkoutSummaries.EXCLUDE_FROM_PRS + " int DEFAULT 0)";  // added in Version 34 (ATT-9817)
 
         protected static final String CREATE_TABLE_EXTREMA_VALUES = "create table " + WorkoutSummaries.TABLE_EXTREMA_VALUES + " ("
                 + WorkoutSummaries.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -2977,6 +2950,11 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 Log.i(TAG, "upgrading to DB version 33 (Adding RaceResults table and index)");
                 db.execSQL(RaceResultsSchema.CREATE_TABLE_SQL);
                 db.execSQL(RaceResultsSchema.CREATE_INDEX_RACE_DATE_SQL);
+            }
+
+            if (oldVersion < 34) {
+                Log.i(TAG, "upgrading to DB version 34 (Adding excludeFromPrs column)");
+                addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.EXCLUDE_FROM_PRS, "int", "0");
             }
         }
 

@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.60  
+**Version**: 1.0.61  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -654,9 +654,10 @@
   • Verify that `handleRrBeat` evaluates `RrArtifactFilter.filterLiveCausal` live during `MEASURING`, surfacing `artifactRatePct` while suppressing `highArtifactWarning` below warmup (`< 20` evaluated input beats or `< 2` flagged input artifacts), transitioning cleanly at the exact `19 -> 20` evaluated-beat threshold (`>= 2` artifacts, `> 5.0%`), clearing when cumulative rate drops `<= 5.0%`, and emitting post-warmup warnings on sustained physiological outliers (`testLiveArtifactWarningWarmupGate_suppressesBelowWarmupAndTransitionsAtExactThreshold_TST_PER_040_4`, `testLiveArtifactWarningWarmupGate_singleArtifactAtThresholdStaysSuppressed_andPostWarmupOutliersTrigger_TST_PER_040_4`).
   • Verify that completed measurement runs post-hoc `RrArtifactFilter.filterBidirectional` and `HrvSignalQualityAnalyzer` unconditionally as the single source of truth for persisted metrics and final quality verdicts (`highArtifactWarning`, `HrvSignalQualityStatus`), even on `< 20`-beat high-artifact sessions, while clean full sessions with an early RSA fluctuation finish `VALID` (`testLiveArtifactWarningWarmupGate_preservesFinalMeasurementQualityVerdict_TST_PER_040_4`).
   • Verify that `cancelMeasurement()` and `resetMeasurement()` (discard) clear `highArtifactWarning`, `artifactRatePct`, `computedEntry`, `readinessResult`, and `isSaved` on transition back to `MorningHrvPhase.READY` (`testCancelAndResetMeasurement_clearsHighArtifactWarningAndResults_TST_PER_040_4`).
-  5. *Pre-Save In-Memory Readiness Preview & Persistence Test (`TST-PER-040.5`, `MorningHrvCheckViewModelTest.kt`)*:
-  • Verify that completion view previews `ReadinessStatus` calculated in-memory with the newly measured entry combined with existing historical records before saving.
-  • Verify that saving persists `HrvReadinessEntry` into `HrvReadinessRepository` (`HrvReadiness.db`).
+  5. *Auto-Save Clean Completion, Poor-Quality / `INSUFFICIENT_DATA` Guard, `NonCancellable` Discard/Save & Explicit `isAutoSaved` Test (`TST-PER-040.5`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testCleanCompletion_autoSavesWithNullWellness_emitsMutationAndAutoSavedEvent_TST_PER_040_5`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testDiscardAutoSavedReading_deletesRowRecomputesPrimaryEmitsMutationAndResetsToReady_TST_PER_040_5`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testInsufficientDataDropouts_doNotAutoSave_andManualSaveMarksNonAutoSaved_TST_PER_040_5`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testDiscardAndWellnessSave_surviveCallerScopeCancellationViaNonCancellable_TST_PER_040_5`, `MorningHrvAutoSaveScreenTest#testCompletedCleanAutoSaved_placesSavedIndicatorAndDiscardAboveWellness_TST_PER_040_5`, `MorningHrvAutoSaveScreenTest#testCompletedManualSave_showsSavedNotAutoSavedBanner_TST_PER_040_5`, `MorningHrvCheckViewModelTest#testPreSaveReadinessPreviewInMemory_TST_PER_040_5`)*:
+  • Verify clean completion (`artifactRatePct <= 5.0%`, `signalQualityStatus == VALID`, `rmssdMs > 0.0`) immediately auto-saves to `HrvReadinessRepository` with all 5 wellness columns `null`, sets `savedEntryId`, `isSaved = true`, & `isAutoSaved = true`, emits `readinessMutationEvents` + `autoSavedEvents` + `toastMessageResEvents`, and displays `morning_hrv_auto_saved_indicator` + *"Discard"* directly beneath `ReadinessResultCard` above the wellness section.
+  • Verify poor-quality or dropout completions (`artifactRatePct > 5.0%`, `SMOOTHED_STREAM`/`QUANTIZED_SYNTHETIC`/`HIGH_ARTIFACTS`, `INSUFFICIENT_DATA` 1-beat / 15-beat `< 30`-beat dropout, or `rmssdMs <= 0.0`) do **not** auto-save (`isSaved = false`, `isAutoSaved = false`, `recommendDiscard = true`), preview `ReadinessStatus` in-memory, and show primary filled *"Discard"* + secondary outlined *"Save"* directly beneath `ReadinessResultCard`; manual save sets `isSaved = true, isAutoSaved = false` and renders *"Saved"* (not *"Automatically saved"*).
+  • Verify tapping *"Discard"*, *"Save"*, or *"Save Morning Wellness"* completes SQLite mutations via ViewModel-owned `viewModelScope` + `withContext(NonCancellable)` even when a caller coroutine cancels immediately, deleting the persisted `savedEntryId` row (recomputing `is_primary_for_day` and emitting `readinessMutationEvents`) and resetting state to `READY`.
   6. *Localization Parity, Instruction Hygiene & Semantic Color Audit (`TST-PER-040.6`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`)*:
   • Verify 100% translation parity across all 9 locales in `strings_hrv.xml` with zero hardcoded English or `Locale.US` formatters.
   • Verify `morning_hrv_instructions_desc` across all 9 locales does not contain bladder emptying phrasing and verifies rest phrasing (`TranslationParityTest.kt`).
@@ -1090,16 +1091,19 @@
 
 ---
 
-### TST-HRV-041: Combined In-Measurement Logging Verification [Implemented]
+### TST-HRV-041: Decoupled Morning Wellness Save & In-Place HRV Merge Verification (`ATT-7034`, `ATT-9833`) [Verified]
 - **Target Requirement**: `REQ-HRV-041`
-- **Target Verification Component**: `MorningHrvCheckViewModelTest.kt`
-- **Verification Type**: Unit
+- **Target Verification Component**: `MorningHrvAutoSaveAndWellnessDecouplingTest.kt`, `MorningHrvAutoSaveScreenTest.kt`, `MorningHrvCheckViewModelTest.kt`, `MorningHrvCheckScreenTest.kt`, `TranslationParityTest.kt`
+- **Verification Type**: Unit, Integration
 - **Priority**: High
 - **Type**: Functional
-- **Verification Method**: Unit
+- **Verification Method**: Unit, Integration
 - **Test Description**:
-  1. *Combined In-Measurement Logging Test (`TST-HRV-041`)*:
-  • Verify entries saved after countdown contain both calculated HRV metrics and input wellness fields.
+  1. *Decoupled In-Place Wellness Merge & Untouched-Default Protection Test (`TST-HRV-041`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testInPlaceWellnessMergeAfterAutoSave_andEditResetsSavedState_noDuplicates_TST_HRV_041`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testWellnessSavedInReady_thenCleanHrvCompletes_mergesIntoSameRowWithoutDuplicates_TST_HRV_041`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testUntouchedWellnessDefaultsNeverPersistedSilentlyOnNavigateAway_TST_HRV_041`, `MorningHrvAutoSaveScreenTest#testCompletedAutoSavedControls_stressLocales_360dp_fontScale1_3_TST_HRV_041`, `MorningHrvCheckViewModelTest#testSaveReading_persistsAlcoholPortionsWithHrvMetrics_TST_HRV_054_2`, `TranslationParityTest`)*:
+  • Verify clean HRV auto-save leaves all 5 wellness columns `null` when *"Save Morning Wellness"* is not tapped, even with `enableMorningSleepAndWellness == true`.
+  • Verify tapping *"Save Morning Wellness"* after auto-save updates `savedEntryId` in-place via `updateEntry` preserving all HRV metrics with exactly 1 DB row, and editing any wellness input resets `isWellnessSaved = false` for in-place re-save.
+  • Verify saving standalone wellness during `READY` and subsequently completing HRV merges HRV metrics into `savedWellnessEntryId` in-place with zero duplicate rows, while Pure Wellness Mode (`REQ-HRV-043`), `forceFullHrv` (`REQ-HRV-045`), `360.dp` @ `1.3x` stress-locale single-line layout (`de`/`pl`/`es`/`pt`), and 9-locale string parity remain intact.
+- **Verification Evidence**: `115/115` PASS (`0` fail, `0` err, `0` skip) across 9 suites (`MorningHrvAutoSaveAndWellnessDecouplingTest` `7/7`, `MorningHrvAutoSaveScreenTest` `5/5`, `MorningHrvCheckViewModelTest` `30/30`, `MorningHrvCheckScreenTest` `27/27`, `MorningHrvOpticalPpiUiTest` `3/3`, `HrvReadinessDatabaseManagerTest` `15/15`, `HrvReadinessRepositoryTest` `3/3`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `13/13`); live `emulator-5554` EN Light & DE Dark verification (`0` crashes/ANRs, 3 PNGs audited via `read_file`); SHA-256 evidence bundle at `docs/engineering/test_evidence/tickets/ATT-9833/`.
 
 ---
 
@@ -1621,3 +1625,4 @@
 | `1.0.58` | 2026-11-27 | Lane 3 Author (`ATT-9797`, `--as agent1`) | `ATT-9797` | Stage 6 Bounce 1/5 heal: added `testCancelAndResetMeasurement_clearsHighArtifactWarningAndResults_TST_PER_040_4` verifying cancel/discard cleanup in `MorningHrvCheckViewModelTest` alongside `MorningHrvCheckScreen` `MEASURING`/`COMPLETED` phase guard. |
 | `1.0.59` | 2026-11-27 | Lane 3 Author (`ATT-9796`, `--as agent1`) | `ATT-9796` | Added and verified (`[Verified]`) `TST-HRV-054` (`.1`–`.3`) with verbatim citations across 12 targeted/localization/contract suites (`128/128` PASS, `0` fail, `0` skip, `0` new warnings), `MorningHrvCheckScreen.kt` `1,291/1,500` LoC, live `emulator-5554` EN Light & DE Dark verification (`0` crashes/ANRs, 4 PNGs audited via `read_file`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9796/`). |
 | `1.0.60` | 2026-11-27 | Lane 3 Author (`ATT-9796`, `--as agent1`) | `ATT-9796` | Stage 6 Bounce 1/5 heal: switched `HrvContextTagCodec.extractAlcoholPortions()` to `firstNotNullOfOrNull` for duplicate Alcohol tokens (`"Alcohol,Alcohol:2"`), added `extractAlcoholPortions_resolvesNonNullCountAcrossDuplicateAlcoholTokens_TST_HRV_054_1` (`HrvContextTagCodecTest` `5/5`, `129/129` cumulative PASS), grounded `ATT-9796.md` Files Touched, and restored collateral legacy PNGs. |
+| `1.0.61` | 2026-11-28 | Lane 1 Author (`ATT-9833`, `--as agent1`) | `ATT-9833` | Updated `TST-PER-040.5` and promoted `TST-HRV-041` (`[Verified]`) with verbatim `MorningHrvAutoSaveAndWellnessDecouplingTest` (`7/7`) & `MorningHrvAutoSaveScreenTest` (`5/5`) citations (`115/115` PASS across 9 suites, live `emulator-5554` EN Light & DE Dark verified with `0` crashes, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9833/`). |

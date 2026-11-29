@@ -55,7 +55,8 @@ import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -396,9 +397,9 @@ class AthleteProfileViewModelPmcDeletionTest {
                         hydrated == true
                     )
                 } finally {
-                    pmcJob.cancel()
-                    cardioJob.cancel()
-                    vm.viewModelScope.cancel()
+                    pmcJob.cancelAndJoin()
+                    cardioJob.cancelAndJoin()
+                    vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
                 }
             }
 
@@ -424,8 +425,8 @@ class AthleteProfileViewModelPmcDeletionTest {
                 }
                 assertTrue("loadCardioTrendSamples() must clear via serialized channel", cleared == true)
             } finally {
-                cardioJob.cancel()
-                vm.viewModelScope.cancel()
+                cardioJob.cancelAndJoin()
+                vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
             }
         } finally {
             Dispatchers.setMain(testDispatcher)

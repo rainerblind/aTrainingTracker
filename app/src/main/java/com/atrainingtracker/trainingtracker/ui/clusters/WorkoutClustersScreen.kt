@@ -198,6 +198,7 @@ fun WorkoutClustersScreen(
                 gradeZoneDistribution = aftermathUIState.gradeZoneDistribution,
                 workoutMmpSnapshot = aftermathUIState.workoutMmpSnapshot,
                 athleteWeightKg = aftermathUIState.athleteWeightKg,
+                onToggleExcludeFromPrs = trackOnMapViewModel::toggleExcludeFromPrs,
                 hrZoneThresholds = aftermathUIState.hrThresholds,
                 powerZoneThresholds = aftermathUIState.powerThresholds,
                 recentSessions = aftermathUIState.recentSessions,

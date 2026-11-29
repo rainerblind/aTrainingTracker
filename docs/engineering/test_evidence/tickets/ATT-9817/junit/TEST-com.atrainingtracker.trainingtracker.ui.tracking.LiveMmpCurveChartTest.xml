@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveChartTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-28T21:08:20.316Z" hostname="rainer-HP-EliteBook-850-G5" time="0.04">
+  <properties/>
+  <testcase name="breakthroughDetection_identifiesExceededBenchmarks" classname="com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveChartTest" time="0.033"/>
+  <testcase name="benchmarkDurationsParity" classname="com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveChartTest" time="0.0"/>
+  <testcase name="logScaleDurationMappingIsMonotonicAndAlignedToBenchmarkDomain" classname="com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveChartTest" time="0.005"/>
+  <testcase name="breakthroughDetection_returnsEmptyWhenSessionBelowReferenceMissingOrNonFinite" classname="com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveChartTest" time="0.0"/>
+  <testcase name="breakthroughDetection_suppressesCorruptedDurationCeilingSpikes_TST_DAT_053_1" classname="com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveChartTest" time="0.001"/>
+  <testcase name="maxWattsHeadroom_accommodatesReferenceAndPeakValuesViaSharedMath" classname="com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveChartTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

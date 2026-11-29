@@ -65,6 +65,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.Composable
@@ -362,6 +363,47 @@ fun EditWorkoutDialog(
                     onUseTrackedValues = { viewModel.applyTrackedValuesToRaceResult() },
                     onClearResult = { viewModel.clearRaceResult() }
                 )
+            }
+
+            // 4c. Per-Workout "Exclude from PRs" Flag (REQ-DAT-053.3, ATT-9817)
+            val isExcludedFromPrs = workoutData?.excludeFromPrs ?: false
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = isExcludedFromPrs,
+                            role = Role.Switch,
+                            onValueChange = { viewModel.updateExcludeFromPrs(it) }
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("edit_workout_exclude_from_prs_toggle"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.workout_mmp_exclude_from_prs_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.workout_mmp_exclude_from_prs_subtitle),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = isExcludedFromPrs,
+                        onCheckedChange = null
+                    )
+                }
             }
 
             // 5. Grouped Cloud Sync Card (Strava and/or Health Connect, ATT-7517)

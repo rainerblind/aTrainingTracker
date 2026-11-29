@@ -206,6 +206,34 @@ internal fun resolveZoomAdaptiveStyling(currentZoom: Float): ZoomAdaptiveStyling
 }
 
 /**
+ * Returns `true` when [path] should be rendered for the current [visibleBounds] (`REQ-STB-028.2`).
+ * Always renders when [visibleBounds] is `null`, when [path] is the actively navigated [MapRoute],
+ * or when bounds cannot be resolved (safe fallback).
+ */
+@VisibleForTesting
+internal fun shouldRenderPathInViewport(
+    path: MappablePath,
+    visibleBounds: MapViewportBounds?
+): Boolean = when {
+    visibleBounds == null -> true
+    path is MapRoute && path.isActiveNavigation -> true
+    else -> path.resolveViewportBounds()?.let { visibleBounds.intersects(it) } ?: true
+}
+
+/**
+ * Returns `true` when a climb highlight polyline intersects [visibleBounds] (`REQ-STB-028.2`).
+ */
+@VisibleForTesting
+internal fun shouldRenderClimbHighlightInViewport(
+    path: List<LatLng>,
+    visibleBounds: MapViewportBounds?
+): Boolean = if (visibleBounds == null) {
+    true
+} else {
+    computeViewportBoundsFromPoints(path)?.let { visibleBounds.intersects(it) } ?: true
+}
+
+/**
  * Concrete implementation of the map content orchestration logic.
  *
  * This class handles the complex blending schedule that makes the map "zoom-adaptive":
@@ -369,37 +397,43 @@ internal class MapContentScopeImpl(
             }
         }
 
-        // 2. Segments
+        // 2. Segments (viewport-culled per REQ-STB-028.2)
         segmentData.forEach { data ->
-            androidx.compose.runtime.key(data.path.id) {
-                MappablePathLayer(
-                    path = data.path,
-                    alpha = data.alpha,
-                    currentZoom = currentZoom,
-                    context = context,
-                    directionIcons = directionIcons,
-                    onPathClick = data.onClick
-                )
+            if (shouldRenderPathInViewport(data.path, visibleBounds)) {
+                androidx.compose.runtime.key(data.path.id) {
+                    MappablePathLayer(
+                        path = data.path,
+                        alpha = data.alpha,
+                        currentZoom = currentZoom,
+                        context = context,
+                        directionIcons = directionIcons,
+                        visibleBounds = visibleBounds,
+                        onPathClick = data.onClick
+                    )
+                }
             }
         }
 
-        // 3. Routes
+        // 3. Routes (non-active routes viewport-culled; active navigation route always kept per REQ-STB-028.2)
         routeData.forEach { data ->
-            androidx.compose.runtime.key(data.path.id) {
-                val style = LocalMapStyle.current
-                val route = data.path as MapRoute
-                val highlightRoute = route.isActiveNavigation
-                        || zoomFocus != MapZoomFocus.FOLLOW_ME 
-                        || (route.isSelected && route.bSportType == bSportType)
+            if (shouldRenderPathInViewport(data.path, visibleBounds)) {
+                androidx.compose.runtime.key(data.path.id) {
+                    val style = LocalMapStyle.current
+                    val route = data.path as MapRoute
+                    val highlightRoute = route.isActiveNavigation
+                            || zoomFocus != MapZoomFocus.FOLLOW_ME 
+                            || (route.isSelected && route.bSportType == bSportType)
 
-                MappablePathLayer(
-                    path = route,
-                    alpha = if (highlightRoute) data.alpha else style.routeUnselectedAlpha,
-                    currentZoom = currentZoom,
-                    context = context,
-                    directionIcons = directionIcons,
-                    onPathClick = data.onClick
-                )
+                    MappablePathLayer(
+                        path = route,
+                        alpha = if (highlightRoute) data.alpha else style.routeUnselectedAlpha,
+                        currentZoom = currentZoom,
+                        context = context,
+                        directionIcons = directionIcons,
+                        visibleBounds = visibleBounds,
+                        onPathClick = data.onClick
+                    )
+                }
             }
         }
 
@@ -470,19 +504,23 @@ internal class MapContentScopeImpl(
             )
         }
 
-        // 6c. Climb Span Highlights (REQ-UI-298 / ATT-2509, REQ-MAP-064)
+        // 6c. Climb Span Highlights (REQ-UI-298 / ATT-2509, REQ-MAP-064, viewport-culled per REQ-STB-028.2)
         climbHighlights.forEach { highlight ->
-            Polyline(
-                points = highlight.path,
-                color = highlight.color,
-                width = highlight.width,
-                zIndex = highlight.zIndex,
-                jointType = JointType.ROUND,
-                clickable = highlight.onClick != null,
-                onClick = {
-                    highlight.climbId?.let { id -> highlight.onClick?.invoke(id) }
+            if (shouldRenderClimbHighlightInViewport(highlight.path, visibleBounds)) {
+                androidx.compose.runtime.key(highlight.climbId ?: highlight) {
+                    Polyline(
+                        points = highlight.path,
+                        color = highlight.color,
+                        width = highlight.width,
+                        zIndex = highlight.zIndex,
+                        jointType = JointType.ROUND,
+                        clickable = highlight.onClick != null,
+                        onClick = {
+                            highlight.climbId?.let { id -> highlight.onClick?.invoke(id) }
+                        }
+                    )
                 }
-            )
+            }
         }
 
         // 7. Heatmaps

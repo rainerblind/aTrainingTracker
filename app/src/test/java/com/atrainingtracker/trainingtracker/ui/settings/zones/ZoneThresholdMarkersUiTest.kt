@@ -34,6 +34,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.SettingsSnapshot
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.tracking.ThresholdMarkerStyle
@@ -41,6 +42,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeBar
 import com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeMath
 import com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeState
 import com.atrainingtracker.trainingtracker.ui.tracking.ZoneThresholdMarker
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -65,6 +67,12 @@ class ZoneThresholdMarkersUiTest {
 
     private val context: Context
         get() = ApplicationProvider.getApplicationContext()
+
+    @After
+    fun tearDown() {
+        TuningPreferencesDataStore.setInstanceForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
+    }
 
     @Test
     fun zoneGaugeBar_rendersThresholdMarkersOnlyWhenNonEmpty_withAccessibilityDescription_TST_SET_137_3() {

@@ -24,7 +24,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -35,6 +40,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -46,12 +52,16 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.testing.StressLocaleComposeTestHelper
+import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
 import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.tracking.MmpPrReferenceWindowSelector
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -75,6 +85,11 @@ class WorkoutMmpCurveCardUiTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
+
+    @After
+    fun tearDown() {
+        SettingsDataStore.setInstanceForTesting(null)
+    }
 
     private val breakthroughSnapshot = WorkoutMmpBenchmarkQueries.Snapshot(
         workoutId = 42L,
@@ -399,5 +414,151 @@ class WorkoutMmpCurveCardUiTest {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
         }
         assertTrue("German Dark scrub preview PNG must exist", outFile.exists() && outFile.length() > 1000L)
+    }
+
+    @Test
+    fun fourOptionRollingWindowSwitcher_andRule82AsyncHydration_TST_DAT_053_4() {
+        val rollingSnapshot = breakthroughSnapshot.copy(
+            rolling90DayPrExcludingCurrent = mapOf(5 to 825.0, 60 to 455.0, 300 to 332.0, 1200 to 298.0),
+            rolling12MonthPrExcludingCurrent = mapOf(5 to 845.0, 60 to 470.0, 300 to 338.0, 1200 to 302.0)
+        )
+        var persistedDefault by mutableStateOf<MmpReferenceMode?>(null)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                Surface {
+                    WorkoutMmpCurveCard(
+                        snapshot = rollingSnapshot,
+                        athleteWeightKg = 74.0,
+                        defaultReferenceMode = persistedDefault ?: MmpReferenceMode.ALL_TIME,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+
+        // Frame 0 starts on All-Time before async DataStore hydration arrives
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.REF_SEGMENT_ALL_TIME).assertIsSelected()
+
+        // Rule 82: async DataStore default arrives -> active mode follows without latching Frame 0
+        composeTestRule.runOnIdle { persistedDefault = MmpReferenceMode.ROLLING_90_DAYS }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.REF_SEGMENT_90_DAYS).assertIsSelected()
+        composeTestRule.onNodeWithText("% of 90-Day PR").assertIsDisplayed()
+
+        // User explicitly selects 12-Month window -> local override takes precedence
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.REF_SEGMENT_12_MONTHS).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.REF_SEGMENT_12_MONTHS).assertIsSelected()
+        composeTestRule.onNodeWithText("% of 12-Month PR").assertIsDisplayed()
+    }
+
+    @Test
+    fun excludeFromPrsToggleAndBanner_suppressesPrBadgesAndDispatchesCallback_TST_DAT_053_2() {
+        val toggleEvents = mutableListOf<Boolean>()
+        var excludedState by mutableStateOf(false)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                Surface {
+                    WorkoutMmpCurveCard(
+                        snapshot = breakthroughSnapshot.copy(isExcludedFromPrs = excludedState),
+                        athleteWeightKg = 74.0,
+                        onExcludedFromPrsChange = { newVal ->
+                            toggleEvents.add(newVal)
+                            excludedState = newVal
+                        },
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.BREAKTHROUGH_ROW).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.EXCLUDED_BANNER).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.EXCLUDE_FROM_PRS_TOGGLE)
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(listOf(true), toggleEvents)
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.EXCLUDED_BANNER).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(WorkoutMmpCurveTestTags.BREAKTHROUGH_ROW).assertDoesNotExist()
+    }
+
+    private fun assertSegmentGroupSingleLine(
+        tags: List<String>,
+        groupLabel: String,
+        containerBounds: androidx.compose.ui.unit.DpRect
+    ) {
+        val nodes = tags.map { tag ->
+            StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                node = composeTestRule.onNodeWithTag(tag),
+                label = "$groupLabel/$tag",
+                containerBounds = containerBounds
+            )
+        }
+        StressLocaleComposeTestHelper.assertNodesUniformSingleLineHeight(
+            nodes = nodes,
+            label = groupLabel
+        )
+    }
+
+    @Test
+    fun stressLocales_workoutMmpCurveCardAndLiveWindowSelector_zeroOverflowAt360dpAnd130Pct_TST_DAT_053() {
+        val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val rollingSnapshot = breakthroughSnapshot.copy(
+            rolling90DayPrExcludingCurrent = mapOf(5 to 825.0, 60 to 455.0, 300 to 332.0, 1200 to 298.0),
+            rolling12MonthPrExcludingCurrent = mapOf(5 to 845.0, 60 to 470.0, 300 to 338.0, 1200 to 302.0)
+        )
+
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeTestRule,
+            baseContext = baseContext,
+            locales = listOf("de", "pl", "es", "fr"),
+            content = { _, _ ->
+                ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                    Surface(modifier = Modifier.testTag("att9817_stress_container")) {
+                        Column(
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            WorkoutMmpCurveCard(
+                                snapshot = rollingSnapshot,
+                                athleteWeightKg = 74.0,
+                                onExcludedFromPrsChange = {}
+                            )
+                            MmpPrReferenceWindowSelector(
+                                selectedWindow = MmpPrReferenceWindow.LAST_90_DAYS,
+                                onSelectWindow = {}
+                            )
+                        }
+                    }
+                }
+            },
+            verify = { localeTag, _ ->
+                val containerBounds = composeTestRule
+                    .onNodeWithTag("att9817_stress_container")
+                    .getUnclippedBoundsInRoot()
+
+                assertSegmentGroupSingleLine(
+                    tags = listOf(
+                        WorkoutMmpCurveTestTags.REF_SEGMENT_42_DAYS,
+                        WorkoutMmpCurveTestTags.REF_SEGMENT_90_DAYS,
+                        WorkoutMmpCurveTestTags.REF_SEGMENT_12_MONTHS,
+                        WorkoutMmpCurveTestTags.REF_SEGMENT_ALL_TIME
+                    ),
+                    groupLabel = "WorkoutMmpCurveCard[$localeTag]",
+                    containerBounds = containerBounds
+                )
+                assertSegmentGroupSingleLine(
+                    tags = MmpPrReferenceWindow.entries.map { "config_mmp_pr_window_${it.name}" },
+                    groupLabel = "MmpPrReferenceWindowSelector[$localeTag]",
+                    containerBounds = containerBounds
+                )
+            }
+        )
     }
 }

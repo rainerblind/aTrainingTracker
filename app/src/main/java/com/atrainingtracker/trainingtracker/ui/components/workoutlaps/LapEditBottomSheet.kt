@@ -63,6 +63,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
+import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
 import com.atrainingtracker.trainingtracker.ui.map.LapSegmentUtils
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
@@ -618,6 +619,7 @@ fun LapEditBottomSheet(
                                         GoogleMap(
                                             modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White),
                                             cameraPositionState = cameraPositionState,
+                                            mapViewFactory = ::CleanupMapView,
                                             uiSettings = MapUiSettings(
                                                 zoomControlsEnabled = false,
                                                 compassEnabled = false,

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.routes.TurnAlertTriggersTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-28T23:47:25.521Z" hostname="rainer-HP-EliteBook-850-G5" time="1.235">
+  <properties/>
+  <testcase name="testAlertSuppression_whenAudioAlertsDisabledInConfig" classname="com.atrainingtracker.trainingtracker.routes.TurnAlertTriggersTest" time="0.745"/>
+  <testcase name="testOffRoute_whenRouteIsManuallySelected_retainsRoute" classname="com.atrainingtracker.trainingtracker.routes.TurnAlertTriggersTest" time="0.162"/>
+  <testcase name="testOffRoute_whenRouteIsAutoSelected_automaticallyUnselectsRoute" classname="com.atrainingtracker.trainingtracker.routes.TurnAlertTriggersTest" time="0.164"/>
+  <testcase name="testAlertSequence_approachingTurnNowOffRouteAndRecovery" classname="com.atrainingtracker.trainingtracker.routes.TurnAlertTriggersTest" time="0.164"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

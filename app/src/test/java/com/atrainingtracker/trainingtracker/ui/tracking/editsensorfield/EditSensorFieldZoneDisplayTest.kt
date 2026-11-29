@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -88,6 +89,11 @@ class EditSensorFieldZoneDisplayTest {
 
     private val context: Context
         get() = ApplicationProvider.getApplicationContext()
+
+    @After
+    fun tearDown() {
+        SettingsDataStore.setInstanceForTesting(null)
+    }
 
     @Test
     fun testResolveZoneProfileTarget_matchesTrackingViewModelMapping() {

@@ -351,13 +351,15 @@ class DatabaseBackfillManagerTest {
         summariesMgr.updateExtremaValue(summariesDb, 1L, com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S, ExtremaType.MAX, 15_126.0, null)
         summariesMgr.updateExtremaValue(summariesDb, 2L, com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S, ExtremaType.MIN, 1_100.0, null)
         summariesMgr.updateExtremaValue(summariesDb, 3L, com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S, ExtremaType.MAX, 920.0, null)
-        summariesMgr.updateExtremaValue(summariesDb, 4L, com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_1M, ExtremaType.MAX, 2_500.0, null)
-        summariesMgr.updateExtremaValue(summariesDb, 5L, com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5M, ExtremaType.MAX, 2_500.1, null)
+        val sensor1m = com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_1M
+        val sensor5m = com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5M
+        summariesMgr.updateExtremaValue(summariesDb, 4L, sensor1m, ExtremaType.MAX, 1_200.0, null)
+        summariesMgr.updateExtremaValue(summariesDb, 5L, sensor5m, ExtremaType.MAX, 700.1, null)
 
         val benchmarks = summariesMgr.historicalPowerBenchmarks
         assertEquals(920.0, benchmarks[5]!!, 0.001)
-        assertEquals(2_500.0, benchmarks[60]!!, 0.001)
-        assertFalse("Corrupt 2500.1W row must be excluded", benchmarks.containsKey(300))
+        assertEquals(1_200.0, benchmarks[60]!!, 0.001)
+        assertFalse("Corrupt 700.1W 5m row above REQ-DAT-053.1 ceiling must be excluded", benchmarks.containsKey(300))
     }
 
     @Test

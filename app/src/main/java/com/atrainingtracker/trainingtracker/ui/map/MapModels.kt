@@ -240,6 +240,101 @@ data class MapViewportBounds(
         val expandedEast = if (rawEast > 180.0) rawEast - 360.0 else rawEast
         return MapViewportBounds(expandedSouth, expandedWest, expandedNorth, expandedEast)
     }
+
+    /**
+     * Returns `true` if this viewport intersects the given geographic bounding box, handling both
+     * standard and antimeridian-crossing (`west > east`) bounds (`REQ-STB-028.2`, `ATT-9827`).
+     */
+    fun intersects(
+        otherSouth: Double,
+        otherWest: Double,
+        otherNorth: Double,
+        otherEast: Double
+    ): Boolean = when {
+        !areFiniteBounds(otherSouth, otherWest, otherNorth, otherEast) -> true
+        otherNorth < south || otherSouth > north -> false
+        else -> longitudesIntersect(west, east, otherWest, otherEast)
+    }
+
+    fun intersects(other: MapViewportBounds): Boolean =
+        intersects(other.south, other.west, other.north, other.east)
+}
+
+internal const val NULL_ISLAND_EPSILON = 1e-5
+private const val MIN_WORLD_LONGITUDE = -180.0
+private const val MAX_WORLD_LONGITUDE = 180.0
+
+private fun areFiniteBounds(south: Double, west: Double, north: Double, east: Double): Boolean =
+    south.isFinite() && west.isFinite() && north.isFinite() && east.isFinite()
+
+private fun longitudesIntersect(
+    westA: Double,
+    eastA: Double,
+    westB: Double,
+    eastB: Double
+): Boolean {
+    val spansWorldA = westA <= MIN_WORLD_LONGITUDE && eastA >= MAX_WORLD_LONGITUDE
+    val spansWorldB = westB <= MIN_WORLD_LONGITUDE && eastB >= MAX_WORLD_LONGITUDE
+    val crossesA = westA > eastA
+    val crossesB = westB > eastB
+    return when {
+        spansWorldA || spansWorldB -> true
+        !crossesA && !crossesB -> eastB >= westA && westB <= eastA
+        crossesA && crossesB -> true
+        crossesA -> eastB >= westA || westB <= eastA
+        else -> eastA >= westB || westA <= eastB
+    }
+}
+
+internal fun isNullIslandCoordinate(lat: Double, lng: Double): Boolean =
+    kotlin.math.abs(lat) < NULL_ISLAND_EPSILON && kotlin.math.abs(lng) < NULL_ISLAND_EPSILON
+
+private fun hasValidStoredBounds(
+    south: Double?,
+    west: Double?,
+    north: Double?,
+    east: Double?
+): Boolean {
+    val hasLat = south != null && north != null
+    val hasLng = west != null && east != null
+    if (!hasLat || !hasLng) return false
+    val validOrder = areFiniteBounds(south!!, west!!, north!!, east!!) && south <= north
+    return validOrder && !isNullIslandCoordinate(south, west) && !isNullIslandCoordinate(north, east)
+}
+
+/**
+ * Resolves validated geographic bounds for viewport culling (`REQ-STB-028.2`, `ATT-5479`).
+ * Uses O(1) precomputed `minLat..maxLng` when finite, ordered (`minLat <= maxLat`), and free of
+ * Null-Island `(0.0, 0.0)` sentinels; otherwise falls back to scanning [MappablePath.latLngs].
+ */
+internal fun MappablePath.resolveViewportBounds(): MapViewportBounds? =
+    if (hasValidStoredBounds(minLat, minLng, maxLat, maxLng)) {
+        MapViewportBounds(south = minLat!!, west = minLng!!, north = maxLat!!, east = maxLng!!)
+    } else {
+        computeViewportBoundsFromPoints(latLngs)
+    }
+
+/**
+ * Computes axis-aligned bounds from a polyline vertex list, skipping non-finite and Null-Island
+ * `(0.0, 0.0)` coordinates (`REQ-STB-028.2`, `ATT-5479`).
+ */
+internal fun computeViewportBoundsFromPoints(points: List<LatLng>): MapViewportBounds? {
+    var south = Double.POSITIVE_INFINITY
+    var west = Double.POSITIVE_INFINITY
+    var north = Double.NEGATIVE_INFINITY
+    var east = Double.NEGATIVE_INFINITY
+    var hasValidPoint = false
+    for (pt in points) {
+        val lat = pt.latitude
+        val lng = pt.longitude
+        if (!lat.isFinite() || !lng.isFinite() || isNullIslandCoordinate(lat, lng)) continue
+        if (lat < south) south = lat
+        if (lat > north) north = lat
+        if (lng < west) west = lng
+        if (lng > east) east = lng
+        hasValidPoint = true
+    }
+    return if (hasValidPoint) MapViewportBounds(south, west, north, east) else null
 }
 
 /**

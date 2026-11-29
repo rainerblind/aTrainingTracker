@@ -18,7 +18,9 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import android.util.Log
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,6 +66,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
+import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterStats
@@ -86,6 +89,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -169,6 +173,30 @@ sealed interface MapPeekSelection {
 /**
  * Top-level Composable for Map with current track, live segments, routes, and favorite locations (REQ-UI-159, REQ-UI-180).
  */
+/**
+ * Safely hydrates a selected overview [Climb] to full 1-Hz geometry for `ClimbOnMapScreen`
+ * (`REQ-STB-028.3`, `ATT-9827`). Rethrows [CancellationException] and falls back to [selectedClimb]
+ * on transient DB failures or empty/mismatched results.
+ */
+@Suppress("TooGenericExceptionCaught")
+internal suspend fun hydrateClimbForDetailSafely(
+    viewModel: MapFragmentWithTrackViewModel,
+    selectedClimb: Climb
+): Climb {
+    val full = try {
+        viewModel.loadFullClimb(selectedClimb.id)
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        runCatching { Log.w("MapScreenWithTrack", "Failed to hydrate climb ${selectedClimb.id}", e) }
+        null
+    }
+    val isRicherMatch = full != null &&
+        full.id == selectedClimb.id &&
+        full.pathPoints.size > selectedClimb.pathPoints.size
+    return if (isRicherMatch) full!! else selectedClimb
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreenWithTrack(
@@ -414,8 +442,16 @@ internal fun MapScreenWithTrackContent(
 
                                 if (selectedClimb != null) {
                                     key(selection.id) {
+                                        // REQ-STB-028.3: Hydrate full 1-Hz climb geometry lazily for
+                                        // detail polyline, scrubber, and exact min/max altitude extrema.
+                                        val hydratedClimb by produceState(
+                                            initialValue = selectedClimb,
+                                            selection.id
+                                        ) {
+                                            value = hydrateClimbForDetailSafely(viewModel, selectedClimb)
+                                        }
                                         ClimbOnMapScreen(
-                                            climb = selectedClimb,
+                                            climb = hydratedClimb,
                                             bSportType = uiState.bSportType,
                                             modifier = Modifier.fillMaxSize(),
                                             useStatusBarsPadding = false,

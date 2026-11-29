@@ -296,7 +296,7 @@ class WorkoutSummariesDatabaseManagerTest {
 
     @Test
     fun testGetHistoricalPowerBenchmarks_appliesMaxTypeAndPlausibleWattsSqlFilter_TST_DAT_052_5() {
-        val sqlSlot = slot<String>()
+        val capturedSqls = mutableListOf<String>()
         val mockCursor = mockk<Cursor>(relaxed = true)
         every { mockCursor.getColumnIndex(WorkoutSummaries.SENSOR_TYPE) } returns 0
         every { mockCursor.getColumnIndex("max_val") } returns 1
@@ -304,13 +304,26 @@ class WorkoutSummariesDatabaseManagerTest {
         every { mockCursor.getString(0) } returnsMany listOf("POWER_PEAK_5S", "POWER_PEAK_1M")
         every { mockCursor.isNull(1) } returns false
         every { mockCursor.getDouble(1) } returnsMany listOf(920.0, 15_126.0)
-        every { mockDb.rawQuery(capture(sqlSlot), isNull()) } returns mockCursor
+        val pragmaCursor = mockk<Cursor>(relaxed = true)
+        every { pragmaCursor.moveToNext() } returns false
+        every { mockDb.isOpen } returns true
+        every { mockDb.rawQuery(capture(capturedSqls), any()) } answers {
+            val sql = firstArg<String>()
+            if (sql.startsWith("PRAGMA")) pragmaCursor else mockCursor
+        }
 
         val benchmarks = manager.historicalPowerBenchmarks
+        val selectSql = capturedSqls.first { it.startsWith("SELECT") }
 
-        assertTrue("SQL must enforce extremumType = 'MAX'", sqlSlot.captured.contains("extremumType = 'MAX'"))
-        assertTrue("SQL must enforce value > 0 AND value <= 2500", sqlSlot.captured.contains("value > 0 AND value <= 2500"))
+        assertTrue("SQL must enforce extremumType = 'MAX'", selectSql.contains("extremumType = 'MAX'"))
+        assertTrue(
+            "SQL must enforce duration-dependent PR ceilings (REQ-DAT-053.1)",
+            selectSql.contains("WHEN 'POWER_PEAK_5S' THEN 2500") &&
+                selectSql.contains("WHEN 'POWER_PEAK_1M' THEN 1200") &&
+                selectSql.contains("WHEN 'POWER_PEAK_5M' THEN 700") &&
+                selectSql.contains("WHEN 'POWER_PEAK_20M' THEN 600")
+        )
         assertEquals(920.0, benchmarks[5]!!, 0.001)
-        assertFalse("Java guard must reject > 2500W spike even if cursor emits it", benchmarks.containsKey(60))
+        assertFalse("Kotlin guard must reject > 1200W 1m spike even if cursor emits it", benchmarks.containsKey(60))
     }
 }

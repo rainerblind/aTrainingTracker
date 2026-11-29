@@ -24,16 +24,21 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +56,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,6 +66,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
+import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import kotlin.math.roundToInt
@@ -115,17 +123,21 @@ data class LiveMmpCurveData(
     val rollingMeans: Map<Int, Double> = emptyMap(),
     val peakPowers: Map<Int, Double> = emptyMap(),
     val instantaneousPower: Double? = null,
-    val referencePoints: Map<Int, Double> = emptyMap()
+    val referencePoints: Map<Int, Double> = emptyMap(),
+    val referenceWindow: MmpPrReferenceWindow = MmpPrReferenceWindow.ALL_TIME
 ) {
     /**
-     * Returns benchmark intervals where session peak power exceeds the historical reference PR (REQ-TRK-058.6).
+     * Returns benchmark intervals where session peak power exceeds the historical reference PR
+     * while staying within duration-dependent physiological PR ceilings (`REQ-TRK-058.6`, `REQ-DAT-053.1`).
      */
     fun getBreakthroughs(): List<MmpBreakthroughInfo> {
         return MmpBenchmark.ALL.mapNotNull { benchmark ->
             val sec = benchmark.durationSeconds
-            val peak = peakPowers[sec]
-            val ref = referencePoints[sec]
-            if (peak != null && ref != null && peak.isFinite() && ref.isFinite() && peak > ref) {
+            val peak = peakPowers[sec] ?: return@mapNotNull null
+            val ref = referencePoints[sec] ?: return@mapNotNull null
+            val plausible = PowerPhysiologyCalculator.isPlausiblePrPower(sec, peak) &&
+                PowerPhysiologyCalculator.isPlausiblePrPower(sec, ref)
+            if (plausible && peak > ref) {
                 MmpBreakthroughInfo(
                     benchmark = benchmark,
                     sessionWatts = peak,
@@ -206,6 +218,24 @@ fun LiveMmpCurveChart(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                } else if (effectiveCurveData.referencePoints.isNotEmpty()) {
+                    val windowShortLabel = mmpPrWindowShortLabel(effectiveCurveData.referenceWindow)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.testTag("live_mmp_ref_window_badge")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.live_mmp_ref_window_badge, windowShortLabel),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
@@ -485,6 +515,75 @@ private fun LiveMmpCurveCanvas(
                 radius = 3.dp.toPx(),
                 center = Offset(leftPadding, y)
             )
+        }
+    }
+}
+
+@Composable
+private fun mmpPrWindowShortLabel(window: MmpPrReferenceWindow): String = when (window) {
+    MmpPrReferenceWindow.LAST_42_DAYS -> stringResource(R.string.workout_mmp_ref_42_days_short)
+    MmpPrReferenceWindow.LAST_90_DAYS -> stringResource(R.string.workout_mmp_ref_90_days_short)
+    MmpPrReferenceWindow.LAST_12_MONTHS -> stringResource(R.string.workout_mmp_ref_12_months_short)
+    MmpPrReferenceWindow.ALL_TIME -> stringResource(R.string.workout_mmp_ref_all_time_short)
+}
+
+/**
+ * Reusable Material 3 `SingleChoiceSegmentedButtonRow` (`36.dp` height, `icon = {}`, `maxLines = 1`)
+ * selecting the persisted MMP PR reference window inside `SensorGridScreen` Tab Configuration
+ * (`REQ-DAT-053.4`, `docs/design_guidelines.md` §1.1 & §1.4).
+ */
+@Composable
+fun MmpPrReferenceWindowSelector(
+    selectedWindow: MmpPrReferenceWindow,
+    onSelectWindow: (MmpPrReferenceWindow) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val options = listOf(
+        MmpPrReferenceWindow.LAST_42_DAYS to stringResource(R.string.workout_mmp_ref_42_days_short),
+        MmpPrReferenceWindow.LAST_90_DAYS to stringResource(R.string.workout_mmp_ref_90_days_short),
+        MmpPrReferenceWindow.LAST_12_MONTHS to stringResource(R.string.workout_mmp_ref_12_months_short),
+        MmpPrReferenceWindow.ALL_TIME to stringResource(R.string.workout_mmp_ref_all_time_short)
+    )
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.config_tracking__mmp_pr_window_title),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 36.dp)
+                .testTag("config_mmp_pr_window_selector")
+        ) {
+            options.forEachIndexed { index, (window, label) ->
+                val isSelected = selectedWindow == window
+                SegmentedButton(
+                    selected = isSelected,
+                    onClick = { onSelectWindow(window) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                    icon = {},
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier.testTag("config_mmp_pr_window_${window.name}")
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }

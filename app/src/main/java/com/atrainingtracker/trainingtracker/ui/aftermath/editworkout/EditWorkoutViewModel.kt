@@ -154,6 +154,7 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
             trainer = current.trainer,
             race = current.race,
             epic = current.epic,
+            excludeFromPrs = current.excludeFromPrs,
             uploadToStrava = current.uploadToStrava,
             syncToHealthConnect = current.syncToHealthConnect,
             recordingErrors = if (preserveClearedRecordingErrors) null else fresh.recordingErrors,
@@ -525,6 +526,13 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
      */
     fun updateIsEpic(isChecked: Boolean) {
         _workoutData.update { it?.copy(epic = isChecked) }
+    }
+
+    /**
+     * Updates the independent `excludeFromPrs` workout flag (`REQ-DAT-053.3`, `ATT-9817`).
+     */
+    fun updateExcludeFromPrs(excluded: Boolean) {
+        _workoutData.update { it?.copy(excludeFromPrs = excluded) }
     }
 
     /**

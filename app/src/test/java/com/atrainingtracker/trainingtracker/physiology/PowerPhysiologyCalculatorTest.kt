@@ -764,5 +764,27 @@ class PowerPhysiologyCalculatorTest {
         assertEquals(1, corruptPeaks.size)
         assertEquals(400.0, corruptPeaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S]!!, 1e-6)
     }
+
+    @Test
+    fun durationDependentPrCeilings_enforceExactPhysiologicalBounds_TST_DAT_053_1() {
+        assertEquals(2500.0, PowerPhysiologyCalculator.maxPlausiblePrWatts(5), 1e-6)
+        assertEquals(1200.0, PowerPhysiologyCalculator.maxPlausiblePrWatts(60), 1e-6)
+        assertEquals(700.0, PowerPhysiologyCalculator.maxPlausiblePrWatts(300), 1e-6)
+        assertEquals(600.0, PowerPhysiologyCalculator.maxPlausiblePrWatts(1200), 1e-6)
+
+        assertTrue(PowerPhysiologyCalculator.isPlausiblePrPower(5, 2500.0))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(5, 2500.1))
+        assertTrue(PowerPhysiologyCalculator.isPlausiblePrPower(60, 1200.0))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(60, 1200.1))
+        assertTrue(PowerPhysiologyCalculator.isPlausiblePrPower(300, 700.0))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(300, 700.1))
+        assertTrue(PowerPhysiologyCalculator.isPlausiblePrPower(1200, 600.0))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(1200, 600.1))
+
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(60, 0.0))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(60, -25.0))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(60, Double.NaN))
+        assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(60, Double.POSITIVE_INFINITY))
+    }
 }
 

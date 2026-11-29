@@ -432,6 +432,7 @@ class WorkoutDataMapper(
         val trainer: Boolean,
         val race: Boolean,
         val epic: Boolean = false,
+        val excludeFromPrs: Boolean = false,
         val source: WorkoutSource = WorkoutSource.TRACKED,
         val uploadToStrava: Int,
         val minLat: Double?,
@@ -478,6 +479,9 @@ class WorkoutDataMapper(
         val trainer = cursor.getInt(cursor.getColumnIndexOrThrow(WorkoutSummaries.TRAINER)) == 1
         val race = cursor.getColumnIndex(WorkoutSummaries.RACE).takeIf { it >= 0 }?.let { cursor.getInt(it) == 1 } ?: false
         val epic = cursor.getColumnIndex(WorkoutSummaries.EPIC).takeIf { it >= 0 }?.let {
+            !cursor.isNull(it) && cursor.getInt(it) == 1
+        } ?: false
+        val excludeFromPrs = cursor.getColumnIndex(WorkoutSummaries.EXCLUDE_FROM_PRS).takeIf { it >= 0 }?.let {
             !cursor.isNull(it) && cursor.getInt(it) == 1
         } ?: false
         val source = cursor.getColumnIndex(WorkoutSummaries.SOURCE).takeIf { it >= 0 }?.let {
@@ -544,6 +548,7 @@ class WorkoutDataMapper(
             trainer = trainer,
             race = race,
             epic = epic,
+            excludeFromPrs = excludeFromPrs,
             source = source,
             uploadToStrava = uploadToStrava,
             minLat = minLat,
@@ -697,6 +702,7 @@ class WorkoutDataMapper(
             trainer = snapshot.trainer,
             race = snapshot.race,
             epic = snapshot.epic,
+            excludeFromPrs = snapshot.excludeFromPrs,
             source = snapshot.source,
             uploadToStrava = snapshot.uploadToStrava,
             mapPolyline = snapshot.mapPolyline,

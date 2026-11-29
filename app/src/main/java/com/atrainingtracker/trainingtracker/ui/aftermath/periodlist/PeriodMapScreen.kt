@@ -269,6 +269,7 @@ fun PeriodMapScreen(
                                 gradeZoneDistribution = activeAftermathState?.gradeZoneDistribution,
                                 workoutMmpSnapshot = activeAftermathState?.workoutMmpSnapshot,
                                 athleteWeightKg = activeAftermathState?.athleteWeightKg,
+                                onToggleExcludeFromPrs = trackOnMapViewModel?.let { vm -> vm::toggleExcludeFromPrs },
                                 hrZoneThresholds = activeAftermathState?.hrThresholds,
                                 powerZoneThresholds = activeAftermathState?.powerThresholds,
                                 recentSessions = activeAftermathState?.recentSessions ?: emptyList(),

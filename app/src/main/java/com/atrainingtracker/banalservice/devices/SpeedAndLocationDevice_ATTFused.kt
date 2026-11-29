@@ -507,6 +507,9 @@ open class SpeedAndLocationDevice_ATTFused(
             speedForClassifier, validBearing, acc, timestampMs,
             latitude = if (accValid) lat else null, longitude = if (accValid) lon else null
         )
+        com.atrainingtracker.banalservice.odometry.VehicleDrivingBridge.forwardAttFusedGnssSample(
+            mContext, location, if (hasGpsSpeed) gpsSpeed else gnssDisplacementSpeedMps, acc, timestampMs
+        )
         val activeCarriageMode = updateCarriageClassification(timestampMs, forceClassify = true)
         if (accValid) publishInferredSportTelemetry(sportDiscriminator.onSpeedSample(speedForClassifier, timestampMs, acc), timestampMs)
         val activeProfile = activeCarriageMode.profile

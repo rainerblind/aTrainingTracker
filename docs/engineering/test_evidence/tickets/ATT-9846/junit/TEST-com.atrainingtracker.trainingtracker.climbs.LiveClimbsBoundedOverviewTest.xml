@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.climbs.LiveClimbsBoundedOverviewTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-28T23:38:38.440Z" hostname="rainer-HP-EliteBook-850-G5" time="4.261">
+  <properties/>
+  <testcase name="liveClimbsRepository_atomicCasPreservesHydratedClimbAcrossConcurrentUpdateTracking" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsBoundedOverviewTest" time="2.235"/>
+  <testcase name="loadFullClimbAndDetailHydration_fallbackOnDbErrorAndRethrowCancellation" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsBoundedOverviewTest" time="1.259"/>
+  <testcase name="climbsDatabaseManager_getAllClimbsOverviewIsBoundedWhileGetAllAndGetByIdStayFullRes" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsBoundedOverviewTest" time="0.141"/>
+  <testcase name="downsampleClimbPathForOverview_preservesAnchorsExtremaCategoryAndSwitchbackDedupParity" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsBoundedOverviewTest" time="0.084"/>
+  <testcase name="liveClimbsRepository_hydratesActiveClimbOnceResetsLastSegmentIndexAndClearsHydratedState" classname="com.atrainingtracker.trainingtracker.climbs.LiveClimbsBoundedOverviewTest" time="0.542"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

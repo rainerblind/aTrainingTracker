@@ -36,6 +36,7 @@ import com.atrainingtracker.banalservice.filters.FilteredSensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.TrackingMode
+import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.segments.LiveSegment
 import com.atrainingtracker.trainingtracker.segments.LiveSegmentStatus
@@ -278,14 +279,14 @@ class TrackingViewModel @JvmOverloads constructor(
         )
     }
 
-    private val _powerBenchmarks = MutableStateFlow<Map<Int, Double>>(emptyMap())
+    @Volatile private var targetMmpPrWindow = MmpPrReferenceWindow.ALL_TIME
+    private val _powerBenchmarks = MutableStateFlow(MmpPrReferenceWindow.ALL_TIME to emptyMap<Int, Double>())
     private val latestArtifactRateByDevice: MutableMap<String?, Double?> = mutableMapOf()
     @Volatile
     private var mmpCurveActive: Boolean = false
 
     init {
-        loadHistoricalPowerBenchmarks()
-        observeWorkoutMutations()
+        observeHistoricalPowerBenchmarks()
         observeTuningConfig()
         observeZoneDisplayOptions()
         observeWPrimeKj()
@@ -300,26 +301,24 @@ class TrackingViewModel @JvmOverloads constructor(
         observeTrackingMode()
     }
 
-    private fun loadHistoricalPowerBenchmarks() {
+    private fun observeHistoricalPowerBenchmarks() {
+        viewModelScope.launch(Dispatchers.IO) { refreshHistoricalPowerBenchmarks() }
         viewModelScope.launch(Dispatchers.IO) {
-            refreshHistoricalPowerBenchmarks()
-        }
-    }
-
-    private fun observeWorkoutMutations() {
-        viewModelScope.launch(Dispatchers.IO) {
-            workoutRepository.workoutMutationEvents.collect {
-                refreshHistoricalPowerBenchmarks()
+            MmpSensorFilterHelper.safeMmpPrReferenceWindowFlow(application).collect { window ->
+                targetMmpPrWindow = window
+                refreshHistoricalPowerBenchmarks(window)
             }
         }
+        viewModelScope.launch(Dispatchers.IO) {
+            workoutRepository.workoutMutationEvents.collect { refreshHistoricalPowerBenchmarks() }
+        }
     }
 
-    private fun refreshHistoricalPowerBenchmarks() {
+    private fun refreshHistoricalPowerBenchmarks(window: MmpPrReferenceWindow = targetMmpPrWindow) {
         try {
-            _powerBenchmarks.value = workoutRepository.getHistoricalPowerBenchmarks()
-        } catch (_: Throwable) {
-            // Keep existing benchmarks in isolated test environments
-        }
+            val loaded = MmpSensorFilterHelper.loadBenchmarksForWindow(workoutRepository, window)
+            if (targetMmpPrWindow == window) _powerBenchmarks.value = window to loaded
+        } catch (_: Throwable) { }
     }
 
     /**
@@ -520,120 +519,23 @@ class TrackingViewModel @JvmOverloads constructor(
         cancelWPrimeStaleCheck()
     }
 
-    private data class StaticMapLayerData(
-        val mapSegments: List<MapSegment>,
-        val activeLiveSegmentIds: Set<Long>,
-        val mapRoutes: List<MapRoute>
-    )
-
-    private data class LiveTelemetryTuple(
-        val currentTrack: List<LatLng>,
-        val bSportType: BSportType,
-        val userSpeed: Float,
-        val userBearing: Float
-    )
-
     private fun observeMapState() {
         viewModelScope.launch {
-            // REQ-MAP-051.1: Pre-map static MapSegment instances only when static segment paths change,
-            // never on 1-Hz liveData or currentTrack emissions.
-            val staticMapSegmentsFlow = liveSegmentsRepository.liveSegments
-                .map { list -> list.map { it.staticData } }
-                .distinctUntilChanged()
-                .map { staticList ->
-                    staticList.map { staticData ->
-                        MapSegment(
-                            stravaId = staticData.summary.stravaId,
-                            name = staticData.summary.name,
-                            bSportType = staticData.summary.bSportType,
-                            path = staticData.path,
-                            latLngs = staticData.latLngs
-                        )
-                    }
-                }
-
-            val activeLiveSegmentIdsFlow = activeLiveSegments
-                .map { list -> list.map { it.staticData.summary.stravaId }.toSet() }
-                .distinctUntilChanged()
-
-            // REQ-MAP-051.1: Pre-map MapRoute instances only when stored routes or activeNavigatedRouteId change.
-            val mapRoutesFlow = combine(
-                routesRepository.allRoutes,
-                routesRepository.activeNavigatedRouteId
-            ) { allRoutes, activeNavigatedRouteId ->
-                allRoutes.map { it.toMapRoute(isActiveNavigation = (it.summary.id == activeNavigatedRouteId)) }
-            }.distinctUntilChanged()
-
-            val staticMapLayerFlow: Flow<StaticMapLayerData> = combine(
-                staticMapSegmentsFlow,
-                activeLiveSegmentIdsFlow,
-                mapRoutesFlow
-            ) { mapSegments: List<MapSegment>, activeIds: Set<Long>, mapRoutes: List<MapRoute> ->
-                StaticMapLayerData(
-                    mapSegments = mapSegments,
-                    activeLiveSegmentIds = activeIds,
-                    mapRoutes = mapRoutes
+            TrackingMapStateFlowBuilder.buildMapStateFlow(
+                TrackingMapStateSources(
+                    viewInfoFlow = trackingViewsRepository.getTrackingViewInfoFlow(viewId),
+                    isUiActiveFlow = _isUiActive,
+                    liveSegmentsRepository = liveSegmentsRepository,
+                    activeLiveSegmentsFlow = activeLiveSegments,
+                    routesRepository = routesRepository,
+                    banalServiceRepository = banalServiceRepository,
+                    startMarkerTitleProvider = { application.getString(R.string.Start) },
+                    currentStateProvider = { _mapState.value }
                 )
-            }
-
-            // REQ-MAP-052.1 / ATT-3775 / Rule 39: Actively subscribe currentSpeed and currentBearing
-            // alongside currentTrack and bSportType so Follow-Me zoom and bearing update continuously
-            // in both READY and TRACKING modes even when currentTrack does not emit.
-            val liveTelemetryFlow = combine(
-                banalServiceRepository.currentTrack,
-                banalServiceRepository.bSportType,
-                banalServiceRepository.currentSpeed,
-                banalServiceRepository.currentBearing
-            ) { currentTrack, bSportType, speed, bearing ->
-                LiveTelemetryTuple(
-                    currentTrack = currentTrack,
-                    bSportType = bSportType,
-                    userSpeed = speed?.toFloat() ?: 0f,
-                    userBearing = bearing?.toFloat() ?: 0f
-                )
-            }
-
-            combine(
-                trackingViewsRepository.getTrackingViewInfoFlow(viewId),
-                staticMapLayerFlow,
-                liveTelemetryFlow,
-                _isUiActive
-            ) { viewInfo, staticLayers, liveTelemetry, isUiActive ->
-                if (!isUiActive) {
-                    null
-                } else {
-                    val currentTrack = liveTelemetry.currentTrack
-                    val markerList = if (currentTrack.isNotEmpty()) {
-                        listOf(
-                            LocationMarker(
-                                position = currentTrack.first(),
-                                iconResId = R.drawable.start_logo_map,
-                                title = application.getString(R.string.Start)
-                            )
-                        )
-                    } else {
-                        emptyList()
-                    }
-
-                    TrackingMapState(
-                        showMap = viewInfo?.showMap ?: false,
-                        zoomFocus = MapZoomFocus.FOLLOW_ME,
-                        userSpeed = liveTelemetry.userSpeed,
-                        userBearing = liveTelemetry.userBearing,
-                        bSportType = liveTelemetry.bSportType,
-                        currentTrack = currentTrack,
-                        mapSegments = staticLayers.mapSegments,
-                        mapRoutes = staticLayers.mapRoutes,
-                        activeLiveSegmentIds = staticLayers.activeLiveSegmentIds,
-                        mapMarkers = markerList
-                    )
-                }
-            }.collect { newMapState ->
-                if (newMapState != null) {
-                    // REQ-UI-326 / REQ-UI-2793: Keep mapState strictly decoupled from _uiState so
-                    // 1-Hz GPS speed, bearing, and track updates never recompose the sensor grid.
-                    _mapState.value = newMapState
-                }
+            ).collect { newMapState ->
+                // REQ-UI-326 / REQ-UI-2793 / REQ-STB-028.4: Keep mapState strictly decoupled from _uiState so
+                // 1-Hz GPS speed, bearing, and track updates never recompose the sensor grid.
+                _mapState.value = newMapState
             }
         }
     }
@@ -651,7 +553,8 @@ class TrackingViewModel @JvmOverloads constructor(
                 trackingViewsRepository.getTrackingViewInfoFlow(viewId),
                 trackingViewsRepository.getSectionDividersFlow(viewId),
                 _powerBenchmarks
-            ) { configs, allSensorData, viewInfo, sectionDividers, powerBenchmarks ->
+            ) { configs, allSensorData, viewInfo, sectionDividers, benchmarkPair ->
+                val (mmpRefWindow, powerBenchmarks) = benchmarkPair
                 // --- Step 1: Create or reuse the base state from the latest configurations ---
                 val currentActivity = banalServiceRepository.activityType.value
                 val currentZoneVisualsVersion = zoneVisualsVersion
@@ -800,9 +703,9 @@ class TrackingViewModel @JvmOverloads constructor(
                 val showMmp = viewInfo?.showMmpCurve ?: false
                 val currentPoints = if (showElevation) _uiState.value.pathPoints else emptyList()
                 val mmpData = if (showMmp) {
-                    MmpSensorFilterHelper.extractMmpCurveData(allSensorData, powerBenchmarks)
+                    MmpSensorFilterHelper.extractMmpCurveData(allSensorData, powerBenchmarks, mmpRefWindow)
                 } else {
-                    LiveMmpCurveData(referencePoints = powerBenchmarks)
+                    LiveMmpCurveData(referencePoints = powerBenchmarks, referenceWindow = mmpRefWindow)
                 }
                 TrackingScreenState(
                     fields = finalFields,
@@ -1437,20 +1340,26 @@ class TrackingViewModel @JvmOverloads constructor(
         viewModelScope.launch { trackingViewsRepository.updateShowMmpCurve(viewId, show) }
     }
 
-    fun onUpdateShowRadarLight(show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowRadarLight(viewId, show)
+    fun onUpdateMmpPrReferenceWindow(window: MmpPrReferenceWindow) {
+        targetMmpPrWindow = window
+        viewModelScope.launch(Dispatchers.IO) {
+            MmpSensorFilterHelper.safePersistMmpPrReferenceWindow(application, window)
+            refreshHistoricalPowerBenchmarks(window)
         }
     }
 
-    /**
-     * Extracts benchmark rolling power averages, session peaks, and instantaneous power
-     * from live telemetry for [LiveMmpCurveData] presentation (REQ-TRK-058.6).
-     */
+    fun onUpdateShowRadarLight(show: Boolean) {
+        viewModelScope.launch { trackingViewsRepository.updateShowRadarLight(viewId, show) }
+    }
+
     fun extractMmpCurveData(
         allSensorData: List<FilteredSensorData<*>>,
-        referencePoints: Map<Int, Double> = _powerBenchmarks.value
-    ): LiveMmpCurveData = MmpSensorFilterHelper.extractMmpCurveData(allSensorData, referencePoints)
+        referencePoints: Map<Int, Double> = _powerBenchmarks.value.second
+    ): LiveMmpCurveData = MmpSensorFilterHelper.extractMmpCurveData(
+        allSensorData,
+        referencePoints,
+        _powerBenchmarks.value.first
+    )
 
     fun onSetSectionDivider(rowNr: Int, title: String?) {
         viewModelScope.launch {

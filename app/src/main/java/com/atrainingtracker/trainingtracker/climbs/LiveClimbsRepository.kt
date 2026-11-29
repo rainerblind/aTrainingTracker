@@ -27,6 +27,7 @@ import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.SphericalUtil
 import com.atrainingtracker.trainingtracker.geo.PolylineProgressTracker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,6 +66,12 @@ class LiveClimbsRepository private constructor(
 
     private val refreshMutex = Mutex()
     private var activeClimbStartTimeMs: Long = 0L
+
+    @Volatile
+    private var hydratedClimbId: Long? = null
+
+    @Volatile
+    private var inFlightHydrationId: Long? = null
 
     init {
         // 1. Observe active navigated route changes to refresh climb list
@@ -120,7 +127,88 @@ class LiveClimbsRepository private constructor(
         if (active != null) {
             val resolved = active.climb.resolveCategory(formula)
             if (resolved != active.climb.category) {
-                _activeLiveClimb.value = active.copy(climb = active.climb.copy(category = resolved))
+                setActiveLiveClimb(active.copy(climb = active.climb.copy(category = resolved)))
+            }
+        }
+    }
+
+    /**
+     * Loads a single climb with full 1-Hz `pathPoints` fidelity from SQLite and resolves its
+     * [ClimbCategory] against the active [ClimbScoringFormula] (`REQ-STB-028.3`, `ATT-9827`).
+     */
+    suspend fun getFullClimbById(id: Long): Climb? {
+        val full = climbsDb.getClimbById(id) ?: return null
+        val formula = currentFormula()
+        val resolved = full.resolveCategory(formula)
+        return if (resolved == full.category) full else full.copy(category = resolved)
+    }
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
+    private suspend fun currentFormula(): ClimbScoringFormula = try {
+        tuningDataStore?.getTuningConfig()?.climbScoringFormula ?: ClimbScoringFormula.FIETS
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Throwable) {
+        ClimbScoringFormula.FIETS
+    }
+
+    private fun setActiveLiveClimb(newValue: LiveClimbData?) {
+        var clearedOrSwitched = false
+        _activeLiveClimb.update { previous ->
+            val previousId = previous?.climb?.id
+            val nextId = newValue?.climb?.id
+            clearedOrSwitched = (nextId == null || nextId != previousId)
+            when {
+                newValue == null -> null
+                previous != null &&
+                    previous.climb.id == newValue.climb.id &&
+                    previous.climb.pathPoints.size > newValue.climb.pathPoints.size ->
+                    newValue.copy(climb = previous.climb, lastSegmentIndex = null)
+                else -> newValue
+            }
+        }
+        if (clearedOrSwitched) {
+            hydratedClimbId = null
+            inFlightHydrationId = null
+        }
+    }
+
+    private fun mergeHydratedClimb(current: LiveClimbData, fullClimb: Climb?): LiveClimbData = when {
+        fullClimb != null && fullClimb.pathPoints.size > current.climb.pathPoints.size ->
+            current.copy(climb = fullClimb, lastSegmentIndex = null)
+        fullClimb != null && fullClimb.category != current.climb.category ->
+            current.copy(climb = current.climb.copy(category = fullClimb.category))
+        else -> current
+    }
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
+    private fun maybeHydrateActiveClimb(climbId: Long) {
+        if (hydratedClimbId == climbId || inFlightHydrationId == climbId) return
+        inFlightHydrationId = climbId
+        scope.launch {
+            try {
+                val fullClimb = getFullClimbById(climbId)
+                var applied = false
+                _activeLiveClimb.update { current ->
+                    if (current == null || current.climb.id != climbId) {
+                        applied = false
+                        current
+                    } else {
+                        applied = true
+                        mergeHydratedClimb(current, fullClimb)
+                    }
+                }
+                if (applied) {
+                    hydratedClimbId = climbId
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                // Retain bounded overview climb on transient DB error
+            } finally {
+                if (inFlightHydrationId == climbId) {
+                    inFlightHydrationId = null
+                }
             }
         }
     }
@@ -133,13 +221,9 @@ class LiveClimbsRepository private constructor(
     }
 
     suspend fun refreshClimbs(activeRouteId: Long?) = refreshMutex.withLock {
-        val formula = try {
-            tuningDataStore?.getTuningConfig()?.climbScoringFormula ?: ClimbScoringFormula.FIETS
-        } catch (e: Throwable) {
-            ClimbScoringFormula.FIETS
-        }
+        val formula = currentFormula()
 
-        val stored = climbsDb.getAllClimbs().withResolvedCategory(formula)
+        val stored = climbsDb.getAllClimbsOverview().withResolvedCategory(formula)
         val deduplicatedStored = ClimbDeduplicator.deduplicateForDisplay(stored)
         _allStoredClimbs.value = deduplicatedStored
 
@@ -153,11 +237,11 @@ class LiveClimbsRepository private constructor(
         val active = _activeLiveClimb.value
         if (active != null) {
             if (list.none { it.id == active.climb.id }) {
-                _activeLiveClimb.value = null
+                setActiveLiveClimb(null)
             } else {
                 val resolved = active.climb.resolveCategory(formula)
                 if (resolved != active.climb.category) {
-                    _activeLiveClimb.value = active.copy(climb = active.climb.copy(category = resolved))
+                    setActiveLiveClimb(active.copy(climb = active.climb.copy(category = resolved)))
                 }
             }
         }
@@ -184,7 +268,7 @@ class LiveClimbsRepository private constructor(
     fun updateTracking(location: LatLng, bearing: Double? = null) {
         val candidates = _allClimbs.value
         if (candidates.isEmpty()) {
-            _activeLiveClimb.value = null
+            setActiveLiveClimb(null)
             return
         }
 
@@ -193,14 +277,17 @@ class LiveClimbsRepository private constructor(
         // If currently on a climb or finishing, continue tracking that climb
         if (currentLive != null && (currentLive.status == LiveClimbStatus.ON_CLIMB || currentLive.status == LiveClimbStatus.APPROACHING)) {
             val updated = evaluateClimbProgress(currentLive, location, bearing)
-            _activeLiveClimb.value = updated
+            setActiveLiveClimb(updated)
+            if (updated != null && (updated.status == LiveClimbStatus.ON_CLIMB || updated.status == LiveClimbStatus.APPROACHING)) {
+                maybeHydrateActiveClimb(updated.climb.id)
+            }
             return
         }
 
         // If finished, hold for 5 seconds before clearing
         if (currentLive != null && currentLive.status == LiveClimbStatus.FINISHED) {
             if (System.currentTimeMillis() - activeClimbStartTimeMs > 5000L) {
-                _activeLiveClimb.value = null
+                setActiveLiveClimb(null)
             } else {
                 return
             }
@@ -208,7 +295,7 @@ class LiveClimbsRepository private constructor(
 
         // When stationary or indoors without a valid movement vector, do not match new approaching climbs
         if (bearing == null) {
-            _activeLiveClimb.value = null
+            setActiveLiveClimb(null)
             return
         }
 
@@ -257,9 +344,10 @@ class LiveClimbsRepository private constructor(
             if (bestCandidate.status == LiveClimbStatus.ON_CLIMB) {
                 activeClimbStartTimeMs = System.currentTimeMillis()
             }
-            _activeLiveClimb.value = bestCandidate
+            setActiveLiveClimb(bestCandidate)
+            maybeHydrateActiveClimb(bestCandidate.climb.id)
         } else {
-            _activeLiveClimb.value = null
+            setActiveLiveClimb(null)
         }
     }
 

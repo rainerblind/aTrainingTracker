@@ -38,11 +38,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +55,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -121,6 +124,10 @@ object WorkoutMmpCurveTestTags {
     const val LEGEND_DENSITY = "workout_mmp_legend_density"
     const val REF_SEGMENT_ALL_TIME = "workout_mmp_ref_all_time"
     const val REF_SEGMENT_42_DAYS = "workout_mmp_ref_42_days"
+    const val REF_SEGMENT_90_DAYS = "workout_mmp_ref_90_days"
+    const val REF_SEGMENT_12_MONTHS = "workout_mmp_ref_12_months"
+    const val EXCLUDED_BANNER = "workout_mmp_excluded_banner"
+    const val EXCLUDE_FROM_PRS_TOGGLE = "workout_mmp_exclude_from_prs_toggle"
     const val BREAKTHROUGH_ROW = "workout_mmp_breakthrough_row"
     const val SUMMARY_TABLE = "workout_mmp_summary_table"
     fun prBadge(label: String): String = "workout_mmp_pr_badge_$label"
@@ -147,15 +154,20 @@ fun WorkoutMmpCurveCard(
     referenceMode: MmpReferenceMode? = null,
     onReferenceModeChange: ((MmpReferenceMode) -> Unit)? = null,
     showDensityHeatmap: Boolean? = null,
-    onShowDensityHeatmapChange: ((Boolean) -> Unit)? = null
+    onShowDensityHeatmapChange: ((Boolean) -> Unit)? = null,
+    defaultReferenceMode: MmpReferenceMode? = null,
+    onExcludedFromPrsChange: ((Boolean) -> Unit)? = null
 ) {
-    var internalReferenceMode by rememberSaveable { mutableStateOf(MmpReferenceMode.ALL_TIME) }
-    val activeReferenceMode = referenceMode ?: internalReferenceMode
+    // Rule 82: Keep local override nullable so asynchronously hydrated defaultReferenceMode takes effect
+    // without being clobbered by a Frame-0 synthetic default.
+    var localReferenceModeOverride by rememberSaveable { mutableStateOf<MmpReferenceMode?>(null) }
+    val activeReferenceMode =
+        referenceMode ?: localReferenceModeOverride ?: defaultReferenceMode ?: MmpReferenceMode.ALL_TIME
     val setReferenceMode: (MmpReferenceMode) -> Unit = { mode ->
         if (onReferenceModeChange != null) {
             onReferenceModeChange(mode)
         } else {
-            internalReferenceMode = mode
+            localReferenceModeOverride = mode
         }
     }
 
@@ -280,6 +292,50 @@ fun WorkoutMmpCurveCard(
                     densityPalette.highColor
                 )
             )
+
+            // 2b. Excluded-from-PRs Semantic Status Banner (REQ-DAT-053.3)
+            if (uiModel.isExcludedFromPrs) {
+                Surface(
+                    color = goldBadgeContainer,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, goldBadgeBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(WorkoutMmpCurveTestTags.EXCLUDED_BANNER)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.VisibilityOff,
+                            contentDescription = null,
+                            tint = goldBadgeContent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.workout_mmp_excluded_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = goldBadgeContent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(R.string.workout_mmp_excluded_banner_desc),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = goldBadgeContent.copy(alpha = 0.88f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
 
             // 3. Gold PR Breakthrough Badges (only when this ride beat or tied a prior All-Time PR)
             if (uiModel.breakthroughs.isNotEmpty()) {
@@ -474,10 +530,16 @@ fun WorkoutMmpCurveCard(
                             stringResource(R.string.workout_mmp_table_pct_all_time_caption)
                         uiModel.hasActiveReference && uiModel.referenceMode == MmpReferenceMode.ROLLING_42_DAYS ->
                             stringResource(R.string.workout_mmp_table_pct_42_days_caption)
+                        uiModel.hasActiveReference && uiModel.referenceMode == MmpReferenceMode.ROLLING_90_DAYS ->
+                            stringResource(R.string.workout_mmp_table_pct_90_days_caption)
+                        uiModel.hasActiveReference && uiModel.referenceMode == MmpReferenceMode.ROLLING_12_MONTHS ->
+                            stringResource(R.string.workout_mmp_table_pct_12_months_caption)
                         !uiModel.hasAllTimeReference ->
                             stringResource(R.string.workout_mmp_first_baseline_caption)
-                        else ->
+                        uiModel.referenceMode == MmpReferenceMode.ROLLING_42_DAYS ->
                             stringResource(R.string.workout_mmp_no_42d_baseline_caption)
+                        else ->
+                            stringResource(R.string.workout_mmp_no_window_baseline_caption)
                     }
                     Text(
                         text = captionText,
@@ -491,7 +553,30 @@ fun WorkoutMmpCurveCard(
                 }
             }
 
-            // 7. Binary Reference Selector (Material 3 SingleChoiceSegmentedButtonRow, Design Guidelines §1.1)
+            // 7. Rolling PR Window Reference Selector
+            // (Material 3 SingleChoiceSegmentedButtonRow, Design Guidelines §1.1 & §1.4)
+            val referenceOptions = listOf(
+                Triple(
+                    MmpReferenceMode.ROLLING_42_DAYS,
+                    R.string.workout_mmp_ref_42_days_short,
+                    WorkoutMmpCurveTestTags.REF_SEGMENT_42_DAYS
+                ),
+                Triple(
+                    MmpReferenceMode.ROLLING_90_DAYS,
+                    R.string.workout_mmp_ref_90_days_short,
+                    WorkoutMmpCurveTestTags.REF_SEGMENT_90_DAYS
+                ),
+                Triple(
+                    MmpReferenceMode.ROLLING_12_MONTHS,
+                    R.string.workout_mmp_ref_12_months_short,
+                    WorkoutMmpCurveTestTags.REF_SEGMENT_12_MONTHS
+                ),
+                Triple(
+                    MmpReferenceMode.ALL_TIME,
+                    R.string.workout_mmp_ref_all_time_short,
+                    WorkoutMmpCurveTestTags.REF_SEGMENT_ALL_TIME
+                )
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center
@@ -501,42 +586,79 @@ fun WorkoutMmpCurveCard(
                         .fillMaxWidth()
                         .height(28.dp)
                 ) {
-                    val isAllTime = uiModel.referenceMode == MmpReferenceMode.ALL_TIME
-                    SegmentedButton(
-                        selected = isAllTime,
-                        onClick = { setReferenceMode(MmpReferenceMode.ALL_TIME) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        icon = {},
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        modifier = Modifier.testTag(WorkoutMmpCurveTestTags.REF_SEGMENT_ALL_TIME)
-                    ) {
+                    referenceOptions.forEachIndexed { index, (mode, labelRes, tag) ->
+                        val isSelected = uiModel.referenceMode == mode
+                        SegmentedButton(
+                            selected = isSelected,
+                            onClick = { setReferenceMode(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = referenceOptions.size),
+                            icon = {},
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                            modifier = Modifier.testTag(tag)
+                        ) {
+                            Text(
+                                text = stringResource(labelRes),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 8. Non-Destructive Per-Workout "Exclude from PRs" Toggle (REQ-DAT-053.3)
+            if (onExcludedFromPrsChange != null) {
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = uiModel.isExcludedFromPrs,
+                            role = Role.Switch,
+                            onValueChange = onExcludedFromPrsChange
+                        )
+                        .padding(vertical = 2.dp)
+                        .testTag(WorkoutMmpCurveTestTags.EXCLUDE_FROM_PRS_TOGGLE),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.VisibilityOff,
+                        contentDescription = null,
+                        tint = if (uiModel.isExcludedFromPrs) {
+                            goldAccentText
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(R.string.workout_mmp_ref_all_time),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (isAllTime) FontWeight.Bold else FontWeight.Medium,
+                            text = stringResource(R.string.workout_mmp_exclude_from_prs_title),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.workout_mmp_exclude_from_prs_subtitle),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    val is42Days = uiModel.referenceMode == MmpReferenceMode.ROLLING_42_DAYS
-                    SegmentedButton(
-                        selected = is42Days,
-                        onClick = { setReferenceMode(MmpReferenceMode.ROLLING_42_DAYS) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        icon = {},
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        modifier = Modifier.testTag(WorkoutMmpCurveTestTags.REF_SEGMENT_42_DAYS)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.workout_mmp_ref_42_days),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (is42Days) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Switch(
+                        checked = uiModel.isExcludedFromPrs,
+                        onCheckedChange = null
+                    )
                 }
             }
         }
@@ -780,10 +902,11 @@ private fun MmpCurveLegendRow(
         }
 
         if (showReferenceLegend) {
-            val refLabel = if (referenceMode == MmpReferenceMode.ALL_TIME) {
-                stringResource(R.string.workout_mmp_ref_all_time)
-            } else {
-                stringResource(R.string.workout_mmp_ref_42_days)
+            val refLabel = when (referenceMode) {
+                MmpReferenceMode.ALL_TIME -> stringResource(R.string.workout_mmp_ref_all_time)
+                MmpReferenceMode.ROLLING_42_DAYS -> stringResource(R.string.workout_mmp_ref_42_days)
+                MmpReferenceMode.ROLLING_90_DAYS -> stringResource(R.string.workout_mmp_ref_90_days)
+                MmpReferenceMode.ROLLING_12_MONTHS -> stringResource(R.string.workout_mmp_ref_12_months)
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,

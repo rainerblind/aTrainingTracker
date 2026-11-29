@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.monetization.SupporterBillingClientTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-28T23:46:59.441Z" hostname="rainer-HP-EliteBook-850-G5" time="16.701">
+  <properties/>
+  <testcase name="handlePlanSelection_dispatchesPlayBillingFlowFirstAndSkipsFallbackWhenLaunched" classname="com.atrainingtracker.trainingtracker.monetization.SupporterBillingClientTest" time="11.496"/>
+  <testcase name="supporterBillingClient_failsClosedSafelyWhenPlayStoreUnavailable" classname="com.atrainingtracker.trainingtracker.monetization.SupporterBillingClientTest" time="0.491"/>
+  <testcase name="mapProductDetailsToOfferCandidates_preservesBasePlanOfferIdTokenAndPhases" classname="com.atrainingtracker.trainingtracker.monetization.SupporterBillingClientTest" time="1.038"/>
+  <testcase name="findActivity_unwrapsNestedContextWrappersAndReturnsNullForApplication" classname="com.atrainingtracker.trainingtracker.monetization.SupporterBillingClientTest" time="0.159"/>
+  <testcase name="handlePlanSelection_releaseFallbackOpensPlaySubscriptionsWhenBillingFlowUnavailable" classname="com.atrainingtracker.trainingtracker.monetization.SupporterBillingClientTest" time="3.517"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

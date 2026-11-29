@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-29T00:01:22.877Z" hostname="rainer-HP-EliteBook-850-G5" time="2.301">
+  <properties/>
+  <testcase name="powerZonesTab_hidesWPrimeDisplaySection_whenCriticalPowerDisabled" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" time="0.585"/>
+  <testcase name="captureWPrimeZoneDisplayAndCockpitPreview_LightDarkAmoled" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" time="0.631"/>
+  <testcase name="hrBikeTab_neverShowsWPrimeDisplaySection_evenWhenCriticalPowerEnabled" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" time="0.301"/>
+  <testcase name="powerZonesTab_showsWPrimeDisplaySection_persistsTogglesAndApplyToAll_whenCriticalPowerEnabled" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" time="0.46"/>
+  <testcase name="wPrimeBatteryGaugeBar_lightModeZone1_rendersCanonicalZone1Color" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" time="0.19"/>
+  <testcase name="sensorFieldView_wPrimeBal_respectsSideBarsAndClearsOnStale" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsWPrimeDisplayTest" time="0.133"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

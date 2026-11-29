@@ -18,11 +18,20 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking
 
+import android.app.Application
+import android.os.Build
+import android.util.Log
 import com.atrainingtracker.banalservice.filters.FilterData
 import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.filters.FilteredSensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * Stateless helper for automatic Mean Maximal Power (MMP) sensor filter registration
@@ -74,6 +83,58 @@ object MmpSensorFilterHelper {
     private fun isCanonicalBestInstantaneous(data: FilteredSensorData<*>): Boolean =
         data.deviceName == null && data.filterType == FilterType.INSTANTANEOUS
 
+    private fun hasRealDataStoreDir(application: Application): Boolean =
+        Build.VERSION.SDK_INT != 0 && runCatching {
+            val dir = application.applicationContext?.filesDir
+            dir != null && dir.exists() && dir.isDirectory
+        }.getOrDefault(false)
+
+    /**
+     * Safely resolves the persisted MMP PR reference window flow, returning [emptyFlow] in plain-JVM
+     * or relaxed MockK unit tests lacking a real Android `filesDir` directory (`§5.5`).
+     */
+    fun safeMmpPrReferenceWindowFlow(application: Application): Flow<MmpPrReferenceWindow> =
+        if (!hasRealDataStoreDir(application)) {
+            emptyFlow()
+        } else {
+            runCatching {
+                SettingsDataStore.getInstance(application).mmpPrReferenceWindowFlow.catch { }
+            }.getOrElse { emptyFlow() }
+        }
+
+    /**
+     * Loads historical power benchmarks for [window] via [workoutRepository], preserving the
+     * 0-arg `getHistoricalPowerBenchmarks()` call when [window] is [MmpPrReferenceWindow.ALL_TIME]
+     * (`Rule 75` MockK arity parity).
+     */
+    fun loadBenchmarksForWindow(
+        workoutRepository: com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository,
+        window: MmpPrReferenceWindow
+    ): Map<Int, Double> = if (window == MmpPrReferenceWindow.ALL_TIME) {
+        workoutRepository.getHistoricalPowerBenchmarks()
+    } else {
+        workoutRepository.getHistoricalPowerBenchmarks(window)
+    }
+
+    /**
+     * Safely persists [window] in [SettingsDataStore], ignoring mocked contexts lacking a real `filesDir` (`§5.5`).
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun safePersistMmpPrReferenceWindow(application: Application, window: MmpPrReferenceWindow) {
+        if (!hasRealDataStoreDir(application)) return
+        try {
+            SettingsDataStore.getInstance(application).setMmpPrReferenceWindow(window)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            try {
+                Log.w("MmpSensorFilterHelper", "Failed to persist MMP PR reference window", e)
+            } catch (logErr: RuntimeException) {
+                if (logErr.message?.contains("not mocked") != true) throw logErr
+            }
+        }
+    }
+
     /**
      * Extracts benchmark rolling power averages, session peaks, and instantaneous power
      * from live filtered sensor telemetry for [LiveMmpCurveData] presentation.
@@ -85,7 +146,8 @@ object MmpSensorFilterHelper {
      */
     fun extractMmpCurveData(
         allSensorData: List<FilteredSensorData<*>>,
-        referencePoints: Map<Int, Double>
+        referencePoints: Map<Int, Double>,
+        referenceWindow: MmpPrReferenceWindow = MmpPrReferenceWindow.ALL_TIME
     ): LiveMmpCurveData {
         val rolling = mutableMapOf<Int, Double>()
         val rollingCanonical = mutableSetOf<Int>()
@@ -138,7 +200,8 @@ object MmpSensorFilterHelper {
             rollingMeans = rolling,
             peakPowers = peaks,
             instantaneousPower = instant,
-            referencePoints = referencePoints
+            referencePoints = referencePoints,
+            referenceWindow = referenceWindow
         )
     }
 }

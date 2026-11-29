@@ -49,9 +49,13 @@ import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository;
 import com.atrainingtracker.banalservice.filters.FilterData;
 import com.atrainingtracker.banalservice.filters.FilterManager;
 import com.atrainingtracker.banalservice.filters.FilteredSensorData;
+import com.atrainingtracker.banalservice.odometry.AltitudeSource;
 import com.atrainingtracker.banalservice.odometry.MovingSpeedSummary;
 import com.atrainingtracker.banalservice.odometry.MultisportTransitionBridge;
 import com.atrainingtracker.banalservice.odometry.MultisportTransitionEvent;
+import com.atrainingtracker.banalservice.odometry.VehicleDrivingBridge;
+import com.atrainingtracker.banalservice.odometry.VehicleDrivingDetector;
+import com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.dsi.ant.plugins.antplus.pccbase.AntPluginPcc;
 
@@ -98,6 +102,7 @@ public class BANALService
     // public static final String RESUME_TRACKING_INTENT            = "com.atrainingtracker.banalservice.RESUME_TRACKING_INTENT";
     public static final String SPORT_TYPE_CHANGED_BY_USER_INTENT = "com.atrainingtracker.banalservice.SPORT_TYPE_CHANGED_BY_USER_INTENT";
     public static final String MULTISPORT_TRANSITION_INTENT = "com.atrainingtracker.banalservice.MULTISPORT_TRANSITION_INTENT";
+    public static final String VEHICLE_DRIVING_DETECTED_INTENT = "com.atrainingtracker.banalservice.VEHICLE_DRIVING_DETECTED_INTENT";
 
     public static final String LAP_SUMMARY = "com.atrainingtracker.banalservice.LAP_SUMMARY";
     public static final String PREV_LAP_NR = "com.atrainingtracker.banalservice.PREV_LAP_NR";
@@ -225,6 +230,11 @@ public class BANALService
     private volatile BSportType mResolvedBSportType = BSportType.UNKNOWN;
     @Nullable
     private volatile MovingSpeedSummary mMovingSpeedSummary = null;
+    @NonNull
+    private final VehicleDrivingDetector mVehicleDrivingDetector = new VehicleDrivingDetector();
+    private volatile boolean mVehicleDrivingAlertDismissed = false;
+    private final com.atrainingtracker.banalservice.devices.ClockTickListener mVehicleDrivingClockTickListener =
+            snapshot -> VehicleDrivingBridge.evaluateOnClockTick(BANALService.this, snapshot);
 
     public static long getDefaultSportTypeId() {
         return SportTypesRepository.getDefaultSportTypeId();
@@ -402,6 +412,28 @@ public class BANALService
     public static void notifyActiveMultisportTransition(@NonNull MultisportTransitionEvent event) {
         BANALService inst = activeInstance();
         if (inst != null) inst.onConfirmedMultisportTransition(event);
+    }
+
+    public static void forwardActiveVehicleGnssSample(@Nullable Double speedMps, @Nullable Double accuracyMeters,
+                                                      @Nullable Double altitudeM, @NonNull AltitudeSource source,
+                                                      long monotonicTimestampMs) {
+        BANALService inst = activeInstance();
+        if (inst != null) inst.mVehicleDrivingDetector.onGnssSample(speedMps, accuracyMeters, altitudeM, source, monotonicTimestampMs);
+    }
+
+    public static void dismissActiveVehicleDrivingAlertForCurrentWorkout() {
+        BANALService inst = activeInstance();
+        if (inst != null) inst.dismissVehicleDrivingAlertForCurrentWorkout();
+    }
+
+    public static boolean isActiveVehicleDrivingAlertDismissed() {
+        BANALService inst = activeInstance();
+        return inst != null && inst.isVehicleDrivingAlertDismissed();
+    }
+
+    public static void notifyActiveVehicleDrivingDetected(@NonNull VehicleDrivingEvent event) {
+        BANALService inst = activeInstance();
+        if (inst != null) inst.onConfirmedVehicleDriving(event);
     }
 
     /**
@@ -616,6 +648,27 @@ public class BANALService
         mMultisportBSportType = BSportType.UNKNOWN;
         mResolvedBSportType = BSportType.UNKNOWN;
         mMovingSpeedSummary = null;
+        mVehicleDrivingAlertDismissed = false;
+        mVehicleDrivingDetector.reset();
+        if (this.equals(cServiceInstance)) VehicleDrivingBridge.refreshSportSpeedPriorsAsync(this, mVehicleDrivingDetector);
+    }
+
+    /** Returns the service-owned pure-JVM motorized vehicle driving detector (REQ-FIL-059.4). */
+    @NonNull
+    public VehicleDrivingDetector getVehicleDrivingDetector() { return mVehicleDrivingDetector; }
+
+    /** Suppresses further vehicle-driving alerts for the remainder of the current workout (REQ-FIL-059.4). */
+    public void dismissVehicleDrivingAlertForCurrentWorkout() {
+        mVehicleDrivingAlertDismissed = true;
+        mVehicleDrivingDetector.dismissForCurrentSession();
+    }
+
+    public boolean isVehicleDrivingAlertDismissed() { return mVehicleDrivingAlertDismissed; }
+
+    /** Broadcasts package-scoped VEHICLE_DRIVING_DETECTED_INTENT unless dismissed for this workout (REQ-FIL-059.4). */
+    public void onConfirmedVehicleDriving(@NonNull VehicleDrivingEvent event) {
+        if (mVehicleDrivingAlertDismissed) return;
+        sendBroadcast(VehicleDrivingBridge.toIntent(event, getPackageName()));
     }
 
     /** Sets Tier 4 auto-resolved BSportType fallback for cadence/stride gating (REQ-FIL-046.1). */
@@ -844,6 +897,8 @@ public class BANALService
         cDeviceManager.createVerticalSpeedAndSlopeDevice();
         cDeviceManager.createCyclingPowerMetricsDevice();
         cDeviceManager.createHrvMetricsDevice();
+        cDeviceManager.addClockTickListener(mVehicleDrivingClockTickListener);
+        VehicleDrivingBridge.refreshSportSpeedPriorsAsync(this, mVehicleDrivingDetector);
 
         ContextCompat.registerReceiver(this, mStartSearchForPairedDevices, new IntentFilter(REQUEST_START_SEARCH_FOR_PAIRED_DEVICES), ContextCompat.RECEIVER_NOT_EXPORTED);
         ContextCompat.registerReceiver(this, mNewLapReceiver, new IntentFilter(REQUEST_NEW_LAP), ContextCompat.RECEIVER_NOT_EXPORTED);
@@ -861,6 +916,7 @@ public class BANALService
 
         if (deviceManager != null) {
             // stop any ongoing searches for new devices
+            deviceManager.removeClockTickListener(mVehicleDrivingClockTickListener);
             deviceManager.stopSearchForNewRemoteDevices();
             deviceManager.shutDown();
         }
@@ -1129,6 +1185,14 @@ public class BANALService
             if (deviceManager != null) {
                 deviceManager.removeClockTickListener(listener);
             }
+        }
+
+        public void dismissVehicleDrivingAlertForCurrentWorkout() {
+            BANALService.this.dismissVehicleDrivingAlertForCurrentWorkout();
+        }
+
+        public boolean isVehicleDrivingAlertDismissed() {
+            return BANALService.this.isVehicleDrivingAlertDismissed();
         }
     }
 

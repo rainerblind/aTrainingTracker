@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutPhotoUiContractTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:51:42.804Z" hostname="rainer-HP-EliteBook-850-G5" time="3.679">
+  <properties/>
+  <testcase name="testPhotoLocationMarkersInWorkoutRepository" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutPhotoUiContractTest" time="1.222"/>
+  <testcase name="testWorkoutPhotoEntryPropertiesAndAccessors" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutPhotoUiContractTest" time="0.343"/>
+  <testcase name="testPhotoLocationMarkerExcludedWhenNullIslandCoordinates" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutPhotoUiContractTest" time="0.387"/>
+  <testcase name="testWorkoutSummary_photoSectionDividerContract" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutPhotoUiContractTest" time="0.37"/>
+  <testcase name="testWorkoutPhotoStrip_neutralStylingAndHeaderAddButtonContract" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutPhotoUiContractTest" time="0.345"/>
+  <testcase name="testWorkoutPhotoPreviewBottomSheetComposableExists" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutPhotoUiContractTest" time="0.338"/>
+  <testcase name="testWorkoutPhotoPreviewBottomSheet_stackedButtonsContract" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutPhotoUiContractTest" time="0.327"/>
+  <testcase name="testWorkoutPhotoStripComposableExists" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutPhotoUiContractTest" time="0.344"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

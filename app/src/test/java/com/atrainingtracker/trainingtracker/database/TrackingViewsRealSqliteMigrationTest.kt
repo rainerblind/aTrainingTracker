@@ -74,6 +74,7 @@ class TrackingViewsRealSqliteMigrationTest {
 
     @After
     fun tearDown() {
+        SettingsDataStore.setInstanceForTesting(null)
         runCatching { helper.close() }
         RealSqliteTestHelper.cleanupDatabase(db, dbName)
         setStaticField(TrainingApplication::class.java, "cAppContext", null)

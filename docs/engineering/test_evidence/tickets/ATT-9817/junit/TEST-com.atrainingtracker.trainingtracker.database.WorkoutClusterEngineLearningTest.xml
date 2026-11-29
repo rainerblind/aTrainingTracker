@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:30:52.907Z" hostname="rainer-HP-EliteBook-850-G5" time="15.89">
+  <properties/>
+  <testcase name="suggestCluster_respectsSportAwareClusteringToggle_TST_SET_034" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="11.502"/>
+  <testcase name="assignClusterToWorkout_capsPreviewPathsAtFiveTracks_TST_SET_026" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.806"/>
+  <testcase name="learnFromWorkout_learnsFingerprintRefinesCentroidAndPreservesCustomName_TST_SET_001" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.524"/>
+  <testcase name="learnFromRoute_andWorkoutOnSamePolyline_produceIdenticalFingerprint_TST_SET_033" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.531"/>
+  <testcase name="learnFromWorkout_appendsVariantCounterForDistinctRoutesWithSameName_TST_SET_007" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.553"/>
+  <testcase name="assignClusterToWorkout_preservesBaseClusterNameWithoutCounterSuffix_TST_SET_025" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.53"/>
+  <testcase name="calculateSimilarity_appliesHalfScoreBonusForMatchingNormalizedName_TST_SET_005" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.494"/>
+  <testcase name="calculateSimilarity_appliesTwoPointPenaltyForRunVsUnknownCluster_TST_SET_035" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.474"/>
+  <testcase name="learnFromWorkout_reusesExistingNormalizedNameWithoutCreatingDuplicate_TST_SET_047" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.474"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

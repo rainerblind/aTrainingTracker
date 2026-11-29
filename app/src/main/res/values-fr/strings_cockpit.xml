@@ -78,4 +78,7 @@
     <string name="lap_name_bike">Vélo</string>
     <string name="lap_name_transition">Transition</string>
     <string name="lap_name_run">Course</string>
+    <!-- MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4) -->
+    <string name="config_tracking__mmp_pr_window_title">Fenêtre de référence PR</string>
+    <string name="live_mmp_ref_window_badge">PR %1$s</string>
 </resources>

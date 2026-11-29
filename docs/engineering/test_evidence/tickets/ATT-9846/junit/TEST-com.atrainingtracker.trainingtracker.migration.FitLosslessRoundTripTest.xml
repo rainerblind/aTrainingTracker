@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.FitLosslessRoundTripTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-28T23:41:07.120Z" hostname="rainer-HP-EliteBook-850-G5" time="9.125">
+  <properties/>
+  <testcase name="testFitRaceResultCodec_uint32InvalidAndSignedMinusOneDecodeToNull_TST_DAT_051_4" classname="com.atrainingtracker.trainingtracker.migration.FitLosslessRoundTripTest" time="1.482"/>
+  <testcase name="testPedalDynamicsLosslessRoundTrip" classname="com.atrainingtracker.trainingtracker.migration.FitLosslessRoundTripTest" time="1.135"/>
+  <testcase name="testEpicFlagFitRoundTripAndLegacyImportPropagation_tstDat050_3" classname="com.atrainingtracker.trainingtracker.migration.FitLosslessRoundTripTest" time="0.99"/>
+  <testcase name="testEquipmentResolutionAndPersistenceContract" classname="com.atrainingtracker.trainingtracker.migration.FitLosslessRoundTripTest" time="0.895"/>
+  <testcase name="testBikeRadarDeveloperFieldsIngestion" classname="com.atrainingtracker.trainingtracker.migration.FitLosslessRoundTripTest" time="0.947"/>
+  <testcase name="testThirdPartyFitBackwardCompatibility" classname="com.atrainingtracker.trainingtracker.migration.FitLosslessRoundTripTest" time="0.901"/>
+  <testcase name="testSessionMetadataRoundTrip" classname="com.atrainingtracker.trainingtracker.migration.FitLosslessRoundTripTest" time="0.92"/>
+  <testcase name="testRaceResultDeveloperFields9To19RoundTripAndIsolation_tstDat051_3" classname="com.atrainingtracker.trainingtracker.migration.FitLosslessRoundTripTest" time="0.939"/>
+  <testcase name="testSessionMetricsSerialization" classname="com.atrainingtracker.trainingtracker.migration.FitLosslessRoundTripTest" time="0.915"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
