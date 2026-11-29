@@ -894,4 +894,344 @@ class ExtendedRtsAltitudeSlopeSmootherTest {
             smoothedDropout[60].slopePercent in 8.0..15.0
         )
     }
+
+    private fun buildClosedLoopShopPause(
+        pauseSec: Long,
+        depressM: Double,
+        reboundDurationSec: Int,
+        mode: PhoneCarriageMode,
+        standstillResumeTicks: Int = 0
+    ): Pair<List<RawAltitudeSample>, Int> {
+        val samples = mutableListOf<RawAltitudeSample>()
+        var tMs = 100_000_000L
+        for (i in 0 until 60) {
+            if (i > 0) tMs += 1_000L
+            val dem = 438.0 + 11.0 * i / 59.0
+            samples.add(RawAltitudeSample(tMs, dem, dem, 5.0, false, mode))
+        }
+        val pauseIdx = samples.size
+        tMs += pauseSec * 1_000L
+        val denom = reboundDurationSec.coerceAtLeast(1)
+        for (s in 0 until standstillResumeTicks) {
+            if (s > 0) tMs += 1_000L
+            val baroOffset = -depressM * (1.0 - s.toDouble() / denom).coerceAtLeast(0.0)
+            samples.add(
+                RawAltitudeSample(
+                    timestampMs = tMs,
+                    rawAltitudeM = 449.0 + baroOffset,
+                    referenceAltitudeM = 449.0,
+                    smoothedSpeedMps = 0.0,
+                    isStandstill = true,
+                    carriageMode = mode,
+                    isPauseGap = (s == 0),
+                    pauseDisplacementMeters = if (s == 0) 3.0 else null
+                )
+            )
+        }
+        for (i in 0 until 60) {
+            if (i > 0 || standstillResumeTicks > 0) tMs += 1_000L
+            val dem = 449.0 - 11.0 * i / 59.0
+            val frac = ((i + standstillResumeTicks).toDouble() / denom).coerceIn(0.0, 1.0)
+            val isFirstPostPause = (standstillResumeTicks == 0 && i == 0)
+            samples.add(
+                RawAltitudeSample(
+                    timestampMs = tMs,
+                    rawAltitudeM = dem - depressM * (1.0 - frac),
+                    referenceAltitudeM = dem,
+                    smoothedSpeedMps = 5.0,
+                    isStandstill = false,
+                    carriageMode = mode,
+                    isPauseGap = isFirstPostPause,
+                    pauseDisplacementMeters = if (isFirstPostPause) 3.0 else null
+                )
+            )
+        }
+        return samples to pauseIdx
+    }
+
+    private fun assertShopPauseContinuity(
+        label: String,
+        samples: List<RawAltitudeSample>,
+        pauseIdx: Int
+    ) {
+        val smoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(samples)
+        val jumpM = abs(smoothed[pauseIdx].altitudeM - smoothed[pauseIdx - 1].altitudeM)
+        val fakeAsc = smoothed.last().ascentM - smoothed[pauseIdx - 1].ascentM
+        val symDiff = abs(smoothed.last().ascentM - smoothed.last().descentM)
+        assertTrue("$label cross-pause |Δh| must be <= 1.5 m (was $jumpM)", jumpM <= 1.5)
+        assertEquals("$label downhill fake ascent must be 0.0 m", 0.0, fakeAsc, 1e-9)
+        assertEquals("$label resume v_z must be 0.0", 0.0, smoothed[pauseIdx].verticalSpeedMps, 1e-12)
+        assertTrue(
+            "$label |asc - desc| must be <= 2.0 m (asc=${smoothed.last().ascentM}, desc=${smoothed.last().descentM})",
+            symDiff <= 2.0
+        )
+    }
+
+    // REQ-FIL-060.1/.2 / TST-FIL-060.1: 114905 (3 modes), sharp +6.5 m standstill resume, and 090621 98 s pause.
+    @Test
+    fun testShopPause114905And090621AndStandstill_TST_FIL_060_1() {
+        val modes = listOf(
+            PhoneCarriageMode.BIKE_FRONT_POCKET,
+            PhoneCarriageMode.BIKE_JERSEY_BACK,
+            PhoneCarriageMode.BIKE_HANDLEBAR
+        )
+        for (mode in modes) {
+            val (samples, pauseIdx) = buildClosedLoopShopPause(49L, 8.5, 35, mode)
+            assertShopPauseContinuity("[$mode] 114905", samples, pauseIdx)
+        }
+        val (standstillSamples, standstillIdx) = buildClosedLoopShopPause(
+            pauseSec = 49L,
+            depressM = 6.5,
+            reboundDurationSec = 10,
+            mode = PhoneCarriageMode.BIKE_FRONT_POCKET,
+            standstillResumeTicks = 5
+        )
+        assertShopPauseContinuity("Standstill-resume", standstillSamples, standstillIdx)
+
+        val (samples090621, idx090621) = buildClosedLoopShopPause(98L, 8.0, 30, PhoneCarriageMode.BIKE_FRONT_POCKET)
+        assertShopPauseContinuity("090621", samples090621, idx090621)
+    }
+
+    // REQ-FIL-060.3 / TST-FIL-060.1: 4-pause closed-loop ride preserving sub-hysteresis (< 2.0 m) anchor carryover.
+    @Test
+    fun testFourPauseClosedLoopAnchorCarryover_TST_FIL_060_1() {
+        val loopSamples = mutableListOf<RawAltitudeSample>()
+        val pauseIndices = mutableListOf<Int>()
+        var lt = 110_000_000L
+        val waypoints = listOf(438.0, 441.5, 445.0, 449.0, 445.5, 442.0, 438.0)
+        for (leg in 0 until waypoints.size - 1) {
+            val isPauseLeg = leg in 1..4
+            if (isPauseLeg) {
+                lt += 45_000L
+                pauseIndices.add(loopSamples.size)
+            }
+            val startH = waypoints[leg]
+            val endH = waypoints[leg + 1]
+            for (i in 0 until 20) {
+                val isPauseStart = isPauseLeg && i == 0
+                if (loopSamples.isNotEmpty() && !isPauseStart) lt += 1_000L
+                val h = startH + (endH - startH) * i / 19.0
+                loopSamples.add(
+                    RawAltitudeSample(
+                        timestampMs = lt,
+                        rawAltitudeM = h,
+                        referenceAltitudeM = h,
+                        smoothedSpeedMps = 5.0,
+                        isStandstill = false,
+                        carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                        isPauseGap = isPauseStart,
+                        pauseDisplacementMeters = if (isPauseStart) 1.5 else null
+                    )
+                )
+            }
+        }
+        val smoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(loopSamples)
+        for (pIdx in pauseIndices) {
+            assertEquals("Pause $pIdx asc delta", smoothed[pIdx - 1].ascentM, smoothed[pIdx].ascentM, 1e-9)
+            assertEquals("Pause $pIdx desc delta", smoothed[pIdx - 1].descentM, smoothed[pIdx].descentM, 1e-9)
+            assertEquals("Pause $pIdx v_z must be 0", 0.0, smoothed[pIdx].verticalSpeedMps, 1e-12)
+        }
+        val last = smoothed.last()
+        assertTrue("4-pause loop ascent >= 9.0 m (was ${last.ascentM})", last.ascentM >= 9.0)
+        assertTrue("4-pause loop descent >= 9.0 m (was ${last.descentM})", last.descentM >= 9.0)
+        assertTrue("4-pause loop |asc - desc| <= 2.0 m", abs(last.ascentM - last.descentM) <= 2.0)
+    }
+
+    private fun buildTwoFlatSegments(
+        baseTs: Long,
+        pauseMs: Long,
+        preAlt: Double,
+        postBaro: Double,
+        postDem: Double,
+        pauseDispM: Double
+    ): Pair<List<RawAltitudeSample>, Int> {
+        val list = mutableListOf<RawAltitudeSample>()
+        var tMs = baseTs
+        for (i in 0 until 30) {
+            if (i > 0) tMs += 1_000L
+            list.add(RawAltitudeSample(tMs, preAlt, preAlt, 5.0, false, PhoneCarriageMode.BIKE_HANDLEBAR))
+        }
+        val pauseIdx = list.size
+        tMs += pauseMs
+        for (i in 0 until 30) {
+            if (i > 0) tMs += 1_000L
+            list.add(
+                RawAltitudeSample(
+                    timestampMs = tMs,
+                    rawAltitudeM = postBaro,
+                    referenceAltitudeM = postDem,
+                    smoothedSpeedMps = 5.0,
+                    isStandstill = false,
+                    carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                    isPauseGap = (i == 0),
+                    pauseDisplacementMeters = if (i == 0) pauseDispM else null
+                )
+            )
+        }
+        return list to pauseIdx
+    }
+
+    // REQ-FIL-060.1/.3 / TST-FIL-060.2: Ski-lift (+100 m) and 500 m horizontal transport re-anchoring.
+    @Test
+    fun testRelocatedPauseSkiLiftAndHorizontalTransport_TST_FIL_060_2() {
+        val (skiSamples, skiIdx) = buildTwoFlatSegments(120_000_000L, 300_000L, 400.0, 500.0, 500.0, 800.0)
+        val smoothedSki = ExtendedRtsAltitudeSlopeSmoother.smooth(skiSamples)
+        assertTrue("Ski-lift re-anchor near 500 m", abs(smoothedSki[skiIdx].altitudeM - 500.0) <= 3.0)
+        assertEquals("Ski-lift 0.0 m ascent", 0.0, smoothedSki.last().ascentM, 1e-6)
+        assertEquals("Ski-lift 0.0 m descent", 0.0, smoothedSki.last().descentM, 1e-6)
+        val skiMaxSlope = smoothedSki.subList(skiIdx, smoothedSki.size).maxOf { abs(it.slopePercent) }
+        assertTrue("Ski-lift flat |slope| <= 2%", skiMaxSlope <= 2.0)
+
+        val (transSamples, transIdx) = buildTwoFlatSegments(130_000_000L, 120_000L, 400.0, 408.0, 400.0, 500.0)
+        val smoothedTrans = ExtendedRtsAltitudeSlopeSmoother.smooth(transSamples)
+        assertTrue("500 m transport stays near 400 m", abs(smoothedTrans[transIdx].altitudeM - 400.0) <= 2.5)
+        assertEquals("500 m transport 0.0 m ascent", 0.0, smoothedTrans.last().ascentM, 1e-6)
+        assertEquals("500 m transport 0.0 m descent", 0.0, smoothedTrans.last().descentM, 1e-6)
+        val transMaxSlope = smoothedTrans.subList(transIdx, smoothedTrans.size).maxOf { abs(it.slopePercent) }
+        assertTrue("500 m transport flat |slope| <= 2%", transMaxSlope <= 2.0)
+    }
+
+    // REQ-FIL-060.1 / TST-FIL-060.2: Stale > 10 s prior DEM outage, delayed post-pause DEM, and Ref-before-Baro.
+    @Test
+    fun testStalePriorDemOutageAndDelayedSensors_TST_FIL_060_2() {
+        val outageSamples = mutableListOf<RawAltitudeSample>()
+        var tMs = 140_000_000L
+        for (i in 0 until 60) {
+            if (i > 0) tMs += 1_000L
+            val trueAlt = 430.0 + 20.0 * i / 59.0
+            val dem = if (i <= 25) trueAlt else null
+            outageSamples.add(RawAltitudeSample(tMs, trueAlt, dem, 5.0, false, PhoneCarriageMode.BIKE_FRONT_POCKET))
+        }
+        val outagePauseIdx = outageSamples.size
+        tMs += 60_000L
+        for (i in 0 until 45) {
+            if (i > 0) tMs += 1_000L
+            val dem = 450.0 - 10.0 * i / 44.0
+            val baro = dem - 7.0 * (1.0 - (i / 25.0).coerceIn(0.0, 1.0))
+            outageSamples.add(
+                RawAltitudeSample(
+                    tMs, baro, dem, 5.0, false, PhoneCarriageMode.BIKE_FRONT_POCKET,
+                    isPauseGap = (i == 0), pauseDisplacementMeters = if (i == 0) 2.0 else null
+                )
+            )
+        }
+        val smoothedOutage = ExtendedRtsAltitudeSlopeSmoother.smooth(outageSamples)
+        val outageJump = abs(smoothedOutage[outagePauseIdx].altitudeM - smoothedOutage[outagePauseIdx - 1].altitudeM)
+        assertTrue("Stale >10 s DEM outage must not veto summit pause (jump=$outageJump)", outageJump <= 1.5)
+        assertEquals(0.0, smoothedOutage.last().ascentM - smoothedOutage[outagePauseIdx - 1].ascentM, 1e-9)
+
+        val (delayedBase, delayedIdx) = buildTwoFlatSegments(150_000_000L, 45_000L, 449.0, 442.0, 449.0, 4.0)
+        val delayedSamples = delayedBase.mapIndexed { idx, s ->
+            if (idx in delayedIdx until delayedIdx + 15) s.copy(referenceAltitudeM = null) else s
+        }
+        val smoothedDelayed = ExtendedRtsAltitudeSlopeSmoother.smooth(delayedSamples)
+        val delayedJump = abs(smoothedDelayed[delayedIdx].altitudeM - smoothedDelayed[delayedIdx - 1].altitudeM)
+        assertTrue("Delayed post-pause DEM jump <= 1.5 m (was $delayedJump)", delayedJump <= 1.5)
+
+        val (rbbBase, rbbIdx) = buildTwoFlatSegments(160_000_000L, 60_000L, 449.0, 474.0, 449.0, 2.0)
+        val rbbSamples = rbbBase.mapIndexed { idx, s ->
+            if (idx in rbbIdx until rbbIdx + 3) s.copy(rawAltitudeM = Double.NaN) else s
+        }
+        val smoothedRbb = ExtendedRtsAltitudeSlopeSmoother.smooth(rbbSamples)
+        val rbbJump = abs(smoothedRbb[rbbIdx].altitudeM - smoothedRbb[rbbIdx - 1].altitudeM)
+        assertTrue("Ref-before-Baro after pause jump <= 1.5 m (was $rbbJump)", rbbJump <= 1.5)
+    }
+
+    // REQ-FIL-060.2 / TST-FIL-060.3: 180 s window immunity against late-ride weather drift + early urban DEM plateaus.
+    @Test
+    fun testLateRideWeatherDriftAndUrbanDemPlateau_TST_FIL_060_3() {
+        val baseTs = 170_000_000L
+        val preSeg = (0 until 30).map { i ->
+            RawAltitudeSample(baseTs + i * 1_000L, 450.0, 450.0, 5.0, false, PhoneCarriageMode.BIKE_HANDLEBAR)
+        }
+        val resumeTs = baseTs + 90_000L
+        val resumedSeg = (0 until 2450).map { t ->
+            val dem = if (t in 15..55) 462.0 else 450.0
+            val drift = when {
+                t in 1200..2400 -> 6.0 * (t - 1200) / 1200.0
+                t > 2400 -> 6.0
+                else -> 0.0
+            }
+            RawAltitudeSample(
+                timestampMs = resumeTs + t * 1_000L,
+                rawAltitudeM = 450.0 + drift,
+                referenceAltitudeM = dem,
+                smoothedSpeedMps = 5.0,
+                isStandstill = false,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                isPauseGap = (t == 0),
+                pauseDisplacementMeters = if (t == 0) 2.0 else null
+            )
+        }
+        val driftSpan = ExtendedRtsAltitudeSlopeSmoother.computePostPauseBaroBiasDriftM(resumedSeg)
+        assertEquals("Late-ride weather drift + urban DEM cliff must yield 0.0 m bias drift", 0.0, driftSpan, 1e-9)
+
+        val smoothedBike = ExtendedRtsAltitudeSlopeSmoother.smooth(preSeg + resumedSeg)
+        val plateauSlice = smoothedBike.subList(45, 95)
+        val plateauMaxSlope = plateauSlice.maxOf { abs(it.slopePercent) }
+        val plateauAltSpan = plateauSlice.maxOf { it.altitudeM } - plateauSlice.minOf { it.altitudeM }
+        assertTrue("Cycling +12 m DEM plateau slope < 5% (was $plateauMaxSlope%)", plateauMaxSlope < 5.0)
+        assertTrue("Cycling +12 m DEM plateau alt span < 2 m (was $plateauAltSpan m)", plateauAltSpan < 2.0)
+
+        val walkAll = (preSeg + resumedSeg).map {
+            it.copy(smoothedSpeedMps = 1.2, carriageMode = PhoneCarriageMode.WALKING_TRANSITION)
+        }
+        val walkSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(walkAll)
+        val walkMaxSlope = walkSmoothed.subList(30, 150).maxOf { abs(it.slopePercent) }
+        assertTrue("Walking +12 m DEM plateau early window slope < 5% (was $walkMaxSlope%)", walkMaxSlope < 5.0)
+    }
+
+    // REQ-FIL-060.2 / TST-FIL-060.3: Unpaired & paired resets, 1-2 tick spikes, real climb, and single-segment parity.
+    @Test
+    fun testUnpairedResetSpikesRealClimbAndSingleSegmentParity_TST_FIL_060_3() {
+        val baseTs = 175_000_000L
+        val unpairedReset = (0 until 30).map { t ->
+            RawAltitudeSample(
+                timestampMs = baseTs + t * 1_000L,
+                rawAltitudeM = if (t < 10) 450.0 else 470.2,
+                referenceAltitudeM = if (t == 10) null else 450.0,
+                smoothedSpeedMps = 5.0,
+                isStandstill = false,
+                baroResetStep = (t == 10)
+            )
+        }
+        assertEquals(0.0, ExtendedRtsAltitudeSlopeSmoother.computePostPauseBaroBiasDriftM(unpairedReset), 1e-9)
+
+        val pairedReset = (0 until 30).map { t ->
+            RawAltitudeSample(baseTs + t * 1_000L, if (t < 10) 450.0 else 470.2, 450.0, 5.0, false)
+        }
+        val directSteps = ExtendedRtsAltitudeSlopeSmoother.detectDirectBaroResetSteps(pairedReset)
+        assertTrue("detectDirectBaroResetSteps must detect +20.2 m step at 10", directSteps.contains(10))
+        val pairedDrift = ExtendedRtsAltitudeSlopeSmoother.computePostPauseBaroBiasDriftM(pairedReset, directSteps)
+        assertEquals(0.0, pairedDrift, 1e-9)
+
+        val spikeSeg = (0 until 25).map { t ->
+            RawAltitudeSample(baseTs + t * 1_000L, 450.0 + if (t in 10..11) 8.0 else 0.0, 450.0, 5.0, false)
+        }
+        assertEquals(0.0, ExtendedRtsAltitudeSlopeSmoother.computePostPauseBaroBiasDriftM(spikeSeg), 1e-9)
+
+        val preFlat = (0 until 20).map { i ->
+            RawAltitudeSample(baseTs + i * 1_000L, 450.0, 450.0, 5.0, false, PhoneCarriageMode.BIKE_HANDLEBAR)
+        }
+        val climbSeg = (0 until 60).map { t ->
+            val alt = 450.0 + 20.0 * t / 59.0
+            RawAltitudeSample(
+                baseTs + 80_000L + t * 1_000L, alt, alt, 5.0, false, PhoneCarriageMode.BIKE_HANDLEBAR,
+                isPauseGap = (t == 0), pauseDisplacementMeters = if (t == 0) 1.0 else null
+            )
+        }
+        assertEquals(0.0, ExtendedRtsAltitudeSlopeSmoother.computePostPauseBaroBiasDriftM(climbSeg), 1e-9)
+        val climbAsc = ExtendedRtsAltitudeSlopeSmoother.smooth(preFlat + climbSeg).last().ascentM
+        assertTrue("Real +20 m post-pause climb ascent >= 17 m (was $climbAsc)", climbAsc >= 17.0)
+
+        val singleBase = (0 until 60).map { t ->
+            val alt = 500.0 + 15.0 * t / 59.0
+            RawAltitudeSample(baseTs + t * 1_000L, alt + 4.0, alt, 5.0, false, PhoneCarriageMode.BIKE_FRONT_POCKET)
+        }
+        val singleWithDisp = singleBase.mapIndexed { idx, s ->
+            if (idx == 0) s.copy(pauseDisplacementMeters = 0.0) else s
+        }
+        val outBase = ExtendedRtsAltitudeSlopeSmoother.smooth(singleBase)
+        assertEquals(outBase, ExtendedRtsAltitudeSlopeSmoother.smooth(singleWithDisp))
+    }
 }

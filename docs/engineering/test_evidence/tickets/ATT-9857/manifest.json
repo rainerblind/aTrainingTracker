@@ -1,0 +1,18 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "f217fd6f4763b20abaa63dc420d41a208a37d7d7",
+  "files": {
+    "evidence_summary.json": "66aa7b252582d5e636766e4ca454f68be2249637d3fc6a3a542206deda4198b7",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmootherTest.xml": "ec49767fed16bcfb956473a360eaad529a5a28ed935272ce32d8a9ded77995b7",
+    "junit/TEST-com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmootherTest.xml": "fb7a553f17117a5067ae58b52897727968e06794efe4664424a11d1b6bc3a0cc",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest.xml": "2fe37cc9ea9461c06c39806c93c684f484ddd6a6c081dd06650e5264bb923712",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "6d45ef0946ba7c10d7bd3296107f0c53ce08519ef65da2cea6425abfcbcea721",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml": "768e040e2e5032084b255c702f3ff2202428368b903dc0e62fd79de1a667cdfc",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml": "dda4b5cc2bea9ab319fb6c1112a17dcd1464bd761d8d9ce1172be1cdd5c4d7df",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputerTest.xml": "ca38edb787200edddcfffd1cd43caa5cd4c4d775b6f1a4f9d962da02e04fcc01",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.TrackerServiceErtsFinalizationTest.xml": "0008cdb31b8516d8307960e2c0ad35706066cd925e288549e51a49f58d7d1960"
+  },
+  "run_started_utc": "2026-11-29T08:08:44.895779+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9857"
+}

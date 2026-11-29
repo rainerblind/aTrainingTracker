@@ -46,6 +46,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.abs
 
 /**
  * TST-FIL-017.3: Strict column scope invariant & database recomputation test (REQ-FIL-017.3, ATT-7750).
@@ -2809,5 +2810,220 @@ class ErtsPostWorkoutRecomputerTest {
             assertEquals("[$sport] stationary preserved", PhoneCarriageMode.STATIONARY, resolved[40].effectiveCarriageMode)
             assertEquals("[$sport] handlebar preserved", PhoneCarriageMode.BIKE_HANDLEBAR, resolved[50].effectiveCarriageMode)
         }
+    }
+
+    private fun pauseRow(
+        id: Long,
+        ts: Long,
+        lat: Double?,
+        lon: Double?,
+        isPause: Boolean = false
+    ) = ErtsPostWorkoutRecomputer.RawSampleRow(
+        rowId = id,
+        timestampMs = ts,
+        latitude = lat,
+        longitude = lon,
+        speedMps = 5.0,
+        bearingDeg = 0.0,
+        accuracyM = 3.0,
+        yawRateRadPerSec = 0.0,
+        rawAltitude = 449.0,
+        referenceAltitude = 449.0,
+        wheelSpeedMps = null,
+        isPauseGap = isPause
+    )
+
+    // REQ-FIL-060.4 / TST-FIL-060.4: DRY GeoUtils pause displacement, Null-Island rejection, and boundary caps.
+    @Test
+    fun testComputePauseDisplacementMeters_dryGeoUtilsNullIslandAndBounds_tstFil060_4() {
+        val baseTs = 1_795_800_000_000L
+        val lat0 = 48.6567
+        val lon0 = 9.0545
+        val dLat500m = 500.0 / 111_194.9266
+
+        val statRows = listOf(
+            pauseRow(1L, baseTs, lat0, lon0),
+            pauseRow(2L, baseTs + 49_000L, lat0 + 0.00002, lon0, true)
+        )
+        assertTrue(ErtsPostWorkoutRecomputer.computePauseDisplacementMeters(statRows, null, 1)!! < 10.0)
+
+        val transRows = listOf(
+            pauseRow(1L, baseTs, lat0, lon0),
+            pauseRow(2L, baseTs + 60_000L, lat0 + dLat500m, lon0, true)
+        )
+        val transOdom = listOf(
+            com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint(
+                baseTs, 0.0, 0.0, 5.0, 0.0, 0.0, lat0, lon0, 0.0, 0.0
+            ),
+            com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint(
+                baseTs + 60_000L, 0.0, 500.0, 5.0, 0.0, 0.0, lat0 + dLat500m, lon0, 0.0, 0.0
+            )
+        )
+        assertTrue(ErtsPostWorkoutRecomputer.computePauseDisplacementMeters(transRows, transOdom, 1)!! in 490.0..510.0)
+
+        val nullIslandRows = listOf(
+            pauseRow(1L, baseTs, lat0, lon0),
+            pauseRow(2L, baseTs + 1_000L, 0.0, 0.0),
+            pauseRow(3L, baseTs + 50_000L, Double.NaN, Double.NaN, true),
+            pauseRow(4L, baseTs + 51_000L, 0.0, 0.0),
+            pauseRow(5L, baseTs + 52_000L, lat0 + 0.00001, lon0)
+        )
+        assertTrue(ErtsPostWorkoutRecomputer.computePauseDisplacementMeters(nullIslandRows, null, 2)!! < 5.0)
+        val onlyNullPost = listOf(pauseRow(1L, baseTs, lat0, lon0), pauseRow(2L, baseTs + 50_000L, 0.0, 0.0, true))
+        assertEquals(null, ErtsPostWorkoutRecomputer.computePauseDisplacementMeters(onlyNullPost, transOdom, 1))
+
+        val adjRows = listOf(
+            pauseRow(1L, baseTs, lat0, lon0),
+            pauseRow(2L, baseTs + 30_000L, null, null, true),
+            pauseRow(3L, baseTs + 60_000L, lat0, lon0, true)
+        )
+        assertEquals(null, ErtsPostWorkoutRecomputer.computePauseDisplacementMeters(adjRows, null, 2))
+        assertEquals(null, ErtsPostWorkoutRecomputer.computePauseDisplacementMeters(adjRows, null, 1))
+
+        val lateFixRows = listOf(
+            pauseRow(1L, baseTs, lat0, lon0),
+            pauseRow(2L, baseTs + 40_000L, null, null, true),
+            pauseRow(3L, baseTs + 52_000L, lat0, lon0)
+        )
+        assertEquals(null, ErtsPostWorkoutRecomputer.computePauseDisplacementMeters(lateFixRows, null, 1))
+    }
+
+    private data class ShopPauseRowSpec(
+        val timeStr: String,
+        val wallSec: Long,
+        val activeSec: Long,
+        val lat: Double,
+        val lon: Double,
+        val bearing: Double,
+        val dist: Double,
+        val dem: Double,
+        val baro: Double
+    )
+
+    private fun insert114905Row(
+        db: android.database.sqlite.SQLiteDatabase,
+        tableName: String,
+        spec: ShopPauseRowSpec,
+        baroCol: String,
+        demCol: String
+    ) {
+        val cv = ContentValues().apply {
+            put("time", spec.timeStr)
+            put(SensorType.TIME_TOTAL.name, spec.wallSec)
+            put(SensorType.TIME_ACTIVE.name, spec.activeSec)
+            put(SensorType.LATITUDE.name, spec.lat)
+            put(SensorType.LONGITUDE.name, spec.lon)
+            put(SensorType.SPEED_mps.name, 5.0)
+            put(SensorType.PACE_spm.name, 0.2)
+            put(SensorType.DISTANCE_m.name, spec.dist)
+            put(SensorType.BEARING.name, spec.bearing)
+            put(SensorType.ACCURACY.name, 3.0)
+            put(SensorType.ALTITUDE.name, spec.dem)
+            put(SensorType.SLOPE.name, 0.0)
+            put(SensorType.VERTICAL_SPEED.name, 0.0)
+            put(SensorType.ASCENT.name, 0.0)
+            put(SensorType.DESCENT.name, 0.0)
+            put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.BIKE_FRONT_POCKET.ordinal)
+            put("\"$baroCol\"", spec.baro)
+            put("\"$demCol\"", spec.dem)
+        }
+        db.insert(tableName, null, cv)
+    }
+
+    private fun seed114905ShopPauseWorkout(
+        baseFileName: String,
+        baroCol: String,
+        demCol: String
+    ): Triple<Long, List<Double>, List<Double>> {
+        val cvWorkout = ContentValues().apply {
+            put(WorkoutSummaries.FILE_BASE_NAME, baseFileName)
+            put(WorkoutSummaries.TIME_START, "2026-11-28 11:49:05")
+            put(WorkoutSummaries.TIME_ACTIVE_s, 120)
+            put(WorkoutSummaries.TIME_TOTAL_s, 169)
+            put(WorkoutSummaries.SPORT_ID, 1L)
+            put(WorkoutSummaries.B_SPORT, BSportType.BIKE.name)
+        }
+        val workoutId = summariesDbManager.database.insertOrThrow(WorkoutSummaries.TABLE, null, cvWorkout)
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesDbManager.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE, SensorType.LATITUDE, SensorType.LONGITUDE,
+                SensorType.SPEED_mps, SensorType.PACE_spm, SensorType.DISTANCE_m, SensorType.BEARING,
+                SensorType.ACCURACY, SensorType.ALTITUDE, SensorType.SLOPE, SensorType.VERTICAL_SPEED,
+                SensorType.ASCENT, SensorType.DESCENT, SensorType.ACTIVITY_AND_CARRIAGE_MODE
+            )
+        )
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"$baroCol\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"$demCol\" REAL")
+        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val startTs = 1_795_866_545_000L
+        val originLat = 48.6567
+        val originLon = 9.0545
+        val stepLatDeg = 5.0 / 111_194.9266
+        val expectedBaro = mutableListOf<Double>()
+        val expectedDem = mutableListOf<Double>()
+        samplesDb.beginTransaction()
+        try {
+            for (i in 0 until 60) {
+                val dem = 438.0 + 11.0 * i / 59.0
+                expectedBaro.add(dem); expectedDem.add(dem)
+                val spec = ShopPauseRowSpec(
+                    sdf.format(Date(startTs + i * 1_000L)), i.toLong(), i.toLong(),
+                    originLat + i * stepLatDeg, originLon, 0.0, i * 5.0, dem, dem
+                )
+                insert114905Row(samplesDb, tableName, spec, baroCol, demCol)
+            }
+            val summitLat = originLat + 59 * stepLatDeg
+            for (i in 0 until 60) {
+                val dem = 449.0 - 11.0 * i / 59.0
+                val baro = dem - 8.5 * (1.0 - (i / 35.0).coerceIn(0.0, 1.0))
+                expectedBaro.add(baro); expectedDem.add(dem)
+                val wallSec = 59L + 49L + i
+                val spec = ShopPauseRowSpec(
+                    sdf.format(Date(startTs + wallSec * 1_000L)), wallSec, 60L + i,
+                    summitLat - i * stepLatDeg, originLon, 180.0, (60 + i) * 5.0, dem, baro
+                )
+                insert114905Row(samplesDb, tableName, spec, baroCol, demCol)
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+        return Triple(workoutId, expectedBaro, expectedDem)
+    }
+
+    // REQ-FIL-060.4 / TST-FIL-060.4: End-to-end 114905 SQLite recomputation with untouched device columns.
+    @Test
+    fun testEndToEnd114905ShopPauseSqliteRecomputation_tstFil060_4() = runBlocking {
+        val baseFileName = "2026-11-28_114905"
+        val baroCol = "ALTITUDE (Höhe aus Luftdruck)"
+        val demCol = "ALTITUDE (Topografische Höhe (DEM))"
+        val (workoutId, expectedBaro, expectedDem) = seed114905ShopPauseWorkout(baseFileName, baroCol, demCol)
+
+        assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        val alts = mutableListOf<Double>()
+        val ascs = mutableListOf<Double>()
+        val descs = mutableListOf<Double>()
+        val cols = arrayOf(
+            SensorType.ALTITUDE.name, SensorType.ASCENT.name, SensorType.DESCENT.name,
+            "\"$baroCol\"", "\"$demCol\""
+        )
+        samplesDbManager.database.query(tableName, cols, null, null, null, null, "_id ASC").use { cursor ->
+            var idx = 0
+            while (cursor.moveToNext()) {
+                alts.add(cursor.getDouble(0)); ascs.add(cursor.getDouble(1)); descs.add(cursor.getDouble(2))
+                assertEquals(expectedBaro[idx], cursor.getDouble(3), 0.0)
+                assertEquals(expectedDem[idx], cursor.getDouble(4), 0.0)
+                idx++
+            }
+            assertEquals(120, idx)
+        }
+        assertTrue("114905 |Δh| <= 1.5 m", abs(alts[60] - alts[59]) <= 1.5)
+        assertEquals("114905 downhill fake ascent == 0", 0.0, ascs.last() - ascs[59], 1e-9)
+        assertTrue("114905 |ASCENT - DESCENT| <= 2.0 m", abs(ascs.last() - descs.last()) <= 2.0)
     }
 }
