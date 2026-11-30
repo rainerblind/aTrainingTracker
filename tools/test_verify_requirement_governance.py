@@ -3071,6 +3071,102 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
         )
         self.assertFalse(bad_ok, f"Protected tool path must still fail in ceremony2, got: {bad_msgs}")
 
+    def test_scenario_79b_att_9898_reject_product_edits_under_ceremony_ticket_keys(self):
+        """ATT-9898 / REQ-PRO-117 / TST-PRO-117.1: Reject app/src/** edits under Review & Retro ceremony keys even without chore(ceremony2)."""
+        # 1. Direct evaluation catches ceremony ticket ATT-9889 modifying app/src/** without chore(ceremony2)
+        bad_test_ok, bad_test_msgs = verify_retro_write_allowlist(
+            changed_files=["app/src/test/java/com/atrainingtracker/trainingtracker/TrainingApplicationLapTest.kt"],
+            commit_message="ATT-9889: fix duplicate getApplicationContext() overload in TrainingApplicationLapTest",
+        )
+        self.assertFalse(bad_test_ok, f"app/src/** edit under ATT-9889 must be rejected: {bad_test_msgs}")
+        self.assertTrue(any("ATT-9889" in m and "app/src/**" in m for m in bad_test_msgs), bad_test_msgs)
+
+        bad_main_ok, bad_main_msgs = verify_retro_write_allowlist(
+            changed_files=["app/src/main/java/com/atrainingtracker/Foo.kt"],
+            commit_message="fix(ATT-9946): unreviewed hotfix",
+            ceremony_ticket_keys={"ATT-9946"},
+        )
+        self.assertFalse(bad_main_ok, f"app/src/main/** edit under ceremony key ATT-9946 must be rejected: {bad_main_msgs}")
+        self.assertTrue(any("ATT-9946" in m and "app/src/**" in m for m in bad_main_msgs), bad_main_msgs)
+
+        # 2. Dedicated product ticket mentioning a ceremony key in trailing text/body must NOT false-positive
+        prod_ok, prod_msgs = verify_retro_write_allowlist(
+            changed_files=["app/src/main/java/com/atrainingtracker/Foo.kt"],
+            commit_message="ATT-9898: enforce guard after ATT-9889\n\nFollow-up from ATT-9889.",
+            ceremony_ticket_keys={"ATT-9889"},
+        )
+        self.assertTrue(prod_ok, f"Product ticket commit must pass: {prod_msgs}")
+
+        # 3. Historical pre-cutoff incident commit dbb6400e remains grandfathered on live repo
+        hist_ok, hist_msgs = verify_retro_write_allowlist(commit_ref="dbb6400e")
+        self.assertTrue(hist_ok, f"Historical pre-ATT-9898 commit dbb6400e must remain grandfathered: {hist_msgs}")
+
+        # 4. Real git repository tests across all 3 offline ceremony-key discovery signals (post-cutoff)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            git_env = dict(
+                os.environ,
+                GIT_AUTHOR_DATE="2026-11-30T07:00:00+01:00",
+                GIT_COMMITTER_DATE="2026-11-30T07:00:00+01:00",
+            )
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.check_call(["git", "config", "user.name", "Test Agent"], cwd=tmpdir)
+            subprocess.check_call(["git", "config", "user.email", "test@atrainingtracker.local"], cwd=tmpdir)
+
+            # Base commit on develop: Sprint_Review_and_Retro_ATT-9991.md + risk_register.md referencing ATT-9992
+            retros_dir = os.path.join(tmpdir, "docs", "engineering", "retros")
+            os.makedirs(retros_dir, exist_ok=True)
+            with open(os.path.join(retros_dir, "Sprint_Review_and_Retro_ATT-9991.md"), "w", encoding="utf-8") as f:
+                f.write("# Sprint Review & Retro ATT-9991\n")
+            mgt_dir = os.path.join(tmpdir, "docs", "management")
+            os.makedirs(mgt_dir, exist_ok=True)
+            with open(os.path.join(mgt_dir, "risk_register.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "| 2026-11-30 | 2026-11-30_01_Früh | Sprint Coordinator (`ATT-9992`) | Ceremony 1 |\n"
+                    "| 2026-11-30 | 2026-11-30_01_Früh | Sprint Coordinator (`ATT-9994`) | Ceremony 1 |\n"
+                )
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(["git", "commit", "-m", "ATT-9992: Ceremony 1 Risk Review for Schicht 2026-11-30_01_Früh"], cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL)
+
+            # Signal C: Ceremony 1 commit mentioning ATT-9993 touching risk_register.md -> must PASS
+            with open(os.path.join(mgt_dir, "risk_register.md"), "a", encoding="utf-8") as f:
+                f.write("| 2026-11-30 | 2026-11-30_02_Spät | Sprint Coordinator (`ATT-9993`) | Ceremony 1 |\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(["git", "commit", "-m", "chore(ceremony1): ATT-9993 record Ceremony 1 Risk Review"], cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL)
+            c1_ok, c1_msgs = verify_retro_write_allowlist(base_ref="develop", repo_root=tmpdir)
+            self.assertTrue(c1_ok, f"Ceremony 1 risk_register.md commit should pass: {c1_msgs}")
+
+            # Violation via Signal A (retro file ATT-9991) without chore(ceremony2)
+            src_test = os.path.join(tmpdir, "app", "src", "test", "java", "LapTest.kt")
+            os.makedirs(os.path.dirname(src_test), exist_ok=True)
+            with open(src_test, "w", encoding="utf-8") as f:
+                f.write("class LapTest\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(["git", "commit", "-m", "ATT-9991: fix duplicate override in LapTest"], cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL)
+            v1_ok, v1_msgs = verify_retro_write_allowlist(commit_ref="HEAD", repo_root=tmpdir)
+            self.assertFalse(v1_ok, f"Expected ATT-9991 app/src/test edit to fail: {v1_msgs}")
+            self.assertTrue(any("ATT-9991" in m and "app/src/**" in m for m in v1_msgs), v1_msgs)
+
+            # Violation via Signal B (risk_register.md-only ATT-9994) without chore(ceremony2)
+            src_risk = os.path.join(tmpdir, "app", "src", "test", "java", "RiskPatchTest.kt")
+            with open(src_risk, "w", encoding="utf-8") as f:
+                f.write("class RiskPatchTest\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(["git", "commit", "-m", "ATT-9994: patch test under risk-register retro key"], cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL)
+            v2_ok, v2_msgs = verify_retro_write_allowlist(commit_ref="HEAD", repo_root=tmpdir)
+            self.assertFalse(v2_ok, f"Expected ATT-9994 app/src/test edit to fail: {v2_msgs}")
+            self.assertTrue(any("ATT-9994" in m and "app/src/**" in m for m in v2_msgs), v2_msgs)
+
+            # Violation via Signal C (commit subject ATT-9993) without chore(ceremony2)
+            src_main = os.path.join(tmpdir, "app", "src", "main", "java", "Prod.kt")
+            os.makedirs(os.path.dirname(src_main), exist_ok=True)
+            with open(src_main, "w", encoding="utf-8") as f:
+                f.write("class Prod\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(["git", "commit", "-m", "ATT-9993: quick product patch"], cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL)
+            v3_ok, v3_msgs = verify_retro_write_allowlist(commit_ref="HEAD", repo_root=tmpdir)
+            self.assertFalse(v3_ok, f"Expected ATT-9993 app/src/main edit to fail: {v3_msgs}")
+            self.assertTrue(any("ATT-9993" in m and "app/src/**" in m for m in v3_msgs), v3_msgs)
+
     def test_scenario_80_tst_pro_120_1_work_product_header_validation(self):
         """TST-PRO-120.1: verify_work_product_headers validates DOC-* header fields and rejects unapproved Approved claims."""
         with tempfile.TemporaryDirectory() as tmpdir:

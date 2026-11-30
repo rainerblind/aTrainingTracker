@@ -1089,7 +1089,8 @@ def verify_independent_reviews(sprint_name=None, repo_root=None):
 
 
 RETRO_ALLOWLIST_CUTOFF_TS = 1794925800  # 2026-11-17T15:30:00+01:00 (ATT-8584 enforcement baseline)
-RETRO_GRANDFATHERED_SHAS = ("8aa881df",)
+CEREMONY_PRODUCT_GUARD_CUTOFF_TS = 1796014771  # 2026-11-30T05:59:31+01:00 (8bca790c / ATT-9898 baseline)
+RETRO_GRANDFATHERED_SHAS = ("8aa881df", "dbb6400e")
 
 RETRO_ALLOWLIST_PATTERNS = [
     re.compile(r"^docs/engineering/retros/Sprint_Review_and_Retro_[^/]+\.md$"),
@@ -1136,22 +1137,132 @@ def _is_retro_protected_path(path_str):
     return any(norm.startswith(prefix) for prefix in RETRO_PROTECTED_PREFIXES)
 
 
-def _evaluate_retro_commit_files(changed_files, commit_message=None, commit_sha=None, commit_ts=None):
-    """Evaluates changed_files against the autonomous Ceremony 2 write-allowlist (REQ-PRO-117)."""
+def _is_product_src_path(path_str):
+    """Returns True if path_str modifies Android production or test sources under app/src/."""
+    norm = _normalize_repo_rel_path(path_str)
+    return norm.startswith("app/src/")
+
+
+def _extract_commit_ticket_keys(commit_message):
+    """
+    Extracts the commit's own primary Jira ticket key(s) from the subject line (falling back
+    to the message body only when the subject has no ATT-* key) so body cross-references
+    never misattribute a product commit to a ceremony ticket.
+    """
+    if not commit_message:
+        return set()
+    lines = [ln.strip() for ln in str(commit_message).splitlines() if ln.strip()]
+    if not lines:
+        return set()
+    first_line = lines[0]
+    m_scoped = re.match(r"^[a-zA-Z0-9_-]+\(\s*(ATT-\d+)\s*\)\s*:", first_line)
+    if m_scoped:
+        return {m_scoped.group(1)}
+    m_lead = re.match(r"^(?:[a-zA-Z0-9_-]+(?:\([^)]*\))?\s*:\s*)?(ATT-\d+)\b", first_line)
+    if m_lead:
+        return {m_lead.group(1)}
+    subject_keys = set(re.findall(r"\b(ATT-\d+)\b", first_line))
+    if subject_keys:
+        return subject_keys
+    return set(re.findall(r"\b(ATT-\d+)\b", str(commit_message)))
+
+
+def _collect_retro_ceremony_ticket_keys(repo_root=None, ceremony_ticket_keys=None):
+    """
+    Deterministically discovers Review & Retro ceremony ticket keys offline from:
+      1. docs/engineering/retros/Sprint_Review_and_Retro_<KEY>.md
+      2. docs/management/risk_register.md (Sprint Coordinator (<KEY>) / rolling weekly retro <KEY>)
+      3. Git commit subjects matching chore(ceremony1|ceremony2|baseline) or Ceremony 1 Risk Review
+      4. Explicitly supplied ceremony_ticket_keys
+    """
+    keys = {str(k).strip().upper() for k in (ceremony_ticket_keys or ()) if str(k).strip()}
+    root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    retros_dir = os.path.join(root, "docs", "engineering", "retros")
+    if os.path.isdir(retros_dir):
+        try:
+            for fname in os.listdir(retros_dir):
+                m = re.match(r"^Sprint_Review_and_Retro_(ATT-\d+)\.md$", fname)
+                if m:
+                    keys.add(m.group(1).upper())
+        except OSError:
+            pass
+
+    risk_reg = os.path.join(root, "docs", "management", "risk_register.md")
+    if os.path.isfile(risk_reg):
+        try:
+            with open(risk_reg, "r", encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            for m in re.finditer(r"Sprint Coordinator\s*\(\s*`?(ATT-\d+)`?\s*\)", text):
+                keys.add(m.group(1).upper())
+            for m in re.finditer(r"rolling\s+weekly\s+retro\s+`?(ATT-\d+)`?", text, re.IGNORECASE):
+                keys.add(m.group(1).upper())
+        except OSError:
+            pass
+
+    if os.path.exists(os.path.join(root, ".git")):
+        try:
+            out = subprocess.check_output(
+                ["git", "log", "-n", "250", "--format=%s"],
+                cwd=root,
+                stderr=subprocess.DEVNULL,
+            ).decode("utf-8", errors="replace")
+            for subj in out.splitlines():
+                s = subj.strip()
+                if not s:
+                    continue
+                if re.match(
+                    r"^(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*ceremony[12]\s*\)|chore\s*\(\s*baseline\s*\)|Ceremony\s+[12]\s+Risk\s+Review\b)",
+                    s,
+                    re.IGNORECASE,
+                ):
+                    keys.update(k.upper() for k in _extract_commit_ticket_keys(s))
+        except Exception:
+            pass
+
+    return keys
+
+
+def _evaluate_retro_commit_files(
+    changed_files,
+    commit_message=None,
+    commit_sha=None,
+    commit_ts=None,
+    ceremony_ticket_keys=None,
+):
+    """Evaluates changed_files against the autonomous Ceremony 2 write-allowlist and ceremony app/src guard (REQ-PRO-117 / ATT-9898)."""
     if commit_sha and any(commit_sha.startswith(g) for g in RETRO_GRANDFATHERED_SHAS):
         return True, [f"PASS: Pre-ATT-8584 historical commit {commit_sha[:8]} exempted."]
     if commit_ts is not None and commit_ts < RETRO_ALLOWLIST_CUTOFF_TS:
         return True, [f"PASS: Pre-ATT-8584 historical commit (ts={commit_ts}) exempted."]
 
+    normalized = [_normalize_repo_rel_path(f) for f in changed_files if str(f).strip()]
+    ceremony_keys_upper = {str(k).strip().upper() for k in (ceremony_ticket_keys or ()) if str(k).strip()}
+    matched_ceremony_keys = sorted(
+        k for k in _extract_commit_ticket_keys(commit_message) if k.upper() in ceremony_keys_upper
+    )
+
     if commit_message is not None:
-        if re.search(r"^\s*Interactive-PO\s*:\s*\S+", commit_message, re.MULTILINE | re.IGNORECASE):
-            return True, ["PASS: Interactive-PO authorization present; protected paths permitted."]
-        if not re.search(r"\bchore\s*\(\s*ceremony2\s*\)", commit_message, re.IGNORECASE):
+        is_ceremony2 = bool(re.search(r"\bchore\s*\(\s*ceremony2\s*\)", commit_message, re.IGNORECASE))
+        has_interactive_po = bool(
+            re.search(r"^\s*Interactive-PO\s*:\s*\S+", commit_message, re.MULTILINE | re.IGNORECASE)
+        )
+        if not is_ceremony2:
+            if matched_ceremony_keys and (commit_ts is None or commit_ts > CEREMONY_PRODUCT_GUARD_CUTOFF_TS):
+                product_src_violations = [p for p in normalized if _is_product_src_path(p)]
+                if product_src_violations:
+                    return False, [
+                        "ERROR: Commit under Review & Retro ceremony ticket "
+                        f"{', '.join(matched_ceremony_keys)} modified PROHIBITED product source path(s) "
+                        "(app/src/**) without a dedicated product ticket and gate "
+                        f"(REQ-PRO-117 / ATT-9898): {', '.join(product_src_violations)}"
+                    ]
             return True, ["PASS: Non-ceremony2 commit (dedicated ticket / standard workflow) exempted."]
+        if has_interactive_po:
+            return True, ["PASS: Interactive-PO authorization present; protected paths permitted."]
 
     protected_violations = []
     other_violations = []
-    normalized = [_normalize_repo_rel_path(f) for f in changed_files if str(f).strip()]
     for rel_path in normalized:
         if not _is_retro_allowlisted_path(rel_path):
             if _is_retro_protected_path(rel_path):
@@ -1182,16 +1293,32 @@ def verify_retro_write_allowlist(
     commit_message=None,
     base_ref="develop",
     repo_root=None,
+    ceremony_ticket_keys=None,
 ):
     """
-    REQ-PRO-117.3 / TST-PRO-117.1 / TST-PRO-117.3:
+    REQ-PRO-117.3 / TST-PRO-117.1 / TST-PRO-117.3 / ATT-9898:
     Verifies that post-cutoff autonomous chore(ceremony2) commits only touch the 7-path
-    evidence/log allowlist unless explicitly authorized via Interactive-PO or a dedicated ticket.
+    evidence/log allowlist (plus baseline manifests) unless explicitly authorized via
+    Interactive-PO or a dedicated ticket, AND rejects any app/src/** modification committed
+    under Review & Retro ceremony ticket keys even without a chore(ceremony2) subject prefix.
     """
     if changed_files is not None:
-        return _evaluate_retro_commit_files(changed_files, commit_message=commit_message)
+        if ceremony_ticket_keys is not None and repo_root is None:
+            resolved_keys = {str(k).strip().upper() for k in ceremony_ticket_keys if str(k).strip()}
+        else:
+            resolved_keys = _collect_retro_ceremony_ticket_keys(
+                repo_root=repo_root, ceremony_ticket_keys=ceremony_ticket_keys
+            )
+        return _evaluate_retro_commit_files(
+            changed_files,
+            commit_message=commit_message,
+            ceremony_ticket_keys=resolved_keys,
+        )
 
     cwd = repo_root if repo_root else os.getcwd()
+    ceremony_keys = _collect_retro_ceremony_ticket_keys(
+        repo_root=cwd, ceremony_ticket_keys=ceremony_ticket_keys
+    )
     try:
         if commit_ref and str(commit_ref).strip():
             refs_to_check = [str(commit_ref).strip()]
@@ -1215,7 +1342,7 @@ def verify_retro_write_allowlist(
         return True, [f"PASS: Git commit scan skipped ({exc})."]
 
     if not refs_to_check:
-        return True, ["PASS: Autonomous Retro write-allowlist verified (0 ceremony2 commits in range)."]
+        return True, ["PASS: Autonomous Retro write-allowlist verified (0 ceremony commits in range)."]
 
     checked_count = 0
     for ref in refs_to_check:
@@ -1234,7 +1361,11 @@ def verify_retro_write_allowlist(
             except ValueError:
                 ts = None
             msg = "\n".join(lines[2:])
-            if not re.search(r"\bchore\s*\(\s*ceremony2\s*\)", msg, re.IGNORECASE):
+            is_ceremony2 = bool(re.search(r"\bchore\s*\(\s*ceremony2\s*\)", msg, re.IGNORECASE))
+            is_ceremony_ticket = bool(
+                {k.upper() for k in _extract_commit_ticket_keys(msg)} & ceremony_keys
+            )
+            if not is_ceremony2 and not is_ceremony_ticket:
                 continue
             files_out = subprocess.check_output(
                 ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha],
@@ -1246,6 +1377,7 @@ def verify_retro_write_allowlist(
                 commit_message=msg,
                 commit_sha=sha,
                 commit_ts=ts,
+                ceremony_ticket_keys=ceremony_keys,
             )
             checked_count += 1
             if not ok:
@@ -1254,7 +1386,7 @@ def verify_retro_write_allowlist(
             return False, [f"ERROR: Failed to inspect commit '{ref}' for Retro write-allowlist: {exc}"]
 
     return True, [
-        f"PASS: Autonomous Retro write-allowlist verified ({checked_count} ceremony2 commit(s) checked)."
+        f"PASS: Autonomous Retro write-allowlist verified ({checked_count} ceremony commit(s) checked)."
     ]
 
 

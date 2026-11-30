@@ -337,6 +337,79 @@ def _verify_stage6_verdict_or_raise(clean_key, main_wt, verify_stage6_verdict=No
     print(f"[merge-ticket] {msg}", file=sys.stderr)
 
 
+def _get_staged_files(cwd):
+    """Returns repo-relative paths currently staged in the index."""
+    res = git_cmd(["diff", "--cached", "--name-only"], cwd=cwd, check=True)
+    return [line.strip() for line in res.stdout.splitlines() if line.strip()]
+
+
+def _has_kotlin_or_java_changes(paths):
+    """Returns True if any path in paths is a Kotlin or Java source/test file."""
+    return any(str(p).strip().lower().endswith((".kt", ".java")) for p in (paths or []))
+
+
+def _rollback_merge_ticket_state(
+    current_wt,
+    sprint_sha,
+    orig_branch,
+    existing_fb,
+    in_feature_wt,
+    detached_feat_wt=None,
+):
+    """
+    Cleanly rolls back staged/squashed index and working-tree changes on compile smoke failure
+    so sprint_ref, feature/<KEY>, and the worktree are never left in a broken or dirty state.
+    """
+    subprocess.run(["git", "reset", "--hard", sprint_sha], cwd=current_wt, capture_output=True, text=True, check=False)
+    subprocess.run(["git", "clean", "-fd"], cwd=current_wt, capture_output=True, text=True, check=False)
+    if orig_branch and orig_branch != "HEAD":
+        subprocess.run(["git", "checkout", orig_branch], cwd=current_wt, capture_output=True, text=True, check=False)
+    if detached_feat_wt and existing_fb and not in_feature_wt:
+        subprocess.run(["git", "-C", detached_feat_wt, "checkout", existing_fb], capture_output=True, text=True, check=False)
+
+
+def _run_post_squash_compile_smoke_check(current_wt, main_wt, compile_smoke_check=None):
+    """
+    Runs a fast incremental :app:compileDebugUnitTestKotlin smoke check on staged squashed changes
+    whenever Kotlin/Java files changed (never --rerun-tasks, never -PstampGitHash=true).
+    Returns (passed: bool, details: str).
+    """
+    if compile_smoke_check is False:
+        return True, "Post-squash compile smoke check skipped (explicitly disabled)."
+    if compile_smoke_check is None and os.environ.get("ATT_SKIP_MERGE_COMPILE_CHECK") == "1":
+        return True, "Post-squash compile smoke check skipped (ATT_SKIP_MERGE_COMPILE_CHECK=1)."
+
+    staged_files = _get_staged_files(current_wt)
+    if not _has_kotlin_or_java_changes(staged_files):
+        return True, "Post-squash compile smoke check skipped (no Kotlin/Java files changed)."
+
+    gradlew_path = os.path.join(current_wt, "gradlew")
+    if not os.path.isfile(gradlew_path):
+        if compile_smoke_check is True:
+            return False, f"Post-squash compile smoke check failed: gradlew not found at '{gradlew_path}'."
+        return True, "Post-squash compile smoke check skipped (gradlew not present in worktree)."
+
+    if os.path.realpath(current_wt) != os.path.realpath(main_wt):
+        if os.path.exists(os.path.join(main_wt, "local.properties")):
+            _ensure_warm_config_links(current_wt, (main_wt,))
+        if os.path.exists(os.path.join(main_wt, "ANT-Android-SDKs", ".git")):
+            _ensure_warm_submodules(current_wt, main_wt)
+
+    cmd = ["./gradlew", ":app:compileDebugUnitTestKotlin"]
+    print(f"[merge-ticket] Running incremental post-squash compile smoke check: {' '.join(cmd)}", file=sys.stderr)
+    res = subprocess.run(cmd, cwd=current_wt, capture_output=True, text=True)
+    if res.returncode == 0:
+        return True, "Post-squash :app:compileDebugUnitTestKotlin smoke check passed."
+
+    combined = "\n".join(part.strip() for part in (res.stdout, res.stderr) if part and part.strip())
+    tail = "\n".join(combined.splitlines()[-25:]) if combined else "(no Gradle output captured)"
+    return (
+        False,
+        f"Post-squash :app:compileDebugUnitTestKotlin failed (exit={res.returncode}); "
+        f"rolled back index/working tree cleanly.\n{tail}",
+    )
+
+
 def _merge_ticket_impl(
     ticket_key,
     sprint=None,
@@ -346,6 +419,7 @@ def _merge_ticket_impl(
     agent_model=None,
     reviewed_by=None,
     verify_stage6_verdict=None,
+    compile_smoke_check=None,
 ):
     """
     Internal execution logic for --merge-ticket.
@@ -420,6 +494,7 @@ def _merge_ticket_impl(
             current_branch == "HEAD" and current_head_sha == feature_sha
         )
 
+    detached_feat_wt = None
     if existing_fb and not in_feature_wt:
         # Cross-worktree invocation: fail fast on dirty unrelated worktree (never blind git add -A)
         if _is_worktree_dirty(current_wt):
@@ -436,6 +511,7 @@ def _merge_ticket_impl(
                         f"Feature worktree '{feat_wt}' on '{existing_fb}' has uncommitted changes; commit before post-Stage-6 merge."
                     )
                 git_cmd(["-C", feat_wt, "checkout", "--detach", feature_full_ref], cwd=current_wt)
+                detached_feat_wt = feat_wt
         git_cmd(["checkout", "--detach", feature_full_ref], cwd=current_wt)
     else:
         # 2. Detach HEAD first so uncommitted wip commit does not advance sprint_ref if already on it
@@ -472,6 +548,22 @@ def _merge_ticket_impl(
     diff_final = git_cmd(["diff", "--cached", "--quiet"], cwd=current_wt, check=False)
     sprint_sha = git_cmd(["rev-parse", f"refs/heads/{sprint_ref}"], cwd=current_wt).stdout.strip()
     if diff_final.returncode != 0:
+        # ATT-9898: Verify squashed Kotlin/Java changes compile before finalizing squash commit
+        smoke_ok, smoke_msg = _run_post_squash_compile_smoke_check(
+            current_wt, main_wt, compile_smoke_check=compile_smoke_check
+        )
+        if not smoke_ok:
+            _rollback_merge_ticket_state(
+                current_wt=current_wt,
+                sprint_sha=sprint_sha,
+                orig_branch=current_branch,
+                existing_fb=existing_fb,
+                in_feature_wt=in_feature_wt,
+                detached_feat_wt=detached_feat_wt,
+            )
+            raise RuntimeError(smoke_msg)
+        print(f"[merge-ticket] {smoke_msg}", file=sys.stderr)
+
         full_commit_msg = format_commit_with_trailers(
             summary, agent_role=agent_role, agent_model=agent_model, reviewed_by=reviewed_by
         )
@@ -547,6 +639,7 @@ def run_merge_ticket(
     agent_model=None,
     reviewed_by=None,
     verify_stage6_verdict=None,
+    compile_smoke_check=None,
 ):
     """
     Deterministically squash-merges ticket_key onto sprint branch under exclusive POSIX flock.
@@ -561,6 +654,7 @@ def run_merge_ticket(
             agent_model=agent_model,
             reviewed_by=reviewed_by,
             verify_stage6_verdict=verify_stage6_verdict,
+            compile_smoke_check=compile_smoke_check,
         )
 
 
