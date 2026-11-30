@@ -106,7 +106,7 @@ class DialogsMultiLocaleComposeAndroidTest {
     val composeRule = createEmptyComposeRule()
 
     @Test
-    fun auditModalDialogsAndBottomSheetsInGermanAndPolish() {
+    fun auditModalDialogsAndBottomSheetsInGermanAndPolish_TST_TST_005_3() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
         val previousLocales = readApplicationLocales(appContext)

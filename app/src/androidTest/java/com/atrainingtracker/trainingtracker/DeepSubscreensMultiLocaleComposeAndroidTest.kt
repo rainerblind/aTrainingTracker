@@ -71,7 +71,7 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
     val composeRule = createAndroidComposeRule<MainActivityWithNavigation>()
 
     @Test
-    fun auditDeepSubscreensAndLandscapeLayoutsInGermanAndPolish() {
+    fun auditDeepSubscreensAndLandscapeLayoutsInGermanAndPolish_TST_TST_005_3() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
         val previousLocales = fetchApplicationLocalesOnMain()

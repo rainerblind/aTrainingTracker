@@ -68,7 +68,7 @@ class ActivityLifecycleResilienceAndroidTest {
     }
 
     @Test
-    fun activeTrackingSurvivesRecreationRotationAndLocaleSwitch() {
+    fun activeTrackingSurvivesRecreationRotationAndLocaleSwitch_TST_TST_005_2() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
         val previousLocales = fetchApplicationLocalesOnMain()
@@ -155,7 +155,7 @@ class ActivityLifecycleResilienceAndroidTest {
     }
 
     @Test
-    fun activeTrackingAndDestinationSurviveBackgroundToForegroundTransition() {
+    fun activeTrackingAndDestinationSurviveBackgroundToForegroundTransition_TST_TST_005_2() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
         var workoutId = -1L

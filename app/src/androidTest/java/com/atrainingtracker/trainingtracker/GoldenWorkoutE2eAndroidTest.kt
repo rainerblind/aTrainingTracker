@@ -74,7 +74,7 @@ class GoldenWorkoutE2eAndroidTest {
     }
 
     @Test
-    fun goldenE2eWorkoutStartSamplePauseResumeStopListAndDetail() {
+    fun goldenE2eWorkoutStartSamplePauseResumeStopListAndDetail_TST_TST_005_1() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
         assertNotNull("Target context must be non-null", appContext)
