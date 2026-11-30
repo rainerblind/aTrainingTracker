@@ -94,6 +94,9 @@ from tools.verify_requirement_governance import (
     format_req_field_coverage,
     discover_governed_work_products,
     parse_work_product_header,
+    parse_last_approved_baseline,
+    parse_working_tip_state,
+    bump_work_product_header_on_edit,
     verify_work_product_headers,
     verify_conflict_markers,
     verify_commit_hygiene,
@@ -3906,6 +3909,316 @@ class TestGrandfatheredSysreqsRemoved(unittest.TestCase):
         with open(os.path.join(repo_root, "docs", "management", "cm_plan.md"), encoding="utf-8") as f:
             cm_plan = f.read()
         self.assertIn("emulator_sweeps/", cm_plan)
+
+
+class TestTwoFieldGovernanceHeaderModel(unittest.TestCase):
+    """ATT-9901: Two-field governance header model (Last-Approved-Baseline + Working-Tip-State)."""
+
+    def _init_git_repo(self, tmpdir):
+        git_env = dict(os.environ)
+        git_env.update({
+            "GIT_AUTHOR_NAME": "Test Runner",
+            "GIT_AUTHOR_EMAIL": "runner@example.com",
+            "GIT_COMMITTER_NAME": "Test Runner",
+            "GIT_COMMITTER_EMAIL": "runner@example.com",
+        })
+        subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+        return git_env
+
+    def _write_po_sessions(self, tmpdir, records):
+        rev_dir = os.path.join(tmpdir, "docs", "engineering", "reviews")
+        os.makedirs(rev_dir, exist_ok=True)
+        path = os.path.join(rev_dir, "po_sessions.jsonl")
+        with open(path, "w", encoding="utf-8") as fh:
+            for rec in records:
+                fh.write(json.dumps(rec, sort_keys=True) + "\n")
+        return path
+
+    def test_bump_preserves_approved_with_anchored_baseline_and_resets_legacy(self):
+        """bump_work_product_header_on_edit preserves Status: Approved when Last-Approved-Baseline is anchored, and resets legacy Approved."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._write_po_sessions(tmpdir, [{
+                "iso_week": "2026-KW47",
+                "status": "APPROVED",
+                "approver": "Rainer Blind (PO)",
+                "baseline_sha": "15917fac1f1c4d7c7047aa647eda511ae91c1107",
+                "minutes": 10.0,
+                "human_approved_trailer": "Human-Approved: Rainer Blind (PO) 2026-11-22 baseline=15917fac",
+            }])
+
+            two_field_doc = (
+                "# Coding Standards\n\n"
+                "**Document ID**: `DOC-STD-CODING`  \n"
+                "**Version**: 1.0.2  \n"
+                "**Status**: Approved  \n"
+                "**Approver**: Rainer Blind (PO)  \n"
+                "**Last-Approved-Baseline**: 2026-KW47 @ 15917fac  \n"
+                "**Working-Tip-State**: Clean  \n\n"
+                "## 1. Scope\nBody.\n"
+            )
+            bumped = bump_work_product_header_on_edit(two_field_doc, "docs/coding_standards.md", repo_root=tmpdir)
+            hdr = parse_work_product_header(bumped)
+            self.assertEqual(hdr["version"], "1.0.3")
+            self.assertEqual(hdr["status"], "Approved")
+            self.assertEqual(hdr["approver"], "Rainer Blind (PO)")
+            self.assertEqual(hdr["last_approved_baseline"], "2026-KW47 @ 15917fac")
+            self.assertEqual(hdr["working_tip_state"], "Reviewed (delta since 15917fac)")
+
+            # Pipe-separated header format also preserves Approved and pipe layout
+            pipe_doc = (
+                "# CM Plan\n\n"
+                "**Document ID**: `DOC-MGT-CM`  \n"
+                "**Version**: 1.2.2  \n"
+                "**Status**: Approved | **Approver**: Rainer Blind (PO) | **Date**: 2026-11-20  \n"
+                "**Last-Approved-Baseline**: 2026-KW47 @ 15917fac  \n"
+                "**Working-Tip-State**: Clean  \n\n"
+                "## 1. Scope\nBody.\n"
+            )
+            bumped_pipe = bump_work_product_header_on_edit(pipe_doc, "docs/management/cm_plan.md", repo_root=tmpdir)
+            hdr_pipe = parse_work_product_header(bumped_pipe)
+            self.assertEqual(hdr_pipe["status"], "Approved")
+            self.assertEqual(hdr_pipe["approver"], "Rainer Blind (PO)")
+            self.assertEqual(hdr_pipe["working_tip_state"], "Reviewed (delta since 15917fac)")
+
+            # Legacy single-field Approved doc without Last-Approved-Baseline resets to Reviewed
+            legacy_doc = (
+                "# ADR-001\n\n"
+                "- **Document ID**: `DOC-ARC-ADR001`\n"
+                "- **Version**: 1.2.0\n"
+                "- **Status**: Approved\n"
+                "- **Approver**: Rainer Blind (PO)\n\n"
+                "## 1. Context\nBody.\n"
+            )
+            bumped_legacy = bump_work_product_header_on_edit(legacy_doc, "docs/architecture/adr_001.md", repo_root=tmpdir)
+            hdr_legacy = parse_work_product_header(bumped_legacy)
+            self.assertEqual(hdr_legacy["version"], "1.2.1")
+            self.assertEqual(hdr_legacy["status"], "Reviewed")
+            self.assertEqual(hdr_legacy["approver"], "Pending PO Sign-Off")
+
+    def test_valid_anchored_working_tip_edits_and_forgery_rejections(self):
+        """AC 1 & AC 2: Allows working-tip edits with delta Working-Tip-State while rejecting all forgery vectors."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            git_env = self._init_git_repo(tmpdir)
+            os.makedirs(os.path.join(tmpdir, "docs"), exist_ok=True)
+            doc_path = os.path.join(tmpdir, "docs", "coding_standards.md")
+
+            kw47_rec = {
+                "iso_week": "2026-KW47",
+                "status": "APPROVED",
+                "approver": "Rainer Blind (PO)",
+                "baseline_sha": "15917fac1f1c4d7c7047aa647eda511ae91c1107",
+                "minutes": 10.0,
+                "human_approved_trailer": "Human-Approved: Rainer Blind (PO) 2026-11-22 baseline=15917fac",
+            }
+            kw48_rec = {
+                "iso_week": "2026-KW48",
+                "status": "APPROVED",
+                "approver": "Rainer Blind (PO)",
+                "baseline_sha": "abcdef1234567890abcdef1234567890abcdef12",
+                "minutes": 35.0,
+                "human_approved_trailer": "Human-Approved: Rainer Blind (PO) 2026-11-29 baseline=abcdef12",
+            }
+            sessions_path = self._write_po_sessions(tmpdir, [kw47_rec, kw48_rec])
+
+            def write_doc(version, status, approver, baseline_line, tip_line, body="Baseline body."):
+                extra = ""
+                if baseline_line is not None:
+                    extra += f"**Last-Approved-Baseline**: {baseline_line}  \n"
+                if tip_line is not None:
+                    extra += f"**Working-Tip-State**: {tip_line}  \n"
+                content = (
+                    "# Coding Standards\n\n"
+                    "**Document ID**: `DOC-STD-CODING`  \n"
+                    f"**Version**: {version}  \n"
+                    f"**Status**: {status}  \n"
+                    f"**Approver**: {approver}  \n"
+                    f"{extra}\n"
+                    f"## 1. Principles\n{body}\n\n"
+                    "## Change History\n\n"
+                    "| Version | Date | Author | Ticket | Summary |\n"
+                    "| :--- | :--- | :--- | :--- | :--- |\n"
+                    f"| `{version}` | 2026-11-29 | Test | `ATT-9901` | Entry. |\n"
+                )
+                with open(doc_path, "w", encoding="utf-8") as fh:
+                    fh.write(content)
+
+            write_doc("1.0.0", "Approved", "Rainer Blind (PO)", "2026-KW47 @ 15917fac", "Clean")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "chore: KW47 PO baseline\n\nHuman-Approved: Rainer Blind (PO)"],
+                cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL,
+            )
+
+            # 1. Valid agent working-tip edit preserving Status: Approved + Last-Approved-Baseline + delta Working-Tip-State -> PASS
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-9901-valid"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            write_doc("1.0.1", "Approved", "Rainer Blind (PO)", "2026-KW47 @ 15917fac", "Reviewed (delta since 15917fac)", body="Agent added rule.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9901: routine doc update"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            ok_valid, msgs_valid = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertTrue(ok_valid, f"Expected valid baseline-anchored working-tip edit to PASS: {msgs_valid}")
+
+            # 2. Agent attempts to reset delta back to Clean without Human-Approved trailer -> FAIL
+            write_doc("1.0.2", "Approved", "Rainer Blind (PO)", "2026-KW47 @ 15917fac", "Clean", body="Agent added rule.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9901: forge clean state"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            ok_clean_forge, msgs_clean_forge = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertFalse(ok_clean_forge)
+            self.assertTrue(any("Working-Tip-State" in m for m in msgs_clean_forge), msgs_clean_forge)
+
+            # 3. Agent edits body without updating Working-Tip-State from Clean -> FAIL
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-9901-stale-clean", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            write_doc("1.0.1", "Approved", "Rainer Blind (PO)", "2026-KW47 @ 15917fac", "Clean", body="Modified body keeping Clean.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9901: forgot Working-Tip-State"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            ok_stale, msgs_stale = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertFalse(ok_stale)
+            self.assertTrue(any("without updating Working-Tip-State" in m for m in msgs_stale), msgs_stale)
+
+            # 4. Agent modifies Last-Approved-Baseline to KW48 without Human-Approved trailer -> FAIL
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-9901-mod-base", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            write_doc("1.0.1", "Approved", "Rainer Blind (PO)", "2026-KW48 @ abcdef12", "Clean", body="Baseline body.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9901: agent forges newer baseline"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            ok_mod, msgs_mod = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertFalse(ok_mod)
+            self.assertTrue(any("adds or modifies Last-Approved-Baseline without human sign-off" in m for m in msgs_mod), msgs_mod)
+
+            # 5. Unanchored Last-Approved-Baseline fails even with check_diff=False -> FAIL
+            write_doc("1.0.1", "Approved", "Rainer Blind (PO)", "2026-KW99 @ deadbeef", "Clean", body="Baseline body.")
+            ok_unanchored, msgs_unanchored = verify_work_product_headers(repo_root=tmpdir, check_diff=False)
+            self.assertFalse(ok_unanchored)
+            self.assertTrue(any("not anchored" in m for m in msgs_unanchored), msgs_unanchored)
+            subprocess.run(["git", "checkout", "--", "docs/coding_standards.md"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            # 6. Agent forges APPROVED row in po_sessions.jsonl without Human-Approved trailer -> FAIL
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-9901-forge-jsonl", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            forged_rec = {
+                "iso_week": "2026-KW49",
+                "status": "APPROVED",
+                "approver": "Rainer Blind (PO)",
+                "baseline_sha": "1111222233334444",
+                "minutes": 30.0,
+                "human_approved_trailer": "Human-Approved: Rainer Blind (PO) 2026-12-06 baseline=11112222",
+            }
+            with open(sessions_path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(forged_rec, sort_keys=True) + "\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9901: forge po_sessions.jsonl"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            ok_jsonl, msgs_jsonl = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertFalse(ok_jsonl)
+            self.assertTrue(any("po_sessions.jsonl" in m and "APPROVED" in m for m in msgs_jsonl), msgs_jsonl)
+
+            # 7. Agent adds Last-Approved-Baseline to a previously unbaselined Reviewed doc without Human-Approved trailer -> FAIL
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-9901-add-base", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            dg_path = os.path.join(tmpdir, "docs", "design_guidelines.md")
+            with open(dg_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# Design Guidelines\n\n"
+                    "**Document ID**: `DOC-STD-DESIGN`  \n"
+                    "**Version**: 1.0.0  \n"
+                    "**Status**: Approved  \n"
+                    "**Approver**: Rainer Blind (PO)  \n"
+                    "**Last-Approved-Baseline**: 2026-KW48 @ abcdef12  \n"
+                    "**Working-Tip-State**: Clean  \n\n"
+                    "## 1. Guidelines\nAgent adds baseline to new/unbaselined doc.\n\n"
+                    "## Change History\n\n"
+                    "| Version | Date | Author | Ticket | Summary |\n"
+                    "| :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `1.0.0` | 2026-11-29 | Test | `ATT-9901` | Entry. |\n"
+                )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9901: agent adds baseline"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            ok_add, msgs_add = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertFalse(ok_add)
+            self.assertTrue(any("adds or modifies Last-Approved-Baseline without human sign-off" in m for m in msgs_add), msgs_add)
+
+            # 8. Authentic Human-Approved commit updating Last-Approved-Baseline & resetting Clean -> PASS
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-9901-human-reapprove", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            write_doc("1.1.0", "Approved", "Rainer Blind (PO)", "2026-KW48 @ abcdef12", "Clean", body="Human approved KW48 update.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "ATT-9901: PO KW48 sign-off\n\nHuman-Approved: Rainer Blind (PO)"],
+                cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL,
+            )
+            ok_human, msgs_human = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertTrue(ok_human, f"Expected Human-Approved baseline update to PASS: {msgs_human}")
+
+    def test_rejects_deleting_working_tip_state_and_activating_zero_minute_session(self):
+        """AC 2 Bounce 1 regression guards: deleting Working-Tip-State or activating minutes=0 APPROVED row without Human-Approved fails."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            git_env = self._init_git_repo(tmpdir)
+            os.makedirs(os.path.join(tmpdir, "docs"), exist_ok=True)
+            doc_path = os.path.join(tmpdir, "docs", "coding_standards.md")
+
+            kw47_rec = {
+                "iso_week": "2026-KW47",
+                "status": "APPROVED",
+                "approver": "Rainer Blind (PO)",
+                "baseline_sha": "15917fac1f1c4d7c7047aa647eda511ae91c1107",
+                "minutes": 10.0,
+                "human_approved_trailer": "Human-Approved: Rainer Blind (PO) 2026-11-22 baseline=15917fac",
+            }
+            inactive_rec = {
+                "iso_week": "2026-KW48",
+                "status": "APPROVED",
+                "approver": "Rainer Blind (PO)",
+                "baseline_sha": "abcdef1234567890abcdef1234567890abcdef12",
+                "minutes": 0,
+                "human_approved_trailer": "Human-Approved: Rainer Blind (PO) 2026-11-29 baseline=abcdef12",
+            }
+            sessions_path = self._write_po_sessions(tmpdir, [kw47_rec, inactive_rec])
+
+            def write_doc(version, tip_line, body="Baseline body."):
+                tip_part = f"**Working-Tip-State**: {tip_line}  \n" if tip_line is not None else ""
+                with open(doc_path, "w", encoding="utf-8") as fh:
+                    fh.write(
+                        "# Coding Standards\n\n"
+                        "**Document ID**: `DOC-STD-CODING`  \n"
+                        f"**Version**: {version}  \n"
+                        "**Status**: Approved  \n"
+                        "**Approver**: Rainer Blind (PO)  \n"
+                        "**Last-Approved-Baseline**: 2026-KW47 @ 15917fac  \n"
+                        f"{tip_part}\n"
+                        f"## 1. Principles\n{body}\n\n"
+                        "## Change History\n\n"
+                        "| Version | Date | Author | Ticket | Summary |\n"
+                        "| :--- | :--- | :--- | :--- | :--- |\n"
+                        f"| `{version}` | 2026-11-29 | Test | `ATT-9901` | Entry. |\n"
+                    )
+
+            write_doc("1.0.1", "Reviewed (delta since 15917fac)")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9901: delta baseline"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            # 1. Agent deletes Working-Tip-State from a delta-marked Approved doc without Human-Approved trailer -> FAIL
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-9901-del-tip"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            write_doc("1.0.2", None)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9901: delete Working-Tip-State"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            ok_del, msgs_del = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertFalse(ok_del)
+            self.assertTrue(any("Working-Tip-State" in m for m in msgs_del), msgs_del)
+
+            # 2. Agent activates an unauthentic minutes=0 APPROVED row to minutes=30.0 without Human-Approved trailer -> FAIL
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-9901-activate-row", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            activated_rec = dict(inactive_rec, minutes=30.0)
+            self._write_po_sessions(tmpdir, [kw47_rec, activated_rec])
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9901: activate zero-minute APPROVED row"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            ok_act, msgs_act = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertFalse(ok_act)
+            self.assertTrue(any("po_sessions.jsonl" in m and "APPROVED" in m for m in msgs_act), msgs_act)
+
+    def test_live_repo_backwards_compatible_across_all_governed_docs(self):
+        """AC 1: All existing governed documents in the live repository remain 100% compatible."""
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        docs = discover_governed_work_products(repo_root=repo_root)
+        self.assertGreaterEqual(len(docs), 69)
+        ok, msgs = verify_work_product_headers(repo_root=repo_root, check_diff=False)
+        self.assertTrue(ok, f"Live repository governed docs failed compatibility check: {msgs}")
+        self.assertEqual(parse_last_approved_baseline("2026-KW47 @ 15917fac"), ("2026-KW47", "15917fac"))
+        self.assertEqual(parse_working_tip_state("Reviewed (delta since 15917fac)"), ("Reviewed", "15917fac"))
+        self.assertEqual(parse_working_tip_state("Clean"), ("Clean", None))
 
 
 if __name__ == "__main__":

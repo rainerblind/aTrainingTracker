@@ -5,6 +5,7 @@ Unit tests for tools/po_weekly_session.py (ATT-9545 Weekly PO Decision Session &
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -87,6 +88,169 @@ class TestPoWeeklySession(unittest.TestCase):
             self.assertIn("ATT-9541", text)
             self.assertIn("Weekly Method Scorecard", text)
             self.assertIn("record-session", text)
+
+    def test_record_session_stamps_last_approved_baseline_and_resets_clean(self):
+        """ATT-9901 AC 1 & AC 2: record_po_session stamps Last-Approved-Baseline & Working-Tip-State: Clean and rejects non-human/unanchored stamping."""
+        with tempfile.TemporaryDirectory() as tmp:
+            jsonl = os.path.join(tmp, "docs", "engineering", "reviews", "po_sessions.jsonl")
+            reviews = os.path.join(tmp, "docs", "engineering", "reviews")
+            os.makedirs(os.path.join(tmp, "docs", "management"), exist_ok=True)
+            os.makedirs(os.path.join(tmp, "docs", "architecture"), exist_ok=True)
+
+            std_doc = os.path.join(tmp, "docs", "coding_standards.md")
+            pipe_doc = os.path.join(tmp, "docs", "management", "cm_plan.md")
+            bullet_doc = os.path.join(tmp, "docs", "architecture", "adr_001.md")
+
+            with open(std_doc, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Coding Standards\n\n"
+                    "**Document ID**: `DOC-STD-CODING`  \n"
+                    "**Version**: 1.0.3  \n"
+                    "**Status**: Approved  \n"
+                    "**Approver**: Rainer Blind (PO)  \n"
+                    "**Last-Approved-Baseline**: 2026-KW47 @ 15917fac  \n"
+                    "**Working-Tip-State**: Reviewed (delta since 15917fac)  \n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.3` |\n"
+                )
+            with open(pipe_doc, "w", encoding="utf-8") as f:
+                f.write(
+                    "# CM Plan\n\n"
+                    "**Document ID**: `DOC-MGT-CM`  \n"
+                    "**Version**: 1.2.2  \n"
+                    "**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Date**: 2026-11-20  \n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.2.2` |\n"
+                )
+            with open(bullet_doc, "w", encoding="utf-8") as f:
+                f.write(
+                    "# ADR-001\n\n"
+                    "- **Document ID**: `DOC-ARC-ADR001`\n"
+                    "- **Version**: 1.2.0\n"
+                    "- **Status**: Reviewed\n"
+                    "- **Approver**: Pending PO Sign-Off\n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.2.0` |\n"
+                )
+
+            rec = po_weekly_session.record_po_session(
+                iso_week="2026-KW48",
+                performed=True,
+                baseline_sha="abcdef1234567890",
+                minutes=35.0,
+                approver="Rainer Blind (PO)",
+                notes="KW48 PO baseline sign-off.",
+                po_sessions_path=jsonl,
+                reviews_dir=reviews,
+                repo_root=tmp,
+                stamp_all=True,
+            )
+            self.assertEqual(rec["status"], "APPROVED")
+
+            import verify_requirement_governance as vrg
+            for path in (std_doc, pipe_doc, bullet_doc):
+                with open(path, "r", encoding="utf-8") as f:
+                    hdr = vrg.parse_work_product_header(f.read())
+                self.assertEqual(hdr["status"], "Approved", path)
+                self.assertEqual(hdr["approver"], "Rainer Blind (PO)", path)
+                self.assertEqual(hdr["last_approved_baseline"], "2026-KW48 @ abcdef12", path)
+                self.assertEqual(hdr["working_tip_state"], "Clean", path)
+
+            # Reject non-human approver & unanchored baseline
+            with self.assertRaises(ValueError):
+                po_weekly_session.record_po_session(
+                    iso_week="2026-KW49",
+                    performed=True,
+                    baseline_sha="11223344",
+                    minutes=15.0,
+                    approver="AI Agent",
+                    po_sessions_path=jsonl,
+                    reviews_dir=reviews,
+                )
+            with self.assertRaises(ValueError):
+                po_weekly_session.stamp_approved_baseline_in_docs(
+                    iso_week="2026-KW49",
+                    baseline_sha="99998888",
+                    approver="Rainer Blind (PO)",
+                    doc_paths=["docs/coding_standards.md"],
+                    repo_root=tmp,
+                    po_sessions_path=jsonl,
+                )
+
+    def test_generate_weekly_digest_reports_working_tip_deltas(self):
+        """ATT-9901 AC 1: generate-digest surfaces governed DOC-* working-tip deltas."""
+        with tempfile.TemporaryDirectory() as tmp:
+            git_env = dict(os.environ)
+            git_env.update({
+                "GIT_AUTHOR_NAME": "Test Runner",
+                "GIT_AUTHOR_EMAIL": "runner@example.com",
+                "GIT_COMMITTER_NAME": "Test Runner",
+                "GIT_COMMITTER_EMAIL": "runner@example.com",
+            })
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            os.makedirs(os.path.join(tmp, "docs", "engineering", "reviews"), exist_ok=True)
+            jsonl = os.path.join(tmp, "docs", "engineering", "reviews", "po_sessions.jsonl")
+            doc_path = os.path.join(tmp, "docs", "coding_standards.md")
+
+            with open(doc_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Coding Standards\n\n"
+                    "**Document ID**: `DOC-STD-CODING`  \n"
+                    "**Version**: 1.0.2  \n"
+                    "**Status**: Approved  \n"
+                    "**Approver**: Rainer Blind (PO)  \n\n"
+                    "## 1. Principles\nInitial.\n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.2` |\n"
+                )
+            subprocess.run(["git", "add", "."], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9501: baseline"], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            base_sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=tmp, text=True).strip()
+
+            po_weekly_session.record_po_session(
+                iso_week="2026-KW47",
+                performed=True,
+                baseline_sha=base_sha,
+                minutes=20.0,
+                approver="Rainer Blind (PO)",
+                po_sessions_path=jsonl,
+                reviews_dir=os.path.join(tmp, "docs", "engineering", "reviews"),
+                repo_root=tmp,
+                stamp_all=True,
+            )
+            subprocess.run(["git", "add", "."], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9501: record KW47\n\nHuman-Approved: Rainer Blind (PO)"], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            # Working-tip edit preserving Status: Approved + delta state
+            with open(doc_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Coding Standards\n\n"
+                    "**Document ID**: `DOC-STD-CODING`  \n"
+                    "**Version**: 1.0.3  \n"
+                    "**Status**: Approved  \n"
+                    "**Approver**: Rainer Blind (PO)  \n"
+                    f"**Last-Approved-Baseline**: 2026-KW47 @ {base_sha}  \n"
+                    f"**Working-Tip-State**: Reviewed (delta since {base_sha})  \n\n"
+                    "## 1. Principles\nInitial plus working-tip update.\n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.3` |\n"
+                )
+            subprocess.run(["git", "add", "."], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9901: working-tip edit"], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/verify_requirement_governance.py\n")
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                digest_path, _ = po_weekly_session.generate_weekly_digest(
+                    iso_week="2026-KW48",
+                    repo_root=tmp,
+                    target_ref="develop",
+                    po_sessions_path=jsonl,
+                    out_dir=os.path.join(tmp, "docs", "engineering", "reviews"),
+                    query_jira=False,
+                    seed=1,
+                )
+            with open(digest_path, "r", encoding="utf-8") as f:
+                digest = f.read()
+            self.assertIn("Governed Work-Product Working-Tip Deltas", digest)
+            self.assertIn("DOC-STD-CODING", digest)
+            self.assertIn("docs/coding_standards.md", digest)
+            self.assertIn(f"Reviewed (delta since {base_sha})", digest)
+            self.assertIn("--stamp-all", digest)
 
 
 if __name__ == "__main__":
