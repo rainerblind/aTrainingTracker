@@ -1350,6 +1350,33 @@ class TestSprintMetrics(unittest.TestCase):
         self.assertEqual(updated[0]["po_acceptance_split"]["with_po_comment"], 1)
         self.assertEqual(updated[0]["po_acceptance_split"]["po_comment_coverage_percent"], 100.0)
 
+    def test_is_weekly_retro_ticket_kw_operational_vs_ceremony_edge_cases(self):
+        """ATT-9886: (YYYY-KWxx) / KWxx operational tickets return False while weekly retro ceremonies return True."""
+        from sprint_metrics import is_ceremony_retro_ticket, is_weekly_retro_ticket
+
+        operational_titles = [
+            ("Weekly Full Test Suite (2026-KW49)", ["weekly-review", "weekly-test-suite"]),
+            ("Weekly Multi-OS & 9-Language Emulator Sweep (2026-KW49)", ["emulator-sweep", "weekly-review"]),
+            ("Weekly Holistic Code & Architecture Review (2026-KW49)", ["code-review", "weekly-review"]),
+            ("Weekly Dual-Vendor Gemini and Claude ASPICE 4.0 Cross-Audit (KW49)", []),
+        ]
+        for summary, labels in operational_titles:
+            issue = {"fields": {"summary": summary, "labels": labels, "issuetype": {"name": "Verbesserung", "subtask": False}}}
+            self.assertFalse(is_weekly_retro_ticket(issue), f"Operational ticket misclassified as weekly retro: {summary}")
+            self.assertFalse(is_ceremony_retro_ticket(issue), f"Operational ticket misclassified as ceremony retro: {summary}")
+
+        ceremony_titles = [
+            "Wochen Review & Retro - 2026-KW49",
+            "Weekly Review & Retro (2026-KW49)",
+            "Weekly Review and Retro - KW49",
+            "Sprint Retrospective (2026-KW49)",
+            "KW49 Retro",
+        ]
+        for summary in ceremony_titles:
+            issue = {"fields": {"summary": summary, "labels": [], "issuetype": {"name": "Verbesserung", "subtask": False}}}
+            self.assertTrue(is_weekly_retro_ticket(issue), f"Weekly retro ceremony missed: {summary}")
+            self.assertTrue(is_ceremony_retro_ticket(issue), f"Ceremony retro missed: {summary}")
+
 
 if __name__ == "__main__":
     unittest.main()
