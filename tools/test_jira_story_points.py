@@ -7,8 +7,10 @@ Verifies:
 """
 
 import io
+import json
 import os
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
 
@@ -573,6 +575,90 @@ class TestSecondVendorStage6(unittest.TestCase):
             "vendor=google model=gemini-4-neon-high author_vendor=google independent=false fallback=claude_quota_exhausted",
             mock_comment.call_args[0][1],
         )
+
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_stage6_provenance_records_quota_probe_and_agentapi_plan_model(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        """ATT-9902 AC-1: final_review_verdict records quota_probe and agentapi conv_id/plan_model metadata and blocks mismatches."""
+        mock_req.return_value = {
+            "fields": {
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {"comments": []},
+                "subtasks": [],
+            }
+        }
+
+        # 1. Auto-resolving agentapi conversation metadata for Anthropic Claude (mocked offline)
+        agentapi_json = json.dumps({
+            "response": {
+                "conversationMetadata": {
+                    "metadata": {
+                        "staticConfig": {
+                            "cascadeConfig": {
+                                "plannerConfig": {
+                                    "planModel": "MODEL_PLACEHOLDER_M405",
+                                    "requestedModel": None,
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        })
+        with patch("jira_util.subprocess.run") as mock_subproc:
+            mock_subproc.return_value = unittest.mock.Mock(returncode=0, stdout=agentapi_json)
+            res = jira_util.final_review_verdict(
+                "ATT-9902", "PASS", self.valid_report, config=self.mock_config,
+                vendor="anthropic", model="claude-sonnet-5-5-high",
+                reviewer_conv_id="conv-claude-1234",
+            )
+            self.assertEqual(res, "PASS")
+            posted = mock_comment.call_args[0][1]
+            self.assertIn("conv_id=conv-claude-1234", posted)
+            self.assertIn("plan_model=MODEL_PLACEHOLDER_M405", posted)
+            mock_subproc.assert_called_once()
+
+        # 2. Gemini fallback with JSON quota_probe file and explicit plan_model
+        mock_comment.reset_mock()
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
+            json.dump({"model": "claude-sonnet-5-5-high", "remaining_percent": 0}, tf)
+            probe_path = tf.name
+        try:
+            with patch("jira_util.subprocess.run", side_effect=FileNotFoundError("agentapi missing")):
+                res_fb = jira_util.final_review_verdict(
+                    "ATT-9902", "PASS", self.valid_report, config=self.mock_config,
+                    vendor="google", model="gemini-4-neon-high",
+                    allow_same_vendor_fallback=True, fallback_reason="claude_quota_exhausted",
+                    quota_probe=f"@{probe_path}",
+                    reviewer_conv_id="conv-neon-5678",
+                    plan_model="MODEL_PLACEHOLDER_M532",
+                )
+            self.assertEqual(res_fb, "PASS")
+            posted_fb = mock_comment.call_args[0][1]
+            self.assertIn("quota_probe=claude-sonnet-5-5-high:0%", posted_fb)
+            self.assertIn("conv_id=conv-neon-5678", posted_fb)
+            self.assertIn("plan_model=MODEL_PLACEHOLDER_M532", posted_fb)
+        finally:
+            os.unlink(probe_path)
+
+        # 3. Vendor vs resolved planModel mismatch (e.g. claiming anthropic while planModel is Google M532) rejected
+        with patch(
+            "jira_util.resolve_agentapi_conversation_provenance",
+            return_value={"conv_id": "conv-fake", "plan_model": "MODEL_PLACEHOLDER_M532", "requested_model": None},
+        ):
+            with self.assertRaises(SystemExit) as cm_mismatch:
+                jira_util.final_review_verdict(
+                    "ATT-9902", "PASS", self.valid_report, config=self.mock_config,
+                    vendor="anthropic", model="claude-sonnet-5-5-high",
+                    reviewer_conv_id="conv-fake",
+                )
+            self.assertEqual(cm_mismatch.exception.code, 1)
 
     @patch("jira_util.assign_issue")
     @patch("jira_util.transition_issue")

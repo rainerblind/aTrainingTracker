@@ -215,6 +215,127 @@ class TestMethodScorecard(unittest.TestCase):
             "po_comment_coverage_percent": 75.0,
         })
 
+    def test_compute_independent_stage6_metrics_and_scorecard_exposure(self):
+        """ATT-9902 AC-1: Compute and expose independent_stage6_rate across Tier-A provenance tags."""
+        issues = [
+            # Tier-A independent Claude with verified plan_model (BOUNCE then PASS)
+            {
+                "key": "ATT-9817",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-sonnet-5-5-high "
+                                    "author_vendor=google independent=true fallback=none "
+                                    "conv_id=c1 plan_model=MODEL_PLACEHOLDER_M405]\n\n[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                                )
+                            },
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-sonnet-5-5-high "
+                                    "author_vendor=google independent=true fallback=none "
+                                    "conv_id=c1 plan_model=MODEL_PLACEHOLDER_M405]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            },
+                        ]
+                    },
+                },
+            },
+            # Tier-A Gemini fallback with quota_probe and plan_model
+            {
+                "key": "ATT-9748",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high "
+                                    "author_vendor=google independent=false fallback=claude_quota_exhausted "
+                                    "quota_probe=claude-sonnet-5-5-high:0% conv_id=c2 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            # Tier-A claimed anthropic but plan_model is Google M532 -> NOT counted as independent
+            {
+                "key": "ATT-9991",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-sonnet-5-5-high "
+                                    "author_vendor=google independent=true fallback=none "
+                                    "plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            # Tier-C Google Flash -> excluded from Tier-A denominator
+            {
+                "key": "ATT-9902",
+                "fields": {
+                    "labels": ["tier-c"],
+                    "status": {"name": "Final Review (Human)"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-flash "
+                                    "author_vendor=google independent=false fallback=none]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+        ]
+
+        prov = method_scorecard.compute_independent_stage6_metrics(issues)
+        self.assertEqual(prov["tier_a_total"], 3)
+        self.assertEqual(prov["tier_a_independent"], 1)
+        self.assertEqual(prov["independent_stage6_rate"], 33.3)
+        self.assertEqual(prov["tier_a_fallback"], 1)
+        self.assertEqual(prov["tier_a_fallback_with_quota_probe"], 1)
+        self.assertEqual(prov["tier_a_verified_plan_model"], 3)
+        self.assertEqual(prov["all_tagged_total"], 4)
+
+        fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\tapp/src/main/A.kt\n")
+        with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+             patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", side_effect=[[], [], issues, []]):
+            card = method_scorecard.compute_scorecard(
+                iso_week="2026-KW48",
+                query_jira=True,
+                baseline_path="/nonexistent/baseline.json",
+                process_metrics_path="/nonexistent/pm.jsonl",
+                po_sessions_path="/nonexistent/po.jsonl",
+            )
+        self.assertEqual(card["independent_stage6_rate"], 33.3)
+        self.assertEqual(card["stage_6_cold_review"]["independent_stage6_rate"], 33.3)
+        self.assertEqual(card["comparisons"]["independent_stage6_rate"]["current"], 33.3)
+        md = method_scorecard.render_scorecard_markdown(card)
+        self.assertIn("Stage 6 second-vendor independence", md)
+        self.assertIn("33.3%", md)
+        self.assertIn("with `quota_probe`: 1", md)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2611,12 +2611,115 @@ def gate_verdict(subtask_key, verdict_arg, text_or_file, role="agent2", file_esc
 
 MAX_STAGE6_BOUNCES = 5
 ALLOWED_STAGE6_VENDORS = ("anthropic", "google")
+KNOWN_STAGE6_PLAN_MODEL_VENDORS = {
+    "MODEL_PLACEHOLDER_M405": "anthropic",
+    "MODEL_PLACEHOLDER_M532": "google",
+    "MODEL_PLACEHOLDER_M530": "google",
+}
 FINAL_REVIEW_BOUNCE_RE = re.compile(
     r"(?:\[FINAL REVIEW \(AGENT\)\s*[—\-]+\s*BOUNCE\s+(\d+)/(?:3|5)\]|Final Review \(Agent\)\s*BOUNCE\s*\(?(\d+)/(?:3|5)\)?)",
     re.IGNORECASE,
 )
 FINAL_REVIEW_PASS_TAG = "[FINAL REVIEW (AGENT) — PASS]"
 FINAL_REVIEW_ESCALATED_TAG = f"[FINAL REVIEW (AGENT) — ESCALATED AFTER {MAX_STAGE6_BOUNCES} BOUNCES]"
+
+
+def _sanitize_provenance_token(value, max_len=160):
+    """Sanitize a single provenance tag value so [STAGE6-PROVENANCE ...] remains single-line and space-delimited."""
+    if value is None:
+        return None
+    cleaned = re.sub(r"[\s\[\]]+", "_", str(value).strip()).strip("_")
+    if not cleaned:
+        return None
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len]
+    return cleaned
+
+
+def normalize_stage6_quota_probe(quota_probe):
+    """
+    Normalize Stage 6 quota_probe input (inline text, JSON string, or @file path)
+    into a compact token suitable for [STAGE6-PROVENANCE ... quota_probe=...].
+    """
+    if quota_probe is None:
+        return None
+    raw_input = str(quota_probe).strip()
+    if not raw_input:
+        return None
+    if raw_input.startswith("@"):
+        raw_text = resolve_text_input(raw_input).strip()
+    else:
+        raw_text = raw_input
+    if not raw_text:
+        return None
+    try:
+        parsed = json.loads(raw_text)
+        if isinstance(parsed, dict):
+            model_name = parsed.get("model") or parsed.get("model_id")
+            rem = parsed.get("remaining_percent")
+            if rem is None:
+                rem = parsed.get("quota_remaining")
+            if rem is None:
+                rem = parsed.get("quota")
+            if model_name is not None and rem is not None:
+                rem_str = f"{rem}%" if not str(rem).endswith("%") else str(rem)
+                return _sanitize_provenance_token(f"{model_name}:{rem_str}")
+            raw_text = json.dumps(parsed, separators=(",", ":"), sort_keys=True)
+        elif isinstance(parsed, list):
+            raw_text = json.dumps(parsed, separators=(",", ":"), sort_keys=True)
+    except (ValueError, TypeError):
+        pass
+    return _sanitize_provenance_token(raw_text)
+
+
+def resolve_agentapi_conversation_provenance(conv_id, timeout=5):
+    """
+    Safely query `agentapi get-conversation-metadata <conv_id>` to extract verified
+    runtime `planModel` and `requestedModel` metadata without failing or blocking offline tests.
+    Returns dict with keys: conv_id, plan_model, requested_model (values may be None).
+    """
+    clean_conv_id = _sanitize_provenance_token(conv_id, max_len=128)
+    result = {"conv_id": clean_conv_id, "plan_model": None, "requested_model": None}
+    if not clean_conv_id:
+        return result
+    try:
+        proc = subprocess.run(
+            ["agentapi", "get-conversation-metadata", clean_conv_id],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return result
+        payload = json.loads(proc.stdout)
+        meta = (
+            payload.get("response", {})
+            .get("conversationMetadata", {})
+            .get("metadata", {})
+        )
+        planner_cfg = (
+            meta.get("staticConfig", {})
+            .get("cascadeConfig", {})
+            .get("plannerConfig", {})
+        )
+        if not planner_cfg:
+            planner_cfg = (
+                meta.get("agentScript", {})
+                .get("config", {})
+                .get("cascadeConfig", {})
+                .get("plannerConfig", {})
+            )
+        if isinstance(planner_cfg, dict):
+            raw_plan = planner_cfg.get("planModel")
+            raw_req = planner_cfg.get("requestedModel")
+            if raw_plan:
+                result["plan_model"] = _sanitize_provenance_token(raw_plan, max_len=128)
+            if raw_req:
+                result["requested_model"] = _sanitize_provenance_token(raw_req, max_len=128)
+    except Exception:
+        pass
+    return result
 
 
 def count_final_review_bounces(comments):
@@ -2708,15 +2811,21 @@ def final_review_verdict(
     author_vendor="google",
     allow_same_vendor_fallback=False,
     fallback_reason=None,
+    quota_probe=None,
+    reviewer_conv_id=None,
+    plan_model=None,
+    metadata_resolver=None,
 ):
     """
-    REQ-PRO-058.2 / REQ-PRO-109.2 / REQ-PRO-109.4 / ATT-9546:
+    REQ-PRO-058.2 / REQ-PRO-109.2 / REQ-PRO-109.4 / ATT-9546 / ATT-9902:
     Composite Stage 6 ('Final Review (Agent)') verdict command for the Cold Reviewer (agent2):
     - Strictly rejects execution unless parent is in 'Final Review (Agent)'.
-    - Tier A Second-Vendor Provenance (ATT-9546): requires controlled --vendor (anthropic | google)
+    - Tier A Second-Vendor Provenance (ATT-9546, ATT-9902): requires controlled --vendor (anthropic | google)
       and --model. On 'tier-a' tickets, vendor MUST differ from author_vendor (Anthropic Claude
       for Google Gemini authors) unless --allow-same-vendor-fallback is passed (e.g. Claude weekly
       quota exhausted -> Gemini 4 Neon High fallback, logged explicitly to measure vendor benefit).
+      Supports optional verified --quota-probe evidence and agentapi conversation/planModel metadata
+      (--reviewer-conv-id, --plan-model) recorded inside [STAGE6-PROVENANCE ...].
     - PASS: Validates structured Pros/Cons, posts [FINAL REVIEW (AGENT) — PASS] + provenance,
       transitions parent ticket from 'Final Review (Agent)' to 'Final Review (Human)', assigns 'human'.
     - BOUNCE: Tracks 5-bounce healing loop back to bounce_target (implementation/analysis/zu erledigen).
@@ -2768,16 +2877,43 @@ def final_review_verdict(
         )
         sys.exit(1)
 
-    # ATT-9546: Controlled vendor/model provenance & Tier A second-vendor independence check (Claude primary, Gemini quota fallback only)
+    # ATT-9546 / ATT-9902: Controlled vendor/model provenance, quota_probe & agentapi planModel metadata
     norm_vendor = (vendor or "").strip().lower() or None
     norm_author_vendor = (author_vendor or "google").strip().lower()
-    norm_model = (model or "").strip() or None
+    norm_model = _sanitize_provenance_token(model, max_len=128) if model else None
     if norm_vendor and norm_vendor not in ALLOWED_STAGE6_VENDORS:
         print(
             f"Error: Unsupported Stage 6 reviewer vendor '{vendor}'. Allowed vendors: {', '.join(ALLOWED_STAGE6_VENDORS)} (ATT-9546).",
             file=sys.stderr,
         )
         sys.exit(1)
+
+    try:
+        norm_quota_probe = normalize_stage6_quota_probe(quota_probe)
+    except ValueError as err:
+        print(f"Error: Invalid --quota-probe input: {err}", file=sys.stderr)
+        sys.exit(1)
+
+    norm_conv_id = _sanitize_provenance_token(reviewer_conv_id, max_len=128) if reviewer_conv_id else None
+    norm_plan_model = _sanitize_provenance_token(plan_model, max_len=128) if plan_model else None
+    norm_req_model = None
+    if norm_conv_id:
+        resolver_fn = metadata_resolver or resolve_agentapi_conversation_provenance
+        resolved_meta = resolver_fn(norm_conv_id) or {}
+        if resolved_meta.get("plan_model"):
+            norm_plan_model = _sanitize_provenance_token(resolved_meta["plan_model"], max_len=128)
+        if resolved_meta.get("requested_model"):
+            norm_req_model = _sanitize_provenance_token(resolved_meta["requested_model"], max_len=128)
+
+    if norm_plan_model and norm_vendor and norm_plan_model in KNOWN_STAGE6_PLAN_MODEL_VENDORS:
+        expected_vendor = KNOWN_STAGE6_PLAN_MODEL_VENDORS[norm_plan_model]
+        if expected_vendor != norm_vendor:
+            print(
+                f"Error: Stage 6 provenance mismatch on {parent_key}: planModel '{norm_plan_model}' maps to vendor "
+                f"'{expected_vendor}', not claimed vendor '{norm_vendor}' (ATT-9902).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
 
     ticket_tier = get_issue_risk_tier(fields_data)
     if ticket_tier == "tier-a":
@@ -2796,15 +2932,32 @@ def final_review_verdict(
                 file=sys.stderr,
             )
             sys.exit(1)
+        if allow_same_vendor_fallback and norm_vendor == norm_author_vendor and not norm_quota_probe:
+            print(
+                f"[PROVENANCE WARNING] Same-vendor fallback recorded on Tier A '{parent_key}' without --quota-probe evidence (ATT-9902).",
+                file=sys.stderr,
+            )
 
     provenance_line = ""
-    if norm_vendor or norm_model:
+    if norm_vendor or norm_model or norm_quota_probe or norm_conv_id or norm_plan_model or norm_req_model:
         independent_str = "true" if (norm_vendor and norm_vendor != norm_author_vendor) else "false"
         fb_str = (fallback_reason or "claude_quota_exhausted") if (allow_same_vendor_fallback and norm_vendor == norm_author_vendor) else "none"
-        provenance_line = (
-            f"[STAGE6-PROVENANCE vendor={norm_vendor or 'unspecified'} model={norm_model or 'unspecified'} "
-            f"author_vendor={norm_author_vendor} independent={independent_str} fallback={fb_str}]\n\n"
-        )
+        prov_tokens = [
+            f"vendor={norm_vendor or 'unspecified'}",
+            f"model={norm_model or 'unspecified'}",
+            f"author_vendor={norm_author_vendor}",
+            f"independent={independent_str}",
+            f"fallback={fb_str}",
+        ]
+        if norm_quota_probe:
+            prov_tokens.append(f"quota_probe={norm_quota_probe}")
+        if norm_conv_id:
+            prov_tokens.append(f"conv_id={norm_conv_id}")
+        if norm_plan_model:
+            prov_tokens.append(f"plan_model={norm_plan_model}")
+        if norm_req_model:
+            prov_tokens.append(f"requested_model={norm_req_model}")
+        provenance_line = f"[STAGE6-PROVENANCE {' '.join(prov_tokens)}]\n\n"
 
     assign_issue(parent_key, auditor_role, role=auditor_role)
 
@@ -5057,7 +5210,9 @@ def ensure_weekly_aspice_audit_ticket(role="coordinator", force=False):
 
     iso_year, iso_week, _ = datetime.now().isocalendar()
     week_label = f"{iso_year}-KW{iso_week:02d}"
+    week_start_date = datetime.fromisocalendar(iso_year, iso_week, 1).strftime("%Y-%m-%d")
     evidence_target = f"weekly_{iso_year}_KW{iso_week:02d}"
+    qa_sample_target = f"weekly_qa_{iso_year}_KW{iso_week:02d}.md"
     summary = f"Weekly Dual-Vendor Gemini and Claude ASPICE 4.0 Cross-Audit ({week_label})"
     desc = (
         f"h2. Mandatory Weekly Dual-Vendor ASPICE 4.0 Cross-Audit ({week_label})\n"
@@ -5067,8 +5222,8 @@ def ensure_weekly_aspice_audit_ticket(role="coordinator", force=False):
         "h3. Audit Scope & Protocol (SUP.1 / GP 2.1.6)\n"
         "1. *Prior-Audit Delta & Deduplication*: Read the latest prior report in `docs/engineering/aspice_audits/` and query open remediation tickets in Jira (`ATT-9494`, `ATT-9537`, `ATT-232`). Report remediation delta (resolved vs. still open) rather than re-filing already-open findings.\n"
         "2. *Lean AAA v2 Compliance (`ATT-9537`)*: Evaluate independent cross-vendor compliance across ASPICE VDA processes (SWE.1–SWE.6, SUP.1, SUP.8, SUP.9, SUP.10, MAN.3) against `.agents/rules/aspice_governance.md`: verify `tier-a` Gate 3 plan reviews, `tools/auto_gate.py` machine gate tables & SHA-256 evidence bundles (`docs/engineering/test_evidence/tickets/<KEY>/`), Stage 6 Cold Reviews, FTPR/escape integrity, role separation, and `docs/engineering/metrics/method_scorecard.jsonl`. Do NOT flag intentionally retired Gate 1/2/4/5 prose subtasks as non-conformances.\n"
-        f"3. *Weekly Second-Vendor QA Sample (`ATT-9546`, `Rule 3.5`)*: Cross-check `docs/engineering/qa_audits/weekly_qa_{week_label}.md` (2 sampled tickets + 1 process check audited by Anthropic Claude, or tagged fallback if quota-exhausted).\n"
-        "4. *Traceability Verification*: Verify System-to-Software requirements traceability (`SYS.2 <-> SYS.3`) and living documentation status parity.\n"
+        f"3. *Weekly Second-Vendor QA Sample (`ATT-9546`, `Rule 3.5`)*: Cross-check `docs/engineering/qa_audits/{qa_sample_target}` (2 sampled tickets + 1 process check audited by Anthropic Claude, or tagged fallback with `quota_probe` & verified `planModel` if quota-exhausted).\n"
+        f"4. *Traceability & Retro-Allowlist Verification*: Verify System-to-Software requirements traceability (`SYS.2 <-> SYS.3`), living documentation status parity, and scoped `Rule 2.7` autonomous-close compliance by running `python3 tools/verify_requirement_governance.py --check-retro-allowlist --base-ref <week_start>` (since default `develop..HEAD` is vacuous on a freshly rolled sprint branch; resolve `<week_start>` via `git log -n 1 --format=%H --before={week_start_date} develop`).\n"
         f"5. *Weekly Kover Snapshot Reuse (`REQ-PRO-136`)*: Reuse `docs/engineering/test_evidence/{evidence_target}.md` & `.json` when already produced by the Weekly Full Test Suite pillar instead of re-running Kover unnecessarily; otherwise run `./gradlew :app:koverXmlReportDebug --max-workers=2` + `python3 tools/generate_test_evidence.py --target {evidence_target}`, verifying meaningful scenario coverage without coverage-padding.\n"
         "6. *Claude Non-Simulation Protocol (`ATT-8426`)*: Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If external Claude execution is unavailable, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
         f"7. Reconcile findings & delta into `docs/engineering/aspice_audits/{datetime.now().strftime('%Y-%m-%d')}_dual_vendor_aspice_audit.md`.\n"
@@ -5368,24 +5523,158 @@ def ensure_weekly_full_test_suite_ticket(role="coordinator", force=False):
     return new_key
 
 
+def _parse_weekly_qa_sample_timestamp(file_path):
+    """
+    Extract a naive local datetime from a weekly QA sample file
+    (docs/engineering/qa_audits/weekly_qa_YYYY_KWww.md):
+      1. Explicit Markdown header date ('| **Date** | YYYY-MM-DD |' or '**Date**: YYYY-MM-DD')
+      2. ISO week encoded in filename (weekly_qa_YYYY_KWww.md -> Sunday of that ISO week)
+      3. Filesystem mtime fallback
+    """
+    fname = os.path.basename(file_path)
+    try:
+        with open(file_path, "r", encoding="utf-8", errors="replace") as fh:
+            head = fh.read(4096)
+        m_date = re.search(
+            r"(?:\|\s*\*\*Date\*\*\s*\|\s*|\*\*Date\*\*\s*:\s*`?)(\d{4}-\d{2}-\d{2})\b",
+            head,
+        )
+        if m_date:
+            return datetime.strptime(m_date.group(1), "%Y-%m-%d")
+    except Exception:
+        pass
+
+    m_kw = re.match(r"^weekly_qa_(\d{4})_(?:KW|W)(\d{2})\.md$", fname, re.IGNORECASE)
+    if m_kw:
+        try:
+            year, week = int(m_kw.group(1)), int(m_kw.group(2))
+            return datetime.fromisocalendar(year, week, 7)
+        except Exception:
+            pass
+
+    try:
+        return datetime.fromtimestamp(os.path.getmtime(file_path))
+    except Exception:
+        return None
+
+
+def is_weekly_qa_sample_overdue(qa_dir=None, days_threshold=6, repo_root=None, now=None):
+    """
+    ATT-9546 / ATT-9902 / Rule 3.5:
+    Returns True if no weekly_qa_*.md report exists in docs/engineering/qa_audits/ or
+    days_threshold (default 6) or more days have elapsed since the latest weekly QA sample report.
+    """
+    if repo_root is None:
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if qa_dir is None:
+        qa_dir = os.path.join(repo_root, "docs", "engineering", "qa_audits")
+
+    if not os.path.isdir(qa_dir):
+        return True
+
+    qa_files = [
+        f for f in os.listdir(qa_dir)
+        if f.startswith("weekly_qa_") and f.endswith(".md") and not f.startswith("template_")
+    ]
+    if not qa_files:
+        return True
+
+    latest_date = None
+    for f in qa_files:
+        dt = _parse_weekly_qa_sample_timestamp(os.path.join(qa_dir, f))
+        if dt is not None and (latest_date is None or dt > latest_date):
+            latest_date = dt
+
+    if latest_date is None:
+        return True
+
+    ref_now = now if now is not None else datetime.now()
+    elapsed = (ref_now - latest_date).days
+    return elapsed >= days_threshold
+
+
+def ensure_weekly_qa_sample_ticket(role="coordinator", force=False):
+    """
+    ATT-9546 / ATT-9902 / Rule 3.5:
+    Ensures one open Weekly Second-Vendor QA Sample ticket exists under Epic ATT-232
+    when overdue (>= 6 days since latest docs/engineering/qa_audits/weekly_qa_*.md),
+    ranked at rank-top. Evaluates local overdue status before querying Jira.
+    """
+    if not force and not is_weekly_qa_sample_overdue():
+        print("Weekly Second-Vendor QA Sample is not overdue (< 6 days).")
+        return None
+
+    config = get_config()
+    jql = (
+        'project = ATT AND parent = ATT-232 AND status != "Erledigt" '
+        'AND (labels = "weekly-qa-sample" OR summary ~ "Weekly Second-Vendor QA Sample" '
+        'OR summary ~ "Weekly QA Sample") ORDER BY created DESC'
+    )
+    existing = paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config)
+    for issue in existing:
+        fields = issue.get("fields", {}) or {}
+        summary = fields.get("summary", "")
+        labels = [str(lbl).lower() for lbl in (fields.get("labels") or [])]
+        if "weekly-qa-sample" in labels or (
+            "qa sample" in summary.lower() and "weekly" in summary.lower()
+        ):
+            status = fields.get("status", {}).get("name", "Unknown")
+            print(f"Weekly Second-Vendor QA Sample ticket already open: {issue['key']} — {summary} [{status}]")
+            return issue["key"]
+
+    iso_year, iso_week, _ = datetime.now().isocalendar()
+    week_label = f"{iso_year}-KW{iso_week:02d}"
+    qa_target = f"docs/engineering/qa_audits/weekly_qa_{iso_year}_KW{iso_week:02d}.md"
+    summary = f"Weekly Second-Vendor QA Sample ({week_label})"
+    desc = (
+        f"h2. Mandatory Weekly Second-Vendor QA Sample ({week_label})\n"
+        f"*Cadence*: Weekly independent QA sample per ASPICE Governance Rule 3.5 (`ATT-9546`, `ATT-9902`).\n"
+        "*Auditor Vendor*: Anthropic Claude (`claude-sonnet-5-5-high` / `claude-opus-5-5-high`), "
+        "falling back to Google Gemini ONLY if Claude weekly quota is exhausted (with explicit `quota_probe` & deviation tag).\n\n"
+        "h3. Scope & Execution Protocol (SUP.1 / GP 2.1.6)\n"
+        f"1. *Spawn Independent Second-Vendor Auditor*: Launch Anthropic Claude via `agentapi new-conversation --model=claude-sonnet-5-5-high` "
+        "and record `conv_id` + verified `planModel` from `agentapi get-conversation-metadata <conv_id>` (ATT-8426 / ATT-9902).\n"
+        f"2. *Sample Selection*: Randomly select **2 completed tickets** (preferring `tier-a`/`tier-b` mix) + **1 process check** (e.g. `Rule 2.7` allowlist, Stage 6 provenance, or `po_sessions.jsonl`) from `{week_label}`.\n"
+        "3. *Forensic Cross-Check*: Independently verify Jira workflow/changelog, git commits/diffs, `auto_gate.py` SHA-256 bundles (`verify_ticket_evidence_bundle`), JUnit XML test counts, and `[STAGE6-PROVENANCE]` tags.\n"
+        f"4. *Archive Report*: Record the unedited findings, vendor, model, `conv_id`, `planModel`, and ticket links in `{qa_target}`.\n"
+        "5. *Remediation*: File net-new findings (deduplicated against open `ATT-232` / `ATT-9494` tickets) as prioritized Jira tickets.\n"
+    )
+    new_key = create_issue(
+        summary=summary,
+        description=desc,
+        issuetype_id="Verbesserung",
+        parent_key="ATT-232",
+        role=role,
+        add_to_sprint=False,
+        labels=["process", "qa-sample", "weekly-qa-sample", "dual-vendor", "weekly-review", "tier-c"],
+        rank_top=True,
+        points=2.0,
+    )
+    print(f"Created Weekly Second-Vendor QA Sample ticket {new_key} ({week_label}) ranked at top of backlog.")
+    return new_key
+
+
 def ensure_weekly_reviews(role="coordinator", force=False):
     """
-    REQ-PRO-095.3 / REQ-PRO-096.3 / REQ-PRO-135.4 / REQ-PRO-136.2:
-    Coordinates all 4 weekly governance & verification pillars:
+    REQ-PRO-095.3 / REQ-PRO-096.3 / REQ-PRO-135.4 / REQ-PRO-136.2 / ATT-9546 / ATT-9902:
+    Coordinates all 5 weekly governance & verification pillars:
     1. Weekly Dual-Vendor Code Review ticket (ATT-8213)
     2. Weekly Dual-Vendor ASPICE 4.0 Audit ticket (ATT-8212)
     3. Weekly Multi-OS & 9-Language Emulator UI Verification Sweep ticket (ATT-8222)
     4. Weekly Full Test Suite, Static Analysis & Finding Remediation ticket (ATT-9567)
+    5. Weekly Second-Vendor QA Sample ticket (ATT-9546 / ATT-9902)
     """
     code_review_key = ensure_weekly_review_ticket(role=role, force=force)
     aspice_audit_key = ensure_weekly_aspice_audit_ticket(role=role, force=force)
     emulator_sweep_key = ensure_weekly_emulator_sweep_ticket(role=role, force=force)
     full_test_suite_key = ensure_weekly_full_test_suite_ticket(role=role, force=force)
+    qa_sample_key = ensure_weekly_qa_sample_ticket(role=role, force=force)
     return {
         "code_review": code_review_key,
         "aspice_audit": aspice_audit_key,
         "emulator_sweep": emulator_sweep_key,
         "full_test_suite": full_test_suite_key,
+        "qa_sample": qa_sample_key,
     }
 
 
@@ -7359,7 +7648,7 @@ USAGE_TEXT = (
     "  ensure-weekly-retro                                   Check/create rolling 'Wochen Review & Retro' ticket under ATT-232\n"
     "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>]\n"
     "                                                        Idempotently post Schicht Retro insights, proposals & QA findings to rolling Wochen Review & Retro\n"
-    "  ensure-weekly-reviews [--force]                       Check/create mandatory 4-pillar Weekly Review, Audit, Emulator Sweep & Full Test Suite tickets\n"
+    "  ensure-weekly-reviews [--force]                       Check/create mandatory 5-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite & QA Sample tickets\n"
     "  add-label KEY LABEL[,LABEL2]                          Append label(s) to an issue idempotently\n"
     "  link-issue FROM_KEY TO_KEY [LINK_TYPE]                Create Jira issueLink (default: Relates; NEVER link unrelated Beifang)\n"
     "  pack-sprint TARGET_SPRINT_ID [--lanes N] [--max-sp-per-lane SP]\n"
@@ -7379,8 +7668,8 @@ USAGE_TEXT = (
     "                                                        Record SUP.9 bug resolution label/field and audit comment (Human Gate preserved)\n"
     "  file-process-escape SUMMARY DESC [--severity=major] [--source=tier2|gate-revision] [--ticket=KEY] [--parent=ATT-8138]\n"
     "                                                        Create or deduplicate a process-escape Bug (10006) via Cloud v3 JQL\n"
-    "  final-review-verdict PARENT_KEY PASS|BOUNCE TEXT_OR_@FILE [--bounce-target=implementation|analysis|zu erledigen]\n"
-    "                                                        Record Stage 6 Cold Carbon review verdict on parent ticket\n"
+    "  final-review-verdict PARENT_KEY PASS|BOUNCE TEXT_OR_@FILE [--bounce-target=implementation|analysis|zu erledigen] [--vendor=anthropic|google] [--model=ID] [--quota-probe=TEXT_OR_@FILE] [--reviewer-conv-id=ID] [--plan-model=ID]\n"
+    "                                                        Record Stage 6 Cold review verdict & provenance on parent ticket\n"
     "  move KEY <target>                                     Transition issue (todo|in_progress|in_review|freigabe|analysis|test|final review (agent)|final review (human))\n"
     "  comment KEY TEXT_OR_@FILE                             Add role-attributed comment\n"
     "  update-desc KEY TEXT_OR_@FILE                         Update issue description\n"
@@ -7676,6 +7965,9 @@ if __name__ == "__main__":
         av_arg = "google"
         allow_fb = False
         fb_reason = None
+        qp_arg = None
+        conv_arg = None
+        pm_arg = None
         idx = 3
         while idx < len(remaining_argv):
             arg = remaining_argv[idx]
@@ -7706,6 +7998,21 @@ if __name__ == "__main__":
             elif arg == "--fallback-reason" and idx + 1 < len(remaining_argv):
                 fb_reason = remaining_argv[idx + 1]
                 idx += 1
+            elif arg.startswith("--quota-probe="):
+                qp_arg = arg.split("=", 1)[1]
+            elif arg == "--quota-probe" and idx + 1 < len(remaining_argv):
+                qp_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif arg.startswith("--reviewer-conv-id="):
+                conv_arg = arg.split("=", 1)[1]
+            elif arg == "--reviewer-conv-id" and idx + 1 < len(remaining_argv):
+                conv_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif arg.startswith("--plan-model="):
+                pm_arg = arg.split("=", 1)[1]
+            elif arg == "--plan-model" and idx + 1 < len(remaining_argv):
+                pm_arg = remaining_argv[idx + 1]
+                idx += 1
             elif text_a is None and (arg == "-" or not arg.startswith("--")):
                 text_a = arg
             idx += 1
@@ -7713,6 +8020,7 @@ if __name__ == "__main__":
             parent_k, verdict_a, text_a or "", bounce_target=b_target, role="agent2",
             vendor=v_arg, model=m_arg, author_vendor=av_arg,
             allow_same_vendor_fallback=allow_fb, fallback_reason=fb_reason,
+            quota_probe=qp_arg, reviewer_conv_id=conv_arg, plan_model=pm_arg,
         )
     elif cmd == "versions":
         list_versions(role=active_role)

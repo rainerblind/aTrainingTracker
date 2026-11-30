@@ -26,6 +26,12 @@ DEFAULT_PO_SESSIONS_JSONL = os.path.join(REPO_ROOT, "docs", "engineering", "revi
 
 ISO_WEEK_RE = re.compile(r"^(\d{4})-(?:KW|W)(\d{2})$", re.IGNORECASE)
 SPRINT_DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+STAGE6_PROVENANCE_RE = re.compile(r"\[STAGE6-PROVENANCE\s+([^\]]+)\]")
+KNOWN_STAGE6_PLAN_MODEL_VENDORS = {
+    "MODEL_PLACEHOLDER_M405": "anthropic",
+    "MODEL_PLACEHOLDER_M532": "google",
+    "MODEL_PLACEHOLDER_M530": "google",
+}
 
 PATH_CLASSES = (
     "production_code",
@@ -256,8 +262,108 @@ def classify_po_acceptance_buckets(accepted_issues, followup_issue_types_by_key=
     )
 
 
+def _extract_comment_text(body):
+    """Extract plain text from either a Jira v2 comment string or a Jira v3 ADF body."""
+    if isinstance(body, str):
+        return body
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import sprint_metrics
+
+    return sprint_metrics.extract_text_from_comment_body(body)
+
+
+def parse_stage6_provenance_from_comments(comments):
+    """
+    Parse [STAGE6-PROVENANCE key=value ...] tags from Jira issue comments (ATT-9546, ATT-9902).
+    Returns a list of dicts preserving comment order.
+    """
+    records = []
+    for c in (comments or []):
+        text = _extract_comment_text((c or {}).get("body", ""))
+        if not text:
+            continue
+        for match in STAGE6_PROVENANCE_RE.finditer(text):
+            fields = {}
+            for token in match.group(1).split():
+                if "=" in token:
+                    k, v = token.split("=", 1)
+                    fields[k.strip()] = v.strip()
+            if fields:
+                records.append(fields)
+    return records
+
+
+def compute_independent_stage6_metrics(issues):
+    """
+    Compute Stage 6 second-vendor independence rate (ATT-9902 / ATT-9546) across Jira issues.
+    Evaluates the latest [STAGE6-PROVENANCE ...] comment per ticket.
+    `independent_stage6_rate` measures the Tier-A second-vendor independence percentage (0.0..100.0),
+    or None when no Tier-A tickets carry Stage 6 provenance.
+    """
+    tier_a_total = 0
+    tier_a_independent = 0
+    tier_a_fallback = 0
+    tier_a_fallback_with_quota_probe = 0
+    tier_a_verified_plan_model = 0
+    all_tagged_total = 0
+    all_independent = 0
+
+    for issue in (issues or []):
+        fields = issue.get("fields") or {}
+        labels = {str(l).strip().lower() for l in (fields.get("labels") or [])}
+        comments = issue.get("comments") or (fields.get("comment") or {}).get("comments") or []
+        prov_list = parse_stage6_provenance_from_comments(comments)
+        if not prov_list:
+            continue
+        prov = prov_list[-1]
+        vendor = (prov.get("vendor") or "").strip().lower()
+        author_vendor = (prov.get("author_vendor") or "google").strip().lower()
+        plan_model = (prov.get("plan_model") or "").strip()
+        fallback = (prov.get("fallback") or "none").strip().lower()
+        quota_probe = (prov.get("quota_probe") or "").strip()
+
+        plan_vendor_ok = True
+        if plan_model and plan_model in KNOWN_STAGE6_PLAN_MODEL_VENDORS:
+            plan_vendor_ok = KNOWN_STAGE6_PLAN_MODEL_VENDORS[plan_model] == vendor
+
+        is_independent = (
+            (prov.get("independent") or "").strip().lower() == "true"
+            and vendor not in ("", "unspecified", author_vendor)
+            and plan_vendor_ok
+        )
+
+        all_tagged_total += 1
+        if is_independent:
+            all_independent += 1
+
+        if "tier-a" in labels:
+            tier_a_total += 1
+            if is_independent:
+                tier_a_independent += 1
+            if fallback not in ("", "none"):
+                tier_a_fallback += 1
+                if quota_probe and quota_probe.lower() != "unverified":
+                    tier_a_fallback_with_quota_probe += 1
+            if plan_model or prov.get("conv_id"):
+                tier_a_verified_plan_model += 1
+
+    rate = round(100.0 * tier_a_independent / tier_a_total, 1) if tier_a_total > 0 else None
+    return {
+        "independent_stage6_rate": rate,
+        "tier_a_total": tier_a_total,
+        "tier_a_independent": tier_a_independent,
+        "tier_a_fallback": tier_a_fallback,
+        "tier_a_fallback_with_quota_probe": tier_a_fallback_with_quota_probe,
+        "tier_a_verified_plan_model": tier_a_verified_plan_model,
+        "all_tagged_total": all_tagged_total,
+        "all_independent": all_independent,
+    }
+
+
 def collect_jira_metrics(start_date, end_date, role="coordinator"):
-    """Query Jira for process-escape bugs, field bugs, tier breakdown, and 3-way PO acceptance split."""
+    """Query Jira for process-escape bugs, field bugs, tier breakdown, Stage 6 provenance, and 3-way PO acceptance split."""
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
@@ -300,6 +406,7 @@ def collect_jira_metrics(start_date, end_date, role="coordinator"):
         for i in followups
     }
     po_acceptance_split = classify_po_acceptance_buckets(accepted_issues, followup_types)
+    stage6_provenance = compute_independent_stage6_metrics(tier_issues)
 
     return {
         "process_escape_bugs_count": len(escapes),
@@ -308,6 +415,8 @@ def collect_jira_metrics(start_date, end_date, role="coordinator"):
         "field_escape_bug_keys": [i["key"] for i in field_bugs],
         "tiers": tiers,
         "po_acceptance_split": po_acceptance_split,
+        "independent_stage6_rate": stage6_provenance["independent_stage6_rate"],
+        "stage_6_provenance": stage6_provenance,
     }
 
 
@@ -349,6 +458,8 @@ def compute_scorecard(
             "field_escape_bugs_count": None,
             "field_escape_bug_keys": [],
             "tiers": {t: {"tickets": 0, "story_points": 0.0} for t in ("tier-a", "tier-b", "tier-c", "unclassified")},
+            "independent_stage6_rate": None,
+            "stage_6_provenance": None,
         }
 
     baseline = {}
@@ -399,6 +510,10 @@ def compute_scorecard(
             "baseline": b_g6.get("ticket_bounce_rate_percent"),
             "current": pm_stats["stage_6_cold_review"]["ticket_bounce_rate_percent"],
         },
+        "independent_stage6_rate": {
+            "baseline": b_g6.get("independent_stage6_rate"),
+            "current": jira_stats.get("independent_stage6_rate"),
+        },
         "process_escape_bugs_count": {
             "baseline": b_esc.get("process_escape_bugs_count"),
             "current": jira_stats["process_escape_bugs_count"],
@@ -423,6 +538,11 @@ def compute_scorecard(
     for item in comparisons.values():
         item["delta"] = _delta(item["current"], item["baseline"])
 
+    stage6_cold_review = dict(pm_stats["stage_6_cold_review"])
+    stage6_cold_review["independent_stage6_rate"] = jira_stats.get("independent_stage6_rate")
+    if jira_stats.get("stage_6_provenance") is not None:
+        stage6_cold_review["provenance"] = jira_stats["stage_6_provenance"]
+
     return {
         "schema_version": "1.0.0",
         "iso_week": week_label,
@@ -435,7 +555,8 @@ def compute_scorecard(
         "effort_split": git_stats["effort_split"],
         "commits": git_stats["commits"],
         "gates_1_to_5": pm_stats["gates_1_to_5"],
-        "stage_6_cold_review": pm_stats["stage_6_cold_review"],
+        "stage_6_cold_review": stage6_cold_review,
+        "independent_stage6_rate": jira_stats.get("independent_stage6_rate"),
         "throughput": pm_stats["throughput"],
         "escapes": {
             "process_escape_bugs_count": jira_stats["process_escape_bugs_count"],
@@ -481,6 +602,7 @@ def render_scorecard_markdown(card):
         f"| Commits touching `app/src/main/` | {_fmt(c['commits_touching_prod_percent']['baseline'], '%')} | {_fmt(c['commits_touching_prod_percent']['current'], '%')} | {_fmt_delta(c['commits_touching_prod_percent']['delta'], ' pp')} |",
         f"| Gates 1–5 revision rate | {_fmt(c['gates_1_to_5_revision_rate_percent']['baseline'], '%')} | {_fmt(c['gates_1_to_5_revision_rate_percent']['current'], '%')} | {_fmt_delta(c['gates_1_to_5_revision_rate_percent']['delta'], ' pp')} |",
         f"| Stage 6 ticket bounce rate | {_fmt(c['stage_6_ticket_bounce_rate_percent']['baseline'], '%')} | {_fmt(c['stage_6_ticket_bounce_rate_percent']['current'], '%')} | {_fmt_delta(c['stage_6_ticket_bounce_rate_percent']['delta'], ' pp')} |",
+        f"| Stage 6 second-vendor independence (`Tier A`) | {_fmt((c.get('independent_stage6_rate') or {}).get('baseline'), '%')} | {_fmt((c.get('independent_stage6_rate') or {}).get('current'), '%')} | {_fmt_delta((c.get('independent_stage6_rate') or {}).get('delta'), ' pp')} |",
         f"| `process-escape` bugs | {_fmt(c['process_escape_bugs_count']['baseline'])} | {_fmt(c['process_escape_bugs_count']['current'])} | {_fmt_delta(c['process_escape_bugs_count']['delta'])} |",
         f"| Completed tickets / SP | {_fmt(c['completed_tickets']['baseline'])} / {_fmt(c['completed_story_points']['baseline'])} | {_fmt(c['completed_tickets']['current'])} / {_fmt(c['completed_story_points']['current'])} | {_fmt_delta(c['completed_tickets']['delta'])} / {_fmt_delta(c['completed_story_points']['delta'])} |",
         f"| Mean wall min / ticket | {_fmt(c['mean_wall_minutes_per_ticket']['baseline'], ' min')} | {_fmt(c['mean_wall_minutes_per_ticket']['current'], ' min')} | {_fmt_delta(c['mean_wall_minutes_per_ticket']['delta'], ' min')} |",
@@ -502,6 +624,14 @@ def render_scorecard_markdown(card):
             f"`with_refinement`: {po_split['accepted_with_refinement']} | "
             f"`with_bug_escape`: {po_split['accepted_with_bug_escape']} "
             f"(total accepted: {po_split['total_accepted']}{cov_str})"
+        )
+    prov = (card.get("stage_6_cold_review") or {}).get("provenance")
+    if prov:
+        lines.append(
+            f"**Stage 6 Provenance (`Tier A`)**: `independent_stage6_rate`: {_fmt(prov.get('independent_stage6_rate'), '%')} "
+            f"({prov.get('tier_a_independent', 0)}/{prov.get('tier_a_total', 0)}) | "
+            f"`fallback`: {prov.get('tier_a_fallback', 0)} (with `quota_probe`: {prov.get('tier_a_fallback_with_quota_probe', 0)}) | "
+            f"`verified_plan_model`: {prov.get('tier_a_verified_plan_model', 0)}/{prov.get('tier_a_total', 0)}"
         )
     return "\n".join(lines)
 
