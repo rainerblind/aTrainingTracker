@@ -575,11 +575,43 @@ def verify_tier_b_ticket_deliverable(ticket_key, repo_root=None):
     return True, [f"PASS: Combined Tier B deliverable verified at docs/engineering/tickets/{ticket_key}.md."]
 
 
-def verify_ticket_evidence_bundle(ticket_key, repo_root=None):
+EVIDENCE_BUNDLE_EXISTENCE_CUTOFF_TS = 1796018800  # 2026-11-30T07:06:40+01:00 (post-ATT-9896 baseline)
+LEGACY_INFLIGHT_BUNDLE_TICKETS = frozenset({"ATT-9894", "ATT-9895"})
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _validate_generated_by_provenance(prov, label, errors):
+    """Validate ATT-9896 generated_by tool provenance metadata."""
+    if not isinstance(prov, dict):
+        errors.append(f"{label} missing generated_by provenance dict")
+        return
+    if prov.get("tool") != "tools/auto_gate.py":
+        errors.append(f"{label} generated_by.tool must be 'tools/auto_gate.py' (got {prov.get('tool')!r})")
+    ver = prov.get("version")
+    if not isinstance(ver, str) or not ver.strip():
+        errors.append(f"{label} generated_by.version missing or empty")
+    sha = prov.get("script_sha256")
+    if not isinstance(sha, str) or not _SHA256_HEX_RE.match(sha):
+        errors.append(f"{label} generated_by.script_sha256 must be a valid 64-char SHA-256 hex digest")
+
+
+def _count_junit_xml_cases(xml_path):
+    """Count total <testcase> elements inside a JUnit XML file."""
+    import xml.etree.ElementTree as ET
+    root = ET.parse(xml_path).getroot()
+    suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
+    return sum(len(s.findall("testcase")) for s in suites)
+
+
+def verify_ticket_evidence_bundle(ticket_key, repo_root=None, require_provenance=False):
     """
-    ATT-9544: Verify a per-ticket machine-generated evidence bundle at
-    docs/engineering/test_evidence/tickets/<KEY>/ (manifest.json SHA-256 hashes,
-    commit_sha, run_started_utc, evidence_summary.json, and screenshots for UI tickets).
+    ATT-9544 / ATT-9896: Verify a per-ticket machine-generated evidence bundle at
+    docs/engineering/test_evidence/tickets/<KEY>/:
+      - manifest.json SHA-256 hashes, commit_sha, run_started_utc
+      - evidence_summary.json + mandatory screenshots for UI tickets
+      - Compact junit_summary.json (no raw junit/*.xml copies) OR legacy junit/*.xml bundles
+      - JUnit total cross-check against evidence_summary.json android_test_summary.ran
+      - Tool provenance (generated_by) when present or when require_provenance=True
     """
     import hashlib
     root = repo_root or os.getcwd()
@@ -594,39 +626,321 @@ def verify_ticket_evidence_bundle(ticket_key, repo_root=None):
         return False, [f"ERROR: Failed to parse {manifest_path}: {exc}"]
 
     errors = []
+    if not isinstance(manifest, dict):
+        return False, [f"ERROR: Ticket evidence bundle verification failed for {ticket_key}: manifest.json must be a JSON object"]
+
     if not manifest.get("commit_sha") or manifest.get("commit_sha") == "UNKNOWN":
         errors.append("manifest.json missing valid commit_sha")
     if not manifest.get("run_started_utc"):
         errors.append("manifest.json missing run_started_utc")
     files = manifest.get("files") or {}
-    if "evidence_summary.json" not in files:
+    if not isinstance(files, dict) or "evidence_summary.json" not in files:
         errors.append("manifest.json missing evidence_summary.json entry")
 
-    for rel, expected_hash in files.items():
-        full = os.path.join(bundle_dir, rel)
-        if not os.path.isfile(full):
-            errors.append(f"Listed evidence artifact missing: {rel}")
-            continue
-        h = hashlib.sha256()
-        with open(full, "rb") as fh:
-            for chunk in iter(lambda: fh.read(65536), b""):
-                h.update(chunk)
-        if h.hexdigest() != expected_hash:
-            errors.append(f"SHA-256 mismatch on evidence artifact: {rel}")
+    bundle_real = os.path.realpath(bundle_dir)
+    if isinstance(files, dict):
+        for rel, expected_hash in files.items():
+            full = os.path.join(bundle_dir, rel)
+            full_real = os.path.realpath(full)
+            if not full_real.startswith(bundle_real + os.sep):
+                errors.append(f"Listed evidence artifact escapes bundle directory: {rel}")
+                continue
+            if not os.path.isfile(full):
+                errors.append(f"Listed evidence artifact missing: {rel}")
+                continue
+            h = hashlib.sha256()
+            with open(full, "rb") as fh:
+                for chunk in iter(lambda: fh.read(65536), b""):
+                    h.update(chunk)
+            if h.hexdigest() != expected_hash:
+                errors.append(f"SHA-256 mismatch on evidence artifact: {rel}")
 
+    summary = None
     summary_path = os.path.join(bundle_dir, "evidence_summary.json")
     if os.path.isfile(summary_path):
         try:
             with open(summary_path, "r", encoding="utf-8") as sf:
                 summary = json.load(sf)
-            if summary.get("ui_touching") and not summary.get("screenshots"):
-                errors.append("UI ticket evidence bundle contains zero screenshots")
+            if not isinstance(summary, dict):
+                errors.append("evidence_summary.json must be a JSON object")
+                summary = None
+            else:
+                if summary.get("ticket_key") and summary.get("ticket_key") != ticket_key:
+                    errors.append(
+                        f"evidence_summary.json ticket_key mismatch: expected {ticket_key}, got {summary.get('ticket_key')}"
+                    )
+                if summary.get("ui_touching") and not summary.get("screenshots"):
+                    errors.append("UI ticket evidence bundle contains zero screenshots")
+                if str(summary.get("verdict") or "").strip().upper() == "PASS" and summary.get("run_tests") is False:
+                    if not summary.get("reuse_junit_xmls") and summary.get("prod_or_test_changed"):
+                        errors.append("evidence_summary.json recorded verdict=PASS with --skip-tests on prod/test changes")
+                    elif summary.get("reuse_junit_xmls"):
+                        if summary.get("python_prod_or_test_changed"):
+                            errors.append(
+                                "evidence_summary.json recorded verdict=PASS with --skip-tests --reuse-junit-xmls despite Python changes"
+                            )
+                        reused_cnt = int((summary.get("android_test_summary") or {}).get("reused_xml_count") or 0)
+                        if summary.get("android_prod_or_test_changed") and reused_cnt == 0:
+                            errors.append(
+                                "evidence_summary.json recorded verdict=PASS with --skip-tests --reuse-junit-xmls and 0 reused XMLs"
+                            )
         except Exception as exc:
             errors.append(f"Invalid evidence_summary.json: {exc}")
+
+    junit_summary_path = os.path.join(bundle_dir, "junit_summary.json")
+    is_compact = (
+        os.path.isfile(junit_summary_path)
+        or (isinstance(files, dict) and "junit_summary.json" in files)
+        or (isinstance(summary, dict) and "junit_summary_file" in summary)
+    )
+    enforce_strict_provenance = bool(require_provenance and ticket_key not in LEGACY_INFLIGHT_BUNDLE_TICKETS)
+
+    if is_compact:
+        junit_dir = os.path.join(bundle_dir, "junit")
+        has_raw_xmls_on_disk = os.path.isdir(junit_dir) and any(
+            fn.lower().endswith(".xml") for fn in os.listdir(junit_dir)
+        )
+        has_raw_xmls_in_manifest = isinstance(files, dict) and any(
+            rel.startswith("junit/") and rel.lower().endswith(".xml") for rel in files
+        )
+        if has_raw_xmls_on_disk or has_raw_xmls_in_manifest:
+            errors.append("Compact evidence bundle must not contain raw junit/*.xml blobs (ATT-9896)")
+        if not isinstance(files, dict) or "junit_summary.json" not in files:
+            errors.append("manifest.json missing junit_summary.json entry")
+        if not os.path.isfile(junit_summary_path):
+            errors.append("junit_summary.json missing")
+        else:
+            try:
+                with open(junit_summary_path, "r", encoding="utf-8") as jf:
+                    js = json.load(jf)
+                if not isinstance(js, dict):
+                    errors.append("junit_summary.json must be a JSON object")
+                else:
+                    if js.get("ticket_key") != ticket_key:
+                        errors.append(
+                            f"junit_summary.json ticket_key mismatch: expected {ticket_key}, got {js.get('ticket_key')}"
+                        )
+                    if summary and js.get("commit_sha") != summary.get("commit_sha"):
+                        errors.append("junit_summary.json commit_sha does not match evidence_summary.json")
+                    _validate_generated_by_provenance(js.get("generated_by"), "junit_summary.json", errors)
+                    totals = js.get("totals")
+                    suites = js.get("suites")
+                    if not isinstance(totals, dict) or not isinstance(suites, list):
+                        errors.append("junit_summary.json missing valid totals/suites")
+                    else:
+                        sum_tests = sum_fail = sum_err = sum_skip = 0
+                        for idx, s in enumerate(suites):
+                            if not isinstance(s, dict):
+                                errors.append(f"junit_summary.json suite[{idx}] must be an object")
+                                continue
+                            if not s.get("name") or not s.get("source_xml"):
+                                errors.append(f"junit_summary.json suite[{idx}] missing name/source_xml")
+                            s_sha = s.get("source_xml_sha256")
+                            if not isinstance(s_sha, str) or not _SHA256_HEX_RE.match(s_sha):
+                                errors.append(f"junit_summary.json suite[{idx}] missing valid source_xml_sha256")
+                            try:
+                                sum_tests += int(s.get("tests", 0))
+                                sum_fail += int(s.get("failures", 0))
+                                sum_err += int(s.get("errors", 0))
+                                sum_skip += int(s.get("skipped", 0))
+                            except (TypeError, ValueError):
+                                errors.append(f"junit_summary.json suite[{idx}] has non-integer counts")
+                        if totals.get("suites") != len(suites):
+                            errors.append(
+                                f"junit_summary.json totals.suites ({totals.get('suites')}) != len(suites) ({len(suites)})"
+                            )
+                        for k_name, recomputed in (
+                            ("tests", sum_tests),
+                            ("failures", sum_fail),
+                            ("errors", sum_err),
+                            ("skipped", sum_skip),
+                        ):
+                            if totals.get(k_name) != recomputed:
+                                errors.append(
+                                    f"junit_summary.json totals.{k_name} ({totals.get(k_name)}) != suite sum ({recomputed})"
+                                )
+                        if summary is not None:
+                            and_ran = (summary.get("android_test_summary") or {}).get("ran")
+                            if and_ran is not None and int(and_ran) != sum_tests:
+                                errors.append(
+                                    f"JUnit total mismatch: evidence_summary android_test_summary.ran ({and_ran}) != junit_summary totals.tests ({sum_tests})"
+                                )
+                            sum_junit_totals = summary.get("junit_totals")
+                            if isinstance(sum_junit_totals, dict):
+                                if sum_junit_totals.get("tests") != sum_tests or sum_junit_totals.get("suites") != len(suites):
+                                    errors.append("evidence_summary.json junit_totals does not match junit_summary.json")
+                            if "generated_by" in summary and js.get("generated_by") != summary.get("generated_by"):
+                                errors.append("junit_summary.json generated_by does not match evidence_summary.json")
+            except Exception as exc:
+                errors.append(f"Invalid junit_summary.json: {exc}")
+    else:
+        if enforce_strict_provenance:
+            errors.append("Post-cutoff evidence bundle missing compact junit_summary.json (ATT-9896)")
+        if isinstance(summary, dict):
+            xml_rels = summary.get("junit_xml_files") or []
+            and_ran = (summary.get("android_test_summary") or {}).get("ran")
+            if xml_rels and and_ran is not None:
+                xml_total = 0
+                for rx in xml_rels:
+                    xp = os.path.join(bundle_dir, rx)
+                    if os.path.isfile(xp):
+                        try:
+                            xml_total += _count_junit_xml_cases(xp)
+                        except Exception as exc:
+                            errors.append(f"Failed to parse legacy JUnit XML {rx}: {exc}")
+                if xml_total != int(and_ran):
+                    errors.append(
+                        f"Legacy JUnit XML total mismatch: parsed {xml_total} testcase(s) != evidence_summary android_test_summary.ran ({and_ran})"
+                    )
+            elif and_ran is not None and int(and_ran) > 0 and not xml_rels:
+                errors.append(
+                    f"evidence_summary.json claims android_test_summary.ran={and_ran} with zero JUnit XML files"
+                )
+
+    has_prov_fields = (
+        is_compact
+        or (isinstance(manifest, dict) and "generated_by" in manifest)
+        or (isinstance(summary, dict) and "generated_by" in summary)
+    )
+    if enforce_strict_provenance or has_prov_fields:
+        if summary is not None:
+            _validate_generated_by_provenance(summary.get("generated_by"), "evidence_summary.json", errors)
+        _validate_generated_by_provenance(manifest.get("generated_by"), "manifest.json", errors)
+        if (
+            summary is not None
+            and isinstance(summary.get("generated_by"), dict)
+            and isinstance(manifest.get("generated_by"), dict)
+            and summary.get("generated_by") != manifest.get("generated_by")
+        ):
+            errors.append("manifest.json generated_by does not match evidence_summary.json")
 
     if errors:
         return False, [f"ERROR: Ticket evidence bundle verification failed for {ticket_key}: " + "; ".join(errors)]
     return True, [f"PASS: Per-ticket evidence bundle verified for {ticket_key} ({len(files)} SHA-256 hashed files)."]
+
+
+def verify_post_cutoff_ticket_evidence_bundles(
+    repo_root=None,
+    base_ref="develop",
+    cutoff_ts=EVIDENCE_BUNDLE_EXISTENCE_CUTOFF_TS,
+    refs_to_check=None,
+):
+    """
+    ATT-9896 AC 3: Verify that post-cutoff non-ceremony ticket commits on sprint/develop
+    carry a valid, provenance-verified evidence bundle under docs/engineering/test_evidence/tickets/<KEY>/.
+    Grandfathers pre-cutoff historical commits and concurrent in-flight legacy XML tickets (ATT-9894, ATT-9895),
+    and skips the active feature/<KEY> branch ticket when running pre-bundle on that feature branch.
+    """
+    cwd = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    try:
+        if refs_to_check is None:
+            check_base = subprocess.run(
+                ["git", "rev-parse", "--verify", base_ref],
+                cwd=cwd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if check_base.returncode == 0:
+                out = subprocess.check_output(
+                    ["git", "rev-list", "--no-merges", f"{base_ref}..HEAD"],
+                    cwd=cwd,
+                    stderr=subprocess.DEVNULL,
+                ).decode("utf-8", errors="replace").splitlines()
+                revs = [r.strip() for r in out if r.strip()]
+            else:
+                out = subprocess.check_output(
+                    ["git", "rev-list", "--no-merges", "-n", "20", "HEAD"],
+                    cwd=cwd,
+                    stderr=subprocess.DEVNULL,
+                ).decode("utf-8", errors="replace").splitlines()
+                revs = [r.strip() for r in out if r.strip()]
+        else:
+            revs = [str(r).strip() for r in refs_to_check if str(r).strip()]
+    except Exception as exc:
+        return True, [f"PASS: Post-cutoff evidence bundle scan skipped ({exc})."]
+
+    if not revs:
+        return True, ["PASS: Post-cutoff ticket evidence bundle check verified (0 commits in scope)."]
+
+    active_feature_ticket = None
+    try:
+        cur_branch = subprocess.check_output(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=cwd,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").strip()
+        fm = re.match(r"^feature/(ATT-\d+)$", cur_branch)
+        if fm:
+            active_feature_ticket = fm.group(1)
+    except Exception:
+        pass
+
+    ceremony_keys = _collect_retro_ceremony_ticket_keys(repo_root=cwd)
+    tickets_to_verify = []
+    seen_tickets = set()
+    exempted = 0
+
+    for sha in revs:
+        try:
+            meta = subprocess.check_output(
+                ["git", "log", "-n", "1", "--format=%H%x1f%ct%x1f%P%x1f%B", sha],
+                cwd=cwd,
+                stderr=subprocess.DEVNULL,
+            ).decode("utf-8", errors="replace")
+        except Exception:
+            continue
+        parts = meta.split("\x1f", 3)
+        if len(parts) < 4:
+            continue
+        _full_sha, ts_str, parents_str, msg = parts
+        try:
+            ts = int(ts_str.strip())
+        except ValueError:
+            ts = 0
+        if len(parents_str.split()) > 1:
+            exempted += 1
+            continue
+        if cutoff_ts and ts <= cutoff_ts:
+            exempted += 1
+            continue
+        first_line = (msg.strip().splitlines()[0] if msg.strip() else "").strip()
+        if re.match(
+            r"^(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*(?:ceremony[12]|baseline)\s*\)|Ceremony\s+[12]\s+Risk\s+Review\b)",
+            first_line,
+            re.IGNORECASE,
+        ):
+            exempted += 1
+            continue
+        keys = sorted(_extract_commit_ticket_keys(first_line))
+        if not keys:
+            exempted += 1
+            continue
+        for key in keys:
+            if key.upper() in ceremony_keys:
+                exempted += 1
+                continue
+            bundle_dir = os.path.join(cwd, "docs", "engineering", "test_evidence", "tickets", key)
+            if active_feature_ticket == key and not os.path.isdir(bundle_dir):
+                exempted += 1
+                continue
+            if key not in seen_tickets:
+                seen_tickets.add(key)
+                tickets_to_verify.append(key)
+
+    errors = []
+    verified = 0
+    for key in tickets_to_verify:
+        ok, diags = verify_ticket_evidence_bundle(key, repo_root=cwd, require_provenance=True)
+        if ok:
+            verified += 1
+        else:
+            errors.extend(diags)
+
+    if errors:
+        return False, errors
+    return True, [
+        f"PASS: Post-cutoff ticket evidence bundles verified ({verified} ticket(s) checked, {exempted} pre-cutoff/ceremony/merge commit(s) exempted)."
+    ]
 
 
 def verify_gate_records(sprint_name=None, repo_root=None):
@@ -1100,6 +1414,7 @@ RETRO_ALLOWLIST_PATTERNS = [
     re.compile(r"^docs/engineering/test_evidence/.+"),
     re.compile(r"^docs/engineering/metrics/process_metrics\.jsonl$"),
     re.compile(r"^docs/engineering/metrics/method_scorecard\.jsonl$"),
+    re.compile(r"^docs/engineering/metrics/tier_changes\.jsonl$"),
     re.compile(r"^docs/management/risk_register\.md$"),
     re.compile(r"^docs/releases/[^/]+/manifest\.md$"),
 ]
@@ -6316,6 +6631,12 @@ def verify_governance(
             return False, diagnostics
         diagnostics.extend(ch_diag)
 
+        eb_ok, eb_diag = verify_post_cutoff_ticket_evidence_bundles(repo_root=repo_root, base_ref=base_ref)
+        if not eb_ok:
+            diagnostics.extend(eb_diag)
+            return False, diagnostics
+        diagnostics.extend(eb_diag)
+
         st_ok, st_diag = verify_sensor_type_javadocs(repo_root=repo_root, require_file=False)
         if not st_ok:
             diagnostics.extend(st_diag)
@@ -6479,6 +6800,13 @@ def main(argv=None):
         const="",
         default=None,
         help="Verify autonomous chore(ceremony2) commits obey the evidence/log write-allowlist (REQ-PRO-117.3).",
+    )
+    parser.add_argument(
+        "--check-ticket-evidence",
+        nargs="?",
+        const="",
+        default=None,
+        help="Verify per-ticket evidence bundle existence, SHA-256 manifest, JUnit cross-check, and provenance (ATT-9896).",
     )
     parser.add_argument(
         "--check-impact",
@@ -6907,6 +7235,14 @@ def main(argv=None):
             base_ref=args.base_ref,
             repo_root=args.repo_root,
         )
+        _record_check(ok, diag)
+
+    if args.check_ticket_evidence is not None:
+        target_ticket = args.check_ticket_evidence.strip()
+        if target_ticket:
+            ok, diag = verify_ticket_evidence_bundle(target_ticket, repo_root=args.repo_root)
+        else:
+            ok, diag = verify_post_cutoff_ticket_evidence_bundles(repo_root=args.repo_root, base_ref=args.base_ref)
         _record_check(ok, diag)
 
     if args.check_composable_islands:

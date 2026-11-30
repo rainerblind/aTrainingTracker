@@ -4317,5 +4317,293 @@ class TestTwoFieldGovernanceHeaderModel(unittest.TestCase):
         self.assertEqual(parse_working_tip_state("Clean"), ("Clean", None))
 
 
+class TestEvidenceBundleProvenanceAndExistence(unittest.TestCase):
+    """ATT-9896 AC 3: Compact + legacy evidence bundle validation, provenance, JUnit cross-check & post-cutoff existence gate."""
+
+    def _write_legacy_bundle(self, repo_root, ticket_key, ran_count=2, xml_cases=2, with_provenance=False):
+        import hashlib
+        bundle_dir = os.path.join(repo_root, "docs", "engineering", "test_evidence", "tickets", ticket_key)
+        junit_dir = os.path.join(bundle_dir, "junit")
+        os.makedirs(junit_dir, exist_ok=True)
+        xml_rel = "junit/TEST-com.example.LegacyTest.xml"
+        cases_xml = "".join(
+            f'<testcase classname="com.example.LegacyTest" name="t{i}"/>' for i in range(xml_cases)
+        )
+        xml_bytes = (
+            f'<testsuite name="com.example.LegacyTest" tests="{xml_cases}" failures="0" errors="0">{cases_xml}</testsuite>'
+        ).encode("utf-8")
+        with open(os.path.join(bundle_dir, xml_rel), "wb") as f:
+            f.write(xml_bytes)
+
+        summary = {
+            "schema_version": "1.0.0",
+            "ticket_key": ticket_key,
+            "risk_tier": "tier-b",
+            "commit_sha": "deadbeef1234",
+            "run_started_utc": "2026-11-30T06:00:00+00:00",
+            "verdict": "PASS",
+            "ui_touching": False,
+            "junit_xml_files": [xml_rel],
+            "screenshots": [],
+            "android_test_summary": {"passed": True, "ran": ran_count},
+            "python_test_summary": {"passed": True, "ran": 0},
+            "checks": [],
+        }
+        if with_provenance:
+            summary["generated_by"] = {
+                "tool": "tools/auto_gate.py",
+                "version": "2.0.0",
+                "script_sha256": "a" * 64,
+            }
+        summary_bytes = json.dumps(summary, indent=2, sort_keys=True).encode("utf-8")
+        with open(os.path.join(bundle_dir, "evidence_summary.json"), "wb") as f:
+            f.write(summary_bytes)
+
+        manifest = {
+            "schema_version": "1.0.0",
+            "ticket_key": ticket_key,
+            "commit_sha": "deadbeef1234",
+            "run_started_utc": "2026-11-30T06:00:00+00:00",
+            "files": {
+                "evidence_summary.json": hashlib.sha256(summary_bytes).hexdigest(),
+                xml_rel: hashlib.sha256(xml_bytes).hexdigest(),
+            },
+        }
+        if with_provenance:
+            manifest["generated_by"] = summary["generated_by"]
+        with open(os.path.join(bundle_dir, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=2, sort_keys=True)
+
+    def _write_compact_bundle(self, repo_root, ticket_key, tests_count=2):
+        from tools import auto_gate
+        with tempfile.TemporaryDirectory() as src_tmp:
+            xml_src = os.path.join(src_tmp, "TEST-com.example.CompactTest.xml")
+            cases_xml = "".join(
+                f'<testcase classname="com.example.CompactTest" name="t{i}"/>' for i in range(tests_count)
+            )
+            with open(xml_src, "w", encoding="utf-8") as xf:
+                xf.write(
+                    f'<testsuite name="com.example.CompactTest" tests="{tests_count}" failures="0" errors="0" time="0.1">{cases_xml}</testsuite>'
+                )
+            res = {
+                "ticket_key": ticket_key,
+                "risk_tier": "tier-b",
+                "commit_sha": "cafebabe1234",
+                "run_started_utc": "2026-11-30T07:20:00+00:00",
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": [xml_src],
+                "android_test_summary": {"passed": True, "ran": tests_count},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [],
+            }
+            ok, _, msgs = auto_gate.build_evidence_bundle(res, repo_root=repo_root)
+            self.assertTrue(ok, msgs)
+
+    def test_verify_ticket_evidence_bundle_dual_format_provenance_and_cross_check(self):
+        """ATT-9896 AC 3: Validates compact junit_summary.json and legacy junit/*.xml bundles, provenance, and JUnit totals."""
+        import hashlib
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Legacy bundle (like ATT-9817) passes when require_provenance=False
+            self._write_legacy_bundle(tmp, "ATT-9817", ran_count=2, xml_cases=2)
+            ok_leg, msgs_leg = vrg.verify_ticket_evidence_bundle("ATT-9817", repo_root=tmp, require_provenance=False)
+            self.assertTrue(ok_leg, msgs_leg)
+
+            # Same legacy bundle fails strict post-cutoff provenance check
+            ok_strict, msgs_strict = vrg.verify_ticket_evidence_bundle("ATT-9817", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_strict)
+            self.assertTrue(any("junit_summary.json" in m for m in msgs_strict), msgs_strict)
+
+            # Concurrent in-flight legacy tickets (ATT-9894, ATT-9895) pass even under require_provenance=True
+            self._write_legacy_bundle(tmp, "ATT-9894", ran_count=3, xml_cases=3)
+            ok_inf, msgs_inf = vrg.verify_ticket_evidence_bundle("ATT-9894", repo_root=tmp, require_provenance=True)
+            self.assertTrue(ok_inf, msgs_inf)
+
+            # Legacy bundle with XML vs ran mismatch fails
+            self._write_legacy_bundle(tmp, "ATT-9899", ran_count=5, xml_cases=2)
+            ok_mis, msgs_mis = vrg.verify_ticket_evidence_bundle("ATT-9899", repo_root=tmp, require_provenance=False)
+            self.assertFalse(ok_mis)
+            self.assertTrue(any("Legacy JUnit XML total mismatch" in m for m in msgs_mis), msgs_mis)
+
+            # 2. Compact bundle passes require_provenance=True
+            self._write_compact_bundle(tmp, "ATT-9896", tests_count=3)
+            ok_cmp, msgs_cmp = vrg.verify_ticket_evidence_bundle("ATT-9896", repo_root=tmp, require_provenance=True)
+            self.assertTrue(ok_cmp, msgs_cmp)
+
+            # Adding a raw XML into compact bundle is rejected
+            bundle_dir = os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-9896")
+            os.makedirs(os.path.join(bundle_dir, "junit"), exist_ok=True)
+            with open(os.path.join(bundle_dir, "junit", "TEST-Bloat.xml"), "w", encoding="utf-8") as xf:
+                xf.write("<testsuite/>")
+            ok_bloat, msgs_bloat = vrg.verify_ticket_evidence_bundle("ATT-9896", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_bloat)
+            self.assertTrue(any("must not contain raw junit/*.xml" in m for m in msgs_bloat), msgs_bloat)
+
+            # JUnit total cross-check mismatch (even if re-hashed!) is rejected
+            self._write_compact_bundle(tmp, "ATT-9912", tests_count=2)
+            b2 = os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-9912")
+            with open(os.path.join(b2, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es = json.load(sf)
+            es["android_test_summary"]["ran"] = 99
+            es_bytes = json.dumps(es, indent=2, sort_keys=True).encode("utf-8")
+            with open(os.path.join(b2, "evidence_summary.json"), "wb") as sf:
+                sf.write(es_bytes)
+            with open(os.path.join(b2, "manifest.json"), "r", encoding="utf-8") as mf:
+                man = json.load(mf)
+            man["files"]["evidence_summary.json"] = hashlib.sha256(es_bytes).hexdigest()
+            with open(os.path.join(b2, "manifest.json"), "w", encoding="utf-8") as mf:
+                json.dump(man, mf, indent=2, sort_keys=True)
+            ok_ran, msgs_ran = vrg.verify_ticket_evidence_bundle("ATT-9912", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_ran)
+            self.assertTrue(any("JUnit total mismatch" in m for m in msgs_ran), msgs_ran)
+
+            # Forged generated_by tool name (even if re-hashed!) is rejected
+            self._write_compact_bundle(tmp, "ATT-9913", tests_count=1)
+            b3 = os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-9913")
+            with open(os.path.join(b3, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es3 = json.load(sf)
+            es3["generated_by"]["tool"] = "hand-composed"
+            es3_bytes = json.dumps(es3, indent=2, sort_keys=True).encode("utf-8")
+            with open(os.path.join(b3, "evidence_summary.json"), "wb") as sf:
+                sf.write(es3_bytes)
+            with open(os.path.join(b3, "manifest.json"), "r", encoding="utf-8") as mf:
+                man3 = json.load(mf)
+            man3["files"]["evidence_summary.json"] = hashlib.sha256(es3_bytes).hexdigest()
+            with open(os.path.join(b3, "manifest.json"), "w", encoding="utf-8") as mf:
+                json.dump(man3, mf, indent=2, sort_keys=True)
+            ok_prov, msgs_prov = vrg.verify_ticket_evidence_bundle("ATT-9913", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_prov)
+            self.assertTrue(any("generated_by.tool must be 'tools/auto_gate.py'" in m for m in msgs_prov), msgs_prov)
+
+    def test_post_cutoff_ticket_evidence_existence_and_retro_allowlist(self):
+        """ATT-9896 AC 3: Post-cutoff sprint commits require valid provenance bundles while grandfathering pre-cutoff & ATT-9894/9895."""
+        from tools import verify_requirement_governance as vrg
+
+        ok_tier_log, msgs_tier_log = vrg.verify_retro_write_allowlist(
+            changed_files=["docs/engineering/metrics/tier_changes.jsonl"],
+            commit_message="chore(ceremony2): sprint 2026-11-30_01_Früh closure (ATT-9999)",
+        )
+        self.assertTrue(ok_tier_log, msgs_tier_log)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            git_env = dict(os.environ)
+            git_env.update({
+                "GIT_AUTHOR_NAME": "Test Runner",
+                "GIT_AUTHOR_EMAIL": "runner@example.com",
+                "GIT_COMMITTER_NAME": "Test Runner",
+                "GIT_COMMITTER_EMAIL": "runner@example.com",
+            })
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            # Base commit on develop (pre-cutoff)
+            pre_env = dict(git_env, GIT_AUTHOR_DATE="1796010000 +0100", GIT_COMMITTER_DATE="1796010000 +0100")
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as f:
+                f.write("base\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9829: pre-cutoff without bundle"], cwd=tmpdir, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+
+            subprocess.run(["git", "checkout", "-b", "sprint/test"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            # 1. Pre-cutoff commit without bundle + ceremony2 commit + concurrent ATT-9894 legacy bundle + ATT-9896 compact bundle -> PASS
+            post_env = dict(git_env, GIT_AUTHOR_DATE="1796020000 +0100", GIT_COMMITTER_DATE="1796020000 +0100")
+            with open(os.path.join(tmpdir, "a.txt"), "w", encoding="utf-8") as f:
+                f.write("pre\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9828: pre-cutoff on sprint"], cwd=tmpdir, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+
+            with open(os.path.join(tmpdir, "c.txt"), "w", encoding="utf-8") as f:
+                f.write("ceremony\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(ceremony2): sprint close (ATT-9998)"], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+
+            self._write_legacy_bundle(tmpdir, "ATT-9894", ran_count=2, xml_cases=2)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9894: concurrent legacy xml bundle"], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+
+            self._write_compact_bundle(tmpdir, "ATT-9896", tests_count=2)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9896: compact bundle"], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_all, msgs_all = vrg.verify_post_cutoff_ticket_evidence_bundles(
+                repo_root=tmpdir, base_ref="develop", cutoff_ts=1796018800
+            )
+            self.assertTrue(ok_all, msgs_all)
+
+            # 2. Post-cutoff commit missing evidence bundle -> FAIL
+            with open(os.path.join(tmpdir, "missing.txt"), "w", encoding="utf-8") as f:
+                f.write("no bundle\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9955: missing bundle"], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+            ok_miss, msgs_miss = vrg.verify_post_cutoff_ticket_evidence_bundles(
+                repo_root=tmpdir, base_ref="develop", cutoff_ts=1796018800
+            )
+            self.assertFalse(ok_miss)
+            self.assertTrue(any("ATT-9955" in m and "manifest missing" in m for m in msgs_miss), msgs_miss)
+
+    def test_bounce1_verify_bundle_rejects_skip_tests_pass_and_accepts_valid_flags(self):
+        """ATT-9896 Stage 6 Bounce 1: verify_ticket_evidence_bundle enforces run_tests/reuse_junit_xmls/prod_or_test_changed flags."""
+        import hashlib
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Valid compact bundle produced by build_evidence_bundle includes run_tests/reuse_junit_xmls/prod_or_test_changed
+            self._write_compact_bundle(tmp, "ATT-9920", tests_count=2)
+            b_dir = os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-9920")
+            with open(os.path.join(b_dir, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es = json.load(sf)
+            self.assertIn("run_tests", es)
+            self.assertIn("reuse_junit_xmls", es)
+            self.assertIn("prod_or_test_changed", es)
+            ok_valid, msgs_valid = vrg.verify_ticket_evidence_bundle("ATT-9920", repo_root=tmp, require_provenance=True)
+            self.assertTrue(ok_valid, msgs_valid)
+
+            def _resave_summary(mutator):
+                with open(os.path.join(b_dir, "evidence_summary.json"), "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                mutator(data)
+                raw = json.dumps(data, indent=2, sort_keys=True).encode("utf-8")
+                with open(os.path.join(b_dir, "evidence_summary.json"), "wb") as f:
+                    f.write(raw)
+                with open(os.path.join(b_dir, "manifest.json"), "r", encoding="utf-8") as mf:
+                    man = json.load(mf)
+                man["files"]["evidence_summary.json"] = hashlib.sha256(raw).hexdigest()
+                with open(os.path.join(b_dir, "manifest.json"), "w", encoding="utf-8") as mf:
+                    json.dump(man, mf, indent=2, sort_keys=True)
+
+            # 2. Reject verdict=PASS with run_tests=False, reuse_junit_xmls=False, prod_or_test_changed=True
+            _resave_summary(lambda d: d.update({"run_tests": False, "reuse_junit_xmls": False, "prod_or_test_changed": True}))
+            ok_skip, msgs_skip = vrg.verify_ticket_evidence_bundle("ATT-9920", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_skip)
+            self.assertTrue(any("--skip-tests on prod/test changes" in m for m in msgs_skip), msgs_skip)
+
+            # 3. Reject verdict=PASS with run_tests=False, reuse_junit_xmls=True, python_prod_or_test_changed=True
+            _resave_summary(lambda d: d.update({
+                "run_tests": False, "reuse_junit_xmls": True, "prod_or_test_changed": True,
+                "python_prod_or_test_changed": True, "android_prod_or_test_changed": False,
+            }))
+            ok_py, msgs_py = vrg.verify_ticket_evidence_bundle("ATT-9920", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_py)
+            self.assertTrue(any("despite Python changes" in m for m in msgs_py), msgs_py)
+
+            # 4. Reject verdict=PASS with run_tests=False, reuse_junit_xmls=True, android_prod_or_test_changed=True, reused_xml_count=0
+            _resave_summary(lambda d: (
+                d.update({
+                    "run_tests": False, "reuse_junit_xmls": True, "prod_or_test_changed": True,
+                    "python_prod_or_test_changed": False, "android_prod_or_test_changed": True,
+                }),
+                d["android_test_summary"].update({"reused_xml_count": 0}),
+            ))
+            ok_zero, msgs_zero = vrg.verify_ticket_evidence_bundle("ATT-9920", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_zero)
+            self.assertTrue(any("0 reused XMLs" in m for m in msgs_zero), msgs_zero)
+
+            # 5. Accept verdict=PASS with run_tests=False, reuse_junit_xmls=True, android_prod_or_test_changed=True, reused_xml_count=1
+            _resave_summary(lambda d: d["android_test_summary"].update({"reused_xml_count": 1}))
+            ok_reused, msgs_reused = vrg.verify_ticket_evidence_bundle("ATT-9920", repo_root=tmp, require_provenance=True)
+            self.assertTrue(ok_reused, msgs_reused)
+
+
 if __name__ == "__main__":
     unittest.main()

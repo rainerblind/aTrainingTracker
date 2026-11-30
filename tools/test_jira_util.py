@@ -433,5 +433,120 @@ class TestExportTestEvidenceMultiBatch(unittest.TestCase):
             self.assertIn("Updated scorecard body", put_call.kwargs["payload"]["body"])
 
 
+class TestSetTierAuditLogAndBundleCompat(unittest.TestCase):
+    """ATT-9896 AC 3: Append-only set-tier change audit log & QA bundle verification."""
+
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    def test_set_risk_tier_appends_audit_log_and_rejects_silent_downgrade_without_logging(
+        self, _mock_cfg, mock_req, _mock_comment
+    ):
+        import json
+        import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            # 1. Initial assignment (None -> tier-b)
+            mock_req.side_effect = [
+                {"fields": {"labels": [], "summary": "New ticket"}},
+                {},
+            ]
+            jira_util.set_risk_tier("ATT-9896", "tier-b", role="coordinator", repo_root=tmp_root)
+
+            # 2. Upward escalation (tier-b -> tier-a)
+            mock_req.side_effect = [
+                {"fields": {"labels": ["tier-b"], "summary": "Touches concurrency"}},
+                {},
+            ]
+            jira_util.set_risk_tier(
+                "ATT-9896", "tier-a", reason="Touches concurrency", role="coordinator", repo_root=tmp_root
+            )
+
+            # 3. Blocked silent downgrade (tier-a -> tier-b without po_override) must NOT write audit line
+            mock_req.side_effect = [{"fields": {"labels": ["tier-a"], "summary": "Touches concurrency"}}]
+            with self.assertRaises(SystemExit):
+                jira_util.set_risk_tier("ATT-9896", "tier-b", po_override=False, role="coordinator", repo_root=tmp_root)
+
+            # 4. PO-override downgrade (tier-a -> tier-c)
+            mock_req.side_effect = [
+                {"fields": {"labels": ["tier-a"], "summary": "PO confirmed UI-only"}},
+                {},
+            ]
+            jira_util.set_risk_tier(
+                "ATT-9896", "tier-c", po_override=True, reason="PO approved", role="coordinator", repo_root=tmp_root
+            )
+
+            # 5. Idempotent no-op (tier-c -> tier-c) and second ticket assignment
+            mock_req.side_effect = [
+                {"fields": {"labels": ["tier-c"], "summary": "PO confirmed UI-only"}},
+                {},
+                {"fields": {"labels": [], "summary": "Other ticket"}},
+                {},
+            ]
+            jira_util.set_risk_tier("ATT-9896", "tier-c", role="coordinator", repo_root=tmp_root)
+            jira_util.set_risk_tier("ATT-9901", "tier-b", role="coordinator", repo_root=tmp_root)
+
+            all_recs = jira_util.read_tier_change_audit_log(repo_root=tmp_root)
+            self.assertEqual(len(all_recs), 4)
+            att_recs = jira_util.read_tier_change_audit_log(issue_key="ATT-9896", repo_root=tmp_root)
+            self.assertEqual([r["action"] for r in att_recs], ["assign", "escalate", "downgrade_po_override"])
+            self.assertEqual(att_recs[0]["previous_tier"], None)
+            self.assertEqual(att_recs[0]["new_tier"], "tier-b")
+            self.assertEqual(att_recs[1]["previous_tier"], "tier-b")
+            self.assertEqual(att_recs[1]["new_tier"], "tier-a")
+            self.assertEqual(att_recs[1]["reason"], "Touches concurrency")
+            self.assertTrue(att_recs[2]["po_override"])
+            self.assertEqual(att_recs[2]["new_tier"], "tier-c")
+
+            log_path = os.path.join(tmp_root, "docs", "engineering", "metrics", "tier_changes.jsonl")
+            self.assertTrue(os.path.isfile(log_path))
+            with open(log_path, "r", encoding="utf-8") as fh:
+                lines = [json.loads(ln) for ln in fh if ln.strip()]
+            self.assertEqual(len(lines), 4)
+
+        ok, msgs = vrg.verify_retro_write_allowlist(
+            changed_files=["docs/engineering/metrics/tier_changes.jsonl"],
+            commit_message="chore(ceremony2): sprint 2026-11-30_01_Früh closure (ATT-9999)",
+        )
+        self.assertTrue(ok, msgs)
+
+    def test_has_verified_ticket_evidence_bundle_validates_compact_and_rejects_mismatch(self):
+        import json
+        import auto_gate
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            xml_src = os.path.join(tmp_root, "TEST-com.example.UnitTest.xml")
+            with open(xml_src, "w", encoding="utf-8") as xf:
+                xf.write(
+                    '<testsuite name="com.example.UnitTest" tests="2" failures="0" errors="0">'
+                    '<testcase classname="com.example.UnitTest" name="t1"/>'
+                    '<testcase classname="com.example.UnitTest" name="t2"/></testsuite>'
+                )
+            gate_res = {
+                "ticket_key": "ATT-9896",
+                "risk_tier": "tier-b",
+                "commit_sha": "abcdef123456",
+                "run_started_utc": "2026-11-30T07:15:00+00:00",
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": [xml_src],
+                "android_test_summary": {"passed": True, "ran": 2},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [],
+            }
+            ok, bundle_rel, _ = auto_gate.build_evidence_bundle(gate_res, repo_root=tmp_root)
+            self.assertTrue(ok)
+            self.assertTrue(jira_util._has_verified_ticket_evidence_bundle("ATT-9896", tmp_root))
+
+            # Tamper junit_summary.json -> rejected
+            js_path = os.path.join(tmp_root, bundle_rel, "junit_summary.json")
+            with open(js_path, "r", encoding="utf-8") as jf:
+                js = json.load(jf)
+            js["totals"]["tests"] = 99
+            with open(js_path, "w", encoding="utf-8") as jf:
+                json.dump(js, jf)
+            self.assertFalse(jira_util._has_verified_ticket_evidence_bundle("ATT-9896", tmp_root))
+
+
 if __name__ == "__main__":
     unittest.main()

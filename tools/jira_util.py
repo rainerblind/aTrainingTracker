@@ -50,6 +50,7 @@ try:
         extract_test_code_tags,
         recalculate_master_index_tables as _gov_recalculate_master_index_tables,
         bump_work_product_header_on_edit,
+        verify_ticket_evidence_bundle as _gov_verify_ticket_evidence_bundle,
     )
 except ImportError:
     try:
@@ -60,6 +61,7 @@ except ImportError:
             extract_test_code_tags,
             recalculate_master_index_tables as _gov_recalculate_master_index_tables,
             bump_work_product_header_on_edit,
+            verify_ticket_evidence_bundle as _gov_verify_ticket_evidence_bundle,
         )
     except ImportError:
         validate_impact_analysis_section = None
@@ -68,6 +70,7 @@ except ImportError:
         extract_test_code_tags = None
         _gov_recalculate_master_index_tables = None
         bump_work_product_header_on_edit = None
+        _gov_verify_ticket_evidence_bundle = None
 
 # Transitions for ATT project
 TRANSITIONS = {
@@ -96,6 +99,64 @@ PO_DECISION_ANALYSIS_SP = 8
 DEFAULT_MAX_SP_PER_LANE = 13
 VALID_RISK_TIERS = ("tier-a", "tier-b", "tier-c")
 RISK_TIER_RANK = {"tier-a": 3, "tier-b": 2, "tier-c": 1}
+TIER_CHANGES_REL_PATH = os.path.join("docs", "engineering", "metrics", "tier_changes.jsonl")
+
+
+def _resolve_tier_changes_log_path(audit_log_path=None, repo_root=None):
+    if audit_log_path:
+        return audit_log_path
+    base = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    return os.path.join(base, TIER_CHANGES_REL_PATH)
+
+
+def append_tier_change_audit_record(
+    issue_key,
+    previous_tier,
+    new_tier,
+    action,
+    role="coordinator",
+    po_override=False,
+    reason=None,
+    issue_summary="",
+    repo_root=None,
+    audit_log_path=None,
+):
+    """Append a structured JSONL audit record for a set-tier transition (ATT-9896 AC 3)."""
+    log_path = _resolve_tier_changes_log_path(audit_log_path=audit_log_path, repo_root=repo_root)
+    parent = os.path.dirname(log_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    record = {
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "issue_key": issue_key,
+        "previous_tier": previous_tier,
+        "new_tier": new_tier,
+        "action": action,
+        "actor_role": role,
+        "po_override": bool(po_override),
+        "reason": reason,
+        "issue_summary": issue_summary or "",
+    }
+    with open(log_path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, sort_keys=True) + "\n")
+    return log_path
+
+
+def read_tier_change_audit_log(issue_key=None, repo_root=None, audit_log_path=None):
+    """Read persisted set-tier change audit records, optionally filtered by issue_key."""
+    log_path = _resolve_tier_changes_log_path(audit_log_path=audit_log_path, repo_root=repo_root)
+    if not os.path.isfile(log_path):
+        return []
+    records = []
+    with open(log_path, "r", encoding="utf-8") as f:
+        for line in f:
+            raw = line.strip()
+            if not raw:
+                continue
+            rec = json.loads(raw)
+            if issue_key is None or rec.get("issue_key") == issue_key:
+                records.append(rec)
+    return records
 
 
 def normalize_risk_tier(tier):
@@ -126,9 +187,18 @@ def get_issue_risk_tier(issue_or_fields):
     return max(found, key=lambda t: RISK_TIER_RANK[t])
 
 
-def set_risk_tier(issue_key, target_tier, po_override=False, reason=None, role="coordinator"):
+def set_risk_tier(
+    issue_key,
+    target_tier,
+    po_override=False,
+    reason=None,
+    role="coordinator",
+    repo_root=None,
+    audit_log_path=None,
+):
     """
-    Assign or escalate a ticket's risk tier label (tier-a / tier-b / tier-c) per ATT-9540.
+    Assign or escalate a ticket's risk tier label (tier-a / tier-b / tier-c) per ATT-9540,
+    and append an audit record to docs/engineering/metrics/tier_changes.jsonl (ATT-9896 AC 3).
     Upward escalation is permitted and logged in Jira; silent downgrade is prohibited unless --po-override.
     """
     config = get_config()
@@ -151,6 +221,26 @@ def set_risk_tier(issue_key, target_tier, po_override=False, reason=None, role="
     new_labels.append(norm_target)
     put_url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}"
     jira_request(put_url, method="PUT", payload={"fields": {"labels": new_labels}}, role=role)
+
+    if current_tier != norm_target:
+        if current_tier is None:
+            action = "assign"
+        elif RISK_TIER_RANK[norm_target] > RISK_TIER_RANK[current_tier]:
+            action = "escalate"
+        else:
+            action = "downgrade_po_override"
+        append_tier_change_audit_record(
+            issue_key=issue_key,
+            previous_tier=current_tier,
+            new_tier=norm_target,
+            action=action,
+            role=role,
+            po_override=po_override,
+            reason=reason,
+            issue_summary=fields.get("summary") or "",
+            repo_root=repo_root,
+            audit_log_path=audit_log_path,
+        )
 
     if current_tier and current_tier != norm_target:
         direction = "escalated" if RISK_TIER_RANK[norm_target] > RISK_TIER_RANK[current_tier] else "downgraded (PO override)"
@@ -7106,6 +7196,14 @@ def _has_verified_ticket_evidence_bundle(ticket_key, repo_root):
                     return False
         except Exception:
             return False
+
+    junit_summary_path = os.path.join(bundle_dir, "junit_summary.json")
+    has_full_bundle = os.path.isfile(junit_summary_path) or (
+        has_manifest and isinstance(manifest_data, dict) and bool(manifest_data.get("commit_sha"))
+    )
+    if has_full_bundle and _gov_verify_ticket_evidence_bundle is not None:
+        ok, _ = _gov_verify_ticket_evidence_bundle(ticket_key, repo_root=repo_root)
+        return ok
 
     return True
 

@@ -431,35 +431,53 @@ class TestRiskTiers(unittest.TestCase):
     @patch("jira_util.jira_request")
     @patch("jira_util.get_config")
     def test_set_risk_tier_escalation_logged_and_silent_downgrade_blocked(self, mock_cfg, mock_req, mock_comment):
+        import tempfile
         mock_cfg.return_value = self.mock_config
-        # 1. Escalate tier-b -> tier-a: allowed and logged in Jira
-        mock_req.side_effect = [
-            {"fields": {"labels": ["tier-b", "backend"], "summary": "TrackerService concurrency"}},
-            {},
-        ]
-        res = jira_util.set_risk_tier("ATT-7777", "tier-a", reason="Touches TrackerService concurrency", role="coordinator")
-        self.assertEqual(res, "tier-a")
-        put_payload = mock_req.call_args_list[1][1]["payload"]
-        self.assertEqual(put_payload["fields"]["labels"], ["backend", "tier-a"])
-        mock_comment.assert_called_once()
-        self.assertIn("escalated", mock_comment.call_args[0][1])
+        with tempfile.TemporaryDirectory() as tmp_log_dir:
+            tmp_log = os.path.join(tmp_log_dir, "tier_changes.jsonl")
+            # 1. Escalate tier-b -> tier-a: allowed and logged in Jira
+            mock_req.side_effect = [
+                {"fields": {"labels": ["tier-b", "backend"], "summary": "TrackerService concurrency"}},
+                {},
+            ]
+            res = jira_util.set_risk_tier(
+                "ATT-7777",
+                "tier-a",
+                reason="Touches TrackerService concurrency",
+                role="coordinator",
+                audit_log_path=tmp_log,
+            )
+            self.assertEqual(res, "tier-a")
+            put_payload = mock_req.call_args_list[1][1]["payload"]
+            self.assertEqual(put_payload["fields"]["labels"], ["backend", "tier-a"])
+            mock_comment.assert_called_once()
+            self.assertIn("escalated", mock_comment.call_args[0][1])
 
-        # 2. Silent downgrade tier-a -> tier-b without --po-override: rejected
-        mock_req.side_effect = [{"fields": {"labels": ["tier-a"], "summary": "BLE"}}]
-        stderr_capture = io.StringIO()
-        with patch("sys.stderr", stderr_capture):
-            with self.assertRaises(SystemExit) as cm:
-                jira_util.set_risk_tier("ATT-7777", "tier-b", po_override=False, role="coordinator")
-            self.assertEqual(cm.exception.code, 1)
-        self.assertIn("Silent risk-tier downgrade", stderr_capture.getvalue())
+            # 2. Silent downgrade tier-a -> tier-b without --po-override: rejected
+            mock_req.side_effect = [{"fields": {"labels": ["tier-a"], "summary": "BLE"}}]
+            stderr_capture = io.StringIO()
+            with patch("sys.stderr", stderr_capture):
+                with self.assertRaises(SystemExit) as cm:
+                    jira_util.set_risk_tier(
+                        "ATT-7777", "tier-b", po_override=False, role="coordinator", audit_log_path=tmp_log
+                    )
+                self.assertEqual(cm.exception.code, 1)
+            self.assertIn("Silent risk-tier downgrade", stderr_capture.getvalue())
 
-        # 3. Downgrade with --po-override: permitted and logged
-        mock_comment.reset_mock()
-        mock_req.side_effect = [{"fields": {"labels": ["tier-a"], "summary": "UI only"}}, {}]
-        res2 = jira_util.set_risk_tier("ATT-7777", "tier-c", po_override=True, reason="PO confirmed UI-only", role="coordinator")
-        self.assertEqual(res2, "tier-c")
-        mock_comment.assert_called_once()
-        self.assertIn("PO override", mock_comment.call_args[0][1])
+            # 3. Downgrade with --po-override: permitted and logged
+            mock_comment.reset_mock()
+            mock_req.side_effect = [{"fields": {"labels": ["tier-a"], "summary": "UI only"}}, {}]
+            res2 = jira_util.set_risk_tier(
+                "ATT-7777",
+                "tier-c",
+                po_override=True,
+                reason="PO confirmed UI-only",
+                role="coordinator",
+                audit_log_path=tmp_log,
+            )
+            self.assertEqual(res2, "tier-c")
+            mock_comment.assert_called_once()
+            self.assertIn("PO override", mock_comment.call_args[0][1])
 
     def test_tier_b_combined_deliverable_verified_without_four_files(self):
         """ATT-9541: Governance verifier accepts single docs/engineering/tickets/<KEY>.md for Tier B."""

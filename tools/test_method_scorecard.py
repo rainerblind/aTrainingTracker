@@ -534,6 +534,56 @@ class TestMethodScorecard(unittest.TestCase):
                 method_scorecard.post_scorecard_to_weekly_retro(card, role="coordinator")
             mock_ensure.assert_called_once_with(role="coordinator", target_week="2026-KW48")
 
+    def test_machine_evidence_bundles_separated_from_h1_authored_effort(self):
+        """ATT-9896 AC 1: docs/engineering/test_evidence/tickets/** are classified separately and excluded from H1 denominator."""
+        self.assertEqual(
+            method_scorecard.classify_path("docs/engineering/test_evidence/tickets/ATT-9817/junit/TEST-Foo.xml"),
+            "machine_evidence_bundles",
+        )
+        self.assertEqual(
+            method_scorecard.classify_path("docs/engineering/test_evidence/tickets/ATT-9896/junit_summary.json"),
+            "machine_evidence_bundles",
+        )
+        # Non-ticket weekly evidence remains process_tooling_and_other_docs
+        self.assertEqual(
+            method_scorecard.classify_path("docs/engineering/test_evidence/weekly_2026_KW48.md"),
+            "process_tooling_and_other_docs",
+        )
+
+        # Even if 900 lines of machine evidence bundles are added alongside 100 lines of authored/code changes,
+        # H1 shares are computed strictly over the 100 authored/code/tooling lines (60% prod, 30% tests, 10% tools).
+        sample = "\n".join([
+            "COMMIT:1111",
+            "60\t5\tapp/src/main/java/Foo.kt",
+            "30\t2\tapp/src/test/java/FooTest.kt",
+            "10\t0\ttools/auto_gate.py",
+            "900\t0\tdocs/engineering/test_evidence/tickets/ATT-9817/junit/TEST-Huge.xml",
+            "COMMIT:2222",
+            "100\t0\tdocs/engineering/test_evidence/tickets/ATT-9817/evidence_summary.json",
+        ])
+        parsed = method_scorecard.parse_git_numstat_output(sample)
+        es = parsed["effort_split"]
+        self.assertEqual(es["total_lines_added"], 100)
+        self.assertEqual(es["total_lines_added_including_machine_evidence"], 1100)
+        self.assertEqual(es["classes"]["production_code"]["share_percent"], 60.0)
+        self.assertEqual(es["classes"]["tests"]["share_percent"], 30.0)
+        self.assertEqual(es["classes"]["process_tooling_and_other_docs"]["share_percent"], 10.0)
+        self.assertEqual(es["machine_evidence_bundles"]["lines_added"], 1000)
+        self.assertEqual(es["machine_evidence_bundles"]["share_of_all_lines_added_percent"], 90.9)
+        self.assertEqual(parsed["commits"]["commits_touching_production_code_percent"], 50.0)
+
+        with patch("method_scorecard.collect_git_metrics", return_value=parsed):
+            card = method_scorecard.compute_scorecard(
+                iso_week="2026-KW49",
+                baseline_path="/nonexistent/baseline.json",
+                process_metrics_path="/nonexistent/pm.jsonl",
+                po_sessions_path="/nonexistent/po.jsonl",
+                query_jira=False,
+            )
+        md = method_scorecard.render_scorecard_markdown(card)
+        self.assertIn("Machine Evidence Bundles (excluded from H1 denominator)", md)
+        self.assertIn("1000 lines added (90.9% of raw repo lines)", md)
+
 
 if __name__ == "__main__":
     unittest.main()

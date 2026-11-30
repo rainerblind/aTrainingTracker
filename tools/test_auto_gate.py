@@ -113,36 +113,58 @@ class TestAutoGate(unittest.TestCase):
             mock_trans.assert_called_once_with("ATT-9902", "final review (agent)", role="agent1", inject_context=False)
 
     def test_evidence_bundle_junit_sha_manifest_and_tamper_detection(self):
-        """ATT-9544 Criterion 1: Evidence bundle binds JUnit XML to commit SHA + run time + SHA-256 manifest."""
+        """ATT-9544 / ATT-9896 AC 1 & AC 3: Evidence bundle emits compact junit_summary.json (no raw XMLs), generated_by provenance, and SHA-256 manifest."""
+        import hashlib
         import verify_requirement_governance as vrg
         with tempfile.TemporaryDirectory() as tmp:
             xml_src = os.path.join(tmp, "TEST-com.example.DemoTest.xml")
+            xml_body = (
+                '<testsuite name="com.example.DemoTest" tests="2" failures="0" errors="0" skipped="1" time="0.42">'
+                '<testcase classname="com.example.DemoTest" name="ok"/>'
+                '<testcase classname="com.example.DemoTest" name="later"><skipped/></testcase>'
+                '</testsuite>'
+            )
             with open(xml_src, "w", encoding="utf-8") as f:
-                f.write('<testsuite name="com.example.DemoTest" tests="1" failures="0"><testcase classname="com.example.DemoTest" name="ok"/></testsuite>')
+                f.write(xml_body)
+            expected_xml_sha = hashlib.sha256(xml_body.encode("utf-8")).hexdigest()
             result = {
                 "ticket_key": "ATT-9910",
                 "risk_tier": "tier-b",
                 "commit_sha": "deadbeef12345678",
-                "run_started_utc": "2026-11-21T20:42:00+00:00",
+                "run_started_utc": "2026-11-30T07:10:00+00:00",
                 "ui_touching": False,
                 "verdict": "PASS",
                 "android_xml_files": [xml_src],
-                "android_test_summary": {"passed": True, "ran": 1},
+                "android_test_summary": {"passed": True, "ran": 2},
                 "python_test_summary": {"passed": True, "ran": 0},
-                "checks": [{"name": "dependent_unit_tests", "passed": True, "details": "1 passed"}],
+                "checks": [{"name": "dependent_unit_tests", "passed": True, "details": "2 passed"}],
             }
             ok, bundle_rel, msgs = auto_gate.build_evidence_bundle(result, repo_root=tmp, ci_run_url="https://github.com/example/runs/42")
             self.assertTrue(ok, msgs)
             self.assertEqual(bundle_rel, os.path.join("docs", "engineering", "test_evidence", "tickets", "ATT-9910"))
 
-            v_ok, v_msgs = vrg.verify_ticket_evidence_bundle("ATT-9910", repo_root=tmp)
+            bundle_abs = os.path.join(tmp, bundle_rel)
+            self.assertFalse(os.path.exists(os.path.join(bundle_abs, "junit")))
+            js_path = os.path.join(bundle_abs, "junit_summary.json")
+            self.assertTrue(os.path.isfile(js_path))
+            with open(js_path, "r", encoding="utf-8") as jf:
+                js = json.load(jf)
+            self.assertEqual(js["totals"], {
+                "suites": 1, "source_xml_count": 1, "tests": 2,
+                "failures": 0, "errors": 0, "skipped": 1, "time_seconds": 0.42,
+            })
+            self.assertEqual(js["suites"][0]["name"], "com.example.DemoTest")
+            self.assertEqual(js["suites"][0]["source_xml"], "TEST-com.example.DemoTest.xml")
+            self.assertEqual(js["suites"][0]["source_xml_sha256"], expected_xml_sha)
+            self.assertEqual(js["generated_by"]["tool"], "tools/auto_gate.py")
+
+            v_ok, v_msgs = vrg.verify_ticket_evidence_bundle("ATT-9910", repo_root=tmp, require_provenance=True)
             self.assertTrue(v_ok, v_msgs)
 
-            # Tampering with archived XML must break SHA-256 verification
-            archived_xml = os.path.join(tmp, bundle_rel, "junit", "TEST-com.example.DemoTest.xml")
-            with open(archived_xml, "a", encoding="utf-8") as f:
-                f.write("<!-- tampered -->")
-            v_ok2, v_msgs2 = vrg.verify_ticket_evidence_bundle("ATT-9910", repo_root=tmp)
+            # Tampering with compact junit_summary.json must break SHA-256 verification
+            with open(js_path, "a", encoding="utf-8") as f:
+                f.write("\n")
+            v_ok2, v_msgs2 = vrg.verify_ticket_evidence_bundle("ATT-9910", repo_root=tmp, require_provenance=True)
             self.assertFalse(v_ok2)
             self.assertTrue(any("SHA-256 mismatch" in m for m in v_msgs2))
 
@@ -323,9 +345,15 @@ class TestAutoGate(unittest.TestCase):
             ok, bundle_rel, msgs = auto_gate.build_evidence_bundle(gate_result, repo_root=tmp)
             self.assertTrue(ok, msgs)
 
-            junit_dir = os.path.join(tmp, bundle_rel, "junit")
-            self.assertEqual(len(os.listdir(junit_dir)), 120)
-            v_ok, v_msgs = vrg.verify_ticket_evidence_bundle("ATT-9844", repo_root=tmp)
+            self.assertFalse(os.path.exists(os.path.join(tmp, bundle_rel, "junit")))
+            js_path = os.path.join(tmp, bundle_rel, "junit_summary.json")
+            self.assertTrue(os.path.isfile(js_path))
+            with open(js_path, "r", encoding="utf-8") as jf:
+                js = json.load(jf)
+            self.assertEqual(js["totals"]["suites"], 120)
+            self.assertEqual(js["totals"]["tests"], 120)
+            self.assertEqual(len(js["suites"]), 120)
+            v_ok, v_msgs = vrg.verify_ticket_evidence_bundle("ATT-9844", repo_root=tmp, require_provenance=True)
             self.assertTrue(v_ok, v_msgs)
 
     def test_run_android_tests_fails_immediately_on_first_failing_batch(self):
@@ -868,6 +896,204 @@ class TestAutoGate(unittest.TestCase):
         with patch("auto_gate.run_automated_gates", return_value=fake_fail):
             rc_fail = auto_gate.main(["--ticket", "ATT-9845", "--tier", "tier-c"])
         self.assertEqual(rc_fail, 1)
+
+    def test_write_bundle_skip_tests_blocked_when_prod_or_test_files_changed(self):
+        """ATT-9896 AC 2: --write-bundle --skip-tests (without --reuse-junit-xmls) is hard-blocked on prod/test changes."""
+        for changed_path in (
+            "app/src/main/java/com/example/Foo.kt",
+            "app/src/test/java/com/example/FooTest.kt",
+            "app/src/androidTest/java/com/example/FooAndroidTest.kt",
+            "tools/auto_gate.py",
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-9896",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=[changed_path],
+                    run_tests=False,
+                    reuse_junit_xmls=False,
+                    run_detekt=False,
+                    write_bundle=True,
+                )
+                self.assertEqual(res["verdict"], "FAIL", f"Expected FAIL for {changed_path}")
+                self.assertTrue(res["skip_tests_blocked"])
+                self.assertTrue(any("BLOCKED: --write-bundle --skip-tests" in m for m in res["failing_tests"]))
+
+                b_ok, bundle_rel, b_msgs = auto_gate.build_evidence_bundle(res, repo_root=tmp)
+                self.assertFalse(b_ok)
+                self.assertTrue(any("--skip-tests" in m for m in b_msgs))
+                self.assertFalse(os.path.exists(os.path.join(tmp, bundle_rel, "manifest.json")))
+
+        # CLI integration: --write-bundle --skip-tests exits non-zero without writing bundle or advancing Jira
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("auto_gate.REPO_ROOT", tmp), \
+                 patch("auto_gate.discover_changed_files", return_value=["tools/auto_gate.py"]), \
+                 patch("auto_gate.get_head_sha", return_value="deadbeef1234"), \
+                 patch("auto_gate.advance_jira_after_auto_gate") as mock_adv:
+                rc = auto_gate.main([
+                    "--ticket", "ATT-9896", "--tier", "tier-c",
+                    "--skip-tests", "--skip-detekt", "--write-bundle", "--advance-jira",
+                ])
+            self.assertEqual(rc, 1)
+            mock_adv.assert_not_called()
+            self.assertFalse(
+                os.path.exists(os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-9896"))
+            )
+
+        # Docs-only change with --write-bundle --skip-tests is allowed
+        with tempfile.TemporaryDirectory() as tmp:
+            res_docs = auto_gate.run_automated_gates(
+                ticket_key="ATT-9896",
+                tier="tier-c",
+                repo_root=tmp,
+                changed_files=["docs/management/risk_register.md"],
+                run_tests=False,
+                reuse_junit_xmls=False,
+                run_detekt=False,
+                write_bundle=True,
+            )
+            self.assertEqual(res_docs["verdict"], "PASS")
+            self.assertFalse(res_docs["skip_tests_blocked"])
+            b_ok_docs, _, _ = auto_gate.build_evidence_bundle(res_docs, repo_root=tmp)
+            self.assertTrue(b_ok_docs)
+
+        # Lint-only dry run (--skip-tests WITHOUT --write-bundle) remains allowed
+        with tempfile.TemporaryDirectory() as tmp:
+            res_dry = auto_gate.run_automated_gates(
+                ticket_key="ATT-9896",
+                tier="tier-c",
+                repo_root=tmp,
+                changed_files=["app/src/main/java/com/example/Foo.kt"],
+                run_tests=False,
+                reuse_junit_xmls=False,
+                run_detekt=False,
+                write_bundle=False,
+            )
+            self.assertEqual(res_dry["verdict"], "PASS")
+            self.assertFalse(res_dry["skip_tests_blocked"])
+
+        # --write-bundle --skip-tests --reuse-junit-xmls with fresh XML passes and writes compact junit_summary.json
+        with tempfile.TemporaryDirectory() as tmp:
+            test_file = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "FreshReuseTest.kt")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(os.path.dirname(test_file), exist_ok=True)
+            os.makedirs(xml_dir, exist_ok=True)
+            with open(test_file, "w", encoding="utf-8") as tf:
+                tf.write("class FreshReuseTest\n")
+            xml_path = os.path.join(xml_dir, "TEST-com.example.FreshReuseTest.xml")
+            with open(xml_path, "w", encoding="utf-8") as xf:
+                xf.write(
+                    '<testsuite name="com.example.FreshReuseTest" tests="1" failures="0" errors="0">'
+                    '<testcase classname="com.example.FreshReuseTest" name="ok"/></testsuite>'
+                )
+            now = time.time()
+            os.utime(test_file, (now - 30, now - 30))
+            os.utime(xml_path, (now, now))
+            res_reuse = auto_gate.run_automated_gates(
+                ticket_key="ATT-9896",
+                tier="tier-c",
+                repo_root=tmp,
+                changed_files=["app/src/test/java/com/example/FreshReuseTest.kt"],
+                run_tests=False,
+                reuse_junit_xmls=True,
+                run_detekt=False,
+                write_bundle=True,
+            )
+            self.assertEqual(res_reuse["verdict"], "PASS", res_reuse)
+            b_ok_reuse, bundle_rel, _ = auto_gate.build_evidence_bundle(res_reuse, repo_root=tmp)
+            self.assertTrue(b_ok_reuse)
+            self.assertFalse(os.path.exists(os.path.join(tmp, bundle_rel, "junit")))
+            self.assertTrue(os.path.isfile(os.path.join(tmp, bundle_rel, "junit_summary.json")))
+            with open(os.path.join(tmp, bundle_rel, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es = json.load(sf)
+            self.assertIs(es["run_tests"], False)
+            self.assertIs(es["reuse_junit_xmls"], True)
+            self.assertIs(es["prod_or_test_changed"], True)
+            self.assertIs(es["android_prod_or_test_changed"], True)
+            self.assertIs(es["python_prod_or_test_changed"], False)
+
+    def test_bounce1_reuse_junit_xmls_blocks_python_and_zero_xml_and_counts_malformed_xml_errors(self):
+        """ATT-9896 Stage 6 Bounce 1: Block Python/0-XML bypass under --reuse-junit-xmls, emit provenance flags, and count malformed XML errors."""
+        import verify_requirement_governance as vrg
+
+        # 1. --write-bundle --skip-tests --reuse-junit-xmls MUST NOT bypass Python tests when tools/*.py changed
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tools"), exist_ok=True)
+            with open(os.path.join(tmp, "tools", "auto_gate.py"), "w", encoding="utf-8") as f:
+                f.write("# stub\n")
+            with open(os.path.join(tmp, "tools", "test_auto_gate.py"), "w", encoding="utf-8") as f:
+                f.write("import unittest\n")
+            res_py = auto_gate.run_automated_gates(
+                ticket_key="ATT-9896",
+                tier="tier-b",
+                repo_root=tmp,
+                changed_files=["tools/auto_gate.py"],
+                run_tests=False,
+                reuse_junit_xmls=True,
+                run_detekt=False,
+                write_bundle=True,
+            )
+            self.assertEqual(res_py["verdict"], "FAIL")
+            self.assertTrue(res_py["skip_tests_blocked"])
+            self.assertTrue(any("cannot bypass Python tests" in m for m in res_py["failing_tests"]))
+            b_ok_py, _, _ = auto_gate.build_evidence_bundle(res_py, repo_root=tmp)
+            self.assertFalse(b_ok_py)
+
+        # 2. --write-bundle --skip-tests --reuse-junit-xmls MUST NOT pass with 0 reused XMLs when Android prod/test changed
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "app", "src", "main", "java", "com", "example"), exist_ok=True)
+            with open(os.path.join(tmp, "app", "src", "main", "java", "com", "example", "BrandNew.kt"), "w", encoding="utf-8") as f:
+                f.write("class BrandNew\n")
+            res_zero = auto_gate.run_automated_gates(
+                ticket_key="ATT-9896",
+                tier="tier-c",
+                repo_root=tmp,
+                changed_files=["app/src/main/java/com/example/BrandNew.kt"],
+                run_tests=False,
+                reuse_junit_xmls=True,
+                run_detekt=False,
+                write_bundle=True,
+            )
+            self.assertEqual(res_zero["verdict"], "FAIL")
+            self.assertTrue(res_zero["skip_tests_blocked"])
+            self.assertTrue(any("reused 0 Android JUnit XMLs" in m for m in res_zero["failing_tests"]))
+            b_ok_zero, _, _ = auto_gate.build_evidence_bundle(res_zero, repo_root=tmp)
+            self.assertFalse(b_ok_zero)
+
+        # 3. Malformed JUnit XML parse error must propagate into junit_summary.json totals.errors & suites
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_xml = os.path.join(tmp, "TEST-com.example.CorruptTest.xml")
+            with open(bad_xml, "w", encoding="utf-8") as bf:
+                bf.write("<testsuite name='broken'><testcase")
+            summary = auto_gate.summarize_junit_xml_files([bad_xml])
+            self.assertEqual(summary["totals"]["suites"], 1)
+            self.assertEqual(summary["totals"]["source_xml_count"], 1)
+            self.assertEqual(summary["totals"]["tests"], 0)
+            self.assertEqual(summary["totals"]["errors"], 1)
+            self.assertEqual(len(summary["suites"]), 1)
+            self.assertEqual(summary["suites"][0]["errors"], 1)
+            self.assertIn("parse_error", summary["suites"][0])
+
+            gate_res = {
+                "ticket_key": "ATT-9896",
+                "risk_tier": "tier-b",
+                "commit_sha": "deadbeef1234",
+                "run_started_utc": "2026-11-30T07:45:00+00:00",
+                "ui_touching": False,
+                "run_tests": True,
+                "reuse_junit_xmls": False,
+                "prod_or_test_changed": True,
+                "verdict": "FAIL",
+                "android_xml_files": [bad_xml],
+                "android_test_summary": {"passed": False, "ran": 0},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [],
+            }
+            b_ok, bundle_rel, b_msgs = auto_gate.build_evidence_bundle(gate_res, repo_root=tmp)
+            self.assertTrue(b_ok, b_msgs)
+            v_ok, v_msgs = vrg.verify_ticket_evidence_bundle("ATT-9896", repo_root=tmp, require_provenance=True)
+            self.assertTrue(v_ok, v_msgs)
 
 
 if __name__ == "__main__":

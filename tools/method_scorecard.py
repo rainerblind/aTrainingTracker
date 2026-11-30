@@ -40,6 +40,7 @@ PATH_CLASSES = (
     "living_specs",
     "process_tooling_and_other_docs",
 )
+MACHINE_EVIDENCE_CLASS = "machine_evidence_bundles"
 
 
 def parse_iso_week(week_str):
@@ -60,12 +61,14 @@ def current_iso_week(today=None):
 
 
 def classify_path(path):
-    """Classify a repo-relative path into one of the 5 Lean AAA v2 protocol path classes."""
+    """Classify a repo-relative path into the 5 H1 protocol path classes or machine_evidence_bundles."""
     p = path.lstrip("./")
     if p.startswith("app/src/main/"):
         return "production_code"
     if p.startswith("app/src/test/") or p.startswith("app/src/androidTest/"):
         return "tests"
+    if p.startswith("docs/engineering/test_evidence/tickets/"):
+        return MACHINE_EVIDENCE_CLASS
     if p.startswith((
         "docs/engineering/analysis/",
         "docs/engineering/test_specs/",
@@ -83,9 +86,15 @@ def classify_path(path):
 
 
 def parse_git_numstat_output(output):
-    """Parse `git log --no-merges --numstat --format=COMMIT:%H` output into effort & commit stats."""
+    """
+    Parse `git log --no-merges --numstat --format=COMMIT:%H` output into effort & commit stats.
+    Machine evidence bundles (docs/engineering/test_evidence/tickets/**) are tracked separately
+    and excluded from the H1 authored/code/tooling denominator (ATT-9896).
+    """
     lines_added = Counter({cls: 0 for cls in PATH_CLASSES})
     lines_deleted = Counter({cls: 0 for cls in PATH_CLASSES})
+    ev_added = 0
+    ev_deleted = 0
     total_commits = 0
     commits_touching_prod = 0
     cur_has_prod = False
@@ -105,26 +114,43 @@ def parse_git_numstat_output(output):
                 added_s, deleted_s, rel_path = parts
                 if added_s.isdigit() and deleted_s.isdigit():
                     cls = classify_path(rel_path)
-                    lines_added[cls] += int(added_s)
-                    lines_deleted[cls] += int(deleted_s)
-                    if cls == "production_code":
-                        cur_has_prod = True
+                    added_i = int(added_s)
+                    deleted_i = int(deleted_s)
+                    if cls == MACHINE_EVIDENCE_CLASS:
+                        ev_added += added_i
+                        ev_deleted += deleted_i
+                    else:
+                        lines_added[cls] += added_i
+                        lines_deleted[cls] += deleted_i
+                        if cls == "production_code":
+                            cur_has_prod = True
     if in_commit:
         total_commits += 1
         if cur_has_prod:
             commits_touching_prod += 1
 
     total_added = sum(lines_added.values())
+    all_added = total_added + ev_added
     classes = {}
     for cls in PATH_CLASSES:
         added = lines_added[cls]
         pct = round(100.0 * added / total_added, 1) if total_added > 0 else 0.0
         classes[cls] = {"lines_added": added, "lines_deleted": lines_deleted[cls], "share_percent": pct}
 
+    ev_share = round(100.0 * ev_added / all_added, 1) if all_added > 0 else 0.0
     no_prod = total_commits - commits_touching_prod
     prod_commit_pct = round(100.0 * commits_touching_prod / total_commits, 1) if total_commits > 0 else 0.0
     return {
-        "effort_split": {"total_lines_added": total_added, "classes": classes},
+        "effort_split": {
+            "total_lines_added": total_added,
+            "total_lines_added_including_machine_evidence": all_added,
+            "classes": classes,
+            "machine_evidence_bundles": {
+                "lines_added": ev_added,
+                "lines_deleted": ev_deleted,
+                "share_of_all_lines_added_percent": ev_share,
+            },
+        },
         "commits": {
             "total_non_merge_commits": total_commits,
             "commits_touching_production_code": commits_touching_prod,
@@ -662,6 +688,13 @@ def render_scorecard_markdown(card):
             f"**Gate Denominator Note**: Under Lean AAA v2 (`Rule 3.2`), Gates 1/2/4/5 prose subtasks are retired "
             f"(replaced by `auto_gate.py`); current revision rate reflects `Tier A` Gate 3 (`Impl-Plan`) only "
             f"({g3.get('revisions', 0)}/{g3.get('total_subtasks', 0)}), not directly comparable to the 5-gate `KW47` baseline."
+        )
+    meb = (card.get("effort_split") or {}).get("machine_evidence_bundles") or {}
+    if meb.get("lines_added", 0) > 0:
+        lines.append(
+            f"**Machine Evidence Bundles (excluded from H1 denominator)**: "
+            f"`docs/engineering/test_evidence/tickets/**`: {meb['lines_added']} lines added "
+            f"({meb.get('share_of_all_lines_added_percent', 0.0)}% of raw repo lines)."
         )
     po_split = card.get("po_acceptance_split")
     if po_split:
