@@ -6541,6 +6541,37 @@ class TestATT9517QaIndependenceAndTierStrings(unittest.TestCase):
             self.assertIn("--as qa qa-audit", skill_txt)
             self.assertNotIn("--as agent2 qa-audit", skill_txt)
 
+    def test_tst_tst_005_4_weekly_androidtest_guidance_and_templates(self):
+        """TST-TST-005.4: Weekly emulator sweep & full test suite wire connectedDebugAndroidTest while keeping daily Schicht loops fast."""
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", return_value=[]), \
+             patch("jira_util.is_weekly_emulator_sweep_overdue", return_value=True), \
+             patch("jira_util.is_weekly_full_test_suite_overdue", return_value=True), \
+             patch("jira_util.create_issue", return_value="ATT-9999") as mock_create:
+            jira_util.ensure_weekly_emulator_sweep_ticket(role="coordinator")
+            sweep_desc = mock_create.call_args.kwargs.get("description") or mock_create.call_args.args[1]
+            self.assertIn("connectedDebugAndroidTest", sweep_desc)
+            self.assertIn("agent_emulator.py exec --ensure", sweep_desc)
+
+            jira_util.ensure_weekly_full_test_suite_ticket(role="coordinator")
+            suite_desc = mock_create.call_args.kwargs.get("description") or mock_create.call_args.args[1]
+            self.assertIn("connectedDebugAndroidTest", suite_desc)
+            self.assertIn("agent_emulator.py exec --ensure", suite_desc)
+
+        with open(os.path.join(REPO_ROOT, "docs", "management", "qa_plan.md"), "r", encoding="utf-8") as f:
+            qa_plan = f.read()
+        self.assertIn("connectedDebugAndroidTest", qa_plan)
+        self.assertIn("REQ-TST-005", qa_plan)
+
+        with open(
+            os.path.join(REPO_ROOT, "docs", "engineering", "emulator_sweeps", "README.md"),
+            "r",
+            encoding="utf-8",
+        ) as f:
+            sweeps_readme = f.read()
+        self.assertIn("connectedDebugAndroidTest", sweeps_readme)
+        self.assertIn("GoldenWorkoutE2eAndroidTest", sweeps_readme)
+
 
 if __name__ == "__main__":
     unittest.main()

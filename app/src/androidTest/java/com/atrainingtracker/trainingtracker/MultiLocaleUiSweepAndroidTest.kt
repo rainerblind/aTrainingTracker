@@ -31,6 +31,7 @@ import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigatio
 import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
 import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator
+import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -41,9 +42,9 @@ import org.junit.runner.RunWith
 /**
  * Deterministic multi-screen navigation and tracking click-through instrumented verification
  * executed per OS/AVD and per active locale during the Multi-OS & 9-Language Emulator Sweep
- * (REQ-PRO-135.5, TST-PRO-135.5, ATT-8222).
+ * (REQ-PRO-135.5, TST-PRO-135.5, ATT-8222; extended under REQ-TST-005.3, TST-TST-005.3, ATT-9922).
  */
-// Linked test specs: TST-PRO-135, TST-PRO-135.5
+// Linked test specs: TST-PRO-135, TST-PRO-135.5, TST-TST-005, TST-TST-005.3
 @RunWith(AndroidJUnit4::class)
 class MultiLocaleUiSweepAndroidTest {
 
@@ -75,14 +76,19 @@ class MultiLocaleUiSweepAndroidTest {
         val drawerScreens = listOf(
             R.id.drawer_start_tracking,
             R.id.drawer_workouts,
+            R.id.drawer_races_epics,
             R.id.drawer_periods,
+            R.id.drawer_morning_hrv,
+            R.id.drawer_my_locations,
+            R.id.drawer_routes,
+            R.id.drawer_equipment,
             R.id.drawer_my_sensors,
             R.id.drawer_sport_types,
             R.id.drawer_start_locations,
+            R.id.drawer_advanced_tuning,
             R.id.drawer_units,
             R.id.drawer_display_settings,
-            R.id.drawer_backup_restore,
-            R.id.drawer_start_tracking
+            R.id.drawer_backup_restore
         )
 
         ActivityScenario.launch(MainActivityWithNavigation::class.java).use { scenario ->
@@ -97,6 +103,19 @@ class MultiLocaleUiSweepAndroidTest {
                     assertFalse("Activity must remain healthy after navigating to $drawerId", activity.isFinishing)
                 }
             }
+
+            // Exercise pushed Offline Maps route and return cleanly to Start Tracking
+            scenario.onActivity { activity ->
+                activity.navController?.navigate(NavRoutes.OFFLINE_MAPS)
+            }
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(250L)
+            scenario.onActivity { activity ->
+                assertFalse("Activity must remain healthy on Offline Maps", activity.isFinishing)
+                activity.navigateToDrawerItem(R.id.drawer_start_tracking)
+            }
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(250L)
 
             // Exercise non-destructive Start -> Pause -> Stop tracking lifecycle
             var syntheticWorkoutId = -1L
