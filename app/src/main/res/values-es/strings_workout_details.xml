@@ -107,4 +107,28 @@
     <string name="workout_pause_type_unknown">Pausa</string>
     <string name="workout_pause_callout_started_at">Inicio %1$s</string>
     <string name="workout_pause_callout_close">Cerrar detalles de pausa</string>
+    <!-- Workout Details Pauses Tab & Duration Distribution (ATT-9904 / REQ-WKO-043) -->
+    <string name="workout_detail_tab_pauses">Pausas</string>
+    <string name="workout_detail_section_pauses">Pausas</string>
+    <string name="workout_pauses_summary_title">Resumen de pausas</string>
+    <string name="workout_pauses_total_count">Total pausas</string>
+    <string name="workout_pauses_total_time">Tiempo pausado</string>
+    <string name="workout_pauses_elapsed_share">%1$s del total</string>
+    <string name="workout_pauses_min">Más corta</string>
+    <string name="workout_pauses_median">Mediana</string>
+    <string name="workout_pauses_avg">Promedio</string>
+    <string name="workout_pauses_max">Más larga</string>
+    <string name="workout_pauses_distribution_title">Distribución de duración</string>
+    <string name="workout_pauses_mode_count">Cantidad</string>
+    <string name="workout_pauses_mode_time">Tiempo</string>
+    <string name="workout_pauses_list_title">Lista de pausas</string>
+    <string name="workout_pauses_auto_short">%1$d Auto</string>
+    <string name="workout_pauses_manual_short">%1$d Manual</string>
+    <string name="workout_pauses_bucket_under_15s">&lt;15s</string>
+    <string name="workout_pauses_bucket_15_30s">15–30s</string>
+    <string name="workout_pauses_bucket_30_60s">30–60s</string>
+    <string name="workout_pauses_bucket_1_2m">1–2m</string>
+    <string name="workout_pauses_bucket_2_5m">2–5m</string>
+    <string name="workout_pauses_bucket_5_15m">5–15m</string>
+    <string name="workout_pauses_bucket_over_15m">&gt;15m</string>
 </resources>

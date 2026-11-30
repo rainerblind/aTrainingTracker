@@ -75,6 +75,7 @@ import com.atrainingtracker.trainingtracker.ui.components.workoutlaps.MoveLapBou
 import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 fun TrackOnMapScreen(
     workoutData: WorkoutData,
@@ -293,6 +294,7 @@ fun TrackOnMapScreen(
     val hasHrvData = remember(activeScrubPath) { TelemetryMetricUtils.hasHrvData(activeScrubPath) }
     val hasLapsData = workoutData.laps.isNotEmpty()
     val hasActivityCarriageBar = activityCarriageTimeline != null && activityCarriageTimeline.segments.isNotEmpty()
+    val hasPauses = loadedPauses.isNotEmpty()
     val sectionAvailability = remember(
         workoutData,
         showMap,
@@ -305,7 +307,8 @@ fun TrackOnMapScreen(
         hasPowerCurve,
         hasHrvData,
         hasLapsData,
-        hasActivityCarriageBar
+        hasActivityCarriageBar,
+        hasPauses
     ) {
         WorkoutDetailSectionAvailability.fromWorkoutState(
             workoutData = workoutData,
@@ -319,7 +322,8 @@ fun TrackOnMapScreen(
             hasGradeDistribution = hasGradeDistribution,
             hasPowerCurve = hasPowerCurve,
             hasHrvData = hasHrvData,
-            hasActivityCarriageBar = hasActivityCarriageBar
+            hasActivityCarriageBar = hasActivityCarriageBar,
+            hasPauses = hasPauses
         )
     }
 
@@ -498,6 +502,7 @@ fun TrackOnMapScreen(
         onExcludedFromPrsChange = onToggleExcludeFromPrs?.let { callback ->
             { excluded -> callback(workoutData.id, excluded) }
         },
+        pauses = loadedPauses,
         initialSection = initialSection,
         isTabsConfigReady = isTabsConfigReady,
         isSectionDataLoading = isAftermathLoading,
@@ -798,6 +803,7 @@ internal fun WorkoutMapExpandButton(
  * Floating circular Layers action button and [DropdownMenu] toggling technical [TrackType]
  * overlays (`REQ-MAP-012`, `REQ-UI-500.5`, `REQ-REV-016.2`).
  */
+@Suppress("LongMethod")
 @Composable
 internal fun TrackLayersMenuButton(
     availableTrackTypes: Set<TrackType>,

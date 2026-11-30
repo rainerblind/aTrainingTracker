@@ -1,0 +1,21 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "4b4de4cdfbdda7645cda2434de4bfa9f0d9d7710",
+  "files": {
+    "evidence_summary.json": "c7e24ff16b1d56e989dea3591b911b99bbcabe9fcc422a469979aa8c13f5630b",
+    "junit_summary.json": "74d056c29ce8d47ef1a46dc4868c6efc40c806294939da149822ac81cddbcfec",
+    "screenshots/ATT-9904_emu_de_dark_scrolled.png": "8739c0e71c89f528efeb91a846deed2ba1094a0538945d73d37043fd1412b9d0",
+    "screenshots/ATT-9904_emu_de_light.png": "1d18d72b1e7555b4a414b9a023157addc348248ba5eca139e551912c331dfa48",
+    "screenshots/ATT-9904_emu_en_dark.png": "39c3ec936be8c4e54b1de0bbdf234512c2e3fae107ce0c242432967c72352b2b",
+    "screenshots/ATT-9904_emu_en_light.png": "bffd792f6e027fe658bcaf9eed2aefb3506920c81b1e99fff1430b7ced62369d",
+    "screenshots/ATT-9904_emu_en_light_scrolled.png": "0852149c7d93d664007d22fcbb941785771e0afe1c95934d4310dcc7740bb438"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-11-30T16:30:22.270556+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9904"
+}

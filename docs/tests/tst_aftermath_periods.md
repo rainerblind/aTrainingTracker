@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.70  
+**Version**: 1.0.71  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 86
+**Total Tests**: 87
 
 ---
 
@@ -1610,6 +1610,31 @@
 
 ---
 
+### TST-WKO-043: **Workout Details Pauses Tab, Pause Statistics & Quasi-Logarithmic Duration Distribution Verification Suite (`ATT-9904`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-WKO-043` (`REQ-WKO-043.1`–`REQ-WKO-043.5`)
+- **Component**: `WorkoutPauseStatistics.kt`, `WorkoutPausesSection.kt`, `WorkoutDetailTabConfig.kt`, `WorkoutDetailTabbedContent.kt`, `WorkoutDetailTabsConfigSheet.kt`, `TrackOnMapScreen.kt`, `values*/strings_workout_details.xml`
+- **Jira**: `ATT-9904` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, Integration, On-Device Manual
+- **Localization Parity**: `9/9 locales (values*/strings_workout_details.xml: 23 new ATT-9904 pause tab, KPI, bucket, and list string keys)`
+- **Verification Evidence**:
+  - `WorkoutPauseStatisticsTest` (`6/6` PASS): `testCalculate_emptyPausesReturnsNull_TST_WKO_043_1`, `testCalculate_singlePause_minMedianMeanMaxAndPercent_TST_WKO_043_1`, `testCalculate_oddAndEvenCountMedians_andChronologicalSort_TST_WKO_043_1`, `testCalculate_elapsedPercentFallbacksAndClamping_TST_WKO_043_1`, `testQuasiLogBucketBoundaries_allSevenBucketsExact_TST_WKO_043_1`, `testBucketAggregation_shortTrafficLightsAndLongErrandSeparateCleanly_TST_WKO_043_1`
+  - `WorkoutDetailTabsTest` (`25/25` PASS, incl. `testV5ToV6Migration_preservesCustomLayoutsAndRespectsV6PausesRelocationOrRemoval_TST_WKO_043_2`), `WorkoutDetailTabsConfigFocusUiTest` (`3/3`), `ActivityCarriageSyncBarUiTest` (`8/8`), `AdvancedTuningAccordionTest` (`17/17`), `WorkoutDetailPowerCurveTabUiTest` (`4/4`), `HrvThresholdSummaryCardTest` (`11/11`), `WorkoutPauseMapUiTest` (`9/9`)
+  - `WorkoutDetailPausesTabUiTest` (`5/5` PASS): `testWorkoutWithExplicitPauses_showsPausesTabKpisChartToggleAndList_TST_WKO_043_4`, `testWorkoutWithZeroPauses_hidesPausesTabAndMovedSection_TST_WKO_043_3`, `testRetroactiveUnknownPauses_omitsAutoManualSplitAndHandlesNullDistance_TST_WKO_043_4`, `testGerman360dpStressLocale_zeroWrappingAndCapturesLightDarkPng_TST_WKO_043_5`, `testPolish360dpStressLocale_zeroWrappingAndCapturesDarkPng_TST_WKO_043_5`
+  - Contract & localization suites: `TranslationParityTest` (`12/12`), `ThemeColorCentralizationAuditTest` (`5/5`) — total `105/105` PASS (`0` fail, `0` skip); live `emulator-5554` verification (`CRASH_LOG_LEN=0`, 5 live EN/DE Light/Dark/scrolled PNGs + 2 Robolectric `360dp` DE/PL PNGs audited via `read_file`); SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9904/`.
+- **Test Description**:
+  1. *Pure-JVM Pause Statistics & Quasi-Logarithmic Bucketing (`TST-WKO-043.1` — `WorkoutPauseStatisticsTest`)*:
+     • Verify empty input returns `null`; single pause (`min == median == mean == max`); odd-count & even-count median accuracy; `AUTO`/`MANUAL`/`UNKNOWN` split and `hasExplicitTypes`; total paused time & `%` of elapsed time (normal, `totalElapsed == 0` fallback to `active + paused`, both zero -> `null`, clamping `<= 100%`); chronological numeric sort `(startTimeMs, id)`; and exact boundary bucketing across all 7 quasi-log intervals (`0s`, `14s`, `15s`, `29s`, `30s`, `59s`, `60s`, `119s`, `120s`, `299s`, `300s`, `899s`, `900s`, `1200s`) with per-bucket count/type/duration aggregation.
+  2. *Customizable Tab, Section Enum & Backward-Compatible `v5| -> v6|` Migration (`TST-WKO-043.2` — `WorkoutDetailTabsTest`, `WorkoutDetailTabsConfigFocusUiTest`, `ActivityCarriageSyncBarUiTest`, `AdvancedTuningAccordionTest`)*:
+     • Verify 7-tab `DEFAULT_TABS` (`tab_pauses` at index 6), 17 `WorkoutDetailSectionType` entries (`PAUSES.toWorkoutSectionTypeOrNull() == null`), `v6|` serialization round-trip, `v1|`–`v5|` custom-layout migration preserving all user tabs/titles/sections while inserting `tab_pauses`, and `v6|` persistence of relocating `PAUSES` into another tab or deleting `tab_pauses`.
+  3. *Auto-Hide When Empty & Section Relocation Visibility (`TST-WKO-043.3` — `WorkoutDetailPausesTabUiTest`)*:
+     • Verify zero pauses hides `tab_pauses` from `PrimaryScrollableTabRow` and hides `PAUSES` when moved into another tab; non-empty explicit or retroactive pauses reveal `tab_pauses` and render `WorkoutPausesSection`.
+  4. *Pauses Tab Compose UI, Chart Mode Switch & Chronological List (`TST-WKO-043.4` — `WorkoutDetailPausesTabUiTest`)*:
+     • Verify Summary KPI values (total count, Auto/Manual breakdown shown for explicit pauses and omitted for retroactive `UNKNOWN` pauses, total paused time & `%`, min/median/avg/max), 7-bucket distribution chart (`<15s`..`>15m`) switching between `Count` and `Time` via `SingleChoiceSegmentedButtonRow`, short (`20s`) + long (`20m`) pauses clearly represented in separate buckets, and chronological pause list displaying start time, optional `LocalMetricFormatter` distance, duration, and pause type.
+  5. *9-Locale Parity, `360dp` Stress Locales, Architecture Contracts & Live `emulator-5554` (`TST-WKO-043.5` — `WorkoutDetailPausesTabUiTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`, `emulator-5554`)*:
+     • Verify 9/9 localization parity, centralized `TTColor` tokens, zero single-line wrapping/ellipsizing on `360dp` `de`/`pl` viewports, Light/Dark/AMOLED Compose snapshots, and live `emulator-5554` `en` & `de` Light & Dark screenshots (including scrolled chronological pause list) inspected via `read_file` with `0` crashes.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1685,3 +1710,4 @@
 | `1.0.68` | 2026-11-30 | Lane 1 Author (`ATT-9895`, `--as agent1`) | `ATT-9895` | Gate 3 (`ATT-9945`) Rev 2 alignment on `[Planned]` `TST-WKO-042` (`.1`–`.5`): added `ImportEngine.copyWorkoutPauses` incremental `.attbackup` merge test, `mDbExecutor` self-dispatch + pre-return capture + `workoutId`-guarded stop checks, `cropWorkout` `-startSample.distanceTotalM` shift & `< 1 s` stub drop, `showTechnicalTracks` menu gating, fullscreen callout padding/`onMapClick`/`BackHandler`/`initialAutoShareSnapshot`, `MapMemoryTrimHelper` cache eviction, and verified FQCNs (`FullScreenWorkoutMapUiTest`, `TrackOnMapLayersUiTest`, `ui.theme.ThemeColorCentralizationAuditTest`). |
 | `1.0.69` | 2026-11-30 | Lane 1 Author (`ATT-9895`, `--as agent1`) | `ATT-9895` | Promoted `TST-WKO-042` (`.1`–`.5`) to `[Verified]` with verbatim `TestClass#testMethod` citations (`24/24` across 5 new ATT-9895 suites; `228/228` PASS across 19 targeted/contract suites + `143/143` final re-run PASS post-Detekt/isolation fixes), `0` Detekt issues on ATT-9895 code, live `emulator-5554` verification (`0` crashes, 8 PNGs audited via `read_file`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9895/`). |
 | `1.0.70` | 2026-11-30 | Lane 1 Author (`ATT-9895`, `--as agent1`) | `ATT-9895` | Stage 6 Bounce 1/5 heal: added 4 regression tests (`testStopTeardownRace_ignoresNonTrackingAndUnlockedPauseTicks_TST_WKO_042_2`, `testUnfinishedFinalizationPaths_closeOpenWorkoutPausesRows_TST_WKO_042_1`, `testRememberWorkoutDetailPauses_reloadsOnCropSignatureAndMutationEvent_TST_WKO_042_4`, `testTrackOnMapScreen_hidesLayersButtonDuringAutoShareSnapshot_TST_WKO_042_4`; `28/28` across 5 ATT-9895 suites, `56/56` targeted PASS) and migrated evidence bundle to compact `ATT-9896` `junit_summary.json`. |
+| `1.0.71` | 2026-11-30 | Lane 2 Author (`ATT-9904`, `--as agent1`) | `ATT-9904` | Added and verified (`[Verified]`) `TST-WKO-043` (`.1`–`.5`, symmetric with `REQ-WKO-043`) with verbatim test method citations (`105/105` PASS across 11 suites: `WorkoutPauseStatisticsTest` `6/6`, `WorkoutDetailPausesTabUiTest` `5/5`, `WorkoutDetailTabsTest` `25/25`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `5/5`, and adjacent tab suites), live `emulator-5554` EN/DE Light/Dark verification (`0` crashes, 5 live PNGs + 2 `360dp` DE/PL PNGs audited via `read_file`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9904/`). |

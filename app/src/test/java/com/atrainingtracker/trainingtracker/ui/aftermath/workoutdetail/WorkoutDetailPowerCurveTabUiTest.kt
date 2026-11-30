@@ -363,9 +363,9 @@ class WorkoutDetailPowerCurveTabUiTest {
             WorkoutDetailSectionType.POWER_CURVE in tabs.first { it.id == "tab_overview" }.sections
         )
 
-        // Round-trip through v5| serialization preserves the user's configuration
+        // Round-trip through v6| serialization preserves the user's configuration
         val serialized = WorkoutDetailTabConfig.serializeTabs(tabs)
-        assertTrue(serialized.startsWith("v5|"))
+        assertTrue(serialized.startsWith("v6|"))
         val restored = WorkoutDetailTabConfig.deserializeTabs(serialized)
         assertTrue(WorkoutDetailSectionType.POWER_CURVE in restored.first { it.id == "tab_overview" }.sections)
     }

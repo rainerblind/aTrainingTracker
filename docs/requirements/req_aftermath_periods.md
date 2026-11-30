@@ -1,14 +1,14 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.63  
+**Version**: 1.0.64  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 80
+**Total Requirements**: 81
 
 ---
 
@@ -2407,6 +2407,30 @@
 
 ---
 
+### REQ-WKO-043: Workout Details Pauses Tab, Pause Statistics & Quasi-Logarithmic Duration Distribution (`ATT-9904`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-WKO-043`
+- **System Requirement(s)**: `SYSREQ-TRK-006` — SW-only post-workout analytics UI consuming the shared `WorkoutPauseRepository` (`REQ-WKO-042.3`) without new external hardware, RF, or cloud interfaces.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `WorkoutPauseStatistics.kt`, `WorkoutPausesSection.kt`, `WorkoutDetailTabConfig.kt`, `WorkoutDetailTabbedContent.kt`, `WorkoutDetailTabsConfigSheet.kt`, `TrackOnMapScreen.kt`, `values*/strings_workout_details.xml`
+- **Localization Parity**: `9/9 locales (values*/strings_workout_details.xml: workout_detail_tab_pauses, workout_detail_section_pauses, workout_pauses_summary_title, workout_pauses_total_count, workout_pauses_total_time, workout_pauses_elapsed_share, workout_pauses_min, workout_pauses_median, workout_pauses_avg, workout_pauses_max, workout_pauses_distribution_title, workout_pauses_mode_count, workout_pauses_mode_time, workout_pauses_list_title, workout_pauses_bucket_under_15s, workout_pauses_bucket_15_30s, workout_pauses_bucket_30_60s, workout_pauses_bucket_1_2m, workout_pauses_bucket_2_5m, workout_pauses_bucket_5_15m, workout_pauses_bucket_over_15m, workout_pauses_auto_short, workout_pauses_manual_short)`
+- **Rationale**: Athletes reviewing completed workouts need a dedicated, customizable post-workout Pauses tab aggregating pause counts, Auto/Manual split, total paused time and elapsed share, min/median/average/max duration, quasi-logarithmic duration distribution (`<15s`..`>15m`), and a chronological pause timeline backed by the shared `WorkoutPauseRepository` (`ATT-9895` / `ATT-9904`).
+- **Description**:
+  1. *Pure-JVM Pause Statistics & Quasi-Logarithmic Bucketing (`REQ-WKO-043.1`)*: `WorkoutPauseStatisticsCalculator` (`domain/pauses/WorkoutPauseStatistics.kt`) SHALL reuse `WorkoutPause` and `WorkoutPauseType` from `ATT-9895` (zero duplicate sample-gap parsing), sort pauses chronologically by numeric `(startTimeMs, id)`, return `null` for empty input, and compute `totalCount`, `autoCount`, `manualCount`, `unknownCount`, `hasExplicitTypes`, `totalPausedSec`, `pausedTimePercent` (clamped `[0.0, 100.0]` against `totalElapsedTimeSec`, falling back to `activeTimeSec + totalPausedSec` when `totalElapsedTimeSec <= 0L`, or `null` when both are non-positive), `minDurationSec`, exact `medianDurationSec` (midpoint for odd counts, average of two middle values for even counts), `meanDurationSec`, and `maxDurationSec`. It SHALL bin durations into 7 uniform half-open quasi-logarithmic buckets: `<15s` (`[0, 15)`), `15–30s` (`[15, 30)`), `30–60s` (`[30, 60)`), `1–2m` (`[60, 120)`), `2–5m` (`[120, 300)`), `5–15m` (`[300, 900)`), and `>15m` (`[900, ∞)`), tracking per-bucket counts (total, auto, manual, unknown) and cumulative duration.
+  2. *Customizable Tab, Section Enum & Backward-Compatible `v5| -> v6|` Migration (`REQ-WKO-043.2`)*: `WorkoutDetailTabConfig.kt` SHALL add detail-only `WorkoutDetailSectionType.PAUSES` (`toWorkoutSectionTypeOrNull() == null`, keeping `WorkoutSectionType` at 14 values) and `WorkoutDetailTabPreset.PAUSES`, adding `tab_pauses` at index `6` of the 7-tab `DEFAULT_TABS` directly after `tab_laps_segments`. `serializeTabs()` SHALL emit wire prefix `v6|`; `deserializeTabs()` SHALL migrate legacy pre-`v6|` payloads lacking `PAUSES` by inserting `tab_pauses` right after `tab_laps_segments` (or appending at the end when absent) while preserving 100% of custom tabs, titles, and section ordering, and honoring deliberate `v6|` removals or relocations into other tabs.
+  3. *Auto-Hide When Empty & Reactive Repository Reuse (`REQ-WKO-043.3`)*: `WorkoutDetailSectionAvailability` SHALL expose `hasPauses`, wired in `TrackOnMapScreen` from `loadedPauses.isNotEmpty()` via `rememberWorkoutDetailPauses(...)` (`WorkoutPauseRepository.getPausesForWorkout`). When a workout has 0 pauses, both the `PAUSES` tab and any `PAUSES` section placed in another tab SHALL be completely hidden.
+  4. *Pauses Tab Compose UI & Aftermath Design Parity (`REQ-WKO-043.4`)*: `WorkoutPausesSection` (`ui/aftermath/workoutdetail/WorkoutPausesSection.kt`) SHALL render three `RoundedCornerShape(12.dp)` Aftermath cards: (a) Summary KPI card showing total pause count (plus Auto/Manual split when `hasExplicitTypes`), total paused time & `%` of elapsed time, and `Shortest`/`Median`/`Average`/`Longest` durations in a 2×2 grid; (b) 7-column quasi-logarithmic duration distribution chart (`<15s`..`>15m`) with a `SingleChoiceSegmentedButtonRow` switching `Count` vs. `Time`, `Design Guidelines §2.7` rounded-top (`3.dp`)/sharp-bottom (`0.dp`) bars with unconditional background tracks and centralized `TTColor` pause accents (`resolvePauseAccentColor`); (c) Chronological pause list showing pause type icon/label, localized start time, optional `LocalMetricFormatter` distance, and formatted duration (`WorkoutPauseDurationFormatter`).
+  5. *Localization, Visual Ergonomics & Architecture Compliance (`REQ-WKO-043.5`)*: All new string keys in `values*/strings_workout_details.xml` SHALL achieve 9/9 localization parity (positional specifiers, zero inline emojis), render without mid-word wrapping or overflow across Light/Dark/AMOLED and `360dp` `de`/`pl` stress viewports (`Rule 8.5`), keep `docs/architecture.md` synchronized (`Rule 8.8`), and pass live `emulator-5554` verification with zero crashes.
+- **Acceptance Criteria**:
+  • *Given* a workout with one or more pauses (explicit `AUTO`/`MANUAL` or retroactively detected `UNKNOWN`), *When* opened in Workout Details, *Then* the "Pauses" tab is visible and displays summary KPIs (count, Auto/Manual split when available, total paused time & `%` of elapsed time, min, median, average, max), the 7-bucket quasi-logarithmic distribution chart (`<15s`..`>15m`), and the chronological pause list.
+  • *Given* a workout with zero pauses, *When* opened in Workout Details, *Then* the "Pauses" tab and section are hidden.
+  • *Given* an existing user with a customized Workout Detail tab configuration (`v1|`–`v5|`), *When* upgrading, *Then* their existing tab layout is preserved and `PAUSES` is automatically available in tabs and `WorkoutDetailTabsConfigSheet`.
+  • *Given* a workout with both short stops (e.g. `20s` traffic lights) and long stops (e.g. `20m` break), *When* viewing the distribution chart, *Then* both short and long pauses appear clearly in their respective quasi-logarithmic buckets without visual squishing.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2475,3 +2499,4 @@
 | `1.0.61` | 2026-11-30 | Lane 1 Author (`ATT-9895`, `--as agent1`) | `ATT-9895` | Added `[Planned]` `REQ-WKO-042` (`.1`–`.5`, `SYSREQ-TRK-001`, `SYSREQ-TRK-006`) for `WorkoutSummaries.db` v35 `workout_pauses` schema, `WorkoutPauseRecorder` live persistence & crash recovery, shared hybrid `WorkoutPauseRepository` + `SampleGapPauseDetector` (reusing `ErtsPostWorkoutRecomputer`), inline/fullscreen Workout Detail map duration pills, tap callout card, persisted layer toggle, and 9-locale `strings_workout_details.xml` parity. |
 | `1.0.62` | 2026-11-30 | Lane 1 Author (`ATT-9895`, `--as agent1`) | `ATT-9895` | Gate 3 (`ATT-9945`) Rev 2 hardening on `[Planned]` `REQ-WKO-042` (`.1`–`.4`): added `ImportEngine.copyWorkoutPauses` incremental `.attbackup` merge parity, `mDbExecutor` self-dispatch + pre-return paused-tick capture + `workoutId`-guarded stop reset in `WorkoutPauseRecorder`, `cropWorkout` `-startSample.distanceTotalM` shift & `< 1 s` stub drop, strict `showTechnicalTracks` gating inside `TrackLayersMenuButton`, fullscreen `effectiveMapBottomPadding + 12.dp` callout clearance + `onMapClick`/`BackHandler` dismissal + `initialAutoShareSnapshot` suppression, and `MapMemoryTrimHelper` pill-cache eviction. |
 | `1.0.63` | 2026-11-30 | Lane 1 Author (`ATT-9895`, `--as agent1`) | `ATT-9895` | Promoted `REQ-WKO-042` (`.1`–`.5`) to `[Verified]` following 100% PASS across targeted unit, migration, Compose UI, localization, and architecture contract suites (`0` Detekt issues on ATT-9895 code), live `emulator-5554` verification (`0` crashes, 8 PNGs audited via `read_file`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9895/`). |
+| `1.0.64` | 2026-11-30 | Lane 2 Author (`ATT-9904`, `--as agent1`) | `ATT-9904` | Added and verified (`[Verified]`) `REQ-WKO-043` (`.1`–`.5`, `SYSREQ-TRK-006`) for Workout Details Pauses tab, pure-JVM pause statistics & 7-bucket quasi-logarithmic duration distribution (`<15s`..`>15m`), `v5| -> v6|` tab config migration, auto-hide when 0 pauses, chronological pause list, 9-locale `strings_workout_details.xml` parity, `105/105` targeted/contract PASS, and live `emulator-5554` EN/DE Light/Dark verification (`0` crashes, 5 live + 2 `360dp` PNGs audited via `read_file`). |

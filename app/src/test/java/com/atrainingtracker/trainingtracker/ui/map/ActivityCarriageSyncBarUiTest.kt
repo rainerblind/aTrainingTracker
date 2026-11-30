@@ -229,14 +229,14 @@ class ActivityCarriageSyncBarUiTest {
         // v3->v4 migration must NOT re-inject removed RPE_AND_FEEL or tab_hrv
         assertFalse(migrated.any { it.id == "tab_hrv" })
 
-        // Removing ACTIVITY_CARRIAGE_BAR and serializing as v5| persists user removal
+        // Removing ACTIVITY_CARRIAGE_BAR and serializing as v6| persists user removal
         val mapTabIdx = migrated.indexOfFirst { it.id == "tab_map_graphs" }
         val withoutBar = WorkoutDetailTabConfig.toggleSectionInTab(migrated, mapTabIdx, WorkoutDetailSectionType.ACTIVITY_CARRIAGE_BAR)
-        val wireV5 = WorkoutDetailTabConfig.serializeTabs(withoutBar)
-        assertTrue("Expected v5| prefix", wireV5.startsWith("v5|"))
-        val roundTripped = WorkoutDetailTabConfig.deserializeTabs(wireV5)
+        val wireV6 = WorkoutDetailTabConfig.serializeTabs(withoutBar)
+        assertTrue("Expected v6| prefix", wireV6.startsWith("v6|"))
+        val roundTripped = WorkoutDetailTabConfig.deserializeTabs(wireV6)
         assertFalse(
-            "Explicitly removed ACTIVITY_CARRIAGE_BAR must stay absent in v5|",
+            "Explicitly removed ACTIVITY_CARRIAGE_BAR must stay absent in v6|",
             roundTripped.any { WorkoutDetailSectionType.ACTIVITY_CARRIAGE_BAR in it.sections }
         )
 
