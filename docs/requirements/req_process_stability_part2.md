@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.94  
+**Version**: 1.0.95  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1689,9 +1689,10 @@
 - **Implementation**: `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `tools/hoechstmass/`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/jira-workflow/SKILL.md`, `.agents/rules/aspice_governance.md`, `docs/project_governance.md`, `docs/engineering/qa_audits/`
 - **Rationale**: ASPICE evaluation finding F1 identified three systemic gaps in process quality assurance under SUP.1 (Quality Assurance): lack of auditor role independence (audits were authored by `coordinator`), under-sampling (static 2-ticket sample regardless of sprint size), and open-loop non-compliances (prior non-compliant findings had no tracked Jira corrective action tickets and were never reviewed at sprint planning). Establishing strict auditor independence, representative statistical sampling ($\ge 10\%$), closed-loop corrective action tracking, and Ceremony 1 verification satisfies ASPICE SUP.1 BP1, BP4, and BP5 (ATT-7558, Parent Epic ATT-232, refining and extending `REQ-PRO-061`):
 - **Description**:
-  1. *Independent QA Auditor Role Enforcement, Git HEAD Safety & Browse URL Standardization (`REQ-PRO-091.1` [Verified (ATT-9500)])*:
-     • The QA process audit tool (`qa-audit`) and audit records in `docs/engineering/qa_audits/<sprint>.md` SHALL enforce an independent auditor role (`qa` / `agent2` / `quality-assurance`) that is strictly distinct from the sprint coordinator (`coordinator`) and ticket implementers (`agent1`).
-     • Invoking `qa-audit` with `role="coordinator"` or `role="agent1"` SHALL be forbidden and rejected with exit code 1.
+  1. *Independent QA Auditor Role Enforcement, Git HEAD Safety & Browse URL Standardization (`REQ-PRO-091.1` [Verified (ATT-9500, ATT-9517)])*:
+     • The QA process audit tool (`qa-audit`) and audit records in `docs/engineering/qa_audits/<sprint>.md` SHALL enforce the dedicated QA auditor role (`--as qa`) strictly isolated from authoring (`agent1`), Gate 1–5 / Stage 6 reviewing (`agent2`), and sprint coordination (`coordinator`).
+     • Invoking `qa-audit` with `role="coordinator"`, `role="agent1"`, or `role="agent2"` SHALL be forbidden and rejected with exit code 1 (`ATT-9517`, `SUP.1.BP1`), while `submit-stage`, `submit-tier-c`, `gate-verdict`, and `final-review-verdict` SHALL reject `role="qa"`.
+     • `qa-audit` SHALL support `--model`, `--vendor` (`anthropic|google|human`), and `--author-vendor`, replacing hard-coded independence claims with truthful controlled fields (`Auditor Role`, `Account Provisioning`, `Account Isolation`, `Model`, `Vendor`, `Independence Status`) that distinguish dedicated `JIRA_QA_*` credentials from provisional `JIRA_AGENT2_*` credential fallback (`ATT-9517`).
      • Both `qa-audit` and `sprint-metrics` SHALL accept `--repo-root <DIR>` and `--allow-detached`, refusing execution (fail-closed exit `1`) when `HEAD` is detached or behind the target sprint branch unless `--allow-detached` is explicitly passed (`ATT-9500` / Finding M16), and deriving Jira browse URLs from `config['JIRA_URL']` defaulting to `https://atrainingtracker.atlassian.net` (`get_jira_browse_base_url()`).
   2. *Representative Statistical Sampling Ratio & Seeded Randomization (`REQ-PRO-091.2`)*:
      • The QA audit tool SHALL dynamically compute the minimum required sample size as at least 10% of post-Stage-6 merged completed parent sprint tickets (`final review (human)`, `final review`, `erledigt`, `closed`, `done` — excluding unmerged `final review (agent)` and WIP fallback per `REQ-PRO-134.1`/`REQ-PRO-134.2`):
@@ -1709,12 +1710,14 @@
      • When an open QA corrective action remains unresolved for more than 2 sprints (> 2 sprints) or repeats across consecutive sprints, Ceremony 2 SHALL explicitly escalate the deviation to the Product Owner (PO) in the Retrospective deliverable.
   5. *Automated Governance Verifier Enforcement (`REQ-PRO-091.5`)*:
      • `tools/verify_requirement_governance.py --check-qa-audits` (and Höchstmaß mirror) SHALL validate that:
-       (a) Auditor role is independent (not `coordinator` or `agent1`),
-       (b) Sample size is $\ge \max(2, \lceil 0.10 \times N \rceil)$ when $N \ge 2$ or records a valid low/zero-merged-ticket audit (`N/A (0 merged tickets in sprint)` / `< 2` merged per `REQ-PRO-134.5`), and
-       (c) Every `NON-COMPLIANT` audit record contains valid Jira ticket links for each non-compliant finding.
+       (a) Auditor role is independent (`qa` for post-`2026-11-30` sprint audits; historical pre-`2026-11-30` `agent2` audits grandfathered; `coordinator` and `agent1` always rejected), and post-`2026-11-30` audits omit deprecated hard-coded independence claims (`ATT-9517`),
+       (b) Sample size is $\ge \max(2, \lceil 0.10 \times N \rceil)$ when $N \ge 2$ or records a valid low/zero-merged-ticket audit (`N/A (0 merged tickets in sprint)` / `< 2` merged per `REQ-PRO-134.5`),
+       (c) Every `NON-COMPLIANT` audit record contains valid Jira ticket links for each non-compliant finding, and
+       (d) Pillar 5 `weekly_qa_*.md` reports in `docs/engineering/qa_audits/` declare Date, ISO week, controlled Vendor/Model, attestation/provenance, and $\ge 2$ sampled ticket references (`ATT-9517`).
   6. *Objective Process-Compliance Verification Criteria (`REQ-PRO-091.6`)*:
      • Living Documentation Parity: `qa-audit` SHALL load and evaluate referenced requirement IDs against all living requirement domain shards in `docs/requirements/req_*.md` (~1,194 active requirements) and `docs/tests/tst_*.md`, rather than summary-only master tables.
      • Issue Description & Labels Ingestion: `fetch_all_sprint_issues` (root and Höchstmaß) SHALL include `description` and `labels` in Jira queries to evaluate requirement references and SUP.9 `NON_FIX_RESOLUTION_LABELS` exemptions (`REQ-PRO-134.3`), and accept both `<KEY>_plan.md` and `<KEY>_impl_plan.md` (`REQ-PRO-134.4`).
+     • Tier-Aware Checklist Reporting (`ATT-9517` / KW48 `E-01`): `format_qa_audit_markdown()` SHALL emit accurate tier-specific Lifecycle Deliverables and Stage Subtask Lifecycle strings for `tier-a` (4 stage docs + Gate 3 + `auto_gate` + Stage 6), `tier-b` (combined `docs/engineering/tickets/<KEY>.md` + `auto_gate` + Stage 6; Gate 1–5 subtasks retired), and `tier-c` (fast lane zero stage docs + `auto_gate` + Stage 6; Gate 1–5 subtasks retired).
      • AccountId-Based 4-Augen Role Separation: `qa-audit` SHALL verify author and reviewer separation by evaluating Atlassian `accountId`s against `ROLE_ACCOUNT_IDS` rather than matching display-name strings.
 - **Requirement Archaeology & Chesterton's Fence Audit**:
   1. *Original Requirement ID & Target*: Net-new requirement `REQ-PRO-091` (`REQ-PRO-091.1`–`REQ-PRO-091.6`), refining and extending `REQ-PRO-061` (*Sprint-Level QA Process-Compliance Audit*). Targets `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `tools/hoechstmass/`, `.agents/skills/sprint-planner/SKILL.md`, and `docs/engineering/qa_audits/`.
@@ -1724,7 +1727,7 @@
 - **Acceptance Criteria (Given-When-Then)**:
   • *Given* an execution of `qa-audit`,
   • *When* the auditor role is evaluated,
-  • *Then* it executes under an independent role (`qa` / `agent2`), and aborts if invoked under `coordinator` or `agent1`.
+  • *Then* it executes exclusively under `--as qa`, and aborts if invoked under `coordinator`, `agent1`, or `agent2`.
   • *Given* a sprint with $N$ completed parent tickets,
   • *When* `qa-audit` draws the sample,
   • *Then* the sample size is $\ge \max(2, \lceil 0.10 \times N \rceil)$ with seeded random selection, documenting seed and sampled keys.
@@ -1920,9 +1923,9 @@
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Implementation**: `docs/management/qa_plan.md`, `docs/management/cm_plan.md`, `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `docs/engineering/aspice_audits/`
-- **Rationale**: ASPICE 4.0 `SUP.1.BP1-BP6` and `GP 2.1.6` mandate a formal project QA plan ensuring independence of quality assurance from development. To avoid single-model blind spots, regular weekly independent blind ASPICE 4.0 cross-audits across two distinct AI vendors (Google Gemini + Anthropic Claude) must be institutionalized, verified in canonical storage (`docs/engineering/aspice_audits/`), and automatically scheduled at the top of the Product Backlog.
+- **Rationale**: ASPICE 4.0 `SUP.1.BP1`–`BP7` mandate QA independence (`SUP.1.BP1`) and a formal project QA plan separating quality assurance from development. To avoid single-model blind spots, regular weekly independent blind ASPICE 4.0 cross-audits across two distinct AI vendors (Google Gemini + Anthropic Claude) and weekly second-vendor/human QA sampling (`ATT-9546`, `ATT-9517`) must be institutionalized, verified in canonical storage (`docs/engineering/aspice_audits/`, `docs/engineering/qa_audits/weekly_qa_*.md`), and automatically scheduled at the top of the Product Backlog.
 - **Description**:
-  1. *Formal Project QA Strategy & Plan (`REQ-PRO-096.1`)*: `docs/management/qa_plan.md` SHALL establish the comprehensive ASPICE 4.0 `SUP.1` quality assurance strategy satisfying `BP1` (QA strategy), `BP2` (quality criteria), `BP3` (assurance of work product compliance), `BP4` (assurance of process compliance), `BP5` (problem escalation & resolution), and `BP6` (quality records), anchoring technical role independence (`GP 2.1.6`) across 5 verification layers.
+  1. *Formal Project QA Strategy & Plan (`REQ-PRO-096.1`, ATT-9517)*: `docs/management/qa_plan.md` SHALL establish the comprehensive ASPICE 4.0 `SUP.1` quality assurance strategy aligned with PAM 4.0 `SUP.1.BP1` (QA independence), `BP2` (quality criteria), `BP3` (work product assurance), `BP4` (process assurance), `BP5` (QA reporting & records), `BP6` (non-conformance resolution), and `BP7` (non-conformance escalation), anchoring organizational/technical role independence (`SUP.1.BP1`) across 5 verification layers and 5 weekly pillars (including Weekly Second-Vendor / Human QA Sample).
   2. *Canonical ASPICE Audit Evidence Store (`REQ-PRO-096.2`)*: `docs/engineering/aspice_audits/` SHALL be established as a canonical directory in `cm_plan.md` and `verify_requirement_governance.py` (`ALLOWED_ENGINEERING_ENTRIES`), housing `README.md` and versioned dual-vendor audit evidence records (`YYYY-MM-DD_dual_vendor_aspice_audit.md`), starting with the `2026-11-15` baseline audit for Epic `ATT-8138`.
   3. *Automated Top-of-Backlog Audit Ticket Creation (`REQ-PRO-096.3`, ATT-9567)*: `tools/jira_util.py` SHALL implement `ensure_weekly_aspice_audit_ticket()` (`ensure-weekly-reviews` CLI), which evaluates locally first whether `>= 6 days` (`days_threshold=6`) have elapsed since the latest completed ASPICE audit in `docs/engineering/aspice_audits/`; if overdue and no open weekly ASPICE audit ticket exists (`status != "Erledigt"`), it SHALL automatically create a review ticket under Epic `ATT-232` (`add_to_sprint=False`, `rank_top=True`).
   4. *Sprint & Release Lifecycle Currency Enforcement (`REQ-PRO-096.4`, ATT-9567)*: `sprint-planner/SKILL.md` (Ceremonies 1 & 2) and `release-manager/SKILL.md` SHALL verify that weekly ASPICE audits, code reviews, emulator sweeps, and full test suite runs are current (`< 6 days`) prior to closing sprint reviews or initiating production release branches.
@@ -1934,8 +1937,8 @@
   4. *Preservation of Core Invariants*: Human Decision Gate, commit hygiene, zero runtime code changes in `app/src/main/`, and pure Python stdlib offline resilience preserved.
 - **Acceptance Criteria (Given-When-Then)**:
   • *Given* `docs/management/qa_plan.md`,
-  • *When* inspected against ASPICE 4.0 `SUP.1` and `GP 2.1.6`,
-  • *Then* it specifies all 5 QA layers, independence guarantees, escalation paths, and the regular weekly dual-vendor ASPICE cross-audit procedure.
+  • *When* inspected against ASPICE 4.0 `SUP.1.BP1`–`BP7`,
+  • *Then* it specifies all 5 QA layers, `SUP.1.BP1` independence guarantees, resolution/escalation paths, and all 5 weekly pillars including regular dual-vendor ASPICE cross-audits and weekly second-vendor/human QA sampling.
   • *Given* `docs/engineering/aspice_audits/` and `docs/management/cm_plan.md`,
   • *When* inspected,
   • *Then* `aspice_audits` is registered in `cm_plan.md` and contains the `2026-11-15` dual-audit baseline record referencing `ATT-8138`.
@@ -3749,3 +3752,4 @@
 | `1.0.92` | 2026-11-29 | Lane 3 Author (`ATT-9893`, `--as agent1`) | `ATT-9893` | Gate 3 (`ATT-9932`) Rev 2 hardening on `REQ-STB-033.2`/`.3`: specified non-blocking lock protocol (construct & close late/duplicate instances outside `bellSynthesizerLock`, atomic `onCleared()` detach, pre-warm error containment) and dedicated isolated `lifecycleScope.launch(ioDispatcher)` for GMS check. |
 | `1.0.93` | 2026-11-30 | Lane 3 Author (`ATT-9893`, `--as agent1`) | `ATT-9893` | Promoted `REQ-STB-033` (`REQ-STB-033.1`–`.4`) to `[Verified]` after Stage 4/5 verification (`138/138` PASS across 14 targeted JVM/Robolectric/Compose/contract suites, `9/9` `tools/test_run_multi_os_emulator_sweep.py` OK, `:app:pmdMain` clean, `0` new Detekt issues, all LoC budgets met, live `emulator-5554` cold `am start -W` `Status: ok` `6.73s`/`7.87s` with `0` crashes/ANRs + `Rule 8.5` PNG inspected, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9893/`). |
 | `1.0.94` | 2026-11-30 | Lane 3 Author (`ATT-9524`, `--as agent1`) | `ATT-9524` | Added `REQ-PRO-097.6` (`ATT-9524` / Finding C-10): V5.0.0 release-level project plan (`docs/management/release_plan.md` v2.0.0), `-- Release VX.Y --` cut-line weekly burn-up & high-DPI Gantt/Burn-Up PNG (`docs/management/v5_0_0_roadmap_burnup.png`) synced to `Wochen Review & Retro`, and `RETRO_ALLOWLIST_PATTERNS` allowlisting. |
+| `1.0.95` | 2026-11-30 | Lane 3 Author (`ATT-9517`, `--as agent1`) | `ATT-9517` | Refined `REQ-PRO-091.1`/`.5`/`.6` and `REQ-PRO-096.1` (`SUP.1.BP1`–`BP7`): exclusive `--as qa` for `qa-audit` (rejecting `agent1`/`agent2`/`coordinator`), `qa` blocked from authoring/gates/Stage-6, controlled provenance (`Account Provisioning`, `Account Isolation`, `Model`, `Vendor`, `Independence Status`) without hard-coded claims, KW48 `E-01` tier-aware `tier-a`/`tier-b`/`tier-c` QA strings, `weekly_qa_*.md` verification, and PAM 4.0 `SUP.1.BP1`–`BP7` migration in `qa_plan.md` & `aspice_audits/README.md`. |

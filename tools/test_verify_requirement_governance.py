@@ -4621,5 +4621,100 @@ class TestEvidenceBundleProvenanceAndExistence(unittest.TestCase):
         self.assertTrue(ok, msgs)
 
 
+    def test_scenario_85_att_9517_weekly_qa_sample_and_post_cutoff_role_guard(self):
+        """ATT-9517: verify_qa_audits validates weekly_qa_*.md provenance and rejects post-2026-11-30 agent2 sprint audits."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            audits_dir = os.path.join(tmpdir, "docs", "engineering", "qa_audits")
+            os.makedirs(audits_dir, exist_ok=True)
+
+            # 1. Valid weekly QA sample report passes
+            weekly_path = os.path.join(audits_dir, "weekly_qa_2026_KW48.md")
+            with open(weekly_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Weekly Second-Vendor QA Sample — 2026-KW48\n\n"
+                    "| Field | Value |\n|---|---|\n"
+                    "| **Vendor** | Anthropic |\n"
+                    "| **Model** | `claude-sonnet-5-5-high` |\n"
+                    "| **Attestation** | `planModel == MODEL_PLACEHOLDER_M405` |\n"
+                    "| **Date** | 2026-11-29 |\n"
+                    "| **Week** | 2026-KW48 |\n\n"
+                    "Sampled `ATT-9817` (PASS) and `ATT-9819` (FINDING).\n"
+                )
+            ok_w, msgs_w = verify_qa_audits(sprint_name=None, repo_root=tmpdir)
+            self.assertTrue(ok_w, msgs_w)
+
+            # 2. Weekly QA sample missing Vendor/Model fails
+            with open(weekly_path, "w", encoding="utf-8") as f:
+                f.write("# Weekly QA Sample\nDate: 2026-11-29\n2026-KW48\nATT-9817 ATT-9819 PASS\n")
+            ok_w_bad, msgs_w_bad = verify_qa_audits(sprint_name=None, repo_root=tmpdir)
+            self.assertFalse(ok_w_bad)
+            self.assertTrue(any("Vendor and Model" in m for m in msgs_w_bad), msgs_w_bad)
+
+            # Restore valid weekly file
+            with open(weekly_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Weekly Second-Vendor QA Sample — 2026-KW48\n\n"
+                    "**Vendor**: Anthropic\n**Model**: claude-sonnet-5-5-high\n"
+                    "planModel verified\n2026-11-29 2026-KW48 ATT-9817 ATT-9819 PASS\n"
+                )
+
+            # 3. Post-2026-11-30 sprint audit using agent2 or hard-coded independence claim is rejected
+            new_sprint = os.path.join(audits_dir, "sprint_2026-11-30_01_früh.md")
+            with open(new_sprint, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Sprint QA Process-Compliance Audit\n"
+                    "**Auditor Role**: `agent2`\n"
+                    "**Overall Process Verdict**: **COMPLIANT**\n"
+                    "| ATT-9517 | QA | COMPLIANT |\n| ATT-9524 | Plan | COMPLIANT |\n"
+                    "### Ticket: ATT-9517\n* **Process Verdict**: **COMPLIANT**\n"
+                    "### Ticket: ATT-9524\n* **Process Verdict**: **COMPLIANT**\n"
+                )
+            ok_a2, msgs_a2 = verify_qa_audits(sprint_name="sprint/2026-11-30_01_Früh", repo_root=tmpdir)
+            self.assertFalse(ok_a2)
+            self.assertTrue(any("prohibited post-ATT-9517" in m for m in msgs_a2), msgs_a2)
+
+            # 4. Post-2026-11-30 sprint audit using qa + hard-coded independence text is rejected
+            with open(new_sprint, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Sprint QA Process-Compliance Audit\n"
+                    "**Auditor Role**: `qa` (Quality Assurance Auditor, independent of Coordinator/Implementer)\n"
+                    "**Overall Process Verdict**: **COMPLIANT**\n"
+                    "| ATT-9517 | QA | COMPLIANT |\n| ATT-9524 | Plan | COMPLIANT |\n"
+                    "### Ticket: ATT-9517\n* **Process Verdict**: **COMPLIANT**\n"
+                    "### Ticket: ATT-9524\n* **Process Verdict**: **COMPLIANT**\n"
+                )
+            ok_hc, msgs_hc = verify_qa_audits(sprint_name="sprint/2026-11-30_01_Früh", repo_root=tmpdir)
+            self.assertFalse(ok_hc)
+            self.assertTrue(any("hard-coded 'independent of Coordinator/Implementer'" in m for m in msgs_hc), msgs_hc)
+
+            # 5. Post-2026-11-30 sprint audit omitting Auditor Role or using '**Auditor**: agent2' fails closed
+            for bad_hdr in ("**Overall Process Verdict**: **COMPLIANT**\n", "**Auditor**: `agent2`\n**Overall Process Verdict**: **COMPLIANT**\n"):
+                with open(new_sprint, "w", encoding="utf-8") as f:
+                    f.write(
+                        "# Sprint QA Process-Compliance Audit\n"
+                        + bad_hdr
+                        + "| ATT-9517 | QA | COMPLIANT |\n| ATT-9524 | Plan | COMPLIANT |\n"
+                        "### Ticket: ATT-9517\n* **Process Verdict**: **COMPLIANT**\n"
+                        "### Ticket: ATT-9524\n* **Process Verdict**: **COMPLIANT**\n"
+                    )
+                ok_miss, msgs_miss = verify_qa_audits(sprint_name="sprint/2026-11-30_01_Früh", repo_root=tmpdir)
+                self.assertFalse(ok_miss, bad_hdr)
+                self.assertTrue(any("missing required '**Auditor Role**: `qa`' header" in m for m in msgs_miss), msgs_miss)
+
+            # 6. Post-2026-11-30 sprint audit using qa + controlled provenance passes
+            with open(new_sprint, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Sprint QA Process-Compliance Audit\n"
+                    "**Auditor Role**: `qa`\n"
+                    "**Account Provisioning**: Provisional fallback credential\n"
+                    "**Overall Process Verdict**: **COMPLIANT**\n"
+                    "| ATT-9517 | QA | COMPLIANT |\n| ATT-9524 | Plan | COMPLIANT |\n"
+                    "### Ticket: ATT-9517\n* **Process Verdict**: **COMPLIANT**\n"
+                    "### Ticket: ATT-9524\n* **Process Verdict**: **COMPLIANT**\n"
+                )
+            ok_qa, msgs_qa = verify_qa_audits(sprint_name=None, repo_root=tmpdir)
+            self.assertTrue(ok_qa, msgs_qa)
+
+
 if __name__ == "__main__":
     unittest.main()

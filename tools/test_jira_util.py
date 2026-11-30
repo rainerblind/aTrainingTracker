@@ -4,6 +4,7 @@ Regression unit tests for tools/jira_util.py weekly Schicht rollup ISO-week rout
 """
 
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -600,7 +601,7 @@ class TestQaAuditLivingDocParity(unittest.TestCase):
             _, results = jira_util.qa_audit(
                 sample_size=4,
                 out_path=out_file,
-                role="agent2",
+                role="qa",
                 repo_root=tmpdir,
                 allow_detached=True,
             )
@@ -841,6 +842,47 @@ class TestSetTierAuditLogAndBundleCompat(unittest.TestCase):
                     post_to_weekly_retro=True,
                 )
             self.assertEqual(card_out, fake_card)
+
+
+class TestATT9517QaAuditCliEnforcement(unittest.TestCase):
+    """ATT-9517: CLI --as qa enforcement on qa-audit vs authoring/gate/Stage-6 commands."""
+
+    def test_cli_blocks_qa_on_authoring_gate_and_stage6_and_requires_qa_on_qa_audit(self):
+        script_path = os.path.join(TOOLS_DIR, "jira_util.py")
+        clean_env = {k: v for k, v in os.environ.items() if k != "JIRA_ACTOR"}
+        for args, expected_substr in [
+            (["--as", "qa", "submit-stage", "ATT-9517", "1", "Body"], "Role 'qa' is strictly reserved"),
+            (["--as", "qa", "submit-tier-c", "ATT-9517", "Summary"], "Role 'qa' is strictly reserved"),
+            (["--as", "qa", "gate-verdict", "ATT-9518", "PASS", "Report"], "Role 'qa' is strictly reserved"),
+            (["--as", "qa", "final-review-verdict", "ATT-9517", "PASS", "Report"], "Role 'qa' is strictly reserved"),
+            (["--as", "agent2", "qa-audit"], "Auditor role cannot be 'agent2'"),
+            (["--as", "agent1", "qa-audit"], "Auditor role cannot be 'agent1'"),
+            (["--as", "coordinator", "qa-audit"], "Auditor role cannot be 'coordinator'"),
+        ]:
+            proc = subprocess.run(
+                [sys.executable, script_path] + args,
+                capture_output=True,
+                text=True,
+                env=clean_env,
+                timeout=15,
+            )
+            self.assertEqual(proc.returncode, 1, f"{args}: stdout={proc.stdout} stderr={proc.stderr}")
+            self.assertIn(expected_substr, proc.stderr)
+
+    def test_cli_parses_qa_model_and_vendor_flags_for_qa_audit(self):
+        role, rem = jira_util.parse_role_from_args([
+            "--as", "qa", "qa-audit",
+            "--sprint", "2026-11-30_01_Früh",
+            "--vendor", "anthropic",
+            "--model", "claude-sonnet-5-5-high",
+            "--author-vendor", "google",
+        ])
+        self.assertEqual(role, "qa")
+        opts = jira_util.parse_qa_audit_cli_args(rem)
+        self.assertEqual(opts["sprint_arg"], "2026-11-30_01_Früh")
+        self.assertEqual(opts["vendor"], "anthropic")
+        self.assertEqual(opts["model"], "claude-sonnet-5-5-high")
+        self.assertEqual(opts["author_vendor"], "google")
 
 
 if __name__ == "__main__":

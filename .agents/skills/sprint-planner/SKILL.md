@@ -70,7 +70,7 @@ Ensure that every ticket committed to the active sprint has clear, unambiguous a
      python3 tools/jira_util.py ensure-weekly-retro
      python3 tools/jira_util.py ensure-weekly-reviews
      ```
-     `ensure-retro` also normalizes bare/generic Jira-automation summaries (e.g., `Review & Retro` without a sprint identifier) to `Review & Retro - Schicht <SPRINT_NAME>` idempotently. `ensure-weekly-reviews` checks whether $\ge 6$ days have elapsed across all 4 weekly pillars (`docs/engineering/code_reviews/`, `docs/engineering/aspice_audits/`, `docs/engineering/emulator_sweeps/`, and `docs/engineering/test_evidence/weekly_*.md`) and automatically creates deduplicated `Verbesserung` tickets under Epic `ATT-232` ranked at `rank-top` (`add_to_sprint=False`, `rank_top=True`).
+     `ensure-retro` also normalizes bare/generic Jira-automation summaries (e.g., `Review & Retro` without a sprint identifier) to `Review & Retro - Schicht <SPRINT_NAME>` idempotently. `ensure-weekly-reviews` checks whether $\ge 6$ days have elapsed across all 5 weekly pillars (`docs/engineering/code_reviews/`, `docs/engineering/aspice_audits/`, `docs/engineering/emulator_sweeps/`, `docs/engineering/test_evidence/weekly_*.md`, and `docs/engineering/qa_audits/weekly_qa_*.md`) and automatically creates deduplicated `Verbesserung` tickets under Epic `ATT-232` ranked at `rank-top` (`add_to_sprint=False`, `rank_top=True`).
    * *Strict Invariant*: Aside from `ensure-retro` for the sprint's `Review & Retro` ceremony ticket, AI agents MUST NEVER move backlog feature/bug tickets into active sprints autonomously (`"Agents must not move tickets to sprints!"`). Only the human user assigns backlog tickets to sprints.
 2. **Establish Sprint Integration Branch**:
    Create and push the sprint integration branch from latest `develop`:
@@ -239,13 +239,13 @@ Jointly review all completed sprint tickets with the human user against expectat
      python3 tools/verify_requirement_governance.py --check-test-evidence
      ```
      This persists versioned evidence to `docs/engineering/test_evidence/<sprint>.md` and `<sprint>.json`.
-   * **Mandatory Sprint QA Process-Compliance Audit (`REQ-PRO-061`, `REQ-PRO-091`, `ATT-6154`, `ATT-7558`)**:
-     To maintain independent ASPICE SUP.1 process compliance evidence, an independent QA auditor (`--as qa` or `--as agent2`, rejecting `coordinator` and `agent1` per `REQ-PRO-091`) **MUST** dynamically sample $\ge \max(2, \lceil 0.10 \times N \rceil)$ sprint tickets and execute an independent QA process-compliance audit before sprint merge:
+   * **Mandatory Sprint QA Process-Compliance Audit (`REQ-PRO-061`, `REQ-PRO-091`, `ATT-6154`, `ATT-7558`, `ATT-9517`)**:
+     To maintain independent ASPICE `SUP.1.BP1` process compliance evidence, the dedicated QA auditor role (`--as qa`, strictly rejecting `agent1`, `agent2`, and `coordinator` per `REQ-PRO-091` / `ATT-9517`) **MUST** dynamically sample $\ge \max(2, \lceil 0.10 \times N \rceil)$ merged sprint tickets and execute a QA process-compliance audit before sprint merge:
      ```bash
-     python3 tools/jira_util.py --as agent2 qa-audit   # or --as qa
+     python3 tools/jira_util.py --as qa qa-audit
      python3 tools/verify_requirement_governance.py --check-qa-audits
      ```
-     This evaluates the 5-point lifecycle process checklist (artifacts, gate order, 4-Augen role separation, living doc parity, commit hygiene) and persists the audit report in `docs/engineering/qa_audits/<sprint>.md`.
+     This evaluates the 6-point lifecycle process checklist (tier-aware deliverables, tier-aware gate/Stage 6 sequence, 4-Augen role separation, living doc parity, commit hygiene, PO approval) with controlled provenance (`Account Provisioning`, `Account Isolation`, `Model`, `Vendor`, `Independence Status`) and persists the audit report in `docs/engineering/qa_audits/<sprint>.md`.
    * **Mandatory 'QA Findings & Corrective Actions' Retrospective Section & Multi-Sprint PO Escalation (`REQ-PRO-091.4`, `ATT-8153`)**:
      The Retrospective document (`docs/engineering/retros/Sprint_Review_and_Retro_<KEY>.md`) MUST contain a dedicated `## QA Findings & Corrective Actions` section reviewing:
      1. Audit verdict and findings from `docs/engineering/qa_audits/<sprint>.md`.

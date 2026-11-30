@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.91  
+**Version**: 1.0.92  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -725,10 +725,10 @@
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Component**: `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `tools/hoechstmass/`, `tools/test_jira_accounts.py`, `tools/test_verify_requirement_governance.py`, `tools/hoechstmass/tools/test_hoechstmass_tools.py`, `docs/engineering/qa_audits/`
-- **Jira**: `ATT-7558`, `ATT-8152`, `ATT-8153`, `ATT-9500`
-- **Evidence**: Verified by `test_tst_pro_091_7_living_doc_shard_resolution`, `test_tst_pro_091_8_issue_description_ingestion`, `test_tst_pro_091_9_account_id_role_separation`, `test_tst_pro_091_10_seeded_random_sampling`, `test_tst_pro_091_11_dedicated_corrective_action_creation_and_deduplication`, `test_tst_pro_091_13_ceremony2_retrospective_qa_tracking_protocol`, and `TestAtt9500AuditAndMetricsGuards` in `tools/test_jira_accounts.py`, `test_scenario_76_tst_pro_091_12_verifier_rejects_self_referential_corrective_actions` in `tools/test_verify_requirement_governance.py`, and full Python test suite pass.
+- **Jira**: `ATT-7558`, `ATT-8152`, `ATT-8153`, `ATT-9500`, `ATT-9517`
+- **Evidence**: Verified by `test_tst_pro_091_7_living_doc_shard_resolution`, `test_tst_pro_091_8_issue_description_ingestion`, `test_tst_pro_091_9_account_id_role_separation`, `test_tst_pro_091_10_seeded_random_sampling`, `test_tst_pro_091_11_dedicated_corrective_action_creation_and_deduplication`, `test_tst_pro_091_13_ceremony2_retrospective_qa_tracking_protocol`, `TestAtt9500AuditAndMetricsGuards`, and `TestATT9517QaIndependenceAndTierStrings` in `tools/test_jira_accounts.py`, `TestATT9517QaAuditCliEnforcement` in `tools/test_jira_util.py`, `test_scenario_76_tst_pro_091_12_verifier_rejects_self_referential_corrective_actions` and `test_scenario_85_att_9517_weekly_qa_sample_and_post_cutoff_role_guard` in `tools/test_verify_requirement_governance.py`, and full Python test suite pass.
 - **Test Description**:
-  1. *QA Auditor Role Independence, Detached/Behind-HEAD Guard & Browse URL Standardization (`TST-PRO-091.1`, ATT-9500)*: Test in `test_jira_accounts.py` that `qa_audit` executes under `qa` / `agent2` and rejects `role="coordinator"` or `role="agent1"`; verify `qa_audit` and `cmd_sprint_metrics` support `--repo-root`, fail closed on detached HEAD or behind-target-sprint branches unless `--allow-detached` is set, and derive browse URLs via `get_jira_browse_base_url()` defaulting to `https://atrainingtracker.atlassian.net` with zero `rainerblind.atlassian.net` in stage skill templates.
+  1. *QA Auditor Role Independence, Controlled Provenance, Tier-Aware Strings & Detached/Behind-HEAD Guard (`TST-PRO-091.1`, ATT-9500, ATT-9517)*: Test in `test_jira_accounts.py` and `test_jira_util.py` that `qa_audit` executes exclusively under `role="qa"` and rejects `role="coordinator"`, `role="agent1"`, and `role="agent2"`; verify `submit_stage`, `submit_tier_c`, `gate_verdict`, and `final_review_verdict` reject `role="qa"`; verify controlled provenance (`Account Provisioning`, `Account Isolation`, `Model`, `Vendor`, `Independence Status`) accurately distinguishes dedicated `JIRA_QA_*` credentials from provisional fallback credentials without hard-coded independence claims; verify KW48 `E-01` tier-aware strings for `tier-a`, `tier-b`, and `tier-c`; verify `qa_audit` and `cmd_sprint_metrics` support `--repo-root`, fail closed on detached HEAD or behind-target-sprint branches unless `--allow-detached` is set, and derive browse URLs via `get_jira_browse_base_url()` defaulting to `https://atrainingtracker.atlassian.net`.
   2. *Representative Sample Size Dynamic Scaling*: Test in `test_jira_accounts.py` that `qa_audit` samples $\ge 10\%$ when population exceeds 20 tickets (e.g. 25 tickets $\rightarrow \ge 3$ sampled).
   3. *Corrective Action Link Validation in Verifier*: Test in `test_verify_requirement_governance.py` that `verify_qa_audits` rejects `NON-COMPLIANT` reports lacking Jira issue keys in Section 4 and accepts reports with linked corrective actions.
   4. *Auditor Independence Verification in Verifier*: Test in `test_verify_requirement_governance.py` that `verify_qa_audits` rejects reports with `Auditor Role: coordinator`.
@@ -816,12 +816,12 @@
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Component**: `docs/management/qa_plan.md`, `tools/jira_util.py`, `tools/test_jira_accounts.py`, `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`, `docs/engineering/aspice_audits/`
-- **Jira**: `ATT-8212`
+- **Jira**: `ATT-8212`, `ATT-9517`
 - **Test Description**:
   1. *Canonical Directory Registration Test (`tools/test_verify_requirement_governance.py`)*: Assert `aspice_audits` is recognized in `ALLOWED_ENGINEERING_ENTRIES` and `verify_canonical_engineering_entries()` passes with `docs/engineering/aspice_audits/` present.
   2. *ASPICE Audit Currency & Overdue Check Test (`tools/test_jira_accounts.py`, ATT-9567)*: Assert `is_weekly_aspice_audit_overdue()` correctly evaluates elapsed days at default `days_threshold=6` (`5` days fresh vs. `6` days overdue) against records in `docs/engineering/aspice_audits/`.
   3. *Weekly ASPICE Audit Ticket Creation & Deduplication Test (`tools/test_jira_accounts.py`, ATT-9567)*: Mock Jira API and verify `ensure_weekly_aspice_audit_ticket()` evaluates overdue first, creates a ticket with `add_to_sprint=False` and `rank_top=True` under `ATT-232` when overdue, and skips creation when an active ticket already exists.
-  4. *SUP.1 QA Plan Governance & Release Gate Review*: Verify alignment across `docs/management/qa_plan.md`, `cm_plan.md`, `sprint-planner/SKILL.md`, and `release-manager/SKILL.md`.
+  4. *SUP.1.BP1–BP7 PAM 4.0 QA Plan Governance & Weekly QA Sample Verifier (`tools/test_jira_accounts.py`, `tools/test_verify_requirement_governance.py`, ATT-9517)*: Verify `docs/management/qa_plan.md` & `docs/engineering/aspice_audits/README.md` cite `SUP.1.BP1`–`BP7` without erroneous `GP 2.1.6` QA-independence citations, document `--as qa qa-audit` & Pillar 5 Weekly QA Sample, and verify `verify_qa_audits()` validates `weekly_qa_*.md` provenance (`test_scenario_85`).
   5. *Living Documentation Parity*: Run `python3 tools/verify_requirement_governance.py` confirming 100% parity across `docs/requirements.md` and `docs/tests.md`.
 
 
@@ -2043,3 +2043,4 @@
 | `1.0.89` | 2026-11-30 | Lane 3 Author (`ATT-9898`, `--as agent1`) | `ATT-9898` | Updated & verified `TST-PRO-125.1` (`tools/test_parallel_sprint_lock.py` `7/7`, `tools/test_flock_serialization.py` `17/17`) and `TST-PRO-117.1` (`tools/test_verify_requirement_governance.py` `112/112`) covering post-squash incremental `:app:compileDebugUnitTestKotlin` smoke check + clean rollback in `--merge-ticket` and ceremony-ticket `app/src/**` rejection in `verify_retro_write_allowlist()`. |
 | `1.0.90` | 2026-11-30 | Lane 2 Author (`ATT-9896`, `--as agent1`) | `ATT-9896` | Updated `TST-PRO-117.1`/`.3` for `docs/engineering/metrics/tier_changes.jsonl` allowlist and `--check-ticket-evidence` compact/legacy evidence bundle provenance & existence verification. |
 | `1.0.91` | 2026-11-30 | Lane 3 Author (`ATT-9524`, `--as agent1`) | `ATT-9524` | Added `TST-PRO-097.6` (`ATT-9524` / Finding C-10): offline unit verification of `-- Release VX.Y --` cut-line burn-up calculation, `1600×980` Gantt + Burn-Up PNG rendering, weekly retro upload hook, and `RETRO_ALLOWLIST_PATTERNS` allowlisting. |
+| `1.0.92` | 2026-11-30 | Lane 3 Author (`ATT-9517`, `--as agent1`) | `ATT-9517` | Updated `TST-PRO-091.1` & `TST-PRO-096.4` (`TestATT9517QaIndependenceAndTierStrings`, `TestATT9517QaAuditCliEnforcement`, `test_scenario_85_att_9517_weekly_qa_sample_and_post_cutoff_role_guard`) covering exclusive `--as qa` enforcement, `qa` blocking on authoring/gates/Stage-6, controlled provenance, KW48 `E-01` tier-aware strings, `weekly_qa_*.md` verifier, and PAM 4.0 `SUP.1.BP1`–`BP7` migration. |

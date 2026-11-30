@@ -1104,7 +1104,63 @@ def verify_sprint_metrics(sprint_name=None, repo_root=None):
         ]
 
 
+def _is_legacy_agent2_qa_audit(found_file, sprint_name=None):
+    """Grandfather pre-ATT-9517 sprint QA audits (before 2026-11-30) that used agent2."""
+    targets = [os.path.basename(found_file).lower()]
+    if sprint_name:
+        targets.append(str(sprint_name).strip().lower())
+    legacy_re = re.compile(r"^(?:sprint/)?(?:sprint_)?(?:2026-4[0-9]\.|2026-11-(?:1[6-9]|2[0-9])_)")
+    return any(legacy_re.match(t) for t in targets)
+
+
+def _validate_weekly_qa_sample(found_file):
+    """Validate Pillar 5 Weekly Second-Vendor / Human QA Sample reports (weekly_qa_YYYY_KWww.md)."""
+    try:
+        with open(found_file, "r", encoding="utf-8") as f:
+            content = f.read().strip()
+        if not content:
+            return False, [f"ERROR: Weekly QA sample report is empty: {found_file}"]
+        fname = os.path.basename(found_file)
+        if not re.search(r"\b\d{4}-\d{2}-\d{2}\b", content):
+            return False, [f"ERROR: Weekly QA sample report missing YYYY-MM-DD date: {found_file}"]
+        if not (
+            re.match(r"^weekly_qa_\d{4}_(?:KW|W)\d{2}\.md$", fname, re.IGNORECASE)
+            or re.search(r"\b\d{4}-KW\d{2}\b", content)
+        ):
+            return False, [f"ERROR: Weekly QA sample report missing ISO week identifier: {found_file}"]
+
+        has_vendor = bool(re.search(r"(?:\|\s*\*\*Vendor[^|]*\*\*\s*\||\*\*Vendor\*\*\s*:)", content, re.IGNORECASE))
+        has_model = bool(re.search(r"(?:\|\s*\*\*Model[^|]*\*\*\s*\||\*\*Model\*\*\s*:)", content, re.IGNORECASE))
+        if not (has_vendor and has_model):
+            return False, [
+                f"ERROR: Weekly QA sample report must declare controlled Vendor and Model fields (ATT-9546 / ATT-9517): {found_file}"
+            ]
+
+        has_provenance = bool(
+            re.search(r"\b(?:planModel|Attestation|quota_probe|fallback|Human)\b", content, re.IGNORECASE)
+        )
+        if not has_provenance:
+            return False, [
+                f"ERROR: Weekly QA sample report missing model/attestation provenance (planModel/Attestation/fallback/Human): {found_file}"
+            ]
+
+        if not re.search(r"\b(?:PASS|FAIL|FINDING|OBSERVATION)\b", content, re.IGNORECASE):
+            return False, [f"ERROR: Weekly QA sample report contains no recognized verdicts: {found_file}"]
+
+        ticket_keys = {k for k in re.findall(r"\b(?:ATT|PROJ)-\d+\b", content) if not k.startswith("ATT-232")}
+        if len(ticket_keys) < 2 and not re.search(r"N/A\s*\(0\b", content, re.IGNORECASE):
+            return False, [
+                f"ERROR: Weekly QA sample report must cover >= 2 sampled tickets (found {len(ticket_keys)}): {found_file}"
+            ]
+
+        return True, [f"PASS: Weekly QA sample report verified ({len(ticket_keys)} ticket refs): {found_file}"]
+    except Exception as e:
+        return False, [f"ERROR: Failed to read weekly QA sample file {found_file}: {e}"]
+
+
 def _validate_single_qa_audit(found_file, sprint_name=None):
+    if os.path.basename(found_file).lower().startswith("weekly_qa_"):
+        return _validate_weekly_qa_sample(found_file)
     try:
         with open(found_file, "r", encoding="utf-8") as f:
             content = f.read().strip()
@@ -1113,26 +1169,45 @@ def _validate_single_qa_audit(found_file, sprint_name=None):
         if not re.search(r"\b(?:COMPLIANT|NON-COMPLIANT)\b", content, re.IGNORECASE):
             return False, [f"ERROR: Sprint QA audit report contains no recognized compliance verdicts: {found_file}"]
 
-        # Auditor Role validation (REQ-PRO-091.1, TST-PRO-091.4)
+        is_legacy_agent2 = _is_legacy_agent2_qa_audit(found_file, sprint_name=sprint_name)
+
+        # Auditor Role validation (REQ-PRO-091.1, TST-PRO-091.4, ATT-9517)
         role_m = re.search(r"\bAuditor Role\b.*?:.*?(?:`|\b)(coordinator|agent1|qa|agent2)\b", content, re.IGNORECASE)
         if role_m:
             auditor_r = role_m.group(1).lower()
             if auditor_r in ("coordinator", "agent1"):
                 return False, [
-                    f"ERROR: Auditor role in {found_file} is '{auditor_r}', which lacks ASPICE SUP.1 independence. Must be 'qa' or 'agent2' (REQ-PRO-091.1)."
+                    f"ERROR: Auditor role in {found_file} is '{auditor_r}', which lacks ASPICE SUP.1 independence. Must be 'qa' (REQ-PRO-091.1)."
+                ]
+            if auditor_r == "agent2" and not is_legacy_agent2:
+                return False, [
+                    f"ERROR: Auditor role in {found_file} is 'agent2', which is prohibited post-ATT-9517 under ASPICE SUP.1.BP1. Must be 'qa' (REQ-PRO-091.1)."
                 ]
         else:
-            hdr_m = re.search(r"\bAuditor Role\b\s*:\s*`?([a-zA-Z0-9_-]+)`?", content, re.IGNORECASE)
+            hdr_m = re.search(r"\bAuditor Role\b(?:\*\*)?\s*:\s*`?([a-zA-Z0-9_-]+)`?", content, re.IGNORECASE)
             if hdr_m:
                 auditor_r = hdr_m.group(1).lower()
                 if auditor_r in ("coordinator", "agent1"):
                     return False, [
-                        f"ERROR: Auditor role in {found_file} is '{auditor_r}', which lacks ASPICE SUP.1 independence. Must be 'qa' or 'agent2' (REQ-PRO-091.1)."
+                        f"ERROR: Auditor role in {found_file} is '{auditor_r}', which lacks ASPICE SUP.1 independence. Must be 'qa' (REQ-PRO-091.1)."
+                    ]
+                elif auditor_r == "agent2" and not is_legacy_agent2:
+                    return False, [
+                        f"ERROR: Auditor role in {found_file} is 'agent2', which is prohibited post-ATT-9517 under ASPICE SUP.1.BP1. Must be 'qa' (REQ-PRO-091.1)."
                     ]
                 elif auditor_r not in ("qa", "agent2"):
                     return False, [
-                        f"ERROR: Unrecognized or non-independent auditor role '{auditor_r}' in {found_file}. Must be 'qa' or 'agent2' (REQ-PRO-091.1)."
+                        f"ERROR: Unrecognized or non-independent auditor role '{auditor_r}' in {found_file}. Must be 'qa' (REQ-PRO-091.1)."
                     ]
+            elif not is_legacy_agent2:
+                return False, [
+                    f"ERROR: Sprint QA audit report {found_file} is missing required '**Auditor Role**: `qa`' header (ATT-9517 / REQ-PRO-091.1)."
+                ]
+
+        if not is_legacy_agent2 and re.search(r"independent of Coordinator/Implementer", content, re.IGNORECASE):
+            return False, [
+                f"ERROR: Sprint QA audit report {found_file} contains deprecated hard-coded 'independent of Coordinator/Implementer' claim; use controlled provenance fields (ATT-9517)."
+            ]
 
         ticket_sections = re.findall(
             r"(?:###\s*(?:Sampled\s+)?Ticket:?\s*([A-Z0-9_-]+)|\|\s*([A-Z0-9_-]+)\s*\|\s*(?:PASS|FAIL|COMPLIANT|NON-COMPLIANT))",
