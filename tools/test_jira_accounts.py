@@ -1477,8 +1477,9 @@ class TestJiraCliTooling(unittest.TestCase):
         mock_create.assert_called_once()
 
         mock_create.reset_mock()
+        current_week = jira_util.resolve_target_iso_week()
         mock_search.return_value = [
-            {"key": "ATT-9100", "fields": {"summary": "Wochen Review & Retro - 2026-KW46", "status": {"name": "Zu erledigen"}}}
+            {"key": "ATT-9100", "fields": {"summary": f"Wochen Review & Retro - {current_week}", "status": {"name": "Zu erledigen"}}}
         ]
         key2 = jira_util.ensure_weekly_retro_ticket(role="coordinator")
         self.assertEqual(key2, "ATT-9100")
@@ -5581,7 +5582,7 @@ class TestATT9800RetroLifecycle(unittest.TestCase):
                             {
                                 "key": "ATT-8223",
                                 "fields": {
-                                    "summary": "Wochen Review & Retro - 2026-KW47",
+                                    "summary": "Wochen Review & Retro - 2026-KW48",
                                     "status": {"name": "Zu erledigen"},
                                     "labels": ["process", "retro", "weekly-retro"],
                                 },
@@ -5667,7 +5668,7 @@ class TestATT9800RetroLifecycle(unittest.TestCase):
                         {
                             "key": "ATT-8223",
                             "fields": {
-                                "summary": "Wochen Review & Retro - 2026-KW47",
+                                "summary": "Wochen Review & Retro - 2026-KW48",
                                 "status": {"name": "Zu erledigen"},
                                 "labels": ["process", "retro", "weekly-retro"],
                             },
@@ -5857,7 +5858,7 @@ class TestATT9800RetroLifecycle(unittest.TestCase):
                         {
                             "key": "ATT-8223",
                             "fields": {
-                                "summary": "Wochen Review & Retro - 2026-KW47",
+                                "summary": "Wochen Review & Retro - 2026-KW48",
                                 "status": {"name": "Zu erledigen"},
                                 "labels": ["weekly-retro"],
                             },

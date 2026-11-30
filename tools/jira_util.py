@@ -11,7 +11,7 @@ import ssl
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlencode
 
 _tools_dir = os.path.dirname(os.path.abspath(__file__))
@@ -4601,23 +4601,95 @@ def archive_po_acceptance(sprint_arg=None, role="coordinator"):
     return move_issues_to_sprint_guarded(PO_REVIEW_QUEUE_SPRINT_ID, ready_keys, role=role, source_sprint_id=src_id)
 
 
-def ensure_weekly_retro_ticket(role="coordinator"):
+_SCHICHT_DATE_RE = re.compile(r"(?<!\d)(20\d{2})-(\d{2})-(\d{2})(?!\d)")
+_ISO_WEEK_TOKEN_RE = re.compile(r"(?<!\d)(20\d{2})-(?:KW|W)(\d{1,2})(?!\d)", re.IGNORECASE)
+_WEEKLY_RETRO_SUMMARY_PREFIX_RE = re.compile(
+    r"^\s*wochen\s+review\s*(?:&|and)\s*retro", re.IGNORECASE
+)
+
+
+def resolve_target_iso_week(sprint_name=None, target_week=None):
     """
-    Dual-Ticket Retrospective Model (ATT-8030):
-    Ensures one open rolling 'Wochen Review & Retro' ticket exists under Epic ATT-232
-    to aggregate weekly trends, risk register updates, and skill updates without blocking 12h sprints.
+    Derives canonical ISO week ('YYYY-KWww') from target_week or a Schicht/sprint name's
+    embedded YYYY-MM-DD date (e.g. '2026-11-29_03_Nacht' -> '2026-KW48'), falling back to
+    date.today().isocalendar() when no valid date/week is provided.
     """
-    config = get_config()
+    if target_week:
+        m_week = _ISO_WEEK_TOKEN_RE.search(str(target_week))
+        if m_week:
+            return f"{int(m_week.group(1))}-KW{int(m_week.group(2)):02d}"
+
+    if sprint_name:
+        s_text = str(sprint_name)
+        m_date = _SCHICHT_DATE_RE.search(s_text)
+        if m_date:
+            try:
+                d = date(int(m_date.group(1)), int(m_date.group(2)), int(m_date.group(3)))
+                iso_year, iso_week, _ = d.isocalendar()
+                return f"{iso_year}-KW{iso_week:02d}"
+            except ValueError:
+                pass
+        m_week = _ISO_WEEK_TOKEN_RE.search(s_text)
+        if m_week:
+            return f"{int(m_week.group(1))}-KW{int(m_week.group(2)):02d}"
+
+    iso_year, iso_week, _ = date.today().isocalendar()
+    return f"{iso_year}-KW{iso_week:02d}"
+
+
+def _summary_matches_iso_week(summary, target_week):
+    """Returns True iff summary contains an explicit ISO week token matching target_week ('YYYY-KWww')."""
+    m_target = _ISO_WEEK_TOKEN_RE.search(str(target_week or ""))
+    if not m_target:
+        return False
+    target_year, target_wk = int(m_target.group(1)), int(m_target.group(2))
+    for y_str, wk_str in _ISO_WEEK_TOKEN_RE.findall(str(summary or "")):
+        if int(y_str) == target_year and int(wk_str) == target_wk:
+            return True
+    return False
+
+
+def _find_open_weekly_retro_issue(target_week, role="coordinator", config=None, require_wochen_prefix=False):
+    """
+    Searches open 'Wochen Review' tickets under Epic ATT-232 and returns the first issue
+    whose summary strictly matches `target_week` ('YYYY-KWww').
+    """
+    if config is None:
+        config = get_config()
     jql = 'project = ATT AND parent = ATT-232 AND status != "Erledigt" AND summary ~ "Wochen Review" ORDER BY created DESC'
     existing = paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config)
-    for issue in existing:
-        summary = issue.get("fields", {}).get("summary", "")
-        if re.search(r"^\s*wochen\s+review\s*(?:&|and)\s*retro", summary, re.IGNORECASE):
-            status = issue.get("fields", {}).get("status", {}).get("name", "Unknown")
-            print(f"Rolling Wochen Review & Retro ticket already open: {issue['key']} — {summary} [{status}]")
-            return issue["key"]
-    iso_year, iso_week, _ = datetime.now().isocalendar()
-    week_label = f"{iso_year}-KW{iso_week:02d}"
+    for issue in existing or []:
+        summary = (issue.get("fields") or {}).get("summary", "")
+        if not _summary_matches_iso_week(summary, target_week):
+            continue
+        if require_wochen_prefix:
+            if not _WEEKLY_RETRO_SUMMARY_PREFIX_RE.search(summary):
+                continue
+        elif not (is_weekly_retro_ticket(issue) or _WEEKLY_RETRO_SUMMARY_PREFIX_RE.search(summary)):
+            continue
+        return issue
+    return None
+
+
+def ensure_weekly_retro_ticket(role="coordinator", sprint_name=None, target_week=None):
+    """
+    Dual-Ticket Retrospective Model (ATT-8030, ATT-9899):
+    Ensures one open rolling 'Wochen Review & Retro - YYYY-KWww' ticket exists under
+    Epic ATT-232 matching the target ISO week derived from sprint_name/target_week
+    (falling back to date.today().isocalendar()), auto-creating it if only prior-week
+    tickets are open.
+    """
+    config = get_config()
+    week_label = resolve_target_iso_week(sprint_name=sprint_name, target_week=target_week)
+    existing_issue = _find_open_weekly_retro_issue(
+        week_label, role=role, config=config, require_wochen_prefix=True
+    )
+    if existing_issue:
+        summary = (existing_issue.get("fields") or {}).get("summary", "")
+        status = (existing_issue.get("fields") or {}).get("status", {}).get("name", "Unknown")
+        print(f"Rolling Wochen Review & Retro ticket already open: {existing_issue['key']} — {summary} [{status}]")
+        return existing_issue["key"]
+
     summary = f"Wochen Review & Retro - {week_label}"
     desc = (
         f"h2. Rolling Weekly Retrospective ({week_label})\n"
@@ -4691,7 +4763,7 @@ def post_metrics_rollup_to_weekly_retro(metrics, spc=None, retro_key=None, role=
     """
     s_name = metrics.get("sprint_name", "Unknown")
     marker = f"[Schicht-Scorecard-Rollup: {s_name}]"
-    weekly_key = ensure_weekly_retro_ticket(role=role)
+    weekly_key = ensure_weekly_retro_ticket(role=role, sprint_name=s_name)
     if not weekly_key or weekly_key == retro_key:
         return None
     if _weekly_rollup_already_posted(weekly_key, marker, role=role):
@@ -4794,7 +4866,7 @@ def post_weekly_retro_rollup(sprint_arg=None, retro_file=None, note=None, role="
                 retro_file = candidate
 
     marker = f"[Schicht-Retro-Rollup: {s_name}]"
-    weekly_key = ensure_weekly_retro_ticket(role=role)
+    weekly_key = ensure_weekly_retro_ticket(role=role, sprint_name=s_name)
     if not weekly_key:
         print("Warning: Could not resolve rolling Wochen Review & Retro ticket.", file=sys.stderr)
         return None
@@ -4945,18 +5017,16 @@ def close_retro_ticket(
         )
         sys.exit(1)
 
-    # Evidence 3: post-weekly-rollup recorded on active rolling Wochen Review & Retro ticket
+    # Evidence 3: post-weekly-rollup recorded on active rolling Wochen Review & Retro ticket for target ISO week
     sprint_name = _extract_sprint_name_from_retro_issue(fields, summary, base, sprint_arg=sprint_arg, role=role)
-    weekly_jql = 'project = ATT AND parent = ATT-232 AND status != "Erledigt" AND summary ~ "Wochen Review" ORDER BY created DESC'
-    weekly_candidates = paged_jql_search(weekly_jql, ["summary", "status", "labels"], role=role, config=config)
-    weekly_key = None
-    for w in weekly_candidates or []:
-        if is_weekly_retro_ticket(w):
-            weekly_key = w.get("key")
-            break
+    target_week = resolve_target_iso_week(sprint_name=sprint_name)
+    weekly_issue = _find_open_weekly_retro_issue(
+        target_week, role=role, config=config, require_wochen_prefix=False
+    )
+    weekly_key = weekly_issue.get("key") if weekly_issue else None
     if not weekly_key:
         print(
-            f"ERROR: Cannot close '{retro_key}' — no open rolling 'Wochen Review & Retro' ticket found to verify rollup.",
+            f"ERROR: Cannot close '{retro_key}' — no open rolling 'Wochen Review & Retro' ticket found for {target_week} to verify rollup.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -7746,7 +7816,23 @@ if __name__ == "__main__":
             idx += 1
         close_retro_ticket(retro_k, sprint_arg=sprint_arg, retro_file=retro_file_arg, role=active_role)
     elif cmd in ("ensure-weekly-retro", "ensure_weekly_retro"):
-        ensure_weekly_retro_ticket(role=active_role)
+        sprint_arg = None
+        week_arg = None
+        idx = 1
+        while idx < len(remaining_argv):
+            a = remaining_argv[idx]
+            if a.startswith("--sprint="):
+                sprint_arg = a.split("=", 1)[1]
+            elif a == "--sprint" and idx + 1 < len(remaining_argv):
+                sprint_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--week="):
+                week_arg = a.split("=", 1)[1]
+            elif a == "--week" and idx + 1 < len(remaining_argv):
+                week_arg = remaining_argv[idx + 1]
+                idx += 1
+            idx += 1
+        ensure_weekly_retro_ticket(role=active_role, sprint_name=sprint_arg, target_week=week_arg)
     elif cmd in ("post-weekly-rollup", "post_weekly_rollup"):
         sprint_arg = None
         retro_file_arg = None
