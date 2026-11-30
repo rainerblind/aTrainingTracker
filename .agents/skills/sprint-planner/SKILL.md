@@ -229,10 +229,13 @@ Jointly review all completed sprint tickets with the human user against expectat
      python3 tools/verify_requirement_governance.py --check-gates
      ```
      This exports all gate decisions, review comments, evaluator roles, actor IDs, and timestamps to `docs/engineering/gates/<sprint>.md`.
-   * **Mandatory Sprint Test & Coverage Evidence Export (`REQ-PRO-100`, `ATT-8144`)**:
-     To maintain baseline-controlled test results and coverage metrics in repository configuration management (`SUP.8`), the Coordinator **MUST** export unit test counts, per-TST statuses, and Kover line/branch coverage to version control and verify its presence before sprint merge:
+   * **Mandatory Sprint Test & Coverage Evidence Export (`REQ-PRO-100`, `ATT-8144`, `ATT-9900`)**:
+     To maintain baseline-controlled test results and coverage metrics in repository configuration management (`SUP.8`), the Coordinator **MUST** preserve multi-batch Tier-2 JUnit XMLs (running `export-test-evidence --archive-batch` after Batch 1 before Batch 2 runs, or passing `--merge-results-dir`), export unit test counts, per-TST statuses, and Kover line/branch coverage to version control, and verify its presence before sprint merge:
      ```bash
-     python3 tools/jira_util.py --as coordinator export-test-evidence
+     # Between Tier-2 Batch 1 and Batch 2 (prevents Batch 2 from overwriting Batch 1 XMLs):
+     python3 tools/jira_util.py --as coordinator export-test-evidence --archive-batch
+     # After final Tier-2 batch:
+     python3 tools/jira_util.py --as coordinator export-test-evidence --no-kover
      python3 tools/verify_requirement_governance.py --check-test-evidence
      ```
      This persists versioned evidence to `docs/engineering/test_evidence/<sprint>.md` and `<sprint>.json`.
@@ -285,7 +288,7 @@ Jointly review all completed sprint tickets with the human user against expectat
    git merge --no-ff sprint/<SPRINT_NAME> -m "Merge branch 'sprint/<SPRINT_NAME>' into develop"
    git branch -d sprint/<SPRINT_NAME>
    python3 tools/baseline_manager.py tag sprint/<SPRINT_NAME> --target HEAD -m "Sprint baseline sprint/<SPRINT_NAME>"
-   python3 tools/baseline_manager.py manifest sprint/<SPRINT_NAME> --target sprint/<SPRINT_NAME>
+   python3 tools/baseline_manager.py manifest sprint/<SPRINT_NAME> --target sprint/<SPRINT_NAME> --prune-stale-branches
    git add docs/releases/sprint_<SPRINT_NAME>/manifest.md && git commit -m "chore(baseline): record manifest for sprint/<SPRINT_NAME>"
    git push origin develop
    git push origin sprint/<SPRINT_NAME>

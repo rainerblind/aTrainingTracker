@@ -588,6 +588,97 @@ def merge_junit_xml_directories(source_dirs: List[str], staging_dir: str) -> int
     return len(merged_by_name)
 
 
+def _has_junit_xmls(directory: str) -> bool:
+    if not directory or not os.path.isdir(directory):
+        return False
+    for _, _, filenames in os.walk(directory):
+        if any(fn.startswith("TEST-") and fn.endswith(".xml") for fn in filenames):
+            return True
+    return False
+
+
+def resolve_batch_archive_dir(repo_root: str, target_id: str, commit_sha: str) -> str:
+    """
+    Returns a gitignored per-(target_id, commit) batch staging directory under .gradle/test-evidence-batches/
+    so sequential Tier-2 batches preserve Batch 1 XMLs across Gradle cleanups and test overwrites (ATT-9900).
+    """
+    file_stem = re.sub(r"[^A-Za-z0-9_.-]", "_", (target_id or "default").replace("/", "_"))
+    commit_key = re.sub(r"[^A-Za-z0-9_.-]", "_", (commit_sha or "HEAD").strip()[:16]) or "HEAD"
+    return os.path.join(repo_root, ".gradle", "test-evidence-batches", file_stem, commit_key)
+
+
+def clear_batch_archive(repo_root: str, target_id: str, commit_sha: str) -> None:
+    archive_dir = resolve_batch_archive_dir(repo_root, target_id, commit_sha)
+    if os.path.isdir(archive_dir):
+        shutil.rmtree(archive_dir, ignore_errors=True)
+
+
+def _sync_staging_to_archive(staging_dir: str, archive_dir: str) -> int:
+    """Atomically replaces archive_dir XML contents with the merged TEST-*.xml files in staging_dir."""
+    if not staging_dir or not os.path.isdir(staging_dir):
+        return 0
+    parent_dir = os.path.dirname(archive_dir)
+    os.makedirs(parent_dir, exist_ok=True)
+    tmp_dst = tempfile.mkdtemp(prefix="att_batch_sync_", dir=parent_dir)
+    count = 0
+    try:
+        for fn in sorted(os.listdir(staging_dir)):
+            if fn.startswith("TEST-") and fn.endswith(".xml"):
+                src = os.path.join(staging_dir, fn)
+                if os.path.isfile(src):
+                    shutil.copy2(src, os.path.join(tmp_dst, fn))
+                    count += 1
+        if os.path.isdir(archive_dir):
+            shutil.rmtree(archive_dir, ignore_errors=True)
+        os.replace(tmp_dst, archive_dir)
+    except Exception:
+        shutil.rmtree(tmp_dst, ignore_errors=True)
+        raise
+    return count
+
+
+def archive_batch_results(
+    target_id: str,
+    repo_root: Optional[str] = None,
+    results_dir: Optional[str] = None,
+    commit_sha: Optional[str] = None,
+    merge_results_dirs: Optional[List[str]] = None,
+    fresh_batches: bool = False,
+) -> Tuple[str, int]:
+    """
+    Preserves current batch JUnit TEST-*.xml files into the per-(target_id, commit) batch archive
+    before subsequent Gradle batch runs wipe app/build/test-results/ (ATT-9900).
+    """
+    root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    commit = commit_sha or get_git_commit(root)
+    if fresh_batches:
+        clear_batch_archive(root, target_id, commit)
+    archive_dir = resolve_batch_archive_dir(root, target_id, commit)
+
+    ordered_dirs: List[str] = []
+    if _has_junit_xmls(archive_dir):
+        ordered_dirs.append(archive_dir)
+    if merge_results_dirs:
+        for d in merge_results_dirs:
+            if d and os.path.isdir(d) and d not in ordered_dirs:
+                ordered_dirs.append(d)
+    src_dir = results_dir or os.path.join(root, "app", "build", "test-results")
+    if not src_dir or not os.path.isdir(src_dir):
+        raise ValueError(f"JUnit source directory does not exist: {src_dir}")
+    if src_dir not in ordered_dirs:
+        ordered_dirs.append(src_dir)
+
+    tmp_stage = tempfile.mkdtemp(prefix="att_batch_archive_")
+    try:
+        merged_count = merge_junit_xml_directories(ordered_dirs, tmp_stage)
+        if merged_count == 0:
+            raise ValueError(f"No JUnit TEST-*.xml files found in {src_dir} to archive.")
+        synced = _sync_staging_to_archive(tmp_stage, archive_dir)
+    finally:
+        shutil.rmtree(tmp_stage, ignore_errors=True)
+    return archive_dir, synced
+
+
 def generate_test_evidence(
     target_id: str,
     target_type: str = "sprint",
@@ -603,9 +694,11 @@ def generate_test_evidence(
     merge_results_dirs: Optional[List[str]] = None,
     min_tests: Optional[int] = None,
     allow_failure: bool = False,
+    preserve_batches: bool = True,
+    fresh_batches: bool = False,
 ) -> Tuple[str, str, Dict[str, Any]]:
     """
-    Main test evidence generator function (REQ-PRO-100 / ATT-9497).
+    Main test evidence generator function (REQ-PRO-100 / ATT-9497 / ATT-9900).
     Produces:
       docs/engineering/test_evidence/<target_id>.md
       docs/engineering/test_evidence/<target_id>.json
@@ -618,19 +711,38 @@ def generate_test_evidence(
     output_directory = out_dir or os.path.join(root, "docs", "engineering", "test_evidence")
     os.makedirs(output_directory, exist_ok=True)
 
-    # 1. Parse JUnit XML Results (optionally merging preserved full Tier-2 snapshots + targeted re-runs)
+    # 1. Parse JUnit XML Results (merging prior preserved batches + explicit merge dirs + current results)
     parsed_junit: Dict[str, Any] = {"summary": {}, "by_tst": {}}
     temp_merge_dir: Optional[str] = None
     effective_results_dir = results_dir
+    batch_archive_dir: Optional[str] = None
+    if preserve_batches and archive_path is None:
+        if fresh_batches:
+            clear_batch_archive(root, target_id, commit)
+        batch_archive_dir = resolve_batch_archive_dir(root, target_id, commit)
+
     try:
+        ordered_dirs: List[str] = []
+        prior_archived = bool(batch_archive_dir and _has_junit_xmls(batch_archive_dir))
+        if prior_archived and batch_archive_dir:
+            ordered_dirs.append(batch_archive_dir)
         if merge_results_dirs:
-            ordered_dirs: List[str] = list(merge_results_dirs)
+            for d in merge_results_dirs:
+                if d and d not in ordered_dirs:
+                    ordered_dirs.append(d)
+
+        if ordered_dirs or batch_archive_dir:
             default_dir = results_dir or os.path.join(root, "app", "build", "test-results")
             if default_dir and os.path.isdir(default_dir) and default_dir not in ordered_dirs:
                 ordered_dirs.append(default_dir)
-            temp_merge_dir = tempfile.mkdtemp(prefix="att_junit_merge_")
-            merge_junit_xml_directories(ordered_dirs, temp_merge_dir)
-            effective_results_dir = temp_merge_dir
+            if ordered_dirs:
+                temp_merge_dir = tempfile.mkdtemp(prefix="att_junit_merge_")
+                merged_suites = merge_junit_xml_directories(ordered_dirs, temp_merge_dir)
+                if prior_archived:
+                    print(
+                        f"Merged multi-batch JUnit XMLs with prior batch archive ({merged_suites} suite(s) total)."
+                    )
+                effective_results_dir = temp_merge_dir
 
         if parse_junit_xml_results:
             parsed_junit = parse_junit_xml_results(
@@ -638,38 +750,42 @@ def generate_test_evidence(
                 archive_path=archive_path,
                 repo_root=root,
             )
+
+        # Correlate with TST code tags if available
+        code_tags = extract_test_code_tags(repo_root=root) if extract_test_code_tags else None
+        if correlate_test_results_to_tsts:
+            correlate_test_results_to_tsts(parsed_junit, code_tags=code_tags)
+
+        test_summary = parsed_junit.get("summary", {
+            "total": 0, "passed": 0, "failures": 0, "errors": 0, "skipped": 0, "time": 0.0
+        })
+        tst_results = parsed_junit.get("by_tst", {})
+
+        # ATT-9497 / Finding K3 Guardrails: Refuse truncated/overwritten or failing evidence unless overridden
+        total_tests = int(test_summary.get("total", 0) or 0)
+        total_failures = int(test_summary.get("failures", 0) or 0)
+        total_errors = int(test_summary.get("errors", 0) or 0)
+
+        if min_tests is not None and min_tests > 0 and total_tests < min_tests:
+            raise ValueError(
+                f"Refusing to archive test evidence for '{target_id}': executed only {total_tests} test(s), "
+                f"below minimum Tier-2 threshold ({min_tests}) (ATT-9497 / Finding K3). "
+                "Preserve full Tier-2 XMLs with --archive-batch / --snapshot-to / --merge-results-dir before "
+                "targeted re-runs, or pass --min-tests 0 only for intentional synthetic runs."
+            )
+        if (total_failures > 0 or total_errors > 0) and not allow_failure:
+            raise ValueError(
+                f"Refusing to archive failing test evidence for '{target_id}': "
+                f"{total_failures} failure(s), {total_errors} error(s) (ATT-9497 / Finding K3). "
+                "Fix failing tests first or pass --allow-failure to record an explicit deviation."
+            )
+
+        # Persist merged JUnit XMLs to batch_archive_dir after validation so subsequent batches never lose Batch 1
+        if batch_archive_dir and temp_merge_dir and _has_junit_xmls(temp_merge_dir):
+            _sync_staging_to_archive(temp_merge_dir, batch_archive_dir)
     finally:
         if temp_merge_dir and os.path.isdir(temp_merge_dir):
             shutil.rmtree(temp_merge_dir, ignore_errors=True)
-
-    # Correlate with TST code tags if available
-    code_tags = extract_test_code_tags(repo_root=root) if extract_test_code_tags else None
-    if correlate_test_results_to_tsts:
-        correlate_test_results_to_tsts(parsed_junit, code_tags=code_tags)
-
-    test_summary = parsed_junit.get("summary", {
-        "total": 0, "passed": 0, "failures": 0, "errors": 0, "skipped": 0, "time": 0.0
-    })
-    tst_results = parsed_junit.get("by_tst", {})
-
-    # ATT-9497 / Finding K3 Guardrails: Refuse truncated/overwritten or failing evidence unless overridden
-    total_tests = int(test_summary.get("total", 0) or 0)
-    total_failures = int(test_summary.get("failures", 0) or 0)
-    total_errors = int(test_summary.get("errors", 0) or 0)
-
-    if min_tests is not None and min_tests > 0 and total_tests < min_tests:
-        raise ValueError(
-            f"Refusing to archive test evidence for '{target_id}': executed only {total_tests} test(s), "
-            f"below minimum Tier-2 threshold ({min_tests}) (ATT-9497 / Finding K3). "
-            "Preserve full Tier-2 XMLs with --snapshot-to / --merge-results-dir before targeted re-runs, "
-            "or pass --min-tests 0 only for intentional synthetic runs."
-        )
-    if (total_failures > 0 or total_errors > 0) and not allow_failure:
-        raise ValueError(
-            f"Refusing to archive failing test evidence for '{target_id}': "
-            f"{total_failures} failure(s), {total_errors} error(s) (ATT-9497 / Finding K3). "
-            "Fix failing tests first or pass --allow-failure to record an explicit deviation."
-        )
 
     # 2. Parse Kover XML Report (skipped on regular Schichten; run in weekly reviews/audits & releases)
     if should_skip_kover(target_id=target_id, target_type=target_type, kover_xml_path=kover_xml_path, skip_kover=skip_kover):
@@ -818,6 +934,21 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Snapshot current JUnit TEST-*.xml files into this directory before targeted re-runs and exit (ATT-9497).",
     )
     parser.add_argument(
+        "--archive-batch",
+        action="store_true",
+        help="Preserve current batch JUnit TEST-*.xml files into per-target batch archive before next batch and exit (ATT-9900).",
+    )
+    parser.add_argument(
+        "--fresh-batches",
+        action="store_true",
+        help="Clear any prior archived batch JUnit XMLs for this target/commit before processing (ATT-9900).",
+    )
+    parser.add_argument(
+        "--no-preserve-batches",
+        action="store_true",
+        help="Disable automatic multi-batch JUnit XML preservation/merging for this invocation.",
+    )
+    parser.add_argument(
         "--merge-results-dir",
         action="append",
         default=None,
@@ -860,6 +991,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     if target_type == "sprint" and not target_id.startswith("sprint_"):
         target_id = f"sprint_{target_id}"
 
+    if args.archive_batch:
+        try:
+            arch_dir, count = archive_batch_results(
+                target_id=target_id,
+                repo_root=args.repo_root,
+                results_dir=args.test_results_dir,
+                commit_sha=args.commit,
+                merge_results_dirs=args.merge_results_dir,
+                fresh_batches=args.fresh_batches,
+            )
+            print(f"Archived {count} JUnit XML suite file(s) for '{target_id}' into {arch_dir}.")
+            return 0
+        except ValueError as err:
+            print(f"Error: {err}", file=sys.stderr)
+            return 1
+
     effective_min_tests = args.min_tests
     if effective_min_tests is None and target_type in ("sprint", "release"):
         effective_min_tests = DEFAULT_MIN_TIER2_TESTS
@@ -879,6 +1026,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             merge_results_dirs=args.merge_results_dir,
             min_tests=effective_min_tests,
             allow_failure=args.allow_failure,
+            preserve_batches=not args.no_preserve_batches,
+            fresh_batches=args.fresh_batches,
         )
     except ValueError as err:
         print(f"Error: {err}", file=sys.stderr)

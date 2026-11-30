@@ -564,6 +564,84 @@ class TestGenerateTestEvidence(unittest.TestCase):
             ])
             self.assertEqual(rc, 1)
 
+    def test_att_9900_multi_batch_archive_preserves_batch1_after_results_dir_wipe(self):
+        """ATT-9900 AC2: Sequential Tier-2 batches preserve Batch 1 XMLs even when Batch 2 wipes results_dir."""
+        import shutil
+        try:
+            from tools.generate_test_evidence import main as gte_main
+        except ImportError:
+            from generate_test_evidence import main as gte_main
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            results_dir = os.path.join(tmp_root, "app", "build", "test-results", "testDebugUnitTest")
+            out_dir = os.path.join(tmp_root, "docs", "engineering", "test_evidence")
+            os.makedirs(results_dir, exist_ok=True)
+
+            # Batch 1: SuiteA (3 tests) + SuiteB (1 failing test)
+            with open(os.path.join(results_dir, "TEST-SuiteA.xml"), "w", encoding="utf-8") as f:
+                f.write('<testsuite name="SuiteA" tests="3" failures="0" errors="0" skipped="0" time="0.3">'
+                        '<testcase name="t1" classname="SuiteA" time="0.1"/>'
+                        '<testcase name="t2" classname="SuiteA" time="0.1"/>'
+                        '<testcase name="t3" classname="SuiteA" time="0.1"/></testsuite>')
+            with open(os.path.join(results_dir, "TEST-SuiteB.xml"), "w", encoding="utf-8") as f:
+                f.write('<testsuite name="SuiteB" tests="1" failures="1" errors="0" skipped="0" time="0.1">'
+                        '<testcase name="t4" classname="SuiteB" time="0.1"><failure message="flaky"/></testcase></testsuite>')
+
+            # Archive Batch 1 via CLI --archive-batch before Batch 2 runs
+            rc_arch = gte_main([
+                "--sprint", "2026-11-30_01_Früh",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--commit", "abc12345",
+                "--archive-batch",
+            ])
+            self.assertEqual(rc_arch, 0)
+
+            # Simulate Gradle wiping test-results before Batch 2
+            shutil.rmtree(results_dir)
+            os.makedirs(results_dir, exist_ok=True)
+
+            # Batch 2: SuiteB re-run (now passing) + SuiteC (2 build/localization tests)
+            with open(os.path.join(results_dir, "TEST-SuiteB.xml"), "w", encoding="utf-8") as f:
+                f.write('<testsuite name="SuiteB" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                        '<testcase name="t4" classname="SuiteB" time="0.1"/></testsuite>')
+            with open(os.path.join(results_dir, "TEST-SuiteC.xml"), "w", encoding="utf-8") as f:
+                f.write('<testsuite name="SuiteC" tests="2" failures="0" errors="0" skipped="0" time="0.2">'
+                        '<testcase name="t5" classname="SuiteC" time="0.1"/>'
+                        '<testcase name="t6" classname="SuiteC" time="0.1"/></testsuite>')
+
+            rc_gen = gte_main([
+                "--sprint", "2026-11-30_01_Früh",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--commit", "abc12345",
+                "--min-tests", "6",
+                "--no-kover",
+            ])
+            self.assertEqual(rc_gen, 0)
+            with open(os.path.join(out_dir, "sprint_2026-11-30_01_Früh.json"), "r", encoding="utf-8") as f:
+                data = json.load(f)
+            # SuiteA (3) + updated SuiteB (1) + SuiteC (2) == 6 passing tests!
+            self.assertEqual(data["unit_tests"]["total"], 6)
+            self.assertEqual(data["unit_tests"]["failures"], 0)
+
+            # --fresh-batches clears prior Batch 1 archive so only current results_dir (3 tests) remain
+            rc_fresh = gte_main([
+                "--sprint", "2026-11-30_01_Früh",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--commit", "abc12345",
+                "--fresh-batches",
+                "--min-tests", "3",
+                "--no-kover",
+            ])
+            self.assertEqual(rc_fresh, 0)
+            with open(os.path.join(out_dir, "sprint_2026-11-30_01_Früh.json"), "r", encoding="utf-8") as f:
+                fresh_data = json.load(f)
+            self.assertEqual(fresh_data["unit_tests"]["total"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

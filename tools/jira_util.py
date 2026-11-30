@@ -6360,17 +6360,57 @@ def export_gates(sprint_arg=None, out_path=None, role="coordinator", as_role=Non
     return out_path, records
 
 
+def _load_sibling_generate_test_evidence():
+    """Loads sibling tools/generate_test_evidence.py while isolating unrelated sys.modules caches (ATT-8875)."""
+    sibling_path = os.path.abspath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "generate_test_evidence.py")
+    )
+    cached_mod = sys.modules.get("generate_test_evidence")
+    if cached_mod is not None and os.path.abspath(getattr(cached_mod, "__file__", "") or "") == sibling_path:
+        return cached_mod
+    try:
+        from tools import generate_test_evidence as _pkg_gte
+        if os.path.abspath(getattr(_pkg_gte, "__file__", "") or "") == sibling_path:
+            return _pkg_gte
+    except ImportError:
+        pass
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "_att_sibling_generate_test_evidence",
+        sibling_path,
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out_dir=None,
                          test_results_dir=None, archive_path=None, kover_xml_path=None,
                          skip_kover=False, role="coordinator", as_role=None,
-                         merge_results_dirs=None, min_tests=None, allow_failure=False):
+                         merge_results_dirs=None, min_tests=None, allow_failure=False,
+                         snapshot_to=None, archive_batch=False, preserve_batches=True,
+                         fresh_batches=False, commit_sha=None, repo_root=None):
     """
-    REQ-PRO-100.4 / TST-PRO-100.1:
+    REQ-PRO-100.4 / TST-PRO-100.1 / ATT-9900:
     Exports persistent, version-controlled test and coverage evidence to
-    docs/engineering/test_evidence/<target>.md and .json.
+    docs/engineering/test_evidence/<target>.md and .json, with multi-batch JUnit XML
+    preservation (--snapshot-to, --archive-batch, --merge-results-dir, and automatic per-target batch archive).
     """
     if as_role:
         role = as_role
+
+    if repo_root is None:
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        if os.path.basename(os.path.dirname(__file__)) == "tools" and os.path.basename(os.path.dirname(os.path.dirname(__file__))) == "hoechstmass":
+            repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+
+    gte_mod = _load_sibling_generate_test_evidence()
+
+    if snapshot_to:
+        src_dir = test_results_dir or os.path.join(repo_root, "app", "build", "test-results")
+        count = gte_mod.snapshot_junit_results(src_dir, snapshot_to)
+        print(f"Snapshotted {count} JUnit XML suite file(s) from {src_dir} to {snapshot_to}.")
+        return snapshot_to, None, {"snapshotted": count, "source_dir": src_dir}
 
     target_id = None
     target_type = "sprint"
@@ -6397,6 +6437,7 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
         try:
             branch = subprocess.check_output(
                 ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=repo_root,
                 stderr=subprocess.DEVNULL,
                 text=True,
             ).strip()
@@ -6410,35 +6451,19 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
     if target_type == "sprint" and not target_id.startswith("sprint_"):
         target_id = f"sprint_{target_id}"
 
-    sibling_path = os.path.abspath(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "generate_test_evidence.py")
-    )
-    gen_fn = None
-    cached_mod = sys.modules.get("generate_test_evidence")
-    if cached_mod is not None and os.path.abspath(getattr(cached_mod, "__file__", "") or "") == sibling_path:
-        gen_fn = cached_mod.generate_test_evidence
-    if gen_fn is None:
-        try:
-            from tools import generate_test_evidence as _pkg_gte
-            if os.path.abspath(getattr(_pkg_gte, "__file__", "") or "") == sibling_path:
-                gen_fn = _pkg_gte.generate_test_evidence
-        except ImportError:
-            pass
-    if gen_fn is None:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "_att_sibling_generate_test_evidence",
-            sibling_path,
+    if archive_batch:
+        arch_dir, count = gte_mod.archive_batch_results(
+            target_id=target_id,
+            repo_root=repo_root,
+            results_dir=test_results_dir,
+            commit_sha=commit_sha,
+            merge_results_dirs=merge_results_dirs,
+            fresh_batches=fresh_batches,
         )
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        gen_fn = mod.generate_test_evidence
+        print(f"Archived {count} JUnit XML suite file(s) for '{target_id}' into {arch_dir}.")
+        return arch_dir, None, {"archived": count, "target": target_id}
 
-    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    if os.path.basename(os.path.dirname(__file__)) == "tools" and os.path.basename(os.path.dirname(os.path.dirname(__file__))) == "hoechstmass":
-        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-
-    md_path, json_path, payload = gen_fn(
+    md_path, json_path, payload = gte_mod.generate_test_evidence(
         target_id=target_id,
         target_type=target_type,
         repo_root=repo_root,
@@ -6446,10 +6471,13 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
         archive_path=archive_path,
         kover_xml_path=kover_xml_path,
         out_dir=out_dir,
+        commit_sha=commit_sha,
         skip_kover=skip_kover,
         merge_results_dirs=merge_results_dirs,
         min_tests=min_tests,
         allow_failure=allow_failure,
+        preserve_batches=preserve_batches,
+        fresh_batches=fresh_batches,
     )
     return md_path, json_path, payload
 
@@ -7759,8 +7787,8 @@ USAGE_TEXT = (
     "                                                        Calculate PA 4.1 sprint metrics and PA 4.2 SPC control limits (auto-rolls up to Wochen Review & Retro with --post-to-retro)\n"
     "  export-gates [--sprint <ID|NAME>] [--out <FILE>]\n"
     "                                                        Export sprint gate records to docs/engineering/gates/<sprint>.md\n"
-    "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--out-dir <DIR>] [--no-kover]\n"
-    "                                                        Export versioned test and coverage evidence to docs/engineering/test_evidence/\n"
+    "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--target <NAME>] [--out-dir <DIR>] [--test-results-dir <DIR>] [--snapshot-to <DIR>] [--archive-batch] [--merge-results-dir <DIR>] [--fresh-batches] [--min-tests <N>] [--allow-failure] [--no-kover]\n"
+    "                                                        Export versioned test and coverage evidence to docs/engineering/test_evidence/ (preserving multi-batch JUnit XMLs)\n"
     "  qa-audit [--sprint <ID|NAME>] [--sample N] [--out <FILE>] [--repo-root <DIR>] [--allow-detached]\n"
     "                                                        Sample >= 2 sprint tickets and audit ASPICE process compliance\n"
     "  reserve-id DOMAIN TYPE TICKET [--count N] [--id SPECIFIC_ID] [--ttl-days D] [--ledger-dir DIR]\n"
@@ -8345,8 +8373,15 @@ if __name__ == "__main__":
     elif cmd in ("export-test-evidence", "export_test_evidence"):
         sprint_arg = None
         release_arg = None
+        target_arg = None
         out_arg = None
+        results_dir_arg = None
+        snapshot_to_arg = None
+        commit_arg = None
         no_kover_arg = False
+        archive_batch_arg = False
+        preserve_batches_arg = True
+        fresh_batches_arg = False
         merge_dirs_arg = []
         min_tests_arg = None
         allow_failure_arg = False
@@ -8363,14 +8398,34 @@ if __name__ == "__main__":
             elif a == "--release" and idx + 1 < len(remaining_argv):
                 release_arg = remaining_argv[idx + 1]
                 idx += 1
+            elif a.startswith("--target="):
+                target_arg = a.split("=", 1)[1]
+            elif a == "--target" and idx + 1 < len(remaining_argv):
+                target_arg = remaining_argv[idx + 1]
+                idx += 1
             elif a.startswith("--out-dir="):
                 out_arg = a.split("=", 1)[1]
             elif a == "--out-dir" and idx + 1 < len(remaining_argv):
                 out_arg = remaining_argv[idx + 1]
                 idx += 1
-            elif a.startswith("--merge-results-dir="):
+            elif a.startswith("--test-results-dir="):
+                results_dir_arg = a.split("=", 1)[1]
+            elif a == "--test-results-dir" and idx + 1 < len(remaining_argv):
+                results_dir_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--snapshot-to="):
+                snapshot_to_arg = a.split("=", 1)[1]
+            elif a == "--snapshot-to" and idx + 1 < len(remaining_argv):
+                snapshot_to_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--commit="):
+                commit_arg = a.split("=", 1)[1]
+            elif a == "--commit" and idx + 1 < len(remaining_argv):
+                commit_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--merge-results-dir=") or a.startswith("--batch-dir="):
                 merge_dirs_arg.append(a.split("=", 1)[1])
-            elif a == "--merge-results-dir" and idx + 1 < len(remaining_argv):
+            elif a in ("--merge-results-dir", "--batch-dir") and idx + 1 < len(remaining_argv):
                 merge_dirs_arg.append(remaining_argv[idx + 1])
                 idx += 1
             elif a.startswith("--min-tests="):
@@ -8378,24 +8433,40 @@ if __name__ == "__main__":
             elif a == "--min-tests" and idx + 1 < len(remaining_argv):
                 min_tests_arg = int(remaining_argv[idx + 1])
                 idx += 1
+            elif a == "--archive-batch":
+                archive_batch_arg = True
+            elif a == "--fresh-batches":
+                fresh_batches_arg = True
+            elif a == "--no-preserve-batches":
+                preserve_batches_arg = False
             elif a == "--allow-failure":
                 allow_failure_arg = True
             elif a == "--no-kover":
                 no_kover_arg = True
-            elif not a.startswith("--") and not sprint_arg and not release_arg:
+            elif a.startswith("--"):
+                print(f"Error: Unknown export-test-evidence flag '{a}'.", file=sys.stderr)
+                sys.exit(1)
+            elif not sprint_arg and not release_arg and not target_arg:
                 sprint_arg = a
             idx += 1
-        effective_min_tests = 100 if min_tests_arg is None else min_tests_arg
+        effective_min_tests = None if (snapshot_to_arg or archive_batch_arg) else (100 if min_tests_arg is None else min_tests_arg)
         try:
             export_test_evidence(
                 sprint_arg=sprint_arg,
                 release_arg=release_arg,
+                target_arg=target_arg,
                 out_dir=out_arg,
+                test_results_dir=results_dir_arg,
                 skip_kover=no_kover_arg,
                 role=active_role,
                 merge_results_dirs=merge_dirs_arg or None,
                 min_tests=effective_min_tests,
                 allow_failure=allow_failure_arg,
+                snapshot_to=snapshot_to_arg,
+                archive_batch=archive_batch_arg,
+                preserve_batches=preserve_batches_arg,
+                fresh_batches=fresh_batches_arg,
+                commit_sha=commit_arg,
             )
         except ValueError as err:
             print(f"Error: {err}", file=sys.stderr)

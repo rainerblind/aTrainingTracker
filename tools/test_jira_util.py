@@ -237,5 +237,92 @@ class TestWeeklyRetroIsoWeekRouting(unittest.TestCase):
         self.assertEqual(transition_posts, [{"transition": {"id": "41"}}])
 
 
+class TestExportTestEvidenceMultiBatch(unittest.TestCase):
+    """ATT-9900 AC2: Tier-2 export-test-evidence workflow preserves & merges multi-batch JUnit XMLs."""
+
+    def test_export_test_evidence_archive_batch_and_snapshot_merge_cli(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp_root:
+            results_dir = os.path.join(tmp_root, "test-results")
+            out_dir = os.path.join(tmp_root, "out")
+            snap_dir = os.path.join(tmp_root, "snap")
+            os.makedirs(results_dir, exist_ok=True)
+
+            # Batch 1: 3 tests
+            with open(os.path.join(results_dir, "TEST-Batch1Suite.xml"), "w", encoding="utf-8") as f:
+                f.write('<testsuite name="Batch1Suite" tests="3" failures="0" errors="0" skipped="0" time="0.3">'
+                        '<testcase name="a" classname="Batch1Suite" time="0.1"/>'
+                        '<testcase name="b" classname="Batch1Suite" time="0.1"/>'
+                        '<testcase name="c" classname="Batch1Suite" time="0.1"/></testsuite>')
+
+            # Step 1: --archive-batch preserves Batch 1 in isolated repo_root
+            arch_dir, _, arch_info = jira_util.export_test_evidence(
+                sprint_arg="2026-11-30_01_Früh",
+                test_results_dir=results_dir,
+                commit_sha="deadbeef01",
+                archive_batch=True,
+                repo_root=tmp_root,
+            )
+            self.assertEqual(arch_info["archived"], 1)
+            self.assertTrue(os.path.isdir(arch_dir))
+
+            # Step 2: --snapshot-to also snapshots via jira_util wrapper
+            snap_out, _, snap_info = jira_util.export_test_evidence(
+                test_results_dir=results_dir,
+                snapshot_to=snap_dir,
+                repo_root=tmp_root,
+            )
+            self.assertEqual(snap_out, snap_dir)
+            self.assertEqual(snap_info["snapshotted"], 1)
+
+            # Simulate Gradle wiping test-results before Batch 2
+            shutil.rmtree(results_dir)
+            os.makedirs(results_dir, exist_ok=True)
+            with open(os.path.join(results_dir, "TEST-Batch2Suite.xml"), "w", encoding="utf-8") as f:
+                f.write('<testsuite name="Batch2Suite" tests="2" failures="0" errors="0" skipped="0" time="0.2">'
+                        '<testcase name="d" classname="Batch2Suite" time="0.1"/>'
+                        '<testcase name="e" classname="Batch2Suite" time="0.1"/></testsuite>')
+
+            # Step 3: Final export merges preserved Batch 1 + Batch 2 -> 5 tests total
+            md_path, json_path, payload = jira_util.export_test_evidence(
+                sprint_arg="2026-11-30_01_Früh",
+                out_dir=out_dir,
+                test_results_dir=results_dir,
+                commit_sha="deadbeef01",
+                skip_kover=True,
+                min_tests=5,
+                repo_root=tmp_root,
+            )
+            self.assertTrue(os.path.isfile(md_path))
+            self.assertTrue(os.path.isfile(json_path))
+            self.assertEqual(payload["unit_tests"]["total"], 5)
+
+    def test_export_test_evidence_cli_parses_snapshot_and_rejects_unknown_flags(self):
+        import subprocess
+        jira_script = os.path.join(TOOLS_DIR, "jira_util.py")
+        with tempfile.TemporaryDirectory() as tmp_root:
+            results_dir = os.path.join(tmp_root, "results")
+            snap_dir = os.path.join(tmp_root, "snap")
+            os.makedirs(results_dir, exist_ok=True)
+            with open(os.path.join(results_dir, "TEST-One.xml"), "w", encoding="utf-8") as f:
+                f.write('<testsuite name="One" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                        '<testcase name="x" classname="One" time="0.1"/></testsuite>')
+
+            res_snap = subprocess.run(
+                [sys.executable, jira_script, "export-test-evidence",
+                 "--test-results-dir", results_dir, "--snapshot-to", snap_dir],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res_snap.returncode, 0, res_snap.stderr)
+            self.assertTrue(os.path.isfile(os.path.join(snap_dir, "TEST-One.xml")))
+
+            res_bad = subprocess.run(
+                [sys.executable, jira_script, "export-test-evidence", "--unknown-flag", "foo"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res_bad.returncode, 1)
+            self.assertIn("Unknown export-test-evidence flag", res_bad.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
