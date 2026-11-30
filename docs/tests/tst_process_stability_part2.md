@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.97  
+**Version**: 1.0.99  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 116
+**Total Tests**: 117
 
 ---
 
@@ -2002,6 +2002,24 @@
 
 ---
 
+### TST-STB-035: **WorkoutRecordingErrorCollector UTF-8 JSON Truncation, 64-Key Map Cap & 9-Language Email Localization Suite (`ATT-9941`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-STB-035` (`REQ-STB-035.1`–`REQ-STB-035.3`)
+- **Component**: `WorkoutRecordingErrorCollector.kt`, `WorkoutDiagnosticBottomSheet.kt`, `WorkoutDiagnosticCollectorTest.kt`, `WorkoutDiagnosticBottomSheetTest.kt`, `TranslationParityTest.kt`
+- **Jira**: `ATT-9941`
+- **Test Description**:
+  1. *Exact UTF-8 Byte-Budgeted Valid JSON Round-Trip (`TST-STB-035.1`, `WorkoutDiagnosticCollectorTest.kt`)*:
+     • Populate `WorkoutRecordingErrorCollector` with >8 KB of both ASCII errors and multibyte UTF-8 characters (e.g., emojis / CJK / umlauts); assert `toJson()!!.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES` (`8192`), `JSONArray(json)` parses cleanly without throwing `JSONException`, `fromJson(json)` recovers valid `DiagnosticErrorEntry` objects (no `UnparseablePayloadException`) plus the structured `DiagnosticPayloadTruncated` summary (`truncated = true`, `omittedCount > 0`), and `resolvePrimaryCauseCategory()` remains consistent. Tag methods with `@Tst("TST-STB-035.1")`.
+  2. *64-Key `errorMap` Cap & Overflow Aggregation (`TST-STB-035.2`, `WorkoutDiagnosticCollectorTest.kt`)*:
+     • Record `> 64` distinct error keys (e.g., `100` distinct messages/IDs); verify distinct entries remain bounded at `64` + `1` `DiagnosticOverflowSummary` entry with accurate aggregated `count`, `firstTimestampMs`, updated `lastTimestampMs`, and latest sample context; verify repeated hits to an existing key among the first `64` increment that key without hitting overflow, and `clear()` resets both map and overflow state. Tag methods with `@Tst("TST-STB-035.2")`.
+  3. *9-Language Localized `formatEmailBody()` & Static Gates (`TST-STB-035.3`, `WorkoutDiagnosticCollectorTest.kt`, `WorkoutDiagnosticBottomSheetTest.kt`, `TranslationParityTest.kt`, `:app:detekt`)*:
+     • Verify `formatEmailBody(context, ...)` emits localized English vs. German labels (and zero hardcoded German strings in English locale), verify `TranslationParityTest` passes across all 9 locales for all new `workout_diagnostic_email_*` keys, and verify `:app:detekt` reports `0` unbaselined weighted issues on modified files with `app/detekt-baseline.xml` untouched. Tag methods with `@Tst("TST-STB-035.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2103,3 +2121,5 @@
 | `1.0.95` | 2026-11-30 | Lane 1 Author (`ATT-9516`, `--as agent1`) | `ATT-9516` | Added and verified `TST-PRO-141` (`TST-PRO-141.1`–`.3`, `[Verified]`, `@tst`-linked): `check-release-acceptance` gate, automatic `[Verified]`$\rightarrow$`[Implemented]` REQ/TST revert on PO rejection / major-critical follow-up bug, and visible `NOT PERFORMED` open deviation surfacing. |
 | `1.0.96` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Added `[Planned]` `TST-STB-034` (`TST-STB-034.1`–`.4`) covering `LiveWorkoutSession` NaN/Infinity/initial-altitude/Case-A/immutable-snapshot guards, non-paused ECG RR capture/flush/detach/re-attach, `AutoPauseManager` `@Volatile` & lock-free `playTone()`, and `SampleClockSynchronizer` per-future FIFO/rejection & `TrackerService` init-barrier routing. |
 | `1.0.97` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Promoted `TST-STB-034` (`TST-STB-034.1`–`.4`) to `[Verified]` (`170/170 PASS` across 15 targeted suites, `:app:pmdMain` `0` issues, `:app:detekt` `0` issues on touched files, live `emulator-5554` Start/Pause/Resume/Stop smoke `0` crashes/ANRs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9942/`). |
+| `1.0.98` | 2026-11-30 | Lane 3 Author (`ATT-9941`, `--as agent1`) | `ATT-9941` | Added `[Planned]` `TST-STB-035` (`TST-STB-035.1`–`.3`) covering exact UTF-8 byte-budgeted JSON truncation round-trip, 64-key `errorMap` cap with overflow aggregator, 9-language `formatEmailBody()` localization, `TranslationParityTest`, and `:app:detekt`. |
+| `1.0.99` | 2026-11-30 | Lane 3 Author (`ATT-9941`, `--as agent1`) | `ATT-9941` | Promoted `TST-STB-035` (`TST-STB-035.1`–`.3`) to `[Verified]` (`44/44 PASS` across 5 targeted suites: `WorkoutDiagnosticCollectorTest` `10/10`, `WorkoutDiagnosticBottomSheetTest` `5/5`, `PostWorkoutFinalizerTest` `9/9`, `TranslationParityTest` `12/12`, `HardcodedStringsAndUnitsContractTest` `8/8`; `:app:detekt` `0` unbaselined issues; Compose UI screenshot + evidence bundle `docs/engineering/test_evidence/tickets/ATT-9941/`). |

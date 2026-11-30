@@ -1,0 +1,96 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 0,
+    "batches_total": 0,
+    "details": "24 Android unit tests passed (3 JUnit XML, 0 batch(es), 3 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 24,
+    "reused_xml_count": 3
+  },
+  "checks": [
+    {
+      "details": "Android: 24 Android unit tests passed (3 JUnit XML, 0 batch(es), 3 reused). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 4 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (2 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (18722 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "31bc666c843819f1e054a0098ea80dbd69736150",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 4 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/tracker/WorkoutRecordingErrorCollector.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/dialogs/WorkoutDiagnosticBottomSheet.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/tracker/WorkoutDiagnosticCollectorTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/dialogs/WorkoutDiagnosticBottomSheetTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 3,
+    "suites": 3,
+    "tests": 24,
+    "time_seconds": 44.042
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-11-30T20:43:56.459905+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-9941_diagnostic_sheet.png"
+  ],
+  "ticket_key": "ATT-9941",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

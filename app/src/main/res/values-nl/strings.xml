@@ -2512,6 +2512,20 @@
     <string name="workout_diagnostic_action_clear_warning">Waarschuwing wissen</string>
     <string name="workout_diagnostic_clear_confirm_title">Waarschuwing wissen?</string>
     <string name="workout_diagnostic_clear_confirm_message">De diagnostische waarschuwing voor deze training wordt permanent verwijderd.</string>
+    <string name="workout_diagnostic_email_header">=== aTrainingTracker-foutrapport ===</string>
+    <string name="workout_diagnostic_email_label_app_version">App-versie</string>
+    <string name="workout_diagnostic_email_label_device">Apparaat</string>
+    <string name="workout_diagnostic_email_label_android">Android</string>
+    <string name="workout_diagnostic_email_label_workout">Training</string>
+    <string name="workout_diagnostic_email_label_timestamp">Tijdstempel</string>
+    <string name="workout_diagnostic_email_log_section">--- Diagnoselogboek ---</string>
+    <string name="workout_diagnostic_email_no_details">Geen foutgegevens beschikbaar.</string>
+    <string name="workout_diagnostic_email_label_exception">Uitzondering</string>
+    <string name="workout_diagnostic_email_label_message">Bericht</string>
+    <string name="workout_diagnostic_email_label_occurrences">Aantal keren</string>
+    <string name="workout_diagnostic_email_label_first_seen">Eerste keer</string>
+    <string name="workout_diagnostic_email_label_last_seen">Laatste keer</string>
+    <string name="workout_diagnostic_email_label_stack_trace">Stacktrace</string>
     <!-- Hardware Volume Keys Cockpit Tab Cycling (REQ-TRK-054 / ATT-5905) -->
     <string name="prefs_volume_keys_switch_cockpit_tabs_title">Volumeknoppen voor cockpit-tabbladen</string>
     <string name="prefs_volume_keys_switch_cockpit_tabs_summary">In het cockpit met volume +/- cyclisch door tabbladen bladeren</string>

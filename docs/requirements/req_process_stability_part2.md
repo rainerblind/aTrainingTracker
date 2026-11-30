@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.100  
+**Version**: 1.0.102  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 116
+**Total Requirements**: 117
 
 ---
 
@@ -3730,6 +3730,33 @@
 
 ---
 
+### REQ-STB-035: WorkoutRecordingErrorCollector Valid UTF-8 Byte-Budgeted JSON Serialization, 64-Key Bounded Error Map & 9-Language Email Localization (`ATT-9941`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-035`
+- **System Requirement(s)**: Derived (SW-only) — Hardens diagnostic error persistence (`REQ-TRK-053.2`, `REQ-TRK-053.5`) and heap/serialization safety (`SYSREQ-TRK-005`).
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `WorkoutRecordingErrorCollector.kt`, `WorkoutDiagnosticBottomSheet.kt`, `app/src/main/res/values*/strings.xml`
+- **Localization Parity**: 14 new `workout_diagnostic_email_*` string keys added across all 9 supported locales (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`).
+- **Rationale**: Weekly code review (`ATT-8313`) identified three defects in `WorkoutRecordingErrorCollector.kt`: (1) `toJson()` sliced serialized JSON at UTF-16 char offset `MAX_PAYLOAD_BYTES - 20` and appended `"...[TRUNCATED]"]`, creating invalid JSON (discarded by `fromJson()` into `UnparseablePayloadException`) and exceeding `8192` UTF-8 bytes on multibyte strings; (2) `errorMap` lacked a distinct-key cap, risking unbounded heap growth under noisy error storms; and (3) `formatEmailBody()` hardcoded German labels instead of using 9-language resources (`ATT-9941`).
+- **Description**:
+  1. *Exact UTF-8 Byte-Budgeted Valid JSON Serialization (`REQ-STB-035.1`, `WorkoutRecordingErrorCollector.kt`)*: `toJson()` SHALL serialize entries as a valid `JSONArray` whose UTF-8 byte length (`toByteArray(Charsets.UTF_8).size`) NEVER exceeds `MAX_PAYLOAD_BYTES` (`8192` bytes). When full serialization exceeds `8192` UTF-8 bytes, it SHALL first drop `stackTrace` fields if that fits; if still over budget, it SHALL build the `JSONArray` incrementally under an exact UTF-8 byte budget reserving room for a valid structured truncation summary `JSONObject` (`exceptionClass = "DiagnosticPayloadTruncated"`, `truncated = true`, `omittedCount`, aggregated `count`, and min/max timestamps) so `fromJson(toJson())` ALWAYS parses cleanly without throwing `JSONException`.
+  2. *Bounded 64-Key `errorMap` & Overflow Aggregator (`REQ-STB-035.2`, `WorkoutRecordingErrorCollector.kt`)*: `errorMap` SHALL be capped thread-safely at `MAX_DISTINCT_KEYS = 64` distinct `(stage, exceptionClass, message)` keys. Any excess distinct error (`> 64`) SHALL be aggregated into a single dedicated overflow summary entry (`exceptionClass = "DiagnosticOverflowSummary"`), incrementing `count`, preserving `firstTimestampMs`, updating `lastTimestampMs`, and retaining the latest sample context and sanitized stack trace. `clear()` and `isEmpty()` SHALL account for the overflow entry symmetrically.
+  3. *9-Language Localized `formatEmailBody()` (`REQ-STB-035.3`, `WorkoutRecordingErrorCollector.kt`, `WorkoutDiagnosticBottomSheet.kt`, `values*/strings.xml`)*: `formatEmailBody(context: Context, workoutName: String, sportName: String, recordingErrorsJson: String?)` SHALL resolve all header, metadata, diagnostic-log, empty-state, and entry field labels via `Context.getString(...)` across all 9 locales (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`) with `TranslationParityTest` passing. A backward-compatible 3-arg overload SHALL default to canonical English labels (zero hardcoded German).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-STB-035` (`REQ-STB-035.1`–`.3`) hardening `REQ-TRK-053.2` and `REQ-TRK-053.5` (`ATT-5886`).
+  2. *Historical Origin & Commit Trace*: `ATT-5886` introduced `WorkoutRecordingErrorCollector` to capture non-fatal `TrackerService` exceptions across `INIT`, `SAMPLE_WRITE`, and `FINALIZE` under an 8 KB DB column cap.
+  3. *Root Reason for Existing Formulation*: Initial naive `.take(MAX_PAYLOAD_BYTES - 20)` string slicing and unbounded `LinkedHashMap` were intended as quick safeguards but broke JSON round-trip parsing and heap bounding under distinct-error bursts, while `formatEmailBody()` predated full 9-language externalization.
+  4. *Preservation of Core Invariants*: Preserves `MAX_PAYLOAD_BYTES = 8192`, `null` return when empty, `fromJson()` schema compatibility, `(stage, exceptionClass, message)` deduplication, DB sync interval `{1, 10, 50, 100*k}`, `resolvePrimaryCauseCategory()` semantics, and `0` unbaselined `:app:detekt` issues.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `WorkoutRecordingErrorCollector` with >8 KB of ASCII or multibyte UTF-8 distinct errors, *When* `toJson()` and `fromJson(json)` execute, *Then* `json.toByteArray(Charsets.UTF_8).size <= 8192`, `JSONArray(json)` parses cleanly without `JSONException`, and `fromJson(json)` recovers the included entries plus the structured truncation summary (`DiagnosticPayloadTruncated`).
+  • *Given* >64 distinct errors recorded in `WorkoutRecordingErrorCollector`, *When* `getEntries()` is inspected, *Then* distinct keys in `errorMap` stay capped at `64` and all excess errors aggregate into `1` `DiagnosticOverflowSummary` entry with accurate `count` and latest timestamp/sample.
+  • *Given* English and German `Context` configurations, *When* `formatEmailBody(context, ...)` executes, *Then* output contains locale-appropriate labels with zero hardcoded German text in non-German locales and `TranslationParityTest` passes across all 9 locales.
+- **Invariants**: `MAX_PAYLOAD_BYTES == 8192`; `MAX_DISTINCT_KEYS == 64`; `app/detekt-baseline.xml` untouched; `0` unbaselined `:app:detekt` issues on modified files; `100%` 9-language parity.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3834,3 +3861,5 @@
 | `1.0.98` | 2026-11-30 | Lane 1 Author (`ATT-9516`, `--as agent1`) | `ATT-9516` | Added and verified `REQ-PRO-142` (`REQ-PRO-142.1`–`.3`, Finding `C-02`, `[Verified]`): unreleased `develop` integration baseline vs. `Erledigt`-only `check-release-acceptance` gate, automatic `[Verified]`$\rightarrow$`[Implemented]` REQ/TST revert on PO rejection / major-critical follow-up bug + `ATT-8958` verified `Erledigt` triage, and weekly PO decision cadence with visible `NOT PERFORMED` open deviations. |
 | `1.0.99` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Added `[Planned]` `REQ-STB-034` (`REQ-STB-034.1`–`.4`, `Derived (SW-only)`) for `LiveWorkoutSession` numerical/snapshot hardening, non-paused ECG RR capture & stop detachment, `AutoPauseManager` `@Volatile` & lock-free tone IPC, and `SampleClockSynchronizer` per-future lock-free FIFO & `RejectedExecutionException` safety. |
 | `1.0.100` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Promoted `REQ-STB-034` (`REQ-STB-034.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-9961`), `170/170 PASS` across 15 targeted JVM/Robolectric/contract suites, `:app:pmdMain` `0` issues, `:app:detekt` `0` issues on touched files, `TrackerService.java` `3,217/3,220` LoC, live `emulator-5554` Start/Pause/Resume/Stop smoke (`0` crashes/ANRs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9942/`. |
+| `1.0.101` | 2026-11-30 | Lane 3 Author (`ATT-9941`, `--as agent1`) | `ATT-9941` | Added `[Planned]` `REQ-STB-035` (`REQ-STB-035.1`–`.3`) for exact UTF-8 byte-budgeted valid JSON serialization in `WorkoutRecordingErrorCollector.toJson()`, 64-key `errorMap` cap with overflow aggregator, and 9-language `formatEmailBody()` localization. |
+| `1.0.102` | 2026-11-30 | Lane 3 Author (`ATT-9941`, `--as agent1`) | `ATT-9941` | Promoted `REQ-STB-035` (`REQ-STB-035.1`–`.3`) to `[Verified]` (`44/44 PASS` across 5 targeted suites: `WorkoutDiagnosticCollectorTest` `10/10`, `WorkoutDiagnosticBottomSheetTest` `5/5`, `PostWorkoutFinalizerTest` `9/9`, `TranslationParityTest` `12/12`, `HardcodedStringsAndUnitsContractTest` `8/8`; `:app:detekt` `0` issues with `app/detekt-baseline.xml` untouched; Compose UI screenshot inspected). |

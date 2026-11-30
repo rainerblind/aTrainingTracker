@@ -2715,6 +2715,20 @@
     <string name="workout_diagnostic_action_clear_warning">Clear warning</string>
     <string name="workout_diagnostic_clear_confirm_title">Clear warning?</string>
     <string name="workout_diagnostic_clear_confirm_message">The diagnostic warning for this workout will be removed permanently.</string>
+    <string name="workout_diagnostic_email_header">=== aTrainingTracker Bug Report ===</string>
+    <string name="workout_diagnostic_email_label_app_version">App Version</string>
+    <string name="workout_diagnostic_email_label_device">Device</string>
+    <string name="workout_diagnostic_email_label_android">Android</string>
+    <string name="workout_diagnostic_email_label_workout">Workout</string>
+    <string name="workout_diagnostic_email_label_timestamp">Timestamp</string>
+    <string name="workout_diagnostic_email_log_section">--- Diagnostic Log ---</string>
+    <string name="workout_diagnostic_email_no_details">No error details available.</string>
+    <string name="workout_diagnostic_email_label_exception">Exception</string>
+    <string name="workout_diagnostic_email_label_message">Message</string>
+    <string name="workout_diagnostic_email_label_occurrences">Occurrences</string>
+    <string name="workout_diagnostic_email_label_first_seen">First seen</string>
+    <string name="workout_diagnostic_email_label_last_seen">Last seen</string>
+    <string name="workout_diagnostic_email_label_stack_trace">Stack trace</string>
     <!-- Hardware Volume Keys Cockpit Tab Cycling (REQ-TRK-054 / ATT-5905) -->
     <string name="prefs_volume_keys_switch_cockpit_tabs_title">Hardware volume keys cycle tabs</string>
     <string name="prefs_volume_keys_switch_cockpit_tabs_summary">Cycle Cockpit tabs with volume +/- in live tracking</string>

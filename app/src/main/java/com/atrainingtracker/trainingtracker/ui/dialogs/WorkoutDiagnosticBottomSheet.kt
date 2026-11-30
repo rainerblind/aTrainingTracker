@@ -130,8 +130,13 @@ fun WorkoutDiagnosticBottomSheet(
     }
 
     val emailSubject = stringResource(R.string.workout_diagnostic_email_subject, BuildConfig.VERSION_NAME)
-    val emailBody = remember(workoutName, sportName, recordingErrorsJson) {
-        WorkoutRecordingErrorCollector.formatEmailBody(workoutName, sportName, recordingErrorsJson)
+    val emailBody = remember(context, workoutName, sportName, recordingErrorsJson) {
+        WorkoutRecordingErrorCollector.formatEmailBody(
+            context = context,
+            workoutName = workoutName,
+            sportName = sportName,
+            recordingErrorsJson = recordingErrorsJson
+        )
     }
 
     val handleSendEmail: () -> Unit = {

@@ -2513,6 +2513,20 @@
     <string name="workout_diagnostic_action_clear_warning">Borrar advertencia</string>
     <string name="workout_diagnostic_clear_confirm_title">¿Borrar advertencia?</string>
     <string name="workout_diagnostic_clear_confirm_message">La advertencia de diagnóstico para este entrenamiento se eliminará de forma permanente.</string>
+    <string name="workout_diagnostic_email_header">=== Informe de error de aTrainingTracker ===</string>
+    <string name="workout_diagnostic_email_label_app_version">Versión de la app</string>
+    <string name="workout_diagnostic_email_label_device">Dispositivo</string>
+    <string name="workout_diagnostic_email_label_android">Android</string>
+    <string name="workout_diagnostic_email_label_workout">Entrenamiento</string>
+    <string name="workout_diagnostic_email_label_timestamp">Marca de tiempo</string>
+    <string name="workout_diagnostic_email_log_section">--- Registro de diagnóstico ---</string>
+    <string name="workout_diagnostic_email_no_details">No hay detalles de error disponibles.</string>
+    <string name="workout_diagnostic_email_label_exception">Excepción</string>
+    <string name="workout_diagnostic_email_label_message">Mensaje</string>
+    <string name="workout_diagnostic_email_label_occurrences">Frecuencia</string>
+    <string name="workout_diagnostic_email_label_first_seen">Primera aparición</string>
+    <string name="workout_diagnostic_email_label_last_seen">Última aparición</string>
+    <string name="workout_diagnostic_email_label_stack_trace">Traza de pila</string>
     <!-- Hardware Volume Keys Cockpit Tab Cycling (REQ-TRK-054 / ATT-5905) -->
     <string name="prefs_volume_keys_switch_cockpit_tabs_title">Teclas de volumen para pestañas</string>
     <string name="prefs_volume_keys_switch_cockpit_tabs_summary">Cambiar cíclicamente de pestaña en el cockpit con volumen +/-</string>
