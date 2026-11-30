@@ -125,7 +125,9 @@ object DevicesDatabaseMigrationV16Helper {
         val placeholders = legacyNames.joinToString(",") { "?" }
         val whereClause = "${DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE} = ? AND " +
             "${DevicesDatabaseManager.DevicesDbHelper.NAME} IN ($placeholders)"
-        val whereArgs = arrayOf(deviceType.name, *legacyNames)
+        val whereArgs = Array(legacyNames.size + 1) { index ->
+            if (index == 0) deviceType.name else legacyNames[index - 1]
+        }
         val values = ContentValues().apply {
             put(DevicesDatabaseManager.DevicesDbHelper.NAME, newName)
         }

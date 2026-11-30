@@ -82,16 +82,13 @@ class SportTypeEquipmentLinkManager private constructor(context: Context) {
      */
     fun updateLinksForSportType(sportId: Long, equipmentIds: List<Long>) {
         db.transaction {
-            try {
-                delete(TABLE_NAME, "$COLUMN_SPORT_ID = ?", arrayOf(sportId.toString()))
-                equipmentIds.forEach { equipId ->
-                    val cv = ContentValues().apply {
-                        put(COLUMN_SPORT_ID, sportId)
-                        put(COLUMN_EQUIP_ID, equipId)
-                    }
-                    insert(TABLE_NAME, null, cv)
+            delete(TABLE_NAME, "$COLUMN_SPORT_ID = ?", arrayOf(sportId.toString()))
+            equipmentIds.forEach { equipId ->
+                val cv = ContentValues().apply {
+                    put(COLUMN_SPORT_ID, sportId)
+                    put(COLUMN_EQUIP_ID, equipId)
                 }
-            } finally {
+                insert(TABLE_NAME, null, cv)
             }
         }
     }

@@ -351,7 +351,7 @@ class WorkoutSensorMergeIntegrationTest {
         val rows = (0 until 20).map { i ->
             val sec = i * 3
             ContentValues().apply {
-                put("time", String.format("2026-06-16 09:00:%02d", sec))
+                put("time", String.format(java.util.Locale.US, "2026-06-16 09:00:%02d", sec))
                 put(SensorType.HR.name, 130 + (i % 5))
             }
         }
@@ -680,7 +680,7 @@ class WorkoutSensorMergeIntegrationTest {
         val startMs = 1_781_942_400_000L // 2026-06-20 08:00:00 UTC
         val rows = (0 until 15).map { i ->
             ContentValues().apply {
-                put("time", String.format("2026-06-20 08:00:%02d", i))
+                put("time", String.format(java.util.Locale.US, "2026-06-20 08:00:%02d", i))
                 put(SensorType.HR.name, 135)
             }
         }

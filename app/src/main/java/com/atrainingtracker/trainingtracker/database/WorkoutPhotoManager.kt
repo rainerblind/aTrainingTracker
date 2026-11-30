@@ -534,8 +534,8 @@ object WorkoutPhotoManager {
                                 val read = input.read(buffer)
                                 if (read < 0) break
                                 totalBytes += read
-                                if (totalBytes > MAX_REMOTE_PHOTO_BYTES) {
-                                    throw IllegalStateException("Strava photo exceeds max size limit")
+                                check(totalBytes <= MAX_REMOTE_PHOTO_BYTES) {
+                                    "Strava photo exceeds max size limit"
                                 }
                                 output.write(buffer, 0, read)
                             }

@@ -145,7 +145,9 @@ class RoutesRepository internal constructor(
                     .collect {
                         refreshRoutes()
                     }
-            } catch (e: Throwable) {
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
                 // Ignore in headless / test environments
             }
         }
@@ -158,7 +160,7 @@ class RoutesRepository internal constructor(
     private suspend fun enrichRouteWithClimbs(route: RouteWithPath): RouteWithPath {
         val formula = try {
             TuningPreferencesDataStore.getInstance(context).getTuningConfig().climbScoringFormula
-        } catch (e: Throwable) {
+        } catch (_: Throwable) {
             ClimbScoringFormula.FIETS
         }
         var climbs = climbsDb.getClimbsForRoute(route.summary.id)
@@ -276,7 +278,7 @@ class RoutesRepository internal constructor(
     suspend fun getClimbsForRoute(routeId: Long): List<Climb> = withContext(Dispatchers.IO) {
         val formula = try {
             TuningPreferencesDataStore.getInstance(context).getTuningConfig().climbScoringFormula
-        } catch (e: Throwable) {
+        } catch (_: Throwable) {
             ClimbScoringFormula.FIETS
         }
         var climbs = climbsDb.getClimbsForRoute(routeId)

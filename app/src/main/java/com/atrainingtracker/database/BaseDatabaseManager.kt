@@ -69,7 +69,7 @@ abstract class BaseDatabaseManager<H : SQLiteOpenHelper> protected constructor(
                     return db
                 }
                 val helper = mDbHelper
-                    ?: throw IllegalStateException("SQLiteOpenHelper is null on ${javaClass.simpleName}")
+                    ?: error("SQLiteOpenHelper is null on ${javaClass.simpleName}")
                 // If the database was closed externally (e.g. backup quiescence), clear helper cache first.
                 if (db != null) {
                     helper.close()

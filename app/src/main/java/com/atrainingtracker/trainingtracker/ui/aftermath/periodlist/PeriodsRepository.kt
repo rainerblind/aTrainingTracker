@@ -154,7 +154,7 @@ class PeriodsRepository @VisibleForTesting internal constructor(
         yearFormatter: DateTimeFormatter
     ): PeriodSummary {
         val sampleDate = Instant.ofEpochSecond(workouts.first().startTimeS).atZone(zone).toLocalDate()
-        val (startS, endS, label, dateRange) = computePeriodRangeAndLabels(
+        val periodMetadata = computePeriodRangeAndLabels(
             date = sampleDate,
             type = type,
             zone = zone,
@@ -198,11 +198,11 @@ class PeriodsRepository @VisibleForTesting internal constructor(
         }
 
         val base = PeriodSummary(
-            periodLabel = label,
-            periodDateRange = dateRange,
+            periodLabel = periodMetadata.label,
+            periodDateRange = periodMetadata.dateRange,
             periodType = type,
-            startTimestampS = startS,
-            endTimestampS = endS,
+            startTimestampS = periodMetadata.startS,
+            endTimestampS = periodMetadata.endS,
             totalWorkouts = workouts.size,
             totalDurationSec = workouts.sumOf { it.activeTimeSec },
             totalDistance = workouts.sumOf { it.totalDistance },

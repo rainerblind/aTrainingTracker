@@ -93,8 +93,6 @@ object ExtendedRtsOdometrySmoother {
     private const val MIN_BEARING_HEADING_SPEED_MPS = 1.2
     private const val ONE_HZ_REPLAY_MIN_DT_SEC = 0.5
     private const val MAX_ONE_HZ_YAW_RATE_RADPS = 0.35
-    private const val OFFLINE_ONE_HZ_GYRO_NOISE_SCALE = 25.0
-    private const val YAW_RATE_WINDOW_HALF_WIDTH = 2
     private const val YAW_RATE_WINDOW_MAX_GAP_MS = 3_000L
     private const val STATIONARY_SPEED_THRESHOLD_MPS = 0.05
     private const val GLITCH_NEIGHBOR_HALF_WIDTH = 3

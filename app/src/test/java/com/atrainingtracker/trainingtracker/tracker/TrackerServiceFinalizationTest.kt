@@ -185,14 +185,14 @@ class TrackerServiceFinalizationTest {
 
         override fun getSportTypeId(): Long {
             if (throwInGetSportTypeId) {
-                throw RuntimeException("Simulated getSportTypeId failure")
+                throw IllegalStateException("Simulated getSportTypeId failure")
             }
             return 1L
         }
 
         override fun guessCommuteAndTrainer() {
             if (throwInGuessCommuteAndTrainer) {
-                throw RuntimeException("Simulated guessCommuteAndTrainer failure")
+                throw IllegalStateException("Simulated guessCommuteAndTrainer failure")
             }
             super.guessCommuteAndTrainer()
         }
@@ -1130,16 +1130,19 @@ class TrackerServiceFinalizationTest {
         realService.mockCreatedWorkoutId = 2002L
 
         // Act: Start session 2 re-entrantly during session 1 finalization
-        var rejectedExecutionOccurred = false
+        var rejectedExecution: java.util.concurrent.RejectedExecutionException? = null
         try {
             realService.onStartCommand(startIntent, 0, 1)
         } catch (e: java.util.concurrent.RejectedExecutionException) {
-            rejectedExecutionOccurred = true
+            rejectedExecution = e
         } finally {
             session2StartLatch.countDown()
         }
 
-        assertFalse("onStartCommand must NEVER throw RejectedExecutionException during async stop finalization", rejectedExecutionOccurred)
+        assertFalse(
+            "onStartCommand must NEVER throw RejectedExecutionException during async stop finalization: $rejectedExecution",
+            rejectedExecution != null
+        )
 
         // Verify session generation incremented and stopping flag cleared
         assertTrue("mSessionGeneration must increment on restart", realService.sessionGenerationForTesting > initialGeneration)
@@ -1841,7 +1844,7 @@ class TrackerServiceFinalizationTest {
         failingService.endWorkoutLatchHook = {
             enteredLatch.countDown()
             releaseLatch.await(5, java.util.concurrent.TimeUnit.SECONDS)
-            throw RuntimeException("Simulated endWorkout SQLite failure")
+            throw IllegalStateException("Simulated endWorkout SQLite failure")
         }
 
         failingService.handleActionStop()

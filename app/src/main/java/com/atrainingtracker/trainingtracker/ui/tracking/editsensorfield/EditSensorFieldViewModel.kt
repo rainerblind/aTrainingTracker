@@ -818,7 +818,7 @@ class EditSensorFieldViewModel(
             val colorToken = currentState.graphColor
             val colorEnum = try {
                 TelemetryGraphColor.valueOf(colorToken)
-            } catch (e: Exception) {
+            } catch (_: IllegalArgumentException) {
                 TelemetryGraphColor.THEME_DEFAULT
             }
             val appContext = getApplication<Application>().applicationContext

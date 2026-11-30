@@ -165,7 +165,7 @@ class PolarPmdStreamCoordinator(
                 return
             }
             resumeAfterYield.set(false)
-            for (attempt in 0 until MAX_YIELD_DEKKER_ATTEMPTS) {
+            repeat(MAX_YIELD_DEKKER_ATTEMPTS) {
                 timer.schedule(
                     delayMs = delayMs,
                     shouldArm = {
@@ -189,7 +189,7 @@ class PolarPmdStreamCoordinator(
                 if (resumeAfterYield.get() && !isYielded()) {
                     if (resumeAfterYield.compareAndSet(true, false)) {
                         if (!isEligible()) return
-                        continue
+                        return@repeat
                     }
                 }
                 return
@@ -221,7 +221,7 @@ class PolarPmdStreamCoordinator(
             isYielded: () -> Boolean,
             onRestart: () -> Unit
         ) {
-            for (attempt in 0 until MAX_YIELD_DEKKER_ATTEMPTS) {
+            repeat(MAX_YIELD_DEKKER_ATTEMPTS) {
                 if (!isEligible()) {
                     resumeAfterYield.set(false)
                     return
@@ -230,7 +230,7 @@ class PolarPmdStreamCoordinator(
                     resumeAfterYield.set(true)
                     if (isYielded()) return
                     if (!resumeAfterYield.compareAndSet(true, false)) return
-                    continue
+                    return@repeat
                 }
                 onRestart()
                 return

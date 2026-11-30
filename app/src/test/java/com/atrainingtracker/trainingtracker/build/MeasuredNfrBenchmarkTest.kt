@@ -831,6 +831,7 @@ class MeasuredNfrBenchmarkTest {
      * 3,600-tick LiveWorkoutSession + recordStreamPoint replay.
      */
     @Test
+    @Suppress("ExplicitGarbageCollectionCall") // Intentional GC stabilization for NFR-005 heap measurement
     fun testNfr005_dedicatedHeapFootprint_measuredBelow40Mb() {
         val avgSensors = setOf(SensorType.HR, SensorType.SPEED_mps, SensorType.CADENCE, SensorType.POWER)
         val warmupSession = LiveWorkoutSession(99L, avgSensors)

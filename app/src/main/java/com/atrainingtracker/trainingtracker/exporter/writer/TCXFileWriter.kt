@@ -348,8 +348,10 @@ class TCXFileWriter(context: Context) : BaseFileWriter(context) {
                         }
                     } catch (e: CancellationException) {
                         throw e
+                    } catch (e: IOException) {
+                        throw e
                     } catch (e: Exception) {
-                        throw RuntimeException(e)
+                        throw IOException("Failed to export TCX", e)
                     }
                 }
 
@@ -364,16 +366,12 @@ class TCXFileWriter(context: Context) : BaseFileWriter(context) {
         } catch (e: CancellationException) {
             deleteOutputFileSafely(exportInfo)
             throw e
+        } catch (e: IOException) {
+            deleteOutputFileSafely(exportInfo)
+            throw e
         } catch (e: Exception) {
             deleteOutputFileSafely(exportInfo)
-            val cause = e.cause
-            if (cause is IOException) {
-                throw cause
-            } else if (e is IOException) {
-                throw e
-            } else {
-                throw IOException("Failed to export TCX", e)
-            }
+            throw IOException("Failed to export TCX", e)
         }
 
         return ExportResult(true, false, "Successfully exported to TCX File")

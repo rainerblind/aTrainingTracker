@@ -581,7 +581,7 @@ internal fun OfflineMapsScreenContent(
                             } else {
                                 itemsIndexed(
                                     items = group.regions,
-                                    key = { _, it -> "catalog_${it.id}" }
+                                    key = { _, region -> "catalog_${region.id}" }
                                 ) { index, region ->
                                     val isInstalled = region.fileName.lowercase(Locale.ROOT) in installedByFileName
                                     val subTitle = if (region.isFullCountryPack) {

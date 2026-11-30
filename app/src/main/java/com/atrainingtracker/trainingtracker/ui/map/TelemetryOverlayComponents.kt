@@ -147,12 +147,10 @@ internal fun DrawScope.drawMultiSensorOverlayScrubDots(
         drawCircle(
             color = overlayStrokeColor(colorIdx, isDarkSurface = isDarkSurface, avoidZoneColors = avoidZoneColors),
             radius = 3.dp.toPx(),
-            center = Offset(cursorX, valueToY(chartValue))
+            center = androidx.compose.ui.geometry.Offset(cursorX, valueToY(chartValue))
         )
     }
 }
-
-private fun Offset(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x, y)
 
 /**
  * Formats an overlay scalar value (raw repository units) into a localized user-facing string

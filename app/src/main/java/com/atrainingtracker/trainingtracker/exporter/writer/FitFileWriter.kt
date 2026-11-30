@@ -78,7 +78,8 @@ import kotlin.math.roundToLong
 
 /**
  * Inline resource management extension for [FileEncoder], providing scoped `.use {}`
- * cleanup for Garmin FIT SDK encoding streams.
+ * cleanup for Garmin FIT SDK encoding streams with Kotlin stdlib `Closeable.use` semantics
+ * (preserving `close()` exception propagation across non-local returns).
  */
 inline fun <R> FileEncoder.use(block: (FileEncoder) -> R): R {
     var exception: Exception? = null
@@ -88,14 +89,19 @@ inline fun <R> FileEncoder.use(block: (FileEncoder) -> R): R {
         exception = e
         throw e
     } finally {
+        closeFinally(exception)
+    }
+}
+
+@PublishedApi
+internal fun FileEncoder.closeFinally(cause: Exception?) {
+    if (cause == null) {
+        close()
+    } else {
         try {
             close()
         } catch (e: Exception) {
-            if (exception != null) {
-                exception.addSuppressed(e)
-            } else {
-                throw e
-            }
+            cause.addSuppressed(e)
         }
     }
 }

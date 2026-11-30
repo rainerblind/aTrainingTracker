@@ -318,7 +318,7 @@ class PostWorkoutFinalizerTest {
         )
         val resultAfterStage6Error = PostWorkoutFinalizer.finalizeLiveSession(
             createInput(
-                fallbackSportIdProvider = { throw RuntimeException("sportTypeId binder error") }
+                fallbackSportIdProvider = { throw IllegalStateException("sportTypeId binder error") }
             )
         )
         assertNull(resultAfterStage6Error)

@@ -316,7 +316,7 @@ class ANTBikeRadarDevice(
                 parseManufacturerPage(payload)
             }
             PAGE_PRODUCT_INFO -> {
-                parseProductInfoPage(payload)
+                parseProductInfoPage()
             }
             PAGE_BATTERY_STATUS -> {
                 parseBatteryStatusPage(payload)
@@ -588,7 +588,7 @@ class ANTBikeRadarDevice(
         companionLightDevice?.expectedManufacturerId = manufacturerId
     }
 
-    private fun parseProductInfoPage(payload: ByteArray) {
+    private fun parseProductInfoPage() {
         ensureAntConnectedOnMetadataPage()
     }
 

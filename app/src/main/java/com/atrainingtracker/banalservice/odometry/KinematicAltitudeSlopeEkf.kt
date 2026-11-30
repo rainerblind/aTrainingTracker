@@ -729,7 +729,6 @@ class KinematicAltitudeSlopeEkf(
         val m11 = b * p01 + p11
         val m12 = b * p02 + p12
         val m20 = c * p00 + p20
-        val m21 = c * p01 + p21
         val m22 = c * p02 + p22
 
         val newP00 = max(1e-6, m00 * a + k0 * k0 * rVar)

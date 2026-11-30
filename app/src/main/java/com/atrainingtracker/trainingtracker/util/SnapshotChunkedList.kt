@@ -96,6 +96,8 @@ class SnapshotChunkedList<E> private constructor(
         return super.equals(other)
     }
 
+    override fun hashCode(): Int = super.hashCode()
+
     companion object {
         private const val SHIFT = 8
         private const val CHUNK_SIZE = 1 shl SHIFT // 256

@@ -244,8 +244,9 @@ object PolarVeritySenseOfflineController {
             scope.launch(dispatcher) {
                 try {
                     armForActiveWorkout(appContext)
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (t: Throwable) {
-                    if (t is CancellationException) throw t
                     recordFailure(t)
                 } finally {
                     isArmingInFlight.set(false)
@@ -386,8 +387,9 @@ object PolarVeritySenseOfflineController {
                 recordPendingSync(appContext, workoutId, targetId, matchedPath, windowStartMs, windowEndMs)
             }
             sessionOutcome.success
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
-            if (t is CancellationException) throw t
             Log.w(TAG, "Exception during Polar Verity Sense stopAndBackfillWorkout: ${t.message}", t)
             if (needsBackfill && workoutId > 0L) {
                 val pathOrBusy = if (isSystemBusyError(t)) {
@@ -441,8 +443,9 @@ object PolarVeritySenseOfflineController {
                     polarId = targetId,
                     macAddress = targetMac
                 )
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (t: Throwable) {
-                if (t is CancellationException) throw t
                 Log.e(TAG, "Exception during Polar Verity Sense syncPendingWorkout: ${t.message}", t)
                 if (isSystemBusyError(t)) {
                     recordPendingSync(
@@ -509,8 +512,9 @@ object PolarVeritySenseOfflineController {
             } else {
                 result
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
-            if (t is CancellationException) throw t
             recordFailure(t)
             false
         }
@@ -584,8 +588,9 @@ object PolarVeritySenseOfflineController {
                 null, null, stoppedSuccessfully = false,
                 errorMessage = "Timed out after $FETCH_TIMEOUT_MS ms"
             )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
-            if (t is CancellationException) throw t
             Log.w(TAG, "Failed stopAndFetchOfflineHr for $polarId: ${t.message}", t)
             VerityOfflineHrFetchResult(null, null, stoppedSuccessfully = false, errorMessage = t.message)
         }
@@ -626,8 +631,9 @@ object PolarVeritySenseOfflineController {
                     true
                 }
             } ?: false
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
-            if (t is CancellationException) throw t
             Log.w(TAG, "Failed to remove offline record ${entry.path} on $polarId: ${t.message}", t)
             false
         }
@@ -712,10 +718,10 @@ object PolarVeritySenseOfflineController {
                 api.stopOfflineRecording(polarId, PolarBleApi.PolarDeviceDataType.HR)
             }
             true
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
-            if (t is CancellationException || isSystemBusyError(t)) {
-                throw t
-            }
+            if (isSystemBusyError(t)) throw t
             Log.w(TAG, "Non-fatal error inspecting/stopping offline HR status on $polarId: ${t.message}")
             false
         }
@@ -740,8 +746,10 @@ object PolarVeritySenseOfflineController {
                 )
                 api.doFirstTimeUse(polarId, ftuConfig)
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
-            if (t is CancellationException || isSystemBusyError(t)) throw t
+            if (isSystemBusyError(t)) throw t
             Log.w(TAG, "Non-fatal error checking or performing FTU on $polarId: ${t.message}")
         }
     }
@@ -921,8 +929,10 @@ object PolarVeritySenseOfflineController {
 
         val entries = try {
             api.listOfflineRecordings(polarId).toList()
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
-            if (t is CancellationException || isSystemBusyError(t)) throw t
+            if (isSystemBusyError(t)) throw t
             Log.w(TAG, "Error listing offline recordings on $polarId: ${t.message}")
             emptyList()
         }
@@ -939,8 +949,10 @@ object PolarVeritySenseOfflineController {
 
         val trainingRefs = try {
             api.getTrainingSessionReferences(polarId).toList()
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
-            if (t is CancellationException || isSystemBusyError(t)) throw t
+            if (isSystemBusyError(t)) throw t
             Log.w(TAG, "Error listing training session references on $polarId: ${t.message}")
             emptyList()
         }
@@ -951,8 +963,10 @@ object PolarVeritySenseOfflineController {
             }
             val session = try {
                 api.getTrainingSession(polarId, ref)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (t: Throwable) {
-                if (t is CancellationException || isSystemBusyError(t)) throw t
+                if (isSystemBusyError(t)) throw t
                 Log.w(TAG, "Error fetching training session ${ref.path} on $polarId: ${t.message}")
                 null
             } ?: continue

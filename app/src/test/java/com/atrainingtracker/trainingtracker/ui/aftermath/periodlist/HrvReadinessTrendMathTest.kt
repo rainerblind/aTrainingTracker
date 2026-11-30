@@ -132,7 +132,7 @@ class HrvReadinessTrendMathTest {
             4.02, 3.98, 4.08, 3.92, 4.12, 3.88, 4.00
         )
         baseValues.forEachIndexed { i, v ->
-            val day = String.format("%02d", i + 1)
+            val day = String.format(java.util.Locale.US, "%02d", i + 1)
             entries.add(createEntry(id = i.toLong(), dateIso = "2026-11-$day", lnRmssd = v))
         }
 

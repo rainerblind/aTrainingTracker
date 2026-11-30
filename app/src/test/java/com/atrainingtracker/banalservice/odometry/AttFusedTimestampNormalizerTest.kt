@@ -144,7 +144,7 @@ class AttFusedTimestampNormalizerTest {
         // 1. Plain JVM where SystemClock throws RuntimeException("Method not mocked")
         var fakeWallMs = 1_000L
         val jvmNormalizer = AttFusedTimestampNormalizer(
-            elapsedRealtimeNanosProvider = { throw RuntimeException("Method elapsedRealtimeNanos not mocked") },
+            elapsedRealtimeNanosProvider = { throw UnsupportedOperationException("Method elapsedRealtimeNanos not mocked") },
             wallClockMillisProvider = { fakeWallMs }
         )
         assertEquals(1_000L, jvmNormalizer.currentMonotonicMs())

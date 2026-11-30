@@ -315,7 +315,7 @@ class TrackerServiceResilienceTest {
             val tick = tickCounter.incrementAndGet()
             if (tick == 1) {
                 threeTicksLatch.countDown()
-                throw RuntimeException("Simulated transient sensor fault on tick 1")
+                throw IllegalStateException("Simulated transient sensor fault on tick 1")
             }
             SensorData(SensorType.TIME_TOTAL, tick, "$tick", "clock")
         }

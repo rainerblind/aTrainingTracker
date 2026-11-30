@@ -210,9 +210,7 @@ object HealthConnectManager {
                 ExportStatusChangedBroadcaster.broadcastExportStatusChanged(context, fileBaseName)
             }
 
-            if (!isAvailable(context)) {
-                throw IllegalStateException("Health Connect is not available on this device")
-            }
+            check(isAvailable(context)) { "Health Connect is not available on this device" }
 
             val client = getClient(context)
             val granted = client.permissionController.getGrantedPermissions()
