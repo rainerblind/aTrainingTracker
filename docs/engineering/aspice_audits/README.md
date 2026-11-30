@@ -21,4 +21,11 @@ To eliminate single-model bias and guarantee technical role independence (`GP 2.
 
 ## File Naming Convention
 * Standard format: `YYYY-MM-DD_dual_vendor_aspice_audit.md` (e.g. `2026-11-15_dual_vendor_aspice_audit.md`).
-* Audits are automatically scheduled at `rank-top` of the Product Backlog via `tools/jira_util.py ensure-weekly-reviews` whenever $\ge 7$ days have elapsed since the latest completed audit record in this directory.
+* Audits (along with Weekly Code Reviews, Multi-OS Emulator Sweeps, Full Test Suite runs, and Weekly Second-Vendor QA Samples `docs/engineering/qa_audits/weekly_qa_YYYY_KWww.md`) are automatically scheduled at `rank-top` of the Product Backlog via `tools/jira_util.py ensure-weekly-reviews` whenever `>= 6` days have elapsed since the latest completed record (`Rule 3.5`).
+
+## Weekly Verification Checklist
+* **Scoped Retro-Allowlist Check (`Rule 2.7` / `ATT-9902`)**: Default `verify_requirement_governance.py` on a freshly rolled sprint branch only scans `develop..HEAD` (0 `chore(ceremony2)` commits). Weekly ASPICE audits MUST explicitly scope the autonomous-close allowlist check to the audited week start:
+  ```bash
+  python3 tools/verify_requirement_governance.py --check-retro-allowlist --base-ref <week_start>
+  ```
+* **Weekly Second-Vendor QA Sample (`ATT-9546` / `Rule 3.5`)**: Cross-check `docs/engineering/qa_audits/weekly_qa_YYYY_KWww.md` and verify `quota_probe` / `agentapi` `planModel` provenance on any Tier-A Stage 6 fallback verdicts (`ATT-9902`).

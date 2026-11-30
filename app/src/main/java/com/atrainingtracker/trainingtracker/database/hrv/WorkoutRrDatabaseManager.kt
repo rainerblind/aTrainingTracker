@@ -182,6 +182,21 @@ class WorkoutRrDatabaseManager private constructor(context: Context) {
     }
 
     /**
+     * Deletes all intervals associated with a given [workoutId] strictly after [cutoffTimestampMs]
+     * so car-driving tail beats are pruned before HRV recomputation (`REQ-WKO-041.3`).
+     */
+    @Synchronized
+    fun deleteIntervalsAfterTimestamp(workoutId: Long, cutoffTimestampMs: Long): Int {
+        if (workoutId <= 0L || cutoffTimestampMs <= 0L) return 0
+        val db = database
+        return db.delete(
+            WorkoutRrDbHelper.TABLE_WORKOUT_RR,
+            "${WorkoutRrDbHelper.COLUMN_WORKOUT_ID} = ? AND ${WorkoutRrDbHelper.COLUMN_BEAT_TIMESTAMP_MS} > ?",
+            arrayOf(workoutId.toString(), cutoffTimestampMs.toString())
+        )
+    }
+
+    /**
      * Deletes all intervals associated with a given [workoutId].
      */
     @Synchronized

@@ -95,7 +95,10 @@ public class UIHelper {
 //	}
 
     public static int getNameId(DeviceType deviceType) {
-        switch (deviceType) {
+        if (deviceType == null) {
+            return 0;
+        }
+        switch (deviceType.canonical()) {
             case ALL:
                 return R.string.device_type_all;
             case ALTITUDE_FROM_PRESSURE:
@@ -119,6 +122,8 @@ public class UIHelper {
             case SPEED_AND_LOCATION_GPS:
             case SPEED_AND_LOCATION_GOOGLE_FUSED:
                 return R.string.device_type_gps_speed_and_location;
+            case ATT_FUSED:
+                return R.string.track_type_att_fused;
             case HRM:
                 return R.string.device_type_heart_rate;
             case RUN_SPEED:
@@ -132,7 +137,10 @@ public class UIHelper {
     }
 
     public static int getShortNameId(DeviceType deviceType) {
-        switch (deviceType) {
+        if (deviceType == null) {
+            return 0;
+        }
+        switch (deviceType.canonical()) {
             case ALL:
                 return R.string.device_type_short_all;
             case ALTITUDE_FROM_PRESSURE:
@@ -156,6 +164,8 @@ public class UIHelper {
             case SPEED_AND_LOCATION_GPS:
             case SPEED_AND_LOCATION_GOOGLE_FUSED:
                 return R.string.device_type_short_gps_speed_and_location;
+            case ATT_FUSED:
+                return R.string.track_type_att_fused;
             case HRM:
                 return R.string.device_type_short_heart_rate;
             case RUN_SPEED:

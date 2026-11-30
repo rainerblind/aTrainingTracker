@@ -1,14 +1,14 @@
 # Detailed Design: BANALService & DeviceManager (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-BANAL`  
-**Version**: 1.0.16  
+**Version**: 1.0.17  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
-**Units**: `BANALService` (`app/src/main/java/com/atrainingtracker/banalservice/BANALService.java`, 1,199 LOC), `DeviceManager` (`app/src/main/java/com/atrainingtracker/banalservice/devices/DeviceManager.java`, 1,695 LOC), `MySensorManager` (`MySensorManager.java`, 733 LOC), `ProxySensor` (`ProxySensor.java`, 196 LOC), `FilterManager` (`FilterManager.kt`, 387 LOC), `MyDevice` (`MyDevice.java`, 301 LOC), `MyRemoteDevice` (`MyRemoteDevice.java`, 186 LOC), `MyANTDevice` (`MyANTDevice.java`, 459 LOC), `ClockDevice` (`ClockDevice.java`), `DeviceSearchPeriodicRetryCoordinator` (`DeviceSearchPeriodicRetryCoordinator.kt`)  
-**Collaborators**: `SportTypesRepository`, `BANALServiceComm`, `PrimaryHrSensorArbitrator`, `ClockTickSnapshot`, `ClockTickListener`, `SensorReconnectBackoffPolicy`, `KinematicSportTypeDiscriminator`, `MovingSpeedSummary`, `MultisportTransitionDetector`, `MultisportTransitionBridge`, `VehicleDrivingDetector`, `VehicleDrivingBridge`  
+**Units**: `BANALService` (`app/src/main/java/com/atrainingtracker/banalservice/BANALService.java`, 1,199 LOC), `DeviceManager` (`app/src/main/java/com/atrainingtracker/banalservice/devices/DeviceManager.java`, 1,662 LOC), `MySensorManager` (`MySensorManager.java`, 739 LOC), `ProxySensor` (`ProxySensor.java`, 196 LOC), `FilterManager` (`FilterManager.kt`, 387 LOC), `MyDevice` (`MyDevice.java`, 301 LOC), `MyRemoteDevice` (`MyRemoteDevice.java`, 186 LOC), `MyANTDevice` (`MyANTDevice.java`, 459 LOC), `ClockDevice` (`ClockDevice.java`), `DeviceSearchPeriodicRetryCoordinator` (`DeviceSearchPeriodicRetryCoordinator.kt`)  
+**Collaborators**: `SportTypesRepository`, `BANALServiceComm`, `PrimaryHrSensorArbitrator`, `ClockTickSnapshot`, `ClockTickListener`, `SensorReconnectBackoffPolicy`, `KinematicSportTypeDiscriminator`, `MovingSpeedSummary`, `MultisportTransitionDetector`, `MultisportTransitionBridge`, `VehicleDrivingDetector`, `VehicleDrivingBridge`, `AttFusedDevice`  
 **SWE.2 Alignment**: `docs/architecture.md` §3.2, §4.2, §4.7, §4.8, §4.9 (`IF-SWE-03`, `IF-SWE-04`)  
-**Requirement Trace**: `REQ-PRO-114.1`, `REQ-ARC-008.2`, `REQ-SEN-021`, `REQ-TRK-024`, `REQ-TRK-055`, `REQ-TRK-077`, `REQ-TRK-099`, `REQ-CON-051`, `REQ-FIL-029`, `REQ-CON-052`, `REQ-FIL-030`, `REQ-CON-054`, `REQ-FIL-046`, `REQ-FIL-059`, `REQ-CON-065`
+**Requirement Trace**: `REQ-PRO-114.1`, `REQ-ARC-008.2`, `REQ-SEN-021`, `REQ-TRK-024`, `REQ-TRK-055`, `REQ-TRK-077`, `REQ-TRK-099`, `REQ-CON-051`, `REQ-FIL-029`, `REQ-CON-052`, `REQ-FIL-030`, `REQ-CON-054`, `REQ-FIL-046`, `REQ-FIL-059`, `REQ-FIL-065`, `REQ-CON-065`
 
 ---
 
@@ -99,7 +99,7 @@ stateDiagram-v2
 ### 4.4 Resource Constraints
 * **Dispatch & Failover Ceilings**: Sensor dispatch latency `< 25 ms` at p99 (`REQ-NFR-007`), radar packet watchdog `WATCHDOG_TIMEOUT_MS = 3500L` (`3.5 s` in `BTLERadarDevice`/`ANTBikeRadarDevice`, `REQ-NFR-008`), and RR primary source staleness fallback `RR_SOURCE_STALE_TIMEOUT_MS = 5000L`.
 * **Hot-Path Lock & Allocation Ceilings**: Zero SQLite queries on 50–100 Hz IMU callbacks (`mUserSelectedBSportType` volatile cache); `ProxySensor#setSourceSensor` and `MySensorManager#reevaluatePrimaryHrSensor()` run strictly outside `synchronized (this)` (`MAX_LISTENER_ATTACH_RETRIES = 4`); Free-tier paired remote devices clamped at `MAX_FREE_PAIRED_DEVICES = 2`.
-* **Unit LoC Ceilings**: `BANALService.java` `1,199 / 1,500` LoC, `DeviceManager.java` `1,695 / 1,708` LoC, `ProxySensor.java` `196 / 1,500` LoC, `FilterManager.kt` `387 / 1,500` LoC, `MyANTDevice.java` `459 / 1,500` LoC.
+* **Unit LoC Ceilings**: `BANALService.java` `1,199 / 1,500` LoC, `DeviceManager.java` `1,662 / 1,708` LoC, `MySensorManager.java` `739 / 1,500` LoC, `ProxySensor.java` `196 / 1,500` LoC, `FilterManager.kt` `387 / 1,500` LoC, `MyANTDevice.java` `459 / 1,500` LoC.
 
 ---
 
@@ -120,6 +120,7 @@ stateDiagram-v2
 | `BANALServiceSportInferenceTest` | 4-tier `BSportType` precedence (`User [incl. OTHER/WALK] > Hardware > Kinematic > UNKNOWN`), `getAuthoritativeBSportType()` isolation, BLE & ANT+ `DeviceType.BIKE_RADAR` -> `BIKE` inference + `RUN_SPEED + BIKE_RADAR` `authoritative == CONFLICT` exposure, unified `getSportTypeId*`, `RESET_ACCUMULATORS_INTENT`, and `onDestroy()` full clear (`TST-FIL-030.3`, `TST-CON-065.3`) |
 | `ClockDeviceResilienceTest`, `ClockTrackerSynchronizationTest` | Monotonic `ClockDevice` `ScheduledExecutorService` lifecycle & teardown ordering, suspend-aware UTC quantization, atomic `activeAtTick` pause gating, listener fault isolation, and end-to-end `BANALServiceComm.addClockTickListener` synchronization (`TST-TRK-099`) |
 | `VehicleDrivingBridgeAndServiceTest` | `BANALService`-owned `VehicleDrivingDetector` driven via `ClockTickListener` for default `GPS`/`GoogleFused` users (`ATT_FUSED == null`), package-scoped `VEHICLE_DRIVING_DETECTED_INTENT` codec round-trip, synchronized `dismissVehicleDrivingAlertForCurrentWorkout()` latch, and `RESET_ACCUMULATORS_INTENT`/`onDestroy()` cleanup (`TST-FIL-059.4`) |
+| `DeviceManagerAttFusedLifecycleTest` | Single permission-free `DeviceManager.mAttFusedDevice` (`DeviceType.ATT_FUSED`) lifecycle, `checkOrInitializeLocationDevices()` reuse on permission grant, pair/unpair/indoor/`shutDown()` teardown, `BANALService.reanchorBarometricAltitudeOnResume()` cutover, and `MySensorManager` `.canonical()` shim normalization (`TST-FIL-065.3`) |
 
 ---
 
@@ -144,3 +145,4 @@ stateDiagram-v2
 | `1.0.14` | 2026-11-27 | Lane 2 Author (`ATT-9523`, `--as agent1`) | `ATT-9523` | Documented `ProxySensor` pass-through delegation (`mSourceSensor`, `mSourceLock`, `MAX_LISTENER_ATTACH_RETRIES`), `FilterManager` smoothing separation, `MyDevice` -> `MyRemoteDevice` -> `MyANTDevice` (`mAntDeviceNumber`, `pccReleaseHandle`, `requestAccess`, `releaseAccess`) abstraction, and §4.4 `Resource Constraints`. |
 | `1.0.15` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Verified BLE & ANT+ `DeviceType.BIKE_RADAR` -> `BSportType.BIKE` inference & `RUN_SPEED + BIKE_RADAR` `CONFLICT` authoritative exposure (`BANALServiceSportInferenceTest`, `BTLERadarDevice` `FilterManager` `SENSORS_CHANGED` & leaf `mLightRegistrationLock`, `ANTBikeRadarDevice` first-packet decode-before-stop; `REQ-CON-065`, `TST-CON-065.3`). |
 | `1.0.16` | 2026-11-28 | Lane 3 Author (`ATT-9834`, `--as agent1`) | `ATT-9834` | Added `BANALService`-owned `VehicleDrivingDetector` (`mVehicleDrivingClockTickListener` registered on `cDeviceManager.addClockTickListener` and removed in `onDestroy()`, `VEHICLE_DRIVING_DETECTED_INTENT`, synchronized `dismissVehicleDrivingAlertForCurrentWorkout()`, reset in `clearInferredSportTelemetry()`, `BANALService.java` `1,199 / 1,500` LoC, `DeviceManager.java` `+0` LoC) and `VehicleDrivingBridgeAndServiceTest` parity (`REQ-FIL-059`, `TST-FIL-059.4`). |
+| `1.0.17` | 2026-11-29 | Lane 2 Author (`ATT-9860`, `--as agent1`) | `ATT-9860` | Replaced dual ATT-Fused fields in `DeviceManager` (`1,662 / 1,708` LoC) with single permission-free `mAttFusedDevice` (`AttFusedDevice`, `DeviceType.ATT_FUSED`), routed `BANALService.reanchorBarometricAltitudeOnResume()` to `getAttFusedDevice()`, unified `MySensorManager` (`739` LoC) priority arrays to canonical `DeviceType.ATT_FUSED` with `.canonical()` shim normalization, and added `DeviceManagerAttFusedLifecycleTest` (`REQ-FIL-065`, `TST-FIL-065.3`). |

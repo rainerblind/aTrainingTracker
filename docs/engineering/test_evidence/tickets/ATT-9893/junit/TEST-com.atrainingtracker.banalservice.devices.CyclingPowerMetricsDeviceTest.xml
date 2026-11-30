@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" tests="26" skipped="0" failures="0" errors="0" timestamp="2026-11-30T01:50:56.235Z" hostname="rainer-HP-EliteBook-850-G5" time="17.389">
+  <properties/>
+  <testcase name="testStartup_noPowerSensor_doesNotPublishWPrimeBalSensor" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="1.084"/>
+  <testcase name="testCalculateMetrics_transientInvalidPowerDrop_preservesWPrimeBalanceAndCumulativeSensors" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.641"/>
+  <testcase name="testResetSessionRestoresCapacityWithFtpFallback" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.589"/>
+  <testcase name="testCalculateMetrics_longPause_flushesRollingWindowAndRetainsNpContinuity" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.829"/>
+  <testcase name="testCalculateMetrics_tss_unconfiguredFtp_returnsNull" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.683"/>
+  <testcase name="testCalculateMetrics_unconfiguredFtp_emitsNullIf" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.746"/>
+  <testcase name="testStartup_constructorWithFtpFallback_seedsInitialWPrimeCapacity" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.61"/>
+  <testcase name="testCalculateMetrics_fractionalPowerAndWeight_publishesExactRatio" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.591"/>
+  <testcase name="testCalculateMetrics_workKj_accumulatesCorrectly" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.622"/>
+  <testcase name="testCalculateMetrics_npAndIf_emitsValidValuesAfter30Seconds" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.677"/>
+  <testcase name="testCalculateMetrics_pauseGating_freezesWorkAndTss" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.633"/>
+  <testcase name="testCalculateMetrics_recordingSuspended_stationaryZeroPower_updatesPowerToWeightSensor" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.611"/>
+  <testcase name="testCalculateMetrics_wPrimeBal_depletesAboveCpAndReconstitutesDuringPause" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.642"/>
+  <testcase name="testCalculateMetrics_unconfiguredAthleteWeight_publishesNullPowerToWeightEvenWhenSuspended" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.597"/>
+  <testcase name="testCalculateMetrics_unconfiguredWeight_publishesNull" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.608"/>
+  <testcase name="testCalculateMetrics_zeroPower_publishesZeroWPerKg" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.689"/>
+  <testcase name="testCalculateMetrics_pauseGating_freezesNpAndIf" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.862"/>
+  <testcase name="testResolveEffectiveCpWattsMultiTierFallback" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.614"/>
+  <testcase name="testCalculateMetrics_wPrimeBal_fallsBackToFtpWhenCpUnconfiguredAndEmitsNullWithoutCapacity" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.618"/>
+  <testcase name="testCalculateMetrics_recordingSuspended_coastingOrMovingPower_updatesPowerToWeightSensor" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.602"/>
+  <testcase name="testCalculateMetrics_validPowerAndWeight_publishesCorrectWPerKg" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.592"/>
+  <testcase name="testCalculateMetrics_recordingSuspended_skipsCalculation" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.604"/>
+  <testcase name="testCalculateMetrics_tss_calculatesCorrectly" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.691"/>
+  <testcase name="testCalculateMetrics_negativeOrInvalidPower_publishesNull" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.616"/>
+  <testcase name="testCalculateMetrics_npWarmupWindow_emitsValidFromFirstSecond" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.68"/>
+  <testcase name="testStartup_constructorSeedsInitialWPrimeCapacity_doesNotPublishUntilFirstPowerSample" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.653"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

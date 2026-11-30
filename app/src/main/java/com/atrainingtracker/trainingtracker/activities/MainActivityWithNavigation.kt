@@ -61,6 +61,8 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.ActivityType
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModel
 import androidx.lifecycle.Lifecycle
@@ -83,6 +85,8 @@ import com.atrainingtracker.trainingtracker.notifications.SensorBatteryNotificat
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertStateRepository
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingTrimFeedback
 import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodSummary
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutFilterCriteria
@@ -118,6 +122,7 @@ import java.util.LinkedList
  *
  * Migrated to Kotlin under ATT-657 (fulfills REQ-UI-124, verified by TST-NAV-008).
  */
+@Suppress("LargeClass")
 class MainActivityWithNavigation :
     AppCompatActivity(),
     BANALService.GetBanalServiceInterface,
@@ -230,7 +235,7 @@ class MainActivityWithNavigation :
         }
     }
 
-    protected val mTrackingStoppedReceiver = object : BroadcastReceiver() {
+    internal val mTrackingStoppedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             stopInRideBatteryMonitoring()
             mInRideAlertedSensorIds.clear()
@@ -507,6 +512,8 @@ class MainActivityWithNavigation :
             handleIntent(intent)
         }
 
+        observeVehicleDrivingTrimFeedback()
+
         lifecycleScope.launch(ioDispatcher) {
             checkGpsEnabledIfPermitted()
             WorkoutRepository.getInstance(applicationContext).triggerHistoricalPowerPeakBackfillIfPending()
@@ -514,23 +521,43 @@ class MainActivityWithNavigation :
                 .getInstance(applicationContext).triggerDriftedClusterHealIfPending()
         }
 
-        val dialog = runCatching {
-            GooglePlayServicesUtil.getErrorDialog(
-                GooglePlayServicesUtil.isGooglePlayServicesAvailable(this),
-                this,
-                REQUEST_INSTALL_GOOGLE_PLAY_SERVICE
-            )
-        }.onFailure { err ->
-            Log.w(TAG, "Failed to query Google Play Services error dialog", err)
-        }.getOrNull()
-        if (dialog != null) {
-            mPlayServicesErrorDialog = dialog
-            if (TrainingApplication.showInstallPlayServicesDialog()) {
-                dialog.show()
+        scheduleAsyncPlayServicesCheck()
+        observeNavigationEvents()
+    }
+
+    /**
+     * Offloads Play Services availability check to an isolated IO coroutine so GMS Binder IPC
+     * never blocks Frame 1 or couples to repository backfills (ATT-9893 / REQ-STB-033.3).
+     */
+    private fun scheduleAsyncPlayServicesCheck() {
+        lifecycleScope.launch(ioDispatcher) {
+            val status = runCatching {
+                GooglePlayServicesUtil.isGooglePlayServicesAvailable(applicationContext)
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to query Google Play Services availability", err)
+            }.getOrNull() ?: return@launch
+
+            if (status != com.google.android.gms.common.ConnectionResult.SUCCESS) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (isFinishing || isDestroyed) return@withContext
+                    val dialog = runCatching {
+                        GooglePlayServicesUtil.getErrorDialog(
+                            status,
+                            this@MainActivityWithNavigation,
+                            REQUEST_INSTALL_GOOGLE_PLAY_SERVICE
+                        )
+                    }.onFailure { err ->
+                        Log.w(TAG, "Failed to query Google Play Services error dialog", err)
+                    }.getOrNull()
+                    if (dialog != null) {
+                        mPlayServicesErrorDialog = dialog
+                        if (TrainingApplication.showInstallPlayServicesDialog()) {
+                            dialog.show()
+                        }
+                    }
+                }
             }
         }
-
-        observeNavigationEvents()
     }
 
     private fun observeNavigationEvents() {
@@ -1172,6 +1199,32 @@ class MainActivityWithNavigation :
         } catch (e: IllegalArgumentException) {
             Log.w(TAG, "IllegalArgumentException while checking GPS provider: ${e.message}")
         }
+    }
+
+    private fun observeVehicleDrivingTrimFeedback() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                VehicleDrivingAlertStateRepository.trimFeedback.collect { feedback ->
+                    if (feedback != null) {
+                        VehicleDrivingAlertStateRepository.consumeTrimFeedback()
+                        showVehicleDrivingTrimFeedbackToast(feedback)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showVehicleDrivingTrimFeedbackToast(feedback: VehicleDrivingTrimFeedback) {
+        val message = when (feedback) {
+            is VehicleDrivingTrimFeedback.Applied -> getString(
+                R.string.vehicle_driving_trim_applied_feedback,
+                TimeFormatter().format_with_units(feedback.trimmedDurationS),
+                DistanceFormatter().format_with_units(feedback.trimmedDistanceM)
+            )
+            is VehicleDrivingTrimFeedback.FallbackUnmodified ->
+                getString(R.string.vehicle_driving_trim_fallback_feedback)
+        }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     private fun showGPSDisabledAlertToUser() {

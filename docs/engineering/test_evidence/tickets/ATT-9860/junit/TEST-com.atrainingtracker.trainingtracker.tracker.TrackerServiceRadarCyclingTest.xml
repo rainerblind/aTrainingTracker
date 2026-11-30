@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.tracker.TrackerServiceRadarCyclingTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-30T00:48:27.626Z" hostname="rainer-HP-EliteBook-850-G5" time="25.221">
+  <properties/>
+  <testcase name="multisportTransitionReceiver_demotesBikeToRunAndRepromotesRunToBike_andRespectsConflict_tstCon065_2" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceRadarCyclingTest" time="19.7"/>
+  <testcase name="updateActiveSessionDevices_afterSearchingFinished_syncsMidRideRadarWhileRespectingPause_tstCon065_2" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceRadarCyclingTest" time="1.62"/>
+  <testcase name="onServiceConnected_andOnSearchingFinished_promoteInitiallyUnknownSessionToCycling_tstCon065_2" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceRadarCyclingTest" time="1.322"/>
+  <testcase name="onStartCommand_withNullBinderAndLiveBanalBike_activatesSmartRadarLightEngine_tstCon065_2" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceRadarCyclingTest" time="2.571"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[WARNING: A Java agent has been loaded dynamically (/home/rainer/.gradle/caches/modules-2/files-2.1/net.bytebuddy/byte-buddy-agent/1.18.2/62f38a6faf7f069d661b79a07d566f504b0b20c4/byte-buddy-agent-1.18.2.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+Intent = Intent { act=de.rainerblind.trainingtracker.TrackerService.TRACKING_STARTED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$1@6bce93b4], context=[android.app.ContextImpl@6f709d5b], intentFilter=[android.content.IntentFilter@679b1006]]]
+]]></system-err>
+</testsuite>

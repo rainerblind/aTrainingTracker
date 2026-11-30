@@ -4583,6 +4583,158 @@ _HUMAN_TRAILER_RE = re.compile(
     r"^\s*(?:Human-Approved|Interactive-PO)\s*:\s*\S+",
     re.MULTILINE | re.IGNORECASE,
 )
+_BASELINE_VALUE_RE = re.compile(r"^\s*(\d{4}-KW\d{2})\s*@\s*([0-9a-fA-F]{7,40})\s*$")
+_WORKING_TIP_CLEAN_RE = re.compile(r"^\s*Clean(?:\s*@\s*([0-9a-fA-F]{7,40}))?\s*$")
+_WORKING_TIP_DELTA_RE = re.compile(
+    r"^\s*(Reviewed|Draft)\s*\(\s*delta\s+since\s+([0-9a-fA-F]{7,40})\s*\)\s*$"
+)
+
+
+def parse_last_approved_baseline(val):
+    """Parses '**Last-Approved-Baseline**: <YYYY-KWww @ SHA>' into (iso_week, sha_lower) or None."""
+    if not val:
+        return None
+    clean = str(val).strip().strip("`").strip()
+    m = _BASELINE_VALUE_RE.match(clean)
+    if not m:
+        return None
+    return m.group(1), m.group(2).lower()
+
+
+def parse_working_tip_state(val):
+    """
+    Parses '**Working-Tip-State**' into (state_label, sha_lower_or_none) or None.
+    Accepted formats:
+      - 'Clean' (or 'Clean @ <SHA>')
+      - 'Reviewed (delta since <SHA>)' / 'Draft (delta since <SHA>)'
+    """
+    if not val:
+        return None
+    clean = str(val).strip().strip("`").strip()
+    m_clean = _WORKING_TIP_CLEAN_RE.match(clean)
+    if m_clean:
+        sha = m_clean.group(1).lower() if m_clean.group(1) else None
+        return "Clean", sha
+    m_delta = _WORKING_TIP_DELTA_RE.match(clean)
+    if m_delta:
+        return m_delta.group(1), m_delta.group(2).lower()
+    return None
+
+
+def _sha_prefix_match(sha_a, sha_b):
+    """True when two hex SHAs (>=7 chars) match by prefix."""
+    if not sha_a or not sha_b:
+        return False
+    a = sha_a.strip().lower()
+    b = sha_b.strip().lower()
+    if len(a) < 7 or len(b) < 7:
+        return False
+    return a.startswith(b) or b.startswith(a)
+
+
+def _is_authentic_po_session_record(rec):
+    """Validates that a po_sessions.jsonl row represents an authentic human-approved baseline."""
+    if not isinstance(rec, dict) or rec.get("status") != "APPROVED":
+        return False
+    iso_week = str(rec.get("iso_week") or "").strip()
+    baseline_sha = str(rec.get("baseline_sha") or "").strip()
+    if not re.match(r"^\d{4}-KW\d{2}$", iso_week):
+        return False
+    if not re.match(r"^[0-9a-fA-F]{7,40}$", baseline_sha):
+        return False
+    if not _is_human_approver(rec.get("approver")):
+        return False
+    trailer = str(rec.get("human_approved_trailer") or "")
+    if not _HUMAN_TRAILER_RE.search(trailer):
+        return False
+    try:
+        if float(rec.get("minutes") or 0) <= 0:
+            return False
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def load_authentic_po_sessions(repo_root=None, po_sessions_path=None):
+    """Loads authentic Human-Approved baseline records from po_sessions.jsonl."""
+    if po_sessions_path is None:
+        if repo_root is None:
+            repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        po_sessions_path = os.path.join(repo_root, "docs", "engineering", "reviews", "po_sessions.jsonl")
+    if not os.path.isfile(po_sessions_path):
+        return []
+    records = []
+    try:
+        with open(po_sessions_path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except Exception:
+                    continue
+                if _is_authentic_po_session_record(rec):
+                    records.append(rec)
+    except OSError:
+        return []
+    return records
+
+
+def is_authentic_baseline_anchor(iso_week, sha, po_sessions):
+    """Checks whether (iso_week, sha) matches an authentic Human-Approved po_sessions.jsonl record."""
+    if not iso_week or not sha:
+        return False
+    for rec in po_sessions or ():
+        if rec.get("iso_week") == iso_week and _sha_prefix_match(sha, rec.get("baseline_sha", "")):
+            return True
+    return False
+
+
+def _split_header_and_body(text, max_lines=40):
+    """Splits markdown text into (header_text, rest_text) before the first '##' heading."""
+    lines = text.splitlines(keepends=True)
+    split_idx = len(lines)
+    for idx, line in enumerate(lines):
+        if re.match(r"^##\s+", line) or idx >= max_lines:
+            split_idx = idx
+            break
+    return "".join(lines[:split_idx]), "".join(lines[split_idx:])
+
+
+def _upsert_header_field(text, field_name, value, after_fields=("Last-Approved-Baseline", "Approver", "Status")):
+    """
+    Updates '**<field_name>**: ...' in the top metadata header (preserving pipe/bullet/line-break
+    formatting), or inserts it on a new line right after the first matching anchor field.
+    """
+    head, rest = _split_header_and_body(text)
+    field_pat = re.compile(
+        rf"(\*\*{re.escape(field_name)}\*\*:[ \t]*)([^\n|]*?)([ \t]*(?:\||$))",
+        re.MULTILINE,
+    )
+    if field_pat.search(head):
+        new_head = field_pat.sub(lambda m: f"{m.group(1)}{value}{m.group(3)}", head, count=1)
+        return new_head + rest
+
+    for anchor in after_fields:
+        # Match the whole line containing **<anchor>**:
+        line_pat = re.compile(
+            rf"^([ \t]*(?:-[ \t]+)?[^\n]*\*\*{re.escape(anchor)}\*\*:[^\n]*?)([ \t]*)(\r?\n|$)",
+            re.MULTILINE,
+        )
+        m_line = line_pat.search(head)
+        if m_line:
+            line_text = m_line.group(1)
+            trailing_ws = m_line.group(2)
+            eol = m_line.group(3) or "\n"
+            bullet_m = re.match(r"^([ \t]*-[ \t]+)", line_text)
+            prefix = bullet_m.group(1) if bullet_m else ""
+            suffix = trailing_ws if trailing_ws else ("  " if not prefix else "")
+            inserted = f"{line_text}{trailing_ws}{eol}{prefix}**{field_name}**: {value}{suffix}{eol}"
+            new_head = head[:m_line.start()] + inserted + head[m_line.end():]
+            return new_head + rest
+
+    return text
 
 
 def _semver_tuple(ver_str):
@@ -4592,10 +4744,20 @@ def _semver_tuple(ver_str):
     return tuple(int(p) for p in parts)
 
 
-def bump_work_product_header_on_edit(text, rel_path, repo_root=None, base_ref="develop"):
+def bump_work_product_header_on_edit(
+    text,
+    rel_path,
+    repo_root=None,
+    base_ref="develop",
+    po_sessions_path=None,
+):
     """
-    Bumps patch semver Version (if not already bumped relative to git base) and resets
-    Approved -> Reviewed with Pending PO Sign-Off when tooling updates a governed work product.
+    Bumps patch semver Version (if not already bumped relative to git base).
+    For two-field baseline-anchored documents ('Status: Approved' + valid
+    'Last-Approved-Baseline: <YYYY-KWww @ SHA>'), preserves 'Status: Approved',
+    'Approver', and 'Last-Approved-Baseline' while updating 'Working-Tip-State' to
+    'Reviewed (delta since <SHA>)'. For legacy single-field 'Status: Approved' docs
+    without 'Last-Approved-Baseline', resets Approved -> Reviewed with Pending PO Sign-Off.
     """
     if "**Version**:" not in text:
         return text
@@ -4629,9 +4791,32 @@ def bump_work_product_header_on_edit(text, rel_path, repo_root=None, base_ref="d
             updated,
             count=1,
         )
-    if re.search(r"\*\*Status\*\*:\s*Approved\b", updated):
-        updated = re.sub(r"(\*\*Status\*\*:\s*)Approved\b", r"\1Reviewed", updated, count=1)
-        updated = re.sub(r"(\*\*Approver\*\*:\s*)[^\n|]+", r"\1Pending PO Sign-Off", updated, count=1)
+
+    hdr = parse_work_product_header(updated)
+    parsed_baseline = parse_last_approved_baseline(hdr.get("last_approved_baseline"))
+    has_anchored_baseline = False
+    if hdr.get("status") == "Approved" and parsed_baseline and _is_human_approver(hdr.get("approver")):
+        if repo_root is None and po_sessions_path is None:
+            has_anchored_baseline = True
+        else:
+            po_sessions = load_authentic_po_sessions(
+                repo_root=repo_root, po_sessions_path=po_sessions_path
+            )
+            has_anchored_baseline = is_authentic_baseline_anchor(
+                parsed_baseline[0], parsed_baseline[1], po_sessions
+            )
+
+    if has_anchored_baseline:
+        _, baseline_sha = parsed_baseline
+        updated = _upsert_header_field(
+            updated,
+            "Working-Tip-State",
+            f"Reviewed (delta since {baseline_sha})",
+            after_fields=("Last-Approved-Baseline", "Approver", "Status"),
+        )
+    elif re.search(r"\*\*Status\*\*:\s*Approved\b", updated):
+        updated = _upsert_header_field(updated, "Status", "Reviewed")
+        updated = _upsert_header_field(updated, "Approver", "Pending PO Sign-Off")
     return updated
 
 
@@ -4783,7 +4968,10 @@ def discover_governed_work_products(repo_root=None):
 
 
 def parse_work_product_header(text):
-    """Extracts Document ID, Version, Status, Approver, and Change History presence from markdown."""
+    """
+    Extracts Document ID, Version, Status, Approver, optional Last-Approved-Baseline,
+    Working-Tip-State, and Change History presence from markdown.
+    """
     head_lines = []
     for line in text.splitlines():
         if re.match(r"^##\s+", line):
@@ -4797,6 +4985,8 @@ def parse_work_product_header(text):
     m_ver = re.search(r"\*\*Version\*\*:\s*`?(\d+\.\d+\.\d+)`?", head)
     m_status = re.search(r"\*\*Status\*\*:\s*([^|\n]+)", head)
     m_approver = re.search(r"\*\*Approver\*\*:\s*([^|\n]+)", head)
+    m_baseline = re.search(r"\*\*Last-Approved-Baseline\*\*:\s*([^|\n]+)", head)
+    m_tip = re.search(r"\*\*Working-Tip-State\*\*:\s*([^|\n]+)", head)
     has_history = bool(
         re.search(r"^##\s+(?:\d+\.\s+)?(?:Change|Revision)\s+History\b", text, re.MULTILINE)
         and re.search(r"^\|\s*Version\s*\|", text, re.MULTILINE)
@@ -4807,6 +4997,12 @@ def parse_work_product_header(text):
         "version": m_ver.group(1).strip() if m_ver else None,
         "status": m_status.group(1).strip().strip("`").strip() if m_status else None,
         "approver": m_approver.group(1).strip().strip("`").strip() if m_approver else None,
+        "last_approved_baseline": (
+            m_baseline.group(1).strip().strip("`").strip() if m_baseline else None
+        ),
+        "working_tip_state": (
+            m_tip.group(1).strip().strip("`").strip() if m_tip else None
+        ),
         "has_history": has_history,
     }
 
@@ -4842,18 +5038,104 @@ def _is_human_approver(approver):
     return not bool(_UNAPPROVED_APPROVER_RE.search(approver.strip()))
 
 
+def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts):
+    """Returns (wt_dirty, old_text, latest_has_human_trailer, all_pre_cutoff) for rel_path."""
+    wt_dirty = False
+    try:
+        wt_out = subprocess.check_output(
+            ["git", "status", "--porcelain", "--", rel_path],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").strip()
+        wt_dirty = bool(wt_out)
+    except Exception:
+        wt_dirty = False
+
+    old_text = None
+    try:
+        old_text = subprocess.check_output(
+            ["git", "show", f"{resolved_base}:{rel_path}"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace")
+    except Exception:
+        old_text = None
+
+    latest_has_human_trailer = False
+    all_pre_cutoff = False
+    if not wt_dirty:
+        try:
+            log_out = subprocess.check_output(
+                ["git", "log", "--format=%H%x1f%ct", f"{resolved_base}..HEAD", "--", rel_path],
+                cwd=repo_root,
+                stderr=subprocess.DEVNULL,
+            ).decode("utf-8", errors="replace").splitlines()
+            parsed_commits = []
+            for row in log_out:
+                if "\x1f" not in row:
+                    continue
+                c_sha, c_ts = row.split("\x1f", 1)
+                parsed_commits.append((c_sha.strip(), int(c_ts.strip())))
+            commit_shas = [c[0] for c in parsed_commits]
+            if parsed_commits and all(ts <= cutoff_ts for _, ts in parsed_commits):
+                all_pre_cutoff = True
+            if commit_shas:
+                msg = subprocess.check_output(
+                    ["git", "log", "-n", "1", "--format=%B", commit_shas[0]],
+                    cwd=repo_root,
+                    stderr=subprocess.DEVNULL,
+                ).decode("utf-8", errors="replace")
+                latest_has_human_trailer = bool(_HUMAN_TRAILER_RE.search(msg))
+        except Exception:
+            pass
+
+    return wt_dirty, old_text, latest_has_human_trailer, all_pre_cutoff
+
+
+def _approved_session_keys(jsonl_text):
+    """Returns set of canonical keys for authentic APPROVED rows in jsonl_text."""
+    keys = set()
+    if not jsonl_text:
+        return keys
+    for line in jsonl_text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except Exception:
+            continue
+        if _is_authentic_po_session_record(rec):
+            keys.add((
+                str(rec.get("iso_week") or "").strip(),
+                str(rec.get("baseline_sha") or "").strip().lower(),
+                str(rec.get("approver") or "").strip(),
+                str(rec.get("human_approved_trailer") or "").strip(),
+                round(float(rec.get("minutes")), 1),
+            ))
+    return keys
+
+
 def verify_work_product_headers(
     repo_root=None,
     base_ref="develop",
     check_diff=True,
     cutoff_ts=DOC_HEADER_CUTOFF_TS,
+    po_sessions_path=None,
 ):
     """
     Validates standardized work-product headers, monotonic version bumps on body changes,
+    two-field baseline anchoring ('Last-Approved-Baseline' + 'Working-Tip-State'),
     and human-only Approved status enforcement (REQ-PRO-120 / GP 2.2 / SUP.8 BP2).
     """
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    sessions_rel = os.path.join("docs", "engineering", "reviews", "po_sessions.jsonl")
+    resolved_sessions_path = po_sessions_path or os.path.join(repo_root, sessions_rel)
+    authentic_sessions = load_authentic_po_sessions(
+        repo_root=repo_root, po_sessions_path=resolved_sessions_path
+    )
 
     governed = discover_governed_work_products(repo_root=repo_root)
     if not governed:
@@ -4898,9 +5180,56 @@ def verify_work_product_headers(
                 f"ERROR: {rel_path} claims Status 'Approved' with non-human/pending Approver '{hdr['approver']}' (REQ-PRO-120.2)."
             )
 
+        parsed_baseline = None
+        if hdr["last_approved_baseline"] is not None:
+            parsed_baseline = parse_last_approved_baseline(hdr["last_approved_baseline"])
+            if not parsed_baseline:
+                errors.append(
+                    f"ERROR: {rel_path} has invalid Last-Approved-Baseline '{hdr['last_approved_baseline']}' "
+                    f"(expected '<YYYY-KWww> @ <SHA>') (REQ-PRO-120.2)."
+                )
+            elif not is_authentic_baseline_anchor(parsed_baseline[0], parsed_baseline[1], authentic_sessions):
+                errors.append(
+                    f"ERROR: {rel_path} Last-Approved-Baseline '{hdr['last_approved_baseline']}' is not anchored "
+                    f"to an authentic Human-Approved record in po_sessions.jsonl (REQ-PRO-120.2)."
+                )
+
+        if hdr["working_tip_state"] is not None:
+            parsed_tip = parse_working_tip_state(hdr["working_tip_state"])
+            if not parsed_tip:
+                errors.append(
+                    f"ERROR: {rel_path} has invalid Working-Tip-State '{hdr['working_tip_state']}' "
+                    f"(expected 'Clean' or 'Reviewed (delta since <SHA>)') (REQ-PRO-120.2)."
+                )
+            elif not parsed_baseline:
+                errors.append(
+                    f"ERROR: {rel_path} sets Working-Tip-State '{hdr['working_tip_state']}' without a valid "
+                    f"Last-Approved-Baseline (REQ-PRO-120.2)."
+                )
+            elif parsed_tip[1] is not None and not _sha_prefix_match(parsed_tip[1], parsed_baseline[1]):
+                errors.append(
+                    f"ERROR: {rel_path} Working-Tip-State SHA '{parsed_tip[1]}' does not match "
+                    f"Last-Approved-Baseline SHA '{parsed_baseline[1]}' (REQ-PRO-120.2)."
+                )
+
     if check_diff:
         resolved_base = _resolve_git_base_ref(base_ref=base_ref, cwd=repo_root)
         if resolved_base:
+            # Guard po_sessions.jsonl against agent-forged APPROVED entries in git diff
+            if po_sessions_path is None and os.path.isfile(resolved_sessions_path):
+                s_dirty, s_old, s_human_trailer, s_pre_cutoff = _inspect_git_path_signoff(
+                    sessions_rel, resolved_base, repo_root, cutoff_ts
+                )
+                with open(resolved_sessions_path, "r", encoding="utf-8") as sf:
+                    s_cur = sf.read()
+                if not s_pre_cutoff and (s_dirty or (s_old != s_cur)):
+                    new_approved = _approved_session_keys(s_cur) - _approved_session_keys(s_old)
+                    if new_approved and (s_dirty or not s_human_trailer):
+                        errors.append(
+                            f"ERROR: {sessions_rel} adds or modifies APPROVED record(s) without committed "
+                            f"Human-Approved:/Interactive-PO: trailer (REQ-PRO-120.2)."
+                        )
+
             for rel_path in governed:
                 if rel_path not in parsed_current:
                     continue
@@ -4908,61 +5237,12 @@ def verify_work_product_headers(
                 if not hdr["version"] or not hdr["status"]:
                     continue
 
-                # Check uncommitted changes in working tree
-                wt_dirty = False
-                try:
-                    wt_out = subprocess.check_output(
-                        ["git", "status", "--porcelain", "--", rel_path],
-                        cwd=repo_root,
-                        stderr=subprocess.DEVNULL,
-                    ).decode("utf-8", errors="replace").strip()
-                    wt_dirty = bool(wt_out)
-                except Exception:
-                    wt_dirty = False
-
-                # Read baseline text at resolved_base
-                old_text = None
-                try:
-                    old_text = subprocess.check_output(
-                        ["git", "show", f"{resolved_base}:{rel_path}"],
-                        cwd=repo_root,
-                        stderr=subprocess.DEVNULL,
-                    ).decode("utf-8", errors="replace")
-                except Exception:
-                    old_text = None
+                wt_dirty, old_text, latest_has_human_trailer, all_pre_cutoff = _inspect_git_path_signoff(
+                    rel_path, resolved_base, repo_root, cutoff_ts
+                )
 
                 if old_text is not None and old_text == new_text and not wt_dirty:
                     continue
-
-                # Determine whether all commits modifying rel_path since resolved_base are pre-cutoff
-                commit_shas = []
-                latest_has_human_trailer = False
-                all_pre_cutoff = False
-                if not wt_dirty:
-                    try:
-                        log_out = subprocess.check_output(
-                            ["git", "log", "--format=%H%x1f%ct", f"{resolved_base}..HEAD", "--", rel_path],
-                            cwd=repo_root,
-                            stderr=subprocess.DEVNULL,
-                        ).decode("utf-8", errors="replace").splitlines()
-                        parsed_commits = []
-                        for row in log_out:
-                            if "\x1f" not in row:
-                                continue
-                            c_sha, c_ts = row.split("\x1f", 1)
-                            parsed_commits.append((c_sha.strip(), int(c_ts.strip())))
-                        commit_shas = [c[0] for c in parsed_commits]
-                        if parsed_commits and all(ts <= cutoff_ts for _, ts in parsed_commits):
-                            all_pre_cutoff = True
-                        if commit_shas:
-                            msg = subprocess.check_output(
-                                ["git", "log", "-n", "1", "--format=%B", commit_shas[0]],
-                                cwd=repo_root,
-                                stderr=subprocess.DEVNULL,
-                            ).decode("utf-8", errors="replace")
-                            latest_has_human_trailer = bool(_HUMAN_TRAILER_RE.search(msg))
-                    except Exception:
-                        pass
 
                 if all_pre_cutoff:
                     continue
@@ -4980,15 +5260,67 @@ def verify_work_product_headers(
                             f"({old_hdr['version']} -> {hdr['version']}) (REQ-PRO-120.2)."
                         )
 
+                human_signed_commit = (not wt_dirty) and latest_has_human_trailer and _is_human_approver(hdr["approver"])
+                baseline_changed = (
+                    (old_hdr is None and hdr["last_approved_baseline"] is not None)
+                    or (old_hdr is not None and old_hdr["last_approved_baseline"] != hdr["last_approved_baseline"])
+                )
+                if baseline_changed and hdr["last_approved_baseline"] is not None and not human_signed_commit:
+                    errors.append(
+                        f"ERROR: {rel_path} adds or modifies Last-Approved-Baseline without human sign-off "
+                        f"(requires committed Human-Approved:/Interactive-PO: trailer and human Approver) (REQ-PRO-120.2)."
+                    )
+
+                old_tip = parse_working_tip_state(old_hdr.get("working_tip_state")) if old_hdr else None
+                new_tip = parse_working_tip_state(hdr.get("working_tip_state"))
+                if (
+                    hdr["status"] == "Approved"
+                    and old_tip
+                    and old_tip[0] != "Clean"
+                    and (new_tip is None or new_tip[0] == "Clean")
+                    and not human_signed_commit
+                ):
+                    errors.append(
+                        f"ERROR: {rel_path} resets or removes Working-Tip-State from '{old_hdr['working_tip_state']}' "
+                        f"without human sign-off (REQ-PRO-120.2)."
+                    )
+
                 if hdr["status"] == "Approved":
                     status_newly_approved = (old_hdr is None) or (old_hdr["status"] != "Approved")
-                    if body_changed or status_newly_approved:
-                        if wt_dirty or not latest_has_human_trailer or not _is_human_approver(hdr["approver"]):
+                    approver_changed = (old_hdr is None) or (old_hdr["approver"] != hdr["approver"])
+                    if status_newly_approved or approver_changed:
+                        if not human_signed_commit:
                             errors.append(
-                                f"ERROR: {rel_path} sets or retains Status 'Approved' without human sign-off "
+                                f"ERROR: {rel_path} sets or modifies Status 'Approved' / Approver without human sign-off "
                                 f"(requires committed Human-Approved:/Interactive-PO: trailer and human Approver; "
                                 f"agents must reset to 'Reviewed' or 'Draft') (REQ-PRO-120.2)."
                             )
+                    elif body_changed:
+                        parsed_baseline = parse_last_approved_baseline(hdr["last_approved_baseline"])
+                        anchored_unchanged_baseline = (
+                            parsed_baseline is not None
+                            and not baseline_changed
+                            and is_authentic_baseline_anchor(parsed_baseline[0], parsed_baseline[1], authentic_sessions)
+                        )
+                        if not anchored_unchanged_baseline:
+                            if not human_signed_commit:
+                                errors.append(
+                                    f"ERROR: {rel_path} sets or retains Status 'Approved' without human sign-off "
+                                    f"(requires committed Human-Approved:/Interactive-PO: trailer and human Approver; "
+                                    f"agents must reset to 'Reviewed' or 'Draft') (REQ-PRO-120.2)."
+                                )
+                        elif not human_signed_commit:
+                            if (
+                                not new_tip
+                                or new_tip[0] not in ("Reviewed", "Draft")
+                                or not new_tip[1]
+                                or not _sha_prefix_match(new_tip[1], parsed_baseline[1])
+                            ):
+                                errors.append(
+                                    f"ERROR: {rel_path} modified body under Last-Approved-Baseline '{hdr['last_approved_baseline']}' "
+                                    f"without updating Working-Tip-State to 'Reviewed (delta since {parsed_baseline[1]})' "
+                                    f"(REQ-PRO-120.2)."
+                                )
 
     if errors:
         return False, errors

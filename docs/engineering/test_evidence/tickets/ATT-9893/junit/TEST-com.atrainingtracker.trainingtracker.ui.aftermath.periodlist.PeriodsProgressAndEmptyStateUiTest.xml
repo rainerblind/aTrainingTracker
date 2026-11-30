@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsProgressAndEmptyStateUiTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:25:44.567Z" hostname="rainer-HP-EliteBook-850-G5" time="8.216">
+  <properties/>
+  <testcase name="periodList_emptyVsPopulated_rendersAndHidesEmptyStatePlaceholder_TST_PER_017" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsProgressAndEmptyStateUiTest" time="6.95"/>
+  <testcase name="periodsTabsScreen_rendersMultiPhaseMigrationCardAndDismissesWhenNull_TST_PERF_006" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsProgressAndEmptyStateUiTest" time="0.976"/>
+  <testcase name="periodsTabsScreen_exposesOnlySportFiltersWithNoHeatmapToggle_TST_PER_010" classname="com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsProgressAndEmptyStateUiTest" time="0.29"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

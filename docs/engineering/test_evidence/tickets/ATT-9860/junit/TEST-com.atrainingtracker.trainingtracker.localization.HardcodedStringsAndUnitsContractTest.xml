@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-30T00:42:36.133Z" hostname="rainer-HP-EliteBook-850-G5" time="0.024">
+  <properties/>
+  <testcase name="CropWorkoutScreen has eliminated hardcoded German literals and uses formatters and string resources" classname="com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest" time="0.012"/>
+  <testcase name="LapEditBottomSheet and PeriodSummaryCard use string resources" classname="com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest" time="0.002"/>
+  <testcase name="Accessibility content descriptions and navigation icon buttons are localized" classname="com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest" time="0.004"/>
+  <testcase name="MainActivityWithNavigation and ZoneCalculatorDialog use extracted string resources" classname="com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest" time="0.002"/>
+  <testcase name="ImportBackupTabsScreen uses string resources for title mapping and select route contentDescription" classname="com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest" time="0.001"/>
+  <testcase name="imperial conversion constants match BANAL standards" classname="com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest" time="0.0"/>
+  <testcase name="WorkoutFilterBottomSheet supports imperial distance and elevation presets and parsing" classname="com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest" time="0.0"/>
+  <testcase name="Map screens use localized marker titles" classname="com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.trainingtracker.EXPORT_STATUS_CHANGED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository$exportStatusUpdateReceiver$1@7fa5c2ce], context=[android.app.ContextImpl@70abcb76], intentFilter=[android.content.IntentFilter@ff9dda9]], Wrapper[receiver=[com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository$exportStatusUpdateReceiver$1@46347bc3], context=[android.app.ContextImpl@70abcb76], intentFilter=[android.content.IntentFilter@2e6d950e]]]
+]]></system-err>
+</testsuite>

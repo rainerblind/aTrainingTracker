@@ -97,7 +97,7 @@ class VehicleDrivingBridgeAndServiceTest {
         val binder = service.onBind(Intent()) as BANALService.BANALServiceComm
         try {
             val dmMock = mockk<DeviceManager>(relaxed = true)
-            every { dmMock.speedAndLocationDevice_ATTFused } returns null
+            every { dmMock.attFusedDevice } returns null
             every { dmMock.activeRemoteDevices } returns emptyList()
             every { dmMock.sportType } returns BSportType.UNKNOWN
             setStaticDeviceManager(dmMock)

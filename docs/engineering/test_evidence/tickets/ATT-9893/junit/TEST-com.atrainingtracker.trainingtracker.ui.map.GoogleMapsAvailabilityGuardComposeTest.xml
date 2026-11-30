@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:34:44.304Z" hostname="rainer-HP-EliteBook-850-G5" time="9.633">
+  <properties/>
+  <testcase name="rememberGoogleMapsReadinessState_recoversDirectlyFromTransientUnavailableWithoutWarmingUpFlicker" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="1.704"/>
+  <testcase name="aTrainingTrackerMap_whenUnavailable_rendersPlaceholderAndFiresOnSnapshotError" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.206"/>
+  <testcase name="lapEditBottomSheet_whenUnavailableWithGpsPolyline_rendersPlaceholderNotNoGpsCard" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="4.195"/>
+  <testcase name="manualClusterScreen_whenUnavailableWithNonNullLocation_rendersPlaceholderWithoutCameraCrash" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.92"/>
+  <testcase name="manualClusterPathPreviewAndMiniMap_whileWarmingUp_renderNonBlockingPlaceholdersAndCanvas" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.346"/>
+  <testcase name="pathPreviewMapAndLocationMiniMap_whenUnavailable_renderCanvasFallbacksSafely" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.159"/>
+  <testcase name="aTrainingTrackerMap_whileWarmingUp_rendersStaticPlaceholderAndDefersSnapshotErrorUntilUnavailable" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.145"/>
+  <testcase name="lapEditBottomSheet_whenPlayServiceUnavailableWhileWarmingUp_showsUnavailablePlaceholder" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.704"/>
+  <testcase name="lapEditBottomSheet_whileWarmingUp_rendersWarmingUpOrUnavailableByPlayPrecedenceNotNoGpsCard" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.7"/>
+  <testcase name="captureWarmingUpAndUnavailableGalleryScreenshot_lightAndDark" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.271"/>
+  <testcase name="captureFallbackPlaceholderScreenshot_lightDarkAndGermanDe" classname="com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuardComposeTest" time="0.28"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

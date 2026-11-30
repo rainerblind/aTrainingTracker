@@ -112,28 +112,30 @@
     <string name="device_altitude_position_how_it_works">Gleicht Ihre GPS-Position mit digitalen Geländemodellen (DEM) ab, die aus Strecken zwischengespeichert oder von Open-Meteo geladen werden.</string>
     <string name="device_altitude_position_pros_cons">+ Wetterunabhängig und ohne Barometerdrift; absolute Höhe ohne Kalibrierung.\n- Erfordert aktive Internetverbindung für ungecachte Gebiete; abhängig von GPS-Genauigkeit, auf Brücken und Steilhängen ungenauer.</string>
 
-    <!-- ATT Odometry Fusion Device Configuration (ATT-7751, REQ-SEN-028) -->
-    <string name="device_att_fused_sources_header">Datenquellen</string>
-    <string name="device_att_fused_how_it_works">Fusioniert GNSS-Positionen, kalibrierte Radumdrehungen und 3D-Gyroskopdrehungen in einem kontinuierlichen 5-Zustands-Unicycle-Extended-Kalman-Filter (EKF) mit Koppelnavigation im Subsekundentakt.</string>
-    <string name="device_att_fused_pros_cons">+ Lückenlose Aufzeichnung in Tunnels und dichtem Wald; Submeter-Präzision; Ausreißerunterdrückung.\n- Höherer Akkuverbrauch durch kontinuierliche Abtastung des Smartphone-Gyroskops.</string>
+    <!-- Unified ATT-Fused 3D Sensor Configuration (ATT-7751, ATT-6279, ATT-9861, REQ-FIL-066) -->
+    <string name="device_att_fused_capabilities_both">Position, Tempo, Höhe &amp; Steigung</string>
+    <string name="device_att_fused_capabilities_position_only">Position &amp; Geschwindigkeit</string>
+    <string name="device_att_fused_capabilities_altitude_only">Höhe &amp; Steigung</string>
+    <string name="device_att_fused_capabilities_none">Fusion deaktiviert</string>
+    <string name="device_att_fused_section_position_title">Position &amp; Geschwindigkeit</string>
+    <string name="device_att_fused_section_altitude_title">Höhe &amp; Steigung</string>
+    <string name="device_att_fused_section_disabled_hint">Bereich deaktiviert — Schalter oben aktivieren, um Quellen anzupassen.</string>
+    <string name="device_att_fused_how_it_works">Vereint horizontale 5-Zustands-EKF-Odometrie (GNSS, Radsensor, 3D-Gyroskop) mit vertikaler Höhen- &amp; Steigungs-Kalman-Fusion (Barometer, DEM/GPS, Stillstands-Fix, dh = g * ds) in einem 3D-Sensor.</string>
+    <string name="device_att_fused_pros_cons">+ Lückenlose Aufzeichnung in Tunnels und dichtem Wald; driftfreie Höhe und reaktionsschnelle Steigung ohne Schein-Höhenmeter im Stand.\n- Etwas höherer Akkuverbrauch durch kontinuierliche IMU-Abtastung.</string>
     <string name="device_att_fused_toggle_gnss">GNSS-Positionen nutzen</string>
     <string name="device_att_fused_toggle_gnss_hint_disabled">Standortberechtigung muss erteilt sein</string>
-    <string name="device_att_fused_toggle_wheel">Geschwindigkeitssensoren nutzen</string>
+    <string name="device_att_fused_toggle_wheel">Radsensoren nutzen</string>
     <string name="device_att_fused_toggle_wheel_hint_disabled">Kein gekoppelter Radsensor verfügbar</string>
     <string name="device_att_fused_toggle_gyro">Gyroskop-IMU nutzen</string>
     <string name="device_att_fused_toggle_gyro_hint_disabled">Kein Smartphone-Gyroskop vorhanden</string>
-    <string name="device_att_fused_toggle_autocalib">Kontinuierliche Rad-Autokalibrierung</string>
+    <string name="device_att_fused_toggle_autocalib">Rad-Autokalibrierung</string>
     <string name="device_att_fused_toggle_autocalib_hint_disabled">Erfordert Radsensor und GNSS</string>
-
-    <!-- ATT Altitude & Slope Fusion Device Configuration (ATT-6279, REQ-FIL-016) -->
-    <string name="device_att_fused_alt_how_it_works">Koppelt Höhenänderungen kontinuierlich an den horizontalen Weg (dh = g * ds) mit Stillstands-Fixierung und driftfreier Kalman-Fusion aus Barometer und DEM/GPS.</string>
-    <string name="device_att_fused_alt_pros_cons">+ Verhindert Schein-Höhenmeter im Stand und DEM-Treppenstufen; sehr reaktionsschnelle Steigung.\n- Erfordert aktiven Barometer- oder Höhensensor.</string>
     <string name="device_att_fused_alt_toggle_baro">Höhe aus Luftdruck (Barometer)</string>
-    <string name="device_att_fused_alt_toggle_baro_hint_disabled">Kein Barometer-Sensor gekoppelt oder vorhanden</string>
+    <string name="device_att_fused_alt_toggle_baro_hint_disabled">Kein Smartphone-Barometer vorhanden</string>
     <string name="device_att_fused_alt_toggle_dem">Topografische Höhe (DEM)</string>
-    <string name="device_att_fused_alt_toggle_dem_hint_disabled">Topografische Höhe (DEM) nicht gekoppelt</string>
+    <string name="device_att_fused_alt_toggle_dem_hint_disabled">Standortberechtigung für Höhenabfrage erforderlich</string>
     <string name="device_att_fused_alt_toggle_gps">GPS-Höhe (Langzeit-Driftkorrektur)</string>
-    <string name="device_att_fused_alt_toggle_gps_hint_disabled">Kein Standort- oder GPS-Sensor gekoppelt</string>
+    <string name="device_att_fused_alt_toggle_gps_hint_disabled">Standortberechtigung muss erteilt sein</string>
     <string name="device_att_fused_alt_toggle_speed">Geschwindigkeits-Kopplung (Stillstands-Fix &amp; dh = g * ds)</string>
     <string name="device_att_fused_alt_toggle_speed_hint_disabled">Kein Geschwindigkeits- oder Bewegungssensor verfügbar</string>
 

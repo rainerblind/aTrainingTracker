@@ -92,4 +92,9 @@
     <string name="tuning_car_driving_reminder_title">Autofahrt-Erinnerung</string>
     <string name="tuning_car_driving_reminder_desc">Warnt per Benachrichtigung, Ton, Sprachhinweis und Cockpit-Banner bei erkannter Autofahrt während der Aufzeichnung.</string>
     <string name="tuning_car_driving_reminder_audio_title">Ton- &amp; Sprachhinweis</string>
+    <!-- One-Tap Stop & Trim Car-Driving Tail (REQ-WKO-041 / ATT-9837) -->
+    <string name="vehicle_driving_action_stop_and_trim">Stoppen &amp; Kürzen</string>
+    <string name="vehicle_driving_action_stop_only">Nur stoppen</string>
+    <string name="vehicle_driving_trim_applied_feedback">Autofahrt gekürzt: %1$s (%2$s) entfernt</string>
+    <string name="vehicle_driving_trim_fallback_feedback">Training ohne Kürzen gespeichert</string>
 </resources>

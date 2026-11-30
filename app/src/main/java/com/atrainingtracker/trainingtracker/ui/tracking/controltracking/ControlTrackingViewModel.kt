@@ -131,6 +131,11 @@ class ControlTrackingViewModel @JvmOverloads constructor(
         VehicleDrivingAlertManager.handleStopTrackingAction(application)
     }
 
+    fun stopAndTrimFromVehicleDrivingAlert() {
+        com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinator
+            .requestStopAndTrim(application)
+    }
+
     fun dismissVehicleDrivingAlertForCurrentWorkout() {
         VehicleDrivingAlertManager.handleDismissNotDrivingAction(application)
     }

@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.61  
+**Version**: 1.0.66  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 84
+**Total Tests**: 85
 
 ---
 
@@ -1560,6 +1560,30 @@
 
 ---
 
+### TST-WKO-041: **One-Tap "Stop & Trim" Car-Driving Tail Removal Verification Suite (`ATT-9837`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-WKO-041` (`REQ-WKO-041.1`–`REQ-WKO-041.5`)
+- **Component**: `VehicleDrivingTrimMath.kt`, `WorkoutCropExtremaRecomputer.kt`, `VehicleDrivingStopTrimCoordinator.kt`, `WorkoutRepository.kt`, `WorkoutSummariesDatabaseManager.java`, `WorkoutRrDatabaseManager.kt`, `WorkoutRrRepository.kt`, `WorkoutPostProcessingCoordinator.kt`, `TrackerService.java`, `VehicleDrivingAlertManager.kt`, `VehicleDrivingAlertStateRepository.kt`, `VehicleDrivingAlertBanner.kt`, `TrackingTabsScreen.kt`, `MainActivityWithNavigation.kt`, `values*/strings_cockpit.xml`
+- **Jira**: `ATT-9837` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration, On-Device Manual
+- **Localization Parity**: `9/9 locales (values*/strings_cockpit.xml: vehicle_driving_action_stop_and_trim, vehicle_driving_action_stop_only, vehicle_driving_trim_applied_feedback, vehicle_driving_trim_fallback_feedback)`
+- **Test Description**:
+  1. *Pure-JVM Anchor Eligibility & Consistent `timeActiveS`-Fallback Index Resolution (`TST-WKO-041.1` — `VehicleDrivingTrimMathTest`)*:
+     • `VehicleDrivingTrimMathTest#testIsAnchorEligibleForLiveTrim_validAnchorAndTail_returnsTrue_tstWko041_1`, `testIsAnchorEligibleForLiveTrim_rejectsNullShortLowActiveOrNonIncreasingAnchors_tstWko041_1`, `testResolveTailTrimEndIndex_exactAndGapBoundaryMatches_tstWko041_1`, `testResolveTailTrimEndIndex_zeroTimeTotalFallsBackToTimeActiveConsistently_tstWko041_1`, `testResolveTailTrimEndIndex_ineligibleShortRetainedNoTailOrShortStream_tstWko041_1`.
+  2. *Session-Bound One-Shot Handoff, Pre-Export Sequencing & Notification Actions (`TST-WKO-041.2` — `VehicleDrivingStopTrimCoordinatorTest`, `TrackerServiceFinalizationTest`, `WorkoutPostProcessingCoordinatorTest`, `VehicleDrivingAlertManagerTest`)*:
+     • `VehicleDrivingStopTrimCoordinatorTest#testSessionBoundPendingAnchor_consumesOnceAndRejectsCrossWorkoutGeneration_tstWko041_2`, `testNewSessionStandardStopAndDismiss_alwaysClearPendingAnchor_tstWko041_2`, `testRealSessionBoundaryRace_onSessionStartedPreservesQueuedTrimAndNewSessionAnchor_tstWko041_2`, `testRequestStopAndTrim_ineligibleAnchorDoesNotArm_tstWko041_2`, `testExecuteTailTrim_validSamplesCropsWithoutExportAndPublishesAppliedFeedback_tstWko041_2`, `testExecuteTailTrim_ineligibleOrCropFailurePublishesFallbackAndNeverThrows_tstWko041_2`.
+     • `TrackerServiceFinalizationTest#testDuplicateActionStopPreservesTrimAnchorAndCapturesStoppingGeneration_tstWko041_2` (drives real `onStartCommand` session N -> arm -> `handleActionStop` -> duplicate stop -> real `onStartCommand` session N+1 -> queued finalization).
+     • `WorkoutPostProcessingCoordinatorTest#testTrimToAnchor_clampsPolarEndTimeAndRunsTrimStrictlyBeforeHrvErtsAndExport_tstWko041_2`.
+     • `VehicleDrivingAlertManagerTest#testDrivingDetected_whenEnabledAndTracking_postsHighPriorityNotificationAudioTtsAndBanner_tstTrk100_1`, `testDrivingDetected_ineligibleAnchorPostsTwoActionNotification_tstWko041_4`, `testStopAndTrimBroadcastAndClose_armsAndClearsPendingTrimAnchor_tstWko041_2`.
+  3. *Transactional Truncation, `lapOffset` Fix, Non-Destructive Dynamic Extrema/`CALORIES`/`count`, RR Pruning & Rollback (`TST-WKO-041.3` — `WorkoutCropExtremaRecomputerTest`, `WorkoutRepositoryCropTest`, `WorkoutRrDatabaseManagerTest`)*:
+     • `WorkoutCropExtremaRecomputerTest#testCropWorkoutTailTrim_recomputesAllExtremaCaloriesLapsRrAndSkipsExport_tstWko041_3` (asserts radar `RADAR_VEHICLE_COUNT`/`RADAR_LARGE_VEHICLE_COUNT`/`RADAR_APPROACH_SPEED_mps`/`RADAR_PASSING_DISTANCE_m`, `W_PRIME_BAL` `MIN`/`END`, `PEDAL_POWER_BALANCE` `AVG`+`count`, and non-sample-column `LIVE_HR_DRIFT` preservation; `Climbs.db` global catalog & Aftermath cluster scope documented in `REQ-WKO-041.3`), `testCropWorkoutTailTrim_deletesExtremaForSensorsWithZeroRetainedSamples_tstWko041_3`, `testCropWorkoutHeadTrim_lapOffsetReindexesWithoutMergingLaps_tstWko041_3`, `testCropWorkout_insufficientStorageReturnsCropStorageExceptionAndPreservesDb_tstWko041_3`.
+     • `WorkoutRrDatabaseManagerTest#deleteIntervalsAfterTimestamp_prunesTailOnlyForTargetWorkout_tstWko041_3` & `WorkoutRepositoryCropTest` (`8/8`).
+  4. *3-Action Compose Banner, `360dp` Stress Locales & Visual Inspection (`TST-WKO-041.4` — `VehicleDrivingAlertBannerTest`)*:
+     • `VehicleDrivingAlertBannerTest#testThreeActionTrimBanner_invokesCallbacksAndEnforces48dpTargets_tstWko041_4`, `testTwoActionFallbackBanner_hidesStopAndTrimWhenIneligible_tstWko041_4`, `testThreeActionTrimBanner_stacksSecondaryButtonsAtHighFontScale_tstWko041_5`, `testCaptureTrimBannerThemesScreenshot_lightDarkAmoled_tstWko041_5`, `testGerman360dpStressLocaleTrimBanner_capturesPng_tstWko041_5`, `testPolish360dpStressLocaleTrimBanner_capturesPng_tstWko041_5`.
+  5. *9-Locale Parity, LoC/Architecture Contracts & Live Emulator (`TST-WKO-041.5` — `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, `TrackerServiceStateMachineCharacterisationTest`, `TrackerServiceFinalizationTest`, `TrackerServiceResilienceTest`)*:
+     • Verified `149/149` PASS across all 16 Tier-1/contract suites, `:app:pmdMain` clean, LoC ceilings intact, and live `emulator-5554` German (`de-DE`) Stop & Trim flow (`ATT-9837_emulator_stop_trim_live.png`, `ATT-9837_emulator_after_trim.png`, `CRASH_LOG_LEN=0`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1626,3 +1650,8 @@
 | `1.0.59` | 2026-11-27 | Lane 3 Author (`ATT-9796`, `--as agent1`) | `ATT-9796` | Added and verified (`[Verified]`) `TST-HRV-054` (`.1`–`.3`) with verbatim citations across 12 targeted/localization/contract suites (`128/128` PASS, `0` fail, `0` skip, `0` new warnings), `MorningHrvCheckScreen.kt` `1,291/1,500` LoC, live `emulator-5554` EN Light & DE Dark verification (`0` crashes/ANRs, 4 PNGs audited via `read_file`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9796/`). |
 | `1.0.60` | 2026-11-27 | Lane 3 Author (`ATT-9796`, `--as agent1`) | `ATT-9796` | Stage 6 Bounce 1/5 heal: switched `HrvContextTagCodec.extractAlcoholPortions()` to `firstNotNullOfOrNull` for duplicate Alcohol tokens (`"Alcohol,Alcohol:2"`), added `extractAlcoholPortions_resolvesNonNullCountAcrossDuplicateAlcoholTokens_TST_HRV_054_1` (`HrvContextTagCodecTest` `5/5`, `129/129` cumulative PASS), grounded `ATT-9796.md` Files Touched, and restored collateral legacy PNGs. |
 | `1.0.61` | 2026-11-28 | Lane 1 Author (`ATT-9833`, `--as agent1`) | `ATT-9833` | Updated `TST-PER-040.5` and promoted `TST-HRV-041` (`[Verified]`) with verbatim `MorningHrvAutoSaveAndWellnessDecouplingTest` (`7/7`) & `MorningHrvAutoSaveScreenTest` (`5/5`) citations (`115/115` PASS across 9 suites, live `emulator-5554` EN Light & DE Dark verified with `0` crashes, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9833/`). |
+| `1.0.62` | 2026-11-29 | Lane 1 Author (`ATT-9837`, `--as agent1`) | `ATT-9837` | Added `[Planned]` `TST-WKO-041` (`.1`–`.5`, symmetric with `REQ-WKO-041`) covering pure-JVM anchor/index resolution, one-shot `AtomicReference` handoff & strict pre-export post-processing order, transactional SQLite tail-trim + complete extrema/PR recomputation + `CropStorageException` rollback, 3-action `360dp` `de`/`pl` banner/notification UX, 9-locale parity, and LoC/SWE.2/SWE.3 contracts. |
+| `1.0.63` | 2026-11-29 | Lane 1 Author (`ATT-9837`, `--as agent1`) | `ATT-9837` | Gate 3 (`ATT-9923`) Rev 2 alignment on `[Planned]` `TST-WKO-041` (`.1`–`.5`): added session-generation cross-workout stale-anchor & early-stop/`finally`/`close()` clear checks, `if (triggerExport)` `invalidateWorkoutExport` gating, multi-lap `lapOffset = startLap - 1` preservation, zero-`timeTotalS` `timeActiveS` fallback parity, `CALORIES`/`ExtremaUpdateRecord.count`/`WorkoutRr.db` tail pruning/Polar H10 `endTimeMs` clamp/cluster `hitCount` non-doubling checks, and `360dp` `en`/`de`/`pl`/`fr`/`pt` zero-clipping checks. |
+| `1.0.64` | 2026-11-29 | Lane 1 Author (`ATT-9837`, `--as agent1`) | `ATT-9837` | Promoted `TST-WKO-041` (`.1`–`.5`) to `[Verified]` with verbatim `TestClass#testMethod` citations (`121/121` PASS across 15 Tier-1/contract suites), `Rule 8.5` PNG audit (`ATT-9837_banner_trim_themes.png`, `ATT-9837_banner_trim_de_360dp.png`, `ATT-9837_banner_trim_pl_360dp.png`), live `emulator-5554` smoke (`CRASH_LOG_LEN=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9837/`). |
+| `1.0.65` | 2026-11-29 | Lane 1 Author (`ATT-9837`, `--as agent1`) | `ATT-9837` | Stage 6 Bounce 1/5 heal: expanded `WorkoutCropExtremaRecomputerTest` to assert `RADAR_VEHICLE_COUNT`/`RADAR_LARGE_VEHICLE_COUNT`/`RADAR_APPROACH_SPEED_mps`/`RADAR_PASSING_DISTANCE_m`/`W_PRIME_BAL` (`MIN`/`END`)/`PEDAL_POWER_BALANCE` recomputation & `LIVE_HR_DRIFT` preservation across tail crop, added generation-mismatch `FallbackUnmodified` & `clearPendingTrimAnchorForGeneration` assertions in `VehicleDrivingStopTrimCoordinatorTest`, and captured live `emulator-5554` Stop & Trim alert banner screenshot (`ATT-9837_emulator_stop_trim_live.png`). |
+| `1.0.66` | 2026-11-30 | Lane 1 Author (`ATT-9837`, `--as agent1`) | `ATT-9837` | Stage 6 Bounce 2/5 heal: added real session-boundary race test (`testRealSessionBoundaryRace_onSessionStartedPreservesQueuedTrimAndNewSessionAnchor_tstWko041_2`), upgraded `TrackerServiceFinalizationTest#testDuplicateActionStopPreservesTrimAnchorAndCapturesStoppingGeneration_tstWko041_2` to drive real `onStartCommand` across sessions N -> N+1 without reflection, and added `WorkoutCropExtremaRecomputerTest#testCropWorkoutTailTrim_deletesExtremaForSensorsWithZeroRetainedSamples_tstWko041_3` (`149/149` PASS across 16 suites). |

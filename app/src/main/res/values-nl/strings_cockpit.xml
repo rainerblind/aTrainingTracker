@@ -92,4 +92,9 @@
     <string name="tuning_car_driving_reminder_title">Autorit-herinnering</string>
     <string name="tuning_car_driving_reminder_desc">Waarschuwt met melding, geluid, spraakmelding en Cockpit-banner als autorijden tijdens opname wordt gedetecteerd.</string>
     <string name="tuning_car_driving_reminder_audio_title">Geluid &amp; spraakmelding</string>
+    <!-- One-Tap Stop & Trim Car-Driving Tail (REQ-WKO-041 / ATT-9837) -->
+    <string name="vehicle_driving_action_stop_and_trim">Stoppen en inkorten</string>
+    <string name="vehicle_driving_action_stop_only">Alleen stop</string>
+    <string name="vehicle_driving_trim_applied_feedback">Autorit ingekort: %1$s (%2$s) verwijderd</string>
+    <string name="vehicle_driving_trim_fallback_feedback">Training opgeslagen zonder in te korten</string>
 </resources>

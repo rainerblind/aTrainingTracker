@@ -37,7 +37,7 @@ class RawDeviceDataProvider(
         val id = cursor.getLong(cursor.getColumnIndexOrThrow(DevicesDatabaseManager.DevicesDbHelper.C_ID))
         
         val typeString = getSafeString(cursor, DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE)
-        val deviceType = safeEnumValueOf(typeString, DeviceType.DUMMY, "RawDeviceDataProvider")
+        val deviceType = DeviceType.fromPersistedName(typeString, DeviceType.DUMMY)
 
         val protocolString = getSafeString(cursor, DevicesDatabaseManager.DevicesDbHelper.PROTOCOL)
         val protocol = safeEnumValueOf(protocolString, Protocol.ALL, "RawDeviceDataProvider")

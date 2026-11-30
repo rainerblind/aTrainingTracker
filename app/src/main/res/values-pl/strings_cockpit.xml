@@ -92,4 +92,9 @@
     <string name="tuning_car_driving_reminder_title">Przypomnienie o jeździe autem</string>
     <string name="tuning_car_driving_reminder_desc">Ostrzega powiadomieniem, dźwiękiem, komunikatem głosowym i banerem w Kokpicie po wykryciu jazdy.</string>
     <string name="tuning_car_driving_reminder_audio_title">Dźwięk i komunikat głosowy</string>
+    <!-- One-Tap Stop & Trim Car-Driving Tail (REQ-WKO-041 / ATT-9837) -->
+    <string name="vehicle_driving_action_stop_and_trim">Zatrzymaj i przytnij</string>
+    <string name="vehicle_driving_action_stop_only">Tylko stop</string>
+    <string name="vehicle_driving_trim_applied_feedback">Przycięto jazdę autem: %1$s (%2$s)</string>
+    <string name="vehicle_driving_trim_fallback_feedback">Trening zapisany bez przycinania</string>
 </resources>

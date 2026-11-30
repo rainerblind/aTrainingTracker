@@ -101,11 +101,10 @@ public class DeviceManager {
     protected volatile ClockDevice mClockDevice;
     protected volatile BatteryDevice mBatteryDevice;
     protected volatile SpeedAndLocationDevice mSpeedAndLocationDevice_GPS, mSpeedAndLocationDevice_GoogleFused;
-    protected volatile SpeedAndLocationDevice_ATTFused mSpeedAndLocationDevice_ATTFused;
+    protected volatile AttFusedDevice mAttFusedDevice;
     protected volatile boolean mIsIndoorMode = false;
     protected volatile AltitudeFromPressureDevice mAltitudeFromPressureDevice;
     protected volatile AltitudeFromPositionDevice mAltitudeFromPositionDevice;
-    protected volatile AltitudeAndSlopeDevice_ATTFused mAltitudeAndSlopeDevice_ATTFused;
     protected volatile VerticalSpeedAndSlopeDevice mVerticalSpeedAndSlopeDevice;
     protected volatile CyclingPowerMetricsDevice mCyclingPowerMetricsDevice;
     protected volatile HRVMetricsDevice mHrvMetricsDevice;
@@ -342,7 +341,7 @@ public class DeviceManager {
             }
 
             Protocol protocol = EnumUtils.safeValueOfOrNull(Protocol.class, intent.getStringExtra(BANALService.PROTOCOL), TAG);
-            DeviceType deviceType = EnumUtils.safeValueOfOrNull(DeviceType.class, intent.getStringExtra(BANALService.DEVICE_TYPE), TAG);
+            DeviceType deviceType = DeviceType.fromPersistedNameOrNull(intent.getStringExtra(BANALService.DEVICE_TYPE));
             if (protocol == null || deviceType == null) {
                 Log.e(TAG, "Cannot start device search: invalid or missing Protocol / DeviceType in intent extra");
                 Intent stoppedIntent = new Intent(BANALService.SEARCHING_STOPPED_FOR_ONE_INTENT);
@@ -409,15 +408,6 @@ public class DeviceManager {
             mAltitudeFromPositionDevice = new AltitudeFromPositionDevice(mContext, mSensorManager);
         }
 
-        long attFusedAltitudeId = mDeviceDataRepository.getAltitudeAndSlopeAttFusedDeviceId();
-        if (mDeviceDataRepository.isPaired(attFusedAltitudeId)) {
-            try {
-                mAltitudeAndSlopeDevice_ATTFused = new AltitudeAndSlopeDevice_ATTFused(mContext, mSensorManager);
-            } catch (Exception e) {
-                Log.w(TAG, "Could not initialize ATT Fused altitude device: " + e.getMessage());
-            }
-        }
-
         // create the location devices when they are paired.
         LocationManager locationManager = (LocationManager) mContext.getSystemService(Context.LOCATION_SERVICE);
 
@@ -450,15 +440,16 @@ public class DeviceManager {
             }
         }
 
-        long attFusedDeviceId = mDeviceDataRepository.getSpeedAndLocationAttFusedDeviceId();
-        if (mDeviceDataRepository.isPaired(attFusedDeviceId)
-                && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
-            if (DEBUG) Log.i(TAG, "creating ATT fused location device");
+        // Unified 3D ATT-Fused device: instantiated whenever paired, without gating on ACCESS_FINE_LOCATION
+        // so barometer-only altitude fusion works without location permission (REQ-FIL-065.3, ATT-9860).
+        long attFusedDeviceId = mDeviceDataRepository.getAttFusedDeviceId();
+        if (mDeviceDataRepository.isPaired(attFusedDeviceId)) {
+            if (DEBUG) Log.i(TAG, "creating unified ATT fused device");
             try {
-                mSpeedAndLocationDevice_ATTFused = new SpeedAndLocationDevice_ATTFused(mContext, mSensorManager);
-                applyIndoorMode(mSpeedAndLocationDevice_ATTFused);
+                mAttFusedDevice = new AttFusedDevice(mContext, mSensorManager);
+                applyIndoorMode(mAttFusedDevice);
             } catch (Exception e) {
-                Log.w(TAG, "Could not initialize ATT Fused location device: " + e.getMessage());
+                Log.w(TAG, "Could not initialize ATT Fused device: " + e.getMessage());
             }
         }
 
@@ -737,19 +728,18 @@ public class DeviceManager {
             }
         }
 
-        long attFusedDeviceId = mDeviceDataRepository.getSpeedAndLocationAttFusedDeviceId();
-        if (mDeviceDataRepository.isPaired(attFusedDeviceId)
-                && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
-            if (mSpeedAndLocationDevice_ATTFused == null) {
-                if (DEBUG) Log.i(TAG, "checkOrInitializeLocationDevices: creating ATT Fused location device");
+        long attFusedDeviceId = mDeviceDataRepository.getAttFusedDeviceId();
+        if (mDeviceDataRepository.isPaired(attFusedDeviceId)) {
+            if (mAttFusedDevice == null) {
+                if (DEBUG) Log.i(TAG, "checkOrInitializeLocationDevices: creating unified ATT Fused device");
                 try {
-                    mSpeedAndLocationDevice_ATTFused = new SpeedAndLocationDevice_ATTFused(mContext, mSensorManager);
-                    applyIndoorMode(mSpeedAndLocationDevice_ATTFused);
+                    mAttFusedDevice = new AttFusedDevice(mContext, mSensorManager);
+                    applyIndoorMode(mAttFusedDevice);
                 } catch (Exception e) {
-                    Log.w(TAG, "Could not initialize ATT Fused location device: " + e.getMessage());
+                    Log.w(TAG, "Could not initialize ATT Fused device: " + e.getMessage());
                 }
             } else {
-                mSpeedAndLocationDevice_ATTFused.checkOrReRegisterLocationUpdates();
+                mAttFusedDevice.checkOrReRegisterLocationUpdates();
             }
         }
     }
@@ -806,10 +796,9 @@ public class DeviceManager {
         mBatteryDevice = null;
         mSpeedAndLocationDevice_GPS = null;
         mSpeedAndLocationDevice_GoogleFused = null;
-        mSpeedAndLocationDevice_ATTFused = null;
+        mAttFusedDevice = null;
         mAltitudeFromPressureDevice = null;
         mAltitudeFromPositionDevice = null;
-        mAltitudeAndSlopeDevice_ATTFused = null;
         mVerticalSpeedAndSlopeDevice = null;
         mCyclingPowerMetricsDevice = null;
         mHrvMetricsDevice = null;
@@ -871,23 +860,22 @@ public class DeviceManager {
             return;
         }
 
-        long attFusedDeviceId = mDeviceDataRepository.getSpeedAndLocationAttFusedDeviceId();
+        long attFusedDeviceId = mDeviceDataRepository.getAttFusedDeviceId();
         if (deviceId == attFusedDeviceId) {
             if (paired) {
-                if (mSpeedAndLocationDevice_ATTFused == null
-                        && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                if (mAttFusedDevice == null) {
                     try {
-                        mSpeedAndLocationDevice_ATTFused = new SpeedAndLocationDevice_ATTFused(mContext, mSensorManager);
-                        applyIndoorMode(mSpeedAndLocationDevice_ATTFused);
+                        mAttFusedDevice = new AttFusedDevice(mContext, mSensorManager);
+                        applyIndoorMode(mAttFusedDevice);
                     } catch (Exception e) {
-                        Log.w(TAG, "Could not create ATT Fused location device on pairing change: " + e.getMessage());
+                        Log.w(TAG, "Could not create ATT Fused device on pairing change: " + e.getMessage());
                     }
-                } else if (mSpeedAndLocationDevice_ATTFused != null) {
-                    mSpeedAndLocationDevice_ATTFused.checkOrReRegisterLocationUpdates();
+                } else {
+                    mAttFusedDevice.checkOrReRegisterLocationUpdates();
                 }
-            } else if (mSpeedAndLocationDevice_ATTFused != null) {
-                mSpeedAndLocationDevice_ATTFused.shutDown();
-                mSpeedAndLocationDevice_ATTFused = null;
+            } else if (mAttFusedDevice != null) {
+                mAttFusedDevice.shutDown();
+                mAttFusedDevice = null;
             }
             return;
         }
@@ -910,21 +898,6 @@ public class DeviceManager {
             } else if (!paired && mAltitudeFromPositionDevice != null) {
                 mAltitudeFromPositionDevice.shutDown();
                 mAltitudeFromPositionDevice = null;
-            }
-            return;
-        }
-
-        long attFusedAltitudeId = mDeviceDataRepository.getAltitudeAndSlopeAttFusedDeviceId();
-        if (deviceId == attFusedAltitudeId) {
-            if (paired && mAltitudeAndSlopeDevice_ATTFused == null) {
-                try {
-                    mAltitudeAndSlopeDevice_ATTFused = new AltitudeAndSlopeDevice_ATTFused(mContext, mSensorManager);
-                } catch (Exception e) {
-                    Log.w(TAG, "Could not initialize ATT Fused altitude device on pairing change: " + e.getMessage());
-                }
-            } else if (!paired && mAltitudeAndSlopeDevice_ATTFused != null) {
-                mAltitudeAndSlopeDevice_ATTFused.shutDown();
-                mAltitudeAndSlopeDevice_ATTFused = null;
             }
             return;
         }
@@ -1102,7 +1075,7 @@ public class DeviceManager {
             result.add(fused);
         }
 
-        SpeedAndLocationDevice attFused = mSpeedAndLocationDevice_ATTFused;
+        SpeedAndLocationDevice attFused = mAttFusedDevice;
         if (attFused != null) {
             result.add(attFused);
         }
@@ -1118,8 +1091,10 @@ public class DeviceManager {
         return mSpeedAndLocationDevice_GoogleFused;
     }
 
-    public SpeedAndLocationDevice_ATTFused getSpeedAndLocationDevice_ATTFused() {
-        return mSpeedAndLocationDevice_ATTFused;
+    /** Returns the unified 3D ATT-Fused device when paired, or {@code null} ({@code REQ-FIL-065.3}). */
+    @Nullable
+    public AttFusedDevice getAttFusedDevice() {
+        return mAttFusedDevice;
     }
 
     /**
@@ -1148,10 +1123,6 @@ public class DeviceManager {
         }
     }
 
-    public AltitudeAndSlopeDevice_ATTFused getAltitudeAndSlopeDevice_ATTFused() {
-        return mAltitudeAndSlopeDevice_ATTFused;
-    }
-
     public List<MyDevice> getActiveDevicesIncludingSpeedAndLocationDevices() {
         List<MyDevice> result = new LinkedList<>();
 
@@ -1164,10 +1135,6 @@ public class DeviceManager {
         AltitudeFromPositionDevice altPosDevice = mAltitudeFromPositionDevice;
         if (altPosDevice != null) {
             result.add(altPosDevice);
-        }
-        AltitudeAndSlopeDevice_ATTFused attFusedAlt = mAltitudeAndSlopeDevice_ATTFused;
-        if (attFusedAlt != null) {
-            result.add(attFusedAlt);
         }
 
         return result;
@@ -1244,9 +1211,9 @@ public class DeviceManager {
         List<MyDevice> myDeviceList = new ArrayList<>();
         MyDevice[] localDevices = {
                 mClockDevice, mBatteryDevice, mSpeedAndLocationDevice_GPS,
-                mSpeedAndLocationDevice_GoogleFused, mSpeedAndLocationDevice_ATTFused,
+                mSpeedAndLocationDevice_GoogleFused, mAttFusedDevice,
                 mAltitudeFromPressureDevice, mAltitudeFromPositionDevice,
-                mAltitudeAndSlopeDevice_ATTFused, mVerticalSpeedAndSlopeDevice,
+                mVerticalSpeedAndSlopeDevice,
                 mCyclingPowerMetricsDevice, mHrvMetricsDevice
         };
         for (MyDevice d : localDevices) {

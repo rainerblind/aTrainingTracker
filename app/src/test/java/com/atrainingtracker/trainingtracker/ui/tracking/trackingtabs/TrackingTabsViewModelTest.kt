@@ -35,6 +35,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -77,6 +78,7 @@ class TrackingTabsViewModelTest {
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
         every { Log.e(any<String>(), any<String>()) } returns 0
         every { Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
 
@@ -563,5 +565,254 @@ class TrackingTabsViewModelTest {
         coVerify(exactly = 1) { mockTrackingViewsRepo.moveTabView(1L, true) }
 
         job.cancel()
+    }
+
+    // --- TST-STB-033.2: Lazy & Off-Main-Thread Bike Bell Initialization + Dual-Race Safety ---
+
+    private fun invokeOnCleared(viewModel: TrackingTabsViewModel) {
+        val onClearedMethod = androidx.lifecycle.ViewModel::class.java.getDeclaredMethod("onCleared")
+        onClearedMethod.isAccessible = true
+        onClearedMethod.invoke(viewModel)
+    }
+
+    private fun bellTestTab(id: Long, name: String, showBikeBell: Boolean) = TrackingViewInfo(
+        id, name, false, true, false, false, true, true, ElevationProfileScope.FULL_ROUTE, 2000, showBikeBell
+    )
+
+    @Test
+    fun testBikeBellLazyInit_zeroWorkWhenDisabledAndAsyncPrewarmWhenEnabled_TST_STB_033_2() = runTest(testDispatcher) {
+        val viewsFlow = MutableStateFlow(listOf(bellTestTab(1L, "Tab 1", false)))
+        every { mockTrackingViewsRepo.getTrackingViewsFlow(any()) } returns viewsFlow
+
+        val prewarmDispatcher = StandardTestDispatcher(testScheduler)
+        val createdInstances = mutableListOf<BikeBellAudioSynthesizer>()
+        val viewModel = TrackingTabsViewModel(
+            application = mockApplication,
+            trackingViewsRepository = mockTrackingViewsRepo,
+            banalServiceRepository = mockBanalRepo,
+            devicesRepository = mockDevicesRepo,
+            timeProvider = { 1000L },
+            bellSynthesizerFactory = {
+                mockk<BikeBellAudioSynthesizer>(relaxed = true).also { createdInstances.add(it) }
+            },
+            bellPrewarmDispatcher = prewarmDispatcher
+        )
+
+        // 1. Zero work during <init> and stopBellRoll() when showBikeBell == false
+        assertEquals(0, createdInstances.size)
+        viewModel.stopBellRoll()
+        assertEquals(0, createdInstances.size)
+
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.trackingViews.collect {}
+        }
+        testScheduler.advanceUntilIdle()
+        assertEquals("Disabled showBikeBell must trigger 0 factory calls", 0, createdInstances.size)
+
+        // 2. Enabling showBikeBell triggers single async pre-warm on bellPrewarmDispatcher
+        viewsFlow.value = listOf(bellTestTab(1L, "Tab 1", true))
+        testScheduler.runCurrent()
+        assertEquals(1, createdInstances.size)
+
+        // 3. Re-emitting or tapping reuses the pre-warmed instance without creating duplicates
+        viewsFlow.value = listOf(bellTestTab(1L, "Tab 1", true), bellTestTab(2L, "Tab 2", true))
+        testScheduler.advanceUntilIdle()
+        viewModel.triggerBellRing()
+        viewModel.triggerBellRoll()
+        assertEquals(1, createdInstances.size)
+        verify(exactly = 1) { createdInstances[0].ring(any()) }
+        verify(exactly = 1) { createdInstances[0].startRoll(1.0f) }
+
+        invokeOnCleared(viewModel)
+        verify(exactly = 1) { createdInstances[0].close() }
+        collectJob.cancel()
+    }
+
+    @Test
+    fun testBikeBellLazyInit_onClearedWhenNeverCreatedDoesZeroFactoryCalls_TST_STB_033_2() = runTest(testDispatcher) {
+        var factoryCalls = 0
+        val viewModel = TrackingTabsViewModel(
+            application = mockApplication,
+            trackingViewsRepository = mockTrackingViewsRepo,
+            banalServiceRepository = mockBanalRepo,
+            devicesRepository = mockDevicesRepo,
+            timeProvider = { 1000L },
+            bellSynthesizerFactory = {
+                factoryCalls++
+                mockk(relaxed = true)
+            },
+            bellPrewarmDispatcher = StandardTestDispatcher(testScheduler)
+        )
+
+        invokeOnCleared(viewModel)
+        assertEquals(0, factoryCalls)
+        // Post-clear tap must also not construct or leak
+        viewModel.triggerBellRing()
+        assertEquals(0, factoryCalls)
+    }
+
+    @Test
+    fun testBikeBellLazyInit_onDemandRingWorksBeforePrewarmCompletes_TST_STB_033_2() = runTest(testDispatcher) {
+        val createdInstances = mutableListOf<BikeBellAudioSynthesizer>()
+        val viewModel = TrackingTabsViewModel(
+            application = mockApplication,
+            trackingViewsRepository = mockTrackingViewsRepo,
+            banalServiceRepository = mockBanalRepo,
+            devicesRepository = mockDevicesRepo,
+            timeProvider = { 1000L },
+            bellSynthesizerFactory = {
+                mockk<BikeBellAudioSynthesizer>(relaxed = true).also { createdInstances.add(it) }
+            },
+            bellPrewarmDispatcher = StandardTestDispatcher(testScheduler)
+        )
+
+        assertEquals(0, createdInstances.size)
+        viewModel.triggerBellRing()
+        assertEquals(1, createdInstances.size)
+        verify(exactly = 1) { createdInstances[0].ring(0.35f) }
+        invokeOnCleared(viewModel)
+        verify(exactly = 1) { createdInstances[0].close() }
+    }
+
+    @Test
+    fun testBikeBellLazyInit_onClearedRaceClosesLateInFlightInstance_TST_STB_033_2() {
+        val viewsFlow = MutableStateFlow(listOf(bellTestTab(1L, "Tab 1", true)))
+        every { mockTrackingViewsRepo.getTrackingViewsFlow(any()) } returns viewsFlow
+
+        val enteredFactory = java.util.concurrent.CountDownLatch(1)
+        val allowFinish = java.util.concurrent.CountDownLatch(1)
+        val lateInstance = mockk<BikeBellAudioSynthesizer>(relaxed = true)
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val realBgDispatcher = executor.asCoroutineDispatcher()
+            val viewModel = TrackingTabsViewModel(
+                application = mockApplication,
+                trackingViewsRepository = mockTrackingViewsRepo,
+                banalServiceRepository = mockBanalRepo,
+                devicesRepository = mockDevicesRepo,
+                timeProvider = { 1000L },
+                bellSynthesizerFactory = {
+                    enteredFactory.countDown()
+                    allowFinish.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    lateInstance
+                },
+                bellPrewarmDispatcher = realBgDispatcher
+            )
+
+            // Kick off async pre-warm on real background thread via triggerBellRing on worker thread
+            val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+            try {
+                val future = worker.submit { viewModel.triggerBellRing() }
+                assertTrue(
+                    "Factory must start executing",
+                    enteredFactory.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                )
+
+                // Race: onCleared() executes while factory is still constructing outside lock
+                invokeOnCleared(viewModel)
+                allowFinish.countDown()
+                future.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            } finally {
+                worker.shutdownNow()
+            }
+
+            // Late-finishing created instance MUST be immediately closed and never rung
+            verify(exactly = 1) { lateInstance.close() }
+            verify(exactly = 0) { lateInstance.ring(any()) }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun testBikeBellLazyInit_concurrentPrewarmAndRingClosesLosingDuplicate_TST_STB_033_2() {
+        val bothInFactory = java.util.concurrent.CountDownLatch(2)
+        val releaseFirst = java.util.concurrent.CountDownLatch(1)
+        val releaseSecond = java.util.concurrent.CountDownLatch(1)
+        val callIndex = java.util.concurrent.atomic.AtomicInteger(0)
+        val firstInstance = mockk<BikeBellAudioSynthesizer>(relaxed = true)
+        val secondInstance = mockk<BikeBellAudioSynthesizer>(relaxed = true)
+
+        val viewModel = TrackingTabsViewModel(
+            application = mockApplication,
+            trackingViewsRepository = mockTrackingViewsRepo,
+            banalServiceRepository = mockBanalRepo,
+            devicesRepository = mockDevicesRepo,
+            timeProvider = { 1000L },
+            bellSynthesizerFactory = {
+                val idx = callIndex.incrementAndGet()
+                bothInFactory.countDown()
+                if (idx == 1) {
+                    releaseFirst.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    firstInstance
+                } else {
+                    releaseSecond.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    secondInstance
+                }
+            }
+        )
+
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val f1 = pool.submit { viewModel.triggerBellRing() }
+            val f2 = pool.submit { viewModel.triggerBellRing() }
+            assertTrue(
+                "Both threads must enter factory concurrently",
+                bothInFactory.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            )
+
+            // Winner (firstInstance) commits first; loser (secondInstance) must be closed immediately outside lock
+            releaseFirst.countDown()
+            f1.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            releaseSecond.countDown()
+            f2.get(5, java.util.concurrent.TimeUnit.SECONDS)
+
+            verify(exactly = 1) { secondInstance.close() }
+            verify(exactly = 0) { secondInstance.ring(any()) }
+            verify(exactly = 2) { firstInstance.ring(any()) }
+            verify(exactly = 0) { firstInstance.close() }
+
+            invokeOnCleared(viewModel)
+            verify(exactly = 1) { firstInstance.close() }
+            verify(exactly = 1) { secondInstance.close() }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun testBikeBellLazyInit_prewarmFailureContainedAndAllowsRecovery_TST_STB_033_2() = runTest(testDispatcher) {
+        val viewsFlow = MutableStateFlow(listOf(bellTestTab(1L, "Tab 1", true)))
+        every { mockTrackingViewsRepo.getTrackingViewsFlow(any()) } returns viewsFlow
+
+        var attempts = 0
+        val recoveredSynth = mockk<BikeBellAudioSynthesizer>(relaxed = true)
+        val viewModel = TrackingTabsViewModel(
+            application = mockApplication,
+            trackingViewsRepository = mockTrackingViewsRepo,
+            banalServiceRepository = mockBanalRepo,
+            devicesRepository = mockDevicesRepo,
+            timeProvider = { 1000L },
+            bellSynthesizerFactory = {
+                attempts++
+                if (attempts == 1) error("AudioTrack init transient error")
+                recoveredSynth
+            },
+            bellPrewarmDispatcher = StandardTestDispatcher(testScheduler)
+        )
+
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.trackingViews.collect {}
+        }
+        testScheduler.advanceUntilIdle()
+
+        // First pre-warm failed cleanly without crashing viewModelScope; second tap recovers
+        assertEquals(1, attempts)
+        viewModel.triggerBellRing()
+        assertEquals(2, attempts)
+        verify(exactly = 1) { recoveredSynth.ring(any()) }
+        invokeOnCleared(viewModel)
+        verify(exactly = 1) { recoveredSynth.close() }
+        collectJob.cancel()
     }
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.MyHelperRadarUnitsTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-30T01:56:22.014Z" hostname="rainer-HP-EliteBook-850-G5" time="2.82">
+  <properties/>
+  <testcase name="getShortUnitsId_radarApproachSpeed_imperial_matchesSpeedAndResolvesMiPerHour" classname="com.atrainingtracker.trainingtracker.MyHelperRadarUnitsTest" time="0.155"/>
+  <testcase name="getUnitsId_radarApproachSpeed_metric_matchesSpeedAndResolvesKmh" classname="com.atrainingtracker.trainingtracker.MyHelperRadarUnitsTest" time="0.087"/>
+  <testcase name="getUnitsId_radarApproachSpeed_imperial_matchesSpeedAndResolvesMilePerHour" classname="com.atrainingtracker.trainingtracker.MyHelperRadarUnitsTest" time="0.086"/>
+  <testcase name="trackingViewModel_radarApproachSpeedTile_resolvesMetricAndImperialShortUnits" classname="com.atrainingtracker.trainingtracker.MyHelperRadarUnitsTest" time="1.983"/>
+  <testcase name="getMergedDevicesUseCase_radarApproachSpeed_resolvesMetricAndImperialUnits" classname="com.atrainingtracker.trainingtracker.MyHelperRadarUnitsTest" time="0.343"/>
+  <testcase name="getShortUnitsId_radarApproachSpeed_metric_matchesSpeedAndResolvesKmh" classname="com.atrainingtracker.trainingtracker.MyHelperRadarUnitsTest" time="0.076"/>
+  <testcase name="radarApproachSpeed_preservesInternalUnitDeprecatedUnitIdAndDistanceFallback" classname="com.atrainingtracker.trainingtracker.MyHelperRadarUnitsTest" time="0.09"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -73,6 +73,12 @@ class WorkoutRrRepository private constructor(
         databaseManager.hasIntervalsForWorkout(workoutId)
     }
 
+    /** Deletes RR beats for [workoutId] strictly after [cutoffTimestampMs] (`REQ-WKO-041.3`). */
+    suspend fun deleteIntervalsAfterTimestamp(workoutId: Long, cutoffTimestampMs: Long): Int =
+        withContext(Dispatchers.IO) {
+            databaseManager.deleteIntervalsAfterTimestamp(workoutId, cutoffTimestampMs)
+        }
+
     suspend fun deleteWorkout(workoutId: Long): Int = withContext(Dispatchers.IO) {
         databaseManager.deleteWorkout(workoutId)
     }

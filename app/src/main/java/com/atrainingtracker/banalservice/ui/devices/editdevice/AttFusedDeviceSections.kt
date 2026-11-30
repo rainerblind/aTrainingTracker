@@ -18,7 +18,7 @@
 
 package com.atrainingtracker.banalservice.ui.devices.editdevice
 
-import android.content.res.Configuration
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,33 +30,39 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences
 import com.atrainingtracker.banalservice.devices.AttFusedPreferences
 import com.atrainingtracker.banalservice.devices.DeviceType
-import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+
+private const val EDUCATION_SURFACE_ALPHA = 0.5f
+private const val DIVIDER_PRIMARY_ALPHA = 0.6f
+private const val DIVIDER_ROW_ALPHA = 0.4f
+private const val DISABLED_TITLE_ALPHA = 0.38f
+private const val DISABLED_SUBTITLE_ALPHA = 0.5f
+private const val HINT_SURFACE_ALPHA = 0.6f
+private const val SUBORDINATE_SWITCH_SCALE = 0.85f
 
 /**
  * Splits a localized toggle label of the form `"Primary Title (Detail)"` (supporting both ASCII
@@ -79,63 +85,52 @@ internal fun splitToggleTitleAndSubtitle(rawLabel: String): Pair<String, String?
 }
 
 /**
- * Display model for a single guarded source toggle inside [AttFusedSourcesCard] (`ATT-8112`).
+ * Direct hardware and runtime-permission availability snapshot for the unified `DeviceType.ATT_FUSED`
+ * configuration UI (`REQ-FIL-066.3`, `ATT-9861`). Evaluates `Sensor.TYPE_PRESSURE` and
+ * `ACCESS_FINE_LOCATION` directly without requiring legacy Barometer/DEM virtual devices to be paired.
+ */
+internal data class AttFusedHardwareAvailability(
+    val gnssAvailable: Boolean,
+    val wheelAvailable: Boolean,
+    val gyroAvailable: Boolean,
+    val autoCalibAvailable: Boolean,
+    val baroAvailable: Boolean,
+    val demAvailable: Boolean,
+    val gpsAvailable: Boolean,
+    val speedAvailable: Boolean
+) {
+    companion object {
+        fun resolve(context: Context): AttFusedHardwareAvailability = AttFusedHardwareAvailability(
+            gnssAvailable = AttFusedPreferences.isGnssAvailable(context),
+            wheelAvailable = AttFusedPreferences.isWheelAvailable(context),
+            gyroAvailable = AttFusedPreferences.isGyroAvailable(context),
+            autoCalibAvailable = AttFusedPreferences.isAutoCalibAvailable(context),
+            baroAvailable = AttFusedAltitudePreferences.isDirectBarometerAvailable(context),
+            demAvailable = AttFusedAltitudePreferences.isDirectDemAvailable(context),
+            gpsAvailable = AttFusedAltitudePreferences.isDirectGpsAvailable(context),
+            speedAvailable = AttFusedAltitudePreferences.isSpeedAvailable(context)
+        )
+    }
+}
+
+/**
+ * Display model for a single guarded child source toggle inside [AttFusedSourcesCard]
+ * (`ATT-8112`, `ATT-9861`, `REQ-FIL-066.2`).
  */
 internal data class AttFusedSourceToggleItem(
     val title: String,
     val subtitle: String? = null,
     val checked: Boolean,
     val enabled: Boolean,
+    val showDisabledHint: Boolean = !enabled,
     val disabledHint: String,
     val switchTestTag: String? = null,
     val onCheckedChange: (Boolean) -> Unit
 )
 
 /**
- * Educational information card and guarded input-source toggles for ATT Odometry Fusion
- * (`REQ-SEN-028.3`, `REQ-SEN-028.4`, `REQ-UI-2799.2`, `ATT-7751`, `ATT-8125`, `ATT-8112`).
- * Toggle changes are staged in [EditDeviceViewModel] draft state and persisted strictly on Save.
- */
-@Composable
-internal fun AttFusedConfigSection(viewModel: EditDeviceViewModel) {
-    val context = LocalContext.current
-    val draftState by viewModel.attFusedDraft.collectAsStateWithLifecycle()
-    val effectiveDraft = draftState ?: remember {
-        AttFusedDraftConfig(
-            gnssEnabled = AttFusedPreferences.isGnssEnabled(context),
-            wheelEnabled = AttFusedPreferences.isWheelEnabled(context),
-            gyroEnabled = AttFusedPreferences.isGyroEnabled(context),
-            autoCalibEnabled = AttFusedPreferences.isAutoCalibEnabled(context)
-        )
-    }
-
-    val gnssAvailable = remember { AttFusedPreferences.isGnssAvailable(context) }
-    val wheelAvailable = remember { AttFusedPreferences.isWheelAvailable(context) }
-    val gyroAvailable = remember { AttFusedPreferences.isGyroAvailable(context) }
-    val autoCalibAvailable = remember { AttFusedPreferences.isAutoCalibAvailable(context) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        AttFusedEducationCard(
-            howItWorksText = stringResource(R.string.device_att_fused_how_it_works),
-            prosConsText = stringResource(R.string.device_att_fused_pros_cons)
-        )
-
-        AttFusedOdometrySourcesCard(
-            draft = effectiveDraft,
-            gnssAvailable = gnssAvailable,
-            wheelAvailable = wheelAvailable,
-            gyroAvailable = gyroAvailable,
-            autoCalibAvailable = autoCalibAvailable,
-            onGnssChanged = { enabled -> viewModel.onAttFusedConfigChanged { it.copy(gnssEnabled = enabled) } },
-            onWheelChanged = { enabled -> viewModel.onAttFusedConfigChanged { it.copy(wheelEnabled = enabled) } },
-            onGyroChanged = { enabled -> viewModel.onAttFusedConfigChanged { it.copy(gyroEnabled = enabled) } },
-            onAutoCalibChanged = { enabled -> viewModel.onAttFusedConfigChanged { it.copy(autoCalibEnabled = enabled) } }
-        )
-    }
-}
-
-/**
- * Stateless M3 card rendering the 4 guarded input-source toggles for ATT Odometry Fusion (`ATT-8112`).
+ * Stateless M3 card rendering the **Position & Speed Fusion** section with its master toggle
+ * (`isPositionFusionEnabled`) and 4 guarded child source toggles (`REQ-FIL-066.2`, `ATT-9861`).
  */
 @Composable
 internal fun AttFusedOdometrySourcesCard(
@@ -148,13 +143,16 @@ internal fun AttFusedOdometrySourcesCard(
     onWheelChanged: (Boolean) -> Unit,
     onGyroChanged: (Boolean) -> Unit,
     onAutoCalibChanged: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPositionFusionChanged: (Boolean) -> Unit = {}
 ) {
+    val masterOn = draft.positionFusionEnabled
     val items = listOf(
         AttFusedSourceToggleItem(
             title = stringResource(R.string.device_att_fused_toggle_gnss),
             checked = draft.gnssEnabled,
-            enabled = gnssAvailable,
+            enabled = masterOn && gnssAvailable,
+            showDisabledHint = masterOn && !gnssAvailable,
             disabledHint = stringResource(R.string.device_att_fused_toggle_gnss_hint_disabled),
             switchTestTag = "att_fused_odo_switch_gnss",
             onCheckedChange = onGnssChanged
@@ -162,7 +160,8 @@ internal fun AttFusedOdometrySourcesCard(
         AttFusedSourceToggleItem(
             title = stringResource(R.string.device_att_fused_toggle_wheel),
             checked = draft.wheelEnabled,
-            enabled = wheelAvailable,
+            enabled = masterOn && wheelAvailable,
+            showDisabledHint = masterOn && !wheelAvailable,
             disabledHint = stringResource(R.string.device_att_fused_toggle_wheel_hint_disabled),
             switchTestTag = "att_fused_odo_switch_wheel",
             onCheckedChange = onWheelChanged
@@ -170,7 +169,8 @@ internal fun AttFusedOdometrySourcesCard(
         AttFusedSourceToggleItem(
             title = stringResource(R.string.device_att_fused_toggle_gyro),
             checked = draft.gyroEnabled,
-            enabled = gyroAvailable,
+            enabled = masterOn && gyroAvailable,
+            showDisabledHint = masterOn && !gyroAvailable,
             disabledHint = stringResource(R.string.device_att_fused_toggle_gyro_hint_disabled),
             switchTestTag = "att_fused_odo_switch_gyro",
             onCheckedChange = onGyroChanged
@@ -178,65 +178,28 @@ internal fun AttFusedOdometrySourcesCard(
         AttFusedSourceToggleItem(
             title = stringResource(R.string.device_att_fused_toggle_autocalib),
             checked = draft.autoCalibEnabled,
-            enabled = autoCalibAvailable,
+            enabled = masterOn && autoCalibAvailable,
+            showDisabledHint = masterOn && !autoCalibAvailable,
             disabledHint = stringResource(R.string.device_att_fused_toggle_autocalib_hint_disabled),
             switchTestTag = "att_fused_odo_switch_autocalib",
             onCheckedChange = onAutoCalibChanged
         )
     )
     AttFusedSourcesCard(
+        title = stringResource(R.string.device_att_fused_section_position_title),
+        icon = Icons.Default.MyLocation,
+        masterChecked = masterOn,
+        masterSwitchTestTag = "att_fused_master_position",
+        onMasterCheckedChange = onPositionFusionChanged,
         items = items,
         modifier = modifier.testTag("att_fused_odometry_sources_card")
     )
 }
 
 /**
- * Educational information card and guarded input-source toggles for ATT Altitude & Slope Fusion
- * (`REQ-FIL-016.5`, `REQ-UI-2799.2`, `ATT-6279`, `ATT-8125`, `ATT-8112`).
- * Toggle changes are staged in [EditDeviceViewModel] draft state and persisted strictly on Save.
- */
-@Composable
-internal fun AttFusedAltitudeConfigSection(viewModel: EditDeviceViewModel) {
-    val context = LocalContext.current
-    val draftState by viewModel.attFusedAltitudeDraft.collectAsStateWithLifecycle()
-    val effectiveDraft = draftState ?: remember {
-        AttFusedAltitudeDraftConfig(
-            barometerEnabled = AttFusedAltitudePreferences.isBarometerEnabled(context),
-            demEnabled = AttFusedAltitudePreferences.isDemEnabled(context),
-            gpsEnabled = AttFusedAltitudePreferences.isGpsEnabled(context),
-            speedEnabled = AttFusedAltitudePreferences.isSpeedEnabled(context)
-        )
-    }
-
-    val baroAvailable = remember { AttFusedAltitudePreferences.isBarometerAvailable(context) }
-    val demAvailable = remember { AttFusedAltitudePreferences.isDemAvailable(context) }
-    val gpsAvailable = remember { AttFusedAltitudePreferences.isGpsAvailable(context) }
-    val speedAvailable = remember { AttFusedAltitudePreferences.isSpeedAvailable(context) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        AttFusedEducationCard(
-            howItWorksText = stringResource(R.string.device_att_fused_alt_how_it_works),
-            prosConsText = stringResource(R.string.device_att_fused_alt_pros_cons)
-        )
-
-        AttFusedAltitudeSourcesCard(
-            draft = effectiveDraft,
-            baroAvailable = baroAvailable,
-            demAvailable = demAvailable,
-            gpsAvailable = gpsAvailable,
-            speedAvailable = speedAvailable,
-            onBaroChanged = { enabled -> viewModel.onAttFusedAltitudeConfigChanged { it.copy(barometerEnabled = enabled) } },
-            onDemChanged = { enabled -> viewModel.onAttFusedAltitudeConfigChanged { it.copy(demEnabled = enabled) } },
-            onGpsChanged = { enabled -> viewModel.onAttFusedAltitudeConfigChanged { it.copy(gpsEnabled = enabled) } },
-            onSpeedChanged = { enabled -> viewModel.onAttFusedAltitudeConfigChanged { it.copy(speedEnabled = enabled) } }
-        )
-    }
-}
-
-/**
- * Stateless M3 card rendering the 4 guarded input-source toggles for ATT Altitude & Slope Fusion
- * with clean title/subtitle separation preventing long localized labels from colliding with
- * switches (`ATT-8112`).
+ * Stateless M3 card rendering the **Altitude & Slope Fusion** section with its master toggle
+ * (`isAltitudeFusionEnabled`) and 4 direct hardware/permission-guarded child source toggles
+ * (`REQ-FIL-066.2`, `REQ-FIL-066.3`, `ATT-9861`).
  */
 @Composable
 internal fun AttFusedAltitudeSourcesCard(
@@ -249,19 +212,24 @@ internal fun AttFusedAltitudeSourcesCard(
     onDemChanged: (Boolean) -> Unit,
     onGpsChanged: (Boolean) -> Unit,
     onSpeedChanged: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAltitudeFusionChanged: (Boolean) -> Unit = {}
 ) {
+    val masterOn = draft.altitudeFusionEnabled
     val (baroTitle, baroSub) = splitToggleTitleAndSubtitle(stringResource(R.string.device_att_fused_alt_toggle_baro))
     val (demTitle, demSub) = splitToggleTitleAndSubtitle(stringResource(R.string.device_att_fused_alt_toggle_dem))
     val (gpsTitle, gpsSub) = splitToggleTitleAndSubtitle(stringResource(R.string.device_att_fused_alt_toggle_gps))
-    val (speedTitle, speedSub) = splitToggleTitleAndSubtitle(stringResource(R.string.device_att_fused_alt_toggle_speed))
+    val (speedTitle, speedSub) = splitToggleTitleAndSubtitle(
+        stringResource(R.string.device_att_fused_alt_toggle_speed)
+    )
 
     val items = listOf(
         AttFusedSourceToggleItem(
             title = baroTitle,
             subtitle = baroSub,
             checked = draft.barometerEnabled,
-            enabled = baroAvailable,
+            enabled = masterOn && baroAvailable,
+            showDisabledHint = masterOn && !baroAvailable,
             disabledHint = stringResource(R.string.device_att_fused_alt_toggle_baro_hint_disabled),
             switchTestTag = "att_fused_alt_switch_baro",
             onCheckedChange = onBaroChanged
@@ -270,7 +238,8 @@ internal fun AttFusedAltitudeSourcesCard(
             title = demTitle,
             subtitle = demSub,
             checked = draft.demEnabled,
-            enabled = demAvailable,
+            enabled = masterOn && demAvailable,
+            showDisabledHint = masterOn && !demAvailable,
             disabledHint = stringResource(R.string.device_att_fused_alt_toggle_dem_hint_disabled),
             switchTestTag = "att_fused_alt_switch_dem",
             onCheckedChange = onDemChanged
@@ -279,7 +248,8 @@ internal fun AttFusedAltitudeSourcesCard(
             title = gpsTitle,
             subtitle = gpsSub,
             checked = draft.gpsEnabled,
-            enabled = gpsAvailable,
+            enabled = masterOn && gpsAvailable,
+            showDisabledHint = masterOn && !gpsAvailable,
             disabledHint = stringResource(R.string.device_att_fused_alt_toggle_gps_hint_disabled),
             switchTestTag = "att_fused_alt_switch_gps",
             onCheckedChange = onGpsChanged
@@ -288,34 +258,41 @@ internal fun AttFusedAltitudeSourcesCard(
             title = speedTitle,
             subtitle = speedSub,
             checked = draft.speedEnabled,
-            enabled = speedAvailable,
+            enabled = masterOn && speedAvailable,
+            showDisabledHint = masterOn && !speedAvailable,
             disabledHint = stringResource(R.string.device_att_fused_alt_toggle_speed_hint_disabled),
             switchTestTag = "att_fused_alt_switch_speed",
             onCheckedChange = onSpeedChanged
         )
     )
     AttFusedSourcesCard(
+        title = stringResource(R.string.device_att_fused_section_altitude_title),
+        icon = Icons.Default.Terrain,
+        masterChecked = masterOn,
+        masterSwitchTestTag = "att_fused_master_altitude",
+        onMasterCheckedChange = onAltitudeFusionChanged,
         items = items,
         modifier = modifier.testTag("att_fused_altitude_sources_card")
     )
 }
 
 @Composable
-private fun AttFusedEducationCard(
+internal fun AttFusedEducationCard(
     howItWorksText: String,
-    prosConsText: String
+    prosConsText: String,
+    modifier: Modifier = Modifier
 ) {
     OutlinedCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.outlinedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = EDUCATION_SURFACE_ALPHA)
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -334,45 +311,46 @@ private fun AttFusedEducationCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.device_altitude_how_it_works_header),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = howItWorksText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
+            EducationSubBlock(
+                header = stringResource(R.string.device_altitude_how_it_works_header),
+                body = howItWorksText
+            )
             HorizontalDivider(
                 thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_PRIMARY_ALPHA)
             )
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.device_altitude_pros_cons_header),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = prosConsText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            EducationSubBlock(
+                header = stringResource(R.string.device_altitude_pros_cons_header),
+                body = prosConsText
+            )
         }
     }
 }
 
 @Composable
+private fun EducationSubBlock(header: String, body: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = header,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 private fun AttFusedSourcesCard(
+    title: String,
+    icon: ImageVector,
+    masterChecked: Boolean,
+    masterSwitchTestTag: String,
+    onMasterCheckedChange: (Boolean) -> Unit,
     items: List<AttFusedSourceToggleItem>,
     modifier: Modifier = Modifier
 ) {
@@ -388,30 +366,48 @@ private fun AttFusedSourcesCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Tune,
+                    imageVector = icon,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                    modifier = Modifier.size(20.dp),
+                    tint = if (masterChecked) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
                 Text(
-                    text = stringResource(R.string.device_att_fused_sources_header),
+                    text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = masterChecked,
+                    onCheckedChange = onMasterCheckedChange,
+                    modifier = Modifier.testTag(masterSwitchTestTag)
                 )
             }
 
             HorizontalDivider(
                 thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_PRIMARY_ALPHA)
             )
+
+            if (!masterChecked) {
+                AttFusedHintBanner(
+                    text = stringResource(R.string.device_att_fused_section_disabled_hint),
+                    modifier = Modifier.testTag("${masterSwitchTestTag}_disabled_hint")
+                )
+            }
 
             items.forEachIndexed { index, item ->
                 AttFusedToggleRow(
@@ -419,6 +415,7 @@ private fun AttFusedSourcesCard(
                     subtitle = item.subtitle,
                     checked = item.checked,
                     enabled = item.enabled,
+                    showDisabledHint = item.showDisabledHint,
                     disabledHint = item.disabledHint,
                     switchTestTag = item.switchTestTag,
                     onCheckedChange = item.onCheckedChange
@@ -426,7 +423,7 @@ private fun AttFusedSourcesCard(
                 if (index < items.lastIndex) {
                     HorizontalDivider(
                         thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_ROW_ALPHA)
                     )
                 }
             }
@@ -435,9 +432,9 @@ private fun AttFusedSourcesCard(
 }
 
 /**
- * Reusable guarded toggle row with two-tier typography (title + optional subtitle),
- * guaranteed `12.dp` spacing before the trailing Material 3 [Switch], and a cohesive tonal
- * prerequisite hint banner when [enabled] is `false` (`ATT-8112`).
+ * Reusable guarded child toggle row with two-tier typography (title + optional subtitle),
+ * guaranteed `12.dp` spacing before the trailing subordinate Material 3 [Switch], and an optional
+ * tonal prerequisite hint banner when [showDisabledHint] is `true` (`ATT-8112`, `ATT-9861`).
  */
 @Composable
 internal fun AttFusedToggleRow(
@@ -448,7 +445,8 @@ internal fun AttFusedToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    switchTestTag: String? = null
+    switchTestTag: String? = null,
+    showDisabledHint: Boolean = !enabled
 ) {
     Column(
         modifier = modifier
@@ -467,12 +465,12 @@ internal fun AttFusedToggleRow(
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = if (enabled) {
                         MaterialTheme.colorScheme.onSurface
                     } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_TITLE_ALPHA)
                     }
                 )
                 if (!subtitle.isNullOrBlank()) {
@@ -482,7 +480,7 @@ internal fun AttFusedToggleRow(
                         color = if (enabled) {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_SUBTITLE_ALPHA)
                         }
                     )
                 }
@@ -491,43 +489,52 @@ internal fun AttFusedToggleRow(
                 checked = checked && enabled,
                 onCheckedChange = onCheckedChange,
                 enabled = enabled,
-                modifier = if (switchTestTag != null) Modifier.testTag(switchTestTag) else Modifier
+                modifier = Modifier
+                    .scale(SUBORDINATE_SWITCH_SCALE)
+                    .then(if (switchTestTag != null) Modifier.testTag(switchTestTag) else Modifier)
             )
         }
-        if (!enabled) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = disabledHint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+        if (showDisabledHint) {
+            AttFusedHintBanner(text = disabledHint)
         }
     }
 }
 
+@Composable
+private fun AttFusedHintBanner(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = HINT_SURFACE_ALPHA))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Info,
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
 /**
- * Returns `true` exclusively for the two virtual ATT Fused sensors that benefit from
- * post-workout Extended Rauch-Tung-Striebel (`ERTS`) smoothing (`REQ-FIL-017.5`, `ATT-8113`).
+ * Returns `true` exclusively for ATT-Fused sensors that benefit from post-workout Extended
+ * Rauch-Tung-Striebel (`ERTS`) smoothing (`REQ-FIL-017.5`, `ATT-8113`, `ATT-9861`).
  */
 internal fun shouldShowPostWorkoutErtsToggle(deviceType: DeviceType): Boolean =
-    deviceType == DeviceType.SPEED_AND_LOCATION_ATT_FUSED ||
-    deviceType == DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED
+    deviceType.canonical() == DeviceType.ATT_FUSED
 
 /**
  * Stateful section binding the Post-Workout ERTS smoothing switch to [EditDeviceViewModel]
@@ -600,68 +607,6 @@ internal fun PostWorkoutErtsSmoothingCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
-    }
-}
-
-@Preview(name = "ATT Fused Sources Light (DE)", locale = "de", showBackground = true)
-@Composable
-private fun AttFusedSourcesLightGermanPreview() {
-    ATrainingTrackerTheme(darkTheme = false) {
-        Surface(modifier = Modifier.padding(16.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                AttFusedAltitudeSourcesCard(
-                    draft = AttFusedAltitudeDraftConfig(barometerEnabled = true, demEnabled = false, gpsEnabled = true, speedEnabled = true),
-                    baroAvailable = true,
-                    demAvailable = false,
-                    gpsAvailable = true,
-                    speedAvailable = true,
-                    onBaroChanged = {},
-                    onDemChanged = {},
-                    onGpsChanged = {},
-                    onSpeedChanged = {}
-                )
-                AttFusedOdometrySourcesCard(
-                    draft = AttFusedDraftConfig(gnssEnabled = true, wheelEnabled = false, gyroEnabled = true, autoCalibEnabled = false),
-                    gnssAvailable = true,
-                    wheelAvailable = false,
-                    gyroAvailable = true,
-                    autoCalibAvailable = false,
-                    onGnssChanged = {},
-                    onWheelChanged = {},
-                    onGyroChanged = {},
-                    onAutoCalibChanged = {}
-                )
-            }
-        }
-    }
-}
-
-@Preview(
-    name = "ATT Fused Sources Dark (130% Font)",
-    locale = "de",
-    fontScale = 1.3f,
-    uiMode = Configuration.UI_MODE_NIGHT_YES,
-    showBackground = true
-)
-@Composable
-private fun AttFusedSourcesDarkLargeFontPreview() {
-    ATrainingTrackerTheme(darkTheme = true) {
-        Surface(modifier = Modifier.padding(16.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                AttFusedAltitudeSourcesCard(
-                    draft = AttFusedAltitudeDraftConfig(barometerEnabled = true, demEnabled = false, gpsEnabled = true, speedEnabled = true),
-                    baroAvailable = true,
-                    demAvailable = false,
-                    gpsAvailable = true,
-                    speedAvailable = true,
-                    onBaroChanged = {},
-                    onDemChanged = {},
-                    onGpsChanged = {},
-                    onSpeedChanged = {}
-                )
-                PostWorkoutErtsSmoothingCard(checked = true, onCheckedChange = {})
-            }
         }
     }
 }

@@ -1477,8 +1477,9 @@ class TestJiraCliTooling(unittest.TestCase):
         mock_create.assert_called_once()
 
         mock_create.reset_mock()
+        current_week = jira_util.resolve_target_iso_week()
         mock_search.return_value = [
-            {"key": "ATT-9100", "fields": {"summary": "Wochen Review & Retro - 2026-KW46", "status": {"name": "Zu erledigen"}}}
+            {"key": "ATT-9100", "fields": {"summary": f"Wochen Review & Retro - {current_week}", "status": {"name": "Zu erledigen"}}}
         ]
         key2 = jira_util.ensure_weekly_retro_ticket(role="coordinator")
         self.assertEqual(key2, "ATT-9100")
@@ -1716,6 +1717,7 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertIn("ATT-9546", audit_desc)
             self.assertIn("docs/engineering/test_evidence/weekly_", audit_desc)
             self.assertIn("REQ-PRO-136", audit_desc)
+            self.assertIn("--check-retro-allowlist --base-ref <week_start>", audit_desc)
             self.assertNotIn("ATT-8138", audit_desc)
 
             # Deduplication test: when overdue and already open
@@ -1727,12 +1729,83 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertEqual(key2, "ATT-9201")
             mock_create.assert_not_called()
 
+    def test_is_weekly_qa_sample_overdue(self):
+        """ATT-9546 / ATT-9902: Overdue determination for Weekly QA Sample (weekly_qa_YYYY_KWww.md) at 6-day threshold."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            qa_dir = os.path.join(tmpdir, "qa_audits")
+            os.makedirs(qa_dir, exist_ok=True)
+            ref_now = datetime(2026, 11, 30, 12, 0, 0)
+
+            # 1. No weekly_qa_*.md files (even if per-shift sprint_*.md exist) -> overdue
+            with open(os.path.join(qa_dir, "sprint_2026-11-29_02_spät.md"), "w", encoding="utf-8") as f:
+                f.write("# Shift QA")
+            self.assertTrue(jira_util.is_weekly_qa_sample_overdue(qa_dir=qa_dir, now=ref_now))
+
+            # 2. Recent weekly_qa file with Date 5 days ago (< 6d) -> not overdue
+            recent_file = os.path.join(qa_dir, "weekly_qa_2026_KW48.md")
+            with open(recent_file, "w", encoding="utf-8") as f:
+                f.write("| **Date** | 2026-11-25 |\n")
+            self.assertFalse(jira_util.is_weekly_qa_sample_overdue(qa_dir=qa_dir, now=ref_now))
+
+            # 3. Boundary weekly_qa file with Date 6 days ago (>= 6d) -> overdue
+            with open(recent_file, "w", encoding="utf-8") as f:
+                f.write("| **Date** | 2026-11-24 |\n")
+            self.assertTrue(jira_util.is_weekly_qa_sample_overdue(qa_dir=qa_dir, now=ref_now))
+
+            # 4. Filename-only fallback (no Date header): KW47 ended 2026-11-22 (8d ago) -> overdue
+            os.remove(recent_file)
+            old_kw_file = os.path.join(qa_dir, "weekly_qa_2026_KW47.md")
+            with open(old_kw_file, "w", encoding="utf-8") as f:
+                f.write("# Weekly QA Sample\n")
+            self.assertTrue(jira_util.is_weekly_qa_sample_overdue(qa_dir=qa_dir, now=ref_now))
+
+    @patch("jira_util.create_issue", return_value="ATT-9204")
+    @patch("jira_util.paged_jql_search", return_value=[])
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    def test_ensure_weekly_qa_sample_creates_and_deduplicates(self, mock_config, mock_search, mock_create):
+        """ATT-9546 / ATT-9902: Overdue-first gate, rank-top backlog creation, and Jira deduplication for weekly_qa."""
+        with patch("jira_util.is_weekly_qa_sample_overdue", return_value=False):
+            self.assertIsNone(jira_util.ensure_weekly_qa_sample_ticket(role="coordinator"))
+            mock_search.assert_not_called()
+            mock_create.assert_not_called()
+
+        with patch("jira_util.is_weekly_qa_sample_overdue", return_value=True):
+            key1 = jira_util.ensure_weekly_qa_sample_ticket(role="coordinator")
+            self.assertEqual(key1, "ATT-9204")
+            mock_create.assert_called_once()
+            kwargs = mock_create.call_args[1]
+            self.assertTrue(kwargs.get("rank_top"))
+            self.assertFalse(kwargs.get("add_to_sprint"))
+            self.assertEqual(kwargs.get("parent_key"), "ATT-232")
+            self.assertIn("weekly-qa-sample", kwargs.get("labels", []))
+            qa_desc = kwargs.get("description", "")
+            self.assertIn("docs/engineering/qa_audits/weekly_qa_", qa_desc)
+            self.assertIn("ATT-9546", qa_desc)
+            self.assertIn("planModel", qa_desc)
+
+            # Deduplication test: when overdue and already open
+            mock_create.reset_mock()
+            mock_search.return_value = [
+                {
+                    "key": "ATT-9204",
+                    "fields": {
+                        "summary": "Weekly Second-Vendor QA Sample (2026-KW48)",
+                        "status": {"name": "Zu erledigen"},
+                        "labels": ["weekly-qa-sample"],
+                    },
+                }
+            ]
+            key2 = jira_util.ensure_weekly_qa_sample_ticket(role="coordinator")
+            self.assertEqual(key2, "ATT-9204")
+            mock_create.assert_not_called()
+
+    @patch("jira_util.ensure_weekly_qa_sample_ticket", return_value="ATT-9204")
     @patch("jira_util.ensure_weekly_full_test_suite_ticket", return_value="ATT-9203")
     @patch("jira_util.ensure_weekly_emulator_sweep_ticket", return_value="ATT-9202")
     @patch("jira_util.ensure_weekly_aspice_audit_ticket", return_value="ATT-9201")
     @patch("jira_util.ensure_weekly_review_ticket", return_value="ATT-9200")
-    def test_ensure_weekly_reviews_coordinates_both_pillars(self, mock_review, mock_audit, mock_sweep, mock_suite):
-        """TST-PRO-096.3 / TST-PRO-135.4 / TST-PRO-136.2: ensure_weekly_reviews dispatches all 4 weekly pillars."""
+    def test_ensure_weekly_reviews_coordinates_both_pillars(self, mock_review, mock_audit, mock_sweep, mock_suite, mock_qa):
+        """TST-PRO-096.3 / TST-PRO-135.4 / TST-PRO-136.2 / ATT-9902: ensure_weekly_reviews dispatches all 5 weekly pillars."""
         res = jira_util.ensure_weekly_reviews(role="coordinator", force=True)
         self.assertEqual(
             res,
@@ -1741,12 +1814,14 @@ class TestJiraCliTooling(unittest.TestCase):
                 "aspice_audit": "ATT-9201",
                 "emulator_sweep": "ATT-9202",
                 "full_test_suite": "ATT-9203",
+                "qa_sample": "ATT-9204",
             },
         )
         mock_review.assert_called_once_with(role="coordinator", force=True)
         mock_audit.assert_called_once_with(role="coordinator", force=True)
         mock_sweep.assert_called_once_with(role="coordinator", force=True)
         mock_suite.assert_called_once_with(role="coordinator", force=True)
+        mock_qa.assert_called_once_with(role="coordinator", force=True)
 
     def test_select_greedy_bin_pack_tickets_with_capacity_ceiling(self):
         """TST-PRO-097.1: Multi-lane greedy bin-packing accumulates tickets up to max_sp_per_lane."""
@@ -5507,7 +5582,7 @@ class TestATT9800RetroLifecycle(unittest.TestCase):
                             {
                                 "key": "ATT-8223",
                                 "fields": {
-                                    "summary": "Wochen Review & Retro - 2026-KW47",
+                                    "summary": "Wochen Review & Retro - 2026-KW48",
                                     "status": {"name": "Zu erledigen"},
                                     "labels": ["process", "retro", "weekly-retro"],
                                 },
@@ -5593,7 +5668,7 @@ class TestATT9800RetroLifecycle(unittest.TestCase):
                         {
                             "key": "ATT-8223",
                             "fields": {
-                                "summary": "Wochen Review & Retro - 2026-KW47",
+                                "summary": "Wochen Review & Retro - 2026-KW48",
                                 "status": {"name": "Zu erledigen"},
                                 "labels": ["process", "retro", "weekly-retro"],
                             },
@@ -5783,7 +5858,7 @@ class TestATT9800RetroLifecycle(unittest.TestCase):
                         {
                             "key": "ATT-8223",
                             "fields": {
-                                "summary": "Wochen Review & Retro - 2026-KW47",
+                                "summary": "Wochen Review & Retro - 2026-KW48",
                                 "status": {"name": "Zu erledigen"},
                                 "labels": ["weekly-retro"],
                             },

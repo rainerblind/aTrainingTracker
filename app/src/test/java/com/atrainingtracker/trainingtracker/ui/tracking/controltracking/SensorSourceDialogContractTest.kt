@@ -499,7 +499,7 @@ class SensorSourceDialogContractTest {
             isPaired = true, polarLiveImuEnabled = true
         )
         val attFused = createDevice(
-            8L, "Phone Fused", DeviceType.SPEED_AND_LOCATION_ATT_FUSED, Protocol.SMARTPHONE, "Google"
+            8L, "Phone Fused", DeviceType.ATT_FUSED, Protocol.SMARTPHONE, "Google"
         )
 
         val allDevices = listOf(

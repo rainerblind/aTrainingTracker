@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.sensor.MySensorManagerPriorityTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-30T00:35:36.078Z" hostname="rainer-HP-EliteBook-850-G5" time="6.215">
+  <properties/>
+  <testcase name="hrPriority_prefersHealthyEcgOverOpticalRegardlessOfRegistrationAndSwitchesDynamicallyOutsideLock" classname="com.atrainingtracker.banalservice.sensor.MySensorManagerPriorityTest" time="2.779"/>
+  <testcase name="registerGoogleFusedSensors_retainsSpeedAndDistanceProxySensorsAndUpdatesGcData" classname="com.atrainingtracker.banalservice.sensor.MySensorManagerPriorityTest" time="0.558"/>
+  <testcase name="getPriorityRank_returnsCanonicalIndicesAcrossAllSensorTypes" classname="com.atrainingtracker.banalservice.sensor.MySensorManagerPriorityTest" time="0.469"/>
+  <testcase name="lineDistancePriority_prioritizesGoogleFusedOverGps" classname="com.atrainingtracker.banalservice.sensor.MySensorManagerPriorityTest" time="0.456"/>
+  <testcase name="attFusedPriority_highestPrecedenceAndCleanFallback" classname="com.atrainingtracker.banalservice.sensor.MySensorManagerPriorityTest" time="0.484"/>
+  <testcase name="altitudePriority_upgradesAndFallsBackAcrossPressurePositionAndGps" classname="com.atrainingtracker.banalservice.sensor.MySensorManagerPriorityTest" time="0.527"/>
+  <testcase name="speedPriority_prioritizesGoogleFusedOverGps" classname="com.atrainingtracker.banalservice.sensor.MySensorManagerPriorityTest" time="0.465"/>
+  <testcase name="speedAndDistancePriority_upgradesToGoogleFusedAndBikeSpeedAndFallsBackToGps" classname="com.atrainingtracker.banalservice.sensor.MySensorManagerPriorityTest" time="0.476"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

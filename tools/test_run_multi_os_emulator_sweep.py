@@ -728,6 +728,117 @@ class TestMultiOsEmulatorSweep(unittest.TestCase):
         )
         self.assertEqual(len(sweep.analyze_uiautomator_bounds(bad_non_clickable_xml)), 1)
 
+    def test_tst_stb_033_4_api36_settle_headroom_and_am_start_timeout_fail_fast(self):
+        """TST-STB-033.4: Verifies SDK-aware post-boot settle (30s API 36 / 15s <36) and Status: timeout fail-fast."""
+        self.assertEqual(sweep.resolve_post_boot_settle_seconds(35), 15.0)
+        self.assertEqual(sweep.resolve_post_boot_settle_seconds(31), 15.0)
+        self.assertEqual(sweep.resolve_post_boot_settle_seconds(36), 30.0)
+        self.assertEqual(sweep.resolve_post_boot_settle_seconds(37), 30.0)
+
+        # Verify run_ui_probe fails fast on `Status: timeout` in am start -W output
+        def timeout_runner(cmd, **_kwargs):
+            res = MagicMock()
+            res.returncode = 0
+            res.stdout = ""
+            res.stderr = ""
+            if "am" in cmd and "instrument" in cmd:
+                res.stdout = "OK (1 test)\n"
+            elif "am" in cmd and "start" in cmd:
+                res.stdout = "Starting: Intent { ... }\nStatus: timeout\nWaitTime: 14256\nComplete\n"
+            return res
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with self.assertRaises(RuntimeError) as ctx:
+                sweep.run_ui_probe(
+                    "emulator-5554",
+                    sweep.DEFAULT_PACKAGE,
+                    "Pixel_7_Android_36",
+                    "fr",
+                    tmpdir,
+                    runner=timeout_runner,
+                    sleep_fn=lambda _x: None,
+                )
+            self.assertIn("Status: timeout", str(ctx.exception))
+
+        # Verify run_sweep passes 30.0s for API 36 and 15.0s for API 35 to sleep_fn
+        sleep_calls_by_avd = {}
+        active_avds = []
+        sdk_map = {"Pixel_8_Android_15": "35", "Pixel_7_Android_36": "36"}
+
+        class _FakeProc:
+            def terminate(self):
+                pass
+
+            def wait(self, timeout=None):
+                return 0
+
+            def kill(self):
+                pass
+
+        def _popen(cmd, **_kwargs):
+            avd = cmd[cmd.index("-avd") + 1]
+            active_avds.append(avd)
+            sleep_calls_by_avd[avd] = []
+            return _FakeProc()
+
+        def _devices(_adb_bin="adb"):
+            return [agent_emulator.AdbDevice("emulator-5554", "device", True, "Pixel", "sdk") for _ in active_avds]
+
+        def _sleep(sec):
+            if active_avds:
+                sleep_calls_by_avd[active_avds[-1]].append(sec)
+
+        state = {"app_loc": "en"}
+
+        def _runner(cmd, **_kwargs):
+            res = MagicMock()
+            res.returncode = 0
+            res.stdout = ""
+            res.stderr = ""
+            cur = active_avds[-1] if active_avds else "Pixel_8_Android_15"
+            if "kill" in cmd and "emu" in cmd:
+                active_avds.clear()
+            elif "ro.build.version.sdk" in cmd:
+                res.stdout = sdk_map[cur]
+            elif "set-app-locales" in cmd:
+                state["app_loc"] = cmd[-1]
+            elif "get-app-locales" in cmd:
+                res.stdout = f"Locales for com.atrainingtracker.debug are [{state['app_loc']}]"
+            elif "am" in cmd and "instrument" in cmd:
+                res.stdout = "OK (1 test)\n"
+            elif "am" in cmd and "start" in cmd:
+                res.stdout = "Status: ok\nComplete\n"
+            elif "uiautomator" in cmd and "dump" in cmd:
+                res.stdout = f"UI hierchary dumped to: {sweep.UI_DUMP_DEVICE_PATH}"
+            elif "cat" in cmd:
+                res.stdout = (
+                    f'<hierarchy rotation="0"><node package="{sweep.DEFAULT_PACKAGE}" '
+                    'text="OK" bounds="[10,10][200,80]" /></hierarchy>'
+                )
+            elif "screencap" in cmd:
+                res.stdout = b"\x89PNG\r\n\x1a\nFAKEPNG"
+            return res
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ok, _, _, _ = sweep.run_sweep(
+                requested_avds=["Pixel_8_Android_15", "Pixel_7_Android_36"],
+                min_levels=1,
+                allow_fewer_avds=True,
+                out_dir=tmpdir,
+                emulator_bin="/mock/emulator",
+                runner=_runner,
+                popen_fn=_popen,
+                devices_fn=_devices,
+                avds_fn=lambda _e: ["Pixel_8_Android_15", "Pixel_7_Android_36"],
+                boot_check_fn=lambda _s, _a="adb": True,
+                tune_fn=lambda _s, _a="adb": None,
+                configure_fn=lambda _s, package="", adb_bin="adb": None,
+                sleep_fn=_sleep,
+            )
+            self.assertTrue(ok)
+            self.assertIn(15.0, sleep_calls_by_avd["Pixel_8_Android_15"])
+            self.assertIn(30.0, sleep_calls_by_avd["Pixel_7_Android_36"])
+
 
 if __name__ == "__main__":
     unittest.main()

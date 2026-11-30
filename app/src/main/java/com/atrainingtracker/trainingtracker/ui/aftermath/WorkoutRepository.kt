@@ -3450,7 +3450,12 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * @throws com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropStorageException If insufficient storage space exists.
      * @return Result.success on success, Result.failure on storage or validation errors.
      */
-    suspend fun cropWorkout(workoutId: Long, startIndex: Int, endIndex: Int): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun cropWorkout(
+        workoutId: Long,
+        startIndex: Int,
+        endIndex: Int,
+        triggerExport: Boolean = true
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         cropMutex.withLock {
             val baseFileName = summariesManager.getBaseFileName(workoutId)
                 ?: return@withContext Result.failure(IllegalArgumentException("Workout not found: $workoutId"))
@@ -3475,7 +3480,8 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 return@withContext Result.failure(IllegalArgumentException("Invalid crop indices: start=$startIndex, end=$endIndex, total=$totalRows"))
             }
 
-            val durationSec = (samples[endIndex].timeTotalS - samples[startIndex].timeTotalS).toDouble()
+            val durationSec = com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMath
+                .effectiveDurationSeconds(samples, startIndex, endIndex).toDouble()
             if (!com.atrainingtracker.trainingtracker.domain.crop.CropWorkoutMath.isCropValid(startIndex, endIndex, totalRows, durationSec)) {
                 return@withContext Result.failure(IllegalArgumentException("Crop invalid: duration=$durationSec, retained=${endIndex - startIndex + 1}"))
             }
@@ -3485,11 +3491,13 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             val startRowId = startSample.rowId
             val endRowId = endSample.rowId
             val expectedRetainedRows = endIndex - startIndex + 1
-            val lapOffset = startSample.lapNr.toInt()
+            val lapOffset = (startSample.lapNr - 1L).coerceAtLeast(0L).toInt()
             val newStartLatLng = startSample.latLng
 
-            // 2. Pre-commit defensive cache invalidation
-            exportManager.invalidateWorkoutExport(baseFileName)
+            // 2. Pre-commit defensive cache invalidation (strictly gated on triggerExport; REQ-WKO-041.3)
+            if (triggerExport) {
+                exportManager.invalidateWorkoutExport(baseFileName)
+            }
 
             // 3. Ephemeral snapshot for crash recovery
             val backupFile = java.io.File(application.cacheDir, "crop_backup_${workoutId}_${System.currentTimeMillis()}.json")
@@ -3624,8 +3632,24 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.ALTITUDE, ExtremaType.AVG, avgAlt, null))
                 }
 
-                // Speed avg extrema
+                // Speed avg extrema + pre-commit retained-sample extrema, CALORIES & physiology (REQ-WKO-041.3)
                 extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.SPEED_mps, ExtremaType.AVG, newSpeedAverageMps, null))
+                val bSport = getWorkoutSummaryUpdateData(baseFileName)?.bSportType ?: BSportType.UNKNOWN
+                val retainedStats = com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
+                    .computeRetainedStats(
+                        context = application,
+                        samplesDb = samplesManager.database,
+                        request = com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
+                            .RetainedCropRequest(
+                                tableName = tableName,
+                                workoutId = workoutId,
+                                startRowId = startRowId,
+                                endRowId = endRowId,
+                                retainedActiveTimeS = newTimeActiveS.toInt(),
+                                bSportType = bSport
+                            )
+                    )
+                extremaUpdates.addAll(retainedStats.extremaRecords)
 
                 // Build summary ContentValues
                 val summaryValues = android.content.ContentValues().apply {
@@ -3636,6 +3660,8 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPEED_AVERAGE_mps, newSpeedAverageMps)
                     put(WorkoutSummariesDatabaseManager.WorkoutSummaries.ASCENDING, ascending)
                     put(WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCENDING, descending)
+                    put(WorkoutSummariesDatabaseManager.WorkoutSummaries.LAPS, recalculatedLaps.size)
+                    retainedStats.calories?.let { put(WorkoutSummariesDatabaseManager.WorkoutSummaries.CALORIES, it) }
                     newPolyline?.let { put(WorkoutSummariesDatabaseManager.WorkoutSummaries.MAP_POLYLINE, it) }
                     encodedAltitudes?.let { put(WorkoutSummariesDatabaseManager.WorkoutSummaries.ALTITUDE_STREAM, it) }
                     encodedDistances?.let { put(WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_STREAM, it) }
@@ -3650,7 +3676,17 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 // 6. Execute atomic database operations
                 samplesManager.pruneAndShiftSamples(baseFileName, startRowId, endRowId, expectedRetainedRows, lapOffset, newStartLatLng)
                 lapsDatabaseManager.replaceCroppedLaps(workoutId, recalculatedLaps)
-                summariesManager.updateCroppedWorkoutSummary(workoutId, summaryValues, extremaUpdates)
+                val staleSensorsToClear =
+                    com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer.STALE_DERIVED_POWER_SENSORS +
+                        retainedStats.emptyColumnSensors
+                summariesManager.updateCroppedWorkoutSummary(workoutId, summaryValues, extremaUpdates, staleSensorsToClear)
+                retainedStats.cardioPowerDynamics?.let { saveCardioPowerDynamics(workoutId, it) }
+                retainedStats.retainedEndTimestampMs?.let { cutoffMs ->
+                    runCatching {
+                        WorkoutRrRepository.getInstance(application)
+                            .deleteIntervalsAfterTimestamp(workoutId, cutoffMs)
+                    }
+                }
 
                 // 7. Cleanup ephemeral backup upon transaction success
                 try {
@@ -3659,21 +3695,27 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     // Ignore
                 }
 
-                // 8. Reload workout data in cache and UI
+                // 8. Refresh climbs, idempotent clusters, cache & UI (never double-bumping hitCount; REQ-WKO-041.3)
+                runCatching { if (retainedLatLngs.isNotEmpty()) extractAndPersistClimbsFromWorkout(workoutId) }
                 reloadWorkoutData(workoutId)
                 val updatedAfterCrop = allWorkouts.value.find { it.id == workoutId }
                 if (updatedAfterCrop == null || updatedAfterCrop.finished) {
                     _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workoutId))
                 }
+                if (retainedLatLngs.isNotEmpty()) {
+                    runCatching { WorkoutClusterRepository.getInstance(application).refreshClustersAsync() }
+                }
 
-                // 9. Enqueue fresh export post-commit
-                try {
-                    val updatedWorkout = allWorkouts.value.find { it.id == workoutId }
-                    if (updatedWorkout != null) {
-                        exportManager.exportWorkout(updatedWorkout)
+                // 9. Enqueue fresh export post-commit (strictly gated on triggerExport; REQ-WKO-041.3)
+                if (triggerExport) {
+                    try {
+                        val updatedWorkout = allWorkouts.value.find { it.id == workoutId }
+                        if (updatedWorkout != null) {
+                            exportManager.exportWorkout(updatedWorkout)
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error triggering post-crop export for workout $workoutId", e)
                     }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error triggering post-crop export for workout $workoutId", e)
                 }
 
                 // 10. Background fragmentation check / incremental vacuum

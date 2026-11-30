@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.database.DevicesDatabaseManagerMigrationV17Test" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-30T03:22:10.624Z" hostname="rainer-HP-EliteBook-850-G5" time="24.449">
+  <properties/>
+  <testcase name="freshOnCreate_seedsSingleAttFusedRow_andMatchesOnUpgradeSchema_tstFil065_1" classname="com.atrainingtracker.banalservice.database.DevicesDatabaseManagerMigrationV17Test" time="17.442"/>
+  <testcase name="legacyAliasDeserialization_mapsToCanonicalAttFusedAcrossAllSites_tstFil065_2" classname="com.atrainingtracker.banalservice.database.DevicesDatabaseManagerMigrationV17Test" time="5.944"/>
+  <testcase name="crossDbRemap_updatesTrackingViewsActiveDevicesEquipment_andGuardsMissingSchemaOrDbs_tstFil065_2" classname="com.atrainingtracker.banalservice.database.DevicesDatabaseManagerMigrationV17Test" time="0.311"/>
+  <testcase name="v16ToV17_titleNormalizationCustomRenameMissingSeedAndIdempotency_tstFil065_1" classname="com.atrainingtracker.banalservice.database.DevicesDatabaseManagerMigrationV17Test" time="0.208"/>
+  <testcase name="dbVersion17_andSchemaRegistryParity_tstFil065_1" classname="com.atrainingtracker.banalservice.database.DevicesDatabaseManagerMigrationV17Test" time="0.139"/>
+  <testcase name="v16ToV17_allFourPairingCombinations_preserveUserIntent_tstFil065_1" classname="com.atrainingtracker.banalservice.database.DevicesDatabaseManagerMigrationV17Test" time="0.219"/>
+  <testcase name="legacyV16BackupRestore_upgradesToV17AndRemapsTrackingViews_tstFil065_2" classname="com.atrainingtracker.banalservice.database.DevicesDatabaseManagerMigrationV17Test" time="0.175"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[WARNING: A Java agent has been loaded dynamically (/home/rainer/.gradle/caches/modules-2/files-2.1/net.bytebuddy/byte-buddy-agent/1.18.2/62f38a6faf7f069d661b79a07d566f504b0b20c4/byte-buddy-agent-1.18.2.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+]]></system-err>
+</testsuite>

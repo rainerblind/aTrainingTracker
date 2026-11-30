@@ -18,15 +18,15 @@
 
 package com.atrainingtracker.banalservice.devices;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
 import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.BSportType;
 import com.atrainingtracker.banalservice.Protocol;
 import com.atrainingtracker.banalservice.sensor.SensorType;
-import com.atrainingtracker.trainingtracker.TrainingApplication;
 
 import java.util.HashSet;
-import java.util.LinkedList;
-import java.util.List;
 import java.util.Set;
 
 
@@ -44,11 +44,15 @@ public enum DeviceType {
 
     SPEED_AND_LOCATION_GPS(SensorType.SPEED_mps, BSportType.UNKNOWN, 1),
     SPEED_AND_LOCATION_GOOGLE_FUSED(SensorType.SPEED_mps, BSportType.UNKNOWN, 1),
-    SPEED_AND_LOCATION_ATT_FUSED(SensorType.SPEED_mps, BSportType.UNKNOWN, 1),
+    /** Unified 3D ATT-Fused smartphone sensor ({@code REQ-FIL-065.1}, {@code ATT-9860}). */
+    ATT_FUSED(SensorType.SPEED_mps, BSportType.UNKNOWN, 1),
+    /** @deprecated Replaced by {@link #ATT_FUSED} ({@code ATT-9860}); retained for legacy shim &amp; alias ABI. */
+    @Deprecated SPEED_AND_LOCATION_ATT_FUSED(SensorType.SPEED_mps, BSportType.UNKNOWN, 1),
 
     ALTITUDE_FROM_PRESSURE(SensorType.ALTITUDE, BSportType.UNKNOWN, 1),
     ALTITUDE_FROM_POSITION(SensorType.ALTITUDE, BSportType.UNKNOWN, 1),
-    ALTITUDE_AND_SLOPE_ATT_FUSED(SensorType.ALTITUDE, BSportType.UNKNOWN, 1),
+    /** @deprecated Replaced by {@link #ATT_FUSED} ({@code ATT-9860}); retained for legacy shim &amp; alias ABI. */
+    @Deprecated ALTITUDE_AND_SLOPE_ATT_FUSED(SensorType.ALTITUDE, BSportType.UNKNOWN, 1),
 
 
     SENSOR_MANAGER(SensorType.SENSORS, BSportType.UNKNOWN, 1),
@@ -152,19 +156,19 @@ public enum DeviceType {
             case LONGITUDE:
                 deviceTypes.add(DeviceType.SPEED_AND_LOCATION_GPS);
                 deviceTypes.add(DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED);
-                deviceTypes.add(DeviceType.SPEED_AND_LOCATION_ATT_FUSED);
+                deviceTypes.add(DeviceType.ATT_FUSED);
                 break;
 
             case WORLD_YAW_RATE_radps:
             case ACTIVITY_AND_CARRIAGE_MODE:
-                deviceTypes.add(DeviceType.SPEED_AND_LOCATION_ATT_FUSED);
+                deviceTypes.add(DeviceType.ATT_FUSED);
                 break;
 
             // either from pressure of from location
             case ALTITUDE:
                 deviceTypes.add(DeviceType.ALTITUDE_FROM_PRESSURE);
                 deviceTypes.add(DeviceType.ALTITUDE_FROM_POSITION);
-                deviceTypes.add(DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED);
+                deviceTypes.add(DeviceType.ATT_FUSED);
                 deviceTypes.add(DeviceType.ENVIRONMENT);
                 deviceTypes.add(DeviceType.SPEED_AND_LOCATION_GPS);
                 deviceTypes.add(DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED);
@@ -176,7 +180,7 @@ public enum DeviceType {
                 deviceTypes.add(DeviceType.BIKE_POWER);      // but not all
                 deviceTypes.add(DeviceType.RUN_SPEED);
                 deviceTypes.add(DeviceType.HRM);             // Polar H10 & Verity Sense live IMU only (REQ-CON-057.1)
-                deviceTypes.add(DeviceType.SPEED_AND_LOCATION_ATT_FUSED);
+                deviceTypes.add(DeviceType.ATT_FUSED);
                 break;
 
             // only run
@@ -187,7 +191,7 @@ public enum DeviceType {
             case STRIDES:
                 deviceTypes.add(DeviceType.RUN_SPEED);
                 deviceTypes.add(DeviceType.HRM);             // Polar H10 & Verity Sense live IMU only (REQ-CON-057.1)
-                deviceTypes.add(DeviceType.SPEED_AND_LOCATION_ATT_FUSED);
+                deviceTypes.add(DeviceType.ATT_FUSED);
                 break;
 
             // all devices that support speed / distance...
@@ -201,7 +205,7 @@ public enum DeviceType {
                 deviceTypes.add(DeviceType.RUN_SPEED);
                 deviceTypes.add(DeviceType.SPEED_AND_LOCATION_GPS);
                 deviceTypes.add(DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED);
-                deviceTypes.add(DeviceType.SPEED_AND_LOCATION_ATT_FUSED);
+                deviceTypes.add(DeviceType.ATT_FUSED);
                 break;
 
             // only HR (and live Polar H10 running dynamics + per-device HRV metrics, REQ-HRV-050.1)
@@ -233,7 +237,7 @@ public enum DeviceType {
             case ASCENT:
             case DESCENT:
                 deviceTypes.add(DeviceType.VERTICAL_SPEED_AND_SLOPE);
-                deviceTypes.add(DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED);
+                deviceTypes.add(DeviceType.ATT_FUSED);
                 break;
             case TEMPERATURE:
             case TEMPERATURE_MAX:
@@ -253,6 +257,37 @@ public enum DeviceType {
         }
 
         return deviceTypes;
+    }
+
+    /** Normalizes deprecated split ATT-Fused constants to canonical {@link #ATT_FUSED} ({@code REQ-FIL-065.1}). */
+    @NonNull
+    public DeviceType canonical() {
+        return (this == SPEED_AND_LOCATION_ATT_FUSED || this == ALTITUDE_AND_SLOPE_ATT_FUSED) ? ATT_FUSED : this;
+    }
+
+    /** Exception-free deserializer mapping legacy ATT-Fused aliases to {@link #ATT_FUSED} ({@code REQ-FIL-065.1}). */
+    @Nullable
+    public static DeviceType fromPersistedNameOrNull(@Nullable String raw) {
+        if (raw == null) return null;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return null;
+        if ("SPEED_AND_LOCATION_ATT_FUSED".equals(trimmed)
+                || "ALTITUDE_AND_SLOPE_ATT_FUSED".equals(trimmed)
+                || "ATT_FUSED".equals(trimmed)) {
+            return ATT_FUSED;
+        }
+        try {
+            return DeviceType.valueOf(trimmed).canonical();
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    /** Exception-free deserializer returning {@code fallback} when {@code raw} is null, blank, or unrecognized. */
+    @NonNull
+    public static DeviceType fromPersistedName(@Nullable String raw, @NonNull DeviceType fallback) {
+        DeviceType resolved = fromPersistedNameOrNull(raw);
+        return resolved != null ? resolved : fallback;
     }
 
     public SensorType getMainSensorType() {

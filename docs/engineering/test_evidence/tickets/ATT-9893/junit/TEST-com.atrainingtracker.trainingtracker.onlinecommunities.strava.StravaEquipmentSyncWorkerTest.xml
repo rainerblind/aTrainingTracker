@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorkerTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:14:25.219Z" hostname="rainer-HP-EliteBook-850-G5" time="9.458">
+  <properties/>
+  <testcase name="testDoWorkWhenExceptionThrownReturnsRetry" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorkerTest" time="1.517"/>
+  <testcase name="testDoWorkWhenConnectedRunsSyncThreadAndReturnsSuccess" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorkerTest" time="0.759"/>
+  <testcase name="testScheduleWhenAutomatedSyncDisabledCancelsWork" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorkerTest" time="0.878"/>
+  <testcase name="testDoWorkWhenStravaDisconnectedReturnsSuccessWithoutSync" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorkerTest" time="0.769"/>
+  <testcase name="testDoWorkWhenAutomatedSyncDisabledReturnsSuccessWithoutSync" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorkerTest" time="0.767"/>
+  <testcase name="testScheduleWhenWorkManagerUnavailableReturnsSafely" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorkerTest" time="0.788"/>
+  <testcase name="testDoWorkWhenSyncFailsReturnsRetry" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorkerTest" time="0.802"/>
+  <testcase name="testScheduleRespectsCustomIntervalDays" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorkerTest" time="0.824"/>
+  <testcase name="testScheduleWhenConnectedEnqueuesPeriodicWorkWith1DayInterval" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorkerTest" time="0.766"/>
+  <testcase name="testScheduleWhenStravaDisconnectedCancelsWork" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorkerTest" time="0.776"/>
+  <testcase name="testDoWorkWhenTokenRefreshReturnsNullReturnsSuccessWithoutSync" classname="com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorkerTest" time="0.809"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

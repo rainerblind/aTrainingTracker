@@ -25,11 +25,13 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
 import method_scorecard
+import verify_requirement_governance
 
 DEFAULT_PO_SESSIONS_PATH = os.path.join(REPO_ROOT, "docs", "engineering", "reviews", "po_sessions.jsonl")
 DEFAULT_REVIEWS_DIR = os.path.join(REPO_ROOT, "docs", "engineering", "reviews")
 REQ_HEADING_RE = re.compile(r"^\+\s*#{2,4}\s+((?:SYS)?REQ-[A-Z0-9._-]+:.*)$", re.MULTILINE)
 TICKET_KEY_RE = re.compile(r"\b(ATT-\d+)\b")
+HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
 
 def load_po_sessions(jsonl_path=DEFAULT_PO_SESSIONS_PATH):
@@ -88,6 +90,64 @@ def collect_release_plan_diff(base_sha, target_ref="develop", repo_root=REPO_ROO
     ).strip()
 
 
+def collect_governed_doc_deltas(base_sha, target_ref="develop", repo_root=REPO_ROOT):
+    """
+    Collects governed DOC-* work products carrying working-tip deltas relative to
+    base_sha or their own Last-Approved-Baseline SHA (ATT-9901).
+    """
+    governed = verify_requirement_governance.discover_governed_work_products(repo_root=repo_root)
+    if not governed:
+        return []
+
+    changed_out = _git_output(
+        ["diff", "--name-only", f"{base_sha}..{target_ref}"],
+        repo_root=repo_root,
+    )
+    changed_in_window = {line.strip().replace("\\", "/") for line in changed_out.splitlines() if line.strip()}
+
+    deltas = []
+    for rel_path in governed:
+        text = _git_output(["show", f"{target_ref}:{rel_path}"], repo_root=repo_root)
+        if not text:
+            abs_path = os.path.join(repo_root, rel_path)
+            if os.path.isfile(abs_path):
+                with open(abs_path, "r", encoding="utf-8") as fh:
+                    text = fh.read()
+        if not text:
+            continue
+
+        hdr = verify_requirement_governance.parse_work_product_header(text)
+        tip_parsed = verify_requirement_governance.parse_working_tip_state(hdr.get("working_tip_state"))
+        has_tip_delta = bool(tip_parsed and tip_parsed[0] != "Clean")
+        in_window = rel_path in changed_in_window
+
+        changed_since_baseline = False
+        parsed_baseline = verify_requirement_governance.parse_last_approved_baseline(
+            hdr.get("last_approved_baseline")
+        )
+        if parsed_baseline:
+            rc = subprocess.call(
+                ["git", "-C", repo_root, "diff", "--quiet", f"{parsed_baseline[1]}..{target_ref}", "--", rel_path],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if rc == 1:
+                changed_since_baseline = True
+
+        if has_tip_delta or in_window or changed_since_baseline:
+            deltas.append({
+                "path": rel_path,
+                "document_id": hdr.get("document_id"),
+                "version": hdr.get("version"),
+                "status": hdr.get("status"),
+                "last_approved_baseline": hdr.get("last_approved_baseline"),
+                "working_tip_state": hdr.get("working_tip_state"),
+                "changed_in_window": in_window,
+                "changed_since_baseline": changed_since_baseline,
+            })
+    return deltas
+
+
 def sample_accepted_tickets(base_sha, target_ref="develop", repo_root=REPO_ROOT, sample_count=2, seed=None):
     log_out = _git_output(
         ["log", "--no-merges", "--format=%h %s", f"{base_sha}..{target_ref}"],
@@ -135,6 +195,7 @@ def generate_weekly_digest(
     candidate_sha = _git_output(["rev-parse", "--short", target_ref], repo_root=repo_root).strip() or target_ref
 
     req_changes = collect_req_diff_headings(resolved_base, target_ref, repo_root)
+    doc_deltas = collect_governed_doc_deltas(resolved_base, target_ref, repo_root)
     rel_diff = collect_release_plan_diff(resolved_base, target_ref, repo_root)
     sampled = sample_accepted_tickets(resolved_base, target_ref, repo_root, sample_count=2, seed=seed)
     open_deviations = [
@@ -169,10 +230,28 @@ def generate_weekly_digest(
 
     lines.extend([
         "",
-        "## 2. Release Scope Changes (`docs/management/release_plan.md`)",
+        "## 2. Governed Work-Product Working-Tip Deltas (`DOC-*`)",
+    ])
+    if doc_deltas:
+        for d in doc_deltas:
+            doc_id = d.get("document_id") or "DOC-?"
+            ver = d.get("version") or "?"
+            st = d.get("status") or "?"
+            base_lbl = d.get("last_approved_baseline") or "Unbaselined"
+            tip_lbl = d.get("working_tip_state") or ("Modified since window base" if d.get("changed_in_window") else "N/A")
+            lines.append(
+                f"* `{doc_id}` (`{d['path']}`, v`{ver}`, Status: `{st}`, "
+                f"Baseline: `{base_lbl}`, Working-Tip-State: `{tip_lbl}`)"
+            )
+    else:
+        lines.append("* None — all governed `DOC-*` work products are Clean relative to baseline.")
+
+    lines.extend([
+        "",
+        "## 3. Release Scope Changes (`docs/management/release_plan.md`)",
         f"```text\n{rel_diff or 'No changes to release_plan.md.'}\n```",
         "",
-        "## 3. Random Audit Sample (2 Accepted Tickets & Evidence)",
+        "## 4. Random Audit Sample (2 Accepted Tickets & Evidence)",
     ])
     if sampled:
         for t in sampled:
@@ -184,7 +263,7 @@ def generate_weekly_digest(
 
     lines.extend([
         "",
-        "## 4. Open Deviations",
+        "## 5. Open Deviations",
     ])
     if open_deviations:
         for d in open_deviations:
@@ -194,11 +273,11 @@ def generate_weekly_digest(
 
     lines.extend([
         "",
-        "## 5. Weekly Method Scorecard",
+        "## 6. Weekly Method Scorecard",
         scorecard_md,
         "",
-        "## 6. PO Decision Record Command",
-        f"```bash\npython3 tools/po_weekly_session.py record-session --week {week_label} --baseline-sha {candidate_sha} --minutes <MINUTES> --tag --post-jira --notes \"<Decisions>\"\n```",
+        "## 7. PO Decision Record Command",
+        f"```bash\npython3 tools/po_weekly_session.py record-session --week {week_label} --baseline-sha {candidate_sha} --minutes <MINUTES> --tag --post-jira --stamp-all --notes \"<Decisions>\"\n```",
         "",
     ])
 
@@ -207,6 +286,90 @@ def generate_weekly_digest(
     with open(out_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
     return out_path, candidate_sha
+
+
+def stamp_work_product_baseline_header(text, iso_week, baseline_sha, approver):
+    """
+    Stamps two-field PO baseline approval headers onto a governed DOC-* document:
+      - **Status**: Approved
+      - **Approver**: <human approver>
+      - **Last-Approved-Baseline**: <YYYY-KWww @ short_sha>
+      - **Working-Tip-State**: Clean
+    """
+    week_label, _, _ = method_scorecard.parse_iso_week(iso_week)
+    sha_clean = str(baseline_sha or "").strip()
+    if not HEX_SHA_RE.match(sha_clean):
+        raise ValueError(f"Invalid baseline_sha '{baseline_sha}' (expected 7-40 hex chars).")
+    if not verify_requirement_governance._is_human_approver(approver):
+        raise ValueError(f"Approver '{approver}' must be an authentic human approver.")
+    short_sha = sha_clean[:8] if len(sha_clean) > 12 else sha_clean
+    baseline_val = f"{week_label} @ {short_sha}"
+
+    updated = verify_requirement_governance._upsert_header_field(text, "Status", "Approved")
+    updated = verify_requirement_governance._upsert_header_field(updated, "Approver", approver.strip())
+    updated = verify_requirement_governance._upsert_header_field(
+        updated,
+        "Last-Approved-Baseline",
+        baseline_val,
+        after_fields=("Approver", "Status"),
+    )
+    updated = verify_requirement_governance._upsert_header_field(
+        updated,
+        "Working-Tip-State",
+        "Clean",
+        after_fields=("Last-Approved-Baseline", "Approver", "Status"),
+    )
+    return updated
+
+
+def stamp_approved_baseline_in_docs(
+    iso_week,
+    baseline_sha,
+    approver="Human PO",
+    doc_paths=None,
+    repo_root=REPO_ROOT,
+    po_sessions_path=DEFAULT_PO_SESSIONS_PATH,
+    require_session_record=True,
+):
+    """
+    Stamps Last-Approved-Baseline and resets Working-Tip-State: Clean across target governed
+    documents, verifying an authentic Human-Approved record in po_sessions.jsonl first.
+    """
+    week_label, _, _ = method_scorecard.parse_iso_week(iso_week)
+    sha_clean = str(baseline_sha or "").strip()
+    if not HEX_SHA_RE.match(sha_clean):
+        raise ValueError(f"Invalid baseline_sha '{baseline_sha}' (expected 7-40 hex chars).")
+    if not verify_requirement_governance._is_human_approver(approver):
+        raise ValueError(f"Approver '{approver}' must be an authentic human approver.")
+
+    if require_session_record:
+        sessions = verify_requirement_governance.load_authentic_po_sessions(
+            repo_root=repo_root, po_sessions_path=po_sessions_path
+        )
+        if not verify_requirement_governance.is_authentic_baseline_anchor(week_label, sha_clean, sessions):
+            raise ValueError(
+                f"Baseline '{week_label} @ {sha_clean}' is not anchored to an authentic "
+                f"Human-Approved record in {po_sessions_path}."
+            )
+
+    targets = (
+        list(doc_paths)
+        if doc_paths is not None
+        else verify_requirement_governance.discover_governed_work_products(repo_root=repo_root)
+    )
+    updated_paths = []
+    for rel_path in targets:
+        abs_path = rel_path if os.path.isabs(rel_path) else os.path.join(repo_root, rel_path)
+        if not os.path.isfile(abs_path):
+            continue
+        with open(abs_path, "r", encoding="utf-8") as fh:
+            orig = fh.read()
+        stamped = stamp_work_product_baseline_header(orig, week_label, sha_clean, approver)
+        if stamped != orig:
+            with open(abs_path, "w", encoding="utf-8") as fh:
+                fh.write(stamped)
+            updated_paths.append(os.path.relpath(abs_path, repo_root).replace(os.sep, "/"))
+    return updated_paths
 
 
 def record_po_session(
@@ -222,6 +385,8 @@ def record_po_session(
     tag_git=False,
     post_jira=False,
     role="coordinator",
+    stamp_docs=None,
+    stamp_all=False,
 ):
     """
     Record an authentic PO weekly decision session (Human-Approved) OR an explicit
@@ -234,6 +399,10 @@ def record_po_session(
     if performed:
         if not baseline_sha:
             raise ValueError("baseline_sha is required when recording an approved PO session.")
+        if not HEX_SHA_RE.match(str(baseline_sha).strip()):
+            raise ValueError("baseline_sha must be a valid 7-40 character git commit SHA.")
+        if not verify_requirement_governance._is_human_approver(approver):
+            raise ValueError(f"Approver '{approver}' must be an authentic human approver.")
         if minutes is None or float(minutes) <= 0:
             raise ValueError("Positive measured --minutes is required when recording an approved PO session.")
         trailer = f"Human-Approved: {approver} {today} baseline={baseline_sha}"
@@ -250,6 +419,16 @@ def record_po_session(
             "recorded_at": recorded_at,
         }
         save_po_session_record(record, po_sessions_path)
+        if stamp_all or stamp_docs:
+            stamp_approved_baseline_in_docs(
+                iso_week=week_label,
+                baseline_sha=baseline_sha,
+                approver=approver,
+                doc_paths=None if stamp_all else stamp_docs,
+                repo_root=repo_root,
+                po_sessions_path=po_sessions_path,
+                require_session_record=True,
+            )
         if tag_git:
             tag_name = f"po-approved/{week_label}"
             msg = f"PO Weekly Baseline Approval {week_label}\n\n{trailer}\nMinutes: {record['minutes']}\nNotes: {notes}"
@@ -323,7 +502,16 @@ def main(argv=None):
     p_rec.add_argument("--not-performed", action="store_true")
     p_rec.add_argument("--tag", action="store_true")
     p_rec.add_argument("--post-jira", action="store_true")
+    p_rec.add_argument("--stamp-doc", action="append", default=None, help="Stamp Last-Approved-Baseline & Working-Tip-State: Clean onto specific governed doc(s)")
+    p_rec.add_argument("--stamp-all", action="store_true", help="Stamp Last-Approved-Baseline & Working-Tip-State: Clean onto all governed docs")
     p_rec.add_argument("--as", dest="role", default="coordinator")
+
+    p_stamp = sub.add_parser("stamp-baseline", help="Stamp Last-Approved-Baseline & Working-Tip-State: Clean against an existing Human-Approved session")
+    p_stamp.add_argument("--week", required=True)
+    p_stamp.add_argument("--baseline-sha", required=True)
+    p_stamp.add_argument("--approver", default="Human PO")
+    p_stamp.add_argument("--doc", action="append", default=None, help="Specific governed doc path(s) to stamp")
+    p_stamp.add_argument("--all", action="store_true", help="Stamp all governed DOC-* work products")
 
     args = parser.parse_args(argv)
     if args.cmd == "generate-digest":
@@ -343,8 +531,20 @@ def main(argv=None):
             tag_git=args.tag,
             post_jira=args.post_jira,
             role=args.role,
+            stamp_docs=args.stamp_doc,
+            stamp_all=args.stamp_all,
         )
         print(json.dumps(rec, indent=2, sort_keys=True))
+    elif args.cmd == "stamp-baseline":
+        if not args.all and not args.doc:
+            parser.error("stamp-baseline requires --all or at least one --doc")
+        updated = stamp_approved_baseline_in_docs(
+            iso_week=args.week,
+            baseline_sha=args.baseline_sha,
+            approver=args.approver,
+            doc_paths=None if args.all else args.doc,
+        )
+        print(json.dumps({"stamped_docs": updated}, indent=2))
     return 0
 
 

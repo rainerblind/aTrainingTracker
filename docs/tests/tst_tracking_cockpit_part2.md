@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.120  
+**Version**: 1.0.125  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 132
+**Total Tests**: 134
 
 ---
 
@@ -2680,6 +2680,40 @@
 
 ---
 
+### TST-FIL-065: **Single `DeviceType.ATT_FUSED`, `Devices.db` v17 Migration, Cross-DB ID Remap & `DeviceManager` Cutover Verification Suite (`ATT-9860`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-065` (`REQ-FIL-065.1`–`REQ-FIL-065.4`)
+- **Component**: `DeviceType.java`, `MySensorManager.java`, `DevicesDatabaseMigrationV17Helper.kt`, `DevicesDatabaseManager.java`, `DeviceManager.java`, `BANALService.java`, `AttFusedDevice.kt`, `Manufacturer.java`, `DeviceData.kt`, `DeviceDataRepository.kt`, `RawDeviceDataProvider.kt`, `DeviceFilterCriteria.kt`, `DevicesTabbedViewModel.kt`, `EditDeviceDialog.kt`, `EditDeviceViewModel.kt`, `AttFusedDeviceSections.kt`
+- **Jira**: `ATT-9860` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit
+- **Test Description**:
+  1. *`Devices.db` v16 -> v17 Migration, Pairing Combinations & Idempotency (`TST-FIL-065.1` — `DevicesDatabaseManagerMigrationV17Test.kt`)*:
+     • Verify fresh `onCreate()` (`case 17:`) seeds strictly ONE `DeviceType.ATT_FUSED` row (`PAIRED = false`, `R.string.track_type_att_fused`, `"a Training Tracker"`), `DB_VERSION == 17` matches `DatabaseSchemaRegistry`, all 4 pairing combinations (`(0,0)`, `(1,0)`, `(0,1)`, `(1,1)`) set `PAIRED` and `AttFusedPreferences` master toggles accurately, 9-locale v16 & pre-v16 default titles normalize while custom user renames survive, missing-row DBs seed cleanly, repeated migration runs are idempotent without clobbering user master toggles, and `onCreate()` matches `onUpgrade()` column schema.
+  2. *Schema-Guarded Cross-DB ID Remap, 6-Site Legacy String Aliases & v16 `.attbackup` Restore (`TST-FIL-065.2` — `DevicesDatabaseManagerMigrationV17Test.kt`)*:
+     • Verify `retiredId -> survivingId` remapping in `FlexibleGenericView.db` & legacy `TrackingViews.db` (`LayoutRowsTable.SourceDeviceId`, plus pre-v5 missing-column resilience via `SqliteSchemaUtils.hasColumn`), `ActiveDevices.db` (`ActiveDevices.deviceDbId` with `(workoutID, deviceDbId)` deduplication), and `Equipment.db` (`Links.ANTDeviceId` with `(EquipmentId, ANTDeviceId)` deduplication), strict non-creation of absent DB files, exception-free 6-site `DeviceType.fromPersistedName*()` resolution (incl. `DeviceDataRepository.getPairedRemoteDevices`), and v16 `.attbackup` restore auto-upgrading cleanly to v17.
+  3. *Single `AttFusedDevice` Lifecycle, Permission-Free Baro Startup & `MySensorManager` Priority (`TST-FIL-065.3` — `DeviceManagerAttFusedLifecycleTest.kt`, `MySensorManagerPriorityTest.kt`, `AltitudeSlopePriorityTest.kt`, `DeviceTypeSensorMappingTest.kt`)*:
+     • Verify `DeviceManager` instantiates strictly ONE `mAttFusedDevice` when `ATT_FUSED` is paired even WITHOUT `ACCESS_FINE_LOCATION`, `checkOrInitializeLocationDevices()` re-registers on later permission grant, pair/unpair/indoor/`shutDown()` and `BANALService.reanchorBarometricAltitudeOnResume()` route cleanly, `MySensorManager` arbitrates canonical `ATT_FUSED` at top smartphone precedence across all 6 priority lists with `.canonical()` normalization across `registerSensor`/`unregisterSensor`/`getSensorForDeviceType`/`getFirstSensor`/`getPriorityRank`, `DevicesDatabaseManager.getSmartphoneDeviceId()` canonical fallback works, and `DeviceType.getDeviceTypeList()` exposes `ATT_FUSED` while preserving `CALORIES` and `BIKE_POWER` exclusions.
+  4. *Regression, Interim UI Continuity, LoC Ratchets & SWE.2/SWE.3 Contracts (`TST-FIL-065.4` — Existing Suites)*:
+     • 100% PASS across `DevicesDatabaseManagerMigrationV16Test`, `DevicesDatabaseManagerMigrationTest`, `DevicesDatabaseManagerOrderingTest`, `DevicesDatabaseManagerTest`, `AttFusedDeviceTest`, `AttFusedMasterTogglesTest`, `SpeedAndLocationDevice_ATTFusedTest`, `AltitudeAndSlopeDevice_ATTFusedTest`, `EditDeviceDialogDraftLocaleRotationTest`, `EditDeviceDialogErtsSmoothingTest`, `EditDeviceDialogWheelGuidanceTest`, `SensorSourceDialogPriorityTest`, `BANALServiceArbitrationCharacterisationTest`, `DatabaseSchemaRegistryParityContractTest`, `SqliteSchemaParityContractTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`; `DevicesDatabaseManager.java <= 1,662`, `DeviceManager.java <= 1,695`, `DevicesDatabaseMigrationV17Helper.kt <= 300`, `0` added Detekt/PMD/compiler warnings, `Localization Parity: N/A - 0 string changes`.
+
+---
+
+### TST-FIL-066: **Unified `ATT-Fused` Devices Card & Two-Section `EditDeviceDialog` UI Verification Suite (`ATT-9861`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-066` (`REQ-FIL-066.1`–`REQ-FIL-066.4`)
+- **Component**: `ic_att_fused.xml`, `DeviceData.kt`, `DeviceItem.kt`, `UIHelper.java`, `AttFusedPreferences.kt`, `EditDeviceViewModel.kt`, `AttFusedUnifiedConfigSection.kt`, `AttFusedDeviceSections.kt`, `EditDeviceDialog.kt`, `values*/strings_devices.xml`
+- **Jira**: `ATT-9861` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit
+- **Test Description**:
+  1. *Single `ATT-Fused` Devices Card Icon, Manufacturer & Capability Subtitle (`TST-FIL-066.1` — `EditDeviceFusedSourcesUiTest#testDeviceItemAndRaw2Ui_attFusedSingleCardIconAndDynamicCapabilitySubtitle_tstFil066_1`)*:
+     • Verified `raw2UiDeviceData` and `DeviceItem` render strictly ONE `DeviceType.ATT_FUSED` card with `R.drawable.ic_att_fused`, manufacturer `"a Training Tracker"`, and dynamic localized `capabilitySubtitle` across all 4 master-toggle combinations (`(true,true)`, `(true,false)`, `(false,true)`, `(false,false)`).
+  2. *Unified Two-Section `EditDeviceDialog` & Master Toggle Cascade (`TST-FIL-066.2` — `EditDeviceFusedSourcesUiTest#testAttFusedUnifiedConfig_masterToggleCascadeDisablesChildrenAndPreservesDrafts_tstFil066_2`)*:
+     • Rendered `AttFusedUnifiedConfigContent` via Robolectric `createComposeRule()` verifying both **Position & Speed Fusion** and **Altitude & Slope Fusion** cards render with master switches (`att_fused_master_position`, `att_fused_master_altitude`), turning a master switch OFF disables all 4 child switches while displaying the section-disabled caption (suppressing redundant per-row hardware hints), and toggling back ON re-enables available child switches with preserved draft selections.
+  3. *Direct Pairing-Free Hardware/Permission Guards & Atomic Save/Cancel (`TST-FIL-066.3` — `EditDeviceFusedSourcesUiTest#testAttFusedDirectHardwareAvailability_barometerEnabledWithoutLegacyPairing_tstFil066_3`, `EditDeviceFusedSourcesUiTest#testEditDeviceViewModel_attFusedUnifiedAtomicSaveCancelRotationAndRepoRefresh_tstFil066_3`)*:
+     • Verified hardware `Sensor.TYPE_PRESSURE` enables Barometer without legacy `ALTITUDE_FROM_PRESSURE` pairing with pairing-free hints when absent; verified `EditDeviceViewModel` preserves both horizontal & vertical master + child draft toggles across rotation, writes zero preferences on Cancel/dismiss, persists all 10 keys atomically via `AttFusedPreferences.saveUnifiedConfig` on Save, and invokes `devicesRepository.refreshDeviceFromDb(id)`.
+  4. *9-Locale Parity, Light/Dark/AMOLED & Stress-Locale (`de`, `pl`) Visual Inspection + Contracts (`TST-FIL-066.4` — `EditDeviceFusedSourcesUiTest#testAttFusedAltitudeSourcesCard_german130FontScale_zeroSwitchOverlapOrCutoff_tstFil066_4`, `EditDeviceFusedSourcesUiTest#testAttFusedOdometryAndAltitudeCards_polish130FontScale_zeroSwitchOverlap_tstFil066_4`, `EditDeviceFusedSourcesUiTest#testCaptureAttFusedVisualEvidencePng_lightDarkAmoled_tstFil066_4`, `EditDeviceFusedSourcesUiTest#testCaptureAttFusedVisualEvidencePng_stressLocalesDeAndPl_tstFil066_4`, `TranslationParityTest`, `ArchitectureConformanceContractTest`, `VectorAssetResolutionContractTest`, Live `emulator-5554`)*:
+     • Verified `84/84` PASS across 11 targeted suites (`TranslationParityTest 12/12`, `ArchitectureConformanceContractTest 13/13` with `EditDeviceDialog.kt = 1,487/1,500` LoC, `VectorAssetResolutionContractTest 10/10`), `:app:pmdMain` (`0` findings on `UIHelper.java`), `ADDED_LINE_DETEKT_FINDINGS=0`, and 8 `Rule 8.5` PNGs (Light/Dark/AMOLED, DE/PL `w360dp` 130%, and live `emulator-5554` Devices list + Edit dialog + master toggle OFF + Save refresh with `0` crashes).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2924,3 +2958,8 @@
 | `1.0.118` | 2026-11-29 | Lane 2 Author (`ATT-9859`, `--as agent1`) | `ATT-9859` | Gate 3 (`ATT-9921`) Rev 2 alignment on `[Planned]` `TST-FIL-064.1`–`.4`: added zero-leak no-GPS `shutDown()` vertical unregistration, zero dead `mAltitudeSensor` when altitude disabled, monotonic buffered GPS/DEM obeying `ATT-9854` startup DEM grace & `isActivelyRecording()`, `@Volatile isShutDown` post-shutdown DEM callback suppression, and `SportSpeedPriorsLoaderTest` + `MeasuredNfrBenchmarkTest` regression coverage. |
 | `1.0.119` | 2026-11-29 | Lane 2 Author (`ATT-9859`, `--as agent1`) | `ATT-9859` | Promoted `TST-FIL-064` (`.1`–`.4`, symmetric with `REQ-FIL-064`) to `[Verified]` with `18` verbatim `TestClass#testMethod` citations (`AttFusedDeviceTest 7/7`, `AttFusedDemResolverTest 6/6`, `AttFusedMasterTogglesTest 5/5`) + `100%` PASS across legacy shims, guards, EKF, replay, NFR, and contract suites (`104/104` targeted run + `auto_gate.py` impacted suite, `:app:pmdMain` PASS, `0` new compiler/Detekt warnings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9859/`). |
 | `1.0.120` | 2026-11-29 | Lane 2 Author (`ATT-9859`, `--as agent1`) | `ATT-9859` | Stage 6 Bounce 1/5 heal on `TST-FIL-064.3` (`20` verbatim `TestClass#testMethod` citations, `AttFusedDeviceTest 9/9`): added `positionEnabledWithGnssSubToggleOffStillAnchorsVerticalDemAndGps` (vertical fallback when horizontal GNSS sub-toggle is OFF) and `lateLocationOrResolverAccessAfterShutDownNeverCreatesDemResolverOrExecutor` (`synchronized(this)` `mIsShuttingDown` guard preventing post-shutdown `AttFusedDemResolver` executor leak); rebased cleanly onto `sprint/2026-11-29_02_Spät` (`80d9c316`), `0` Detekt/PMD/compiler warnings, refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9859/`. |
+| `1.0.121` | 2026-11-29 | Lane 2 Author (`ATT-9860`, `--as agent1`) | `ATT-9860` | Added `[Planned]` `TST-FIL-065` (`.1`–`.4`, symmetric with `REQ-FIL-065`) covering `Devices.db` v16->v17 atomic migration & 4 pairing combinations + idempotency, cross-DB ID remap (`FlexibleGenericView.db`, `ActiveDevices.db`, `Equipment.db`) + legacy alias deserialization + v16 `.attbackup` restore, single permission-free `mAttFusedDevice` lifecycle & `MySensorManager` 6-list precedence, and DB/UI/contract regression suites (`N/A - 0 string changes`). |
+| `1.0.122` | 2026-11-29 | Lane 2 Author (`ATT-9860`, `--as agent1`) | `ATT-9860` | Gate 3 (`ATT-9930`) Rev 2 alignment on `[Planned]` `TST-FIL-065.1`–`.3`: added `case 17:` `onCreate()` + 9-locale v16 default title normalization tests, `LayoutRowsTable.SourceDeviceId` + legacy `"TrackingViews.db"` + pre-v5 missing-column `SqliteSchemaUtils.hasColumn` tests, 6-site alias deserialization (incl. `DeviceDataRepository.getPairedRemoteDevices`), `.canonical()` coverage across `MySensorManager.getSensorForDeviceType`/`getFirstSensor` & `DevicesDatabaseManager.getSmartphoneDeviceId`, and corrected `BANALService.reanchorBarometricAltitudeOnResume()`. |
+| `1.0.123` | 2026-11-30 | Lane 2 Author (`ATT-9860`, `--as agent1`) | `ATT-9860` | Promoted `TST-FIL-065` to `[Verified]` after executing 28 targeted unit/contract suites (244/244 tests PASS incl. `DevicesDatabaseManagerMigrationV17Test`, `DeviceManagerAttFusedLifecycleTest`, `DatabaseSchemaRegistryParityContractTest`, `SqliteSchemaParityContractTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`), `:app:pmdMain`, and live `emulator-5554` smoke verification (`ATT-9860`). |
+| `1.0.124` | 2026-11-30 | Lane 2 Author (`ATT-9861`, `--as agent1`) | `ATT-9861` | Added `[Planned]` `TST-FIL-066` (`.1`–`.4`, symmetric with `REQ-FIL-066`) covering unified `ATT-Fused` Devices card subtitle/icon, two-section `EditDeviceDialog` master toggle cascade, direct pairing-free hardware/permission guards & atomic Save/Cancel/rotation, 9-locale `TranslationParityTest`, Light/Dark/AMOLED & `de`/`pl` `Rule 8.5` PNG verification, and live `emulator-5554` smoke testing. |
+| `1.0.125` | 2026-11-30 | Lane 2 Author (`ATT-9861`, `--as agent1`) | `ATT-9861` | Promoted `TST-FIL-066` (`.1`–`.4`) to `[Verified]` with 8 verbatim `EditDeviceFusedSourcesUiTest#*` citations (`84/84` PASS across 11 suites incl. `TranslationParityTest 12/12`, `ArchitectureConformanceContractTest 13/13`, `VectorAssetResolutionContractTest 10/10`), `:app:pmdMain` & `ADDED_LINE_DETEKT_FINDINGS=0`, and 8 `Rule 8.5` PNGs (Light/Dark/AMOLED, DE/PL 130%, and live `emulator-5554` end-to-end toggle+Save walkthrough with 0 crashes). |

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-11-30T01:56:44.030Z" hostname="rainer-HP-EliteBook-850-G5" time="4.471">
+  <properties/>
+  <testcase name="testFastDoubleStrikeSynthesis_1LsbFidelity_TST_STB_033_1" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="0.3"/>
+  <testcase name="testBikeBellAudioSynthesizer_createAudioAttributes_alarmAndSonification" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="0.064"/>
+  <testcase name="testBikeBellAudioSynthesizer_closeRestoresBoostedVolumeImmediately" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="2.392"/>
+  <testcase name="testBikeBellAudioSynthesizer_startRoll_configuresSetLoopPoints" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="0.13"/>
+  <testcase name="testBikeBellAudioSynthesizer_pcmSynthesisAndThreadSafeLifecycle" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="0.185"/>
+  <testcase name="testBikeBellAudioSynthesizer_fiveModeStrikeAndRollParity_TST_PRO_137_3" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="0.066"/>
+  <testcase name="testPcmSynthesis_mathematicalPropertiesAndDuration" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="0.093"/>
+  <testcase name="testBikeBellAudioSynthesizer_volumeAlreadyAtMax_skipsSetStreamVolume" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="0.119"/>
+  <testcase name="testBikeBellAudioSynthesizer_volumeBoostAndDelayedAutoRestore" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="0.127"/>
+  <testcase name="testBikeBellAudioSynthesizer_rollVolumeBoostAndStopRollDelayedRestore" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="0.122"/>
+  <testcase name="testBikeBellAudioSynthesizer_conditionalSpeakerRouting_nullWhenNoExternalDevices" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="0.278"/>
+  <testcase name="testFastRollSynthesis_1LsbFidelityTailAndSpeed_TST_STB_033_1" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="0.334"/>
+  <testcase name="testPcmSynthesis_5ModeBrassAcousticPropertiesAndEnvelope_TST_UI_384_3" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="0.126"/>
+  <testcase name="testBikeBellAudioSynthesizer_routesToBuiltInSpeaker_whenExternalDevicesConnected" classname="com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizerTest" time="0.133"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -56,6 +56,7 @@ public class Manufacturer {
     public static String getSmartphoneManufacturer(@Nullable DeviceType deviceType) {
         if (deviceType != null) {
             switch (deviceType) {
+                case ATT_FUSED:
                 case SPEED_AND_LOCATION_ATT_FUSED:
                 case ALTITUDE_AND_SLOPE_ATT_FUSED:
                 case ALTITUDE_FROM_POSITION:

@@ -229,9 +229,9 @@ class DevicesTabbedViewModel @JvmOverloads constructor(
             application.registerReceiver(deviceDiscoveryReceiver, filter)
         }
 
-        // Check if deviceType was already saved or provide safe fallback to ALL (REQ-STB-011)
+        // Check if deviceType was already saved or provide safe fallback to ALL (REQ-STB-011, REQ-FIL-065.1)
         val savedDeviceType: DeviceType = savedStateHandle.get<String>(BANALService.DEVICE_TYPE)?.let { raw ->
-            safeEnumValueOfOrNull<DeviceType>(raw)
+            DeviceType.fromPersistedNameOrNull(raw)
         } ?: DeviceType.ALL.also { savedStateHandle[BANALService.DEVICE_TYPE] = it.name }
 
         _uiState.value = UiState.DisplayingTabs(savedDeviceType)

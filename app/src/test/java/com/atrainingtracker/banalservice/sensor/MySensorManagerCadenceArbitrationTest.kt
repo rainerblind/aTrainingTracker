@@ -170,7 +170,7 @@ class MySensorManagerCadenceArbitrationTest {
             MySensorManager.CADENCE_PRIORITY[MySensorManager.CADENCE_PRIORITY.lastIndex - 1]
         )
         assertEquals(
-            DeviceType.SPEED_AND_LOCATION_ATT_FUSED,
+            DeviceType.ATT_FUSED,
             MySensorManager.CADENCE_PRIORITY.last()
         )
 

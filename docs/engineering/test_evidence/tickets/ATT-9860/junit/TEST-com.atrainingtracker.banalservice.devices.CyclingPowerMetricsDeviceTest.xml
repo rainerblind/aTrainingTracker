@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" tests="26" skipped="0" failures="0" errors="0" timestamp="2026-11-30T00:17:20.735Z" hostname="rainer-HP-EliteBook-850-G5" time="17.819">
+  <properties/>
+  <testcase name="testStartup_noPowerSensor_doesNotPublishWPrimeBalSensor" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.991"/>
+  <testcase name="testCalculateMetrics_transientInvalidPowerDrop_preservesWPrimeBalanceAndCumulativeSensors" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.641"/>
+  <testcase name="testResetSessionRestoresCapacityWithFtpFallback" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.621"/>
+  <testcase name="testCalculateMetrics_longPause_flushesRollingWindowAndRetainsNpContinuity" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.899"/>
+  <testcase name="testCalculateMetrics_tss_unconfiguredFtp_returnsNull" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.74"/>
+  <testcase name="testCalculateMetrics_unconfiguredFtp_emitsNullIf" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.698"/>
+  <testcase name="testStartup_constructorWithFtpFallback_seedsInitialWPrimeCapacity" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.632"/>
+  <testcase name="testCalculateMetrics_fractionalPowerAndWeight_publishesExactRatio" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.607"/>
+  <testcase name="testCalculateMetrics_workKj_accumulatesCorrectly" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.674"/>
+  <testcase name="testCalculateMetrics_npAndIf_emitsValidValuesAfter30Seconds" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.707"/>
+  <testcase name="testCalculateMetrics_pauseGating_freezesWorkAndTss" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.683"/>
+  <testcase name="testCalculateMetrics_recordingSuspended_stationaryZeroPower_updatesPowerToWeightSensor" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.621"/>
+  <testcase name="testCalculateMetrics_wPrimeBal_depletesAboveCpAndReconstitutesDuringPause" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.685"/>
+  <testcase name="testCalculateMetrics_unconfiguredAthleteWeight_publishesNullPowerToWeightEvenWhenSuspended" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.63"/>
+  <testcase name="testCalculateMetrics_unconfiguredWeight_publishesNull" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.652"/>
+  <testcase name="testCalculateMetrics_zeroPower_publishesZeroWPerKg" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.638"/>
+  <testcase name="testCalculateMetrics_pauseGating_freezesNpAndIf" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.861"/>
+  <testcase name="testResolveEffectiveCpWattsMultiTierFallback" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.63"/>
+  <testcase name="testCalculateMetrics_wPrimeBal_fallsBackToFtpWhenCpUnconfiguredAndEmitsNullWithoutCapacity" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.622"/>
+  <testcase name="testCalculateMetrics_recordingSuspended_coastingOrMovingPower_updatesPowerToWeightSensor" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.634"/>
+  <testcase name="testCalculateMetrics_validPowerAndWeight_publishesCorrectWPerKg" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.616"/>
+  <testcase name="testCalculateMetrics_recordingSuspended_skipsCalculation" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.611"/>
+  <testcase name="testCalculateMetrics_tss_calculatesCorrectly" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.725"/>
+  <testcase name="testCalculateMetrics_negativeOrInvalidPower_publishesNull" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.639"/>
+  <testcase name="testCalculateMetrics_npWarmupWindow_emitsValidFromFirstSecond" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.733"/>
+  <testcase name="testStartup_constructorSeedsInitialWPrimeCapacity_doesNotPublishUntilFirstPowerSample" classname="com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDeviceTest" time="0.626"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+]]></system-err>
+</testsuite>

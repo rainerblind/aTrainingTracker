@@ -41,7 +41,6 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisStringSaniti
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineCapabilityStore
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
 import com.atrainingtracker.banalservice.ui.devices.devicedata.RawDeviceDataProvider
-import com.atrainingtracker.util.EnumUtils
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
@@ -771,6 +770,10 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     fun getSpeedAndLocationGoogleFusedDeviceId(): Long =
         devicesDatabaseManager.speedAndLocationGoogleFusedDeviceId
 
+    /** Returns the canonical unified ATT-Fused smartphone device row ID, or -1 if absent. */
+    fun getAttFusedDeviceId(): Long =
+        devicesDatabaseManager.attFusedDeviceId
+
     fun getSpeedAndLocationAttFusedDeviceId(): Long =
         devicesDatabaseManager.speedAndLocationAttFusedDeviceId
 
@@ -887,9 +890,7 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
                     val id = cursor.getLong(idCol)
                     val isPaired = cursor.getInt(pairedCol) > 0
                     val rawType = cursor.getString(typeCol)
-                    val deviceType = EnumUtils.safeValueOfOrNull(
-                        DeviceType::class.java, rawType, "DeviceDataRepository"
-                    )
+                    val deviceType = DeviceType.fromPersistedNameOrNull(rawType)
                     val antNum = cursor.getInt(antCol)
                     val btAddr = cursor.getString(btCol)
                     list.add(PairedRemoteDeviceDto(id, isPaired, deviceType, antNum, btAddr))

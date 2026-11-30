@@ -92,4 +92,9 @@
     <string name="tuning_car_driving_reminder_title">Promemoria guida in auto</string>
     <string name="tuning_car_driving_reminder_desc">Avvisa con notifica, suono, voce e banner nel Cockpit se viene rilevata la guida durante la registrazione.</string>
     <string name="tuning_car_driving_reminder_audio_title">Suono e avviso vocale</string>
+    <!-- One-Tap Stop & Trim Car-Driving Tail (REQ-WKO-041 / ATT-9837) -->
+    <string name="vehicle_driving_action_stop_and_trim">Ferma e ritaglia</string>
+    <string name="vehicle_driving_action_stop_only">Solo ferma</string>
+    <string name="vehicle_driving_trim_applied_feedback">Tratto in auto rimosso: %1$s (%2$s)</string>
+    <string name="vehicle_driving_trim_fallback_feedback">Allenamento salvato senza ritaglio</string>
 </resources>

@@ -199,6 +199,7 @@ public class TrackerService extends Service {
     private volatile boolean mIsForegroundPromoted = false;
     private volatile boolean mBanalBound = false;
     private final AtomicInteger mSessionGeneration = new AtomicInteger(0);
+    private final ThreadLocal<Integer> mFinalizationSessionGeneration = new ThreadLocal<>();
     private volatile boolean mReceiversRegistered = false;
     @Nullable private volatile MilestoneAutoNamingManager.MilestoneCelebrationData mFirstJubileeCelebrationData = null;
     private volatile boolean mDeferHrPhysiologyToPostProcessing = false;
@@ -1192,6 +1193,7 @@ public class TrackerService extends Service {
             mIsStopping = false;
         }
         mSessionGeneration.incrementAndGet();
+        VehicleDrivingStopTrimCoordinator.onSessionStarted(mSessionGeneration.get());
         mTrackingInterrupted = false;
         registerTransientReceivers();
         acquireWakeLock();
@@ -1464,6 +1466,7 @@ public class TrackerService extends Service {
             return Service.START_NOT_STICKY;
         }
         if (mWorkoutID <= 0 && mBaseFileName == null) {
+            VehicleDrivingStopTrimCoordinator.clearPendingTrimAnchor();
             Log.w(TAG, "handleActionStop: ACTION_STOP received while not tracking; stopping self");
             if (sFgsStartPending.get() && !mIsForegroundPromoted) {
                 if (!promoteForegroundForStart()) return Service.START_NOT_STICKY;
@@ -1548,10 +1551,13 @@ public class TrackerService extends Service {
         final CompletableFuture<Void> finalizationFuture = new CompletableFuture<>();
         mFinalizationFuture = finalizationFuture;
 
+        final int effectiveGeneration = stoppingGeneration != null ? stoppingGeneration : mSessionGeneration.get();
         Runnable finalizationTask = () -> {
+            mFinalizationSessionGeneration.set(effectiveGeneration);
+            long resolvedId = stoppingWorkoutId;
             try {
                 if (!interrupted) {
-                    long resolvedId = stoppingWorkoutId > 0 ? stoppingWorkoutId
+                    resolvedId = stoppingWorkoutId > 0 ? stoppingWorkoutId
                             : (stoppingBaseFileName != null && stoppingBaseFileName.equals(mBaseFileName) ? mWorkoutID : stoppingWorkoutId);
                     endWorkout(snapshot, resolvedId, stoppingBaseFileName, stoppingLiveSession);
                 }
@@ -1559,6 +1565,8 @@ public class TrackerService extends Service {
                 Log.e(TAG, "Unexpected error during async workout finalization in "
                         + (fromOnDestroy ? "onDestroy" : "handleActionStop"), t);
             } finally {
+                mFinalizationSessionGeneration.remove();
+                VehicleDrivingStopTrimCoordinator.clearPendingTrimAnchorForGeneration(effectiveGeneration, resolvedId);
                 if (fromOnDestroy) {
                     mRrFlushExecutor.shutdown();
                 }
@@ -2506,22 +2514,12 @@ public class TrackerService extends Service {
         }
 
         try {
-            // ATT-9154 (REQ-TRK-091.1) & ATT-8124 (REQ-TRK-093): Capture armed-state snapshot once and enqueue
-            // Polar backfill, post-backfill physiology/HRV/ERTS recompute, and export asynchronously (< 1 s).
-            final Context appContext = getApplicationContext();
-            if (workoutId > 0 || (baseFileName != null && !baseFileName.trim().isEmpty())) {
-                long h10StartMs = h10Armed ? PolarH10OfflineController.getEffectiveAnchorStartTimeMs() : 0L;
-                long h10Token = h10Armed ? PolarH10OfflineController.getArmedSessionToken() : 0L;
-                boolean verityArmed = PolarVeritySenseOfflineController.isRecordingArmed();
-                long verityStartMs = verityArmed ? PolarVeritySenseOfflineController.getSessionStartTimeMs() : 0L;
-                long verityToken = verityArmed ? PolarVeritySenseOfflineController.getArmedSessionToken() : 0L;
-                boolean ertsEnabled = SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(appContext);
-                WorkoutPostProcessingCoordinator.PostProcessingRequest request =
-                        new WorkoutPostProcessingCoordinator.PostProcessingRequest(
-                                workoutId, baseFileName, h10Armed, h10StartMs, h10Token,
-                                verityArmed, verityStartMs, verityToken, ertsEnabled, System.currentTimeMillis());
-                WorkoutPostProcessingCoordinator.enqueue(appContext, request);
-            }
+            // ATT-9154 (REQ-TRK-091.1), ATT-8124 (REQ-TRK-093) & ATT-9837 (REQ-WKO-041.2):
+            // Capture armed snapshot + session-bound trim anchor and enqueue post-processing (< 1 s).
+            Integer capturedGeneration = mFinalizationSessionGeneration.get();
+            int effectiveGeneration = capturedGeneration != null ? capturedGeneration : mSessionGeneration.get();
+            VehicleDrivingStopTrimCoordinator.enqueuePostProcessing(
+                    getApplicationContext(), workoutId, baseFileName, h10Armed, effectiveGeneration);
         } catch (Throwable t) {
             Log.e(TAG, "Error enqueueing async post-workout processing for workout " + workoutId, t);
         } finally {

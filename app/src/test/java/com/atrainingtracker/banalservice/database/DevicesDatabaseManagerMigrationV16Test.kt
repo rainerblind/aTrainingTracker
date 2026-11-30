@@ -83,10 +83,10 @@ class DevicesDatabaseManagerMigrationV16Test {
 
     @Test
     fun testDbVersion16_andSchemaRegistryParity() {
-        assertEquals(16, DevicesDatabaseManager.DevicesDbHelper.DB_VERSION)
+        assertTrue(DevicesDatabaseManager.DevicesDbHelper.DB_VERSION >= 16)
         val maxVersion = DatabaseSchemaRegistry.getMaxSupportedVersion("Devices.db")
         assertNotNull("Devices.db must be registered in DatabaseSchemaRegistry", maxVersion)
-        assertEquals(16, maxVersion)
+        assertEquals(DevicesDatabaseManager.DevicesDbHelper.DB_VERSION, maxVersion)
     }
 
     @Test
@@ -98,20 +98,14 @@ class DevicesDatabaseManagerMigrationV16Test {
         val helper = DevicesDatabaseManager.DevicesDbHelper(context)
         helper.onCreate(freshDb)
 
-        val odo = readNameAndMfgByType(freshDb, DeviceType.SPEED_AND_LOCATION_ATT_FUSED)
-        val alt = readNameAndMfgByType(freshDb, DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED)
+        val unified = readNameAndMfgByType(freshDb, DeviceType.ATT_FUSED)
         val dem = readNameAndMfgByType(freshDb, DeviceType.ALTITUDE_FROM_POSITION)
         val googleFused = readNameAndMfgByType(freshDb, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
         val gps = readNameAndMfgByType(freshDb, DeviceType.SPEED_AND_LOCATION_GPS)
         val baro = readNameAndMfgByType(freshDb, DeviceType.ALTITUDE_FROM_PRESSURE)
 
-        assertEquals(context.getString(R.string.devices_location_ATT_fused), odo.first)
-        assertFalse("Fused location title must not start with ATT", odo.first.orEmpty().startsWith("ATT "))
-        assertEquals("a Training Tracker", odo.second)
-
-        assertEquals(context.getString(R.string.devices_altitude_slope_ATT_fused), alt.first)
-        assertFalse("Fused altitude title must not start with ATT", alt.first.orEmpty().startsWith("ATT "))
-        assertEquals("a Training Tracker", alt.second)
+        assertEquals(context.getString(R.string.track_type_att_fused), unified.first)
+        assertEquals("a Training Tracker", unified.second)
 
         assertEquals("a Training Tracker", dem.second)
         assertEquals("Google", googleFused.second)

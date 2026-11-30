@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.85  
+**Version**: 1.0.88  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 112
+**Total Tests**: 113
 
 ---
 
@@ -1927,6 +1927,24 @@
   4. *`CleanupMapView` Teardown, Offline OSM Parity, Contracts & Live Emulator Smoke (`TST-STB-032.4`, `CleanupMapViewTest.kt`, `TrackingViewModelMapLifecycleTest.kt`, `ATrainingTrackerMapOfflineModeTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
      • Verify `CleanupMapView.onDestroy()` & inactive-tab flow gating (`REQ-STB-028`), Offline OSM `TileOverlay` parity (`REQ-MAP-071.4`), LoC budgets, and live `emulator-5554` Map tab -> other tab -> Map tab switch verification (`0` crashes/ANRs, before/after PNGs inspected via `read_file`).
 
+### TST-STB-033: **Non-Blocking Android 16 Cold Start, O(N) Bike Bell Synthesis & Sweep Timeout Detection Suite (`ATT-9893`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-033` (`REQ-STB-033.1`–`REQ-STB-033.4`)
+- **Component**: `BikeBellAudioSynthesizer.kt`, `TrackingTabsViewModel.kt`, `MainActivityWithNavigation.kt`, `TrainingApplication.java`, `tools/run_multi_os_emulator_sweep.py`, `BikeBellAudioSynthesizerTest.kt`, `TrackingTabsViewModelTest.kt`, `MainActivityLifecycleTest.kt`, `tools/test_run_multi_os_emulator_sweep.py`
+- **Jira**: `ATT-9893`
+- **Test Description**:
+  1. *O(N) Complex-Phasor & Wavetable PCM Fidelity + Speed (`TST-STB-033.1`, `BikeBellAudioSynthesizerTest.kt`, `:app:detekt`)*:
+     • Compare every 16-bit PCM sample of `synthesizeDoubleStrikePcm(48000)`, `synthesizeRollPcm(48000)`, and non-integer-stride `synthesizeRollPcm(44100)` against the analytical `calculateStrikeSample` / `calculateRollStrikeSample` reference (`maxAbsPcmDiff <= 1` LSB), assert combined `48 kHz` synthesis completes in `< 500 ms` on JVM, verify `:app:detekt` clean (`<= 8` params via `taus: DoubleArray`, named constants), and retain all 11 existing `REQ-UI-421.4` / `TST-PRO-137.3` assertions (`1e-12` parity).
+  2. *Lazy & Off-Main-Thread Bike Bell Lifecycle & Dual-Race Concurrency (`TST-STB-033.2`, `TrackingTabsViewModelTest.kt`, `TrackingTabsViewModelLocationTest.kt`, `TrackingTabsViewModelInteropTest.kt`, `StopTrackingCoachmarkTest.kt`)*:
+     • With injected counting `bellSynthesizerFactory` and `StandardTestDispatcher`: assert `0` factory invocations during `<init>`, `stopBellRoll()`, and `onCleared()` when `showBikeBell == false`; assert `trackingViews` emitting `showBikeBell == true` triggers a single async pre-warm on `bellPrewarmDispatcher` (catching/logging non-`CancellationException` factory failures without crashing `viewModelScope` and clearing `bellPrewarmJob`) reused by `triggerBellRing()` / `triggerBellRoll()`; assert on-demand `triggerBellRing()` works before pre-warm; assert **both** concurrency races close late/losing instances outside `bellSynthesizerLock` with zero `AudioTrack` leak: (a) `onCleared()` racing with in-flight creation, and (b) concurrent pre-warm + `triggerBellRing()` duplicate creation.
+  3. *Isolated Async GMS Check, Single Staging Purge & Static/Contract Gates (`TST-STB-033.3`, `MainActivityLifecycleTest.kt`, `BackupImportSecurityTest.kt`, `FullRestoreValidationSecurityTest.kt`, `ArchitectureConformanceContractTest.kt`, `:app:detekt`, `:app:pmdMain`)*:
+     • Verify `MainActivityWithNavigation.onCreate()` invokes `GooglePlayServicesUtil.isGooglePlayServicesAvailable` in its own isolated `lifecycleScope.launch(ioDispatcher)` coroutine (decoupled from repository backfill triggers), skips `getErrorDialog` on `SUCCESS`, constructs/shows error dialog on main when non-`SUCCESS` and active, and skips dialog when destroyed; verify `:app:detekt` & `:app:pmdMain` (`0` new issues on `BikeBellAudioSynthesizer.kt` / `TrainingApplication.java`), `RestoreJournalManager` staging purge, and LoC contracts (`TrainingApplication.java <= 1,995`).
+  4. *Sweep Settle/Timeout Unit Tests & Live `Pixel_7_Android_36` Verification (`TST-STB-033.4`, `tools/test_run_multi_os_emulator_sweep.py`, `Pixel_7_Android_36`)*:
+     • Assert `resolve_post_boot_settle_seconds(35) == 15.0`, `resolve_post_boot_settle_seconds(36) == 30.0`, `run_sweep` SDK-aware settle call, and `run_ui_probe` `RuntimeError` on `Status: timeout`. Execute live `Pixel_7_Android_36` (`fr`) cold `am start -W` (`Status: ok`, `< 10 s`, `0` ANRs/crashes) + `MultiLocaleUiSweepAndroidTest` + `Rule 8.5` PNG inspection.
+
 ---
 
 ## Change History
@@ -2018,3 +2036,6 @@
 | `1.0.83` | 2026-11-29 | Lane 3 Author (`ATT-9903`, `--as agent1`) | `ATT-9903` | Promoted `TST-STB-031` (`TST-STB-031.1`–`.4`) to `[Verified]` (`118/118` PASS across 15 targeted suites: `GoogleMapsAvailabilityGuardTest` `19/19`, `GoogleMapsAvailabilityGuardComposeTest` `11/11`, `CleanupMapViewTest` `5/5`, `MapPreviewLiteModeTest` `6/6`, `OfflineRouteCoverageCheckerTest` `12/12`, `OfflineRouteCoverageUiTest` `8/8`, `MainActivityLifecycleTest` `16/16`, `MainActivityIntentLifecycleTest` `10/10`, `MainActivityGoogleDriveStartupRecoveryTest` `3/3`, `PeriodsNavigationFilterTest` `1/1`, `ClusterImperialAndLocaleUiTest` `2/2`, `ClusterThumbnailPathPreviewDelegationTest` `4/4`, `KnownLocationCardComposeUiTest` `4/4`, `ClusterNamingDialogPathPreviewTest` `4/4`, `ArchitectureConformanceContractTest` `13/13`; `:app:pmdMain` clean; live `emulator-5554` cold start + Map PNGs + SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9903/`). |
 | `1.0.84` | 2026-11-29 | Lane 3 Author (`ATT-9907`, `--as agent1`) | `ATT-9907` | Added `[Planned]` `TST-STB-032` (`TST-STB-032.1`–`.4`) covering camera validation & Frame-0 `GoogleMapOptions` seeding, per-tab `TrackingViewModel` retention & zero-recomposition isolation, Follow-Me instant `move()` / unchanged-snapshot skip, `CleanupMapView` + Offline OSM parity, and live `emulator-5554` tab-switch verification. |
 | `1.0.85` | 2026-11-29 | Lane 3 Author (`ATT-9907`, `--as agent1`) | `ATT-9907` | Promoted `TST-STB-032` (`TST-STB-032.1`–`.4`) to `[Verified]` (`103/103` PASS across 15 targeted suites: `MapCameraPersistenceTest` `8/8`, `CleanupMapViewTest` `5/5`, `MapBehaviorsTest` `6/6`, `FollowMeCameraZoomTest` `8/8`, `FollowMeCameraTargetTest` `10/10`, `FollowMeUnifiedAnchorContractTest` `2/2`, `MapMemoryChurnAndZoomIsolationTest` `4/4`, `ATrainingTrackerMapOfflineModeTest` `4/4`, `GoogleMapsAvailabilityGuardTest` `19/19`, `GoogleMapsAvailabilityGuardComposeTest` `11/11`, `SensorGridMapDecouplingComposeTest` `2/2`, `TrackingViewModelMapStateTest` `6/6`, `TrackingViewModelMapLifecycleTest` `2/2`, `TrackingMapIsolationContractTest` `3/3`, `ArchitectureConformanceContractTest` `13/13`; `0` new Detekt/compiler warnings; live `emulator-5554` before/after tab-switch PNGs inspected via `read_file`). |
+| `1.0.86` | 2026-11-29 | Lane 3 Author (`ATT-9893`, `--as agent1`) | `ATT-9893` | Added `[Planned]` `TST-STB-033` (`TST-STB-033.1`–`.4`) covering O(N) complex-phasor/wavetable 1-LSB fidelity & `< 500 ms` speed, lazy/off-main-thread `TrackingTabsViewModel` bell lifecycle & `onCleared()` race safety, async GMS check & `:app:pmdMain`, and API 36 sweep settle/`Status: timeout` + live `Pixel_7_Android_36` verification. |
+| `1.0.87` | 2026-11-29 | Lane 3 Author (`ATT-9893`, `--as agent1`) | `ATT-9893` | Gate 3 (`ATT-9932`) Rev 2 hardening on `TST-STB-033.1`–`.3`: added concurrent pre-warm + `triggerBellRing()` duplicate-close & pre-warm error-containment assertions to `TST-STB-033.2`, added `:app:detekt` + 4 adjacent suites (`FullRestoreValidationSecurityTest`, `TrackingTabsViewModelLocationTest`, `TrackingTabsViewModelInteropTest`, `StopTrackingCoachmarkTest`), and aligned isolated GMS coroutine check. |
+| `1.0.88` | 2026-11-30 | Lane 3 Author (`ATT-9893`, `--as agent1`) | `ATT-9893` | Promoted `TST-STB-033` (`TST-STB-033.1`–`.4`) to `[Verified]` (`138/138` PASS across 14 targeted suites: `BikeBellAudioSynthesizerTest` `14/14`, `TrackingTabsViewModelTest` `19/19`, `TrackingTabsViewModelLocationTest` `14/14`, `TrackingTabsViewModelInteropTest` `5/5`, `StopTrackingCoachmarkTest` `9/9`, `MainActivityLifecycleTest` `19/19`, `MainActivityIntentLifecycleTest` `10/10`, `MainActivityGoogleDriveStartupRecoveryTest` `3/3`, `PeriodsNavigationFilterTest` `1/1`, `LegacyUiDecommissioningComposeTest` `4/4`, `AntMissingAdapterDialogComposeTest` `4/4`, `BackupImportSecurityTest` `15/15`, `FullRestoreValidationSecurityTest` `8/8`, `ArchitectureConformanceContractTest` `13/13`; `tools/test_run_multi_os_emulator_sweep.py` `9/9` OK; `:app:pmdMain` clean; live `emulator-5554` cold `am start -W` `Status: ok` `6.73s`/`7.87s`, `0` crashes/ANRs, `ATT-9893_cold_start.png` inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9893/`). |

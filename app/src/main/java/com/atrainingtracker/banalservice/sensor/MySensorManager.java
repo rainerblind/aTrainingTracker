@@ -57,7 +57,7 @@ public class MySensorManager extends MyDevice {
      */
     protected static final DeviceType[] SPEED_PRIORITY
             = new DeviceType[]{
-            DeviceType.SPEED_AND_LOCATION_ATT_FUSED,
+            DeviceType.ATT_FUSED,
             DeviceType.RUN_SPEED,
             DeviceType.BIKE_SPEED,
             DeviceType.BIKE_SPEED_AND_CADENCE,
@@ -72,24 +72,24 @@ public class MySensorManager extends MyDevice {
             DeviceType.BIKE_SPEED_AND_CADENCE,
             DeviceType.BIKE_POWER,
             DeviceType.HRM,
-            DeviceType.SPEED_AND_LOCATION_ATT_FUSED
+            DeviceType.ATT_FUSED
     };
     protected static final DeviceType[] STRIDES_PRIORITY
             = new DeviceType[]{
             DeviceType.RUN_SPEED,
             DeviceType.HRM,
-            DeviceType.SPEED_AND_LOCATION_ATT_FUSED
+            DeviceType.ATT_FUSED
     };
     /**
      * Priority hierarchy for altitude sensors ({@link SensorType#ALTITUDE}).
      * <p>
-     * ATT Fused Altitude and Slope ({@link DeviceType#ALTITUDE_AND_SLOPE_ATT_FUSED}) takes precedence
-     * over Topographic Altitude (DEM) and Barometric Altitude when paired by the athlete,
-     * followed by Google Fused and GPS elevation (REQ-FIL-016.4, ATT-6279).
+     * Unified ATT Fused ({@link DeviceType#ATT_FUSED}) takes precedence over Topographic Altitude
+     * (DEM) and Barometric Altitude when paired by the athlete, followed by Google Fused and GPS
+     * elevation ({@code REQ-FIL-016.4}, {@code REQ-FIL-065.1}, {@code ATT-6279}, {@code ATT-9860}).
      */
     protected static final DeviceType[] ALTITUDE_PRIORITY
             = new DeviceType[]{
-            DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED,
+            DeviceType.ATT_FUSED,
             DeviceType.ALTITUDE_FROM_POSITION,
             DeviceType.ALTITUDE_FROM_PRESSURE,
             DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED,
@@ -97,13 +97,13 @@ public class MySensorManager extends MyDevice {
     };
     protected static final DeviceType[] SLOPE_AND_VERTICAL_SPEED_PRIORITY
             = new DeviceType[]{
-            DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED,
+            DeviceType.ATT_FUSED,
             DeviceType.VERTICAL_SPEED_AND_SLOPE,
             DeviceType.BIKE_POWER
     };
     protected static final DeviceType[] LOCATION_PRIORITY
             = new DeviceType[]{
-            DeviceType.SPEED_AND_LOCATION_ATT_FUSED,
+            DeviceType.ATT_FUSED,
             DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED,
             DeviceType.SPEED_AND_LOCATION_GPS
     };
@@ -351,7 +351,8 @@ public class MySensorManager extends MyDevice {
         final SensorType sensorType = mySensor.getSensorType();
 
         synchronized (this) {
-            DeviceType deviceType = mySensor.getDevice().getDeviceType();
+            DeviceType rawDeviceType = mySensor.getDevice().getDeviceType();
+            DeviceType deviceType = rawDeviceType != null ? rawDeviceType.canonical() : null;
 
             boolean newSensor = false;
             if (getBestSensor(sensorType) == null) {
@@ -432,10 +433,10 @@ public class MySensorManager extends MyDevice {
     }
 
     public synchronized MySensor<?> getSensorForDeviceType(SensorType sensorType, DeviceType deviceType) {
-        if (mAllSensorsMapMap == null) return null;
+        if (mAllSensorsMapMap == null || deviceType == null) return null;
         EnumMap<DeviceType, LinkedList<MySensor>> deviceMap = mAllSensorsMapMap.get(sensorType);
         if (deviceMap == null) return null;
-        LinkedList<MySensor> list = deviceMap.get(deviceType);
+        LinkedList<MySensor> list = deviceMap.get(deviceType.canonical());
         if (list == null || list.isEmpty()) return null;
         return list.getFirst();
     }
@@ -457,7 +458,8 @@ public class MySensorManager extends MyDevice {
         boolean shouldUpdateProxy = false;
 
         synchronized (this) {
-            DeviceType deviceType = mySensor.getDevice().getDeviceType();
+            DeviceType rawDeviceType = mySensor.getDevice().getDeviceType();
+            DeviceType deviceType = rawDeviceType != null ? rawDeviceType.canonical() : null;
 
             EnumMap<DeviceType, LinkedList<MySensor>> deviceMap = mAllSensorsMapMap.get(sensorType);
             if (deviceMap != null) {
@@ -583,9 +585,12 @@ public class MySensorManager extends MyDevice {
     }
 
     protected synchronized MySensor getFirstSensor(SensorType sensorType, DeviceType deviceType) {
+        if (deviceType == null) {
+            return null;
+        }
         EnumMap<DeviceType, LinkedList<MySensor>> deviceMap = mAllSensorsMapMap.get(sensorType);
         if (deviceMap != null) {
-            LinkedList<MySensor> sensorList = deviceMap.get(deviceType);
+            LinkedList<MySensor> sensorList = deviceMap.get(deviceType.canonical());
             if (sensorList != null) {
                 return sensorList.peekFirst();
             }
@@ -720,14 +725,15 @@ public class MySensorManager extends MyDevice {
         if (deviceType == null) {
             return Integer.MAX_VALUE;
         }
+        DeviceType canonicalType = deviceType.canonical();
         DeviceType[] priority = getPriorityArray(sensorType);
         if (priority != null) {
             for (int i = 0; i < priority.length; i++) {
-                if (priority[i] == deviceType) {
+                if (priority[i] == canonicalType) {
                     return i;
                 }
             }
         }
-        return 1000 + deviceType.ordinal();
+        return 1000 + canonicalType.ordinal();
     }
 }

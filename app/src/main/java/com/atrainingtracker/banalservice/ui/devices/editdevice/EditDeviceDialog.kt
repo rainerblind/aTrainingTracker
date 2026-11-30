@@ -200,17 +200,12 @@ fun EditDeviceDialog(
                     AltitudeExplanationSection(data.deviceType)
                 }
 
-                // 6. ATT Odometry Fusion Configuration & Guards (ATT-7751, REQ-SEN-028, REQ-UI-2799.2)
-                if (data.deviceType == DeviceType.SPEED_AND_LOCATION_ATT_FUSED) {
-                    AttFusedConfigSection(viewModel = viewModel)
+                // 6. Unified ATT-Fused 3D Configuration (Position & Speed + Altitude & Slope, REQ-FIL-066, ATT-9861)
+                if (data.deviceType.canonical() == DeviceType.ATT_FUSED) {
+                    AttFusedUnifiedConfigSection(viewModel = viewModel)
                 }
 
-                // 7. ATT Altitude & Slope Fusion Configuration & Guards (ATT-6279, REQ-FIL-016, REQ-UI-2799.2)
-                if (data.deviceType == DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED) {
-                    AttFusedAltitudeConfigSection(viewModel = viewModel)
-                }
-
-                // 7b. Post-Workout ERTS Smoothing Toggle for ATT Fused Sensors (ATT-8113, REQ-FIL-017.5, REQ-UI-2799.2)
+                // 7. Post-Workout ERTS Smoothing Toggle for ATT Fused Sensors (ATT-8113, REQ-FIL-017.5, REQ-UI-2799.2)
                 if (shouldShowPostWorkoutErtsToggle(data.deviceType)) {
                     PostWorkoutErtsSmoothingSection(viewModel = viewModel)
                 }
@@ -1206,6 +1201,7 @@ internal fun WheelSensorGuidanceCard(
 fun shouldShowWheelSensorGuidance(deviceType: DeviceType): Boolean =
     deviceType == DeviceType.BIKE_SPEED ||
     deviceType == DeviceType.BIKE_SPEED_AND_CADENCE ||
+    deviceType == DeviceType.ATT_FUSED ||
     deviceType == DeviceType.SPEED_AND_LOCATION_ATT_FUSED
 
 /**

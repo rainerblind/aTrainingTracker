@@ -106,6 +106,23 @@ class BikeBellAudioSynthesizer(
         // Clapper strike attack rise time constant (seconds) ~1.5 ms
         const val TAU_ATTACK: Double = 0.0015
 
+        // Roll strike decay & O(N) phasor synthesis constants (REQ-UI-421.4, REQ-STB-033.1)
+        private const val DOUBLE_STRIKE_GAIN: Double = 0.95
+        private const val ROLL_GAIN: Double = 0.85
+        private const val PILOT_AMPLITUDE: Double = 0.0001
+        private const val PILOT_FREQ_HZ: Double = 20.0
+        private const val COSINE_FADE_HALF: Double = 0.5
+        private const val TWO_PI: Double = 2.0 * Math.PI
+        private const val ROLL_TAIL_CUTOFF_SEC: Double = 1.5
+        private const val INTEGER_STRIDE_EPSILON: Double = 1e-9
+        private const val BYTE_MASK: Int = 0xFF
+        private const val BYTE_SHIFT: Int = 8
+        private const val BYTES_PER_SAMPLE: Int = 2
+        private val STRIKE_TAUS = doubleArrayOf(TAU_HUM, TAU_FUNDAMENTAL, TAU_TIERCE, TAU_NOMINAL, TAU_CLAPPER)
+        private val ROLL_TAUS = doubleArrayOf(0.10, 0.08, 0.05, 0.025, 0.012)
+        private val MODE_AMPS = doubleArrayOf(AMP_HUM, AMP_FUNDAMENTAL, AMP_TIERCE, AMP_NOMINAL, AMP_CLAPPER)
+        private val BASE_FREQS = doubleArrayOf(HUM_FREQ, FUNDAMENTAL_FREQ, TIERCE_FREQ, NOMINAL_FREQ, CLAPPER_FREQ)
+
         // Backward-compatible aliases for legacy 4-mode constants
         @Deprecated("Replaced by TIERCE_FREQ in 5-mode brass synthesis", ReplaceWith("TIERCE_FREQ"))
         const val OVERTONE_1_FREQ: Double = TIERCE_FREQ
@@ -204,68 +221,133 @@ class BikeBellAudioSynthesizer(
             )
         }
 
-        /**
-         * Synthesizes 16-bit signed PCM mono audio bytes for the double-strike (*"Ding-Ding!"*) bell tone.
-         */
-        fun synthesizeDoubleStrikePcm(sampleRate: Int = SAMPLE_RATE): ByteArray {
-            val totalSamples = (DOUBLE_STRIKE_DURATION_SEC * sampleRate).toInt()
-            val pcmBytes = ByteArray(totalSamples * 2)
-            val fadeStartSec = DOUBLE_STRIKE_DURATION_SEC - FADE_OUT_SEC
+        private fun firstSampleAtOrAfter(timeSec: Double, sampleRate: Int): Int {
+            var idx = kotlin.math.ceil(timeSec * sampleRate).toInt().coerceAtLeast(0)
+            while (idx > 0 && (idx - 1).toDouble() / sampleRate >= timeSec) idx--
+            while (idx.toDouble() / sampleRate < timeSec) idx++
+            return idx
+        }
 
-            for (i in 0 until totalSamples) {
-                val t = i.toDouble() / sampleRate
-                val s1 = calculateStrikeSample(t - LEAD_IN_SEC, FUNDAMENTAL_FREQ)
-                val s2 = calculateStrikeSample(t - LEAD_IN_SEC - STRIKE_2_DELAY_SEC, STRIKE_2_FUNDAMENTAL)
-                var combined = (s1 + s2) * 0.95
-
-                if (t < LEAD_IN_SEC) {
-                    // Minimal inaudible pilot carrier (20 Hz, ~-80 dBFS) to wake up SmartPA amplifier
-                    combined += 0.0001 * Math.sin(2.0 * Math.PI * 20.0 * t)
+        private fun addFiveModeStrikeToBuffer(
+            buffer: DoubleArray,
+            startIndex: Int,
+            sampleCount: Int,
+            dt0: Double,
+            sampleRate: Int,
+            fundamental: Double,
+            taus: DoubleArray
+        ) {
+            if (sampleCount <= 0 || startIndex >= buffer.size) return
+            val stepSec = 1.0 / sampleRate
+            val ratio = fundamental / FUNDAMENTAL_FREQ
+            val modeCount = BASE_FREQS.size
+            val re = DoubleArray(modeCount); val im = DoubleArray(modeCount)
+            val stepCos = DoubleArray(modeCount); val stepSin = DoubleArray(modeCount)
+            for (m in 0 until modeCount) {
+                val omega = TWO_PI * BASE_FREQS[m] * ratio; val invTau = 1.0 / taus[m]
+                val initAmp = MODE_AMPS[m] * Math.exp(-dt0 * invTau); val initPhase = omega * dt0
+                re[m] = initAmp * Math.cos(initPhase); im[m] = initAmp * Math.sin(initPhase)
+                val decayStep = Math.exp(-stepSec * invTau); val dPhase = omega * stepSec
+                stepCos[m] = decayStep * Math.cos(dPhase); stepSin[m] = decayStep * Math.sin(dPhase)
+            }
+            var attackDecay = Math.exp(-dt0 / TAU_ATTACK); val attackStep = Math.exp(-stepSec / TAU_ATTACK)
+            val endIndex = minOf(buffer.size, startIndex + sampleCount)
+            for (idx in startIndex until endIndex) {
+                var sum = 0.0
+                for (m in 0 until modeCount) {
+                    val rm = re[m]; val imVal = im[m]; sum += imVal
+                    val cm = stepCos[m]; val sm = stepSin[m]
+                    re[m] = rm * cm - imVal * sm; im[m] = rm * sm + imVal * cm
                 }
+                buffer[idx] += (1.0 - attackDecay) * sum
+                attackDecay *= attackStep
+            }
+        }
 
-                if (t >= fadeStartSec) {
-                    val fadeProgress = ((t - fadeStartSec) / FADE_OUT_SEC).coerceIn(0.0, 1.0)
-                    val fade = 0.5 * (1.0 + Math.cos(Math.PI * fadeProgress))
-                    combined *= fade
-                }
-
-                val clamped = combined.coerceIn(-1.0, 1.0)
-                val pcmValue = (clamped * Short.MAX_VALUE).toInt().toShort()
-
-                val byteIndex = i * 2
-                pcmBytes[byteIndex] = (pcmValue.toInt() and 0xFF).toByte()
-                pcmBytes[byteIndex + 1] = ((pcmValue.toInt() shr 8) and 0xFF).toByte()
+        private fun encodePcm16Le(buffer: DoubleArray, gain: Double): ByteArray {
+            val pcmBytes = ByteArray(buffer.size * BYTES_PER_SAMPLE)
+            for (i in buffer.indices) {
+                val pcmValue = ((buffer[i] * gain).coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+                val byteIndex = i * BYTES_PER_SAMPLE
+                pcmBytes[byteIndex] = (pcmValue.toInt() and BYTE_MASK).toByte()
+                pcmBytes[byteIndex + 1] = ((pcmValue.toInt() shr BYTE_SHIFT) and BYTE_MASK).toByte()
             }
             return pcmBytes
         }
 
-        /**
-         * Synthesizes 16-bit signed PCM mono audio bytes for continuous striker roll (*"Brriiiing!"*).
-         */
+        /** Synthesizes 16-bit signed PCM mono audio bytes for the double-strike (*"Ding-Ding!"*) bell tone. */
+        fun synthesizeDoubleStrikePcm(sampleRate: Int = SAMPLE_RATE): ByteArray {
+            val totalSamples = (DOUBLE_STRIKE_DURATION_SEC * sampleRate).toInt()
+            val buffer = DoubleArray(totalSamples)
+            val s1Start = firstSampleAtOrAfter(LEAD_IN_SEC, sampleRate)
+            if (s1Start < totalSamples) {
+                val dt0 = s1Start.toDouble() / sampleRate - LEAD_IN_SEC
+                addFiveModeStrikeToBuffer(
+                    buffer, s1Start, totalSamples - s1Start, dt0, sampleRate, FUNDAMENTAL_FREQ, STRIKE_TAUS
+                )
+            }
+            val s2Start = firstSampleAtOrAfter(LEAD_IN_SEC + STRIKE_2_DELAY_SEC, sampleRate)
+            if (s2Start < totalSamples) {
+                val dt0 = s2Start.toDouble() / sampleRate - LEAD_IN_SEC - STRIKE_2_DELAY_SEC
+                addFiveModeStrikeToBuffer(
+                    buffer, s2Start, totalSamples - s2Start, dt0, sampleRate, STRIKE_2_FUNDAMENTAL, STRIKE_TAUS
+                )
+            }
+            val fadeStartSec = DOUBLE_STRIKE_DURATION_SEC - FADE_OUT_SEC
+            val invSampleRate = 1.0 / sampleRate
+            for (i in 0 until totalSamples) {
+                val t = i * invSampleRate
+                var combined = buffer[i] * DOUBLE_STRIKE_GAIN
+                if (t < LEAD_IN_SEC) combined += PILOT_AMPLITUDE * Math.sin(TWO_PI * PILOT_FREQ_HZ * t)
+                if (t >= fadeStartSec) {
+                    val fadeProgress = ((t - fadeStartSec) / FADE_OUT_SEC).coerceIn(0.0, 1.0)
+                    combined *= COSINE_FADE_HALF * (1.0 + Math.cos(Math.PI * fadeProgress))
+                }
+                buffer[i] = combined
+            }
+            return encodePcm16Le(buffer, gain = 1.0)
+        }
+
+        /** Synthesizes 16-bit signed PCM mono audio bytes for continuous striker roll (*"Brriiiing!"*). */
         fun synthesizeRollPcm(sampleRate: Int = SAMPLE_RATE): ByteArray {
             val totalSamples = (ROLL_DURATION_SEC * sampleRate).toInt()
-            val pcmBytes = ByteArray(totalSamples * 2)
-            val strikeInterval = ROLL_STRIKE_INTERVAL_SEC
+            val buffer = DoubleArray(totalSamples)
+            val maxTailSamples = minOf(totalSamples, kotlin.math.ceil(ROLL_TAIL_CUTOFF_SEC * sampleRate).toInt())
+            val exactStride = ROLL_STRIKE_INTERVAL_SEC * sampleRate
+            val stride = kotlin.math.round(exactStride).toInt()
 
-            for (i in 0 until totalSamples) {
-                val t = i.toDouble() / sampleRate
-                var sum = 0.0
+            if (stride > 0 && kotlin.math.abs(exactStride - stride) < INTEGER_STRIDE_EPSILON) {
+                val evenTemplate = DoubleArray(maxTailSamples)
+                val oddTemplate = DoubleArray(maxTailSamples)
+                addFiveModeStrikeToBuffer(
+                    evenTemplate, 0, maxTailSamples, 0.0, sampleRate, FUNDAMENTAL_FREQ, ROLL_TAUS
+                )
+                addFiveModeStrikeToBuffer(
+                    oddTemplate, 0, maxTailSamples, 0.0, sampleRate, STRIKE_2_FUNDAMENTAL, ROLL_TAUS
+                )
                 var strikeIndex = 0
-                while (strikeIndex * strikeInterval <= t) {
-                    val strikeTime = strikeIndex * strikeInterval
-                    val dt = t - strikeTime
+                var offset = 0
+                while (offset < totalSamples) {
+                    val template = if (strikeIndex % 2 == 0) evenTemplate else oddTemplate
+                    val len = minOf(maxTailSamples, totalSamples - offset)
+                    for (k in 0 until len) buffer[offset + k] += template[k]
+                    strikeIndex++
+                    offset += stride
+                }
+            } else {
+                var strikeIndex = 0
+                while (true) {
+                    val strikeTime = strikeIndex * ROLL_STRIKE_INTERVAL_SEC
+                    val startIdx = firstSampleAtOrAfter(strikeTime, sampleRate)
+                    if (startIdx >= totalSamples) break
+                    val dt0 = startIdx.toDouble() / sampleRate - strikeTime
                     val freq = if (strikeIndex % 2 == 0) FUNDAMENTAL_FREQ else STRIKE_2_FUNDAMENTAL
-                    sum += calculateRollStrikeSample(dt, freq)
+                    val count = minOf(maxTailSamples, totalSamples - startIdx)
+                    addFiveModeStrikeToBuffer(buffer, startIdx, count, dt0, sampleRate, freq, ROLL_TAUS)
                     strikeIndex++
                 }
-                val clamped = (sum * 0.85).coerceIn(-1.0, 1.0)
-                val pcmValue = (clamped * Short.MAX_VALUE).toInt().toShort()
-
-                val byteIndex = i * 2
-                pcmBytes[byteIndex] = (pcmValue.toInt() and 0xFF).toByte()
-                pcmBytes[byteIndex + 1] = ((pcmValue.toInt() shr 8) and 0xFF).toByte()
             }
-            return pcmBytes
+            return encodePcm16Le(buffer, gain = ROLL_GAIN)
         }
         /**
          * Creates [AudioAttributes] for bike bell playback configured with [AudioAttributes.USAGE_ALARM]

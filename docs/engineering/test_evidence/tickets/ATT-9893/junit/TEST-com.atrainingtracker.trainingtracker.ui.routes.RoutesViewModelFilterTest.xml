@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelFilterTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:35:04.561Z" hostname="rainer-HP-EliteBook-850-G5" time="12.237">
+  <properties/>
+  <testcase name="testViewModel_FilterCriteriaLifecycleMethods" classname="com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelFilterTest" time="4.698"/>
+  <testcase name="testRoutesFlow_FilteredBySelection" classname="com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelFilterTest" time="1.48"/>
+  <testcase name="testRoutesFlow_FilteredBySearchQuery" classname="com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelFilterTest" time="1.65"/>
+  <testcase name="testRoutesFlow_FilteredByDistanceAndElevation" classname="com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelFilterTest" time="1.509"/>
+  <testcase name="testRoutesFlow_UnfilteredCombinesWithSortOrder" classname="com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelFilterTest" time="1.452"/>
+  <testcase name="testRoutesFlow_FilteredBySource" classname="com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelFilterTest" time="1.446"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

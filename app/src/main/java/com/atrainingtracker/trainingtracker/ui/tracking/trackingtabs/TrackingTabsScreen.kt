@@ -992,6 +992,8 @@ fun TrackingTabsScreen(
 
                     VehicleDrivingAlertOverlay(
                         visible = screenMode == ScreenMode.TRACKING && vehicleDrivingAlertState.isActive,
+                        canStopAndTrim = vehicleDrivingAlertState.canStopAndTrim,
+                        onStopAndTrim = { trackingTabsViewModel.stopAndTrimFromVehicleDrivingAlert() },
                         onStopTracking = { trackingTabsViewModel.stopTrackingFromVehicleDrivingAlert() },
                         onNotDriving = { trackingTabsViewModel.dismissVehicleDrivingAlertForCurrentWorkout() },
                         modifier = Modifier.align(Alignment.TopCenter).zIndex(VEHICLE_DRIVING_OVERLAY_Z_INDEX)

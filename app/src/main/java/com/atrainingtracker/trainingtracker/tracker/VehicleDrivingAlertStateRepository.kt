@@ -19,28 +19,56 @@
 package com.atrainingtracker.trainingtracker.tracker
 
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent
+import com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMath
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Immutable UI state representing whether a live car-driving reminder alert is currently active
- * during a workout (`REQ-TRK-100.1`, `ATT-9836`).
+ * during a workout (`REQ-TRK-100.1`, `REQ-WKO-041.4`, `ATT-9836`, `ATT-9837`).
  */
 data class VehicleDrivingAlertUiState(
     val isActive: Boolean = false,
     val event: VehicleDrivingEvent? = null
-)
+) {
+    /** True strictly when an active alert carries an eligible pre-drive exit anchor for tail trimming. */
+    val canStopAndTrim: Boolean
+        get() = isActive && VehicleDrivingTrimMath.isAnchorEligibleForLiveTrim(event)
+}
+
+/**
+ * One-shot post-stop trim outcome surfaced to the user (`REQ-WKO-041.4`, `ATT-9837`).
+ */
+sealed class VehicleDrivingTrimFeedback {
+    abstract val workoutId: Long
+
+    data class Applied(
+        override val workoutId: Long,
+        val trimmedDurationS: Long,
+        val trimmedDistanceM: Double
+    ) : VehicleDrivingTrimFeedback()
+
+    data class FallbackUnmodified(
+        override val workoutId: Long
+    ) : VehicleDrivingTrimFeedback()
+}
 
 /**
  * Process-scoped reactive state holder synchronizing the live Cockpit car-driving warning banner
- * with lock-screen notification actions and `TrackerService` lifecycle transitions (`REQ-TRK-100`).
+ * and post-stop trim feedback with lock-screen notification actions and `TrackerService` lifecycle
+ * transitions (`REQ-TRK-100`, `REQ-WKO-041`).
  */
 object VehicleDrivingAlertStateRepository {
     private val _alertState = MutableStateFlow(VehicleDrivingAlertUiState())
 
     /** Observed by live tracking ViewModels to show/hide [VehicleDrivingAlertBanner]. */
     val alertState: StateFlow<VehicleDrivingAlertUiState> = _alertState.asStateFlow()
+
+    private val _trimFeedback = MutableStateFlow<VehicleDrivingTrimFeedback?>(null)
+
+    /** Observed by `MainActivityWithNavigation` to display localized post-trim confirmation/fallback feedback. */
+    val trimFeedback: StateFlow<VehicleDrivingTrimFeedback?> = _trimFeedback.asStateFlow()
 
     /** Activates the live alert banner for the confirmed [event]. */
     @JvmStatic
@@ -52,5 +80,19 @@ object VehicleDrivingAlertStateRepository {
     @JvmStatic
     fun clearAlert() {
         _alertState.value = VehicleDrivingAlertUiState(isActive = false, event = null)
+    }
+
+    /** Publishes a one-shot trim outcome for UI confirmation/fallback display. */
+    @JvmStatic
+    fun publishTrimFeedback(feedback: VehicleDrivingTrimFeedback) {
+        _trimFeedback.value = feedback
+    }
+
+    /** Consumes and clears any pending trim feedback event. */
+    @JvmStatic
+    fun consumeTrimFeedback(): VehicleDrivingTrimFeedback? {
+        val current = _trimFeedback.value
+        _trimFeedback.value = null
+        return current
     }
 }

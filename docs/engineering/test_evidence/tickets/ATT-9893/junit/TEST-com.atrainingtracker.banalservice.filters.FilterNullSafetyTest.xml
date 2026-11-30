@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.filters.FilterNullSafetyTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-30T01:55:25.365Z" hostname="rainer-HP-EliteBook-850-G5" time="3.362">
+  <properties/>
+  <testcase name="averageFilter_shouldHandleNullValue" classname="com.atrainingtracker.banalservice.filters.FilterNullSafetyTest" time="0.465"/>
+  <testcase name="numberedMovingAverageFilter_slidingWindowSequence_computesExactMean_TST_UNT_004" classname="com.atrainingtracker.banalservice.filters.FilterNullSafetyTest" time="0.474"/>
+  <testcase name="numberedMovingAverageFilter_shouldHandleNullValue" classname="com.atrainingtracker.banalservice.filters.FilterNullSafetyTest" time="0.471"/>
+  <testcase name="timedMovingAverageFilter_freshSamples_shouldCalculateAccurateAverage" classname="com.atrainingtracker.banalservice.filters.FilterNullSafetyTest" time="0.472"/>
+  <testcase name="timedMovingAverageFilter_expiredSamples_shouldReturnNullNotNaN" classname="com.atrainingtracker.banalservice.filters.FilterNullSafetyTest" time="0.485"/>
+  <testcase name="timedMovingAverageFilter_shouldHandleNullValue" classname="com.atrainingtracker.banalservice.filters.FilterNullSafetyTest" time="0.475"/>
+  <testcase name="exponentialSmoothingFilter_shouldHandleNullValue" classname="com.atrainingtracker.banalservice.filters.FilterNullSafetyTest" time="0.52"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+]]></system-err>
+</testsuite>

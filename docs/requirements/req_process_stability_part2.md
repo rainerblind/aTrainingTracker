@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.90  
+**Version**: 1.0.93  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 112
+**Total Requirements**: 113
 
 ---
 
@@ -3621,6 +3621,33 @@
   • *Given* stationary GPS after a user manually pans/zooms and switches tabs, *When* returning to the Map tab, *Then* `followMeController` skips redundant re-animation and preserves the manual camera until new telemetry arrives.
 - **Invariants**: `CleanupMapView.onDestroy()` still fires on every tab leave; `TrackingViewModel.kt <= 1,420` LoC; `SensorGridScreen.kt <= 1,945` LoC; `Localization Parity: N/A - 0 UI string changes`.
 
+### REQ-STB-033: Non-Blocking Android 16 Cold Start, O(N) Bike Bell Synthesis & Sweep Timeout Detection (`ATT-9893`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-033`
+- **System Requirement(s)**: Derived (SW-only) — Eliminates Android 16 (API 36) cold-start Frame-1 main-thread freezes (`20 s+`) and `10 s+` splash-screen timeouts while preserving Bike Bell acoustic fidelity, startup recovery, and Multi-OS sweep observability (`SYSREQ-TRK-001`).
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Implementation**: `BikeBellAudioSynthesizer.kt`, `TrackingTabsViewModel.kt`, `MainActivityWithNavigation.kt`, `TrainingApplication.java`, `tools/run_multi_os_emulator_sweep.py`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: In KW48 emulator sweep (`2026-11-29_sweep.md`) and live read-only profiling on `Pixel_7_Android_36` (API 36, post-`ATT-9903`), `MainActivityWithNavigation` froze on Frame 1 for `23.7 s` (`Status: timeout` on `am start -W`, stuck on Android 16 Splash Screen) because `TrackingTabsViewModel.<init>` eagerly instantiated `BikeBellAudioSynthesizer(application)` on the main thread (`~22.8M` double `Math.exp`/`Math.sin` calls inside `synthesizeRollPcm`'s $O(N \times K)$ loop + `AudioTrack` Binder IPC = `20.06 s` on cold un-JITted ART), compounded by synchronous `GooglePlayServicesUtil.isGooglePlayServicesAvailable()` in `MainActivityWithNavigation.onCreate()` and duplicate `SecureZipExtractor.purgeStaleStagingDirs()` in `TrainingApplication.onCreate()` (`ATT-9893`).
+- **Description**:
+  1. *O(N) Complex-Phasor & Wavetable Bike Bell PCM Synthesis (`REQ-STB-033.1`, `BikeBellAudioSynthesizer.kt`)*: `synthesizeDoubleStrikePcm(sampleRate)` and `synthesizeRollPcm(sampleRate)` SHALL use an O(1)-per-sample damped complex-phasor recurrence and 2-template wavetable superposition (even `FUNDAMENTAL_FREQ` / odd `STRIKE_2_FUNDAMENTAL`, exact integer-stride fast path for `48 kHz` and O(N) phasor fallback for arbitrary sample rates, `>= 1.5 s` tail cutoff). `calculateStrikeSample()` and `calculateRollStrikeSample()` SHALL remain analytically unchanged (`1e-12` parity per `REQ-PRO-137.3`), with `<= 1 LSB` 16-bit PCM error and `< 500 ms` combined JVM synthesis.
+  2. *Lazy & Off-Main-Thread Bike Bell Initialization (`REQ-STB-033.2`, `TrackingTabsViewModel.kt`)*: When `bikeBellAudioSynthesizer == null`, `TrackingTabsViewModel.<init>` SHALL perform zero audio synthesis or `AudioTrack` allocation; a thread-safe non-blocking lazy holder (constructing outside `bellSynthesizerLock`, atomically checking `isCleared` and `_bikeBellSynthesizer != null` inside `synchronized(bellSynthesizerLock)`, and closing late/losing duplicates outside the lock) SHALL pre-warm asynchronously on `bellPrewarmDispatcher` (`Dispatchers.Default`) via `trackingViews.onEach` strictly when any tab has `showBikeBell == true` (guarding `bellPrewarmJob` under `bellSynthesizerLock` and catching/logging non-`CancellationException` failures), create on-demand on `triggerBellRing()`/`triggerBellRoll()`, keep `stopBellRoll()` non-instantiating, and atomically detach/cancel/close under `bellSynthesizerLock` in `onCleared()` (cancelling/closing outside the lock).
+  3. *Isolated Non-Blocking Startup GMS Check & Deduplicated Staging Purge (`REQ-STB-033.3`, `MainActivityWithNavigation.kt`, `TrainingApplication.java`)*: `MainActivityWithNavigation.onCreate()` SHALL query `GooglePlayServicesUtil.isGooglePlayServicesAvailable(applicationContext)` in its own isolated `lifecycleScope.launch(ioDispatcher)` coroutine (decoupled from `WorkoutRepository`/`WorkoutClusterRepository` backfill triggers, wrapped in `runCatching`) and hop to `Dispatchers.Main.immediate` (guarded by `!isFinishing && !isDestroyed`) to construct/show `getErrorDialog(...)` only when `status != ConnectionResult.SUCCESS`. `TrainingApplication.onCreate()` SHALL remove the redundant `SecureZipExtractor.purgeStaleStagingDirs(this)` call at `:1501` already executed by `RestoreJournalManager.recoverInterruptedRestoreIfNecessary(this)` (`:1504`).
+  4. *API 36 Post-Boot Settle & `am start -W` Timeout Detection (`REQ-STB-033.4`, `tools/run_multi_os_emulator_sweep.py`)*: `tools/run_multi_os_emulator_sweep.py` SHALL expose `resolve_post_boot_settle_seconds(sdk_int: int) -> float` (`30.0 s` for `sdk_int >= 36`, `15.0 s` otherwise) and fail fast with `RuntimeError` whenever `am start -W` outputs `"Status: timeout"`. Live `Pixel_7_Android_36` cold `am start -W` SHALL complete with `Status: ok` in `< 10 s`, zero ANRs/crashes, and rendered non-splash UI.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-STB-033` (`REQ-STB-033.1`–`.4`), preserving `REQ-UI-421.4`, `REQ-PRO-137.3`, `REQ-STB-031`, and `REQ-PRO-135`.
+  2. *Historical Origin & Commit Trace*: `ATT-5282` (`REQ-UI-421.4`) synthesized bell PCM eagerly in `BikeBellAudioSynthesizer.<init>` and `TrackingTabsViewModel.<init>`; `ATT-6035` (`REQ-PRO-137.3`) consolidated `calculateFiveModeSample`; `ATT-8222`/`ATT-9319` (`REQ-PRO-135`) added the Multi-OS sweep runner.
+  3. *Root Reason for Existing Formulation*: Eager construction aimed for zero-latency first tap without anticipating `22.8M` cold-start transcendentals on un-JITted Android 16 ART when `showBikeBell == false`.
+  4. *Preservation of Core Invariants*: Preserves `calculateStrikeSample`/`calculateRollStrikeSample` (`1e-12`), `<= 1 LSB` acoustic timbre, 3-stage escalation (`REQ-UI-421.5`), speaker routing & alarm boost/restore, GMS install dialog on missing Play Services, `RestoreJournalManager` stale staging purge, and `REQ-PRO-135` fail-closed sweep rules.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `48 kHz` and `44.1 kHz` sample rates, *When* `synthesizeDoubleStrikePcm` and `synthesizeRollPcm` run, *Then* every 16-bit PCM sample is within `<= 1 LSB` of the analytical reference and combined `48 kHz` synthesis finishes in `< 500 ms` on JVM.
+  • *Given* `TrackingTabsViewModel` with `bikeBellAudioSynthesizer = null` and `showBikeBell == false`, *When* constructed and cleared, *Then* `bellSynthesizerFactory` executes `0` times; when `showBikeBell == true`, it pre-warms asynchronously once off-main-thread and `onCleared()` closes any in-flight instance without leaking `AudioTrack`.
+  • *Given* `MainActivityWithNavigation.onCreate()` and `TrainingApplication.onCreate()`, *Then* GMS availability runs on `ioDispatcher` without main-thread Binder IPC, and staging cleanup executes strictly once via `RestoreJournalManager`.
+  • *Given* `Pixel_7_Android_36` (`fr`) and `tools/run_multi_os_emulator_sweep.py`, *Then* `sdk=36` settles `30.0 s`, `Status: timeout` fails fast, and live cold `am start -W` succeeds (`Status: ok`, `< 10 s`, `0` ANRs/crashes).
+- **Invariants**: `BikeBellAudioSynthesizer.kt <= 590` LoC; `TrackingTabsViewModel.kt <= 740` LoC; `MainActivityWithNavigation.kt <= 1,245` LoC; `TrainingApplication.java <= 1,995` LoC (`0` new PMD issues); `tools/run_multi_os_emulator_sweep.py <= 1,195` LoC; `Localization Parity: N/A - 0 UI string changes`.
+
 ---
 
 ## Change History
@@ -3717,3 +3744,6 @@
 | `1.0.88` | 2026-11-29 | Lane 3 Author (`ATT-9903`, `--as agent1`) | `ATT-9903` | Promoted `REQ-STB-031` (`REQ-STB-031.1`–`.4`) to `[Verified]` after Stage 4/5 verification (`118/118` PASS across 15 targeted JVM/Robolectric/Compose/contract suites, `:app:pmdMain` `0` new violations, `GoogleMapsAvailabilityGuard.kt` `420/420` LoC, `Rule 8.5` Light/Dark placeholder + live `emulator-5554` cold-start & Map PNGs inspected with `0` crashes/ANRs, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9903/`). |
 | `1.0.89` | 2026-11-29 | Lane 3 Author (`ATT-9907`, `--as agent1`) | `ATT-9907` | Added `[Planned]` `REQ-STB-032` (`REQ-STB-032.1`–`.4`, `Derived (SW-only)`) for per-tab `TrackingViewModel` camera preservation, Frame-0 `GoogleMapOptions.camera(...)` seeding, instant first Follow-Me `move()` / unchanged-input skip, and Google Maps + Offline OSM parity across `CleanupMapView` teardown. |
 | `1.0.90` | 2026-11-29 | Lane 3 Author (`ATT-9907`, `--as agent1`) | `ATT-9907` | Promoted `REQ-STB-032` (`REQ-STB-032.1`–`.4`) to `[Verified]` after Stage 4/5 verification (`103/103` PASS across 15 targeted JVM/Robolectric/Compose/contract suites including `MapCameraPersistenceTest` `8/8`, `0` new Detekt or compiler findings across all 7 touched files, all LoC budgets met, and live `emulator-5554` Map -> `padrão` -> Map pixel-identical camera preservation verified via `Rule 8.5` PNG inspection with `0` crashes/ANRs). |
+| `1.0.91` | 2026-11-29 | Lane 3 Author (`ATT-9893`, `--as agent1`) | `ATT-9893` | Added `[Planned]` `REQ-STB-033` (`REQ-STB-033.1`–`.4`, `Derived (SW-only)` enforcing `SYSREQ-TRK-001`) for O(N) complex-phasor Bike Bell PCM synthesis, lazy/off-main-thread `TrackingTabsViewModel` bell initialization, async `MainActivityWithNavigation` GMS check & deduplicated `TrainingApplication` staging purge, and API 36 sweep settle + `Status: timeout` fail-fast. |
+| `1.0.92` | 2026-11-29 | Lane 3 Author (`ATT-9893`, `--as agent1`) | `ATT-9893` | Gate 3 (`ATT-9932`) Rev 2 hardening on `REQ-STB-033.2`/`.3`: specified non-blocking lock protocol (construct & close late/duplicate instances outside `bellSynthesizerLock`, atomic `onCleared()` detach, pre-warm error containment) and dedicated isolated `lifecycleScope.launch(ioDispatcher)` for GMS check. |
+| `1.0.93` | 2026-11-30 | Lane 3 Author (`ATT-9893`, `--as agent1`) | `ATT-9893` | Promoted `REQ-STB-033` (`REQ-STB-033.1`–`.4`) to `[Verified]` after Stage 4/5 verification (`138/138` PASS across 14 targeted JVM/Robolectric/Compose/contract suites, `9/9` `tools/test_run_multi_os_emulator_sweep.py` OK, `:app:pmdMain` clean, `0` new Detekt issues, all LoC budgets met, live `emulator-5554` cold `am start -W` `Status: ok` `6.73s`/`7.87s` with `0` crashes/ANRs + `Rule 8.5` PNG inspected, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9893/`). |

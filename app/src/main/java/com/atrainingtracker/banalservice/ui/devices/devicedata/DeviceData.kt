@@ -24,6 +24,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.Protocol
+import com.atrainingtracker.banalservice.devices.AttFusedPreferences
 import com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.Manufacturer
@@ -104,7 +105,8 @@ data class DeviceUiData(
     val linkedWheelPositions: Map<String, WheelPosition> = emptyMap(),
     val wheelPositionConflicts: Map<String, Map<WheelPosition, String>> = emptyMap(),
     val btAddress: String? = null,
-    val hrModality: HrModality? = null
+    val hrModality: HrModality? = null,
+    val capabilitySubtitle: String? = null
 )
 
 // --- THE NEW, SIMPLIFIED FACTORY ---
@@ -153,6 +155,18 @@ fun raw2UiDeviceData(rawData: DeviceRawData, context: Context): DeviceUiData {
     }
 
 
+    val capabilitySubtitle = if (rawData.deviceType.canonical() == DeviceType.ATT_FUSED) {
+        runCatching {
+            formatAttFusedCapabilitySubtitle(
+                context = context,
+                positionEnabled = AttFusedPreferences.isPositionFusionEnabled(context),
+                altitudeEnabled = AttFusedPreferences.isAltitudeFusionEnabled(context)
+            )
+        }.getOrNull()
+    } else {
+        null
+    }
+
     // Now, construct the single DeviceUiData object
     return DeviceUiData(
         id = rawData.id,
@@ -186,8 +200,27 @@ fun raw2UiDeviceData(rawData: DeviceRawData, context: Context): DeviceUiData {
         linkedWheelPositions = rawData.linkedWheelPositions,
         wheelPositionConflicts = rawData.wheelPositionConflicts,
         btAddress = rawData.btAddress,
-        hrModality = hrModality
-        )
+        hrModality = hrModality,
+        capabilitySubtitle = capabilitySubtitle
+    )
+}
+
+/**
+ * Formats a concise localized capability subtitle summarizing the active horizontal/vertical fusion
+ * axes for the unified `DeviceType.ATT_FUSED` smartphone sensor card (`REQ-FIL-066.1`, `ATT-9861`).
+ */
+internal fun formatAttFusedCapabilitySubtitle(
+    context: Context,
+    positionEnabled: Boolean,
+    altitudeEnabled: Boolean
+): String {
+    val resId = when {
+        positionEnabled && altitudeEnabled -> R.string.device_att_fused_capabilities_both
+        positionEnabled -> R.string.device_att_fused_capabilities_position_only
+        altitudeEnabled -> R.string.device_att_fused_capabilities_altitude_only
+        else -> R.string.device_att_fused_capabilities_none
+    }
+    return context.getString(resId)
 }
 
 /**
@@ -199,6 +232,7 @@ fun raw2UiDeviceData(rawData: DeviceRawData, context: Context): DeviceUiData {
 internal fun formatDeviceManufacturer(rawData: DeviceRawData, context: Context): String {
     if (rawData.protocol == Protocol.SMARTPHONE) {
         when (rawData.deviceType) {
+            DeviceType.ATT_FUSED,
             DeviceType.SPEED_AND_LOCATION_ATT_FUSED,
             DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED,
             DeviceType.ALTITUDE_FROM_POSITION -> return Manufacturer.MANUFACTURER_A_TRAINING_TRACKER
@@ -335,9 +369,10 @@ fun getIconId(deviceType: DeviceType, protocol: Protocol): Int {
             else -> protocol.iconId
         }
 
-        Protocol.SMARTPHONE -> when (deviceType) {
+        Protocol.SMARTPHONE -> when (deviceType.canonical()) {
             DeviceType.SPEED_AND_LOCATION_GPS -> R.drawable.ic_location
             DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED -> R.drawable.ic_navigation_arrow
+            DeviceType.ATT_FUSED -> R.drawable.ic_att_fused
             DeviceType.ALTITUDE_FROM_PRESSURE -> R.drawable.ic_altitude
             DeviceType.ALTITUDE_FROM_POSITION -> R.drawable.ic_altitude
             else -> protocol.iconId

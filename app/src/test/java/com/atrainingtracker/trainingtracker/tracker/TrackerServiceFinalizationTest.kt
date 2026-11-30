@@ -2199,6 +2199,81 @@ class TrackerServiceFinalizationTest {
         teardownService.onDestroy()
         trackedService.onDestroy()
     }
+
+    /**
+     * TST-WKO-041.2 (ATT-9837 Bounce 1 & 2): Drives real TrackerService.onStartCommand ->
+     * handleActionStop -> duplicate ACTION_STOP -> next session onStartCommand -> queued
+     * finalizationTask without faking mSessionGeneration via reflection.
+     */
+    @Test
+    fun testDuplicateActionStopPreservesTrimAnchorAndCapturesStoppingGeneration_tstWko041_2() {
+        val evt1 = com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent(
+            com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(1_700_000_000_000L, 600, 600, 3000.0),
+            com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(1_700_000_045_000L, 645, 645, 3800.0),
+            22.0, com.atrainingtracker.banalservice.odometry.VehicleDrivingTriggerReason.BIKE_FLAT_OR_UPHILL_MOTORIZED_CRUISE, 0.0, true
+        )
+        val evt2 = evt1.copy(
+            preDriveExitAnchor = com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(1_700_001_000_000L, 900, 900, 4500.0),
+            confirmedAnchor = com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(1_700_001_045_000L, 945, 945, 5300.0)
+        )
+        try {
+            VehicleDrivingStopTrimCoordinator.resetForTesting()
+            VehicleDrivingAlertStateRepository.consumeTrimFeedback()
+            // (A) Not-tracking handleActionStop() clears active session's pending anchor
+            VehicleDrivingStopTrimCoordinator.onSessionStarted(1)
+            VehicleDrivingStopTrimCoordinator.armIfEligible(evt1)
+            TestableTrackerService().apply { handleActionStop(); onDestroy() }
+            assertEquals(null, VehicleDrivingStopTrimCoordinator.peekPendingTrimRequest())
+
+            // (B) Real onStartCommand(session 1) -> arm -> handleActionStop -> duplicate stop -> real onStartCommand(session 2)
+            val queued = mutableListOf<Runnable>()
+            var consumedByEndWorkout: com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor? = null
+            val genField = TrackerService::class.java.getDeclaredField("mFinalizationSessionGeneration").apply { isAccessible = true }
+            val mockApp = mockk<com.atrainingtracker.trainingtracker.TrainingApplication>(relaxed = true)
+            every { mockApp.searchingAndTrackingNotification } returns mockk(relaxed = true)
+            val svc = object : TestableTrackerService() {
+                override fun endWorkout() {
+                    @Suppress("UNCHECKED_CAST")
+                    val g = (genField.get(this) as ThreadLocal<Int?>).get() ?: -1
+                    consumedByEndWorkout = VehicleDrivingStopTrimCoordinator.consumePendingTrimAnchor(g, 9837L)
+                    super.endWorkout()
+                }
+            }
+            TrackerService::class.java.getDeclaredField("mTrainingApplication").apply { isAccessible = true }.set(svc, mockApp)
+            val fifoExec = mockk<ExecutorService>(relaxed = true)
+            every { fifoExec.execute(any()) } answers { queued.add(firstArg()) }
+            TrackerService::class.java.getDeclaredField("mDbExecutor").apply { isAccessible = true }.set(svc, fifoExec)
+            val startIntent = mockk<Intent>(relaxed = true)
+            every { startIntent.action } returns null
+            every { startIntent.getStringExtra(TrackerService.START_TYPE) } returns TrackerService.StartType.START_NORMAL.name
+
+            svc.onStartCommand(startIntent, 0, 1)
+            val gen1 = svc.getSessionGenerationForTesting()
+            TrackerService::class.java.getDeclaredField("mWorkoutID").apply { isAccessible = true }.set(svc, 9837L)
+            TrackerService::class.java.getDeclaredField("mBaseFileName").apply { isAccessible = true }.set(svc, "2026-11-29_trim")
+            VehicleDrivingStopTrimCoordinator.armIfEligible(evt1)
+
+            svc.handleActionStop()
+            val stopIdx = queued.lastIndex
+            svc.handleActionStop() // duplicate while mIsStopping -> pure no-op!
+            assertEquals(stopIdx, queued.lastIndex)
+            assertEquals(evt1.preDriveExitAnchor, VehicleDrivingStopTrimCoordinator.peekPendingTrimRequest(gen1)?.anchor)
+
+            // Real next session starts BEFORE session 1's finalizationTask runs AND arms its own anchor!
+            svc.onStartCommand(startIntent, 0, 2)
+            val gen2 = svc.getSessionGenerationForTesting()
+            assertTrue(gen2 == gen1 + 1)
+            VehicleDrivingStopTrimCoordinator.armIfEligible(evt2)
+
+            queued[stopIdx].run() // Session 1 finalization consumes gen1 anchor & preserves gen2 anchor!
+            assertEquals(evt1.preDriveExitAnchor, consumedByEndWorkout)
+            assertEquals(evt2.preDriveExitAnchor, VehicleDrivingStopTrimCoordinator.peekPendingTrimRequest(gen2)?.anchor)
+            svc.onDestroy()
+        } finally {
+            VehicleDrivingStopTrimCoordinator.resetForTesting()
+            VehicleDrivingAlertStateRepository.consumeTrimFeedback()
+        }
+    }
 }
 
 
