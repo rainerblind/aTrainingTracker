@@ -4604,6 +4604,22 @@ class TestEvidenceBundleProvenanceAndExistence(unittest.TestCase):
             ok_reused, msgs_reused = vrg.verify_ticket_evidence_bundle("ATT-9920", repo_root=tmp, require_provenance=True)
             self.assertTrue(ok_reused, msgs_reused)
 
+    def test_scenario_84_att_9524_v5_roadmap_burnup_png_retro_allowlisted(self):
+        """ATT-9524: docs/management/v5_0_0_roadmap_burnup.png is allowlisted in RETRO_ALLOWLIST_PATTERNS while arbitrary PNGs remain rejected."""
+        from tools import verify_requirement_governance as vrg
+
+        self.assertTrue(vrg._is_retro_allowlisted_path("docs/management/v5_0_0_roadmap_burnup.png"))
+        self.assertFalse(vrg._is_retro_allowlisted_path("docs/management/other_chart.png"))
+        ok, msgs = vrg.verify_retro_write_allowlist(
+            changed_files=[
+                "docs/management/v5_0_0_roadmap_burnup.png",
+                "docs/management/risk_register.md",
+                "docs/engineering/metrics/method_scorecard.jsonl",
+            ],
+            commit_message="chore(ceremony2): sprint 2026-11-30_01_Früh closure (ATT-9946)",
+        )
+        self.assertTrue(ok, msgs)
+
 
 if __name__ == "__main__":
     unittest.main()

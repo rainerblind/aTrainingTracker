@@ -1042,10 +1042,31 @@ def download_all_attachments(issue_key, role="agent1"):
     for a in attachments:
         download_attachment(a['content'], a['filename'], role=role)
 
-def upload_attachment(issue_key, file_path, role="agent1"):
+def replace_attachment(issue_key, file_path, role="coordinator"):
+    """Replace any existing attachment on issue_key with the same basename before uploading."""
+    filename = os.path.basename(file_path)
+    config = get_config()
+    base = config["JIRA_URL"].rstrip("/")
+    try:
+        issue = jira_request(f"{base}/rest/api/2/issue/{issue_key}?fields=attachment", role=role)
+        for att in ((issue.get("fields") or {}).get("attachment") or []):
+            if att.get("filename") == filename and att.get("id"):
+                try:
+                    jira_request(f"{base}/rest/api/2/attachment/{att['id']}", method="DELETE", role=role)
+                except Exception as exc:
+                    print(f"Warning: Could not delete prior attachment {att['id']} ({filename}) on {issue_key}: {exc}", file=sys.stderr)
+    except Exception as exc:
+        print(f"Warning: Could not inspect prior attachments on {issue_key}: {exc}", file=sys.stderr)
+    upload_attachment(issue_key, file_path, role=role, exit_on_error=False)
+
+
+def upload_attachment(issue_key, file_path, role="agent1", exit_on_error=True):
     if not os.path.exists(file_path):
-        print(f"Error: File '{file_path}' not found.", file=sys.stderr)
-        sys.exit(1)
+        msg = f"Error: File '{file_path}' not found."
+        print(msg, file=sys.stderr)
+        if exit_on_error:
+            sys.exit(1)
+        raise FileNotFoundError(msg)
     config = get_config()
     user, token = resolve_account(role, config)
     filename = os.path.basename(file_path)
@@ -1074,12 +1095,15 @@ def upload_attachment(issue_key, file_path, role="agent1"):
     req.add_header("X-Atlassian-Token", "no-check")
     req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
 
+    ssl_context = get_ssl_context(config)
     try:
-        with urllib.request.urlopen(req) as resp:
+        with urllib.request.urlopen(req, context=ssl_context) as resp:
             print(f"Uploaded {filename} to {issue_key} successfully.")
     except Exception as e:
         print(f"Error uploading attachment: {e}", file=sys.stderr)
-        sys.exit(1)
+        if exit_on_error:
+            sys.exit(1)
+        raise RuntimeError(f"Error uploading attachment '{filename}' to {issue_key}: {e}") from e
 
 PARENT_STAGE_ORDER = [
     "zu erledigen",
@@ -4832,14 +4856,19 @@ def ensure_weekly_retro_ticket(role="coordinator", sprint_name=None, target_week
 def find_weekly_rollup_comment(weekly_key, marker, role="coordinator"):
     """
     Searches comments on `weekly_key` for `marker` and returns the latest matching
-    comment dict (`{"id": ..., "body": ..., "text": ...}`), or None if absent.
+    comment dict (`{"id": ..., "body": ..., "text": ..., "author_account_id": ...}`),
+    preferring the latest comment authored by `role` (so EDIT_OWN_COMMENTS permissions
+    always update an editable comment in place) before falling back to the latest match
+    by any author, or None if absent.
     """
     try:
         config = get_config()
         base = config["JIRA_URL"].rstrip("/")
+        role_account_id = ROLE_ACCOUNT_IDS.get((role or "").strip().lower())
         start_at = 0
         page_size = 100
-        matched = None
+        latest_any = None
+        latest_own = None
         while True:
             res = jira_request(
                 f"{base}/rest/api/2/issue/{weekly_key}/comment?startAt={start_at}&maxResults={page_size}",
@@ -4849,12 +4878,21 @@ def find_weekly_rollup_comment(weekly_key, marker, role="coordinator"):
             for c in comments:
                 text = extract_text_from_comment_body(c.get("body", ""))
                 if marker in text:
-                    matched = {"id": c.get("id"), "body": c.get("body"), "text": text}
+                    author_id = (c.get("author") or {}).get("accountId")
+                    rec = {
+                        "id": c.get("id"),
+                        "body": c.get("body"),
+                        "text": text,
+                        "author_account_id": author_id,
+                    }
+                    latest_any = rec
+                    if role_account_id and author_id == role_account_id:
+                        latest_own = rec
             total = int((res or {}).get("total", len(comments)) or 0)
             start_at += len(comments)
             if not comments or start_at >= total:
                 break
-        return matched
+        return latest_own if latest_own is not None else latest_any
     except Exception:
         return None
 
@@ -5053,6 +5091,15 @@ def sync_weekly_method_scorecard(
     method_scorecard.persist_scorecard_jsonl(card, jsonl_path=scorecard_jsonl)
     if post_to_weekly_retro:
         method_scorecard.post_scorecard_to_weekly_retro(card, role=role)
+        try:
+            method_scorecard.sync_v5_release_burnup_to_weekly_retro(
+                iso_week=week_label,
+                repo_root=effective_root,
+                role=role,
+                upload_png=True,
+            )
+        except Exception as exc:
+            print(f"Warning: Failed to sync weekly V5.0.0 release burn-up: {exc}", file=sys.stderr)
     return card, scorecard_jsonl
 
 

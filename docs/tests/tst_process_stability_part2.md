@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.90  
+**Version**: 1.0.91  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -840,6 +840,7 @@
   3. *Release Plan Structure, Field Test Path & Pseudo-Sprint Review (`[Verified] ATT-8426`)*: Inspect `docs/management/release_plan.md` confirming full coverage of `V5.0.0` milestone epics, 12h continuous cadence, synchronization with `docs/releases/V5.0.0/sys_verification_record.md` (Section 3), and reference to pseudo-sprint `Bereit für PO Systemtest` (ID 454).
   4. *Governance & Lifecycle Parity Review*: Verify consistency across `.agents/rules/aspice_governance.md` (Rule 8.3 & Rule 85), `sprint-planner/SKILL.md`, and `release-manager/SKILL.md`.
   5. *Living Documentation Parity*: Execute `python3 tools/verify_requirement_governance.py` confirming 100% parity across `docs/requirements.md` and `docs/tests.md`.
+  6. *V5.0.0 Release Project Plan, `-- Release VX.Y --` Burn-Up, High-DPI PNG & Weekly Retro Upload (`TST-PRO-097.6`, [Verified] ATT-9524)*: Execute offline unit tests in `tools/test_method_scorecard.py` (`test_v5_release_scope_cutline_burnup_and_png_rendering`), `tools/test_jira_util.py` (`test_sync_weekly_method_scorecard_triggers_v5_burnup_and_replace_attachment`), and `tools/test_verify_requirement_governance.py` (`test_scenario_84_att_9524_v5_roadmap_burnup_png_retro_allowlisted`), verifying cut-line parsing, valid `1600×980` PNG rendering, weekly retro comment + attachment hook, `RETRO_ALLOWLIST_PATTERNS` allowlisting, and `read_file` visual inspection of live `docs/management/v5_0_0_roadmap_burnup.png`.
 
 
 ---
@@ -2041,3 +2042,4 @@
 | `1.0.88` | 2026-11-30 | Lane 3 Author (`ATT-9893`, `--as agent1`) | `ATT-9893` | Promoted `TST-STB-033` (`TST-STB-033.1`–`.4`) to `[Verified]` (`138/138` PASS across 14 targeted suites: `BikeBellAudioSynthesizerTest` `14/14`, `TrackingTabsViewModelTest` `19/19`, `TrackingTabsViewModelLocationTest` `14/14`, `TrackingTabsViewModelInteropTest` `5/5`, `StopTrackingCoachmarkTest` `9/9`, `MainActivityLifecycleTest` `19/19`, `MainActivityIntentLifecycleTest` `10/10`, `MainActivityGoogleDriveStartupRecoveryTest` `3/3`, `PeriodsNavigationFilterTest` `1/1`, `LegacyUiDecommissioningComposeTest` `4/4`, `AntMissingAdapterDialogComposeTest` `4/4`, `BackupImportSecurityTest` `15/15`, `FullRestoreValidationSecurityTest` `8/8`, `ArchitectureConformanceContractTest` `13/13`; `tools/test_run_multi_os_emulator_sweep.py` `9/9` OK; `:app:pmdMain` clean; live `emulator-5554` cold `am start -W` `Status: ok` `6.73s`/`7.87s`, `0` crashes/ANRs, `ATT-9893_cold_start.png` inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9893/`). |
 | `1.0.89` | 2026-11-30 | Lane 3 Author (`ATT-9898`, `--as agent1`) | `ATT-9898` | Updated & verified `TST-PRO-125.1` (`tools/test_parallel_sprint_lock.py` `7/7`, `tools/test_flock_serialization.py` `17/17`) and `TST-PRO-117.1` (`tools/test_verify_requirement_governance.py` `112/112`) covering post-squash incremental `:app:compileDebugUnitTestKotlin` smoke check + clean rollback in `--merge-ticket` and ceremony-ticket `app/src/**` rejection in `verify_retro_write_allowlist()`. |
 | `1.0.90` | 2026-11-30 | Lane 2 Author (`ATT-9896`, `--as agent1`) | `ATT-9896` | Updated `TST-PRO-117.1`/`.3` for `docs/engineering/metrics/tier_changes.jsonl` allowlist and `--check-ticket-evidence` compact/legacy evidence bundle provenance & existence verification. |
+| `1.0.91` | 2026-11-30 | Lane 3 Author (`ATT-9524`, `--as agent1`) | `ATT-9524` | Added `TST-PRO-097.6` (`ATT-9524` / Finding C-10): offline unit verification of `-- Release VX.Y --` cut-line burn-up calculation, `1600×980` Gantt + Burn-Up PNG rendering, weekly retro upload hook, and `RETRO_ALLOWLIST_PATTERNS` allowlisting. |

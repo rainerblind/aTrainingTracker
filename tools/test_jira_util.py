@@ -728,6 +728,120 @@ class TestSetTierAuditLogAndBundleCompat(unittest.TestCase):
                 json.dump(js, jf)
             self.assertFalse(jira_util._has_verified_ticket_evidence_bundle("ATT-9896", tmp_root))
 
+    def test_sync_weekly_method_scorecard_triggers_v5_burnup_and_replace_attachment(self):
+        """ATT-9524: sync_weekly_method_scorecard hooks weekly V5.0.0 burn-up + PNG upload and replace_attachment cleans duplicates."""
+        from unittest.mock import patch
+        import method_scorecard
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            fake_card = {"iso_week": "2026-KW49", "process_version": "aaa-v2"}
+            with patch("jira_util._check_git_repo_head_state", return_value={"is_git_repo": False}), \
+                 patch.object(method_scorecard, "compute_scorecard", return_value=fake_card), \
+                 patch.object(method_scorecard, "persist_scorecard_jsonl"), \
+                 patch.object(method_scorecard, "post_scorecard_to_weekly_retro") as mock_post_sc, \
+                 patch.object(method_scorecard, "sync_v5_release_burnup_to_weekly_retro") as mock_burnup:
+                jira_util.sync_weekly_method_scorecard(
+                    target_week="2026-KW49",
+                    repo_root=tmp_root,
+                    role="coordinator",
+                    post_to_weekly_retro=True,
+                )
+            mock_post_sc.assert_called_once_with(fake_card, role="coordinator")
+            mock_burnup.assert_called_once_with(
+                iso_week="2026-KW49",
+                repo_root=tmp_root,
+                role="coordinator",
+                upload_png=True,
+            )
+
+            # Verify replace_attachment deletes matching prior attachment before upload_attachment
+            dummy_png = os.path.join(tmp_root, "v5_0_0_roadmap_burnup.png")
+            with open(dummy_png, "wb") as f:
+                f.write(b"\x89PNG\r\n\x1a\n")
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.jira_request", side_effect=[
+                     {"fields": {"attachment": [
+                         {"id": "101", "filename": "v5_0_0_roadmap_burnup.png"},
+                         {"id": "102", "filename": "other.png"},
+                     ]}},
+                     {},
+                 ]) as mock_req, \
+                 patch("jira_util.upload_attachment") as mock_upload:
+                jira_util.replace_attachment("ATT-9947", dummy_png, role="coordinator")
+            self.assertEqual(mock_req.call_count, 2)
+            self.assertEqual(mock_req.call_args_list[1].kwargs["method"], "DELETE")
+            self.assertTrue(mock_req.call_args_list[1].args[0].endswith("/rest/api/2/attachment/101"))
+            mock_upload.assert_called_once_with("ATT-9947", dummy_png, role="coordinator", exit_on_error=False)
+
+    def test_bounce1_find_own_comment_and_nonfatal_upload_attachment(self):
+        """ATT-9524 Stage 6 Bounce 1: find_weekly_rollup_comment prefers own latest comment; upload_attachment(exit_on_error=False) raises Exception & uses SSL context."""
+        from unittest.mock import patch
+        import method_scorecard
+
+        coord_id = jira_util.ROLE_ACCOUNT_IDS["coordinator"]
+        agent1_id = jira_util.ROLE_ACCOUNT_IDS["agent1"]
+
+        # 1. Prefers latest coordinator-authored comment over newer agent1-authored comment
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.jira_request", return_value={
+                 "total": 3,
+                 "comments": [
+                     {"id": "10", "author": {"accountId": coord_id}, "body": "[v5-release-burnup:2026-KW49] coord old"},
+                     {"id": "11", "author": {"accountId": coord_id}, "body": "[v5-release-burnup:2026-KW49] coord latest"},
+                     {"id": "12", "author": {"accountId": agent1_id}, "body": "[v5-release-burnup:2026-KW49] agent1 newer"},
+                 ],
+             }):
+            found = jira_util.find_weekly_rollup_comment("ATT-9947", "[v5-release-burnup:2026-KW49]", role="coordinator")
+        self.assertIsNotNone(found)
+        self.assertEqual(found["id"], "11")
+        self.assertEqual(found["author_account_id"], coord_id)
+
+        # 2. Falls back to latest comment by any author if coordinator has none yet
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.jira_request", return_value={
+                 "total": 1,
+                 "comments": [
+                     {"id": "12", "author": {"accountId": agent1_id}, "body": "[v5-release-burnup:2026-KW49] agent1 only"},
+                 ],
+             }):
+            found_any = jira_util.find_weekly_rollup_comment("ATT-9947", "[v5-release-burnup:2026-KW49]", role="coordinator")
+        self.assertIsNotNone(found_any)
+        self.assertEqual(found_any["id"], "12")
+
+        # 3. upload_attachment(exit_on_error=False) raises FileNotFoundError (not SystemExit) on missing file
+        with self.assertRaises(FileNotFoundError):
+            jira_util.upload_attachment("ATT-9947", "/nonexistent/missing.png", role="coordinator", exit_on_error=False)
+
+        # 4. upload_attachment(exit_on_error=False) passes SSL context to urlopen and raises RuntimeError on HTTP error
+        with tempfile.TemporaryDirectory() as tmp:
+            png = os.path.join(tmp, "v5_0_0_roadmap_burnup.png")
+            with open(png, "wb") as f:
+                f.write(b"\x89PNG\r\n\x1a\n")
+            fake_ctx = object()
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.resolve_account", return_value=("coord@example.com", "tok")), \
+                 patch("jira_util.get_ssl_context", return_value=fake_ctx) as mock_ssl, \
+                 patch("urllib.request.urlopen", side_effect=OSError("network boom")) as mock_open:
+                with self.assertRaises(RuntimeError):
+                    jira_util.upload_attachment("ATT-9947", png, role="coordinator", exit_on_error=False)
+            mock_ssl.assert_called_once()
+            self.assertIs(mock_open.call_args.kwargs.get("context"), fake_ctx)
+
+            # 5. sync_weekly_method_scorecard catches upload/burn-up RuntimeError cleanly without crashing Ceremony 2
+            fake_card = {"iso_week": "2026-KW49", "process_version": "aaa-v2"}
+            with patch("jira_util._check_git_repo_head_state", return_value={"is_git_repo": False}), \
+                 patch.object(method_scorecard, "compute_scorecard", return_value=fake_card), \
+                 patch.object(method_scorecard, "persist_scorecard_jsonl"), \
+                 patch.object(method_scorecard, "post_scorecard_to_weekly_retro"), \
+                 patch.object(method_scorecard, "sync_v5_release_burnup_to_weekly_retro", side_effect=RuntimeError("upload failed")):
+                card_out, _ = jira_util.sync_weekly_method_scorecard(
+                    target_week="2026-KW49",
+                    repo_root=tmp,
+                    role="coordinator",
+                    post_to_weekly_retro=True,
+                )
+            self.assertEqual(card_out, fake_card)
+
 
 if __name__ == "__main__":
     unittest.main()

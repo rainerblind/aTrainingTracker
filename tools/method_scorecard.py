@@ -23,10 +23,25 @@ DEFAULT_BASELINE_PATH = os.path.join(REPO_ROOT, "docs", "engineering", "metrics"
 DEFAULT_PROCESS_METRICS_PATH = os.path.join(REPO_ROOT, "docs", "engineering", "metrics", "process_metrics.jsonl")
 DEFAULT_SCORECARD_JSONL = os.path.join(REPO_ROOT, "docs", "engineering", "metrics", "method_scorecard.jsonl")
 DEFAULT_PO_SESSIONS_JSONL = os.path.join(REPO_ROOT, "docs", "engineering", "reviews", "po_sessions.jsonl")
+DEFAULT_V5_BURNUP_PNG = os.path.join(REPO_ROOT, "docs", "management", "v5_0_0_roadmap_burnup.png")
+DEFAULT_V5_TARGET_RELEASE_DATE = "2026-12-28"
+
+PO_APPROVED_SPRINT_ID = 447
+PO_ACCEPTANCE_SPRINT_ID = 453
+PO_SYSTEMTEST_SPRINT_ID = 454
 
 ISO_WEEK_RE = re.compile(r"^(\d{4})-(?:KW|W)(\d{2})$", re.IGNORECASE)
 SPRINT_DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 STAGE6_PROVENANCE_RE = re.compile(r"\[STAGE6-PROVENANCE\s+([^\]]+)\]")
+RELEASE_MARKER_RE = re.compile(r"^\s*--\s*Release\s+V?([0-9]+(?:\.[0-9]+)*)\s*--\s*$", re.IGNORECASE)
+SEPARATOR_MARKER_RE = re.compile(r"^\s*--\s*.+\s*--\s*$")
+V5_MILESTONES = (
+    {"id": "M1", "label": "M1: Big Feature Freeze", "kind": "milestone", "start": "2026-11-29", "end": "2026-11-29", "note": "Nov 29 · Frozen", "color": "#10B981"},
+    {"id": "M2", "label": "M2: Stabilization & Audit Fixes", "kind": "phase", "start": "2026-11-30", "end": "2026-12-13", "note": "KW49–KW50 (2w)", "color": "#2563EB"},
+    {"id": "M3", "label": "M3: Release Candidate (V5.0.0-rc1)", "kind": "milestone", "start": "2026-12-13", "end": "2026-12-13", "note": "Dec 13 · rc1 Cut", "color": "#D97706"},
+    {"id": "M4", "label": "M4: Pixel 10 SYS.5 Field Testing", "kind": "phase", "start": "2026-12-14", "end": "2026-12-27", "note": "KW51–KW52 (SYS-VRF-001..008)", "color": "#7C3AED"},
+    {"id": "M5", "label": "M5: Target V5.0.0 Release", "kind": "milestone", "start": "2026-12-28", "end": "2026-12-28", "note": "Dec 28 · Target GA", "color": "#059669"},
+)
 KNOWN_STAGE6_PLAN_MODEL_VENDORS = {
     "MODEL_PLACEHOLDER_M405": "anthropic",
     "MODEL_PLACEHOLDER_M532": "google",
@@ -767,12 +782,874 @@ def post_scorecard_to_weekly_retro(card, role="coordinator"):
             return weekly_key, False
         comment_id = existing.get("id")
         if comment_id:
-            jira_util.update_comment(weekly_key, comment_id, md, role=role)
-            print(f"Updated method scorecard {marker} in place on {weekly_key} (comment {comment_id}).")
-            return weekly_key, True
+            try:
+                jira_util.update_comment(weekly_key, comment_id, md, role=role)
+                print(f"Updated method scorecard {marker} in place on {weekly_key} (comment {comment_id}).")
+                return weekly_key, True
+            except Exception as exc:
+                print(
+                    f"Warning: Could not update comment {comment_id} on {weekly_key} as {role} ({exc}); posting new comment.",
+                    file=sys.stderr,
+                )
     jira_util.add_comment(weekly_key, md, role=role)
     print(f"Posted method scorecard {marker} to {weekly_key}.")
     return weekly_key, True
+
+
+# ---------------------------------------------------------------------------
+# V5.0.0 Release Burn-Up & Graphical Gantt Roadmap (ATT-9524 / Finding C-10)
+# ---------------------------------------------------------------------------
+
+def _get_active_or_future_sprint(fields):
+    """Return the active sprint (if any), else the latest future sprint, else None."""
+    sprints = (fields or {}).get("customfield_10020") or []
+    active = [s for s in sprints if isinstance(s, dict) and s.get("state") == "active"]
+    if active:
+        return active[-1]
+    future = [s for s in sprints if isinstance(s, dict) and s.get("state") == "future"]
+    if future:
+        return future[-1]
+    return None
+
+
+def _is_release_marker_summary(summary):
+    return bool(RELEASE_MARKER_RE.match((summary or "").strip()))
+
+
+def _is_separator_summary(summary):
+    return bool(SEPARATOR_MARKER_RE.match((summary or "").strip()))
+
+
+def parse_release_markers(open_issues):
+    """Return ordered list of '-- Release VX.Y --' marker metadata from rank-ordered open issues."""
+    markers = []
+    for idx, issue in enumerate(open_issues or []):
+        summary = ((issue.get("fields") or {}).get("summary") or "").strip()
+        m = RELEASE_MARKER_RE.match(summary)
+        if m:
+            markers.append({
+                "index": idx,
+                "key": issue.get("key", ""),
+                "version": m.group(1),
+                "summary": summary,
+            })
+    return markers
+
+
+def compute_velocity_summary(process_metrics_path=DEFAULT_PROCESS_METRICS_PATH):
+    """Compute rolling Schicht & weekly throughput velocity from process_metrics.jsonl."""
+    records = []
+    if process_metrics_path and os.path.isfile(process_metrics_path):
+        with open(process_metrics_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    records.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+
+    aaa_v2 = [r for r in records if r.get("process_version") == "aaa-v2"]
+    sample_all = aaa_v2 if aaa_v2 else records
+    n_v2 = len(sample_all)
+    v2_tkts = sum(int((r.get("throughput") or {}).get("completed_tickets", 0) or 0) for r in sample_all)
+    v2_sp = sum(float((r.get("throughput") or {}).get("completed_story_points", 0.0) or 0.0) for r in sample_all)
+
+    last_21 = records[-21:] if records else []
+    l21_tkts = sum(int((r.get("throughput") or {}).get("completed_tickets", 0) or 0) for r in last_21)
+    l21_sp = sum(float((r.get("throughput") or {}).get("completed_story_points", 0.0) or 0.0) for r in last_21)
+
+    return {
+        "aaa_v2_schichten": n_v2,
+        "mean_tickets_per_schicht": round(v2_tkts / n_v2, 2) if n_v2 > 0 else 0.0,
+        "mean_sp_per_schicht": round(v2_sp / n_v2, 2) if n_v2 > 0 else 0.0,
+        "last_21_schichten_count": len(last_21),
+        "last_21_tickets": l21_tkts,
+        "last_21_sp": round(l21_sp, 1),
+        "weekly_tickets_rate": round(21.0 * v2_tkts / n_v2, 1) if n_v2 > 0 else 0.0,
+        "weekly_sp_rate": round(21.0 * v2_sp / n_v2, 1) if n_v2 > 0 else 0.0,
+    }
+
+
+def parse_release_scope_from_issues(
+    open_issues,
+    accepted_v5_issues,
+    target_version="V5.0.0",
+    target_release_date=None,
+    target_date_source="release_plan_baseline",
+    as_of_date=None,
+    velocity=None,
+):
+    """
+    Pure offline parser computing authoritative V5.0.0 In-Scope vs Out-of-Scope release burn-up metrics
+    from rank-ordered open issues (using '-- Release VX.Y --' markers) and accepted V5.0.0 issues.
+    """
+    as_of = as_of_date or dt.date.today()
+    if isinstance(as_of, str):
+        as_of = dt.date.fromisoformat(as_of)
+    iso_week = current_iso_week(as_of)
+    resolved_target = target_release_date or DEFAULT_V5_TARGET_RELEASE_DATE
+
+    markers = parse_release_markers(open_issues)
+    v50_marker = next((m for m in markers if m["version"].startswith("5.0")), None)
+    v51_marker = next((m for m in markers if m["version"].startswith("5.1")), None)
+    v50_idx = v50_marker["index"] if v50_marker else None
+    v51_idx = v51_marker["index"] if v51_marker else None
+
+    queues = {
+        "active_sprint": {"label": "Active Schicht", "tickets": 0, "estimated": 0, "sp": 0.0},
+        "approved_queue": {"label": "PO Approved (447)", "tickets": 0, "estimated": 0, "sp": 0.0},
+        "backlog_above_marker": {"label": "Backlog > V5.0.0", "tickets": 0, "estimated": 0, "sp": 0.0},
+        "po_acceptance": {"label": "PO Abnahme (453)", "tickets": 0, "estimated": 0, "sp": 0.0},
+        "po_systemtest": {"label": "PO Systemtest (454)", "tickets": 0, "estimated": 0, "sp": 0.0},
+    }
+    deferred = {
+        "v5_1": {"label": "V5.1", "tickets": 0, "estimated": 0, "sp": 0.0},
+        "v5_2_plus": {"label": "V5.2–V6.0+", "tickets": 0, "estimated": 0, "sp": 0.0},
+    }
+
+    def _add_bucket(bucket, sp_raw):
+        bucket["tickets"] += 1
+        if sp_raw is not None:
+            bucket["estimated"] += 1
+            bucket["sp"] = round(bucket["sp"] + float(sp_raw), 1)
+
+    for idx, issue in enumerate(open_issues or []):
+        if _is_excluded_scorecard_issue(issue):
+            continue
+        fields = issue.get("fields") or {}
+        summary = (fields.get("summary") or "").strip()
+        if _is_release_marker_summary(summary) or _is_separator_summary(summary):
+            continue
+        sp_raw = fields.get("customfield_10016")
+        sp_obj = _get_active_or_future_sprint(fields)
+        if sp_obj is not None:
+            sid = sp_obj.get("id")
+            if sp_obj.get("state") == "active":
+                _add_bucket(queues["active_sprint"], sp_raw)
+            elif sid == PO_APPROVED_SPRINT_ID:
+                _add_bucket(queues["approved_queue"], sp_raw)
+            elif sid == PO_ACCEPTANCE_SPRINT_ID:
+                _add_bucket(queues["po_acceptance"], sp_raw)
+            elif sid == PO_SYSTEMTEST_SPRINT_ID:
+                _add_bucket(queues["po_systemtest"], sp_raw)
+            else:
+                # Other future sprint: classify by marker position
+                if v50_idx is None or idx < v50_idx:
+                    _add_bucket(queues["backlog_above_marker"], sp_raw)
+                elif v51_idx is not None and idx < v51_idx:
+                    _add_bucket(deferred["v5_1"], sp_raw)
+                else:
+                    _add_bucket(deferred["v5_2_plus"], sp_raw)
+        else:
+            if v50_idx is None or idx < v50_idx:
+                _add_bucket(queues["backlog_above_marker"], sp_raw)
+            elif v51_idx is not None and idx < v51_idx:
+                _add_bucket(deferred["v5_1"], sp_raw)
+            else:
+                _add_bucket(deferred["v5_2_plus"], sp_raw)
+
+    # Completed V5.0.0 work items grouped by ISO week
+    completed_tickets = 0
+    completed_sp = 0.0
+    by_week = {}
+    for issue in (accepted_v5_issues or []):
+        if _is_excluded_scorecard_issue(issue):
+            continue
+        fields = issue.get("fields") or {}
+        sp_val = float(fields.get("customfield_10016") or 0.0)
+        completed_tickets += 1
+        completed_sp = round(completed_sp + sp_val, 1)
+        dstr = str(fields.get("resolutiondate") or fields.get("updated") or "")[:10]
+        if len(dstr) == 10:
+            try:
+                d = dt.date.fromisoformat(dstr)
+                wk = current_iso_week(d)
+                entry = by_week.setdefault(wk, {"added_tickets": 0, "added_sp": 0.0})
+                entry["added_tickets"] += 1
+                entry["added_sp"] = round(entry["added_sp"] + sp_val, 1)
+            except ValueError:
+                pass
+
+    weekly_history = []
+    cum_t, cum_sp = 0, 0.0
+    for wk in sorted(by_week):
+        cum_t += by_week[wk]["added_tickets"]
+        cum_sp = round(cum_sp + by_week[wk]["added_sp"], 1)
+        weekly_history.append({
+            "iso_week": wk,
+            "added_tickets": by_week[wk]["added_tickets"],
+            "added_sp": by_week[wk]["added_sp"],
+            "cumulative_tickets": cum_t,
+            "cumulative_sp": cum_sp,
+        })
+
+    rem_eng_tickets = (
+        queues["active_sprint"]["tickets"]
+        + queues["approved_queue"]["tickets"]
+        + queues["backlog_above_marker"]["tickets"]
+    )
+    rem_eng_sp = round(
+        queues["active_sprint"]["sp"]
+        + queues["approved_queue"]["sp"]
+        + queues["backlog_above_marker"]["sp"],
+        1,
+    )
+    rem_po_tickets = queues["po_acceptance"]["tickets"] + queues["po_systemtest"]["tickets"]
+    rem_po_sp = round(queues["po_acceptance"]["sp"] + queues["po_systemtest"]["sp"], 1)
+    remaining_tickets = rem_eng_tickets + rem_po_tickets
+    remaining_sp = round(rem_eng_sp + rem_po_sp, 1)
+
+    total_tickets = completed_tickets + remaining_tickets
+    total_sp = round(completed_sp + remaining_sp, 1)
+    pct_tickets = round(100.0 * completed_tickets / total_tickets, 1) if total_tickets > 0 else 0.0
+    pct_sp = round(100.0 * completed_sp / total_sp, 1) if total_sp > 0 else 0.0
+
+    deferred_total_tickets = deferred["v5_1"]["tickets"] + deferred["v5_2_plus"]["tickets"]
+    deferred_total_sp = round(deferred["v5_1"]["sp"] + deferred["v5_2_plus"]["sp"], 1)
+
+    return {
+        "target_version": target_version,
+        "target_release_date": resolved_target,
+        "target_date_source": target_date_source,
+        "as_of_date": as_of.isoformat(),
+        "iso_week": iso_week,
+        "markers": markers,
+        "v5_marker": v50_marker,
+        "v51_marker": v51_marker,
+        "completed": {"tickets": completed_tickets, "sp": completed_sp},
+        "remaining": {
+            "tickets": remaining_tickets,
+            "sp": remaining_sp,
+            "engineering_tickets": rem_eng_tickets,
+            "engineering_sp": rem_eng_sp,
+            "po_and_systemtest_tickets": rem_po_tickets,
+            "po_and_systemtest_sp": rem_po_sp,
+            "queues": queues,
+        },
+        "total_scope": {"tickets": total_tickets, "sp": total_sp},
+        "progress": {"tickets_percent": pct_tickets, "sp_percent": pct_sp},
+        "deferred": {
+            "total_tickets": deferred_total_tickets,
+            "total_sp": deferred_total_sp,
+            "buckets": deferred,
+        },
+        "weekly_history": weekly_history,
+        "velocity": velocity or compute_velocity_summary(None),
+    }
+
+
+def collect_v5_release_burnup(
+    repo_root=REPO_ROOT,
+    process_metrics_path=None,
+    role="coordinator",
+    as_of_date=None,
+):
+    """Query Jira live for V5.0.0 version releaseDate, accepted V5.0.0 scope, and rank-ordered open backlog."""
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import jira_util
+
+    config = jira_util.get_config()
+    base = config["JIRA_URL"].rstrip("/")
+    versions = jira_util.jira_request(f"{base}/rest/api/3/project/ATT/versions", role=role) or []
+    v5_obj = next((v for v in versions if v.get("name") == "V5.0.0"), None)
+    jira_release_date = (v5_obj or {}).get("releaseDate")
+    target_date = jira_release_date or DEFAULT_V5_TARGET_RELEASE_DATE
+    date_source = "jira" if jira_release_date else "release_plan_baseline"
+
+    open_jql = (
+        "project = ATT AND issuetype not in subTaskIssueTypes() "
+        "AND issuetype != Epic AND status != Erledigt ORDER BY rank ASC"
+    )
+    open_issues = jira_util.paged_jql_search(
+        open_jql,
+        ["summary", "status", "issuetype", "labels", "customfield_10016", "customfield_10020"],
+        role=role,
+        config=config,
+    )
+    done_jql = (
+        'project = ATT AND fixVersion = "V5.0.0" '
+        "AND issuetype not in subTaskIssueTypes() AND issuetype != Epic AND status = Erledigt"
+    )
+    done_issues = jira_util.paged_jql_search(
+        done_jql,
+        ["summary", "status", "issuetype", "labels", "customfield_10016", "resolutiondate", "updated"],
+        role=role,
+        config=config,
+    )
+    pm_path = process_metrics_path or os.path.join(repo_root, "docs", "engineering", "metrics", "process_metrics.jsonl")
+    velocity = compute_velocity_summary(pm_path)
+    return parse_release_scope_from_issues(
+        open_issues=open_issues,
+        accepted_v5_issues=done_issues,
+        target_version="V5.0.0",
+        target_release_date=target_date,
+        target_date_source=date_source,
+        as_of_date=as_of_date,
+        velocity=velocity,
+    )
+
+
+def render_v5_burnup_markdown(burnup_data, iso_week=None):
+    """Render concise V5.0.0 release burn-up Markdown for Wochen Review & Retro."""
+    wk = iso_week or burnup_data.get("iso_week") or current_iso_week()
+    marker = f"[v5-release-burnup:{wk}]"
+    comp = burnup_data["completed"]
+    rem = burnup_data["remaining"]
+    tot = burnup_data["total_scope"]
+    prog = burnup_data["progress"]
+    queues = rem["queues"]
+    defr = burnup_data["deferred"]
+    vel = burnup_data.get("velocity") or {}
+    v5_m = burnup_data.get("v5_marker") or {}
+    cut_label = f"{v5_m.get('key', 'ATT-5314')} ({v5_m.get('summary', '-- Release V5.0.0 --')})"
+    date_note = (
+        "Jira `V5.0.0.releaseDate`"
+        if burnup_data.get("target_date_source") == "jira"
+        else "`docs/management/release_plan.md` (pending PO Jira admin entry)"
+    )
+
+    lines = [
+        f"### V5.0.0 Release Burn-Up & Roadmap Status — {wk}",
+        f"Marker: `{marker}` | As of: `{burnup_data['as_of_date']}` | Target Release: **`{burnup_data['target_release_date']}`** ({date_note}) | Cut-Line: `{cut_label}`",
+        "",
+        "| Scope Bucket | Tickets | Story Points (SP) | Notes |",
+        "| :--- | ---: | ---: | :--- |",
+        f"| **Completed (`Erledigt`, `fixVersion = V5.0.0`)** | **{comp['tickets']}** | **{comp['sp']:.1f}** | **{prog['tickets_percent']}% tickets / {prog['sp_percent']}% SP** |",
+        f"| Active Schicht (in-flight) | {queues['active_sprint']['tickets']} | {queues['active_sprint']['sp']:.1f} | Current execution lane WIP |",
+        f"| `Vom PO Freigegeben` (`447`) | {queues['approved_queue']['tickets']} | {queues['approved_queue']['sp']:.1f} | PO-approved execution queue |",
+        f"| Backlog above `-- Release V5.0.0 --` | {queues['backlog_above_marker']['tickets']} | {queues['backlog_above_marker']['sp']:.1f} | Remaining V5.0.0 backlog items |",
+        f"| `Bereit für PO Abnahme` (`453`) | {queues['po_acceptance']['tickets']} | {queues['po_acceptance']['sp']:.1f} | PO review & release-prep tasks |",
+        f"| `Bereit für PO Systemtest` (`454`) | {queues['po_systemtest']['tickets']} | {queues['po_systemtest']['sp']:.1f} | M4 Pixel 10 `SYS.5` (`SYS-VRF-001`..`008`) |",
+        f"| **Total Remaining `V5.0.0` Scope** | **{rem['tickets']}** | **{rem['sp']:.1f}** | `{rem['engineering_tickets']}` Eng (`{rem['engineering_sp']:.1f}` SP) + `{rem['po_and_systemtest_tickets']}` PO/SYS.5 |",
+        f"| **Total `V5.0.0` Scope (Done + Open)** | **{tot['tickets']}** | **{tot['sp']:.1f}** | Authoritative V5.0.0 release ceiling |",
+        f"| *Deferred Out-of-Scope (`V5.1` / `V5.2+`)* | *{defr['total_tickets']}* | *{defr['total_sp']:.1f}* | `V5.1`: {defr['buckets']['v5_1']['tickets']} tkts ({defr['buckets']['v5_1']['sp']:.1f} SP) · `V5.2+`: {defr['buckets']['v5_2_plus']['tickets']} tkts ({defr['buckets']['v5_2_plus']['sp']:.1f} SP) |",
+        "",
+        f"**Milestones**: `M1` Feature Freeze (`2026-11-29`, Done) -> `M2` Stabilization (`2026-11-30..12-13`, KW49–KW50) -> `M3` `V5.0.0-rc1` (`2026-12-13`) -> `M4` Pixel 10 `SYS.5` (`2026-12-14..12-27`, KW51–KW52) -> `M5` Target Release (`{burnup_data['target_release_date']}`).",
+        f"**Rolling Velocity (`aaa-v2`)**: Last {vel.get('last_21_schichten_count', 0)} Schichten = `{vel.get('last_21_tickets', 0)}` tkts / `{vel.get('last_21_sp', 0.0):.1f}` SP (mean `{vel.get('mean_tickets_per_schicht', 0.0)}` tkts / `{vel.get('mean_sp_per_schicht', 0.0)}` SP per Schicht). Graphical Gantt + Burn-Up attached (`v5_0_0_roadmap_burnup.png`).",
+    ]
+    return "\n".join(lines)
+
+
+def _load_font(size, bold=False):
+    from PIL import ImageFont
+
+    candidates = (
+        [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        ]
+        if bold
+        else [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        ]
+    )
+    for path in candidates:
+        if os.path.isfile(path):
+            return ImageFont.truetype(path, size=size)
+    return ImageFont.load_default()
+
+
+def _draw_dashed_line(draw, x0, y0, x1, y1, fill, width=3, dash=14, gap=10):
+    import math
+
+    dx, dy = x1 - x0, y1 - y0
+    dist = math.hypot(dx, dy)
+    if dist <= 0:
+        return
+    ux, uy = dx / dist, dy / dist
+    pos = 0.0
+    while pos < dist:
+        end = min(pos + dash, dist)
+        draw.line(
+            [(x0 + ux * pos, y0 + uy * pos), (x0 + ux * end, y0 + uy * end)],
+            fill=fill,
+            width=width,
+        )
+        pos += dash + gap
+
+
+def _nice_axis_max(value, step_choices=(50, 100, 200, 250, 500, 1000)):
+    target = max(float(value) * 1.12, 10.0)
+    for step in step_choices:
+        if target / step <= 5.5:
+            return int(((int(target) + step - 1) // step) * step), step
+    step = 1000
+    return int(((int(target) + step - 1) // step) * step), step
+
+
+def _build_burnup_x_axis_slots(hist, target_dt, as_of_dt):
+    """
+    Build X-axis slot labels from historical ISO weeks plus upcoming weeks up to target_dt.
+    Deduplicates against full 'YYYY-KWww' ISO week keys (so year-boundary weeks like
+    2026-KW01 vs 2027-KW01 never collide or drop) while emitting concise 'KWnn' display labels.
+    """
+    seen_full_weeks = []
+    seen_set = set()
+    x_labels = []
+    for h in hist:
+        full_wk = str(h.get("iso_week") or "").strip().upper()
+        if full_wk:
+            seen_full_weeks.append(full_wk)
+            seen_set.add(full_wk)
+        x_labels.append(full_wk.split("-")[-1] if "-" in full_wk else full_wk)
+
+    future_slots = []
+    last_wk_str = hist[-1]["iso_week"]
+    try:
+        _, _, last_wk_end = parse_iso_week(last_wk_str)
+    except ValueError:
+        last_wk_end = as_of_dt
+    probe = last_wk_end + dt.timedelta(days=1)
+    while probe < target_dt:
+        full_wk = current_iso_week(probe).upper()
+        if full_wk not in seen_set:
+            seen_set.add(full_wk)
+            future_slots.append(full_wk.split("-")[-1])
+        probe += dt.timedelta(days=7)
+    future_slots.append(f"M5 ({target_dt.strftime('%b %d')})")
+    return x_labels + future_slots
+
+
+def render_v5_roadmap_burnup_png(burnup_data, output_path=DEFAULT_V5_BURNUP_PNG, as_of_date=None):
+    """
+    Render a crisp, supersampled 2-panel high-DPI PNG (1600x980) via Pillow:
+      - Top Panel: V5.0.0 Release Roadmap Gantt (M1..M5 + V5.1.0+ Horizon + Today marker)
+      - Bottom Panel: V5.0.0 Scope Burn-Up Chart (Tickets & SP vs Target Date) + Queue/Velocity Breakdown
+    """
+    from PIL import Image, ImageDraw
+
+    # Render at 2x resolution for crisp anti-aliased lines and typography, then LANCZOS downsample
+    W, H = 3200, 1960
+    img = Image.new("RGB", (W, H), "#F8FAFC")
+    draw = ImageDraw.Draw(img)
+
+    f_title = _load_font(44, bold=True)
+    f_sub = _load_font(25, bold=False)
+    f_h2 = _load_font(31, bold=True)
+    f_kpi_lbl = _load_font(20, bold=True)
+    f_kpi_val = _load_font(26, bold=True)
+    f_body = _load_font(23, bold=False)
+    f_body_b = _load_font(23, bold=True)
+    f_small = _load_font(20, bold=False)
+    f_small_b = _load_font(20, bold=True)
+    f_tiny = _load_font(18, bold=False)
+
+    as_of = as_of_date or burnup_data.get("as_of_date") or dt.date.today().isoformat()
+    if isinstance(as_of, str):
+        as_of_dt = dt.date.fromisoformat(as_of)
+    else:
+        as_of_dt = as_of
+    target_str = burnup_data.get("target_release_date") or DEFAULT_V5_TARGET_RELEASE_DATE
+    target_dt = dt.date.fromisoformat(target_str)
+
+    comp = burnup_data["completed"]
+    rem = burnup_data["remaining"]
+    tot = burnup_data["total_scope"]
+    prog = burnup_data["progress"]
+    defr = burnup_data["deferred"]
+    vel = burnup_data.get("velocity") or {}
+    v5_m = burnup_data.get("v5_marker") or {}
+
+    # ---------------- Header Card ----------------
+    draw.rounded_rectangle([48, 36, W - 48, 256], radius=24, fill="#FFFFFF", outline="#E2E8F0", width=2)
+    draw.text((84, 56), "aTrainingTracker V5.0.0 — Release Roadmap & Scope Burn-Up", fill="#0F172A", font=f_title)
+    cut_txt = f"{v5_m.get('summary', '-- Release V5.0.0 --')} ({v5_m.get('key', 'ATT-5314')})"
+    draw.text(
+        (84, 112),
+        f"As of {as_of_dt.isoformat()} ({burnup_data.get('iso_week', current_iso_week(as_of_dt))})   ·   "
+        f"Target Release: {target_str}   ·   Cut-Line: Jira {cut_txt}",
+        fill="#475569",
+        font=f_sub,
+    )
+
+    kpis = [
+        ("V5.0.0 TICKETS", f"{prog['tickets_percent']:.1f}% ({comp['tickets']:,} / {tot['tickets']:,})", "#1D4ED8", "#EFF6FF", "#BFDBFE"),
+        ("V5.0.0 STORY POINTS", f"{prog['sp_percent']:.1f}% ({comp['sp']:,.0f} / {tot['sp']:,.0f} SP)", "#047857", "#ECFDF5", "#A7F3D0"),
+        ("REMAINING V5.0.0", f"{rem['tickets']} Open ({rem['engineering_tickets']} Eng · {rem['po_and_systemtest_tickets']} PO/SYS.5)", "#B45309", "#FFFBEB", "#FDE68A"),
+        ("DEFERRED POST-V5.0.0", f"{defr['total_tickets']} Deferred ({defr['total_sp']:,.0f} SP · V5.1–V6.0)", "#475569", "#F1F5F9", "#CBD5E1"),
+    ]
+    kpi_x0 = 84
+    kpi_gap = 26
+    kpi_w = (W - 168 - kpi_gap * 3) // 4
+    for idx, (lbl, val, fg, bg, bdr) in enumerate(kpis):
+        x0 = kpi_x0 + idx * (kpi_w + kpi_gap)
+        draw.rounded_rectangle([x0, 156, x0 + kpi_w, 236], radius=14, fill=bg, outline=bdr, width=2)
+        draw.text((x0 + 20, 166), lbl, fill=fg, font=f_kpi_lbl)
+        draw.text((x0 + 20, 196), val, fill="#0F172A", font=f_kpi_val)
+
+    # ---------------- Panel 1: Gantt Roadmap ----------------
+    draw.rounded_rectangle([48, 282, W - 48, 956], radius=24, fill="#FFFFFF", outline="#E2E8F0", width=2)
+    draw.text((84, 304), "1. V5.0.0 Release Roadmap & Milestone Timeline (M1–M5 + V5.1.0+ Horizon)", fill="#0F172A", font=f_h2)
+
+    g_x_left, g_x_right = 760, W - 100
+    g_y_top, g_y_bottom = 392, 888
+    tl_start = dt.date(2026, 11, 23)  # Mon KW48
+    tl_end = dt.date(2027, 1, 11)     # Mon KW02
+    tl_days = float((tl_end - tl_start).days)
+
+    def _date_to_x(d):
+        frac = (d - tl_start).days / tl_days
+        frac = max(0.0, min(1.0, frac))
+        return g_x_left + frac * (g_x_right - g_x_left)
+
+    # Weekly gridlines (Mondays)
+    cur_mon = tl_start
+    while cur_mon <= tl_end:
+        gx = _date_to_x(cur_mon)
+        draw.line([(gx, g_y_top), (gx, g_y_bottom)], fill="#E2E8F0", width=2)
+        iso = cur_mon.isocalendar()
+        lbl = f"KW{iso.week:02d} ({cur_mon.strftime('%b %d')})"
+        tb = draw.textbbox((0, 0), lbl, font=f_small)
+        tw = tb[2] - tb[0]
+        tx = max(g_x_left - 20, min(gx - tw / 2, g_x_right - tw + 10))
+        draw.text((tx, g_y_top - 32), lbl, fill="#64748B", font=f_small)
+        cur_mon += dt.timedelta(days=7)
+
+    # Subtle alternating row bands
+    gantt_rows = list(V5_MILESTONES) + [
+        {
+            "id": "V5.1+",
+            "label": "V5.1.0+ Horizon (Deferred)",
+            "kind": "phase",
+            "start": (target_dt + dt.timedelta(days=1)).isoformat(),
+            "end": tl_end.isoformat(),
+            "note": f"V5.1: {defr['buckets']['v5_1']['tickets']} tkts · V5.2+: {defr['buckets']['v5_2_plus']['tickets']} tkts",
+            "color": "#64748B",
+        }
+    ]
+    row_h = (g_y_bottom - g_y_top) / len(gantt_rows)
+    for r_idx, row in enumerate(gantt_rows):
+        ry0 = g_y_top + r_idx * row_h
+        ry1 = ry0 + row_h
+        rcy = (ry0 + ry1) / 2.0
+        if r_idx % 2 == 1:
+            draw.rectangle([84, ry0, g_x_right, ry1], fill="#F8FAFC")
+        draw.line([(84, ry1), (g_x_right, ry1)], fill="#F1F5F9", width=2)
+        draw.text((96, rcy - 14), row["label"], fill="#1E293B", font=f_body_b)
+
+        s_dt = dt.date.fromisoformat(row["start"])
+        e_dt = dt.date.fromisoformat(row["end"])
+        if row["id"] == "M5":
+            s_dt = e_dt = target_dt
+
+        if row["kind"] == "milestone":
+            # M3 (rc1 cut at end of M2 / Dec 13) aligns cleanly at the M2/M4 boundary (Dec 14 00:00)
+            m_dt = (s_dt + dt.timedelta(days=1)) if row["id"] == "M3" else s_dt
+            mx = _date_to_x(m_dt)
+            r = 19
+            poly = [(mx, rcy - r), (mx + r, rcy), (mx, rcy + r), (mx - r, rcy)]
+            draw.polygon(poly, fill=row["color"], outline="#FFFFFF")
+            note = row["note"]
+            if row["id"] == "M5":
+                note = f"{target_dt.strftime('%b %d')} · Target GA"
+                _draw_dashed_line(draw, mx, g_y_top, mx, g_y_bottom, fill="#059669", width=4, dash=12, gap=8)
+            nb = draw.textbbox((0, 0), note, font=f_body_b)
+            nw = nb[2] - nb[0]
+            # Place M1 label to the left of the diamond so the TODAY (Nov 30) line never crosses it
+            if row["id"] == "M1" and (mx - r - 18 - nw) > g_x_left:
+                draw.text((mx - r - 18 - nw, rcy - 13), note, fill="#0F172A", font=f_body_b)
+            else:
+                draw.text((mx + r + 16, rcy - 13), note, fill="#0F172A", font=f_body_b)
+        else:
+            bx0 = _date_to_x(s_dt)
+            bx1 = _date_to_x(e_dt + dt.timedelta(days=1))
+            if bx1 - bx0 < 24:
+                bx1 = bx0 + 24
+            bar_y0, bar_y1 = rcy - 24, rcy + 24
+            draw.rounded_rectangle([bx0, bar_y0, bx1, bar_y1], radius=12, fill=row["color"])
+            note = row["note"]
+            if row["id"] == "M2":
+                note = f"KW49–KW50 · {rem['engineering_tickets']} Eng tkts"
+            nb = draw.textbbox((0, 0), note, font=f_small_b)
+            nw = nb[2] - nb[0]
+            if nw + 28 <= (bx1 - bx0):
+                draw.text(((bx0 + bx1 - nw) / 2.0, rcy - 12), note, fill="#FFFFFF", font=f_small_b)
+            else:
+                draw.text((bx1 + 14, rcy - 12), note, fill="#334155", font=f_small_b)
+
+    # Today vertical marker line + bottom pill badge (zero overlap with top KW headers)
+    if tl_start <= as_of_dt <= tl_end:
+        tx = _date_to_x(as_of_dt)
+        _draw_dashed_line(draw, tx, g_y_top, tx, g_y_bottom + 8, fill="#DC2626", width=4, dash=12, gap=8)
+        badge_txt = f"TODAY ({as_of_dt.strftime('%b %d')})"
+        bb = draw.textbbox((0, 0), badge_txt, font=f_small_b)
+        bw = (bb[2] - bb[0]) + 28
+        bx = max(g_x_left, min(tx - bw / 2.0, g_x_right - bw))
+        draw.rounded_rectangle([bx, g_y_bottom + 10, bx + bw, g_y_bottom + 46], radius=10, fill="#DC2626")
+        draw.text((bx + 14, g_y_bottom + 16), badge_txt, fill="#FFFFFF", font=f_small_b)
+
+    # ---------------- Panel 2: Scope Burn-Up Chart + Breakdown ----------------
+    draw.rounded_rectangle([48, 982, W - 48, 1894], radius=24, fill="#FFFFFF", outline="#E2E8F0", width=2)
+    draw.text((84, 1004), "2. V5.0.0 Scope Burn-Up (Completed vs. Remaining Tickets & Story Points)", fill="#0F172A", font=f_h2)
+
+    # Legend strip directly under title (clean separation above plot)
+    leg_y = 1054
+    leg_items = [
+        ("Completed Tickets (Left Axis)", "#2563EB", "solid"),
+        ("Completed Story Points (Right Axis)", "#EA580C", "solid"),
+        (f"Total V5.0.0 Scope Ceiling ({tot['tickets']:,} tkts)", "#1E3A8A", "dashed"),
+        (f"Target Projection ({target_str})", "#059669", "dotted"),
+    ]
+    lx = 84
+    for lbl, col, style in leg_items:
+        if style == "solid":
+            draw.line([(lx, leg_y + 12), (lx + 42, leg_y + 12)], fill=col, width=6)
+            draw.ellipse([lx + 14, leg_y + 5, lx + 28, leg_y + 19], fill=col)
+        elif style == "dashed":
+            _draw_dashed_line(draw, lx, leg_y + 12, lx + 42, leg_y + 12, fill=col, width=4, dash=10, gap=6)
+        else:
+            _draw_dashed_line(draw, lx, leg_y + 12, lx + 42, leg_y + 12, fill=col, width=4, dash=5, gap=5)
+        draw.text((lx + 52, leg_y), lbl, fill="#334155", font=f_small_b)
+        tb = draw.textbbox((0, 0), lbl, font=f_small_b)
+        lx += (tb[2] - tb[0]) + 92
+
+    # Plot bounds (left side) + Dedicated Breakdown Panel (right side, zero overlap)
+    p_x_left, p_x_right = 216, 2140
+    p_y_top, p_y_bottom = 1134, 1784
+
+    # Build X-axis slots: historical ISO weeks + upcoming weeks up to M5 target (deduped by full YYYY-KWww)
+    hist = list(burnup_data.get("weekly_history") or [])
+    if not hist:
+        hist = [{
+            "iso_week": burnup_data.get("iso_week", current_iso_week(as_of_dt)),
+            "cumulative_tickets": comp["tickets"],
+            "cumulative_sp": comp["sp"],
+        }]
+    all_slots = _build_burnup_x_axis_slots(hist, target_dt, as_of_dt)
+    n_slots = max(len(all_slots), 2)
+
+    def _slot_to_x(idx):
+        return p_x_left + (idx / float(n_slots - 1)) * (p_x_right - p_x_left)
+
+    y_t_max, y_t_step = _nice_axis_max(max(tot["tickets"], comp["tickets"], 10))
+    y_sp_max, y_sp_step = _nice_axis_max(max(tot["sp"], comp["sp"], 10))
+
+    def _t_to_y(val):
+        return p_y_bottom - (float(val) / y_t_max) * (p_y_bottom - p_y_top)
+
+    def _sp_to_y(val):
+        return p_y_bottom - (float(val) / y_sp_max) * (p_y_bottom - p_y_top)
+
+    # Background plot frame + horizontal gridlines
+    draw.rectangle([p_x_left, p_y_top, p_x_right, p_y_bottom], fill="#FAFCFF", outline="#CBD5E1", width=2)
+    n_ticks = 5
+    for i in range(n_ticks + 1):
+        frac = i / float(n_ticks)
+        gy = p_y_bottom - frac * (p_y_bottom - p_y_top)
+        if 0 < i < n_ticks:
+            draw.line([(p_x_left, gy), (p_x_right, gy)], fill="#E2E8F0", width=2)
+        t_val = int(round(frac * y_t_max))
+        sp_val = int(round(frac * y_sp_max))
+        t_lbl = f"{t_val:,}"
+        tb = draw.textbbox((0, 0), t_lbl, font=f_small)
+        draw.text((p_x_left - (tb[2] - tb[0]) - 16, gy - 11), t_lbl, fill="#1D4ED8", font=f_small)
+        sp_lbl = f"{sp_val:,}"
+        draw.text((p_x_right + 16, gy - 11), sp_lbl, fill="#EA580C", font=f_small)
+
+    # Axis titles
+    t_hdr_b = draw.textbbox((0, 0), "Tickets", font=f_small_b)
+    draw.text((p_x_left - (t_hdr_b[2] - t_hdr_b[0]) - 16, p_y_top - 32), "Tickets", fill="#1D4ED8", font=f_small_b)
+    draw.text((p_x_right + 16, p_y_top - 32), "Story Points", fill="#EA580C", font=f_small_b)
+
+    # Vertical gridlines & X-axis labels
+    for idx, sl in enumerate(all_slots):
+        sx = _slot_to_x(idx)
+        if 0 < idx < n_slots - 1:
+            draw.line([(sx, p_y_top), (sx, p_y_bottom)], fill="#F1F5F9", width=2)
+        sb = draw.textbbox((0, 0), sl, font=f_small_b if idx == n_slots - 1 else f_small)
+        sw = sb[2] - sb[0]
+        draw.text(
+            (sx - sw / 2.0, p_y_bottom + 18),
+            sl,
+            fill="#059669" if idx == n_slots - 1 else "#475569",
+            font=f_small_b if idx == n_slots - 1 else f_small,
+        )
+
+    # Target release vertical dashed line at final slot
+    target_slot_x = _slot_to_x(n_slots - 1)
+    _draw_dashed_line(draw, target_slot_x, p_y_top, target_slot_x, p_y_bottom, fill="#059669", width=4, dash=10, gap=8)
+
+    # Scope ceiling horizontal dashed line
+    ceil_y = _t_to_y(tot["tickets"])
+    _draw_dashed_line(draw, p_x_left, ceil_y, p_x_right, ceil_y, fill="#1E3A8A", width=4, dash=14, gap=10)
+    ceil_lbl = f"V5.0.0 Scope Ceiling: {tot['tickets']:,} tickets / {tot['sp']:,.0f} SP"
+    cb = draw.textbbox((0, 0), ceil_lbl, font=f_small_b)
+    cw = cb[2] - cb[0]
+    draw.rounded_rectangle([p_x_right - cw - 36, ceil_y - 44, p_x_right - 12, ceil_y - 8], radius=8, fill="#EFF6FF", outline="#BFDBFE", width=1)
+    draw.text((p_x_right - cw - 24, ceil_y - 38), ceil_lbl, fill="#1E3A8A", font=f_small_b)
+
+    # Completed Tickets shaded area + curve
+    t_pts = [(_slot_to_x(i), _t_to_y(h["cumulative_tickets"])) for i, h in enumerate(hist)]
+    sp_pts = [(_slot_to_x(i), _sp_to_y(h["cumulative_sp"])) for i, h in enumerate(hist)]
+    if len(t_pts) >= 2:
+        poly_pts = [(t_pts[0][0], p_y_bottom)] + t_pts + [(t_pts[-1][0], p_y_bottom)]
+        draw.polygon(poly_pts, fill="#DBEAFE")
+        draw.line(t_pts, fill="#2563EB", width=7)
+        draw.line(sp_pts, fill="#EA580C", width=5)
+
+    # Dotted projection line from latest actual ticket count to Total Scope at M5 Target
+    if t_pts:
+        _draw_dashed_line(draw, t_pts[-1][0], t_pts[-1][1], target_slot_x, ceil_y, fill="#059669", width=5, dash=8, gap=8)
+        # Target star/circle at M5 intersection
+        draw.ellipse([target_slot_x - 11, ceil_y - 11, target_slot_x + 11, ceil_y + 11], fill="#059669", outline="#FFFFFF", width=3)
+
+    # Data markers + non-overlapping value labels (Tickets cleanly above both curves, SP cleanly below both curves)
+    for i, (tx, ty) in enumerate(t_pts):
+        draw.ellipse([tx - 10, ty - 10, tx + 10, ty + 10], fill="#2563EB", outline="#FFFFFF", width=3)
+        sy = sp_pts[i][1] if i < len(sp_pts) else ty
+        lbl = f"{hist[i]['cumulative_tickets']:,}"
+        lb = draw.textbbox((0, 0), lbl, font=f_small_b)
+        lw = lb[2] - lb[0]
+        ly = max(p_y_top + 6, min(ty, sy) - (52 if i == 0 else 38))
+        lx_txt = max(p_x_left + 6, tx - lw / 2.0)
+        if abs(ly - (ceil_y - 38)) < 26 and tx > p_x_right - 650:
+            ly = max(ty, sy) + 22
+        draw.text((lx_txt, ly), lbl, fill="#1D4ED8", font=f_small_b)
+
+    for i, (sx, sy) in enumerate(sp_pts):
+        draw.rectangle([sx - 8, sy - 8, sx + 8, sy + 8], fill="#EA580C", outline="#FFFFFF", width=2)
+        ty = t_pts[i][1] if i < len(t_pts) else sy
+        lbl = f"{int(round(hist[i]['cumulative_sp'])):,} SP"
+        lb = draw.textbbox((0, 0), lbl, font=f_tiny)
+        lw = lb[2] - lb[0]
+        if i == 0 and sy > p_y_bottom - 130:
+            # First point near origin: place cleanly to the right of marker so it never crowds 0 / left axis
+            draw.text((sx + 18, min(p_y_bottom - 28, max(ty, sy) + 6)), lbl, fill="#C2410C", font=f_tiny)
+        else:
+            ly = min(p_y_bottom - 28, max(ty, sy) + 22)
+            lx_txt = max(p_x_left + 8, sx - lw / 2.0)
+            draw.text((lx_txt, ly), lbl, fill="#C2410C", font=f_tiny)
+
+    # ---------------- Right-Side Breakdown Card (Zero Plot Overlap) ----------------
+    bx0, by0, bx1, by1 = 2296, p_y_top, W - 84, p_y_bottom
+    draw.rounded_rectangle([bx0, by0, bx1, by1], radius=18, fill="#F8FAFC", outline="#CBD5E1", width=2)
+    draw.text((bx0 + 26, by0 + 20), "Remaining V5.0.0 Queues", fill="#0F172A", font=f_body_b)
+
+    q_order = [
+        ("active_sprint", "#2563EB"),
+        ("approved_queue", "#0284C7"),
+        ("backlog_above_marker", "#6366F1"),
+        ("po_acceptance", "#D97706"),
+        ("po_systemtest", "#7C3AED"),
+    ]
+    max_q_tkts = max([rem["queues"][k]["tickets"] for k, _ in q_order] + [1])
+    qy = by0 + 68
+    bar_max_w = (bx1 - bx0) - 52
+    for qk, qcol in q_order:
+        qd = rem["queues"][qk]
+        draw.text((bx0 + 26, qy), qd["label"], fill="#334155", font=f_small_b)
+        val_txt = f"{qd['tickets']} tkts · {qd['sp']:.0f} SP"
+        vb = draw.textbbox((0, 0), val_txt, font=f_small)
+        draw.text((bx1 - 26 - (vb[2] - vb[0]), qy), val_txt, fill="#0F172A", font=f_small)
+        bar_y = qy + 30
+        draw.rounded_rectangle([bx0 + 26, bar_y, bx0 + 26 + bar_max_w, bar_y + 14], radius=7, fill="#E2E8F0")
+        fill_w = max(10, int(bar_max_w * (qd["tickets"] / float(max_q_tkts)))) if qd["tickets"] > 0 else 0
+        if fill_w > 0:
+            draw.rounded_rectangle([bx0 + 26, bar_y, bx0 + 26 + fill_w, bar_y + 14], radius=7, fill=qcol)
+        qy += 64
+
+    # Velocity & Deferred Summary inside the right card
+    draw.line([(bx0 + 26, qy + 6), (bx1 - 26, qy + 6)], fill="#CBD5E1", width=2)
+    vy = qy + 24
+    draw.text((bx0 + 26, vy), "Historical Velocity (aaa-v2)", fill="#0F172A", font=f_body_b)
+    draw.text(
+        (bx0 + 26, vy + 36),
+        f"Last {vel.get('last_21_schichten_count', 0)} Schichten (~1w): {vel.get('last_21_tickets', 0)} tkts · {vel.get('last_21_sp', 0.0):.0f} SP",
+        fill="#334155",
+        font=f_small,
+    )
+    draw.text(
+        (bx0 + 26, vy + 66),
+        f"Mean / Schicht (N={vel.get('aaa_v2_schichten', 0)}): {vel.get('mean_tickets_per_schicht', 0.0):.1f} tkts · {vel.get('mean_sp_per_schicht', 0.0):.1f} SP",
+        fill="#334155",
+        font=f_small,
+    )
+
+    dy = vy + 114
+    draw.line([(bx0 + 26, dy), (bx1 - 26, dy)], fill="#CBD5E1", width=2)
+    draw.text((bx0 + 26, dy + 16), "Deferred Post-V5.0.0 Scope", fill="#0F172A", font=f_body_b)
+    v51_b = defr["buckets"]["v5_1"]
+    v52_b = defr["buckets"]["v5_2_plus"]
+    draw.text((bx0 + 26, dy + 52), f"V5.1 (next): {v51_b['tickets']} tkts · {v51_b['sp']:.0f} SP", fill="#475569", font=f_small)
+    draw.text((bx0 + 26, dy + 82), f"V5.2–V6.0+: {v52_b['tickets']} tkts · {v52_b['sp']:.0f} SP", fill="#475569", font=f_small)
+
+    # ---------------- Footer ----------------
+    src_note = "Jira V5.0.0.releaseDate" if burnup_data.get("target_date_source") == "jira" else "release_plan.md baseline (pending PO Jira admin entry)"
+    draw.text(
+        (56, H - 46),
+        f"Generated by tools/method_scorecard.py  ·  ATT-9524 (ASPICE 4.0 MAN.3 / Finding C-10)  ·  Target Date Source: {src_note}",
+        fill="#64748B",
+        font=f_tiny,
+    )
+
+    # Downsample 2x -> 1x (1600x980) for crisp high-DPI presentation
+    final_img = img.resize((W // 2, H // 2), Image.Resampling.LANCZOS)
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+    final_img.save(output_path, format="PNG", optimize=True)
+    return output_path
+
+
+def sync_v5_release_burnup_to_weekly_retro(
+    iso_week=None,
+    repo_root=REPO_ROOT,
+    role="coordinator",
+    output_path=None,
+    upload_png=True,
+    as_of_date=None,
+):
+    """
+    Collect live V5.0.0 burn-up metrics, render docs/management/v5_0_0_roadmap_burnup.png,
+    upsert the weekly burn-up comment on the rolling Wochen Review & Retro ticket, and
+    attach/replace v5_0_0_roadmap_burnup.png on that Jira ticket.
+    """
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import jira_util
+
+    burnup = collect_v5_release_burnup(repo_root=repo_root, role=role, as_of_date=as_of_date)
+    target_week = iso_week or burnup.get("iso_week") or current_iso_week()
+    png_path = output_path or os.path.join(repo_root, "docs", "management", "v5_0_0_roadmap_burnup.png")
+    render_v5_roadmap_burnup_png(burnup, output_path=png_path, as_of_date=burnup.get("as_of_date"))
+
+    weekly_key = jira_util.ensure_weekly_retro_ticket(role=role, target_week=target_week)
+    marker = f"[v5-release-burnup:{target_week}]"
+    md = render_v5_burnup_markdown(burnup, iso_week=target_week)
+    existing = jira_util.find_weekly_rollup_comment(weekly_key, marker, role=role)
+    if existing is not None:
+        existing_text = (existing.get("text") or "").strip()
+        expected_full = f"{jira_util.get_comment_prefix(role)}{md}".strip()
+        if existing_text != expected_full and existing_text != md.strip():
+            comment_id = existing.get("id")
+            updated_ok = False
+            if comment_id:
+                try:
+                    jira_util.update_comment(weekly_key, comment_id, md, role=role)
+                    print(f"Updated V5.0.0 release burn-up {marker} in place on {weekly_key} (comment {comment_id}).")
+                    updated_ok = True
+                except Exception as exc:
+                    print(
+                        f"Warning: Could not update burn-up comment {comment_id} on {weekly_key} as {role} ({exc}); posting new comment.",
+                        file=sys.stderr,
+                    )
+            if not updated_ok:
+                jira_util.add_comment(weekly_key, md, role=role)
+                print(f"Posted V5.0.0 release burn-up {marker} to {weekly_key} (fallback after update error).")
+    else:
+        jira_util.add_comment(weekly_key, md, role=role)
+        print(f"Posted V5.0.0 release burn-up {marker} to {weekly_key}.")
+
+    if upload_png and os.path.isfile(png_path):
+        if hasattr(jira_util, "replace_attachment"):
+            jira_util.replace_attachment(weekly_key, png_path, role=role)
+        else:
+            jira_util.upload_attachment(weekly_key, png_path, role=role, exit_on_error=False)
+    return weekly_key, png_path, burnup
 
 
 def main(argv=None):
@@ -786,9 +1663,36 @@ def main(argv=None):
     parser.add_argument("--no-jira", action="store_true", help="Skip live Jira queries (offline/test mode)")
     parser.add_argument("--record", action="store_true", help="Upsert record into docs/engineering/metrics/method_scorecard.jsonl")
     parser.add_argument("--post-to-weekly-retro", action="store_true", help="Post idempotent scorecard comment to Wochen Review & Retro")
+    parser.add_argument("--v5-burnup-png", default=None, help="Generate live V5.0.0 Gantt + Burn-Up PNG at the given path")
+    parser.add_argument("--post-v5-burnup", action="store_true", help="Generate V5.0.0 Gantt + Burn-Up PNG and post/upload to Wochen Review & Retro")
     parser.add_argument("--json", action="store_true", help="Print full JSON instead of markdown")
     parser.add_argument("--as", dest="role", default="coordinator", help="Jira role account (default: coordinator)")
     args = parser.parse_args(argv)
+
+    if args.post_v5_burnup:
+        wk_key, png_path, burnup = sync_v5_release_burnup_to_weekly_retro(
+            iso_week=args.week,
+            repo_root=REPO_ROOT,
+            role=args.role,
+            output_path=args.v5_burnup_png,
+            upload_png=True,
+        )
+        print(f"V5.0.0 Burn-Up synced to {wk_key} (PNG: {png_path}).")
+        if args.json:
+            print(json.dumps(burnup, indent=2, sort_keys=True))
+        else:
+            print(render_v5_burnup_markdown(burnup, iso_week=args.week))
+        return 0
+
+    if args.v5_burnup_png:
+        burnup = collect_v5_release_burnup(repo_root=REPO_ROOT, role=args.role)
+        render_v5_roadmap_burnup_png(burnup, output_path=args.v5_burnup_png)
+        print(f"Generated V5.0.0 Gantt + Burn-Up PNG at {args.v5_burnup_png}.")
+        if args.json:
+            print(json.dumps(burnup, indent=2, sort_keys=True))
+        else:
+            print(render_v5_burnup_markdown(burnup, iso_week=args.week))
+        return 0
 
     card = compute_scorecard(
         iso_week=args.week,
