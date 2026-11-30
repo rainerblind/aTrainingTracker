@@ -347,7 +347,9 @@ class MainActivityLifecycleTest {
 
         // Controller whose getGraph throws IllegalStateException -> false
         val throwingController = mockk<androidx.navigation.NavHostController>()
-        every { throwingController.graph } throws IllegalStateException("You must call setGraph() before calling getGraph()")
+        every { throwingController.graph } throws IllegalStateException(
+            "You must call setGraph() before calling getGraph()"
+        )
         assertFalse(activity.isNavGraphReady(throwingController))
 
         // Controller with valid graph -> true
@@ -370,9 +372,11 @@ class MainActivityLifecycleTest {
         pendingField.isAccessible = true
         org.junit.Assert.assertEquals(com.atrainingtracker.R.id.drawer_workouts, pendingField.get(activity))
 
-        // When navController is non-null but graph throws, it safely keeps pending item without throwing IllegalStateException
+        // When navController is non-null but graph throws, keep pending item without IllegalStateException
         val throwingController = mockk<androidx.navigation.NavHostController>()
-        every { throwingController.graph } throws IllegalStateException("You must call setGraph() before calling getGraph()")
+        every { throwingController.graph } throws IllegalStateException(
+            "You must call setGraph() before calling getGraph()"
+        )
         activity.navController = throwingController
 
         val handled2 = activity.navigateToDrawerItem(com.atrainingtracker.R.id.drawer_routes)
@@ -402,7 +406,12 @@ class MainActivityLifecycleTest {
         // Pending ID must be cleared
         assertNull(pendingField.get(activity))
         // Controller navigate must have been invoked for workouts
-        verify { readyController.navigate(eq(com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes.WORKOUTS), any<androidx.navigation.NavOptionsBuilder.() -> Unit>()) }
+        verify {
+            readyController.navigate(
+                eq(com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes.WORKOUTS),
+                any<androidx.navigation.NavOptionsBuilder.() -> Unit>()
+            )
+        }
     }
 
     @Test
@@ -410,5 +419,68 @@ class MainActivityLifecycleTest {
         val controller = createActivity()
         verify(atLeast = 1) { workoutRepoMock.triggerHistoricalPowerPeakBackfillIfPending() }
         controller.destroy()
+    }
+
+    // --- TST-STB-033.3: Isolated Async Startup GMS Check ---
+
+    @Test
+    fun testOnCreate_offloadsGmsCheckToIsolatedIoDispatcherAndSkipsDialogOnSuccess_TST_STB_033_3() {
+        val controlledIo = kotlinx.coroutines.test.StandardTestDispatcher()
+        MainActivityWithNavigation.defaultIoDispatcher = controlledIo
+        every { workoutRepoMock.triggerHistoricalPowerPeakBackfillIfPending() } throws RuntimeException("DB busy")
+        every { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) } returns
+            com.google.android.gms.common.ConnectionResult.SUCCESS
+
+        val controller = createActivity()
+        // Zero synchronous main-thread GMS calls during onCreate()
+        verify(exactly = 0) { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) }
+
+        // Advancing IO dispatcher executes isolated GMS check even if repository backfill coroutine failed
+        controlledIo.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) }
+        verify(exactly = 0) { GooglePlayServicesUtil.getErrorDialog(any(), any(), any()) }
+        controller.destroy()
+    }
+
+    @Test
+    fun testOnCreate_showsGmsErrorDialogOnMainWhenUnavailableAndActive_TST_STB_033_3() {
+        val mockDialog = mockk<Dialog>(relaxed = true)
+        every { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) } returns
+            com.google.android.gms.common.ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED
+        every {
+            GooglePlayServicesUtil.getErrorDialog(
+                com.google.android.gms.common.ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED,
+                any(),
+                any()
+            )
+        } returns mockDialog
+
+        val controller = createActivity()
+        verify(exactly = 1) {
+            GooglePlayServicesUtil.getErrorDialog(
+                com.google.android.gms.common.ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED,
+                any(),
+                any()
+            )
+        }
+        verify(exactly = 1) { mockDialog.show() }
+        controller.destroy()
+    }
+
+    @Test
+    fun testOnCreate_skipsGmsErrorDialogWhenActivityDestroyedBeforeIoCompletes_TST_STB_033_3() {
+        val controlledIo = kotlinx.coroutines.test.StandardTestDispatcher()
+        MainActivityWithNavigation.defaultIoDispatcher = controlledIo
+        val mockDialog = mockk<Dialog>(relaxed = true)
+        every { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) } returns
+            com.google.android.gms.common.ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED
+        every { GooglePlayServicesUtil.getErrorDialog(any(), any(), any()) } returns mockDialog
+
+        val controller = createActivity()
+        controller.destroy()
+        controlledIo.scheduler.advanceUntilIdle()
+
+        verify(exactly = 0) { GooglePlayServicesUtil.getErrorDialog(any(), any(), any()) }
+        verify(exactly = 0) { mockDialog.show() }
     }
 }

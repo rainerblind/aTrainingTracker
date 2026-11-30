@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.radar.RadarSettingsSectionTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:35:30.538Z" hostname="rainer-HP-EliteBook-850-G5" time="20.025">
+  <properties/>
+  <testcase name="testRadarSettingsStrings_deAndNlLightTitlesDisambiguated" classname="com.atrainingtracker.trainingtracker.ui.settings.radar.RadarSettingsSectionTest" time="4.193"/>
+  <testcase name="testSpatialAudio_conditionalSubControls_andToggleCallback" classname="com.atrainingtracker.trainingtracker.ui.settings.radar.RadarSettingsSectionTest" time="5.872"/>
+  <testcase name="testRadarSettingsSection_simulatorControlsAndStringsCompletelyRemoved" classname="com.atrainingtracker.trainingtracker.ui.settings.radar.RadarSettingsSectionTest" time="1.758"/>
+  <testcase name="fullScreenMarkerStyleSelector_visibleOnlyInFullScreenAndUpdatesDataStore" classname="com.atrainingtracker.trainingtracker.ui.settings.radar.RadarSettingsSectionTest" time="1.478"/>
+  <testcase name="overlayModeLabels_renamedAcrossAll9LocalesAndFitSingleLineBudget" classname="com.atrainingtracker.trainingtracker.ui.settings.radar.RadarSettingsSectionTest" time="1.096"/>
+  <testcase name="testRadarSettingsStrings_closePassLabelsFitBudget" classname="com.atrainingtracker.trainingtracker.ui.settings.radar.RadarSettingsSectionTest" time="1.065"/>
+  <testcase name="testRadarClearMode_conditionalVisibility_andEdgeSideClickUpdatesDataStore" classname="com.atrainingtracker.trainingtracker.ui.settings.radar.RadarSettingsSectionTest" time="1.282"/>
+  <testcase name="testRadarSettingsSection_retires3WayControlMode_retainsInteractiveBrakeLight" classname="com.atrainingtracker.trainingtracker.ui.settings.radar.RadarSettingsSectionTest" time="1.258"/>
+  <testcase name="testRadarSettingsStrings_alertModeDescriptionsExist" classname="com.atrainingtracker.trainingtracker.ui.settings.radar.RadarSettingsSectionTest" time="0.989"/>
+  <testcase name="testRadarSettingsStrings_alertModeLabelsFitBudget" classname="com.atrainingtracker.trainingtracker.ui.settings.radar.RadarSettingsSectionTest" time="1.033"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

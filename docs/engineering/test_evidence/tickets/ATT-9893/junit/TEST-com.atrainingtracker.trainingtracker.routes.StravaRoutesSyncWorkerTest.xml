@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorkerTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:15:05.047Z" hostname="rainer-HP-EliteBook-850-G5" time="11.901">
+  <properties/>
+  <testcase name="testDoWorkWhenExceptionThrownReturnsRetry" classname="com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorkerTest" time="1.256"/>
+  <testcase name="testDoWorkWhenTokenRefreshReturnsNullReturnsSuccessWithoutSyncing" classname="com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorkerTest" time="1.053"/>
+  <testcase name="testScheduleWhenAutomatedSyncDisabledCancelsWork" classname="com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorkerTest" time="1.053"/>
+  <testcase name="testDoWorkWhenAutomatedSyncDisabledReturnsSuccessWithoutSyncing" classname="com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorkerTest" time="1.055"/>
+  <testcase name="testScheduleWhenWorkManagerUnavailableReturnsSafely" classname="com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorkerTest" time="1.136"/>
+  <testcase name="testDoWorkWhenSyncReturnsFalseReturnsRetry" classname="com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorkerTest" time="1.074"/>
+  <testcase name="testScheduleRespectsCustomIntervalDays" classname="com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorkerTest" time="1.04"/>
+  <testcase name="testScheduleWhenConnectedEnqueuesPeriodicWorkWith1DayInterval" classname="com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorkerTest" time="1.047"/>
+  <testcase name="testDoWorkWhenStravaDisconnectedPrunesTTLAndReturnsSuccessWithoutSync" classname="com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorkerTest" time="1.063"/>
+  <testcase name="testDoWorkWhenConnectedInvokesSyncAndReturnsSuccess" classname="com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorkerTest" time="1.071"/>
+  <testcase name="testScheduleWhenStravaDisconnectedCancelsWork" classname="com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorkerTest" time="1.052"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

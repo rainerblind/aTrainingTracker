@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-30T01:59:22.900Z" hostname="rainer-HP-EliteBook-850-G5" time="20.676">
+  <properties/>
+  <testcase name="suggestCluster_respectsSportAwareClusteringToggle_TST_SET_034" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="16.124"/>
+  <testcase name="assignClusterToWorkout_capsPreviewPathsAtFiveTracks_TST_SET_026" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.943"/>
+  <testcase name="learnFromWorkout_learnsFingerprintRefinesCentroidAndPreservesCustomName_TST_SET_001" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.533"/>
+  <testcase name="learnFromRoute_andWorkoutOnSamePolyline_produceIdenticalFingerprint_TST_SET_033" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.503"/>
+  <testcase name="learnFromWorkout_appendsVariantCounterForDistinctRoutesWithSameName_TST_SET_007" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.482"/>
+  <testcase name="assignClusterToWorkout_preservesBaseClusterNameWithoutCounterSuffix_TST_SET_025" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.52"/>
+  <testcase name="calculateSimilarity_appliesHalfScoreBonusForMatchingNormalizedName_TST_SET_005" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.521"/>
+  <testcase name="calculateSimilarity_appliesTwoPointPenaltyForRunVsUnknownCluster_TST_SET_035" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.535"/>
+  <testcase name="learnFromWorkout_reusesExistingNormalizedNameWithoutCreatingDuplicate_TST_SET_047" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterEngineLearningTest" time="0.509"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[WARNING: A Java agent has been loaded dynamically (/home/rainer/.gradle/caches/modules-2/files-2.1/net.bytebuddy/byte-buddy-agent/1.18.2/62f38a6faf7f069d661b79a07d566f504b0b20c4/byte-buddy-agent-1.18.2.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+]]></system-err>
+</testsuite>

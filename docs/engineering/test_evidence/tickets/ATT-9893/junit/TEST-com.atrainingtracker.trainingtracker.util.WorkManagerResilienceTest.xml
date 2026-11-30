@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.util.WorkManagerResilienceTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:36:15.958Z" hostname="rainer-HP-EliteBook-850-G5" time="0.895">
+  <properties/>
+  <testcase name="testBackupWorkerScheduleWhenWorkManagerThrowsCatchesGracefully" classname="com.atrainingtracker.trainingtracker.util.WorkManagerResilienceTest" time="0.309"/>
+  <testcase name="testBackupWorkerScheduleWhenWorkManagerUnavailableDoesNotCrash" classname="com.atrainingtracker.trainingtracker.util.WorkManagerResilienceTest" time="0.292"/>
+  <testcase name="testWorkManagerAvailabilityFlagToggle" classname="com.atrainingtracker.trainingtracker.util.WorkManagerResilienceTest" time="0.293"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

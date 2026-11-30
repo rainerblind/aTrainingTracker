@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.navigation.NavigationDrawerAndDialogContractTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:35:08.126Z" hostname="rainer-HP-EliteBook-850-G5" time="0.945">
+  <properties/>
+  <testcase name="testDrawerExpansionAndSelectionDispatch" classname="com.atrainingtracker.trainingtracker.ui.navigation.NavigationDrawerAndDialogContractTest" time="0.279"/>
+  <testcase name="testTrackingTabsRouteAndActivityTypeSelectionDialog" classname="com.atrainingtracker.trainingtracker.ui.navigation.NavigationDrawerAndDialogContractTest" time="0.155"/>
+  <testcase name="testDrawerStructureAndGroupPlacement" classname="com.atrainingtracker.trainingtracker.ui.navigation.NavigationDrawerAndDialogContractTest" time="0.092"/>
+  <testcase name="testDrawerTerminologyLocalization_de" classname="com.atrainingtracker.trainingtracker.ui.navigation.NavigationDrawerAndDialogContractTest" time="0.222"/>
+  <testcase name="testDrawerTerminologyLocalization_en" classname="com.atrainingtracker.trainingtracker.ui.navigation.NavigationDrawerAndDialogContractTest" time="0.197"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

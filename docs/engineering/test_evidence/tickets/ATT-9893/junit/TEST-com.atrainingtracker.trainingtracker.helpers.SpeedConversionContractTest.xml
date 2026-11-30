@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.helpers.SpeedConversionContractTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:01:37.010Z" hostname="rainer-HP-EliteBook-850-G5" time="4.092">
+  <properties/>
+  <testcase name="testImperialConversionRoundTrip" classname="com.atrainingtracker.trainingtracker.helpers.SpeedConversionContractTest" time="0.003"/>
+  <testcase name="testNoHardcodedMagicSpeedConversionConstantsInMainCodebase" classname="com.atrainingtracker.trainingtracker.helpers.SpeedConversionContractTest" time="4.069"/>
+  <testcase name="testMetricConversionRoundTrip" classname="com.atrainingtracker.trainingtracker.helpers.SpeedConversionContractTest" time="0.0"/>
+  <testcase name="testEditSportTypeSpeedFormattingAndParsing" classname="com.atrainingtracker.trainingtracker.helpers.SpeedConversionContractTest" time="0.001"/>
+  <testcase name="testSpeedFormatterDelegatesToMyHelper" classname="com.atrainingtracker.trainingtracker.helpers.SpeedConversionContractTest" time="0.0"/>
+  <testcase name="testTelemetryMetricUtilsSpeedExtractionAndFormatting" classname="com.atrainingtracker.trainingtracker.helpers.SpeedConversionContractTest" time="0.013"/>
+  <testcase name="testLapSplitCalculatorAndSensorsGpsFilterUseCanonicalFormattersWithoutMagicMultiplier" classname="com.atrainingtracker.trainingtracker.helpers.SpeedConversionContractTest" time="0.006"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

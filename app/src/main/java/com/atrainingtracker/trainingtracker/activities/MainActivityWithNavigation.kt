@@ -122,6 +122,7 @@ import java.util.LinkedList
  *
  * Migrated to Kotlin under ATT-657 (fulfills REQ-UI-124, verified by TST-NAV-008).
  */
+@Suppress("LargeClass")
 class MainActivityWithNavigation :
     AppCompatActivity(),
     BANALService.GetBanalServiceInterface,
@@ -234,7 +235,7 @@ class MainActivityWithNavigation :
         }
     }
 
-    protected val mTrackingStoppedReceiver = object : BroadcastReceiver() {
+    internal val mTrackingStoppedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             stopInRideBatteryMonitoring()
             mInRideAlertedSensorIds.clear()
@@ -520,23 +521,43 @@ class MainActivityWithNavigation :
                 .getInstance(applicationContext).triggerDriftedClusterHealIfPending()
         }
 
-        val dialog = runCatching {
-            GooglePlayServicesUtil.getErrorDialog(
-                GooglePlayServicesUtil.isGooglePlayServicesAvailable(this),
-                this,
-                REQUEST_INSTALL_GOOGLE_PLAY_SERVICE
-            )
-        }.onFailure { err ->
-            Log.w(TAG, "Failed to query Google Play Services error dialog", err)
-        }.getOrNull()
-        if (dialog != null) {
-            mPlayServicesErrorDialog = dialog
-            if (TrainingApplication.showInstallPlayServicesDialog()) {
-                dialog.show()
+        scheduleAsyncPlayServicesCheck()
+        observeNavigationEvents()
+    }
+
+    /**
+     * Offloads Play Services availability check to an isolated IO coroutine so GMS Binder IPC
+     * never blocks Frame 1 or couples to repository backfills (ATT-9893 / REQ-STB-033.3).
+     */
+    private fun scheduleAsyncPlayServicesCheck() {
+        lifecycleScope.launch(ioDispatcher) {
+            val status = runCatching {
+                GooglePlayServicesUtil.isGooglePlayServicesAvailable(applicationContext)
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to query Google Play Services availability", err)
+            }.getOrNull() ?: return@launch
+
+            if (status != com.google.android.gms.common.ConnectionResult.SUCCESS) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (isFinishing || isDestroyed) return@withContext
+                    val dialog = runCatching {
+                        GooglePlayServicesUtil.getErrorDialog(
+                            status,
+                            this@MainActivityWithNavigation,
+                            REQUEST_INSTALL_GOOGLE_PLAY_SERVICE
+                        )
+                    }.onFailure { err ->
+                        Log.w(TAG, "Failed to query Google Play Services error dialog", err)
+                    }.getOrNull()
+                    if (dialog != null) {
+                        mPlayServicesErrorDialog = dialog
+                        if (TrainingApplication.showInstallPlayServicesDialog()) {
+                            dialog.show()
+                        }
+                    }
+                }
             }
         }
-
-        observeNavigationEvents()
     }
 
     private fun observeNavigationEvents() {

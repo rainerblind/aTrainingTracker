@@ -18,7 +18,6 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs
 
-
 import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
@@ -32,6 +31,7 @@ import com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicy
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.trainingtracker.TrackingMode
+import com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizer
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.LapEvent
 import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManager
@@ -40,8 +40,12 @@ import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertUiState
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewInfo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +53,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -71,12 +76,49 @@ class TrackingTabsViewModel(
     private val devicesRepository: DeviceDataRepository,
     liveSegmentsRepository: com.atrainingtracker.trainingtracker.segments.LiveSegmentsRepository? = null,
     knownLocationsRepository: com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository? = null,
-    bikeBellAudioSynthesizer: com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizer? = null,
-    private val timeProvider: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    bikeBellAudioSynthesizer: BikeBellAudioSynthesizer? = null,
+    private val timeProvider: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val bellSynthesizerFactory: (Application) -> BikeBellAudioSynthesizer = { BikeBellAudioSynthesizer(it) },
+    private val bellPrewarmDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : AndroidViewModel(application) {
 
-    val bikeBellSynthesizer: com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizer =
-        bikeBellAudioSynthesizer ?: com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizer(application)
+    private val bellSynthesizerLock = Any()
+    @Volatile private var _bikeBellSynthesizer: BikeBellAudioSynthesizer? = bikeBellAudioSynthesizer
+    @Volatile private var isBellSynthesizerCleared: Boolean = false
+    private var bellPrewarmJob: Job? = null
+
+    private fun getOrCreateBikeBellSynthesizer(): BikeBellAudioSynthesizer? {
+        val existing = _bikeBellSynthesizer
+        if (existing != null || isBellSynthesizerCleared) return existing
+        val created = bellSynthesizerFactory(getApplication())
+        var closeCreated = false
+        val result = synchronized(bellSynthesizerLock) {
+            if (isBellSynthesizerCleared) { closeCreated = true; null }
+            else if (_bikeBellSynthesizer != null) { closeCreated = true; _bikeBellSynthesizer }
+            else { _bikeBellSynthesizer = created; created }
+        }
+        if (closeCreated) created.close()
+        return result
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun prewarmBikeBellSynthesizerAsync() {
+        if (_bikeBellSynthesizer != null || isBellSynthesizerCleared) return
+        val jobToStart = synchronized(bellSynthesizerLock) {
+            if (_bikeBellSynthesizer != null || bellPrewarmJob != null || isBellSynthesizerCleared) return
+            viewModelScope.launch(bellPrewarmDispatcher, start = CoroutineStart.LAZY) {
+                try { getOrCreateBikeBellSynthesizer() }
+                catch (e: CancellationException) { throw e }
+                catch (t: Throwable) { Log.w("TrackingTabsViewModel", "Async bike bell pre-warm failed", t) }
+                finally {
+                    synchronized(bellSynthesizerLock) {
+                        if (bellPrewarmJob === coroutineContext[Job]) bellPrewarmJob = null
+                    }
+                }
+            }.also { bellPrewarmJob = it }
+        }
+        jobToStart.start()
+    }
 
     private var lastRingTimestampMs: Long = -10000L
     private var bellEscalationStage: Int = 1
@@ -235,7 +277,7 @@ class TrackingTabsViewModel(
                         currentCalibratedAltitudeMeters = banalServiceRepository.currentAltitude.value,
                         elapsedSinceLastCalibrationMs = elapsedMs
                     )
-                    // Gate automatic calibration on tight proximity, trusted GNSS accuracy & drift envelope (REQ-FIL-051, REQ-UI-199, REQ-CON-017)
+                    // Gate calibration on proximity, GNSS accuracy & drift (REQ-FIL-051, REQ-UI-199, REQ-CON-017)
                     if (decision.shouldCalibrate && (closestItem.id != lastCalibratedLocationId || !isCalibrated)) {
                         val dispatched = banalServiceRepository.calibrateAltimeter(closestItem.altitude)
                         if (dispatched || !isCalibrated) {
@@ -296,6 +338,7 @@ class TrackingTabsViewModel(
     ) { type, _ ->
         trackingViewsRepository.getTrackingViewsFlow(type)
     }.flatMapLatest { it }
+        .onEach { views -> if (views.any { it.showBikeBell }) prewarmBikeBellSynthesizerAsync() }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -410,9 +453,14 @@ class TrackingTabsViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        // unbind from the BANALService
         banalServiceRepository.unbindFromBANALService()
-        bikeBellSynthesizer.close()
+        val (jobToCancel, synthToClose) = synchronized(bellSynthesizerLock) {
+            isBellSynthesizerCleared = true
+            val job = bellPrewarmJob; bellPrewarmJob = null
+            val synth = _bikeBellSynthesizer; _bikeBellSynthesizer = null
+            job to synth
+        }
+        jobToCancel?.cancel(); synthToClose?.close()
     }
 
     // Method for the Fragment to set the explicit ActivityType
@@ -587,7 +635,7 @@ class TrackingTabsViewModel(
             }
         }
         lastRingTimestampMs = now
-        bikeBellSynthesizer.ring(volume)
+        getOrCreateBikeBellSynthesizer()?.ring(volume)
     }
 
     /**
@@ -596,14 +644,14 @@ class TrackingTabsViewModel(
     fun triggerBellRoll() {
         lastRingTimestampMs = timeProvider()
         bellEscalationStage = 3
-        bikeBellSynthesizer.startRoll(1.0f)
+        getOrCreateBikeBellSynthesizer()?.startRoll(1.0f)
     }
 
     /**
      * Stops continuous striker roll playback.
      */
     fun stopBellRoll() {
-        bikeBellSynthesizer.stopRoll()
+        _bikeBellSynthesizer?.stopRoll()
     }
 
     /**

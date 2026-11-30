@@ -464,4 +464,99 @@ class BikeBellAudioSynthesizerTest {
             assertEquals(expectedRoll, BikeBellAudioSynthesizer.calculateRollStrikeSample(dt, fundamental), 1e-12)
         }
     }
+
+    private fun readPcm16Sample(pcm: ByteArray, sampleIndex: Int): Int {
+        val byteIndex = sampleIndex * 2
+        val low = pcm[byteIndex].toInt() and 0xFF
+        val high = pcm[byteIndex + 1].toInt()
+        return (high shl 8) or low
+    }
+
+    private fun analyticalRollSample(t: Double): Double {
+        var sum = 0.0
+        var k = 0
+        while (k * BikeBellAudioSynthesizer.ROLL_STRIKE_INTERVAL_SEC <= t) {
+            val dt = t - k * BikeBellAudioSynthesizer.ROLL_STRIKE_INTERVAL_SEC
+            val f = if (k % 2 == 0) {
+                BikeBellAudioSynthesizer.FUNDAMENTAL_FREQ
+            } else {
+                BikeBellAudioSynthesizer.STRIKE_2_FUNDAMENTAL
+            }
+            sum += BikeBellAudioSynthesizer.calculateRollStrikeSample(dt, f)
+            k++
+        }
+        return sum * 0.85
+    }
+
+    /**
+     * TST-STB-033.1: Verifies O(N) complex-phasor double-strike synthesis matches the analytical
+     * reference within <= 1 LSB across all 45,600 samples at 48 kHz.
+     */
+    @Test
+    fun testFastDoubleStrikeSynthesis_1LsbFidelity_TST_STB_033_1() {
+        val sr48 = 48000
+        val actualDouble = BikeBellAudioSynthesizer.synthesizeDoubleStrikePcm(sr48)
+        val doubleSamples = (BikeBellAudioSynthesizer.DOUBLE_STRIKE_DURATION_SEC * sr48).toInt()
+        assertEquals(doubleSamples * 2, actualDouble.size)
+        val fadeStart = BikeBellAudioSynthesizer.DOUBLE_STRIKE_DURATION_SEC - BikeBellAudioSynthesizer.FADE_OUT_SEC
+        var maxDoubleDiff = 0
+        for (i in 0 until doubleSamples) {
+            val t = i.toDouble() / sr48
+            val s1 = BikeBellAudioSynthesizer.calculateStrikeSample(
+                t - BikeBellAudioSynthesizer.LEAD_IN_SEC,
+                BikeBellAudioSynthesizer.FUNDAMENTAL_FREQ
+            )
+            val s2 = BikeBellAudioSynthesizer.calculateStrikeSample(
+                t - BikeBellAudioSynthesizer.LEAD_IN_SEC - BikeBellAudioSynthesizer.STRIKE_2_DELAY_SEC,
+                BikeBellAudioSynthesizer.STRIKE_2_FUNDAMENTAL
+            )
+            var ref = (s1 + s2) * 0.95
+            if (t < BikeBellAudioSynthesizer.LEAD_IN_SEC) {
+                ref += 0.0001 * Math.sin(2.0 * Math.PI * 20.0 * t)
+            }
+            if (t >= fadeStart) {
+                val p = ((t - fadeStart) / BikeBellAudioSynthesizer.FADE_OUT_SEC).coerceIn(0.0, 1.0)
+                ref *= 0.5 * (1.0 + Math.cos(Math.PI * p))
+            }
+            val expectedPcm = (ref.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort().toInt()
+            val diff = Math.abs(readPcm16Sample(actualDouble, i) - expectedPcm)
+            if (diff > maxDoubleDiff) maxDoubleDiff = diff
+        }
+        assertTrue("Double-strike 48kHz max PCM diff ($maxDoubleDiff) must be <= 1 LSB", maxDoubleDiff <= 1)
+    }
+
+    /**
+     * TST-STB-033.1: Verifies O(N) 2-template wavetable (48 kHz) & non-integer-stride fallback
+     * (44.1 kHz) roll synthesis stay within <= 1 LSB, tail residual < 0.01 LSB, and speed < 500 ms.
+     */
+    @Test
+    fun testFastRollSynthesis_1LsbFidelityTailAndSpeed_TST_STB_033_1() {
+        for (sampleRate in listOf(48000, 44100)) {
+            val actualRoll = BikeBellAudioSynthesizer.synthesizeRollPcm(sampleRate)
+            val totalSamples = (BikeBellAudioSynthesizer.ROLL_DURATION_SEC * sampleRate).toInt()
+            assertEquals(totalSamples * 2, actualRoll.size)
+            var maxRollDiff = 0
+            val step = if (sampleRate == 48000) 7 else 13
+            var i = 0
+            while (i < totalSamples) {
+                val expectedPcm = (analyticalRollSample(i.toDouble() / sampleRate).coerceIn(-1.0, 1.0) *
+                    Short.MAX_VALUE).toInt().toShort().toInt()
+                val diff = Math.abs(readPcm16Sample(actualRoll, i) - expectedPcm)
+                if (diff > maxRollDiff) maxRollDiff = diff
+                i += step
+            }
+            assertTrue("Roll ${sampleRate}Hz max PCM diff ($maxRollDiff) must be <= 1 LSB", maxRollDiff <= 1)
+        }
+
+        val residualLsb = Math.abs(
+            BikeBellAudioSynthesizer.calculateRollStrikeSample(1.5, BikeBellAudioSynthesizer.FUNDAMENTAL_FREQ)
+        ) * Short.MAX_VALUE
+        assertTrue("Roll 1.5s tail residual ($residualLsb LSB) must be < 0.01 LSB", residualLsb < 0.01)
+
+        val startNs = System.nanoTime()
+        BikeBellAudioSynthesizer.synthesizeDoubleStrikePcm(48000)
+        BikeBellAudioSynthesizer.synthesizeRollPcm(48000)
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        assertTrue("Combined 48 kHz synthesis took ${elapsedMs}ms (must be < 500ms)", elapsedMs < 500L)
+    }
 }

@@ -1497,10 +1497,8 @@ public class TrainingApplication extends Application {
         // ATT-3163 / REQ-UI-342: Intercept missing platform SelectGesture on Android 14+ OEM devices
         com.atrainingtracker.trainingtracker.ui.common.ComposeHandwritingResilience.install();
 
-        // ATT-3982 / REQ-MIG-040: Purge stale backup/restore staging directories from previous interrupted runs
-        com.atrainingtracker.trainingtracker.migration.SecureZipExtractor.purgeStaleStagingDirs(this);
-
-        // ATT-3989 / REQ-MIG-041: Transactional restore recovery for interrupted operations
+        // ATT-3989 / REQ-MIG-041 / ATT-9893 / REQ-STB-033.3: Transactional restore recovery for interrupted
+        // operations (executes emergency rollback before performing the single stale-staging purge).
         com.atrainingtracker.trainingtracker.migration.RestoreJournalManager.recoverInterruptedRestoreIfNecessary(this);
 
         // ATT-1406 / REQ-UI-445: Initialize dynamic launcher icon manager with deferred lifecycle observer

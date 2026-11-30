@@ -42,6 +42,14 @@ DEFAULT_MAIN_ACTIVITY = "com.atrainingtracker.trainingtracker.activities.MainAct
 DEFAULT_INSTRUMENTATION_CLASS = "com.atrainingtracker.trainingtracker.MultiLocaleUiSweepAndroidTest"
 DEFAULT_GEO_FIX: Tuple[float, float] = (11.5761, 48.1372)  # (lon, lat) Munich
 UI_DUMP_DEVICE_PATH = "/data/local/tmp/att_sweep_dump.xml"
+POST_BOOT_SETTLE_DEFAULT_SEC = 15.0
+POST_BOOT_SETTLE_API36_SEC = 30.0
+POST_BOOT_SETTLE_API36_MIN_SDK = 36
+
+
+def resolve_post_boot_settle_seconds(sdk_int: int) -> float:
+    """Return post-boot settle duration (30.0s for API 36+, 15.0s for <36; REQ-STB-033.4)."""
+    return POST_BOOT_SETTLE_API36_SEC if sdk_int >= POST_BOOT_SETTLE_API36_MIN_SDK else POST_BOOT_SETTLE_DEFAULT_SEC
 LAUNCHER_PACKAGE_TOKENS: Tuple[str, ...] = ("nexuslauncher", "launcher3", "android.launcher", ".launcher")
 INSTRUMENTATION_FAIL_MARKERS: Tuple[str, ...] = (
     "FAILURES!!!",
@@ -791,7 +799,7 @@ def run_ui_probe(
         check=True,
     )
     start_out = f"{getattr(start_res, 'stdout', '') or ''}\n{getattr(start_res, 'stderr', '') or ''}"
-    if "Error:" in start_out:
+    if "Error:" in start_out or "Status: timeout" in start_out:
         raise RuntimeError(f"am start -W failed: {start_out.strip()[:300]}")
     sleep_fn(2.0)
     app_pids.update(get_package_pids(serial, package, adb_bin=adb_bin, runner=runner))
@@ -1011,7 +1019,8 @@ def run_sweep(
             if test_apk_path:
                 install_apk(serial, test_apk_path, adb_bin=adb_bin, runner=runner)
             configure_fn(serial, package=package, adb_bin=adb_bin)
-            sleep_fn(15.0)
+            sdk_int = get_device_sdk_int(serial, adb_bin=adb_bin, runner=runner)
+            sleep_fn(resolve_post_boot_settle_seconds(sdk_int))
             set_app_locale(
                 serial,
                 package,

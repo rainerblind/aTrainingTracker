@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.ExportTabContentTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:03:31.995Z" hostname="rainer-HP-EliteBook-850-G5" time="16.333">
+  <properties/>
+  <testcase name="testLegacyDrawerExportAlias_routesToBackupRestoreWithoutBottomSheet_TST_MIG_059_2" classname="com.atrainingtracker.trainingtracker.migration.ExportTabContentTest" time="8.26"/>
+  <testcase name="testImportBackupTabsScreen_respectsExplicitInitialTab_TST_MIG_059_1" classname="com.atrainingtracker.trainingtracker.migration.ExportTabContentTest" time="6.888"/>
+  <testcase name="testExportTabContent_rendersAllFormatsAndPersistsImmediately_TST_MIG_059_1" classname="com.atrainingtracker.trainingtracker.migration.ExportTabContentTest" time="0.858"/>
+  <testcase name="testImportBackupTabsScreen_mountsExportAtTabZeroByDefault_TST_MIG_059_1" classname="com.atrainingtracker.trainingtracker.migration.ExportTabContentTest" time="0.327"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

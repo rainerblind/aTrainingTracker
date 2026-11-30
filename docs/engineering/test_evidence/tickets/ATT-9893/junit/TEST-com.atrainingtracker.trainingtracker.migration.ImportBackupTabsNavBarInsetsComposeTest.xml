@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.migration.ImportBackupTabsNavBarInsetsComposeTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:03:45.726Z" hostname="rainer-HP-EliteBook-850-G5" time="10.735">
+  <properties/>
+  <testcase name="testImportTab_clearsNavigationBarWithoutDoubleInsets" classname="com.atrainingtracker.trainingtracker.migration.ImportBackupTabsNavBarInsetsComposeTest" time="7.885"/>
+  <testcase name="testExportTab_clearsNavigationBarWithoutDoubleInsets" classname="com.atrainingtracker.trainingtracker.migration.ImportBackupTabsNavBarInsetsComposeTest" time="0.474"/>
+  <testcase name="testRestoreTab_clearsNavigationBarWithoutDoubleInsets" classname="com.atrainingtracker.trainingtracker.migration.ImportBackupTabsNavBarInsetsComposeTest" time="0.432"/>
+  <testcase name="testAutoImportTab_clearsNavigationBarWithoutDoubleInsets" classname="com.atrainingtracker.trainingtracker.migration.ImportBackupTabsNavBarInsetsComposeTest" time="0.591"/>
+  <testcase name="testBackupTab_clearsNavigationBarWithoutDoubleInsets" classname="com.atrainingtracker.trainingtracker.migration.ImportBackupTabsNavBarInsetsComposeTest" time="1.353"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
