@@ -18,6 +18,7 @@ try:
         GROUP_B_MANUAL_NFRS,
         generate_test_evidence,
         get_git_commit,
+        inspect_kover_error_log,
         parse_kover_xml_report,
         parse_nfr_measurements,
         render_markdown_evidence,
@@ -28,6 +29,7 @@ except ImportError:
         GROUP_B_MANUAL_NFRS,
         generate_test_evidence,
         get_git_commit,
+        inspect_kover_error_log,
         parse_kover_xml_report,
         parse_nfr_measurements,
         render_markdown_evidence,
@@ -641,6 +643,157 @@ class TestGenerateTestEvidence(unittest.TestCase):
             with open(os.path.join(out_dir, "sprint_2026-11-30_01_Früh.json"), "r", encoding="utf-8") as f:
                 fresh_data = json.load(f)
             self.assertEqual(fresh_data["unit_tests"]["total"], 3)
+
+    def test_kover_error_log_clean_and_missing_remain_measured(self):
+        """ATT-9890 / KW48 E-02: Missing or benign coverage-error.log keeps valid Kover report Measured."""
+        with tempfile.TemporaryDirectory() as tmp_root:
+            kover_xml = os.path.join(tmp_root, "reportDebug.xml")
+            with open(kover_xml, "w", encoding="utf-8") as f:
+                f.write(self.sample_kover_xml)
+
+            # 1. Missing coverage-error.log
+            missing_log = os.path.join(tmp_root, "missing", "coverage-error.log")
+            res_missing = parse_kover_xml_report(kover_xml, kover_error_log_path=missing_log)
+            self.assertTrue(res_missing["measured"])
+            self.assertEqual(res_missing["status"], "Measured")
+            self.assertFalse(res_missing["error_log"]["present"])
+
+            # 2. Empty coverage-error.log
+            empty_log = os.path.join(tmp_root, "empty-error.log")
+            with open(empty_log, "w", encoding="utf-8") as f:
+                f.write("   \n")
+            res_empty = parse_kover_xml_report(kover_xml, kover_error_log_path=empty_log)
+            self.assertTrue(res_empty["measured"])
+            self.assertEqual(res_empty["status"], "Measured")
+            self.assertTrue(res_empty["error_log"]["present"])
+            self.assertFalse(res_empty["error_log"]["has_error"])
+
+            # 3. Info-only coverage-error.log
+            info_log = os.path.join(tmp_root, "info-error.log")
+            with open(info_log, "w", encoding="utf-8") as f:
+                f.write("[2026.11.30 06:00:00] (Coverage  INFO): Agent initialized cleanly\n")
+            res_info = parse_kover_xml_report(kover_xml, kover_error_log_path=info_log)
+            self.assertTrue(res_info["measured"])
+            self.assertEqual(res_info["status"], "Measured")
+
+    def test_kover_worker_oom_in_error_log_marks_invalid_in_json_and_markdown(self):
+        """ATT-9890 / KW48 E-02: OutOfMemoryError in coverage-error.log marks Kover INVALID (worker OOM)."""
+        try:
+            from tools.generate_test_evidence import main as gte_main
+        except ImportError:
+            from generate_test_evidence import main as gte_main  # type: ignore
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            out_dir = os.path.join(tmp_root, "docs", "engineering", "test_evidence")
+            results_dir = os.path.join(tmp_root, "app", "build", "test-results")
+            kover_dir = os.path.join(tmp_root, "app", "build", "reports", "kover")
+            bin_dir = os.path.join(tmp_root, "app", "build", "kover", "bin-reports")
+            os.makedirs(results_dir, exist_ok=True)
+            os.makedirs(kover_dir, exist_ok=True)
+            os.makedirs(bin_dir, exist_ok=True)
+
+            with open(os.path.join(results_dir, "TEST-SampleTest.xml"), "w", encoding="utf-8") as f:
+                f.write('<testsuite name="T" tests="1" failures="0" errors="0" skipped="0" time="0.1"><testcase name="t" classname="T" time="0.1"/></testsuite>')
+            with open(os.path.join(kover_dir, "reportDebug.xml"), "w", encoding="utf-8") as f:
+                f.write(self.sample_kover_xml)
+
+            default_err_log = os.path.join(bin_dir, "coverage-error.log")
+            with open(default_err_log, "w", encoding="utf-8") as f:
+                f.write(
+                    "[2026.11.29 06:12:01] (Coverage  WARN): Out of memory error occurred during previous report loading.\n"
+                    "java.lang.OutOfMemoryError: Java heap space\n"
+                    "\tat com.intellij.rt.coverage.data.ClassData.mergeLines(ClassData.java:142)\n"
+                    "\tat com.intellij.rt.coverage.util.CoverageReport.save(CoverageReport.java:49)\n"
+                )
+
+            md_path, json_path, payload = generate_test_evidence(
+                target_id="weekly_2026_KW48",
+                target_type="generic",
+                repo_root=tmp_root,
+                results_dir=results_dir,
+                out_dir=out_dir,
+                commit_sha="deadbeef",
+                min_tests=1,
+            )
+
+            cov = payload["coverage"]
+            self.assertFalse(cov["measured"])
+            self.assertEqual(cov["status"], "INVALID (worker OOM)")
+            self.assertIsNone(cov["global"]["line_percent"])
+            self.assertIsNone(cov["global"]["branch_percent"])
+            self.assertEqual(cov["critical_packages"], {})
+            self.assertIn("OutOfMemoryError", cov["error_summary"])
+            self.assertTrue(cov["error_log"]["is_oom"])
+
+            with open(json_path, "r", encoding="utf-8") as f:
+                disk_json = json.load(f)
+            self.assertEqual(disk_json["coverage"]["status"], "INVALID (worker OOM)")
+            self.assertFalse(disk_json["coverage"]["measured"])
+
+            with open(md_path, "r", encoding="utf-8") as f:
+                md_text = f.read()
+            self.assertIn("- **Status**: INVALID (worker OOM)", md_text)
+            self.assertNotIn("- **Status**: Measured", md_text)
+            self.assertIn("- **Kover Error Summary**:", md_text)
+            self.assertIn("OutOfMemoryError", md_text)
+
+            # Verify custom --kover-error-log CLI path works identically
+            custom_err_log = os.path.join(tmp_root, "custom-coverage-error.log")
+            with open(custom_err_log, "w", encoding="utf-8") as f:
+                f.write("java.lang.OutOfMemoryError: Java heap space\n")
+            os.remove(default_err_log)
+            rc = gte_main([
+                "--target", "weekly_2026_KW48_cli",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--kover-xml", os.path.join(kover_dir, "reportDebug.xml"),
+                "--kover-error-log", custom_err_log,
+                "--out-dir", out_dir,
+                "--commit", "deadbeef",
+                "--min-tests", "1",
+            ])
+            self.assertEqual(rc, 0)
+            with open(os.path.join(out_dir, "weekly_2026_KW48_cli.json"), "r", encoding="utf-8") as f:
+                cli_json = json.load(f)
+            self.assertEqual(cli_json["coverage"]["status"], "INVALID (worker OOM)")
+            self.assertFalse(cli_json["coverage"]["measured"])
+
+    def test_kover_non_oom_fatal_error_in_error_log_marks_invalid(self):
+        """ATT-9890 / KW48 E-02: Non-OOM fatal error in coverage-error.log invalidates Kover evidence."""
+        with tempfile.TemporaryDirectory() as tmp_root:
+            kover_xml = os.path.join(tmp_root, "reportDebug.xml")
+            err_log = os.path.join(tmp_root, "coverage-error.log")
+            with open(kover_xml, "w", encoding="utf-8") as f:
+                f.write(self.sample_kover_xml)
+            with open(err_log, "w", encoding="utf-8") as f:
+                f.write(
+                    "[2026.11.30 06:15:00] (Coverage ERROR): Unexpected error during report saving\n"
+                    "java.io.IOException: Stream closed while writing testDebugUnitTest.ic\n"
+                )
+
+            info = inspect_kover_error_log(err_log)
+            self.assertTrue(info["has_error"])
+            self.assertFalse(info["is_oom"])
+            self.assertEqual(info["status"], "INVALID (coverage error)")
+
+            res = parse_kover_xml_report(kover_xml, kover_error_log_path=err_log)
+            self.assertFalse(res["measured"])
+            self.assertEqual(res["status"], "INVALID (coverage error)")
+            self.assertIn("IOException", res["error_summary"])
+            self.assertEqual(res["critical_packages"], {})
+
+            md = render_markdown_evidence(
+                target_id="weekly_2026_KW48_err",
+                target_type="generic",
+                commit_sha="deadbeef",
+                timestamp="2026-11-30T00:00:00Z",
+                test_summary={"total": 1, "passed": 1, "failures": 0, "errors": 0, "skipped": 0, "time": 0.1},
+                tst_results={},
+                coverage_summary=res,
+            )
+            self.assertIn("- **Status**: INVALID (coverage error)", md)
+            self.assertNotIn("- **Status**: Measured", md)
+            self.assertIn("IOException", md)
 
 
 if __name__ == "__main__":

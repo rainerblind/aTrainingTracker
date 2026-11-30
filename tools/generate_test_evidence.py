@@ -98,15 +98,124 @@ def get_git_commit(repo_root: str) -> str:
         return "UNKNOWN_COMMIT"
 
 
-def parse_kover_xml_report(kover_xml_path: str) -> Dict[str, Any]:
+_KOVER_OOM_RE = re.compile(r"OutOfMemoryError|Out of memory error", re.IGNORECASE)
+_KOVER_FATAL_RE = re.compile(
+    r"\(Coverage\s+(?:ERROR|WARN)\)|Exception|Error\b|Throwable|Unexpected error|failed|fatal",
+    re.IGNORECASE,
+)
+_KOVER_BENIGN_LOG_RE = re.compile(r"^\[[^\]]+\]\s*\(Coverage\s+(?:INFO|DEBUG)\):")
+
+
+def inspect_kover_error_log(kover_error_log_path: Optional[str]) -> Dict[str, Any]:
+    """
+    Inspects Kover's coverage-error.log for worker OutOfMemoryError or fatal coverage errors
+    (ATT-9890 / KW48 Claude E-02) so corrupted partial .ic coverage is never published as Measured.
+    """
+    if not kover_error_log_path or not os.path.isfile(kover_error_log_path):
+        return {
+            "present": False,
+            "has_error": False,
+            "is_oom": False,
+            "status": None,
+            "summary": None,
+            "matched_lines": [],
+            "path": kover_error_log_path,
+        }
+
+    try:
+        with open(kover_error_log_path, "r", encoding="utf-8", errors="replace") as f:
+            lines = [line.strip() for line in f if line.strip()]
+    except OSError as exc:
+        summary = f"Failed to read Kover error log ({kover_error_log_path}): {exc}"
+        return {
+            "present": True,
+            "has_error": True,
+            "is_oom": False,
+            "status": "INVALID (coverage error)",
+            "summary": summary,
+            "matched_lines": [summary],
+            "path": kover_error_log_path,
+        }
+
+    if not lines:
+        return {
+            "present": True,
+            "has_error": False,
+            "is_oom": False,
+            "status": None,
+            "summary": None,
+            "matched_lines": [],
+            "path": kover_error_log_path,
+        }
+
+    full_text = "\n".join(lines)
+    if _KOVER_OOM_RE.search(full_text):
+        oom_lines = [ln for ln in lines if _KOVER_OOM_RE.search(ln) or "CoverageReport" in ln or "ClassData" in ln]
+        selected = (oom_lines or lines)[:3]
+        return {
+            "present": True,
+            "has_error": True,
+            "is_oom": True,
+            "status": "INVALID (worker OOM)",
+            "summary": " | ".join(selected),
+            "matched_lines": selected,
+            "path": kover_error_log_path,
+        }
+
+    fatal_lines = [
+        ln for ln in lines
+        if _KOVER_FATAL_RE.search(ln) or not _KOVER_BENIGN_LOG_RE.match(ln)
+    ]
+    if fatal_lines:
+        selected = fatal_lines[:3]
+        return {
+            "present": True,
+            "has_error": True,
+            "is_oom": False,
+            "status": "INVALID (coverage error)",
+            "summary": " | ".join(selected),
+            "matched_lines": selected,
+            "path": kover_error_log_path,
+        }
+
+    return {
+        "present": True,
+        "has_error": False,
+        "is_oom": False,
+        "status": None,
+        "summary": None,
+        "matched_lines": [],
+        "path": kover_error_log_path,
+    }
+
+
+def parse_kover_xml_report(
+    kover_xml_path: str,
+    kover_error_log_path: Optional[str] = None,
+) -> Dict[str, Any]:
     """
     Parses JaCoCo-compatible Kover XML report (reportDebug.xml) for global
     and package-level line/branch coverage metrics (REQ-PRO-100.3).
+    Invalidates partial coverage if coverage-error.log indicates worker OOM or fatal errors (ATT-9890).
     """
+    error_info = inspect_kover_error_log(kover_error_log_path)
+    if error_info["has_error"]:
+        return {
+            "measured": False,
+            "status": error_info["status"],
+            "reason": f"Kover coverage invalidated by {error_info['path']}: {error_info['summary']}",
+            "error_summary": error_info["summary"],
+            "error_log": error_info,
+            "global": {"line_percent": None, "branch_percent": None},
+            "critical_packages": {},
+        }
+
     if not os.path.isfile(kover_xml_path):
         return {
             "measured": False,
+            "status": "Not Measured",
             "reason": f"Kover XML report not found at {kover_xml_path} (e.g. only unit tests executed without koverXmlReport)",
+            "error_log": error_info,
             "global": {"line_percent": None, "branch_percent": None},
             "critical_packages": {},
         }
@@ -204,6 +313,8 @@ def parse_kover_xml_report(kover_xml_path: str) -> Dict[str, Any]:
 
         return {
             "measured": True,
+            "status": "Measured",
+            "error_log": error_info,
             "global": {
                 "line_percent": global_line_pct,
                 "branch_percent": global_branch_pct,
@@ -214,7 +325,9 @@ def parse_kover_xml_report(kover_xml_path: str) -> Dict[str, Any]:
     except Exception as e:
         return {
             "measured": False,
+            "status": "Not Measured",
             "reason": f"Failed to parse Kover XML report ({kover_xml_path}): {e}",
+            "error_log": error_info,
             "global": {"line_percent": None, "branch_percent": None},
             "critical_packages": {},
         }
@@ -446,7 +559,8 @@ def render_markdown_evidence(
         glob = coverage_summary.get("global", {})
         line_p = glob.get("line_percent")
         branch_p = glob.get("branch_percent")
-        md.append(f"- **Status**: Measured")
+        status_label = coverage_summary.get("status", "Measured")
+        md.append(f"- **Status**: {status_label}")
         md.append(f"- **Global Line Coverage**: `{line_p}%`" if line_p is not None else "- **Global Line Coverage**: `N/A`")
         md.append(f"- **Global Branch Coverage**: `{branch_p}%`" if branch_p is not None else "- **Global Branch Coverage**: `N/A`")
         md.append("")
@@ -461,7 +575,10 @@ def render_markdown_evidence(
                 f"{b_val} | {sub['branch_floor']}% | {sub['branch_status']} |"
             )
     else:
-        md.append(f"- **Status**: Not Measured ({coverage_summary.get('reason', 'N/A')})")
+        status_label = coverage_summary.get("status", "Not Measured")
+        md.append(f"- **Status**: {status_label} ({coverage_summary.get('reason', 'N/A')})")
+        if coverage_summary.get("error_summary"):
+            md.append(f"- **Kover Error Summary**: `{coverage_summary['error_summary']}`")
 
     md.extend([
         "",
@@ -686,6 +803,7 @@ def generate_test_evidence(
     results_dir: Optional[str] = None,
     archive_path: Optional[str] = None,
     kover_xml_path: Optional[str] = None,
+    kover_error_log_path: Optional[str] = None,
     out_dir: Optional[str] = None,
     commit_sha: Optional[str] = None,
     timestamp: Optional[str] = None,
@@ -791,13 +909,20 @@ def generate_test_evidence(
     if should_skip_kover(target_id=target_id, target_type=target_type, kover_xml_path=kover_xml_path, skip_kover=skip_kover):
         coverage_summary = {
             "measured": False,
+            "status": "Not Measured",
             "reason": "Kover skipped for regular Schicht (executed in weekly Code Review / ASPICE Audit and releases)",
             "global": {"line_percent": None, "branch_percent": None},
             "critical_packages": {},
         }
     else:
         effective_kover_xml = kover_xml_path or os.path.join(root, "app", "build", "reports", "kover", "reportDebug.xml")
-        coverage_summary = parse_kover_xml_report(effective_kover_xml)
+        effective_kover_error_log = kover_error_log_path or os.path.join(
+            root, "app", "build", "kover", "bin-reports", "coverage-error.log"
+        )
+        coverage_summary = parse_kover_xml_report(
+            effective_kover_xml,
+            kover_error_log_path=effective_kover_error_log,
+        )
 
     # 2b. Parse NFR Benchmark Measurements & Manual Protocol Status (REQ-PRO-113.3)
     effective_nfr_json = nfr_json_path or os.path.join(root, "app", "build", "reports", "nfr", "nfr_measurements.json")
@@ -903,6 +1028,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         type=str,
         default=None,
         help="Path to Kover XML report (default: app/build/reports/kover/reportDebug.xml).",
+    )
+    parser.add_argument(
+        "--kover-error-log",
+        type=str,
+        default=None,
+        help="Path to Kover worker error log (default: app/build/kover/bin-reports/coverage-error.log).",
     )
     parser.add_argument(
         "--no-kover",
@@ -1019,6 +1150,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             results_dir=args.test_results_dir,
             archive_path=args.test_archive_path,
             kover_xml_path=args.kover_xml,
+            kover_error_log_path=args.kover_error_log,
             out_dir=args.out_dir,
             commit_sha=args.commit,
             skip_kover=args.no_kover,

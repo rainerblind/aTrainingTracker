@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 1 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P1`  
-**Version**: 1.0.4  
+**Version**: 1.0.5  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2988,7 +2988,7 @@
 - **Rationale**: The test harness, build configuration (`app/build.gradle`), and automated unit test suite SHALL equip the project with an authentic SQLite execution environment using Robolectric and AndroidX Test, enabling `SQLiteOpenHelper` implementations to execute DDL, DML, PRAGMA statements, multi-version upgrade chains, and data preservation checks against a genuine SQLite engine during JVM test execution (`./gradlew testDebugUnitTest`), eliminating reliance on mock-only `execSQL` verification (ATT-4005, extending `REQ-MIG-044` and `REQ-MIG-041`):
 1. *Robolectric & AndroidX Test Dependency Integration (`REQ-MIG-045.1`)*:
 • `app/build.gradle` SHALL include `org.robolectric:robolectric:4.14.1`, `androidx.test:core:1.6.1`, and `androidx.test.ext:junit:1.2.1` under `testImplementation`.
-• AGP test configuration SHALL preserve existing test runners, memory heap limits (`maxHeapSize = "768m"`, `minHeapSize = "256m"`), parallel forks (`maxParallelForks`), and strict prohibition of `returnDefaultValues = true` (`docs/coding_standards.md` §5.1).
+• AGP test configuration SHALL preserve existing test runners, memory heap limits (`maxHeapSize = "1536m"`, `minHeapSize = "256m"`), parallel forks (`maxParallelForks`), and strict prohibition of `returnDefaultValues = true` (`docs/coding_standards.md` §5.1).
 2. *Deterministic Database Migration Test Harness (`REQ-MIG-045.2`)*:
 • The test infrastructure SHALL provide a reusable migration test fixture helper (`RealSqliteMigrationTestHelper`) that operates in an isolated temporary/in-memory database environment per test.
 • The helper SHALL provide utilities to scaffold historical database schemas at arbitrary older versions ($V_{\text{old}} < V_{\text{current}}$), insert representative baseline dataset records, trigger `SQLiteOpenHelper.onUpgrade(db, oldVersion, newVersion)`, inspect real SQLite metadata via `PRAGMA table_info(tableName)`, and query and assert data preservation.
@@ -3291,3 +3291,4 @@
 | `1.0.1` | 2026-11-18 | AI Agent (`ATT-8201`) | `ATT-8201` | Linked refined `REQ-*` entries in-place to net-new `SYSREQ-TRK-007..013` and `SYSREQ-DEX-007..008`. |
 | `1.0.2` | 2026-11-19 | AI Agent (`ATT-8325`) | `ATT-8325` | Promoted 24 eligible Data Migration & Export requirements to `[Verified]` after Stage 4 deterministic test verification (holding `REQ-EXP-001` & `REQ-MIG-014` at `[Implemented]` per multi-TST guard). |
 | `1.0.3` | 2026-11-20 | Lane A Flash (`ATT-8330`, `--as agent1`) | `ATT-8330` | Promoted `REQ-DAT-008` to `[Verified]` (`TST-UNT-014`, Gate 4 `3e20473b`); preserved `REQ-EXP-006` (`[Verified]`). |
+| `1.0.5` | 2026-11-30 | Lane 2 (`ATT-9890`, `--as agent1`) | `ATT-9890` | Aligned `REQ-MIG-045.1` worker `maxHeapSize` reference (`768m` -> `1536m`) with `REQ-PRO-025`. |

@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 1 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P1`  
-**Version**: 1.0.4  
+**Version**: 1.0.5  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -901,14 +901,15 @@ The workflow SHALL mandate that:
 - **Implementation**: `app/build.gradle`, `gradle.properties`, `LocalizationTestCache.kt`
 - **Rationale**: The build and test execution system SHALL accelerate automated unit test suite execution while guaranteeing host stability, bounded resource consumption, and zero cross-test state pollution:
 1. *Multi-Worker Parallelism (`app/build.gradle`)*:
-• The build system SHALL configure `testOptions.unitTests.all` with dynamic hardware-adaptive worker forking: `maxParallelForks = Math.max(1, Runtime.getRuntime().availableProcessors() / 2)`.
-• On an 8-core CPU system, exactly 4 parallel test worker processes (`GradleWorkerMain`) SHALL execute test classes concurrently.
+• The build system SHALL configure `testOptions.unitTests.all` with bounded worker parallelism: `maxParallelForks = 2` (calibrated per `Rule 8.6` / `ATT-9365` to avoid Gradle daemon / host contention across concurrent lanes).
+• Up to 2 parallel test worker processes (`GradleWorkerMain`) SHALL execute test classes concurrently.
 2. *Periodic Worker Recycling (`forkEvery`)*:
 • The build system SHALL configure `forkEvery = 80`. Each test worker process SHALL be terminated and replaced with a fresh JVM after executing 80 test classes.
 • Periodic recycling SHALL completely flush the JVM Metaspace and heap, permanently eliminating MockK/ByteBuddy classloader retention and stop-the-world Full GC pauses.
-3. *Defensive Heap Allocation Capping (`minHeapSize` / `maxHeapSize`)*:
-• To prevent host OOM or swap thrashing, each worker fork SHALL be constrained to `minHeapSize = "256m"` and `maxHeapSize = "768m"`.
-• Total concurrent heap allocation across all 4 worker forks SHALL be strictly capped at $\le 3.072\text{ GB}$, leaving over 75% of physical memory available for the host OS and Gradle daemon.
+3. *Defensive Heap Allocation Capping (`minHeapSize` / `maxHeapSize`) & Kover Instrumentation Scoping*:
+• To prevent host OOM, swap thrashing, and Kover `CoverageReport.save()` / `ClassData.mergeLines()` heap exhaustion on `.ic` merging during worker shutdown (`ATT-9890`), each worker fork SHALL be constrained to `minHeapSize = "256m"` and `maxHeapSize = "1536m"`.
+• Total concurrent heap allocation across the 2 worker forks SHALL remain strictly capped at $\le 3.072\text{ GB}$, leaving over 75% of physical memory available for the host OS and Gradle daemon.
+• `app/build.gradle` SHALL scope `kover.currentProject.instrumentation` via `includedClasses.add('com.atrainingtracker.*')` and exclude test/generated classes (`*Test`, `*Test$*`, `*Tests`, `*Tests$*`, `com.atrainingtracker.testing.*`, `*BuildConfig*`, `*ComposableSingletons*`, `*.R`, `*.R$*`, `*Manifest*`) so third-party libraries and test harnesses do not bloat `testDebugUnitTest.ic`.
 4. *Optimized JIT Compiler Flags (`jvmArgs`)*:
 • Test worker JVMs SHALL configure `-XX:+TieredCompilation`, `-XX:TieredStopAtLevel=1` (prioritizing fast C1 JIT compilation over heavyweight C2 optimizations, optimal for short-lived unit test forks), and `-Dfile.encoding=UTF-8`.
 5. *Decoupled Task Execution & Local Build Caching (`gradle.properties`)*:
@@ -933,9 +934,9 @@ The workflow SHALL mandate that:
 • *Given* parallel multi-worker test execution,
 • *When* running the complete test suite,
 • *Then* 100% of test classes and test cases SHALL pass with zero race conditions, flakiness, or test cross-contamination.
-• *Given* 4 concurrent test workers running simultaneously,
+• *Given* up to 2 concurrent test workers running simultaneously (`maxParallelForks = 2`),
 • *When* measuring worker JVM memory allocations,
-• *Then* each worker SHALL NOT exceed 768 MB heap, capping aggregate worker memory at $\le 3.1\text{ GB}$.
+• *Then* each worker SHALL NOT exceed 1536 MB heap, capping aggregate worker memory at $\le 3.1\text{ GB}$ ($3,072\text{ MB}$), and Kover `CoverageReport.save()` SHALL complete without `OutOfMemoryError`.
 • *Given* concurrent access to `LocalizationTestCache`,
 • *When* multiple test classes request strings for the same locale,
 • *Then* `strings.xml` SHALL be parsed from disk at most once per worker JVM, and returned maps SHALL be strictly immutable.
@@ -3386,3 +3387,4 @@ The workflow SHALL mandate that:
 | `1.0.1` | 2026-11-20 | Lane A Flash (`ATT-8330`, `--as agent1`) | `ATT-8330` | Promoted `REQ-PRO-004` (`TST-UI-039`) and `REQ-PRO-005` (`TST-UNT-011`) to `[Verified]` following Gate 4 verification (`3e20473b`, `Rule 7.5`). |
 | `1.0.2` | 2026-11-21 | Lane 2 (`ATT-9365` / base) | `ATT-9365` | Synchronized `REQ-BLD-003.4` (`nonFinalResIds=true`, `enableAppCompileTimeRClass=true`). |
 | `1.0.4` | 2026-11-22 | Lane 2 (`ATT-9603`, `--as agent1`) | `ATT-9603` | Added and verified `REQ-LIV-006` (transition-only debug logging in `LiveSegmentsRepository`). |
+| `1.0.5` | 2026-11-30 | Lane 2 (`ATT-9890`, `--as agent1`) | `ATT-9890` | Updated `REQ-PRO-025` worker heap ceiling (`768m` -> `1536m` across `maxParallelForks = 2`, preserving `<= 3.072 GB` aggregate cap) and documented `kover.currentProject.instrumentation` scoping to prevent `CoverageReport.save()` OOM. |

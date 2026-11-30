@@ -571,9 +571,18 @@ class TestAutoGate(unittest.TestCase):
             "-XX:TieredStopAtLevel=1",
             "-Dfile.encoding=UTF-8",
             'minHeapSize = "256m"',
-            'maxHeapSize = "768m"',
+            'maxHeapSize = "1536m"',
         ):
             self.assertIn(expected_flag, block)
+
+    def test_app_build_gradle_scopes_kover_instrumentation_to_first_party_classes(self):
+        """ATT-9890: app/build.gradle scopes Kover online instrumentation to com.atrainingtracker.* excluding tests."""
+        gradle_path = os.path.join(REPO_ROOT, "app", "build.gradle")
+        with open(gradle_path, "r", encoding="utf-8") as fh:
+            content = fh.read()
+        self.assertIn("includedClasses.add('com.atrainingtracker.*')", content)
+        self.assertIn("excludedClasses.addAll(", content)
+        self.assertIn("'*Test'", content)
 
     def test_run_android_tests_clears_stale_xml_before_batch_so_compile_error_surfaces(self):
         """ATT-9844 Stage 6 fix: Stale TEST-*.xml in xml_dir is cleared before batch execution."""
