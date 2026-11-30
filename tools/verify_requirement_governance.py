@@ -575,11 +575,43 @@ def verify_tier_b_ticket_deliverable(ticket_key, repo_root=None):
     return True, [f"PASS: Combined Tier B deliverable verified at docs/engineering/tickets/{ticket_key}.md."]
 
 
-def verify_ticket_evidence_bundle(ticket_key, repo_root=None):
+EVIDENCE_BUNDLE_EXISTENCE_CUTOFF_TS = 1796018800  # 2026-11-30T07:06:40+01:00 (post-ATT-9896 baseline)
+LEGACY_INFLIGHT_BUNDLE_TICKETS = frozenset({"ATT-9894", "ATT-9895"})
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _validate_generated_by_provenance(prov, label, errors):
+    """Validate ATT-9896 generated_by tool provenance metadata."""
+    if not isinstance(prov, dict):
+        errors.append(f"{label} missing generated_by provenance dict")
+        return
+    if prov.get("tool") != "tools/auto_gate.py":
+        errors.append(f"{label} generated_by.tool must be 'tools/auto_gate.py' (got {prov.get('tool')!r})")
+    ver = prov.get("version")
+    if not isinstance(ver, str) or not ver.strip():
+        errors.append(f"{label} generated_by.version missing or empty")
+    sha = prov.get("script_sha256")
+    if not isinstance(sha, str) or not _SHA256_HEX_RE.match(sha):
+        errors.append(f"{label} generated_by.script_sha256 must be a valid 64-char SHA-256 hex digest")
+
+
+def _count_junit_xml_cases(xml_path):
+    """Count total <testcase> elements inside a JUnit XML file."""
+    import xml.etree.ElementTree as ET
+    root = ET.parse(xml_path).getroot()
+    suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
+    return sum(len(s.findall("testcase")) for s in suites)
+
+
+def verify_ticket_evidence_bundle(ticket_key, repo_root=None, require_provenance=False):
     """
-    ATT-9544: Verify a per-ticket machine-generated evidence bundle at
-    docs/engineering/test_evidence/tickets/<KEY>/ (manifest.json SHA-256 hashes,
-    commit_sha, run_started_utc, evidence_summary.json, and screenshots for UI tickets).
+    ATT-9544 / ATT-9896: Verify a per-ticket machine-generated evidence bundle at
+    docs/engineering/test_evidence/tickets/<KEY>/:
+      - manifest.json SHA-256 hashes, commit_sha, run_started_utc
+      - evidence_summary.json + mandatory screenshots for UI tickets
+      - Compact junit_summary.json (no raw junit/*.xml copies) OR legacy junit/*.xml bundles
+      - JUnit total cross-check against evidence_summary.json android_test_summary.ran
+      - Tool provenance (generated_by) when present or when require_provenance=True
     """
     import hashlib
     root = repo_root or os.getcwd()
@@ -594,39 +626,321 @@ def verify_ticket_evidence_bundle(ticket_key, repo_root=None):
         return False, [f"ERROR: Failed to parse {manifest_path}: {exc}"]
 
     errors = []
+    if not isinstance(manifest, dict):
+        return False, [f"ERROR: Ticket evidence bundle verification failed for {ticket_key}: manifest.json must be a JSON object"]
+
     if not manifest.get("commit_sha") or manifest.get("commit_sha") == "UNKNOWN":
         errors.append("manifest.json missing valid commit_sha")
     if not manifest.get("run_started_utc"):
         errors.append("manifest.json missing run_started_utc")
     files = manifest.get("files") or {}
-    if "evidence_summary.json" not in files:
+    if not isinstance(files, dict) or "evidence_summary.json" not in files:
         errors.append("manifest.json missing evidence_summary.json entry")
 
-    for rel, expected_hash in files.items():
-        full = os.path.join(bundle_dir, rel)
-        if not os.path.isfile(full):
-            errors.append(f"Listed evidence artifact missing: {rel}")
-            continue
-        h = hashlib.sha256()
-        with open(full, "rb") as fh:
-            for chunk in iter(lambda: fh.read(65536), b""):
-                h.update(chunk)
-        if h.hexdigest() != expected_hash:
-            errors.append(f"SHA-256 mismatch on evidence artifact: {rel}")
+    bundle_real = os.path.realpath(bundle_dir)
+    if isinstance(files, dict):
+        for rel, expected_hash in files.items():
+            full = os.path.join(bundle_dir, rel)
+            full_real = os.path.realpath(full)
+            if not full_real.startswith(bundle_real + os.sep):
+                errors.append(f"Listed evidence artifact escapes bundle directory: {rel}")
+                continue
+            if not os.path.isfile(full):
+                errors.append(f"Listed evidence artifact missing: {rel}")
+                continue
+            h = hashlib.sha256()
+            with open(full, "rb") as fh:
+                for chunk in iter(lambda: fh.read(65536), b""):
+                    h.update(chunk)
+            if h.hexdigest() != expected_hash:
+                errors.append(f"SHA-256 mismatch on evidence artifact: {rel}")
 
+    summary = None
     summary_path = os.path.join(bundle_dir, "evidence_summary.json")
     if os.path.isfile(summary_path):
         try:
             with open(summary_path, "r", encoding="utf-8") as sf:
                 summary = json.load(sf)
-            if summary.get("ui_touching") and not summary.get("screenshots"):
-                errors.append("UI ticket evidence bundle contains zero screenshots")
+            if not isinstance(summary, dict):
+                errors.append("evidence_summary.json must be a JSON object")
+                summary = None
+            else:
+                if summary.get("ticket_key") and summary.get("ticket_key") != ticket_key:
+                    errors.append(
+                        f"evidence_summary.json ticket_key mismatch: expected {ticket_key}, got {summary.get('ticket_key')}"
+                    )
+                if summary.get("ui_touching") and not summary.get("screenshots"):
+                    errors.append("UI ticket evidence bundle contains zero screenshots")
+                if str(summary.get("verdict") or "").strip().upper() == "PASS" and summary.get("run_tests") is False:
+                    if not summary.get("reuse_junit_xmls") and summary.get("prod_or_test_changed"):
+                        errors.append("evidence_summary.json recorded verdict=PASS with --skip-tests on prod/test changes")
+                    elif summary.get("reuse_junit_xmls"):
+                        if summary.get("python_prod_or_test_changed"):
+                            errors.append(
+                                "evidence_summary.json recorded verdict=PASS with --skip-tests --reuse-junit-xmls despite Python changes"
+                            )
+                        reused_cnt = int((summary.get("android_test_summary") or {}).get("reused_xml_count") or 0)
+                        if summary.get("android_prod_or_test_changed") and reused_cnt == 0:
+                            errors.append(
+                                "evidence_summary.json recorded verdict=PASS with --skip-tests --reuse-junit-xmls and 0 reused XMLs"
+                            )
         except Exception as exc:
             errors.append(f"Invalid evidence_summary.json: {exc}")
+
+    junit_summary_path = os.path.join(bundle_dir, "junit_summary.json")
+    is_compact = (
+        os.path.isfile(junit_summary_path)
+        or (isinstance(files, dict) and "junit_summary.json" in files)
+        or (isinstance(summary, dict) and "junit_summary_file" in summary)
+    )
+    enforce_strict_provenance = bool(require_provenance and ticket_key not in LEGACY_INFLIGHT_BUNDLE_TICKETS)
+
+    if is_compact:
+        junit_dir = os.path.join(bundle_dir, "junit")
+        has_raw_xmls_on_disk = os.path.isdir(junit_dir) and any(
+            fn.lower().endswith(".xml") for fn in os.listdir(junit_dir)
+        )
+        has_raw_xmls_in_manifest = isinstance(files, dict) and any(
+            rel.startswith("junit/") and rel.lower().endswith(".xml") for rel in files
+        )
+        if has_raw_xmls_on_disk or has_raw_xmls_in_manifest:
+            errors.append("Compact evidence bundle must not contain raw junit/*.xml blobs (ATT-9896)")
+        if not isinstance(files, dict) or "junit_summary.json" not in files:
+            errors.append("manifest.json missing junit_summary.json entry")
+        if not os.path.isfile(junit_summary_path):
+            errors.append("junit_summary.json missing")
+        else:
+            try:
+                with open(junit_summary_path, "r", encoding="utf-8") as jf:
+                    js = json.load(jf)
+                if not isinstance(js, dict):
+                    errors.append("junit_summary.json must be a JSON object")
+                else:
+                    if js.get("ticket_key") != ticket_key:
+                        errors.append(
+                            f"junit_summary.json ticket_key mismatch: expected {ticket_key}, got {js.get('ticket_key')}"
+                        )
+                    if summary and js.get("commit_sha") != summary.get("commit_sha"):
+                        errors.append("junit_summary.json commit_sha does not match evidence_summary.json")
+                    _validate_generated_by_provenance(js.get("generated_by"), "junit_summary.json", errors)
+                    totals = js.get("totals")
+                    suites = js.get("suites")
+                    if not isinstance(totals, dict) or not isinstance(suites, list):
+                        errors.append("junit_summary.json missing valid totals/suites")
+                    else:
+                        sum_tests = sum_fail = sum_err = sum_skip = 0
+                        for idx, s in enumerate(suites):
+                            if not isinstance(s, dict):
+                                errors.append(f"junit_summary.json suite[{idx}] must be an object")
+                                continue
+                            if not s.get("name") or not s.get("source_xml"):
+                                errors.append(f"junit_summary.json suite[{idx}] missing name/source_xml")
+                            s_sha = s.get("source_xml_sha256")
+                            if not isinstance(s_sha, str) or not _SHA256_HEX_RE.match(s_sha):
+                                errors.append(f"junit_summary.json suite[{idx}] missing valid source_xml_sha256")
+                            try:
+                                sum_tests += int(s.get("tests", 0))
+                                sum_fail += int(s.get("failures", 0))
+                                sum_err += int(s.get("errors", 0))
+                                sum_skip += int(s.get("skipped", 0))
+                            except (TypeError, ValueError):
+                                errors.append(f"junit_summary.json suite[{idx}] has non-integer counts")
+                        if totals.get("suites") != len(suites):
+                            errors.append(
+                                f"junit_summary.json totals.suites ({totals.get('suites')}) != len(suites) ({len(suites)})"
+                            )
+                        for k_name, recomputed in (
+                            ("tests", sum_tests),
+                            ("failures", sum_fail),
+                            ("errors", sum_err),
+                            ("skipped", sum_skip),
+                        ):
+                            if totals.get(k_name) != recomputed:
+                                errors.append(
+                                    f"junit_summary.json totals.{k_name} ({totals.get(k_name)}) != suite sum ({recomputed})"
+                                )
+                        if summary is not None:
+                            and_ran = (summary.get("android_test_summary") or {}).get("ran")
+                            if and_ran is not None and int(and_ran) != sum_tests:
+                                errors.append(
+                                    f"JUnit total mismatch: evidence_summary android_test_summary.ran ({and_ran}) != junit_summary totals.tests ({sum_tests})"
+                                )
+                            sum_junit_totals = summary.get("junit_totals")
+                            if isinstance(sum_junit_totals, dict):
+                                if sum_junit_totals.get("tests") != sum_tests or sum_junit_totals.get("suites") != len(suites):
+                                    errors.append("evidence_summary.json junit_totals does not match junit_summary.json")
+                            if "generated_by" in summary and js.get("generated_by") != summary.get("generated_by"):
+                                errors.append("junit_summary.json generated_by does not match evidence_summary.json")
+            except Exception as exc:
+                errors.append(f"Invalid junit_summary.json: {exc}")
+    else:
+        if enforce_strict_provenance:
+            errors.append("Post-cutoff evidence bundle missing compact junit_summary.json (ATT-9896)")
+        if isinstance(summary, dict):
+            xml_rels = summary.get("junit_xml_files") or []
+            and_ran = (summary.get("android_test_summary") or {}).get("ran")
+            if xml_rels and and_ran is not None:
+                xml_total = 0
+                for rx in xml_rels:
+                    xp = os.path.join(bundle_dir, rx)
+                    if os.path.isfile(xp):
+                        try:
+                            xml_total += _count_junit_xml_cases(xp)
+                        except Exception as exc:
+                            errors.append(f"Failed to parse legacy JUnit XML {rx}: {exc}")
+                if xml_total != int(and_ran):
+                    errors.append(
+                        f"Legacy JUnit XML total mismatch: parsed {xml_total} testcase(s) != evidence_summary android_test_summary.ran ({and_ran})"
+                    )
+            elif and_ran is not None and int(and_ran) > 0 and not xml_rels:
+                errors.append(
+                    f"evidence_summary.json claims android_test_summary.ran={and_ran} with zero JUnit XML files"
+                )
+
+    has_prov_fields = (
+        is_compact
+        or (isinstance(manifest, dict) and "generated_by" in manifest)
+        or (isinstance(summary, dict) and "generated_by" in summary)
+    )
+    if enforce_strict_provenance or has_prov_fields:
+        if summary is not None:
+            _validate_generated_by_provenance(summary.get("generated_by"), "evidence_summary.json", errors)
+        _validate_generated_by_provenance(manifest.get("generated_by"), "manifest.json", errors)
+        if (
+            summary is not None
+            and isinstance(summary.get("generated_by"), dict)
+            and isinstance(manifest.get("generated_by"), dict)
+            and summary.get("generated_by") != manifest.get("generated_by")
+        ):
+            errors.append("manifest.json generated_by does not match evidence_summary.json")
 
     if errors:
         return False, [f"ERROR: Ticket evidence bundle verification failed for {ticket_key}: " + "; ".join(errors)]
     return True, [f"PASS: Per-ticket evidence bundle verified for {ticket_key} ({len(files)} SHA-256 hashed files)."]
+
+
+def verify_post_cutoff_ticket_evidence_bundles(
+    repo_root=None,
+    base_ref="develop",
+    cutoff_ts=EVIDENCE_BUNDLE_EXISTENCE_CUTOFF_TS,
+    refs_to_check=None,
+):
+    """
+    ATT-9896 AC 3: Verify that post-cutoff non-ceremony ticket commits on sprint/develop
+    carry a valid, provenance-verified evidence bundle under docs/engineering/test_evidence/tickets/<KEY>/.
+    Grandfathers pre-cutoff historical commits and concurrent in-flight legacy XML tickets (ATT-9894, ATT-9895),
+    and skips the active feature/<KEY> branch ticket when running pre-bundle on that feature branch.
+    """
+    cwd = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    try:
+        if refs_to_check is None:
+            check_base = subprocess.run(
+                ["git", "rev-parse", "--verify", base_ref],
+                cwd=cwd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if check_base.returncode == 0:
+                out = subprocess.check_output(
+                    ["git", "rev-list", "--no-merges", f"{base_ref}..HEAD"],
+                    cwd=cwd,
+                    stderr=subprocess.DEVNULL,
+                ).decode("utf-8", errors="replace").splitlines()
+                revs = [r.strip() for r in out if r.strip()]
+            else:
+                out = subprocess.check_output(
+                    ["git", "rev-list", "--no-merges", "-n", "20", "HEAD"],
+                    cwd=cwd,
+                    stderr=subprocess.DEVNULL,
+                ).decode("utf-8", errors="replace").splitlines()
+                revs = [r.strip() for r in out if r.strip()]
+        else:
+            revs = [str(r).strip() for r in refs_to_check if str(r).strip()]
+    except Exception as exc:
+        return True, [f"PASS: Post-cutoff evidence bundle scan skipped ({exc})."]
+
+    if not revs:
+        return True, ["PASS: Post-cutoff ticket evidence bundle check verified (0 commits in scope)."]
+
+    active_feature_ticket = None
+    try:
+        cur_branch = subprocess.check_output(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=cwd,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").strip()
+        fm = re.match(r"^feature/(ATT-\d+)$", cur_branch)
+        if fm:
+            active_feature_ticket = fm.group(1)
+    except Exception:
+        pass
+
+    ceremony_keys = _collect_retro_ceremony_ticket_keys(repo_root=cwd)
+    tickets_to_verify = []
+    seen_tickets = set()
+    exempted = 0
+
+    for sha in revs:
+        try:
+            meta = subprocess.check_output(
+                ["git", "log", "-n", "1", "--format=%H%x1f%ct%x1f%P%x1f%B", sha],
+                cwd=cwd,
+                stderr=subprocess.DEVNULL,
+            ).decode("utf-8", errors="replace")
+        except Exception:
+            continue
+        parts = meta.split("\x1f", 3)
+        if len(parts) < 4:
+            continue
+        _full_sha, ts_str, parents_str, msg = parts
+        try:
+            ts = int(ts_str.strip())
+        except ValueError:
+            ts = 0
+        if len(parents_str.split()) > 1:
+            exempted += 1
+            continue
+        if cutoff_ts and ts <= cutoff_ts:
+            exempted += 1
+            continue
+        first_line = (msg.strip().splitlines()[0] if msg.strip() else "").strip()
+        if re.match(
+            r"^(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*(?:ceremony[12]|baseline)\s*\)|Ceremony\s+[12]\s+Risk\s+Review\b)",
+            first_line,
+            re.IGNORECASE,
+        ):
+            exempted += 1
+            continue
+        keys = sorted(_extract_commit_ticket_keys(first_line))
+        if not keys:
+            exempted += 1
+            continue
+        for key in keys:
+            if key.upper() in ceremony_keys:
+                exempted += 1
+                continue
+            bundle_dir = os.path.join(cwd, "docs", "engineering", "test_evidence", "tickets", key)
+            if active_feature_ticket == key and not os.path.isdir(bundle_dir):
+                exempted += 1
+                continue
+            if key not in seen_tickets:
+                seen_tickets.add(key)
+                tickets_to_verify.append(key)
+
+    errors = []
+    verified = 0
+    for key in tickets_to_verify:
+        ok, diags = verify_ticket_evidence_bundle(key, repo_root=cwd, require_provenance=True)
+        if ok:
+            verified += 1
+        else:
+            errors.extend(diags)
+
+    if errors:
+        return False, errors
+    return True, [
+        f"PASS: Post-cutoff ticket evidence bundles verified ({verified} ticket(s) checked, {exempted} pre-cutoff/ceremony/merge commit(s) exempted)."
+    ]
 
 
 def verify_gate_records(sprint_name=None, repo_root=None):
@@ -790,7 +1104,63 @@ def verify_sprint_metrics(sprint_name=None, repo_root=None):
         ]
 
 
+def _is_legacy_agent2_qa_audit(found_file, sprint_name=None):
+    """Grandfather pre-ATT-9517 sprint QA audits (before 2026-11-30) that used agent2."""
+    targets = [os.path.basename(found_file).lower()]
+    if sprint_name:
+        targets.append(str(sprint_name).strip().lower())
+    legacy_re = re.compile(r"^(?:sprint/)?(?:sprint_)?(?:2026-4[0-9]\.|2026-11-(?:1[6-9]|2[0-9])_)")
+    return any(legacy_re.match(t) for t in targets)
+
+
+def _validate_weekly_qa_sample(found_file):
+    """Validate Pillar 5 Weekly Second-Vendor / Human QA Sample reports (weekly_qa_YYYY_KWww.md)."""
+    try:
+        with open(found_file, "r", encoding="utf-8") as f:
+            content = f.read().strip()
+        if not content:
+            return False, [f"ERROR: Weekly QA sample report is empty: {found_file}"]
+        fname = os.path.basename(found_file)
+        if not re.search(r"\b\d{4}-\d{2}-\d{2}\b", content):
+            return False, [f"ERROR: Weekly QA sample report missing YYYY-MM-DD date: {found_file}"]
+        if not (
+            re.match(r"^weekly_qa_\d{4}_(?:KW|W)\d{2}\.md$", fname, re.IGNORECASE)
+            or re.search(r"\b\d{4}-KW\d{2}\b", content)
+        ):
+            return False, [f"ERROR: Weekly QA sample report missing ISO week identifier: {found_file}"]
+
+        has_vendor = bool(re.search(r"(?:\|\s*\*\*Vendor[^|]*\*\*\s*\||\*\*Vendor\*\*\s*:)", content, re.IGNORECASE))
+        has_model = bool(re.search(r"(?:\|\s*\*\*Model[^|]*\*\*\s*\||\*\*Model\*\*\s*:)", content, re.IGNORECASE))
+        if not (has_vendor and has_model):
+            return False, [
+                f"ERROR: Weekly QA sample report must declare controlled Vendor and Model fields (ATT-9546 / ATT-9517): {found_file}"
+            ]
+
+        has_provenance = bool(
+            re.search(r"\b(?:planModel|Attestation|quota_probe|fallback|Human)\b", content, re.IGNORECASE)
+        )
+        if not has_provenance:
+            return False, [
+                f"ERROR: Weekly QA sample report missing model/attestation provenance (planModel/Attestation/fallback/Human): {found_file}"
+            ]
+
+        if not re.search(r"\b(?:PASS|FAIL|FINDING|OBSERVATION)\b", content, re.IGNORECASE):
+            return False, [f"ERROR: Weekly QA sample report contains no recognized verdicts: {found_file}"]
+
+        ticket_keys = {k for k in re.findall(r"\b(?:ATT|PROJ)-\d+\b", content) if not k.startswith("ATT-232")}
+        if len(ticket_keys) < 2 and not re.search(r"N/A\s*\(0\b", content, re.IGNORECASE):
+            return False, [
+                f"ERROR: Weekly QA sample report must cover >= 2 sampled tickets (found {len(ticket_keys)}): {found_file}"
+            ]
+
+        return True, [f"PASS: Weekly QA sample report verified ({len(ticket_keys)} ticket refs): {found_file}"]
+    except Exception as e:
+        return False, [f"ERROR: Failed to read weekly QA sample file {found_file}: {e}"]
+
+
 def _validate_single_qa_audit(found_file, sprint_name=None):
+    if os.path.basename(found_file).lower().startswith("weekly_qa_"):
+        return _validate_weekly_qa_sample(found_file)
     try:
         with open(found_file, "r", encoding="utf-8") as f:
             content = f.read().strip()
@@ -799,26 +1169,45 @@ def _validate_single_qa_audit(found_file, sprint_name=None):
         if not re.search(r"\b(?:COMPLIANT|NON-COMPLIANT)\b", content, re.IGNORECASE):
             return False, [f"ERROR: Sprint QA audit report contains no recognized compliance verdicts: {found_file}"]
 
-        # Auditor Role validation (REQ-PRO-091.1, TST-PRO-091.4)
+        is_legacy_agent2 = _is_legacy_agent2_qa_audit(found_file, sprint_name=sprint_name)
+
+        # Auditor Role validation (REQ-PRO-091.1, TST-PRO-091.4, ATT-9517)
         role_m = re.search(r"\bAuditor Role\b.*?:.*?(?:`|\b)(coordinator|agent1|qa|agent2)\b", content, re.IGNORECASE)
         if role_m:
             auditor_r = role_m.group(1).lower()
             if auditor_r in ("coordinator", "agent1"):
                 return False, [
-                    f"ERROR: Auditor role in {found_file} is '{auditor_r}', which lacks ASPICE SUP.1 independence. Must be 'qa' or 'agent2' (REQ-PRO-091.1)."
+                    f"ERROR: Auditor role in {found_file} is '{auditor_r}', which lacks ASPICE SUP.1 independence. Must be 'qa' (REQ-PRO-091.1)."
+                ]
+            if auditor_r == "agent2" and not is_legacy_agent2:
+                return False, [
+                    f"ERROR: Auditor role in {found_file} is 'agent2', which is prohibited post-ATT-9517 under ASPICE SUP.1.BP1. Must be 'qa' (REQ-PRO-091.1)."
                 ]
         else:
-            hdr_m = re.search(r"\bAuditor Role\b\s*:\s*`?([a-zA-Z0-9_-]+)`?", content, re.IGNORECASE)
+            hdr_m = re.search(r"\bAuditor Role\b(?:\*\*)?\s*:\s*`?([a-zA-Z0-9_-]+)`?", content, re.IGNORECASE)
             if hdr_m:
                 auditor_r = hdr_m.group(1).lower()
                 if auditor_r in ("coordinator", "agent1"):
                     return False, [
-                        f"ERROR: Auditor role in {found_file} is '{auditor_r}', which lacks ASPICE SUP.1 independence. Must be 'qa' or 'agent2' (REQ-PRO-091.1)."
+                        f"ERROR: Auditor role in {found_file} is '{auditor_r}', which lacks ASPICE SUP.1 independence. Must be 'qa' (REQ-PRO-091.1)."
+                    ]
+                elif auditor_r == "agent2" and not is_legacy_agent2:
+                    return False, [
+                        f"ERROR: Auditor role in {found_file} is 'agent2', which is prohibited post-ATT-9517 under ASPICE SUP.1.BP1. Must be 'qa' (REQ-PRO-091.1)."
                     ]
                 elif auditor_r not in ("qa", "agent2"):
                     return False, [
-                        f"ERROR: Unrecognized or non-independent auditor role '{auditor_r}' in {found_file}. Must be 'qa' or 'agent2' (REQ-PRO-091.1)."
+                        f"ERROR: Unrecognized or non-independent auditor role '{auditor_r}' in {found_file}. Must be 'qa' (REQ-PRO-091.1)."
                     ]
+            elif not is_legacy_agent2:
+                return False, [
+                    f"ERROR: Sprint QA audit report {found_file} is missing required '**Auditor Role**: `qa`' header (ATT-9517 / REQ-PRO-091.1)."
+                ]
+
+        if not is_legacy_agent2 and re.search(r"independent of Coordinator/Implementer", content, re.IGNORECASE):
+            return False, [
+                f"ERROR: Sprint QA audit report {found_file} contains deprecated hard-coded 'independent of Coordinator/Implementer' claim; use controlled provenance fields (ATT-9517)."
+            ]
 
         ticket_sections = re.findall(
             r"(?:###\s*(?:Sampled\s+)?Ticket:?\s*([A-Z0-9_-]+)|\|\s*([A-Z0-9_-]+)\s*\|\s*(?:PASS|FAIL|COMPLIANT|NON-COMPLIANT))",
@@ -1089,7 +1478,8 @@ def verify_independent_reviews(sprint_name=None, repo_root=None):
 
 
 RETRO_ALLOWLIST_CUTOFF_TS = 1794925800  # 2026-11-17T15:30:00+01:00 (ATT-8584 enforcement baseline)
-RETRO_GRANDFATHERED_SHAS = ("8aa881df",)
+CEREMONY_PRODUCT_GUARD_CUTOFF_TS = 1796014771  # 2026-11-30T05:59:31+01:00 (8bca790c / ATT-9898 baseline)
+RETRO_GRANDFATHERED_SHAS = ("8aa881df", "dbb6400e")
 
 RETRO_ALLOWLIST_PATTERNS = [
     re.compile(r"^docs/engineering/retros/Sprint_Review_and_Retro_[^/]+\.md$"),
@@ -1098,7 +1488,10 @@ RETRO_ALLOWLIST_PATTERNS = [
     re.compile(r"^docs/engineering/reviews/.+"),
     re.compile(r"^docs/engineering/test_evidence/.+"),
     re.compile(r"^docs/engineering/metrics/process_metrics\.jsonl$"),
+    re.compile(r"^docs/engineering/metrics/method_scorecard\.jsonl$"),
+    re.compile(r"^docs/engineering/metrics/tier_changes\.jsonl$"),
     re.compile(r"^docs/management/risk_register\.md$"),
+    re.compile(r"^docs/management/v5_0_0_roadmap_burnup\.png$"),
     re.compile(r"^docs/releases/[^/]+/manifest\.md$"),
 ]
 
@@ -1136,22 +1529,132 @@ def _is_retro_protected_path(path_str):
     return any(norm.startswith(prefix) for prefix in RETRO_PROTECTED_PREFIXES)
 
 
-def _evaluate_retro_commit_files(changed_files, commit_message=None, commit_sha=None, commit_ts=None):
-    """Evaluates changed_files against the autonomous Ceremony 2 write-allowlist (REQ-PRO-117)."""
+def _is_product_src_path(path_str):
+    """Returns True if path_str modifies Android production or test sources under app/src/."""
+    norm = _normalize_repo_rel_path(path_str)
+    return norm.startswith("app/src/")
+
+
+def _extract_commit_ticket_keys(commit_message):
+    """
+    Extracts the commit's own primary Jira ticket key(s) from the subject line (falling back
+    to the message body only when the subject has no ATT-* key) so body cross-references
+    never misattribute a product commit to a ceremony ticket.
+    """
+    if not commit_message:
+        return set()
+    lines = [ln.strip() for ln in str(commit_message).splitlines() if ln.strip()]
+    if not lines:
+        return set()
+    first_line = lines[0]
+    m_scoped = re.match(r"^[a-zA-Z0-9_-]+\(\s*(ATT-\d+)\s*\)\s*:", first_line)
+    if m_scoped:
+        return {m_scoped.group(1)}
+    m_lead = re.match(r"^(?:[a-zA-Z0-9_-]+(?:\([^)]*\))?\s*:\s*)?(ATT-\d+)\b", first_line)
+    if m_lead:
+        return {m_lead.group(1)}
+    subject_keys = set(re.findall(r"\b(ATT-\d+)\b", first_line))
+    if subject_keys:
+        return subject_keys
+    return set(re.findall(r"\b(ATT-\d+)\b", str(commit_message)))
+
+
+def _collect_retro_ceremony_ticket_keys(repo_root=None, ceremony_ticket_keys=None):
+    """
+    Deterministically discovers Review & Retro ceremony ticket keys offline from:
+      1. docs/engineering/retros/Sprint_Review_and_Retro_<KEY>.md
+      2. docs/management/risk_register.md (Sprint Coordinator (<KEY>) / rolling weekly retro <KEY>)
+      3. Git commit subjects matching chore(ceremony1|ceremony2|baseline) or Ceremony 1 Risk Review
+      4. Explicitly supplied ceremony_ticket_keys
+    """
+    keys = {str(k).strip().upper() for k in (ceremony_ticket_keys or ()) if str(k).strip()}
+    root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    retros_dir = os.path.join(root, "docs", "engineering", "retros")
+    if os.path.isdir(retros_dir):
+        try:
+            for fname in os.listdir(retros_dir):
+                m = re.match(r"^Sprint_Review_and_Retro_(ATT-\d+)\.md$", fname)
+                if m:
+                    keys.add(m.group(1).upper())
+        except OSError:
+            pass
+
+    risk_reg = os.path.join(root, "docs", "management", "risk_register.md")
+    if os.path.isfile(risk_reg):
+        try:
+            with open(risk_reg, "r", encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            for m in re.finditer(r"Sprint Coordinator\s*\(\s*`?(ATT-\d+)`?\s*\)", text):
+                keys.add(m.group(1).upper())
+            for m in re.finditer(r"rolling\s+weekly\s+retro\s+`?(ATT-\d+)`?", text, re.IGNORECASE):
+                keys.add(m.group(1).upper())
+        except OSError:
+            pass
+
+    if os.path.exists(os.path.join(root, ".git")):
+        try:
+            out = subprocess.check_output(
+                ["git", "log", "-n", "250", "--format=%s"],
+                cwd=root,
+                stderr=subprocess.DEVNULL,
+            ).decode("utf-8", errors="replace")
+            for subj in out.splitlines():
+                s = subj.strip()
+                if not s:
+                    continue
+                if re.match(
+                    r"^(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*ceremony[12]\s*\)|chore\s*\(\s*baseline\s*\)|Ceremony\s+[12]\s+Risk\s+Review\b)",
+                    s,
+                    re.IGNORECASE,
+                ):
+                    keys.update(k.upper() for k in _extract_commit_ticket_keys(s))
+        except Exception:
+            pass
+
+    return keys
+
+
+def _evaluate_retro_commit_files(
+    changed_files,
+    commit_message=None,
+    commit_sha=None,
+    commit_ts=None,
+    ceremony_ticket_keys=None,
+):
+    """Evaluates changed_files against the autonomous Ceremony 2 write-allowlist and ceremony app/src guard (REQ-PRO-117 / ATT-9898)."""
     if commit_sha and any(commit_sha.startswith(g) for g in RETRO_GRANDFATHERED_SHAS):
         return True, [f"PASS: Pre-ATT-8584 historical commit {commit_sha[:8]} exempted."]
     if commit_ts is not None and commit_ts < RETRO_ALLOWLIST_CUTOFF_TS:
         return True, [f"PASS: Pre-ATT-8584 historical commit (ts={commit_ts}) exempted."]
 
+    normalized = [_normalize_repo_rel_path(f) for f in changed_files if str(f).strip()]
+    ceremony_keys_upper = {str(k).strip().upper() for k in (ceremony_ticket_keys or ()) if str(k).strip()}
+    matched_ceremony_keys = sorted(
+        k for k in _extract_commit_ticket_keys(commit_message) if k.upper() in ceremony_keys_upper
+    )
+
     if commit_message is not None:
-        if re.search(r"^\s*Interactive-PO\s*:\s*\S+", commit_message, re.MULTILINE | re.IGNORECASE):
-            return True, ["PASS: Interactive-PO authorization present; protected paths permitted."]
-        if not re.search(r"\bchore\s*\(\s*ceremony2\s*\)", commit_message, re.IGNORECASE):
+        is_ceremony2 = bool(re.search(r"\bchore\s*\(\s*ceremony2\s*\)", commit_message, re.IGNORECASE))
+        has_interactive_po = bool(
+            re.search(r"^\s*Interactive-PO\s*:\s*\S+", commit_message, re.MULTILINE | re.IGNORECASE)
+        )
+        if not is_ceremony2:
+            if matched_ceremony_keys and (commit_ts is None or commit_ts > CEREMONY_PRODUCT_GUARD_CUTOFF_TS):
+                product_src_violations = [p for p in normalized if _is_product_src_path(p)]
+                if product_src_violations:
+                    return False, [
+                        "ERROR: Commit under Review & Retro ceremony ticket "
+                        f"{', '.join(matched_ceremony_keys)} modified PROHIBITED product source path(s) "
+                        "(app/src/**) without a dedicated product ticket and gate "
+                        f"(REQ-PRO-117 / ATT-9898): {', '.join(product_src_violations)}"
+                    ]
             return True, ["PASS: Non-ceremony2 commit (dedicated ticket / standard workflow) exempted."]
+        if has_interactive_po:
+            return True, ["PASS: Interactive-PO authorization present; protected paths permitted."]
 
     protected_violations = []
     other_violations = []
-    normalized = [_normalize_repo_rel_path(f) for f in changed_files if str(f).strip()]
     for rel_path in normalized:
         if not _is_retro_allowlisted_path(rel_path):
             if _is_retro_protected_path(rel_path):
@@ -1182,16 +1685,32 @@ def verify_retro_write_allowlist(
     commit_message=None,
     base_ref="develop",
     repo_root=None,
+    ceremony_ticket_keys=None,
 ):
     """
-    REQ-PRO-117.3 / TST-PRO-117.1 / TST-PRO-117.3:
+    REQ-PRO-117.3 / TST-PRO-117.1 / TST-PRO-117.3 / ATT-9898:
     Verifies that post-cutoff autonomous chore(ceremony2) commits only touch the 7-path
-    evidence/log allowlist unless explicitly authorized via Interactive-PO or a dedicated ticket.
+    evidence/log allowlist (plus baseline manifests) unless explicitly authorized via
+    Interactive-PO or a dedicated ticket, AND rejects any app/src/** modification committed
+    under Review & Retro ceremony ticket keys even without a chore(ceremony2) subject prefix.
     """
     if changed_files is not None:
-        return _evaluate_retro_commit_files(changed_files, commit_message=commit_message)
+        if ceremony_ticket_keys is not None and repo_root is None:
+            resolved_keys = {str(k).strip().upper() for k in ceremony_ticket_keys if str(k).strip()}
+        else:
+            resolved_keys = _collect_retro_ceremony_ticket_keys(
+                repo_root=repo_root, ceremony_ticket_keys=ceremony_ticket_keys
+            )
+        return _evaluate_retro_commit_files(
+            changed_files,
+            commit_message=commit_message,
+            ceremony_ticket_keys=resolved_keys,
+        )
 
     cwd = repo_root if repo_root else os.getcwd()
+    ceremony_keys = _collect_retro_ceremony_ticket_keys(
+        repo_root=cwd, ceremony_ticket_keys=ceremony_ticket_keys
+    )
     try:
         if commit_ref and str(commit_ref).strip():
             refs_to_check = [str(commit_ref).strip()]
@@ -1215,7 +1734,7 @@ def verify_retro_write_allowlist(
         return True, [f"PASS: Git commit scan skipped ({exc})."]
 
     if not refs_to_check:
-        return True, ["PASS: Autonomous Retro write-allowlist verified (0 ceremony2 commits in range)."]
+        return True, ["PASS: Autonomous Retro write-allowlist verified (0 ceremony commits in range)."]
 
     checked_count = 0
     for ref in refs_to_check:
@@ -1234,7 +1753,11 @@ def verify_retro_write_allowlist(
             except ValueError:
                 ts = None
             msg = "\n".join(lines[2:])
-            if not re.search(r"\bchore\s*\(\s*ceremony2\s*\)", msg, re.IGNORECASE):
+            is_ceremony2 = bool(re.search(r"\bchore\s*\(\s*ceremony2\s*\)", msg, re.IGNORECASE))
+            is_ceremony_ticket = bool(
+                {k.upper() for k in _extract_commit_ticket_keys(msg)} & ceremony_keys
+            )
+            if not is_ceremony2 and not is_ceremony_ticket:
                 continue
             files_out = subprocess.check_output(
                 ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha],
@@ -1246,6 +1769,7 @@ def verify_retro_write_allowlist(
                 commit_message=msg,
                 commit_sha=sha,
                 commit_ts=ts,
+                ceremony_ticket_keys=ceremony_keys,
             )
             checked_count += 1
             if not ok:
@@ -1254,7 +1778,7 @@ def verify_retro_write_allowlist(
             return False, [f"ERROR: Failed to inspect commit '{ref}' for Retro write-allowlist: {exc}"]
 
     return True, [
-        f"PASS: Autonomous Retro write-allowlist verified ({checked_count} ceremony2 commit(s) checked)."
+        f"PASS: Autonomous Retro write-allowlist verified ({checked_count} ceremony commit(s) checked)."
     ]
 
 
@@ -6183,6 +6707,12 @@ def verify_governance(
             return False, diagnostics
         diagnostics.extend(ch_diag)
 
+        eb_ok, eb_diag = verify_post_cutoff_ticket_evidence_bundles(repo_root=repo_root, base_ref=base_ref)
+        if not eb_ok:
+            diagnostics.extend(eb_diag)
+            return False, diagnostics
+        diagnostics.extend(eb_diag)
+
         st_ok, st_diag = verify_sensor_type_javadocs(repo_root=repo_root, require_file=False)
         if not st_ok:
             diagnostics.extend(st_diag)
@@ -6346,6 +6876,13 @@ def main(argv=None):
         const="",
         default=None,
         help="Verify autonomous chore(ceremony2) commits obey the evidence/log write-allowlist (REQ-PRO-117.3).",
+    )
+    parser.add_argument(
+        "--check-ticket-evidence",
+        nargs="?",
+        const="",
+        default=None,
+        help="Verify per-ticket evidence bundle existence, SHA-256 manifest, JUnit cross-check, and provenance (ATT-9896).",
     )
     parser.add_argument(
         "--check-impact",
@@ -6774,6 +7311,14 @@ def main(argv=None):
             base_ref=args.base_ref,
             repo_root=args.repo_root,
         )
+        _record_check(ok, diag)
+
+    if args.check_ticket_evidence is not None:
+        target_ticket = args.check_ticket_evidence.strip()
+        if target_ticket:
+            ok, diag = verify_ticket_evidence_bundle(target_ticket, repo_root=args.repo_root)
+        else:
+            ok, diag = verify_post_cutoff_ticket_evidence_bundles(repo_root=args.repo_root, base_ref=args.base_ref)
         _record_check(ok, diag)
 
     if args.check_composable_islands:

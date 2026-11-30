@@ -18,7 +18,6 @@
 
 package com.atrainingtracker.trainingtracker.tracker
 
-import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.Service
 import android.content.Context
@@ -250,16 +249,15 @@ open class WorkoutPostProcessingService : Service() {
                     pendingFgsGeneration = ++nextGeneration
                     stopRequestedForGeneration = 0L
                     true
+                } catch (e: IllegalStateException) {
+                    Log.w(TAG, "Foreground service start disallowed; falling back to in-process post-processing: ${e.message}")
+                    false
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "Foreground service start disallowed; falling back to in-process post-processing: ${e.message}")
+                    false
                 } catch (e: Throwable) {
-                    val isFgsStartNotAllowed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                        e is ForegroundServiceStartNotAllowedException
-                    if (isFgsStartNotAllowed || e is IllegalStateException || e is SecurityException) {
-                        Log.w(TAG, "Foreground service start disallowed; falling back to in-process post-processing: ${e.message}")
-                        false
-                    } else {
-                        Log.w(TAG, "Unexpected error starting WorkoutPostProcessingService; falling back in-process: ${e.message}")
-                        false
-                    }
+                    Log.w(TAG, "Unexpected error starting WorkoutPostProcessingService; falling back in-process: ${e.message}")
+                    false
                 }
             }
         }

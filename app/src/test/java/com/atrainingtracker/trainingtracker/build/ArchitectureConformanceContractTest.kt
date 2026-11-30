@@ -452,7 +452,7 @@ class ArchitectureConformanceContractTest {
 
         // TST-PRO-052.4: Explicit REQ-NFR-* Traceability Links (ATT-6735, REQ-NFR-003..014)
         for (i in 3..14) {
-            val nfrId = String.format("REQ-NFR-%03d", i)
+            val nfrId = String.format(java.util.Locale.US, "REQ-NFR-%03d", i)
             assertTrue("Section 4.9 must explicitly link to $nfrId (ATT-6735)", content.contains(nfrId))
         }
 

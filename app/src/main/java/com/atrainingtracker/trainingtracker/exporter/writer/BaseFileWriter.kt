@@ -46,7 +46,6 @@ abstract class BaseFileWriter(context: Context) : BaseExporter(context) {
     companion object {
         protected const val MIN_DATA_POINTS_FOR_UPLOAD: Int = 10
         private const val TAG: String = "BaseFileExporter"
-        private const val DEBUG: Boolean = false
     }
 
     @JvmField

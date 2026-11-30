@@ -184,7 +184,7 @@ class ANTBikeLightDevice(
         try {
             try {
                 channel.close()
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 // Channel may already be closed
             }
             channel.setChannelId(ChannelId(0, BIKE_LIGHT_DEVICE_TYPE, 0))
@@ -295,7 +295,7 @@ class ANTBikeLightDevice(
                 if (!isDeviceAcceptable(senderDeviceNumber)) {
                     return
                 }
-                parseLightCapabilities(payload)
+                parseLightCapabilities()
             }
             PAGE_MANUFACTURER_ID -> {
                 parseManufacturerPage(payload, senderDeviceNumber)
@@ -317,7 +317,6 @@ class ANTBikeLightDevice(
         val rawIndex = payload[1].toInt() and 0x3F
         lightIndex = rawIndex
 
-        val lightType = payload[2].toInt() and 0x07
         val rawMode = payload[3].toInt() and 0xFF
 
         val decodedMode = when (rawMode) {
@@ -363,7 +362,7 @@ class ANTBikeLightDevice(
         }
     }
 
-    private fun parseLightCapabilities(payload: ByteArray) {
+    private fun parseLightCapabilities() {
         // Discovered capabilities confirm light support
         if (!isAssociated && lightIndex > 0) {
             isAssociated = true

@@ -258,7 +258,6 @@ object RaceHistoryEvaluator {
     )
 
     private val ISO_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
-    private val AXIS_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM yy", Locale.US)
     private val DISPLAY_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.US)
 
     /**

@@ -51,7 +51,7 @@ class LiveClimbsRepository private constructor(
 
     private val tuningDataStore: TuningPreferencesDataStore? = try {
         TuningPreferencesDataStore.getInstance(context)
-    } catch (e: Throwable) {
+    } catch (_: Throwable) {
         null
     }
 
@@ -101,7 +101,9 @@ class LiveClimbsRepository private constructor(
                         .collect { formula ->
                             applyFormula(formula)
                         }
-                } catch (e: Throwable) {
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
                     // Ignore in headless / test environments
                 }
             }
@@ -276,7 +278,7 @@ class LiveClimbsRepository private constructor(
 
         // If currently on a climb or finishing, continue tracking that climb
         if (currentLive != null && (currentLive.status == LiveClimbStatus.ON_CLIMB || currentLive.status == LiveClimbStatus.APPROACHING)) {
-            val updated = evaluateClimbProgress(currentLive, location, bearing)
+            val updated = evaluateClimbProgress(currentLive, location)
             setActiveLiveClimb(updated)
             if (updated != null && (updated.status == LiveClimbStatus.ON_CLIMB || updated.status == LiveClimbStatus.APPROACHING)) {
                 maybeHydrateActiveClimb(updated.climb.id)
@@ -353,8 +355,7 @@ class LiveClimbsRepository private constructor(
 
     private fun evaluateClimbProgress(
         current: LiveClimbData,
-        location: LatLng,
-        bearing: Double?
+        location: LatLng
     ): LiveClimbData? {
         val climb = current.climb
         val results = FloatArray(1)

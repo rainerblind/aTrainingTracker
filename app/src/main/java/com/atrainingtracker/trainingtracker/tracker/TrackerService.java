@@ -233,6 +233,7 @@ public class TrackerService extends Service {
     });
     @Nullable
     private volatile DebugHeapWatchdog mDebugHeapWatchdog;
+    private final WorkoutPauseRecorder mPauseRecorder = new WorkoutPauseRecorder();
 
     @NonNull
     @VisibleForTesting
@@ -1709,6 +1710,7 @@ public class TrackerService extends Service {
             Log.w(TAG, "Failed to broadcast TRACKING_STARTED_INTENT", e);
         }
         mBroadcastTracker.onSessionInitialized(workoutId, TrainingApplication.isPaused());
+        mPauseRecorder.onSessionInitializedAsync(mDbExecutor, getSafeContext(), workoutId, mBanalService, mDistanceTotal_m);
     }
 
     protected void performSuperOnDestroy() {
@@ -2443,6 +2445,7 @@ public class TrackerService extends Service {
 
         try {
             // 1. Critical state transition: commit FINISHED = 1 first in its own dedicated, minimal transaction (REQ-TRK-030.1)
+            mPauseRecorder.onWorkoutStopped(getSafeContext(), workoutId, System.currentTimeMillis());
             try {
                 getWorkoutRepository().markWorkoutFinishedBlocking(workoutId);
             } catch (Throwable t) {
@@ -2613,6 +2616,7 @@ public class TrackerService extends Service {
         }
 
         final AutoPauseTransition autoPauseTransition = evaluateAutoPauseTick(banalService);
+        final WorkoutPauseRecorder.TickSnapshot pauseSnap = WorkoutPauseRecorder.captureTick(banalService, mDistanceTotal_m);
 
         if (clockSnapshot != null ? !clockSnapshot.getActiveAtTick() : TrainingApplication.isPaused()) {
             if (autoPauseTransition != null && autoPauseTransition.getTriggerResume()) {
@@ -2629,6 +2633,7 @@ public class TrackerService extends Service {
                     Log.e(TAG, "Error updating total time during pause", e);
                 }
                 mBroadcastTracker.onPauseStateTick(workoutId, true);
+                mPauseRecorder.onTick(getSafeContext(), workoutId, true, pauseSnap);
             }, ex -> Log.e(TAG, "Pause tick skipped due to initialization failure: " + ex.getMessage()));
             return;
         }
@@ -2855,6 +2860,7 @@ public class TrackerService extends Service {
             }
 
             mBroadcastTracker.onPauseStateTick(workoutId, false);
+            mPauseRecorder.onTick(getSafeContext(), workoutId, false, pauseSnap);
         }, ex -> Log.e(TAG, "Sample write skipped due to initialization failure: " + ex.getMessage()));
 
         // REQ-TRK-018: Strict FIFO flush ordering: final stationary sample is inserted before pause broadcast

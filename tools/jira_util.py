@@ -50,6 +50,7 @@ try:
         extract_test_code_tags,
         recalculate_master_index_tables as _gov_recalculate_master_index_tables,
         bump_work_product_header_on_edit,
+        verify_ticket_evidence_bundle as _gov_verify_ticket_evidence_bundle,
     )
 except ImportError:
     try:
@@ -60,6 +61,7 @@ except ImportError:
             extract_test_code_tags,
             recalculate_master_index_tables as _gov_recalculate_master_index_tables,
             bump_work_product_header_on_edit,
+            verify_ticket_evidence_bundle as _gov_verify_ticket_evidence_bundle,
         )
     except ImportError:
         validate_impact_analysis_section = None
@@ -68,6 +70,7 @@ except ImportError:
         extract_test_code_tags = None
         _gov_recalculate_master_index_tables = None
         bump_work_product_header_on_edit = None
+        _gov_verify_ticket_evidence_bundle = None
 
 # Transitions for ATT project
 TRANSITIONS = {
@@ -96,6 +99,64 @@ PO_DECISION_ANALYSIS_SP = 8
 DEFAULT_MAX_SP_PER_LANE = 13
 VALID_RISK_TIERS = ("tier-a", "tier-b", "tier-c")
 RISK_TIER_RANK = {"tier-a": 3, "tier-b": 2, "tier-c": 1}
+TIER_CHANGES_REL_PATH = os.path.join("docs", "engineering", "metrics", "tier_changes.jsonl")
+
+
+def _resolve_tier_changes_log_path(audit_log_path=None, repo_root=None):
+    if audit_log_path:
+        return audit_log_path
+    base = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    return os.path.join(base, TIER_CHANGES_REL_PATH)
+
+
+def append_tier_change_audit_record(
+    issue_key,
+    previous_tier,
+    new_tier,
+    action,
+    role="coordinator",
+    po_override=False,
+    reason=None,
+    issue_summary="",
+    repo_root=None,
+    audit_log_path=None,
+):
+    """Append a structured JSONL audit record for a set-tier transition (ATT-9896 AC 3)."""
+    log_path = _resolve_tier_changes_log_path(audit_log_path=audit_log_path, repo_root=repo_root)
+    parent = os.path.dirname(log_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    record = {
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "issue_key": issue_key,
+        "previous_tier": previous_tier,
+        "new_tier": new_tier,
+        "action": action,
+        "actor_role": role,
+        "po_override": bool(po_override),
+        "reason": reason,
+        "issue_summary": issue_summary or "",
+    }
+    with open(log_path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, sort_keys=True) + "\n")
+    return log_path
+
+
+def read_tier_change_audit_log(issue_key=None, repo_root=None, audit_log_path=None):
+    """Read persisted set-tier change audit records, optionally filtered by issue_key."""
+    log_path = _resolve_tier_changes_log_path(audit_log_path=audit_log_path, repo_root=repo_root)
+    if not os.path.isfile(log_path):
+        return []
+    records = []
+    with open(log_path, "r", encoding="utf-8") as f:
+        for line in f:
+            raw = line.strip()
+            if not raw:
+                continue
+            rec = json.loads(raw)
+            if issue_key is None or rec.get("issue_key") == issue_key:
+                records.append(rec)
+    return records
 
 
 def normalize_risk_tier(tier):
@@ -126,9 +187,18 @@ def get_issue_risk_tier(issue_or_fields):
     return max(found, key=lambda t: RISK_TIER_RANK[t])
 
 
-def set_risk_tier(issue_key, target_tier, po_override=False, reason=None, role="coordinator"):
+def set_risk_tier(
+    issue_key,
+    target_tier,
+    po_override=False,
+    reason=None,
+    role="coordinator",
+    repo_root=None,
+    audit_log_path=None,
+):
     """
-    Assign or escalate a ticket's risk tier label (tier-a / tier-b / tier-c) per ATT-9540.
+    Assign or escalate a ticket's risk tier label (tier-a / tier-b / tier-c) per ATT-9540,
+    and append an audit record to docs/engineering/metrics/tier_changes.jsonl (ATT-9896 AC 3).
     Upward escalation is permitted and logged in Jira; silent downgrade is prohibited unless --po-override.
     """
     config = get_config()
@@ -151,6 +221,26 @@ def set_risk_tier(issue_key, target_tier, po_override=False, reason=None, role="
     new_labels.append(norm_target)
     put_url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}"
     jira_request(put_url, method="PUT", payload={"fields": {"labels": new_labels}}, role=role)
+
+    if current_tier != norm_target:
+        if current_tier is None:
+            action = "assign"
+        elif RISK_TIER_RANK[norm_target] > RISK_TIER_RANK[current_tier]:
+            action = "escalate"
+        else:
+            action = "downgrade_po_override"
+        append_tier_change_audit_record(
+            issue_key=issue_key,
+            previous_tier=current_tier,
+            new_tier=norm_target,
+            action=action,
+            role=role,
+            po_override=po_override,
+            reason=reason,
+            issue_summary=fields.get("summary") or "",
+            repo_root=repo_root,
+            audit_log_path=audit_log_path,
+        )
 
     if current_tier and current_tier != norm_target:
         direction = "escalated" if RISK_TIER_RANK[norm_target] > RISK_TIER_RANK[current_tier] else "downgraded (PO override)"
@@ -354,7 +444,7 @@ def assign_issue(issue_key, target_role_or_account_id, role="agent1"):
     except Exception as e:
         print(f"Warning: Failed to assign {issue_key} to {target_role_or_account_id}: {e}", file=sys.stderr)
 
-def get_config(role=None):
+def get_config(role=None, strip_other_roles=True):
     """
     Loads configuration for Jira tooling.
     Under ASPICE SUP.1 / SUP.8 per-role credential isolation (ATT-6147):
@@ -362,7 +452,7 @@ def get_config(role=None):
     - If .env.jira.<role> exists, it loads shared non-secret config from .env.jira (if present)
       and overlays .env.jira.<role>.
     - If .env.jira.<role> does not exist, falls back to .env.jira.
-    - When role is specified, credentials for other roles are excluded to enforce isolation.
+    - When role is specified and strip_other_roles is True, credentials for other roles are excluded to enforce isolation.
     """
     if role is None:
         role = os.environ.get("JIRA_ACTOR")
@@ -391,7 +481,7 @@ def get_config(role=None):
                     config[k.strip()] = v.strip()
 
     # 3. If role is specified, filter out other roles' credentials to enforce strict isolation
-    if role in ("agent1", "agent2", "coordinator", "qa"):
+    if strip_other_roles and role in ("agent1", "agent2", "coordinator", "qa"):
         other_roles = {"agent1", "agent2", "coordinator", "qa"} - {role}
         if role == "qa" and not (config.get("JIRA_QA_USER") or config.get("JIRA_QA_TOKEN")):
             other_roles = other_roles - {"agent2"}
@@ -552,8 +642,19 @@ def get_comment_prefix(role="agent1"):
         "agent1": "[Automated comment by AI Agent 1 (Implementer)]\n\n",
         "agent2": "[Automated comment by AI Agent 2 (Auditor)]\n\n",
         "coordinator": "[Automated comment by AI Coordinator]\n\n",
+        "qa": "[Automated comment by AI QA Auditor]\n\n",
     }
     return prefixes.get(role, "[Automated comment by AI Agent]\n\n")
+
+
+def _reject_qa_role_for_non_audit(role, action_name, author=None):
+    """Enforce ASPICE SUP.1.BP1: 'qa' role cannot author deliverables or issue Gate 1-6 verdicts."""
+    if (role or "").strip().lower() == "qa" or (author or "").strip().lower() == "qa":
+        print(
+            f"Error: Role 'qa' is strictly reserved for independent SUP.1 QA audits and is prohibited from {action_name} (ATT-9517, SUP.1.BP1).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 def parse_role_from_args(args=None):
     """
@@ -952,10 +1053,31 @@ def download_all_attachments(issue_key, role="agent1"):
     for a in attachments:
         download_attachment(a['content'], a['filename'], role=role)
 
-def upload_attachment(issue_key, file_path, role="agent1"):
+def replace_attachment(issue_key, file_path, role="coordinator"):
+    """Replace any existing attachment on issue_key with the same basename before uploading."""
+    filename = os.path.basename(file_path)
+    config = get_config()
+    base = config["JIRA_URL"].rstrip("/")
+    try:
+        issue = jira_request(f"{base}/rest/api/2/issue/{issue_key}?fields=attachment", role=role)
+        for att in ((issue.get("fields") or {}).get("attachment") or []):
+            if att.get("filename") == filename and att.get("id"):
+                try:
+                    jira_request(f"{base}/rest/api/2/attachment/{att['id']}", method="DELETE", role=role)
+                except Exception as exc:
+                    print(f"Warning: Could not delete prior attachment {att['id']} ({filename}) on {issue_key}: {exc}", file=sys.stderr)
+    except Exception as exc:
+        print(f"Warning: Could not inspect prior attachments on {issue_key}: {exc}", file=sys.stderr)
+    upload_attachment(issue_key, file_path, role=role, exit_on_error=False)
+
+
+def upload_attachment(issue_key, file_path, role="agent1", exit_on_error=True):
     if not os.path.exists(file_path):
-        print(f"Error: File '{file_path}' not found.", file=sys.stderr)
-        sys.exit(1)
+        msg = f"Error: File '{file_path}' not found."
+        print(msg, file=sys.stderr)
+        if exit_on_error:
+            sys.exit(1)
+        raise FileNotFoundError(msg)
     config = get_config()
     user, token = resolve_account(role, config)
     filename = os.path.basename(file_path)
@@ -984,12 +1106,15 @@ def upload_attachment(issue_key, file_path, role="agent1"):
     req.add_header("X-Atlassian-Token", "no-check")
     req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
 
+    ssl_context = get_ssl_context(config)
     try:
-        with urllib.request.urlopen(req) as resp:
+        with urllib.request.urlopen(req, context=ssl_context) as resp:
             print(f"Uploaded {filename} to {issue_key} successfully.")
     except Exception as e:
         print(f"Error uploading attachment: {e}", file=sys.stderr)
-        sys.exit(1)
+        if exit_on_error:
+            sys.exit(1)
+        raise RuntimeError(f"Error uploading attachment '{filename}' to {issue_key}: {e}") from e
 
 PARENT_STAGE_ORDER = [
     "zu erledigen",
@@ -1664,6 +1789,7 @@ def submit_tier_c(parent_key, text_or_file, role="agent1"):
     summary comment on the parent ticket without creating stage documents or Stages 1-5 subtasks,
     and moves the parent directly to 'Final Review (Agent)' (assigned to agent2) for 1x Stage 6 Flash review.
     """
+    _reject_qa_role_for_non_audit(role, "authoring via submit-tier-c")
     if text_or_file.startswith("@") and os.path.exists(text_or_file[1:]):
         with open(text_or_file[1:], "r", encoding="utf-8") as f:
             summary_text = f.read()
@@ -1704,6 +1830,7 @@ def submit_stage(parent_key, stage_arg, text_or_file, summary_override=None, rol
     5. Updates the sub-task description with text_or_file.
     6. Transitions the sub-task to 'In Überprüfung' (in_review) and outputs SUBTASK_KEY.
     """
+    _reject_qa_role_for_non_audit(role, "authoring via submit-stage", author=author)
     stage_id = STAGE_ALIASES.get((stage_arg or "").strip().lower())
     if not stage_id or stage_id not in STAGE_SPECS:
         print(f"Error: Invalid stage '{stage_arg}'. Use 1|analysis, 2|test-spec, 3|impl-plan, 4|impl, or 5|test.", file=sys.stderr)
@@ -2479,6 +2606,7 @@ def gate_verdict(subtask_key, verdict_arg, text_or_file, role="agent2", file_esc
     6. If PASS: transitions subtask_key via 'freigabe' (closes sub-task to Erledigt, advances parent, and injects next stage SKILL.md).
     7. If REVISION: transitions subtask_key back to 'in_progress' and assigns to agent1.
     """
+    _reject_qa_role_for_non_audit(role, "issuing Gate 1-5 verdicts via gate-verdict")
     auditor_role = role or "agent2"
     verdict_norm = (verdict_arg or "").strip().upper()
     if verdict_norm in ("PASS", "RECOMMEND PASS", "FREIGABE", "APPROVED"):
@@ -2834,6 +2962,7 @@ def final_review_verdict(
       * If bounce_count > 5: Posts [FINAL REVIEW (AGENT) — ESCALATED AFTER 5 BOUNCES], transitions
         parent ticket to 'Final Review (Human)', and assigns to 'human'.
     """
+    _reject_qa_role_for_non_audit(role, "issuing Stage 6 verdicts via final-review-verdict")
     auditor_role = "agent2"
     verdict_norm = (verdict_arg or "").strip().upper()
     if verdict_norm in ("PASS", "I.O.", "IO", "APPROVED", "FREIGABE"):
@@ -3083,6 +3212,34 @@ def add_comment(issue_key, text, role="agent1"):
     }
     jira_request(url, method="POST", payload=payload, role=role)
     print(f"Comment added to {issue_key}.")
+
+
+def update_comment(issue_key, comment_id, text, role="agent1"):
+    """Update an existing Jira comment in place via REST API v2 (accepts string/wiki markup bodies)."""
+    try:
+        text = resolve_text_input(text)
+    except ValueError as err:
+        print(f"Error: {err}", file=sys.stderr)
+        sys.exit(1)
+
+    is_clean, clean_errors = validate_clean_review_text(text, context="Comment")
+    if not is_clean:
+        print(f"Error: Comment update rejected for {issue_key} (ATT-9519):", file=sys.stderr)
+        for err in clean_errors:
+            print(f"  - {err}", file=sys.stderr)
+        sys.exit(1)
+
+    config = get_config()
+    url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}/comment/{comment_id}"
+
+    identity_prefix = get_comment_prefix(role)
+    full_text = text if (identity_prefix and text.startswith(identity_prefix)) else (identity_prefix + text)
+
+    payload = {
+        "body": full_text
+    }
+    jira_request(url, method="PUT", payload=payload, role=role)
+    print(f"Comment {comment_id} updated on {issue_key}.")
 
 def search_issues(jql, role="agent1"):
     config = get_config()
@@ -4728,6 +4885,50 @@ def ensure_weekly_retro_ticket(role="coordinator", sprint_name=None, target_week
     return new_key
 
 
+def find_weekly_rollup_comment(weekly_key, marker, role="coordinator"):
+    """
+    Searches comments on `weekly_key` for `marker` and returns the latest matching
+    comment dict (`{"id": ..., "body": ..., "text": ..., "author_account_id": ...}`),
+    preferring the latest comment authored by `role` (so EDIT_OWN_COMMENTS permissions
+    always update an editable comment in place) before falling back to the latest match
+    by any author, or None if absent.
+    """
+    try:
+        config = get_config()
+        base = config["JIRA_URL"].rstrip("/")
+        role_account_id = ROLE_ACCOUNT_IDS.get((role or "").strip().lower())
+        start_at = 0
+        page_size = 100
+        latest_any = None
+        latest_own = None
+        while True:
+            res = jira_request(
+                f"{base}/rest/api/2/issue/{weekly_key}/comment?startAt={start_at}&maxResults={page_size}",
+                role=role,
+            )
+            comments = (res or {}).get("comments", [])
+            for c in comments:
+                text = extract_text_from_comment_body(c.get("body", ""))
+                if marker in text:
+                    author_id = (c.get("author") or {}).get("accountId")
+                    rec = {
+                        "id": c.get("id"),
+                        "body": c.get("body"),
+                        "text": text,
+                        "author_account_id": author_id,
+                    }
+                    latest_any = rec
+                    if role_account_id and author_id == role_account_id:
+                        latest_own = rec
+            total = int((res or {}).get("total", len(comments)) or 0)
+            start_at += len(comments)
+            if not comments or start_at >= total:
+                break
+        return latest_own if latest_own is not None else latest_any
+    except Exception:
+        return None
+
+
 def _weekly_rollup_already_posted(weekly_key, marker, role="coordinator"):
     """Checks whether a rollup comment containing `marker` is already present on `weekly_key`."""
     try:
@@ -4848,7 +5049,100 @@ def extract_retro_highlights_markdown(retro_file_path):
     return "\n".join(out).strip()
 
 
-def post_weekly_retro_rollup(sprint_arg=None, retro_file=None, note=None, role="coordinator"):
+def ensure_prior_week_method_scorecard_recorded(repo_root=None, role="coordinator", today=None):
+    """
+    ATT-9897: Backfills ONLY the completed prior ISO week into docs/engineering/metrics/method_scorecard.jsonl
+    (and posts/updates its Wochen Review & Retro comment) if missing. Never writes the active in-progress
+    week at Ceremony 1 / Schicht startup so 0-ticket snapshots are never persisted or frozen.
+    Returns True if a missing prior-week record was synced, False if already present.
+    """
+    from datetime import timedelta as _td
+
+    effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(_tools_dir, ".."))
+    ref_today = today or date.today()
+    prev_week = resolve_target_iso_week(target_week=(ref_today - _td(days=7)).strftime("%G-KW%V"))
+    scorecard_path = os.path.join(effective_root, "docs", "engineering", "metrics", "method_scorecard.jsonl")
+    has_prev = False
+    if os.path.isfile(scorecard_path):
+        with open(scorecard_path, "r", encoding="utf-8") as _sf:
+            for ln in _sf:
+                ln_s = ln.strip()
+                if not ln_s:
+                    continue
+                try:
+                    if json.loads(ln_s).get("iso_week") == prev_week:
+                        has_prev = True
+                        break
+                except json.JSONDecodeError:
+                    continue
+    if has_prev:
+        return False
+    sync_weekly_method_scorecard(
+        target_week=prev_week,
+        repo_root=effective_root,
+        role=role,
+        post_to_weekly_retro=True,
+    )
+    return True
+
+
+def sync_weekly_method_scorecard(
+    sprint_name=None,
+    target_week=None,
+    repo_root=None,
+    role="coordinator",
+    post_to_weekly_retro=True,
+):
+    """
+    ATT-9897: Computes and idempotently persists the weekly Method Scorecard to
+    docs/engineering/metrics/method_scorecard.jsonl, and optionally posts it
+    idempotently to the target week's rolling 'Wochen Review & Retro' ticket.
+    """
+    effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(_tools_dir, ".."))
+    import method_scorecard
+
+    week_label = resolve_target_iso_week(sprint_name=sprint_name, target_week=target_week)
+    head_state = _check_git_repo_head_state(effective_root)
+    git_ref = "HEAD" if head_state.get("is_git_repo") else "develop"
+
+    pm_path = os.path.join(effective_root, "docs", "engineering", "metrics", "process_metrics.jsonl")
+    baseline_path = os.path.join(effective_root, "docs", "engineering", "metrics", "baseline_2026-KW47.json")
+    po_sessions_path = os.path.join(effective_root, "docs", "engineering", "reviews", "po_sessions.jsonl")
+    scorecard_jsonl = os.path.join(effective_root, "docs", "engineering", "metrics", "method_scorecard.jsonl")
+
+    card = method_scorecard.compute_scorecard(
+        iso_week=week_label,
+        repo_root=effective_root,
+        ref=git_ref,
+        baseline_path=baseline_path,
+        process_metrics_path=pm_path,
+        po_sessions_path=po_sessions_path,
+        query_jira=True,
+        role=role,
+    )
+    method_scorecard.persist_scorecard_jsonl(card, jsonl_path=scorecard_jsonl)
+    if post_to_weekly_retro:
+        method_scorecard.post_scorecard_to_weekly_retro(card, role=role)
+        try:
+            method_scorecard.sync_v5_release_burnup_to_weekly_retro(
+                iso_week=week_label,
+                repo_root=effective_root,
+                role=role,
+                upload_png=True,
+            )
+        except Exception as exc:
+            print(f"Warning: Failed to sync weekly V5.0.0 release burn-up: {exc}", file=sys.stderr)
+    return card, scorecard_jsonl
+
+
+def post_weekly_retro_rollup(
+    sprint_arg=None,
+    retro_file=None,
+    note=None,
+    role="coordinator",
+    sync_scorecard=False,
+    repo_root=None,
+):
     """
     Extracts qualitative retrospective insights, tooling/governance proposals, and QA findings
     from the closing Schicht's Sprint_Review_and_Retro_<KEY>.md deliverable and idempotently posts
@@ -4877,8 +5171,8 @@ def post_weekly_retro_rollup(sprint_arg=None, retro_file=None, note=None, role="
                 retro_key = i["key"]
                 break
         if retro_key:
-            repo_root = os.path.abspath(os.path.join(_tools_dir, ".."))
-            candidate = os.path.join(repo_root, "docs", "engineering", "retros", f"Sprint_Review_and_Retro_{retro_key}.md")
+            effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(_tools_dir, ".."))
+            candidate = os.path.join(effective_root, "docs", "engineering", "retros", f"Sprint_Review_and_Retro_{retro_key}.md")
             if os.path.isfile(candidate):
                 retro_file = candidate
 
@@ -4889,23 +5183,33 @@ def post_weekly_retro_rollup(sprint_arg=None, retro_file=None, note=None, role="
         return None
     if _weekly_rollup_already_posted(weekly_key, marker, role=role):
         print(f"Weekly retro findings rollup for '{s_name}' already posted to {weekly_key}; skipping duplicate.")
-        return weekly_key
+    else:
+        parts = [f"h3. {marker}" + (f" ({retro_key})" if retro_key else "")]
+        if retro_file:
+            extracted = extract_retro_highlights_markdown(retro_file)
+            if extracted:
+                parts.append(extracted)
+            else:
+                parts.append(f"* *Retro File*: `{retro_file}` (no Section 3/4 highlights parsed)")
+        if note:
+            parts.append(f"\n* *Additional PO/Coordinator Note*: {note}")
+        if len(parts) == 1:
+            parts.append(f"* Schicht `{s_name}` closed; see `docs/engineering/retros/` for full details.")
 
-    parts = [f"h3. {marker}" + (f" ({retro_key})" if retro_key else "")]
-    if retro_file:
-        extracted = extract_retro_highlights_markdown(retro_file)
-        if extracted:
-            parts.append(extracted)
-        else:
-            parts.append(f"* *Retro File*: `{retro_file}` (no Section 3/4 highlights parsed)")
-    if note:
-        parts.append(f"\n* *Additional PO/Coordinator Note*: {note}")
-    if len(parts) == 1:
-        parts.append(f"* Schicht `{s_name}` closed; see `docs/engineering/retros/` for full details.")
+        comment_body = "\n".join(parts)
+        add_comment(weekly_key, comment_body, role=role)
+        print(f"Posted weekly retro findings rollup for '{s_name}' to {weekly_key}.")
 
-    comment_body = "\n".join(parts)
-    add_comment(weekly_key, comment_body, role=role)
-    print(f"Posted weekly retro findings rollup for '{s_name}' to {weekly_key}.")
+    if sync_scorecard:
+        try:
+            sync_weekly_method_scorecard(
+                sprint_name=s_name,
+                repo_root=repo_root,
+                role=role,
+                post_to_weekly_retro=True,
+            )
+        except Exception as exc:
+            print(f"Warning: Failed to sync weekly method scorecard: {exc}", file=sys.stderr)
     return weekly_key
 
 
@@ -5306,7 +5610,7 @@ def ensure_weekly_aspice_audit_ticket(role="coordinator", force=False):
         f"*Cadence*: Weekly dual-vendor ASPICE 4.0 process and evidence cross-audit (REQ-PRO-096 / ATT-8212 / ATT-8426).\n"
         f"*Dual AI Vendors*: Current Top Model of Google Gemini + Current Top Model of Anthropic Claude (REQ-PRO-096.1).\n"
         "*Process Baseline*: `.agents/rules/aspice_governance.md` and Lean AAA v2 tailoring (`ATT-9537` — risk-tiered `tier-a`/`tier-b`/`tier-c` workflows).\n\n"
-        "h3. Audit Scope & Protocol (SUP.1 / GP 2.1.6)\n"
+        "h3. Audit Scope & Protocol (SUP.1.BP1–BP7)\n"
         "1. *Prior-Audit Delta & Deduplication*: Read the latest prior report in `docs/engineering/aspice_audits/` and query open remediation tickets in Jira (`ATT-9494`, `ATT-9537`, `ATT-232`). Report remediation delta (resolved vs. still open) rather than re-filing already-open findings.\n"
         "2. *Lean AAA v2 Compliance (`ATT-9537`)*: Evaluate independent cross-vendor compliance across ASPICE VDA processes (SWE.1–SWE.6, SUP.1, SUP.8, SUP.9, SUP.10, MAN.3) against `.agents/rules/aspice_governance.md`: verify `tier-a` Gate 3 plan reviews, `tools/auto_gate.py` machine gate tables & SHA-256 evidence bundles (`docs/engineering/test_evidence/tickets/<KEY>/`), Stage 6 Cold Reviews, FTPR/escape integrity, role separation, and `docs/engineering/metrics/method_scorecard.jsonl`. Do NOT flag intentionally retired Gate 1/2/4/5 prose subtasks as non-conformances.\n"
         f"3. *Weekly Second-Vendor QA Sample (`ATT-9546`, `Rule 3.5`)*: Cross-check `docs/engineering/qa_audits/{qa_sample_target}` (2 sampled tickets + 1 process check audited by Anthropic Claude, or tagged fallback with `quota_probe` & verified `planModel` if quota-exhausted).\n"
@@ -5718,7 +6022,7 @@ def ensure_weekly_qa_sample_ticket(role="coordinator", force=False):
         f"*Cadence*: Weekly independent QA sample per ASPICE Governance Rule 3.5 (`ATT-9546`, `ATT-9902`).\n"
         "*Auditor Vendor*: Anthropic Claude (`claude-sonnet-5-5-high` / `claude-opus-5-5-high`), "
         "falling back to Google Gemini ONLY if Claude weekly quota is exhausted (with explicit `quota_probe` & deviation tag).\n\n"
-        "h3. Scope & Execution Protocol (SUP.1 / GP 2.1.6)\n"
+        "h3. Scope & Execution Protocol (SUP.1.BP1 / SUP.1.BP2 / SUP.1.BP4)\n"
         f"1. *Spawn Independent Second-Vendor Auditor*: Launch Anthropic Claude via `agentapi new-conversation --model=claude-sonnet-5-5-high` "
         "and record `conv_id` + verified `planModel` from `agentapi get-conversation-metadata <conv_id>` (ATT-8426 / ATT-9902).\n"
         f"2. *Sample Selection*: Randomly select **2 completed tickets** (preferring `tier-a`/`tier-b` mix) + **1 process check** (e.g. `Rule 2.7` allowlist, Stage 6 provenance, or `po_sessions.jsonl`) from `{week_label}`.\n"
@@ -5922,6 +6226,22 @@ def collect_sprint_metrics_for_id(sprint_id, sprint_name, board_id, role="coordi
     )
 
 
+def _build_sprint_issue_fetcher(role="coordinator"):
+    """Returns a callback fetching parent issues for a historical sprint (by sprint ID or sprint-<NAME> label)."""
+    def _fetch_for_sprint(s_id, s_name):
+        clauses = []
+        if s_id is not None and str(s_id).isdigit():
+            clauses.append(f"sprint = {int(s_id)}")
+        if s_name:
+            safe_lbl = str(s_name).strip().replace('"', '')
+            clauses.append(f'labels = "sprint-{safe_lbl}"')
+        if not clauses:
+            return []
+        jql = f"project = ATT AND issuetype not in subTaskIssueTypes() AND ({' OR '.join(clauses)})"
+        return paged_jql_search(jql, ["summary", "status", "issuetype", "labels", "issuelinks", "comment"], role=role)
+    return _fetch_for_sprint
+
+
 def cmd_sprint_metrics(
     sprint_arg=None,
     record=False,
@@ -5932,6 +6252,7 @@ def cmd_sprint_metrics(
     refresh_human_acceptance=False,
     repo_root=None,
     allow_detached=False,
+    auto_sync_weekly=True,
 ):
     effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(_tools_dir, ".."))
     config = get_config()
@@ -5939,21 +6260,9 @@ def cmd_sprint_metrics(
 
     if refresh_human_acceptance:
         followup_types = _fetch_po_review_followup_types(role=role)
-
-        def _fetch_for_sprint(s_id, s_name):
-            clauses = []
-            if s_id is not None and str(s_id).isdigit():
-                clauses.append(f"sprint = {int(s_id)}")
-            if s_name:
-                safe_lbl = str(s_name).strip().replace('"', '')
-                clauses.append(f'labels = "sprint-{safe_lbl}"')
-            if not clauses:
-                return []
-            jql = f"project = ATT AND issuetype not in subTaskIssueTypes() AND ({' OR '.join(clauses)})"
-            return paged_jql_search(jql, ["summary", "status", "issuetype", "labels", "issuelinks", "comment"], role=role)
-
         updated = refresh_human_acceptance_rates(
-            _fetch_for_sprint,
+            _build_sprint_issue_fetcher(role=role),
+            repo_root=effective_root,
             followup_issue_types_by_key=followup_types,
         )
         print(f"Refreshed human_acceptance_rate_percent & PO breakdown for {len(updated)} historical sprint(s):")
@@ -6057,6 +6366,32 @@ def cmd_sprint_metrics(
 
     if record:
         record_sprint_metrics(metrics, repo_root=effective_root)
+        if auto_sync_weekly:
+            try:
+                followup_types = _fetch_po_review_followup_types(role=role)
+                refresh_human_acceptance_rates(
+                    _build_sprint_issue_fetcher(role=role),
+                    repo_root=effective_root,
+                    followup_issue_types_by_key=followup_types,
+                    record_filter=lambda r: (
+                        r.get("process_version") == "aaa-v2"
+                        and (
+                            float((r.get("quality_gates") or {}).get("human_acceptance_rate_percent") or 0.0) < 100.0
+                            or not isinstance((r.get("quality_gates") or {}).get("po_acceptance_split"), dict)
+                        )
+                    ),
+                )
+            except Exception as exc:
+                print(f"Warning: Failed to auto-refresh historical human acceptance rates: {exc}", file=sys.stderr)
+            try:
+                sync_weekly_method_scorecard(
+                    sprint_name=s_name,
+                    repo_root=effective_root,
+                    role=role,
+                    post_to_weekly_retro=bool(post_to_retro and weekly_rollup),
+                )
+            except Exception as exc:
+                print(f"Warning: Failed to auto-sync weekly method scorecard: {exc}", file=sys.stderr)
 
     if post_to_retro:
         retro_key = None
@@ -6377,17 +6712,57 @@ def export_gates(sprint_arg=None, out_path=None, role="coordinator", as_role=Non
     return out_path, records
 
 
+def _load_sibling_generate_test_evidence():
+    """Loads sibling tools/generate_test_evidence.py while isolating unrelated sys.modules caches (ATT-8875)."""
+    sibling_path = os.path.abspath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "generate_test_evidence.py")
+    )
+    cached_mod = sys.modules.get("generate_test_evidence")
+    if cached_mod is not None and os.path.abspath(getattr(cached_mod, "__file__", "") or "") == sibling_path:
+        return cached_mod
+    try:
+        from tools import generate_test_evidence as _pkg_gte
+        if os.path.abspath(getattr(_pkg_gte, "__file__", "") or "") == sibling_path:
+            return _pkg_gte
+    except ImportError:
+        pass
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "_att_sibling_generate_test_evidence",
+        sibling_path,
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out_dir=None,
                          test_results_dir=None, archive_path=None, kover_xml_path=None,
                          skip_kover=False, role="coordinator", as_role=None,
-                         merge_results_dirs=None, min_tests=None, allow_failure=False):
+                         merge_results_dirs=None, min_tests=None, allow_failure=False,
+                         snapshot_to=None, archive_batch=False, preserve_batches=True,
+                         fresh_batches=False, commit_sha=None, repo_root=None):
     """
-    REQ-PRO-100.4 / TST-PRO-100.1:
+    REQ-PRO-100.4 / TST-PRO-100.1 / ATT-9900:
     Exports persistent, version-controlled test and coverage evidence to
-    docs/engineering/test_evidence/<target>.md and .json.
+    docs/engineering/test_evidence/<target>.md and .json, with multi-batch JUnit XML
+    preservation (--snapshot-to, --archive-batch, --merge-results-dir, and automatic per-target batch archive).
     """
     if as_role:
         role = as_role
+
+    if repo_root is None:
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        if os.path.basename(os.path.dirname(__file__)) == "tools" and os.path.basename(os.path.dirname(os.path.dirname(__file__))) == "hoechstmass":
+            repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+
+    gte_mod = _load_sibling_generate_test_evidence()
+
+    if snapshot_to:
+        src_dir = test_results_dir or os.path.join(repo_root, "app", "build", "test-results")
+        count = gte_mod.snapshot_junit_results(src_dir, snapshot_to)
+        print(f"Snapshotted {count} JUnit XML suite file(s) from {src_dir} to {snapshot_to}.")
+        return snapshot_to, None, {"snapshotted": count, "source_dir": src_dir}
 
     target_id = None
     target_type = "sprint"
@@ -6414,6 +6789,7 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
         try:
             branch = subprocess.check_output(
                 ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=repo_root,
                 stderr=subprocess.DEVNULL,
                 text=True,
             ).strip()
@@ -6427,35 +6803,19 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
     if target_type == "sprint" and not target_id.startswith("sprint_"):
         target_id = f"sprint_{target_id}"
 
-    sibling_path = os.path.abspath(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "generate_test_evidence.py")
-    )
-    gen_fn = None
-    cached_mod = sys.modules.get("generate_test_evidence")
-    if cached_mod is not None and os.path.abspath(getattr(cached_mod, "__file__", "") or "") == sibling_path:
-        gen_fn = cached_mod.generate_test_evidence
-    if gen_fn is None:
-        try:
-            from tools import generate_test_evidence as _pkg_gte
-            if os.path.abspath(getattr(_pkg_gte, "__file__", "") or "") == sibling_path:
-                gen_fn = _pkg_gte.generate_test_evidence
-        except ImportError:
-            pass
-    if gen_fn is None:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "_att_sibling_generate_test_evidence",
-            sibling_path,
+    if archive_batch:
+        arch_dir, count = gte_mod.archive_batch_results(
+            target_id=target_id,
+            repo_root=repo_root,
+            results_dir=test_results_dir,
+            commit_sha=commit_sha,
+            merge_results_dirs=merge_results_dirs,
+            fresh_batches=fresh_batches,
         )
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        gen_fn = mod.generate_test_evidence
+        print(f"Archived {count} JUnit XML suite file(s) for '{target_id}' into {arch_dir}.")
+        return arch_dir, None, {"archived": count, "target": target_id}
 
-    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    if os.path.basename(os.path.dirname(__file__)) == "tools" and os.path.basename(os.path.dirname(os.path.dirname(__file__))) == "hoechstmass":
-        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-
-    md_path, json_path, payload = gen_fn(
+    md_path, json_path, payload = gte_mod.generate_test_evidence(
         target_id=target_id,
         target_type=target_type,
         repo_root=repo_root,
@@ -6463,10 +6823,13 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
         archive_path=archive_path,
         kover_xml_path=kover_xml_path,
         out_dir=out_dir,
+        commit_sha=commit_sha,
         skip_kover=skip_kover,
         merge_results_dirs=merge_results_dirs,
         min_tests=min_tests,
         allow_failure=allow_failure,
+        preserve_batches=preserve_batches,
+        fresh_batches=fresh_batches,
     )
     return md_path, json_path, payload
 
@@ -6598,7 +6961,131 @@ def _is_sup9_non_code_resolution(item):
     return bool(matched), matched
 
 
-def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, auditor_role="qa", total_tickets=None, random_seed=None):
+ALLOWED_QA_VENDORS = ("anthropic", "google", "human")
+
+
+def resolve_qa_audit_provenance(config=None, model=None, vendor=None, author_vendor="google"):
+    """
+    Resolve controlled QA audit provenance and truthful credential isolation status (ATT-9517 / SUP.1.BP1).
+    Never fabricates an independence claim when dedicated JIRA_QA_USER/JIRA_QA_TOKEN credentials are absent
+    or when the auditor vendor matches the producing vendor.
+    """
+    cfg = config if isinstance(config, dict) else {}
+    qa_user = (cfg.get("JIRA_QA_USER") or "").strip()
+    qa_token = (cfg.get("JIRA_QA_TOKEN") or "").strip()
+    auth_type = (cfg.get("JIRA_AUTH_TYPE") or "").strip().lower()
+    has_qa_creds = bool((qa_user and qa_token) or (qa_token and (is_datacenter(cfg) or auth_type == "bearer")))
+
+    if has_qa_creds:
+        is_sep, sep_err = validate_account_separation(cfg)
+        if is_sep:
+            account_provisioning = "Dedicated QA account"
+            account_isolation = "Dedicated QA account (JIRA_QA_USER provisioned, distinct from agent1/agent2/coordinator)"
+            is_account_isolated = True
+        else:
+            account_provisioning = "Shared credential conflict (JIRA_QA_* overlaps agent2)"
+            account_isolation = f"Not isolated ({sep_err})"
+            is_account_isolated = False
+    else:
+        account_provisioning = "Provisional fallback credential (pending PO JIRA_QA_USER provisioning)"
+        account_isolation = "Provisional fallback credential (pending PO JIRA_QA_USER provisioning; authenticates via JIRA_AGENT2_*)"
+        is_account_isolated = False
+
+    norm_vendor = vendor.strip().lower() if vendor and str(vendor).strip() else "unspecified"
+    if norm_vendor != "unspecified" and norm_vendor not in ALLOWED_QA_VENDORS:
+        raise ValueError(
+            f"Unsupported QA auditor vendor '{vendor}'. Allowed vendors: {', '.join(ALLOWED_QA_VENDORS)}."
+        )
+    norm_model = _sanitize_provenance_token(model, max_len=128) if model and str(model).strip() else "unspecified"
+    norm_author_vendor = (author_vendor or "google").strip().lower()
+
+    if is_account_isolated and norm_vendor != "unspecified" and norm_vendor != norm_author_vendor:
+        independence_status = (
+            f"Independent (dedicated QA account + cross-vendor '{norm_vendor}' vs author '{norm_author_vendor}')"
+        )
+    elif is_account_isolated and norm_vendor == norm_author_vendor:
+        independence_status = (
+            f"Account-isolated only (dedicated QA account; same vendor '{norm_vendor}' as author '{norm_author_vendor}')"
+        )
+    elif is_account_isolated:
+        independence_status = "Account-isolated only (dedicated QA account; auditor vendor unspecified)"
+    elif norm_vendor != "unspecified" and norm_vendor != norm_author_vendor:
+        independence_status = (
+            f"Cross-vendor only (vendor='{norm_vendor}' vs author='{norm_author_vendor}'; {account_provisioning})"
+        )
+    else:
+        independence_status = (
+            f"Not fully independent ({account_provisioning}; vendor={norm_vendor}, author_vendor={norm_author_vendor})"
+        )
+
+    return {
+        "account_provisioning": account_provisioning,
+        "account_isolation": account_isolation,
+        "is_account_isolated": is_account_isolated,
+        "model": norm_model,
+        "vendor": norm_vendor,
+        "author_vendor": norm_author_vendor,
+        "independence_status": independence_status,
+    }
+
+
+def _format_qa_tier_deliverable_and_gate_lines(ticket_key, ticket_tier, deliv_pass, gate_pass, deliv_details=None):
+    """Return tier-aware Deliverable and Stage Lifecycle checklist strings for QA audit reports (ATT-9517 / KW48 E-01)."""
+    if ticket_tier == "tier-a":
+        deliv_str = (
+            "PASS (tier-a: analysis, test_spec, plan, walkthrough in docs/engineering/)"
+            if deliv_pass
+            else "FAIL (tier-a: missing stage deliverables in docs/engineering/)"
+        )
+        gate_str = (
+            "PASS (tier-a: Gate 3 plan subtask + auto_gate + Stage 6 verified)"
+            if gate_pass
+            else "FAIL (tier-a: incomplete Gate 3, auto_gate, or Stage 6 progression)"
+        )
+    elif ticket_tier == "tier-b":
+        has_combined = isinstance(deliv_details, dict) and bool(deliv_details.get("combined_ticket_doc"))
+        if deliv_pass:
+            deliv_str = (
+                f"PASS (tier-b: combined docs/engineering/tickets/{ticket_key}.md verified)"
+                if has_combined
+                else "PASS (tier-b: legacy 4-stage deliverables in docs/engineering/ verified)"
+            )
+        else:
+            deliv_str = f"FAIL (tier-b: missing combined docs/engineering/tickets/{ticket_key}.md)"
+        gate_str = (
+            "PASS (tier-b: auto_gate + Stage 6 verified; Gate 1-5 subtasks retired per ATT-9543)"
+            if gate_pass
+            else "FAIL (tier-b: incomplete auto_gate or Stage 6 progression)"
+        )
+    elif ticket_tier == "tier-c":
+        deliv_str = (
+            "PASS (tier-c fast lane: zero stage deliverables required per ATT-9542)"
+            if deliv_pass
+            else "FAIL (tier-c: unexpected deliverable check failure)"
+        )
+        gate_str = (
+            "PASS (tier-c fast lane: auto_gate + Stage 6 verified; Gate 1-5 subtasks retired)"
+            if gate_pass
+            else "FAIL (tier-c: incomplete auto_gate or Stage 6 progression)"
+        )
+    else:
+        if deliv_pass and isinstance(deliv_details, dict) and deliv_details.get("combined_ticket_doc"):
+            deliv_str = f"PASS (combined docs/engineering/tickets/{ticket_key}.md verified)"
+        else:
+            deliv_str = (
+                "PASS (analysis, specs, plan, walkthrough in docs/engineering/)"
+                if deliv_pass
+                else "FAIL (missing stage deliverables)"
+            )
+        gate_str = (
+            "PASS (sequential subtask progression verified)"
+            if gate_pass
+            else "FAIL (incomplete gate progression)"
+        )
+    return deliv_str, gate_str
+
+
+def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, auditor_role="qa", total_tickets=None, random_seed=None, provenance=None):
     import datetime
     date_str = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     s_id = sprint_info.get("id")
@@ -6608,6 +7095,8 @@ def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, audi
     total_sampled = len(audit_results)
     if total_tickets is None:
         total_tickets = total_sampled
+
+    prov = provenance if isinstance(provenance, dict) else resolve_qa_audit_provenance({})
 
     sampled_keys = [r["key"] for r in audit_results]
     sampled_keys_str = ", ".join(sampled_keys) if sampled_keys else "N/A (0 merged tickets in sprint)"
@@ -6625,7 +7114,12 @@ def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, audi
         f"# Sprint QA Process-Compliance Audit: Sprint {s_name} (ID: {s_id})",
         "",
         f"**Date**: {date_str}  ",
-        f"**Auditor Role**: `{auditor_role}` (Quality Assurance Auditor, independent of Coordinator/Implementer)  ",
+        f"**Auditor Role**: `{auditor_role}`  ",
+        f"**Account Provisioning**: {prov['account_provisioning']}  ",
+        f"**Account Isolation**: {prov['account_isolation']}  ",
+        f"**Model**: `{prov['model']}`  ",
+        f"**Vendor**: `{prov['vendor']}`  ",
+        f"**Independence Status**: {prov['independence_status']}  ",
         f"**Sampled Tickets**: {sampled_keys_str}  ",
     ]
     if random_seed is not None:
@@ -6637,7 +7131,7 @@ def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, audi
         "",
         "## 1. Executive Summary",
         "",
-        f"Under ASPICE SUP.1 (Quality Assurance) and GP 2.2 (Process Evidence), this audit verifies process adherence independently of product reviews. A sample of {sample_size_str} was audited across 6 core ASPICE process criteria (Lifecycle Deliverables, Stage Subtask Progression, 4-Augen Role Separation, Living Documentation Parity, Commit Hygiene, and PO Approval Changelog Provenance).",
+        f"Under ASPICE 4.0 SUP.1 (Quality Assurance, SUP.1.BP1/BP4/BP5) and GP 2.2 (Process Evidence), this audit evaluates process adherence for sampled merged tickets. A sample of {sample_size_str} was audited across 6 core ASPICE process criteria (Lifecycle Deliverables, Stage Subtask Progression, 4-Augen Role Separation, Living Documentation Parity, Commit Hygiene, and PO Approval Changelog Provenance).",
         "",
         "| Metric | Value |",
         "| :--- | :--- |",
@@ -6708,11 +7202,18 @@ def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, audi
                     "",
                 ])
             else:
+                deliv_line, gate_line = _format_qa_tier_deliverable_and_gate_lines(
+                    k,
+                    r.get("tier"),
+                    r["deliv_pass"],
+                    r["gate_pass"],
+                    deliv_details=r.get("deliv_details"),
+                )
                 lines.extend([
                     f"### Ticket: {k} - {sm}",
                     f"* **Process Verdict**: **{v}**",
-                    f"* **1. Lifecycle Deliverables**: {'PASS (analysis, specs, plan, walkthrough in docs/engineering/)' if r['deliv_pass'] else 'FAIL (missing stage deliverables)'}",
-                    f"* **2. Stage Subtask Lifecycle**: {'PASS (sequential subtask progression verified)' if r['gate_pass'] else 'FAIL (incomplete gate progression)'}",
+                    f"* **1. Lifecycle Deliverables**: {deliv_line}",
+                    f"* **2. Stage Subtask Lifecycle**: {gate_line}",
                     f"* **3. 4-Augen-Prinzip & Role Separation**: {'PASS (distinct submitter vs auditor verified)' if r['role_sep_pass'] else 'FAIL (role separation violation)'}",
                     f"* **4. Living Documentation Parity**: {'PASS (requirements mapped & synchronized)' if r['living_doc_pass'] else 'FAIL (living doc disparity)'}",
                     f"* **5. Commit Hygiene**: {'PASS (squashed commit on sprint branch)' if r['commit_pass'] else 'FAIL (commit hygiene issue)'}",
@@ -6913,6 +7414,14 @@ def _has_verified_ticket_evidence_bundle(ticket_key, repo_root):
         except Exception:
             return False
 
+    junit_summary_path = os.path.join(bundle_dir, "junit_summary.json")
+    has_full_bundle = os.path.isfile(junit_summary_path) or (
+        has_manifest and isinstance(manifest_data, dict) and bool(manifest_data.get("commit_sha"))
+    )
+    if has_full_bundle and _gov_verify_ticket_evidence_bundle is not None:
+        ok, _ = _gov_verify_ticket_evidence_bundle(ticket_key, repo_root=repo_root)
+        return ok
+
     return True
 
 
@@ -6987,19 +7496,51 @@ def _evaluate_qa_role_separation(subtasks, parent_comments):
     return agent1_violations_count == 0 and agent2_verdicts_count > 0
 
 
-def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_role=None, repo_root=None, seed=None, allow_detached=False):
+_CONCRETE_REQ_ID_RE = re.compile(r"(?<![A-Za-z0-9_-])REQ-[A-Z][A-Z0-9_]*-\d+(?![A-Za-z0-9_-])")
+_WILDCARD_REQ_RE = re.compile(r"(?<![A-Za-z0-9_*-])REQ-[A-Za-z0-9_.-]*(?<!\d)\*(?!\*)")
+
+
+def extract_concrete_req_ids(text):
+    """Extract concrete REQ-<DOMAIN>-<DIGITS> IDs while ignoring wildcards and placeholders.
+
+    Prevents placeholder tokens such as REQ-FIL-xxx (which previously truncated to 'REQ-FIL-'),
+    REQ-FIL-XXX, REQ-XXX, REQ-TRK-00x, REQ-FIL-*, REQ-FIL-059.*, or prefixes like
+    DOC-REQ-TRK-P3 from producing false-positive Living Documentation Parity failures in
+    qa-audit (ATT-9888), while preserving Markdown/Jira bold & italic concrete IDs
+    (*REQ-*, **REQ-**, **REQ-A / REQ-B**, **Amended by REQ-X**, *Amended by REQ-X*).
+    """
+    cleaned = _WILDCARD_REQ_RE.sub("", text or "")
+    return set(_CONCRETE_REQ_ID_RE.findall(cleaned))
+
+
+def qa_audit(
+    sprint_arg=None,
+    sample_size=None,
+    out_path=None,
+    role="qa",
+    as_role=None,
+    repo_root=None,
+    seed=None,
+    allow_detached=False,
+    model=None,
+    vendor=None,
+    author_vendor="google",
+):
     """
     REQ-PRO-061.1 / TST-PRO-061.1 / REQ-PRO-091 / TST-PRO-091:
-    Samples >= max(2, ceil(N * 0.10)) sprint tickets and conducts an independent ASPICE SUP.1 QA process-compliance audit.
+    Samples >= max(2, ceil(N * 0.10)) sprint tickets and conducts an ASPICE SUP.1 QA process-compliance audit.
+    Requires dedicated 'qa' role (--as qa), refusing agent1/agent2/coordinator (ATT-9517 / SUP.1.BP1).
     Generates structured markdown report in docs/engineering/qa_audits/<sprint>.md.
     """
     if as_role:
         role = as_role
-    if role in ("coordinator", "agent1"):
+    norm_role = (role or "").strip().lower()
+    if norm_role != "qa":
         raise ValueError(
             f"Error: Auditor role cannot be '{role}'. "
-            "Under ASPICE SUP.1 (REQ-PRO-091), QA audit must be performed by an independent role ('qa' or 'agent2')."
+            "Under ASPICE SUP.1.BP1 (ATT-9517, REQ-PRO-091), QA audit must be performed strictly by the dedicated 'qa' role (--as qa); 'agent1', 'agent2', and 'coordinator' are prohibited."
         )
+    role = "qa"
     if repo_root is None:
         repo_root = os.getcwd()
 
@@ -7013,7 +7554,20 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
         for w in early_head["warnings"]:
             print(f"Warning: {w}", file=sys.stderr)
 
-    config = get_config()
+    try:
+        config = get_config(role="qa")
+    except TypeError:
+        config = get_config()
+    try:
+        provenance_config = get_config(role="qa", strip_other_roles=False)
+    except TypeError:
+        provenance_config = config
+    provenance = resolve_qa_audit_provenance(
+        config=provenance_config,
+        model=model,
+        vendor=vendor,
+        author_vendor=author_vendor,
+    )
     base = get_jira_browse_base_url(config)
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
     if not boards:
@@ -7158,7 +7712,7 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
                     pass
 
     combined_req_text = (shard_req_text + "\n" + req_master_text) if shard_req_text else req_master_text
-    master_req_ids = set(re.findall(r"\bREQ-[A-Z0-9_-]+\b", combined_req_text))
+    master_req_ids = extract_concrete_req_ids(combined_req_text)
 
     for item in sampled:
         key = item.get("key")
@@ -7236,14 +7790,10 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
         # 3. 4-Augen-Prinzip & Role Separation (REQ-PRO-091.6)
         role_sep_pass = _evaluate_qa_role_separation(subtasks, parent_comments)
 
-        # 4. Living Documentation Parity (REQ-PRO-091.6 / REQ-PRO-118.4)
-        def _extract_concrete_req_ids(text):
-            cleaned = re.sub(r"\bREQ-[A-Z0-9_-]*\*", "", text or "")
-            return set(re.findall(r"\bREQ-[A-Z0-9_-]+\b", cleaned))
-
+        # 4. Living Documentation Parity (REQ-PRO-091.6 / REQ-PRO-118.4 / ATT-9888)
         desc_text = extract_text_from_description(item.get("fields", {}).get("description"))
         ticket_text_combined = f"{summary} {desc_text}"
-        referenced_reqs = _extract_concrete_req_ids(ticket_text_combined)
+        referenced_reqs = extract_concrete_req_ids(ticket_text_combined)
 
         for d_path in [
             os.path.join(repo_root, "docs", "engineering", "test_specs", f"{key}_test_spec.md"),
@@ -7254,13 +7804,13 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
             if os.path.isfile(d_path):
                 try:
                     with open(d_path, "r", encoding="utf-8") as f:
-                        referenced_reqs.update(_extract_concrete_req_ids(f.read()))
+                        referenced_reqs.update(extract_concrete_req_ids(f.read()))
                 except Exception:
                     pass
 
         for line in combined_req_text.splitlines():
             if key in line:
-                referenced_reqs.update(_extract_concrete_req_ids(line))
+                referenced_reqs.update(extract_concrete_req_ids(line))
 
         if referenced_reqs and master_req_ids:
             living_doc_pass = referenced_reqs.issubset(master_req_ids)
@@ -7311,6 +7861,7 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
         audit_results.append({
             "key": key,
             "summary": summary,
+            "tier": ticket_tier,
             "deliv_pass": deliv_pass,
             "gate_pass": gate_pass,
             "role_sep_pass": role_sep_pass,
@@ -7394,6 +7945,7 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
         auditor_role=role,
         total_tickets=total_merged,
         random_seed=seed,
+        provenance=provenance,
     )
 
     if not out_path:
@@ -7717,8 +8269,80 @@ def record_review(
     }
 
 
+def parse_qa_audit_cli_args(remaining_argv):
+    """Parse CLI arguments for the `qa-audit` subcommand."""
+    sprint_arg = None
+    sample_arg = None
+    out_arg = None
+    seed_arg = None
+    repo_root_arg = None
+    allow_detached_arg = False
+    model_arg = None
+    vendor_arg = None
+    author_vendor_arg = "google"
+    idx = 1
+    while idx < len(remaining_argv):
+        a = remaining_argv[idx]
+        if a.startswith("--sprint="):
+            sprint_arg = a.split("=", 1)[1]
+        elif a == "--sprint" and idx + 1 < len(remaining_argv):
+            sprint_arg = remaining_argv[idx + 1]
+            idx += 1
+        elif a.startswith("--sample="):
+            sample_arg = int(a.split("=", 1)[1])
+        elif a == "--sample" and idx + 1 < len(remaining_argv):
+            sample_arg = int(remaining_argv[idx + 1])
+            idx += 1
+        elif a.startswith("--seed="):
+            seed_arg = int(a.split("=", 1)[1])
+        elif a == "--seed" and idx + 1 < len(remaining_argv):
+            seed_arg = int(remaining_argv[idx + 1])
+            idx += 1
+        elif a.startswith("--out="):
+            out_arg = a.split("=", 1)[1]
+        elif a == "--out" and idx + 1 < len(remaining_argv):
+            out_arg = remaining_argv[idx + 1]
+            idx += 1
+        elif a.startswith("--repo-root="):
+            repo_root_arg = a.split("=", 1)[1]
+        elif a == "--repo-root" and idx + 1 < len(remaining_argv):
+            repo_root_arg = remaining_argv[idx + 1]
+            idx += 1
+        elif a == "--allow-detached":
+            allow_detached_arg = True
+        elif a.startswith("--model="):
+            model_arg = a.split("=", 1)[1]
+        elif a == "--model" and idx + 1 < len(remaining_argv):
+            model_arg = remaining_argv[idx + 1]
+            idx += 1
+        elif a.startswith("--vendor="):
+            vendor_arg = a.split("=", 1)[1]
+        elif a == "--vendor" and idx + 1 < len(remaining_argv):
+            vendor_arg = remaining_argv[idx + 1]
+            idx += 1
+        elif a.startswith("--author-vendor="):
+            author_vendor_arg = a.split("=", 1)[1]
+        elif a == "--author-vendor" and idx + 1 < len(remaining_argv):
+            author_vendor_arg = remaining_argv[idx + 1]
+            idx += 1
+        elif not a.startswith("--") and not sprint_arg:
+            sprint_arg = a
+        idx += 1
+    return {
+        "sprint_arg": sprint_arg,
+        "sample_size": sample_arg,
+        "out_path": out_arg,
+        "seed": seed_arg,
+        "repo_root": repo_root_arg,
+        "allow_detached": allow_detached_arg,
+        "model": model_arg,
+        "vendor": vendor_arg,
+        "author_vendor": author_vendor_arg,
+    }
+
+
 USAGE_TEXT = (
-    "Usage: jira_util.py [--as agent1|agent2|coordinator] <command> [args]\n"
+    "Usage: jira_util.py [--as agent1|agent2|coordinator|qa] <command> [args]\n"
     "Commands:\n"
     "  list                                                  List active sprint issues\n"
     "  list-epics                                            List all project Epics with Done/Open child ticket counts\n"
@@ -7777,10 +8401,10 @@ USAGE_TEXT = (
     "                                                        Calculate PA 4.1 sprint metrics and PA 4.2 SPC control limits (auto-rolls up to Wochen Review & Retro with --post-to-retro)\n"
     "  export-gates [--sprint <ID|NAME>] [--out <FILE>]\n"
     "                                                        Export sprint gate records to docs/engineering/gates/<sprint>.md\n"
-    "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--out-dir <DIR>] [--no-kover]\n"
-    "                                                        Export versioned test and coverage evidence to docs/engineering/test_evidence/\n"
-    "  qa-audit [--sprint <ID|NAME>] [--sample N] [--out <FILE>] [--repo-root <DIR>] [--allow-detached]\n"
-    "                                                        Sample >= 2 sprint tickets and audit ASPICE process compliance\n"
+    "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--target <NAME>] [--out-dir <DIR>] [--test-results-dir <DIR>] [--snapshot-to <DIR>] [--archive-batch] [--merge-results-dir <DIR>] [--fresh-batches] [--min-tests <N>] [--allow-failure] [--no-kover]\n"
+    "                                                        Export versioned test and coverage evidence to docs/engineering/test_evidence/ (preserving multi-batch JUnit XMLs)\n"
+    "  qa-audit [--sprint <ID|NAME>] [--sample N] [--out <FILE>] [--repo-root <DIR>] [--allow-detached] [--model <ID>] [--vendor <anthropic|google|human>] [--author-vendor <VENDOR>]\n"
+    "                                                        Sample >= 2 sprint tickets and audit ASPICE process compliance (requires --as qa)\n"
     "  reserve-id DOMAIN TYPE TICKET [--count N] [--id SPECIFIC_ID] [--ttl-days D] [--ledger-dir DIR]\n"
     "                                                        Atomically reserve REQ/TST ID(s) across parallel sprint lanes\n"
     "  release-id TICKET [ID] [--ledger-dir DIR]\n"
@@ -7876,10 +8500,21 @@ if __name__ == "__main__":
             elif not a.startswith("--") and not sprint_arg:
                 sprint_arg = a
             idx += 1
-        post_weekly_retro_rollup(sprint_arg=sprint_arg, retro_file=retro_file_arg, note=note_arg, role=active_role)
+        post_weekly_retro_rollup(
+            sprint_arg=sprint_arg,
+            retro_file=retro_file_arg,
+            note=note_arg,
+            role=active_role,
+            sync_scorecard=True,
+        )
     elif cmd in ("ensure-weekly-reviews", "ensure_weekly_reviews", "ensure-weekly-review", "ensure_weekly_review"):
         force = "--force" in remaining_argv
         ensure_weekly_reviews(role=active_role, force=force)
+        try:
+            repo_root_cli = os.path.abspath(os.path.join(_tools_dir, ".."))
+            ensure_prior_week_method_scorecard_recorded(repo_root=repo_root_cli, role=active_role)
+        except Exception as exc:
+            print(f"Warning: Failed to backfill prior-week method scorecard during ensure-weekly-reviews: {exc}", file=sys.stderr)
     elif cmd in ("add-label", "add_label") and len(remaining_argv) == 3:
         add_label(remaining_argv[1], remaining_argv[2], role=active_role)
     elif cmd in ("link-issue", "link_issue") and len(remaining_argv) in (3, 4):
@@ -7990,6 +8625,7 @@ if __name__ == "__main__":
             elif text_a is None and (a == "-" or not a.startswith("--")):
                 text_a = a
             idx += 1
+        _reject_qa_role_for_non_audit(active_role, "issuing Gate 1-5 verdicts via gate-verdict")
         gate_verdict(
             sub_k,
             verdict_a,
@@ -8122,6 +8758,7 @@ if __name__ == "__main__":
             elif text_a is None and (arg == "-" or not arg.startswith("--")):
                 text_a = arg
             idx += 1
+        _reject_qa_role_for_non_audit(active_role, "issuing Stage 6 verdicts via final-review-verdict")
         final_review_verdict(
             parent_k, verdict_a, text_a or "", bounce_target=b_target, role="agent2",
             vendor=v_arg, model=m_arg, author_vendor=av_arg,
@@ -8365,8 +9002,15 @@ if __name__ == "__main__":
     elif cmd in ("export-test-evidence", "export_test_evidence"):
         sprint_arg = None
         release_arg = None
+        target_arg = None
         out_arg = None
+        results_dir_arg = None
+        snapshot_to_arg = None
+        commit_arg = None
         no_kover_arg = False
+        archive_batch_arg = False
+        preserve_batches_arg = True
+        fresh_batches_arg = False
         merge_dirs_arg = []
         min_tests_arg = None
         allow_failure_arg = False
@@ -8383,14 +9027,34 @@ if __name__ == "__main__":
             elif a == "--release" and idx + 1 < len(remaining_argv):
                 release_arg = remaining_argv[idx + 1]
                 idx += 1
+            elif a.startswith("--target="):
+                target_arg = a.split("=", 1)[1]
+            elif a == "--target" and idx + 1 < len(remaining_argv):
+                target_arg = remaining_argv[idx + 1]
+                idx += 1
             elif a.startswith("--out-dir="):
                 out_arg = a.split("=", 1)[1]
             elif a == "--out-dir" and idx + 1 < len(remaining_argv):
                 out_arg = remaining_argv[idx + 1]
                 idx += 1
-            elif a.startswith("--merge-results-dir="):
+            elif a.startswith("--test-results-dir="):
+                results_dir_arg = a.split("=", 1)[1]
+            elif a == "--test-results-dir" and idx + 1 < len(remaining_argv):
+                results_dir_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--snapshot-to="):
+                snapshot_to_arg = a.split("=", 1)[1]
+            elif a == "--snapshot-to" and idx + 1 < len(remaining_argv):
+                snapshot_to_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--commit="):
+                commit_arg = a.split("=", 1)[1]
+            elif a == "--commit" and idx + 1 < len(remaining_argv):
+                commit_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--merge-results-dir=") or a.startswith("--batch-dir="):
                 merge_dirs_arg.append(a.split("=", 1)[1])
-            elif a == "--merge-results-dir" and idx + 1 < len(remaining_argv):
+            elif a in ("--merge-results-dir", "--batch-dir") and idx + 1 < len(remaining_argv):
                 merge_dirs_arg.append(remaining_argv[idx + 1])
                 idx += 1
             elif a.startswith("--min-tests="):
@@ -8398,78 +9062,48 @@ if __name__ == "__main__":
             elif a == "--min-tests" and idx + 1 < len(remaining_argv):
                 min_tests_arg = int(remaining_argv[idx + 1])
                 idx += 1
+            elif a == "--archive-batch":
+                archive_batch_arg = True
+            elif a == "--fresh-batches":
+                fresh_batches_arg = True
+            elif a == "--no-preserve-batches":
+                preserve_batches_arg = False
             elif a == "--allow-failure":
                 allow_failure_arg = True
             elif a == "--no-kover":
                 no_kover_arg = True
-            elif not a.startswith("--") and not sprint_arg and not release_arg:
+            elif a.startswith("--"):
+                print(f"Error: Unknown export-test-evidence flag '{a}'.", file=sys.stderr)
+                sys.exit(1)
+            elif not sprint_arg and not release_arg and not target_arg:
                 sprint_arg = a
             idx += 1
-        effective_min_tests = 100 if min_tests_arg is None else min_tests_arg
+        effective_min_tests = None if (snapshot_to_arg or archive_batch_arg) else (100 if min_tests_arg is None else min_tests_arg)
         try:
             export_test_evidence(
                 sprint_arg=sprint_arg,
                 release_arg=release_arg,
+                target_arg=target_arg,
                 out_dir=out_arg,
+                test_results_dir=results_dir_arg,
                 skip_kover=no_kover_arg,
                 role=active_role,
                 merge_results_dirs=merge_dirs_arg or None,
                 min_tests=effective_min_tests,
                 allow_failure=allow_failure_arg,
+                snapshot_to=snapshot_to_arg,
+                archive_batch=archive_batch_arg,
+                preserve_batches=preserve_batches_arg,
+                fresh_batches=fresh_batches_arg,
+                commit_sha=commit_arg,
             )
         except ValueError as err:
             print(f"Error: {err}", file=sys.stderr)
             sys.exit(1)
     elif cmd in ("qa-audit", "qa_audit"):
-        sprint_arg = None
-        sample_arg = None
-        out_arg = None
-        seed_arg = None
-        repo_root_arg = None
-        allow_detached_arg = False
-        idx = 1
-        while idx < len(remaining_argv):
-            a = remaining_argv[idx]
-            if a.startswith("--sprint="):
-                sprint_arg = a.split("=", 1)[1]
-            elif a == "--sprint" and idx + 1 < len(remaining_argv):
-                sprint_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--sample="):
-                sample_arg = int(a.split("=", 1)[1])
-            elif a == "--sample" and idx + 1 < len(remaining_argv):
-                sample_arg = int(remaining_argv[idx + 1])
-                idx += 1
-            elif a.startswith("--seed="):
-                seed_arg = int(a.split("=", 1)[1])
-            elif a == "--seed" and idx + 1 < len(remaining_argv):
-                seed_arg = int(remaining_argv[idx + 1])
-                idx += 1
-            elif a.startswith("--out="):
-                out_arg = a.split("=", 1)[1]
-            elif a == "--out" and idx + 1 < len(remaining_argv):
-                out_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--repo-root="):
-                repo_root_arg = a.split("=", 1)[1]
-            elif a == "--repo-root" and idx + 1 < len(remaining_argv):
-                repo_root_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a == "--allow-detached":
-                allow_detached_arg = True
-            elif not a.startswith("--") and not sprint_arg:
-                sprint_arg = a
-            idx += 1
+        qa_opts = parse_qa_audit_cli_args(remaining_argv)
         try:
-            qa_audit(
-                sprint_arg=sprint_arg,
-                sample_size=sample_arg,
-                out_path=out_arg,
-                role=active_role,
-                seed=seed_arg,
-                repo_root=repo_root_arg,
-                allow_detached=allow_detached_arg,
-            )
+            qa_audit(role=active_role, **qa_opts)
         except ValueError as err:
             print(str(err), file=sys.stderr)
             sys.exit(1)

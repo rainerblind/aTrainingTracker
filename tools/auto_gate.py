@@ -23,12 +23,50 @@ import sys
 import xml.etree.ElementTree as ET
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+AUTO_GATE_TOOL_ID = "tools/auto_gate.py"
+AUTO_GATE_TOOL_VERSION = "2.0.0"
 DEFAULT_BATCH_SIZE = 45
 PLACEHOLDER_RE = re.compile(r"\b(TODO|TBD|FIXME|XXX)\b|<TICKET_KEY>")
 MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 UI_PATH_HINTS = ("/ui/", "compose", "res/layout/", "res/drawable/", "Theme.kt", "Screen.kt", "Dialog.kt", "Sheet.kt")
 DETEKT_SOURCE_PREFIXES = ("app/src/main/", "app/src/test/", "app/src/androidTest/")
 DETEKT_XML_REL_PATH = os.path.join("app", "build", "reports", "detekt", "detekt.xml")
+
+
+def get_tool_provenance():
+    """Return machine provenance metadata (tool id, version, script SHA-256) for evidence bundles."""
+    script_path = os.path.abspath(__file__)
+    script_sha = _sha256_file(script_path) if os.path.isfile(script_path) else None
+    return {
+        "tool": AUTO_GATE_TOOL_ID,
+        "version": AUTO_GATE_TOOL_VERSION,
+        "script_sha256": script_sha,
+    }
+
+
+def has_python_changes(changed_files, repo_root=REPO_ROOT):
+    """Return True if any changed file modifies Python code/tests under tools/*.py."""
+    for path in (changed_files or []):
+        norm = _normalize_repo_rel_path(path, repo_root=repo_root)
+        if norm and norm.startswith("tools/") and norm.endswith(".py"):
+            return True
+    return False
+
+
+def has_android_prod_or_test_changes(changed_files, repo_root=REPO_ROOT):
+    """Return True if any changed file modifies Android production or test files under app/src/."""
+    for path in (changed_files or []):
+        norm = _normalize_repo_rel_path(path, repo_root=repo_root)
+        if norm and norm.startswith(("app/src/main/", "app/src/test/", "app/src/androidTest/")):
+            return True
+    return False
+
+
+def has_prod_or_test_changes(changed_files, repo_root=REPO_ROOT):
+    """Return True if any changed file modifies production (app/src/main/**, tools/*.py) or test code."""
+    return has_android_prod_or_test_changes(changed_files, repo_root=repo_root) or has_python_changes(
+        changed_files, repo_root=repo_root
+    )
 
 
 def get_head_sha(repo_root=REPO_ROOT):
@@ -282,37 +320,133 @@ def lint_ticket_deliverables(ticket_key, tier, repo_root=REPO_ROOT):
     return True, [f"Deliverable lint passed ({len(paths)} file(s))."]
 
 
+def _parse_single_junit_xml(xml_path):
+    """Parse one JUnit XML file into per-suite dicts, aggregate counts, failing names, and source SHA-256."""
+    src_sha = _sha256_file(xml_path) if os.path.isfile(xml_path) else None
+    try:
+        root = ET.parse(xml_path).getroot()
+    except Exception as exc:
+        fname = os.path.basename(xml_path)
+        return {
+            "suites": [{
+                "name": f"{fname} (XML parse error)",
+                "source_xml": fname,
+                "source_xml_sha256": src_sha,
+                "tests": 0,
+                "failures": 0,
+                "errors": 1,
+                "skipped": 0,
+                "time": 0.0,
+                "parse_error": str(exc),
+            }],
+            "total": 0,
+            "failures": 0,
+            "errors": 1,
+            "skipped": 0,
+            "failing_tests": [f"{fname} (XML parse error: {exc})"],
+            "source_xml_sha256": src_sha,
+        }
+
+    suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
+    suite_records = []
+    total = failures = errors = skipped = 0
+    failing_names = []
+    for suite in suites:
+        s_total = s_failures = s_errors = s_skipped = 0
+        for tc in suite.findall("testcase"):
+            s_total += 1
+            cls = tc.attrib.get("classname", "")
+            name = tc.attrib.get("name", "")
+            if tc.find("failure") is not None:
+                s_failures += 1
+                failing_names.append(f"{cls}.{name}".strip("."))
+            elif tc.find("error") is not None:
+                s_errors += 1
+                failing_names.append(f"{cls}.{name}".strip("."))
+            elif tc.find("skipped") is not None:
+                s_skipped += 1
+        try:
+            s_time = round(float(suite.attrib.get("time", 0.0) or 0.0), 6)
+        except (TypeError, ValueError):
+            s_time = 0.0
+        suite_records.append({
+            "name": suite.attrib.get("name") or os.path.basename(xml_path),
+            "source_xml": os.path.basename(xml_path),
+            "source_xml_sha256": src_sha,
+            "tests": s_total,
+            "failures": s_failures,
+            "errors": s_errors,
+            "skipped": s_skipped,
+            "time": s_time,
+        })
+        total += s_total
+        failures += s_failures
+        errors += s_errors
+        skipped += s_skipped
+
+    return {
+        "suites": suite_records,
+        "total": total,
+        "failures": failures,
+        "errors": errors,
+        "skipped": skipped,
+        "failing_tests": failing_names,
+        "source_xml_sha256": src_sha,
+    }
+
+
 def parse_junit_xml_files(xml_paths):
     """Parse JUnit XML files returning total tests, failures, errors, skipped, and failing test names."""
     total = failures = errors = skipped = 0
     failing_names = []
     for p in xml_paths:
-        try:
-            root = ET.parse(p).getroot()
-        except Exception as exc:
-            errors += 1
-            failing_names.append(f"{os.path.basename(p)} (XML parse error: {exc})")
-            continue
-        suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
-        for suite in suites:
-            for tc in suite.findall("testcase"):
-                total += 1
-                cls = tc.attrib.get("classname", "")
-                name = tc.attrib.get("name", "")
-                if tc.find("failure") is not None:
-                    failures += 1
-                    failing_names.append(f"{cls}.{name}".strip("."))
-                elif tc.find("error") is not None:
-                    errors += 1
-                    failing_names.append(f"{cls}.{name}".strip("."))
-                elif tc.find("skipped") is not None:
-                    skipped += 1
+        parsed = _parse_single_junit_xml(p)
+        total += parsed["total"]
+        failures += parsed["failures"]
+        errors += parsed["errors"]
+        skipped += parsed["skipped"]
+        failing_names.extend(parsed["failing_tests"])
     return {
         "total": total,
         "failures": failures,
         "errors": errors,
         "skipped": skipped,
         "failing_tests": failing_names,
+    }
+
+
+def summarize_junit_xml_files(xml_paths):
+    """
+    ATT-9896 AC 1: Summarize JUnit XML files into compact per-suite metadata + source SHA-256
+    and aggregate totals without copying raw XML blobs into git.
+    """
+    suites = []
+    total_tests = total_failures = total_errors = total_skipped = 0
+    total_time = 0.0
+    source_xml_count = 0
+    for p in (xml_paths or []):
+        if not os.path.isfile(p):
+            continue
+        source_xml_count += 1
+        parsed = _parse_single_junit_xml(p)
+        for s in parsed["suites"]:
+            suites.append(s)
+            total_tests += s["tests"]
+            total_failures += s["failures"]
+            total_errors += s["errors"]
+            total_skipped += s["skipped"]
+            total_time += float(s.get("time", 0.0) or 0.0)
+    return {
+        "totals": {
+            "suites": len(suites),
+            "source_xml_count": source_xml_count,
+            "tests": total_tests,
+            "failures": total_failures,
+            "errors": total_errors,
+            "skipped": total_skipped,
+            "time_seconds": round(total_time, 6),
+        },
+        "suites": suites,
     }
 
 
@@ -778,6 +912,7 @@ def run_automated_gates(
     reuse_junit_xmls=False,
     max_dependent_suites=None,
     run_detekt=True,
+    write_bundle=False,
 ):
     """Execute machine-checkable gates for a ticket and return a structured result dict."""
     if batch_size is None:
@@ -792,12 +927,35 @@ def run_automated_gates(
     files = changed_files if changed_files is not None else discover_changed_files(repo_root, base_ref)
     selected = select_dependent_tests(files, repo_root=repo_root)
     ui_changed = is_ui_touching(files)
+    python_changed = has_python_changes(files, repo_root=repo_root)
+    android_changed = has_android_prod_or_test_changes(files, repo_root=repo_root)
+    prod_or_test_changed = android_changed or python_changed
+    skip_tests_blocked = bool(
+        write_bundle and (not run_tests) and (not reuse_junit_xmls) and prod_or_test_changed
+    )
 
     checks = []
 
-    # 1. Dependent Tests (with optional suite ceiling guardrail)
+    # 1. Dependent Tests (with --write-bundle --skip-tests guard & optional suite ceiling)
     suite_count = len(selected["android_tests"])
-    if max_dependent_suites is not None and suite_count > max_dependent_suites:
+    if skip_tests_blocked:
+        block_msg = (
+            "BLOCKED: --write-bundle --skip-tests without --reuse-junit-xmls is prohibited "
+            "when production (app/src/main/**, tools/*.py) or test code files changed (ATT-9896)."
+        )
+        py_res = {"passed": False, "ran": 0, "failing_tests": [block_msg], "details": block_msg}
+        and_res = {
+            "passed": False,
+            "ran": 0,
+            "failing_tests": [],
+            "xml_files": [],
+            "batches_executed": 0,
+            "batches_total": 0,
+            "batch_size": batch_size,
+            "reused_xml_count": 0,
+            "details": block_msg,
+        }
+    elif max_dependent_suites is not None and suite_count > max_dependent_suites:
         cap_msg = (
             f"Selected {suite_count} Android test suite(s), exceeding --max-dependent-suites={max_dependent_suites}."
         )
@@ -823,11 +981,28 @@ def run_automated_gates(
             changed_files=files,
         )
     else:
-        py_res = {"passed": True, "ran": 0, "failing_tests": [], "details": "Skipped (--skip-tests)."}
+        if write_bundle and (python_changed or selected["python_tests"]):
+            py_block_msg = (
+                "BLOCKED: --write-bundle --skip-tests --reuse-junit-xmls only covers Android JUnit XMLs "
+                "and cannot bypass Python tests when tools/*.py or Python tests changed (ATT-9896)."
+            )
+            py_res = {"passed": False, "ran": 0, "failing_tests": [py_block_msg], "details": py_block_msg}
+            skip_tests_blocked = True
+        else:
+            py_res = {"passed": True, "ran": 0, "failing_tests": [], "details": "Skipped (--skip-tests)."}
         if reuse_junit_xmls:
             and_res = collect_reused_junit_xmls(
                 selected["android_tests"], repo_root=repo_root, changed_files=files
             )
+            if write_bundle and android_changed and int(and_res.get("reused_xml_count") or 0) == 0:
+                and_block_msg = (
+                    "BLOCKED: --write-bundle --skip-tests --reuse-junit-xmls reused 0 Android JUnit XMLs "
+                    "despite Android production/test changes (ATT-9896)."
+                )
+                and_res["passed"] = False
+                and_res["failing_tests"] = list(and_res.get("failing_tests") or []) + [and_block_msg]
+                and_res["details"] = and_block_msg
+                skip_tests_blocked = True
         else:
             and_res = {
                 "passed": True,
@@ -915,12 +1090,18 @@ def run_automated_gates(
 
     overall_pass = all(c["passed"] for c in checks)
     return {
-        "schema_version": "1.0.0",
+        "schema_version": "2.0.0",
         "ticket_key": ticket_key,
         "risk_tier": tier,
         "commit_sha": commit_sha,
         "run_started_utc": run_started_utc,
         "ui_touching": ui_changed,
+        "prod_or_test_changed": prod_or_test_changed,
+        "android_prod_or_test_changed": android_changed,
+        "python_prod_or_test_changed": python_changed,
+        "run_tests": bool(run_tests),
+        "reuse_junit_xmls": bool(reuse_junit_xmls),
+        "skip_tests_blocked": skip_tests_blocked,
         "changed_files_count": len(files),
         "selected_tests": selected,
         "android_xml_files": and_res.get("xml_files", []),
@@ -950,34 +1131,41 @@ def build_evidence_bundle(
     require_ui_screenshot=True,
 ):
     """
-    ATT-9544: Produce a machine-generated per-ticket evidence bundle under
+    ATT-9544 / ATT-9896: Produce a compact machine-generated per-ticket evidence bundle under
     docs/engineering/test_evidence/tickets/<KEY>/ containing:
-      - Copied JUnit XML results (junit/)
+      - junit_summary.json (per-suite name, tests, failures, errors, skipped, time, source XML SHA-256;
+        NEVER copies raw .xml blobs into junit/)
       - UI screenshots (screenshots/) — mandatory (>= 1) when result['ui_touching'] is True
-      - evidence_summary.json bound to commit_sha, run_started_utc, ci_run_url, test counts
-      - manifest.json with SHA-256 hashes of every artifact in the bundle
+      - evidence_summary.json bound to commit_sha, run_started_utc, ci_run_url, generated_by provenance, test counts
+      - manifest.json with generated_by provenance & SHA-256 hashes of every artifact in the bundle
     Returns (ok, bundle_rel_dir, messages).
     """
     ticket_key = result["ticket_key"]
     bundle_rel = os.path.join("docs", "engineering", "test_evidence", "tickets", ticket_key)
     bundle_dir = os.path.join(repo_root, bundle_rel)
-    if os.path.isdir(bundle_dir):
-        shutil.rmtree(bundle_dir)
-    os.makedirs(bundle_dir, exist_ok=True)
 
-    # 1. Copy JUnit XML files
-    copied_xmls = []
-    xml_files = result.get("android_xml_files") or []
-    if xml_files:
-        junit_dir = os.path.join(bundle_dir, "junit")
-        os.makedirs(junit_dir, exist_ok=True)
-        for src in xml_files:
-            if os.path.isfile(src):
-                dst = os.path.join(junit_dir, os.path.basename(src))
-                shutil.copy2(src, dst)
-                copied_xmls.append(os.path.relpath(dst, bundle_dir).replace(os.sep, "/"))
+    if result.get("skip_tests_blocked") or (
+        result.get("run_tests") is False
+        and (
+            (not result.get("reuse_junit_xmls") and result.get("prod_or_test_changed"))
+            or (
+                result.get("reuse_junit_xmls")
+                and (
+                    result.get("python_prod_or_test_changed")
+                    or (
+                        result.get("android_prod_or_test_changed")
+                        and int((result.get("android_test_summary") or {}).get("reused_xml_count") or 0) == 0
+                    )
+                )
+            )
+        )
+    ):
+        return False, bundle_rel, [
+            "ERROR: Refusing to write evidence bundle for --skip-tests bypass "
+            "when production (app/src/main/**, tools/*.py) or test code files changed without valid coverage (ATT-9896)."
+        ]
 
-    # 2. Collect screenshots (explicit + auto-discovered docs/engineering/walkthroughs/img/<KEY>_*.png)
+    # 1. Collect screenshots before writing bundle artifacts
     shot_sources = []
     for s in (screenshots or []):
         full_s = s if os.path.isabs(s) else os.path.join(repo_root, s)
@@ -991,6 +1179,15 @@ def build_evidence_bundle(
                 if full_s not in shot_sources:
                     shot_sources.append(full_s)
 
+    if require_ui_screenshot and result.get("ui_touching") and not shot_sources:
+        return False, bundle_rel, [
+            f"ERROR: UI ticket {ticket_key} requires at least one before/after screenshot in the evidence bundle (ATT-9544)."
+        ]
+
+    if os.path.isdir(bundle_dir):
+        shutil.rmtree(bundle_dir)
+    os.makedirs(bundle_dir, exist_ok=True)
+
     copied_shots = []
     if shot_sources:
         shot_dir = os.path.join(bundle_dir, "screenshots")
@@ -1000,26 +1197,46 @@ def build_evidence_bundle(
             shutil.copy2(src, dst)
             copied_shots.append(os.path.relpath(dst, bundle_dir).replace(os.sep, "/"))
 
-    if require_ui_screenshot and result.get("ui_touching") and not copied_shots:
-        return False, bundle_rel, [
-            f"ERROR: UI ticket {ticket_key} requires at least one before/after screenshot in the evidence bundle (ATT-9544)."
-        ]
+    # 2. Summarize JUnit XML files into compact junit_summary.json (never copying raw XML blobs)
+    provenance = get_tool_provenance()
+    xml_files = result.get("android_xml_files") or []
+    junit_data = summarize_junit_xml_files(xml_files)
+    junit_summary = {
+        "schema_version": "2.0.0",
+        "ticket_key": ticket_key,
+        "commit_sha": result.get("commit_sha"),
+        "run_started_utc": result.get("run_started_utc"),
+        "generated_by": provenance,
+        "totals": junit_data["totals"],
+        "suites": junit_data["suites"],
+    }
+    junit_summary_path = os.path.join(bundle_dir, "junit_summary.json")
+    with open(junit_summary_path, "w", encoding="utf-8") as f:
+        json.dump(junit_summary, f, indent=2, sort_keys=True)
 
-    # 3. Write evidence_summary.json bound to commit SHA & run timestamp
+    # 3. Write evidence_summary.json bound to commit SHA, run timestamp, and tool provenance
     resolved_ci = ci_run_url
     if not resolved_ci and os.environ.get("GITHUB_SERVER_URL") and os.environ.get("GITHUB_REPOSITORY") and os.environ.get("GITHUB_RUN_ID"):
         resolved_ci = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
 
     summary = {
-        "schema_version": "1.0.0",
+        "schema_version": "2.0.0",
         "ticket_key": ticket_key,
         "risk_tier": result.get("risk_tier"),
         "commit_sha": result.get("commit_sha"),
         "run_started_utc": result.get("run_started_utc"),
         "ci_run_url": resolved_ci,
+        "generated_by": provenance,
         "verdict": result.get("verdict"),
         "ui_touching": bool(result.get("ui_touching")),
-        "junit_xml_files": copied_xmls,
+        "run_tests": bool(result["run_tests"]) if "run_tests" in result else True,
+        "reuse_junit_xmls": bool(result.get("reuse_junit_xmls", False)),
+        "prod_or_test_changed": bool(result.get("prod_or_test_changed", False)),
+        "android_prod_or_test_changed": bool(result.get("android_prod_or_test_changed", False)),
+        "python_prod_or_test_changed": bool(result.get("python_prod_or_test_changed", False)),
+        "junit_xml_files": [],
+        "junit_summary_file": "junit_summary.json",
+        "junit_totals": junit_data["totals"],
         "screenshots": copied_shots,
         "android_test_summary": result.get("android_test_summary"),
         "python_test_summary": result.get("python_test_summary"),
@@ -1041,11 +1258,12 @@ def build_evidence_bundle(
             file_hashes[rel] = _sha256_file(full)
 
     manifest = {
-        "schema_version": "1.0.0",
+        "schema_version": "2.0.0",
         "ticket_key": ticket_key,
         "commit_sha": result.get("commit_sha"),
         "run_started_utc": result.get("run_started_utc"),
         "ci_run_url": resolved_ci,
+        "generated_by": provenance,
         "files": file_hashes,
     }
     manifest_path = os.path.join(bundle_dir, "manifest.json")
@@ -1053,7 +1271,9 @@ def build_evidence_bundle(
         json.dump(manifest, f, indent=2, sort_keys=True)
 
     return True, bundle_rel, [
-        f"Evidence bundle written to {bundle_rel} ({len(copied_xmls)} JUnit XML, {len(copied_shots)} screenshot(s), {len(file_hashes)} hashed files)."
+        f"Evidence bundle written to {bundle_rel} "
+        f"(junit_summary.json: {junit_data['totals']['suites']} suite(s), {junit_data['totals']['tests']} test(s); "
+        f"{len(copied_shots)} screenshot(s), {len(file_hashes)} hashed files)."
     ]
 
 
@@ -1148,6 +1368,8 @@ def main(argv=None):
     )
     if args.skip_detekt:
         gate_kwargs["run_detekt"] = False
+    if args.write_bundle:
+        gate_kwargs["write_bundle"] = True
     result = run_automated_gates(**gate_kwargs)
     bundle_rel = None
     if args.write_bundle:
@@ -1157,7 +1379,7 @@ def main(argv=None):
         result["checks"].append({"name": "evidence_bundle", "passed": b_ok, "details": "; ".join(b_msgs)})
         if not b_ok:
             result["verdict"] = "FAIL"
-    if args.advance_jira:
+    if args.advance_jira and not result.get("skip_tests_blocked"):
         advance_jira_after_auto_gate(result, bundle_rel_dir=bundle_rel, role=args.role)
 
     if args.json:

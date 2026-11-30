@@ -98,15 +98,124 @@ def get_git_commit(repo_root: str) -> str:
         return "UNKNOWN_COMMIT"
 
 
-def parse_kover_xml_report(kover_xml_path: str) -> Dict[str, Any]:
+_KOVER_OOM_RE = re.compile(r"OutOfMemoryError|Out of memory error", re.IGNORECASE)
+_KOVER_FATAL_RE = re.compile(
+    r"\(Coverage\s+(?:ERROR|WARN)\)|Exception|Error\b|Throwable|Unexpected error|failed|fatal",
+    re.IGNORECASE,
+)
+_KOVER_BENIGN_LOG_RE = re.compile(r"^\[[^\]]+\]\s*\(Coverage\s+(?:INFO|DEBUG)\):")
+
+
+def inspect_kover_error_log(kover_error_log_path: Optional[str]) -> Dict[str, Any]:
+    """
+    Inspects Kover's coverage-error.log for worker OutOfMemoryError or fatal coverage errors
+    (ATT-9890 / KW48 Claude E-02) so corrupted partial .ic coverage is never published as Measured.
+    """
+    if not kover_error_log_path or not os.path.isfile(kover_error_log_path):
+        return {
+            "present": False,
+            "has_error": False,
+            "is_oom": False,
+            "status": None,
+            "summary": None,
+            "matched_lines": [],
+            "path": kover_error_log_path,
+        }
+
+    try:
+        with open(kover_error_log_path, "r", encoding="utf-8", errors="replace") as f:
+            lines = [line.strip() for line in f if line.strip()]
+    except OSError as exc:
+        summary = f"Failed to read Kover error log ({kover_error_log_path}): {exc}"
+        return {
+            "present": True,
+            "has_error": True,
+            "is_oom": False,
+            "status": "INVALID (coverage error)",
+            "summary": summary,
+            "matched_lines": [summary],
+            "path": kover_error_log_path,
+        }
+
+    if not lines:
+        return {
+            "present": True,
+            "has_error": False,
+            "is_oom": False,
+            "status": None,
+            "summary": None,
+            "matched_lines": [],
+            "path": kover_error_log_path,
+        }
+
+    full_text = "\n".join(lines)
+    if _KOVER_OOM_RE.search(full_text):
+        oom_lines = [ln for ln in lines if _KOVER_OOM_RE.search(ln) or "CoverageReport" in ln or "ClassData" in ln]
+        selected = (oom_lines or lines)[:3]
+        return {
+            "present": True,
+            "has_error": True,
+            "is_oom": True,
+            "status": "INVALID (worker OOM)",
+            "summary": " | ".join(selected),
+            "matched_lines": selected,
+            "path": kover_error_log_path,
+        }
+
+    fatal_lines = [
+        ln for ln in lines
+        if _KOVER_FATAL_RE.search(ln) or not _KOVER_BENIGN_LOG_RE.match(ln)
+    ]
+    if fatal_lines:
+        selected = fatal_lines[:3]
+        return {
+            "present": True,
+            "has_error": True,
+            "is_oom": False,
+            "status": "INVALID (coverage error)",
+            "summary": " | ".join(selected),
+            "matched_lines": selected,
+            "path": kover_error_log_path,
+        }
+
+    return {
+        "present": True,
+        "has_error": False,
+        "is_oom": False,
+        "status": None,
+        "summary": None,
+        "matched_lines": [],
+        "path": kover_error_log_path,
+    }
+
+
+def parse_kover_xml_report(
+    kover_xml_path: str,
+    kover_error_log_path: Optional[str] = None,
+) -> Dict[str, Any]:
     """
     Parses JaCoCo-compatible Kover XML report (reportDebug.xml) for global
     and package-level line/branch coverage metrics (REQ-PRO-100.3).
+    Invalidates partial coverage if coverage-error.log indicates worker OOM or fatal errors (ATT-9890).
     """
+    error_info = inspect_kover_error_log(kover_error_log_path)
+    if error_info["has_error"]:
+        return {
+            "measured": False,
+            "status": error_info["status"],
+            "reason": f"Kover coverage invalidated by {error_info['path']}: {error_info['summary']}",
+            "error_summary": error_info["summary"],
+            "error_log": error_info,
+            "global": {"line_percent": None, "branch_percent": None},
+            "critical_packages": {},
+        }
+
     if not os.path.isfile(kover_xml_path):
         return {
             "measured": False,
+            "status": "Not Measured",
             "reason": f"Kover XML report not found at {kover_xml_path} (e.g. only unit tests executed without koverXmlReport)",
+            "error_log": error_info,
             "global": {"line_percent": None, "branch_percent": None},
             "critical_packages": {},
         }
@@ -204,6 +313,8 @@ def parse_kover_xml_report(kover_xml_path: str) -> Dict[str, Any]:
 
         return {
             "measured": True,
+            "status": "Measured",
+            "error_log": error_info,
             "global": {
                 "line_percent": global_line_pct,
                 "branch_percent": global_branch_pct,
@@ -214,7 +325,9 @@ def parse_kover_xml_report(kover_xml_path: str) -> Dict[str, Any]:
     except Exception as e:
         return {
             "measured": False,
+            "status": "Not Measured",
             "reason": f"Failed to parse Kover XML report ({kover_xml_path}): {e}",
+            "error_log": error_info,
             "global": {"line_percent": None, "branch_percent": None},
             "critical_packages": {},
         }
@@ -446,7 +559,8 @@ def render_markdown_evidence(
         glob = coverage_summary.get("global", {})
         line_p = glob.get("line_percent")
         branch_p = glob.get("branch_percent")
-        md.append(f"- **Status**: Measured")
+        status_label = coverage_summary.get("status", "Measured")
+        md.append(f"- **Status**: {status_label}")
         md.append(f"- **Global Line Coverage**: `{line_p}%`" if line_p is not None else "- **Global Line Coverage**: `N/A`")
         md.append(f"- **Global Branch Coverage**: `{branch_p}%`" if branch_p is not None else "- **Global Branch Coverage**: `N/A`")
         md.append("")
@@ -461,7 +575,10 @@ def render_markdown_evidence(
                 f"{b_val} | {sub['branch_floor']}% | {sub['branch_status']} |"
             )
     else:
-        md.append(f"- **Status**: Not Measured ({coverage_summary.get('reason', 'N/A')})")
+        status_label = coverage_summary.get("status", "Not Measured")
+        md.append(f"- **Status**: {status_label} ({coverage_summary.get('reason', 'N/A')})")
+        if coverage_summary.get("error_summary"):
+            md.append(f"- **Kover Error Summary**: `{coverage_summary['error_summary']}`")
 
     md.extend([
         "",
@@ -588,6 +705,97 @@ def merge_junit_xml_directories(source_dirs: List[str], staging_dir: str) -> int
     return len(merged_by_name)
 
 
+def _has_junit_xmls(directory: str) -> bool:
+    if not directory or not os.path.isdir(directory):
+        return False
+    for _, _, filenames in os.walk(directory):
+        if any(fn.startswith("TEST-") and fn.endswith(".xml") for fn in filenames):
+            return True
+    return False
+
+
+def resolve_batch_archive_dir(repo_root: str, target_id: str, commit_sha: str) -> str:
+    """
+    Returns a gitignored per-(target_id, commit) batch staging directory under .gradle/test-evidence-batches/
+    so sequential Tier-2 batches preserve Batch 1 XMLs across Gradle cleanups and test overwrites (ATT-9900).
+    """
+    file_stem = re.sub(r"[^A-Za-z0-9_.-]", "_", (target_id or "default").replace("/", "_"))
+    commit_key = re.sub(r"[^A-Za-z0-9_.-]", "_", (commit_sha or "HEAD").strip()[:16]) or "HEAD"
+    return os.path.join(repo_root, ".gradle", "test-evidence-batches", file_stem, commit_key)
+
+
+def clear_batch_archive(repo_root: str, target_id: str, commit_sha: str) -> None:
+    archive_dir = resolve_batch_archive_dir(repo_root, target_id, commit_sha)
+    if os.path.isdir(archive_dir):
+        shutil.rmtree(archive_dir, ignore_errors=True)
+
+
+def _sync_staging_to_archive(staging_dir: str, archive_dir: str) -> int:
+    """Atomically replaces archive_dir XML contents with the merged TEST-*.xml files in staging_dir."""
+    if not staging_dir or not os.path.isdir(staging_dir):
+        return 0
+    parent_dir = os.path.dirname(archive_dir)
+    os.makedirs(parent_dir, exist_ok=True)
+    tmp_dst = tempfile.mkdtemp(prefix="att_batch_sync_", dir=parent_dir)
+    count = 0
+    try:
+        for fn in sorted(os.listdir(staging_dir)):
+            if fn.startswith("TEST-") and fn.endswith(".xml"):
+                src = os.path.join(staging_dir, fn)
+                if os.path.isfile(src):
+                    shutil.copy2(src, os.path.join(tmp_dst, fn))
+                    count += 1
+        if os.path.isdir(archive_dir):
+            shutil.rmtree(archive_dir, ignore_errors=True)
+        os.replace(tmp_dst, archive_dir)
+    except Exception:
+        shutil.rmtree(tmp_dst, ignore_errors=True)
+        raise
+    return count
+
+
+def archive_batch_results(
+    target_id: str,
+    repo_root: Optional[str] = None,
+    results_dir: Optional[str] = None,
+    commit_sha: Optional[str] = None,
+    merge_results_dirs: Optional[List[str]] = None,
+    fresh_batches: bool = False,
+) -> Tuple[str, int]:
+    """
+    Preserves current batch JUnit TEST-*.xml files into the per-(target_id, commit) batch archive
+    before subsequent Gradle batch runs wipe app/build/test-results/ (ATT-9900).
+    """
+    root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    commit = commit_sha or get_git_commit(root)
+    if fresh_batches:
+        clear_batch_archive(root, target_id, commit)
+    archive_dir = resolve_batch_archive_dir(root, target_id, commit)
+
+    ordered_dirs: List[str] = []
+    if _has_junit_xmls(archive_dir):
+        ordered_dirs.append(archive_dir)
+    if merge_results_dirs:
+        for d in merge_results_dirs:
+            if d and os.path.isdir(d) and d not in ordered_dirs:
+                ordered_dirs.append(d)
+    src_dir = results_dir or os.path.join(root, "app", "build", "test-results")
+    if not src_dir or not os.path.isdir(src_dir):
+        raise ValueError(f"JUnit source directory does not exist: {src_dir}")
+    if src_dir not in ordered_dirs:
+        ordered_dirs.append(src_dir)
+
+    tmp_stage = tempfile.mkdtemp(prefix="att_batch_archive_")
+    try:
+        merged_count = merge_junit_xml_directories(ordered_dirs, tmp_stage)
+        if merged_count == 0:
+            raise ValueError(f"No JUnit TEST-*.xml files found in {src_dir} to archive.")
+        synced = _sync_staging_to_archive(tmp_stage, archive_dir)
+    finally:
+        shutil.rmtree(tmp_stage, ignore_errors=True)
+    return archive_dir, synced
+
+
 def generate_test_evidence(
     target_id: str,
     target_type: str = "sprint",
@@ -595,6 +803,7 @@ def generate_test_evidence(
     results_dir: Optional[str] = None,
     archive_path: Optional[str] = None,
     kover_xml_path: Optional[str] = None,
+    kover_error_log_path: Optional[str] = None,
     out_dir: Optional[str] = None,
     commit_sha: Optional[str] = None,
     timestamp: Optional[str] = None,
@@ -603,9 +812,11 @@ def generate_test_evidence(
     merge_results_dirs: Optional[List[str]] = None,
     min_tests: Optional[int] = None,
     allow_failure: bool = False,
+    preserve_batches: bool = True,
+    fresh_batches: bool = False,
 ) -> Tuple[str, str, Dict[str, Any]]:
     """
-    Main test evidence generator function (REQ-PRO-100 / ATT-9497).
+    Main test evidence generator function (REQ-PRO-100 / ATT-9497 / ATT-9900).
     Produces:
       docs/engineering/test_evidence/<target_id>.md
       docs/engineering/test_evidence/<target_id>.json
@@ -618,19 +829,38 @@ def generate_test_evidence(
     output_directory = out_dir or os.path.join(root, "docs", "engineering", "test_evidence")
     os.makedirs(output_directory, exist_ok=True)
 
-    # 1. Parse JUnit XML Results (optionally merging preserved full Tier-2 snapshots + targeted re-runs)
+    # 1. Parse JUnit XML Results (merging prior preserved batches + explicit merge dirs + current results)
     parsed_junit: Dict[str, Any] = {"summary": {}, "by_tst": {}}
     temp_merge_dir: Optional[str] = None
     effective_results_dir = results_dir
+    batch_archive_dir: Optional[str] = None
+    if preserve_batches and archive_path is None:
+        if fresh_batches:
+            clear_batch_archive(root, target_id, commit)
+        batch_archive_dir = resolve_batch_archive_dir(root, target_id, commit)
+
     try:
+        ordered_dirs: List[str] = []
+        prior_archived = bool(batch_archive_dir and _has_junit_xmls(batch_archive_dir))
+        if prior_archived and batch_archive_dir:
+            ordered_dirs.append(batch_archive_dir)
         if merge_results_dirs:
-            ordered_dirs: List[str] = list(merge_results_dirs)
+            for d in merge_results_dirs:
+                if d and d not in ordered_dirs:
+                    ordered_dirs.append(d)
+
+        if ordered_dirs or batch_archive_dir:
             default_dir = results_dir or os.path.join(root, "app", "build", "test-results")
             if default_dir and os.path.isdir(default_dir) and default_dir not in ordered_dirs:
                 ordered_dirs.append(default_dir)
-            temp_merge_dir = tempfile.mkdtemp(prefix="att_junit_merge_")
-            merge_junit_xml_directories(ordered_dirs, temp_merge_dir)
-            effective_results_dir = temp_merge_dir
+            if ordered_dirs:
+                temp_merge_dir = tempfile.mkdtemp(prefix="att_junit_merge_")
+                merged_suites = merge_junit_xml_directories(ordered_dirs, temp_merge_dir)
+                if prior_archived:
+                    print(
+                        f"Merged multi-batch JUnit XMLs with prior batch archive ({merged_suites} suite(s) total)."
+                    )
+                effective_results_dir = temp_merge_dir
 
         if parse_junit_xml_results:
             parsed_junit = parse_junit_xml_results(
@@ -638,50 +868,61 @@ def generate_test_evidence(
                 archive_path=archive_path,
                 repo_root=root,
             )
+
+        # Correlate with TST code tags if available
+        code_tags = extract_test_code_tags(repo_root=root) if extract_test_code_tags else None
+        if correlate_test_results_to_tsts:
+            correlate_test_results_to_tsts(parsed_junit, code_tags=code_tags)
+
+        test_summary = parsed_junit.get("summary", {
+            "total": 0, "passed": 0, "failures": 0, "errors": 0, "skipped": 0, "time": 0.0
+        })
+        tst_results = parsed_junit.get("by_tst", {})
+
+        # ATT-9497 / Finding K3 Guardrails: Refuse truncated/overwritten or failing evidence unless overridden
+        total_tests = int(test_summary.get("total", 0) or 0)
+        total_failures = int(test_summary.get("failures", 0) or 0)
+        total_errors = int(test_summary.get("errors", 0) or 0)
+
+        if min_tests is not None and min_tests > 0 and total_tests < min_tests:
+            raise ValueError(
+                f"Refusing to archive test evidence for '{target_id}': executed only {total_tests} test(s), "
+                f"below minimum Tier-2 threshold ({min_tests}) (ATT-9497 / Finding K3). "
+                "Preserve full Tier-2 XMLs with --archive-batch / --snapshot-to / --merge-results-dir before "
+                "targeted re-runs, or pass --min-tests 0 only for intentional synthetic runs."
+            )
+        if (total_failures > 0 or total_errors > 0) and not allow_failure:
+            raise ValueError(
+                f"Refusing to archive failing test evidence for '{target_id}': "
+                f"{total_failures} failure(s), {total_errors} error(s) (ATT-9497 / Finding K3). "
+                "Fix failing tests first or pass --allow-failure to record an explicit deviation."
+            )
+
+        # Persist merged JUnit XMLs to batch_archive_dir after validation so subsequent batches never lose Batch 1
+        if batch_archive_dir and temp_merge_dir and _has_junit_xmls(temp_merge_dir):
+            _sync_staging_to_archive(temp_merge_dir, batch_archive_dir)
     finally:
         if temp_merge_dir and os.path.isdir(temp_merge_dir):
             shutil.rmtree(temp_merge_dir, ignore_errors=True)
-
-    # Correlate with TST code tags if available
-    code_tags = extract_test_code_tags(repo_root=root) if extract_test_code_tags else None
-    if correlate_test_results_to_tsts:
-        correlate_test_results_to_tsts(parsed_junit, code_tags=code_tags)
-
-    test_summary = parsed_junit.get("summary", {
-        "total": 0, "passed": 0, "failures": 0, "errors": 0, "skipped": 0, "time": 0.0
-    })
-    tst_results = parsed_junit.get("by_tst", {})
-
-    # ATT-9497 / Finding K3 Guardrails: Refuse truncated/overwritten or failing evidence unless overridden
-    total_tests = int(test_summary.get("total", 0) or 0)
-    total_failures = int(test_summary.get("failures", 0) or 0)
-    total_errors = int(test_summary.get("errors", 0) or 0)
-
-    if min_tests is not None and min_tests > 0 and total_tests < min_tests:
-        raise ValueError(
-            f"Refusing to archive test evidence for '{target_id}': executed only {total_tests} test(s), "
-            f"below minimum Tier-2 threshold ({min_tests}) (ATT-9497 / Finding K3). "
-            "Preserve full Tier-2 XMLs with --snapshot-to / --merge-results-dir before targeted re-runs, "
-            "or pass --min-tests 0 only for intentional synthetic runs."
-        )
-    if (total_failures > 0 or total_errors > 0) and not allow_failure:
-        raise ValueError(
-            f"Refusing to archive failing test evidence for '{target_id}': "
-            f"{total_failures} failure(s), {total_errors} error(s) (ATT-9497 / Finding K3). "
-            "Fix failing tests first or pass --allow-failure to record an explicit deviation."
-        )
 
     # 2. Parse Kover XML Report (skipped on regular Schichten; run in weekly reviews/audits & releases)
     if should_skip_kover(target_id=target_id, target_type=target_type, kover_xml_path=kover_xml_path, skip_kover=skip_kover):
         coverage_summary = {
             "measured": False,
+            "status": "Not Measured",
             "reason": "Kover skipped for regular Schicht (executed in weekly Code Review / ASPICE Audit and releases)",
             "global": {"line_percent": None, "branch_percent": None},
             "critical_packages": {},
         }
     else:
         effective_kover_xml = kover_xml_path or os.path.join(root, "app", "build", "reports", "kover", "reportDebug.xml")
-        coverage_summary = parse_kover_xml_report(effective_kover_xml)
+        effective_kover_error_log = kover_error_log_path or os.path.join(
+            root, "app", "build", "kover", "bin-reports", "coverage-error.log"
+        )
+        coverage_summary = parse_kover_xml_report(
+            effective_kover_xml,
+            kover_error_log_path=effective_kover_error_log,
+        )
 
     # 2b. Parse NFR Benchmark Measurements & Manual Protocol Status (REQ-PRO-113.3)
     effective_nfr_json = nfr_json_path or os.path.join(root, "app", "build", "reports", "nfr", "nfr_measurements.json")
@@ -789,6 +1030,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Path to Kover XML report (default: app/build/reports/kover/reportDebug.xml).",
     )
     parser.add_argument(
+        "--kover-error-log",
+        type=str,
+        default=None,
+        help="Path to Kover worker error log (default: app/build/kover/bin-reports/coverage-error.log).",
+    )
+    parser.add_argument(
         "--no-kover",
         action="store_true",
         help="Skip reading Kover XML coverage (auto-skipped for regular Schicht sprints).",
@@ -816,6 +1063,21 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         type=str,
         default=None,
         help="Snapshot current JUnit TEST-*.xml files into this directory before targeted re-runs and exit (ATT-9497).",
+    )
+    parser.add_argument(
+        "--archive-batch",
+        action="store_true",
+        help="Preserve current batch JUnit TEST-*.xml files into per-target batch archive before next batch and exit (ATT-9900).",
+    )
+    parser.add_argument(
+        "--fresh-batches",
+        action="store_true",
+        help="Clear any prior archived batch JUnit XMLs for this target/commit before processing (ATT-9900).",
+    )
+    parser.add_argument(
+        "--no-preserve-batches",
+        action="store_true",
+        help="Disable automatic multi-batch JUnit XML preservation/merging for this invocation.",
     )
     parser.add_argument(
         "--merge-results-dir",
@@ -860,6 +1122,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     if target_type == "sprint" and not target_id.startswith("sprint_"):
         target_id = f"sprint_{target_id}"
 
+    if args.archive_batch:
+        try:
+            arch_dir, count = archive_batch_results(
+                target_id=target_id,
+                repo_root=args.repo_root,
+                results_dir=args.test_results_dir,
+                commit_sha=args.commit,
+                merge_results_dirs=args.merge_results_dir,
+                fresh_batches=args.fresh_batches,
+            )
+            print(f"Archived {count} JUnit XML suite file(s) for '{target_id}' into {arch_dir}.")
+            return 0
+        except ValueError as err:
+            print(f"Error: {err}", file=sys.stderr)
+            return 1
+
     effective_min_tests = args.min_tests
     if effective_min_tests is None and target_type in ("sprint", "release"):
         effective_min_tests = DEFAULT_MIN_TIER2_TESTS
@@ -872,6 +1150,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             results_dir=args.test_results_dir,
             archive_path=args.test_archive_path,
             kover_xml_path=args.kover_xml,
+            kover_error_log_path=args.kover_error_log,
             out_dir=args.out_dir,
             commit_sha=args.commit,
             skip_kover=args.no_kover,
@@ -879,6 +1158,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             merge_results_dirs=args.merge_results_dir,
             min_tests=effective_min_tests,
             allow_failure=args.allow_failure,
+            preserve_batches=not args.no_preserve_batches,
+            fresh_batches=args.fresh_batches,
         )
     except ValueError as err:
         print(f"Error: {err}", file=sys.stderr)

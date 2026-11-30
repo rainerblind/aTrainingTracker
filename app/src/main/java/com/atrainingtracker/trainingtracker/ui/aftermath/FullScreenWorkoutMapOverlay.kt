@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -73,6 +74,7 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPause
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
@@ -91,6 +93,8 @@ import com.atrainingtracker.trainingtracker.ui.map.ResolvedFullscreenWorkoutMapC
 import com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricUtils
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutBaseMapType
+import com.atrainingtracker.trainingtracker.ui.map.WorkoutPauseCalloutCard
+import com.atrainingtracker.trainingtracker.ui.map.WorkoutPauseMapTestTags
 import com.atrainingtracker.trainingtracker.ui.map.resolveAvailableScrubberMetrics
 import com.atrainingtracker.trainingtracker.ui.map.resolveDefaultScrubberMetric
 import com.atrainingtracker.trainingtracker.ui.map.resolveFullscreenWorkoutMapContent
@@ -146,6 +150,9 @@ fun FullScreenWorkoutMapDialog(
     powerZoneDistribution: ZoneDistributionData? = null,
     tuningConfig: TuningConfig = TuningConfig(),
     initialScrubberCollapsed: Boolean = false,
+    pauses: List<WorkoutPause> = emptyList(),
+    showPauses: Boolean = true,
+    onTogglePauses: (() -> Unit)? = null,
     bottomOverlay: @Composable BoxScope.() -> Unit = {}
 ) {
     Dialog(
@@ -193,6 +200,9 @@ fun FullScreenWorkoutMapDialog(
             powerZoneDistribution = powerZoneDistribution,
             tuningConfig = tuningConfig,
             initialScrubberCollapsed = initialScrubberCollapsed,
+            pauses = pauses,
+            showPauses = showPauses,
+            onTogglePauses = onTogglePauses,
             bottomOverlay = bottomOverlay
         )
     }
@@ -231,6 +241,10 @@ internal fun FullScreenWorkoutMapContent(
     tuningConfig: TuningConfig = TuningConfig(),
     initialShowLayersSheet: Boolean = false,
     initialScrubberCollapsed: Boolean = false,
+    pauses: List<WorkoutPause> = emptyList(),
+    showPauses: Boolean = true,
+    onTogglePauses: (() -> Unit)? = null,
+    initialSelectedPause: WorkoutPause? = null,
     bottomOverlay: @Composable BoxScope.() -> Unit = {},
     mapSlot: (@Composable (
         modifier: Modifier,
@@ -246,11 +260,20 @@ internal fun FullScreenWorkoutMapContent(
         )
     }
     val hasOptionalTechnicalTracks = optionalTechnicalTrackTypes.isNotEmpty()
+    val mappablePauses = remember(pauses) { pauses.filter { it.hasValidLocation } }
+    val hasMappablePauses = mappablePauses.isNotEmpty() && onTogglePauses != null
+    val hasLayerOptions = hasOptionalTechnicalTracks || hasMappablePauses
 
-    var showLayersSheet by rememberSaveable { mutableStateOf(initialShowLayersSheet && hasOptionalTechnicalTracks) }
-    LaunchedEffect(hasOptionalTechnicalTracks) {
-        if (!hasOptionalTechnicalTracks && showLayersSheet) {
+    var showLayersSheet by rememberSaveable { mutableStateOf(initialShowLayersSheet && hasLayerOptions) }
+    LaunchedEffect(hasLayerOptions) {
+        if (!hasLayerOptions && showLayersSheet) {
             showLayersSheet = false
+        }
+    }
+    var selectedPause by remember { mutableStateOf(initialSelectedPause) }
+    LaunchedEffect(showPauses, mappablePauses) {
+        if (!showPauses || mappablePauses.isEmpty()) {
+            selectedPause = null
         }
     }
 
@@ -342,13 +365,22 @@ internal fun FullScreenWorkoutMapContent(
         if (resolvedContent.lapHighlight.isNotEmpty()) {
             lapHighlight(resolvedContent.lapHighlight)
         }
+        if (showPauses && mappablePauses.isNotEmpty()) {
+            workoutPauses(
+                pauses = mappablePauses,
+                selectedPauseId = selectedPause?.id,
+                onPauseClick = { clicked ->
+                    selectedPause = if (selectedPause?.id == clicked.id) null else clicked
+                }
+            )
+        }
     }
 
     BackHandler(enabled = true) {
-        if (showLayersSheet && hasOptionalTechnicalTracks) {
-            showLayersSheet = false
-        } else {
-            onClose()
+        when {
+            showLayersSheet && hasLayerOptions -> showLayersSheet = false
+            selectedPause != null -> selectedPause = null
+            else -> onClose()
         }
     }
 
@@ -375,6 +407,7 @@ internal fun FullScreenWorkoutMapContent(
                 activeScrubPath = activeScrubPath,
                 activeScrubPoint = resolvedScrubPoint,
                 contentPadding = PaddingValues(bottom = effectiveMapBottomPadding),
+                onMapClick = { if (selectedPause != null) selectedPause = null },
                 modifier = Modifier.fillMaxSize(),
                 content = mapContentBlock
             )
@@ -409,8 +442,8 @@ internal fun FullScreenWorkoutMapContent(
             }
         }
 
-        // Floating Top-End Layers Button — shown strictly when optional technical tracks exist (REQ-MAP-069.3)
-        if (hasOptionalTechnicalTracks) {
+        // Floating Top-End Layers Button (REQ-MAP-069.3, REQ-WKO-042.4)
+        if (hasLayerOptions) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -418,7 +451,8 @@ internal fun FullScreenWorkoutMapContent(
                     .statusBarsPadding()
                     .padding(top = 16.dp, end = 16.dp)
             ) {
-                val hasEnabledOptionalTracks = optionalTechnicalTrackTypes.any { it in enabledTrackTypes }
+                val hasActiveLayerOverride = optionalTechnicalTrackTypes.any { it in enabledTrackTypes } ||
+                    (hasMappablePauses && !showPauses)
                 Surface(
                     onClick = { showLayersSheet = true },
                     modifier = Modifier
@@ -434,7 +468,7 @@ internal fun FullScreenWorkoutMapContent(
                             imageVector = Icons.Default.Layers,
                             contentDescription = stringResource(R.string.track_layers),
                             modifier = Modifier.size(22.dp),
-                            tint = if (hasEnabledOptionalTracks) {
+                            tint = if (hasActiveLayerOverride) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurface
@@ -477,23 +511,39 @@ internal fun FullScreenWorkoutMapContent(
             )
         }
 
+        // Active Pause Callout Card — clears scrubber dock and system navigation bar (REQ-WKO-042.4)
+        val activePause = selectedPause
+        if (activePause != null && showPauses) {
+            WorkoutPauseCalloutCard(
+                pause = activePause,
+                onDismiss = { selectedPause = null },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(2f)
+                    .padding(start = 16.dp, end = 16.dp, bottom = effectiveMapBottomPadding + 12.dp)
+            )
+        }
+
         // Additional extensibility slot
         bottomOverlay()
     }
 
-    if (showLayersSheet && hasOptionalTechnicalTracks) {
+    if (showLayersSheet && hasLayerOptions) {
         WorkoutMapLayersSheet(
             optionalTrackTypes = optionalTechnicalTrackTypes,
             enabledTrackTypes = enabledTrackTypes,
             onToggleTrackType = onToggleTrackType,
+            hasMappablePauses = hasMappablePauses,
+            showPauses = showPauses,
+            onTogglePauses = onTogglePauses,
             onDismiss = { showLayersSheet = false }
         )
     }
 }
 
 /**
- * Streamlined modal bottom sheet toggling strictly the optional technical track sources
- * (`GPS`, `Google Fused`, `ATT Fused`) available for the current workout (`REQ-MAP-069.3`).
+ * Streamlined modal bottom sheet toggling available technical track sources and Workout Detail
+ * pause markers (`REQ-MAP-069.3`, `REQ-WKO-042.4`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -501,7 +551,10 @@ internal fun WorkoutMapLayersSheet(
     optionalTrackTypes: List<TrackType>,
     enabledTrackTypes: Set<TrackType>,
     onToggleTrackType: (TrackType) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    hasMappablePauses: Boolean = false,
+    showPauses: Boolean = true,
+    onTogglePauses: (() -> Unit)? = null
 ) {
     AppModalBottomSheet(
         title = stringResource(R.string.track_layers),
@@ -514,7 +567,10 @@ internal fun WorkoutMapLayersSheet(
         WorkoutMapLayersSheetBody(
             optionalTrackTypes = optionalTrackTypes,
             enabledTrackTypes = enabledTrackTypes,
-            onToggleTrackType = onToggleTrackType
+            onToggleTrackType = onToggleTrackType,
+            hasMappablePauses = hasMappablePauses,
+            showPauses = showPauses,
+            onTogglePauses = onTogglePauses
         )
     }
 }
@@ -528,12 +584,21 @@ internal fun WorkoutMapLayersSheetBody(
     optionalTrackTypes: List<TrackType>,
     enabledTrackTypes: Set<TrackType>,
     onToggleTrackType: (TrackType) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hasMappablePauses: Boolean = false,
+    showPauses: Boolean = true,
+    onTogglePauses: (() -> Unit)? = null
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (hasMappablePauses && onTogglePauses != null) {
+            WorkoutMapPauseLayerToggleRow(
+                checked = showPauses,
+                onToggle = onTogglePauses
+            )
+        }
         optionalTrackTypes.forEach { trackType ->
             WorkoutMapLayerToggleRow(
                 label = getTechnicalTrackTypeLabel(trackType),
@@ -543,6 +608,47 @@ internal fun WorkoutMapLayersSheetBody(
                 testTag = FullScreenWorkoutMapTestTags.technicalTrackRow(trackType)
             )
         }
+    }
+}
+
+@Composable
+private fun WorkoutMapPauseLayerToggleRow(
+    checked: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(
+                value = checked,
+                role = Role.Checkbox,
+                onValueChange = { onToggle() }
+            )
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .testTag(WorkoutPauseMapTestTags.FULLSCREEN_LAYER_ROW),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.PauseCircleOutline,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = stringResource(R.string.workout_map_layer_pauses),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Checkbox(
+            checked = checked,
+            onCheckedChange = null
+        )
     }
 }
 

@@ -337,6 +337,18 @@ object TTColor {
     val MinAltitude = Color(0xFF1565C0) // Material Blue 800 (same as Apex / Max Line Distance)
     val MaxAltitude = Color(0xFF1565C0) // Material Blue 800 (same as Apex / Max Line Distance)
 
+    // Workout Detail Map Pause Markers & Callout Accents (REQ-WKO-042.4 / ATT-9895)
+    val PauseAutoAccentLight = Color(0xFFD84315)    // Deep Orange 800 (>= 5.0:1 on Light)
+    val PauseAutoAccentDark = Color(0xFFFFB74D)     // Amber 300 (>= 9.0:1 on Dark/AMOLED)
+    val PauseManualAccentLight = Color(0xFF1565C0)  // Royal Blue 800 (>= 5.7:1 on Light)
+    val PauseManualAccentDark = Color(0xFF64B5F6)   // Light Blue 300 (>= 8.5:1 on Dark/AMOLED)
+    val PauseUnknownAccentLight = Color(0xFF455A64) // Blue Grey 700 (>= 7.2:1 on Light)
+    val PauseUnknownAccentDark = Color(0xFFB0BEC5)  // Blue Grey 200 (>= 9.5:1 on Dark/AMOLED)
+    val PausePillSurfaceLight = Color(0xFFFAFAFA)
+    val PausePillSurfaceDark = Color(0xFF1E242B)
+    val PausePillTextLight = Color(0xFF1B1F23)
+    val PausePillTextDark = Color(0xFFF1F5F9)
+
     // Climb Categories (REQ-UI-381)
     val ClimbCategoryHc = Color(0xFF880E4F)
     val ClimbCategory1 = Color(0xFFC62828)

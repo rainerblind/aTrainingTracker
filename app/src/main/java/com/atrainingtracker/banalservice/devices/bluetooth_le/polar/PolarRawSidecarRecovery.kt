@@ -130,7 +130,7 @@ object PolarRawSidecarRecovery {
                         val n = try {
                             gzipIn.read(chunk)
                         } catch (e: EOFException) {
-                            Log.d(TAG, "Reached truncated GZIP EOF while salvaging ${salvageFile.name} after $salvagedCount rows")
+                            Log.d(TAG, "Reached truncated GZIP EOF while salvaging ${salvageFile.name} after $salvagedCount rows: ${e.message}")
                             -1
                         } catch (e: ZipException) {
                             Log.w(TAG, "Truncated/corrupt GZIP tail in ${salvageFile.name} after $salvagedCount rows: ${e.message}")
@@ -203,7 +203,7 @@ object PolarRawSidecarRecovery {
                 }
             }
         } catch (e: EOFException) {
-            Log.d(TAG, "Truncated GZIP stream header/tail in ${salvageFile.name} (salvaged=$salvagedCount)")
+            Log.d(TAG, "Truncated GZIP stream header/tail in ${salvageFile.name} (salvaged=$salvagedCount): ${e.message}")
         } catch (e: ZipException) {
             Log.w(TAG, "Invalid GZIP stream in ${salvageFile.name} (salvaged=$salvagedCount): ${e.message}")
         } catch (e: IOException) {

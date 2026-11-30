@@ -347,7 +347,7 @@ fun HrvThresholdSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 // Confidence Chip
-                val (badgeBg, badgeFg, badgeBorder, badgeTextRes) = when (estimate.overallConfidence) {
+                val badgeStyle = when (estimate.overallConfidence) {
                     ThresholdConfidence.HIGH -> Quadruple(
                         MaterialTheme.colorScheme.primaryContainer,
                         MaterialTheme.colorScheme.onPrimaryContainer,
@@ -376,16 +376,16 @@ fun HrvThresholdSummaryCard(
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = badgeBg,
+                    color = badgeStyle.first,
                     modifier = Modifier
-                        .border(1.dp, badgeBorder, RoundedCornerShape(8.dp))
+                        .border(1.dp, badgeStyle.third, RoundedCornerShape(8.dp))
                         .testTag("hrv_threshold_confidence_badge")
                 ) {
                     Text(
-                        text = stringResource(badgeTextRes),
+                        text = stringResource(badgeStyle.fourth),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = badgeFg,
+                        color = badgeStyle.second,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }

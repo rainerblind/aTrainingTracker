@@ -129,7 +129,7 @@ android {
             maxParallelForks = 2
             forkEvery = 80
             minHeapSize = "256m"
-            maxHeapSize = "768m"
+            maxHeapSize = "1536m"
             jvmArgs "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", "-Dfile.encoding=UTF-8"
             jvmArgs("-XX:ReservedCodeCacheSize=256m")
             def updateGoldenProp = System.getProperty("updateGoldenScreenshots") ?: (project.hasProperty("updateGoldenScreenshots") ? project.property("updateGoldenScreenshots").toString() : null)
@@ -259,6 +259,27 @@ tasks.register("pmdMain", Pmd) {
 }
 
 kover {
+    currentProject {
+        instrumentation {
+            // ATT-9890: Restrict online bytecode instrumentation to first-party packages.
+            // Without this, Kover instruments Robolectric, MockK/ByteBuddy, Compose/AndroidX,
+            // Kotlin reflection, Garmin SDK, and test classes into testDebugUnitTest.ic,
+            // triggering ClassData.mergeLines()/CoverageReport.save() OutOfMemoryError on worker exit.
+            includedClasses.add('com.atrainingtracker.*')
+            excludedClasses.addAll(
+                '*Test',
+                '*Test$*',
+                '*Tests',
+                '*Tests$*',
+                'com.atrainingtracker.testing.*',
+                '*BuildConfig*',
+                '*ComposableSingletons*',
+                '*.R',
+                '*.R$*',
+                '*Manifest*'
+            )
+        }
+    }
     reports {
         filters {
             excludes {

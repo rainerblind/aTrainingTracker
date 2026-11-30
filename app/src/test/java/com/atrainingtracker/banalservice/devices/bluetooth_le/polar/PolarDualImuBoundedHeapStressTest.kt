@@ -247,6 +247,7 @@ class PolarDualImuBoundedHeapStressTest {
         )
     }
 
+    @Suppress("ExplicitGarbageCollectionCall") // Intentional GC stabilization for bounded heap measurement
     private fun measureUsedHeapBytesAfterGc(): Long {
         val runtime = Runtime.getRuntime()
         System.gc()

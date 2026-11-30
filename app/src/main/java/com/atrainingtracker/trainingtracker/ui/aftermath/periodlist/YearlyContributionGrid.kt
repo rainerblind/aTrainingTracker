@@ -253,7 +253,7 @@ fun YearlyContributionGrid(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    (0..4).forEach { lvl ->
+                    for (lvl in 0..4) {
                         Box(
                             modifier = Modifier
                                 .size(9.dp)

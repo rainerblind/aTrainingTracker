@@ -84,7 +84,7 @@ class DeviceManagerIndoorModeTest {
         fun tearDownClass() {
             try {
                 unmockkAll()
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 // Defensive teardown
             }
         }

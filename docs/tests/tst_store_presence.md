@@ -1,7 +1,7 @@
 # Living Test Specification: Store Presence
 
 **Document ID**: `DOC-TST-STP`  
-**Version**: 1.0.0  
+**Version**: 1.0.1  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -192,6 +192,8 @@
      • Execute `python3 tools/verify_requirement_governance.py` and verify exit code 0, confirming zero non-canonical entries in `docs/engineering/`.
   4. *Build Contract Suite Execution (`TST-STP-010.4`)*:
      • Execute `./gradlew testDebugUnitTest --tests "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest.testProjectRiskRegister_existsAndHighExposureMitigated"` asserting 100% pass rate in CI.
+  5. *Weekly Re-Scoring & Human Ownership Verification (`TST-STP-010.5`, [Verified] ATT-9524)*:
+     • Inspect `docs/management/risk_register.md` confirming `RISK-001`..`RISK-012` are re-scored against live Jira statuses, all 12 rows name `Rainer Blind (PO)` as owner, every remaining `E >= 15` risk (`RISK-012`) links to open Jira tickets (`ATT-9526`, `ATT-8883`), weekly re-scoring is codified in §1/§3, and `ReleaseCiAndLintConfigContractTest.testProjectRiskRegister_existsAndHighExposureMitigated` + `verify_requirement_governance.py` pass 100%.
 
 ### TST-STP-011: Risk Register Mitigation Citation Integrity & Anti-Regression Contract Test [Verified]
 - **Requirement(s)**: `REQ-STP-011`
@@ -219,3 +221,4 @@
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-TST-STP` work-product control header and Change History. |
+| `1.0.1` | 2026-11-30 | Lane 3 Author (`ATT-9524`, `--as agent1`) | `ATT-9524` | Added `TST-STP-010.5` (`ATT-9524` / Finding C-10): verification of weekly live-Jira re-scoring, `Rainer Blind (PO)` ownership across `RISK-001`..`RISK-012`, and `ReleaseCiAndLintConfigContractTest` compatibility. |

@@ -174,7 +174,7 @@ class WorkoutMmpBenchmarkQueriesTest {
             }
             val mm = sec / 60
             val ss = sec % 60
-            val ts = String.format("2026-11-26 09:%02d:%02d", mm, ss)
+            val ts = String.format(java.util.Locale.US, "2026-11-26 09:%02d:%02d", mm, ss)
             samplesDb.insertOrThrow(
                 tableName,
                 null,

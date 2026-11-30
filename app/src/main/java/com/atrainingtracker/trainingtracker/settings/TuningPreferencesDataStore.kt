@@ -1103,7 +1103,7 @@ data class AutoPausePreferences(
         val climbScoringFormula = prefs[KEY_CLIMB_SCORING_FORMULA]?.let { name ->
             try {
                 ClimbScoringFormula.valueOf(name)
-            } catch (e: Exception) {
+            } catch (_: IllegalArgumentException) {
                 TuningPreferencesDefaults.DEFAULT_CLIMB_SCORING_FORMULA
             }
         } ?: TuningPreferencesDefaults.DEFAULT_CLIMB_SCORING_FORMULA

@@ -145,7 +145,7 @@ class OfflineMapPreferencesAndStorageTest {
         assertEquals(0, calls.get())
 
         // Defensive recovery if AndroidGraphicFactory throws
-        assertFalse(OfflineMapGraphicInitializer.initialize(app, sdkInt = 34) { throw RuntimeException("boom") })
+        assertFalse(OfflineMapGraphicInitializer.initialize(app, sdkInt = 34) { throw IllegalStateException("boom") })
         assertFalse(OfflineMapGraphicInitializer.isInitialized())
 
         // Idempotent success on real Android runtime

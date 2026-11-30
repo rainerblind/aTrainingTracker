@@ -2,39 +2,41 @@
 
 **Document ID**: `DOC-MGT-QA`  
 **Document Identifier**: `QA-PLAN-ATT`  
-**Standard**: ASPICE 4.0 `SUP.1` (Quality Assurance) & `GP 2.1.6` (Ensure independence of quality assurance)  
-**Target Release**: `V5.0.0` | **Version**: 1.2.6  
-**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Date**: 2026-11-27  
-**Governing Tickets**: [ATT-8212](https://atrainingtracker.atlassian.net/browse/ATT-8212), [ATT-8213](https://atrainingtracker.atlassian.net/browse/ATT-8213), [ATT-8164](https://atrainingtracker.atlassian.net/browse/ATT-8164), [ATT-8169](https://atrainingtracker.atlassian.net/browse/ATT-8169), [ATT-8222](https://atrainingtracker.atlassian.net/browse/ATT-8222), [ATT-9494](https://atrainingtracker.atlassian.net/browse/ATT-9494), [ATT-9567](https://atrainingtracker.atlassian.net/browse/ATT-9567), [ATT-9743](https://atrainingtracker.atlassian.net/browse/ATT-9743) | **Requirements**: `REQ-PRO-095`, `REQ-PRO-096`, `REQ-PRO-061`, `REQ-PRO-120`, `REQ-PRO-123`, `REQ-PRO-135`, `REQ-PRO-136`  
+**Standard**: ASPICE 4.0 `SUP.1` (Quality Assurance — PAM 4.0 `SUP.1.BP1`–`BP7`)  
+**Target Release**: `V5.0.0` | **Version**: 1.3.0  
+**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Date**: 2026-11-30  
+**Governing Tickets**: [ATT-8212](https://atrainingtracker.atlassian.net/browse/ATT-8212), [ATT-8213](https://atrainingtracker.atlassian.net/browse/ATT-8213), [ATT-8164](https://atrainingtracker.atlassian.net/browse/ATT-8164), [ATT-8169](https://atrainingtracker.atlassian.net/browse/ATT-8169), [ATT-8222](https://atrainingtracker.atlassian.net/browse/ATT-8222), [ATT-9494](https://atrainingtracker.atlassian.net/browse/ATT-9494), [ATT-9517](https://atrainingtracker.atlassian.net/browse/ATT-9517), [ATT-9546](https://atrainingtracker.atlassian.net/browse/ATT-9546), [ATT-9567](https://atrainingtracker.atlassian.net/browse/ATT-9567), [ATT-9743](https://atrainingtracker.atlassian.net/browse/ATT-9743) | **Requirements**: `REQ-PRO-091`, `REQ-PRO-095`, `REQ-PRO-096`, `REQ-PRO-061`, `REQ-PRO-108`, `REQ-PRO-120`, `REQ-PRO-123`, `REQ-PRO-135`, `REQ-PRO-136`  
 
 ---
 
-## 1. Purpose & Quality Objectives (SUP.1.BP1)
+## 1. Purpose, Quality Objectives & Independence Strategy (`GP 2.1.1`, `SUP.1.BP1`)
 
-This Quality Assurance (QA) Plan defines the independent quality assurance strategy, organizational independence boundaries, verification levels, non-conformance escalation paths, and automated scheduling controls for **aTrainingTracker**. Its primary objective is to guarantee that work products, engineering processes, and releases satisfy ASPICE 4.0 Capability Level 2 (CL2) requirements, maintain verifiable evidence integrity, and eliminate single-agent or single-vendor blind spots.
+This Quality Assurance (QA) Plan defines the independent quality assurance strategy, organizational independence boundaries (`SUP.1.BP1`), verification levels, non-conformance resolution (`SUP.1.BP6`) and escalation (`SUP.1.BP7`) paths, and automated scheduling controls for **aTrainingTracker**. Its primary objective is to guarantee that work products, engineering processes, and releases satisfy ASPICE 4.0 Capability Level 2 (CL2) requirements, maintain verifiable evidence integrity, and eliminate single-agent or single-vendor blind spots.
+
+> **PAM 4.0 Citation Note (`ATT-9517`)**: Earlier revisions (`1.1.0`–`1.2.6`) cited `GP 2.1.6` for QA independence and used PAM 3.1 `SUP.1.BP1`–`BP6` numbering. In ASPICE PAM 4.0, `GP 2.1.6` governs interface management (*Manage the interfaces between involved parties*), whereas QA independence is **`SUP.1.BP1`**, QA criteria is **`SUP.1.BP2`**, work product assurance is **`SUP.1.BP3`**, process assurance is **`SUP.1.BP4`**, summarizing/communicating QA activities & records is **`SUP.1.BP5`**, non-conformance resolution is **`SUP.1.BP6`**, and non-conformance escalation is **`SUP.1.BP7`**.
 
 ---
 
-## 2. Five-Layer Quality Assurance Architecture & Role Independence (GP 2.1.6)
+## 2. Five-Layer Quality Assurance Architecture & Role Independence (`SUP.1.BP1`)
 
-To enforce technical role independence (`GP 2.1.6`), aTrainingTracker organizes quality verification across five complementary defense layers:
+To enforce organizational and technical role independence (`SUP.1.BP1`), aTrainingTracker organizes quality verification across five complementary defense layers:
 
 | Layer | Verification Mechanism | Scope | Responsible Actor | Independence Level |
 | :--- | :--- | :--- | :--- | :--- |
-| **Layer 1: Automated Contract Gates** | CI, Detekt, Lint, Kover coverage floors, `verify_requirement_governance.py` | Per-commit / Per-PR automated regression & syntax gates | Automated Tooling | Tool-Enforced |
-| **Layer 2: Stage 6 Cold Final Review** | Independent adversarial diff audit on intact `feature/<KEY>` + live `emulator-5554` / simulator verification & `read_file` screenshot critique prior to `--merge-ticket` (`Rule 3.3`) | Single-ticket `git diff sprint/<SPRINT>...feature/<KEY>` before atomic squash | Fresh Cold `Flash` (routine) or `Pro` / `Gemini 4 Neon` (complex/graphical/bounce) (`agent2`) | Fresh-Context & Tier Independence |
-| **Layer 3: Sprint Process QA Audits** | Sampled ASPICE process compliance audits recorded in `docs/engineering/qa_audits/` | $\ge \max(2, \lceil 0.10 \times N \rceil)$ sampled sprint tickets per `Schicht` | Dedicated `agent2` QA role (`jira_util.py qa-audit`) | Process-Level Independence |
-| **Layer 4: Human Acceptance & Device Ride Verification** | End-to-end on-device verification on Google Pixel (`REQ-TST-004`) | Physical BLE/ANT+ sensors, GPS, UI ergonomics | Human Product Owner | External Human Gate |
-| **Layer 5: Weekly Dual-Vendor Holistic Reviews** | Whole-subsystem code audits & ASPICE process cross-audits | Existing codebase subsystems & delta commits | **Dual AI Vendors: Google Gemini + Anthropic Claude** | **Cross-Vendor Independence (`GP 2.1.6`)** |
+| **Layer 1: Automated Contract Gates** | CI, Detekt, PMD, Lint, Kover coverage floors, `auto_gate.py`, `verify_requirement_governance.py` | Per-commit / Per-PR automated regression & syntax gates | Automated Tooling | Tool-Enforced |
+| **Layer 2: Stage 6 Cold Final Review** | Independent adversarial diff audit on intact `feature/<KEY>` + live `emulator-5554` / simulator verification & `read_file` screenshot critique prior to `--merge-ticket` (`Rule 3.3`) | Single-ticket `git diff sprint/<SPRINT>...feature/<KEY>` before atomic squash | Fresh Cold `Anthropic Claude` (`tier-a`, or tagged fallback), `Pro`/`Neon` (`tier-b` complex/UI), or `Flash` (`tier-c`) (`agent2`) | Fresh-Context & Second-Vendor Independence (`SUP.1.BP1`) |
+| **Layer 3: Sprint Process QA Audits** | Sampled ASPICE process compliance audits recorded in `docs/engineering/qa_audits/sprint_<id>.md` with tier-aware deliverables/gates & controlled provenance | $\ge \max(2, \lceil 0.10 \times N \rceil)$ sampled merged sprint tickets per `Schicht` | Dedicated **`qa`** role (`jira_util.py --as qa qa-audit`; refuses `agent1`/`agent2`/`coordinator`; truthfully reports `Dedicated QA account` vs `Provisional fallback credential`) | Role-Isolated Process Independence (`SUP.1.BP1`) |
+| **Layer 4: Human Acceptance & Device Ride Verification** | End-to-end on-device verification on Google Pixel (`REQ-TST-004`) & Weekly PO Decision Session (`po_weekly_session.py`, `ATT-9545`) | Physical BLE/ANT+ sensors, GPS, UI ergonomics, signed baseline | Human Product Owner | External Human Gate |
+| **Layer 5: Weekly Dual-Vendor Holistic Reviews & QA Sample** | Whole-subsystem code audits, ASPICE process cross-audits, Multi-OS emulator sweeps, weekly full suite, and Weekly Second-Vendor / Human QA Sample (`weekly_qa_*.md`) | Existing codebase subsystems, delta commits & 2-ticket + 1-process weekly sample | **Dual AI Vendors: Google Gemini + Anthropic Claude** (or Human PO) | **Cross-Vendor / External Independence (`SUP.1.BP1`)** |
 
 ---
 
-## 3. Quality Criteria & Work Product Standards (SUP.1.BP2, SUP.1.BP3)
+## 3. Quality Criteria & Work Product Standards (`SUP.1.BP2`, `SUP.1.BP3`)
 
-All engineering work products are evaluated against standardized objective quality criteria:
+All engineering work products are evaluated against standardized objective quality criteria (`SUP.1.BP2`) and verified prior to integration (`SUP.1.BP3`):
 1. **Source Code & Architecture**:
-   - Zero new Detekt / Android Lint warnings; adherence to architectural invariants in `docs/coding_standards.md`.
-   - Global coverage floors: $\ge 40\%$ line, $\ge 35\%$ branch coverage via Kover (`./gradlew koverVerifyDebug`).
+   - Zero new Detekt / PMD / Android Lint warnings; adherence to architectural invariants in `docs/coding_standards.md`.
+   - Global coverage floors: $\ge 70\%$ line, $\ge 50\%$ branch coverage via Kover (`./gradlew koverVerifyDebug`).
    - Clean lifecycle management: try-with-resources for SQLite cursors, zero UI-thread blocking, zero Compose snapshot writes during composition.
    - Code-grounding: every symbol, class, and method in `docs/architecture.md` must correspond to authentic code in `app/src/main/`.
 2. **User Interface & Localization**:
@@ -46,39 +48,41 @@ All engineering work products are evaluated against standardized objective quali
 
 ---
 
-## 4. Assurance of Engineering Processes (SUP.1.BP4)
+## 4. Assurance of Engineering Processes (`SUP.1.BP4`)
 
-Adherence to defined engineering processes is enforced through automated lifecycle tooling:
-* **AAA Lifecycle Gates (Gates 1–5)**: Sub-tasks advance sequentially via composite CLI commands (`submit-stage` / `gate-verdict`) with strict role locking (`agent1` implementer vs `agent2` auditor).
-* **Code Lock (Gate 3)**: Modifying production source code is strictly blocked until Gate 3 (Implementation Plan) passes (`jira_util.py check-gate`).
-* **One Commit per Ticket**: Completed tickets are merged as strictly one squashed atomic commit with clean commit messages.
-* **Sprint Process Audits**: Independent QA auditor dynamically samples $\ge \max(2, \lceil 0.10 \times N \rceil)$ tickets per sprint to verify process conformance (`jira_util.py qa-audit`).
+Adherence to defined engineering processes (`SUP.1.BP4`) is enforced through automated lifecycle tooling:
+* **AAA Lifecycle Gates (Tier-Aware)**: `tier-a` retains `agent2` Gate 3 pre-implementation plan verification (`check-gate`) plus `tools/auto_gate.py` & Second-Vendor Stage 6; `tier-b` combines Stages 1–5 into `docs/engineering/tickets/<KEY>.md` + `auto_gate.py` + Stage 6; `tier-c` fast lane uses `submit-tier-c` + `auto_gate.py` + Stage 6 Flash (`ATT-9542`, `ATT-9543`). Role `qa` is strictly prohibited from authoring (`submit-stage`, `submit-tier-c`) and gate/Stage 6 verdicts (`gate-verdict`, `final-review-verdict`).
+* **Code Lock (Gate 3)**: Modifying production source code on `tier-a` tickets is strictly blocked until Gate 3 (Implementation Plan) passes (`jira_util.py check-gate`).
+* **One Commit per Ticket**: Completed tickets are merged post-Stage-6 `PASS` as strictly one squashed atomic commit with `REQ-PRO-108.3` trailers.
+* **Sprint Process Audits**: Dedicated `qa` auditor (`jira_util.py --as qa qa-audit`, rejecting `agent1`/`agent2`/`coordinator`) dynamically samples $\ge \max(2, \lceil 0.10 \times N \rceil)$ merged tickets per sprint to verify process conformance with tier-aware assertions and truthful provenance fields (`Auditor Role`, `Account Provisioning`, `Account Isolation`, `Model`, `Vendor`, `Independence Status`).
 
 ---
 
-## 5. Non-Conformance Tracking, Escalation & Corrective Action (SUP.1.BP5)
+## 5. Non-Conformance Resolution & Escalation (`SUP.1.BP6`, `SUP.1.BP7`)
 
 Whenever non-conformances, gate escapes, or evidence integrity defects are detected:
-1. **Classification**:
+1. **Classification (`SUP.1.BP2`)**:
    - **Critical**: Evidence fabrication, unverified claims, or severe security/data corruption risks.
    - **Major**: Process deviations, ungrounded requirements, missing test specifications, or role-separation breaches.
    - **Minor**: Documentation typos, formatting discrepancies, or minor metric calculation issues.
-2. **Escalation Path**:
-   - In-sprint stage defect $\rightarrow$ `gate-verdict <KEY> REVISION` or `final-review-verdict <KEY> BOUNCE` (healing within lane).
-   - Requirement/design ambiguity $\rightarrow$ Assign to `human` with descriptive comment (Rule 6.1 unattended escalation).
-   - Systemic audit finding $\rightarrow$ File dedicated CAPA ticket under Epic `ATT-232` (or active milestone remediation epic) ranked at `rank-top`.
-3. **Communication**: All non-conformances and corrective action resolutions are recorded in Jira comments and summarized in weekly retrospective and audit deliverables.
+2. **Resolution Path (`SUP.1.BP6`)**:
+   - In-sprint stage defect $\rightarrow$ `gate-verdict <KEY> REVISION` or `final-review-verdict <KEY> BOUNCE` (healing within lane on `feature/<KEY>`).
+   - Systemic or sampled process non-conformance $\rightarrow$ File dedicated deduplicated CAPA ticket under Epic `ATT-8138` / `ATT-232` ranked at `rank-top` (`qa-audit`).
+3. **Escalation Path (`SUP.1.BP7`)**:
+   - Requirement/design ambiguity or Stage 6 escalation after 5 bounces $\rightarrow$ Assign to `human` with descriptive comment (Rule 6.1 / Rule 3.3).
+   - Persistent QA non-conformance (`> 2` sprints open or recurring consecutive-sprint categories) $\rightarrow$ Explicit `⚠️ PO Escalation: Persistent QA Non-Conformance` alert in Ceremony 2 Retrospective and weekly rollup (`REQ-PRO-091.4`).
+   - All non-conformances and corrective action resolutions are recorded in Jira comments and summarized in weekly retrospective and audit deliverables.
 
 ---
 
-## 6. Quality Records & Metrics Retention (SUP.1.BP6)
+## 6. Quality Assurance Reporting & Records (`SUP.1.BP5`)
 
-To maintain verifiable audit trails, all quality records are formally version-controlled as Configuration Items (`cm_plan.md`):
+To summarize and communicate QA activities (`SUP.1.BP5`) and maintain verifiable audit trails (`SUP.8`), all quality records are formally version-controlled as Configuration Items (`cm_plan.md`):
 * `docs/engineering/aspice_audits/`: Versioned weekly dual-vendor ASPICE cross-audit reports (`YYYY-MM-DD_dual_vendor_aspice_audit.md`).
 * `docs/engineering/code_reviews/`: Versioned weekly dual-vendor code review reports and `coverage_matrix.md`.
 * `docs/engineering/emulator_sweeps/`: Versioned weekly & pre-release serial Multi-OS & 9-language emulator sweep reports (`YYYY-MM-DD_sweep.md`) and per-locale screenshots (`REQ-PRO-135`, `ATT-8222`).
 * `docs/engineering/test_evidence/`: Versioned weekly full test suite & Kover coverage snapshots (`weekly_YYYY_KWww.md` / `.json`, `REQ-PRO-136`, `ATT-9567`), per-`Schicht` test evidence, and per-ticket SHA-256 bundles (`tickets/<KEY>/`).
-* `docs/engineering/qa_audits/`: Per-sprint QA process compliance audit reports (`sprint_<sprint_id>.md`).
+* `docs/engineering/qa_audits/`: Per-sprint QA process compliance audit reports (`sprint_<sprint_id>.md`) and Weekly Second-Vendor / Human QA Sample reports (`weekly_qa_YYYY_KWww.md`).
 * `docs/engineering/gates/`: Sprint quality gate export records.
 * `docs/engineering/metrics/process_metrics.jsonl`: PA 4.1 quantitative process metrics and PA 4.2 SPC control limits.
 
@@ -86,9 +90,9 @@ To maintain verifiable audit trails, all quality records are formally version-co
 
 ## 7. Mandatory Weekly Dual-Vendor Review & Verification Mandate (Layer 5)
 
-Under `SWE.2`, `SWE.3.BP4`, `SWE.4.BP2`, `SUP.1.BP1/BP3`, and `GP 2.1.6`, the project mandates regular weekly ("in der Regel wöchentlich", 7-day cadence enforced with a **6-day overdue trigger** for 1-day lead time) independent reviews and full-suite verification across **4 weekly pillars**:
+Under `SWE.2`, `SWE.3.BP4`, `SWE.4.BP2`, and `SUP.1.BP1`/`BP3`/`BP4`/`BP5`, the project mandates regular weekly ("in der Regel wöchentlich", 7-day cadence enforced with a **6-day overdue trigger** for 1-day lead time) independent reviews, QA sampling, and full-suite verification across **5 weekly pillars**:
 
-### 7.1 Four Weekly Governance & Verification Pillars
+### 7.1 Five Weekly Governance & Verification Pillars
 1. **ASPICE 4.0 Process & Evidence Cross-Audits (`ATT-8212`, `REQ-PRO-096`)**:
    - Audits living documentation, gate verdicts, test integrity, and ASPICE BP evidence in `docs/engineering/aspice_audits/`.
 2. **Holistic Codebase & Architecture Reviews (`ATT-8213`, `REQ-PRO-095`)**:
@@ -102,11 +106,14 @@ Under `SWE.2`, `SWE.3.BP4`, `SWE.4.BP2`, `SUP.1.BP1/BP3`, and `GP 2.1.6`, the pr
 4. **Weekly Full Test Suite, Static Analysis & Kover Snapshot (`ATT-9567` / `REQ-PRO-136` / `Rule 7.5`)**:
    - Executes the full `:app:testDebugUnitTest --rerun`, `:app:lintDebug`, `:app:detekt`, `:app:koverXmlReportDebug`, `verify_requirement_governance.py`, Python `tools/test_*.py`, and safety linters on `develop`.
    - Archives the unmodified full-suite and Kover evidence snapshot under `docs/engineering/test_evidence/weekly_YYYY_KWww.md` & `.json` before any targeted re-runs, fixes/triages discovered findings, and rolls up summary results to `Wochen Review & Retro`.
+5. **Weekly Second-Vendor / Human QA Sample (`ATT-9546`, `ATT-9517`, `Rule 3.5` / `SUP.1.BP1`)**:
+   - At least once weekly (`>= 6` days trigger), an independent Anthropic Claude auditor (`claude-sonnet-5-5-high` / `claude-opus-5-5-high` with verified `planModel`, falling back to Google Gemini only when Claude weekly quota is exhausted with explicit `quota_probe` & deviation tag) or the Human PO conducts a forensic QA sample of **2 completed tickets** (preferring `tier-a`/`tier-b` mix) + **1 process check** (e.g., `Rule 2.7` allowlist, `close-retro` rollup integrity, `po_sessions.jsonl`).
+   - Verifies Jira changelog/provenance, git diffs, `auto_gate.py` SHA-256 bundles, JUnit XML totals, and `[STAGE6-PROVENANCE]` tags, archiving unedited findings, vendor, model, `conv_id`, `planModel`, and ticket links in `docs/engineering/qa_audits/weekly_qa_YYYY_KWww.md` (validated by `verify_requirement_governance.py --check-qa-audits`).
 
 ### 7.2 Automated Backlog Scheduling & Enforcement (`ensure-weekly-reviews`)
-* To guarantee that all 4 weekly pillars (code review, ASPICE audit, multi-OS/9-locale emulator sweep, and full test suite) cannot be overlooked or deprioritized during active sprints, `tools/jira_util.py ensure-weekly-reviews` runs during Ceremony 1 (Sprint Planning) and Ceremony 2 (Sprint Review) / `Schichtwechsel`.
+* To guarantee that all 5 weekly pillars (code review, ASPICE audit, multi-OS/9-locale emulator sweep, full test suite, and weekly second-vendor/human QA sample) cannot be overlooked or deprioritized during active sprints, `tools/jira_util.py ensure-weekly-reviews` runs during Ceremony 1 (Sprint Planning) and Ceremony 2 (Sprint Review) / `Schichtwechsel`.
 * Each `ensure_weekly_*_ticket()` helper evaluates its local overdue check **first** (`>= 6` days elapsed since the latest completed artifact, with new `develop` commits for emulator sweeps and weekly full test suites); only when overdue does it query Jira (`status != "Erledigt"`) to reuse any open ticket or create a deduplicated `Verbesserung` ticket under Epic `ATT-232` ranked at the very top of the Product Backlog (`add_to_sprint=False`, `rank_top=True`).
-* `release-manager/SKILL.md` verifies that all 4 weekly gates (`is_weekly_review_overdue()`, `is_weekly_aspice_audit_overdue()`, `is_weekly_emulator_sweep_overdue()`, `is_weekly_full_test_suite_overdue()`) are current (`< 6` days) prior to production release branch cutting.
+* `release-manager/SKILL.md` verifies that all weekly gates (`is_weekly_review_overdue()`, `is_weekly_aspice_audit_overdue()`, `is_weekly_emulator_sweep_overdue()`, `is_weekly_full_test_suite_overdue()`, `is_weekly_qa_sample_overdue()`) are current (`< 6` days) prior to production release branch cutting.
 
 ---
 
@@ -144,3 +151,4 @@ Per `docs/architecture/adr_001_java_core_services_migration.md` (`ADR-001` / `RE
 | `1.2.4` | 2026-11-22 | Lane 2 Author (`ATT-9567`, `--as agent1`) | `ATT-9567` | Added Pillar 4 (`Weekly Full Test Suite, Static Analysis & Kover Snapshot`, `REQ-PRO-136`) to §6 & §7, unified all 4 weekly pillars on a 6-day overdue trigger with overdue-first Jira deduplication, and synced `release-manager` gate docs. |
 | `1.2.5` | 2026-11-26 | Lane 2 Author (`ATT-9743`, `--as agent1`) | `ATT-9743` | Hardened Pillar 3 (`REQ-PRO-135`) Weekly 9-Language Emulator Sweep Protocol to explicitly scroll scrollable screens (`MorningHrvCheckScreen`, `Settings`, `EditEquipmentDialog`, etc.) when inspecting `de`/`pl`/`es`/`fr`/`pt` for below-the-fold chip/button rows and mid-word orphan breaks. |
 | `1.2.6` | 2026-11-27 | Lane 2 Author (`ATT-9503`, `--as agent1`) | `ATT-9503` | Activated Gradle PMD (`:app:pmdMain`, `config/pmd/ruleset.xml`, `app/pmd-baseline.xml` at `62` entries) in §8.1–§8.3 and recorded Detekt baseline burn-down (`9,509` -> `9,153` `<ID>` entries). |
+| `1.3.0` | 2026-11-30 | Lane 3 Author (`ATT-9517`, `--as agent1`) | `ATT-9517` | Migrated `DOC-MGT-QA` to authentic ASPICE PAM 4.0 `SUP.1.BP1`–`BP7` numbering (`SUP.1.BP1` QA independence, `SUP.1.BP5` QA reporting/records, `SUP.1.BP6` resolution, `SUP.1.BP7` escalation), replaced erroneous `GP 2.1.6` QA-independence citations with `SUP.1.BP1` (noting historical correction), enforced `--as qa qa-audit` with provisional fallback transparency, and documented Pillar 5 Weekly Second-Vendor / Human QA Sample (`weekly_qa_*.md`, `ATT-9546`, `Rule 3.5`). |

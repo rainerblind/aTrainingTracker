@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 1 of 2)
 
 **Document ID**: `DOC-TST-PRO-P1`  
-**Version**: 1.0.7  
+**Version**: 1.0.8  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -721,7 +721,7 @@
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-2. *Defensive Memory Allocation Capping Verification (`TST-PRO-018.2`)*: Inspect command line arguments of `GradleWorkerMain` processes via `ps -ef` or `/proc/<pid>/cmdline`. Verify presence of `-Xms256m` and `-Xmx768m`. Confirm aggregate heap across workers is capped $\le 3.1\text{ GB}$.
+2. *Defensive Memory Allocation Capping Verification (`TST-PRO-018.2`)*: Inspect command line arguments of `GradleWorkerMain` processes via `ps -ef` or `/proc/<pid>/cmdline`. Verify presence of `-Xms256m` and `-Xmx1536m` across `maxParallelForks = 2`. Confirm aggregate heap across workers is capped $\le 3.1\text{ GB}$ and Kover `coverage-error.log` records zero `OutOfMemoryError` entries.
 3. *Shared Localization DOM Cache Thread-Safety & Immutability Verification (`TST-PRO-018.3`)*: Execute `LocalizationTestCacheTest.kt` verifying all 9 locales parse correctly, returned maps are unmodifiable (`UnsupportedOperationException` on mutation), 16 concurrent threads access the cache without data races, and disk is read at most once per locale per JVM.
 4. *Worker Recycling & MockK Heap Stability Verification (`TST-PRO-018.4`)*: Monitor worker PIDs during a full run of all 436 test classes. Verify worker processes exit and new workers are spawned every 80 test classes (`forkEvery = 80`). Verify absence of escalating GC pauses.
 5. *Full Clean-Room Regression & Performance Benchmark Execution (`TST-PRO-018.5`)*: Execute `./gradlew clean testDebugUnitTest`. Measure total execution duration. Verify 100% pass rate across all 436 test classes and >2,130 tests, with execution time reduced by $\ge 40\%$ compared to baseline.]
@@ -2528,3 +2528,4 @@
 | `1.0.3` | 2026-11-20 | Lane A Flash (`ATT-8327`, `--as agent1`) | `ATT-8327` | Stage 6 Bounce 1/3 doc-only fix: corrected Python method names in `Verification Evidence`, aligned `TST-PRO-006` wording to `6-stage`, expanded exact file paths across all `41` TSTs, and synced revision history. |
 | `1.0.6` | 2026-11-22 | Lane 2 (`ATT-9603`, `--as agent1`) | `ATT-9603` | Added and verified `TST-LIV-002` (`LiveSegmentsRepositoryTest` 16/16 PASS; 20/20 across `*LiveSegments*`). |
 | `1.0.7` | 2026-11-23 | Sprint Coordinator (`ATT-9648`) | `ATT-9648` | Tier-2 evidence grounding: updated `TST-BUG-002` citation from decommissioned `PeriodSummariesDbTest.kt` to `PeriodReactiveProjectionTest.kt` (`ATT-8131`, `TST-PRO-101`). |
+| `1.0.8` | 2026-11-30 | Lane 2 (`ATT-9890`, `--as agent1`) | `ATT-9890` | Updated `TST-PRO-018.2` worker heap expectation (`-Xmx768m` -> `-Xmx1536m` under `maxParallelForks = 2`) and added `coverage-error.log` zero-OOM check. |

@@ -479,7 +479,7 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
             } catch (e: IOException) {
                 Log.w(TAG, "IOException during raw telemetry streaming for $fileBaseName: ${e.message}")
             } catch (e: CancellationException) {
-                Log.d(TAG, "Streaming coroutine cancelled for $fileBaseName")
+                Log.d(TAG, "Streaming coroutine cancelled for $fileBaseName", e)
             } finally {
                 try {
                     writer?.flush()

@@ -1,7 +1,7 @@
 # Living Requirements: Store Presence
 
 **Document ID**: `DOC-REQ-STP`  
-**Version**: 1.0.0  
+**Version**: 1.0.1  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -201,6 +201,7 @@
      - Ceremony 2: Coordinator SHALL review `risk_register.md` and record either an updated risk evaluation (if new risks or mitigations surfaced) or an explicit 'No Change / Risks Monitored & Stable' row for the closing sprint.
   3. The directory `docs/management/` SHALL reside outside `docs/engineering/` to preserve Rule 67 canonical directory boundaries.
   4. An automated build contract test in `ReleaseCiAndLintConfigContractTest.kt` SHALL verify the presence, mandatory section headers (`MAN.5` and `MAN.3.BP5`), registered risks `RISK-001` through `RISK-011`, High-exposure mitigation tickets (`ATT-6148`, `ATT-6150`), and Ceremony 1 & 2 integration in `.agents/skills/sprint-planner/SKILL.md`.
+  5. *Weekly Risk Re-Scoring & Named Human Ownership (`REQ-STP-010.5`, [Verified] ATT-9524)*: In addition to per-sprint Ceremony 1/2 monitoring, `docs/management/risk_register.md` SHALL enforce formal weekly quantitative re-scoring of all active risks (`RISK-001`..`RISK-012`) against live Jira mitigation statuses during `Wochen Review & Retro` (closing or re-linking completed mitigations so every remaining High-exposure risk $E \ge 15$ links to an OPEN Jira ticket) and assign a named accountable human owner (`Rainer Blind (PO)`) across all rows.
 
 ### REQ-STP-011: Risk Register Mitigation Citation Integrity & Anti-Regression Contract Guard [Verified]
 - **Tests**: `TST-STP-011`
@@ -231,3 +232,4 @@
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-REQ-STP` work-product control header and Change History. |
+| `1.0.1` | 2026-11-30 | Lane 3 Author (`ATT-9524`, `--as agent1`) | `ATT-9524` | Added `REQ-STP-010.5` (`ATT-9524` / Finding C-10): weekly live-Jira risk re-scoring cadence and named human owner (`Rainer Blind (PO)`) across `RISK-001`..`RISK-012`. |

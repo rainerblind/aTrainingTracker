@@ -100,4 +100,11 @@
     <string name="workout_mmp_exclude_from_prs_subtitle">Conserver la séance, exclure des records et courbes de puissance</string>
     <string name="workout_mmp_excluded_badge">Exclu des PR</string>
     <string name="workout_mmp_excluded_banner_desc">Cette séance est exclue des PR et des courbes de puissance.</string>
+    <!-- Workout Detail Map Pause Markers & Callout (ATT-9895 / REQ-WKO-042) -->
+    <string name="workout_map_layer_pauses">Pauses</string>
+    <string name="workout_pause_type_auto">Pause auto</string>
+    <string name="workout_pause_type_manual">Pause manuelle</string>
+    <string name="workout_pause_type_unknown">Pause</string>
+    <string name="workout_pause_callout_started_at">Début %1$s</string>
+    <string name="workout_pause_callout_close">Fermer les détails de pause</string>
 </resources>

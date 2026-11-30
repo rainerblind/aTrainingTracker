@@ -284,8 +284,6 @@ class BatchMetadataLoader(
     }
 
     companion object {
-        private const val TAG = "BatchMetadataLoader"
-
         private inline fun <T> safeCall(block: () -> T?): T? {
             return try {
                 block()

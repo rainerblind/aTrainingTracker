@@ -1276,5 +1276,41 @@ class FitFileWriterTest {
             WorkoutRrDatabaseManager.resetForTesting(null)
         }
     }
+
+    @Test
+    fun testFileEncoderUse_propagatesCloseExceptionOnNonLocalReturnAndSuppressesOnPrimaryError() {
+        val encoderNonLocal = mockk<com.garmin.fit.FileEncoder>()
+        every { encoderNonLocal.close() } throws IllegalStateException("close failed on non-local return")
+
+        fun invokeWithNonLocalReturn(): String {
+            encoderNonLocal.use {
+                return "early"
+            }
+        }
+
+        val thrownOnNonLocal = try {
+            invokeWithNonLocalReturn()
+            null
+        } catch (e: IllegalStateException) {
+            e
+        }
+        assertNotNull("FileEncoder.use must propagate close() exception even on non-local return", thrownOnNonLocal)
+        assertEquals("close failed on non-local return", thrownOnNonLocal?.message)
+
+        val encoderPrimary = mockk<com.garmin.fit.FileEncoder>()
+        every { encoderPrimary.close() } throws IllegalStateException("secondary close error")
+        val thrownPrimary = try {
+            encoderPrimary.use {
+                throw IllegalArgumentException("primary block error")
+            }
+            null
+        } catch (e: IllegalArgumentException) {
+            e
+        }
+        assertNotNull("Primary block exception must propagate", thrownPrimary)
+        assertEquals("primary block error", thrownPrimary?.message)
+        assertEquals(1, thrownPrimary?.suppressed?.size)
+        assertEquals("secondary close error", thrownPrimary?.suppressed?.firstOrNull()?.message)
+    }
 }
 

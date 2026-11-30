@@ -446,7 +446,6 @@ class SportingJourneyRepository internal constructor(
             db.rawQuery(firstWorkoutQuery, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
                     val wId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.C_ID))
-                    val wName = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.WORKOUT_NAME)) ?: safeGetString(R.string.sporting_journey_milestone_first_title, "First Recorded Workout")
                     val distKm = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.DISTANCE_TOTAL_m)) / 1000.0
                     milestones.add(
                         SportingMilestone(

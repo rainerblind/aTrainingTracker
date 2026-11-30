@@ -452,8 +452,9 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
             if (workoutData.cardioPowerDynamics == null && workoutData.activeTimeSec >= PowerHrDynamicsCalculator.MIN_QUALIFYING_DURATION_SEC) {
                 workoutRepository.getOrComputeCardioPowerDynamics(workoutId)
             }
-            } catch (t: Throwable) {
-                if (t is kotlinx.coroutines.CancellationException) throw t
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
                 withContext(Dispatchers.Main) {
                     if (_uiState.value.loadedWorkoutId == workoutId) {
                         _uiState.value = _uiState.value.copy(isLoading = false)

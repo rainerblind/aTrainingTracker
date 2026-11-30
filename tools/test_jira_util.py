@@ -4,6 +4,7 @@ Regression unit tests for tools/jira_util.py weekly Schicht rollup ISO-week rout
 """
 
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -235,6 +236,653 @@ class TestWeeklyRetroIsoWeekRouting(unittest.TestCase):
             res = jira_util.close_retro_ticket("ATT-9898", role="coordinator", repo_root=tmpdir)
         self.assertTrue(res)
         self.assertEqual(transition_posts, [{"transition": {"id": "41"}}])
+
+
+class TestExportTestEvidenceMultiBatch(unittest.TestCase):
+    """ATT-9900 AC2: Tier-2 export-test-evidence workflow preserves & merges multi-batch JUnit XMLs."""
+
+    def test_export_test_evidence_archive_batch_and_snapshot_merge_cli(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp_root:
+            results_dir = os.path.join(tmp_root, "test-results")
+            out_dir = os.path.join(tmp_root, "out")
+            snap_dir = os.path.join(tmp_root, "snap")
+            os.makedirs(results_dir, exist_ok=True)
+
+            # Batch 1: 3 tests
+            with open(os.path.join(results_dir, "TEST-Batch1Suite.xml"), "w", encoding="utf-8") as f:
+                f.write('<testsuite name="Batch1Suite" tests="3" failures="0" errors="0" skipped="0" time="0.3">'
+                        '<testcase name="a" classname="Batch1Suite" time="0.1"/>'
+                        '<testcase name="b" classname="Batch1Suite" time="0.1"/>'
+                        '<testcase name="c" classname="Batch1Suite" time="0.1"/></testsuite>')
+
+            # Step 1: --archive-batch preserves Batch 1 in isolated repo_root
+            arch_dir, _, arch_info = jira_util.export_test_evidence(
+                sprint_arg="2026-11-30_01_Früh",
+                test_results_dir=results_dir,
+                commit_sha="deadbeef01",
+                archive_batch=True,
+                repo_root=tmp_root,
+            )
+            self.assertEqual(arch_info["archived"], 1)
+            self.assertTrue(os.path.isdir(arch_dir))
+
+            # Step 2: --snapshot-to also snapshots via jira_util wrapper
+            snap_out, _, snap_info = jira_util.export_test_evidence(
+                test_results_dir=results_dir,
+                snapshot_to=snap_dir,
+                repo_root=tmp_root,
+            )
+            self.assertEqual(snap_out, snap_dir)
+            self.assertEqual(snap_info["snapshotted"], 1)
+
+            # Simulate Gradle wiping test-results before Batch 2
+            shutil.rmtree(results_dir)
+            os.makedirs(results_dir, exist_ok=True)
+            with open(os.path.join(results_dir, "TEST-Batch2Suite.xml"), "w", encoding="utf-8") as f:
+                f.write('<testsuite name="Batch2Suite" tests="2" failures="0" errors="0" skipped="0" time="0.2">'
+                        '<testcase name="d" classname="Batch2Suite" time="0.1"/>'
+                        '<testcase name="e" classname="Batch2Suite" time="0.1"/></testsuite>')
+
+            # Step 3: Final export merges preserved Batch 1 + Batch 2 -> 5 tests total
+            md_path, json_path, payload = jira_util.export_test_evidence(
+                sprint_arg="2026-11-30_01_Früh",
+                out_dir=out_dir,
+                test_results_dir=results_dir,
+                commit_sha="deadbeef01",
+                skip_kover=True,
+                min_tests=5,
+                repo_root=tmp_root,
+            )
+            self.assertTrue(os.path.isfile(md_path))
+            self.assertTrue(os.path.isfile(json_path))
+            self.assertEqual(payload["unit_tests"]["total"], 5)
+
+    def test_export_test_evidence_cli_parses_snapshot_and_rejects_unknown_flags(self):
+        import subprocess
+        jira_script = os.path.join(TOOLS_DIR, "jira_util.py")
+        with tempfile.TemporaryDirectory() as tmp_root:
+            results_dir = os.path.join(tmp_root, "results")
+            snap_dir = os.path.join(tmp_root, "snap")
+            os.makedirs(results_dir, exist_ok=True)
+            with open(os.path.join(results_dir, "TEST-One.xml"), "w", encoding="utf-8") as f:
+                f.write('<testsuite name="One" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                        '<testcase name="x" classname="One" time="0.1"/></testsuite>')
+
+            res_snap = subprocess.run(
+                [sys.executable, jira_script, "export-test-evidence",
+                 "--test-results-dir", results_dir, "--snapshot-to", snap_dir],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res_snap.returncode, 0, res_snap.stderr)
+            self.assertTrue(os.path.isfile(os.path.join(snap_dir, "TEST-One.xml")))
+
+            res_bad = subprocess.run(
+                [sys.executable, jira_script, "export-test-evidence", "--unknown-flag", "foo"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res_bad.returncode, 1)
+            self.assertIn("Unknown export-test-evidence flag", res_bad.stderr)
+
+    def test_post_weekly_rollup_syncs_method_scorecard_and_retro_allowlist(self):
+        """ATT-9897 AC-3: post_weekly_retro_rollup(..., sync_scorecard=True) records method_scorecard.jsonl and posts idempotently, and retro allowlist permits method_scorecard.jsonl."""
+        import json
+        from unittest.mock import patch
+        import method_scorecard
+        import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            retro_path = os.path.join(tmp_root, "Sprint_Review_and_Retro_ATT-9919.md")
+            with open(retro_path, "w", encoding="utf-8") as f:
+                f.write("# Retro\n\n## 3. Retrospective Insights\n- Automated scorecard.\n")
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\tapp/src/main/A.kt\n")
+
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.jira_request", return_value={"values": [{"id": 1}]}), \
+                 patch("jira_util.resolve_sprint_object", return_value={"id": 493, "name": "2026-11-29_02_Spät"}), \
+                 patch("jira_util.ensure_weekly_retro_ticket", return_value="ATT-9740"), \
+                 patch("jira_util._weekly_rollup_already_posted", return_value=False), \
+                 patch("jira_util.find_weekly_rollup_comment", return_value=None), \
+                 patch("jira_util.add_comment") as mock_comment, \
+                 patch("jira_util.paged_jql_search", return_value=[]), \
+                 patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                wkey = jira_util.post_weekly_retro_rollup(
+                    sprint_arg="2026-11-29_02_Spät",
+                    retro_file=retro_path,
+                    role="coordinator",
+                    sync_scorecard=True,
+                    repo_root=tmp_root,
+                )
+
+            self.assertEqual(wkey, "ATT-9740")
+            self.assertEqual(mock_comment.call_count, 2)
+            self.assertIn("[method-scorecard:2026-KW48:aaa-v2]", mock_comment.call_args_list[1][0][1])
+
+            scorecard_jsonl = os.path.join(tmp_root, "docs", "engineering", "metrics", "method_scorecard.jsonl")
+            self.assertTrue(os.path.isfile(scorecard_jsonl))
+            with open(scorecard_jsonl, "r", encoding="utf-8") as f:
+                rows = [json.loads(ln) for ln in f if ln.strip()]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["iso_week"], "2026-KW48")
+
+        ok, msgs = vrg.verify_retro_write_allowlist(
+            changed_files=["docs/engineering/metrics/method_scorecard.jsonl"],
+            commit_message="chore(ceremony2): sprint 2026-11-29_02_Spät closure (ATT-9919)",
+        )
+        self.assertTrue(ok, msgs)
+
+    def test_ensure_prior_week_method_scorecard_backfills_only_completed_prior_week(self):
+        """ATT-9897 Bounce 1/5: Ceremony 1 backfills missing prior completed week only, never active week, and is noop when present."""
+        import datetime as dt
+        import json
+        from unittest.mock import patch
+
+        monday_kw49 = dt.date(2026, 11, 30)
+        with tempfile.TemporaryDirectory() as tmp_root:
+            metrics_dir = os.path.join(tmp_root, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            jsonl_path = os.path.join(metrics_dir, "method_scorecard.jsonl")
+
+            # 1. Missing 2026-KW48 -> syncs strictly target_week='2026-KW48' (never active 2026-KW49)
+            with patch("jira_util.sync_weekly_method_scorecard") as mock_sync:
+                did_sync = jira_util.ensure_prior_week_method_scorecard_recorded(
+                    repo_root=tmp_root,
+                    role="coordinator",
+                    today=monday_kw49,
+                )
+            self.assertTrue(did_sync)
+            mock_sync.assert_called_once_with(
+                target_week="2026-KW48",
+                repo_root=tmp_root,
+                role="coordinator",
+                post_to_weekly_retro=True,
+            )
+
+            # 2. 2026-KW48 already persisted -> returns False with zero sync calls (no Ceremony 1 dirty write)
+            with open(jsonl_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW48", "process_version": "aaa-v2"}) + "\n")
+            with patch("jira_util.sync_weekly_method_scorecard") as mock_sync_noop:
+                did_sync_again = jira_util.ensure_prior_week_method_scorecard_recorded(
+                    repo_root=tmp_root,
+                    role="coordinator",
+                    today=monday_kw49,
+                )
+            self.assertFalse(did_sync_again)
+            mock_sync_noop.assert_not_called()
+
+    def test_find_weekly_rollup_comment_and_update_comment_in_place(self):
+        """ATT-9897 Bounce 1/5: find_weekly_rollup_comment paginates and update_comment issues PUT on existing comment ID."""
+        from unittest.mock import patch
+
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch(
+                 "jira_util.jira_request",
+                 side_effect=[
+                     {"comments": [{"id": "10", "body": "Other comment"}], "total": 2},
+                     {"comments": [{"id": "42", "body": "[Automated comment by AI Coordinator]\n\n[method-scorecard:2026-KW49:aaa-v2] old"}], "total": 2},
+                     {},
+                 ],
+             ) as mock_req:
+            found = jira_util.find_weekly_rollup_comment("ATT-9999", "[method-scorecard:2026-KW49:aaa-v2]", role="coordinator")
+            self.assertIsNotNone(found)
+            self.assertEqual(found["id"], "42")
+
+            jira_util.update_comment("ATT-9999", "42", "Updated scorecard body", role="coordinator")
+            put_call = mock_req.call_args_list[2]
+            self.assertEqual(put_call.kwargs["method"], "PUT")
+            self.assertTrue(put_call.args[0].endswith("/rest/api/2/issue/ATT-9999/comment/42"))
+            self.assertIn("Updated scorecard body", put_call.kwargs["payload"]["body"])
+
+
+class TestQaAuditLivingDocParity(unittest.TestCase):
+    """ATT-9888: qa-audit Living Documentation Parity ignores placeholder REQ tokens."""
+
+    def test_extract_concrete_req_ids_ignores_placeholders_and_wildcards(self):
+        sample = (
+            "Introduces (`REQ-FIL-xxx`), `REQ-FIL-XXX`, `REQ-XXX`, `REQ-FIL-*`, "
+            "*REQ-FIL-*, `REQ-FIL-059.*`, `REQ-TRK-00x`, `REQ-TRK-00X`, "
+            "`DOC-REQ-TRK-P3`, and `SYSREQ-TRK-003`, while preserving formatted "
+            "concrete IDs `REQ-FIL-028`, **REQ-FIL-059.1**, *REQ-FIL-999*, "
+            "**REQ-PRO-118**, **REQ-UI-106 / REQ-PRO-001**, **Amended by REQ-FIL-998**, "
+            "*Amended by REQ-FIL-997*, and `REQ-SHARD-001`."
+        )
+        self.assertEqual(
+            jira_util.extract_concrete_req_ids(sample),
+            {
+                "REQ-FIL-028",
+                "REQ-FIL-059",
+                "REQ-FIL-997",
+                "REQ-FIL-998",
+                "REQ-FIL-999",
+                "REQ-PRO-001",
+                "REQ-PRO-118",
+                "REQ-SHARD-001",
+                "REQ-UI-106",
+            },
+        )
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_qa_audit_ignores_req_placeholder_in_description_and_catches_missing_reqs(self, mock_request, _mock_cfg):
+        import subprocess
+
+        agent2_id = jira_util.ROLE_ACCOUNT_IDS["agent2"]
+        human_id = jira_util.ROLE_ACCOUNT_IDS["human"]
+
+        def make_subtasks():
+            return [
+                {
+                    "key": "ATT-9885",
+                    "fields": {"summary": "[Impl-Plan] Gate 3", "status": {"name": "Erledigt"}},
+                    "comments": [{"author": {"accountId": agent2_id}, "body": "GATE_VERDICT: PASS"}],
+                }
+            ]
+
+        def make_comments(ticket_key):
+            return {
+                "comments": [
+                    {"author": {"accountId": agent2_id}, "body": f"[auto-gate:{ticket_key}:tier-a:PASS]"},
+                    {"author": {"accountId": agent2_id}, "body": "[FINAL REVIEW (AGENT) — PASS]"},
+                ]
+            }
+
+        issues_payload = {
+            "issues": [
+                {
+                    "key": "ATT-9834",
+                    "fields": {
+                        "summary": "Detect motorized vehicle driving",
+                        "description": "Introduces pure-JVM odometry (`REQ-FIL-xxx`).",
+                        "status": {"name": "Final Review (Human)"},
+                        "issuetype": {"subtask": False},
+                        "labels": ["tier-a"],
+                        "subtasks": make_subtasks(),
+                        "comment": make_comments("ATT-9834"),
+                    },
+                },
+                {
+                    "key": "ATT-9835",
+                    "fields": {
+                        "summary": "Tier-A ticket with only placeholder and no living doc",
+                        "description": "Plans (`REQ-FIL-xxx`) without concrete living doc.",
+                        "status": {"name": "Final Review (Human)"},
+                        "issuetype": {"subtask": False},
+                        "labels": ["tier-a"],
+                        "subtasks": make_subtasks(),
+                        "comment": make_comments("ATT-9835"),
+                    },
+                },
+                {
+                    "key": "ATT-9836",
+                    "fields": {
+                        "summary": "Ticket citing unmapped concrete REQ",
+                        "description": "Implements *REQ-FIL-999* and **REQ-FIL-998**.",
+                        "status": {"name": "Final Review (Human)"},
+                        "issuetype": {"subtask": False},
+                        "labels": ["tier-a"],
+                        "subtasks": make_subtasks(),
+                        "comment": make_comments("ATT-9836"),
+                    },
+                },
+                {
+                    "key": "ATT-9837",
+                    "fields": {
+                        "summary": "Tier-C ticket citing unmapped bold multi-word REQ",
+                        "description": "**Amended by REQ-FIL-999** without shard update.",
+                        "status": {"name": "Final Review (Human)"},
+                        "issuetype": {"subtask": False},
+                        "labels": ["tier-c"],
+                        "subtasks": [],
+                        "comment": {
+                            "comments": [
+                                {"author": {"accountId": agent2_id}, "body": "[auto-gate:ATT-9837:tier-c:PASS]"},
+                                {"author": {"accountId": agent2_id}, "body": "[FINAL REVIEW (AGENT) — PASS]"},
+                            ]
+                        },
+                    },
+                },
+            ]
+        }
+
+        def mock_jira(url, method="GET", payload=None, role="qa"):
+            if "/rest/agile/1.0/board" in url and "/sprint" not in url and "/backlog" not in url:
+                return {"values": [{"id": 1, "name": "ATT Board"}]}
+            if "/rest/agile/1.0/board/1/sprint?state=active" in url:
+                return {"values": [{"id": 491, "name": "2026-11-28_03_Nacht", "state": "active"}]}
+            if "/rest/agile/1.0/sprint/491/issue" in url:
+                return issues_payload
+            if "/changelog" in url:
+                return {"values": [{"author": {"accountId": human_id}, "items": [{"field": "status", "toString": "Approved"}]}]}
+            if "/rest/api/3/search/jql" in url or "/rest/api/2/search" in url:
+                return {"issues": [], "isLast": True}
+            if "/backlog" in url:
+                return {"issues": []}
+            if method == "POST" and "/rest/api/2/issue" in url:
+                return {"key": "ATT-9999"}
+            return {}
+
+        mock_request.side_effect = mock_jira
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.run(["git", "init"], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=tmpdir, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmpdir, check=True)
+            for msg in [
+                "ATT-9834: Detect motorized vehicle driving",
+                "ATT-9834: Resolve Tier-2 PMD CompareObjectsWithEquals",
+                "ATT-9835: Unbacked tier-a commit",
+                "ATT-9836: Missing REQ commit",
+                "ATT-9837: Tier-C unmapped bold REQ commit",
+            ]:
+                subprocess.run(["git", "commit", "--allow-empty", "-m", msg], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL)
+
+            for k, req_line in [
+                ("ATT-9834", "Implements **REQ-FIL-059.1** (`REQ-FIL-059.*`, `REQ-FIL-*`, `*REQ-FIL-*`).\n"),
+                ("ATT-9835", "Placeholder only `REQ-FIL-xxx`.\n"),
+                ("ATT-9836", "Cites **REQ-FIL-999** and *REQ-FIL-998*.\n"),
+            ]:
+                for subfolder, suffix in [
+                    ("analysis", "_analysis.md"),
+                    ("test_specs", "_test_spec.md"),
+                    ("plans", "_plan.md"),
+                    ("walkthroughs", "_walkthrough.md"),
+                ]:
+                    d = os.path.join(tmpdir, "docs", "engineering", subfolder)
+                    os.makedirs(d, exist_ok=True)
+                    with open(os.path.join(d, f"{k}{suffix}"), "w", encoding="utf-8") as f:
+                        f.write(req_line)
+
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(req_dir, exist_ok=True)
+            with open(os.path.join(req_dir, "req_tracking_cockpit_part3.md"), "w", encoding="utf-8") as f:
+                f.write("### REQ-FIL-059: Vehicle Driving Detection (`ATT-9834`) [Verified]\n")
+
+            out_file = os.path.join(tmpdir, "qa_audit.md")
+            _, results = jira_util.qa_audit(
+                sample_size=4,
+                out_path=out_file,
+                role="qa",
+                repo_root=tmpdir,
+                allow_detached=True,
+            )
+            by_key = {r["key"]: r for r in results}
+
+            self.assertTrue(by_key["ATT-9834"]["living_doc_pass"], by_key["ATT-9834"])
+            self.assertTrue(by_key["ATT-9834"]["compliant"], by_key["ATT-9834"])
+            self.assertFalse(by_key["ATT-9835"]["living_doc_pass"], by_key["ATT-9835"])
+            self.assertFalse(by_key["ATT-9836"]["living_doc_pass"], by_key["ATT-9836"])
+            self.assertFalse(by_key["ATT-9837"]["living_doc_pass"], by_key["ATT-9837"])
+            self.assertEqual(by_key["ATT-9837"]["failed_categories"], ["Living Documentation Parity"])
+
+
+class TestSetTierAuditLogAndBundleCompat(unittest.TestCase):
+    """ATT-9896 AC 3: Append-only set-tier change audit log & QA bundle verification."""
+
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    def test_set_risk_tier_appends_audit_log_and_rejects_silent_downgrade_without_logging(
+        self, _mock_cfg, mock_req, _mock_comment
+    ):
+        import json
+        import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            # 1. Initial assignment (None -> tier-b)
+            mock_req.side_effect = [
+                {"fields": {"labels": [], "summary": "New ticket"}},
+                {},
+            ]
+            jira_util.set_risk_tier("ATT-9896", "tier-b", role="coordinator", repo_root=tmp_root)
+
+            # 2. Upward escalation (tier-b -> tier-a)
+            mock_req.side_effect = [
+                {"fields": {"labels": ["tier-b"], "summary": "Touches concurrency"}},
+                {},
+            ]
+            jira_util.set_risk_tier(
+                "ATT-9896", "tier-a", reason="Touches concurrency", role="coordinator", repo_root=tmp_root
+            )
+
+            # 3. Blocked silent downgrade (tier-a -> tier-b without po_override) must NOT write audit line
+            mock_req.side_effect = [{"fields": {"labels": ["tier-a"], "summary": "Touches concurrency"}}]
+            with self.assertRaises(SystemExit):
+                jira_util.set_risk_tier("ATT-9896", "tier-b", po_override=False, role="coordinator", repo_root=tmp_root)
+
+            # 4. PO-override downgrade (tier-a -> tier-c)
+            mock_req.side_effect = [
+                {"fields": {"labels": ["tier-a"], "summary": "PO confirmed UI-only"}},
+                {},
+            ]
+            jira_util.set_risk_tier(
+                "ATT-9896", "tier-c", po_override=True, reason="PO approved", role="coordinator", repo_root=tmp_root
+            )
+
+            # 5. Idempotent no-op (tier-c -> tier-c) and second ticket assignment
+            mock_req.side_effect = [
+                {"fields": {"labels": ["tier-c"], "summary": "PO confirmed UI-only"}},
+                {},
+                {"fields": {"labels": [], "summary": "Other ticket"}},
+                {},
+            ]
+            jira_util.set_risk_tier("ATT-9896", "tier-c", role="coordinator", repo_root=tmp_root)
+            jira_util.set_risk_tier("ATT-9901", "tier-b", role="coordinator", repo_root=tmp_root)
+
+            all_recs = jira_util.read_tier_change_audit_log(repo_root=tmp_root)
+            self.assertEqual(len(all_recs), 4)
+            att_recs = jira_util.read_tier_change_audit_log(issue_key="ATT-9896", repo_root=tmp_root)
+            self.assertEqual([r["action"] for r in att_recs], ["assign", "escalate", "downgrade_po_override"])
+            self.assertEqual(att_recs[0]["previous_tier"], None)
+            self.assertEqual(att_recs[0]["new_tier"], "tier-b")
+            self.assertEqual(att_recs[1]["previous_tier"], "tier-b")
+            self.assertEqual(att_recs[1]["new_tier"], "tier-a")
+            self.assertEqual(att_recs[1]["reason"], "Touches concurrency")
+            self.assertTrue(att_recs[2]["po_override"])
+            self.assertEqual(att_recs[2]["new_tier"], "tier-c")
+
+            log_path = os.path.join(tmp_root, "docs", "engineering", "metrics", "tier_changes.jsonl")
+            self.assertTrue(os.path.isfile(log_path))
+            with open(log_path, "r", encoding="utf-8") as fh:
+                lines = [json.loads(ln) for ln in fh if ln.strip()]
+            self.assertEqual(len(lines), 4)
+
+        ok, msgs = vrg.verify_retro_write_allowlist(
+            changed_files=["docs/engineering/metrics/tier_changes.jsonl"],
+            commit_message="chore(ceremony2): sprint 2026-11-30_01_Früh closure (ATT-9999)",
+        )
+        self.assertTrue(ok, msgs)
+
+    def test_has_verified_ticket_evidence_bundle_validates_compact_and_rejects_mismatch(self):
+        import json
+        import auto_gate
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            xml_src = os.path.join(tmp_root, "TEST-com.example.UnitTest.xml")
+            with open(xml_src, "w", encoding="utf-8") as xf:
+                xf.write(
+                    '<testsuite name="com.example.UnitTest" tests="2" failures="0" errors="0">'
+                    '<testcase classname="com.example.UnitTest" name="t1"/>'
+                    '<testcase classname="com.example.UnitTest" name="t2"/></testsuite>'
+                )
+            gate_res = {
+                "ticket_key": "ATT-9896",
+                "risk_tier": "tier-b",
+                "commit_sha": "abcdef123456",
+                "run_started_utc": "2026-11-30T07:15:00+00:00",
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": [xml_src],
+                "android_test_summary": {"passed": True, "ran": 2},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [],
+            }
+            ok, bundle_rel, _ = auto_gate.build_evidence_bundle(gate_res, repo_root=tmp_root)
+            self.assertTrue(ok)
+            self.assertTrue(jira_util._has_verified_ticket_evidence_bundle("ATT-9896", tmp_root))
+
+            # Tamper junit_summary.json -> rejected
+            js_path = os.path.join(tmp_root, bundle_rel, "junit_summary.json")
+            with open(js_path, "r", encoding="utf-8") as jf:
+                js = json.load(jf)
+            js["totals"]["tests"] = 99
+            with open(js_path, "w", encoding="utf-8") as jf:
+                json.dump(js, jf)
+            self.assertFalse(jira_util._has_verified_ticket_evidence_bundle("ATT-9896", tmp_root))
+
+    def test_sync_weekly_method_scorecard_triggers_v5_burnup_and_replace_attachment(self):
+        """ATT-9524: sync_weekly_method_scorecard hooks weekly V5.0.0 burn-up + PNG upload and replace_attachment cleans duplicates."""
+        from unittest.mock import patch
+        import method_scorecard
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            fake_card = {"iso_week": "2026-KW49", "process_version": "aaa-v2"}
+            with patch("jira_util._check_git_repo_head_state", return_value={"is_git_repo": False}), \
+                 patch.object(method_scorecard, "compute_scorecard", return_value=fake_card), \
+                 patch.object(method_scorecard, "persist_scorecard_jsonl"), \
+                 patch.object(method_scorecard, "post_scorecard_to_weekly_retro") as mock_post_sc, \
+                 patch.object(method_scorecard, "sync_v5_release_burnup_to_weekly_retro") as mock_burnup:
+                jira_util.sync_weekly_method_scorecard(
+                    target_week="2026-KW49",
+                    repo_root=tmp_root,
+                    role="coordinator",
+                    post_to_weekly_retro=True,
+                )
+            mock_post_sc.assert_called_once_with(fake_card, role="coordinator")
+            mock_burnup.assert_called_once_with(
+                iso_week="2026-KW49",
+                repo_root=tmp_root,
+                role="coordinator",
+                upload_png=True,
+            )
+
+            # Verify replace_attachment deletes matching prior attachment before upload_attachment
+            dummy_png = os.path.join(tmp_root, "v5_0_0_roadmap_burnup.png")
+            with open(dummy_png, "wb") as f:
+                f.write(b"\x89PNG\r\n\x1a\n")
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.jira_request", side_effect=[
+                     {"fields": {"attachment": [
+                         {"id": "101", "filename": "v5_0_0_roadmap_burnup.png"},
+                         {"id": "102", "filename": "other.png"},
+                     ]}},
+                     {},
+                 ]) as mock_req, \
+                 patch("jira_util.upload_attachment") as mock_upload:
+                jira_util.replace_attachment("ATT-9947", dummy_png, role="coordinator")
+            self.assertEqual(mock_req.call_count, 2)
+            self.assertEqual(mock_req.call_args_list[1].kwargs["method"], "DELETE")
+            self.assertTrue(mock_req.call_args_list[1].args[0].endswith("/rest/api/2/attachment/101"))
+            mock_upload.assert_called_once_with("ATT-9947", dummy_png, role="coordinator", exit_on_error=False)
+
+    def test_bounce1_find_own_comment_and_nonfatal_upload_attachment(self):
+        """ATT-9524 Stage 6 Bounce 1: find_weekly_rollup_comment prefers own latest comment; upload_attachment(exit_on_error=False) raises Exception & uses SSL context."""
+        from unittest.mock import patch
+        import method_scorecard
+
+        coord_id = jira_util.ROLE_ACCOUNT_IDS["coordinator"]
+        agent1_id = jira_util.ROLE_ACCOUNT_IDS["agent1"]
+
+        # 1. Prefers latest coordinator-authored comment over newer agent1-authored comment
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.jira_request", return_value={
+                 "total": 3,
+                 "comments": [
+                     {"id": "10", "author": {"accountId": coord_id}, "body": "[v5-release-burnup:2026-KW49] coord old"},
+                     {"id": "11", "author": {"accountId": coord_id}, "body": "[v5-release-burnup:2026-KW49] coord latest"},
+                     {"id": "12", "author": {"accountId": agent1_id}, "body": "[v5-release-burnup:2026-KW49] agent1 newer"},
+                 ],
+             }):
+            found = jira_util.find_weekly_rollup_comment("ATT-9947", "[v5-release-burnup:2026-KW49]", role="coordinator")
+        self.assertIsNotNone(found)
+        self.assertEqual(found["id"], "11")
+        self.assertEqual(found["author_account_id"], coord_id)
+
+        # 2. Falls back to latest comment by any author if coordinator has none yet
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.jira_request", return_value={
+                 "total": 1,
+                 "comments": [
+                     {"id": "12", "author": {"accountId": agent1_id}, "body": "[v5-release-burnup:2026-KW49] agent1 only"},
+                 ],
+             }):
+            found_any = jira_util.find_weekly_rollup_comment("ATT-9947", "[v5-release-burnup:2026-KW49]", role="coordinator")
+        self.assertIsNotNone(found_any)
+        self.assertEqual(found_any["id"], "12")
+
+        # 3. upload_attachment(exit_on_error=False) raises FileNotFoundError (not SystemExit) on missing file
+        with self.assertRaises(FileNotFoundError):
+            jira_util.upload_attachment("ATT-9947", "/nonexistent/missing.png", role="coordinator", exit_on_error=False)
+
+        # 4. upload_attachment(exit_on_error=False) passes SSL context to urlopen and raises RuntimeError on HTTP error
+        with tempfile.TemporaryDirectory() as tmp:
+            png = os.path.join(tmp, "v5_0_0_roadmap_burnup.png")
+            with open(png, "wb") as f:
+                f.write(b"\x89PNG\r\n\x1a\n")
+            fake_ctx = object()
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.resolve_account", return_value=("coord@example.com", "tok")), \
+                 patch("jira_util.get_ssl_context", return_value=fake_ctx) as mock_ssl, \
+                 patch("urllib.request.urlopen", side_effect=OSError("network boom")) as mock_open:
+                with self.assertRaises(RuntimeError):
+                    jira_util.upload_attachment("ATT-9947", png, role="coordinator", exit_on_error=False)
+            mock_ssl.assert_called_once()
+            self.assertIs(mock_open.call_args.kwargs.get("context"), fake_ctx)
+
+            # 5. sync_weekly_method_scorecard catches upload/burn-up RuntimeError cleanly without crashing Ceremony 2
+            fake_card = {"iso_week": "2026-KW49", "process_version": "aaa-v2"}
+            with patch("jira_util._check_git_repo_head_state", return_value={"is_git_repo": False}), \
+                 patch.object(method_scorecard, "compute_scorecard", return_value=fake_card), \
+                 patch.object(method_scorecard, "persist_scorecard_jsonl"), \
+                 patch.object(method_scorecard, "post_scorecard_to_weekly_retro"), \
+                 patch.object(method_scorecard, "sync_v5_release_burnup_to_weekly_retro", side_effect=RuntimeError("upload failed")):
+                card_out, _ = jira_util.sync_weekly_method_scorecard(
+                    target_week="2026-KW49",
+                    repo_root=tmp,
+                    role="coordinator",
+                    post_to_weekly_retro=True,
+                )
+            self.assertEqual(card_out, fake_card)
+
+
+class TestATT9517QaAuditCliEnforcement(unittest.TestCase):
+    """ATT-9517: CLI --as qa enforcement on qa-audit vs authoring/gate/Stage-6 commands."""
+
+    def test_cli_blocks_qa_on_authoring_gate_and_stage6_and_requires_qa_on_qa_audit(self):
+        script_path = os.path.join(TOOLS_DIR, "jira_util.py")
+        clean_env = {k: v for k, v in os.environ.items() if k != "JIRA_ACTOR"}
+        for args, expected_substr in [
+            (["--as", "qa", "submit-stage", "ATT-9517", "1", "Body"], "Role 'qa' is strictly reserved"),
+            (["--as", "qa", "submit-tier-c", "ATT-9517", "Summary"], "Role 'qa' is strictly reserved"),
+            (["--as", "qa", "gate-verdict", "ATT-9518", "PASS", "Report"], "Role 'qa' is strictly reserved"),
+            (["--as", "qa", "final-review-verdict", "ATT-9517", "PASS", "Report"], "Role 'qa' is strictly reserved"),
+            (["--as", "agent2", "qa-audit"], "Auditor role cannot be 'agent2'"),
+            (["--as", "agent1", "qa-audit"], "Auditor role cannot be 'agent1'"),
+            (["--as", "coordinator", "qa-audit"], "Auditor role cannot be 'coordinator'"),
+        ]:
+            proc = subprocess.run(
+                [sys.executable, script_path] + args,
+                capture_output=True,
+                text=True,
+                env=clean_env,
+                timeout=15,
+            )
+            self.assertEqual(proc.returncode, 1, f"{args}: stdout={proc.stdout} stderr={proc.stderr}")
+            self.assertIn(expected_substr, proc.stderr)
+
+    def test_cli_parses_qa_model_and_vendor_flags_for_qa_audit(self):
+        role, rem = jira_util.parse_role_from_args([
+            "--as", "qa", "qa-audit",
+            "--sprint", "2026-11-30_01_Früh",
+            "--vendor", "anthropic",
+            "--model", "claude-sonnet-5-5-high",
+            "--author-vendor", "google",
+        ])
+        self.assertEqual(role, "qa")
+        opts = jira_util.parse_qa_audit_cli_args(rem)
+        self.assertEqual(opts["sprint_arg"], "2026-11-30_01_Früh")
+        self.assertEqual(opts["vendor"], "anthropic")
+        self.assertEqual(opts["model"], "claude-sonnet-5-5-high")
+        self.assertEqual(opts["author_vendor"], "google")
 
 
 if __name__ == "__main__":

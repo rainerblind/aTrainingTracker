@@ -12,10 +12,13 @@ import tempfile
 import unittest
 
 from tools.baseline_manager import (
+    _resolve_governance_status,
     audit_and_cleanup_branches,
+    check_remote_sync_lag,
     create_annotated_tag,
     generate_baseline_manifest,
     main as baseline_main,
+    prune_stale_local_branches,
     sanitize_baseline_dirname,
 )
 
@@ -369,6 +372,151 @@ class TestBaselineManager(unittest.TestCase):
             self.assertTrue(
                 os.path.isfile(os.path.join(tmpdir, "docs", "releases", "sprint_2026-99.6", "manifest.md"))
             )
+
+    def test_att_9900_resolve_governance_status_passes_base_ref_for_merged_baseline(self):
+        """ATT-9900 AC1: _resolve_governance_status passes --base-ref <target_ref> so clean merges report PASS (exit 0)."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            head_sha = _init_temp_git_repo(tmpdir)
+            create_annotated_tag("sprint/2026-99.7", repo_root=tmpdir)
+
+            os.makedirs(os.path.join(tmpdir, "tools"), exist_ok=True)
+            os.makedirs(os.path.join(tmpdir, "docs", "engineering", "test_evidence"), exist_ok=True)
+            with open(os.path.join(tmpdir, "docs", "engineering", "test_evidence", "sprint_2026-99.7.md"), "w", encoding="utf-8") as f:
+                f.write("**Overall Test Result**: **PASS**\n")
+
+            args_log = os.path.join(tmpdir, "gov_args.json")
+            gov_stub = os.path.join(tmpdir, "tools", "verify_requirement_governance.py")
+            with open(gov_stub, "w", encoding="utf-8") as f:
+                f.write(
+                    "import json, sys\n"
+                    f"with open({args_log!r}, 'w', encoding='utf-8') as fh:\n"
+                    "    json.dump(sys.argv[1:], fh)\n"
+                    "if '--base-ref' in sys.argv:\n"
+                    "    idx = sys.argv.index('--base-ref')\n"
+                    "    ref = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else ''\n"
+                    "    sys.exit(0 if ref and ref != 'develop' else 1)\n"
+                    "sys.exit(1)\n"
+                )
+
+            # Direct _resolve_governance_status passes --base-ref
+            status = _resolve_governance_status(tmpdir, base_ref="sprint/2026-99.7")
+            self.assertEqual(status, "PASS (exit 0)")
+            with open(args_log, "r", encoding="utf-8") as f:
+                self.assertEqual(json.load(f), ["--base-ref", "sprint/2026-99.7"])
+
+            # generate_baseline_manifest succeeds WITHOUT --allow-failed-governance
+            rc = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-99.7",
+                "--target", "sprint/2026-99.7",
+            ])
+            self.assertEqual(rc, 0)
+            manifest_path = os.path.join(tmpdir, "docs", "releases", "sprint_2026-99.7", "manifest.md")
+            self.assertTrue(os.path.isfile(manifest_path))
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                self.assertIn("`PASS (exit 0)`", f.read())
+
+            # When --target develop is passed, resolves exact commit SHA so --base-ref develop heuristic is avoided
+            ok_dev, _, msg_dev = generate_baseline_manifest(
+                "sprint/2026-99.7", target_ref="develop", repo_root=tmpdir
+            )
+            self.assertTrue(ok_dev, msg_dev)
+            with open(args_log, "r", encoding="utf-8") as f:
+                self.assertEqual(json.load(f), ["--base-ref", head_sha])
+
+    def test_att_9900_remote_sync_lag_warning_and_safe_prune_stale_branches(self):
+        """ATT-9900 AC3: Non-blocking origin/develop lag warning + safe pruning skipping worktree & unmerged branches."""
+        import io
+        from contextlib import redirect_stderr
+
+        with tempfile.TemporaryDirectory() as root_tmp:
+            env = _git_env()
+            bare_remote = os.path.join(root_tmp, "origin.git")
+            local_repo = os.path.join(root_tmp, "repo")
+            extra_wt = os.path.join(root_tmp, "active_wt")
+            os.makedirs(bare_remote)
+            os.makedirs(local_repo)
+
+            subprocess.check_call(["git", "init", "--bare", "-b", "develop"], cwd=bare_remote, env=env, stdout=subprocess.DEVNULL)
+            _init_temp_git_repo(local_repo)
+            subprocess.check_call(["git", "remote", "add", "origin", bare_remote], cwd=local_repo, env=env)
+            subprocess.check_call(["git", "push", "-u", "origin", "develop"], cwd=local_repo, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            # In sync -> no warning
+            sync_clean = check_remote_sync_lag(repo_root=local_repo)
+            self.assertTrue(sync_clean["checked"])
+            self.assertEqual(sync_clean["ahead"], 0)
+            self.assertIsNone(sync_clean["warning"])
+
+            # Advance local develop by 2 commits without pushing -> non-blocking lag warning
+            for i in range(2):
+                p = os.path.join(local_repo, f"ahead_{i}.txt")
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(f"commit {i}\n")
+                subprocess.check_call(["git", "add", f"ahead_{i}.txt"], cwd=local_repo, env=env)
+                subprocess.check_call(["git", "commit", "-m", f"ahead {i}"], cwd=local_repo, env=env, stdout=subprocess.DEVNULL)
+
+            sync_lag = check_remote_sync_lag(repo_root=local_repo)
+            self.assertTrue(sync_lag["checked"])
+            self.assertEqual(sync_lag["ahead"], 2)
+            self.assertEqual(sync_lag["behind"], 0)
+            self.assertIn("2 commit(s) ahead", sync_lag["warning"])
+
+            # Create merged stale branches, an active worktree branch (merged), and an unmerged WIP branch
+            subprocess.check_call(["git", "branch", "feature/stale-merged"], cwd=local_repo, env=env)
+            subprocess.check_call(["git", "branch", "subagent-old-123"], cwd=local_repo, env=env)
+            subprocess.check_call(["git", "branch", "feature/active-worktree"], cwd=local_repo, env=env)
+            subprocess.check_call(
+                ["git", "worktree", "add", extra_wt, "feature/active-worktree"],
+                cwd=local_repo, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            subprocess.check_call(["git", "checkout", "-b", "feature/active-wip"], cwd=local_repo, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(os.path.join(local_repo, "wip.txt"), "w", encoding="utf-8") as f:
+                f.write("wip\n")
+            subprocess.check_call(["git", "add", "wip.txt"], cwd=local_repo, env=env)
+            subprocess.check_call(["git", "commit", "-m", "wip"], cwd=local_repo, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "checkout", "develop"], cwd=local_repo, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            try:
+                # Dry-run lists only merged non-worktree branches
+                ok_dry, rep_dry, msg_dry = prune_stale_local_branches(execute=False, repo_root=local_repo)
+                self.assertTrue(ok_dry, msg_dry)
+                self.assertEqual(sorted(rep_dry["stale_merged_branches"]), ["feature/stale-merged", "subagent-old-123"])
+                self.assertEqual(rep_dry["unmerged_local_count"], 1)
+                self.assertIn("2 commit(s) ahead", msg_dry)
+
+                # Refusing explicit unmerged branch
+                ok_refuse, _, msg_refuse = prune_stale_local_branches(
+                    execute=True, target_branches=["feature/active-wip"], repo_root=local_repo
+                )
+                self.assertFalse(ok_refuse)
+                self.assertIn("unmerged", msg_refuse.lower())
+
+                # Safe CLI --prune-stale-branches deletes ONLY merged non-worktree branches
+                ev_dir = os.path.join(local_repo, "docs", "engineering", "test_evidence")
+                os.makedirs(ev_dir, exist_ok=True)
+                with open(os.path.join(ev_dir, "sprint_2026-99.8.md"), "w", encoding="utf-8") as f:
+                    f.write("**Overall Test Result**: **PASS**\n")
+
+                stderr_buf = io.StringIO()
+                with redirect_stderr(stderr_buf):
+                    rc_man = baseline_main([
+                        "--repo-root", local_repo, "manifest", "sprint/2026-99.8",
+                        "--governance-status", "PASS (exit 0)",
+                        "--prune-stale-branches",
+                    ])
+                self.assertEqual(rc_man, 0)
+                stderr_out = stderr_buf.getvalue()
+                self.assertIn("2 commit(s) ahead", stderr_out)
+                self.assertIn("Pruned 2 merged stale local branch(es)", stderr_out)
+
+                branches_after = subprocess.check_output(["git", "branch"], cwd=local_repo, text=True)
+                self.assertNotIn("feature/stale-merged", branches_after)
+                self.assertNotIn("subagent-old-123", branches_after)
+                self.assertIn("feature/active-worktree", branches_after)
+                self.assertIn("feature/active-wip", branches_after)
+                self.assertIn("develop", branches_after)
+            finally:
+                subprocess.call(["git", "worktree", "remove", "--force", extra_wt], cwd=local_repo, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":

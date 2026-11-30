@@ -257,7 +257,7 @@ class AltitudeAndSlopeDevice_ATTFusedTest {
         device.handleReferenceAltitude(100.0, isDem = true)
 
         val threads = mutableListOf<Thread>()
-        var errorOccurred = false
+        var caughtError: Exception? = null
 
         repeat(4) { t ->
             val thread = Thread {
@@ -271,7 +271,7 @@ class AltitudeAndSlopeDevice_ATTFusedTest {
                         }
                     }
                 } catch (e: Exception) {
-                    errorOccurred = true
+                    caughtError = e
                 }
             }
             threads.add(thread)
@@ -279,7 +279,7 @@ class AltitudeAndSlopeDevice_ATTFusedTest {
         }
 
         threads.forEach { it.join() }
-        assertFalse("Concurrent execution must not throw exceptions", errorOccurred)
+        assertFalse("Concurrent execution must not throw exceptions: $caughtError", caughtError != null)
         assertTrue("Altitude must remain finite and positive", (device.mAltitudeSensor?.value as Number).toDouble() > 0.0)
     }
 

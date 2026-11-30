@@ -100,4 +100,11 @@
     <string name="workout_mmp_exclude_from_prs_subtitle">Training behouden, uitsluiten van PR\'s &amp; vermogenscurves</string>
     <string name="workout_mmp_excluded_badge">Uitgesloten van PR\'s</string>
     <string name="workout_mmp_excluded_banner_desc">Deze training is uitgesloten van PR-benchmarks en vermogenscurves.</string>
+    <!-- Workout Detail Map Pause Markers & Callout (ATT-9895 / REQ-WKO-042) -->
+    <string name="workout_map_layer_pauses">Pauzes</string>
+    <string name="workout_pause_type_auto">Auto-pauze</string>
+    <string name="workout_pause_type_manual">Handmatige pauze</string>
+    <string name="workout_pause_type_unknown">Pauze</string>
+    <string name="workout_pause_callout_started_at">Gestart %1$s</string>
+    <string name="workout_pause_callout_close">Pauzedetails sluiten</string>
 </resources>

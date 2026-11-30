@@ -336,7 +336,6 @@ class ControlTrackingPermissionTest {
             launchBatteryOptimizationIntent(mockContext)
         } catch (e: Exception) {
             caughtException = e
-            e.printStackTrace()
         }
 
         assertTrue("launchBatteryOptimizationIntent must handle ActivityNotFoundException without crashing (was: ${caughtException?.message})", caughtException == null)

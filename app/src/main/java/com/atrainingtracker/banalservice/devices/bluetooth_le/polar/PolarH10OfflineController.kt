@@ -244,8 +244,9 @@ object PolarH10OfflineController {
         scope.launch(dispatcher) {
             try {
                 armForActiveWorkout(appContext)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (t: Throwable) {
-                if (t is CancellationException) throw t
                 Log.w(TAG, "Error arming Polar H10 offline recording: ${t.message}", t)
             }
         }
@@ -446,8 +447,9 @@ object PolarH10OfflineController {
                     if (status.ongoing) {
                         api.stopRecording(targetId)
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
                     Log.w(TAG, "Error checking/stopping recording for $targetId: ${e.message}")
                 }
 
@@ -459,8 +461,9 @@ object PolarH10OfflineController {
                         for (entry in exercises) {
                             api.removeExercise(targetId, entry)
                         }
+                    } catch (ce: CancellationException) {
+                        throw ce
                     } catch (e: Exception) {
-                        if (e is CancellationException) throw e
                         Log.w(TAG, "Error cleaning up exercises in fast path: ${e.message}")
                     }
                     return@withGattYieldAndPolarApi true
@@ -469,8 +472,9 @@ object PolarH10OfflineController {
                 // 3. Needs backfill: List exercises and fetch recorded RR samples
                 val exercises = try {
                     api.listExercises(targetId).toList()
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
                     Log.w(TAG, "Error listing exercises for backfill on $targetId: ${e.message}")
                     emptyList()
                 }
@@ -549,8 +553,9 @@ object PolarH10OfflineController {
                         } else {
                             api.removeExercise(targetId, entry)
                         }
+                    } catch (ce: CancellationException) {
+                        throw ce
                     } catch (e: Exception) {
-                        if (e is CancellationException) throw e
                         Log.e(TAG, "Failed backfill processing for entry ${entry.path}: ${e.message}", e)
                         allPatchedSuccessfully = false
                     }
@@ -572,8 +577,9 @@ object PolarH10OfflineController {
                 recordPendingSync(appContext, workoutId, targetId, effectiveStartTimeMs, endTimeMs)
             }
             success
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
-            if (t is CancellationException) throw t
             Log.w(TAG, "Exception during Polar H10 stopAndBackfillWorkout: ${t.message}", t)
             if (needsBackfill && workoutId > 0) {
                 recordPendingSync(appContext, workoutId, targetId, effectiveStartTimeMs, endTimeMs)
@@ -669,15 +675,17 @@ object PolarH10OfflineController {
                     if (status.ongoing) {
                         api.stopRecording(targetId)
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
                     Log.w(TAG, "Error checking/stopping recording for $targetId: ${e.message}")
                 }
 
                 val exercises = try {
                     api.listExercises(targetId).toList()
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
                     Log.w(TAG, "Error listing exercises for pending sync on $targetId: ${e.message}")
                     emptyList()
                 }
@@ -789,8 +797,9 @@ object PolarH10OfflineController {
                     true
                 }
             } ?: false
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
-            if (t is CancellationException) throw t
             Log.e(TAG, "Exception during Polar H10 syncPendingWorkout: ${t.message}", t)
             false
         }
@@ -927,8 +936,9 @@ object PolarH10OfflineController {
                 Log.w(TAG, "Arming Polar H10 offline recording timed out after $ARMING_TIMEOUT_MS ms")
                 false
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
-            if (t is CancellationException) throw t
             Log.w(TAG, "Exception during Polar H10 arming: ${t.message}", t)
             false
         }

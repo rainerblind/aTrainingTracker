@@ -537,7 +537,7 @@ fun SettingsScreenContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            (1..zoneCount).forEach { zIndex ->
+            for (zIndex in 1..zoneCount) {
                 ZonePreviewPill(
                     label = zoneLabels[zIndex - 1],
                     zoneColor = zoneColorsList[zIndex - 1],

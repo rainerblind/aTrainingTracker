@@ -58,6 +58,7 @@ object MapMemoryTrimHelper {
         OfflineMapTileProviderManager.trimMemory(level)
         clearSensorMarkerCache()
         RadarPassMarkerIconCache.clear()
+        WorkoutPausePillIconCache.clear()
         return true
     }
 
@@ -69,5 +70,6 @@ object MapMemoryTrimHelper {
         OfflineMapTileProviderManager.onLowMemory()
         clearSensorMarkerCache()
         RadarPassMarkerIconCache.clear()
+        WorkoutPausePillIconCache.clear()
     }
 }

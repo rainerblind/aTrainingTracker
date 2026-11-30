@@ -118,7 +118,7 @@ class BackupRestoreViewModel @JvmOverloads constructor(
     private fun copyUriToFileWithSha256(context: Context, uri: Uri, destFile: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val input = context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("Unable to open backup URI: $uri")
+            ?: error("Unable to open backup URI: $uri")
         input.use { stream ->
             FileOutputStream(destFile).use { output ->
                 val buffer = ByteArray(8192)

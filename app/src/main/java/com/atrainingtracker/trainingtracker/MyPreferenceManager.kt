@@ -220,6 +220,7 @@ class MyPreferenceManager private constructor(
         val WORKOUT_DETAIL_TABS_CONFIG = stringPreferencesKey("pref_key_workout_detail_tabs_config")
         val FULLSCREEN_WORKOUT_MAP_ENABLED_LAYERS = stringSetPreferencesKey("fullscreen_workout_map_enabled_layers")
         val FULLSCREEN_WORKOUT_MAP_BASE_TYPE = stringPreferencesKey("fullscreen_workout_map_base_type")
+        val WORKOUT_MAP_SHOW_PAUSES = booleanPreferencesKey("workout_map_show_pauses")
 
         val EDIT_WORKOUT_SHOW_CLUSTER = booleanPreferencesKey("edit_workout_show_cluster")
         val EDIT_WORKOUT_SHOW_COMMUTE_TRAINER = booleanPreferencesKey("edit_workout_show_commute_trainer")
@@ -518,6 +519,23 @@ class MyPreferenceManager private constructor(
     suspend fun setWorkoutMapBaseType(baseMapType: WorkoutBaseMapType) {
         dataStore.edit { preferences ->
             preferences[FULLSCREEN_WORKOUT_MAP_BASE_TYPE] = baseMapType.name
+        }
+    }
+
+    /**
+     * Persisted toggle controlling visibility of pause location markers on Workout Detail inline
+     * and fullscreen maps (`REQ-WKO-042.4`, `ATT-9895`). Defaults to `true`.
+     */
+    val showWorkoutMapPausesFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[WORKOUT_MAP_SHOW_PAUSES] ?: true
+    }
+
+    /**
+     * Persists whether pause location markers are displayed on Workout Detail maps (`REQ-WKO-042.4`).
+     */
+    suspend fun setShowWorkoutMapPauses(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[WORKOUT_MAP_SHOW_PAUSES] = enabled
         }
     }
 

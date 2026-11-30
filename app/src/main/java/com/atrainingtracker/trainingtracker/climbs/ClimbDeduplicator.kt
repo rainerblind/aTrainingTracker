@@ -20,7 +20,13 @@ package com.atrainingtracker.trainingtracker.climbs
 
 import com.atrainingtracker.trainingtracker.geo.GeoMath
 import com.google.android.gms.maps.model.LatLng
-import kotlin.math.*
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Pure geometric and corridor engine for identifying, deduplicating, and consolidating

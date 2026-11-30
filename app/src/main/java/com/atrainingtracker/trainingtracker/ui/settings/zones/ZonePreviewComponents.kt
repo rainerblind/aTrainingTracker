@@ -276,9 +276,7 @@ fun IntegerInputField(
             if (input.all { it.isDigit() }) {
                 textState = input
                 if (input.isNotEmpty()) {
-                    try {
-                        onValueChange(input.toInt())
-                    } catch (e: NumberFormatException) { }
+                    input.toIntOrNull()?.let(onValueChange)
                 } else {
                     onValueChange(0)
                 }

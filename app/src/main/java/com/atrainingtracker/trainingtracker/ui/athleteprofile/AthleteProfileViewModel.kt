@@ -714,7 +714,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             }
         }
         viewModelScope.launch(ioDispatcher) {
-            for (trigger in analyticsRefreshTriggers) {
+            for (ignored in analyticsRefreshTriggers) {
                 reloadWorkoutAnalytics()
             }
         }

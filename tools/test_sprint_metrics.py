@@ -1238,6 +1238,118 @@ class TestSprintMetrics(unittest.TestCase):
         self.assertEqual(tp["completed_story_points"], 41.0)
         self.assertEqual(tp["completion_rate_percent"], round((15 / 16) * 100.0, 1))
 
+    def test_po_review_comment_detection_adf_and_plain_text_with_backfill(self):
+        """ATT-9897 AC-2: Detect PO Review (YYYY-MM-DD...) in Jira v3 ADF and plain text, and refresh with record_filter."""
+        from sprint_metrics import classify_po_acceptance_buckets, has_po_review_comment, refresh_human_acceptance_rates
+
+        adf_fixversion = {
+            "type": "doc",
+            "version": 1,
+            "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": "[Automated comment by AI Coordinator]"}]},
+                {
+                    "type": "paragraph",
+                    "content": [
+                        {"type": "text", "text": "PO Review "},
+                        {"type": "text", "text": "(2026-11-28, FixVersion V5.0.0): Checked on Pixel 10, i.O."},
+                    ],
+                },
+            ],
+        }
+        adf_deferred = {
+            "type": "doc",
+            "version": 1,
+            "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": "PO Review (2026-11-29): Deferred to Pixel 10 field test."}]}
+            ],
+        }
+
+        issues = [
+            {
+                "key": "ATT-9806",
+                "fields": {
+                    "summary": "Accepted with FixVersion ADF",
+                    "status": {"name": "Erledigt"},
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "issuelinks": [],
+                    "comment": {"comments": [{"body": adf_fixversion}]},
+                },
+            },
+            {
+                "key": "ATT-9807",
+                "fields": {
+                    "summary": "Accepted with plain PO Review comment",
+                    "status": {"name": "Erledigt"},
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "issuelinks": [],
+                    "comment": {"comments": [{"body": "PO Review (2026-11-28, FixVersion V5.0.0): Verified."}]},
+                },
+            },
+            {
+                "key": "ATT-9808",
+                "fields": {
+                    "summary": "Accepted with date-only ADF PO Review",
+                    "status": {"name": "Erledigt"},
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "issuelinks": [],
+                    "comment": {"comments": [{"body": adf_deferred}]},
+                },
+            },
+            {
+                "key": "ATT-9809",
+                "fields": {
+                    "summary": "Accepted without PO review comment",
+                    "status": {"name": "Erledigt"},
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "issuelinks": [],
+                    "comment": {"comments": [{"body": "[STAGE6-PROVENANCE vendor=google] PASS"}]},
+                },
+            },
+        ]
+
+        self.assertTrue(has_po_review_comment(issues[0]))
+        self.assertTrue(has_po_review_comment(issues[1]))
+        self.assertTrue(has_po_review_comment(issues[2]))
+        self.assertFalse(has_po_review_comment(issues[3]))
+
+        split = classify_po_acceptance_buckets(issues, followup_issue_types_by_key={})
+        self.assertEqual(split["total_accepted"], 4)
+        self.assertEqual(split["with_po_comment"], 3)
+        self.assertEqual(split["po_comment_coverage_percent"], 75.0)
+
+        # Verify refresh_human_acceptance_rates excludes German Subtask even if subtask=False and honors record_filter
+        m_old = parse_sprint_gate_metrics(
+            [{"key": "ATT-1", "fields": {"summary": "Old", "status": {"name": "Final Review (Human)"}, "subtasks": []}}],
+            {"id": 470, "name": "2026-11-21_03_Nacht"},
+        )
+        m_new = parse_sprint_gate_metrics(
+            [{"key": "ATT-9806", "fields": {"summary": "New", "status": {"name": "Final Review (Human)"}, "subtasks": []}}],
+            {"id": 490, "name": "2026-11-28_02_Spät"},
+        )
+        record_sprint_metrics(m_old, filepath=self.metrics_file)
+        record_sprint_metrics(m_new, filepath=self.metrics_file)
+
+        fetched_ids = []
+
+        def fake_fetch(s_id, _s_name):
+            fetched_ids.append(s_id)
+            return [
+                issues[0],
+                {"key": "ATT-SUB", "fields": {"summary": "[Impl-Plan] Sub", "status": {"name": "Erledigt"}, "issuetype": {"name": "Subtask"}}},
+            ]
+
+        updated = refresh_human_acceptance_rates(
+            fake_fetch,
+            filepath=self.metrics_file,
+            record_filter=lambda r: r.get("sprint_id") == 490,
+        )
+        self.assertEqual(fetched_ids, [490])
+        self.assertEqual(len(updated), 1)
+        self.assertEqual(updated[0]["accepted"], 1)
+        self.assertEqual(updated[0]["total"], 1)
+        self.assertEqual(updated[0]["po_acceptance_split"]["with_po_comment"], 1)
+        self.assertEqual(updated[0]["po_acceptance_split"]["po_comment_coverage_percent"], 100.0)
+
 
 if __name__ == "__main__":
     unittest.main()

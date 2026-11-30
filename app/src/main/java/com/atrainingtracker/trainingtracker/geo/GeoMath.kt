@@ -354,7 +354,10 @@ object GeoMath {
             object : Iterator<Double?> {
                 private var idx = 0
                 override fun hasNext(): Boolean = idx < points.size
-                override fun next(): Double? = points[idx++].altitude
+                override fun next(): Double? {
+                    if (!hasNext()) throw NoSuchElementException()
+                    return points[idx++].altitude
+                }
             }
         },
         hysteresisMeters = hysteresisMeters

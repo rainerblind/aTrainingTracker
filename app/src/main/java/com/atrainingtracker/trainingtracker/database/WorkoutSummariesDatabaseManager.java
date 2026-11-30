@@ -1888,6 +1888,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 dbSummaries.delete(WorkoutSummaries.TABLE_WORKOUT_PHOTOS, WorkoutSummaries.WORKOUT_ID + "=?", workoutIdArg);
                 dbSummaries.delete(WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, WorkoutSummaries.CPD_WORKOUT_ID + "=?", workoutIdArg);
                 dbSummaries.delete(RaceResultsSchema.TABLE, RaceResultsSchema.WORKOUT_ID + "=?", workoutIdArg);
+                dbSummaries.delete(WorkoutPauseSchema.TABLE, WorkoutPauseSchema.WORKOUT_ID + "=?", workoutIdArg);
                 dbSummaries.setTransactionSuccessful();
             } finally {
                 dbSummaries.endTransaction();
@@ -2531,7 +2532,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         // public static final int DB_VERSION = 31; // 15.11.2026 Added Polar H10 retry sync pending columns (ATT-7919)
         // public static final int DB_VERSION = 32; // 23.11.2026 Added epic workout flag column (ATT-9021 / REQ-DAT-050.1)
         // public static final int DB_VERSION = 33; // 25.11.2026 Added RaceResults companion table & date index (ATT-9025 / REQ-DAT-051.1)
-        public static final int DB_VERSION = 34; // 28.11.2026 Added excludeFromPrs workout flag column (ATT-9817 / REQ-DAT-053.2)
+        public static final int DB_VERSION = 35; // 30.11.2026 Added workout_pauses companion table & index (ATT-9895 / REQ-WKO-042.1)
 
         protected static final String CREATE_TABLE = "create table " + WorkoutSummaries.TABLE + " ("
                 + WorkoutSummaries.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -2687,6 +2688,8 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             // RaceResults companion table and date index (REQ-DAT-051.1 / ATT-9025)
             db.execSQL(RaceResultsSchema.CREATE_TABLE_SQL);
             db.execSQL(RaceResultsSchema.CREATE_INDEX_RACE_DATE_SQL);
+            db.execSQL(WorkoutPauseSchema.CREATE_TABLE_SQL);
+            db.execSQL(WorkoutPauseSchema.CREATE_INDEX_WORKOUT_START_SQL);
         }
 
         private void addColumn(@NonNull SQLiteDatabase db, String table, String column, String type, String defaultValue) {
@@ -2965,6 +2968,10 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             if (oldVersion < 34) {
                 Log.i(TAG, "upgrading to DB version 34 (Adding excludeFromPrs column)");
                 addColumnIfNotExists(db, WorkoutSummaries.TABLE, WorkoutSummaries.EXCLUDE_FROM_PRS, "int", "0");
+            }
+            if (oldVersion < 35) {
+                db.execSQL(WorkoutPauseSchema.CREATE_TABLE_SQL);
+                db.execSQL(WorkoutPauseSchema.CREATE_INDEX_WORKOUT_START_SQL);
             }
         }
 

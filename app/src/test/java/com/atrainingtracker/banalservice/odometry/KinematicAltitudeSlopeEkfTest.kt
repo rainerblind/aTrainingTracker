@@ -171,7 +171,7 @@ class KinematicAltitudeSlopeEkfTest {
     fun testConcurrency_predictAndUpdateWithoutCorruption() {
         ekf.updateBarometer(100.0, isStandstill = false)
         val threads = mutableListOf<Thread>()
-        var errorOccurred = false
+        var caughtError: Exception? = null
 
         repeat(4) { t ->
             val thread = Thread {
@@ -184,7 +184,7 @@ class KinematicAltitudeSlopeEkfTest {
                         }
                     }
                 } catch (e: Exception) {
-                    errorOccurred = true
+                    caughtError = e
                 }
             }
             threads.add(thread)
@@ -192,7 +192,7 @@ class KinematicAltitudeSlopeEkfTest {
         }
 
         threads.forEach { it.join() }
-        assertFalse("Concurrent EKF predict and update must not throw exceptions", errorOccurred)
+        assertFalse("Concurrent EKF predict and update must not throw exceptions: $caughtError", caughtError != null)
         assertTrue("Altitude must be a valid finite number", !ekf.altitude.isNaN() && !ekf.altitude.isInfinite())
         assertTrue("Covariance p00 must be positive", ekf.p00 > 0.0)
     }

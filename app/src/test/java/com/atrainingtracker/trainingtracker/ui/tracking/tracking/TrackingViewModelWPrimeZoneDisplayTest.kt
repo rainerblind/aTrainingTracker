@@ -198,7 +198,7 @@ class TrackingViewModelWPrimeZoneDisplayTest {
             val data = FilteredSensorData<Double>(
                 SensorType.W_PRIME_BAL,
                 kj,
-                String.format("%.1f", kj),
+                String.format(java.util.Locale.US, "%.1f", kj),
                 null,
                 FilterType.INSTANTANEOUS,
                 1.0

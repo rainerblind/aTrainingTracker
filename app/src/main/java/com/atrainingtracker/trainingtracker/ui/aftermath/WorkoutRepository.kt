@@ -40,6 +40,7 @@ import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.sensor.SensorValueType
 import java.util.Locale
+import com.atrainingtracker.trainingtracker.repositories.WorkoutPauseRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.tracker.LiveWorkoutCardStateStore
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
@@ -542,6 +543,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     }
 
     fun markWorkoutFinishedBlocking(workoutId: Long) {
+        runCatching { WorkoutPauseRepository.getInstance(application).closeOpenPausesForWorkout(workoutId) }
         summariesManager.setWorkoutFinished(workoutId)
         LiveWorkoutCardStateStore.Default.clearIfMatches(workoutId)
     }
@@ -1932,6 +1934,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * Discards or finishes any unfinished workout in SQLite (REQ-UI-507.5).
      */
     fun discardOrFinishUnfinishedWorkout() {
+        runCatching { WorkoutPauseRepository.getInstance(application).closeOpenPausesForUnfinishedWorkouts() }
         summariesManager.discardOrFinishUnfinishedWorkout()
     }
 
@@ -3687,6 +3690,22 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                             .deleteIntervalsAfterTimestamp(workoutId, cutoffMs)
                     }
                 }
+                val retainedStartMs = com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer
+                    .parseTimestampMs(startSample.timeStr)
+                val retainedEndMs = com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer
+                    .parseTimestampMs(endSample.timeStr) ?: retainedStats.retainedEndTimestampMs
+                if (retainedStartMs != null && retainedEndMs != null && retainedEndMs > retainedStartMs) {
+                    runCatching {
+                        com.atrainingtracker.trainingtracker.repositories.WorkoutPauseRepository
+                            .getInstance(application)
+                            .pruneOrClampPausesForCrop(
+                                workoutId,
+                                retainedStartMs,
+                                retainedEndMs,
+                                startSample.distanceTotalM
+                            )
+                    }
+                }
 
                 // 7. Cleanup ephemeral backup upon transaction success
                 try {
@@ -4002,6 +4021,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         LiveWorkoutCardStateStore.Default.clearIfMatches(workoutId)
         launch {
             withContext(Dispatchers.IO) {
+                runCatching { WorkoutPauseRepository.getInstance(application).closeOpenPausesForWorkout(workoutId) }
                 summariesManager.setWorkoutFinished(workoutId)
             }
             updateWorkoutInMemory(workoutId) { current ->

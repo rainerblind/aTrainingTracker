@@ -299,20 +299,197 @@ def _collect_open_risks_and_deviations(repo_root: str, norm_dir: str) -> Dict[st
     return {"risks": high_medium_risks, "deviations": open_deviations}
 
 
-def _resolve_governance_status(repo_root: str, override: Optional[str] = None) -> str:
+def _resolve_governance_status(
+    repo_root: str,
+    override: Optional[str] = None,
+    base_ref: Optional[str] = "HEAD",
+) -> str:
     if override and override.strip():
         return override.strip()
     gov_script = os.path.join(repo_root, "tools", "verify_requirement_governance.py")
     if not os.path.isfile(gov_script):
         return "UNKNOWN (verify_requirement_governance.py not found)"
+    cmd = [sys.executable, gov_script]
+    if base_ref and base_ref.strip():
+        cmd.extend(["--base-ref", base_ref.strip()])
     res = subprocess.run(
-        [sys.executable, gov_script],
+        cmd,
         cwd=repo_root,
         capture_output=True,
         text=True,
         check=False,
     )
     return "PASS (exit 0)" if res.returncode == 0 else f"FAIL (exit {res.returncode})"
+
+
+def _get_worktree_branches(repo_root: str) -> set:
+    """Returns local branch names currently checked out in any Git worktree or HEAD."""
+    wt_branches = set()
+    wt_res = _run_git(["worktree", "list", "--porcelain"], repo_root, check=False)
+    if wt_res.returncode == 0:
+        for line in wt_res.stdout.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("branch refs/heads/"):
+                wt_branches.add(stripped[len("branch refs/heads/"):].strip())
+    br_res = _run_git(["branch"], repo_root, check=False)
+    if br_res.returncode == 0:
+        for line in br_res.stdout.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("+ ") or stripped.startswith("* "):
+                wt_branches.add(stripped[2:].strip())
+    return wt_branches
+
+
+def check_remote_sync_lag(
+    local_ref: str = "develop",
+    remote_ref: str = "origin/develop",
+    warn_threshold: int = 1,
+    repo_root: str = ".",
+) -> Dict[str, Any]:
+    """
+    Non-blocking check reporting how many commits local_ref is ahead/behind remote_ref.
+    Never mutates refs or fails baseline generation when remote is unreachable/absent.
+    """
+    local_full = local_ref if local_ref.startswith("refs/") else f"refs/heads/{local_ref}"
+    remote_full = remote_ref if remote_ref.startswith("refs/") else f"refs/remotes/{remote_ref}"
+    if not (_ref_exists(local_full, repo_root) and _ref_exists(remote_full, repo_root)):
+        return {
+            "checked": False,
+            "local_ref": local_ref,
+            "remote_ref": remote_ref,
+            "ahead": 0,
+            "behind": 0,
+            "warning": None,
+        }
+
+    res = _run_git(["rev-list", "--left-right", "--count", f"{remote_ref}...{local_ref}"], repo_root, check=False)
+    if res.returncode != 0:
+        return {
+            "checked": False,
+            "local_ref": local_ref,
+            "remote_ref": remote_ref,
+            "ahead": 0,
+            "behind": 0,
+            "warning": None,
+        }
+
+    parts = res.stdout.strip().split()
+    behind = int(parts[0]) if len(parts) >= 2 and parts[0].isdigit() else 0
+    ahead = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 0
+
+    warning = None
+    if ahead >= warn_threshold or behind > 0:
+        warning = (
+            f"WARNING: Remote sync lag detected: local '{local_ref}' is {ahead} commit(s) ahead "
+            f"and {behind} commit(s) behind '{remote_ref}'. Run 'git push origin {local_ref}' "
+            f"to keep remote CI in sync (ATT-9900)."
+        )
+
+    return {
+        "checked": True,
+        "local_ref": local_ref,
+        "remote_ref": remote_ref,
+        "ahead": ahead,
+        "behind": behind,
+        "warning": warning,
+    }
+
+
+def _collect_local_branch_status(base_ref: str, repo_root: str) -> Tuple[str, set, List[str], List[str]]:
+    """Returns (current_branch, worktree_branches, merged_prunable, unmerged_local) against base_ref."""
+    cur_res = _run_git(["rev-parse", "--abbrev-ref", "HEAD"], repo_root, check=False)
+    current_branch = cur_res.stdout.strip() if cur_res.returncode == 0 else ""
+    wt_branches = _get_worktree_branches(repo_root)
+
+    merged_local: List[str] = []
+    if _ref_exists(f"refs/heads/{base_ref}", repo_root) or _ref_exists(base_ref, repo_root):
+        m_res = _run_git(["branch", "--merged", base_ref], repo_root, check=False)
+        if m_res.returncode == 0:
+            for line in m_res.stdout.splitlines():
+                name = line.strip().lstrip("*+ ").strip()
+                if (
+                    name
+                    and name != base_ref
+                    and name not in PROTECTED_BRANCHES
+                    and name != current_branch
+                    and name not in wt_branches
+                ):
+                    merged_local.append(name)
+
+    unmerged_local: List[str] = []
+    if _ref_exists(f"refs/heads/{base_ref}", repo_root) or _ref_exists(base_ref, repo_root):
+        u_res = _run_git(["branch", "--no-merged", base_ref], repo_root, check=False)
+        if u_res.returncode == 0:
+            for line in u_res.stdout.splitlines():
+                name = line.strip().lstrip("*+ ").strip()
+                if name:
+                    unmerged_local.append(name)
+
+    return current_branch, wt_branches, merged_local, unmerged_local
+
+
+def prune_stale_local_branches(
+    base_ref: str = "develop",
+    execute: bool = False,
+    target_branches: Optional[List[str]] = None,
+    repo_root: str = ".",
+) -> Tuple[bool, Dict[str, Any], str]:
+    """
+    Safely inspects and optionally prunes strictly merged stale local branches via `git branch -d`.
+    Never deletes PROTECTED_BRANCHES, base_ref, current HEAD branch, active worktree branches,
+    or any branch with unmerged commits (ATT-9900).
+    """
+    current_branch, wt_branches, merged_local, unmerged_local = _collect_local_branch_status(base_ref, repo_root)
+    remote_sync = check_remote_sync_lag(local_ref=base_ref, repo_root=repo_root)
+
+    deleted_branches: List[str] = []
+    skipped_active: List[str] = []
+    if execute:
+        candidates = target_branches if target_branches else merged_local
+        for br in candidates:
+            if br in PROTECTED_BRANCHES or br == base_ref or br == current_branch or br in wt_branches:
+                skipped_active.append(br)
+                continue
+            if br not in merged_local:
+                return (
+                    False,
+                    {"deleted_branches": deleted_branches, "remote_sync": remote_sync},
+                    f"ERROR: Refusing to prune unmerged or protected branch '{br}' (history preservation invariant).",
+                )
+            anc_res = _run_git(["merge-base", "--is-ancestor", f"refs/heads/{br}", base_ref], repo_root, check=False)
+            if anc_res.returncode != 0:
+                return (
+                    False,
+                    {"deleted_branches": deleted_branches, "remote_sync": remote_sync},
+                    f"ERROR: Refusing to prune non-ancestor branch '{br}' relative to '{base_ref}'.",
+                )
+            del_res = _run_git(["branch", "-d", br], repo_root, check=False)
+            if del_res.returncode != 0:
+                return (
+                    False,
+                    {"deleted_branches": deleted_branches, "remote_sync": remote_sync},
+                    f"ERROR: git branch -d {br} failed: {del_res.stderr.strip()}",
+                )
+            deleted_branches.append(br)
+
+    report = {
+        "mode": "prune" if execute else "dry-run",
+        "base_ref": base_ref,
+        "stale_merged_branches": merged_local,
+        "stale_merged_count": len(merged_local),
+        "unmerged_local_branches": unmerged_local,
+        "unmerged_local_count": len(unmerged_local),
+        "skipped_worktree_branches": sorted(skipped_active),
+        "deleted_branches": deleted_branches,
+        "remote_sync": remote_sync,
+    }
+    msg = (
+        f"BRANCH HYGIENE ({report['mode']}): stale_merged={len(merged_local)}, "
+        f"unmerged_local={len(unmerged_local)}, deleted={len(deleted_branches)}"
+    )
+    if remote_sync.get("warning"):
+        msg = f"{msg}\n{remote_sync['warning']}"
+    return True, report, msg
 
 
 def generate_baseline_manifest(
@@ -325,6 +502,7 @@ def generate_baseline_manifest(
     sprint_id: Optional[str] = None,
     allow_failed_governance: bool = False,
     allow_missing_evidence: bool = False,
+    prune_stale_branches: bool = False,
 ) -> Tuple[bool, str, str]:
     """
     REQ-PRO-119.2: Generates deterministic docs/releases/<baseline>/manifest.md aggregating
@@ -359,7 +537,10 @@ def generate_baseline_manifest(
         repo_root, baseline_name, test_evidence_path=test_evidence_path, sprint_id=sprint_id
     )
     risks_devs = _collect_open_risks_and_deviations(repo_root, norm_dir)
-    gov_status = _resolve_governance_status(repo_root, override=governance_status)
+    # Pass target_ref (or exact commit_sha when target_ref == "develop") so verify_requirement_governance.py
+    # validates the merged baseline commit instead of scanning leftover sprint/* branches (ATT-9900).
+    gov_base_ref = commit_sha if target_ref.strip() == "develop" else target_ref.strip()
+    gov_status = _resolve_governance_status(repo_root, override=governance_status, base_ref=gov_base_ref)
 
     if not allow_failed_governance and not gov_status.strip().upper().startswith("PASS"):
         return (
@@ -425,6 +606,25 @@ def generate_baseline_manifest(
     with open(target_file, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
 
+    # Non-blocking remote sync lag & stale local branch hygiene check (ATT-9900)
+    _, prune_rep, _ = prune_stale_local_branches(
+        base_ref="develop", execute=prune_stale_branches, repo_root=repo_root
+    )
+    remote_warn = (prune_rep.get("remote_sync") or {}).get("warning")
+    if remote_warn:
+        print(remote_warn, file=sys.stderr)
+    if prune_stale_branches:
+        deleted = prune_rep.get("deleted_branches") or []
+        if deleted:
+            print(f"Pruned {len(deleted)} merged stale local branch(es): {', '.join(deleted)}", file=sys.stderr)
+    elif prune_rep.get("stale_merged_count", 0) > 0:
+        print(
+            f"WARNING: {prune_rep['stale_merged_count']} merged stale local branch(es) detected "
+            f"relative to 'develop'. Run 'python3 tools/baseline_manager.py --prune-stale-branches' "
+            f"to prune safely.",
+            file=sys.stderr,
+        )
+
     return True, target_file, f"GENERATED manifest at {target_file}"
 
 
@@ -446,26 +646,8 @@ def audit_and_cleanup_branches(
             "ERROR: Destructive cleanup requires explicit --confirm-po authorization (REQ-PRO-119.5).",
         )
 
-    cur_res = _run_git(["rev-parse", "--abbrev-ref", "HEAD"], repo_root, check=False)
-    current_branch = cur_res.stdout.strip() if cur_res.returncode == 0 else ""
-
-    # Identify branches checked out in any worktree ('+ branch')
-    wt_branches = set()
-    wt_res = _run_git(["branch"], repo_root, check=False)
-    if wt_res.returncode == 0:
-        for line in wt_res.stdout.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("+ ") or stripped.startswith("* "):
-                wt_branches.add(stripped[2:].strip())
-
-    merged_local: List[str] = []
-    if _ref_exists(f"refs/heads/{base_ref}", repo_root):
-        m_res = _run_git(["branch", "--merged", base_ref], repo_root, check=False)
-        if m_res.returncode == 0:
-            for line in m_res.stdout.splitlines():
-                name = line.strip().lstrip("*+ ").strip()
-                if name and name not in PROTECTED_BRANCHES and name != current_branch and name not in wt_branches:
-                    merged_local.append(name)
+    current_branch, wt_branches, merged_local, unmerged_local = _collect_local_branch_status(base_ref, repo_root)
+    remote_sync = check_remote_sync_lag(local_ref=base_ref, repo_root=repo_root)
 
     stale_remote: List[str] = []
     r_res = _run_git(["branch", "-r", "--merged", base_ref], repo_root, check=False)
@@ -513,24 +695,37 @@ def audit_and_cleanup_branches(
         "mode": "execute" if (execute and confirm_po) else "dry-run",
         "base_ref": base_ref,
         "merged_local_branches": merged_local,
+        "stale_merged_count": len(merged_local),
+        "unmerged_local_branches": unmerged_local,
+        "unmerged_local_count": len(unmerged_local),
         "stale_remote_branches": stale_remote,
         "lightweight_tags_count": len(lightweight_tags),
         "lightweight_tags": lightweight_tags,
         "tag_branch_collisions": tag_collisions,
         "deleted_branches": deleted_branches,
+        "remote_sync": remote_sync,
     }
     msg = (
         f"CLEANUP ({report['mode']}): merged_local={len(merged_local)}, "
         f"stale_remote={len(stale_remote)}, lightweight_tags={len(lightweight_tags)}, "
         f"collisions={len(tag_collisions)}, deleted={len(deleted_branches)}"
     )
+    if remote_sync.get("warning"):
+        msg = f"{msg}\n{remote_sync['warning']}"
     return True, report, msg
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="ASPICE SUP.8 Baseline Manager (REQ-PRO-119).")
     parser.add_argument("--repo-root", default=".", help="Repository root path (default: .)")
-    sub = parser.add_subparsers(dest="command", required=True)
+    parser.add_argument(
+        "--prune-stale-branches",
+        action="store_true",
+        help="Safely prune merged stale local branches via git branch -d (never deletes worktree/unmerged branches).",
+    )
+    parser.add_argument("--base", default="develop", help="Base integration branch for top-level branch pruning (default: develop)")
+    parser.add_argument("--json", action="store_true", help="Print JSON report for top-level branch pruning")
+    sub = parser.add_subparsers(dest="command", required=False)
 
     p_tag = sub.add_parser("tag", help="Create an immutable annotated baseline tag (refuses overwrites/collisions).")
     p_tag.add_argument("baseline", help="Tag name (e.g. sprint/2026-11-17_02_Spät or V5.0.0__273)")
@@ -545,16 +740,30 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_man.add_argument("--governance-status", default=None, help="Override governance status string")
     p_man.add_argument("--allow-failed-governance", action="store_true", help="Allow manifest emission even if governance verification failed")
     p_man.add_argument("--allow-missing-evidence", action="store_true", help="Allow manifest emission even if test evidence artifact is missing (NONE)")
+    p_man.add_argument("--prune-stale-branches", action="store_true", help="Prune merged stale local branches after generating manifest")
     p_man.add_argument("--out", default=None, help="Explicit output path")
 
     p_clean = sub.add_parser("cleanup-audit", help="Dry-run-by-default branch and tag hygiene audit.")
     p_clean.add_argument("--base", default="develop", help="Base integration branch (default: develop)")
     p_clean.add_argument("--execute", action="store_true", help="Delete merged local branches (requires --confirm-po)")
     p_clean.add_argument("--confirm-po", action="store_true", help="Explicit PO confirmation for branch deletion")
+    p_clean.add_argument("--prune-stale-branches", action="store_true", help="Safely prune merged stale local branches via git branch -d")
     p_clean.add_argument("--branches", nargs="*", default=None, help="Specific merged local branches to delete")
     p_clean.add_argument("--json", action="store_true", help="Print JSON report")
 
     args = parser.parse_args(argv)
+    if args.command is None:
+        if args.prune_stale_branches:
+            ok, report, msg = prune_stale_local_branches(
+                base_ref=args.base, execute=True, repo_root=args.repo_root
+            )
+            if args.json and ok:
+                print(json.dumps(report, indent=2, ensure_ascii=False))
+            else:
+                print(msg, file=sys.stdout if ok else sys.stderr)
+            return 0 if ok else 1
+        parser.error("the following arguments are required: command")
+
     if args.command == "tag":
         ok, msg = create_annotated_tag(args.baseline, target_ref=args.target, message=args.message, repo_root=args.repo_root)
         print(msg, file=sys.stdout if ok else sys.stderr)
@@ -571,18 +780,27 @@ def main(argv: Optional[List[str]] = None) -> int:
             sprint_id=args.sprint_id,
             allow_failed_governance=args.allow_failed_governance,
             allow_missing_evidence=args.allow_missing_evidence,
+            prune_stale_branches=args.prune_stale_branches,
         )
         print(msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
 
     if args.command == "cleanup-audit":
-        ok, report, msg = audit_and_cleanup_branches(
-            base_ref=args.base,
-            execute=args.execute,
-            confirm_po=args.confirm_po,
-            target_branches=args.branches,
-            repo_root=args.repo_root,
-        )
+        if args.prune_stale_branches:
+            ok, report, msg = prune_stale_local_branches(
+                base_ref=args.base,
+                execute=True,
+                target_branches=args.branches,
+                repo_root=args.repo_root,
+            )
+        else:
+            ok, report, msg = audit_and_cleanup_branches(
+                base_ref=args.base,
+                execute=args.execute,
+                confirm_po=args.confirm_po,
+                target_branches=args.branches,
+                repo_root=args.repo_root,
+            )
         if args.json and ok:
             print(json.dumps(report, indent=2, ensure_ascii=False))
         else:

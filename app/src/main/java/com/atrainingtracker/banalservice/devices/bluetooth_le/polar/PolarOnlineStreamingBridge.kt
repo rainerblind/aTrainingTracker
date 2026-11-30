@@ -631,7 +631,11 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
                 true
             }
         }
-        if (yieldBailedWhileSearching) { resumeSearchAfterOfflineSync.set(true); if (isSearching) notifyStopSearching(false); return }
+        if (yieldBailedWhileSearching) {
+            resumeSearchAfterOfflineSync.set(true)
+            if (isSearching) notifyStopSearching(false)
+            return
+        }
         if (!timedOut) return
         if (isSearching) notifyStopSearching(false)
         if (hasConnectedInSession.get() && !isOfflineGattYielded()) scheduleBackoffReconnect()
@@ -874,7 +878,13 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
                     sessionOpenPendingFeatures.set(true); api.connectToDevice(streamId); true
                 }
             }
-            if (yieldBailed) { if (isSearching) { resumeSearchAfterOfflineSync.set(true); notifyStopSearching(false) }; return }
+            if (yieldBailed) {
+                if (isSearching) {
+                    resumeSearchAfterOfflineSync.set(true)
+                    notifyStopSearching(false)
+                }
+                return
+            }
             if (connectedIssued) syncAlreadyOpenSessionIfReady(api)
         } catch (t: Throwable) {
             sessionOpenPendingFeatures.set(false)
@@ -1436,12 +1446,17 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         val api = polarApi
         polarApi = null
         if (api != null) {
-            val pmdTypes = if (isVeritySense) {
-                arrayOf(PmdMeasurementType.ACC, PmdMeasurementType.GYRO, PmdMeasurementType.PPI)
+            if (isVeritySense) {
+                PolarPmdStreamCoordinator.stopPmdStreamsQuietly(
+                    api,
+                    streamId,
+                    PmdMeasurementType.ACC,
+                    PmdMeasurementType.GYRO,
+                    PmdMeasurementType.PPI
+                )
             } else {
-                arrayOf(PmdMeasurementType.ACC)
+                PolarPmdStreamCoordinator.stopPmdStreamsQuietly(api, streamId, PmdMeasurementType.ACC)
             }
-            PolarPmdStreamCoordinator.stopPmdStreamsQuietly(api, streamId, *pmdTypes)
             PolarOfflineGattCoordinator.registerDeviceAliases(coordKey, streamId, polarId, macAddress)
         }
         releaseOnlineAccChannels()

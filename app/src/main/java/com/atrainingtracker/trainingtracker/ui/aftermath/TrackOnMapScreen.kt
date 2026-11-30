@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -60,7 +61,9 @@ import com.atrainingtracker.trainingtracker.database.AthleteMetricType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
+import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPause
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
+import com.atrainingtracker.trainingtracker.ui.map.rememberWorkoutDetailPauses
 import com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSelectionDialog
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository
@@ -114,7 +117,8 @@ fun TrackOnMapScreen(
     athleteWeightKg: Double? = null,
     onToggleExcludeFromPrs: ((Long, Boolean) -> Unit)? = null,
     initialSection: WorkoutDetailSectionType? = null,
-    isAftermathLoading: Boolean = false
+    isAftermathLoading: Boolean = false,
+    pauses: List<WorkoutPause>? = null
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -133,6 +137,29 @@ fun TrackOnMapScreen(
     val activeTabsConfig = tabsConfig ?: persistedTabsConfig ?: WorkoutDetailTabConfig.DEFAULT_TABS
     val persistedHiddenCharts by preferenceManager.hiddenTelemetryChartsFlow.collectAsState(initial = emptySet())
     val persistedChartOrder by preferenceManager.telemetryChartOrderFlow.collectAsState(initial = DEFAULT_TELEMETRY_CHART_ORDER)
+    val showPausesLayer by preferenceManager.showWorkoutMapPausesFlow.collectAsState(initial = true)
+    val pauseCropSignature = "${workoutData.startTimeS}:${workoutData.totalTimeSec}:" +
+        "${workoutData.activeTimeSec}:${workoutData.totalDistance}"
+    val loadedPauses = rememberWorkoutDetailPauses(
+        workoutId = workoutData.id,
+        cropSignature = pauseCropSignature,
+        overridePauses = pauses
+    )
+    val mappablePauses = remember(loadedPauses) { loadedPauses.filter { it.hasValidLocation } }
+    val hasMappablePauses = mappablePauses.isNotEmpty()
+    var selectedPause by remember(workoutData.id) { mutableStateOf<WorkoutPause?>(null) }
+    LaunchedEffect(showPausesLayer, initialAutoShareSnapshot, mappablePauses) {
+        selectedPause = if (!showPausesLayer || initialAutoShareSnapshot) {
+            null
+        } else {
+            selectedPause?.let { active -> mappablePauses.firstOrNull { it.id == active.id } }
+        }
+    }
+    val handleTogglePausesLayer: () -> Unit = {
+        val nextEnabled = !showPausesLayer
+        if (!nextEnabled) selectedPause = null
+        coroutineScope.launch { preferenceManager.setShowWorkoutMapPauses(nextEnabled) }
+    }
     var showFullscreenMap by rememberSaveable(workoutData.id) { mutableStateOf(false) }
     var sharedScrubDistance by rememberSaveable(workoutData.id) { mutableStateOf<Double?>(null) }
     var fullscreenScrubDistance by rememberSaveable(workoutData.id) { mutableStateOf<Double?>(null) }
@@ -516,24 +543,54 @@ fun TrackOnMapScreen(
             } else {
                 markers(markers)
             }
+            if (showPausesLayer && hasMappablePauses) {
+                workoutPauses(
+                    pauses = mappablePauses,
+                    selectedPauseId = selectedPause?.id,
+                    onPauseClick = { clicked ->
+                        selectedPause = if (selectedPause?.id == clicked.id) null else clicked
+                    }
+                )
+            }
         },
-        mapOverlay = {},
+        mapOverlay = {
+            val activePause = selectedPause
+            if (activePause != null && showPausesLayer && !initialAutoShareSnapshot) {
+                WorkoutPauseCalloutCard(
+                    pause = activePause,
+                    onDismiss = { selectedPause = null },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        },
         mapTopEndActions = {
             if (showMap && hasGpsTrack && !initialAutoShareSnapshot) {
                 WorkoutMapExpandButton(
                     onClick = openFullscreenMap
                 )
             }
-            if (showTechnicalTracks) {
+            if ((showTechnicalTracks || hasMappablePauses) && !initialAutoShareSnapshot) {
                 TrackLayersMenuButton(
                     availableTrackTypes = availableTrackTypes,
                     enabledTrackTypes = enabledTrackTypes,
-                    onToggleTrackType = onToggleTrackType
+                    onToggleTrackType = onToggleTrackType,
+                    showTechnicalTracks = showTechnicalTracks,
+                    hasMappablePauses = hasMappablePauses,
+                    showPauses = showPausesLayer,
+                    onTogglePauses = handleTogglePausesLayer
                 )
             }
         },
         onMapClick = if (showMap && hasGpsTrack && !initialAutoShareSnapshot) {
-            { openFullscreenMap() }
+            {
+                if (selectedPause != null) {
+                    selectedPause = null
+                } else {
+                    openFullscreenMap()
+                }
+            }
         } else {
             null
         },
@@ -581,7 +638,10 @@ fun TrackOnMapScreen(
             powerZoneThresholds = powerZoneThresholds,
             hrZoneDistribution = hrZoneDistribution,
             powerZoneDistribution = powerZoneDistribution,
-            tuningConfig = tuningConfig
+            tuningConfig = tuningConfig,
+            pauses = mappablePauses,
+            showPauses = showPausesLayer,
+            onTogglePauses = handleTogglePausesLayer
         )
     }
 
@@ -743,11 +803,17 @@ internal fun TrackLayersMenuButton(
     availableTrackTypes: Set<TrackType>,
     enabledTrackTypes: Set<TrackType>,
     onToggleTrackType: (TrackType) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showTechnicalTracks: Boolean = true,
+    hasMappablePauses: Boolean = false,
+    showPauses: Boolean = true,
+    onTogglePauses: (() -> Unit)? = null
 ) {
     var showTrackMenu by remember { mutableStateOf(false) }
 
     Box(modifier = modifier) {
+        val hasActiveHighlight = (showTechnicalTracks && enabledTrackTypes.size > 1) ||
+            (hasMappablePauses && !showPauses)
         Surface(
             onClick = { showTrackMenu = true },
             modifier = Modifier
@@ -763,7 +829,7 @@ internal fun TrackLayersMenuButton(
                     imageVector = Icons.Default.Layers,
                     contentDescription = stringResource(R.string.track_layers),
                     modifier = Modifier.size(22.dp),
-                    tint = if (enabledTrackTypes.size > 1) {
+                    tint = if (hasActiveHighlight) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Disabled)
@@ -781,36 +847,66 @@ internal fun TrackLayersMenuButton(
                 onDismissMenu = { showTrackMenu = false },
                 showManageShortcut = true
             )
-            HorizontalDivider()
-            TrackType.entries.forEach { type ->
-                val isAvailable = type in availableTrackTypes
+            if (hasMappablePauses && onTogglePauses != null) {
+                HorizontalDivider()
                 DropdownMenuItem(
-                    enabled = isAvailable,
-                    modifier = Modifier.testTag(TrackOnMapTestTags.layerMenuItem(type)),
+                    modifier = Modifier.testTag(WorkoutPauseMapTestTags.INLINE_LAYER_ITEM),
                     text = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.alpha(if (isAvailable) TTAlpha.High else TTAlpha.Disabled)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Checkbox(
-                                checked = enabledTrackTypes.contains(type),
-                                onCheckedChange = null,
-                                enabled = isAvailable
+                                checked = showPauses,
+                                onCheckedChange = null
                             )
-                            Surface(
-                                modifier = Modifier.size(12.dp),
-                                color = type.color,
-                                shape = RoundedCornerShape(2.dp)
-                            ) {}
+                            Icon(
+                                imageVector = Icons.Default.PauseCircleOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                             Text(
-                                text = getTrackTypeName(type),
+                                text = stringResource(R.string.workout_map_layer_pauses),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
                     },
-                    onClick = { onToggleTrackType(type) }
+                    onClick = { onTogglePauses() }
                 )
+            }
+            if (showTechnicalTracks) {
+                HorizontalDivider()
+                TrackType.entries.forEach { type ->
+                    val isAvailable = type in availableTrackTypes
+                    DropdownMenuItem(
+                        enabled = isAvailable,
+                        modifier = Modifier.testTag(TrackOnMapTestTags.layerMenuItem(type)),
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.alpha(if (isAvailable) TTAlpha.High else TTAlpha.Disabled)
+                            ) {
+                                Checkbox(
+                                    checked = enabledTrackTypes.contains(type),
+                                    onCheckedChange = null,
+                                    enabled = isAvailable
+                                )
+                                Surface(
+                                    modifier = Modifier.size(12.dp),
+                                    color = type.color,
+                                    shape = RoundedCornerShape(2.dp)
+                                ) {}
+                                Text(
+                                    text = getTrackTypeName(type),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        },
+                        onClick = { onToggleTrackType(type) }
+                    )
+                }
             }
         }
     }

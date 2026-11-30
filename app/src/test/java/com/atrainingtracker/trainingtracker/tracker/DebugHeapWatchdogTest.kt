@@ -160,7 +160,7 @@ class DebugHeapWatchdogTest {
         val rootDir = tempFolder.newFolder("csv_prune")
         val heapDir = File(rootDir, DebugHeapWatchdog.DEBUG_HEAP_DIR).apply { mkdirs() }
         for (i in 1..22) {
-            val oldFile = File(heapDir, String.format("2026-11-01_%06d.heap.csv", i))
+            val oldFile = File(heapDir, String.format(java.util.Locale.US, "2026-11-01_%06d.heap.csv", i))
             oldFile.writeText("header\n")
             oldFile.setLastModified(1_000_000L + i * 1_000L)
         }

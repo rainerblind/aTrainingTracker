@@ -32,6 +32,7 @@ import com.google.maps.android.compose.Polyline
 import androidx.compose.material3.MaterialTheme
 import com.google.android.gms.maps.model.TileProvider
 import com.atrainingtracker.trainingtracker.climbs.Climb
+import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPause
 import com.atrainingtracker.trainingtracker.ui.climbs.getClimbCategoryColors
 import com.google.android.gms.maps.model.JointType
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +89,16 @@ interface MapContentScope {
      * Renders a collection of technical [LocationMarker] objects (Start, End, Apex).
      */
     fun markers(markers: List<LocationMarker>)
+
+    /**
+     * Renders compact duration pill markers for completed workout pauses strictly on Workout
+     * Detail maps (`REQ-WKO-042.4`).
+     */
+    fun workoutPauses(
+        pauses: List<WorkoutPause>,
+        selectedPauseId: Long? = null,
+        onPauseClick: (WorkoutPause) -> Unit = {}
+    ) {}
 
     /**
      * Renders a high-frequency live track, typically used during active recording.
@@ -298,6 +309,13 @@ internal class MapContentScopeImpl(
     )
     internal val climbHighlights = mutableListOf<ClimbHighlightData>()
 
+    private data class PauseLayerData(
+        val pauses: List<WorkoutPause>,
+        val selectedPauseId: Long?,
+        val onPauseClick: (WorkoutPause) -> Unit
+    )
+    private var pauseLayerData: PauseLayerData? = null
+
     private var contentRevision: Long = 0L
 
     @VisibleForTesting
@@ -315,6 +333,7 @@ internal class MapContentScopeImpl(
         locationData.clear()
         lapHighlights.clear()
         climbHighlights.clear()
+        pauseLayerData = null
         this.apply(block)
         contentRevision += 1L
         return contentRevision
@@ -489,6 +508,18 @@ internal class MapContentScopeImpl(
             )
         }
 
+        // 5b. Workout Detail Pause Pill Markers (REQ-WKO-042.4 / ATT-9895)
+        pauseLayerData?.let { data ->
+            if (data.pauses.isNotEmpty()) {
+                WorkoutPauseMarkerLayer(
+                    pauses = data.pauses,
+                    selectedPauseId = data.selectedPauseId,
+                    onPauseClick = data.onPauseClick,
+                    context = context
+                )
+            }
+        }
+
         // 6. Live Tracks
         currentTracks.forEach { path ->
             LiveTrackLayer(path)
@@ -611,6 +642,16 @@ internal class MapContentScopeImpl(
 
     override fun markers(markers: List<LocationMarker>) {
         this.markers.addAll(markers)
+    }
+
+    override fun workoutPauses(
+        pauses: List<WorkoutPause>,
+        selectedPauseId: Long?,
+        onPauseClick: (WorkoutPause) -> Unit
+    ) {
+        if (pauses.isNotEmpty()) {
+            this.pauseLayerData = PauseLayerData(pauses, selectedPauseId, onPauseClick)
+        }
     }
 
     override fun liveTrack(path: List<LatLng>) {

@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""
+test_parallel_sprint_lock.py
+
+Unit and integration tests for post-squash compile smoke checking and rollback
+in tools/parallel_sprint_lock.py --merge-ticket (ATT-9898 / REQ-PRO-125 / TST-PRO-125).
+"""
+
+import importlib.util
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+_TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+_SIBLING_PSL_PATH = os.path.abspath(os.path.join(_TOOLS_DIR, "parallel_sprint_lock.py"))
+_cached_psl = sys.modules.get("parallel_sprint_lock")
+if _cached_psl is not None and os.path.abspath(getattr(_cached_psl, "__file__", "") or "") == _SIBLING_PSL_PATH:
+    _psl_mod = _cached_psl
+else:
+    _psl_spec = importlib.util.spec_from_file_location("_att_sibling_parallel_sprint_lock_smoke", _SIBLING_PSL_PATH)
+    _psl_mod = importlib.util.module_from_spec(_psl_spec)
+    _psl_spec.loader.exec_module(_psl_mod)
+
+_has_kotlin_or_java_changes = _psl_mod._has_kotlin_or_java_changes
+run_merge_ticket = _psl_mod.run_merge_ticket
+
+
+class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
+    """ATT-9898: Validates incremental post-squash :app:compileDebugUnitTestKotlin smoke check and rollback."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.lock_file = os.path.join(self.temp_dir.name, "test_merge_smoke.lock")
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _init_git_repo(self, gradlew_exit_code=0, gradlew_output="BUILD SUCCESSFUL"):
+        main_repo = os.path.join(self.temp_dir.name, "main_repo")
+        os.makedirs(main_repo, exist_ok=True)
+        subprocess.run(["git", "init", "-b", "sprint/2026-11-30_01_Früh"], cwd=main_repo, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test Agent"], cwd=main_repo, check=True)
+        subprocess.run(["git", "config", "user.email", "test@atrainingtracker.local"], cwd=main_repo, check=True)
+
+        with open(os.path.join(main_repo, "README.md"), "w", encoding="utf-8") as f:
+            f.write("# Base Repo\n")
+        with open(os.path.join(main_repo, ".gitignore"), "w", encoding="utf-8") as f:
+            f.write("gradlew_args.log\nlocal.properties\n")
+
+        gradlew_path = os.path.join(main_repo, "gradlew")
+        with open(gradlew_path, "w", encoding="utf-8") as f:
+            f.write(
+                "#!/usr/bin/env bash\n"
+                "echo \"$*\" >> \"$(dirname \"$0\")/gradlew_args.log\"\n"
+                f"echo {gradlew_output!r} >&2\n"
+                f"exit {int(gradlew_exit_code)}\n"
+            )
+        os.chmod(gradlew_path, os.stat(gradlew_path).st_mode | stat.S_IXUSR | stat.S_IRUSR)
+
+        subprocess.run(["git", "add", "README.md", ".gitignore", "gradlew"], cwd=main_repo, check=True)
+        subprocess.run(["git", "commit", "-m", "Initial sprint baseline"], cwd=main_repo, check=True, capture_output=True)
+        return main_repo
+
+    def test_has_kotlin_or_java_changes_helper(self):
+        """Detects .kt and .java paths case-insensitively and ignores docs/python/xml."""
+        self.assertTrue(_has_kotlin_or_java_changes(["app/src/test/java/FooTest.kt"]))
+        self.assertTrue(_has_kotlin_or_java_changes(["docs/README.md", "app/src/main/java/Bar.java"]))
+        self.assertTrue(_has_kotlin_or_java_changes(["app/src/main/java/Upper.KT"]))
+        self.assertFalse(_has_kotlin_or_java_changes(["docs/README.md", "tools/parallel_sprint_lock.py", "app/src/main/res/values/strings.xml"]))
+        self.assertFalse(_has_kotlin_or_java_changes([]))
+
+    def test_merge_ticket_runs_incremental_smoke_check_on_kotlin_change_and_passes(self):
+        """Kotlin changes invoke ./gradlew :app:compileDebugUnitTestKotlin (without --rerun-tasks or -PstampGitHash=true) and squash cleanly."""
+        main_repo = self._init_git_repo(gradlew_exit_code=0, gradlew_output="> Task :app:compileDebugUnitTestKotlin UP-TO-DATE")
+        wt_feat = os.path.join(self.temp_dir.name, "wt_kt")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-9898-KT", wt_feat, "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        kt_rel = os.path.join("app", "src", "test", "java", "SmokePassTest.kt")
+        os.makedirs(os.path.join(wt_feat, os.path.dirname(kt_rel)), exist_ok=True)
+        with open(os.path.join(wt_feat, kt_rel), "w", encoding="utf-8") as f:
+            f.write("class SmokePassTest\n")
+        subprocess.run(["git", "add", kt_rel], cwd=wt_feat, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-9898-KT: add test"], cwd=wt_feat, check=True, capture_output=True)
+
+        ret = run_merge_ticket(
+            ticket_key="ATT-9898-KT",
+            sprint="sprint/2026-11-30_01_Früh",
+            summary="ATT-9898-KT: Kotlin smoke pass",
+            cwd=main_repo,
+            lock_path=self.lock_file,
+            verify_stage6_verdict=False,
+        )
+        self.assertEqual(ret, 0)
+        self.assertTrue(os.path.isfile(os.path.join(main_repo, kt_rel)))
+
+        args_log = os.path.join(main_repo, "gradlew_args.log")
+        self.assertTrue(os.path.isfile(args_log))
+        with open(args_log, "r", encoding="utf-8") as f:
+            recorded = f.read().strip()
+        self.assertEqual(recorded, ":app:compileDebugUnitTestKotlin")
+        self.assertNotIn("--rerun-tasks", recorded)
+        self.assertNotIn("-PstampGitHash=true", recorded)
+
+    def test_merge_ticket_runs_smoke_check_on_java_change_and_links_local_properties(self):
+        """Java changes invoke ./gradlew :app:compileDebugUnitTestKotlin and link main_repo local.properties in cross-worktree cold invocations."""
+        main_repo = self._init_git_repo(gradlew_exit_code=0, gradlew_output="BUILD SUCCESSFUL")
+        with open(os.path.join(main_repo, "local.properties"), "w", encoding="utf-8") as f:
+            f.write("sdk.dir=/fake/android/sdk\n")
+
+        wt_feat = os.path.join(self.temp_dir.name, "wt_java")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-9898-JAVA", wt_feat, "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        java_rel = os.path.join("app", "src", "main", "java", "SmokeJava.java")
+        os.makedirs(os.path.join(wt_feat, os.path.dirname(java_rel)), exist_ok=True)
+        with open(os.path.join(wt_feat, java_rel), "w", encoding="utf-8") as f:
+            f.write("public class SmokeJava {}\n")
+        subprocess.run(["git", "add", java_rel], cwd=wt_feat, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-9898-JAVA: add java"], cwd=wt_feat, check=True, capture_output=True)
+
+        ret = run_merge_ticket(
+            ticket_key="ATT-9898-JAVA",
+            sprint="sprint/2026-11-30_01_Früh",
+            summary="ATT-9898-JAVA: Java smoke pass",
+            cwd=wt_feat,
+            lock_path=self.lock_file,
+            verify_stage6_verdict=False,
+        )
+        self.assertEqual(ret, 0)
+        self.assertTrue(os.path.exists(os.path.join(wt_feat, "local.properties")))
+        with open(os.path.join(wt_feat, "gradlew_args.log"), "r", encoding="utf-8") as f:
+            self.assertEqual(f.read().strip(), ":app:compileDebugUnitTestKotlin")
+
+    def test_merge_ticket_skips_compile_smoke_check_when_only_docs_or_python_changed(self):
+        """Non-Kotlin/Java merges skip ./gradlew cleanly without invoking Gradle."""
+        main_repo = self._init_git_repo(gradlew_exit_code=99, gradlew_output="MUST_NOT_RUN")
+        wt_docs = os.path.join(self.temp_dir.name, "wt_docs")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-9898-DOC", wt_docs, "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        with open(os.path.join(wt_docs, "notes.md"), "w", encoding="utf-8") as f:
+            f.write("docs only\n")
+        subprocess.run(["git", "add", "notes.md"], cwd=wt_docs, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-9898-DOC: docs"], cwd=wt_docs, check=True, capture_output=True)
+
+        ret = run_merge_ticket(
+            ticket_key="ATT-9898-DOC",
+            sprint="sprint/2026-11-30_01_Früh",
+            summary="ATT-9898-DOC: docs merge",
+            cwd=main_repo,
+            lock_path=self.lock_file,
+            verify_stage6_verdict=False,
+        )
+        self.assertEqual(ret, 0)
+        self.assertFalse(os.path.exists(os.path.join(main_repo, "gradlew_args.log")))
+        self.assertTrue(os.path.isfile(os.path.join(main_repo, "notes.md")))
+
+    def test_merge_ticket_rolls_back_cleanly_on_compile_failure_cross_worktree(self):
+        """Compile failure aborts before committing, keeps sprint and feature branches intact, and leaves index/working tree clean."""
+        main_repo = self._init_git_repo(
+            gradlew_exit_code=1,
+            gradlew_output="e: TrainingApplicationLapTest.kt:42:5 Conflicting overloads: getApplicationContext()",
+        )
+        sprint_before = subprocess.check_output(
+            ["git", "rev-parse", "refs/heads/sprint/2026-11-30_01_Früh"], cwd=main_repo, text=True
+        ).strip()
+
+        wt_feat = os.path.join(self.temp_dir.name, "wt_fail_cross")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-9898-FAIL", wt_feat, "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        kt_rel = os.path.join("app", "src", "test", "java", "BrokenLapTest.kt")
+        os.makedirs(os.path.join(wt_feat, os.path.dirname(kt_rel)), exist_ok=True)
+        with open(os.path.join(wt_feat, kt_rel), "w", encoding="utf-8") as f:
+            f.write("class BrokenLapTest\n")
+        subprocess.run(["git", "add", kt_rel], cwd=wt_feat, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-9898-FAIL: broken kt"], cwd=wt_feat, check=True, capture_output=True)
+        feat_before = subprocess.check_output(
+            ["git", "rev-parse", "refs/heads/feature/ATT-9898-FAIL"], cwd=main_repo, text=True
+        ).strip()
+
+        with self.assertRaises(RuntimeError) as ctx:
+            run_merge_ticket(
+                ticket_key="ATT-9898-FAIL",
+                sprint="sprint/2026-11-30_01_Früh",
+                summary="ATT-9898-FAIL: broken squash",
+                cwd=main_repo,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=False,
+            )
+        self.assertIn(":app:compileDebugUnitTestKotlin", str(ctx.exception))
+        self.assertIn("Conflicting overloads", str(ctx.exception))
+
+        # Sprint and feature branches must be untouched
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", "refs/heads/sprint/2026-11-30_01_Früh"], cwd=main_repo, text=True).strip(),
+            sprint_before,
+        )
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", "refs/heads/feature/ATT-9898-FAIL"], cwd=main_repo, text=True).strip(),
+            feat_before,
+        )
+        # Main worktree must be back on sprint branch with clean index and working tree
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=main_repo, text=True).strip(),
+            "sprint/2026-11-30_01_Früh",
+        )
+        self.assertEqual(
+            subprocess.check_output(["git", "diff", "--cached", "--name-only"], cwd=main_repo, text=True).strip(),
+            "",
+        )
+        self.assertEqual(
+            subprocess.check_output(["git", "status", "--porcelain"], cwd=main_repo, text=True).strip(),
+            "",
+        )
+        self.assertFalse(os.path.exists(os.path.join(main_repo, kt_rel)))
+        # Sibling feature worktree must be restored to feature branch cleanly
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=wt_feat, text=True).strip(),
+            "feature/ATT-9898-FAIL",
+        )
+
+    def test_merge_ticket_rolls_back_cleanly_on_compile_failure_in_feature_worktree(self):
+        """Compile failure inside the feature worktree restores feature/<KEY> cleanly and leaves sprint untouched."""
+        main_repo = self._init_git_repo(
+            gradlew_exit_code=1,
+            gradlew_output="e: Compilation error",
+        )
+        sprint_before = subprocess.check_output(
+            ["git", "rev-parse", "refs/heads/sprint/2026-11-30_01_Früh"], cwd=main_repo, text=True
+        ).strip()
+
+        wt_feat = os.path.join(self.temp_dir.name, "wt_fail_infeat")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-9898-INFEAT", wt_feat, "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        kt_rel = os.path.join("app", "src", "main", "java", "BrokenMain.kt")
+        os.makedirs(os.path.join(wt_feat, os.path.dirname(kt_rel)), exist_ok=True)
+        with open(os.path.join(wt_feat, kt_rel), "w", encoding="utf-8") as f:
+            f.write("class BrokenMain\n")
+        subprocess.run(["git", "add", kt_rel], cwd=wt_feat, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-9898-INFEAT: broken"], cwd=wt_feat, check=True, capture_output=True)
+        feat_before = subprocess.check_output(
+            ["git", "rev-parse", "refs/heads/feature/ATT-9898-INFEAT"], cwd=main_repo, text=True
+        ).strip()
+
+        with self.assertRaises(RuntimeError):
+            run_merge_ticket(
+                ticket_key="ATT-9898-INFEAT",
+                sprint="sprint/2026-11-30_01_Früh",
+                summary="ATT-9898-INFEAT: broken squash",
+                cwd=wt_feat,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=False,
+            )
+
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", "refs/heads/sprint/2026-11-30_01_Früh"], cwd=main_repo, text=True).strip(),
+            sprint_before,
+        )
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", "refs/heads/feature/ATT-9898-INFEAT"], cwd=main_repo, text=True).strip(),
+            feat_before,
+        )
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=wt_feat, text=True).strip(),
+            "feature/ATT-9898-INFEAT",
+        )
+        self.assertEqual(
+            subprocess.check_output(["git", "diff", "--cached", "--name-only"], cwd=wt_feat, text=True).strip(),
+            "",
+        )
+        self.assertEqual(
+            subprocess.check_output(["git", "status", "--porcelain"], cwd=wt_feat, text=True).strip(),
+            "",
+        )
+
+    def test_cli_merge_ticket_exits_nonzero_on_compile_failure(self):
+        """CLI --merge-ticket exits non-zero when post-squash compile smoke fails and leaves sprint untouched."""
+        main_repo = self._init_git_repo(gradlew_exit_code=1, gradlew_output="e: CLI compile fail")
+        sprint_before = subprocess.check_output(
+            ["git", "rev-parse", "refs/heads/sprint/2026-11-30_01_Früh"], cwd=main_repo, text=True
+        ).strip()
+
+        wt_feat = os.path.join(self.temp_dir.name, "wt_cli_fail")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-9898-CLI", wt_feat, "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        kt_rel = os.path.join("app", "src", "test", "java", "CliBrokenTest.kt")
+        os.makedirs(os.path.join(wt_feat, os.path.dirname(kt_rel)), exist_ok=True)
+        with open(os.path.join(wt_feat, kt_rel), "w", encoding="utf-8") as f:
+            f.write("class CliBrokenTest\n")
+        subprocess.run(["git", "add", kt_rel], cwd=wt_feat, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-9898-CLI: broken"], cwd=wt_feat, check=True, capture_output=True)
+
+        cli_path = os.path.join(_TOOLS_DIR, "parallel_sprint_lock.py")
+        res = subprocess.run(
+            [
+                sys.executable,
+                cli_path,
+                "--lock-file",
+                self.lock_file,
+                "--skip-verdict-check",
+                "--merge-ticket",
+                "ATT-9898-CLI",
+                "--sprint",
+                "sprint/2026-11-30_01_Früh",
+                "--summary",
+                "ATT-9898-CLI: broken",
+            ],
+            cwd=main_repo,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 1)
+        self.assertIn(":app:compileDebugUnitTestKotlin", res.stderr)
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", "refs/heads/sprint/2026-11-30_01_Früh"], cwd=main_repo, text=True).strip(),
+            sprint_before,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

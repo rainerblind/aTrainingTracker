@@ -950,7 +950,7 @@ class TestJiraCliTooling(unittest.TestCase):
 
     @patch("jira_util.jira_request")
     def test_qa_audit_enforces_independent_role(self, mock_request):
-        """TST-PRO-091.1: Verify qa-audit rejects coordinator and agent1 roles, allowing qa and agent2."""
+        """TST-PRO-091.1 (ATT-9517): Verify qa-audit rejects coordinator, agent1, and agent2 roles, requiring qa."""
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, "docs", "engineering", "qa_audits", "sprint_test.md")
             # 1. coordinator role rejected
@@ -962,6 +962,11 @@ class TestJiraCliTooling(unittest.TestCase):
             with self.assertRaises(ValueError) as cm2:
                 jira_util.qa_audit(role="agent1", out_path=out_file, repo_root=tmpdir)
             self.assertIn("Auditor role cannot be 'agent1'", str(cm2.exception))
+
+            # 3. agent2 role rejected (ATT-9517 / SUP.1.BP1)
+            with self.assertRaises(ValueError) as cm3:
+                jira_util.qa_audit(role="agent2", out_path=out_file, repo_root=tmpdir)
+            self.assertIn("Auditor role cannot be 'agent2'", str(cm3.exception))
 
     @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
     @patch("jira_util.jira_request")
@@ -3087,7 +3092,7 @@ Verdict: PASS."""
                 f.write("### REQ-PRO-095: Reviews [Verified]\n### REQ-UI-2782: Dialog [Verified]\n")
 
             out_file = os.path.join(tmpdir, "sprint_2026-11-16_03_nacht.md")
-            _, results = jira_util.qa_audit(sprint_arg="2026-11-16_03_Nacht", out_path=out_file, role="agent2", repo_root=tmpdir)
+            _, results = jira_util.qa_audit(sprint_arg="2026-11-16_03_Nacht", out_path=out_file, role="qa", repo_root=tmpdir)
             self.assertEqual(len(results), 2)
             self.assertTrue(all(r["compliant"] for r in results), results)
             self.assertTrue(any('labels in ("sprint-2026-11-16_03_Nacht")' in q for q in fallback_jql_queries), fallback_jql_queries)
@@ -4069,7 +4074,7 @@ class TestSup9ProblemResolution(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             setup_repo_for(tmpdir, ["ATT-9711", "ATT-9712"])
             out_file = os.path.join(tmpdir, "audit_a.md")
-            _, res_a = jira_util.qa_audit(sample_size=3, out_path=out_file, role="agent2", repo_root=tmpdir)
+            _, res_a = jira_util.qa_audit(sample_size=3, out_path=out_file, role="qa", repo_root=tmpdir)
             self.assertEqual({r["key"] for r in res_a}, {"ATT-9711", "ATT-9712"})
             self.assertTrue(all(r["compliant"] for r in res_a))
             self.assertEqual(ca_posts, [])
@@ -4083,7 +4088,7 @@ class TestSup9ProblemResolution(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             setup_repo_for(tmpdir, ["ATT-9721"])
             out_file = os.path.join(tmpdir, "audit_b.md")
-            _, res_b = jira_util.qa_audit(out_path=out_file, role="agent2", repo_root=tmpdir)
+            _, res_b = jira_util.qa_audit(out_path=out_file, role="qa", repo_root=tmpdir)
             self.assertEqual([r["key"] for r in res_b], ["ATT-9721"])
             self.assertTrue(res_b[0]["compliant"])
             self.assertEqual(ca_posts, [])
@@ -4095,7 +4100,7 @@ class TestSup9ProblemResolution(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, "audit_c.md")
-            _, res_c = jira_util.qa_audit(out_path=out_file, role="agent2", repo_root=tmpdir)
+            _, res_c = jira_util.qa_audit(out_path=out_file, role="qa", repo_root=tmpdir)
             self.assertEqual(res_c, [])
             self.assertEqual(ca_posts, [])
             with open(out_file, "r", encoding="utf-8") as f:
@@ -4163,7 +4168,7 @@ class TestSup9ProblemResolution(unittest.TestCase):
                 f.write("### REQ-PRO-134: QA [Planned]\n")
 
             out_file = os.path.join(tmpdir, "audit.md")
-            _, results = jira_util.qa_audit(sample_size=4, out_path=out_file, role="agent2", repo_root=tmpdir)
+            _, results = jira_util.qa_audit(sample_size=4, out_path=out_file, role="qa", repo_root=tmpdir)
             self.assertEqual(len(results), 4)
             self.assertTrue(any("labels" in u for u in sprint_issue_urls), sprint_issue_urls)
             self.assertEqual(ca_posts, [])
@@ -4852,7 +4857,7 @@ class TestQaAuditLeanAaaV2ATT9723(unittest.TestCase):
                 json.dump({"ticket_key": "ATT-9802", "files": {"evidence_summary.json": hashlib.sha256(summary_bytes).hexdigest()}}, f)
 
             out_file = os.path.join(tmpdir, "qa_audit.md")
-            _, results = jira_util.qa_audit(sample_size=4, out_path=out_file, role="agent2", repo_root=tmpdir)
+            _, results = jira_util.qa_audit(sample_size=4, out_path=out_file, role="qa", repo_root=tmpdir)
             self.assertEqual(len(results), 4)
             self.assertEqual(ca_posts, [])
             for r in results:
@@ -5003,7 +5008,7 @@ class TestQaAuditLeanAaaV2ATT9723(unittest.TestCase):
             self._write_tier_b_doc(tmpdir, "ATT-9824", "REQ-PRO-134")
 
             out_file = os.path.join(tmpdir, "qa_audit_fail.md")
-            _, results = jira_util.qa_audit(sample_size=6, out_path=out_file, role="agent2", repo_root=tmpdir)
+            _, results = jira_util.qa_audit(sample_size=6, out_path=out_file, role="qa", repo_root=tmpdir)
             by_key = {r["key"]: r for r in results}
 
             self.assertFalse(by_key["ATT-9821"]["gate_pass"])
@@ -5087,7 +5092,7 @@ class TestQaAuditLeanAaaV2ATT9723(unittest.TestCase):
             self._write_tier_a_docs(tmpdir, "ATT-9842", "REQ-PRO-091")
 
             out_file = os.path.join(tmpdir, "qa_audit_legacy.md")
-            _, results = jira_util.qa_audit(sample_size=2, out_path=out_file, role="agent2", repo_root=tmpdir)
+            _, results = jira_util.qa_audit(sample_size=2, out_path=out_file, role="qa", repo_root=tmpdir)
             self.assertEqual(len(results), 2)
             self.assertTrue(all(r["compliant"] for r in results), results)
 
@@ -5253,7 +5258,7 @@ class TestQaAuditLeanAaaV2ATT9723(unittest.TestCase):
                 json.dump({"ticket_key": "ATT-9875", "files": {"evidence_summary.json": summary_sha}}, f)
 
             out_file = os.path.join(tmpdir, "qa_audit_bounce1.md")
-            _, results = jira_util.qa_audit(sample_size=5, out_path=out_file, role="agent2", repo_root=tmpdir)
+            _, results = jira_util.qa_audit(sample_size=5, out_path=out_file, role="qa", repo_root=tmpdir)
             by_key = {r["key"]: r for r in results}
 
             # 1. Agent 1 displayName spoofing [ROLE: agent2]
@@ -5409,7 +5414,7 @@ class TestATT9728ToolingAndArchive(unittest.TestCase):
                 f.write("# ATT-9912 REQ-PRO-134\n")
 
             out_file = os.path.join(tmpdir, "qa_audit_9728.md")
-            _, results = jira_util.qa_audit(sample_size=4, out_path=out_file, role="agent2", repo_root=tmpdir)
+            _, results = jira_util.qa_audit(sample_size=4, out_path=out_file, role="qa", repo_root=tmpdir)
             by_key = {r["key"]: r for r in results}
 
             self.assertFalse(by_key["ATT-9911"]["gate_pass"])
@@ -6169,7 +6174,7 @@ class TestAtt9500AuditAndMetricsGuards(unittest.TestCase):
             # 1. Behind target sprint branch (checked out on develop @ c1 while sprint/2026-11-27_01_Früh is ahead)
             subprocess.check_call(["git", "checkout", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             with self.assertRaises(ValueError) as ctx_behind_qa:
-                jira_util.qa_audit(sprint_arg="2026-11-27_01_Früh", role="agent2", repo_root=tmpdir)
+                jira_util.qa_audit(sprint_arg="2026-11-27_01_Früh", role="qa", repo_root=tmpdir)
             self.assertIn("behind target sprint ref", str(ctx_behind_qa.exception))
 
             with self.assertRaises(ValueError) as ctx_behind_sm:
@@ -6179,7 +6184,7 @@ class TestAtt9500AuditAndMetricsGuards(unittest.TestCase):
             # 2. Detached HEAD refuses both qa_audit and cmd_sprint_metrics
             subprocess.check_call(["git", "checkout", "--detach", c1], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             with self.assertRaises(ValueError) as ctx_det_qa:
-                jira_util.qa_audit(sprint_arg="2026-11-27_01_Früh", role="agent2", repo_root=tmpdir)
+                jira_util.qa_audit(sprint_arg="2026-11-27_01_Früh", role="qa", repo_root=tmpdir)
             self.assertIn("detached", str(ctx_det_qa.exception).lower())
 
             with self.assertRaises(ValueError) as ctx_det_sm:
@@ -6189,7 +6194,7 @@ class TestAtt9500AuditAndMetricsGuards(unittest.TestCase):
             # 3. allow_detached=True permits execution with warning
             out_file = os.path.join(tmpdir, "qa_out.md")
             res_path, _ = jira_util.qa_audit(
-                sprint_arg="2026-11-27_01_Früh", out_path=out_file, role="agent2", repo_root=tmpdir, allow_detached=True
+                sprint_arg="2026-11-27_01_Früh", out_path=out_file, role="qa", repo_root=tmpdir, allow_detached=True
             )
             self.assertTrue(os.path.isfile(res_path))
             jira_util.cmd_sprint_metrics(
@@ -6199,10 +6204,342 @@ class TestAtt9500AuditAndMetricsGuards(unittest.TestCase):
             # 4. On target sprint branch HEAD, both succeed without allow_detached
             subprocess.check_call(["git", "checkout", "sprint/2026-11-27_01_Früh"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             res_path2, _ = jira_util.qa_audit(
-                sprint_arg="2026-11-27_01_Früh", out_path=out_file, role="agent2", repo_root=tmpdir
+                sprint_arg="2026-11-27_01_Früh", out_path=out_file, role="qa", repo_root=tmpdir
             )
             self.assertTrue(os.path.isfile(res_path2))
             jira_util.cmd_sprint_metrics(sprint_arg="2026-11-27_01_Früh", role="coordinator", repo_root=tmpdir)
+
+
+class TestATT9517QaIndependenceAndTierStrings(unittest.TestCase):
+    """ATT-9517 (C-03 / KW48 E-01): Dedicated qa role isolation, controlled provenance, tier-aware strings, and PAM 4.0 citations."""
+
+    def test_qa_role_rejected_by_authoring_gate_and_stage6_commands(self):
+        for fn, args in [
+            (jira_util.submit_stage, ("ATT-9517", "1", "Stage 1")),
+            (jira_util.submit_tier_c, ("ATT-9517", "Tier C summary")),
+            (jira_util.gate_verdict, ("ATT-9518", "PASS", "Gate PASS")),
+            (jira_util.final_review_verdict, ("ATT-9517", "PASS", "Stage 6 PASS")),
+        ]:
+            err_buf = io.StringIO()
+            with patch("sys.stderr", err_buf):
+                with self.assertRaises(SystemExit) as cm:
+                    fn(*args, role="qa")
+                self.assertEqual(cm.exception.code, 1)
+            self.assertIn("Role 'qa' is strictly reserved", err_buf.getvalue())
+
+        # submit_stage also rejects author="qa" even if role="agent1"
+        err_buf = io.StringIO()
+        with patch("sys.stderr", err_buf):
+            with self.assertRaises(SystemExit) as cm:
+                jira_util.submit_stage("ATT-9517", "1", "Stage 1", role="agent1", author="qa")
+            self.assertEqual(cm.exception.code, 1)
+        self.assertIn("Role 'qa' is strictly reserved", err_buf.getvalue())
+
+    def test_controlled_provenance_provisional_vs_dedicated_and_vendor_checks(self):
+        # 1. Provisional fallback when JIRA_QA_* absent
+        prov_fb = jira_util.resolve_qa_audit_provenance(
+            config={"JIRA_URL": "https://atrainingtracker.atlassian.net", "JIRA_AGENT2_USER": "a2", "JIRA_AGENT2_TOKEN": "t2"},
+            model="gemini-3-flash",
+            vendor="google",
+        )
+        self.assertIn("Provisional fallback credential", prov_fb["account_provisioning"])
+        self.assertFalse(prov_fb["is_account_isolated"])
+        self.assertIn("Not fully independent", prov_fb["independence_status"])
+
+        # 2. Dedicated QA account + cross-vendor anthropic -> Independent
+        prov_indep = jira_util.resolve_qa_audit_provenance(
+            config={
+                "JIRA_URL": "https://atrainingtracker.atlassian.net",
+                "JIRA_AGENT2_USER": "a2",
+                "JIRA_AGENT2_TOKEN": "t2",
+                "JIRA_QA_USER": "qa_bot",
+                "JIRA_QA_TOKEN": "qa_tok",
+                "JIRA_QA_ACCOUNT_ID": "qa_acc_1",
+            },
+            model="claude-sonnet-5-5-high",
+            vendor="anthropic",
+            author_vendor="google",
+        )
+        self.assertEqual(prov_indep["account_provisioning"], "Dedicated QA account")
+        self.assertTrue(prov_indep["is_account_isolated"])
+        self.assertIn("Independent (dedicated QA account + cross-vendor 'anthropic'", prov_indep["independence_status"])
+
+        # 3. Dedicated QA account + same-vendor google -> Account-isolated only
+        prov_same = jira_util.resolve_qa_audit_provenance(
+            config={"JIRA_QA_USER": "qa_bot", "JIRA_QA_TOKEN": "qa_tok", "JIRA_QA_ACCOUNT_ID": "qa_acc_1"},
+            model="gemini-4-neon-high",
+            vendor="google",
+            author_vendor="google",
+        )
+        self.assertTrue(prov_same["is_account_isolated"])
+        self.assertIn("Account-isolated only", prov_same["independence_status"])
+
+        # 4. Invalid vendor rejected
+        with self.assertRaises(ValueError):
+            jira_util.resolve_qa_audit_provenance(config={}, vendor="unknown-vendor")
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net", "JIRA_AGENT2_USER": "a2", "JIRA_AGENT2_TOKEN": "t2"})
+    @patch("jira_util.jira_request")
+    def test_qa_audit_tier_aware_strings_and_no_hardcoded_independence(self, mock_request, _mock_cfg):
+        import subprocess
+        agent1_id = jira_util.ROLE_ACCOUNT_IDS["agent1"]
+        agent2_id = jira_util.ROLE_ACCOUNT_IDS["agent2"]
+        human_id = jira_util.ROLE_ACCOUNT_IDS["human"]
+
+        def auto_gate(key):
+            return {"author": {"accountId": agent1_id}, "body": f"[auto-gate:{key}:deadbeef:PASS]"}
+
+        def stage6_pass():
+            return {"author": {"accountId": agent2_id}, "body": "[FINAL REVIEW (AGENT) — PASS]\nReviewed."}
+
+        sprint_issues = [
+            {
+                "key": "ATT-9511",
+                "fields": {
+                    "summary": "Tier A Ticket",
+                    "description": "REQ-PRO-091",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"subtask": False},
+                    "labels": ["tier-a"],
+                    "comment": {"comments": [auto_gate("ATT-9511"), stage6_pass()]},
+                    "subtasks": [
+                        {
+                            "key": "ATT-9511-S1",
+                            "fields": {"summary": "[Impl-Plan] ATT-9511", "status": {"name": "Erledigt"}},
+                            "comments": [{"author": {"accountId": agent2_id}, "body": "GATE_VERDICT: PASS"}],
+                        }
+                    ],
+                },
+            },
+            {
+                "key": "ATT-9512",
+                "fields": {
+                    "summary": "Tier B Ticket",
+                    "description": "REQ-PRO-091",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"subtask": False},
+                    "labels": ["tier-b"],
+                    "comment": {"comments": [auto_gate("ATT-9512"), stage6_pass()]},
+                    "subtasks": [],
+                },
+            },
+            {
+                "key": "ATT-9513",
+                "fields": {
+                    "summary": "Tier C Ticket",
+                    "description": "Tooling tweak",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"subtask": False},
+                    "labels": ["tier-c"],
+                    "comment": {"comments": [auto_gate("ATT-9513"), stage6_pass()]},
+                    "subtasks": [],
+                },
+            },
+        ]
+
+        def mock_jira(url, method="GET", payload=None, role="qa"):
+            if "/rest/agile/1.0/board" in url and "/sprint" not in url:
+                return {"values": [{"id": 1, "name": "ATT Board"}]}
+            if "/sprint?state=active" in url:
+                return {"values": [{"id": 495, "name": "2026-11-30_01_Früh", "state": "active"}]}
+            if "/rest/agile/1.0/sprint/495/issue" in url:
+                return {"issues": sprint_issues, "total": 3}
+            if "/changelog" in url:
+                return {"values": [{"author": {"accountId": human_id}, "items": [{"field": "status", "toString": "Approved"}]}]}
+            return {}
+
+        mock_request.side_effect = mock_jira
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.run(["git", "init"], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=tmpdir, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmpdir, check=True)
+            subprocess.run(["git", "checkout", "-b", "sprint/2026-11-30_01_Früh"], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for k in ("ATT-9511", "ATT-9512", "ATT-9513"):
+                subprocess.run(["git", "commit", "--allow-empty", "-m", f"{k}: Done"], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL)
+
+            for sub, suf in [("analysis", "_analysis.md"), ("test_specs", "_test_spec.md"), ("plans", "_plan.md"), ("walkthroughs", "_walkthrough.md")]:
+                d = os.path.join(tmpdir, "docs", "engineering", sub)
+                os.makedirs(d, exist_ok=True)
+                with open(os.path.join(d, f"ATT-9511{suf}"), "w", encoding="utf-8") as f:
+                    f.write("# ATT-9511 REQ-PRO-091\n")
+
+            tdir = os.path.join(tmpdir, "docs", "engineering", "tickets")
+            os.makedirs(tdir, exist_ok=True)
+            with open(os.path.join(tdir, "ATT-9512.md"), "w", encoding="utf-8") as f:
+                f.write("# ATT-9512 REQ-PRO-091\n")
+
+            rdir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(rdir, exist_ok=True)
+            with open(os.path.join(rdir, "req_test.md"), "w", encoding="utf-8") as f:
+                f.write("### REQ-PRO-091: QA [Verified]\n")
+
+            out_file = os.path.join(tmpdir, "docs", "engineering", "qa_audits", "sprint_2026-11-30_01_früh.md")
+            _, results = jira_util.qa_audit(
+                sample_size=3,
+                out_path=out_file,
+                role="qa",
+                repo_root=tmpdir,
+                model="gemini-3-flash",
+                vendor="google",
+            )
+            self.assertEqual(len(results), 3)
+            self.assertTrue(all(r["compliant"] for r in results), results)
+            with open(out_file, "r", encoding="utf-8") as f:
+                md = f.read()
+
+            # Controlled provenance, zero hard-coded independence claim
+            self.assertNotIn("independent of Coordinator/Implementer", md)
+            self.assertIn("**Auditor Role**: `qa`", md)
+            self.assertIn("**Account Provisioning**: Provisional fallback credential (pending PO JIRA_QA_USER provisioning)", md)
+            self.assertIn("**Model**: `gemini-3-flash`", md)
+            self.assertIn("**Vendor**: `google`", md)
+            self.assertIn("**Independence Status**: Not fully independent", md)
+
+            # KW48 E-01 Tier-aware strings
+            self.assertIn("PASS (tier-a: analysis, test_spec, plan, walkthrough in docs/engineering/)", md)
+            self.assertIn("PASS (tier-a: Gate 3 plan subtask + auto_gate + Stage 6 verified)", md)
+            self.assertIn("PASS (tier-b: combined docs/engineering/tickets/ATT-9512.md verified)", md)
+            self.assertIn("PASS (tier-b: auto_gate + Stage 6 verified; Gate 1-5 subtasks retired per ATT-9543)", md)
+            self.assertIn("PASS (tier-c fast lane: zero stage deliverables required per ATT-9542)", md)
+            self.assertIn("PASS (tier-c fast lane: auto_gate + Stage 6 verified; Gate 1-5 subtasks retired)", md)
+
+            # Bounce 1 Fix 3: tier-b ticket passing via 4 legacy docs must NOT claim combined tickets/<KEY>.md verified
+            legacy_tier_b_deliv, _ = jira_util._format_qa_tier_deliverable_and_gate_lines(
+                "ATT-9514",
+                "tier-b",
+                True,
+                True,
+                deliv_details={"analysis": True, "test_spec": True, "plan": True, "walkthrough": True},
+            )
+            self.assertEqual(
+                legacy_tier_b_deliv,
+                "PASS (tier-b: legacy 4-stage deliverables in docs/engineering/ verified)",
+            )
+            self.assertNotIn("tickets/ATT-9514.md", legacy_tier_b_deliv)
+
+    @patch("jira_util.jira_request")
+    def test_qa_audit_detects_credential_overlap_through_real_get_config(self, mock_request):
+        """ATT-9517 Bounce 1 Fix 1: qa_audit() uses unstripped config snapshot so JIRA_QA_USER==JIRA_AGENT2_USER is caught."""
+        import subprocess
+        agent1_id = jira_util.ROLE_ACCOUNT_IDS["agent1"]
+        agent2_id = jira_util.ROLE_ACCOUNT_IDS["agent2"]
+        human_id = jira_util.ROLE_ACCOUNT_IDS["human"]
+
+        def mock_jira(url, method="GET", payload=None, role="qa"):
+            if "/rest/agile/1.0/board" in url and "/sprint" not in url:
+                return {"values": [{"id": 1, "name": "ATT Board"}]}
+            if "/sprint?state=active" in url:
+                return {"values": [{"id": 495, "name": "2026-11-30_01_Früh", "state": "active"}]}
+            if "/rest/agile/1.0/sprint/495/issue" in url:
+                return {
+                    "issues": [
+                        {
+                            "key": "ATT-9512",
+                            "fields": {
+                                "summary": "Tier B Ticket",
+                                "description": "REQ-PRO-091",
+                                "status": {"name": "Final Review (Human)"},
+                                "issuetype": {"subtask": False},
+                                "labels": ["tier-b"],
+                                "comment": {
+                                    "comments": [
+                                        {"author": {"accountId": agent1_id}, "body": "[auto-gate:ATT-9512:deadbeef:PASS]"},
+                                        {"author": {"accountId": agent2_id}, "body": "[FINAL REVIEW (AGENT) — PASS]\nReviewed."},
+                                    ]
+                                },
+                                "subtasks": [],
+                            },
+                        }
+                    ],
+                    "total": 1,
+                }
+            if "/changelog" in url:
+                return {"values": [{"author": {"accountId": human_id}, "items": [{"field": "status", "toString": "Approved"}]}]}
+            return {}
+
+        mock_request.side_effect = mock_jira
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.run(["git", "init"], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=tmpdir, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmpdir, check=True)
+            subprocess.run(["git", "checkout", "-b", "sprint/2026-11-30_01_Früh"], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "--allow-empty", "-m", "ATT-9512: Done"], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL)
+            # Legacy 4-doc tier-b fallback inside qa_audit() (Bounce 1 Fix 3 end-to-end)
+            for sub, suf in [("analysis", "_analysis.md"), ("test_specs", "_test_spec.md"), ("plans", "_plan.md"), ("walkthroughs", "_walkthrough.md")]:
+                d = os.path.join(tmpdir, "docs", "engineering", sub)
+                os.makedirs(d, exist_ok=True)
+                with open(os.path.join(d, f"ATT-9512{suf}"), "w", encoding="utf-8") as f:
+                    f.write("# ATT-9512 REQ-PRO-091\n")
+            rdir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(rdir, exist_ok=True)
+            with open(os.path.join(rdir, "req_test.md"), "w", encoding="utf-8") as f:
+                f.write("### REQ-PRO-091: QA [Verified]\n")
+
+            fake_env = os.path.join(tmpdir, ".env.jira")
+            with open(fake_env, "w", encoding="utf-8") as f:
+                f.write(
+                    "JIRA_URL=https://atrainingtracker.atlassian.net\n"
+                    "JIRA_AGENT2_USER=shared_user\n"
+                    "JIRA_AGENT2_TOKEN=a2_tok\n"
+                )
+            fake_qa_env = os.path.join(tmpdir, ".env.jira.qa")
+            with open(fake_qa_env, "w", encoding="utf-8") as f:
+                f.write(
+                    "JIRA_QA_USER=shared_user\n"
+                    "JIRA_QA_TOKEN=qa_tok\n"
+                )
+
+            out_file = os.path.join(tmpdir, "docs", "engineering", "qa_audits", "sprint_2026-11-30_01_früh.md")
+            with patch.object(jira_util, "__file__", os.path.join(tmpdir, "tools", "jira_util.py")), \
+                 patch.dict(os.environ, {"JIRA_ACTOR": "qa"}):
+                jira_util.qa_audit(
+                    sample_size=1,
+                    out_path=out_file,
+                    role="qa",
+                    repo_root=tmpdir,
+                    vendor="anthropic",
+                    model="claude-sonnet-5-5-high",
+                )
+
+            with open(out_file, "r", encoding="utf-8") as f:
+                md = f.read()
+            self.assertIn("Shared credential conflict (JIRA_QA_* overlaps agent2)", md)
+            self.assertNotIn("**Account Provisioning**: Dedicated QA account", md)
+            self.assertNotIn("**Independence Status**: Independent", md)
+            self.assertIn("PASS (tier-b: legacy 4-stage deliverables in docs/engineering/ verified)", md)
+            self.assertNotIn("combined docs/engineering/tickets/ATT-9512.md verified", md)
+
+    def test_qa_plan_and_audits_readme_pam40_sup1_bp1_citation_integrity(self):
+        with open(os.path.join(REPO_ROOT, "docs", "management", "qa_plan.md"), "r", encoding="utf-8") as f:
+            qa_plan = f.read()
+        self.assertIn("PAM 4.0 `SUP.1.BP1`–`BP7`", qa_plan)
+        self.assertIn("SUP.1.BP1", qa_plan)
+        self.assertIn("SUP.1.BP6", qa_plan)
+        self.assertIn("SUP.1.BP7", qa_plan)
+        self.assertIn("Approver**: Pending PO Sign-Off", qa_plan)
+        self.assertIn("Weekly Second-Vendor / Human QA Sample", qa_plan)
+        self.assertIn("--as qa qa-audit", qa_plan)
+        # Ensure GP 2.1.6 is not cited as QA independence (only mentioned in the PAM 4.0 correction note)
+        self.assertNotIn("GP 2.1.6 (Ensure independence", qa_plan)
+        self.assertNotIn("Role Independence (GP 2.1.6)", qa_plan)
+        self.assertNotIn("Cross-Vendor Independence (`GP 2.1.6`)", qa_plan)
+
+        with open(os.path.join(REPO_ROOT, "docs", "engineering", "aspice_audits", "README.md"), "r", encoding="utf-8") as f:
+            readme = f.read()
+        self.assertIn("ASPICE 4.0 `SUP.1.BP1`", readme)
+        self.assertIn("SUP.1.BP5", readme)
+        self.assertNotIn("GP 2.1.6 (Ensure independence", readme)
+
+        for skill_rel in [
+            os.path.join(".agents", "skills", "sprint-planner", "SKILL.md"),
+            os.path.join(".agents", "skills", "schicht-orchestrator", "SKILL.md"),
+        ]:
+            with open(os.path.join(REPO_ROOT, skill_rel), "r", encoding="utf-8") as f:
+                skill_txt = f.read()
+            self.assertIn("--as qa qa-audit", skill_txt)
+            self.assertNotIn("--as agent2 qa-audit", skill_txt)
 
 
 if __name__ == "__main__":
