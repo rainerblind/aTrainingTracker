@@ -4406,10 +4406,27 @@ def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=Non
     return keys
 
 
+def route_to_po_action_queue(issue_key, role="coordinator"):
+    """
+    Routes a non-field-test ticket requiring human PO action (PO decisions, Play Console/OAuth
+    prerequisites, interactive-PO audit tasks) into 'Bereit für PO Abnahme' (ID 453), applies the
+    'human-execution' label so AI lanes never pull it, and assigns it to 'human' (Rule 3.1).
+    """
+    if role != "coordinator":
+        print("Error: route-po-action is restricted to '--as coordinator'.", file=sys.stderr)
+        sys.exit(1)
+    add_label(issue_key, ["human-execution"], role=role)
+    assign_issue(issue_key, "human", role=role)
+    move_issues_to_sprint_guarded(PO_REVIEW_QUEUE_SPRINT_ID, [issue_key], role=role)
+    print(f"Moved {issue_key} to '{PO_REVIEW_QUEUE_NAME}' (ID {PO_REVIEW_QUEUE_SPRINT_ID}) with label 'human-execution'.")
+    return True
+
+
 def defer_to_systemtest_queue(issue_key, role="coordinator"):
     """
-    Moves a human-execution / Deferred Field Test ticket into 'Bereit für PO Systemtest' (ID 454),
-    applies the 'human-execution' label, and assigns it to 'human' (Rule 7.6).
+    Moves an outdoor/hardware field-test ticket (SYS.5 / Deferred Field Test) into
+    'Bereit für PO Systemtest' (ID 454), applies the 'human-execution' label, and assigns it
+    to 'human' (Rule 7.6).
     """
     if role != "coordinator":
         print("Error: defer-systemtest is restricted to '--as coordinator'.", file=sys.stderr)
@@ -7727,7 +7744,8 @@ USAGE_TEXT = (
     "  swap-po-queue FUTURE_SPRINT_ID                        Keep Vom PO Freigegeben (447) positioned right above Product Backlog\n"
     "  carryover-wip FROM_SPRINT TO_SPRINT                   Move in-flight WIP directly across Schicht boundaries\n"
     "  archive-po-acceptance [SPRINT_ARG]                    Move completed Final Review (Human) tickets into Bereit für PO Abnahme (453)\n"
-    "  defer-systemtest KEY                                  Label human-execution, assign human, and move to Bereit für PO Systemtest (454)\n"
+    "  route-po-action KEY                                   Label human-execution, assign human, and move PO-action ticket to Bereit für PO Abnahme (453)\n"
+    "  defer-systemtest KEY                                  Label human-execution, assign human, and move outdoor/hardware field test to Bereit für PO Systemtest (454)\n"
     "  check-gate KEY                                        Verify Impl-Plan subtask is Erledigt (Gate 3)\n"
     "  submit-stage PARENT_KEY STAGE TEXT_OR_@FILE [--summary \"...\"]\n"
     "                                                        Create/update stage subtask (1..5) and move to In Überprüfung\n"
@@ -7896,6 +7914,8 @@ if __name__ == "__main__":
     elif cmd in ("archive-po-acceptance", "archive_po_acceptance"):
         s_arg = remaining_argv[1] if len(remaining_argv) >= 2 else None
         archive_po_acceptance(sprint_arg=s_arg, role=active_role)
+    elif cmd in ("route-po-action", "route_po_action") and len(remaining_argv) == 2:
+        route_to_po_action_queue(remaining_argv[1], role=active_role)
     elif cmd in ("defer-systemtest", "defer_systemtest") and len(remaining_argv) == 2:
         defer_to_systemtest_queue(remaining_argv[1], role=active_role)
     elif cmd == "show" and len(remaining_argv) == 2:

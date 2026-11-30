@@ -41,8 +41,8 @@ To eliminate merge conflicts across shared living documents (`docs/requirements.
   1. **Tier 1 (`active` Schicht)**: Current `Schicht` execution container.
   2. **Tier 2 (`Vom PO Freigegeben`, permanent `future` pseudo-sprint ID `447`)**: Strictly PO-curated approved queue positioned below active/planned Schichten. Agents SHALL NEVER promote Product Backlog tickets into ID `447` or reorder it (`jira_util.py` tamper lock); `--as coordinator` may pull ranked `Zu erledigen` tickets out of `447` into a starting Schicht and keep `447` below future Schichten via `/rest/agile/1.0/sprint/{id}/swap`.
   3. **Protected Human Queues (`future` pseudo-sprints — NEVER touched by AI work loops)**:
-     * **`Bereit für PO Abnahme`** (ID `453`): Collects completed `Final Review (Human)` tickets moved out of closed Schichten post-close (`archive-po-acceptance`) so Backlog and `447` remain uncluttered until PO sign-off -> `Erledigt`.
-     * **`Bereit für PO Systemtest`** (ID `454`): Collects `human-execution` physical system verification tickets (`SYS.5`) and *Deferred Field Test* items requiring real outdoor rides / hardware testing (`Rule 7.6`). Never pulled into active AI sprints (`pack-sprint` skips `human-execution` and `454`).
+     * **`Bereit für PO Abnahme`** (ID `453`): The PO's single action inbox collecting both completed `Final Review (Human)` tickets moved out of closed Schichten post-close (`archive-po-acceptance`) **and** non-field-test tickets requiring PO action (PO decisions, Play Console/OAuth prerequisites, interactive-PO audit tasks — routed via `route-po-action <KEY>`) so Backlog and `447` remain uncluttered until PO action/sign-off -> `Erledigt`.
+     * **`Bereit für PO Systemtest`** (ID `454`): Strictly for outdoor/field-test physical system verification tickets (`SYS.5`) and *Deferred Field Test* items requiring real outdoor rides / hardware testing (`Rule 7.6`, routed via `defer-systemtest <KEY>`). Never pulled into active AI sprints (`pack-sprint` skips `human-execution`, `453`, and `454`).
   4. **Tier 4 (`Product Backlog`)**: Unapproved backlog / follow-up proposals.
 * **Dual-Ticket Retrospective Model (`Review & Retro` + Rolling `Wochen Review & Retro`)**:
   * Retain a lean per-Schicht `Review & Retro - Schicht YYYY-MM-DD_0x_Schichtname (HH:MM - HH:MM)` ticket (logs automated metrics, gates, QA audit, optional `installDebug` status & anomalies) alongside a persistent rolling **`Wochen Review & Retro`** ticket (Epic `ATT-232`) pushed forward week-to-week for the 1x/week consolidated human retrospective (weekly SPC trends, `docs/management/risk_register.md`, skill updates, and weekly external review tickets).
@@ -153,9 +153,9 @@ Jointly review all completed sprint tickets with the human user against expectat
    4. If no physical phone is attached, inform the PO immediately before starting UI ticket reviews.
 
 2. **Query Tickets Strictly from `Bereit für PO Abnahme` (Sprint ID `453`) — Never Ask Which Tickets (`Rule 3.1`)**:
-   * **Hard Invariant**: Agents SHALL **NEVER** ask the PO *"Which tickets should we review?"*. PO Ticket Review / Abnahme sessions ALWAYS review **exclusively** tickets inside **`Bereit für PO Abnahme` (Sprint ID `453`)** in status `Final Review (Human)` sorted strictly by backlog rank (`ORDER BY rank ASC`), and NEVER pull tickets from the currently running `Schicht`, `Vom PO Freigegeben` (`447`), or `Bereit für PO Systemtest` (`454`):
+   * **Hard Invariant**: Agents SHALL **NEVER** ask the PO *"Which tickets should we review?"*. PO Ticket Review / Abnahme sessions ALWAYS review **exclusively** open tickets inside **`Bereit für PO Abnahme` (Sprint ID `453`)** (both completed `Final Review (Human)` tickets and PO-action items routed via `route-po-action`) sorted strictly by backlog rank (`ORDER BY rank ASC`), and NEVER pull tickets from the currently running `Schicht`, `Vom PO Freigegeben` (`447`), or `Bereit für PO Systemtest` (`454`):
    ```bash
-   python3 tools/jira_util.py search "project = ATT AND sprint = 453 AND status = 'Final Review (Human)' ORDER BY rank ASC"
+   python3 tools/jira_util.py search "project = ATT AND sprint = 453 AND status != 'Erledigt' ORDER BY rank ASC"
    ```
    Immediately begin Step 3 with the #1 highest-ranked ticket in `453`.
 

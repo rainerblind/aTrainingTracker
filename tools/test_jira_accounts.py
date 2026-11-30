@@ -2407,6 +2407,17 @@ Verdict: PASS."""
         mock_assign.assert_called_once_with("ATT-8423", "human", role="coordinator")
         mock_move.assert_called_once_with(454, ["ATT-8423"], role="coordinator")
 
+        # 4. route_to_po_action_queue routes non-field-test PO-action tickets to Bereit für PO Abnahme (ID 453)
+        with patch("jira_util.add_label") as mock_add_lbl, \
+             patch("jira_util.assign_issue") as mock_assign, \
+             patch("jira_util.move_issues_to_sprint_guarded") as mock_move:
+            self.assertTrue(jira_util.route_to_po_action_queue("ATT-9502", role="coordinator"))
+        mock_add_lbl.assert_called_once_with("ATT-9502", ["human-execution"], role="coordinator")
+        mock_assign.assert_called_once_with("ATT-9502", "human", role="coordinator")
+        mock_move.assert_called_once_with(453, ["ATT-9502"], role="coordinator")
+        with self.assertRaises(SystemExit):
+            jira_util.route_to_po_action_queue("ATT-9502", role="agent1")
+
     def test_tst_pro_108_1_subagent_role_binding_enforcement(self):
         # TST-PRO-108.1: Subagent Identity & Role Binding Enforcement Test
         # 1. When JIRA_ACTOR is set to 'agent1', passing mismatched '--as agent2' raises SystemExit

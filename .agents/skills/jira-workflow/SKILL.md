@@ -98,6 +98,12 @@ python3 tools/jira_util.py check-gate <IMPL_PLAN_SUBTASK_KEY>
 # List all project Epics with Done/Open child ticket counts (Canonical Epic Taxonomy)
 python3 tools/jira_util.py list-epics
 
+# Route a non-field-test ticket requiring PO action to Bereit für PO Abnahme (453) (Rule 3.1)
+python3 tools/jira_util.py --as coordinator route-po-action <KEY>
+
+# Defer an outdoor/hardware field-test ticket to Bereit für PO Systemtest (454) (Rule 7.6)
+python3 tools/jira_util.py --as coordinator defer-systemtest <KEY>
+
 # Close a completed Milestone Epic with triple guardrail enforcement (coordinator/human only, requires 0 open children)
 python3 tools/jira_util.py --as coordinator close-epic <EPIC_KEY>
 
