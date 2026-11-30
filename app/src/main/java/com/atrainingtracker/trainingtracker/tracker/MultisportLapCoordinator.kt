@@ -349,6 +349,7 @@ class MultisportLapCoordinator(
      * 4. Offloads `Laps.db` inserts and `WorkoutSamples.db` `LAP_NR` backfilling to `dbExecutor`
      *    chained after `tableInitFuture` (zero main-thread SQLite).
      */
+    @JvmOverloads
     fun onMultisportTransitionIntent(
         context: Context,
         intent: Intent,
@@ -359,7 +360,8 @@ class MultisportLapCoordinator(
         workoutRepository: WorkoutRepository,
         tableInitFuture: CompletableFuture<Void>?,
         dbExecutor: Executor,
-        onDiscreteEdge: (Long) -> Unit
+        onDiscreteEdge: (Long) -> Unit,
+        sampleClockSynchronizer: SampleClockSynchronizer? = null
     ): RetroactiveLapPlan? {
         val event = MultisportTransitionBridge.fromIntent(intent) ?: return null
         val oldLapNr = readCurrentLapNr(banalService)
@@ -407,15 +409,35 @@ class MultisportLapCoordinator(
             }
         }
 
-        if (tableInitFuture != null) {
-            tableInitFuture.thenRunAsync(persistTask, dbExecutor).exceptionally { ex ->
+        scheduleTransitionPersistence(tableInitFuture, dbExecutor, persistTask, sampleClockSynchronizer)
+        return plan
+    }
+
+    private fun scheduleTransitionPersistence(
+        tableInitFuture: CompletableFuture<Void>?,
+        dbExecutor: Executor,
+        persistTask: Runnable,
+        sampleClockSynchronizer: SampleClockSynchronizer?
+    ) {
+        if (tableInitFuture != null && sampleClockSynchronizer != null) {
+            sampleClockSynchronizer.enqueueAfterInit(tableInitFuture, dbExecutor, persistTask) { ex ->
                 Log.e(TAG, "Multisport lap persistence failed: ${ex.message}", ex)
-                null
+            }
+        } else if (tableInitFuture != null) {
+            tableInitFuture.whenComplete { _, ex ->
+                if (ex != null) {
+                    Log.e(TAG, "Multisport lap persistence failed: ${ex.message}", ex)
+                } else {
+                    SampleClockSynchronizer.executeSafely(dbExecutor, persistTask) { rej ->
+                        Log.e(TAG, "Multisport lap persistence rejected: ${rej.message}", rej)
+                    }
+                }
             }
         } else {
-            dbExecutor.execute(persistTask)
+            SampleClockSynchronizer.executeSafely(dbExecutor, persistTask) { ex ->
+                Log.e(TAG, "Multisport lap persistence rejected: ${ex.message}", ex)
+            }
         }
-        return plan
     }
 
     /**

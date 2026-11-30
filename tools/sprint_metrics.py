@@ -950,7 +950,28 @@ def parse_sprint_gate_metrics(
         if sa_metrics is not None:
             metrics["static_analysis"] = sa_metrics
 
+    open_po_devs = _read_open_po_deviations_for_metrics(repo_root=repo_root)
+    if open_po_devs:
+        metrics["open_po_deviations"] = open_po_devs
+
     return metrics
+
+
+def _read_open_po_deviations_for_metrics(repo_root=None, today=None):
+    """Delegates open weekly PO session deviation surfacing to po_weekly_session (ATT-9516 / AC 3)."""
+    if not repo_root:
+        return []
+    reviews_dir = os.path.join(repo_root, "docs", "engineering", "reviews")
+    sessions_path = os.path.join(reviews_dir, "po_sessions.jsonl")
+    try:
+        import po_weekly_session
+    except ImportError:
+        return []
+    return po_weekly_session.collect_open_review_deviations(
+        po_sessions_path=sessions_path,
+        reviews_dir=reviews_dir,
+        today=today,
+    )
 
 
 def _compute_percentage_spc_bounds(values, sample_sizes=None):
@@ -1471,5 +1492,14 @@ def format_metrics_markdown(metrics, spc=None, history=None):
         lines.append("")
         for w in plausibility_warnings:
             lines.append(f"*⚠️ {w}*")
+
+    open_po_devs = metrics.get("open_po_deviations") or []
+    if open_po_devs:
+        lines.append("")
+        lines.append("h3. Open PO Review Deviations (ATT-9516)")
+        for d in open_po_devs:
+            lines.append(
+                f"* ⚠️ *OPEN DEVIATION ({d.get('iso_week')})*: `{d.get('status')}` — {d.get('deviation')}"
+            )
 
     return "\n".join(lines)

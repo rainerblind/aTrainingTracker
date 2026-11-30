@@ -253,292 +253,384 @@ internal fun FullScreenWorkoutMapContent(
         mapContentBlock: MapContentScope.() -> Unit
     ) -> Unit)? = null
 ) {
-    val optionalTechnicalTrackTypes = remember(availableTrackTypes, showTechnicalTracks) {
-        resolveOptionalTechnicalTrackTypes(
-            availableTrackTypes = availableTrackTypes,
-            showTechnicalTracks = showTechnicalTracks
+    val layerState = rememberFullScreenLayerUiState(
+        availableTrackTypes, enabledTrackTypes, showTechnicalTracks, pauses,
+        showPauses, onTogglePauses, initialShowLayersSheet, initialSelectedPause
+    )
+    val scrubState = rememberFullScreenScrubberState(
+        activeScrubPath, selectedDistance, activeScrubPoint,
+        onSelectedDistanceChange, tuningConfig, initialScrubberCollapsed
+    )
+    val resolvedContent = rememberFullScreenResolvedContent(
+        tracks, segments, routes, markers, lapSegment, enabledTrackTypes, showTechnicalTracks
+    )
+    FullScreenBackHandler(layerState = layerState, onClose = onClose)
+    Box(
+        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
+            .testTag(FullScreenWorkoutMapTestTags.ROOT)
+    ) {
+        FullScreenMapCanvasSlot(
+            bSportType, resolvedContent, activeScrubPath, scrubState, showPauses,
+            layerState.mappablePauses, layerState.selectedPause, layerState.setSelectedPause,
+            onDismissPause = { layerState.setSelectedPause(null) }, mapSlot = mapSlot
+        )
+        FullScreenCloseActionButton(onClose = onClose, modifier = Modifier.align(Alignment.TopStart).zIndex(1f))
+        if (layerState.hasLayerOptions) {
+            FullScreenLayersActionButton(
+                hasActiveOverride = layerState.hasActiveOverride,
+                onClick = { layerState.setShowLayersSheet(true) },
+                modifier = Modifier.align(Alignment.TopEnd).zIndex(1f)
+            )
+        }
+        FullScreenScrubberSection(
+            bSportType, activeScrubPath, scrubState, resolvedContent.climbs,
+            minAltitudeOverride, maxAltitudeOverride, hrZoneThresholds, powerZoneThresholds,
+            hrZoneDistribution, powerZoneDistribution, tuningConfig,
+            modifier = Modifier.align(Alignment.BottomCenter).zIndex(1f)
+        )
+        FullScreenPauseCalloutOverlay(
+            selectedPause = if (showPauses) layerState.selectedPause else null,
+            bottomPadding = scrubState.effectiveMapBottomPadding + 12.dp,
+            onDismiss = { layerState.setSelectedPause(null) },
+            modifier = Modifier.align(Alignment.BottomCenter).zIndex(2f)
+        )
+        bottomOverlay()
+    }
+    if (layerState.showLayersSheet && layerState.hasLayerOptions) {
+        WorkoutMapLayersSheet(
+            optionalTrackTypes = layerState.optionalTechnicalTrackTypes,
+            enabledTrackTypes = enabledTrackTypes, onToggleTrackType = onToggleTrackType,
+            hasMappablePauses = layerState.hasMappablePauses, showPauses = showPauses,
+            onTogglePauses = onTogglePauses, onDismiss = { layerState.setShowLayersSheet(false) }
         )
     }
-    val hasOptionalTechnicalTracks = optionalTechnicalTrackTypes.isNotEmpty()
+}
+
+@Composable
+private fun FullScreenBackHandler(
+    layerState: FullScreenLayerUiState,
+    onClose: () -> Unit
+) {
+    BackHandler(enabled = true) {
+        when {
+            layerState.showLayersSheet && layerState.hasLayerOptions -> layerState.setShowLayersSheet(false)
+            layerState.selectedPause != null -> layerState.setSelectedPause(null)
+            else -> onClose()
+        }
+    }
+}
+
+private data class FullScreenLayerUiState(
+    val optionalTechnicalTrackTypes: List<TrackType>,
+    val mappablePauses: List<WorkoutPause>,
+    val hasMappablePauses: Boolean,
+    val hasLayerOptions: Boolean,
+    val showLayersSheet: Boolean,
+    val setShowLayersSheet: (Boolean) -> Unit,
+    val selectedPause: WorkoutPause?,
+    val setSelectedPause: (WorkoutPause?) -> Unit,
+    val hasActiveOverride: Boolean
+)
+
+@Composable
+private fun rememberFullScreenLayerUiState(
+    availableTrackTypes: Set<TrackType>,
+    enabledTrackTypes: Set<TrackType>,
+    showTechnicalTracks: Boolean,
+    pauses: List<WorkoutPause>,
+    showPauses: Boolean,
+    onTogglePauses: (() -> Unit)?,
+    initialShowLayersSheet: Boolean,
+    initialSelectedPause: WorkoutPause?
+): FullScreenLayerUiState {
+    val optionalTechnicalTrackTypes = remember(availableTrackTypes, showTechnicalTracks) {
+        resolveOptionalTechnicalTrackTypes(availableTrackTypes, showTechnicalTracks)
+    }
     val mappablePauses = remember(pauses) { pauses.filter { it.hasValidLocation } }
     val hasMappablePauses = mappablePauses.isNotEmpty() && onTogglePauses != null
-    val hasLayerOptions = hasOptionalTechnicalTracks || hasMappablePauses
-
+    val hasLayerOptions = optionalTechnicalTrackTypes.isNotEmpty() || hasMappablePauses
     var showLayersSheet by rememberSaveable { mutableStateOf(initialShowLayersSheet && hasLayerOptions) }
-    LaunchedEffect(hasLayerOptions) {
-        if (!hasLayerOptions && showLayersSheet) {
-            showLayersSheet = false
-        }
-    }
+    LaunchedEffect(hasLayerOptions) { if (!hasLayerOptions && showLayersSheet) showLayersSheet = false }
     var selectedPause by remember { mutableStateOf(initialSelectedPause) }
-    LaunchedEffect(showPauses, mappablePauses) {
-        if (!showPauses || mappablePauses.isEmpty()) {
-            selectedPause = null
-        }
-    }
+    LaunchedEffect(showPauses, mappablePauses) { if (!showPauses || mappablePauses.isEmpty()) selectedPause = null }
+    val hasActiveOverride = optionalTechnicalTrackTypes.any { it in enabledTrackTypes } ||
+        (hasMappablePauses && !showPauses)
+    return FullScreenLayerUiState(
+        optionalTechnicalTrackTypes = optionalTechnicalTrackTypes,
+        mappablePauses = mappablePauses,
+        hasMappablePauses = hasMappablePauses,
+        hasLayerOptions = hasLayerOptions,
+        showLayersSheet = showLayersSheet,
+        setShowLayersSheet = { showLayersSheet = it },
+        selectedPause = selectedPause,
+        setSelectedPause = { selectedPause = it },
+        hasActiveOverride = hasActiveOverride
+    )
+}
 
+private data class FullScreenScrubberState(
+    val availableMetrics: List<FullScreenScrubberMetric>,
+    val effectiveMetric: FullScreenScrubberMetric?,
+    val onSelectMetric: (FullScreenScrubberMetric) -> Unit,
+    val isCollapsed: Boolean,
+    val onCollapsedChange: (Boolean) -> Unit,
+    val effectiveSelectedDistance: Double?,
+    val handleDistanceSelected: (Double?) -> Unit,
+    val resolvedScrubPoint: PathPoint?,
+    val scrubberDockHeightDp: androidx.compose.ui.unit.Dp,
+    val onDockHeightChanged: (androidx.compose.ui.unit.Dp) -> Unit,
+    val effectiveMapBottomPadding: androidx.compose.ui.unit.Dp
+)
+
+@Composable
+private fun rememberFullScreenScrubberState(
+    activeScrubPath: List<PathPoint>?,
+    selectedDistance: Double?,
+    activeScrubPoint: PathPoint?,
+    onSelectedDistanceChange: ((Double?) -> Unit)?,
+    tuningConfig: TuningConfig,
+    initialScrubberCollapsed: Boolean
+): FullScreenScrubberState {
     var localSelectedDistance by rememberSaveable { mutableStateOf(selectedDistance) }
     LaunchedEffect(selectedDistance) {
-        if (onSelectedDistanceChange == null) {
-            localSelectedDistance = selectedDistance
-        }
+        if (onSelectedDistanceChange == null) localSelectedDistance = selectedDistance
     }
     val effectiveSelectedDistance = if (onSelectedDistanceChange != null) selectedDistance else localSelectedDistance
-    val handleDistanceSelected: (Double?) -> Unit = onSelectedDistanceChange ?: { localSelectedDistance = it }
-
-    val availableScrubberMetrics = remember(activeScrubPath, tuningConfig.enableCriticalPowerModel) {
-        resolveAvailableScrubberMetrics(
-            path = activeScrubPath,
-            enableCriticalPowerModel = tuningConfig.enableCriticalPowerModel
-        )
+    val availableMetrics = remember(activeScrubPath, tuningConfig.enableCriticalPowerModel) {
+        resolveAvailableScrubberMetrics(activeScrubPath, tuningConfig.enableCriticalPowerModel)
     }
     var userSelectedMetric by rememberSaveable { mutableStateOf<FullScreenScrubberMetric?>(null) }
-    val effectiveScrubberMetric = remember(userSelectedMetric, availableScrubberMetrics) {
-        userSelectedMetric?.takeIf { it in availableScrubberMetrics }
-            ?: resolveDefaultScrubberMetric(availableScrubberMetrics)
+    val effectiveMetric = remember(userSelectedMetric, availableMetrics) {
+        userSelectedMetric?.takeIf { it in availableMetrics } ?: resolveDefaultScrubberMetric(availableMetrics)
     }
-    var isScrubberCollapsed by rememberSaveable { mutableStateOf(initialScrubberCollapsed) }
+    var isCollapsed by rememberSaveable { mutableStateOf(initialScrubberCollapsed) }
     var scrubberDockHeightDp by remember { mutableStateOf(0.dp) }
-
     val resolvedScrubPoint = remember(activeScrubPoint, effectiveSelectedDistance, activeScrubPath) {
-        if (activeScrubPoint != null && effectiveSelectedDistance == selectedDistance) {
-            activeScrubPoint
-        } else if (effectiveSelectedDistance != null && !activeScrubPath.isNullOrEmpty()) {
-            TelemetryMetricUtils.findNearestPoint(
-                points = activeScrubPath,
-                targetValue = effectiveSelectedDistance,
-                isTimeDomain = false
-            )
-        } else {
-            null
-        }
+        resolveScrubPoint(activeScrubPoint, selectedDistance, effectiveSelectedDistance, activeScrubPath)
     }
-
-    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val effectiveBaseMapType = WorkoutBaseMapType.defaultForTheme(isDarkTheme)
-    val lapStartMarkerTitle = stringResource(R.string.marker_lap_start)
-    val lapEndMarkerTitle = stringResource(R.string.marker_lap_end)
     val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val effectiveMapBottomPadding = if (availableScrubberMetrics.isNotEmpty()) {
+    val effectiveMapBottomPadding = if (availableMetrics.isNotEmpty()) {
         navBarBottomPadding + scrubberDockHeightDp
     } else {
         navBarBottomPadding
     }
+    return FullScreenScrubberState(
+        availableMetrics = availableMetrics,
+        effectiveMetric = effectiveMetric,
+        onSelectMetric = { userSelectedMetric = it },
+        isCollapsed = isCollapsed,
+        onCollapsedChange = { isCollapsed = it },
+        effectiveSelectedDistance = effectiveSelectedDistance,
+        handleDistanceSelected = onSelectedDistanceChange ?: { localSelectedDistance = it },
+        resolvedScrubPoint = resolvedScrubPoint,
+        scrubberDockHeightDp = scrubberDockHeightDp,
+        onDockHeightChanged = { if (it != scrubberDockHeightDp) scrubberDockHeightDp = it },
+        effectiveMapBottomPadding = effectiveMapBottomPadding
+    )
+}
 
-    val resolvedContent = remember(
-        tracks,
-        segments,
-        routes,
-        markers,
-        lapSegment,
-        lapStartMarkerTitle,
-        lapEndMarkerTitle,
-        enabledTrackTypes,
-        showTechnicalTracks
+private fun resolveScrubPoint(
+    activeScrubPoint: PathPoint?,
+    selectedDistance: Double?,
+    effectiveSelectedDistance: Double?,
+    activeScrubPath: List<PathPoint>?
+): PathPoint? = when {
+    activeScrubPoint != null && effectiveSelectedDistance == selectedDistance -> activeScrubPoint
+    effectiveSelectedDistance != null && !activeScrubPath.isNullOrEmpty() -> TelemetryMetricUtils.findNearestPoint(
+        points = activeScrubPath, targetValue = effectiveSelectedDistance, isTimeDomain = false
+    )
+    else -> null
+}
+
+@Composable
+private fun rememberFullScreenResolvedContent(
+    tracks: List<MapTrack>,
+    segments: List<MapSegment>,
+    routes: List<MapRoute>,
+    markers: List<LocationMarker>,
+    lapSegment: List<LatLng>,
+    enabledTrackTypes: Set<TrackType>,
+    showTechnicalTracks: Boolean
+): ResolvedFullscreenWorkoutMapContent {
+    val lapStartMarkerTitle = stringResource(R.string.marker_lap_start)
+    val lapEndMarkerTitle = stringResource(R.string.marker_lap_end)
+    return remember(
+        tracks, segments, routes, markers, lapSegment,
+        lapStartMarkerTitle, lapEndMarkerTitle, enabledTrackTypes, showTechnicalTracks
     ) {
         resolveFullscreenWorkoutMapContent(
-            tracks = tracks,
-            segments = segments,
-            routes = routes,
-            markers = markers,
-            lapSegment = lapSegment,
-            lapStartMarkerTitle = lapStartMarkerTitle,
-            lapEndMarkerTitle = lapEndMarkerTitle,
-            enabledTrackTypes = enabledTrackTypes,
+            tracks = tracks, segments = segments, routes = routes, markers = markers,
+            lapSegment = lapSegment, lapStartMarkerTitle = lapStartMarkerTitle,
+            lapEndMarkerTitle = lapEndMarkerTitle, enabledTrackTypes = enabledTrackTypes,
             showTechnicalTracks = showTechnicalTracks
         )
     }
+}
 
+@Composable
+private fun FullScreenMapCanvasSlot(
+    bSportType: BSportType,
+    resolvedContent: ResolvedFullscreenWorkoutMapContent,
+    activeScrubPath: List<PathPoint>?,
+    scrubState: FullScreenScrubberState,
+    showPauses: Boolean,
+    mappablePauses: List<WorkoutPause>,
+    selectedPause: WorkoutPause?,
+    onSelectPause: (WorkoutPause?) -> Unit,
+    onDismissPause: () -> Unit,
+    mapSlot: (@Composable (
+        modifier: Modifier,
+        baseMapType: WorkoutBaseMapType,
+        resolvedContent: ResolvedFullscreenWorkoutMapContent,
+        mapContentBlock: MapContentScope.() -> Unit
+    ) -> Unit)?
+) {
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val effectiveBaseMapType = WorkoutBaseMapType.defaultForTheme(isDarkTheme)
     val mapContentBlock: MapContentScope.() -> Unit = {
-        if (resolvedContent.tracks.isNotEmpty()) {
-            tracks(resolvedContent.tracks)
-        }
-        if (resolvedContent.segments.isNotEmpty()) {
-            contextualPaths(resolvedContent.segments)
-        }
-        if (resolvedContent.routes.isNotEmpty()) {
-            contextualPaths(resolvedContent.routes)
-        }
-        if (resolvedContent.markers.isNotEmpty()) {
-            markers(resolvedContent.markers)
-        }
-        if (resolvedContent.lapHighlight.isNotEmpty()) {
-            lapHighlight(resolvedContent.lapHighlight)
-        }
-        if (showPauses && mappablePauses.isNotEmpty()) {
-            workoutPauses(
-                pauses = mappablePauses,
-                selectedPauseId = selectedPause?.id,
-                onPauseClick = { clicked ->
-                    selectedPause = if (selectedPause?.id == clicked.id) null else clicked
-                }
-            )
-        }
+        renderFullScreenMapLayers(resolvedContent, showPauses, mappablePauses, selectedPause, onSelectPause)
     }
-
-    BackHandler(enabled = true) {
-        when {
-            showLayersSheet && hasLayerOptions -> showLayersSheet = false
-            selectedPause != null -> selectedPause = null
-            else -> onClose()
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-            .testTag(FullScreenWorkoutMapTestTags.ROOT)
-    ) {
-        if (mapSlot != null) {
-            mapSlot(
-                Modifier.fillMaxSize(),
-                effectiveBaseMapType,
-                resolvedContent,
-                mapContentBlock
-            )
-        } else {
-            val noLocation = remember { MutableStateFlow<LatLng?>(null) }
-            ATrainingTrackerMap(
-                zoomFocus = MapZoomFocus.FIT_PRIMARY,
-                bSportType = bSportType,
-                currentLocationFlow = noLocation,
-                selectedDistance = effectiveSelectedDistance,
-                activeScrubPath = activeScrubPath,
-                activeScrubPoint = resolvedScrubPoint,
-                contentPadding = PaddingValues(bottom = effectiveMapBottomPadding),
-                onMapClick = { if (selectedPause != null) selectedPause = null },
-                modifier = Modifier.fillMaxSize(),
-                content = mapContentBlock
-            )
-        }
-
-        // Floating Top-Start Close (X) Button (REQ-MAP-069.2)
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .zIndex(1f)
-                .statusBarsPadding()
-                .padding(top = 16.dp, start = 16.dp)
-        ) {
-            Surface(
-                onClick = onClose,
-                modifier = Modifier
-                    .size(44.dp)
-                    .testTag(FullScreenWorkoutMapTestTags.CLOSE_BUTTON),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
-                shadowElevation = 6.dp,
-                tonalElevation = 2.dp
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.workout_map_close_fullscreen),
-                        modifier = Modifier.size(22.dp),
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-        }
-
-        // Floating Top-End Layers Button (REQ-MAP-069.3, REQ-WKO-042.4)
-        if (hasLayerOptions) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .zIndex(1f)
-                    .statusBarsPadding()
-                    .padding(top = 16.dp, end = 16.dp)
-            ) {
-                val hasActiveLayerOverride = optionalTechnicalTrackTypes.any { it in enabledTrackTypes } ||
-                    (hasMappablePauses && !showPauses)
-                Surface(
-                    onClick = { showLayersSheet = true },
-                    modifier = Modifier
-                        .size(44.dp)
-                        .testTag(FullScreenWorkoutMapTestTags.LAYERS_BUTTON),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
-                    shadowElevation = 6.dp,
-                    tonalElevation = 2.dp
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Layers,
-                            contentDescription = stringResource(R.string.track_layers),
-                            modifier = Modifier.size(22.dp),
-                            tint = if (hasActiveLayerOverride) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Collapsible bottom metric scrubber panel & live floating readout pill (REQ-MAP-070 / ATT-9030)
-        if (activeScrubPath != null && effectiveScrubberMetric != null) {
-            FullScreenWorkoutMapScrubberPanel(
-                path = activeScrubPath,
-                bSportType = bSportType,
-                availableMetrics = availableScrubberMetrics,
-                selectedMetric = effectiveScrubberMetric,
-                onSelectMetric = { userSelectedMetric = it },
-                isCollapsed = isScrubberCollapsed,
-                onCollapsedChange = { isScrubberCollapsed = it },
-                selectedDistance = effectiveSelectedDistance,
-                activeScrubPoint = resolvedScrubPoint,
-                onDistanceSelected = handleDistanceSelected,
-                minAltitudeOverride = minAltitudeOverride,
-                maxAltitudeOverride = maxAltitudeOverride,
-                climbs = resolvedContent.climbs,
-                hrZoneThresholds = hrZoneThresholds,
-                powerZoneThresholds = powerZoneThresholds,
-                hrZoneDistribution = hrZoneDistribution,
-                powerZoneDistribution = powerZoneDistribution,
-                tuningConfig = tuningConfig,
-                onDockHeightChanged = { measuredHeight ->
-                    if (measuredHeight != scrubberDockHeightDp) {
-                        scrubberDockHeightDp = measuredHeight
-                    }
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .zIndex(1f)
-            )
-        }
-
-        // Active Pause Callout Card — clears scrubber dock and system navigation bar (REQ-WKO-042.4)
-        val activePause = selectedPause
-        if (activePause != null && showPauses) {
-            WorkoutPauseCalloutCard(
-                pause = activePause,
-                onDismiss = { selectedPause = null },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .zIndex(2f)
-                    .padding(start = 16.dp, end = 16.dp, bottom = effectiveMapBottomPadding + 12.dp)
-            )
-        }
-
-        // Additional extensibility slot
-        bottomOverlay()
-    }
-
-    if (showLayersSheet && hasLayerOptions) {
-        WorkoutMapLayersSheet(
-            optionalTrackTypes = optionalTechnicalTrackTypes,
-            enabledTrackTypes = enabledTrackTypes,
-            onToggleTrackType = onToggleTrackType,
-            hasMappablePauses = hasMappablePauses,
-            showPauses = showPauses,
-            onTogglePauses = onTogglePauses,
-            onDismiss = { showLayersSheet = false }
+    if (mapSlot != null) {
+        mapSlot(Modifier.fillMaxSize(), effectiveBaseMapType, resolvedContent, mapContentBlock)
+    } else {
+        val noLocation = remember { MutableStateFlow<LatLng?>(null) }
+        ATrainingTrackerMap(
+            zoomFocus = MapZoomFocus.FIT_PRIMARY,
+            bSportType = bSportType,
+            currentLocationFlow = noLocation,
+            selectedDistance = scrubState.effectiveSelectedDistance,
+            activeScrubPath = activeScrubPath,
+            activeScrubPoint = scrubState.resolvedScrubPoint,
+            contentPadding = PaddingValues(bottom = scrubState.effectiveMapBottomPadding),
+            onMapClick = { if (selectedPause != null) onDismissPause() },
+            modifier = Modifier.fillMaxSize(),
+            content = mapContentBlock
         )
     }
+}
+
+private fun MapContentScope.renderFullScreenMapLayers(
+    resolvedContent: ResolvedFullscreenWorkoutMapContent,
+    showPauses: Boolean,
+    mappablePauses: List<WorkoutPause>,
+    selectedPause: WorkoutPause?,
+    onSelectPause: (WorkoutPause?) -> Unit
+) {
+    if (resolvedContent.tracks.isNotEmpty()) tracks(resolvedContent.tracks)
+    if (resolvedContent.segments.isNotEmpty()) contextualPaths(resolvedContent.segments)
+    if (resolvedContent.routes.isNotEmpty()) contextualPaths(resolvedContent.routes)
+    if (resolvedContent.markers.isNotEmpty()) markers(resolvedContent.markers)
+    if (resolvedContent.lapHighlight.isNotEmpty()) lapHighlight(resolvedContent.lapHighlight)
+    if (showPauses && mappablePauses.isNotEmpty()) {
+        workoutPauses(
+            pauses = mappablePauses,
+            selectedPauseId = selectedPause?.id,
+            onPauseClick = { clicked -> onSelectPause(if (selectedPause?.id == clicked.id) null else clicked) }
+        )
+    }
+}
+
+@Composable
+private fun FullScreenCloseActionButton(
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier.statusBarsPadding().padding(top = 16.dp, start = 16.dp)) {
+        Surface(
+            onClick = onClose,
+            modifier = Modifier.size(44.dp).testTag(FullScreenWorkoutMapTestTags.CLOSE_BUTTON),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
+            shadowElevation = 6.dp,
+            tonalElevation = 2.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.workout_map_close_fullscreen),
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FullScreenLayersActionButton(
+    hasActiveOverride: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier.statusBarsPadding().padding(top = 16.dp, end = 16.dp)) {
+        Surface(
+            onClick = onClick,
+            modifier = Modifier.size(44.dp).testTag(FullScreenWorkoutMapTestTags.LAYERS_BUTTON),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
+            shadowElevation = 6.dp,
+            tonalElevation = 2.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Layers,
+                    contentDescription = stringResource(R.string.track_layers),
+                    modifier = Modifier.size(22.dp),
+                    tint = if (hasActiveOverride) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FullScreenScrubberSection(
+    bSportType: BSportType,
+    activeScrubPath: List<PathPoint>?,
+    scrubState: FullScreenScrubberState,
+    climbs: List<com.atrainingtracker.trainingtracker.climbs.Climb>,
+    minAltitudeOverride: Double?,
+    maxAltitudeOverride: Double?,
+    hrZoneThresholds: HeartRateZoneThresholds?,
+    powerZoneThresholds: PowerZoneThresholds?,
+    hrZoneDistribution: ZoneDistributionData?,
+    powerZoneDistribution: ZoneDistributionData?,
+    tuningConfig: TuningConfig,
+    modifier: Modifier = Modifier
+) {
+    val metric = scrubState.effectiveMetric ?: return
+    if (activeScrubPath == null) return
+    FullScreenWorkoutMapScrubberPanel(
+        path = activeScrubPath, bSportType = bSportType, availableMetrics = scrubState.availableMetrics,
+        selectedMetric = metric, onSelectMetric = scrubState.onSelectMetric,
+        isCollapsed = scrubState.isCollapsed, onCollapsedChange = scrubState.onCollapsedChange,
+        selectedDistance = scrubState.effectiveSelectedDistance, activeScrubPoint = scrubState.resolvedScrubPoint,
+        onDistanceSelected = scrubState.handleDistanceSelected, minAltitudeOverride = minAltitudeOverride,
+        maxAltitudeOverride = maxAltitudeOverride, climbs = climbs,
+        hrZoneThresholds = hrZoneThresholds, powerZoneThresholds = powerZoneThresholds,
+        hrZoneDistribution = hrZoneDistribution, powerZoneDistribution = powerZoneDistribution,
+        tuningConfig = tuningConfig, onDockHeightChanged = scrubState.onDockHeightChanged,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun FullScreenPauseCalloutOverlay(
+    selectedPause: WorkoutPause?,
+    bottomPadding: androidx.compose.ui.unit.Dp,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (selectedPause == null) return
+    WorkoutPauseCalloutCard(
+        pause = selectedPause,
+        onDismiss = onDismiss,
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, bottom = bottomPadding)
+    )
 }
 
 /**

@@ -795,6 +795,101 @@ class TestGenerateTestEvidence(unittest.TestCase):
             self.assertNotIn("- **Status**: Measured", md)
             self.assertIn("IOException", md)
 
+    def test_method_level_correlation_eliminates_class_inflation_and_emits_passed_methods(self):
+        """ATT-9515 / Finding C-01 (AC 2, AC 3, AC 4, AC 5): Real per-method counts, comment/doc-lint rejection, and archived passed_methods reload."""
+        from tools.verify_requirement_governance import (
+            extract_method_level_tst_links,
+            has_verified_test_evidence,
+            load_archived_baseline_test_results,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            test_pkg = os.path.join(tmp_root, "app", "src", "test", "java", "com", "example")
+            os.makedirs(test_pkg, exist_ok=True)
+            with open(os.path.join(test_pkg, "MeasuredNfrBenchmarkTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example\n"
+                    "// Linked test specs: TST-NFR-099\n"
+                    "class MeasuredNfrBenchmarkTest {\n"
+                    '    @Test @Tst("TST-NFR-001") fun testNfr001() {}\n'
+                    '    @Test @Tst("TST-NFR-002") fun testNfr002() {}\n'
+                    '    @Test @Tst("TST-NFR-003") fun testNfr003Skipped() {}\n'
+                    "    @Test fun testUnlinkedHelperCase() {}\n"
+                    "}\n"
+                )
+            with open(os.path.join(test_pkg, "SystemArchitectureDesignContractTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example\n"
+                    "class SystemArchitectureDesignContractTest {\n"
+                    '    @Test @Tst("TST-PRO-120") fun testProcessHeader() {}\n'
+                    '    @Test @Tst("TST-TRK-999") fun testSwBehaviorExcluded() {}\n'
+                    "}\n"
+                )
+
+            results_dir = os.path.join(tmp_root, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(results_dir, exist_ok=True)
+            with open(os.path.join(results_dir, "TEST-com.example.MeasuredNfrBenchmarkTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.MeasuredNfrBenchmarkTest" tests="4" failures="0" errors="0" skipped="1" time="0.4">'
+                    '<testcase classname="com.example.MeasuredNfrBenchmarkTest" name="testNfr001" time="0.1"/>'
+                    '<testcase classname="com.example.MeasuredNfrBenchmarkTest" name="testNfr002" time="0.1"/>'
+                    '<testcase classname="com.example.MeasuredNfrBenchmarkTest" name="testNfr003Skipped" time="0.0"><skipped message="wip"/></testcase>'
+                    '<testcase classname="com.example.MeasuredNfrBenchmarkTest" name="testUnlinkedHelperCase" time="0.2"/>'
+                    "</testsuite>"
+                )
+            with open(os.path.join(results_dir, "TEST-com.example.SystemArchitectureDesignContractTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.SystemArchitectureDesignContractTest" tests="2" failures="0" errors="0" skipped="0" time="0.1">'
+                    '<testcase classname="com.example.SystemArchitectureDesignContractTest" name="testProcessHeader" time="0.05"/>'
+                    '<testcase classname="com.example.SystemArchitectureDesignContractTest" name="testSwBehaviorExcluded" time="0.05"/>'
+                    "</testsuite>"
+                )
+
+            out_dir = os.path.join(tmp_root, "docs", "engineering", "test_evidence")
+            md_path, json_path, payload = generate_test_evidence(
+                target_id="weekly_2026_KW49",
+                target_type="generic",
+                repo_root=tmp_root,
+                results_dir=results_dir,
+                out_dir=out_dir,
+                commit_sha="deadbeef1234",
+                skip_kover=True,
+                min_tests=0,
+            )
+
+            self.assertEqual(payload["correlation_mode"], "method_level")
+            # Real 1:1 per-method counts (no 4x class-level inflation!)
+            self.assertEqual(payload["tst_results"]["TST-NFR-001"]["passing_cases_count"], 1)
+            self.assertEqual(
+                payload["tst_results"]["TST-NFR-001"]["passing_methods"],
+                ["com.example.MeasuredNfrBenchmarkTest#testNfr001"],
+            )
+            self.assertEqual(payload["tst_results"]["TST-NFR-002"]["passing_cases_count"], 1)
+            # Skipped method reports SKIPPED (0 passing, 1 skipped)
+            self.assertEqual(payload["tst_results"]["TST-NFR-003"]["status"], "SKIPPED")
+            self.assertEqual(payload["tst_results"]["TST-NFR-003"]["passing_cases_count"], 0)
+            self.assertEqual(payload["tst_results"]["TST-NFR-003"]["skipped_cases_count"], 1)
+            # Comment-only tag rejected
+            self.assertNotIn("TST-NFR-099", payload["tst_results"])
+            # Doc-lint contract test accepted for TST-PRO-*, rejected for SW TST-TRK-*
+            self.assertEqual(payload["tst_results"]["TST-PRO-120"]["passing_cases_count"], 1)
+            self.assertNotIn("TST-TRK-999", payload["tst_results"])
+            # Archived JSON carries exact passed_methods for clean-worktree verification
+            self.assertIn("testNfr001", payload["passed_methods"]["com.example.MeasuredNfrBenchmarkTest"])
+            self.assertIn("testNfr003Skipped", payload["skipped_methods"]["com.example.MeasuredNfrBenchmarkTest"])
+
+            # Verify clean-worktree reload from archived baseline JSON works end-to-end
+            archived = load_archived_baseline_test_results(repo_root=tmp_root, baseline_json_path=json_path)
+            self.assertIsNotNone(archived)
+            self.assertTrue(archived["has_method_granularity"])
+            links = extract_method_level_tst_links(repo_root=tmp_root)
+            ok_1, _ = has_verified_test_evidence("TST-NFR-001", repo_root=tmp_root, test_results=archived, method_links=links)
+            ok_3, _ = has_verified_test_evidence("TST-NFR-003", repo_root=tmp_root, test_results=archived, method_links=links)
+            ok_99, _ = has_verified_test_evidence("TST-NFR-099", repo_root=tmp_root, test_results=archived, method_links=links)
+            self.assertTrue(ok_1)
+            self.assertFalse(ok_3, "Skipped method in archived baseline must not verify TST-NFR-003")
+            self.assertFalse(ok_99, "Comment-only TST-NFR-099 must not verify")
+
 
 if __name__ == "__main__":
     unittest.main()

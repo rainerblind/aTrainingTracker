@@ -35,6 +35,7 @@ from tools.verify_requirement_governance import (
     find_duplicate_heading_ids,
     parse_diff_requirements,
     recalculate_master_index_tables,
+    tst,
     validate_archaeology_section,
     verify_architecture_and_system_specs,
     verify_composable_islands,
@@ -243,7 +244,7 @@ index 1234567..89abcdef 100644
                     imported_modules.add(node.module.split(".")[0])
 
         # Allowed standard library modules
-        std_lib_modules = {"csv", "hashlib", "os", "sys", "re", "subprocess", "argparse", "unittest", "json", "math", "xml", "zipfile"}
+        std_lib_modules = {"ast", "csv", "datetime", "hashlib", "os", "sys", "re", "subprocess", "argparse", "unittest", "json", "math", "xml", "zipfile"}
         for mod in imported_modules:
             self.assertIn(
                 mod,
@@ -294,7 +295,16 @@ diff --git a/docs/requirements/req_tracking_cockpit.md b/docs/requirements/req_t
             os.makedirs(tools_dir, exist_ok=True)
 
             with open(os.path.join(tools_dir, "test_sharding.py"), "w", encoding="utf-8") as f:
-                f.write("# TST-PRO-021\n")
+                f.write("@tst('TST-PRO-021')\ndef test_sharding_behavior():\n    pass\n")
+
+            results_dir = os.path.join(tmpdir, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(results_dir, exist_ok=True)
+            with open(os.path.join(results_dir, "TEST-ShardingTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="test_sharding" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                    '<testcase classname="test_sharding" name="test_sharding_behavior" time="0.1"/>'
+                    "</testsuite>"
+                )
 
             shard_file = os.path.join(req_dir, "req_process_stability.md")
             with open(shard_file, "w", encoding="utf-8") as f:
@@ -1347,7 +1357,8 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
         }
         synthetic_code = {
             "test_sample.kt": (
-                "// Tests verifying TST-B-001 direct tag\n"
+                "@Tst(\"TST-B-001\")\n"
+                "fun testDirectTag() {}\n"
                 "fun `some test for TST-B-002_1 method`() {}\n"
             )
         }
@@ -1369,8 +1380,10 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
         synthetic_tsts = {"tst.md": "### TST-C-001: Valid TST [Verified]\n- **Requirements**: `REQ-C-001`\n"}
         synthetic_code = {
             "test_orphans.kt": (
-                "// TST-C-001 has valid spec\n"
-                "// TST-UNKNOWN-999 has no spec in living docs\n"
+                "@Tst(\"TST-C-001\")\n"
+                "fun testValidSpec() {}\n"
+                "@Tst(\"TST-UNKNOWN-999\")\n"
+                "fun testUnknownSpec() {}\n"
                 "fun `test method with TST-ORPHAN-042_3`() {}\n"
             )
         }
@@ -1424,7 +1437,7 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
         """TST-PRO-071.5: Verify format_coverage_markdown and format_coverage_json outputs."""
         synthetic_reqs = {"req.md": "### REQ-E-001: Req [Verified]\n- **Tests**: `TST-E-001`\n"}
         synthetic_tsts = {"tst.md": "### TST-E-001: Tst [Verified]\n- **Requirements**: `REQ-E-001`\n"}
-        synthetic_code = {"test.kt": "// TST-E-001\n"}
+        synthetic_code = {"test.kt": '@Tst("TST-E-001")\nfun testE001() {}\n'}
 
         report = calculate_traceability_coverage(
             req_shards=synthetic_reqs,
@@ -1462,7 +1475,7 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
         synthetic_tsts = {
             "tst.md": "### TST-F-001: Tst 1 [Verified]\n- **Requirements**: `REQ-F-001`\n"
         }
-        synthetic_code = {"test.kt": "// TST-F-001\n// TST-ORPHAN-001\n"}
+        synthetic_code = {"test.kt": '@Tst("TST-F-001")\nfun testF001() {}\n@Tst("TST-ORPHAN-001")\nfun testOrphan() {}\n'}
 
         report = calculate_traceability_coverage(
             req_shards=synthetic_reqs,
@@ -1492,14 +1505,15 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
         report = calculate_traceability_coverage()
         self.assertGreater(report.cat1.total_count, 1000)
         self.assertGreater(report.cat2.total_count, 1000)
-        self.assertGreater(report.cat3.total_count, 500)
+        # ATT-9515: authentic method-level coverage (no comment-only / KDoc inflation)
+        self.assertGreater(report.cat3.total_count, 250)
         self.assertGreater(report.cat4.total_count, 1000)
 
-        # Verify ratcheted sanity thresholds on live repo
+        # Verify ratcheted sanity thresholds on live repo (method-level real coverage floor)
         ok, diag = verify_coverage_thresholds(
             report,
             min_req_tst_coverage=40.0,
-            min_tst_code_coverage=55.0,
+            min_tst_code_coverage=15.0,
             max_code_without_spec=25,
             min_bidirectional_coverage=35.0,
         )
@@ -2578,13 +2592,25 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
             self.assertTrue(os.path.isfile(csv_path))
 
     def test_scenario_64_tst_pro_101_2_3_4_live_repo_ratchet_zero(self):
-        """TST-PRO-101.2, TST-PRO-101.3, TST-PRO-101.4: Verify live repo has 0 unbacked [Verified] TSTs and ratchet=0."""
-        self.assertEqual(len(LEGACY_UNBACKED_VERIFIED_TSTS), 0, "Ratchet baseline must be reconciled to 0")
+        """TST-PRO-101.2, TST-PRO-101.3, TST-PRO-101.4 (re-baselined ATT-9515): Verify live repo passes shrinking method-level ratchet honestly."""
+        from tools.verify_requirement_governance import load_verified_tst_ratchet_baseline
+
+        self.assertEqual(len(LEGACY_UNBACKED_VERIFIED_TSTS), 0, "Legacy in-code ratchet constant remains 0")
         ok, diag = verify_verified_test_evidence(results_dir="/nonexistent/clean_worktree")
         self.assertTrue(ok, f"Live repository --check-verified-evidence must pass cleanly: {diag}")
+        joined = "\n".join(diag)
+        self.assertIn("ATT-9515 re-baseline", joined)
+        self.assertIn("legacy comment-only in shrinking ratchet", joined)
+        ratchet = load_verified_tst_ratchet_baseline()
+        self.assertTrue(ratchet["exists"], "tools/verified_tst_ratchet_baseline.json must exist")
+        ratchet_ids = ratchet["legacy_comment_only"] | ratchet["doc_lint_only_excluded"]
         report, _ = triage_unbacked_verified_tsts()
-        self.assertEqual(report["total_unbacked_verified_tsts"], 0)
-        self.assertEqual(report["stale_baseline_count"], 0)
+        unbacked_ids = {e["tst_id"] for e in report.get("entries", [])}
+        self.assertLessEqual(report["total_unbacked_verified_tsts"], len(ratchet_ids))
+        self.assertTrue(
+            unbacked_ids.issubset(ratchet_ids),
+            f"Found unbacked [Verified] TSTs outside shrinking ratchet: {sorted(unbacked_ids - ratchet_ids)[:10]}",
+        )
 
     def test_scenario_65_tst_pro_101_5_hoechstmass_mirror_parity(self):
         """TST-PRO-101.5: Verify Hoechstmass mirror exposes parameterized triage_unbacked_verified_tsts."""
@@ -3823,16 +3849,18 @@ class TestSymmetricTraceabilityAndScannerAudit(unittest.TestCase):
             os.makedirs(tools_dir)
 
             with open(os.path.join(unit_dir, "UnitSampleTest.kt"), "w", encoding="utf-8") as f:
-                f.write("// Traces to TST-TRK-001\n")
+                f.write('@Tst("TST-TRK-001")\nfun testTracking() {}\n// Ignored comment TST-TRK-999\n')
             with open(os.path.join(inst_dir, "SmokeAndroidTest.kt"), "w", encoding="utf-8") as f:
-                f.write("// Verifies TST-UI-101.1\n")
+                f.write('@Tst("TST-UI-101.1")\nfun testSmokeUi() {}\n')
             with open(os.path.join(tools_dir, "test_sample_tool.py"), "w", encoding="utf-8") as f:
-                f.write("# TST-TOOL-001 and ignored TST-UI-999\n")
+                f.write('@tst("TST-TOOL-001", "TST-UI-999")\ndef test_tool_behavior():\n    pass\n# TST-TOOL-888\n')
 
             tags = extract_test_code_tags(repo_root=tmp_dir)
             self.assertIn("TST-TRK-001", tags)
+            self.assertNotIn("TST-TRK-999", tags)
             self.assertIn("TST-UI-101", tags)
             self.assertIn("TST-TOOL-001", tags)
+            self.assertNotIn("TST-TOOL-888", tags)
             self.assertNotIn("TST-UI-999", tags)
 
     def test_cli_check_size_and_live_symmetric_coverage(self):
@@ -4714,6 +4742,1150 @@ class TestEvidenceBundleProvenanceAndExistence(unittest.TestCase):
                 )
             ok_qa, msgs_qa = verify_qa_audits(sprint_name=None, repo_root=tmpdir)
             self.assertTrue(ok_qa, msgs_qa)
+
+
+class TestMethodLevelTstLinkageAndBaselineBinding(unittest.TestCase):
+    """ATT-9515 / Finding C-01: Method-level TST linkage, doc-lint exclusion, and passing baseline binding."""
+
+    def test_kotlin_and_java_tst_annotation_and_method_name_linkage_accepted(self):
+        """AC 1 & AC 5: @Tst(...) annotations and canonical method names link strictly to their method."""
+        from tools.verify_requirement_governance import (
+            extract_method_level_tst_details,
+            extract_method_level_tst_links,
+            tst,
+        )
+
+        # Verify Python @tst decorator preserves runtime metadata
+        @tst("TST-PRO-099", "TST-PRO-100")
+        def _sample():
+            return 42
+
+        self.assertEqual(_sample(), 42)
+        self.assertEqual(_sample.__tst_ids__, ("TST-PRO-099", "TST-PRO-100"))
+
+        sources = {
+            "app/src/test/java/com/example/SampleTrackerTest.kt": (
+                "package com.example\n"
+                "import org.junit.Test\n"
+                "import com.atrainingtracker.trainingtracker.testing.Tst\n"
+                "class SampleTrackerTest {\n"
+                '    private val rawStr = """name="foo""""\n'
+                "    @Test\n"
+                '    @Tst("TST-TRK-001")\n'
+                "    fun testSingleAnnotation() {}\n"
+                "    @Tst(\"TST-TRK-002\", \"TST-TRK-003.1\")\n"
+                "    @Test\n"
+                "    fun testMultiAnnotation() {}\n"
+                "    @Tst(\n"
+                '        ids = ["TST-TRK-004"]\n'
+                "    )\n"
+                "    @Test\n"
+                "    internal suspend fun testNamedIdsArg() {}\n"
+                "    @Test\n"
+                "    fun testMethodNameMulti_TST_TRK_005_TST_TRK_006() {}\n"
+                "    @Test\n"
+                "    fun `backtick verifies TST-TRK-007 edge case`() {}\n"
+                "}\n"
+            ),
+            "app/src/test/java/com/example/JavaSampleTest.java": (
+                "package com.example;\n"
+                "public class JavaSampleTest {\n"
+                '    @Tst(ids = {"TST-DAT-010"})\n'
+                "    @Test\n"
+                "    public void testJavaAnnotated() {}\n"
+                "    @Test\n"
+                "    public void testJavaNamed_TST_DAT_011() {}\n"
+                "}\n"
+            ),
+        }
+
+        links = extract_method_level_tst_links(test_sources=sources)
+        self.assertEqual(
+            links[("app/src/test/java/com/example/SampleTrackerTest.kt", "com.example.SampleTrackerTest", "testSingleAnnotation")],
+            {"TST-TRK-001"},
+        )
+        self.assertEqual(
+            links[("app/src/test/java/com/example/SampleTrackerTest.kt", "com.example.SampleTrackerTest", "testMultiAnnotation")],
+            {"TST-TRK-002", "TST-TRK-003"},
+        )
+        self.assertEqual(
+            links[("app/src/test/java/com/example/SampleTrackerTest.kt", "com.example.SampleTrackerTest", "testNamedIdsArg")],
+            {"TST-TRK-004"},
+        )
+        self.assertEqual(
+            links[("app/src/test/java/com/example/SampleTrackerTest.kt", "com.example.SampleTrackerTest", "testMethodNameMulti_TST_TRK_005_TST_TRK_006")],
+            {"TST-TRK-005", "TST-TRK-006"},
+        )
+        self.assertEqual(
+            links[("app/src/test/java/com/example/SampleTrackerTest.kt", "com.example.SampleTrackerTest", "backtick verifies TST-TRK-007 edge case")],
+            {"TST-TRK-007"},
+        )
+        self.assertEqual(
+            links[("app/src/test/java/com/example/JavaSampleTest.java", "com.example.JavaSampleTest", "testJavaAnnotated")],
+            {"TST-DAT-010"},
+        )
+        self.assertEqual(
+            links[("app/src/test/java/com/example/JavaSampleTest.java", "com.example.JavaSampleTest", "testJavaNamed_TST_DAT_011")],
+            {"TST-DAT-011"},
+        )
+
+        details = extract_method_level_tst_details(test_sources=sources)
+        self.assertEqual(details["by_tst"]["TST-TRK-001"][0]["link_kind"], "annotation")
+        self.assertEqual(details["by_tst"]["TST-TRK-005"][0]["link_kind"], "method_name")
+
+    def test_python_tst_decorator_and_method_name_linkage_accepted(self):
+        """AC 1 & AC 5: Python @tst(...) decorator and def test_*_tst_* method names pass."""
+        from tools.verify_requirement_governance import extract_method_level_tst_links
+
+        sources = {
+            "tools/test_custom_sim.py": (
+                "import unittest\n"
+                "from tools.verify_requirement_governance import tst\n"
+                "class CustomSimTest(unittest.TestCase):\n"
+                '    @tst("TST-SIM-001", "TST-PRO-201.1")\n'
+                "    def test_radar_packet(self):\n"
+                "        pass\n"
+                "    def test_watchdog_tst_sim_002(self):\n"
+                "        pass\n"
+            )
+        }
+        links = extract_method_level_tst_links(test_sources=sources)
+        self.assertEqual(
+            links[("tools/test_custom_sim.py", "test_custom_sim.CustomSimTest", "test_radar_packet")],
+            {"TST-SIM-001", "TST-PRO-201"},
+        )
+        self.assertEqual(
+            links[("tools/test_custom_sim.py", "test_custom_sim.CustomSimTest", "test_watchdog_tst_sim_002")],
+            {"TST-SIM-002"},
+        )
+
+    def test_comment_only_kdoc_linked_specs_and_class_level_tags_strictly_rejected(self):
+        """AC 1 & AC 5: Comments, KDoc, '// Linked test specs:', class-level @Tst, and body strings are REJECTED."""
+        from tools.verify_requirement_governance import (
+            extract_method_level_tst_links,
+            extract_test_code_tags,
+        )
+
+        sources = {
+            "app/src/test/java/com/example/CommentOnlyTest.kt": (
+                "package com.example\n"
+                "// Linked test specs: TST-TRK-901, TST-TRK-902\n"
+                "/**\n"
+                " * Class KDoc referencing TST-TRK-903\n"
+                " */\n"
+                '@Tst("TST-TRK-904")\n'
+                "class CommentOnlyTest {\n"
+                "    /**\n"
+                "     * TST-TRK-905: Method KDoc comment only\n"
+                "     */\n"
+                "    // @Tst(\"TST-TRK-906\")\n"
+                "    /* @Tst(\"TST-TRK-907\") */\n"
+                "    @Test\n"
+                "    fun testWithoutRealLink() {\n"
+                '        val fixture = "TST-TRK-908"\n'
+                "    }\n"
+                "}\n"
+            ),
+            "tools/test_comment_only.py": (
+                '"""Module docstring mentioning TST-PRO-901"""\n'
+                "# Linked test specs: TST-PRO-902\n"
+                "import unittest\n"
+                "class CommentOnlyPyTest(unittest.TestCase):\n"
+                '    """Class docstring mentioning TST-PRO-903"""\n'
+                "    # @tst('TST-PRO-904')\n"
+                "    def test_no_real_link(self):\n"
+                '        """Method docstring mentioning TST-PRO-905"""\n'
+                '        x = "TST-PRO-906"\n'
+            ),
+        }
+
+        links = extract_method_level_tst_links(test_sources=sources)
+        self.assertEqual(links, {}, f"Expected 0 method-level links from comment-only sources, got: {links}")
+        tags = extract_test_code_tags(test_sources=sources)
+        self.assertEqual(tags, {}, f"extract_test_code_tags must reject comment-only tags, got: {tags}")
+
+    def test_doc_lint_contract_tests_allowed_for_pro_but_rejected_for_sw_tsts(self):
+        """AC 3 & AC 5: Doc-lint contract tests verify TST-PRO-* only and are rejected for SW TST-*."""
+        from tools.verify_requirement_governance import (
+            extract_method_level_tst_details,
+            is_doc_lint_contract_test,
+        )
+
+        self.assertTrue(is_doc_lint_contract_test("AspiceSweAuditContractTest.kt"))
+        self.assertTrue(is_doc_lint_contract_test("SystemArchitectureDesignContractTest.kt"))
+        self.assertTrue(is_doc_lint_contract_test("SystemVerificationContractTest.kt"))
+        self.assertTrue(is_doc_lint_contract_test("ThemeColorCentralizationAuditTest.kt"))
+        self.assertTrue(is_doc_lint_contract_test("DeadCodeEliminationContractTest.kt"))
+        self.assertFalse(is_doc_lint_contract_test("MeasuredNfrBenchmarkTest.kt"))
+        self.assertFalse(is_doc_lint_contract_test("TrackerServiceTest.kt"))
+
+        sources = {
+            "app/src/test/java/com/atrainingtracker/trainingtracker/build/SystemArchitectureDesignContractTest.kt": (
+                "package com.atrainingtracker.trainingtracker.build\n"
+                "class SystemArchitectureDesignContractTest {\n"
+                '    @Test @Tst("TST-PRO-120") fun testProcessSpec() {}\n'
+                '    @Test @Tst("TST-TRK-001") fun testBehavioralSwSpecShouldBeRejected() {}\n'
+                "}\n"
+            ),
+            "app/src/test/java/com/atrainingtracker/trainingtracker/build/AspiceSweAuditContractTest.kt": (
+                "package com.atrainingtracker.trainingtracker.build\n"
+                "class AspiceSweAuditContractTest {\n"
+                '    @Test @Tst("TST-PRO-101") fun testAspiceProcess() {}\n'
+                '    @Test @Tst("TST-UI-108") fun testUiBehaviorExcluded() {}\n'
+                "}\n"
+            ),
+        }
+
+        details = extract_method_level_tst_details(test_sources=sources, exclude_doc_lint_for_sw=True)
+        self.assertIn("TST-PRO-120", details["by_tst"])
+        self.assertIn("TST-PRO-101", details["by_tst"])
+        self.assertNotIn("TST-TRK-001", details["by_tst"])
+        self.assertNotIn("TST-UI-108", details["by_tst"])
+        self.assertIn("TST-TRK-001", details["doc_lint_excluded"])
+        self.assertIn("TST-UI-108", details["doc_lint_excluded"])
+
+        # Passing JUnit XML for doc-lint contract test must STILL NOT verify behavioral SW TST-TRK-001
+        results = {
+            "testcases": [
+                {
+                    "source": "TEST-SystemArchitectureDesignContractTest.xml",
+                    "classname": "com.atrainingtracker.trainingtracker.build.SystemArchitectureDesignContractTest",
+                    "name": "testProcessSpec",
+                    "time": 0.01,
+                    "status": "PASS",
+                    "message": "",
+                    "tst_ids": [],
+                },
+                {
+                    "source": "TEST-SystemArchitectureDesignContractTest.xml",
+                    "classname": "com.atrainingtracker.trainingtracker.build.SystemArchitectureDesignContractTest",
+                    "name": "testBehavioralSwSpecShouldBeRejected",
+                    "time": 0.01,
+                    "status": "PASS",
+                    "message": "",
+                    "tst_ids": [],
+                },
+            ],
+            "summary": {"total": 2, "passed": 2, "failures": 0, "errors": 0, "skipped": 0, "time": 0.02},
+            "by_tst": {},
+        }
+        ok_pro, _ = has_verified_test_evidence(
+            "TST-PRO-120",
+            test_results=results,
+            method_links=details["by_method"],
+        )
+        ok_sw, reason_sw = has_verified_test_evidence(
+            "TST-TRK-001",
+            test_results=results,
+            method_links=details["by_method"],
+        )
+        self.assertTrue(ok_pro, "Doc-lint test must be accepted for TST-PRO-*")
+        self.assertFalse(ok_sw, f"Doc-lint test must be rejected for behavioral SW TST-TRK-001: {reason_sw}")
+
+    def test_correlate_test_results_strictly_per_method_eliminates_class_inflation(self):
+        """AC 4 & AC 5: Per-method correlation reports exact 1:1 NFR and 4-of-17 INT-009 counts (no class inflation)."""
+        from tools.verify_requirement_governance import extract_method_level_tst_links
+
+        nfr_methods = "\n".join(
+            f'    @Test @Tst("TST-NFR-{idx:03d}") fun testNfr{idx:03d}() {{}}'
+            for idx in (1, 2, 3, 5, 7, 8, 9, 10, 11, 13, 14)
+        )
+        int_methods = "\n".join(
+            [f'    @Test @Tst("TST-INT-009.{k}") fun testInt009Part{k}() {{}}' for k in range(1, 5)]
+            + [f"    @Test fun testOtherUiFlow{k}() {{}}" for k in range(1, 14)]
+        )
+        sources = {
+            "app/src/test/java/com/atrainingtracker/trainingtracker/build/MeasuredNfrBenchmarkTest.kt": (
+                "package com.atrainingtracker.trainingtracker.build\n"
+                "// Linked test specs: TST-NFR-099\n"
+                "class MeasuredNfrBenchmarkTest {\n"
+                + nfr_methods
+                + "\n}\n"
+            ),
+            "app/src/test/java/com/atrainingtracker/trainingtracker/integration/UiPresentationIntegrationTest.kt": (
+                "package com.atrainingtracker.trainingtracker.integration\n"
+                "class UiPresentationIntegrationTest {\n"
+                + int_methods
+                + "\n}\n"
+            ),
+        }
+        method_links = extract_method_level_tst_links(test_sources=sources)
+        testcases = [
+            {
+                "source": "TEST-MeasuredNfrBenchmarkTest.xml",
+                "classname": "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest",
+                "name": f"testNfr{idx:03d}",
+                "time": 0.1,
+                "status": "PASS",
+                "message": "",
+                "tst_ids": [],
+            }
+            for idx in (1, 2, 3, 5, 7, 8, 9, 10, 11, 13, 14)
+        ] + [
+            {
+                "source": "TEST-UiPresentationIntegrationTest.xml",
+                "classname": "com.atrainingtracker.trainingtracker.integration.UiPresentationIntegrationTest",
+                "name": f"testInt009Part{k}",
+                "time": 0.1,
+                "status": "PASS",
+                "message": "",
+                "tst_ids": [],
+            }
+            for k in range(1, 5)
+        ] + [
+            {
+                "source": "TEST-UiPresentationIntegrationTest.xml",
+                "classname": "com.atrainingtracker.trainingtracker.integration.UiPresentationIntegrationTest",
+                "name": f"testOtherUiFlow{k}",
+                "time": 0.1,
+                "status": "PASS",
+                "message": "",
+                "tst_ids": [],
+            }
+            for k in range(1, 14)
+        ]
+        results = {"testcases": testcases, "summary": {"total": len(testcases), "passed": len(testcases)}, "by_tst": {}}
+        correlate_test_results_to_tsts(results, method_links=method_links)
+
+        self.assertEqual(results["correlation_mode"], "method_level")
+        for idx in (1, 2, 3, 5, 7, 8, 9, 10, 11, 13, 14):
+            tid = f"TST-NFR-{idx:03d}"
+            self.assertEqual(
+                len(results["by_tst"][tid]["passing_cases"]),
+                1,
+                f"{tid} must report exactly 1 passing case (not inflated to 11)",
+            )
+        self.assertEqual(
+            len(results["by_tst"]["TST-INT-009"]["passing_cases"]),
+            4,
+            "TST-INT-009 must report exactly 4 real passing cases (not inflated to 17)",
+        )
+        self.assertNotIn("TST-NFR-099", results["by_tst"])
+
+    def test_has_verified_test_evidence_requires_passing_baseline_result(self):
+        """AC 2 & AC 5: Failed, skipped, or unexecuted linked methods do NOT satisfy [Verified]."""
+        method_links = {
+            ("app/src/test/java/com/example/FooTest.kt", "com.example.FooTest", "testPass"): {"TST-TRK-101"},
+            ("app/src/test/java/com/example/FooTest.kt", "com.example.FooTest", "testFail"): {"TST-TRK-102"},
+            ("app/src/test/java/com/example/FooTest.kt", "com.example.FooTest", "testSkip"): {"TST-TRK-103"},
+            ("app/src/test/java/com/example/FooTest.kt", "com.example.FooTest", "testMissing"): {"TST-TRK-104"},
+        }
+        results = {
+            "testcases": [
+                {"source": "x.xml", "classname": "com.example.FooTest", "name": "testPass", "time": 0.1, "status": "PASS", "message": "", "tst_ids": []},
+                {"source": "x.xml", "classname": "com.example.FooTest", "name": "testFail", "time": 0.1, "status": "FAIL", "message": "boom", "tst_ids": []},
+                {"source": "x.xml", "classname": "com.example.FooTest", "name": "testSkip", "time": 0.0, "status": "SKIPPED", "message": "ignored", "tst_ids": []},
+            ],
+            "summary": {"total": 3, "passed": 1, "failures": 1, "errors": 0, "skipped": 1, "time": 0.2},
+            "by_tst": {},
+        }
+        ok_pass, _ = has_verified_test_evidence("TST-TRK-101", test_results=results, method_links=method_links)
+        ok_fail, _ = has_verified_test_evidence("TST-TRK-102", test_results=results, method_links=method_links)
+        ok_skip, reason_skip = has_verified_test_evidence("TST-TRK-103", test_results=results, method_links=method_links)
+        ok_miss, reason_miss = has_verified_test_evidence("TST-TRK-104", test_results=results, method_links=method_links)
+
+        self.assertTrue(ok_pass)
+        self.assertFalse(ok_fail)
+        self.assertFalse(ok_skip, f"SKIPPED method must not satisfy [Verified]: {reason_skip}")
+        self.assertFalse(ok_miss, f"Unexecuted method must not satisfy [Verified]: {reason_miss}")
+
+    def test_diff_modified_verified_tst_rejects_ratchet_bypass_post_att_9515(self):
+        """AC 2: Modifying or adding a [Verified] TST in diff without method-level linkage hard-fails even if ratcheted."""
+        synthetic_tsts = {
+            "docs/tests/tst_demo.md": "### TST-TRK-777: Legacy Comment Only [Verified]\n- **Requirements**: `REQ-TRK-777`\n"
+        }
+        diff_text = (
+            "diff --git a/docs/tests/tst_demo.md b/docs/tests/tst_demo.md\n"
+            "+++ b/docs/tests/tst_demo.md\n"
+            "@@ -1,2 +1,2 @@\n"
+            "+### TST-TRK-777: Legacy Comment Only [Verified]\n"
+        )
+        ok, diag = verify_verified_test_evidence(
+            test_results={"testcases": [], "summary": {}, "by_tst": {}},
+            code_tags={},
+            baseline_allowlist=frozenset({"TST-TRK-777"}),
+            tst_shards=synthetic_tsts,
+            diff_text=diff_text,
+        )
+        self.assertFalse(ok, f"Diff-modified [Verified] TST without method-level link must hard-fail: {diag}")
+        self.assertTrue(any("ratchet exemption prohibited" in m for m in diag), diag)
+
+    def test_live_measured_nfr_benchmark_has_11_distinct_method_links(self):
+        """AC 4: Live MeasuredNfrBenchmarkTest.kt binds all 11 Group A NFRs 1:1 via @Tst(...)."""
+        from tools.verify_requirement_governance import extract_method_level_tst_links
+
+        nfr_path = os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "app/src/test/java/com/atrainingtracker/trainingtracker/build/MeasuredNfrBenchmarkTest.kt",
+        )
+        with open(nfr_path, "r", encoding="utf-8") as fh:
+            content = fh.read()
+        links = extract_method_level_tst_links(
+            test_sources={"app/src/test/java/com/atrainingtracker/trainingtracker/build/MeasuredNfrBenchmarkTest.kt": content}
+        )
+        self.assertEqual(len(links), 11, f"Expected 11 annotated NFR methods, got {len(links)}: {links}")
+        all_ids = set()
+        for tids in links.values():
+            self.assertEqual(len(tids), 1, f"Each NFR benchmark method must map 1:1 to its TST, got {tids}")
+            all_ids.update(tids)
+        expected = {f"TST-NFR-{i:03d}" for i in (1, 2, 3, 5, 7, 8, 9, 10, 11, 13, 14)}
+        self.assertEqual(all_ids, expected)
+
+    def test_bounce1_fqn_tst_annotation_and_python_doc_lint_contract_exclusion(self):
+        """ATT-9515 Bounce 1 (Defects 3 & 4): FQN @...Tst(...) works and test_doc_and_system_contracts.py is doc-lint."""
+        from tools.verify_requirement_governance import (
+            extract_method_level_tst_details,
+            extract_method_level_tst_links,
+            is_doc_lint_contract_test,
+        )
+
+        self.assertTrue(is_doc_lint_contract_test("tools/test_doc_and_system_contracts.py"))
+        sources = {
+            "app/src/test/java/com/example/FqnAnnotatedTest.kt": (
+                "package com.example\n"
+                "class FqnAnnotatedTest {\n"
+                "    @org.junit.Test\n"
+                '    @com.atrainingtracker.trainingtracker.testing.Tst("TST-TRK-555")\n'
+                "    fun testFullyQualifiedAnnotation() {}\n"
+                "}\n"
+            ),
+            "tools/test_doc_and_system_contracts.py": (
+                "import unittest\n"
+                "class DocContractsTest(unittest.TestCase):\n"
+                '    @tst("TST-PRO-130")\n'
+                "    def test_process_doc(self):\n"
+                "        pass\n"
+                '    @tst("TST-STR-001")\n'
+                "    def test_sw_doc_must_be_excluded(self):\n"
+                "        pass\n"
+            ),
+        }
+        links = extract_method_level_tst_links(test_sources=sources)
+        self.assertEqual(
+            links[("app/src/test/java/com/example/FqnAnnotatedTest.kt", "com.example.FqnAnnotatedTest", "testFullyQualifiedAnnotation")],
+            {"TST-TRK-555"},
+        )
+        details = extract_method_level_tst_details(test_sources=sources, exclude_doc_lint_for_sw=True)
+        self.assertIn("TST-PRO-130", details["by_tst"])
+        self.assertNotIn("TST-STR-001", details["by_tst"])
+        self.assertIn("TST-STR-001", details["doc_lint_excluded"])
+
+    def test_bounce1_cli_check_verified_evidence_rejects_missing_and_overlays_partial_xml(self):
+        """ATT-9515 Bounce 1 (Defect 2): CLI --check-verified-evidence --test-results-dir rejects unexecuted method-linked TSTs and partial live XMLs overlay onto archived baseline."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tst_dir = os.path.join(tmpdir, "docs", "tests")
+            test_pkg = os.path.join(tmpdir, "app", "src", "test", "java", "com", "example")
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            live_dir = os.path.join(tmpdir, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(tst_dir, exist_ok=True)
+            os.makedirs(test_pkg, exist_ok=True)
+            os.makedirs(ev_dir, exist_ok=True)
+            os.makedirs(live_dir, exist_ok=True)
+
+            with open(os.path.join(tst_dir, "tst_demo.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "### TST-TRK-801: Executed Test [Verified]\n- **Requirements**: `REQ-TRK-801`\n\n"
+                    "### TST-TRK-802: Unexecuted Method-Linked Test [Verified]\n- **Requirements**: `REQ-TRK-802`\n"
+                )
+            with open(os.path.join(test_pkg, "DemoSuiteTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example\n"
+                    "class DemoSuiteTest {\n"
+                    '    @Test @Tst("TST-TRK-801") fun testExecuted() {}\n'
+                    '    @Test @Tst("TST-TRK-802") fun testNotExecutedInXml() {}\n'
+                    "}\n"
+                )
+            # Live JUnit XML only runs testExecuted (missing testNotExecutedInXml)
+            with open(os.path.join(live_dir, "TEST-com.example.DemoSuiteTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.DemoSuiteTest" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                    '<testcase classname="com.example.DemoSuiteTest" name="testExecuted" time="0.1"/>'
+                    "</testsuite>"
+                )
+
+            # 1. Explicit CLI --check-verified-evidence --test-results-dir MUST reject TST-TRK-802 (missing from XML)
+            buf_out = io.StringIO()
+            buf_err = io.StringIO()
+            with contextlib.redirect_stdout(buf_out), contextlib.redirect_stderr(buf_err):
+                with self.assertRaises(SystemExit) as cm:
+                    governance_cli_main([
+                        "--repo-root", tmpdir,
+                        "--check-verified-evidence",
+                        "--test-results-dir", live_dir,
+                    ])
+            self.assertEqual(cm.exception.code, 1, f"Expected exit 1 for unexecuted TST-TRK-802; out={buf_out.getvalue()}")
+            self.assertIn("TST-TRK-802", buf_err.getvalue())
+
+            # 2. Overlay test: archived weekly JSON has testNotExecutedInXml passing, while live XML only ran testExecuted
+            with open(os.path.join(ev_dir, "weekly_2026_KW49.json"), "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "target": "weekly_2026_KW49",
+                        "commit": "abcdef123456",
+                        "correlation_mode": "method_level",
+                        "unit_tests": {"total": 2, "passed": 2, "failures": 0, "errors": 0, "skipped": 0},
+                        "passed_methods": {
+                            "com.example.DemoSuiteTest": ["testExecuted", "testNotExecutedInXml"]
+                        },
+                        "tst_results": {},
+                    },
+                    f,
+                )
+            ok_overlay, diag_overlay = verify_verified_test_evidence(repo_root=tmpdir)
+            self.assertTrue(ok_overlay, f"Partial live XML must overlay onto archived baseline without erasing TST-TRK-802: {diag_overlay}")
+            self.assertTrue(any("2/2 [100.0%] method-level linked [2 passing in baseline" in d for d in diag_overlay), diag_overlay)
+
+            # 3. Live failure MUST override archived PASS for the same method
+            with open(os.path.join(live_dir, "TEST-com.example.DemoSuiteTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.DemoSuiteTest" tests="1" failures="1" errors="0" skipped="0" time="0.1">'
+                    '<testcase classname="com.example.DemoSuiteTest" name="testExecuted" time="0.1">'
+                    '<failure message="Live regression">boom</failure>'
+                    "</testcase>"
+                    "</testsuite>"
+                )
+            ok_live_fail, diag_live_fail = verify_verified_test_evidence(repo_root=tmpdir)
+            self.assertFalse(ok_live_fail, f"Live failure must override archived PASS: {diag_live_fail}")
+            self.assertTrue(any("TST-TRK-801" in d and "Live regression" in d for d in diag_live_fail), diag_live_fail)
+
+    def test_bounce2_post_kw49_new_android_class_passes_while_executed_class_and_same_commit_fail(self):
+        """ATT-9515 Bounce 2 (Defect 1): Brand-new post-KW49 app/src/test class passes in clean worktree,
+        while unexecuted @Tst in an executed class, same-commit baseline, or diff-modified with live XML STILL FAIL."""
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tst_dir = os.path.join(tmpdir, "docs", "tests")
+            test_pkg = os.path.join(tmpdir, "app", "src", "test", "java", "com", "example")
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            live_dir = os.path.join(tmpdir, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(tst_dir, exist_ok=True)
+            os.makedirs(test_pkg, exist_ok=True)
+            os.makedirs(ev_dir, exist_ok=True)
+
+            # Initialize a real git repo in tmpdir so HEAD commit comparison is tested end-to-end
+            subprocess.run(["git", "init", "-q"], cwd=tmpdir, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmpdir, check=True)
+            subprocess.run(["git", "config", "user.name", "Test User"], cwd=tmpdir, check=True)
+
+            with open(os.path.join(tst_dir, "tst_demo.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "### TST-TRK-901: Existing KW49 Feature [Verified]\n- **Requirements**: `REQ-TRK-901`\n\n"
+                    "### TST-TRK-999: Newly Merged Post-KW49 Feature [Verified]\n- **Requirements**: `REQ-TRK-999`\n"
+                )
+            with open(os.path.join(test_pkg, "ExistingTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example\n"
+                    "class ExistingTest {\n"
+                    '    @Test @Tst("TST-TRK-901") fun testOld() {}\n'
+                    "}\n"
+                )
+            with open(os.path.join(test_pkg, "NewFeatureTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example\n"
+                    "class NewFeatureTest {\n"
+                    '    @Test @Tst("TST-TRK-999") fun testNewPostKw49() {}\n'
+                    "}\n"
+                )
+
+            subprocess.run(["git", "add", "."], cwd=tmpdir, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "post-kw49 commit"], cwd=tmpdir, check=True)
+            head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir).decode("utf-8").strip()
+
+            kw49_path = os.path.join(ev_dir, "weekly_2026_KW49.json")
+            with open(kw49_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "target": "weekly_2026_KW49",
+                        "commit": "0000000aaaaaaa1111111",  # Earlier KW49 commit != HEAD
+                        "correlation_mode": "method_level",
+                        "unit_tests": {"total": 1, "passed": 1, "failures": 0, "errors": 0, "skipped": 0},
+                        "passed_methods": {
+                            "com.example.ExistingTest": ["testOld"],
+                        },
+                        "tst_results": {},
+                    },
+                    f,
+                )
+
+            # (a1) Unrelated ticket in clean worktree: NewFeatureTest is NOT in KW49 executed_classes -> PASS
+            ok_new_cls, diag_new_cls = verify_verified_test_evidence(repo_root=tmpdir, diff_text="")
+            self.assertTrue(
+                ok_new_cls,
+                f"Brand-new post-KW49 app/src/test class must not deadlock unrelated tickets: {diag_new_cls}",
+            )
+            self.assertTrue(any("1 passing in baseline, 1 pending baseline rerun" in d for d in diag_new_cls), diag_new_cls)
+
+            # (a2) Same-commit baseline (baseline commit == HEAD): unexecuted NewFeatureTest MUST FAIL
+            with open(kw49_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "target": "weekly_2026_KW49",
+                        "commit": head_sha,
+                        "correlation_mode": "method_level",
+                        "unit_tests": {"total": 1, "passed": 1, "failures": 0, "errors": 0, "skipped": 0},
+                        "passed_methods": {
+                            "com.example.ExistingTest": ["testOld"],
+                        },
+                        "tst_results": {},
+                    },
+                    f,
+                )
+            ok_same_commit, diag_same_commit = verify_verified_test_evidence(repo_root=tmpdir, diff_text="")
+            self.assertFalse(
+                ok_same_commit,
+                f"Same-commit KW49 baseline must strictly reject unexecuted TST-TRK-999: {diag_same_commit}",
+            )
+            self.assertTrue(any("TST-TRK-999" in d for d in diag_same_commit), diag_same_commit)
+
+            # Restore older KW49 commit (!= HEAD) for (a3) & (a4)
+            with open(kw49_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "target": "weekly_2026_KW49",
+                        "commit": "0000000aaaaaaa1111111",
+                        "correlation_mode": "method_level",
+                        "unit_tests": {"total": 1, "passed": 1, "failures": 0, "errors": 0, "skipped": 0},
+                        "passed_methods": {
+                            "com.example.ExistingTest": ["testOld"],
+                        },
+                        "tst_results": {},
+                    },
+                    f,
+                )
+
+            # (a3) Diff-modified app/src/test TST with live Gradle XMLs present MUST FAIL if not executed
+            os.makedirs(live_dir, exist_ok=True)
+            with open(os.path.join(live_dir, "TEST-com.example.ExistingTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.ExistingTest" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                    '<testcase classname="com.example.ExistingTest" name="testOld" time="0.1"/>'
+                    "</testsuite>"
+                )
+            diff_new_android = (
+                "diff --git a/docs/tests/tst_demo.md b/docs/tests/tst_demo.md\n"
+                "+++ b/docs/tests/tst_demo.md\n"
+                "@@ -1,2 +1,4 @@\n"
+                "+### TST-TRK-999: Newly Merged Post-KW49 Feature [Verified]\n"
+            )
+            ok_diff_live, diag_diff_live = verify_verified_test_evidence(
+                repo_root=tmpdir,
+                diff_text=diff_new_android,
+            )
+            self.assertFalse(
+                ok_diff_live,
+                f"Diff-modified app/src/test [Verified] TST must FAIL when live XMLs omit it: {diag_diff_live}",
+            )
+            self.assertTrue(any("TST-TRK-999" in d for d in diag_diff_live), diag_diff_live)
+            os.remove(os.path.join(live_dir, "TEST-com.example.ExistingTest.xml"))
+
+            # (a4) Unexecuted @Tst helper/method inside an ALREADY-EXECUTED KW49 class MUST FAIL
+            with open(os.path.join(tst_dir, "tst_demo.md"), "a", encoding="utf-8") as f:
+                f.write("\n### TST-TRK-998: Unexecuted Helper Inside Executed Class [Verified]\n- **Requirements**: `REQ-TRK-998`\n")
+            with open(os.path.join(test_pkg, "ExistingTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example\n"
+                    "class ExistingTest {\n"
+                    '    @Test @Tst("TST-TRK-901") fun testOld() {}\n'
+                    '    @Tst("TST-TRK-998") fun helperNotExecutedAsTest() {}\n'
+                    "}\n"
+                )
+            ok_exec_cls, diag_exec_cls = verify_verified_test_evidence(repo_root=tmpdir, diff_text="")
+            self.assertFalse(
+                ok_exec_cls,
+                f"Unexecuted @Tst inside an already-executed KW49 class MUST FAIL: {diag_exec_cls}",
+            )
+            self.assertTrue(any("TST-TRK-998" in d for d in diag_exec_cls), diag_exec_cls)
+
+    def test_bounce2_python_and_android_test_verified_tsts_pass_in_warm_worktree_with_unrelated_gradle_xml(self):
+        """ATT-9515 Bounce 2 (Defect 2a): Diff-modified Python @tst and androidTest @Tst [Verified] TSTs
+        PASS in a warm worktree containing unrelated Android JUnit XMLs, while failing if explicitly failed/skipped or class-executed without method."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tst_dir = os.path.join(tmpdir, "docs", "tests")
+            tools_dir = os.path.join(tmpdir, "tools")
+            android_test_pkg = os.path.join(tmpdir, "app", "src", "androidTest", "java", "com", "example")
+            live_dir = os.path.join(tmpdir, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(tst_dir, exist_ok=True)
+            os.makedirs(tools_dir, exist_ok=True)
+            os.makedirs(android_test_pkg, exist_ok=True)
+            os.makedirs(live_dir, exist_ok=True)
+
+            with open(os.path.join(tst_dir, "tst_process.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "### TST-PRO-999: Python Tooling Gate [Verified]\n- **Requirements**: `REQ-PRO-999`\n\n"
+                    "### TST-UI-999: Android Instrumented Sweep [Verified]\n- **Requirements**: `REQ-UI-999`\n"
+                )
+            with open(os.path.join(tools_dir, "test_custom_tool.py"), "w", encoding="utf-8") as f:
+                f.write(
+                    "import unittest\n"
+                    "from tools.verify_requirement_governance import tst\n"
+                    "class CustomToolTest(unittest.TestCase):\n"
+                    '    @tst("TST-PRO-999")\n'
+                    "    def test_custom_tool_gate(self):\n"
+                    "        pass\n"
+                )
+            with open(os.path.join(android_test_pkg, "InstrumentedSweepTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example\n"
+                    "class InstrumentedSweepTest {\n"
+                    '    @Test @Tst("TST-UI-999") fun testSweepOnDevice() {}\n'
+                    "}\n"
+                )
+            # Warm worktree already holds unrelated Gradle Android unit-test XMLs
+            with open(os.path.join(live_dir, "TEST-com.example.UnrelatedAndroidTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.UnrelatedAndroidTest" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                    '<testcase classname="com.example.UnrelatedAndroidTest" name="testUnrelated" time="0.1"/>'
+                    "</testsuite>"
+                )
+
+            diff_both = (
+                "diff --git a/docs/tests/tst_process.md b/docs/tests/tst_process.md\n"
+                "+++ b/docs/tests/tst_process.md\n"
+                "@@ -0,0 +1,4 @@\n"
+                "+### TST-PRO-999: Python Tooling Gate [Verified]\n"
+                "+### TST-UI-999: Android Instrumented Sweep [Verified]\n"
+            )
+            ok_warm, diag_warm = verify_verified_test_evidence(repo_root=tmpdir, diff_text=diff_both)
+            self.assertTrue(
+                ok_warm,
+                f"Python and androidTest [Verified] TSTs must PASS in warm worktree with unrelated Gradle XMLs: {diag_warm}",
+            )
+
+            # Counter-check 1: If XML executes that Python class WITHOUT test_custom_tool_gate, it MUST FAIL
+            py_xml = os.path.join(live_dir, "TEST-test_custom_tool.CustomToolTest.xml")
+            with open(py_xml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="test_custom_tool.CustomToolTest" tests="1" failures="0" errors="0" skipped="0" time="0.01">'
+                    '<testcase classname="test_custom_tool.CustomToolTest" name="test_other_method" time="0.01"/>'
+                    "</testsuite>"
+                )
+            ok_py_miss, diag_py_miss = verify_verified_test_evidence(repo_root=tmpdir, diff_text=diff_both)
+            self.assertFalse(
+                ok_py_miss,
+                f"Executed Python class omitting linked method MUST FAIL: {diag_py_miss}",
+            )
+            self.assertTrue(any("TST-PRO-999" in d for d in diag_py_miss), diag_py_miss)
+
+            # Counter-check 2: If XML reports FAIL on test_custom_tool_gate, it MUST FAIL
+            with open(py_xml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="test_custom_tool.CustomToolTest" tests="1" failures="1" errors="0" skipped="0" time="0.01">'
+                    '<testcase classname="test_custom_tool.CustomToolTest" name="test_custom_tool_gate" time="0.01">'
+                    '<failure message="Python regression">assert False</failure>'
+                    "</testcase>"
+                    "</testsuite>"
+                )
+            ok_py_fail, diag_py_fail = verify_verified_test_evidence(repo_root=tmpdir, diff_text=diff_both)
+            self.assertFalse(
+                ok_py_fail,
+                f"Failing Python testcase MUST FAIL: {diag_py_fail}",
+            )
+            self.assertTrue(any("TST-PRO-999" in d and "Python regression" in d for d in diag_py_fail), diag_py_fail)
+
+    def test_bounce2_live_repo_passes_with_simulated_post_att9515_kw49_gradle_baseline(self):
+        """ATT-9515 Bounce 2 (Defect 2b): Live repo verify_verified_test_evidence() PASSES cleanly with a
+        simulated KW49 JSON containing 100% of app/src/test/ passed_methods (even at HEAD commit),
+        confirming Python-only TST-PRO-100 and TST-PRO-119 do not false-fail."""
+        from tools.verify_requirement_governance import (
+            _get_git_head_commit,
+            extract_method_level_tst_details,
+            load_verified_tst_ratchet_baseline,
+        )
+
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        details = extract_method_level_tst_details(repo_root=repo_root, exclude_doc_lint_for_sw=True)
+        ratchet = load_verified_tst_ratchet_baseline(repo_root=repo_root)
+
+        # Sanity-check that TST-PRO-100 and TST-PRO-119 are Python-only and NOT hidden in pending_ratchet
+        self.assertNotIn("TST-PRO-100", ratchet["method_linked_pending_weekly_rerun"])
+        self.assertNotIn("TST-PRO-119", ratchet["method_linked_pending_weekly_rerun"])
+        self.assertIn("TST-PRO-100", details["by_tst"])
+        self.assertIn("TST-PRO-119", details["by_tst"])
+
+        # Simulate KW49 passed_methods from 100% of app/src/test/ methods ONLY (no Python / androidTest)
+        passed_methods = {}
+        total_methods = 0
+        for (fp, cls_name, m_name) in details["by_method"].keys():
+            norm_fp = fp.replace("\\", "/")
+            if norm_fp.startswith("app/src/test/"):
+                passed_methods.setdefault(cls_name, set()).add(m_name)
+        passed_methods_json = {}
+        for cls_name, methods in sorted(passed_methods.items()):
+            sorted_m = sorted(methods)
+            passed_methods_json[cls_name] = sorted_m
+            total_methods += len(sorted_m)
+
+        head_sha = _get_git_head_commit(repo_root) or "deadbeef1234567"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            kw49_path = os.path.join(tmpdir, "weekly_2026_KW49.json")
+            with open(kw49_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "target": "weekly_2026_KW49",
+                        "commit": head_sha,
+                        "correlation_mode": "method_level",
+                        "unit_tests": {
+                            "total": total_methods,
+                            "passed": total_methods,
+                            "failures": 0,
+                            "errors": 0,
+                            "skipped": 0,
+                        },
+                        "passed_methods": passed_methods_json,
+                        "tst_results": {},
+                    },
+                    f,
+                )
+
+            ok, diag = verify_verified_test_evidence(
+                repo_root=repo_root,
+                baseline_json_path=kw49_path,
+                diff_text="",
+            )
+            self.assertTrue(
+                ok,
+                f"Live repo must PASS under simulated KW49 Gradle-only passed_methods (including TST-PRO-100/119): {diag}",
+            )
+            self.assertTrue(any("weekly_2026_KW49" in d and "0 novel violations" in d for d in diag), diag)
+
+    def test_bounce3_post_kw49_new_method_in_existing_class_passes_while_unmodified_and_same_commit_fail(self):
+        """ATT-9515 Bounce 3 (Finding 1): A new @Test @Tst method added to an already-existing app/src/test/
+        class after KW49 passes on unrelated tickets (even with stale auto_gate_batches XMLs), while an
+        unexecuted @Tst helper in an UNMODIFIED class, diff-modified with live XML, or same-commit baseline STILL FAILS."""
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tst_dir = os.path.join(tmpdir, "docs", "tests")
+            test_pkg = os.path.join(tmpdir, "app", "src", "test", "java", "com", "example")
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            stale_batch_dir = os.path.join(tmpdir, "app", "build", "test-results", "auto_gate_batches")
+            os.makedirs(tst_dir, exist_ok=True)
+            os.makedirs(test_pkg, exist_ok=True)
+            os.makedirs(ev_dir, exist_ok=True)
+
+            subprocess.run(["git", "init", "-q"], cwd=tmpdir, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmpdir, check=True)
+            subprocess.run(["git", "config", "user.name", "Test User"], cwd=tmpdir, check=True)
+
+            # Commit A: KW49 baseline commit with ExistingTest#testOld and UnmodifiedTest#testLegacy (+ helper)
+            with open(os.path.join(tst_dir, "tst_demo.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "### TST-TRK-901: Existing KW49 Method [Verified]\n- **Requirements**: `REQ-TRK-901`\n\n"
+                    "### TST-TRK-902: Unmodified Legacy Method [Verified]\n- **Requirements**: `REQ-TRK-902`\n"
+                )
+            with open(os.path.join(test_pkg, "ExistingTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example\n"
+                    "class ExistingTest {\n"
+                    '    @Test @Tst("TST-TRK-901") fun testOld() {}\n'
+                    "}\n"
+                )
+            with open(os.path.join(test_pkg, "UnmodifiedTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example\n"
+                    "class UnmodifiedTest {\n"
+                    '    @Test @Tst("TST-TRK-902") fun testLegacy() {}\n'
+                    '    @Tst("TST-TRK-998") fun unexecutedHelperInUnmodifiedClass() {}\n'
+                    "}\n"
+                )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "commit A: KW49 baseline"], cwd=tmpdir, check=True)
+            commit_a = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir).decode("utf-8").strip()
+
+            kw49_path = os.path.join(ev_dir, "weekly_2026_KW49.json")
+            with open(kw49_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "target": "weekly_2026_KW49",
+                        "commit": commit_a,
+                        "correlation_mode": "method_level",
+                        "unit_tests": {"total": 2, "passed": 2, "failures": 0, "errors": 0, "skipped": 0},
+                        "passed_methods": {
+                            "com.example.ExistingTest": ["testOld"],
+                            "com.example.UnmodifiedTest": ["testLegacy"],
+                        },
+                        "tst_results": {},
+                    },
+                    f,
+                )
+
+            # Commit B: Post-KW49 ticket adds @Test @Tst("TST-TRK-999") fun testMondayBugfix() to ExistingTest.kt
+            with open(os.path.join(tst_dir, "tst_demo.md"), "a", encoding="utf-8") as f:
+                f.write("\n### TST-TRK-999: Monday Bugfix In Existing Class [Verified]\n- **Requirements**: `REQ-TRK-999`\n")
+            with open(os.path.join(test_pkg, "ExistingTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example\n"
+                    "class ExistingTest {\n"
+                    '    @Test @Tst("TST-TRK-901") fun testOld() {}\n'
+                    '    @Test @Tst("TST-TRK-999") fun testMondayBugfix() {}\n'
+                    "}\n"
+                )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "commit B: add testMondayBugfix to ExistingTest"], cwd=tmpdir, check=True)
+            commit_b = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir).decode("utf-8").strip()
+
+            # (a) Unrelated subsequent ticket (diff_text="") PASSES without deadlocking on TST-TRK-999,
+            #     EVEN when stale --verify-warm auto_gate_batches XMLs for ExistingTest (old run) exist!
+            os.makedirs(stale_batch_dir, exist_ok=True)
+            with open(os.path.join(stale_batch_dir, "TEST-com.example.ExistingTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.ExistingTest" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                    '<testcase classname="com.example.ExistingTest" name="testOld" time="0.1"/>'
+                    "</testsuite>"
+                )
+            ok_unrelated, diag_unrelated = verify_verified_test_evidence(repo_root=tmpdir, diff_text="")
+            self.assertTrue(
+                ok_unrelated,
+                f"Post-KW49 new method in modified existing class must PASS on unrelated tickets: {diag_unrelated}",
+            )
+            self.assertTrue(any("2 passing in baseline, 1 pending baseline rerun" in d for d in diag_unrelated), diag_unrelated)
+
+            # (c1) Same TST-TRK-999 STILL FAILS when is_modified_in_diff=True and live_xml_count > 0 omits testMondayBugfix
+            diff_monday = (
+                "diff --git a/docs/tests/tst_demo.md b/docs/tests/tst_demo.md\n"
+                "+++ b/docs/tests/tst_demo.md\n"
+                "@@ -1,4 +1,6 @@\n"
+                "+### TST-TRK-999: Monday Bugfix In Existing Class [Verified]\n"
+            )
+            ok_diff_live, diag_diff_live = verify_verified_test_evidence(repo_root=tmpdir, diff_text=diff_monday)
+            self.assertFalse(
+                ok_diff_live,
+                f"Diff-modified TST-TRK-999 MUST FAIL when live XML omits testMondayBugfix: {diag_diff_live}",
+            )
+            self.assertTrue(any("TST-TRK-999" in d for d in diag_diff_live), diag_diff_live)
+
+            # (c2) Same TST-TRK-999 STILL FAILS when baseline_commit == HEAD (commit B)
+            with open(kw49_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "target": "weekly_2026_KW49",
+                        "commit": commit_b,
+                        "correlation_mode": "method_level",
+                        "unit_tests": {"total": 2, "passed": 2, "failures": 0, "errors": 0, "skipped": 0},
+                        "passed_methods": {
+                            "com.example.ExistingTest": ["testOld"],
+                            "com.example.UnmodifiedTest": ["testLegacy"],
+                        },
+                        "tst_results": {},
+                    },
+                    f,
+                )
+            ok_same_head, diag_same_head = verify_verified_test_evidence(repo_root=tmpdir, diff_text="")
+            self.assertFalse(
+                ok_same_head,
+                f"Same-commit baseline (HEAD == commit B) MUST strictly fail unexecuted TST-TRK-999: {diag_same_head}",
+            )
+            self.assertTrue(any("TST-TRK-999" in d for d in diag_same_head), diag_same_head)
+
+            # Restore commit A baseline for (b)
+            with open(kw49_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "target": "weekly_2026_KW49",
+                        "commit": commit_a,
+                        "correlation_mode": "method_level",
+                        "unit_tests": {"total": 2, "passed": 2, "failures": 0, "errors": 0, "skipped": 0},
+                        "passed_methods": {
+                            "com.example.ExistingTest": ["testOld"],
+                            "com.example.UnmodifiedTest": ["testLegacy"],
+                        },
+                        "tst_results": {},
+                    },
+                    f,
+                )
+
+            # (b) Unexecuted @Tst("TST-TRK-998") helper inside UnmodifiedTest.kt (unchanged since commit A) STILL FAILS
+            with open(os.path.join(tst_dir, "tst_demo.md"), "a", encoding="utf-8") as f:
+                f.write("\n### TST-TRK-998: Unexecuted Helper In Unmodified Class [Verified]\n- **Requirements**: `REQ-TRK-998`\n")
+            ok_unmod, diag_unmod = verify_verified_test_evidence(repo_root=tmpdir, diff_text="")
+            self.assertFalse(
+                ok_unmod,
+                f"Unexecuted @Tst helper in UNMODIFIED KW49 class MUST STILL FAIL: {diag_unmod}",
+            )
+            self.assertTrue(any("TST-TRK-998" in d for d in diag_unmod), diag_unmod)
+
+
+class TestATT9516RevertAndDeviationSurfacing(unittest.TestCase):
+    """ATT-9516 / TST-PRO-141.2 & TST-PRO-141.3: Spec revert + NOT PERFORMED deviation surfacing."""
+
+    @tst("TST-PRO-141.2")
+    def test_tst_pro_141_2_revert_verified_specs_for_ticket_and_sync_indexes(self):
+        from tools.verify_requirement_governance import (
+            find_specs_for_ticket,
+            revert_verified_specs_for_ticket,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            tst_dir = os.path.join(tmpdir, "docs", "tests")
+            os.makedirs(req_dir, exist_ok=True)
+            os.makedirs(tst_dir, exist_ok=True)
+
+            with open(os.path.join(req_dir, "req_demo.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Demo REQs\n\n**Document ID**: `DOC-REQ-DEMO`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "**Total Requirements**: 2\n\n---\n\n"
+                    "### REQ-TRK-888: Target Feature (`ATT-8733`) [Verified]\n"
+                    "- **Tests**: `TST-TRK-888`\n"
+                    "- **Tickets**: `ATT-8733`\n\n"
+                    "### REQ-TRK-889: Separate Feature (`ATT-8959`) [Verified]\n"
+                    "- **Tests**: `TST-TRK-889`\n"
+                    "- **Rationale**: Follow-up from Sprint Review of `ATT-8733` (`ATT-8959`).\n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tst_dir, "tst_demo.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Demo TSTs\n\n**Document ID**: `DOC-TST-DEMO`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "**Total Tests**: 2\n\n---\n\n"
+                    "### TST-TRK-888: Target Feature Test [Verified]\n"
+                    "- **Requirement(s)**: `REQ-TRK-888`\n"
+                    "- **Tickets**: `ATT-8733`\n\n"
+                    "### TST-TRK-889: Separate Feature Test (`ATT-8959`) [Verified]\n"
+                    "- **Requirement(s)**: `REQ-TRK-889`\n"
+                    "- **Jira**: `ATT-8959`\n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tmpdir, "docs", "requirements.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Master REQs\n\n**Document ID**: `DOC-REQ-INDEX`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "| Shard | Total | Verified | Implemented | Planned / Open |\n"
+                    "| :--- | :---: | :---: | :---: | :---: |\n"
+                    "| [Demo](requirements/req_demo.md) | 2 | 2 | 0 | 0 |\n\n"
+                    "**Total Living Requirements**: 2 across 1 domain shards.\n\n## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tmpdir, "docs", "tests.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Master TSTs\n\n**Document ID**: `DOC-TST-INDEX`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "| Shard | Total | Verified | Implemented | Planned / Open |\n"
+                    "| :--- | :---: | :---: | :---: | :---: |\n"
+                    "| [Demo](tests/tst_demo.md) | 2 | 2 | 0 | 0 |\n\n"
+                    "**Total Living Tests**: 2 across 1 domain shards.\n\n## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+
+            found = find_specs_for_ticket("ATT-8733", repo_root=tmpdir)
+            self.assertEqual([b["base_id"] for b in found["reqs"]], ["REQ-TRK-888"])
+            self.assertEqual([b["base_id"] for b in found["tsts"]], ["TST-TRK-888"])
+
+            res = revert_verified_specs_for_ticket("ATT-8733", defect_key="ATT-8958", reason="Legibility failed", repo_root=tmpdir)
+            self.assertEqual(res["reverted_reqs"], ["REQ-TRK-888"])
+            self.assertEqual(res["reverted_tsts"], ["TST-TRK-888"])
+
+            with open(os.path.join(req_dir, "req_demo.md"), "r", encoding="utf-8") as f:
+                req_text = f.read()
+            self.assertIn("### REQ-TRK-888: Target Feature (`ATT-8733`) [Implemented] (Reverted: ATT-8958)", req_text)
+            self.assertIn("### REQ-TRK-889: Separate Feature (`ATT-8959`) [Verified]", req_text)
+            self.assertIn("**Version**: 1.0.1", req_text)
+
+            with open(os.path.join(tmpdir, "docs", "requirements.md"), "r", encoding="utf-8") as f:
+                self.assertIn("| 2 | 1 | 1 | 0 |", f.read())
+
+    @tst("TST-PRO-141.3")
+    def test_tst_pro_141_3_verify_independent_reviews_surfaces_not_performed_deviations(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            rev_dir = os.path.join(tmpdir, "docs", "engineering", "reviews")
+            os.makedirs(rev_dir, exist_ok=True)
+            with open(os.path.join(rev_dir, "po_sessions.jsonl"), "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW47", "status": "NOT_PERFORMED", "deviation": "PO session not performed"}) + "\n")
+            with open(os.path.join(rev_dir, "sprint_2026-99.1.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Independent QA Review Record: Sprint 2026-99.1\n\n"
+                    "* **Reviewer**: Autonomous coordinator (Deferred Layer 4)\n"
+                    "* **Date**: 2026-11-30 15:00:00\n"
+                    "* **Scope**: Ceremony 2 Sprint Review\n"
+                    "* **Verdict**: **NOT PERFORMED**\n"
+                )
+
+            ok, msgs = verify_independent_reviews(sprint_name=None, repo_root=tmpdir)
+            self.assertTrue(ok, msgs)
+            self.assertTrue(any("OPEN DEVIATION (Weekly PO Session): 2026-KW47" in m for m in msgs), msgs)
+            self.assertTrue(any("OPEN DEVIATION (Deferred Per-Schicht Reviews): 1 review record(s)" in m for m in msgs), msgs)
+
+            ok_strict, msgs_strict = verify_independent_reviews(
+                sprint_name=None, repo_root=tmpdir, fail_on_open_deviations=True
+            )
+            self.assertFalse(ok_strict, msgs_strict)
+
+    @tst("TST-PRO-141.2")
+    def test_tst_pro_141_2_verifies_key_reverse_link_and_repeated_revert_cleanliness(self):
+        """TST-PRO-141.2 / ATT-9516: Broadened reqs_ref_re (- **Verifies**: / Target Requirement / Requirements Covered), reverse REQ->TST traversal, and non-stacking revert suffixes."""
+        from tools.verify_requirement_governance import (
+            find_specs_for_ticket,
+            revert_verified_specs_for_ticket,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            tst_dir = os.path.join(tmpdir, "docs", "tests")
+            os.makedirs(req_dir, exist_ok=True)
+            os.makedirs(tst_dir, exist_ok=True)
+            with open(os.path.join(req_dir, "req_demo.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Demo REQs\n\n**Document ID**: `DOC-REQ-DEMO`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "**Total Requirements**: 2\n\n---\n\n"
+                    "### REQ-PRO-701: Reverse-Edge Target [Verified]\n"
+                    "- **Tests**: `TST-PRO-701`\n\n"
+                    "### REQ-PRO-702: Target Requirement Label [Verified]\n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tst_dir, "tst_demo.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Demo TSTs\n\n**Document ID**: `DOC-TST-DEMO`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "**Total Tests**: 2\n\n---\n\n"
+                    "### TST-PRO-701: Verifies-Style Test (`ATT-8811`) [Verified]\n"
+                    "- **Verifies**: `REQ-PRO-701`\n\n"
+                    "### TST-PRO-702: Chained Test [Verified]\n"
+                    "- **Target Requirement**: `REQ-PRO-702`\n"
+                    "- **Tickets**: `ATT-8811`\n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tmpdir, "docs", "requirements.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Master REQs\n\n**Document ID**: `DOC-REQ-INDEX`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "| Shard | Total | Verified | Implemented | Planned / Open |\n"
+                    "| :--- | :---: | :---: | :---: | :---: |\n"
+                    "| [Demo](requirements/req_demo.md) | 2 | 2 | 0 | 0 |\n\n"
+                    "**Total Living Requirements**: 2 across 1 domain shards.\n\n## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tmpdir, "docs", "tests.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Master TSTs\n\n**Document ID**: `DOC-TST-INDEX`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "| Shard | Total | Verified | Implemented | Planned / Open |\n"
+                    "| :--- | :---: | :---: | :---: | :---: |\n"
+                    "| [Demo](tests/tst_demo.md) | 2 | 2 | 0 | 0 |\n\n"
+                    "**Total Living Tests**: 2 across 1 domain shards.\n\n## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+
+            found = find_specs_for_ticket("ATT-8811", repo_root=tmpdir)
+            self.assertEqual(sorted(b["base_id"] for b in found["reqs"]), ["REQ-PRO-701", "REQ-PRO-702"])
+            self.assertEqual(sorted(b["base_id"] for b in found["tsts"]), ["TST-PRO-701", "TST-PRO-702"])
+
+            res = revert_verified_specs_for_ticket("ATT-8811", defect_key="ATT-8812", reason="Bug found", repo_root=tmpdir)
+            self.assertEqual(res["reverted_reqs"], ["REQ-PRO-701", "REQ-PRO-702"])
+            self.assertEqual(res["reverted_tsts"], ["TST-PRO-701", "TST-PRO-702"])
+
+            # Simulate re-marking [Verified] while a stale (Reverted: ...) remains on heading, then re-reverting
+            req_file = os.path.join(req_dir, "req_demo.md")
+            with open(req_file, "r", encoding="utf-8") as f:
+                corrupted = f.read().replace(
+                    "### REQ-PRO-701: Reverse-Edge Target [Implemented] (Reverted: ATT-8812)",
+                    "### REQ-PRO-701: Reverse-Edge Target [Verified] (Reverted: ATT-8812)",
+                )
+            with open(req_file, "w", encoding="utf-8") as f:
+                f.write(corrupted)
+            revert_verified_specs_for_ticket("ATT-8811", defect_key="ATT-8899", reason="Second bug", repo_root=tmpdir)
+            with open(req_file, "r", encoding="utf-8") as f:
+                final_req_txt = f.read()
+            line_701 = [l for l in final_req_txt.splitlines() if l.startswith("### REQ-PRO-701:")][0]
+            self.assertEqual(line_701, "### REQ-PRO-701: Reverse-Edge Target [Implemented] (Reverted: ATT-8899)")
+            self.assertEqual(line_701.count("(Reverted:"), 1)
+
+            # Live repository probe for ATT-9517 (- **Verifies**: REQ-PRO-091, REQ-PRO-096)
+            live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+            live_9517 = find_specs_for_ticket("ATT-9517", repo_root=live_root)
+            live_req_ids = {b["base_id"] for b in live_9517["reqs"]}
+            self.assertIn("REQ-PRO-091", live_req_ids)
+            self.assertIn("REQ-PRO-096", live_req_ids)
 
 
 if __name__ == "__main__":

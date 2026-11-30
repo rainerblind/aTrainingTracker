@@ -1182,6 +1182,88 @@ class AutoPauseManagerTest {
         assertEquals(AutoPauseState.AUTO_PAUSED, corruptTransition.newState)
         assertFalse(corruptTransition.triggerResume)
     }
+
+    @Test
+    fun `TST-STB-034_3 AutoPauseState isPaused semantics and volatile currentState visibility`() {
+        assertFalse(AutoPauseState.TRACKING.isPaused())
+        assertFalse(AutoPauseState.PAUSE_DEBOUNCE_PENDING.isPaused())
+        assertFalse(AutoPauseState.SENSOR_LOST.isPaused())
+        assertTrue(AutoPauseState.AUTO_PAUSED.isPaused())
+        assertTrue(AutoPauseState.MANUAL_PAUSED.isPaused())
+
+        val currentStateField = AutoPauseManager::class.java.getDeclaredField("currentState")
+        assertTrue(
+            "AutoPauseManager.currentState must be JVM volatile (REQ-STB-034.3)",
+            java.lang.reflect.Modifier.isVolatile(currentStateField.modifiers)
+        )
+    }
+
+    @Test
+    fun `TST-STB-034_3 audioNotifier playTone executes strictly outside AutoPauseManager monitor`() {
+        val toneEntered = java.util.concurrent.CountDownLatch(1)
+        val allowToneFinish = java.util.concurrent.CountDownLatch(1)
+        val heldLockDuringPauseTone = java.util.concurrent.atomic.AtomicBoolean(true)
+        val heldLockDuringResumeTone = java.util.concurrent.atomic.AtomicBoolean(true)
+        val playedCues = java.util.concurrent.CopyOnWriteArrayList<SoundCue>()
+
+        lateinit var manager: AutoPauseManager
+        val probeNotifier = object : AutoPauseAudioNotifier {
+            override fun playTone(soundCue: SoundCue) {
+                playedCues.add(soundCue)
+                val holds = Thread.holdsLock(manager)
+                if (soundCue == SoundCue.AUTO_PAUSE) {
+                    heldLockDuringPauseTone.set(holds)
+                    toneEntered.countDown()
+                    allowToneFinish.await(3, java.util.concurrent.TimeUnit.SECONDS)
+                } else if (soundCue == SoundCue.AUTO_RESUME) {
+                    heldLockDuringResumeTone.set(holds)
+                }
+            }
+        }
+        manager = AutoPauseManager(audioNotifier = probeNotifier)
+        val config = AutoPauseConfig(
+            bikeEnabled = true,
+            bikeSpeedThreshold = 3,
+            bikeDebounceSec = 1,
+            bikeResumeDebounceSec = 1,
+            isMetric = true
+        )
+        val now = 200_000L
+
+        val evalThread = Thread {
+            manager.evaluateTick(0.0, now, now, BSportType.BIKE, config, false, true)
+        }
+        evalThread.start()
+        assertTrue("AUTO_PAUSE tone must start", toneEntered.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        assertFalse(
+            "AutoPauseManager monitor must NOT be held during AUTO_PAUSE playTone()",
+            heldLockDuringPauseTone.get()
+        )
+
+        // Concurrent caller on another thread must NOT block while playTone() is stalled on IPC
+        val concurrentDone = java.util.concurrent.CountDownLatch(1)
+        val readerThread = Thread {
+            manager.isAutoPaused()
+            concurrentDone.countDown()
+        }
+        readerThread.start()
+        assertTrue(
+            "Concurrent synchronized caller must not block behind ToneGenerator IPC",
+            concurrentDone.await(1, java.util.concurrent.TimeUnit.SECONDS)
+        )
+        allowToneFinish.countDown()
+        evalThread.join(2000L)
+        readerThread.join(2000L)
+
+        // Now trigger AUTO_RESUME and confirm monitor is also not held during resume tone
+        val resumeTransition = manager.evaluateTick(5.0, now + 1000L, now + 1000L, BSportType.BIKE, config, false, true)
+        assertTrue(resumeTransition.triggerResume)
+        assertFalse(
+            "AutoPauseManager monitor must NOT be held during AUTO_RESUME playTone()",
+            heldLockDuringResumeTone.get()
+        )
+        assertEquals(listOf(SoundCue.AUTO_PAUSE, SoundCue.AUTO_RESUME), playedCues.toList())
+    }
 }
 
 

@@ -1,0 +1,32 @@
+{
+  "commit_sha": "8b13f782a95f6c5696f46b522d08f84b5fff251e",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-11-30T17:01:37.180412+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest.xml",
+      "source_xml_sha256": "bc73cad42591da642114f8b8d5a1ea1cafeafe45fb16255d6830ea0448371925",
+      "tests": 11,
+      "time": 31.557
+    }
+  ],
+  "ticket_key": "ATT-9515",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 1,
+    "suites": 1,
+    "tests": 11,
+    "time_seconds": 31.557
+  }
+}

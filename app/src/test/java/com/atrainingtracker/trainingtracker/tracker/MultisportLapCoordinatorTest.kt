@@ -866,6 +866,65 @@ class MultisportLapCoordinatorTest {
         assertEquals(7, byT[350])
     }
 
+    @Test
+    fun `TST-STB-034_4 onMultisportTransitionIntent routes FIFO via SampleClockSynchronizer and survives RejectedExecutionException`() {
+        val coordinator = MultisportLapCoordinator(advanceLapsFn = { _, _, _ -> })
+        coordinator.resetForSession(1_700_000_000_000L, 0, 0, 0.0)
+        val banalMock = mockk<BANALService.BANALServiceComm>(relaxed = true)
+        every { banalMock.getBestSensorData(SensorType.LAP_NR) } returns SensorData(SensorType.LAP_NR, 1, "1", null)
+        val repo = mockk<WorkoutRepository>(relaxed = true)
+
+        val event = MultisportTransitionEvent(
+            fromSport = BSportType.BIKE,
+            toSport = BSportType.RUN,
+            exitAnchor = MultisportTelemetryAnchor(1_700_000_060_000L, 60, 60, 400.0),
+            enterAnchor = MultisportTelemetryAnchor(1_700_000_080_000L, 80, 80, 450.0),
+            confirmAnchor = MultisportTelemetryAnchor(1_700_000_095_000L, 95, 95, 510.0)
+        )
+        val intent = MultisportTransitionBridge.toIntent(event, context.packageName)
+
+        // 1. With SampleClockSynchronizer + shut-down executor -> zero uncaught RejectedExecutionException
+        val rejectingExec = java.util.concurrent.Executor {
+            throw java.util.concurrent.RejectedExecutionException("dbExecutor shut down")
+        }
+        val sync = SampleClockSynchronizer(
+            schedulerProvider = { java.util.concurrent.Executors.newSingleThreadScheduledExecutor() },
+            isStoppingProvider = { false },
+            onSamplingTick = com.atrainingtracker.banalservice.devices.ClockTickListener {}
+        )
+        val pendingInit = java.util.concurrent.CompletableFuture<Void>()
+        val plan = coordinator.onMultisportTransitionIntent(
+            context = context,
+            intent = intent,
+            banalService = banalMock,
+            workoutIdProvider = { 800L },
+            baseFileNameProvider = { "2026-11-30_181000" },
+            isStoppingProvider = { false },
+            workoutRepository = repo,
+            tableInitFuture = pendingInit,
+            dbExecutor = rejectingExec,
+            onDiscreteEdge = {},
+            sampleClockSynchronizer = sync
+        )
+        assertNotNull(plan)
+        pendingInit.complete(null) // must NOT throw RejectedExecutionException
+
+        // 2. Legacy null-synchronizer fallback with completed future + rejecting executor -> also safe
+        val planLegacy = coordinator.onMultisportTransitionIntent(
+            context = context,
+            intent = intent,
+            banalService = banalMock,
+            workoutIdProvider = { 800L },
+            baseFileNameProvider = { "2026-11-30_181000" },
+            isStoppingProvider = { false },
+            workoutRepository = repo,
+            tableInitFuture = java.util.concurrent.CompletableFuture.completedFuture(null),
+            dbExecutor = rejectingExec,
+            onDiscreteEdge = {}
+        )
+        assertNotNull(planLegacy)
+    }
+
     private fun parseUtcMs(utcText: String): Long {
         val ldt = LocalDateTime.parse(utcText.trim(), utcFormatter)
         return ldt.toInstant(ZoneOffset.UTC).toEpochMilli()

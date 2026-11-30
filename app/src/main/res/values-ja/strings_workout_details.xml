@@ -107,4 +107,28 @@
     <string name="workout_pause_type_unknown">一時停止</string>
     <string name="workout_pause_callout_started_at">開始 %1$s</string>
     <string name="workout_pause_callout_close">一時停止の詳細を閉じる</string>
+    <!-- Workout Details Pauses Tab & Duration Distribution (ATT-9904 / REQ-WKO-043) -->
+    <string name="workout_detail_tab_pauses">一時停止</string>
+    <string name="workout_detail_section_pauses">一時停止</string>
+    <string name="workout_pauses_summary_title">一時停止サマリー</string>
+    <string name="workout_pauses_total_count">一時停止回数</string>
+    <string name="workout_pauses_total_time">合計一時停止時間</string>
+    <string name="workout_pauses_elapsed_share">全体の%1$s</string>
+    <string name="workout_pauses_min">最短</string>
+    <string name="workout_pauses_median">中央値</string>
+    <string name="workout_pauses_avg">平均</string>
+    <string name="workout_pauses_max">最長</string>
+    <string name="workout_pauses_distribution_title">一時停止の分布</string>
+    <string name="workout_pauses_mode_count">回数</string>
+    <string name="workout_pauses_mode_time">時間</string>
+    <string name="workout_pauses_list_title">一時停止リスト</string>
+    <string name="workout_pauses_auto_short">自動 %1$d</string>
+    <string name="workout_pauses_manual_short">手動 %1$d</string>
+    <string name="workout_pauses_bucket_under_15s">&lt;15秒</string>
+    <string name="workout_pauses_bucket_15_30s">15–30秒</string>
+    <string name="workout_pauses_bucket_30_60s">30–60秒</string>
+    <string name="workout_pauses_bucket_1_2m">1–2分</string>
+    <string name="workout_pauses_bucket_2_5m">2–5分</string>
+    <string name="workout_pauses_bucket_5_15m">5–15分</string>
+    <string name="workout_pauses_bucket_over_15m">&gt;15分</string>
 </resources>

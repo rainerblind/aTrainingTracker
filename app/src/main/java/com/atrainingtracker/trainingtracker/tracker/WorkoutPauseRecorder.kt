@@ -131,7 +131,8 @@ internal class WorkoutPauseRecorder internal constructor(
         isPaused: Boolean,
         snapshot: TickSnapshot?
     ) {
-        if (context == null || workoutId <= 0L || snapshot == null || isTeardownPauseTick(isPaused, snapshot)) return
+        if (context == null || workoutId <= 0L) return
+        if (snapshot == null || isTeardownPauseTick(isPaused, snapshot)) return
         val desiredType = if (isPaused) resolvePauseType(snapshot) else null
 
         synchronized(lock) {

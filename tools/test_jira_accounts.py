@@ -526,15 +526,29 @@ class TestJiraCliTooling(unittest.TestCase):
         mock_transition.assert_called_once_with("ATT-4301", "freigabe", role="agent2", inject_context=True)
 
     def test_auto_verify_living_docs_on_stage5(self):
-        """TST-PRO-099.4: auto_verify_living_docs_on_stage5 promotes backed items and keeps unbacked items Implemented."""
+        """TST-PRO-099.4 / ATT-9515: auto_verify_living_docs_on_stage5 promotes method-linked passing items and rejects comment-only tags."""
         import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:
             docs_dir = os.path.join(tmpdir, "docs")
-            test_dir = os.path.join(tmpdir, "app", "src", "test")
+            test_dir = os.path.join(tmpdir, "app", "src", "test", "java", "com", "example")
+            results_dir = os.path.join(tmpdir, "app", "build", "test-results", "testDebugUnitTest")
             os.makedirs(docs_dir, exist_ok=True)
             os.makedirs(test_dir, exist_ok=True)
+            os.makedirs(results_dir, exist_ok=True)
             with open(os.path.join(test_dir, "UiWidgetTest.kt"), "w", encoding="utf-8") as f:
-                f.write("// TST-UI-001\n")
+                f.write(
+                    "package com.example\n"
+                    "class UiWidgetTest {\n"
+                    '    @Test @Tst("TST-UI-001") fun testWidgetRendering() {}\n'
+                    "    // Comment-only TST-UI-002 must NOT promote to Verified\n"
+                    "}\n"
+                )
+            with open(os.path.join(results_dir, "TEST-com.example.UiWidgetTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.UiWidgetTest" tests="1" failures="0" errors="0" skipped="0" time="0.05">'
+                    '<testcase classname="com.example.UiWidgetTest" name="testWidgetRendering" time="0.05"/>'
+                    "</testsuite>"
+                )
             req_path = os.path.join(docs_dir, "requirements.md")
             tst_path = os.path.join(docs_dir, "tests.md")
             with open(req_path, "w", encoding="utf-8") as f:
@@ -546,9 +560,10 @@ class TestJiraCliTooling(unittest.TestCase):
             with open(tst_path, "w", encoding="utf-8") as f:
                 f.write(
                     "| **TST-UI-001** | `ATT-4450` | Desc | `REQ-UI-001` | Proc | Res | Planned (ATT-4450) |\n"
+                    "| **TST-UI-002** | `ATT-4450` | Comment only | `REQ-UI-002` | Proc | Res | Planned (ATT-4450) |\n"
                 )
             count = jira_util.auto_verify_living_docs_on_stage5("ATT-4450", repo_root=tmpdir)
-            self.assertEqual(count, 3)
+            self.assertEqual(count, 4)
             with open(req_path, "r", encoding="utf-8") as f:
                 req_content = f.read()
             with open(tst_path, "r", encoding="utf-8") as f:
@@ -557,8 +572,12 @@ class TestJiraCliTooling(unittest.TestCase):
             # Unbacked requirements remain/flip to Implemented under REQ-PRO-099.4
             self.assertIn("Implemented", req_content)
             self.assertNotIn("Planned", tst_content)
-            # TST-UI-001 has test code backing in tmpdir, so it promotes to Verified
-            self.assertIn("| Verified |", tst_content)
+            # TST-UI-001 has method-level @Tst linkage + passing JUnit XML, so it promotes to Verified
+            tst_lines = {line.split("|")[1].strip(): line for line in tst_content.splitlines() if "|" in line}
+            self.assertIn("| Verified |", tst_lines["**TST-UI-001**"])
+            # Comment-only TST-UI-002 MUST NOT auto-promote to Verified; stays Implemented
+            self.assertIn("| Implemented |", tst_lines["**TST-UI-002**"])
+            self.assertNotIn("| Verified |", tst_lines["**TST-UI-002**"])
 
     def test_stage5_evidence_gating_unbacked_and_backed(self):
         """TST-PRO-099.4: Verify auto_verify_living_docs_on_stage5 conditions Verified on passing test evidence."""
@@ -6540,6 +6559,37 @@ class TestATT9517QaIndependenceAndTierStrings(unittest.TestCase):
                 skill_txt = f.read()
             self.assertIn("--as qa qa-audit", skill_txt)
             self.assertNotIn("--as agent2 qa-audit", skill_txt)
+
+    def test_tst_tst_005_4_weekly_androidtest_guidance_and_templates(self):
+        """TST-TST-005.4: Weekly emulator sweep & full test suite wire connectedDebugAndroidTest while keeping daily Schicht loops fast."""
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", return_value=[]), \
+             patch("jira_util.is_weekly_emulator_sweep_overdue", return_value=True), \
+             patch("jira_util.is_weekly_full_test_suite_overdue", return_value=True), \
+             patch("jira_util.create_issue", return_value="ATT-9999") as mock_create:
+            jira_util.ensure_weekly_emulator_sweep_ticket(role="coordinator")
+            sweep_desc = mock_create.call_args.kwargs.get("description") or mock_create.call_args.args[1]
+            self.assertIn("connectedDebugAndroidTest", sweep_desc)
+            self.assertIn("agent_emulator.py exec --ensure", sweep_desc)
+
+            jira_util.ensure_weekly_full_test_suite_ticket(role="coordinator")
+            suite_desc = mock_create.call_args.kwargs.get("description") or mock_create.call_args.args[1]
+            self.assertIn("connectedDebugAndroidTest", suite_desc)
+            self.assertIn("agent_emulator.py exec --ensure", suite_desc)
+
+        with open(os.path.join(REPO_ROOT, "docs", "management", "qa_plan.md"), "r", encoding="utf-8") as f:
+            qa_plan = f.read()
+        self.assertIn("connectedDebugAndroidTest", qa_plan)
+        self.assertIn("REQ-TST-005", qa_plan)
+
+        with open(
+            os.path.join(REPO_ROOT, "docs", "engineering", "emulator_sweeps", "README.md"),
+            "r",
+            encoding="utf-8",
+        ) as f:
+            sweeps_readme = f.read()
+        self.assertIn("connectedDebugAndroidTest", sweeps_readme)
+        self.assertIn("GoldenWorkoutE2eAndroidTest", sweeps_readme)
 
 
 if __name__ == "__main__":

@@ -51,6 +51,7 @@ try:
         recalculate_master_index_tables as _gov_recalculate_master_index_tables,
         bump_work_product_header_on_edit,
         verify_ticket_evidence_bundle as _gov_verify_ticket_evidence_bundle,
+        revert_verified_specs_for_ticket as _gov_revert_verified_specs_for_ticket,
     )
 except ImportError:
     try:
@@ -62,6 +63,7 @@ except ImportError:
             recalculate_master_index_tables as _gov_recalculate_master_index_tables,
             bump_work_product_header_on_edit,
             verify_ticket_evidence_bundle as _gov_verify_ticket_evidence_bundle,
+            revert_verified_specs_for_ticket as _gov_revert_verified_specs_for_ticket,
         )
     except ImportError:
         validate_impact_analysis_section = None
@@ -71,6 +73,7 @@ except ImportError:
         _gov_recalculate_master_index_tables = None
         bump_work_product_header_on_edit = None
         _gov_verify_ticket_evidence_bundle = None
+        _gov_revert_verified_specs_for_ticket = None
 
 # Transitions for ATT project
 TRANSITIONS = {
@@ -100,6 +103,17 @@ DEFAULT_MAX_SP_PER_LANE = 13
 VALID_RISK_TIERS = ("tier-a", "tier-b", "tier-c")
 RISK_TIER_RANK = {"tier-a": 3, "tier-b": 2, "tier-c": 1}
 TIER_CHANGES_REL_PATH = os.path.join("docs", "engineering", "metrics", "tier_changes.jsonl")
+ACCEPTED_RELEASE_STATUSES = frozenset({"erledigt", "done", "closed"})
+DEFAULT_ACCEPTANCE_REVERT_WINDOW_DAYS = 14
+REJECTION_REWORK_TARGET_STATUSES = frozenset({
+    "analysis",
+    "implementation",
+    "zu erledigen",
+    "test spec",
+    "implementation plan",
+    "abgelehnt",
+    "rejected",
+})
 
 
 def _resolve_tier_changes_log_path(audit_log_path=None, repo_root=None):
@@ -1303,7 +1317,7 @@ def _verify_stage_subtask_has_agent2_pass(issue_key, issue_summary, fields_data,
     sys.exit(1)
 
 
-def transition_issue(issue_key, status_name, role="agent1", inject_context=True, allow_epic_close=False, allow_retro_close=False):
+def transition_issue(issue_key, status_name, role="agent1", inject_context=True, allow_epic_close=False, allow_retro_close=False, repo_root=None, bug_key=None):
     config = get_config()
     # Check if issue is a subtask, its current status, summary, labels, and parent
     issue_info_url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=issuetype,status,summary,parent,comment,labels,{STORY_POINTS_FIELD}"
@@ -1559,6 +1573,20 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
     if is_subtask and (norm_target_lower == "erledigt" or trans_name == "freigabe"):
         sync_parent_stage_on_subtask_done(parent_key, issue_summary, role=role, inject_context=inject_context)
 
+    # ATT-9516 / REQ-PRO-142.2: Auto-revert [Verified] REQ/TST specs when PO rejects a parent ticket
+    # from Final Review (Human) or Erledigt back to rework/rejected status.
+    if (
+        not is_subtask
+        and current_status_lower in ({"final review (human)", "final review"} | ACCEPTED_RELEASE_STATUSES)
+        and (norm_target_lower in REJECTION_REWORK_TARGET_STATUSES or "n.i.o." in trans_name)
+    ):
+        _auto_revert_verified_specs(
+            issue_key,
+            defect_key=bug_key,
+            reason=f"PO rejection / rework transition ({current_status_name} -> {target_status})",
+            repo_root=repo_root,
+        )
+
 def auto_verify_living_docs_on_stage5(parent_key, repo_root=None):
     """
     Automatically flips 'Planned' / 'Implemented' status cells and multi-line headings
@@ -1599,7 +1627,10 @@ def auto_verify_living_docs_on_stage5(parent_key, repo_root=None):
     if has_verified_test_evidence is not None:
         try:
             if parse_junit_xml_results is not None:
-                cached_results = parse_junit_xml_results(repo_root=repo_root)
+                parsed = parse_junit_xml_results(repo_root=repo_root)
+                # Keep cached_results=None when no local JUnit XMLs exist so has_verified_test_evidence()
+                # can fall back to the archived weekly baseline JSON (ATT-9515 Bounce 1).
+                cached_results = parsed if (parsed and parsed.get("testcases")) else None
             if extract_test_code_tags is not None:
                 cached_tags = extract_test_code_tags(repo_root=repo_root)
         except Exception as e:
@@ -1661,7 +1692,9 @@ def auto_verify_living_docs_on_stage5(parent_key, repo_root=None):
         return True, "non-REQ/TST specification"
 
     heading_planned_any_re = re.compile(
-        r"^(#{2,4}\s*(?:REQ|TST)-[A-Z0-9_.-]+:.*?\[)(?:Status:\s*)?" + status_words + r"(?:\s*\([^)]*\))?(\])",
+        r"^(#{2,4}\s*(?:REQ|TST)-[A-Z0-9_.-]+:.*?\[)(?:Status:\s*)?"
+        + status_words
+        + r"(?:\s*\([^)]*\))?(\])(?:[ \t]*\(Reverted:[^)]*\))?",
         re.IGNORECASE,
     )
     bullet_planned_any_re = re.compile(
@@ -3935,7 +3968,265 @@ def link_issues(from_key, to_key, link_type="Relates", role="coordinator"):
     return True
 
 
-def create_issue(summary, description, issuetype_id="10007", parent_key=None, role="agent1", add_to_sprint=False, fix_version=None, priority=None, labels=None, rank_top=True, points=None, severity=None, follow_up_of=None):
+def _auto_revert_verified_specs(ticket_key, defect_key=None, reason=None, repo_root=None):
+    """Safely reverts [Verified] REQ/TST specs linked to ticket_key back to [Implemented] (ATT-9516)."""
+    if _gov_revert_verified_specs_for_ticket is None:
+        return None
+    effective_root = repo_root or os.path.abspath(os.path.join(_tools_dir, ".."))
+    try:
+        res = _gov_revert_verified_specs_for_ticket(
+            ticket_key,
+            defect_key=defect_key,
+            reason=reason,
+            repo_root=effective_root,
+            sync_indexes=True,
+        )
+    except Exception as exc:
+        print(f"Warning: Auto-revert check for {ticket_key} failed: {exc}", file=sys.stderr)
+        return None
+    reverted_all = (res.get("reverted_reqs") or []) + (res.get("reverted_tsts") or [])
+    if reverted_all:
+        print(
+            f"Auto-reverted {len(reverted_all)} [Verified] spec(s) for {ticket_key} to [Implemented] "
+            f"(defect={res.get('defect_label')}): {', '.join(reverted_all)}"
+        )
+    return res
+
+
+def _parse_jira_timestamp_utc(ts_str):
+    """Parses Jira ISO-8601 timestamp string into timezone-aware UTC datetime, or None."""
+    if not ts_str or not isinstance(ts_str, str):
+        return None
+    s = ts_str.strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    m_tz = re.search(r"([+-]\d{2})(\d{2})$", s)
+    if m_tz:
+        s = s[:m_tz.start()] + f"{m_tz.group(1)}:{m_tz.group(2)}"
+    try:
+        parsed = datetime.fromisoformat(s)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def _maybe_auto_revert_on_followup_bug(
+    orig_key,
+    bug_key,
+    severity,
+    acceptance_window_days=DEFAULT_ACCEPTANCE_REVERT_WINDOW_DAYS,
+    repo_root=None,
+    role="agent1",
+    now_utc=None,
+    orig_issue=None,
+):
+    """
+    ATT-9516 / REQ-PRO-142.2:
+    When a severity-major or severity-critical Bug is filed with --follow-up-of=<orig_key>
+    against a ticket accepted within `acceptance_window_days`, automatically reverts linked
+    [Verified] REQ/TST specifications back to [Implemented] and links the bug.
+    """
+    if not orig_key or str(severity or "").strip().lower() not in ("major", "critical"):
+        return None
+    if orig_issue is None:
+        config = get_config()
+        url = f"{config['JIRA_URL']}/rest/api/2/issue/{orig_key}?fields=status,resolutiondate,updated,summary"
+        try:
+            orig_issue = jira_request(url, role=role)
+        except (StopIteration, Exception):
+            return None
+    if not isinstance(orig_issue, dict):
+        return None
+    fields = orig_issue.get("fields") or {}
+    st_name = str((fields.get("status") or {}).get("name") or "").strip().lower()
+    if st_name not in ACCEPTED_RELEASE_STATUSES:
+        return None
+
+    accepted_dt = _parse_jira_timestamp_utc(fields.get("resolutiondate") or fields.get("updated"))
+    if accepted_dt is not None and acceptance_window_days is not None:
+        ref_now = now_utc or datetime.now(timezone.utc)
+        age_days = (ref_now - accepted_dt).total_seconds() / 86400.0
+        if age_days > float(acceptance_window_days):
+            print(
+                f"Note: {orig_key} was accepted {age_days:.1f}d ago (> {acceptance_window_days}d window); "
+                f"skipping automatic REQ/TST revert for {bug_key}."
+            )
+            return None
+
+    res = _auto_revert_verified_specs(
+        orig_key,
+        defect_key=bug_key,
+        reason=f"Severity-{severity} follow-up bug {bug_key} filed against accepted ticket {orig_key}",
+        repo_root=repo_root,
+    )
+    if res:
+        reverted_ids = (res.get("reverted_reqs") or []) + (res.get("reverted_tsts") or [])
+        if reverted_ids:
+            add_comment(
+                orig_key,
+                f"Auto-reverted [Verified] spec(s) to [Implemented] due to follow-up severity-{severity} bug "
+                f"{bug_key}: {', '.join(reverted_ids)} (ATT-9516).",
+                role=role,
+            )
+    return res
+
+
+def extract_commit_ticket_keys(from_ref, to_ref="HEAD", repo_root=None):
+    """
+    Extracts primary ATT-XXXX ticket keys from non-merge commit subjects in <from_ref>..<to_ref>.
+    For subjects starting with 'ATT-XXXX[,/&+ ...]: ...', extracts only the leading subject key(s)
+    so cross-references inside ceremony commit titles (e.g. 'ATT-9959: Record ATT-9958 ...') do not
+    falsely block releases.
+    """
+    effective_root = repo_root or os.path.abspath(os.path.join(_tools_dir, ".."))
+    out = subprocess.check_output(
+        ["git", "-C", effective_root, "log", "--no-merges", "--format=%s", f"{from_ref}..{to_ref}"],
+        text=True,
+        stderr=subprocess.PIPE,
+    )
+    keys = []
+    seen = set()
+    leading_re = re.compile(r"^\s*((?:ATT-\d+\s*[,/&+]\s*)*ATT-\d+)\s*:")
+    any_key_re = re.compile(r"\b(ATT-\d+)\b")
+    for line in out.splitlines():
+        subj = line.strip()
+        if not subj:
+            continue
+        m_lead = leading_re.match(subj)
+        candidates = any_key_re.findall(m_lead.group(1)) if m_lead else any_key_re.findall(subj)
+        for k in candidates:
+            if k not in seen:
+                seen.add(k)
+                keys.append(k)
+    return keys
+
+
+def resolve_latest_release_tag(to_ref="HEAD", repo_root=None):
+    """Resolves the latest V* release tag reachable from `to_ref`."""
+    effective_root = repo_root or os.path.abspath(os.path.join(_tools_dir, ".."))
+    return subprocess.check_output(
+        ["git", "-C", effective_root, "describe", "--tags", "--abbrev=0", "--match", "V*", to_ref],
+        text=True,
+        stderr=subprocess.PIPE,
+    ).strip()
+
+
+def check_release_acceptance(
+    from_ref=None,
+    to_ref="HEAD",
+    repo_root=None,
+    role="coordinator",
+    issue_fetcher=None,
+    print_output=True,
+):
+    """
+    ATT-9516 / REQ-PRO-142.1:
+    Hard release gate ensuring every product ticket in `<from_ref>..<to_ref>` is in terminal
+    human-accepted Jira status (`Erledigt` / `Done` / `Closed`). Ceremony `Review & Retro` /
+    `Wochen Review & Retro` tickets and container `ATT-232` are ignored; missing or non-accepted
+    product tickets (including `Final Review (Human)` or `Abgelehnt`) block the release.
+    Returns `(passed: bool, report: dict)`.
+    """
+    effective_root = repo_root or os.path.abspath(os.path.join(_tools_dir, ".."))
+    resolved_from = from_ref.strip() if from_ref and from_ref.strip() else resolve_latest_release_tag(to_ref=to_ref, repo_root=effective_root)
+    ticket_keys = extract_commit_ticket_keys(resolved_from, to_ref=to_ref, repo_root=effective_root)
+
+    if not ticket_keys:
+        report = {
+            "passed": True,
+            "from_ref": resolved_from,
+            "to_ref": to_ref,
+            "total_tickets": 0,
+            "accepted_tickets": [],
+            "ignored_ceremony_keys": [],
+            "blocked_tickets": [],
+        }
+        if print_output:
+            print(f"PASS: Zero product tickets in range '{resolved_from}..{to_ref}'.")
+        return True, report
+
+    issues_by_key = {}
+    if issue_fetcher is not None:
+        fetched = issue_fetcher(ticket_keys) or []
+        for iss in fetched:
+            if isinstance(iss, dict) and iss.get("key"):
+                issues_by_key[iss["key"]] = iss
+    else:
+        config = get_config()
+        for idx in range(0, len(ticket_keys), 50):
+            chunk = ticket_keys[idx : idx + 50]
+            jql = f"key in ({', '.join(chunk)})"
+            fetched = paged_jql_search(jql, ["summary", "status", "issuetype", "labels"], role=role, config=config)
+            for iss in (fetched or []):
+                if isinstance(iss, dict) and iss.get("key"):
+                    issues_by_key[iss["key"]] = iss
+
+    accepted_tickets = []
+    ignored_ceremony_keys = []
+    blocked_tickets = []
+
+    for key in ticket_keys:
+        if key == "ATT-232":
+            ignored_ceremony_keys.append(key)
+            continue
+        iss = issues_by_key.get(key)
+        if not iss:
+            blocked_tickets.append({
+                "key": key,
+                "status": "MISSING_IN_JIRA",
+                "summary": "Ticket not returned by Jira query",
+                "issuetype": "Unknown",
+            })
+            continue
+        if is_ceremony_retro_ticket(iss):
+            ignored_ceremony_keys.append(key)
+            continue
+        fields = iss.get("fields") or {}
+        status_name = str((fields.get("status") or {}).get("name") or "Unknown").strip()
+        summary = str(fields.get("summary") or "").strip()
+        itype_name = str((fields.get("issuetype") or {}).get("name") or "").strip()
+        if status_name.lower() in ACCEPTED_RELEASE_STATUSES:
+            accepted_tickets.append({"key": key, "status": status_name, "summary": summary})
+        else:
+            blocked_tickets.append({
+                "key": key,
+                "status": status_name,
+                "summary": summary,
+                "issuetype": itype_name,
+            })
+
+    passed = len(blocked_tickets) == 0
+    report = {
+        "passed": passed,
+        "from_ref": resolved_from,
+        "to_ref": to_ref,
+        "total_tickets": len(accepted_tickets) + len(blocked_tickets),
+        "accepted_tickets": accepted_tickets,
+        "ignored_ceremony_keys": ignored_ceremony_keys,
+        "blocked_tickets": blocked_tickets,
+    }
+    if print_output:
+        if passed:
+            print(
+                f"PASS: All {len(accepted_tickets)} product ticket(s) in '{resolved_from}..{to_ref}' "
+                f"are human-accepted (Erledigt) [ignored {len(ignored_ceremony_keys)} ceremony ticket(s)]."
+            )
+        else:
+            print(
+                f"BLOCKED: {len(blocked_tickets)}/{report['total_tickets']} product ticket(s) in "
+                f"'{resolved_from}..{to_ref}' are NOT human-accepted ('Erledigt'):",
+                file=sys.stderr,
+            )
+            for b in blocked_tickets:
+                print(f"  - {b['key']} [{b['status']}] ({b['issuetype']}): {b['summary']}", file=sys.stderr)
+    return passed, report
+
+
+def create_issue(summary, description, issuetype_id="10007", parent_key=None, role="agent1", add_to_sprint=False, fix_version=None, priority=None, labels=None, rank_top=True, points=None, severity=None, follow_up_of=None, acceptance_window_days=DEFAULT_ACCEPTANCE_REVERT_WINDOW_DAYS, repo_root=None):
     if description.startswith("@") and os.path.exists(description[1:]):
         with open(description[1:], "r", encoding="utf-8") as f:
             description = f.read()
@@ -4048,12 +4339,29 @@ def create_issue(summary, description, issuetype_id="10007", parent_key=None, ro
 
     if follow_up_of:
         link_issues(new_key, follow_up_of, link_type="Relates", role=role)
+        orig_issue_snapshot = None
+        if str(issuetype_id) == "10006" and sev_clean in ("major", "critical"):
+            snap_url = f"{config['JIRA_URL']}/rest/api/2/issue/{follow_up_of}?fields=status,resolutiondate,updated,summary"
+            try:
+                orig_issue_snapshot = jira_request(snap_url, role=role)
+            except (StopIteration, Exception):
+                orig_issue_snapshot = None
         itype_label = {"10006": "Bug", "10007": "Feature", "10008": "Verbesserung"}.get(str(issuetype_id), str(issuetype_id))
         add_comment(
             follow_up_of,
             f"PO Review Follow-Up linked: {new_key} [{itype_label}] — {summary} (po-review-followup).",
             role=role,
         )
+        if str(issuetype_id) == "10006" and sev_clean in ("major", "critical"):
+            _maybe_auto_revert_on_followup_bug(
+                orig_key=follow_up_of,
+                bug_key=new_key,
+                severity=sev_clean,
+                acceptance_window_days=acceptance_window_days,
+                repo_root=repo_root,
+                role=role,
+                orig_issue=orig_issue_snapshot,
+            )
 
     if add_to_sprint:
         if role in ("agent1", "agent2", "coordinator"):
@@ -5732,9 +6040,12 @@ def ensure_weekly_emulator_sweep_ticket(role="coordinator", force=False):
         "h3. Execution Protocol (REQ-TST-004 Emulator-Only)\n"
         "1. Run `python3 tools/run_multi_os_emulator_sweep.py` serially across configured Android API levels "
         "and all 9 supported locales (`en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`) on the reference AVD.\n"
-        "2. Verify zero `FATAL EXCEPTION` / `ANR` / `IllegalFormat*` crashes in `logcat` and zero clipped/overlapping `uiautomator dump` bounds.\n"
-        f"3. Archive sweep report & screenshots under `docs/engineering/emulator_sweeps/{datetime.now().strftime('%Y-%m-%d')}_sweep.md`.\n"
-        "4. File any discovered UI, OS-level, or localization defects as Backlog Bugs under Epic ATT-232 (or relevant active domain Epic).\n"
+        "2. Run the full instrumented `androidTest` suite on `emulator-5554` via "
+        "`python3 tools/agent_emulator.py exec --ensure -- ./gradlew connectedDebugAndroidTest` "
+        "(Golden E2E workout, lifecycle resilience, deep multi-locale Compose sub-screens/dialogs/landscape, REQ-TST-005).\n"
+        "3. Verify zero `FATAL EXCEPTION` / `ANR` / `IllegalFormat*` crashes in `logcat` and zero clipped/overlapping `uiautomator dump` bounds.\n"
+        f"4. Archive sweep report & screenshots under `docs/engineering/emulator_sweeps/{datetime.now().strftime('%Y-%m-%d')}_sweep.md`.\n"
+        "5. File any discovered UI, OS-level, or localization defects as Backlog Bugs under Epic ATT-232 (or relevant active domain Epic).\n"
     )
     new_key = create_issue(
         summary=summary,
@@ -5885,14 +6196,15 @@ def ensure_weekly_full_test_suite_ticket(role="coordinator", force=False):
         f"*Cadence*: Weekly full-suite verification per ASPICE Governance Rule 7.5 & Rule 3.5 (REQ-PRO-136 / ATT-9567).\n\n"
         "h3. Scope & Execution Steps\n"
         "1. *Full Android Unit Test Suite*: Run `./gradlew :app:testDebugUnitTest --rerun --max-workers=2` on current `develop` (do NOT use `--rerun-tasks`).\n"
-        "2. *Static Analysis & Hygiene*: Run `./gradlew :app:lintDebug :app:detekt --max-workers=2` and check against configured baselines (`python3 tools/check_static_analysis_baselines.py`).\n"
-        "3. *Coverage Snapshot (Scenario-Gap Diagnostic)*: Run `./gradlew :app:koverXmlReportDebug --max-workers=2` (use strictly to identify untested real-world edge cases; never add trivial coverage-padding tests).\n"
-        "4. *Governance, Tooling & Safety Checks*: Run `python3 tools/verify_requirement_governance.py`, Python tool test suite (`python3 -m unittest discover -s tools -p 'test_*.py'`), and safety linters (`lint_cursor_safety.py`, `lint_lifecycle_safety.py`, `lint_safe_enum.py`, `check_secrets_hygiene.py`).\n"
-        f"5. *Archive Evidence (Before Any Targeted Re-Runs)*: Preserve/archive the full unmodified test & Kover evidence snapshot (`python3 tools/generate_test_evidence.py --target {evidence_target}`) *before* any targeted re-runs overwrite `app/build/test-results/testDebugUnitTest/`.\n"
-        "6. *Fix & Triage Findings*:\n"
+        "2. *Full On-Device Instrumented Suite (REQ-TST-005)*: Run `python3 tools/agent_emulator.py exec --ensure -- ./gradlew connectedDebugAndroidTest` on `emulator-5554` (kept out of daily Schicht Tier-1 loops per Rule 7.5).\n"
+        "3. *Static Analysis & Hygiene*: Run `./gradlew :app:lintDebug :app:detekt --max-workers=2` and check against configured baselines (`python3 tools/check_static_analysis_baselines.py`).\n"
+        "4. *Coverage Snapshot (Scenario-Gap Diagnostic)*: Run `./gradlew :app:koverXmlReportDebug --max-workers=2` (use strictly to identify untested real-world edge cases; never add trivial coverage-padding tests).\n"
+        "5. *Governance, Tooling & Safety Checks*: Run `python3 tools/verify_requirement_governance.py`, Python tool test suite (`python3 -m unittest discover -s tools -p 'test_*.py'`), and safety linters (`lint_cursor_safety.py`, `lint_lifecycle_safety.py`, `lint_safe_enum.py`, `check_secrets_hygiene.py`).\n"
+        f"6. *Archive Evidence (Before Any Targeted Re-Runs)*: Preserve/archive the full unmodified test & Kover evidence snapshot (`python3 tools/generate_test_evidence.py --target {evidence_target}`) *before* any targeted re-runs overwrite `app/build/test-results/testDebugUnitTest/`.\n"
+        "7. *Fix & Triage Findings*:\n"
         "   - Fix small, localized regressions, failing tests, or new lint/detekt findings directly in this ticket (with clean root-cause verification — no silent test weakening or ignored flakes).\n"
         "   - File separate structured Jira Bug tickets (under the appropriate domain Epic) for any large/out-of-scope defects or systemic flaky tests that should not block closing this weekly verification.\n"
-        "7. *Rollup*: Post a concise summary of results, fixes, and filed follow-up bugs to the rolling `Wochen Review & Retro` ticket.\n\n"
+        "8. *Rollup*: Post a concise summary of results, fixes, and filed follow-up bugs to the rolling `Wochen Review & Retro` ticket.\n\n"
         "h3. Acceptance Criteria\n"
         "* Full `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:detekt`, `:app:koverXmlReportDebug`, `verify_requirement_governance.py`, and `tools/test_*.py` executed cleanly on `develop`.\n"
         f"* Authentic full-suite + Kover test evidence archived under `docs/engineering/test_evidence/{evidence_target}.md` & `.json` without truncation from targeted re-runs.\n"
@@ -8413,7 +8725,11 @@ USAGE_TEXT = (
     "                                                        List active ID reservations from the shared ledger\n"
     "  record-review [--sprint <ID|NAME>] [--ticket KEY] [--reviewer NAME] [--review-type human|cross-vendor-ai] [--vendor VENDOR] [--model MODEL] [--version VER] [--scope SCOPE] [--verdict PASS|FAIL|NOT PERFORMED|SKIPPED|PARTIAL] [--findings FINDINGS] [--out FILE]\n"
     "                                                        Record Human Sprint Review or Cross-Vendor AI Review in docs/engineering/reviews/\n"
-    "  create-issue SUMMARY DESC [TYPE_ID|Bug|Feature|Verbesserung] [PARENT_KEY] [--type=...] [--parent=...] [--bottom] [--points=N] [--severity=critical|major|minor|cosmetic]"
+    "  check-release-acceptance [--from-ref TAG] [--to-ref REF] [--json]\n"
+    "                                                        Block release creation/tagging if any product ticket in git range is not Erledigt (ATT-9516)\n"
+    "  revert-verified-reqs KEY [--bug BUG_KEY] [--reason TEXT] [--post-jira]\n"
+    "                                                        Revert [Verified] REQ/TST entries linked to KEY back to [Implemented] (ATT-9516)\n"
+    "  create-issue SUMMARY DESC [TYPE_ID|Bug|Feature|Verbesserung] [PARENT_KEY] [--type=...] [--parent=...] [--follow-up-of=KEY] [--acceptance-window-days=N] [--bottom] [--points=N] [--severity=critical|major|minor|cosmetic]"
 )
 
 if __name__ == "__main__":
@@ -8847,6 +9163,7 @@ if __name__ == "__main__":
         points_arg = None
         severity_arg = None
         follow_up_arg = None
+        window_days_arg = DEFAULT_ACCEPTANCE_REVERT_WINDOW_DAYS
         explicit_type = None
         explicit_parent = None
         explicit_summary = None
@@ -8908,6 +9225,11 @@ if __name__ == "__main__":
             elif arg == "--follow-up-of" and idx + 1 < len(remaining_argv):
                 follow_up_arg = remaining_argv[idx + 1]
                 idx += 1
+            elif arg.startswith("--acceptance-window-days="):
+                window_days_arg = int(arg.split("=", 1)[1])
+            elif arg == "--acceptance-window-days" and idx + 1 < len(remaining_argv):
+                window_days_arg = int(remaining_argv[idx + 1])
+                idx += 1
             else:
                 filtered_args.append(arg)
             idx += 1
@@ -8921,7 +9243,7 @@ if __name__ == "__main__":
         pos_offset = (0 if explicit_summary else 1) + (0 if explicit_desc else 1)
         type_id = explicit_type if explicit_type else (filtered_args[pos_offset] if len(filtered_args) > pos_offset else "10008")
         parent = explicit_parent if explicit_parent else (filtered_args[pos_offset + 1] if len(filtered_args) > pos_offset + 1 else None)
-        create_issue(summary, desc, type_id, parent, role=active_role, add_to_sprint=add_sprint, fix_version=fix_ver, priority=priority_arg, labels=labels_arg, rank_top=rank_top, points=points_arg, severity=severity_arg, follow_up_of=follow_up_arg)
+        create_issue(summary, desc, type_id, parent, role=active_role, add_to_sprint=add_sprint, fix_version=fix_ver, priority=priority_arg, labels=labels_arg, rank_top=rank_top, points=points_arg, severity=severity_arg, follow_up_of=follow_up_arg, acceptance_window_days=window_days_arg)
     elif cmd in ("recalculate-living-docs", "recalc-docs"):
         recalculate_master_index_tables()
     elif cmd in ("sprint-metrics", "sprint_metrics"):
@@ -9307,6 +9629,77 @@ if __name__ == "__main__":
         except Exception as e:
             print(f"Error: {e}", file=sys.stderr)
             sys.exit(1)
+    elif cmd in ("check-release-acceptance", "check_release_acceptance"):
+        from_arg = None
+        to_arg = "HEAD"
+        repo_arg = None
+        as_json = "--json" in remaining_argv
+        idx = 1
+        while idx < len(remaining_argv):
+            a = remaining_argv[idx]
+            if a.startswith("--from-ref="):
+                from_arg = a.split("=", 1)[1]
+            elif a == "--from-ref" and idx + 1 < len(remaining_argv):
+                from_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--to-ref="):
+                to_arg = a.split("=", 1)[1]
+            elif a == "--to-ref" and idx + 1 < len(remaining_argv):
+                to_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--repo-root="):
+                repo_arg = a.split("=", 1)[1]
+            elif a == "--repo-root" and idx + 1 < len(remaining_argv):
+                repo_arg = remaining_argv[idx + 1]
+                idx += 1
+            idx += 1
+        ok, report = check_release_acceptance(
+            from_ref=from_arg,
+            to_ref=to_arg,
+            repo_root=repo_arg,
+            role=active_role,
+            print_output=(not as_json),
+        )
+        if as_json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        sys.exit(0 if ok else 1)
+    elif cmd in ("revert-verified-reqs", "revert_verified_reqs") and len(remaining_argv) >= 2:
+        t_key = remaining_argv[1]
+        bug_arg = None
+        reason_arg = None
+        repo_arg = None
+        post_jira = "--post-jira" in remaining_argv
+        idx = 2
+        while idx < len(remaining_argv):
+            a = remaining_argv[idx]
+            if a.startswith("--bug="):
+                bug_arg = a.split("=", 1)[1]
+            elif a == "--bug" and idx + 1 < len(remaining_argv):
+                bug_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--reason="):
+                reason_arg = a.split("=", 1)[1]
+            elif a == "--reason" and idx + 1 < len(remaining_argv):
+                reason_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--repo-root="):
+                repo_arg = a.split("=", 1)[1]
+            elif a == "--repo-root" and idx + 1 < len(remaining_argv):
+                repo_arg = remaining_argv[idx + 1]
+                idx += 1
+            idx += 1
+        res = _auto_revert_verified_specs(t_key, defect_key=bug_arg, reason=reason_arg, repo_root=repo_arg)
+        if res is None:
+            sys.exit(1)
+        reverted_ids = (res.get("reverted_reqs") or []) + (res.get("reverted_tsts") or [])
+        if post_jira and reverted_ids:
+            add_comment(
+                t_key,
+                f"Reverted [Verified] spec(s) to [Implemented] ({res.get('defect_label')}): {', '.join(reverted_ids)} (ATT-9516).",
+                role=active_role,
+            )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        sys.exit(0)
     else:
         print(f"Invalid command or arguments: {' '.join(remaining_argv)}\n\n{USAGE_TEXT}", file=sys.stderr)
         sys.exit(1)

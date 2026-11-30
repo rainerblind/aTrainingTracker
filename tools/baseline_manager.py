@@ -296,6 +296,30 @@ def _collect_open_risks_and_deviations(repo_root: str, norm_dir: str) -> Dict[st
     if sweep_deviation:
         open_deviations.append(sweep_deviation)
 
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    try:
+        import po_weekly_session
+    except ImportError:
+        po_weekly_session = None
+
+    if po_weekly_session is not None:
+        reviews_dir = os.path.join(repo_root, "docs", "engineering", "reviews")
+        po_sessions_path = os.path.join(reviews_dir, "po_sessions.jsonl")
+        for dev in po_weekly_session.collect_open_review_deviations(
+            po_sessions_path=po_sessions_path,
+            reviews_dir=reviews_dir,
+        ):
+            w = dev.get("iso_week") or "?"
+            st = dev.get("status") or "NOT_PERFORMED"
+            reason = dev.get("deviation") or "PO session not performed"
+            src = dev.get("source")
+            src_suffix = f" [{src}]" if src and src != "po_sessions.jsonl" else ""
+            open_deviations.append(
+                f"**OPEN DEVIATION**: Weekly PO Decision Session `{w}` — `{st}` ({reason}){src_suffix} (ATT-9516 / SUP.8)"
+            )
+
     return {"risks": high_medium_risks, "deviations": open_deviations}
 
 
@@ -751,6 +775,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_clean.add_argument("--branches", nargs="*", default=None, help="Specific merged local branches to delete")
     p_clean.add_argument("--json", action="store_true", help="Print JSON report")
 
+    p_rel = sub.add_parser(
+        "check-release-acceptance",
+        help="Verify all product tickets in git release range are human-accepted (Erledigt) in Jira (ATT-9516).",
+    )
+    p_rel.add_argument("--from-ref", default=None, help="Base release tag/commit (defaults to latest V* tag)")
+    p_rel.add_argument("--to-ref", default="HEAD", help="Target release head ref (default: HEAD)")
+    p_rel.add_argument("--as", dest="role", default="coordinator", help="Jira actor role (default: coordinator)")
+    p_rel.add_argument("--json", action="store_true", help="Print JSON report")
+
     args = parser.parse_args(argv)
     if args.command is None:
         if args.prune_stale_branches:
@@ -805,6 +838,26 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(json.dumps(report, indent=2, ensure_ascii=False))
         else:
             print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "check-release-acceptance":
+        tools_dir = os.path.dirname(os.path.abspath(__file__))
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        try:
+            from tools import jira_util
+        except ImportError:
+            import jira_util
+
+        ok, report = jira_util.check_release_acceptance(
+            from_ref=args.from_ref,
+            to_ref=args.to_ref,
+            repo_root=args.repo_root,
+            role=args.role,
+            print_output=(not args.json),
+        )
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
         return 0 if ok else 1
 
     return 1

@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import patch
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -17,6 +17,7 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
 import jira_util
+from verify_requirement_governance import tst
 
 
 class TestWeeklyRetroIsoWeekRouting(unittest.TestCase):
@@ -883,6 +884,292 @@ class TestATT9517QaAuditCliEnforcement(unittest.TestCase):
         self.assertEqual(opts["vendor"], "anthropic")
         self.assertEqual(opts["model"], "claude-sonnet-5-5-high")
         self.assertEqual(opts["author_vendor"], "google")
+
+
+class TestATT9516BaselineGateAndAutoRevert(unittest.TestCase):
+    """ATT-9516 / TST-PRO-141: Erledigt-only release gate and auto REQ/TST revert."""
+
+    @tst("TST-PRO-141.1")
+    def test_tst_pro_141_1_release_acceptance_blocks_unaccepted_and_ignores_ceremony(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = os.environ.copy()
+            env.update({
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "t@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "t@example.com",
+            })
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "a.txt"), "w", encoding="utf-8") as f:
+                f.write("base\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env)
+            subprocess.check_call(["git", "commit", "-m", "Release V4.9.41"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "tag", "-a", "V4.9.41", "-m", "V4.9.41"], cwd=tmpdir, env=env)
+
+            for fn, msg in (
+                ("b.txt", "ATT-9515: Fix evidence"),
+                ("c.txt", "ATT-9516: Release gate"),
+                ("d.txt", "ATT-9959: Record ATT-9958 audit log"),
+                ("e.txt", "chore(ceremony2): Sprint 2026-11-30_01_Früh (ATT-9946)"),
+            ):
+                with open(os.path.join(tmpdir, fn), "w", encoding="utf-8") as f:
+                    f.write(msg + "\n")
+                subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env)
+                subprocess.check_call(["git", "commit", "-m", msg], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            keys = jira_util.extract_commit_ticket_keys("V4.9.41", "HEAD", repo_root=tmpdir)
+            self.assertEqual(keys, ["ATT-9946", "ATT-9959", "ATT-9516", "ATT-9515"])
+            self.assertNotIn("ATT-9958", keys)
+
+            mock_issues_blocked = [
+                {"key": "ATT-9515", "fields": {"summary": "C-01", "status": {"name": "Erledigt"}, "issuetype": {"name": "Bug"}, "labels": []}},
+                {"key": "ATT-9516", "fields": {"summary": "C-02", "status": {"name": "Final Review (Human)"}, "issuetype": {"name": "Verbesserung"}, "labels": []}},
+                {"key": "ATT-9959", "fields": {"summary": "Review & Retro - Schicht 2026-11-30_02_Spät", "status": {"name": "Zu erledigen"}, "issuetype": {"name": "Feature"}, "labels": []}},
+                {"key": "ATT-9946", "fields": {"summary": "Review & Retro - Schicht 2026-11-30_01_Früh", "status": {"name": "Erledigt"}, "issuetype": {"name": "Feature"}, "labels": []}},
+            ]
+            ok, rep = jira_util.check_release_acceptance(
+                repo_root=tmpdir,
+                issue_fetcher=lambda _: mock_issues_blocked,
+                print_output=False,
+            )
+            self.assertFalse(ok)
+            self.assertEqual(rep["from_ref"], "V4.9.41")
+            self.assertEqual(rep["ignored_ceremony_keys"], ["ATT-9946", "ATT-9959"])
+            self.assertEqual([b["key"] for b in rep["blocked_tickets"]], ["ATT-9516"])
+
+            mock_issues_rejected = [
+                {"key": "ATT-9515", "fields": {"summary": "C-01", "status": {"name": "Erledigt"}, "issuetype": {"name": "Bug"}, "labels": []}},
+                {"key": "ATT-9516", "fields": {"summary": "C-02", "status": {"name": "Abgelehnt"}, "issuetype": {"name": "Verbesserung"}, "labels": []}},
+                {"key": "ATT-9959", "fields": {"summary": "Review & Retro - Schicht 2026-11-30_02_Spät", "status": {"name": "Zu erledigen"}, "issuetype": {"name": "Feature"}, "labels": []}},
+                {"key": "ATT-9946", "fields": {"summary": "Review & Retro - Schicht 2026-11-30_01_Früh", "status": {"name": "Erledigt"}, "issuetype": {"name": "Feature"}, "labels": []}},
+            ]
+            ok_rej, rep_rej = jira_util.check_release_acceptance(
+                repo_root=tmpdir,
+                issue_fetcher=lambda _: mock_issues_rejected,
+                print_output=False,
+            )
+            self.assertFalse(ok_rej)
+            self.assertEqual([b["key"] for b in rep_rej["blocked_tickets"]], ["ATT-9516"])
+
+            mock_issues_pass = [
+                {"key": "ATT-9515", "fields": {"summary": "C-01", "status": {"name": "Erledigt"}, "issuetype": {"name": "Bug"}, "labels": []}},
+                {"key": "ATT-9516", "fields": {"summary": "C-02", "status": {"name": "Erledigt"}, "issuetype": {"name": "Verbesserung"}, "labels": []}},
+                {"key": "ATT-9959", "fields": {"summary": "Review & Retro - Schicht 2026-11-30_02_Spät", "status": {"name": "Zu erledigen"}, "issuetype": {"name": "Feature"}, "labels": []}},
+                {"key": "ATT-9946", "fields": {"summary": "Review & Retro - Schicht 2026-11-30_01_Früh", "status": {"name": "Erledigt"}, "issuetype": {"name": "Feature"}, "labels": []}},
+            ]
+            ok_pass, rep_pass = jira_util.check_release_acceptance(
+                from_ref="V4.9.41",
+                to_ref="HEAD",
+                repo_root=tmpdir,
+                issue_fetcher=lambda _: mock_issues_pass,
+                print_output=False,
+            )
+            self.assertTrue(ok_pass)
+            self.assertEqual(len(rep_pass["accepted_tickets"]), 2)
+
+    @tst("TST-PRO-141.2")
+    def test_tst_pro_141_2_auto_revert_on_major_followup_and_po_rejection(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            tst_dir = os.path.join(tmpdir, "docs", "tests")
+            os.makedirs(req_dir, exist_ok=True)
+            os.makedirs(tst_dir, exist_ok=True)
+            req_path = os.path.join(req_dir, "req_demo.md")
+            tst_path = os.path.join(tst_dir, "tst_demo.md")
+            master_req = os.path.join(tmpdir, "docs", "requirements.md")
+            master_tst = os.path.join(tmpdir, "docs", "tests.md")
+
+            def _seed_docs():
+                with open(req_path, "w", encoding="utf-8") as f:
+                    f.write(
+                        "# Demo REQs\n\n**Document ID**: `DOC-REQ-DEMO`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                        "**Total Requirements**: 1\n\n---\n\n"
+                        "### REQ-TRK-901: Demo Radar (`ATT-9100`) [Verified]\n"
+                        "- **Tests**: `TST-TRK-901`\n"
+                        "- **Tickets**: `ATT-9100`\n\n"
+                        "## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                    )
+                with open(tst_path, "w", encoding="utf-8") as f:
+                    f.write(
+                        "# Demo TSTs\n\n**Document ID**: `DOC-TST-DEMO`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                        "**Total Tests**: 1\n\n---\n\n"
+                        "### TST-TRK-901: Demo Radar Test (`ATT-9100`) [Verified]\n"
+                        "- **Requirement(s)**: `REQ-TRK-901`\n"
+                        "- **Jira**: `ATT-9100`\n\n"
+                        "## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                    )
+                with open(master_req, "w", encoding="utf-8") as f:
+                    f.write(
+                        "# Master REQs\n\n**Document ID**: `DOC-REQ-INDEX`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                        "| Shard | Total | Verified | Implemented | Planned / Open |\n"
+                        "| :--- | :---: | :---: | :---: | :---: |\n"
+                        "| [Demo](requirements/req_demo.md) | 1 | 1 | 0 | 0 |\n\n"
+                        "**Total Living Requirements**: 1 across 1 domain shards.\n\n## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                    )
+                with open(master_tst, "w", encoding="utf-8") as f:
+                    f.write(
+                        "# Master TSTs\n\n**Document ID**: `DOC-TST-INDEX`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                        "| Shard | Total | Verified | Implemented | Planned / Open |\n"
+                        "| :--- | :---: | :---: | :---: | :---: |\n"
+                        "| [Demo](tests/tst_demo.md) | 1 | 1 | 0 | 0 |\n\n"
+                        "**Total Living Tests**: 1 across 1 domain shards.\n\n## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                    )
+
+            _seed_docs()
+            recent_iso = datetime.now().strftime("%Y-%m-%dT10:00:00.000+0000")
+            stale_iso = "2025-01-01T10:00:00.000+0000"
+
+            # 1. Minor follow-up bug does NOT revert [Verified]
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://jira.example", "JIRA_USER": "u", "JIRA_TOKEN": "t"}), \
+                 patch("jira_util.jira_request", side_effect=[{"key": "ATT-9960"}, {}]), \
+                 patch("jira_util.rank_at_top_of_backlog"), \
+                 patch("jira_util.add_comment"):
+                jira_util.create_issue(
+                    "Minor follow-up", "Cosmetic", issuetype_id="10006", severity="minor",
+                    follow_up_of="ATT-9100", repo_root=tmpdir,
+                )
+            with open(req_path, "r", encoding="utf-8") as f:
+                self.assertIn("[Verified]", f.read())
+
+            # 2. Stale (>14d) accepted ticket is NOT auto-reverted
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://jira.example", "JIRA_USER": "u", "JIRA_TOKEN": "t"}), \
+                 patch("jira_util.jira_request", side_effect=[
+                     {"key": "ATT-9961"}, {}, {"key": "ATT-9100", "fields": {"status": {"name": "Erledigt"}, "resolutiondate": stale_iso}}
+                 ]), \
+                 patch("jira_util.rank_at_top_of_backlog"), \
+                 patch("jira_util.add_comment"):
+                jira_util.create_issue(
+                    "Major bug on old ticket", "Defect", issuetype_id="10006", severity="major",
+                    follow_up_of="ATT-9100", acceptance_window_days=14, repo_root=tmpdir,
+                )
+            with open(req_path, "r", encoding="utf-8") as f:
+                self.assertIn("[Verified]", f.read())
+
+            # 3. Major follow-up bug within 14 days DOES auto-revert REQ & TST + sync master indexes
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://jira.example", "JIRA_USER": "u", "JIRA_TOKEN": "t"}), \
+                 patch("jira_util.jira_request", side_effect=[
+                     {"key": "ATT-9962"}, {}, {"key": "ATT-9100", "fields": {"status": {"name": "Erledigt"}, "resolutiondate": recent_iso}}
+                 ]), \
+                 patch("jira_util.rank_at_top_of_backlog"), \
+                 patch("jira_util.add_comment") as mock_cmt:
+                jira_util.create_issue(
+                    "Major radar defect", "Core legibility failed", issuetype_id="10006", severity="major",
+                    follow_up_of="ATT-9100", acceptance_window_days=14, repo_root=tmpdir,
+                )
+            with open(req_path, "r", encoding="utf-8") as f:
+                req_txt = f.read()
+            with open(tst_path, "r", encoding="utf-8") as f:
+                tst_txt = f.read()
+            self.assertIn("[Implemented] (Reverted: ATT-9962)", req_txt)
+            self.assertIn("- **Reverted By**: `ATT-9962`", req_txt)
+            self.assertIn("[Implemented] (Reverted: ATT-9962)", tst_txt)
+            with open(master_req, "r", encoding="utf-8") as f:
+                self.assertIn("| 1 | 0 | 1 | 0 |", f.read())
+            self.assertEqual(mock_cmt.call_count, 2)
+
+            # 4. PO rejection via transition_issue (Final Review (Human) -> Analysis) also auto-reverts
+            _seed_docs()
+            issue_payload = {"fields": {"issuetype": {"subtask": False, "name": "Verbesserung"}, "status": {"name": "Final Review (Human)"}, "summary": "Demo", "parent": {}}}
+            trans_payload = {"transitions": [{"id": "31", "name": "Analysis", "to": {"name": "Analysis"}}]}
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://jira.example", "JIRA_USER": "u", "JIRA_TOKEN": "t"}), \
+                 patch("jira_util.jira_request", side_effect=[issue_payload, trans_payload, {}]), \
+                 patch("jira_util.assign_issue"):
+                jira_util.transition_issue("ATT-9100", "analysis", role="coordinator", inject_context=False, repo_root=tmpdir)
+            with open(req_path, "r", encoding="utf-8") as f:
+                self.assertIn("[Implemented] (Reverted: PO Rejection)", f.read())
+
+    @tst("TST-PRO-141.2")
+    def test_tst_pro_141_2_roundtrip_reverify_and_prefetch_before_comment(self):
+        """TST-PRO-141.2 / ATT-9516: Stage-5 auto-verify strips (Reverted: ...) cleanly without heading corruption, and create_issue snapshots orig_key before add_comment."""
+        import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            tst_dir = os.path.join(tmpdir, "docs", "tests")
+            os.makedirs(req_dir, exist_ok=True)
+            os.makedirs(tst_dir, exist_ok=True)
+            req_path = os.path.join(req_dir, "req_demo.md")
+            tst_path = os.path.join(tst_dir, "tst_demo.md")
+            with open(req_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Demo REQs\n\n**Document ID**: `DOC-REQ-DEMO`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "**Total Requirements**: 1\n\n---\n\n"
+                    "### REQ-PRO-801: Round-Trip Requirement (`ATT-9200`) [Verified]\n"
+                    "- **Tests**: `TST-PRO-801`\n"
+                    "- **Tickets**: `ATT-9200`\n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(tst_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Demo TSTs\n\n**Document ID**: `DOC-TST-DEMO`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "**Total Tests**: 1\n\n---\n\n"
+                    "### TST-PRO-801: Round-Trip Test (`ATT-9200`) [Verified]\n"
+                    "- **Requirement(s)**: `REQ-PRO-801`\n"
+                    "- **Tickets**: `ATT-9200`\n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tmpdir, "docs", "requirements.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Master REQs\n\n**Document ID**: `DOC-REQ-INDEX`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "| Shard | Total | Verified | Implemented | Planned / Open |\n"
+                    "| :--- | :---: | :---: | :---: | :---: |\n"
+                    "| [Demo](requirements/req_demo.md) | 1 | 1 | 0 | 0 |\n\n"
+                    "**Total Living Requirements**: 1 across 1 domain shards.\n\n## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tmpdir, "docs", "tests.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Master TSTs\n\n**Document ID**: `DOC-TST-INDEX`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "| Shard | Total | Verified | Implemented | Planned / Open |\n"
+                    "| :--- | :---: | :---: | :---: | :---: |\n"
+                    "| [Demo](tests/tst_demo.md) | 1 | 1 | 0 | 0 |\n\n"
+                    "**Total Living Tests**: 1 across 1 domain shards.\n\n## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+
+            # 1. Revert -> Stage-5 re-verify -> second revert must leave zero stale or stacked suffixes
+            vrg.revert_verified_specs_for_ticket("ATT-9200", defect_key="ATT-9201", repo_root=tmpdir)
+            with patch("jira_util.has_verified_test_evidence", return_value=(True, "mocked pass")):
+                jira_util.auto_verify_living_docs_on_stage5("ATT-9200", repo_root=tmpdir)
+            with open(req_path, "r", encoding="utf-8") as f:
+                hdr_reverified = [l for l in f.read().splitlines() if l.startswith("### REQ-PRO-801:")][0]
+            self.assertEqual(hdr_reverified, "### REQ-PRO-801: Round-Trip Requirement (`ATT-9200`) [Verified]")
+
+            vrg.revert_verified_specs_for_ticket("ATT-9200", defect_key="ATT-9202", repo_root=tmpdir)
+            with open(req_path, "r", encoding="utf-8") as f:
+                hdr_rereverted = [l for l in f.read().splitlines() if l.startswith("### REQ-PRO-801:")][0]
+            self.assertEqual(hdr_rereverted, "### REQ-PRO-801: Round-Trip Requirement (`ATT-9200`) [Implemented] (Reverted: ATT-9202)")
+
+            # 2. create_issue snapshots orig_key BEFORE add_comment (critical when resolutiondate is absent and updated is fallback)
+            with patch("jira_util.has_verified_test_evidence", return_value=(True, "mocked pass")):
+                jira_util.auto_verify_living_docs_on_stage5("ATT-9200", repo_root=tmpdir)
+            events = []
+            recent_iso = datetime.now().strftime("%Y-%m-%dT10:00:00.000+0000")
+
+            def fake_req(url, method="GET", payload=None, role="agent1"):
+                if method == "POST" and url.endswith("/rest/api/2/issue"):
+                    events.append("post_issue")
+                    return {"key": "ATT-9205"}
+                if method == "POST" and url.endswith("/rest/api/2/issueLink"):
+                    events.append("post_link")
+                    return {}
+                if "/rest/api/2/issue/ATT-9200" in url:
+                    events.append("get_orig")
+                    return {"key": "ATT-9200", "fields": {"status": {"name": "Erledigt"}, "updated": recent_iso}}
+                raise AssertionError(f"Unexpected jira_request: {method} {url}")
+
+            def fake_comment(issue_key, text, role="agent1"):
+                events.append(("comment", text[:16]))
+                return {}
+
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://jira.example", "JIRA_USER": "u", "JIRA_TOKEN": "t"}), \
+                 patch("jira_util.jira_request", side_effect=fake_req), \
+                 patch("jira_util.rank_at_top_of_backlog"), \
+                 patch("jira_util.add_comment", side_effect=fake_comment):
+                jira_util.create_issue(
+                    "Major defect", "Defect desc", issuetype_id="10006", severity="major",
+                    follow_up_of="ATT-9200", acceptance_window_days=14, repo_root=tmpdir,
+                )
+            self.assertEqual(events[:3], ["post_issue", "post_link", "get_orig"])
+            self.assertEqual(events[3][0], "comment")
 
 
 if __name__ == "__main__":

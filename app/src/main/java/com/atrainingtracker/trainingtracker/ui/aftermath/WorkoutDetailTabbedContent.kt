@@ -59,6 +59,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
 import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
+import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPause
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutPhotoPreviewBottomSheet
 import com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutPhotoStrip
@@ -70,6 +71,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvThresh
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.OfficialRaceResultSummaryCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.SwimWorkoutAdjustCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCard
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutPausesSection
 import com.atrainingtracker.trainingtracker.zones.HrvSessionThreshold
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.GradeZoneDistributionCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneDistributionCard
@@ -104,6 +106,7 @@ import kotlinx.coroutines.withContext
  *    - [WorkoutDetailTabLayoutMode.MODE_B_SPLIT_MAP]
  *    - [WorkoutDetailTabLayoutMode.MODE_C_FULL_MAP]
  */
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorkoutDetailTabbedContent(
@@ -172,7 +175,8 @@ fun WorkoutDetailTabbedContent(
     showMmpDensityHeatmap: Boolean? = null,
     onShowMmpDensityHeatmapChange: ((Boolean) -> Unit)? = null,
     defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null,
-    onExcludedFromPrsChange: ((Boolean) -> Unit)? = null
+    onExcludedFromPrsChange: ((Boolean) -> Unit)? = null,
+    pauses: List<WorkoutPause> = emptyList()
 ) {
     val visibleTabs = remember(tabs, availability, detailPreferences) {
         WorkoutDetailTabConfig.filterVisibleWorkoutDetailTabs(
@@ -514,6 +518,7 @@ fun WorkoutDetailTabbedContent(
                         onShowMmpDensityHeatmapChange = onShowMmpDensityHeatmapChange,
                         defaultMmpReferenceMode = defaultMmpReferenceMode,
                         onExcludedFromPrsChange = onExcludedFromPrsChange,
+                        pauses = pauses,
                         onUpdateFtp = onUpdateFtp,
                         onUpdatePowerThresholds = onUpdatePowerThresholds,
                         onUpdateHrZones = onUpdateHrZones,
@@ -929,6 +934,7 @@ fun WorkoutDetailTabbedContent(
  * and [WorkoutDetailSectionType.CHARTS] via [lowerContentScope]) in their exact configured order
  * (`REQ-UI-408.1`, `REQ-UI-408.3`, `REQ-UI-2795` / `ATT-9508`).
  */
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 private fun RenderWorkoutDetailCardSections(
     sections: List<WorkoutDetailSectionType>,
@@ -972,6 +978,7 @@ private fun RenderWorkoutDetailCardSections(
     onShowMmpDensityHeatmapChange: ((Boolean) -> Unit)? = null,
     defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null,
     onExcludedFromPrsChange: ((Boolean) -> Unit)? = null,
+    pauses: List<WorkoutPause> = emptyList(),
     lowerContentScope: MapDetailLowerContentScope? = null,
     onSectionPositioned: ((WorkoutDetailSectionType, Float) -> Unit)? = null
 ) {
@@ -1254,6 +1261,18 @@ private fun RenderWorkoutDetailCardSections(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+            WorkoutDetailSectionType.PAUSES -> {
+                if (pauses.isNotEmpty()) {
+                    Column(modifier = sectionWrapperModifier(section)) {
+                        WorkoutPausesSection(
+                            pauses = pauses,
+                            totalElapsedTimeSec = workoutData.totalTimeSec,
+                            activeTimeSec = workoutData.activeTimeSec,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }

@@ -102,6 +102,21 @@ internal const val WORKOUT_PAUSE_SELECTED_Z_INDEX = 46.0f
 private const val MARKER_ANCHOR_CENTER = 0.5f
 private const val DARK_SURFACE_LUMINANCE_THRESHOLD = 0.5f
 private const val CALLOUT_BORDER_ALPHA = 0.7f
+private const val PREVIEW_BASE_TIME_MS = 1_700_000_000_000L
+private const val PREVIEW_WORKOUT_ID = 1L
+private const val PREVIEW_AUTO_PAUSE_ID = 1L
+private const val PREVIEW_MANUAL_PAUSE_ID = 2L
+private const val PREVIEW_AUTO_DURATION_MS = 45_000L
+private const val PREVIEW_AUTO_DURATION_SEC = 45L
+private const val PREVIEW_AUTO_LAT = 48.77
+private const val PREVIEW_AUTO_LNG = 9.18
+private const val PREVIEW_AUTO_DISTANCE_M = 4_250.0
+private const val PREVIEW_MANUAL_START_OFFSET_MS = 1_200_000L
+private const val PREVIEW_MANUAL_END_OFFSET_MS = 1_392_000L
+private const val PREVIEW_MANUAL_DURATION_SEC = 192L
+private const val PREVIEW_MANUAL_LAT = 48.78
+private const val PREVIEW_MANUAL_LNG = 9.19
+private const val PREVIEW_MANUAL_DISTANCE_M = 12_800.0
 
 /**
  * Resolves the centralized WCAG AA [TTColor] accent for a [WorkoutPauseType] in Light vs Dark/AMOLED.
@@ -524,10 +539,27 @@ internal fun rememberWorkoutDetailPauses(
 @Preview(name = "Pause Callout Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun WorkoutPauseCalloutCardPreview() {
-    val t0 = 1_700_000_000_000L
-    val auto = WorkoutPause(1L, 1L, WorkoutPauseType.AUTO, t0, t0 + 45_000L, 45L, 48.77, 9.18, 4_250.0)
+    val auto = WorkoutPause(
+        id = PREVIEW_AUTO_PAUSE_ID,
+        workoutId = PREVIEW_WORKOUT_ID,
+        pauseType = WorkoutPauseType.AUTO,
+        startTimeMs = PREVIEW_BASE_TIME_MS,
+        endTimeMs = PREVIEW_BASE_TIME_MS + PREVIEW_AUTO_DURATION_MS,
+        durationSec = PREVIEW_AUTO_DURATION_SEC,
+        latitude = PREVIEW_AUTO_LAT,
+        longitude = PREVIEW_AUTO_LNG,
+        distanceM = PREVIEW_AUTO_DISTANCE_M
+    )
     val manual = WorkoutPause(
-        2L, 1L, WorkoutPauseType.MANUAL, t0 + 1_200_000L, t0 + 1_392_000L, 192L, 48.78, 9.19, 12_800.0
+        id = PREVIEW_MANUAL_PAUSE_ID,
+        workoutId = PREVIEW_WORKOUT_ID,
+        pauseType = WorkoutPauseType.MANUAL,
+        startTimeMs = PREVIEW_BASE_TIME_MS + PREVIEW_MANUAL_START_OFFSET_MS,
+        endTimeMs = PREVIEW_BASE_TIME_MS + PREVIEW_MANUAL_END_OFFSET_MS,
+        durationSec = PREVIEW_MANUAL_DURATION_SEC,
+        latitude = PREVIEW_MANUAL_LAT,
+        longitude = PREVIEW_MANUAL_LNG,
+        distanceM = PREVIEW_MANUAL_DISTANCE_M
     )
     ATrainingTrackerTheme {
         Surface(color = MaterialTheme.colorScheme.background) {

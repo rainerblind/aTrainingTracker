@@ -3,9 +3,9 @@
 **Document ID**: `DOC-MGT-CM`  
 **Document Identifier**: `CM-PLAN-ATT`  
 **Standard**: ASPICE 4.0 `SUP.8` (Configuration Management)  
-**Target Release**: `V5.0.0` | **Version**: 1.2.2  
-**Status**: Approved | **Approver**: Rainer Blind (PO) | **Date**: 2026-11-20  
-**Governing Ticket**: [ATT-6152](https://rainerblind.atlassian.net/browse/ATT-6152), [ATT-6733](https://rainerblind.atlassian.net/browse/ATT-6733), [ATT-8163](https://rainerblind.atlassian.net/browse/ATT-8163), [ATT-8164](https://rainerblind.atlassian.net/browse/ATT-8164) | **Requirement**: `REQ-STP-009`, `REQ-PRO-057`, `REQ-PRO-119`, `REQ-PRO-120`  
+**Target Release**: `V5.0.0` | **Version**: 1.2.3  
+**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Date**: 2026-11-30  
+**Governing Ticket**: [ATT-6152](https://rainerblind.atlassian.net/browse/ATT-6152), [ATT-6733](https://rainerblind.atlassian.net/browse/ATT-6733), [ATT-8163](https://rainerblind.atlassian.net/browse/ATT-8163), [ATT-8164](https://rainerblind.atlassian.net/browse/ATT-8164), [ATT-9516](https://rainerblind.atlassian.net/browse/ATT-9516) | **Requirement**: `REQ-STP-009`, `REQ-PRO-057`, `REQ-PRO-119`, `REQ-PRO-120`, `REQ-PRO-142`  
 
 ---
 
@@ -33,7 +33,7 @@ All work products subject to formal configuration control are classified as Conf
 | **Management & CM Plans** | `docs/management/*.md` (`cm_plan.md`, `qa_plan.md`, `risk_register.md`) | Git (ASPICE SUP.8 CM Plan & Policies) |
 | **Project Release Plan** | `docs/management/release_plan.md` | Git (V5.0.0 milestone scope, 12h cadence, Pixel 10 verification per REQ-PRO-097) |
 | **Living Requirements & Tests** | `docs/requirements/`, `docs/tests/`, `docs/requirements.md`, `docs/tests.md` | Git (9 domain shards, synchronized master indexes) |
-| **Engineering Deliverables** | `docs/engineering/analysis/`, `plans/`, `test_specs/`, `walkthroughs/`, `retros/`, `gates/`, `qa_audits/`, `reviews/`, `code_reviews/`, `aspice_audits/`, `emulator_sweeps/`, `test_evidence/` | Git (Canonical directories per Rule 8.4, `REQ-PRO-059`, `REQ-PRO-061`, `REQ-PRO-062`, `REQ-PRO-100`, `REQ-PRO-135`) |
+| **Engineering Deliverables** | `docs/engineering/analysis/`, `plans/`, `test_specs/`, `walkthroughs/`, `retros/`, `gates/`, `qa_audits/`, `reviews/` (`po_sessions.jsonl`, `po_digest_*.md`, `po_deviation_*.md`), `code_reviews/`, `aspice_audits/`, `emulator_sweeps/`, `test_evidence/` | Git (Canonical directories per Rule 8.4, `REQ-PRO-059`, `REQ-PRO-061`, `REQ-PRO-062`, `REQ-PRO-100`, `REQ-PRO-135`, `REQ-PRO-142`) |
 | **Release & Baseline Dossiers** | `docs/releases/` (`manifest.md`, `sys_verification_record.md`, `verification_summary.md`, `release_dossier.md`) | Git (SUP.8 baseline manifests & SYS.5/SWE.6 evidence per `REQ-PRO-072`, `REQ-PRO-119`) |
 | **Code Review Coverage Matrix** | `docs/engineering/code_reviews/coverage_matrix.md`, review reports | Git (Weekly Dual-Vendor review evidence per REQ-PRO-095) |
 | **ASPICE Audit Records** | `docs/engineering/aspice_audits/` (`YYYY-MM-DD_dual_vendor_aspice_audit.md`) | Git (Weekly Dual-Vendor ASPICE audits per REQ-PRO-096) |
@@ -53,11 +53,11 @@ All work products subject to formal configuration control are classified as Conf
 ## 3. Branching, Tagging & Worktree Strategy (SUP.8.BP3 - Branching & Merging)
 
 ### GitFlow Branch Hierarchy & Merge Policy
-1. **`master`**: Production release baseline (`origin/master`). Integrated via `--no-ff` merge commits from `git flow release finish` or hotfix branches. Every release commit on `master` is tagged with immutable annotated tags.
-2. **`develop`**: Active development integration baseline. Contains all merged sprint increments integrated via `--no-ff` merge commits from `sprint/<SPRINT_NAME>` at Ceremony 2 close (and `--no-ff` back-merges from `release/<VERSION>`).
+1. **`master`**: **Human-accepted production release baseline** (`origin/master`). Integrated via `--no-ff` merge commits from `git flow release finish` or hotfix branches. Every release commit on `master` is tagged with immutable annotated tags (`V*`) and MAY ONLY contain product tickets in terminal Jira status **`Erledigt`** (`REQ-PRO-142.1`).
+2. **`develop`**: **Unreleased integration baseline** (non-release). Contains all merged `sprint/<SPRINT_NAME>` increments (`--no-ff`) holding Stage-6-verified `Final Review (Human)` commits for continuous integration and PO physical-device verification (`Pixel 10`). Presence on `develop` does NOT imply human acceptance or release readiness.
 3. **`sprint/<SPRINT_NAME>`** (e.g. `sprint/2026-46.1`): Active sprint baseline branched from `develop` at Sprint-Start (Ceremony 1). All sprint tickets merge into this branch.
 4. **`feature/<KEY>` / `bugfix/<KEY>`**: Isolated ticket branches. Retained intact through Stage 5 verification and Stage 6 Cold Review (`git diff sprint/<SPRINT_NAME>...feature/<KEY>`), then merged into `sprint/<SPRINT_NAME>` as **strictly one squashed atomic commit** (`--merge-ticket` / `git merge --squash feature/<KEY>`) ONLY upon Stage 6 `PASS` approval (`REQ-PRO-125`).
-5. **`release/<VERSION>`**: Release stabilization branch for version bumping, signed APK generation, and Store deployment.
+5. **`release/<VERSION>`**: **Human-accepted release stabilization branch** for version bumping, signed APK/AAB generation, and Store deployment. Release branch initiation and release tagging (`release/*` / `V*`) are **hard-blocked** unless `python3 tools/jira_util.py check-release-acceptance --from-ref <BASE_TAG> --to-ref HEAD` (or `tools/baseline_manager.py check-release-acceptance`) exits `0` confirming every product ticket in range (excluding ceremony `Review & Retro` tickets) is in status **`Erledigt`** (`REQ-PRO-142.1`).
 
 ### Parallel Worktree Isolation & POSIX Concurrency (`REQ-PRO-041`)
 * Subagents operate in dedicated worktrees (`Workspace: "share"`).
@@ -96,6 +96,8 @@ Changes must traverse 5 sequential verification gates plus independent Stage 6 C
 
 ### Mathematical Parity & Verification Tooling
 * `tools/verify_requirement_governance.py` enforces 100% mathematical parity between master index tables and individual domain shards in `docs/requirements/` and `docs/tests/`.
+* **Automatic `[Verified]` $\rightarrow$ `[Implemented]` Revert on Rejection/Follow-Up Defect (`REQ-PRO-142.2`)**: When a `severity-major`/`severity-critical` `Bug` is filed with `--follow-up-of=<ORIG_KEY>` within `14` days of acceptance, or when the PO rejects a ticket back from `Final Review (Human)` / `Erledigt`, `revert_verified_specs_for_ticket()` automatically reverts linked `REQ-*`/`TST-*` entries from `[Verified]` back to `[Implemented] (Reverted: <BUG_KEY|PO Rejection>)` and syncs master indexes.
+* **Weekly PO Decision Session Cadence & Open Deviation Surfacing (`REQ-PRO-142.3`, `ATT-9545`)**: Per-Schicht Layer-4 human sprint review is formally superseded by the weekly PO decision session recorded in `Wochen Review & Retro` and `docs/engineering/reviews/po_sessions.jsonl` (`tools/po_weekly_session.py`). Any `NOT_PERFORMED` / `SKIPPED` or unrecorded week is surfaced as an explicit `OPEN DEVIATION` across `--check-reviews`, `po_weekly_session.py check-deviations`, `baseline_manager.py manifest`, `method_scorecard.py`, and `sprint_metrics.py`.
 * Tier 1 targeted tests run per ticket; Tier 2 full suite (`testDebugUnitTest`) runs at the Sprint Integration Gate before Ceremony 2.
 
 ---
@@ -139,3 +141,4 @@ Changes must traverse 5 sequential verification gates plus independent Stage 6 C
 | `1.2.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Standardized `DOC-MGT-CM` work-product header, reset self-declared `Approved` to `Reviewed` (`Pending PO Sign-Off`), and codified human-only approval governance (`REQ-PRO-120`). |
 | `1.2.1` | 2026-11-18 | AI Agent (`ATT-8207`) | `ATT-8207` | Deferred atomic `--merge-ticket` squash onto `sprint/<SPRINT_NAME>` until post-Stage-6 `PASS` (`REQ-PRO-125`), keeping `feature/<KEY>` intact across Stage 6 bounces. |
 | `1.2.2` | 2026-11-20 | Lane A Flash (`ATT-8222`, `--as agent1`) | `ATT-8222` | Registered `docs/engineering/emulator_sweeps/` as a governed CM configuration item for weekly and pre-release Multi-OS & 9-Language emulator UI verification sweeps (`REQ-PRO-135`). |
+| `1.2.3` | 2026-11-30 | Lane 1 Author (`ATT-9516`, `--as agent1`) | `ATT-9516` | Defined `develop` as an unreleased integration baseline vs. `Erledigt`-only `release/*`/`V*` release baselines (`check-release-acceptance`), documented automatic `[Verified]`$\rightarrow$`[Implemented]` REQ/TST revert on PO rejection / major-critical follow-up defects, and formalized weekly PO decision session cadence + `NOT PERFORMED` open deviation surfacing (`REQ-PRO-142`; `Status: Reviewed` pending PO sign-off). |

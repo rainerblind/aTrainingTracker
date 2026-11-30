@@ -10,6 +10,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tools.baseline_manager import (
     _resolve_governance_status,
@@ -21,6 +22,7 @@ from tools.baseline_manager import (
     prune_stale_local_branches,
     sanitize_baseline_dirname,
 )
+from tools.verify_requirement_governance import tst
 
 
 def _git_env():
@@ -517,6 +519,103 @@ class TestBaselineManager(unittest.TestCase):
                 self.assertIn("develop", branches_after)
             finally:
                 subprocess.call(["git", "worktree", "remove", "--force", extra_wt], cwd=local_repo, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    @tst("TST-PRO-141.1")
+    def test_tst_pro_141_1_check_release_acceptance_cli_blocks_and_passes(self):
+        """TST-PRO-141.1 / ATT-9516: baseline_manager check-release-acceptance blocks non-Erledigt tickets and passes when all Erledigt."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = _git_env()
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as f:
+                f.write("v1\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env)
+            subprocess.check_call(["git", "commit", "-m", "Release V4.9.41"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "tag", "-a", "V4.9.41", "-m", "Release V4.9.41"], cwd=tmpdir, env=env)
+
+            with open(os.path.join(tmpdir, "f.txt"), "w", encoding="utf-8") as f:
+                f.write("change\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env)
+            subprocess.check_call(["git", "commit", "-m", "ATT-9516: Release gate"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            with patch("tools.jira_util.check_release_acceptance", return_value=(False, {"passed": False, "blocked_tickets": [{"key": "ATT-9516", "status": "Final Review (Human)"}]})):
+                rc_fail = baseline_main(["--repo-root", tmpdir, "check-release-acceptance", "--from-ref", "V4.9.41", "--to-ref", "HEAD", "--json"])
+                self.assertEqual(rc_fail, 1)
+
+            with patch("tools.jira_util.check_release_acceptance", return_value=(True, {"passed": True, "blocked_tickets": []})):
+                rc_ok = baseline_main(["--repo-root", tmpdir, "check-release-acceptance", "--from-ref", "V4.9.41", "--to-ref", "HEAD", "--json"])
+                self.assertEqual(rc_ok, 0)
+
+    @tst("TST-PRO-141.3")
+    def test_tst_pro_141_3_manifest_surfaces_not_performed_po_session_deviation(self):
+        """TST-PRO-141.3 / ATT-9516: generate_baseline_manifest surfaces NOT_PERFORMED weekly PO session as Open Release Deviation."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = _git_env()
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            rev_dir = os.path.join(tmpdir, "docs", "engineering", "reviews")
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            os.makedirs(rev_dir, exist_ok=True)
+            os.makedirs(ev_dir, exist_ok=True)
+            with open(os.path.join(rev_dir, "po_sessions.jsonl"), "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW48", "status": "NOT_PERFORMED", "deviation": "PO session not performed"}) + "\n")
+            with open(os.path.join(ev_dir, "sprint_2026-99.9.md"), "w", encoding="utf-8") as f:
+                f.write("**Overall Test Result**: **PASS**\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env)
+            subprocess.check_call(["git", "commit", "-m", "ATT-9516: test"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            ok, out_path, msg = generate_baseline_manifest(
+                "sprint/2026-99.9",
+                target_ref="HEAD",
+                governance_status="PASS (exit 0)",
+                repo_root=tmpdir,
+            )
+            self.assertTrue(ok, msg)
+            with open(out_path, "r", encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn("Weekly PO Decision Session `2026-KW48` — `NOT_PERFORMED`", content)
+
+    @tst("TST-PRO-141.3")
+    def test_tst_pro_141_3_manifest_surfaces_missing_week_deviation_md_and_dedup(self):
+        """TST-PRO-141.3 / ATT-9516: baseline_manager delegates to po_weekly_session so missing_prior_week, po_deviation_*.md, and iso_week deduplication work identically."""
+        import datetime as dt
+        import po_weekly_session
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = _git_env()
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            rev_dir = os.path.join(tmpdir, "docs", "engineering", "reviews")
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            os.makedirs(rev_dir, exist_ok=True)
+            os.makedirs(ev_dir, exist_ok=True)
+            # 2026-KW46 NOT_PERFORMED superseded by APPROVED; 2026-KW47 APPROVED -> 2026-KW48 missing on 2026-11-30; po_deviation_2026-KW45.md also present
+            with open(os.path.join(rev_dir, "po_sessions.jsonl"), "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW46", "status": "NOT_PERFORMED", "deviation": "Deferred"}) + "\n")
+                f.write(json.dumps({"iso_week": "2026-KW46", "status": "APPROVED", "minutes": 30}) + "\n")
+                f.write(json.dumps({"iso_week": "2026-KW47", "status": "APPROVED", "minutes": 25}) + "\n")
+            with open(os.path.join(rev_dir, "po_deviation_2026-KW45.md"), "w", encoding="utf-8") as f:
+                f.write("# PO Deviation 2026-KW45\n")
+            with open(os.path.join(ev_dir, "sprint_2026-99.9.md"), "w", encoding="utf-8") as f:
+                f.write("**Overall Test Result**: **PASS**\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env)
+            subprocess.check_call(["git", "commit", "-m", "ATT-9516: dedup test"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            orig_collect = po_weekly_session.collect_open_review_deviations
+            with patch.object(
+                po_weekly_session,
+                "collect_open_review_deviations",
+                side_effect=lambda **kw: orig_collect(**{**kw, "today": dt.date(2026, 11, 30)}),
+            ):
+                ok, out_path, msg = generate_baseline_manifest(
+                    "sprint/2026-99.9",
+                    target_ref="HEAD",
+                    governance_status="PASS (exit 0)",
+                    repo_root=tmpdir,
+                )
+            self.assertTrue(ok, msg)
+            with open(out_path, "r", encoding="utf-8") as f:
+                content = f.read()
+            self.assertNotIn("2026-KW46", content)
+            self.assertIn("Weekly PO Decision Session `2026-KW45` — `NOT_PERFORMED`", content)
+            self.assertIn("Weekly PO Decision Session `2026-KW48` — `NOT_PERFORMED`", content)
 
 
 if __name__ == "__main__":

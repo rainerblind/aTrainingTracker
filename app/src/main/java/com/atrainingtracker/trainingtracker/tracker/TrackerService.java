@@ -295,7 +295,7 @@ public class TrackerService extends Service {
     private final SampleClockSynchronizer mSampleClockSynchronizer = new SampleClockSynchronizer(
             () -> mScheduler, () -> mIsStopping, this::runSamplingTick);
     private static final int RR_FLUSH_BATCH_THRESHOLD = 100;
-    private long mLastRrFlushTimeMs = 0L;
+    private final AtomicLong mLastRrFlushTimeMs = new AtomicLong(0L);
     private final Object mRrFlushLock = new Object();
     private final java.util.concurrent.ExecutorService mRrFlushExecutor = Executors.newSingleThreadExecutor();
     private volatile Future<?> mPendingRrFlushFuture = null;
@@ -305,21 +305,16 @@ public class TrackerService extends Service {
     private final RrBeatListener mRrBeatListener = new RrBeatListener() {
         @Override
         public void onRrBeat(@NonNull RrBeatEvent event) {
-            if (!event.isOpticalPpi() && mAutoPauseManager.getCurrentState() == AutoPauseState.TRACKING && mWorkoutID > 0) {
+            if (mIsStopping || event.isOpticalPpi()) return;
+            AutoPauseState state = mAutoPauseManager.getCurrentState();
+            final long workoutId = mWorkoutID;
+            if (state != null && !state.isPaused() && workoutId > 0) {
                 int idx = mRrBeatIndexCounter.getAndIncrement();
                 long monotonicTimestampMs = mLastRrBeatTimestampMs.accumulateAndGet(
-                        event.getBeatTimestampMs(),
-                        Math::max
-                );
+                        event.getBeatTimestampMs(), Math::max);
                 mLiveRrQueue.add(new WorkoutRrInterval(
-                        null,
-                        mWorkoutID,
-                        idx,
-                        monotonicTimestampMs,
-                        (float) event.getRrMs(),
-                        event.getArtifactFlag(),
-                        event.getGapBeats()
-                ));
+                        null, workoutId, idx, monotonicTimestampMs,
+                        (float) event.getRrMs(), event.getArtifactFlag(), event.getGapBeats()));
                 if (mLiveRrQueue.size() >= RR_FLUSH_BATCH_THRESHOLD) {
                     flushLiveRrQueueAsync();
                 }
@@ -328,11 +323,12 @@ public class TrackerService extends Service {
     };
 
     private void maybeFlushLiveRrQueue() {
-        if (mLiveRrQueue.isEmpty() || mWorkoutID <= 0 || mAutoPauseManager.getCurrentState() != AutoPauseState.TRACKING) {
+        AutoPauseState state = mAutoPauseManager.getCurrentState();
+        if (mIsStopping || mLiveRrQueue.isEmpty() || mWorkoutID <= 0 || state == null || state.isPaused()) {
             return;
         }
         long now = System.currentTimeMillis();
-        if (mLiveRrQueue.size() >= RR_FLUSH_BATCH_THRESHOLD || (now - mLastRrFlushTimeMs) >= 30000L) {
+        if (mLiveRrQueue.size() >= RR_FLUSH_BATCH_THRESHOLD || (now - mLastRrFlushTimeMs.get()) >= 30000L) {
             flushLiveRrQueueAsync();
         }
     }
@@ -361,11 +357,11 @@ public class TrackerService extends Service {
 
     @VisibleForTesting
     void flushLiveRrQueueAsync() {
-        if (mLiveRrQueue.isEmpty() || mWorkoutID <= 0) {
+        final long workoutId = mWorkoutID;
+        if (mLiveRrQueue.isEmpty() || workoutId <= 0) {
             return;
         }
-        mLastRrFlushTimeMs = System.currentTimeMillis();
-        final long workoutId = mWorkoutID;
+        mLastRrFlushTimeMs.set(System.currentTimeMillis());
         synchronized (mRrFlushLock) {
             final List<WorkoutRrInterval> batch = new ArrayList<>();
             WorkoutRrInterval item;
@@ -750,7 +746,8 @@ public class TrackerService extends Service {
             mMultisportLapCoordinator.onMultisportTransitionIntent(TrackerService.this, intent, mBanalService,
                     () -> mWorkoutID, () -> mBaseFileName, () -> mIsStopping, getWorkoutRepository(),
                     mTableInitializationFuture, mDbExecutor,
-                    id -> { mBroadcastTracker.onDiscreteEdge(id); return kotlin.Unit.INSTANCE; });
+                    id -> { mBroadcastTracker.onDiscreteEdge(id); return kotlin.Unit.INSTANCE; },
+                    mSampleClockSynchronizer);
             syncRadarLightCyclingState(mBanalService);
         }
     };
@@ -792,8 +789,8 @@ public class TrackerService extends Service {
                 session.applyRetroactiveAltitudeCorrection(altitudeCorrection, prevCalTimeMs, currentCalTimeMs);
             }
 
-            // 2. Database Synchronization (offloaded to DB executor via non-blocking barrier)
-            mTableInitializationFuture.thenAcceptAsync(v -> {
+            // 2. Database Synchronization (offloaded to DB executor via FIFO non-blocking barrier)
+            mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, () -> {
                 final long workoutId = mWorkoutID;
                 final String samplesTable = (mSamplesTableName != null && !mSamplesTableName.trim().isEmpty())
                         ? mSamplesTableName
@@ -810,7 +807,7 @@ public class TrackerService extends Service {
                 // 2b. Summary Extrema and Elevation Stream sync only if barometric pressure is canonical (REQ-FIL-018.2, REQ-FIL-018.3)
                 if (isBaroCanonical && (canonicalShifted > 0 || sessionEpochStartTimeMs <= 0)) {
                     if (session != null) {
-                        LiveWorkoutSession.RunningStats altStats = session.getSensorStats().get(SensorType.ALTITUDE);
+                        LiveWorkoutSession.RunningStats altStats = session.getSensorStatsSnapshot(SensorType.ALTITUDE);
                         getWorkoutRepository().syncAltitudeSummaryFromSession(
                                 workoutId,
                                 session.getSampledAltitudes(),
@@ -824,10 +821,7 @@ public class TrackerService extends Service {
 
                 // 3. Notify UI/Repository to refresh from DB
                 LocalBroadcastManager.getInstance(TrackerService.this).sendBroadcast(new Intent(WORKOUT_UPDATED_INTENT).putExtra(WORKOUT_ID, workoutId));
-            }, mDbExecutor).exceptionally(ex -> {
-                Log.e(TAG, "Altitude shift skipped due to initialization failure: " + ex.getMessage());
-                return null;
-            });
+            }, ex -> Log.e(TAG, "Altitude shift skipped due to initialization failure: " + ex.getMessage()));
         }
     };
 
@@ -921,7 +915,7 @@ public class TrackerService extends Service {
             mBanalService = (BANALServiceComm) service;
             if (DEBUG) Log.i(TAG, "connected to BANAL Service");
             if (mBanalService != null) {
-                mBanalService.addRrBeatListener(mRrBeatListener);
+                if (!mIsStopping) mBanalService.addRrBeatListener(mRrBeatListener);
                 try {
                     long sportTypeId = getSportTypeId();
                     boolean isIndoor = getSportTypesRepository().isIndoorSportType(sportTypeId);
@@ -1278,7 +1272,7 @@ public class TrackerService extends Service {
                 final CompletableFuture<Void> initFuture = new CompletableFuture<>();
                 mTableInitializationFuture = initFuture;
 
-                mDbExecutor.submit(() -> {
+                SampleClockSynchronizer.submitSafely(mDbExecutor, () -> {
                     try {
                         mWorkoutID = createNewWorkout();
                         mActiveSessionDeviceIds.clear();
@@ -1301,13 +1295,11 @@ public class TrackerService extends Service {
                                 }
                             }
                         }
-                        initFuture.completeExceptionally(t);
-                        mTrackingInterrupted = true;
-                        cancelTrackerHandle();
-                        runOnMainThread(this::handleTrackingAborted);
-                        showTrackingInterruptedNotification();
-                        performStopSelf();
+                        abortAsyncStartInit(initFuture, t, true);
                     }
+                }, rej -> {
+                    Log.w(TAG, "mDbExecutor rejected START_NORMAL DB init", rej);
+                    abortAsyncStartInit(initFuture, rej, false);
                 });
                 break;
 
@@ -1370,8 +1362,16 @@ public class TrackerService extends Service {
             onSearchingFinished();
         }
 
+        if (mBanalService != null && !mIsStopping) mBanalService.addRrBeatListener(mRrBeatListener);
         mSampleClockSynchronizer.startSampling(mBanalService);
         return Service.START_STICKY;
+    }
+
+    private void abortAsyncStartInit(CompletableFuture<Void> initFuture, Throwable t, boolean showNotification) {
+        initFuture.completeExceptionally(t); mTrackingInterrupted = true; cancelTrackerHandle();
+        runOnMainThread(this::handleTrackingAborted);
+        if (showNotification) showTrackingInterruptedNotification();
+        performStopSelf();
     }
 
     private boolean promoteForegroundForStart() {
@@ -1407,14 +1407,15 @@ public class TrackerService extends Service {
         stopForeground(true);
     }
 
+    private void detachRrBeatListener() {
+        BANALServiceComm banal = mBanalService;
+        if (banal != null) { try { banal.removeRrBeatListener(mRrBeatListener); } catch (Throwable t) { Log.w(TAG, "Error removing RR beat listener", t); } }
+    }
+
     protected synchronized void safeUnbindBanalService() {
         try {
             if (mBanalService != null) {
-                try {
-                    mBanalService.removeRrBeatListener(mRrBeatListener);
-                } catch (Throwable t) {
-                    Log.w(TAG, "Error removing RR beat listener during unbind", t);
-                }
+                detachRrBeatListener();
                 mSampleClockSynchronizer.detach(mBanalService);
             }
             if (mBanalBound || mBanalService != null) {
@@ -1498,6 +1499,7 @@ public class TrackerService extends Service {
      */
     private void stopTrackingControllersAndTransientState(boolean fromOnDestroy) {
         cancelTrackerHandle();
+        detachRrBeatListener();
         if (fromOnDestroy) {
             mScheduler.shutdownNow();
             if (BuildConfig.DEBUG && mDebugHeapWatchdog != null) {
@@ -1964,11 +1966,7 @@ public class TrackerService extends Service {
                 }
             }
         };
-        if (mDbExecutor != null && !mDbExecutor.isShutdown()) {
-            mDbExecutor.execute(rehydrateTask);
-        } else {
-            rehydrateTask.run();
-        }
+        SampleClockSynchronizer.executeOrRunInline(mDbExecutor, rehydrateTask);
     }
 
     /**
@@ -2326,7 +2324,7 @@ public class TrackerService extends Service {
         try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.updateSportState(sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error updating SmartphoneRawTelemetryRecorder sport state: " + t.getMessage()); }
         String gcData = banalService.getGCDataString();
 
-        mTableInitializationFuture.thenAcceptAsync(v -> {
+        mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, () -> {
             try {
                 getWorkoutRepository().updateWorkoutSportAndGcData(mWorkoutID, sportTypeId, bSport, gcData);
                 if (!mIsStopping && mWorkoutID > 0) {
@@ -2335,7 +2333,7 @@ public class TrackerService extends Service {
             } catch (Exception e) {
                 Log.e(TAG, "Failed to update summaries DB on searching finished", e);
             }
-        }, mDbExecutor);
+        }, ex -> Log.w(TAG, "Skipped searching-finished sport update: " + ex.getMessage()));
     }
 
     private void onUserSelectedSportTypeChanged() {
@@ -2356,7 +2354,7 @@ public class TrackerService extends Service {
         syncRadarLightCyclingState(mBanalService);
 
         final boolean finalIsIndoor = isIndoor;
-        mTableInitializationFuture.thenAcceptAsync(v -> {
+        mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, () -> {
             try {
                 getWorkoutRepository().updateWorkoutSport(mWorkoutID, sportTypeId, bSport, finalIsIndoor);
                 if (!mIsStopping && mWorkoutID > 0) {
@@ -2365,10 +2363,8 @@ public class TrackerService extends Service {
             } catch (Exception e) {
                 Log.e(TAG, "Failed to update sport type in summaries DB", e);
             }
-        }, mDbExecutor);
+        }, ex -> Log.w(TAG, "Skipped user sport-type update: " + ex.getMessage()));
     }
-
-
 
     // TODO: the database entries should be correct even when this method is not called due to a crash
     // some stuff could be written earlier, others from the calling part (and then also executed when a crash is detected...), ...
@@ -2674,9 +2670,9 @@ public class TrackerService extends Service {
             final LatLng startPos = currentPos;
             SensorData<Number> altData = banalService.getBestSensorData(SensorType.ALTITUDE);
             final Double startAlt = (altData != null && altData.getValue() != null) ? altData.getValue().doubleValue() : null;
-            mDbExecutor.execute(() -> {
-                getKnownLocationsRepository().recordWorkoutStart(startPos, startAlt);
-            });
+            mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor,
+                    () -> getKnownLocationsRepository().recordWorkoutStart(startPos, startAlt),
+                    ex -> Log.w(TAG, "Skipped recordWorkoutStart due to init/shutdown failure: " + ex.getMessage()));
         }
 
         Map<String, SensorValueType> sensorName2Type = new HashMap<>();
@@ -2696,7 +2692,8 @@ public class TrackerService extends Service {
                 int changed = mLiveSession.addSample(sensorType, sampleVal, currentPos);
 
                 if (changed != 0) {
-                    LiveWorkoutSession.RunningStats stats = mLiveSession.getSensorStats().get(sensorType);
+                    LiveWorkoutSession.RunningStats stats = mLiveSession.getSensorStatsSnapshot(sensorType);
+                    if (stats == null) continue;
 
                     if ((changed & LiveWorkoutSession.RunningStats.CHANGED_MIN) != 0) {
                         extremaUpdates.add(new ExtremaUpdate(sensorType, ExtremaType.MIN, stats.min, stats.minPos));
@@ -2797,10 +2794,11 @@ public class TrackerService extends Service {
 
             // Harmonize with Speed sensor average in Extrema Table (SCRUM-108)
             // We do this every sample to ensure UI consistency while tracking.
-            if (mLiveSession != null && !mIsRehydrating && mLiveSession.getSensorStats().containsKey(SensorType.SPEED_mps) && updateAvgInDb) {
-                LiveWorkoutSession.RunningStats speedStats = mLiveSession.getSensorStats().get(SensorType.SPEED_mps);
-                Integer speedCount = speedStats != null ? speedStats.getCount() : null;
-                extremaUpdates.add(new ExtremaUpdate(SensorType.SPEED_mps, ExtremaType.AVG, authoritativeAvgSpeed, null, speedCount));
+            if (mLiveSession != null && !mIsRehydrating && updateAvgInDb) {
+                LiveWorkoutSession.RunningStats speedStats = mLiveSession.getSensorStatsSnapshot(SensorType.SPEED_mps);
+                if (speedStats != null) {
+                    extremaUpdates.add(new ExtremaUpdate(SensorType.SPEED_mps, ExtremaType.AVG, authoritativeAvgSpeed, null, speedStats.getCount()));
+                }
             }
         }
 
@@ -2823,9 +2821,10 @@ public class TrackerService extends Service {
         }
 
         final Map<String, SensorValueType> finalSensorName2Type = sensorName2Type;
+        final CompletableFuture<Void> initFuture = mTableInitializationFuture;
 
         // 2. Offload all DB work to the dedicated executor via FIFO non-blocking reactive barrier
-        mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, () -> {
+        mSampleClockSynchronizer.enqueueAfterInit(initFuture, mDbExecutor, () -> {
             String resolvedTableName = mSamplesTableName;
             if (resolvedTableName == null || resolvedTableName.trim().isEmpty() || "\"null\"".equalsIgnoreCase(resolvedTableName.trim())) {
                 resolvedTableName = resolveSamplesTableNameSafely(mBaseFileName);
@@ -2863,13 +2862,13 @@ public class TrackerService extends Service {
             mPauseRecorder.onTick(getSafeContext(), workoutId, false, pauseSnap);
         }, ex -> Log.e(TAG, "Sample write skipped due to initialization failure: " + ex.getMessage()));
 
-        // REQ-TRK-018: Strict FIFO flush ordering: final stationary sample is inserted before pause broadcast
+        // REQ-TRK-018 / REQ-STB-034.4: Strict FIFO flush ordering behind the same initFuture bucket
         if (autoPauseTransition != null && autoPauseTransition.getTriggerPause()) {
-            mDbExecutor.execute(() -> {
-                sendBroadcast(new Intent(TrainingApplication.REQUEST_PAUSE_TRACKING)
-                        .putExtra(TrainingApplication.EXTRA_IS_AUTO_PAUSE, true)
-                        .setPackage(getPackageName()));
-            });
+            mSampleClockSynchronizer.enqueueAfterInit(initFuture, mDbExecutor, () ->
+                    sendBroadcast(new Intent(TrainingApplication.REQUEST_PAUSE_TRACKING)
+                            .putExtra(TrainingApplication.EXTRA_IS_AUTO_PAUSE, true)
+                            .setPackage(getPackageName())),
+                    ex -> Log.w(TAG, "Skipped auto-pause broadcast due to init/shutdown failure: " + ex.getMessage()));
         }
     }
 

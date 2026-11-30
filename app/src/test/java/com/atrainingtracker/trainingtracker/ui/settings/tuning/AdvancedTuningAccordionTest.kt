@@ -388,7 +388,7 @@ class AdvancedTuningAccordionTest {
             com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabConfig.DEFAULT_TABS,
             mockContext
         )
-        assertEquals("8/14 List, 6 Tabs (16/16)", defaultSubtitle)
+        assertEquals("8/14 List, 7 Tabs (17/17)", defaultSubtitle)
 
         val editedTabs = com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabConfig.DEFAULT_TABS.dropLast(1)
         val editedSubtitle = TuningSubtitleFormatter.formatWorkoutMatrixSubtitle(
@@ -396,7 +396,7 @@ class AdvancedTuningAccordionTest {
             editedTabs,
             mockContext
         )
-        assertEquals("8/14 List, 5 Tabs (14/16)", editedSubtitle)
+        assertEquals("8/14 List, 6 Tabs (16/17)", editedSubtitle)
     }
 
     @Test

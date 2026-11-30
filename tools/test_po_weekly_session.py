@@ -18,6 +18,7 @@ if TOOLS_DIR not in sys.path:
 
 import method_scorecard
 import po_weekly_session
+from verify_requirement_governance import tst
 
 
 class TestPoWeeklySession(unittest.TestCase):
@@ -251,6 +252,45 @@ class TestPoWeeklySession(unittest.TestCase):
             self.assertIn("docs/coding_standards.md", digest)
             self.assertIn(f"Reviewed (delta since {base_sha})", digest)
             self.assertIn("--stamp-all", digest)
+
+    @tst("TST-PRO-141.3")
+    def test_tst_pro_141_3_collect_open_review_deviations_and_digest_surfacing(self):
+        """TST-PRO-141.3 / ATT-9516: Surface NOT_PERFORMED and missing prior weeks as open deviations."""
+        import datetime as dt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            jsonl = os.path.join(tmp, "docs", "engineering", "reviews", "po_sessions.jsonl")
+            reviews = os.path.join(tmp, "docs", "engineering", "reviews")
+            os.makedirs(reviews, exist_ok=True)
+            po_weekly_session.record_po_session(
+                iso_week="2026-KW46",
+                performed=True,
+                baseline_sha="8bcbb880",
+                minutes=30.0,
+                approver="Rainer Blind (PO)",
+                po_sessions_path=jsonl,
+                reviews_dir=reviews,
+                repo_root=tmp,
+            )
+            po_weekly_session.record_po_session(
+                iso_week="2026-KW48",
+                performed=False,
+                notes="PO traveling",
+                po_sessions_path=jsonl,
+                reviews_dir=reviews,
+                repo_root=tmp,
+            )
+
+            devs = po_weekly_session.collect_open_review_deviations(
+                po_sessions_path=jsonl,
+                reviews_dir=reviews,
+                today=dt.date(2026, 11, 30),  # 2026-KW49
+            )
+            weeks = {d["iso_week"]: d for d in devs}
+            self.assertIn("2026-KW47", weeks)
+            self.assertEqual(weeks["2026-KW47"]["source"], "missing_prior_week")
+            self.assertIn("2026-KW48", weeks)
+            self.assertEqual(weeks["2026-KW48"]["status"], "NOT_PERFORMED")
 
 
 if __name__ == "__main__":

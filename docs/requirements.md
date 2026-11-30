@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Requirements Specification (Master Index)
 
 **Document ID**: `DOC-REQ-INDEX`  
-**Version**: 1.0.259  
+**Version**: 1.0.263  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -15,7 +15,7 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [Tracking & Live Sensor Cockpit (Part 1)](requirements/req_tracking_cockpit_part1.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `SEN`, `TRK`, `WEA` | 111 | 100 | 11 | 0 |
 | [Tracking & Live Sensor Cockpit (Part 2)](requirements/req_tracking_cockpit_part2.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `SEN`, `TRK` | 49 | 49 | 0 | 0 |
 | [Tracking & Live Sensor Cockpit (Part 3)](requirements/req_tracking_cockpit_part3.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `SEN`, `TRK` | 84 | 84 | 0 | 0 |
-| [Post-Workout Analytics & Periods](requirements/req_aftermath_periods.md) | Post-workout analytics, period statistics, zone distributions, HRV/workout dynamics, radar analytics. | `HRV`, `PER`, `RAD`, `SPT`, `WKO` | 80 | 67 | 13 | 0 |
+| [Post-Workout Analytics & Periods](requirements/req_aftermath_periods.md) | Post-workout analytics, period statistics, zone distributions, HRV/workout dynamics, radar analytics. | `HRV`, `PER`, `RAD`, `SPT`, `WKO` | 81 | 68 | 13 | 0 |
 | [Maps, Polylines & Navigation](requirements/req_maps_navigation.md) | Map rendering, polylines, climbs, navigation overlays, GPX track follow-me, radar map overlays. | `CLM`, `GEO`, `MAP`, `NAV`, `RAD` | 83 | 71 | 12 | 0 |
 | [Persistence, Migration & Cloud Export (Part 1)](requirements/req_data_migration_export_part1.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX/radar export. | `DAT`, `EXP`, `EXT`, `MIG`, `RAD` | 114 | 99 | 15 | 0 |
 | [Persistence, Migration & Cloud Export (Part 2)](requirements/req_data_migration_export_part2.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export. | `DAT`, `EXP` | 50 | 50 | 0 | 0 |
@@ -27,11 +27,11 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [UI Components & Design System (Part 5)](requirements/req_ui_design_system_part5.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 56 | 56 | 0 | 0 |
 | [UI Components & Design System (Part 6)](requirements/req_ui_design_system_part6.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 51 | 51 | 0 | 0 |
 | [Engineering Process, Stability & Architecture (Part 1)](requirements/req_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `LIV`, `NFR`, `PRO`, `SEC`, `STB`, `TOOL`, `TST` | 110 | 84 | 26 | 0 |
-| [Engineering Process, Stability & Architecture (Part 2)](requirements/req_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 113 | 111 | 1 | 1 |
+| [Engineering Process, Stability & Architecture (Part 2)](requirements/req_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 116 | 114 | 1 | 1 |
 | [Jubilee Milestones & App Reviews](requirements/req_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 23 | 23 | 0 | 0 |
 | [Store Presence](requirements/req_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Requirements**: 1454 across 18 domain shards.
+**Total Living Requirements**: 1458 across 18 domain shards.
 
 ---
 
@@ -153,3 +153,6 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | `1.0.246` | 2026-11-29 | Lane 3 Author (`ATT-9857`, `--as agent1`) | `ATT-9857` | Added `[Planned]` `REQ-FIL-060` (`.1`–`.4`) in `req_tracking_cockpit_part3.md` (`v1.0.99`) for post-workout ERTS cross-pause altitude continuity & drift-gated bias equilibration, and synchronized master index (`Total=1441`, `Planned=1` in Part 3). |
 | `1.0.247` | 2026-11-29 | Lane 3 Author (`ATT-9857`, `--as agent1`) | `ATT-9857` | Promoted `REQ-FIL-060` (`.1`–`.4`) to `[Verified]` in `req_tracking_cockpit_part3.md` (`v1.0.101`, `159/159 PASS` across `10` suites) and synchronized master index (`Total=1441`, `Verified=77`, `Planned=0` in Part 3). |
 | `1.0.257` | 2026-11-30 | Lane 2 Author (`ATT-9861`, `--as agent1`) | `ATT-9861` | Added and verified `REQ-FIL-066` (`.1`–`.4`) in `req_tracking_cockpit_part3.md` (`v1.0.116`) and synchronized master index (`Total=1452`, `Verified=1327`). |
+| `1.0.260` | 2026-11-30 | Lane 2 Author (`ATT-9904`, `--as agent1`) | `ATT-9904` | Added and verified `REQ-WKO-043` (`.1`–`.5`) in `req_aftermath_periods.md` (`v1.0.64`) and synchronized master index (`Total=1455`, `Aftermath=81/68`). |
+| `1.0.261` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Added `[Planned]` `REQ-STB-034` (`.1`–`.4`) in `req_process_stability_part2.md` (`v1.0.98`) for `LiveWorkoutSession` numerical/snapshot integrity, `AutoPauseManager` visibility/lock-free IPC & non-paused RR capture, and `SampleClockSynchronizer` per-future lock-free FIFO/rejection safety, and synchronized master index (`Total=1457`, `Planned=2` in Part 2). |
+| `1.0.262` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Promoted `REQ-STB-034` (`.1`–`.4`) to `[Verified]` in `req_process_stability_part2.md` (`v1.0.99`, `170/170 PASS` across 15 suites + `:app:pmdMain` clean + live `emulator-5554` smoke) and synchronized master index (`Total=1457`, `Verified=113`, `Planned=1` in Part 2). |

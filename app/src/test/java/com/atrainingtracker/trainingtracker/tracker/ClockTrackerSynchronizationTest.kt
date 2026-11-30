@@ -77,7 +77,7 @@ import java.util.concurrent.atomic.AtomicInteger
 @Config(sdk = [34])
 class ClockTrackerSynchronizationTest {
 
-    private class TestableTrackerService : TrackerService() {
+    private open class TestableTrackerService : TrackerService() {
         override fun hasBackgroundLocationPermission(): Boolean = true
         override fun hasLocationPermission(): Boolean = true
         override fun showTrackingInterruptedNotification() {}
@@ -723,6 +723,172 @@ class ClockTrackerSynchronizationTest {
         assertEquals(listOf(6, 7), rows.map { it.timeTotal })
         assertEquals(listOf(1, 2), rows.map { it.timeActive })
         assertEquals("Final summary TIME_TOTAL_s must be 7 after FIFO mixed burst", 7, readSummaryTimeTotal(workoutId))
+    }
+
+    /**
+     * TST-STB-034.4: Verifies per-future queue isolation (overlapping incomplete futures never orphan
+     * prior queued tasks), lock-free dispatch outside pendingInitLock (concurrent enqueue on another
+     * future completes immediately while dbExecutor.execute() is blocked), RejectedExecutionException
+     * routing to onInitFailure, throwing failure-callback isolation, and REQUEST_PAUSE_TRACKING FIFO
+     * ordering behind the same mTableInitializationFuture bucket as the stationary sample write.
+     */
+    @Test
+    fun testEnqueueAfterInit_perFutureIsolationLockFreeDispatchAndRejectionSafety_tstStb034_4() {
+        val sync = SampleClockSynchronizer(
+            schedulerProvider = { directScheduler },
+            isStoppingProvider = { false },
+            onSamplingTick = ClockTickListener {}
+        )
+
+        // 1. Overlapping futures must NOT orphan each other's queued tasks
+        val future1 = CompletableFuture<Void>()
+        val future2 = CompletableFuture<Void>()
+        val ran1 = CopyOnWriteArrayList<String>()
+        val ran2 = CopyOnWriteArrayList<String>()
+        val directExec = Executor { cmd -> cmd.run() }
+
+        sync.enqueueAfterInit(future1, directExec, { ran1.add("f1-a") }, {})
+        sync.enqueueAfterInit(future1, directExec, { ran1.add("f1-b") }, {})
+        sync.enqueueAfterInit(future2, directExec, { ran2.add("f2-a") }, {})
+        sync.enqueueAfterInit(future1, directExec, { ran1.add("f1-c") }, {})
+
+        future2.complete(null)
+        assertEquals(listOf("f2-a"), ran2.toList())
+        assertTrue("Future 1 tasks must remain queued until future1 completes", ran1.isEmpty())
+
+        future1.complete(null)
+        assertEquals(listOf("f1-a", "f1-b", "f1-c"), ran1.toList())
+
+        // 2. dbExecutor.execute() runs strictly OUTSIDE pendingInitLock: a second future's enqueue
+        //    must complete immediately even while futureA's drain is blocked inside dbExecutor.execute()
+        val futureA = CompletableFuture<Void>()
+        val futureB = CompletableFuture<Void>()
+        val execEntered = CountDownLatch(1)
+        val allowExecExit = CountDownLatch(1)
+        val blockingExec = Executor { cmd ->
+            execEntered.countDown()
+            allowExecExit.await(3, TimeUnit.SECONDS)
+            cmd.run()
+        }
+        val orderA = CopyOnWriteArrayList<Int>()
+        sync.enqueueAfterInit(futureA, blockingExec, { orderA.add(1) }, {})
+        val drainThread = Thread { futureA.complete(null) }
+        drainThread.start()
+        assertTrue("Drain must enter dbExecutor.execute()", execEntered.await(2, TimeUnit.SECONDS))
+
+        val concurrentEnqueueDone = CountDownLatch(1)
+        val otherThread = Thread {
+            sync.enqueueAfterInit(futureB, directExec, {}, {})
+            concurrentEnqueueDone.countDown()
+        }
+        otherThread.start()
+        assertTrue(
+            "Concurrent enqueue on another future must NOT block on pendingInitLock during dbExecutor.execute()",
+            concurrentEnqueueDone.await(1, TimeUnit.SECONDS)
+        )
+        // Also verify Window B arrival during the FINAL queued item's execute() still runs in FIFO order
+        sync.enqueueAfterInit(futureA, directExec, { orderA.add(2) }, {})
+        allowExecExit.countDown()
+        drainThread.join(2000L)
+        otherThread.join(2000L)
+        futureB.complete(null)
+        assertEquals(
+            "Window B arrival during final item execute() must drain strictly after item 1",
+            listOf(1, 2),
+            orderA.toList()
+        )
+
+        // 3. RejectedExecutionException routes to onInitFailure without aborting remaining drained entries,
+        //    and a throwing onInitFailure callback does not prevent subsequent entries from receiving failure
+        val futureRej = CompletableFuture<Void>()
+        val rejectedExec = Executor { throw java.util.concurrent.RejectedExecutionException("shutdown") }
+        val rejectedCount = AtomicInteger(0)
+        sync.enqueueAfterInit(futureRej, rejectedExec, {}) {
+            rejectedCount.incrementAndGet()
+            throw IllegalStateException("caller failure callback threw")
+        }
+        sync.enqueueAfterInit(futureRej, rejectedExec, {}) {
+            rejectedCount.incrementAndGet()
+        }
+        futureRej.complete(null)
+        assertEquals("Both drained entries must receive RejectedExecutionException", 2, rejectedCount.get())
+
+        // Direct post-completion rejection also routes safely
+        val postRejections = AtomicInteger(0)
+        sync.enqueueAfterInit(futureRej, rejectedExec, {}) { postRejections.incrementAndGet() }
+        assertEquals(1, postRejections.get())
+
+        // executeOrRunInline falls back inline when executor rejects
+        val inlineRan = AtomicInteger(0)
+        SampleClockSynchronizer.executeOrRunInline(rejectedExec) { inlineRan.incrementAndGet() }
+        assertEquals(1, inlineRan.get())
+    }
+
+    /**
+     * TST-STB-034.4: Verifies REQUEST_PAUSE_TRACKING triggered during auto-pause waits strictly FIFO
+     * behind mTableInitializationFuture on the same bucket as the final stationary sample write.
+     */
+    @Test
+    fun testRequestPauseTracking_routesFifoBehindTableInitFuture_tstStb034_4() {
+        val baseFileName = "2026-11-30_180000"
+        val repo = WorkoutRepository.getInstance(context)
+        val workoutId = insertSummaryRow(baseFileName, "AutoPause FIFO Ride")
+        repo.createSamplesTable(baseFileName, SensorType.values().toList())
+
+        val pendingInit = CompletableFuture<Void>()
+        val recordedEvents = CopyOnWriteArrayList<String>()
+        val config = AutoPauseConfig(
+            bikeEnabled = true,
+            bikeSpeedThreshold = 3,
+            bikeDebounceSec = 1,
+            isMetric = true
+        )
+        val spyService = object : TestableTrackerService() {
+            override fun getAutoPauseConfig(): AutoPauseConfig = config
+            override fun sendBroadcast(intent: Intent?) {
+                if (intent?.action == TrainingApplication.REQUEST_PAUSE_TRACKING) {
+                    recordedEvents.add("PAUSE_BROADCAST")
+                }
+            }
+        }
+        attachBaseContext(spyService, context)
+        setField(spyService, "mBanalService", mockBanalComm)
+        setField(spyService, "mWorkoutID", workoutId)
+        setField(spyService, "mBaseFileName", baseFileName)
+        setField(spyService, "mSamplesTableName", WorkoutRepository.getSamplesTableName(baseFileName))
+        setField(spyService, "mTableInitializationFuture", pendingInit)
+        setField(spyService, "mStartType", TrackerService.StartType.START_NORMAL)
+        setField(spyService, "mDbExecutor", DirectScheduledExecutorService())
+        setField(spyService, "mScheduler", directScheduler)
+
+        // Configure AutoPauseManager so 1 stationary tick (0.0 m/s) immediately triggers AUTO_PAUSE
+        val zeroSpeed = com.atrainingtracker.banalservice.sensor.SensorData<Number>(
+            SensorType.SPEED_mps, 0.0, "0.0", null
+        )
+        every { mockBanalComm.getBestSensorData(SensorType.SPEED_mps) } returns zeroSpeed
+        every { mockBanalComm.getBSportType() } returns com.atrainingtracker.banalservice.BSportType.BIKE
+
+        val sampleMethod = TrackerService::class.java.getDeclaredMethod(
+            "sampleAndWriteToDb",
+            com.atrainingtracker.banalservice.BANALService.BANALServiceComm::class.java,
+            com.atrainingtracker.banalservice.devices.ClockTickSnapshot::class.java
+        ).apply { isAccessible = true }
+
+        TrainingApplication.setManualPauseLock(false, context)
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        sampleMethod.invoke(spyService, mockBanalComm, null)
+
+        // While mTableInitializationFuture is pending, neither sample nor REQUEST_PAUSE_TRACKING may fire!
+        assertTrue(
+            "REQUEST_PAUSE_TRACKING must NOT bypass pending mTableInitializationFuture",
+            recordedEvents.isEmpty()
+        )
+        assertEquals(0, readPersistedRows(baseFileName).size)
+
+        // Complete init future -> sample writes first, then REQUEST_PAUSE_TRACKING fires strictly FIFO!
+        pendingInit.complete(null)
+        assertEquals("Stationary sample must be persisted before/with pause broadcast", 1, readPersistedRows(baseFileName).size)
+        assertEquals(listOf("PAUSE_BROADCAST"), recordedEvents.toList())
     }
 
     private fun attachBaseContext(service: TrackerService, base: Context) {

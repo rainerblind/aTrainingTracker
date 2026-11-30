@@ -200,4 +200,31 @@ class LiveWorkoutSessionAltitudeDriftTest {
         val expectedSum = 444.0 * 640 + 442.0 * 10
         assertEquals(expectedSum, stats.sum, 1e-4)
     }
+
+    /**
+     * TST-STB-034.1: Verifies unbounded Case A shifts altStats.last by offset and rejects NaN offset.
+     */
+    @Test
+    fun testCaseA_shiftsAltStatsLastAndRejectsNonFiniteOffset_TST_STB_034_1() {
+        val session = LiveWorkoutSession(6L, setOf(SensorType.ALTITUDE))
+        session.addSample(SensorType.ALTITUDE, 500.0, null)
+        session.addSample(SensorType.ALTITUDE, 520.0, null)
+        session.addSampledAltitudeWithTimestamp(500.0, 1000L)
+        session.addSampledAltitudeWithTimestamp(520.0, 2000L)
+
+        // NaN offset must be rejected without corrupting streams or stats
+        session.applyRetroactiveAltitudeCorrection(Double.NaN, -1L, 3000L)
+        val afterNaN = session.sensorStats[SensorType.ALTITUDE]!!
+        assertEquals(520.0, afterNaN.last, 1e-4)
+        assertEquals(510.0, afterNaN.average, 1e-4)
+        assertEquals(listOf(500.0, 520.0), session.sampledAltitudes)
+
+        // Valid Case A +35m shift must update min, max, sum, AND last
+        session.applyRetroactiveAltitudeCorrection(35.0, -1L, 3000L)
+        val afterShift = session.sensorStats[SensorType.ALTITUDE]!!
+        assertEquals(535.0, afterShift.min, 1e-4)
+        assertEquals(555.0, afterShift.max, 1e-4)
+        assertEquals(555.0, afterShift.last, 1e-4)
+        assertEquals(545.0, afterShift.average, 1e-4)
+    }
 }
