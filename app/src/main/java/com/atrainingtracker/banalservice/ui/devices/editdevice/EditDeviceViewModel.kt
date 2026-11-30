@@ -56,10 +56,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Staged in-memory draft toggles for ATT Odometry Fusion (`REQ-UI-2799.2`, `ATT-8125`).
- * Persisted to [AttFusedPreferences] strictly on Save and discarded on Cancel.
+ * Staged in-memory draft toggles for ATT Position & Speed Fusion (`REQ-UI-2799.2`, `REQ-FIL-066.2`,
+ * `ATT-8125`, `ATT-9861`). Persisted atomically to [AttFusedPreferences] strictly on Save.
  */
 data class AttFusedDraftConfig(
+    val positionFusionEnabled: Boolean = true,
     val gnssEnabled: Boolean = true,
     val wheelEnabled: Boolean = true,
     val gyroEnabled: Boolean = true,
@@ -67,10 +68,11 @@ data class AttFusedDraftConfig(
 )
 
 /**
- * Staged in-memory draft toggles for ATT Altitude & Slope Fusion (`REQ-UI-2799.2`, `ATT-8125`).
- * Persisted to [AttFusedAltitudePreferences] strictly on Save and discarded on Cancel.
+ * Staged in-memory draft toggles for ATT Altitude & Slope Fusion (`REQ-UI-2799.2`, `REQ-FIL-066.2`,
+ * `ATT-8125`, `ATT-9861`). Persisted atomically via [AttFusedPreferences.saveUnifiedConfig] on Save.
  */
 data class AttFusedAltitudeDraftConfig(
+    val altitudeFusionEnabled: Boolean = true,
     val barometerEnabled: Boolean = true,
     val demEnabled: Boolean = false,
     val gpsEnabled: Boolean = false,
@@ -208,19 +210,19 @@ class EditDeviceViewModel internal constructor(
             _deviceSnapshot.value = snapshot
             _editingId.value = deviceId
             val dt = snapshot.deviceType
-            if (dt == DeviceType.ATT_FUSED || dt == DeviceType.SPEED_AND_LOCATION_ATT_FUSED) {
+            if (dt.canonical() == DeviceType.ATT_FUSED) {
                 _attFusedDraft.value = runCatching {
                     AttFusedDraftConfig(
+                        positionFusionEnabled = AttFusedPreferences.isPositionFusionEnabled(application),
                         gnssEnabled = AttFusedPreferences.isGnssEnabled(application),
                         wheelEnabled = AttFusedPreferences.isWheelEnabled(application),
                         gyroEnabled = AttFusedPreferences.isGyroEnabled(application),
                         autoCalibEnabled = AttFusedPreferences.isAutoCalibEnabled(application)
                     )
                 }.getOrElse { AttFusedDraftConfig() }
-            }
-            if (dt == DeviceType.ATT_FUSED || dt == DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED) {
                 _attFusedAltitudeDraft.value = runCatching {
                     AttFusedAltitudeDraftConfig(
+                        altitudeFusionEnabled = AttFusedAltitudePreferences.isAltitudeFusionEnabled(application),
                         barometerEnabled = AttFusedAltitudePreferences.isBarometerEnabled(application),
                         demEnabled = AttFusedAltitudePreferences.isDemEnabled(application),
                         gpsEnabled = AttFusedAltitudePreferences.isGpsEnabled(application),
@@ -614,18 +616,29 @@ class EditDeviceViewModel internal constructor(
         _radarLightDraft.value = null
         _postWorkoutErtsDraft.value = null
 
-        val dt = finalState.deviceType
-        if ((dt == DeviceType.ATT_FUSED || dt == DeviceType.SPEED_AND_LOCATION_ATT_FUSED) && fusedDraft != null) {
-            AttFusedPreferences.setGnssEnabled(application, fusedDraft.gnssEnabled)
-            AttFusedPreferences.setWheelEnabled(application, fusedDraft.wheelEnabled)
-            AttFusedPreferences.setGyroEnabled(application, fusedDraft.gyroEnabled)
-            AttFusedPreferences.setAutoCalibEnabled(application, fusedDraft.autoCalibEnabled)
-        }
-        if ((dt == DeviceType.ATT_FUSED || dt == DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED) && fusedAltDraft != null) {
-            AttFusedAltitudePreferences.setBarometerEnabled(application, fusedAltDraft.barometerEnabled)
-            AttFusedAltitudePreferences.setDemEnabled(application, fusedAltDraft.demEnabled)
-            AttFusedAltitudePreferences.setGpsEnabled(application, fusedAltDraft.gpsEnabled)
-            AttFusedAltitudePreferences.setSpeedEnabled(application, fusedAltDraft.speedEnabled)
+        val isAttFused = finalState.deviceType.canonical() == DeviceType.ATT_FUSED
+        if (isAttFused && (fusedDraft != null || fusedAltDraft != null)) {
+            AttFusedPreferences.saveUnifiedConfig(
+                context = application,
+                position = fusedDraft?.let {
+                    AttFusedPreferences.PositionConfig(
+                        positionFusionEnabled = it.positionFusionEnabled,
+                        gnssEnabled = it.gnssEnabled,
+                        wheelEnabled = it.wheelEnabled,
+                        gyroEnabled = it.gyroEnabled,
+                        autoCalibEnabled = it.autoCalibEnabled
+                    )
+                },
+                altitude = fusedAltDraft?.let {
+                    AttFusedPreferences.AltitudeConfig(
+                        altitudeFusionEnabled = it.altitudeFusionEnabled,
+                        barometerEnabled = it.barometerEnabled,
+                        demEnabled = it.demEnabled,
+                        gpsEnabled = it.gpsEnabled,
+                        speedEnabled = it.speedEnabled
+                    )
+                }
+            )
         }
         if (finalState.deviceType == DeviceType.BIKE_RADAR && radarDraft != null) {
             if (radarDraft.isAutoMode) {
@@ -646,6 +659,9 @@ class EditDeviceViewModel internal constructor(
                 }
             }
             devicesRepository.updateDevice(finalState)
+            if (isAttFused && (fusedDraft != null || fusedAltDraft != null)) {
+                devicesRepository.refreshDeviceFromDb(id)
+            }
             if (shouldResetBaseline) {
                 devicesRepository.resetTirePressureBaseline(id, baselineCircumferenceMm)
                 val refreshedHistory = withContext(ioDispatcher) {

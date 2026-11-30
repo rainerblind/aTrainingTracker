@@ -82,6 +82,53 @@ object AttFusedPreferences {
         PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean(KEY_USE_AUTOCALIB, enabled).apply()
     }
 
+    /** Horizontal fusion preference payload for atomic unified persistence (`REQ-FIL-066.3`). */
+    data class PositionConfig(
+        val positionFusionEnabled: Boolean = true,
+        val gnssEnabled: Boolean = true,
+        val wheelEnabled: Boolean = true,
+        val gyroEnabled: Boolean = true,
+        val autoCalibEnabled: Boolean = false
+    )
+
+    /** Vertical fusion preference payload for atomic unified persistence (`REQ-FIL-066.3`). */
+    data class AltitudeConfig(
+        val altitudeFusionEnabled: Boolean = true,
+        val barometerEnabled: Boolean = true,
+        val demEnabled: Boolean = false,
+        val gpsEnabled: Boolean = false,
+        val speedEnabled: Boolean = true
+    )
+
+    /**
+     * Atomically persists both horizontal and vertical ATT-Fused preferences in a single
+     * `SharedPreferences.Editor.apply()` transaction so live [AttFusedDevice] preference observers
+     * refresh once against a consistent state (`REQ-FIL-066.3`, `ATT-9861`).
+     */
+    fun saveUnifiedConfig(
+        context: Context,
+        position: PositionConfig?,
+        altitude: AltitudeConfig?
+    ) {
+        if (position == null && altitude == null) return
+        val editor = PreferenceManager.getDefaultSharedPreferences(context).edit()
+        if (position != null) {
+            editor.putBoolean(KEY_POSITION_FUSION_ENABLED, position.positionFusionEnabled)
+            editor.putBoolean(KEY_USE_GNSS, position.gnssEnabled)
+            editor.putBoolean(KEY_USE_WHEEL, position.wheelEnabled)
+            editor.putBoolean(KEY_USE_GYRO, position.gyroEnabled)
+            editor.putBoolean(KEY_USE_AUTOCALIB, position.autoCalibEnabled)
+        }
+        if (altitude != null) {
+            editor.putBoolean(KEY_ALTITUDE_FUSION_ENABLED, altitude.altitudeFusionEnabled)
+            editor.putBoolean(AttFusedAltitudePreferences.KEY_USE_BAROMETER, altitude.barometerEnabled)
+            editor.putBoolean(AttFusedAltitudePreferences.KEY_USE_DEM, altitude.demEnabled)
+            editor.putBoolean(AttFusedAltitudePreferences.KEY_USE_GPS, altitude.gpsEnabled)
+            editor.putBoolean(AttFusedAltitudePreferences.KEY_USE_SPEED, altitude.speedEnabled)
+        }
+        editor.apply()
+    }
+
     // --- Guard Checks ---
 
     @Suppress("UnusedParameter")

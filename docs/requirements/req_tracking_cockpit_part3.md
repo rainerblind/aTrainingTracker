@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.114  
+**Version**: 1.0.116  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 83
+**Total Requirements**: 84
 
 ---
 
@@ -2606,6 +2606,36 @@
 
 ---
 
+### REQ-FIL-066: Unified `ATT-Fused` Devices Card & Two-Section `EditDeviceDialog` Configuration UI (`ATT-9861`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-066`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008`, `SYSREQ-TRK-010` — Completes Ticket 3 of 3 unifying the smartphone sensor list entry and `EditDeviceDialog` configuration UI onto canonical `DeviceType.ATT_FUSED` (`REQ-FIL-064`, `REQ-FIL-065`, `REQ-UI-2799.2`, `REQ-FIL-017.5`).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `ic_att_fused.xml`, `DeviceData.kt`, `DeviceItem.kt`, `UIHelper.java`, `AttFusedPreferences.kt`, `EditDeviceViewModel.kt`, `AttFusedUnifiedConfigSection.kt`, `AttFusedDeviceSections.kt`, `EditDeviceDialog.kt`, `values*/strings_devices.xml`
+- **Localization Parity**: `9/9 locales` (`EN, DE, ES, FR, IT, JA, NL, PL, PT` in `values*/strings_devices.xml`)
+- **Rationale**: After `ATT-9859` (unified 3D `AttFusedDevice`) and `ATT-9860` (`Devices.db` v17 single `DeviceType.ATT_FUSED` row), `EditDeviceDialog` still stacked two separate interim sections without master toggles and showed obsolete hints instructing users to pair legacy `ALTITUDE_FROM_PRESSURE` / `ALTITUDE_FROM_POSITION` devices, while the smartphone Devices list card lacked a capability summary subtitle and dedicated vector icon.
+- **Description**:
+  1. *Single `ATT-Fused` Smartphone Device Card (`REQ-FIL-066.1`)*: The *Devices → Smartphone* list SHALL display strictly ONE `DeviceType.ATT_FUSED` card with manufacturer `"a Training Tracker"` (`ATT-8111` parity), dedicated monochrome vector icon `R.drawable.ic_att_fused`, and a localized `DeviceUiData.capabilitySubtitle` summarizing active fused axes from `AttFusedPreferences` (`"Position, Speed, Altitude & Slope"`, `"Position & Speed"`, `"Altitude & Slope"`, or `"Fusion disabled"`), refreshed immediately after `EditDeviceDialog` saves preference changes.
+  2. *Unified Two-Section `EditDeviceDialog` with Master Toggle Cascade (`REQ-FIL-066.2`)*: Opening `EditDeviceDialog` on `DeviceType.ATT_FUSED` SHALL render one concise unified 3D fusion overview card followed by two Material 3 `OutlinedCard` sections — **Position & Speed Fusion** (master toggle `isPositionFusionEnabled` + GNSS, Wheel Speed, Gyroscope IMU, Automatic Wheel Calibration) and **Altitude & Slope Fusion** (master toggle `isAltitudeFusionEnabled` + Barometer, Topographic DEM, GPS Altitude, Speed Coupling) — plus `PostWorkoutErtsSmoothingSection`. Disabling a section master switch SHALL visually disable all child sub-toggles in that section (preserving staged draft booleans on re-enable) and display a single concise section-disabled caption instead of repeating per-row hardware hints.
+  3. *Direct Hardware/Permission Guards & Atomic Save (`REQ-FIL-066.3`)*: Altitude & Slope child toggles SHALL evaluate `AttFusedAltitudePreferences.isDirectBarometerAvailable`, `isDirectDemAvailable`, `isDirectGpsAvailable`, and `isSpeedAvailable` directly (never requiring legacy `ALTITUDE_FROM_PRESSURE` / `ALTITUDE_FROM_POSITION` / GPS virtual device pairing, with pairing-free localized hints). `EditDeviceViewModel` SHALL stage both master and child toggles in memory across rotation, write zero preferences on Cancel/dismiss (`REQ-UI-2799.2`), persist all horizontal & vertical toggles atomically via a single `SharedPreferences.Editor.apply()` transaction (`AttFusedPreferences.saveUnifiedConfig`) on Save so `AttFusedDevice` refreshes live sensors cleanly, and refresh the cached `DeviceUiData` row via `devicesRepository.refreshDeviceFromDb(id)`.
+  4. *9-Language Parity, Light/Dark/AMOLED Previews & Architecture Ceilings (`REQ-FIL-066.4`)*: All new/updated UI strings SHALL achieve 100% 9-locale parity (`TranslationParityTest`) with zero mid-word wrapping or switch overlap in stress locales (`de`, `pl`) up to `130%` font scale (`Rule 8.5`), include Light, Dark, and AMOLED `@Preview`s, and keep `EditDeviceDialog.kt <= 1,500` LoC (`ArchitectureConformanceContractTest`) with `0` added-line Detekt/PMD warnings.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* the user opens *Devices → Smartphone*, *When* viewing smartphone sensors, *Then* strictly ONE `"ATT Fused"` card appears with `ic_att_fused`, `"a Training Tracker"`, and an accurate localized capability subtitle.
+• *Given* the user opens `EditDeviceDialog` for `"ATT Fused"`, *When* toggling either master switch (`Position & Speed` / `Altitude & Slope`), *Then* child switches disable/enable cleanly while preserving draft selections, Cancel writes zero changes, and Save persists both sections atomically and updates the Devices card subtitle.
+• *Given* a smartphone with hardware `Sensor.TYPE_PRESSURE` where legacy `ALTITUDE_FROM_PRESSURE` is NOT paired, *When* opening `"ATT Fused"` settings, *Then* the Barometer toggle is enabled without any legacy pairing message.
+• *Given* all 9 locales and Light, Dark, and AMOLED themes (incl. `de` & `pl` at `130%` font scale), *When* `TranslationParityTest`, Compose UI tests, and live `emulator-5554` verification run, *Then* 100% pass with zero clipping, overlap, or mid-word breaks.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-FIL-066` refining `REQ-FIL-065.3`, `REQ-SEN-028.4`, `REQ-FIL-016.5`, and `REQ-UI-2799.2`.
+2. *Historical Origin & Commit Trace*: `7d2836ef` (`ATT-7751`), `d757dc59` (`ATT-6279`), `7d1a8b6a` (`ATT-8112`), `02ce3f22` (`ATT-9860`).
+3. *Root Reason for Existing Formulation*: `ATT-9860` deliberately deferred UI redesign and string edits to `ATT-9861` (`REQ-FIL-065.3`) while keeping interim dual-section routing alive; legacy migration strings (`devices_location_ATT_fused`, `devices_altitude_slope_ATT_fused`) remain in use by v11/v12/v16 DB migrations.
+4. *Preservation of Core Invariants*: Preserves legacy DB migration string keys, `REQ-UI-2799.2` draft-only Save/Cancel/rotation safety, `PostWorkoutErtsSmoothingSection`, `EditDeviceDialog.kt <= 1,500` LoC cap, and `AttFusedAltitudePreferences` legacy guard methods for existing shim tests.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2830,3 +2860,5 @@
 | `1.0.112` | 2026-11-29 | Lane 2 Author (`ATT-9860`, `--as agent1`) | `ATT-9860` | Added `[Planned]` `REQ-FIL-065` (`.1`–`.4`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008`, `SYSREQ-TRK-010`) unifying `DeviceType.ATT_FUSED`, alias deserialization, `MySensorManager` 6-list precedence, `Devices.db` v16->v17 atomic migration (`DevicesDatabaseMigrationV17Helper <= 300` LoC) + partial-pairing master-toggle preservation + cross-DB ID remap (`FlexibleGenericView.db`, `ActiveDevices.db`, `Equipment.db`) + `.attbackup` restore compatibility, and single location-permission-free `AttFusedDevice` cutover in `DeviceManager`/`BANALService` with interim `EditDevice*` continuity (`N/A - 0 string changes`). |
 | `1.0.113` | 2026-11-29 | Lane 2 Author (`ATT-9860`, `--as agent1`) | `ATT-9860` | Gate 3 (`ATT-9930`) Rev 2 hardening on `[Planned]` `REQ-FIL-065.1`–`.3`: fixed `LayoutRowsTable.SourceDeviceId` + `ActiveDevices.workoutID`/`deviceDbId` + `Links.EquipmentId`/`ANTDeviceId` with `SqliteSchemaUtils.hasColumn` & legacy `"TrackingViews.db"` guards; added `.canonical()` to `MySensorManager.getSensorForDeviceType`/`getFirstSensor`, canonical fallback in `DevicesDatabaseManager.getSmartphoneDeviceId`, and 6th deserializer at `DeviceDataRepository.kt:890`; added explicit `case 17:` in `DevicesDbHelper.onCreate()` & 9-locale v16 default title recognition; corrected `BANALService.reanchorBarometricAltitudeOnResume()` & machine-checkable `cols[2]` LoC table. |
 | `1.0.114` | 2026-11-30 | Lane 2 Author (`ATT-9860`, `--as agent1`) | `ATT-9860` | Promoted `REQ-FIL-065` to `[Verified]` after Stage 4–5 implementation, 28 targeted unit/contract suites (244/244 tests PASS), `:app:pmdMain` & diff-clean Detekt, live `emulator-5554` v16->v17 upgrade verification (`Devices.db` v17 single `ATT_FUSED` row, 0 crashes), and SWE.2/SWE.3 sync. |
+| `1.0.115` | 2026-11-30 | Lane 2 Author (`ATT-9861`, `--as agent1`) | `ATT-9861` | Added `[Planned]` `REQ-FIL-066` (`.1`–`.4`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008`, `SYSREQ-TRK-010`) unifying the `ATT-Fused` smartphone Devices card (icon + dynamic capability subtitle), two-section `EditDeviceDialog` with Position & Altitude master toggle cascades, direct pairing-free hardware/permission guards, atomic `saveUnifiedConfig` Save/Cancel semantics, and 9-locale parity (`EditDeviceDialog.kt <= 1,500` LoC). |
+| `1.0.116` | 2026-11-30 | Lane 2 Author (`ATT-9861`, `--as agent1`) | `ATT-9861` | Promoted `REQ-FIL-066` (`.1`–`.4`) to `[Verified]` after implementation (`ic_att_fused.xml`, `AttFusedUnifiedConfigSection.kt` 242 LoC, `EditDeviceDialog.kt` 1,487/1,500 LoC, 9-locale `strings_devices.xml` + DE ERTS wrap fix), 11 targeted unit/UI/localization/contract suites (`84/84` PASS), `:app:pmdMain` & `ADDED_LINE_DETEKT_FINDINGS=0`, and 8 `Rule 8.5` PNGs (Light/Dark/AMOLED, DE/PL 130%, and live `emulator-5554` toggle+Save refresh with 0 crashes). |

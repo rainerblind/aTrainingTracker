@@ -101,10 +101,16 @@
     <string name="device_altitude_position_how_it_works">Koppelt uw GPS-positie aan digitale hoogtemodellen (DEM) uit routecaches of van Open-Meteo.</string>
     <string name="device_altitude_position_pros_cons">+ Immuun voor weer en barometrische drift; absolute hoogte zonder kalibratie.\n- Vereist actieve internetverbinding voor niet-gecachte gebieden; afhankelijk van GPS-nauwkeurigheid (kan verspringen op bruggen en kliffen).</string>
 
-    <!-- ATT Odometry Fusion Device Configuration (ATT-7751, REQ-SEN-028) -->
-    <string name="device_att_fused_sources_header">Gegevensbronnen</string>
-    <string name="device_att_fused_how_it_works">Combineert GNSS-posities, gekalibreerde wielomwentelingen en 3D-gyroscooprotaties in een 5-toestands Extended Kalman Filter (EKF) met continue gegist bestek-navigatie.</string>
-    <string name="device_att_fused_pros_cons">+ Ononderbroken registratie in tunnels en dichte bossen; submeter-precisie; uitschieteronderdrukking.\n- Hoger batterijverbruik door continu bemonsteren van de gyroscoop.</string>
+    <!-- Unified ATT-Fused 3D Sensor Configuration (ATT-7751, ATT-6279, ATT-9861, REQ-FIL-066) -->
+    <string name="device_att_fused_capabilities_both">Positie, snelheid, hoogte &amp; helling</string>
+    <string name="device_att_fused_capabilities_position_only">Positie &amp; snelheid</string>
+    <string name="device_att_fused_capabilities_altitude_only">Hoogte &amp; helling</string>
+    <string name="device_att_fused_capabilities_none">Fusie uitgeschakeld</string>
+    <string name="device_att_fused_section_position_title">Positie- &amp; snelheidsfusie</string>
+    <string name="device_att_fused_section_altitude_title">Hoogte- &amp; hellingsfusie</string>
+    <string name="device_att_fused_section_disabled_hint">Sectie uitgeschakeld — schakel de schakelaar hierboven in om bronnen te configureren.</string>
+    <string name="device_att_fused_how_it_works">Combineert horizontale 5-toestands EKF-odometrie (GNSS, wielsensor, 3D-gyroscoop) met verticale hoogte- &amp; hellings-Kalmanfusie (barometer, DEM/GPS, stilstandfix, dh = g * ds) in één 3D-sensor.</string>
+    <string name="device_att_fused_pros_cons">+ Ononderbroken registratie in tunnels en dichte bossen; driftvrije hoogte en responsieve helling zonder spookhoogtemeters bij stilstand.\n- Iets hoger batterijverbruik door continu IMU-bemonsteren.</string>
     <string name="device_att_fused_toggle_gnss">GNSS-posities gebruiken</string>
     <string name="device_att_fused_toggle_gnss_hint_disabled">Locatietoestemming vereist</string>
     <string name="device_att_fused_toggle_wheel">Wielsnelheidssensoren gebruiken</string>
@@ -113,16 +119,12 @@
     <string name="device_att_fused_toggle_gyro_hint_disabled">Geen telefoongyroscoop gedetecteerd</string>
     <string name="device_att_fused_toggle_autocalib">Continue wiel-autokalibratie</string>
     <string name="device_att_fused_toggle_autocalib_hint_disabled">Vereist wielsensor en GNSS</string>
-
-    <!-- ATT Altitude & Slope Fusion Device Configuration (ATT-6279, REQ-FIL-016) -->
-    <string name="device_att_fused_alt_how_it_works">Koppelt hoogteveranderingen direct aan horizontale voortgang (dh = g * ds) met stilstand-vergrendeling en driftvrije Kalman-fusie van barometer en DEM/GPS.</string>
-    <string name="device_att_fused_alt_pros_cons">+ Voorkomt spookhoogtemeters bij stilstand en DEM-traptreden; zeer responsieve helling.\n- Vereist actieve barometer of hoogtesensor.</string>
     <string name="device_att_fused_alt_toggle_baro">Barometrische hoogte (Barometer)</string>
-    <string name="device_att_fused_alt_toggle_baro_hint_disabled">Geen barometersensor gekoppeld of beschikbaar</string>
+    <string name="device_att_fused_alt_toggle_baro_hint_disabled">Geen telefoonbarometer gedetecteerd</string>
     <string name="device_att_fused_alt_toggle_dem">Topografische hoogte (DEM)</string>
-    <string name="device_att_fused_alt_toggle_dem_hint_disabled">Topografische hoogte (DEM) niet gekoppeld</string>
+    <string name="device_att_fused_alt_toggle_dem_hint_disabled">Locatietoestemming vereist voor topografische hoogte</string>
     <string name="device_att_fused_alt_toggle_gps">GPS-hoogte (Langetermijndriftcorrectie)</string>
-    <string name="device_att_fused_alt_toggle_gps_hint_disabled">Geen locatie- of GPS-sensor gekoppeld</string>
+    <string name="device_att_fused_alt_toggle_gps_hint_disabled">Locatietoestemming vereist</string>
     <string name="device_att_fused_alt_toggle_speed">Snelheidskoppeling (Stilstandfix &amp; dh = g * ds)</string>
     <string name="device_att_fused_alt_toggle_speed_hint_disabled">Geen snelheids- of bewegingssensor beschikbaar</string>
 

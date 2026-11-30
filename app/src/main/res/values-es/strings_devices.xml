@@ -101,10 +101,16 @@
     <string name="device_altitude_position_how_it_works">Compara su posición GPS con modelos de elevación digital (DEM) en caché de rutas o de Open-Meteo.</string>
     <string name="device_altitude_position_pros_cons">+ Inmune al clima y deriva barométrica; altitud absoluta sin calibración.\n- Requiere conexión activa a internet para áreas sin caché; depende de la precisión del GPS; escalonada en puentes y desfiladeros.</string>
 
-    <!-- ATT Odometry Fusion Device Configuration (ATT-7751, REQ-SEN-028) -->
-    <string name="device_att_fused_sources_header">Fuentes de datos</string>
-    <string name="device_att_fused_how_it_works">Fusiona posiciones GNSS, giros de rueda calibrados y rotaciones de giroscopio 3D en un filtro de Kalman extendido (EKF) de 5 estados con navegación estimada precisa.</string>
-    <string name="device_att_fused_pros_cons">+ Registro ininterrumpido en túneles y bosques densos; precisión submétrica; rechazo de anomalías.\n- Mayor consumo de batería por el muestreo continuo del giroscopio del teléfono.</string>
+    <!-- Unified ATT-Fused 3D Sensor Configuration (ATT-7751, ATT-6279, ATT-9861, REQ-FIL-066) -->
+    <string name="device_att_fused_capabilities_both">Posición, velocidad, altitud y pendiente</string>
+    <string name="device_att_fused_capabilities_position_only">Posición y velocidad</string>
+    <string name="device_att_fused_capabilities_altitude_only">Altitud y pendiente</string>
+    <string name="device_att_fused_capabilities_none">Fusión desactivada</string>
+    <string name="device_att_fused_section_position_title">Fusión de posición y velocidad</string>
+    <string name="device_att_fused_section_altitude_title">Fusión de altitud y pendiente</string>
+    <string name="device_att_fused_section_disabled_hint">Sección desactivada — active el interruptor superior para configurar las fuentes.</string>
+    <string name="device_att_fused_how_it_works">Combina odometría EKF horizontal de 5 estados (GNSS, sensor de rueda, giroscopio 3D) con fusión Kalman vertical de altitud y pendiente (barómetro, DEM/GPS, fijación en reposo, dh = g * ds) en un único sensor 3D.</string>
+    <string name="device_att_fused_pros_cons">+ Registro continuo en túneles y bosques densos; altitud sin deriva y pendiente reactiva sin desnivel fantasma en paradas.\n- Consumo de batería ligeramente mayor por el muestreo continuo de la IMU.</string>
     <string name="device_att_fused_toggle_gnss">Usar posiciones GNSS</string>
     <string name="device_att_fused_toggle_gnss_hint_disabled">Se requiere permiso de ubicación</string>
     <string name="device_att_fused_toggle_wheel">Usar sensores de velocidad de rueda</string>
@@ -113,16 +119,12 @@
     <string name="device_att_fused_toggle_gyro_hint_disabled">No se detectó giroscopio en el teléfono</string>
     <string name="device_att_fused_toggle_autocalib">Autocalibración continua de rueda</string>
     <string name="device_att_fused_toggle_autocalib_hint_disabled">Requiere sensor de rueda y GNSS</string>
-
-    <!-- ATT Altitude & Slope Fusion Device Configuration (ATT-6279, REQ-FIL-016) -->
-    <string name="device_att_fused_alt_how_it_works">Acopla los cambios de altitud directamente al avance horizontal (dh = g * ds) con fijación en reposo y fusión Kalman sin deriva entre barómetro y DEM/GPS.</string>
-    <string name="device_att_fused_alt_pros_cons">+ Evita desnivel fantasma en paradas y saltos en escalón del DEM; pendiente muy sensible.\n- Requiere barómetro o sensor de altitud activo.</string>
     <string name="device_att_fused_alt_toggle_baro">Altitud barométrica (Barómetro)</string>
-    <string name="device_att_fused_alt_toggle_baro_hint_disabled">Ningún sensor barométrico emparejado o disponible</string>
+    <string name="device_att_fused_alt_toggle_baro_hint_disabled">No se detectó barómetro en el teléfono</string>
     <string name="device_att_fused_alt_toggle_dem">Altitud topográfica (DEM)</string>
-    <string name="device_att_fused_alt_toggle_dem_hint_disabled">Altitud topográfica (DEM) no emparejada</string>
+    <string name="device_att_fused_alt_toggle_dem_hint_disabled">Se requiere permiso de ubicación para la consulta topográfica</string>
     <string name="device_att_fused_alt_toggle_gps">Altitud GPS (Corrección de deriva a largo plazo)</string>
-    <string name="device_att_fused_alt_toggle_gps_hint_disabled">Ningún sensor de ubicación o GPS emparejado</string>
+    <string name="device_att_fused_alt_toggle_gps_hint_disabled">Se requiere permiso de ubicación</string>
     <string name="device_att_fused_alt_toggle_speed">Acoplamiento de velocidad (Fijación en reposo y dh = g * ds)</string>
     <string name="device_att_fused_alt_toggle_speed_hint_disabled">Ningún sensor de velocidad o movimiento disponible</string>
 

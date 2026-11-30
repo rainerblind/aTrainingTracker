@@ -200,18 +200,12 @@ fun EditDeviceDialog(
                     AltitudeExplanationSection(data.deviceType)
                 }
 
-                // 6. ATT Odometry Fusion Configuration & Guards (ATT-7751, ATT-9860, REQ-SEN-028, REQ-FIL-065.3)
-                val dt = data.deviceType
-                if (dt == DeviceType.ATT_FUSED || dt == DeviceType.SPEED_AND_LOCATION_ATT_FUSED) {
-                    AttFusedConfigSection(viewModel = viewModel)
+                // 6. Unified ATT-Fused 3D Configuration (Position & Speed + Altitude & Slope, REQ-FIL-066, ATT-9861)
+                if (data.deviceType.canonical() == DeviceType.ATT_FUSED) {
+                    AttFusedUnifiedConfigSection(viewModel = viewModel)
                 }
 
-                // 7. ATT Altitude & Slope Fusion Configuration & Guards (ATT-6279, ATT-9860, REQ-FIL-065.3)
-                if (dt == DeviceType.ATT_FUSED || dt == DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED) {
-                    AttFusedAltitudeConfigSection(viewModel = viewModel, useDirectGuards = dt == DeviceType.ATT_FUSED)
-                }
-
-                // 7b. Post-Workout ERTS Smoothing Toggle for ATT Fused Sensors (ATT-8113, REQ-FIL-017.5, REQ-UI-2799.2)
+                // 7. Post-Workout ERTS Smoothing Toggle for ATT Fused Sensors (ATT-8113, REQ-FIL-017.5, REQ-UI-2799.2)
                 if (shouldShowPostWorkoutErtsToggle(data.deviceType)) {
                     PostWorkoutErtsSmoothingSection(viewModel = viewModel)
                 }
