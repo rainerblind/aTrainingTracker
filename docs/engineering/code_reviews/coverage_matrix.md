@@ -12,8 +12,8 @@
 
 | Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `tracker/` | `app/src/main/java/com/atrainingtracker/trainingtracker/tracker/` | - | - | - | - | `UNREVIEWED` | `NEXT` |
-| `banalservice/` | `app/src/main/java/com/atrainingtracker/banalservice/` | - | - | - | - | `UNREVIEWED` | - |
+| `tracker/` | `app/src/main/java/com/atrainingtracker/trainingtracker/tracker/` | 2026-11-30 | `597e2032` | Gemini 4 Neon High | Claude Sonnet 5.5 High | `AUDITED` | - |
+| `banalservice/` | `app/src/main/java/com/atrainingtracker/banalservice/` | - | - | - | - | `UNREVIEWED` | `NEXT` |
 | `database/` | `app/src/main/java/com/atrainingtracker/trainingtracker/database/` | - | - | - | - | `UNREVIEWED` | - |
 | `repositories/` | `app/src/main/java/com/atrainingtracker/trainingtracker/repositories/` | - | - | - | - | `UNREVIEWED` | - |
 | `exporter/` | `app/src/main/java/com/atrainingtracker/trainingtracker/exporter/` | - | - | - | - | `UNREVIEWED` | - |
