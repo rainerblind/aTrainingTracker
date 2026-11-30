@@ -1,14 +1,14 @@
 # Detailed Design: WorkoutRepository (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-WKO`  
-**Version**: 1.0.12  
+**Version**: 1.0.13  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
-**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,072 LOC)  
-**Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutMmpRepositoryHelper`, `WorkoutMmpBenchmarkQueries`, `WorkoutCropExtremaRecomputer`, `VehicleDrivingTrimMath`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `WorkoutPostProcessingCoordinator`  
+**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,092 LOC)  
+**Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutPauseRepository`, `WorkoutPauseStore`, `WorkoutMmpRepositoryHelper`, `WorkoutMmpBenchmarkQueries`, `WorkoutCropExtremaRecomputer`, `VehicleDrivingTrimMath`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `WorkoutPostProcessingCoordinator`  
 **SWE.2 Alignment**: `docs/architecture.md` §1, §3.3, §4.1, §4.9, §5.1 (`IF-SWE-02`, `IF-SWE-05`, `IF-SWE-06`, `IF-SWE-07`)  
-**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-SET-139`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-TRK-091`
+**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-SET-139`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-WKO-042`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-TRK-091`
 
 ---
 
@@ -112,3 +112,4 @@ stateDiagram-v2
 | `1.0.10` | 2026-11-28 | Lane 3 Author (`ATT-9798`, `--as agent1`) | `ATT-9798` | Added suspend `hasWorkoutOnDate(localDate, zoneId)` (`IF-SWE-02`) delegating local-day UTC-epoch bounds to `WorkoutSummariesDatabaseManager` (`5,115 / 5,117` LoC, `REQ-UI-525.3`). |
 | `1.0.11` | 2026-11-28 | Lane 2 Author (`ATT-9817`, `--as agent1`) | `ATT-9817` | Extracted `WorkoutMmpRepositoryHelper` (`ui/aftermath/`) for power-peak backfill & `setWorkoutExcludedFromPrs(workoutId, excluded)` (`WorkoutMutationEvent.Updated`), added window-aware `getHistoricalPowerBenchmarks(window)` preserving 0-arg overload, and propagated `excludeFromPrs` in `saveWorkoutWithRaceResult` (`5,100 / 5,117` LoC, `REQ-DAT-053`). |
 | `1.0.12` | 2026-11-29 | Lane 1 Author (`ATT-9837`, `--as agent1`) | `ATT-9837` | Hardened `cropWorkout(workoutId, startIndex, endIndex, triggerExport)` with pre-commit `WorkoutCropExtremaRecomputer` (dynamic all-numeric-sensor scan incl. radar, W'bal, pedal/running dynamics + `CALORIES`, `NP`/`IF`/`TSS`/`MMP`, `CardioPowerDynamics`, and selective stale-sensor clear preserving non-sample-column extrema), `lapOffset = (startLap - 1).coerceAtLeast(0)`, `triggerExport`-gated `invalidateWorkoutExport`/`exportWorkout`, `WorkoutRrRepository` tail pruning, and idempotent climb/cluster refresh (`5,083 / 5,117` LoC, `REQ-WKO-041`). |
+| `1.0.13` | 2026-11-30 | Lane 1 Author (`ATT-9895`, `--as agent1`) | `ATT-9895` | Wired `WorkoutPauseRepository.pruneOrClampPausesForCrop(workoutId, retainedStartMs, retainedEndMs, startSample.distanceTotalM)` into `cropWorkout()` to clamp retained pauses, drop `< 1 s` stubs, and shift `distance_m` consistently with `pruneAndShiftSamples()` (`5,092 / 5,117` LoC, `REQ-WKO-042.1`). |

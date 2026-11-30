@@ -100,4 +100,11 @@
     <string name="workout_mmp_exclude_from_prs_subtitle">記録は残し、PR基準とパワーカーブから除外</string>
     <string name="workout_mmp_excluded_badge">PR対象外</string>
     <string name="workout_mmp_excluded_banner_desc">このワークアウトはPR基準およびパワーカーブ集計から除外されています。</string>
+    <!-- Workout Detail Map Pause Markers & Callout (ATT-9895 / REQ-WKO-042) -->
+    <string name="workout_map_layer_pauses">一時停止</string>
+    <string name="workout_pause_type_auto">自動一時停止</string>
+    <string name="workout_pause_type_manual">手動一時停止</string>
+    <string name="workout_pause_type_unknown">一時停止</string>
+    <string name="workout_pause_callout_started_at">開始 %1$s</string>
+    <string name="workout_pause_callout_close">一時停止の詳細を閉じる</string>
 </resources>

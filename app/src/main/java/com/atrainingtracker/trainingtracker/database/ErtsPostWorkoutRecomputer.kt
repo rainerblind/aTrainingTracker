@@ -1384,7 +1384,7 @@ object ErtsPostWorkoutRecomputer {
         return true
     }
 
-    private fun parseTimestampMs(timeStr: String?): Long? {
+    internal fun parseTimestampMs(timeStr: String?): Long? {
         if (timeStr.isNullOrBlank()) return null
         val formats = listOf(
             "yyyy-MM-dd HH:mm:ss",
@@ -1392,17 +1392,16 @@ object ErtsPostWorkoutRecomputer {
             "yyyy-MM-dd'T'HH:mm:ss'Z'",
             "yyyy-MM-dd_HHmmss"
         )
-        for (pattern in formats) {
+        return formats.firstNotNullOfOrNull { pattern ->
             try {
                 val sdf = SimpleDateFormat(pattern, Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("UTC")
                 }
-                val date = sdf.parse(timeStr)
-                if (date != null) return date.time
-            } catch (_: Exception) {
+                sdf.parse(timeStr)?.time
+            } catch (_: java.text.ParseException) {
+                null
             }
         }
-        return null
     }
 
     internal data class RawSampleRow(

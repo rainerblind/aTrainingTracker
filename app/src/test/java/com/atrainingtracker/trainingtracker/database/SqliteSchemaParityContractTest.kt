@@ -285,8 +285,10 @@ class SqliteSchemaParityContractTest {
             targetVersion = WorkoutSummariesDbHelper.DB_VERSION
         ) { db ->
             helper.onCreate(db)
-            // Drop v33 RaceResults table/index and recreate pre-v34 WorkoutSummaries without
-            // excludeFromPrs while preserving pre-v34 indexes (Rule 64)
+            // Drop v33 RaceResults & v35 workout_pauses tables/indexes and recreate pre-v34 WorkoutSummaries
+            // without excludeFromPrs while preserving pre-v34 indexes (Rule 64)
+            db.execSQL("DROP INDEX IF EXISTS ${WorkoutPauseSchema.INDEX_WORKOUT_START}")
+            db.execSQL("DROP TABLE IF EXISTS ${WorkoutPauseSchema.TABLE}")
             db.execSQL("DROP INDEX IF EXISTS ${RaceResultsSchema.INDEX_RACE_DATE}")
             db.execSQL("DROP TABLE IF EXISTS ${RaceResultsSchema.TABLE}")
             val summariesIndexes = mutableListOf<String>()

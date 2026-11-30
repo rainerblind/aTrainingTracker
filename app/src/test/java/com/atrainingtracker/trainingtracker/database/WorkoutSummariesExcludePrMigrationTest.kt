@@ -95,13 +95,15 @@ class WorkoutSummariesExcludePrMigrationTest {
 
     @Test
     fun dbVersionIs34AndRegistryMatches_TST_DAT_053_2() {
-        assertEquals(34, WorkoutSummariesDbHelper.DB_VERSION)
+        val currentVersion = WorkoutSummariesDbHelper.DB_VERSION
+        assertTrue("DB_VERSION must be >= 34", currentVersion >= 34)
         assertEquals(
-            34,
+            currentVersion,
             DatabaseSchemaRegistry.getMaxSupportedVersion(WorkoutSummariesDbHelper.DB_NAME)
         )
         assertTrue(DatabaseSchemaRegistry.isVersionSupported(WorkoutSummariesDbHelper.DB_NAME, 34))
-        assertFalse(DatabaseSchemaRegistry.isVersionSupported(WorkoutSummariesDbHelper.DB_NAME, 35))
+        assertTrue(DatabaseSchemaRegistry.isVersionSupported(WorkoutSummariesDbHelper.DB_NAME, currentVersion))
+        assertFalse(DatabaseSchemaRegistry.isVersionSupported(WorkoutSummariesDbHelper.DB_NAME, currentVersion + 1))
     }
 
     @Suppress("LongMethod")

@@ -22,6 +22,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
+import com.atrainingtracker.trainingtracker.database.WorkoutPauseSchema
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
@@ -104,6 +105,17 @@ object ImportEngine {
         RaceResultsSchema.TOTAL_GENDER_FINISHERS,
         RaceResultsSchema.BIB_NUMBER,
         RaceResultsSchema.RESULTS_URL
+    )
+
+    internal val ALLOWED_WORKOUT_PAUSES_COLUMNS = setOf(
+        WorkoutPauseSchema.WORKOUT_ID,
+        WorkoutPauseSchema.PAUSE_TYPE,
+        WorkoutPauseSchema.START_TIME_MS,
+        WorkoutPauseSchema.END_TIME_MS,
+        WorkoutPauseSchema.DURATION_SEC,
+        WorkoutPauseSchema.LATITUDE,
+        WorkoutPauseSchema.LONGITUDE,
+        WorkoutPauseSchema.DISTANCE_M
     )
 
     /**
@@ -389,6 +401,9 @@ object ImportEngine {
 
                                 // c2. Copy linked RaceResults row if table exists in backup (REQ-DAT-051.3 / ATT-9025)
                                 copyRaceResultRow(srcSummariesDb, dedicatedDb, oldId, newId, sportTypeMapping)
+
+                                // c3. Copy linked workout_pauses rows if present (REQ-WKO-042.1)
+                                copyWorkoutPauses(srcSummariesDb, dedicatedDb, oldId, newId)
 
                                 // d. Copy Laps into attached lapsDb (REQ-MIG-043.1)
                                 copyLapsAttached(srcLapsDb, dedicatedDb, oldId, newId)
@@ -700,6 +715,60 @@ object ImportEngine {
                 targetDb.insertOrThrow(RaceResultsSchema.TABLE, null, values)
             }
         }
+    }
+
+    internal fun copyWorkoutPauses(
+        srcDb: SQLiteDatabase,
+        targetDb: SQLiteDatabase,
+        oldId: Long,
+        newId: Long
+    ) {
+        require(newId > 0) { "Valid newWorkoutId (> 0) required: $newId" }
+        val hasTable = srcDb.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            arrayOf(WorkoutPauseSchema.TABLE)
+        ).use { it.moveToFirst() }
+        if (!hasTable) return
+
+        srcDb.query(
+            WorkoutPauseSchema.TABLE,
+            null,
+            "${WorkoutPauseSchema.WORKOUT_ID} = ?",
+            arrayOf(oldId.toString()),
+            null,
+            null,
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val values = buildWorkoutPauseValues(cursor, newId)
+                targetDb.insertOrThrow(WorkoutPauseSchema.TABLE, null, values)
+            }
+        }
+    }
+
+    private fun buildWorkoutPauseValues(cursor: Cursor, newId: Long): ContentValues {
+        val values = ContentValues()
+        values.put(WorkoutPauseSchema.WORKOUT_ID, newId)
+        for (i in 0 until cursor.columnCount) {
+            val name = cursor.getColumnName(i)
+            if (name == WorkoutPauseSchema.C_ID || name == WorkoutPauseSchema.WORKOUT_ID) continue
+            if (!ALLOWED_WORKOUT_PAUSES_COLUMNS.contains(name)) {
+                Log.w(
+                    TAG,
+                    "Schema evolution notice: Discarding unrecognized column '$name' in " +
+                        "'${WorkoutPauseSchema.TABLE}'."
+                )
+                continue
+            }
+            when (cursor.getType(i)) {
+                Cursor.FIELD_TYPE_INTEGER -> values.put(name, cursor.getLong(i))
+                Cursor.FIELD_TYPE_FLOAT -> values.put(name, cursor.getDouble(i))
+                Cursor.FIELD_TYPE_STRING -> values.put(name, cursor.getString(i))
+                Cursor.FIELD_TYPE_BLOB -> values.put(name, cursor.getBlob(i))
+                Cursor.FIELD_TYPE_NULL -> values.putNull(name)
+            }
+        }
+        return values
     }
 
     internal fun copyLapsAttached(srcDb: SQLiteDatabase, targetDb: SQLiteDatabase, oldId: Long, newId: Long) {
