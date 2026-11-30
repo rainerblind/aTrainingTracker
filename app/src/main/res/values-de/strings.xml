@@ -675,11 +675,11 @@
     <string name="tab_hr_bike">Rad HF</string>
     <string name="tab_pwr_bike">Rad Leistung</string>
 
-    <string name="zone_1_label">Zone 1 (Recovery)</string>
-    <string name="zone_2_label">Zone 2 (Aerobic)</string>
+    <string name="zone_1_label">Zone 1 (Regeneration)</string>
+    <string name="zone_2_label">Zone 2 (Aerob)</string>
     <string name="zone_3_label">Zone 3 (Tempo)</string>
-    <string name="zone_4_label">Zone 4 (Threshold)</string>
-    <string name="zone_5_label">Zone 5 (Anaerobic)</string>
+    <string name="zone_4_label">Zone 4 (Schwelle)</string>
+    <string name="zone_5_label">Zone 5 (Anaerob)</string>
     <string name="zone_6_label">Zone 6 (Anaerobe Kapazität)</string>
     <string name="zone_7_label">Zone 7 (Neuromuskuläre Leistung)</string>
 

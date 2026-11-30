@@ -377,6 +377,13 @@ class TranslationParityTest {
         assertEquals("Integrierte Pebble-App", deStrings["pebble_build_in"]?.text)
         assertEquals("Trainingsbelastung", deStrings["tss"]?.text)
         assertEquals("Pedal-Leistungsbalance", deStrings["pedal_power_balance"]?.text)
+        assertEquals("Zone 1 (Regeneration)", deStrings["zone_1_label"]?.text)
+        assertEquals("Zone 2 (Aerob)", deStrings["zone_2_label"]?.text)
+        assertEquals("Zone 3 (Tempo)", deStrings["zone_3_label"]?.text)
+        assertEquals("Zone 4 (Schwelle)", deStrings["zone_4_label"]?.text)
+        assertEquals("Zone 5 (Anaerob)", deStrings["zone_5_label"]?.text)
+        assertEquals("Zone 6 (Anaerobe Kapazität)", deStrings["zone_6_label"]?.text)
+        assertEquals("Zone 7 (Neuromuskuläre Leistung)", deStrings["zone_7_label"]?.text)
 
         // 2. Dutch translations
         val nlStrings = parseStrings(File(resDir, "values-nl"))

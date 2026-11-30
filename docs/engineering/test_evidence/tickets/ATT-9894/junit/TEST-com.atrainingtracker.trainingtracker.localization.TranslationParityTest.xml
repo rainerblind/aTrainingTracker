@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.localization.TranslationParityTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-11-30T06:18:00.535Z" hostname="rainer-HP-EliteBook-850-G5" time="3.943">
+  <properties/>
+  <testcase name="testNoExtraTranslationsInLocales" classname="com.atrainingtracker.trainingtracker.localization.TranslationParityTest" time="1.109"/>
+  <testcase name="testMorningHrvInstructionsDesc_noBladderPhrasingAcrossAllLocales_TST_PER_040_6" classname="com.atrainingtracker.trainingtracker.localization.TranslationParityTest" time="0.429"/>
+  <testcase name="testStringArrayParity_arrayLengthsMatchBase" classname="com.atrainingtracker.trainingtracker.localization.TranslationParityTest" time="0.292"/>
+  <testcase name="testPluralsParity_quantitiesAndSpecifiersMatchBase" classname="com.atrainingtracker.trainingtracker.localization.TranslationParityTest" time="0.233"/>
+  <testcase name="testStringKeyParity_allTranslatableKeysPresentInAllLocales" classname="com.atrainingtracker.trainingtracker.localization.TranslationParityTest" time="0.281"/>
+  <testcase name="testXmlHygiene_resourceHierarchyAndPlacement" classname="com.atrainingtracker.trainingtracker.localization.TranslationParityTest" time="0.015"/>
+  <testcase name="testLocaleConfig_matchesManifestAndSupportedValuesDirectories_TST_LOC_003_1" classname="com.atrainingtracker.trainingtracker.localization.TranslationParityTest" time="0.024"/>
+  <testcase name="testTranslationCompleteness_localeSpecificLiterals" classname="com.atrainingtracker.trainingtracker.localization.TranslationParityTest" time="0.39"/>
+  <testcase name="testDynamicStringsDiscovery_detectsAllDomainShardedFiles" classname="com.atrainingtracker.trainingtracker.localization.TranslationParityTest" time="0.006"/>
+  <testcase name="testPeriodEmptyStateStrings_presentAcrossAllLocales_TST_PER_017" classname="com.atrainingtracker.trainingtracker.localization.TranslationParityTest" time="0.325"/>
+  <testcase name="testFormatSpecifierParity_allLocalesMatchBaseSpecifiers" classname="com.atrainingtracker.trainingtracker.localization.TranslationParityTest" time="0.593"/>
+  <testcase name="testRedundantArraysRemovedFromLocales" classname="com.atrainingtracker.trainingtracker.localization.TranslationParityTest" time="0.232"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
