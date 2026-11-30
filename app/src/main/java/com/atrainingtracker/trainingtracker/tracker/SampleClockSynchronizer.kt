@@ -27,42 +27,56 @@ import com.atrainingtracker.banalservice.devices.SampleUtcTimestampFormatter
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import java.util.IdentityHashMap
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
 import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 
 /**
  * Coordinates single-authority 1-Hz sampling between [com.atrainingtracker.banalservice.devices.ClockDevice]
- * and [TrackerService] (`REQ-TRK-099.2`, `REQ-TRK-099.3`, `ATT-9788`).
+ * and [TrackerService] (`REQ-TRK-099.2`, `REQ-TRK-099.3`, `REQ-STB-034.4`, `ATT-9788`, `ATT-9942`).
  *
  * Owns the active-sampling latch, idempotent fault-isolated [ClockTickListener] attach/detach,
- * non-blocking dispatch onto [TrackerService]'s single-threaded scheduler, and atomic snapshot
- * plus capture-time UTC `Samples.TIME` application.
+ * non-blocking dispatch onto [TrackerService]'s single-threaded scheduler, per-future lock-free
+ * FIFO DB initialization barriers, and atomic snapshot plus capture-time UTC `Samples.TIME` application.
  */
 class SampleClockSynchronizer(
     private val schedulerProvider: () -> ScheduledExecutorService,
     private val isStoppingProvider: () -> Boolean,
     private val onSamplingTick: ClockTickListener
 ) {
+    private data class PendingInitEntry(
+        val task: Runnable,
+        val dbExecutor: Executor,
+        val onInitFailure: (Throwable) -> Unit
+    )
+
+    private class PendingInitBucket {
+        val queue: ArrayDeque<PendingInitEntry> = ArrayDeque()
+        var draining: Boolean = false
+        var completionError: Throwable? = null
+    }
+
     @Volatile
     var isSamplingActive: Boolean = false
         private set
 
     private val pendingInitLock = Any()
-    private var trackedInitFuture: CompletableFuture<Void>? = null
-    private var pendingInitQueue: ArrayDeque<Pair<Runnable, (Throwable) -> Unit>>? = null
+    private val pendingInitBuckets = IdentityHashMap<CompletableFuture<Void>, PendingInitBucket>()
 
     internal val clockTickListener: ClockTickListener = ClockTickListener { snapshot ->
         enqueueTick(snapshot)
     }
 
     /**
-     * Enqueues a DB write strictly FIFO onto [dbExecutor] once [initFuture] completes, avoiding
-     * `CompletableFuture.thenAcceptAsync`'s LIFO completion-stack inversion during startup bursts
-     * (`REQ-TRK-099.3`, `ATT-9788`).
+     * Enqueues a DB write strictly FIFO onto [dbExecutor] once [initFuture] completes, keyed per
+     * [CompletableFuture] reference so overlapping futures never orphan queued tasks, and
+     * executing [dbExecutor] / [onInitFailure] strictly outside [pendingInitLock] with
+     * [RejectedExecutionException] protection (`REQ-TRK-099.3`, `REQ-STB-034.4`, `ATT-9788`, `ATT-9942`).
      */
     fun enqueueAfterInit(
         initFuture: CompletableFuture<Void>,
@@ -70,68 +84,114 @@ class SampleClockSynchronizer(
         task: Runnable,
         onInitFailure: java.util.function.Consumer<Throwable>
     ) {
+        val failureFn: (Throwable) -> Unit = { ex -> onInitFailure.accept(ex) }
         var registerDrain = false
-        var deferredFailure: Throwable? = null
-        var drainedFailures: List<Pair<(Throwable) -> Unit, Throwable>> = emptyList()
+        var bucketToDrain: PendingInitBucket? = null
+        var directError: Throwable? = null
+        var directExecution = false
+
         synchronized(pendingInitLock) {
             if (!initFuture.isDone) {
-                if (trackedInitFuture !== initFuture || pendingInitQueue == null) {
-                    trackedInitFuture = initFuture
-                    pendingInitQueue = ArrayDeque()
-                    registerDrain = true
-                }
-                pendingInitQueue!!.addLast(task to { ex -> onInitFailure.accept(ex) })
-            } else {
-                val initError = extractCompletionError(initFuture)
-                drainedFailures = drainPendingLocked(initFuture, dbExecutor, initError)
-                if (initError != null) {
-                    deferredFailure = initError
+                val existing = pendingInitBuckets[initFuture]
+                val bucket = if (existing != null) {
+                    existing
                 } else {
-                    dbExecutor.execute(task)
+                    registerDrain = true
+                    PendingInitBucket().also { pendingInitBuckets[initFuture] = it }
+                }
+                bucket.queue.addLast(PendingInitEntry(task, dbExecutor, failureFn))
+            } else {
+                val existing = pendingInitBuckets[initFuture]
+                if (existing != null) {
+                    existing.queue.addLast(PendingInitEntry(task, dbExecutor, failureFn))
+                    if (!existing.draining) {
+                        existing.draining = true
+                        existing.completionError = extractCompletionError(initFuture)
+                        bucketToDrain = existing
+                    }
+                } else {
+                    directError = extractCompletionError(initFuture)
+                    directExecution = (directError == null)
                 }
             }
         }
-        for ((onFailure, err) in drainedFailures) {
-            onFailure(err)
-        }
-        deferredFailure?.let { onInitFailure.accept(it) }
+
         if (registerDrain) {
             initFuture.whenComplete { _, ex ->
-                drainPendingInitQueue(initFuture, dbExecutor, ex)
+                drainPendingInitQueue(initFuture, ex)
             }
+        } else if (bucketToDrain != null) {
+            drainBucketLoop(initFuture, bucketToDrain)
+        } else if (directError != null) {
+            invokeFailureSafely(failureFn, directError)
+        } else if (directExecution) {
+            executeSafely(dbExecutor, task, failureFn)
         }
     }
 
     private fun drainPendingInitQueue(
         initFuture: CompletableFuture<Void>,
-        dbExecutor: Executor,
         initError: Throwable?
     ) {
-        val drainedFailures = synchronized(pendingInitLock) {
-            drainPendingLocked(initFuture, dbExecutor, initError)
+        val bucketToDrain = synchronized(pendingInitLock) {
+            val bucket = pendingInitBuckets[initFuture]
+            if (bucket == null || bucket.draining) {
+                null
+            } else {
+                bucket.draining = true
+                bucket.completionError = initError ?: extractCompletionError(initFuture)
+                bucket
+            }
         }
-        for ((onFailure, err) in drainedFailures) {
-            onFailure(err)
+        if (bucketToDrain != null) {
+            drainBucketLoop(initFuture, bucketToDrain)
         }
     }
 
-    private fun drainPendingLocked(
+    private fun drainBucketLoop(
         initFuture: CompletableFuture<Void>,
-        dbExecutor: Executor,
+        bucket: PendingInitBucket
+    ) {
+        var finishedCleanly = false
+        try {
+            while (true) {
+                val nextEntry: PendingInitEntry?
+                val initError: Throwable?
+                synchronized(pendingInitLock) {
+                    nextEntry = bucket.queue.removeFirstOrNull()
+                    initError = bucket.completionError
+                    if (nextEntry == null) {
+                        bucket.draining = false
+                        pendingInitBuckets.remove(initFuture)
+                        finishedCleanly = true
+                    }
+                }
+                if (nextEntry == null) {
+                    break
+                }
+                dispatchEntryOutsideLock(nextEntry, initError)
+            }
+        } finally {
+            if (!finishedCleanly) {
+                synchronized(pendingInitLock) {
+                    bucket.draining = false
+                    if (bucket.queue.isEmpty()) {
+                        pendingInitBuckets.remove(initFuture)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun dispatchEntryOutsideLock(
+        entry: PendingInitEntry,
         initError: Throwable?
-    ): List<Pair<(Throwable) -> Unit, Throwable>> {
-        if (trackedInitFuture !== initFuture) return emptyList()
-        val queue = pendingInitQueue
-        pendingInitQueue = null
-        trackedInitFuture = null
-        if (queue == null || queue.isEmpty()) return emptyList()
+    ) {
         if (initError != null) {
-            return queue.map { (_, onFailure) -> onFailure to initError }
+            invokeFailureSafely(entry.onInitFailure, initError)
+        } else {
+            executeSafely(entry.dbExecutor, entry.task, entry.onInitFailure)
         }
-        for ((queuedTask, _) in queue) {
-            dbExecutor.execute(queuedTask)
-        }
-        return emptyList()
     }
 
     private fun extractCompletionError(initFuture: CompletableFuture<Void>): Throwable? {
@@ -210,6 +270,81 @@ class SampleClockSynchronizer(
 
     companion object {
         private const val TAG = "SampleClockSynchronizer"
+
+        /**
+         * Dispatches [task] onto [executor] catching [RejectedExecutionException] cleanly and
+         * routing rejections to [onRejected] (`REQ-STB-034.4`, `ATT-9942`).
+         */
+        @JvmStatic
+        fun executeSafely(
+            executor: Executor?,
+            task: Runnable,
+            onRejected: java.util.function.Consumer<Throwable>
+        ) {
+            executeSafely(executor, task) { ex -> onRejected.accept(ex) }
+        }
+
+        internal fun executeSafely(
+            executor: Executor?,
+            task: Runnable,
+            onRejected: (Throwable) -> Unit
+        ) {
+            if (executor == null) {
+                invokeFailureSafely(onRejected, RejectedExecutionException("Executor is null"))
+                return
+            }
+            try {
+                executor.execute(task)
+            } catch (ex: RejectedExecutionException) {
+                Log.w(TAG, "Executor shut down; skipping queued task", ex)
+                invokeFailureSafely(onRejected, ex)
+            }
+        }
+
+        @JvmStatic
+        fun submitSafely(
+            executor: ExecutorService?,
+            task: Runnable,
+            onRejected: java.util.function.Consumer<Throwable>
+        ) {
+            if (executor == null) {
+                invokeFailureSafely({ ex -> onRejected.accept(ex) }, RejectedExecutionException("Executor is null"))
+                return
+            }
+            try {
+                executor.submit(task)
+            } catch (ex: RejectedExecutionException) {
+                Log.w(TAG, "Executor shut down; skipping submitted task", ex)
+                invokeFailureSafely({ err -> onRejected.accept(err) }, ex)
+            }
+        }
+
+        /**
+         * Dispatches [task] onto [executor], falling back to inline execution if [executor] is null
+         * or shut down concurrently (`REQ-STB-034.4`, `ATT-9942`).
+         */
+        @JvmStatic
+        fun executeOrRunInline(executor: Executor?, task: Runnable) {
+            if (executor == null) {
+                task.run()
+                return
+            }
+            try {
+                executor.execute(task)
+            } catch (ex: RejectedExecutionException) {
+                Log.w(TAG, "Executor shut down; executing task inline", ex)
+                task.run()
+            }
+        }
+
+        @Suppress("TooGenericExceptionCaught")
+        private fun invokeFailureSafely(onFailure: (Throwable) -> Unit, error: Throwable) {
+            try {
+                onFailure(error)
+            } catch (callbackError: Throwable) {
+                Log.w(TAG, "Error inside enqueueAfterInit failure callback", callbackError)
+            }
+        }
 
         /**
          * Stamps explicit capture-time UTC `Samples.TIME` (`yyyy-MM-dd HH:mm:ss`) onto

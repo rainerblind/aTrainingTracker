@@ -94,6 +94,9 @@ public class LiveWorkoutSession {
     }
 
     public synchronized int addSample(SensorType type, double value, LatLng position) {
+        if (!Double.isFinite(value)) {
+            return 0;
+        }
         if (type == SensorType.ALTITUDE) {
             // REQ-CON-017: Suppress non-physical altitude readings from running extrema
             if (value < -500.0 || value > 9000.0) {
@@ -105,7 +108,7 @@ public class LiveWorkoutSession {
             }
         }
 
-        if (type == SensorType.SPEED_mps && Double.isFinite(value)) {
+        if (type == SensorType.SPEED_mps) {
             movingSpeedHistogram.recordOneHzSample(value);
         }
 
@@ -271,12 +274,19 @@ public class LiveWorkoutSession {
         }
     }
 
+    private static boolean isFiniteLatLng(@Nullable LatLng latLng) {
+        return latLng != null
+                && Double.isFinite(latLng.latitude)
+                && Double.isFinite(latLng.longitude);
+    }
+
     /**
      * Records a point for the map and elevation streams if the step interval is reached.
      * @return the incremental encoded strings if a point was added, null otherwise.
      */
     public synchronized StreamIncrement recordStreamPoint(LatLng latLng, Double altitude, Double distance) {
-        if (latLng != null) {
+        boolean validLatLng = isFiniteLatLng(latLng);
+        if (validLatLng) {
             rawLatLngs.add(latLng);
         }
         stepCounter++;
@@ -284,35 +294,36 @@ public class LiveWorkoutSession {
             stepCounter = 0;
             StreamIncrement increment = new StreamIncrement();
 
-            if (latLng != null) {
+            if (validLatLng) {
                 sampledLatLngs.add(latLng);
                 increment.polylineIncrement = NumericalEncodingUtils.INSTANCE.encodeLatLng(latLng.latitude, latLng.longitude, lastLatE5, lastLngE5);
                 lastLatE5 = Math.round(latLng.latitude * 1e5);
                 lastLngE5 = Math.round(latLng.longitude * 1e5);
             }
             if (altitude != null) {
-                // REQ-CON-017: Enforce physical sanity bounds (-500m to 9000m) and climb rate limits (30 m/s)
-                double sanitizedAlt = altitude;
-                if (sanitizedAlt < -500.0 || sanitizedAlt > 9000.0) {
-                    if (!sampledAltitudes.isEmpty()) {
+                // REQ-CON-017 / REQ-STB-034.1: Enforce physical sanity bounds (-500m to 9000m) and climb rate limits (30 m/s)
+                boolean outOfBounds = !Double.isFinite(altitude) || altitude < -500.0 || altitude > 9000.0;
+                if (!outOfBounds || !sampledAltitudes.isEmpty()) {
+                    double sanitizedAlt = altitude;
+                    if (outOfBounds) {
                         sanitizedAlt = sampledAltitudes.get(sampledAltitudes.size() - 1);
+                    } else if (!sampledAltitudes.isEmpty()) {
+                        double prev = sampledAltitudes.get(sampledAltitudes.size() - 1);
+                        double maxStepDelta = 30.0 * WorkoutSummaries.ENCODING_STEP_SIZE;
+                        if (Math.abs(sanitizedAlt - prev) > maxStepDelta) {
+                            sanitizedAlt = prev + Math.signum(sanitizedAlt - prev) * maxStepDelta;
+                        }
                     }
-                } else if (!sampledAltitudes.isEmpty()) {
-                    double prev = sampledAltitudes.get(sampledAltitudes.size() - 1);
-                    double maxStepDelta = 30.0 * WorkoutSummaries.ENCODING_STEP_SIZE;
-                    if (Math.abs(sanitizedAlt - prev) > maxStepDelta) {
-                        sanitizedAlt = prev + Math.signum(sanitizedAlt - prev) * maxStepDelta;
-                    }
+                    sampledAltitudes.add(sanitizedAlt);
+                    sampledAltitudeTimestamps.add(System.currentTimeMillis());
+                    long currentAltE2 = Math.round(sanitizedAlt * 100);
+                    StringBuilder sb = new StringBuilder();
+                    NumericalEncodingUtils.INSTANCE.encodeSingle(currentAltE2 - lastAltE2, sb);
+                    increment.altitudeIncrement = sb.toString();
+                    lastAltE2 = currentAltE2;
                 }
-                sampledAltitudes.add(sanitizedAlt);
-                sampledAltitudeTimestamps.add(System.currentTimeMillis());
-                long currentAltE2 = Math.round(sanitizedAlt * 100);
-                StringBuilder sb = new StringBuilder();
-                NumericalEncodingUtils.INSTANCE.encodeSingle(currentAltE2 - lastAltE2, sb);
-                increment.altitudeIncrement = sb.toString();
-                lastAltE2 = currentAltE2;
             }
-            if (distance != null) {
+            if (distance != null && Double.isFinite(distance)) {
                 sampledDistances.add(distance);
                 long currentDistE2 = Math.round(distance * 100);
                 StringBuilder sb = new StringBuilder();
@@ -355,7 +366,7 @@ public class LiveWorkoutSession {
      * Adds a raw LatLng trackpoint directly.
      */
     public synchronized void addRawLatLng(LatLng latLng) {
-        if (latLng != null) {
+        if (isFiniteLatLng(latLng)) {
             rawLatLngs.add(latLng);
         }
     }
@@ -368,8 +379,29 @@ public class LiveWorkoutSession {
         return new ArrayList<>(sampledDistances);
     }
 
+    /**
+     * Returns an unmodifiable map of detached immutable {@link RunningStats} snapshots
+     * ({@code REQ-STB-034.1}, {@code ATT-9942}).
+     */
     public synchronized Map<SensorType, RunningStats> getSensorStats() {
-        return Collections.unmodifiableMap(new HashMap<>(sensorStats));
+        Map<SensorType, RunningStats> snapshotMap = new HashMap<>(sensorStats.size());
+        for (Map.Entry<SensorType, RunningStats> entry : sensorStats.entrySet()) {
+            snapshotMap.put(entry.getKey(), entry.getValue().snapshot());
+        }
+        return Collections.unmodifiableMap(snapshotMap);
+    }
+
+    /**
+     * Returns a detached immutable {@link RunningStats} snapshot for a single sensor, or
+     * {@code null} if absent ({@code REQ-STB-034.1}).
+     */
+    @Nullable
+    public synchronized RunningStats getSensorStatsSnapshot(@Nullable SensorType type) {
+        if (type == null) {
+            return null;
+        }
+        RunningStats stats = sensorStats.get(type);
+        return stats != null ? stats.snapshot() : null;
     }
 
     /**
@@ -423,8 +455,8 @@ public class LiveWorkoutSession {
      * @param t1Ms   Current calibration timestamp in milliseconds.
      */
     public synchronized void applyRetroactiveAltitudeCorrection(double offset, long t0Ms, long t1Ms) {
-        // REQ-CON-017: Reject runaway retroactive shifts exceeding 500m
-        if (Math.abs(offset) > 500.0) {
+        // REQ-CON-017 / REQ-STB-034.1: Reject non-finite or runaway retroactive shifts exceeding 500m
+        if (!Double.isFinite(offset) || Math.abs(offset) > 500.0) {
             return;
         }
 
@@ -455,6 +487,9 @@ public class LiveWorkoutSession {
                         if (altStats.min != Double.MAX_VALUE) altStats.min += offset;
                         if (altStats.max != -Double.MAX_VALUE) altStats.max += offset;
                         altStats.sum += (offset * altStats.count);
+                        if (altStats.count > 0 || altStats.min != Double.MAX_VALUE) {
+                            altStats.last += offset;
+                        }
                     } else {
                         int postEpochCount = Math.max(0, altStats.count - epochStartAltCount);
                         if (postEpochCount > 0) {
@@ -586,6 +621,8 @@ public class LiveWorkoutSession {
         public static final int CHANGED_MAX = 2;
         public static final int CHANGED_AVG = 4;
 
+        private final boolean immutable;
+
         public volatile double min = Double.MAX_VALUE;
         public volatile LatLng minPos = null;
         public volatile double max = -Double.MAX_VALUE;
@@ -594,7 +631,43 @@ public class LiveWorkoutSession {
         public volatile int count = 0;
         public volatile double last = 0;
 
+        public RunningStats() {
+            this.immutable = false;
+        }
+
+        private RunningStats(RunningStats source) {
+            this.immutable = true;
+            this.min = source.min;
+            this.minPos = source.minPos;
+            this.max = source.max;
+            this.maxPos = source.maxPos;
+            this.sum = source.sum;
+            this.count = source.count;
+            this.last = source.last;
+        }
+
+        /**
+         * Returns a detached immutable snapshot of this {@link RunningStats} instance
+         * ({@code REQ-STB-034.1}).
+         */
+        public synchronized RunningStats snapshot() {
+            return new RunningStats(this);
+        }
+
+        /**
+         * Returns {@code true} if this instance is a detached immutable snapshot.
+         */
+        public boolean isImmutable() {
+            return immutable;
+        }
+
         public synchronized int addValue(double value, LatLng position, boolean calcAverage) {
+            if (immutable) {
+                throw new UnsupportedOperationException("Cannot mutate an immutable RunningStats snapshot");
+            }
+            if (!Double.isFinite(value)) {
+                return 0;
+            }
             int changed = 0;
             last = value;
             if (value < min) {
@@ -646,6 +719,9 @@ public class LiveWorkoutSession {
          * Rehydrates running statistics and peak coordinates from persisted pre-resume extrema and sample count ({@code REQ-TRK-031.2}).
          */
         public synchronized void rehydrate(Double minValue, LatLng minPosition, Double maxValue, LatLng maxPosition, Double avgValue, int sampleCount) {
+            if (immutable) {
+                throw new UnsupportedOperationException("Cannot mutate an immutable RunningStats snapshot");
+            }
             if (minValue != null && Double.isFinite(minValue)) {
                 this.min = minValue;
                 this.minPos = minPosition;

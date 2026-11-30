@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.98  
+**Version**: 1.0.100  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 115
+**Total Requirements**: 116
 
 ---
 
@@ -3679,6 +3679,33 @@
   • *Given* repeated runs of `./gradlew connectedDebugAndroidTest` inside `agent_emulator.py exec --ensure`, *Then* 100% of instrumented tests pass deterministically with `0` flakes across repeated runs, and weekly execution guidance is documented without adding emulator latency to daily `Schicht` loops.
 - **Invariants**: Zero `app/src/main/` production edits; `0` Detekt violations across all new/modified `androidTest` `.kt` files; `0` flakes across repeated emulator runs; `Localization Parity: N/A - 0 UI string changes`.
 
+### REQ-STB-034: LiveWorkoutSession Numerical & Snapshot Integrity, AutoPauseManager Visibility & Non-Paused RR Capture, and SampleClockSynchronizer Per-Future Lock-Free FIFO Safety (`ATT-9942`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-034`
+- **System Requirement(s)**: Derived (SW-only) — Hardens live workout telemetry sanitization, ECG HRV capture, auto-pause lock isolation, and FIFO startup/shutdown executor safety (`SYSREQ-TRK-001`).
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Implementation**: `LiveWorkoutSession.java`, `AutoPauseManager.kt`, `SampleClockSynchronizer.kt`, `TrackerService.java`, `MultisportLapCoordinator.kt`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Independent dual-vendor code review of `tracker/` (`ATT-8313`: `G-13`, `G-06`, `G-04`/`CON-03`/`CON-08`, `G-08`/`ARC-06`, `G-03`/`CON-05`/`CON-06`) identified four live-recording corruption and concurrency defects: non-finite `Double.NaN`/Infinity poisoning `LiveWorkoutSession` averages and unguarded initial stream altitudes/Case A `last` shifts/mutable `RunningStats` publication; `TrackerService` dropping ECG RR beats in non-paused `SENSOR_LOST`/`PAUSE_DEBOUNCE_PENDING` states with TOCTOU `mWorkoutID` reads, non-volatile `mLastRrFlushTimeMs`, and missing stop-time detachment; `AutoPauseManager` holding `@Synchronized` across `ToneGenerator` IPC and exposing non-volatile `currentState`; and `SampleClockSynchronizer` executing `dbExecutor.execute()` inside `pendingInitLock` without `RejectedExecutionException` handling or per-future queue isolation while `REQUEST_PAUSE_TRACKING` and init-gated DB writes bypassed the FIFO barrier (`ATT-9942`).
+- **Description**:
+  1. *`LiveWorkoutSession` Numerical Guards, Case A `last` Shift & Immutable Snapshots (`REQ-STB-034.1`, `LiveWorkoutSession.java`)*: `addSample()` and `RunningStats.addValue()` MUST reject `!Double.isFinite(value)` returning `0` without mutating stats or spatial anchors; `recordStreamPoint()` MUST reject non-finite or out-of-range (`< -500.0` or `> 9000.0`) initial altitude when `sampledAltitudes.isEmpty()` (holding last valid only when non-empty) and skip non-finite `distance`/`latLng`; `applyRetroactiveAltitudeCorrection()` MUST reject `!Double.isFinite(offset)` and shift `altStats.last += offset` in unbounded Case A when samples exist; `getSensorStats()` SHALL return an unmodifiable map of detached immutable `RunningStats` snapshots (throwing `UnsupportedOperationException` on `addValue`/`rehydrate`).
+  2. *Non-Paused RR Capture Gating, Atomic Flush & Stop Detachment (`REQ-STB-034.2`, `TrackerService.java`, `AutoPauseManager.kt`)*: `AutoPauseState.isPaused()` SHALL return `true` strictly for `AUTO_PAUSED` and `MANUAL_PAUSED`. `mRrBeatListener.onRrBeat()` and `maybeFlushLiveRrQueue()` SHALL gate on `!mIsStopping && !state.isPaused()` (capturing/flushing ECG beats in `TRACKING`, `SENSOR_LOST`, and `PAUSE_DEBOUNCE_PENDING` while excluding optical PPI and paused states), snapshot `mWorkoutID` once in `onRrBeat()` and `flushLiveRrQueueAsync()`, use `AtomicLong` for `mLastRrFlushTimeMs`, detach `mRrBeatListener` in `stopTrackingControllersAndTransientState()`, guard `onServiceConnected()` attachment on `!mIsStopping`, and idempotently re-attach in `onStartCommand()` when `mBanalService != null`.
+  3. *`AutoPauseManager` `@Volatile` Visibility & Lock-Free Audio IPC (`REQ-STB-034.3`, `AutoPauseManager.kt`)*: `currentState` and companion state properties MUST be `@Volatile`; `evaluateTick()` MUST delegate state transitions to `@Synchronized` pure in-memory helpers and invoke `audioNotifier.playTone()` strictly outside the monitor (`!Thread.holdsLock(this)`).
+  4. *`SampleClockSynchronizer` Per-Future Lock-Free FIFO & Executor Rejection Safety (`REQ-STB-034.4`, `SampleClockSynchronizer.kt`, `TrackerService.java`, `MultisportLapCoordinator.kt`)*: `enqueueAfterInit()` MUST key pending queues per `CompletableFuture<Void>` (`IdentityHashMap`) with a serialized per-bucket drainer loop that invokes `dbExecutor.execute()` and `onInitFailure` strictly outside `pendingInitLock`, preserves Window A & Window B FIFO ordering, and catches `RejectedExecutionException` cleanly. `TrackerService` SHALL route `REQUEST_PAUSE_TRACKING`, `mAltitudeCorrectionReceiver`, `onSearchingFinished`, `onUserSelectedSportTypeChanged`, `recordWorkoutStart`, and `MultisportLapCoordinator.onMultisportTransitionIntent` through `enqueueAfterInit()`, and guard `START_NORMAL` DB init and `applyResumedState` rehydration against `RejectedExecutionException`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-STB-034` (`REQ-STB-034.1`–`.4`), preserving `REQ-CON-017`, `REQ-TRK-047.2`, `REQ-FIL-018.2`, `REQ-HRV-051.4`, `REQ-TRK-018`, `REQ-TRK-028`, and `REQ-TRK-099.3`.
+  2. *Historical Origin & Commit Trace*: `ATT-38`/`ATT-499`/`ATT-3987` built `LiveWorkoutSession`; `ATT-45`/`ATT-3984` built `AutoPauseManager`; `ATT-6716`/`ATT-8672` added live RR queuing and optical isolation; `ATT-9788` introduced `SampleClockSynchronizer.enqueueAfterInit()`.
+  3. *Root Reason for Existing Formulation*: Initial implementations assumed finite sensor streams, single active `mTableInitializationFuture`, and `AutoPauseState.TRACKING` as the sole non-paused state without accounting for indoor-trainer `SENSOR_LOST`, concurrent `ToneGenerator` IPC blocking, or `mDbExecutor` shutdown races.
+  4. *Preservation of Core Invariants*: Preserves `[-500, 9000]` m & `30 m/s` bounds, epoch-bounded Case A/B calibration, optical PPI exclusion, manual-pause mutex precedence, Window A/B FIFO startup ordering, `RunningStats` read-field compatibility, and `TrackerService.java <= 3,220` LoC.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `LiveWorkoutSession` receiving `NaN`/`Infinity`, an out-of-range first stream altitude, or Case A calibration, *Then* stats remain finite, invalid initial altitude is rejected, Case A shifts `altStats.last`, and `getSensorStats()` returns detached immutable snapshots.
+  • *Given* `TrackerService` in `SENSOR_LOST` or `PAUSE_DEBOUNCE_PENDING` vs paused/stopping, *Then* ECG RR beats queue and flush in non-paused states with single-read `workoutId` & `AtomicLong` flush timestamp, drop when paused/stopping, detach on stop, and re-attach on rapid restart.
+  • *Given* `AutoPauseManager.evaluateTick()` triggering `AUTO_PAUSE`/`AUTO_RESUME`, *Then* `currentState` is `@Volatile` and `audioNotifier.playTone()` executes with `!Thread.holdsLock(manager)`.
+  • *Given* overlapping `CompletableFuture`s and a shut-down `dbExecutor`, *Then* `SampleClockSynchronizer.enqueueAfterInit()` drains each future strictly FIFO outside `pendingInitLock`, routes `RejectedExecutionException` to `onInitFailure`, and orders `REQUEST_PAUSE_TRACKING` and init-gated writes strictly after `mTableInitializationFuture`.
+- **Invariants**: `TrackerService.java <= 3,218 / 3,220` LoC (`3,217` actual); `LiveWorkoutSession.java <= 760`, `AutoPauseManager.kt <= 710`, `SampleClockSynchronizer.kt <= 390`, `MultisportLapCoordinator.kt <= 820`; `0` new `:app:pmdMain` or `:app:detekt` issues; `Localization Parity: N/A - 0 UI string changes`.
+
 ---
 
 ### REQ-PRO-142: Unreleased `develop` Integration Baseline, `Erledigt`-Only Release Gate, Automatic REQ/TST Revert on PO Rejection & Weekly PO Review Deviation Surfacing (`ATT-9516`) [Verified]
@@ -3805,3 +3832,5 @@
 | `1.0.96` | 2026-11-30 | Lane 3 Author (`ATT-9922`, `--as agent1`) | `ATT-9922` | Added `[Planned]` `REQ-TST-005` (`REQ-TST-005.1`–`.4`, `Derived (SW-only)`) for extended deterministic on-device `androidTest` coverage: Golden E2E workout lifecycle, real Android config-change/background-foreground lifecycle resilience, deep multi-locale (`de`/`pl`) Compose UI/dialog/detail/landscape layout audit, and weekly `connectedDebugAndroidTest` execution guidance. |
 | `1.0.97` | 2026-11-30 | Lane 3 Author (`ATT-9922`, `--as agent1`) | `ATT-9922` | Promoted `REQ-TST-005` (`REQ-TST-005.1`–`.4`) to `[Verified]` after 2× consecutive `18/18 PASS` (`0` flakes, `0` crashes) `./gradlew :app:connectedDebugAndroidTest` runs on `emulator-5554` (`Pixel_8_Android_15`), `146/146` `tools/test_jira_accounts.py` PASS, `0` Detekt violations, and `Rule 8.5` inspection of 5 authentic `de`/Landscape PNG screenshots. |
 | `1.0.98` | 2026-11-30 | Lane 1 Author (`ATT-9516`, `--as agent1`) | `ATT-9516` | Added and verified `REQ-PRO-142` (`REQ-PRO-142.1`–`.3`, Finding `C-02`, `[Verified]`): unreleased `develop` integration baseline vs. `Erledigt`-only `check-release-acceptance` gate, automatic `[Verified]`$\rightarrow$`[Implemented]` REQ/TST revert on PO rejection / major-critical follow-up bug + `ATT-8958` verified `Erledigt` triage, and weekly PO decision cadence with visible `NOT PERFORMED` open deviations. |
+| `1.0.99` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Added `[Planned]` `REQ-STB-034` (`REQ-STB-034.1`–`.4`, `Derived (SW-only)`) for `LiveWorkoutSession` numerical/snapshot hardening, non-paused ECG RR capture & stop detachment, `AutoPauseManager` `@Volatile` & lock-free tone IPC, and `SampleClockSynchronizer` per-future lock-free FIFO & `RejectedExecutionException` safety. |
+| `1.0.100` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Promoted `REQ-STB-034` (`REQ-STB-034.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-9961`), `170/170 PASS` across 15 targeted JVM/Robolectric/contract suites, `:app:pmdMain` `0` issues, `:app:detekt` `0` issues on touched files, `TrackerService.java` `3,217/3,220` LoC, live `emulator-5554` Start/Pause/Resume/Stop smoke (`0` crashes/ANRs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9942/`. |

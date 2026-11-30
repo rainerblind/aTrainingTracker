@@ -46,17 +46,20 @@ class LiveWorkoutSessionTest {
         // 2. GPS fix acquired at the trailhead at the same baseline elevation
         val trailheadPos = LatLng(46.8833, 11.7542)
         session.addSample(SensorType.ALTITUDE, 1283.0, trailheadPos)
-        assertEquals(1283.0, stats1.min, 1e-4)
-        assertNotNull(stats1.minPos)
-        assertEquals(trailheadPos.latitude, stats1.minPos.latitude, 1e-6)
-        assertEquals(trailheadPos.longitude, stats1.minPos.longitude, 1e-6)
+        assertNull("Prior RunningStats snapshot must remain immutable (REQ-STB-034.1)", stats1.minPos)
+        val stats2 = session.sensorStats[SensorType.ALTITUDE]!!
+        assertEquals(1283.0, stats2.min, 1e-4)
+        assertNotNull(stats2.minPos)
+        assertEquals(trailheadPos.latitude, stats2.minPos.latitude, 1e-6)
+        assertEquals(trailheadPos.longitude, stats2.minPos.longitude, 1e-6)
 
         // 3. Ascending: higher altitude readings should NOT overwrite min or minPos
         val midClimbPos = LatLng(46.8900, 11.7600)
         session.addSample(SensorType.ALTITUDE, 1380.0, midClimbPos)
-        assertEquals(1283.0, stats1.min, 1e-4)
-        assertEquals(trailheadPos.latitude, stats1.minPos.latitude, 1e-6)
-        assertEquals(trailheadPos.longitude, stats1.minPos.longitude, 1e-6)
+        val stats3 = session.sensorStats[SensorType.ALTITUDE]!!
+        assertEquals(1283.0, stats3.min, 1e-4)
+        assertEquals(trailheadPos.latitude, stats3.minPos.latitude, 1e-6)
+        assertEquals(trailheadPos.longitude, stats3.minPos.longitude, 1e-6)
     }
 
     @Test
@@ -73,9 +76,11 @@ class LiveWorkoutSessionTest {
         // Position arrives matching the max value
         val sprintPos = LatLng(46.8850, 11.7550)
         session.addSample(SensorType.SPEED_mps, 8.5, sprintPos)
-        assertEquals(8.5, stats.max, 1e-4)
-        assertEquals(sprintPos.latitude, stats.maxPos.latitude, 1e-6)
-        assertEquals(sprintPos.longitude, stats.maxPos.longitude, 1e-6)
+        assertNull("Prior RunningStats snapshot must remain immutable (REQ-STB-034.1)", stats.maxPos)
+        val updatedStats = session.sensorStats[SensorType.SPEED_mps]!!
+        assertEquals(8.5, updatedStats.max, 1e-4)
+        assertEquals(sprintPos.latitude, updatedStats.maxPos.latitude, 1e-6)
+        assertEquals(sprintPos.longitude, updatedStats.maxPos.longitude, 1e-6)
     }
 
     @Test
@@ -91,8 +96,10 @@ class LiveWorkoutSessionTest {
 
         // Mid-workout calibration offset of +83.0m
         session.applyAltitudeCorrection(83.0)
-        assertEquals(1283.0, stats.min, 1e-4)
-        assertEquals(startPos.latitude, stats.minPos.latitude, 1e-6)
+        assertEquals("Prior snapshot must remain detached at 1200.0", 1200.0, stats.min, 1e-4)
+        val updatedStats = session.sensorStats[SensorType.ALTITUDE]!!
+        assertEquals(1283.0, updatedStats.min, 1e-4)
+        assertEquals(startPos.latitude, updatedStats.minPos.latitude, 1e-6)
     }
 
     /**
@@ -239,5 +246,130 @@ class LiveWorkoutSessionTest {
         assertEquals(0, secondSession.sampledLatLngs.size)
         assertNull(secondSession.sensorStats[SensorType.HR])
         assertTrue(secondSession.sensorStats.isEmpty())
+    }
+
+    /**
+     * TST-STB-034.1: Verifies addSample() and RunningStats.addValue() reject NaN/+Inf/-Inf,
+     * preserving finite min/max/avg/last and spatial anchors.
+     */
+    @Test
+    fun testAddSample_rejectsNaNAndInfinityWithoutPoisoningRunningStats_TST_STB_034_1() {
+        val session = LiveWorkoutSession(20L, setOf(SensorType.HR, SensorType.ALTITUDE, SensorType.SPEED_mps))
+        val validPos = LatLng(48.10, 11.50)
+
+        assertTrue(session.addSample(SensorType.HR, 150.0, validPos) != 0)
+        assertTrue(session.addSample(SensorType.ALTITUDE, 520.0, validPos) != 0)
+        assertTrue(session.addSample(SensorType.SPEED_mps, 6.0, validPos) != 0)
+
+        // Non-finite samples must return 0 and leave stats + anchors untouched
+        assertEquals(0, session.addSample(SensorType.HR, Double.NaN, LatLng(49.0, 12.0)))
+        assertEquals(0, session.addSample(SensorType.HR, Double.POSITIVE_INFINITY, LatLng(49.0, 12.0)))
+        assertEquals(0, session.addSample(SensorType.HR, Double.NEGATIVE_INFINITY, LatLng(49.0, 12.0)))
+        assertEquals(0, session.addSample(SensorType.ALTITUDE, Double.NaN, LatLng(49.0, 12.0)))
+        assertEquals(0, session.addSample(SensorType.SPEED_mps, Double.POSITIVE_INFINITY, LatLng(49.0, 12.0)))
+
+        val hr = session.sensorStats[SensorType.HR]!!
+        assertEquals(1, hr.count)
+        assertEquals(150.0, hr.min, 1e-4)
+        assertEquals(150.0, hr.max, 1e-4)
+        assertEquals(150.0, hr.average, 1e-4)
+        assertEquals(150.0, hr.last, 1e-4)
+        assertEquals(48.10, session.lastLatLng.latitude, 1e-6)
+
+        val alt = session.sensorStats[SensorType.ALTITUDE]!!
+        assertEquals(1, alt.count)
+        assertEquals(520.0, alt.average, 1e-4)
+
+        // Direct RunningStats.addValue also rejects non-finite values
+        val direct = LiveWorkoutSession.RunningStats()
+        assertEquals(0, direct.addValue(Double.NaN, validPos, true))
+        assertEquals(0, direct.addValue(Double.POSITIVE_INFINITY, validPos, true))
+        assertEquals(0, direct.count)
+    }
+
+    /**
+     * TST-STB-034.1: Verifies recordStreamPoint() rejects out-of-range or non-finite initial altitude
+     * when sampledAltitudes is empty, holds last valid once started, and rejects non-finite distance/LatLng.
+     */
+    @Test
+    fun testRecordStreamPoint_rejectsInvalidInitialAltitudeAndNonFiniteStreams_TST_STB_034_1() {
+        val session = LiveWorkoutSession(21L, setOf(SensorType.ALTITUDE))
+        val nanLatLng = LatLng(Double.NaN, 11.5)
+        val validPos = LatLng(48.10, 11.50)
+
+        // 20 steps with out-of-range initial altitude (-2000 m), NaN distance, and NaN LatLng
+        var inc1: LiveWorkoutSession.StreamIncrement? = null
+        repeat(20) {
+            inc1 = session.recordStreamPoint(nanLatLng, -2000.0, Double.NaN)
+        }
+        assertNotNull(inc1)
+        assertTrue("Initial out-of-range altitude must be rejected", session.sampledAltitudes.isEmpty())
+        assertEquals("", inc1!!.altitudeIncrement)
+        assertTrue("Non-finite distance must be rejected", session.sampledDistances.isEmpty())
+        assertTrue("Non-finite LatLng must be rejected from rawLatLngs", session.rawLatLngs.isEmpty())
+        assertTrue("Non-finite LatLng must be rejected from sampledLatLngs", session.sampledLatLngs.isEmpty())
+
+        // Another 20 steps with NaN initial altitude -> still rejected
+        var inc2: LiveWorkoutSession.StreamIncrement? = null
+        repeat(20) {
+            inc2 = session.recordStreamPoint(validPos, Double.NaN, Double.POSITIVE_INFINITY)
+        }
+        assertNotNull(inc2)
+        assertTrue("Initial NaN altitude must be rejected", session.sampledAltitudes.isEmpty())
+        assertEquals("", inc2!!.altitudeIncrement)
+        assertEquals(20, session.rawLatLngs.size)
+
+        // Valid initial altitude 500 m -> accepted and becomes delta anchor
+        var inc3: LiveWorkoutSession.StreamIncrement? = null
+        repeat(20) {
+            inc3 = session.recordStreamPoint(validPos, 500.0, 100.0)
+        }
+        assertNotNull(inc3)
+        assertEquals(listOf(500.0), session.sampledAltitudes)
+        assertEquals(listOf(100.0), session.sampledDistances)
+
+        // Subsequent out-of-range altitude (15000 m) -> holds last valid (500 m)
+        repeat(20) {
+            session.recordStreamPoint(validPos, 15000.0, 200.0)
+        }
+        assertEquals(listOf(500.0, 500.0), session.sampledAltitudes)
+    }
+
+    /**
+     * TST-STB-034.1: Verifies getSensorStats() and getSensorStatsSnapshot() return detached immutable
+     * snapshots whose addValue()/rehydrate() throw UnsupportedOperationException (even for NaN input).
+     */
+    @Test
+    fun testGetSensorStats_returnsImmutableDetachedSnapshots_TST_STB_034_1() {
+        val session = LiveWorkoutSession(22L, setOf(SensorType.POWER))
+        session.addSample(SensorType.POWER, 200.0, null)
+
+        val snapFromMap = session.sensorStats[SensorType.POWER]!!
+        val snapDirect = session.getSensorStatsSnapshot(SensorType.POWER)!!
+        assertTrue(snapFromMap.isImmutable)
+        assertTrue(snapDirect.isImmutable)
+
+        // Mutating session later must NOT alter previously captured snapshots
+        session.addSample(SensorType.POWER, 400.0, null)
+        assertEquals(200.0, snapFromMap.max, 1e-4)
+        assertEquals(1, snapFromMap.count)
+        assertEquals(400.0, session.getSensorStatsSnapshot(SensorType.POWER)!!.max, 1e-4)
+
+        // Immutable check must fire before !Double.isFinite check
+        var threwOnNaN = false
+        try {
+            snapFromMap.addValue(Double.NaN, null, true)
+        } catch (_: UnsupportedOperationException) {
+            threwOnNaN = true
+        }
+        assertTrue("Immutable snapshot addValue(NaN) must throw UnsupportedOperationException", threwOnNaN)
+
+        var threwOnRehydrate = false
+        try {
+            snapDirect.rehydrate(100.0, 300.0, 200.0, 5)
+        } catch (_: UnsupportedOperationException) {
+            threwOnRehydrate = true
+        }
+        assertTrue("Immutable snapshot rehydrate() must throw UnsupportedOperationException", threwOnRehydrate)
     }
 }

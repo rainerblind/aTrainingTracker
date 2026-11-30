@@ -26,7 +26,14 @@ enum class AutoPauseState {
     PAUSE_DEBOUNCE_PENDING,
     AUTO_PAUSED,
     MANUAL_PAUSED,
-    SENSOR_LOST
+    SENSOR_LOST;
+
+    /**
+     * Returns `true` strictly for paused states ([AUTO_PAUSED], [MANUAL_PAUSED]) and `false` for
+     * active/non-paused tracking sub-states ([TRACKING], [PAUSE_DEBOUNCE_PENDING], [SENSOR_LOST])
+     * (`REQ-STB-034.2`).
+     */
+    fun isPaused(): Boolean = this == AUTO_PAUSED || this == MANUAL_PAUSED
 }
 
 /**
@@ -234,21 +241,27 @@ class AutoPauseManager(
         }
     }
 
+    @Volatile
     var currentState: AutoPauseState = AutoPauseState.TRACKING
         private set
 
+    @Volatile
     var debounceCounter: Int = 0
         private set
 
+    @Volatile
     var resumeDebounceCounter: Int = 0
         private set
 
+    @Volatile
     var sensorLostRecoveryTicks: Int = 0
         private set
 
+    @Volatile
     var lastValidSpeedPacketTimestampMs: Long = 0L
         private set
 
+    @Volatile
     var lastValidSpeedMps: Double? = null
         private set
 
@@ -323,7 +336,6 @@ class AutoPauseManager(
      * @return AutoPauseTransition containing resulting state and required actions
      */
     @JvmOverloads
-    @Synchronized
     fun evaluateTick(
         currentSpeedMps: Double?,
         packetTimestampMs: Long,
@@ -333,116 +345,157 @@ class AutoPauseManager(
         manualPauseLocked: Boolean,
         hasSpeedSource: Boolean = (isSpeedFiniteAndValid(currentSpeedMps) || packetTimestampMs > 0L)
     ): AutoPauseTransition {
-        val prevState = currentState
+        val transition = evaluateTickLocked(
+            currentSpeedMps = currentSpeedMps,
+            packetTimestampMs = packetTimestampMs,
+            currentTimestampMs = currentTimestampMs,
+            sportType = sportType,
+            config = config,
+            manualPauseLocked = manualPauseLocked,
+            hasSpeedSource = hasSpeedSource
+        )
+        // REQ-STB-034.3: Dispatch ToneGenerator Binder IPC strictly outside AutoPauseManager monitor.
+        if (transition.soundCue != SoundCue.NONE) {
+            audioNotifier.playTone(transition.soundCue)
+        }
+        return transition
+    }
 
-        // 1. Manual Pause Mutex Precedence (REQ-TRK-018 section 5 & Chesterton's Fence)
+    @Synchronized
+    private fun evaluateTickLocked(
+        currentSpeedMps: Double?,
+        packetTimestampMs: Long,
+        currentTimestampMs: Long,
+        sportType: BSportType,
+        config: AutoPauseConfig,
+        manualPauseLocked: Boolean,
+        hasSpeedSource: Boolean
+    ): AutoPauseTransition {
+        val prevState = currentState
+        val earlyOverride = evaluateManualOrDisabledLocked(prevState, sportType, config, manualPauseLocked)
+        if (earlyOverride != null) {
+            return earlyOverride
+        }
+
+        val isSpeedCorrupt = currentSpeedMps != null && !isSpeedFiniteAndValid(currentSpeedMps)
+        val isPacketStale = packetTimestampMs <= 0L ||
+            (currentTimestampMs - packetTimestampMs) > STALE_PACKET_TIMEOUT_MS
+        val hasFreshValidReading = !isSpeedCorrupt && !isPacketStale && currentSpeedMps != null
+
+        return when {
+            isSpeedCorrupt || !hasSpeedSource ->
+                evaluateCorruptOrNoSourceLocked(prevState, hasSpeedSource)
+            else -> evaluateHealthySourceLocked(
+                prevState = prevState,
+                currentSpeedMps = currentSpeedMps,
+                packetTimestampMs = packetTimestampMs,
+                hasFreshValidReading = hasFreshValidReading,
+                sportType = sportType,
+                config = config
+            )
+        }
+    }
+
+    private fun evaluateManualOrDisabledLocked(
+        prevState: AutoPauseState,
+        sportType: BSportType,
+        config: AutoPauseConfig,
+        manualPauseLocked: Boolean
+    ): AutoPauseTransition? {
+        var result: AutoPauseTransition? = null
         if (manualPauseLocked) {
             currentState = AutoPauseState.MANUAL_PAUSED
-            debounceCounter = 0
-            resumeDebounceCounter = 0
-            sensorLostRecoveryTicks = 0
-            lastValidSpeedMps = null
-            return AutoPauseTransition(
+            resetCountersAndSpeedLocked()
+            val auditEvent = if (prevState != AutoPauseState.MANUAL_PAUSED) {
+                "TRANSITION_MANUAL_PAUSED"
+            } else {
+                null
+            }
+            result = AutoPauseTransition(
                 previousState = prevState,
                 newState = AutoPauseState.MANUAL_PAUSED,
-                triggerPause = false,
-                triggerResume = false,
-                soundCue = SoundCue.NONE,
-                auditLogEvent = if (prevState != AutoPauseState.MANUAL_PAUSED) "TRANSITION_MANUAL_PAUSED" else null
+                auditLogEvent = auditEvent
             )
-        } else if (currentState == AutoPauseState.MANUAL_PAUSED) {
-            // Manual lock was cleared (e.g. user resumed manually)
+        } else {
+            if (currentState == AutoPauseState.MANUAL_PAUSED) {
+                currentState = AutoPauseState.TRACKING
+                resetCountersAndSpeedLocked()
+            }
+            if (!config.isEnabledForSport(sportType)) {
+                result = evaluateDisabledSportLocked(prevState)
+            }
+        }
+        return result
+    }
+
+    private fun evaluateDisabledSportLocked(prevState: AutoPauseState): AutoPauseTransition {
+        val wasPausedOrPending = currentState == AutoPauseState.AUTO_PAUSED ||
+            currentState == AutoPauseState.PAUSE_DEBOUNCE_PENDING
+        return if (wasPausedOrPending) {
             currentState = AutoPauseState.TRACKING
             debounceCounter = 0
             resumeDebounceCounter = 0
-            sensorLostRecoveryTicks = 0
-            lastValidSpeedMps = null
-        }
-
-        // 2. Check if Auto-Pause is enabled for this sport profile
-        if (!config.isEnabledForSport(sportType)) {
-            // Auto-pause disabled for this sport: if we were auto-paused, resume to tracking
-            if (currentState == AutoPauseState.AUTO_PAUSED || currentState == AutoPauseState.PAUSE_DEBOUNCE_PENDING) {
-                currentState = AutoPauseState.TRACKING
-                debounceCounter = 0
-                resumeDebounceCounter = 0
-                return AutoPauseTransition(
-                    previousState = prevState,
-                    newState = AutoPauseState.TRACKING,
-                    triggerResume = (prevState == AutoPauseState.AUTO_PAUSED),
-                    soundCue = SoundCue.NONE
-                )
-            }
-            return AutoPauseTransition(previousState = prevState, newState = currentState)
-        }
-
-        // 3. Numerical Sanitization: Reject NaN, Infinity, negative values
-        val isSpeedCorrupt = currentSpeedMps != null && !isSpeedFiniteAndValid(currentSpeedMps)
-
-        // 4. Stale Packet Check (TTL = 5000ms) & Registered Speed Source vs. SENSOR_LOST (REQ-TRK-028.2)
-        val isPacketStale = if (packetTimestampMs <= 0L) {
-            true
+            AutoPauseTransition(
+                previousState = prevState,
+                newState = AutoPauseState.TRACKING,
+                triggerResume = (prevState == AutoPauseState.AUTO_PAUSED)
+            )
         } else {
-            (currentTimestampMs - packetTimestampMs) > STALE_PACKET_TIMEOUT_MS
+            AutoPauseTransition(previousState = prevState, newState = currentState)
         }
+    }
 
-        val hasFreshValidReading = !isSpeedCorrupt && !isPacketStale && currentSpeedMps != null
-
-        if (isSpeedCorrupt || !hasSpeedSource) {
-            // Speed source unregistered/disconnected or corrupt numeric reading -> SENSOR_LOST
-            lastValidSpeedMps = null
-            resumeDebounceCounter = 0
-            if (currentState == AutoPauseState.TRACKING || currentState == AutoPauseState.PAUSE_DEBOUNCE_PENDING) {
+    private fun evaluateCorruptOrNoSourceLocked(
+        prevState: AutoPauseState,
+        hasSpeedSource: Boolean
+    ): AutoPauseTransition {
+        lastValidSpeedMps = null
+        resumeDebounceCounter = 0
+        return when {
+            currentState == AutoPauseState.TRACKING ||
+                currentState == AutoPauseState.PAUSE_DEBOUNCE_PENDING -> {
                 currentState = AutoPauseState.SENSOR_LOST
                 debounceCounter = 0
                 sensorLostRecoveryTicks = 0
-                return AutoPauseTransition(
+                AutoPauseTransition(
                     previousState = prevState,
                     newState = AutoPauseState.SENSOR_LOST,
                     auditLogEvent = "SENSOR_LOST_STALE_TTL_EXCEEDED"
                 )
-            } else if (currentState == AutoPauseState.AUTO_PAUSED && !hasSpeedSource) {
+            }
+            currentState == AutoPauseState.AUTO_PAUSED && !hasSpeedSource -> {
                 currentState = AutoPauseState.SENSOR_LOST
                 debounceCounter = 0
                 sensorLostRecoveryTicks = 0
-                return AutoPauseTransition(
+                AutoPauseTransition(
                     previousState = prevState,
                     newState = AutoPauseState.SENSOR_LOST,
                     triggerResume = true,
                     auditLogEvent = "SENSOR_LOST_SPEED_SOURCE_REMOVED"
                 )
-            } else if (currentState == AutoPauseState.SENSOR_LOST) {
-                sensorLostRecoveryTicks = 0
-                return AutoPauseTransition(previousState = prevState, newState = AutoPauseState.SENSOR_LOST)
             }
-            // If already AUTO_PAUSED and hasSpeedSource is true (corrupt numeric reading), remain AUTO_PAUSED
-            return AutoPauseTransition(previousState = prevState, newState = currentState)
+            currentState == AutoPauseState.SENSOR_LOST -> {
+                sensorLostRecoveryTicks = 0
+                AutoPauseTransition(previousState = prevState, newState = AutoPauseState.SENSOR_LOST)
+            }
+            else -> AutoPauseTransition(previousState = prevState, newState = currentState)
         }
+    }
 
+    private fun evaluateHealthySourceLocked(
+        prevState: AutoPauseState,
+        currentSpeedMps: Double?,
+        packetTimestampMs: Long,
+        hasFreshValidReading: Boolean,
+        sportType: BSportType,
+        config: AutoPauseConfig
+    ): AutoPauseTransition {
         if (hasFreshValidReading) {
             lastValidSpeedPacketTimestampMs = packetTimestampMs
             lastValidSpeedMps = currentSpeedMps
         }
-
-        // 5. Sensor Lost Recovery Contract: 2 consecutive seconds of fresh valid speed
         if (currentState == AutoPauseState.SENSOR_LOST) {
-            if (!hasFreshValidReading) {
-                sensorLostRecoveryTicks = 0
-                return AutoPauseTransition(previousState = prevState, newState = AutoPauseState.SENSOR_LOST)
-            }
-            sensorLostRecoveryTicks++
-            if (sensorLostRecoveryTicks >= SENSOR_LOST_RECOVERY_TICKS) {
-                currentState = AutoPauseState.TRACKING
-                sensorLostRecoveryTicks = 0
-                debounceCounter = 0
-                resumeDebounceCounter = 0
-                return AutoPauseTransition(
-                    previousState = prevState,
-                    newState = AutoPauseState.TRACKING,
-                    auditLogEvent = "SENSOR_LOST_RECOVERED"
-                )
-            }
-            return AutoPauseTransition(previousState = prevState, newState = AutoPauseState.SENSOR_LOST)
+            return evaluateSensorLostRecoveryLocked(prevState, hasFreshValidReading)
         }
 
         val sportThreshold = config.getSpeedThresholdForSport(sportType)
@@ -450,131 +503,195 @@ class AutoPauseManager(
         val sportResumeDebounceSec = config.getResumeDebounceSecForSport(sportType)
         val unit = if (config.isMetric) MyUnits.METRIC else MyUnits.IMPERIAL
         val pauseThresholdMps = MyHelper.UserUnit2mps(sportThreshold, unit)
-        val inMotionDropoutThresholdMps = MyHelper.UserUnit2mps(calculateResumeSpeedThresholdUserUnit(sportThreshold, config.isMetric), unit)
+        val resumeUserUnit = calculateResumeSpeedThresholdUserUnit(sportThreshold, config.isMetric)
+        val inMotionDropoutThresholdMps = MyHelper.UserUnit2mps(resumeUserUnit, unit)
 
-        // 6. Stale Packet Classification (REQ-TRK-037.1 / ATT-4094):
-        // If speed packets stopped arriving while cruising in motion (>= inMotionDropoutThresholdMps),
-        // classify as SENSOR_LOST (tunnel/dropout) rather than falsely pausing.
-        if (!hasFreshValidReading && lastValidSpeedMps != null && lastValidSpeedMps!! >= inMotionDropoutThresholdMps) {
+        val lastSpeed = lastValidSpeedMps
+        val isInMotionDropout = !hasFreshValidReading &&
+            lastSpeed != null &&
+            lastSpeed >= inMotionDropoutThresholdMps
+        return if (isInMotionDropout) {
+            evaluateInMotionDropoutLocked(prevState)
+        } else {
+            val speedMps = if (hasFreshValidReading && currentSpeedMps != null) currentSpeedMps else 0.0
+            evaluateSpeedStateMachineLocked(
+                prevState = prevState,
+                hasFreshValidReading = hasFreshValidReading,
+                speedMps = speedMps,
+                pauseThresholdMps = pauseThresholdMps,
+                sportDebounceSec = sportDebounceSec,
+                sportResumeDebounceSec = sportResumeDebounceSec
+            )
+        }
+    }
+
+    private fun evaluateSensorLostRecoveryLocked(
+        prevState: AutoPauseState,
+        hasFreshValidReading: Boolean
+    ): AutoPauseTransition {
+        if (!hasFreshValidReading) {
+            sensorLostRecoveryTicks = 0
+            return AutoPauseTransition(previousState = prevState, newState = AutoPauseState.SENSOR_LOST)
+        }
+        sensorLostRecoveryTicks++
+        return if (sensorLostRecoveryTicks >= SENSOR_LOST_RECOVERY_TICKS) {
+            currentState = AutoPauseState.TRACKING
+            sensorLostRecoveryTicks = 0
+            debounceCounter = 0
             resumeDebounceCounter = 0
-            if (currentState == AutoPauseState.TRACKING || currentState == AutoPauseState.PAUSE_DEBOUNCE_PENDING) {
+            AutoPauseTransition(
+                previousState = prevState,
+                newState = AutoPauseState.TRACKING,
+                auditLogEvent = "SENSOR_LOST_RECOVERED"
+            )
+        } else {
+            AutoPauseTransition(previousState = prevState, newState = AutoPauseState.SENSOR_LOST)
+        }
+    }
+
+    private fun evaluateInMotionDropoutLocked(prevState: AutoPauseState): AutoPauseTransition {
+        resumeDebounceCounter = 0
+        return when (currentState) {
+            AutoPauseState.TRACKING,
+            AutoPauseState.PAUSE_DEBOUNCE_PENDING -> {
                 currentState = AutoPauseState.SENSOR_LOST
                 debounceCounter = 0
                 sensorLostRecoveryTicks = 0
-                return AutoPauseTransition(
+                AutoPauseTransition(
                     previousState = prevState,
                     newState = AutoPauseState.SENSOR_LOST,
                     auditLogEvent = "SENSOR_LOST_IN_MOTION_DROPOUT"
                 )
-            } else if (currentState == AutoPauseState.SENSOR_LOST) {
-                sensorLostRecoveryTicks = 0
-                return AutoPauseTransition(previousState = prevState, newState = AutoPauseState.SENSOR_LOST)
             }
-            return AutoPauseTransition(previousState = prevState, newState = currentState)
-        }
-
-        // For a registered speed source (hasSpeedSource == true): if the sensor stopped emitting
-        // packets at standstill (lastValidSpeedMps < pauseThresholdMps or null), treat
-        // effective speed as 0.0 m/s for pause evaluation while requiring a fresh reading to auto-resume.
-        val speedMps = if (hasFreshValidReading) currentSpeedMps else 0.0
-
-        return when (currentState) {
-            AutoPauseState.TRACKING -> {
-                resumeDebounceCounter = 0
-                if (speedMps < pauseThresholdMps) {
-                    debounceCounter = 1
-                    if (debounceCounter >= sportDebounceSec) {
-                        currentState = AutoPauseState.AUTO_PAUSED
-                        debounceCounter = 0
-                        audioNotifier.playTone(SoundCue.AUTO_PAUSE)
-                        AutoPauseTransition(
-                            previousState = prevState,
-                            newState = AutoPauseState.AUTO_PAUSED,
-                            triggerPause = true,
-                            soundCue = SoundCue.AUTO_PAUSE,
-                            auditLogEvent = "AUTO_PAUSED_SPEED_BELOW_THRESHOLD"
-                        )
-                    } else {
-                        currentState = AutoPauseState.PAUSE_DEBOUNCE_PENDING
-                        AutoPauseTransition(
-                            previousState = prevState,
-                            newState = AutoPauseState.PAUSE_DEBOUNCE_PENDING
-                        )
-                    }
-                } else {
-                    debounceCounter = 0
-                    AutoPauseTransition(previousState = prevState, newState = AutoPauseState.TRACKING)
-                }
-            }
-
-            AutoPauseState.PAUSE_DEBOUNCE_PENDING -> {
-                resumeDebounceCounter = 0
-                if (speedMps < pauseThresholdMps) {
-                    debounceCounter++
-                    if (debounceCounter >= sportDebounceSec) {
-                        currentState = AutoPauseState.AUTO_PAUSED
-                        debounceCounter = 0
-                        audioNotifier.playTone(SoundCue.AUTO_PAUSE)
-                        AutoPauseTransition(
-                            previousState = prevState,
-                            newState = AutoPauseState.AUTO_PAUSED,
-                            triggerPause = true,
-                            soundCue = SoundCue.AUTO_PAUSE,
-                            auditLogEvent = "AUTO_PAUSED_SPEED_BELOW_THRESHOLD"
-                        )
-                    } else {
-                        AutoPauseTransition(
-                            previousState = prevState,
-                            newState = AutoPauseState.PAUSE_DEBOUNCE_PENDING
-                        )
-                    }
-                } else {
-                    // Speed increased above threshold before debounce expired -> cancel debounce
-                    currentState = AutoPauseState.TRACKING
-                    debounceCounter = 0
-                    AutoPauseTransition(
-                        previousState = prevState,
-                        newState = AutoPauseState.TRACKING
-                    )
-                }
-            }
-
-            AutoPauseState.AUTO_PAUSED -> {
-                debounceCounter = 0
-                // Must have a fresh valid reading reaching pauseThresholdMps to count toward resume (REQ-TRK-043)
-                if (hasFreshValidReading && speedMps >= pauseThresholdMps) {
-                    resumeDebounceCounter++
-                    if (resumeDebounceCounter >= sportResumeDebounceSec) {
-                        currentState = AutoPauseState.TRACKING
-                        resumeDebounceCounter = 0
-                        audioNotifier.playTone(SoundCue.AUTO_RESUME)
-                        AutoPauseTransition(
-                            previousState = prevState,
-                            newState = AutoPauseState.TRACKING,
-                            triggerResume = true,
-                            soundCue = SoundCue.AUTO_RESUME,
-                            auditLogEvent = "AUTO_RESUMED_SPEED_ABOVE_THRESHOLD"
-                        )
-                    } else {
-                        AutoPauseTransition(
-                            previousState = prevState,
-                            newState = AutoPauseState.AUTO_PAUSED
-                        )
-                    }
-                } else {
-                    // Still stationary, stale, or below threshold -> reset resume debounce counter
-                    resumeDebounceCounter = 0
-                    AutoPauseTransition(
-                        previousState = prevState,
-                        newState = AutoPauseState.AUTO_PAUSED
-                    )
-                }
-            }
-
-            AutoPauseState.MANUAL_PAUSED,
             AutoPauseState.SENSOR_LOST -> {
-                AutoPauseTransition(previousState = prevState, newState = currentState)
+                sensorLostRecoveryTicks = 0
+                AutoPauseTransition(previousState = prevState, newState = AutoPauseState.SENSOR_LOST)
             }
+            else -> AutoPauseTransition(previousState = prevState, newState = currentState)
         }
+    }
+
+    private fun evaluateSpeedStateMachineLocked(
+        prevState: AutoPauseState,
+        hasFreshValidReading: Boolean,
+        speedMps: Double,
+        pauseThresholdMps: Double,
+        sportDebounceSec: Int,
+        sportResumeDebounceSec: Int
+    ): AutoPauseTransition {
+        return when (currentState) {
+            AutoPauseState.TRACKING -> evaluateTrackingStateLocked(
+                prevState, speedMps, pauseThresholdMps, sportDebounceSec
+            )
+            AutoPauseState.PAUSE_DEBOUNCE_PENDING -> evaluateDebouncePendingStateLocked(
+                prevState, speedMps, pauseThresholdMps, sportDebounceSec
+            )
+            AutoPauseState.AUTO_PAUSED -> evaluateAutoPausedStateLocked(
+                prevState, hasFreshValidReading, speedMps, pauseThresholdMps, sportResumeDebounceSec
+            )
+            AutoPauseState.MANUAL_PAUSED,
+            AutoPauseState.SENSOR_LOST ->
+                AutoPauseTransition(previousState = prevState, newState = currentState)
+        }
+    }
+
+    private fun evaluateTrackingStateLocked(
+        prevState: AutoPauseState,
+        speedMps: Double,
+        pauseThresholdMps: Double,
+        sportDebounceSec: Int
+    ): AutoPauseTransition {
+        resumeDebounceCounter = 0
+        return if (speedMps < pauseThresholdMps) {
+            debounceCounter = 1
+            if (debounceCounter >= sportDebounceSec) {
+                currentState = AutoPauseState.AUTO_PAUSED
+                debounceCounter = 0
+                AutoPauseTransition(
+                    previousState = prevState,
+                    newState = AutoPauseState.AUTO_PAUSED,
+                    triggerPause = true,
+                    soundCue = SoundCue.AUTO_PAUSE,
+                    auditLogEvent = "AUTO_PAUSED_SPEED_BELOW_THRESHOLD"
+                )
+            } else {
+                currentState = AutoPauseState.PAUSE_DEBOUNCE_PENDING
+                AutoPauseTransition(
+                    previousState = prevState,
+                    newState = AutoPauseState.PAUSE_DEBOUNCE_PENDING
+                )
+            }
+        } else {
+            debounceCounter = 0
+            AutoPauseTransition(previousState = prevState, newState = AutoPauseState.TRACKING)
+        }
+    }
+
+    private fun evaluateDebouncePendingStateLocked(
+        prevState: AutoPauseState,
+        speedMps: Double,
+        pauseThresholdMps: Double,
+        sportDebounceSec: Int
+    ): AutoPauseTransition {
+        resumeDebounceCounter = 0
+        return if (speedMps < pauseThresholdMps) {
+            debounceCounter++
+            if (debounceCounter >= sportDebounceSec) {
+                currentState = AutoPauseState.AUTO_PAUSED
+                debounceCounter = 0
+                AutoPauseTransition(
+                    previousState = prevState,
+                    newState = AutoPauseState.AUTO_PAUSED,
+                    triggerPause = true,
+                    soundCue = SoundCue.AUTO_PAUSE,
+                    auditLogEvent = "AUTO_PAUSED_SPEED_BELOW_THRESHOLD"
+                )
+            } else {
+                AutoPauseTransition(
+                    previousState = prevState,
+                    newState = AutoPauseState.PAUSE_DEBOUNCE_PENDING
+                )
+            }
+        } else {
+            currentState = AutoPauseState.TRACKING
+            debounceCounter = 0
+            AutoPauseTransition(previousState = prevState, newState = AutoPauseState.TRACKING)
+        }
+    }
+
+    private fun evaluateAutoPausedStateLocked(
+        prevState: AutoPauseState,
+        hasFreshValidReading: Boolean,
+        speedMps: Double,
+        pauseThresholdMps: Double,
+        sportResumeDebounceSec: Int
+    ): AutoPauseTransition {
+        debounceCounter = 0
+        return if (hasFreshValidReading && speedMps >= pauseThresholdMps) {
+            resumeDebounceCounter++
+            if (resumeDebounceCounter >= sportResumeDebounceSec) {
+                currentState = AutoPauseState.TRACKING
+                resumeDebounceCounter = 0
+                AutoPauseTransition(
+                    previousState = prevState,
+                    newState = AutoPauseState.TRACKING,
+                    triggerResume = true,
+                    soundCue = SoundCue.AUTO_RESUME,
+                    auditLogEvent = "AUTO_RESUMED_SPEED_ABOVE_THRESHOLD"
+                )
+            } else {
+                AutoPauseTransition(previousState = prevState, newState = AutoPauseState.AUTO_PAUSED)
+            }
+        } else {
+            resumeDebounceCounter = 0
+            AutoPauseTransition(previousState = prevState, newState = AutoPauseState.AUTO_PAUSED)
+        }
+    }
+
+    private fun resetCountersAndSpeedLocked() {
+        debounceCounter = 0
+        resumeDebounceCounter = 0
+        sensorLostRecoveryTicks = 0
+        lastValidSpeedMps = null
     }
 }

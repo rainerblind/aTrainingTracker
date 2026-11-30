@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.95  
+**Version**: 1.0.97  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 115
+**Total Tests**: 116
 
 ---
 
@@ -1964,6 +1964,24 @@
   4. *Repeated 0-Flake Emulator Stability & Weekly Cadence Integration (`TST-TST-005.4`, `tools/test_jira_accounts.py`, `emulator-5554`)*:
      • Execute full `./gradlew connectedDebugAndroidTest` repeatedly (at least `2×` consecutive runs) inside `python3 tools/agent_emulator.py exec --ensure -- ...` on `emulator-5554`, confirming `100% PASS` and `0` flakes across all instrumented suites; verify weekly execution guidance updates in `docs/management/qa_plan.md`, `docs/engineering/emulator_sweeps/README.md`, and `tools/jira_util.py` pass `tools/test_jira_accounts.py` and `verify_requirement_governance.py`.
 
+### TST-STB-034: **LiveWorkoutSession Numerical/Snapshot Integrity, AutoPauseManager Lock-Free IPC & Non-Paused RR Capture, and SampleClockSynchronizer FIFO/Shutdown Safety Suite (`ATT-9942`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-034` (`REQ-STB-034.1`–`REQ-STB-034.4`)
+- **Component**: `LiveWorkoutSession.java`, `AutoPauseManager.kt`, `SampleClockSynchronizer.kt`, `TrackerService.java`, `MultisportLapCoordinator.kt`, `LiveWorkoutSessionTest.kt`, `LiveWorkoutSessionAltitudeDriftTest.kt`, `AutoPauseManagerTest.kt`, `ClockTrackerSynchronizationTest.kt`, `TrackerServiceRrOpticalIsolationTest.kt`, `TrackerServiceRrFlushTest.kt`, `TrackerServiceAsyncInitTest.kt`, `TrackerServiceFinalizationTest.kt`, `MultisportLapCoordinatorTest.kt`
+- **Jira**: `ATT-9942`
+- **Test Description**:
+  1. *`LiveWorkoutSession` Numerical Bounds, Case A `last` Shift & Immutable Snapshots (`TST-STB-034.1`, `LiveWorkoutSessionTest.kt`, `LiveWorkoutSessionAltitudeDriftTest.kt`)*:
+     • Assert `addSample()` and `RunningStats.addValue()` reject `Double.NaN`, `+Infinity`, and `-Infinity` without poisoning `min`/`max`/`avg`/`last`; assert `recordStreamPoint()` rejects out-of-range/non-finite first altitude when `sampledAltitudes.isEmpty()` while holding last valid on subsequent invalid samples; assert `applyRetroactiveAltitudeCorrection()` rejects `NaN` offset and shifts `altStats.last` in unbounded Case A; assert `getSensorStats()` returns detached snapshots throwing `UnsupportedOperationException` on `addValue`/`rehydrate` and unaffected by later mutations.
+  2. *Non-Paused RR Capture Gating, Single-Read Snapshot, Atomic Flush & Stop Detachment (`TST-STB-034.2`, `TrackerServiceRrOpticalIsolationTest.kt`, `TrackerServiceRrFlushTest.kt`, `TrackerServiceFinalizationTest.kt`)*:
+     • Assert ECG RR beats queue and `maybeFlushLiveRrQueue()` flushes in `TRACKING`, `SENSOR_LOST`, and `PAUSE_DEBOUNCE_PENDING`, while dropping in `AUTO_PAUSED`, `MANUAL_PAUSED`, `isOpticalPpi == true`, and `mIsStopping == true`; verify `mLastRrFlushTimeMs` uses `AtomicLong`, `stopTrackingControllersAndTransientState()` detaches `mRrBeatListener`, and rapid `onStartCommand()` re-attaches when `mBanalService != null`.
+  3. *`AutoPauseManager` `@Volatile` Visibility & Lock-Free Audio IPC (`TST-STB-034.3`, `AutoPauseManagerTest.kt`)*:
+     • Verify via reflection that `AutoPauseManager.currentState` is JVM `volatile` and `AutoPauseState.isPaused()` matches all 5 states; inject an `AutoPauseAudioNotifier` asserting `!Thread.holdsLock(autoPauseManager)` during both `AUTO_PAUSE` and `AUTO_RESUME` `playTone()` invocations while concurrent `onManualResume()`/`setState()` never blocks behind tone IPC.
+  4. *`SampleClockSynchronizer` Per-Future Lock-Free FIFO, Executor Rejection & Static/Contract Gates (`TST-STB-034.4`, `ClockTrackerSynchronizationTest.kt`, `TrackerServiceAsyncInitTest.kt`, `TrackerServiceResumeTest.kt`, `TrackerServiceWorkoutStartTest.kt`, `MultisportLapCoordinatorTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`, `:app:pmdMain`, `:app:detekt`)*:
+     • Assert two overlapping incomplete futures in `enqueueAfterInit()` drain independently with zero orphaning; assert Window A & Window B strict FIFO while `dbExecutor.execute()` executes strictly outside `pendingInitLock`; assert `RejectedExecutionException` routes to `onInitFailure` without aborting remaining drained entries; assert `REQUEST_PAUSE_TRACKING`, altitude correction, sport-type updates, and multisport transitions wait FIFO behind `mTableInitializationFuture` and survive shut-down `mDbExecutor`; verify `TrackerService.java <= 3,220` LoC, `DetailedDesignParityContractTest`, `:app:pmdMain`, and `:app:detekt` clean.
+
 ---
 
 ### TST-PRO-141: **Unreleased `develop` Baseline, `Erledigt`-Only Release Gate, Automatic REQ/TST Revert & Weekly PO Deviation Surfacing Suite (`ATT-9516`)** [Verified]
@@ -2083,3 +2101,5 @@
 | `1.0.93` | 2026-11-30 | Lane 3 Author (`ATT-9922`, `--as agent1`) | `ATT-9922` | Added `[Planned]` `TST-TST-005` (`TST-TST-005.1`–`.4`) covering Golden E2E workout lifecycle, real Android config-change/background-foreground resilience, deep multi-locale (`de`/`pl`) Compose UI/dialog/detail/landscape layout audit, and repeated 0-flake `connectedDebugAndroidTest` + weekly cadence integration. |
 | `1.0.94` | 2026-11-30 | Lane 3 Author (`ATT-9922`, `--as agent1`) | `ATT-9922` | Promoted `TST-TST-005` (`TST-TST-005.1`–`.4`) to `[Verified]` after 2× consecutive `18/18 PASS` (`0` flakes, `0` crashes) `./gradlew :app:connectedDebugAndroidTest` runs on `emulator-5554` (`Pixel_8_Android_15`), `146/146` `tools/test_jira_accounts.py` PASS, `0` Detekt findings, and `Rule 8.5` inspection of 5 authentic `de`/Landscape PNG screenshots. |
 | `1.0.95` | 2026-11-30 | Lane 1 Author (`ATT-9516`, `--as agent1`) | `ATT-9516` | Added and verified `TST-PRO-141` (`TST-PRO-141.1`–`.3`, `[Verified]`, `@tst`-linked): `check-release-acceptance` gate, automatic `[Verified]`$\rightarrow$`[Implemented]` REQ/TST revert on PO rejection / major-critical follow-up bug, and visible `NOT PERFORMED` open deviation surfacing. |
+| `1.0.96` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Added `[Planned]` `TST-STB-034` (`TST-STB-034.1`–`.4`) covering `LiveWorkoutSession` NaN/Infinity/initial-altitude/Case-A/immutable-snapshot guards, non-paused ECG RR capture/flush/detach/re-attach, `AutoPauseManager` `@Volatile` & lock-free `playTone()`, and `SampleClockSynchronizer` per-future FIFO/rejection & `TrackerService` init-barrier routing. |
+| `1.0.97` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Promoted `TST-STB-034` (`TST-STB-034.1`–`.4`) to `[Verified]` (`170/170 PASS` across 15 targeted suites, `:app:pmdMain` `0` issues, `:app:detekt` `0` issues on touched files, live `emulator-5554` Start/Pause/Resume/Stop smoke `0` crashes/ANRs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9942/`). |
