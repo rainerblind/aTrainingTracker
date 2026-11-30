@@ -1599,7 +1599,10 @@ def auto_verify_living_docs_on_stage5(parent_key, repo_root=None):
     if has_verified_test_evidence is not None:
         try:
             if parse_junit_xml_results is not None:
-                cached_results = parse_junit_xml_results(repo_root=repo_root)
+                parsed = parse_junit_xml_results(repo_root=repo_root)
+                # Keep cached_results=None when no local JUnit XMLs exist so has_verified_test_evidence()
+                # can fall back to the archived weekly baseline JSON (ATT-9515 Bounce 1).
+                cached_results = parsed if (parsed and parsed.get("testcases")) else None
             if extract_test_code_tags is not None:
                 cached_tags = extract_test_code_tags(repo_root=repo_root)
         except Exception as e:

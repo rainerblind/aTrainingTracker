@@ -65,6 +65,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.LiveWorkoutSession
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
@@ -129,6 +130,7 @@ import kotlin.math.sin
  * here and governed strictly as `On-Device Manual` protocols.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@Suppress("LargeClass", "LongMethod", "CyclomaticComplexMethod", "ExplicitGarbageCollectionCall")
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MeasuredNfrBenchmarkTest {
@@ -152,8 +154,6 @@ class MeasuredNfrBenchmarkTest {
             reportDir.mkdirs()
             return reportDir
         }
-
-        private fun resolveMeasurementsFile(): File = File(resolveReportDir(), "nfr_measurements.json")
 
         private fun atomicWriteFile(target: File, content: String) {
             val tmp = File(
@@ -287,11 +287,15 @@ class MeasuredNfrBenchmarkTest {
         var stopped = false
         override fun hasBackgroundLocationPermission(): Boolean = true
         override fun hasLocationPermission(): Boolean = true
-        override fun showTrackingInterruptedNotification() {}
+        override fun showTrackingInterruptedNotification() {
+            // No-op in benchmark test double
+        }
         override fun performStopSelf() {
             stopped = true
         }
-        override fun performStartForeground(id: Int, notification: Notification?, foregroundServiceType: Int) {}
+        override fun performStartForeground(id: Int, notification: Notification?, foregroundServiceType: Int) {
+            // No-op in benchmark test double
+        }
         override fun getSportTypeId(): Long = 1L
     }
 
@@ -311,7 +315,9 @@ class MeasuredNfrBenchmarkTest {
         deviceId: Long,
         address: String
     ) : BTLERadarDevice(context, sensorManager, deviceId, address) {
-        override fun notifySensorsChanged() {}
+        override fun notifySensorsChanged() {
+            // No-op in benchmark test double
+        }
         fun connectForTest(gatt: BluetoothGatt) {
             configureServices(gatt)
             setStateForTesting(State.CONNECTED_WITH_SERVICE)
@@ -466,7 +472,10 @@ class MeasuredNfrBenchmarkTest {
         }
 
         val service = TestableTrackerService()
-        val attachMethod: Method = ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
+        val attachMethod: Method = ContextWrapper::class.java.getDeclaredMethod(
+            "attachBaseContext",
+            Context::class.java
+        )
         attachMethod.isAccessible = true
         attachMethod.invoke(service, context)
 
@@ -494,14 +503,18 @@ class MeasuredNfrBenchmarkTest {
             isAccessible = true
             set(service, mockApp)
         }
-        val mockSportRepo = mockk<com.atrainingtracker.trainingtracker.repositories.SportTypesRepository>(relaxed = true)
+        val mockSportRepo = mockk<com.atrainingtracker.trainingtracker.repositories.SportTypesRepository>(
+            relaxed = true
+        )
         every { mockSportRepo.getBSportType(any()) } returns BSportType.BIKE
         every { mockSportRepo.getUIName(any()) } returns "Cycling"
         TrackerService::class.java.getDeclaredField("mSportTypesRepository").apply {
             isAccessible = true
             set(service, mockSportRepo)
         }
-        val mockLocationsRepo = mockk<com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository>(relaxed = true)
+        val mockLocationsRepo = mockk<com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository>(
+            relaxed = true
+        )
         TrackerService::class.java.getDeclaredField("mKnownLocationsRepository").apply {
             isAccessible = true
             set(service, mockLocationsRepo)
@@ -527,6 +540,7 @@ class MeasuredNfrBenchmarkTest {
      * (with synthetic SensorEvent.timestamp vs arrival-thread jitter) and KinematicAltitudeSlopeEkf after JIT warmup.
      */
     @Test
+    @Tst("TST-NFR-001")
     fun testNfr001_ekfTimingAndDeltaTDeterminism_measuredWithin2Ms() {
         val androidSensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val hwGyro = mockk<Sensor>(relaxed = true)
@@ -634,8 +648,14 @@ class MeasuredNfrBenchmarkTest {
                     )
                 )
             )
-            assertTrue("Arrival jitter ($injectedArrivalJitterMs ms) must have been injected", injectedArrivalJitterMs >= 20.0)
-            assertTrue("Hardware delta-T equivalent error ($dtEquivErrorMs ms) must be <= 2.0 ms", dtEquivErrorMs <= 2.0)
+            assertTrue(
+                "Arrival jitter ($injectedArrivalJitterMs ms) must have been injected",
+                injectedArrivalJitterMs >= 20.0
+            )
+            assertTrue(
+                "Hardware delta-T equivalent error ($dtEquivErrorMs ms) must be <= 2.0 ms",
+                dtEquivErrorMs <= 2.0
+            )
             assertTrue("EKF p95 cycle latency ($p95Ms ms) must be <= 2.0 ms", p95Ms <= 2.0)
         } finally {
             device.shutDown()
@@ -648,6 +668,7 @@ class MeasuredNfrBenchmarkTest {
      * on real SpeedAndLocationDevice_GPS.
      */
     @Test
+    @Tst("TST-NFR-002")
     fun testNfr002_stationaryPinningDrift_measuredBelowHalfMeterPerMinute() {
         TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
         val sensorManager = MySensorManager(context)
@@ -675,7 +696,8 @@ class MeasuredNfrBenchmarkTest {
                 device.onNewLocation(fix)
             }
 
-            val accumulatedMeters = (sensorManager.getSensor(SensorType.DISTANCE_m)?.value as? Number)?.toDouble() ?: 0.0
+            val accumulatedMeters =
+                (sensorManager.getSensor(SensorType.DISTANCE_m)?.value as? Number)?.toDouble() ?: 0.0
             val driftPerMin = accumulatedMeters / 30.0
             val pinnedDuringRest = device.isStationaryPinned
 
@@ -729,6 +751,7 @@ class MeasuredNfrBenchmarkTest {
      * TST-NFR-003: Measured periodic 1-Hz tick latency on TrackerService.tracker (< 50 ms p99).
      */
     @Test
+    @Tst("TST-NFR-003")
     fun testNfr003_periodicTickLatency_measuredBelow50Ms() {
         val sensorMap = mutableMapOf<SensorType, SensorData<*>>()
         WorkoutSummariesDatabaseManager.getInstance(context).database
@@ -758,16 +781,20 @@ class MeasuredNfrBenchmarkTest {
             val trackerRunnable = trackerField.get(service) as Runnable
 
             fun populateTick(sec: Int) {
-                sensorMap[SensorType.TIME_ACTIVE] = SensorData<Number>(SensorType.TIME_ACTIVE, sec, sec.toString(), null)
+                sensorMap[SensorType.TIME_ACTIVE] =
+                    SensorData<Number>(SensorType.TIME_ACTIVE, sec, sec.toString(), null)
                 sensorMap[SensorType.TIME_TOTAL] = SensorData<Number>(SensorType.TIME_TOTAL, sec, sec.toString(), null)
-                sensorMap[SensorType.DISTANCE_m] = SensorData<Number>(SensorType.DISTANCE_m, sec * 8.0, "${sec * 8}", null)
+                sensorMap[SensorType.DISTANCE_m] =
+                    SensorData<Number>(SensorType.DISTANCE_m, sec * 8.0, "${sec * 8}", null)
                 sensorMap[SensorType.SPEED_mps] = SensorData<Number>(SensorType.SPEED_mps, 8.0, "8.0", null)
                 sensorMap[SensorType.HR] = SensorData<Number>(SensorType.HR, 145, "145", null)
                 sensorMap[SensorType.CADENCE] = SensorData<Number>(SensorType.CADENCE, 88, "88", null)
                 sensorMap[SensorType.POWER] = SensorData<Number>(SensorType.POWER, 230, "230", null)
                 sensorMap[SensorType.ALTITUDE] = SensorData<Number>(SensorType.ALTITUDE, 520.0, "520", null)
-                sensorMap[SensorType.LATITUDE] = SensorData<Number>(SensorType.LATITUDE, 48.137 + sec * 0.00005, "48.137", null)
-                sensorMap[SensorType.LONGITUDE] = SensorData<Number>(SensorType.LONGITUDE, 11.575 + sec * 0.00005, "11.575", null)
+                sensorMap[SensorType.LATITUDE] =
+                    SensorData<Number>(SensorType.LATITUDE, 48.137 + sec * 0.00005, "48.137", null)
+                sensorMap[SensorType.LONGITUDE] =
+                    SensorData<Number>(SensorType.LONGITUDE, 11.575 + sec * 0.00005, "11.575", null)
             }
 
             val warmupTicks = 100
@@ -832,6 +859,7 @@ class MeasuredNfrBenchmarkTest {
      */
     @Test
     @Suppress("ExplicitGarbageCollectionCall") // Intentional GC stabilization for NFR-005 heap measurement
+    @Tst("TST-NFR-005")
     fun testNfr005_dedicatedHeapFootprint_measuredBelow40Mb() {
         val avgSensors = setOf(SensorType.HR, SensorType.SPEED_mps, SensorType.CADENCE, SensorType.POWER)
         val warmupSession = LiveWorkoutSession(99L, avgSensors)
@@ -873,7 +901,8 @@ class MeasuredNfrBenchmarkTest {
         val deltaMb = kotlin.math.max(0.0, (afterUsedBytes - baselineUsedBytes) / (1024.0 * 1024.0))
         // Keep session reachable until after heap reading
         assertNotNull(session.startLatLng)
-        // Enforce < 40 MB dedicated delta AND <= 150 MB total ceiling (or bounded below baseline + 40 MB when Robolectric test harness shadow classes pre-occupy >110 MB)
+        // Enforce < 40 MB dedicated delta AND <= 150 MB total ceiling
+        // (or bounded below baseline + 40 MB when Robolectric test harness shadow classes pre-occupy >110 MB)
         val totalCeilingMb = if (baselineHeapMb <= 110.0) 150.0 else baselineHeapMb + 40.0
         val passed = deltaMb < 40.0 && totalHeapMb <= totalCeilingMb && streamIncrements > 0
 
@@ -891,7 +920,8 @@ class MeasuredNfrBenchmarkTest {
                 measuredIterations = replayTicks,
                 details = String.format(
                     Locale.US,
-                    "delta_mb=%.3f, baseline_heap_mb=%.3f, total_used_heap_mb=%.3f, total_ceiling_mb=%.1f, stream_increments=%d, samples=%d",
+                    "delta_mb=%.3f, baseline_heap_mb=%.3f, total_used_heap_mb=%.3f, " +
+                        "total_ceiling_mb=%.1f, stream_increments=%d, samples=%d",
                     deltaMb,
                     baselineHeapMb,
                     totalHeapMb,
@@ -914,10 +944,13 @@ class MeasuredNfrBenchmarkTest {
      * ProxySensor -> BANALService -> SensorListener.
      */
     @Test
+    @Tst("TST-NFR-007")
     fun testNfr007_sensorDispatchLatency_measuredBelow25Ms() {
         val sensorManager = MySensorManager(context)
         val banalService = BANALService()
-        val attachMethod = ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply {
+        val attachMethod = ContextWrapper::class.java
+            .getDeclaredMethod("attachBaseContext", Context::class.java)
+            .apply {
             isAccessible = true
         }
         attachMethod.invoke(banalService, context)
@@ -1001,6 +1034,7 @@ class MeasuredNfrBenchmarkTest {
      * TST-NFR-008: Measured sensor disconnect watchdog failover timeout (<= 3.5 s / 3500 ms).
      */
     @Test
+    @Tst("TST-NFR-008")
     fun testNfr008_sensorFailoverWatchdog_measuredWithin3500Ms() {
         assertEquals(3500L, BTLERadarDevice.WATCHDOG_TIMEOUT_MS)
         assertEquals(3500L, ANTBikeRadarDevice.WATCHDOG_TIMEOUT_MS)
@@ -1058,13 +1092,17 @@ class MeasuredNfrBenchmarkTest {
 
     /**
      * TST-NFR-009: Measured PowerManager PARTIAL_WAKE_LOCK bounding & release timing on real
-     * TrackerService lifecycle (onCreate -> onStartCommand(START_NORMAL) -> PAUSED -> TRACKING -> ACTION_STOP -> onDestroy).
+     * TrackerService lifecycle
+     * (onCreate -> onStartCommand(START_NORMAL) -> PAUSED -> TRACKING -> ACTION_STOP -> onDestroy).
      */
     @Test
+    @Tst("TST-NFR-009")
     fun testNfr009_wakeLockBounding_measuredZeroLeaksOnStop() {
         val sensorMap = mutableMapOf<SensorType, SensorData<*>>()
         val service = TestableTrackerService()
-        val attachMethod = ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply {
+        val attachMethod = ContextWrapper::class.java
+            .getDeclaredMethod("attachBaseContext", Context::class.java)
+            .apply {
             isAccessible = true
         }
         attachMethod.invoke(service, context)
@@ -1107,7 +1145,9 @@ class MeasuredNfrBenchmarkTest {
                 isAccessible = true
                 set(service, mockApp)
             }
-            val mockSportRepo = mockk<com.atrainingtracker.trainingtracker.repositories.SportTypesRepository>(relaxed = true)
+            val mockSportRepo = mockk<com.atrainingtracker.trainingtracker.repositories.SportTypesRepository>(
+                relaxed = true
+            )
             every { mockSportRepo.getBSportType(any()) } returns BSportType.BIKE
             every { mockSportRepo.getUIName(any()) } returns "Cycling"
             TrackerService::class.java.getDeclaredField("mSportTypesRepository").apply {
@@ -1116,7 +1156,10 @@ class MeasuredNfrBenchmarkTest {
             }
             TrackerService::class.java.getDeclaredField("mKnownLocationsRepository").apply {
                 isAccessible = true
-                set(service, mockk<com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository>(relaxed = true))
+                set(
+                    service,
+                    mockk<com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository>(relaxed = true)
+                )
             }
 
             TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
@@ -1173,7 +1216,8 @@ class MeasuredNfrBenchmarkTest {
                     measuredIterations = 1,
                     details = String.format(
                         Locale.US,
-                        "held_on_create=%s, held_tracking=%s, held_paused=%s, released_after_stop=%s, ref_cleared=%s, stopped=%s",
+                        "held_on_create=%s, held_tracking=%s, held_paused=%s, " +
+                            "released_after_stop=%s, ref_cleared=%s, stopped=%s",
                         heldAfterOnCreate,
                         heldDuringTracking,
                         heldDuringPaused,
@@ -1199,6 +1243,7 @@ class MeasuredNfrBenchmarkTest {
      * via TrackerService's mDbExecutor and WorkoutRepository.recordLiveSample().
      */
     @Test
+    @Tst("TST-NFR-010")
     fun testNfr010_databaseSampleWriteLatency_measuredOffMainThreadBelow30Ms() {
         WorkoutSummariesDatabaseManager.getInstance(context).database
             .rawQuery("PRAGMA journal_mode=WAL", null).use { it.moveToFirst() }
@@ -1329,6 +1374,7 @@ class MeasuredNfrBenchmarkTest {
      * TST-NFR-011: Measured SQLite storage growth rate over 3,600 consecutive 1-Hz rows (<= 360 KB/h).
      */
     @Test
+    @Tst("TST-NFR-011")
     fun testNfr011_telemetryStorageGrowthRate_measuredBelow360KbPerHour() {
         val samplesMgr = WorkoutSamplesDatabaseManager.getInstance(context)
         val fileBaseName = "2026-11-17-090000"
@@ -1410,6 +1456,7 @@ class MeasuredNfrBenchmarkTest {
      * TST-NFR-013: Measured live map polyline geometry update latency (< 30 ms) on 10,000-point track.
      */
     @Test
+    @Tst("TST-NFR-013")
     fun testNfr013_mapPolylineUpdateLatency_measuredBelow30Ms() {
         val decimator = IncrementalTrackDecimator()
         val fullTrack = ArrayList<LatLng>(10_000)
@@ -1472,6 +1519,7 @@ class MeasuredNfrBenchmarkTest {
      * TST-NFR-014: Measured cockpit telemetry StateFlow emission throttling (<= 1.0 Hz) on BANALServiceRepository.
      */
     @Test
+    @Tst("TST-NFR-014")
     fun testNfr014_cockpitTelemetryThrottling_measuredMaxOneHzOverFiveSeconds() {
         val testDispatcher = StandardTestDispatcher()
         Dispatchers.setMain(testDispatcher)

@@ -31,19 +31,25 @@ DEFAULT_MIN_TIER2_TESTS = 100
 
 try:
     from tools.verify_requirement_governance import (
+        compute_verified_tst_rebaseline_report,
         correlate_test_results_to_tsts,
+        extract_method_level_tst_links,
         extract_test_code_tags,
         parse_junit_xml_results,
     )
 except ImportError:
     try:
         from verify_requirement_governance import (  # type: ignore
+            compute_verified_tst_rebaseline_report,
             correlate_test_results_to_tsts,
+            extract_method_level_tst_links,
             extract_test_code_tags,
             parse_junit_xml_results,
         )
     except ImportError:
+        compute_verified_tst_rebaseline_report = None  # type: ignore
         correlate_test_results_to_tsts = None  # type: ignore
+        extract_method_level_tst_links = None  # type: ignore
         extract_test_code_tags = None  # type: ignore
         parse_junit_xml_results = None  # type: ignore
 
@@ -521,6 +527,7 @@ def render_markdown_evidence(
     tst_results: Dict[str, Any],
     coverage_summary: Dict[str, Any],
     nfr_summary: Optional[Dict[str, Any]] = None,
+    rebaseline_summary: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Renders structured Markdown test evidence deliverable (REQ-PRO-100.1)."""
     failures = test_summary.get("failures", 0)
@@ -584,18 +591,31 @@ def render_markdown_evidence(
         "",
         "---",
         "",
-        "## 3. Evaluated TST Specifications",
+        "## 3. Evaluated TST Specifications (Method-Level Correlation)",
+        f"- **Correlation Mode**: `method_level` (ATT-9515 / Finding C-01; zero comment-only or class-level inflation)",
         f"- **Total Correlated TSTs**: {len(tst_results):,}",
+    ])
+    if rebaseline_summary:
+        md.append(
+            f"- **Method-Level `[Verified]` Re-Baseline**: "
+            f"{rebaseline_summary.get('method_level_linked_count', 0)}/{rebaseline_summary.get('total_verified_tsts', 0)} "
+            f"({rebaseline_summary.get('method_level_linked_pct', 0.0):.1f}%) method-level linked "
+            f"({rebaseline_summary.get('method_level_passing_count', 0)} passing, "
+            f"{rebaseline_summary.get('doc_lint_only_excluded_count', 0)} doc-lint-only excluded, "
+            f"{rebaseline_summary.get('legacy_comment_only_count', 0)} legacy comment-only pending `@Tst` migration)"
+        )
+    md.extend([
         "",
-        "| TST ID | Status | Passing Cases | Failing Cases |",
-        "| :--- | :---: | :---: | :---: |",
+        "| TST ID | Status | Passing Cases | Failing Cases | Skipped Cases |",
+        "| :--- | :---: | :---: | :---: | :---: |",
     ])
 
     sorted_tsts = sorted(tst_results.items())
     for tid, tdata in sorted_tsts[:50]:  # Show top 50 in MD, full list in JSON
         p_count = len(tdata.get("passing_cases", []))
         f_count = len(tdata.get("failing_cases", []))
-        md.append(f"| `{tid}` | **{tdata.get('status', 'UNKNOWN')}** | {p_count} | {f_count} |")
+        s_count = len(tdata.get("skipped_cases", []))
+        md.append(f"| `{tid}` | **{tdata.get('status', 'UNKNOWN')}** | {p_count} | {f_count} | {s_count} |")
 
     if len(sorted_tsts) > 50:
         md.append(f"\n*(Remaining {len(sorted_tsts) - 50} TST specifications recorded in companion JSON)*")
@@ -869,10 +889,24 @@ def generate_test_evidence(
                 repo_root=root,
             )
 
-        # Correlate with TST code tags if available
-        code_tags = extract_test_code_tags(repo_root=root) if extract_test_code_tags else None
+        # Correlate strictly at method level (@Tst/@tst/method name) excluding doc-lint for SW TSTs (ATT-9515)
+        method_links = (
+            extract_method_level_tst_links(repo_root=root, exclude_doc_lint_for_sw=True)
+            if extract_method_level_tst_links
+            else None
+        )
+        code_tags = (
+            extract_test_code_tags(repo_root=root, include_legacy_comments=False, exclude_doc_lint_for_sw=True)
+            if (method_links is None and extract_test_code_tags)
+            else None
+        )
         if correlate_test_results_to_tsts:
-            correlate_test_results_to_tsts(parsed_junit, code_tags=code_tags)
+            correlate_test_results_to_tsts(
+                parsed_junit,
+                code_tags=code_tags,
+                method_links=method_links,
+                exclude_doc_lint_for_sw=True,
+            )
 
         test_summary = parsed_junit.get("summary", {
             "total": 0, "passed": 0, "failures": 0, "errors": 0, "skipped": 0, "time": 0.0
@@ -929,29 +963,90 @@ def generate_test_evidence(
     manual_protocol_path = os.path.join(root, "docs", "engineering", "test_evidence", "nfr_manual_protocol_template.md")
     nfr_summary = parse_nfr_measurements(effective_nfr_json, manual_protocol_path=manual_protocol_path)
 
-    # 3. Assemble JSON Payload
+    # 3. Assemble JSON Payload (ATT-9515: method-level correlation + per-method pass index)
     tst_clean_results: Dict[str, Any] = {}
-    for tid, tdata in tst_results.items():
+    for tid, tdata in sorted(tst_results.items()):
+        passing_cases = tdata.get("passing_cases", [])
+        failing_cases = tdata.get("failing_cases", [])
+        skipped_cases = tdata.get("skipped_cases", [])
         tst_clean_results[tid] = {
             "status": tdata.get("status", "UNKNOWN"),
-            "passing_cases_count": len(tdata.get("passing_cases", [])),
-            "failing_cases_count": len(tdata.get("failing_cases", [])),
+            "passing_cases_count": len(passing_cases),
+            "failing_cases_count": len(failing_cases),
+            "skipped_cases_count": len(skipped_cases),
+            "passing_methods": sorted(
+                {f"{c.get('classname', '')}#{c.get('name', '')}" for c in passing_cases}
+            ),
             "failing_cases": [
-                {"name": c.get("name"), "classname": c.get("classname"), "failure_message": c.get("failure_message")}
-                for c in tdata.get("failing_cases", [])
+                {
+                    "name": c.get("name"),
+                    "classname": c.get("classname"),
+                    "failure_message": c.get("failure_message") or c.get("message") or "",
+                }
+                for c in failing_cases
             ],
         }
+
+    passed_methods_by_class: Dict[str, List[str]] = {}
+    failed_methods_by_class: Dict[str, List[str]] = {}
+    skipped_methods_by_class: Dict[str, List[str]] = {}
+    for tc in parsed_junit.get("testcases", []):
+        cls_name = tc.get("classname", "") or ""
+        m_name = tc.get("name", "") or ""
+        st = tc.get("status", "")
+        if not cls_name or not m_name:
+            continue
+        if st == "PASS":
+            passed_methods_by_class.setdefault(cls_name, []).append(m_name)
+        elif st in ("FAIL", "ERROR"):
+            failed_methods_by_class.setdefault(cls_name, []).append(m_name)
+        elif st == "SKIPPED":
+            skipped_methods_by_class.setdefault(cls_name, []).append(m_name)
+
+    for bucket in (passed_methods_by_class, failed_methods_by_class, skipped_methods_by_class):
+        for cls_name in list(bucket.keys()):
+            bucket[cls_name] = sorted(set(bucket[cls_name]))
+
+    rebaseline_summary: Optional[Dict[str, Any]] = None
+    docs_tests_dir = os.path.join(root, "docs", "tests")
+    if compute_verified_tst_rebaseline_report and os.path.isdir(docs_tests_dir):
+        try:
+            rb = compute_verified_tst_rebaseline_report(
+                repo_root=root,
+                test_results=parsed_junit,
+            )
+            rebaseline_summary = {
+                "total_tsts": rb["total_tsts"],
+                "total_verified_tsts": rb["total_verified_tsts"],
+                "method_level_linked_count": rb["method_level_linked_count"],
+                "method_level_linked_pct": rb["method_level_linked_pct"],
+                "method_level_passing_count": len(rb["method_level_passing"]),
+                "method_level_failing_count": len(rb["method_level_failing"]),
+                "method_level_skipped_count": len(rb["method_level_skipped"]),
+                "method_level_pending_baseline_count": len(rb["method_level_pending_baseline"]),
+                "doc_lint_only_excluded_count": len(rb["doc_lint_only_excluded"]),
+                "legacy_comment_only_count": len(rb["legacy_comment_only"]),
+                "completely_unlinked_count": len(rb["completely_unlinked"]),
+            }
+        except Exception:
+            rebaseline_summary = None
 
     payload = {
         "target": target_id,
         "type": target_type,
         "commit": commit,
         "timestamp": ts,
+        "correlation_mode": "method_level",
         "unit_tests": test_summary,
         "coverage": coverage_summary,
         "tst_results": tst_clean_results,
+        "passed_methods": passed_methods_by_class,
+        "failed_methods": failed_methods_by_class,
+        "skipped_methods": skipped_methods_by_class,
         "nfr_verification": nfr_summary,
     }
+    if rebaseline_summary is not None:
+        payload["method_level_rebaseline"] = rebaseline_summary
 
     # 4. Write Files
     # Normalize filename: e.g. sprint/2026-46.8 -> sprint_2026-46.8
@@ -971,6 +1066,7 @@ def generate_test_evidence(
         tst_results=tst_results,
         coverage_summary=coverage_summary,
         nfr_summary=nfr_summary,
+        rebaseline_summary=rebaseline_summary,
     )
     with open(md_path, "w", encoding="utf-8") as f:
         f.write(md_content)

@@ -17,6 +17,7 @@ Invariants:
   - Deterministic exit codes: 0 = valid / compliant, 1 = schema failure.
 """
 
+import ast
 import csv
 import json
 import os
@@ -25,6 +26,105 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
+
+
+def tst(*ids):
+    """
+    Method-level TST traceability decorator for Python unittest methods (ATT-9515 / Finding C-01).
+
+    Usage:
+        @tst("TST-PRO-099")
+        def test_something(self):
+            ...
+    """
+    def _decorator(func):
+        existing = list(getattr(func, "__tst_ids__", ()))
+        existing.extend(str(tid) for tid in ids)
+        setattr(func, "__tst_ids__", tuple(existing))
+        return func
+
+    return _decorator
+
+
+# Doc-lint / governance / static-document contract tests (ATT-9515 / Finding C-01 AC 3).
+# Allowed strictly for process specifications (TST-PRO-*); excluded from backing behavioral SW TST-*.
+DOC_LINT_CONTRACT_TEST_CLASSES = frozenset({
+    "AspiceSweAuditContractTest",
+    "AdrCompletenessContractTest",
+    "ArchitectureConformanceContractTest",
+    "DeadCodeEliminationContractTest",
+    "DetailedDesignParityContractTest",
+    "HardcodedStringsAndUnitsContractTest",
+    "InterfaceSignatureDriftContractTest",
+    "JavaCoreMigrationStrategyContractTest",
+    "NonFunctionalRequirementsContractTest",
+    "PlayStoreListingContractTest",
+    "PromoVideoAssetsContractTest",
+    "ReadmePlayStoreBadgeContractTest",
+    "ReleaseCiAndLintConfigContractTest",
+    "SourceTextReadingAuditContractTest",
+    "SystemArchitectureDesignContractTest",
+    "SystemContextContractTest",
+    "SystemDataExchangeRequirementsContractTest",
+    "SystemLiveTrackingRequirementsContractTest",
+    "SystemRequirementsContractTest",
+    "SystemVerificationContractTest",
+    "SystemVerificationProtocolContractTest",
+    "ThemeColorCentralizationAuditTest",
+    "UiReflectionOnlyTestAuditContractTest",
+    "test_aspice_swe_audit",
+    "test_auto_gate",
+    "test_baseline_manager",
+    "test_doc_and_system_contracts",
+    "test_generate_release_verification_summary",
+    "test_generate_test_evidence",
+    "test_jira_accounts",
+    "test_jira_story_points",
+    "test_jira_util",
+    "test_method_scorecard",
+    "test_po_weekly_session",
+    "test_shard_living_docs",
+    "test_sprint_metrics",
+    "test_verify_requirement_governance",
+})
+
+
+def is_doc_lint_contract_test(file_path="", class_name=None):
+    """
+    Returns True if the given test source file or class name is a document-lint / governance
+    contract suite that may only verify process specs (TST-PRO-*), not behavioral SW TST-* (ATT-9515).
+    """
+    stem = os.path.splitext(os.path.basename(file_path or ""))[0]
+    leaf = (class_name or "").split(".")[-1].split("$")[0]
+    if stem in DOC_LINT_CONTRACT_TEST_CLASSES or leaf in DOC_LINT_CONTRACT_TEST_CLASSES:
+        return True
+    if re.match(r"^System.*ContractTest$", stem) or re.match(r"^System.*ContractTest$", leaf):
+        return True
+    return False
+
+
+def is_tst_allowed_for_test_source(tst_id, file_path="", class_name=None, exclude_doc_lint_for_sw=True):
+    """
+    Checks whether a test source file/class is permitted to provide verification evidence for tst_id.
+    - Doc-lint contract tests are permitted strictly for TST-PRO-* (AC 3).
+    - Non-doc-lint Python tools/test_*.py suites retain domain-prefix scoping.
+    """
+    if exclude_doc_lint_for_sw and is_doc_lint_contract_test(file_path, class_name):
+        return tst_id.startswith("TST-PRO-")
+    norm_fp = (file_path or "").replace("\\", "/")
+    is_tool_script = norm_fp.startswith("tools/") or norm_fp == "tools" or norm_fp.endswith(".py")
+    if is_tool_script:
+        allowed_tool_prefixes = (
+            "TST-PRO-",
+            "TST-STR-",
+            "TST-TOOL-",
+            "TST-STB-",
+            "TST-TST-",
+            "TST-SIM-",
+            "TST-TRK-017",
+        )
+        return tst_id.startswith(allowed_tool_prefixes)
+    return True
 
 MANDATORY_FIELDS = [
     r"Original Requirement ID & Target",
@@ -182,7 +282,7 @@ LEGACY_MISSING_DESCRIPTION_REQS = frozenset({
 
 
 
-def get_git_diff(base_ref="develop", target_paths=None):
+def get_git_diff(base_ref="develop", target_paths=None, repo_root=None):
     """
     Retrieves the git diff for target_paths against base_ref (or merge-base with base_ref).
     If base_ref is not resolvable or in detached HEAD, falls back to diff against HEAD or staged/working tree.
@@ -192,18 +292,22 @@ def get_git_diff(base_ref="develop", target_paths=None):
     elif isinstance(target_paths, str):
         target_paths = [target_paths]
 
+    git_kwargs = {"stderr": subprocess.DEVNULL}
+    if repo_root:
+        git_kwargs["cwd"] = repo_root
+
     if base_ref == "develop":
         try:
             sprint_branches = subprocess.check_output(
                 ["git", "for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads/sprint/*"],
-                stderr=subprocess.DEVNULL,
+                **git_kwargs,
             ).decode("utf-8").strip().splitlines()
             best_sb = None
             best_commit_time = -1
             for sb in sprint_branches:
                 ret = subprocess.call(
                     ["git", "merge-base", "--is-ancestor", sb, "HEAD"],
-                    stderr=subprocess.DEVNULL,
+                    **git_kwargs,
                 )
                 if ret == 0:
                     base_ref = sb
@@ -212,12 +316,12 @@ def get_git_diff(base_ref="develop", target_paths=None):
                 try:
                     mb = subprocess.check_output(
                         ["git", "merge-base", sb, "HEAD"],
-                        stderr=subprocess.DEVNULL,
+                        **git_kwargs,
                     ).decode("utf-8").strip()
                     if mb:
                         ts = int(subprocess.check_output(
                             ["git", "log", "-1", "--format=%ct", mb],
-                            stderr=subprocess.DEVNULL,
+                            **git_kwargs,
                         ).decode("utf-8").strip())
                         if ts > best_commit_time:
                             best_commit_time = ts
@@ -233,18 +337,18 @@ def get_git_diff(base_ref="develop", target_paths=None):
     try:
         mb = subprocess.check_output(
             ["git", "merge-base", base_ref, "HEAD"],
-            stderr=subprocess.DEVNULL,
+            **git_kwargs,
         ).decode("utf-8").strip()
         if mb:
             cmd = ["git", "diff", f"{mb}", "--"] + target_paths
-            return subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode("utf-8")
+            return subprocess.check_output(cmd, **git_kwargs).decode("utf-8")
     except Exception:
         pass
 
     # Fallback to direct diff with base_ref
     try:
         cmd = ["git", "diff", f"{base_ref}", "--"] + target_paths
-        diff = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode("utf-8")
+        diff = subprocess.check_output(cmd, **git_kwargs).decode("utf-8")
         if diff.strip():
             return diff
     except Exception:
@@ -253,7 +357,7 @@ def get_git_diff(base_ref="develop", target_paths=None):
     # Fallback to working tree / uncommitted changes
     try:
         cmd = ["git", "diff", "HEAD", "--"] + target_paths
-        diff = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode("utf-8")
+        diff = subprocess.check_output(cmd, **git_kwargs).decode("utf-8")
         return diff
     except Exception:
         return ""
@@ -2834,7 +2938,11 @@ def find_code_traceability_orphans(
     req_pat = re.compile(r"(?<![A-Za-z0-9_-])REQ-[A-Z]+-[0-9]+(?:\.[0-9]+)?(?![A-Za-z0-9_-])")
     tst_pat = re.compile(r"(?<![A-Za-z0-9_-])TST-[A-Z]+-[0-9]+(?:\.[0-9]+)?(?![A-Za-z0-9_-])")
 
-    ignored_file_patterns = {"test_verify_requirement_governance.py", "traceability_baseline.json"}
+    ignored_file_patterns = {
+        "test_verify_requirement_governance.py",
+        "traceability_baseline.json",
+        "verified_tst_ratchet_baseline.json",
+    }
 
     orphan_reqs = {}
     orphan_tsts = {}
@@ -3598,73 +3706,470 @@ class TraceabilityCoverageReport:
             return default
 
 
-def extract_test_code_tags(test_sources=None, repo_root=None):
-    """
-    Extracts all test code tags (TST-*) across test source files.
-    Supports:
-      - None (scans app/src/test under repo_root)
-      - directory path (str)
-      - dict: {rel_path: str_content_or_lines}
-      - list/tuple: file paths or (rel_path, content_or_lines) tuples
-    Normalizes method sub-tags (e.g. TST-XXX-001_1, TST-XXX-001.1, TST-XXX-001-A) to their base TST-XXX-001 ID.
-    Returns dict mapping base TST ID to list of occurrences: {base_id: [{"file": fp, "line": lno, "raw_tag": raw}]}.
-    """
+_TST_TAG_RE = re.compile(r"(?<![A-Za-z0-9_-])(TST-[A-Z]+-[0-9]+(?:[\._-][A-Za-z0-9_-]+)*)")
+_TST_BASE_RE = re.compile(r"^(TST-[A-Z]+-[0-9]+)")
+_TST_NAME_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])TST[_-]([A-Z]+)[_-]([0-9]+)", re.IGNORECASE)
+_KT_COMMENT_OR_STRING_RE = re.compile(
+    r'`[^`]*`|"""[\s\S]*?"{3,}|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])\'|//[^\n]*|/\*[\s\S]*?\*/'
+)
+_KT_TOKEN_RE = re.compile(
+    r"`[^`]+`"
+    r'|"""[\s\S]*?"{3,}'
+    r'|"(?:\\.|[^"\\])*"'
+    r"|'(?:\\.|[^'\\])'"
+    r"|@[A-Za-z_][A-Za-z0-9_.]*"
+    r"|\b[A-Za-z_][A-Za-z0-9_]*\b"
+    r"|[{}();]"
+)
+_KT_METHOD_MODIFIERS = frozenset({
+    "public", "private", "protected", "internal", "open", "final", "abstract",
+    "override", "suspend", "static", "synchronized", "inline", "tailrec",
+    "operator", "infix", "external", "actual", "expect", "strictfp", "native",
+})
+
+
+def _normalize_tst_base_id(raw_tag):
+    """Normalizes TST-XXX-001.1 / TST_XXX_001_2 -> base TST-XXX-001."""
+    if not raw_tag:
+        return None
+    cleaned = re.sub(r"^TST[_-]([A-Za-z]+)[_-]([0-9]+)", lambda m: f"TST-{m.group(1).upper()}-{m.group(2)}", raw_tag.strip())
+    m = _TST_BASE_RE.match(cleaned)
+    return m.group(1) if m else None
+
+
+def _strip_kotlin_java_comments(text):
+    """Strips // and /* ... */ (including KDoc/Javadoc /** ... */) while preserving line numbers, strings, and backticks."""
+    def _repl(match):
+        tok = match.group(0)
+        if tok[0] in ('"', "'", "`"):
+            return tok
+        return re.sub(r"[^\n]", " ", tok)
+
+    return _KT_COMMENT_OR_STRING_RE.sub(_repl, text)
+
+
+def _collect_test_files_for_scanning(test_sources=None, repo_root=None):
+    """Collects (rel_fp, text) pairs from app/src/{test,androidTest} and tools/test_*.py (or explicit test_sources)."""
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
     files_to_scan = []
     if test_sources is None:
-        test_dir = os.path.join(repo_root, "app/src/test")
-        if os.path.isdir(test_dir):
-            for root, dirs, files in os.walk(test_dir):
-                for f in sorted(files):
-                    if f.endswith(".kt") or f.endswith(".java"):
-                        abs_fp = os.path.join(root, f)
-                        rel_fp = os.path.relpath(abs_fp, repo_root)
-                        with open(abs_fp, "r", encoding="utf-8", errors="ignore") as fh:
-                            files_to_scan.append((rel_fp, fh.readlines()))
-        android_test_dir = os.path.join(repo_root, "app/src/androidTest")
-        if os.path.isdir(android_test_dir):
-            for root, dirs, files in os.walk(android_test_dir):
-                for f in sorted(files):
-                    if f.endswith(".kt") or f.endswith(".java"):
-                        abs_fp = os.path.join(root, f)
-                        rel_fp = os.path.relpath(abs_fp, repo_root)
-                        with open(abs_fp, "r", encoding="utf-8", errors="ignore") as fh:
-                            files_to_scan.append((rel_fp, fh.readlines()))
+        for sub_dir in ("app/src/test", "app/src/androidTest"):
+            abs_dir = os.path.join(repo_root, sub_dir)
+            if os.path.isdir(abs_dir):
+                for root, _, files in os.walk(abs_dir):
+                    for f in sorted(files):
+                        if f.endswith(".kt") or f.endswith(".java"):
+                            abs_fp = os.path.join(root, f)
+                            rel_fp = os.path.relpath(abs_fp, repo_root).replace(os.sep, "/")
+                            with open(abs_fp, "r", encoding="utf-8", errors="ignore") as fh:
+                                files_to_scan.append((rel_fp, fh.read()))
         tools_dir = os.path.join(repo_root, "tools")
         if os.path.isdir(tools_dir):
             for f in sorted(os.listdir(tools_dir)):
                 if f.startswith("test_") and f.endswith(".py"):
                     abs_fp = os.path.join(tools_dir, f)
-                    rel_fp = os.path.relpath(abs_fp, repo_root)
+                    rel_fp = os.path.relpath(abs_fp, repo_root).replace(os.sep, "/")
                     with open(abs_fp, "r", encoding="utf-8", errors="ignore") as fh:
-                        files_to_scan.append((rel_fp, fh.readlines()))
+                        files_to_scan.append((rel_fp, fh.read()))
     elif isinstance(test_sources, str) and os.path.isdir(test_sources):
-        for root, dirs, files in os.walk(test_sources):
+        for root, _, files in os.walk(test_sources):
             for f in sorted(files):
                 if f.endswith(".kt") or f.endswith(".java") or (f.startswith("test_") and f.endswith(".py")):
                     abs_fp = os.path.join(root, f)
-                    rel_fp = os.path.relpath(abs_fp, repo_root) if repo_root else abs_fp
+                    rel_fp = os.path.relpath(abs_fp, repo_root).replace(os.sep, "/") if repo_root else abs_fp
                     with open(abs_fp, "r", encoding="utf-8", errors="ignore") as fh:
-                        files_to_scan.append((rel_fp, fh.readlines()))
+                        files_to_scan.append((rel_fp, fh.read()))
     elif isinstance(test_sources, dict):
         for k, v in sorted(test_sources.items()):
-            lines = v.splitlines(keepends=True) if isinstance(v, str) else list(v)
-            files_to_scan.append((k, lines))
+            txt = v if isinstance(v, str) else "".join(v)
+            files_to_scan.append((k.replace(os.sep, "/"), txt))
     elif isinstance(test_sources, (list, tuple)):
         for item in test_sources:
             if isinstance(item, tuple) and len(item) == 2:
                 k, v = item
-                lines = v.splitlines(keepends=True) if isinstance(v, str) else list(v)
-                files_to_scan.append((k, lines))
+                txt = v if isinstance(v, str) else "".join(v)
+                files_to_scan.append((k.replace(os.sep, "/"), txt))
             elif isinstance(item, str) and os.path.isfile(item):
                 with open(item, "r", encoding="utf-8", errors="ignore") as fh:
-                    files_to_scan.append((item, fh.readlines()))
+                    files_to_scan.append((item.replace(os.sep, "/"), fh.read()))
 
-    tag_pattern = re.compile(r"(?<![A-Za-z0-9_-])(TST-[A-Z]+-[0-9]+(?:[\._-][A-Za-z0-9_-]+)*)")
-    base_pattern = re.compile(r"^(TST-[A-Z]+-[0-9]+)")
+    return files_to_scan
 
+
+def _extract_kt_java_method_tst_links(rel_fp, text):
+    """
+    Parses a Kotlin or Java test file strictly for method-level TST links (ATT-9515 / C-01):
+      - @Tst("TST-...") / @Tst(ids = ["TST-..."]) annotations directly attached to a fun/void declaration
+      - Canonical TST[_-]<DOM>[_-]<NUM> tokens in the test method name (including Kotlin backtick names)
+    Strictly rejects file-level comments, KDoc/Javadoc, class-level @Tst, and body string literals.
+    Returns list of dicts: {file, class, method, line, raw_tag, base_id, link_kind}.
+    """
+    if not re.search(r"@(?:[A-Za-z_][A-Za-z0-9_]*\.)*Tst\b", text) and not _TST_NAME_TOKEN_RE.search(text):
+        return []
+    cleaned = _strip_kotlin_java_comments(text)
+    pkg_match = re.search(r"^\s*package\s+([A-Za-z0-9_.]+)", cleaned, re.MULTILINE)
+    pkg_name = pkg_match.group(1) if pkg_match else ""
+    fallback_cls = os.path.splitext(os.path.basename(rel_fp))[0]
+
+    # Precompute newline offsets for O(log N) line number lookup via bisect-free running counter
+    tokens = list(_KT_TOKEN_RE.finditer(cleaned))
+    n = len(tokens)
+    results = []
+
+    def _line_of(pos):
+        return cleaned.count("\n", 0, pos) + 1
+
+    brace_depth = 0
+    class_stack = []  # list of (class_name, open_brace_depth)
+    method_body_end_depth = None  # brace_depth at which current method body started
+    pending_class_name = None
+    pending_tst_ann = []  # list of (line_no, raw_tag, base_id)
+
+    def _current_fqcn():
+        if class_stack:
+            cls_chain = "$".join(name for name, _ in class_stack)
+        else:
+            cls_chain = fallback_cls
+        return f"{pkg_name}.{cls_chain}" if pkg_name else cls_chain
+
+    i = 0
+    while i < n:
+        tok = tokens[i].group(0)
+        start_pos = tokens[i].start()
+
+        # Skip tokens inside a method body (only track brace depth to know when body exits)
+        if method_body_end_depth is not None:
+            if tok == "{":
+                brace_depth += 1
+            elif tok == "}":
+                brace_depth -= 1
+                while class_stack and brace_depth < class_stack[-1][1]:
+                    class_stack.pop()
+                if brace_depth <= method_body_end_depth:
+                    method_body_end_depth = None
+            i += 1
+            continue
+
+        if tok == "{":
+            brace_depth += 1
+            if pending_class_name:
+                class_stack.append((pending_class_name, brace_depth))
+                pending_class_name = None
+            pending_tst_ann.clear()
+            i += 1
+            continue
+
+        if tok == "}":
+            brace_depth = max(0, brace_depth - 1)
+            while class_stack and brace_depth < class_stack[-1][1]:
+                class_stack.pop()
+            pending_class_name = None
+            pending_tst_ann.clear()
+            i += 1
+            continue
+
+        if tok == ";":
+            pending_class_name = None
+            pending_tst_ann.clear()
+            i += 1
+            continue
+
+        # Handle annotations: @Tst(...) or other annotations @Test, @Suppress(...), etc.
+        if tok.startswith("@"):
+            ann_leaf = tok.split(".")[-1].lstrip("@")
+            ann_line = _line_of(start_pos)
+            # Consume optional (...) argument list belonging to this annotation
+            j = i + 1
+            arg_strings = []
+            if j < n and tokens[j].group(0) == "(":
+                pdepth = 1
+                j += 1
+                while j < n and pdepth > 0:
+                    sub = tokens[j].group(0)
+                    if sub == "(":
+                        pdepth += 1
+                    elif sub == ")":
+                        pdepth -= 1
+                    elif ann_leaf == "Tst" and (sub.startswith('"') or sub.startswith('"""')):
+                        arg_strings.append((_line_of(tokens[j].start()), sub.strip('"')))
+                    j += 1
+            if ann_leaf == "Tst":
+                for s_line, raw_s in arg_strings:
+                    for m in _TST_TAG_RE.finditer(raw_s):
+                        raw = m.group(1).rstrip(".")
+                        base_id = _normalize_tst_base_id(raw)
+                        if base_id:
+                            pending_tst_ann.append((s_line, raw, base_id))
+            i = j
+            continue
+
+        # Class / object / interface declarations discard any misplaced class-level @Tst
+        if tok in ("class", "object", "interface"):
+            pending_tst_ann.clear()
+            if i + 1 < n and re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", tokens[i + 1].group(0)):
+                pending_class_name = tokens[i + 1].group(0)
+                i += 2
+                continue
+            i += 1
+            continue
+
+        # Keep pending_tst_ann across method modifiers (public, suspend, override, etc.)
+        if tok in _KT_METHOD_MODIFIERS:
+            i += 1
+            continue
+
+        # Kotlin `fun` or Java `void` method declaration
+        if tok in ("fun", "void") and i + 1 < n:
+            next_tok = tokens[i + 1].group(0)
+            # Handle optional generic type params like `fun <T> foo(...)` or receiver `fun Foo.bar(...)`
+            name_idx = i + 1
+            if next_tok == "`" or next_tok.startswith("`") or re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", next_tok):
+                # Check if followed by `(` (ignoring simple generic/receiver tokens)
+                j = name_idx
+                # Advance past receiver if `Type.methodName(`
+                while j + 1 < n and tokens[j + 1].group(0) not in ("(", "{", ";", "}"):
+                    if re.match(r"^(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)$", tokens[j + 1].group(0)):
+                        name_idx = j + 1
+                    j += 1
+                    if j - i > 6:
+                        break
+                if name_idx + 1 < n and tokens[name_idx + 1].group(0) == "(":
+                    raw_mname = tokens[name_idx].group(0)
+                    clean_mname = raw_mname.strip("`")
+                    m_line = _line_of(tokens[name_idx].start())
+                    fqcn = _current_fqcn()
+
+                    # 1. Attach any pending @Tst(...) annotations directly bound to this method
+                    for ann_line, raw_tag, base_id in pending_tst_ann:
+                        results.append({
+                            "file": rel_fp,
+                            "class": fqcn,
+                            "method": clean_mname,
+                            "line": ann_line,
+                            "raw_tag": raw_tag,
+                            "base_id": base_id,
+                            "link_kind": "annotation",
+                        })
+
+                    # 2. Extract canonical TST IDs embedded directly in the test method name
+                    for tm in _TST_NAME_TOKEN_RE.finditer(clean_mname):
+                        base_id = f"TST-{tm.group(1).upper()}-{tm.group(2)}"
+                        raw_tag = tm.group(0)
+                        results.append({
+                            "file": rel_fp,
+                            "class": fqcn,
+                            "method": clean_mname,
+                            "line": m_line,
+                            "raw_tag": raw_tag,
+                            "base_id": base_id,
+                            "link_kind": "method_name",
+                        })
+
+                    pending_tst_ann.clear()
+                    # Advance past parameter list (...) and enter method body skipping if `{` follows
+                    k = name_idx + 1
+                    pdepth = 0
+                    while k < n:
+                        t_k = tokens[k].group(0)
+                        if t_k == "(":
+                            pdepth += 1
+                        elif t_k == ")":
+                            pdepth -= 1
+                            if pdepth == 0:
+                                k += 1
+                                break
+                        k += 1
+                    # Scan forward to `{` or `;` (for expression bodies `fun foo() = ...` without `{`, stop at next member)
+                    look = k
+                    while look < n and look - k < 12:
+                        t_l = tokens[look].group(0)
+                        if t_l == "{":
+                            method_body_end_depth = brace_depth
+                            brace_depth += 1
+                            k = look + 1
+                            break
+                        if t_l in (";", "}", "@Test", "@Tst", "fun", "void"):
+                            break
+                        look += 1
+                    i = k
+                    continue
+
+        # Any other token (val, var, import, package, etc.) breaks annotation attachment
+        if tok in ("val", "var", "const", "companion", "import", "package", "enum"):
+            pending_tst_ann.clear()
+        i += 1
+
+    return results
+
+
+def _extract_python_method_tst_links(rel_fp, text):
+    """
+    Parses a Python test file via AST strictly for method-level TST links (ATT-9515 / C-01):
+      - @tst("TST-...") / @vrg.tst("TST-...") decorator on def test_* functions/methods
+      - Canonical tst_<dom>_<num> / TST_<DOM>_<NUM> tokens in def test_* method names
+    Strictly rejects # comments, module/class/method docstrings, and body fixture string literals.
+    Returns list of dicts: {file, class, method, line, raw_tag, base_id, link_kind}.
+    """
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+
+    mod_stem = os.path.splitext(os.path.basename(rel_fp))[0]
+    results = []
+
+    def _extract_strings_from_ast(node):
+        found = []
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            found.append(node.value)
+        elif isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            for elt in node.elts:
+                found.extend(_extract_strings_from_ast(elt))
+        return found
+
+    def _visit_func(func_node, class_name):
+        if not func_node.name.startswith("test"):
+            return
+        # 1. @tst(...) decorator
+        for dec in func_node.decorator_list:
+            if isinstance(dec, ast.Call):
+                fn = dec.func
+                is_tst_dec = (
+                    (isinstance(fn, ast.Name) and fn.id == "tst")
+                    or (isinstance(fn, ast.Attribute) and fn.attr == "tst")
+                )
+                if is_tst_dec:
+                    raw_strings = []
+                    for arg in dec.args:
+                        raw_strings.extend(_extract_strings_from_ast(arg))
+                    for kw in dec.keywords:
+                        if kw.arg in ("ids", "id", "tst_ids"):
+                            raw_strings.extend(_extract_strings_from_ast(kw.value))
+                    for raw_s in raw_strings:
+                        for m in _TST_TAG_RE.finditer(raw_s):
+                            raw = m.group(1).rstrip(".")
+                            base_id = _normalize_tst_base_id(raw)
+                            if base_id:
+                                results.append({
+                                    "file": rel_fp,
+                                    "class": class_name,
+                                    "method": func_node.name,
+                                    "line": getattr(dec, "lineno", func_node.lineno),
+                                    "raw_tag": raw,
+                                    "base_id": base_id,
+                                    "link_kind": "decorator",
+                                })
+
+        # 2. Canonical TST token in def test_* method name
+        for tm in _TST_NAME_TOKEN_RE.finditer(func_node.name):
+            base_id = f"TST-{tm.group(1).upper()}-{tm.group(2)}"
+            results.append({
+                "file": rel_fp,
+                "class": class_name,
+                "method": func_node.name,
+                "line": func_node.lineno,
+                "raw_tag": tm.group(0),
+                "base_id": base_id,
+                "link_kind": "method_name",
+            })
+
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            _visit_func(node, mod_stem)
+        elif isinstance(node, ast.ClassDef):
+            cls_fqcn = f"{mod_stem}.{node.name}"
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    _visit_func(item, cls_fqcn)
+
+    return results
+
+
+def extract_method_level_tst_details(test_sources=None, repo_root=None, exclude_doc_lint_for_sw=True):
+    """
+    Extracts strictly method-level TST links across Kotlin/Java and Python test suites (ATT-9515 / C-01).
+    Returns:
+      {
+        "by_method": {(file_path, class_name, method_name): set(base_tst_ids)},
+        "by_tst": {base_tst_id: [{"file", "class", "method", "line", "raw_tag", "link_kind", "is_doc_lint"}]},
+        "doc_lint_excluded": {base_tst_id: [...]},
+      }
+    """
+    files_to_scan = _collect_test_files_for_scanning(test_sources=test_sources, repo_root=repo_root)
+    by_method = {}
+    by_tst = {}
+    doc_lint_excluded = {}
+
+    for rel_fp, text in files_to_scan:
+        if rel_fp.endswith(".py"):
+            entries = _extract_python_method_tst_links(rel_fp, text)
+        elif rel_fp.endswith((".kt", ".java")):
+            entries = _extract_kt_java_method_tst_links(rel_fp, text)
+        else:
+            continue
+
+        seen_per_method_tst = set()
+        for ent in entries:
+            base_id = ent["base_id"]
+            cls_name = ent["class"]
+            m_name = ent["method"]
+            is_dl = is_doc_lint_contract_test(rel_fp, cls_name)
+            allowed = is_tst_allowed_for_test_source(
+                base_id,
+                file_path=rel_fp,
+                class_name=cls_name,
+                exclude_doc_lint_for_sw=exclude_doc_lint_for_sw,
+            )
+            record = {
+                "file": rel_fp,
+                "class": cls_name,
+                "method": m_name,
+                "line": ent["line"],
+                "raw_tag": ent["raw_tag"],
+                "link_kind": ent["link_kind"],
+                "is_doc_lint": is_dl,
+            }
+            if not allowed:
+                if is_dl and not base_id.startswith("TST-PRO-"):
+                    doc_lint_excluded.setdefault(base_id, []).append(record)
+                continue
+
+            dedup_key = (rel_fp, cls_name, m_name, base_id, ent["link_kind"])
+            if dedup_key in seen_per_method_tst:
+                continue
+            seen_per_method_tst.add(dedup_key)
+
+            by_method.setdefault((rel_fp, cls_name, m_name), set()).add(base_id)
+            by_tst.setdefault(base_id, []).append(record)
+
+    return {
+        "by_method": by_method,
+        "by_tst": by_tst,
+        "doc_lint_excluded": doc_lint_excluded,
+    }
+
+
+def extract_method_level_tst_links(test_sources=None, repo_root=None, exclude_doc_lint_for_sw=True):
+    """
+    Returns {(file_path, class_name, method_name): set(base_tst_ids)} strictly from method-level
+    @Tst(...) / @tst(...) / canonical test method names (ATT-9515 / Finding C-01 AC 1 & AC 3).
+    Zero comment-only / KDoc / file-level false positives.
+    """
+    return extract_method_level_tst_details(
+        test_sources=test_sources,
+        repo_root=repo_root,
+        exclude_doc_lint_for_sw=exclude_doc_lint_for_sw,
+    )["by_method"]
+
+
+def extract_legacy_comment_tst_tags(test_sources=None, repo_root=None):
+    """
+    Legacy full-text scanner retained strictly for computing the truthful re-baseline delta between
+    pre-ATT-9515 comment/KDoc string presence and authentic method-level links (Finding C-01).
+    """
+    files_to_scan = _collect_test_files_for_scanning(test_sources=test_sources, repo_root=repo_root)
     synthetic_gov_tests = {
         "test_verify_requirement_governance.py",
         "test_generate_test_evidence.py",
@@ -3673,25 +4178,51 @@ def extract_test_code_tags(test_sources=None, repo_root=None):
     }
 
     code_tags = {}
-    for rel_fp, lines in files_to_scan:
+    for rel_fp, text in files_to_scan:
         is_tool_script = rel_fp.startswith("tools") or rel_fp.endswith(".py")
         is_synthetic_gov = os.path.basename(rel_fp) in synthetic_gov_tests
-        for lno, line in enumerate(lines, 1):
-            for m in tag_pattern.finditer(line):
+        for lno, line in enumerate(text.splitlines(), 1):
+            for m in _TST_TAG_RE.finditer(line):
                 raw = m.group(1).rstrip(".")
-                m_base = base_pattern.match(raw)
+                m_base = _TST_BASE_RE.match(raw)
                 base_id = m_base.group(1) if m_base else raw
                 if is_tool_script and is_synthetic_gov and not base_id.startswith("TST-PRO-"):
                     continue
-                if is_tool_script and not is_synthetic_gov and not base_id.startswith(("TST-PRO-", "TST-STR-", "TST-TOOL-", "TST-STB-", "TST-TST-", "TST-SIM-", "TST-TRK-017")):
+                if is_tool_script and not is_synthetic_gov and not base_id.startswith(
+                    ("TST-PRO-", "TST-STR-", "TST-TOOL-", "TST-STB-", "TST-TST-", "TST-SIM-", "TST-TRK-017")
+                ):
                     continue
                 code_tags.setdefault(base_id, []).append({
                     "file": rel_fp,
                     "line": lno,
                     "raw_tag": raw,
+                    "link_kind": "legacy_text",
                 })
 
     return code_tags
+
+
+def extract_test_code_tags(
+    test_sources=None,
+    repo_root=None,
+    include_legacy_comments=False,
+    exclude_doc_lint_for_sw=True,
+):
+    """
+    Extracts test code TST links across test source files (ATT-9515 / Finding C-01).
+    By default (include_legacy_comments=False), extracts STRICTLY method-level links
+    (@Tst(...), @tst(...), and canonical test method names) and excludes doc-lint contract tests
+    from backing behavioral SW TST-* specifications.
+    Set include_legacy_comments=True only for legacy re-baseline delta diagnostics.
+    Returns dict: {base_id: [{"file", "class", "method", "line", "raw_tag", "link_kind", "is_doc_lint"}]}.
+    """
+    if include_legacy_comments:
+        return extract_legacy_comment_tst_tags(test_sources=test_sources, repo_root=repo_root)
+    return extract_method_level_tst_details(
+        test_sources=test_sources,
+        repo_root=repo_root,
+        exclude_doc_lint_for_sw=exclude_doc_lint_for_sw,
+    )["by_tst"]
 
 
 def calculate_traceability_coverage(
@@ -4069,12 +4600,16 @@ def parse_junit_xml_results(
                         summary["passed"] += 1
 
                     tst_ids = set()
-                    normalized_text = re.sub(r"TST[_-]([A-Z]+)[_-]([0-9]+)", r"TST-\1-\2", f"{name} {cname}")
-                    for m in tag_pattern.finditer(normalized_text):
+                    # Match TST IDs strictly from the testcase method name (NOT classname) to avoid
+                    # class-level bleed, and enforce AC 3 doc-lint exclusion for behavioral SW TST-*.
+                    normalized_name = re.sub(r"TST[_-]([A-Za-z]+)[_-]([0-9]+)", lambda m: f"TST-{m.group(1).upper()}-{m.group(2)}", name)
+                    for m in tag_pattern.finditer(normalized_name):
                         raw = m.group(1).rstrip(".")
                         mb = base_pattern.match(raw)
                         if mb:
-                            tst_ids.add(mb.group(1))
+                            tid = mb.group(1)
+                            if is_tst_allowed_for_test_source(tid, file_path=src_name, class_name=cname):
+                                tst_ids.add(tid)
 
                     tc_record = {
                         "source": src_name,
@@ -4088,12 +4623,21 @@ def parse_junit_xml_results(
                     testcases.append(tc_record)
 
                     for tid in tst_ids:
-                        rec = by_tst.setdefault(tid, {"status": "PASS", "failing_cases": [], "passing_cases": []})
+                        rec = by_tst.setdefault(
+                            tid,
+                            {"status": "UNKNOWN", "failing_cases": [], "passing_cases": [], "skipped_cases": []},
+                        )
                         if status in ("FAIL", "ERROR"):
                             rec["status"] = status
                             rec["failing_cases"].append(tc_record)
                         elif status == "PASS":
                             rec["passing_cases"].append(tc_record)
+                            if rec["status"] == "UNKNOWN":
+                                rec["status"] = "PASS"
+                        elif status == "SKIPPED":
+                            rec["skipped_cases"].append(tc_record)
+                            if rec["status"] == "UNKNOWN":
+                                rec["status"] = "SKIPPED"
         except Exception as e:
             print(f"Warning: Failed to parse XML in {src_name}: {e}", file=sys.stderr)
 
@@ -4104,38 +4648,688 @@ def parse_junit_xml_results(
     }
 
 
-def correlate_test_results_to_tsts(test_results, code_tags=None):
+def _normalize_junit_method_name(name):
+    """Normalizes JUnit testcase method names (strips Kotlin backticks and parameterized [...] suffixes)."""
+    clean = (name or "").strip().strip("`")
+    base = re.sub(r"\[.*\]$", "", clean).strip()
+    return clean, base
+
+
+def correlate_test_results_to_tsts(
+    test_results,
+    code_tags=None,
+    method_links=None,
+    exclude_doc_lint_for_sw=True,
+):
     """
-    Correlates test cases to TST IDs via classname matching when TST ID is not in testcase name.
+    Correlates each JUnit <testcase classname="..." name="..."> strictly to the TST IDs bound
+    to THAT specific test method (ATT-9515 / Finding C-01 AC 1, AC 3, AC 4).
+
+    Eliminates class/file-level inflation where every testcase in a class was attributed to every
+    TST string mentioned anywhere in the file. Comment-only code_tags entries (without a concrete
+    'method' key) are strictly ignored.
     """
     if not test_results:
         return test_results
-    testcases = test_results.get("testcases", [])
-    by_tst = test_results.get("by_tst", {})
 
-    if code_tags:
-        file_to_tsts = {}
+    testcases = test_results.get("testcases", [])
+    by_tst = {}
+
+    # Build strict (class_key, method_name) -> list of (tst_id, file_path) lookup tables.
+    exact_method_map = {}  # (fqcn, method) -> set((tid, fp))
+    leaf_method_map = {}   # (class_leaf, method) -> set((tid, fp))
+
+    def _register_method_link(fp, cls_name, m_name, tid):
+        if not m_name or not tid:
+            return
+        if not is_tst_allowed_for_test_source(
+            tid,
+            file_path=fp or "",
+            class_name=cls_name,
+            exclude_doc_lint_for_sw=exclude_doc_lint_for_sw,
+        ):
+            return
+        clean_m = m_name.strip().strip("`")
+        if cls_name:
+            exact_method_map.setdefault((cls_name, clean_m), set()).add((tid, fp or ""))
+            leaf = cls_name.split(".")[-1]
+            leaf_method_map.setdefault((leaf, clean_m), set()).add((tid, fp or ""))
+            if "$" in leaf:
+                leaf_method_map.setdefault((leaf.split("$")[-1], clean_m), set()).add((tid, fp or ""))
+        if fp:
+            stem = os.path.splitext(os.path.basename(fp))[0]
+            leaf_method_map.setdefault((stem, clean_m), set()).add((tid, fp))
+
+    if method_links:
+        for key, tids in method_links.items():
+            if not isinstance(key, tuple) or len(key) != 3:
+                continue
+            fp, cls_name, m_name = key
+            for tid in tids:
+                _register_method_link(fp, cls_name, m_name, tid)
+    elif code_tags:
         for tid, locs in code_tags.items():
             for loc in locs:
-                f = loc["file"]
-                stem = os.path.splitext(os.path.basename(f))[0]
-                file_to_tsts.setdefault(stem, set()).add(tid)
+                m_name = loc.get("method")
+                if not m_name:
+                    # Reject legacy comment-only / file-level entries lacking a concrete method binding
+                    continue
+                _register_method_link(loc.get("file", ""), loc.get("class", ""), m_name, tid)
 
-        for tc in testcases:
-            cname = tc.get("classname", "")
-            leaf = cname.split(".")[-1]
-            matched_tsts = file_to_tsts.get(leaf, set())
-            for tid in matched_tsts:
-                if tid not in tc["tst_ids"]:
-                    tc["tst_ids"].append(tid)
-                rec = by_tst.setdefault(tid, {"status": "PASS", "failing_cases": [], "passing_cases": []})
-                if tc["status"] in ("FAIL", "ERROR"):
-                    rec["status"] = tc["status"]
-                    rec["failing_cases"].append(tc)
-                elif tc["status"] == "PASS":
-                    rec["passing_cases"].append(tc)
+    method_status = {}
+    seen_cases_per_tst = {}
 
+    for tc in testcases:
+        cname = tc.get("classname", "") or ""
+        raw_name = tc.get("name", "") or ""
+        status = tc.get("status", "UNKNOWN")
+        clean_name, base_name = _normalize_junit_method_name(raw_name)
+        leaf = cname.split(".")[-1] if cname else ""
+
+        method_status[(cname, clean_name)] = status
+        if base_name != clean_name:
+            method_status.setdefault((cname, base_name), status)
+        if leaf:
+            method_status.setdefault((leaf, clean_name), status)
+
+        matched_tsts = set()
+
+        # 1. Exact (FQCN, method) match first; fallback to (class_leaf, method)
+        for cand_m in (clean_name, base_name):
+            entries = exact_method_map.get((cname, cand_m))
+            if not entries and leaf:
+                entries = leaf_method_map.get((leaf, cand_m))
+            if entries:
+                for tid, fp in entries:
+                    if is_tst_allowed_for_test_source(
+                        tid,
+                        file_path=fp,
+                        class_name=cname,
+                        exclude_doc_lint_for_sw=exclude_doc_lint_for_sw,
+                    ):
+                        matched_tsts.add(tid)
+                break
+
+        # 2. Direct canonical TST IDs embedded in the testcase method name itself
+        for m in _TST_NAME_TOKEN_RE.finditer(clean_name):
+            base_id = f"TST-{m.group(1).upper()}-{m.group(2)}"
+            if is_tst_allowed_for_test_source(
+                base_id,
+                file_path=tc.get("source", ""),
+                class_name=cname,
+                exclude_doc_lint_for_sw=exclude_doc_lint_for_sw,
+            ):
+                matched_tsts.add(base_id)
+
+        tc["tst_ids"] = sorted(matched_tsts)
+        case_key = (cname, raw_name, status)
+
+        for tid in matched_tsts:
+            rec = by_tst.setdefault(
+                tid,
+                {"status": "UNKNOWN", "failing_cases": [], "passing_cases": [], "skipped_cases": []},
+            )
+            seen = seen_cases_per_tst.setdefault(tid, set())
+            if case_key in seen:
+                continue
+            seen.add(case_key)
+
+            if status in ("FAIL", "ERROR"):
+                rec["failing_cases"].append(tc)
+                rec["status"] = "ERROR" if status == "ERROR" or rec["status"] == "ERROR" else "FAIL"
+            elif status == "PASS":
+                rec["passing_cases"].append(tc)
+                if rec["status"] in ("UNKNOWN", "SKIPPED"):
+                    rec["status"] = "PASS"
+            elif status == "SKIPPED":
+                rec["skipped_cases"].append(tc)
+                if rec["status"] == "UNKNOWN":
+                    rec["status"] = "SKIPPED"
+
+    test_results["by_tst"] = by_tst
+    test_results["correlation_mode"] = "method_level"
+    test_results["method_status"] = method_status
     return test_results
+
+
+def load_archived_baseline_test_results(repo_root=None, baseline_json_path=None):
+    """
+    Loads the latest archived full-suite weekly baseline JSON (docs/engineering/test_evidence/weekly_*.json)
+    or an explicitly supplied baseline JSON file (ATT-9515 / ATT-9497).
+
+    If the archive contains ATT-9515 method-level `passed_methods` (or `executed_methods`), synthesizes
+    per-method testcase records so exact `(class_name, method_name)` pass verification works in clean worktrees.
+    For pre-ATT-9515 archives lacking `passed_methods`, reports `has_method_granularity=False` truthfully.
+    """
+    if repo_root is None:
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    target_path = baseline_json_path
+    if not target_path:
+        ev_dir = os.path.join(repo_root, "docs", "engineering", "test_evidence")
+        if os.path.isdir(ev_dir):
+            weekly_files = sorted(
+                (f for f in os.listdir(ev_dir) if f.startswith("weekly_") and f.endswith(".json")),
+                reverse=True,
+            )
+            if weekly_files:
+                target_path = os.path.join(ev_dir, weekly_files[0])
+
+    if not target_path or not os.path.isfile(target_path):
+        return None
+
+    try:
+        with open(target_path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return None
+
+    testcases = []
+    passed_methods = data.get("passed_methods")
+    failed_methods = data.get("failed_methods") or {}
+    skipped_methods = data.get("skipped_methods") or {}
+    has_method_granularity = isinstance(passed_methods, dict)
+
+    if has_method_granularity:
+        for cls_name, methods in sorted(passed_methods.items()):
+            for m_name in methods:
+                testcases.append({
+                    "source": target_path,
+                    "classname": cls_name,
+                    "name": m_name,
+                    "time": 0.0,
+                    "status": "PASS",
+                    "message": "",
+                    "tst_ids": [],
+                })
+        for cls_name, methods in sorted(failed_methods.items()):
+            for m_name in methods:
+                testcases.append({
+                    "source": target_path,
+                    "classname": cls_name,
+                    "name": m_name,
+                    "time": 0.0,
+                    "status": "FAIL",
+                    "message": "Failed in archived baseline",
+                    "tst_ids": [],
+                })
+        for cls_name, methods in sorted(skipped_methods.items()):
+            for m_name in methods:
+                testcases.append({
+                    "source": target_path,
+                    "classname": cls_name,
+                    "name": m_name,
+                    "time": 0.0,
+                    "status": "SKIPPED",
+                    "message": "Skipped in archived baseline",
+                    "tst_ids": [],
+                })
+
+    return {
+        "path": target_path,
+        "target": data.get("target", os.path.splitext(os.path.basename(target_path))[0]),
+        "commit": data.get("commit", ""),
+        "timestamp": data.get("timestamp", ""),
+        "unit_tests": data.get("unit_tests", {}),
+        "correlation_mode": data.get("correlation_mode", "legacy_class_level"),
+        "has_method_granularity": has_method_granularity,
+        "tst_results": data.get("tst_results", {}),
+        "testcases": testcases,
+        "summary": data.get("unit_tests", {}),
+        "by_tst": {},
+    }
+
+
+def load_verified_tst_ratchet_baseline(repo_root=None, ratchet_path=None):
+    """
+    Loads the shrinking legacy ratchet file (tools/verified_tst_ratchet_baseline.json) for pre-ATT-9515
+    unmigrated [Verified] TSTs. Returns dict with frozenset buckets (empty if absent).
+    """
+    if repo_root is None:
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    path = ratchet_path or os.path.join(repo_root, "tools", "verified_tst_ratchet_baseline.json")
+    if not path or not os.path.isfile(path):
+        return {
+            "exists": False,
+            "path": path,
+            "legacy_comment_only": frozenset(),
+            "doc_lint_only_excluded": frozenset(),
+            "method_linked_pending_weekly_rerun": frozenset(),
+            "metadata": {},
+        }
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        return {
+            "exists": True,
+            "path": path,
+            "legacy_comment_only": frozenset(raw.get("legacy_comment_only", [])),
+            "doc_lint_only_excluded": frozenset(raw.get("doc_lint_only_excluded", [])),
+            "method_linked_pending_weekly_rerun": frozenset(raw.get("method_linked_pending_weekly_rerun", [])),
+            "metadata": raw.get("metadata", {}),
+        }
+    except Exception:
+        return {
+            "exists": False,
+            "path": path,
+            "legacy_comment_only": frozenset(),
+            "doc_lint_only_excluded": frozenset(),
+            "method_linked_pending_weekly_rerun": frozenset(),
+            "metadata": {},
+        }
+
+
+def _extract_diff_verified_tsts(diff_text):
+    """
+    Parses a unified git diff over docs/tests/*.md and returns the set of base TST IDs that were
+    added or modified to claim [Verified] in the diff (ATT-9515 post-cutover enforcement).
+    """
+    if not diff_text:
+        return set()
+    diff_verified = set()
+    in_tst_doc = False
+    heading_pat = re.compile(r"^\+\s*#{2,4}\s*(TST-[A-Z]+-[0-9]+(?:\.[0-9]+)?)[^:\n]*:\s*([^\n]+)")
+    for line in diff_text.splitlines():
+        if line.startswith("+++ b/"):
+            rel = line[6:].strip()
+            in_tst_doc = rel.startswith("docs/tests/") or rel == "docs/tests.md"
+            continue
+        if not in_tst_doc or not line.startswith("+") or line.startswith("+++"):
+            continue
+        m = heading_pat.match(line)
+        if m:
+            base_tid = m.group(1).split(".")[0]
+            rest = m.group(2)
+            if "[Verified]" in rest or "Verified" in rest:
+                diff_verified.add(base_tid)
+    return diff_verified
+
+
+def _overlay_live_junit_onto_baseline(live_results, baseline_info):
+    """
+    Overlays live JUnit XML testcases ON TOP OF an archived method-granularity baseline (ATT-9515 Bounce 1).
+    Live results take precedence per (classname, name) while preserving all non-overwritten baseline suites,
+    so a partial local run (e.g. a single suite) never discards the weekly full-suite baseline.
+    """
+    live_cases = (live_results or {}).get("testcases", [])
+    base_cases = (baseline_info or {}).get("testcases", []) if (baseline_info and baseline_info.get("has_method_granularity")) else []
+
+    if not base_cases:
+        return live_results or {"testcases": [], "summary": {}, "by_tst": {}}
+    if not live_cases:
+        return {
+            "testcases": list(base_cases),
+            "summary": dict((baseline_info or {}).get("summary", {})),
+            "by_tst": {},
+        }
+
+    merged_by_key = {}
+    for tc in base_cases:
+        merged_by_key[(tc.get("classname", ""), tc.get("name", ""))] = tc
+    for tc in live_cases:
+        merged_by_key[(tc.get("classname", ""), tc.get("name", ""))] = tc
+
+    merged_cases = list(merged_by_key.values())
+    return {
+        "testcases": merged_cases,
+        "summary": {
+            "total": len(merged_cases),
+            "passed": sum(1 for c in merged_cases if c.get("status") == "PASS"),
+            "failures": sum(1 for c in merged_cases if c.get("status") == "FAIL"),
+            "errors": sum(1 for c in merged_cases if c.get("status") == "ERROR"),
+            "skipped": sum(1 for c in merged_cases if c.get("status") == "SKIPPED"),
+            "time": sum(float(c.get("time", 0.0) or 0.0) for c in merged_cases),
+        },
+        "by_tst": {},
+    }
+
+
+def compute_verified_tst_rebaseline_report(
+    repo_root=None,
+    tst_shards=None,
+    test_sources=None,
+    results_dir=None,
+    archive_path=None,
+    test_results=None,
+    baseline_json_path=None,
+):
+    """
+    Computes the complete, truthful ATT-9515 / Finding C-01 re-baseline audit across all [Verified] TSTs:
+      - method_level_linked: TSTs with >= 1 concrete method-level link (@Tst / @tst / method name)
+      - method_level_passing: method-level linked AND passing in live JUnit XML or baseline archive
+      - method_level_failing: method-level linked AND failing/erroring
+      - method_level_skipped: method-level linked AND skipped (0 passing)
+      - method_level_pending_baseline: method-level linked, 0 failures/skips, absent from available baseline
+      - doc_lint_only_excluded: behavioral SW TST-* referenced ONLY by doc-lint contract tests (AC 3)
+      - legacy_comment_only: referenced ONLY via legacy comments/KDoc/'// Linked test specs:' (no method link)
+      - completely_unlinked: no method-level link and no legacy text reference
+    """
+    if repo_root is None:
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    details = extract_method_level_tst_details(
+        test_sources=test_sources,
+        repo_root=repo_root,
+        exclude_doc_lint_for_sw=True,
+    )
+    by_method = details["by_method"]
+    method_by_tst = details["by_tst"]
+    doc_lint_excluded_method = details["doc_lint_excluded"]
+    legacy_tags = extract_legacy_comment_tst_tags(test_sources=test_sources, repo_root=repo_root)
+
+    # Load execution evidence: overlay live JUnit XML onto archived weekly baseline JSON (ATT-9515 Bounce 1)
+    baseline_info = None
+    effective_results = test_results
+    if effective_results is None:
+        parsed_live = parse_junit_xml_results(
+            results_dir=results_dir,
+            archive_path=archive_path,
+            repo_root=repo_root,
+        )
+        if results_dir is None and archive_path is None:
+            baseline_info = load_archived_baseline_test_results(
+                repo_root=repo_root,
+                baseline_json_path=baseline_json_path,
+            )
+        effective_results = _overlay_live_junit_onto_baseline(parsed_live, baseline_info)
+
+    correlate_test_results_to_tsts(
+        effective_results,
+        method_links=by_method,
+        exclude_doc_lint_for_sw=True,
+    )
+    by_tst_exec = effective_results.get("by_tst", {}) if effective_results else {}
+
+    # For pre-ATT-9515 weekly baseline JSON (lacks per-method passed_methods), track archive PASS overlap
+    legacy_weekly_pass_tsts = set()
+    if baseline_info and not baseline_info.get("has_method_granularity"):
+        for tid, tdata in baseline_info.get("tst_results", {}).items():
+            if tdata.get("status") == "PASS" and int(tdata.get("passing_cases_count", 0) or 0) > 0:
+                legacy_weekly_pass_tsts.add(tid)
+
+    loaded_tsts = _load_shard_sources(tst_shards, "docs/tests", repo_root)
+    heading_pattern = re.compile(r"^###\s+(TST-[A-Z]+-[0-9]+(?:\.[0-9]+)?)[^:\n]*:\s*([^\n]+)")
+    verified_tsts = {}
+    all_base_tsts = set()
+    for rel_path, lines in loaded_tsts:
+        for lno, line in enumerate(lines, 1):
+            m = heading_pattern.match(line.strip())
+            if m:
+                tid = m.group(1)
+                base_tid = tid.split(".")[0]
+                all_base_tsts.add(base_tid)
+                rest = m.group(2)
+                if "[Verified]" in rest or "Verified" in rest:
+                    verified_tsts[base_tid] = {
+                        "raw_id": tid,
+                        "file": rel_path,
+                        "line": lno,
+                    }
+
+    method_level_passing = []
+    method_level_failing = []
+    method_level_skipped = []
+    method_level_pending_baseline = []
+    doc_lint_only_excluded = []
+    legacy_comment_only = []
+    completely_unlinked = []
+
+    for base_tid in sorted(verified_tsts.keys()):
+        has_method_link = base_tid in method_by_tst
+        exec_rec = by_tst_exec.get(base_tid)
+
+        if has_method_link:
+            if exec_rec and exec_rec.get("status") in ("FAIL", "ERROR"):
+                method_level_failing.append(base_tid)
+            elif exec_rec and len(exec_rec.get("passing_cases", [])) > 0:
+                method_level_passing.append(base_tid)
+            elif exec_rec and len(exec_rec.get("skipped_cases", [])) > 0:
+                method_level_skipped.append(base_tid)
+            elif base_tid in legacy_weekly_pass_tsts:
+                method_level_passing.append(base_tid)
+            else:
+                method_level_pending_baseline.append(base_tid)
+        else:
+            # Check whether failing directly in JUnit despite missing static link
+            if exec_rec and exec_rec.get("status") in ("FAIL", "ERROR"):
+                method_level_failing.append(base_tid)
+                continue
+            # Classify why it lacks a method-level link
+            leg_locs = legacy_tags.get(base_tid, [])
+            if base_tid in doc_lint_excluded_method:
+                # Was linked at method level ONLY inside a doc-lint contract test for a SW TST
+                non_dl_leg = [
+                    loc for loc in leg_locs
+                    if not is_doc_lint_contract_test(loc.get("file", "")) or base_tid.startswith("TST-PRO-")
+                ]
+                if not non_dl_leg:
+                    doc_lint_only_excluded.append(base_tid)
+                else:
+                    legacy_comment_only.append(base_tid)
+            elif not leg_locs:
+                completely_unlinked.append(base_tid)
+            else:
+                non_dl_leg = [
+                    loc for loc in leg_locs
+                    if not is_doc_lint_contract_test(loc.get("file", "")) or base_tid.startswith("TST-PRO-")
+                ]
+                if not non_dl_leg:
+                    doc_lint_only_excluded.append(base_tid)
+                else:
+                    legacy_comment_only.append(base_tid)
+
+    total_verified = len(verified_tsts)
+    method_linked_total = (
+        len(method_level_passing)
+        + len(method_level_failing)
+        + len(method_level_skipped)
+        + len(method_level_pending_baseline)
+    )
+
+    return {
+        "total_tsts": len(all_base_tsts),
+        "total_verified_tsts": total_verified,
+        "method_level_linked_count": method_linked_total,
+        "method_level_linked_pct": round((method_linked_total / total_verified) * 100.0, 1) if total_verified else 100.0,
+        "method_level_passing": method_level_passing,
+        "method_level_failing": method_level_failing,
+        "method_level_skipped": method_level_skipped,
+        "method_level_pending_baseline": method_level_pending_baseline,
+        "doc_lint_only_excluded": doc_lint_only_excluded,
+        "legacy_comment_only": legacy_comment_only,
+        "completely_unlinked": completely_unlinked,
+        "verified_tsts": verified_tsts,
+        "by_tst_exec": by_tst_exec,
+        "baseline_target": baseline_info["target"] if baseline_info else ("live_junit_xml" if effective_results and effective_results.get("testcases") else "none"),
+        "baseline_commit": baseline_info["commit"] if baseline_info else "",
+        "baseline_has_method_granularity": bool(
+            (effective_results and effective_results.get("testcases"))
+            or (baseline_info and baseline_info.get("has_method_granularity"))
+        ),
+    }
+
+
+def format_verified_tst_rebaseline_markdown(report):
+    """Formats the ATT-9515 method-level [Verified] TST re-baseline delta as a Markdown table."""
+    total = report["total_verified_tsts"]
+    def _pct(n):
+        return f"{(n / total * 100.0):.1f}%" if total else "0.0%"
+
+    passing = len(report["method_level_passing"])
+    pending = len(report["method_level_pending_baseline"])
+    failing = len(report["method_level_failing"])
+    skipped = len(report["method_level_skipped"])
+    linked = report["method_level_linked_count"]
+    doc_lint = len(report["doc_lint_only_excluded"])
+    legacy = len(report["legacy_comment_only"])
+    unlinked = len(report["completely_unlinked"])
+
+    lines = [
+        "# [Verified] TST Method-Level Re-Baseline Delta Report (ATT-9515 / Finding C-01)",
+        "",
+        f"- **Baseline Evidence Source**: `{report['baseline_target']}`"
+        + (f" (`{report['baseline_commit'][:12]}`)" if report.get("baseline_commit") else ""),
+        f"- **Total Base TST Specifications**: `{report['total_tsts']}` (`{total}` currently marked `[Verified]`)",
+        "",
+        "| Category | Count | % of `[Verified]` | Verification Disposition |",
+        "| :--- | ---: | ---: | :--- |",
+        f"| **Method-Level Linked & Passing in Baseline** | {passing} | {_pct(passing)} | Authentically `[Verified]` eligible |",
+        f"| **Method-Level Linked (Pending Baseline Run)** | {pending} | {_pct(pending)} | Linked via `@Tst`/`@tst`/method name; awaiting full baseline execution |",
+        f"| **Method-Level Linked & Failing / Skipped** | {failing + skipped} | {_pct(failing + skipped)} | Disqualified (`{failing}` fail, `{skipped}` skipped) |",
+        f"| **Subtotal: Method-Level Linked** | **{linked}** | **{_pct(linked)}** | Real method-level coverage (replaces inflated string-presence claim) |",
+        f"| **Doc-Lint-Only Excluded (SW `TST-*`)** | {doc_lint} | {_pct(doc_lint)} | Excluded from SW verification (AC 3; `TST-PRO-*` only) |",
+        f"| **Legacy Comment/KDoc/File-Level Only** | {legacy} | {_pct(legacy)} | Shrinking ratchet pending `@Tst`/`@tst` migration |",
+        f"| **Completely Unlinked** | {unlinked} | {_pct(unlinked)} | Hard FAIL (outside ratchet) |",
+        f"| **Total `[Verified]` Base TSTs** | **{total}** | **100.0%** | — |",
+    ]
+    return "\n".join(lines)
+
+
+def _classify_test_runner_domain(file_path, class_name=""):
+    """
+    Classifies a method-level test link into its execution runner domain (ATT-9515 Bounce 2):
+      - 'python_unittest': tools/test_*.py (or *.py)
+      - 'android_instrumented': app/src/androidTest/** (or */src/androidTest/**)
+      - 'gradle_unit': app/src/test/** (Gradle :app:testDebugUnitTest JVM/Robolectric)
+    """
+    norm_fp = (file_path or "").replace("\\", "/").lstrip("./")
+    if norm_fp:
+        if norm_fp.startswith("tools/") or norm_fp.endswith(".py"):
+            return "python_unittest"
+        if (
+            norm_fp.startswith("app/src/androidTest/")
+            or "/src/androidTest/" in norm_fp
+            or norm_fp.startswith("src/androidTest/")
+        ):
+            return "android_instrumented"
+        return "gradle_unit"
+    cls = (class_name or "").strip()
+    if cls.startswith("test_"):
+        return "python_unittest"
+    return "gradle_unit"
+
+
+def _build_executed_class_sets(test_results):
+    """Builds executed class name sets from testcase records (archived weekly baseline + live XMLs)."""
+    fqcn_set = set()
+    leaf_set = set()
+    unqualified_set = set()
+    for tc in (test_results or {}).get("testcases", []):
+        cname = (tc.get("classname") or "").strip()
+        if not cname:
+            continue
+        fqcn_set.add(cname)
+        leaf = cname.split(".")[-1]
+        if leaf:
+            leaf_set.add(leaf)
+            if "$" in leaf:
+                leaf_set.add(leaf.split("$")[-1])
+                leaf_set.add(leaf.split("$")[0])
+        if "." not in cname:
+            unqualified_set.add(cname)
+    return fqcn_set, leaf_set, unqualified_set
+
+
+def _is_loc_class_executed(loc, fqcn_set, leaf_set, unqualified_set):
+    """Returns True if the test class of `loc` appears in the executed testcase class sets."""
+    cls_name = (loc.get("class") or "").strip()
+    if cls_name:
+        if cls_name in fqcn_set:
+            return True
+        if "." not in cls_name and cls_name in leaf_set:
+            return True
+        leaf = cls_name.split(".")[-1]
+        if leaf and leaf in unqualified_set:
+            return True
+        if "$" in leaf and leaf.split("$")[-1] in unqualified_set:
+            return True
+        if "$" in cls_name and cls_name.split("$")[0] in fqcn_set:
+            return True
+    else:
+        fp = (loc.get("file") or "").strip()
+        if fp:
+            stem = os.path.splitext(os.path.basename(fp))[0]
+            if stem and stem in leaf_set:
+                return True
+    return False
+
+
+def _get_git_head_commit(repo_root):
+    """Returns current HEAD commit SHA strictly if repo_root is itself a git worktree root, else ''."""
+    if not repo_root or not os.path.isdir(repo_root):
+        return ""
+    try:
+        top = subprocess.check_output(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8").strip()
+        if not top or os.path.realpath(top) != os.path.realpath(repo_root):
+            return ""
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8").strip()
+    except Exception:
+        return ""
+
+
+def _commits_match(commit_a, commit_b):
+    """Returns True if two non-empty git commit SHAs match (exact or >=7-char prefix)."""
+    a = (commit_a or "").strip().lower()
+    b = (commit_b or "").strip().lower()
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    if len(a) >= 7 and len(b) >= 7:
+        return a.startswith(b) or b.startswith(a)
+    return False
+
+
+def _get_git_changed_files_since_commit(repo_root, baseline_commit, target_paths=None):
+    """
+    Returns the set of normalized repo-relative paths modified between `baseline_commit` and the
+    current working tree strictly when `repo_root` is a git worktree root and `baseline_commit`
+    resolves as a valid commit object (ATT-9515 Bounce 3).
+    Returns an empty set if `baseline_commit` is empty, unresolvable, or outside a git repo.
+    """
+    commit_ref = (baseline_commit or "").strip()
+    if not repo_root or not commit_ref or not os.path.isdir(repo_root):
+        return set()
+    try:
+        top = subprocess.check_output(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8").strip()
+        if not top or os.path.realpath(top) != os.path.realpath(repo_root):
+            return set()
+        ret = subprocess.call(
+            ["git", "cat-file", "-e", f"{commit_ref}^{{commit}}"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        )
+        if ret != 0:
+            return set()
+        cmd = ["git", "-c", "core.quotepath=false", "diff", "--name-only", commit_ref]
+        if target_paths:
+            paths = [target_paths] if isinstance(target_paths, str) else list(target_paths)
+            cmd.extend(["--"] + paths)
+        out = subprocess.check_output(
+            cmd,
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8")
+        changed = set()
+        for line in out.splitlines():
+            norm = line.strip().replace("\\", "/").lstrip("./")
+            if norm:
+                changed.add(norm)
+        return changed
+    except Exception:
+        return set()
 
 
 def verify_verified_test_evidence(
@@ -4144,33 +5338,122 @@ def verify_verified_test_evidence(
     archive_path=None,
     test_results=None,
     code_tags=None,
+    method_links=None,
     baseline_allowlist=None,
     tst_shards=None,
+    diff_text=None,
+    base_ref=None,
+    ratchet_path=None,
+    baseline_json_path=None,
 ):
     """
-    Enforces that all [Verified] TST specifications are backed by passing test evidence (REQ-PRO-099).
-    - Rejects any [Verified] TST whose associated testcase reports failure or error (Criterion 1).
-    - Tolerates 405 legacy unbacked TSTs in LEGACY_UNBACKED_VERIFIED_TSTS (Criterion 3).
-    - Rejects any novel unbacked [Verified] TST outside the baseline (Criterion 2).
+    Enforces that all [Verified] TST specifications are backed by method-level test linkage and
+    passing baseline test evidence (REQ-PRO-099 / ATT-9515 Finding C-01).
+
+    - Rejects any [Verified] TST whose linked testcase reports FAIL or ERROR (never ratcheted).
+    - Rejects any [Verified] TST whose linked testcase(s) are all SKIPPED (0 passing).
+    - Rejects any net-new or diff-modified [Verified] TST lacking method-level linkage or
+      relying solely on a doc-lint contract test for a SW TST-* (even if previously ratcheted).
+    - Scopes default-mode AC 2 missing-passing-baseline enforcement by runner domain
+      (app/src/test/ Gradle JVM unit tests vs non-Gradle tools/test_*.py & app/src/androidTest/)
+      and executed-class/same-commit coverage, while preserving strict full enforcement on
+      explicit --test-results-dir / --test-archive-path / injected test_results.
+    - Tolerates pre-ATT-9515 legacy comment-only / doc-lint-only entries explicitly listed in
+      baseline_allowlist or tools/verified_tst_ratchet_baseline.json, reporting truthful non-inflated counts.
     Returns (success: bool, diagnostics: list[str]).
     """
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    if baseline_allowlist is None:
-        baseline_allowlist = LEGACY_UNBACKED_VERIFIED_TSTS
 
-    if code_tags is None:
-        code_tags = extract_test_code_tags(repo_root=repo_root)
+    ratchet_data = load_verified_tst_ratchet_baseline(repo_root=repo_root, ratchet_path=ratchet_path)
+    if baseline_allowlist is not None:
+        effective_allowlist = frozenset(baseline_allowlist)
+        doc_lint_ratchet = frozenset()
+        pending_ratchet = frozenset()
+    else:
+        effective_allowlist = (
+            LEGACY_UNBACKED_VERIFIED_TSTS
+            | ratchet_data["legacy_comment_only"]
+            | ratchet_data["doc_lint_only_excluded"]
+        )
+        doc_lint_ratchet = ratchet_data["doc_lint_only_excluded"]
+        pending_ratchet = ratchet_data["method_linked_pending_weekly_rerun"]
 
+    # Extract method-level links unless caller explicitly injected code_tags / method_links
+    doc_lint_excluded_method = {}
+    if method_links is None and code_tags is None:
+        details = extract_method_level_tst_details(repo_root=repo_root, exclude_doc_lint_for_sw=True)
+        method_links = details["by_method"]
+        code_tags = details["by_tst"]
+        doc_lint_excluded_method = details["doc_lint_excluded"]
+    elif code_tags is None and method_links is not None:
+        code_tags = {}
+        for (fp, cls_name, m_name), tids in method_links.items():
+            for tid in tids:
+                code_tags.setdefault(tid, []).append({
+                    "file": fp,
+                    "class": cls_name,
+                    "method": m_name,
+                    "link_kind": "method_link",
+                })
+
+    # Load test results: overlay live JUnit XML ON TOP OF archived weekly baseline JSON (ATT-9515 Bounce 1)
+    baseline_info = None
+    has_explicit_results = test_results is not None
+    explicit_cli_results = results_dir is not None or archive_path is not None
+    live_xml_count = 0
     if test_results is None:
-        test_results = parse_junit_xml_results(
+        parsed_live = parse_junit_xml_results(
             results_dir=results_dir,
             archive_path=archive_path,
             repo_root=repo_root,
         )
+        live_xml_count = len(parsed_live.get("testcases", []))
+        if not explicit_cli_results:
+            baseline_info = load_archived_baseline_test_results(
+                repo_root=repo_root,
+                baseline_json_path=baseline_json_path,
+            )
+        test_results = _overlay_live_junit_onto_baseline(parsed_live, baseline_info)
 
-    correlate_test_results_to_tsts(test_results, code_tags=code_tags)
-    by_tst = test_results.get("by_tst", {})
+    correlate_test_results_to_tsts(
+        test_results,
+        code_tags=code_tags,
+        method_links=method_links,
+        exclude_doc_lint_for_sw=True,
+    )
+    by_tst = test_results.get("by_tst", {}) if test_results else {}
+    has_method_execution_results = bool(test_results and test_results.get("testcases"))
+    baseline_has_method_granularity = bool(baseline_info and baseline_info.get("has_method_granularity"))
+    is_explicit_evidence_mode = has_explicit_results or explicit_cli_results
+    head_commit = _get_git_head_commit(repo_root) if baseline_has_method_granularity else ""
+    baseline_commit = (baseline_info.get("commit") or "").strip() if baseline_info else ""
+    baseline_matches_head = baseline_has_method_granularity and _commits_match(baseline_commit, head_commit)
+    exec_fqcn_set, exec_leaf_set, exec_unqualified_set = _build_executed_class_sets(test_results)
+    baseline_exec_fqcn, baseline_exec_leaf, baseline_exec_unqual = _build_executed_class_sets(baseline_info)
+    changed_since_baseline = (
+        _get_git_changed_files_since_commit(repo_root, baseline_commit, target_paths=["app/src/test"])
+        if (baseline_has_method_granularity and not baseline_matches_head and baseline_commit)
+        else set()
+    )
+
+    legacy_weekly_pass_tsts = set()
+    if baseline_info and not baseline_info.get("has_method_granularity"):
+        for tid, tdata in baseline_info.get("tst_results", {}).items():
+            if tdata.get("status") == "PASS" and int(tdata.get("passing_cases_count", 0) or 0) > 0:
+                legacy_weekly_pass_tsts.add(tid)
+
+    # Identify any newly added or modified [Verified] TSTs in diff_text
+    if diff_text is None and base_ref:
+        try:
+            diff_text = get_git_diff(
+                base_ref=base_ref,
+                target_paths=["docs/tests.md", "docs/tests/"],
+                repo_root=repo_root,
+            )
+        except Exception:
+            diff_text = ""
+    diff_verified_tsts = _extract_diff_verified_tsts(diff_text)
 
     loaded_tsts = _load_shard_sources(tst_shards, "docs/tests", repo_root)
     heading_pattern = re.compile(r"^###\s+(TST-[A-Z]+-[0-9]+(?:\.[0-9]+)?)[^:\n]*:\s*([^\n]+)")
@@ -4192,42 +5475,136 @@ def verify_verified_test_evidence(
 
     errors = []
     warnings = []
-    passed_count = 0
+    method_linked_passing_count = 0
+    method_linked_pending_count = 0
+    ratcheted_legacy_count = 0
+    ratcheted_doc_lint_count = 0
 
     for base_tid in sorted(verified_tsts.keys()):
         info = verified_tsts[base_tid]
         raw_id = info["raw_id"]
         rel_p = info["file"]
         lno = info["line"]
+        is_modified_in_diff = base_tid in diff_verified_tsts
 
-        # Check for failing test results
+        # 1. Hard FAIL on any failing/errored testcase (never ratcheted)
         if base_tid in by_tst:
             tst_data = by_tst[base_tid]
-            if tst_data["status"] in ("FAIL", "ERROR"):
+            if tst_data.get("status") in ("FAIL", "ERROR"):
                 failing_names = [f"{c['classname']}.{c['name']}: {c['message']}" for c in tst_data["failing_cases"][:3]]
                 errors.append(
                     f"{rel_p}:{lno} [{raw_id}] claims [Verified] but associated testcase failed: {', '.join(failing_names)}"
                 )
                 continue
 
-        # Check for backing evidence (test code tag or passing test result)
-        has_code = base_tid in code_tags
-        has_passing_result = base_tid in by_tst and len(by_tst[base_tid]["passing_cases"]) > 0
+        # 2. Check authentic method-level linkage (rejecting comment-only & doc-lint-for-SW)
+        code_locs = [
+            loc for loc in (code_tags.get(base_tid, []) if code_tags else [])
+            if loc.get("method")
+        ]
+        has_method_link = len(code_locs) > 0
+        has_passing_exec = base_tid in by_tst and len(by_tst[base_tid].get("passing_cases", [])) > 0
+        has_only_skipped_exec = (
+            base_tid in by_tst
+            and len(by_tst[base_tid].get("passing_cases", [])) == 0
+            and len(by_tst[base_tid].get("skipped_cases", [])) > 0
+        )
 
-        if has_code or has_passing_result:
-            passed_count += 1
-        else:
-            # Unbacked TST
-            if base_tid in baseline_allowlist:
-                warnings.append(
-                    f"WARNING (Legacy unbacked TST): {rel_p}:{lno} [{raw_id}] claims [Verified] without test code "
-                    f"or machine test evidence (tolerated in ratchet baseline)."
-                )
+        # Direct passing JUnit testcase with TST ID in method name also counts as method-level passing
+        if has_only_skipped_exec:
+            errors.append(
+                f"{rel_p}:{lno} [{raw_id}] claims [Verified] but linked test method(s) were SKIPPED (0 passing, ATT-9515)."
+            )
+            continue
+
+        if has_passing_exec:
+            method_linked_passing_count += 1
+            continue
+
+        if has_method_link:
+            # Classify runner domains of all linked methods (ATT-9515 Bounce 2):
+            # Gradle JVM unit tests ('gradle_unit') vs Python ('python_unittest') / AndroidTest ('android_instrumented').
+            gradle_locs = [
+                loc for loc in code_locs
+                if _classify_test_runner_domain(loc.get("file", ""), loc.get("class", "")) == "gradle_unit"
+            ]
+            has_gradle_unit_link = len(gradle_locs) > 0
+            any_linked_class_executed = any(
+                _is_loc_class_executed(loc, exec_fqcn_set, exec_leaf_set, exec_unqualified_set)
+                for loc in code_locs
+            )
+            any_unchanged_gradle_class_executed_in_baseline = any(
+                _is_loc_class_executed(loc, baseline_exec_fqcn, baseline_exec_leaf, baseline_exec_unqual)
+                and (loc.get("file") or "").replace("\\", "/").lstrip("./") not in changed_since_baseline
+                for loc in gradle_locs
+            )
+
+            should_enforce_missing_pass = False
+            if has_method_execution_results:
+                if is_explicit_evidence_mode:
+                    # Explicit --test-results-dir / --test-archive-path / injected test_results:
+                    # strict full AC 2 enforcement across all domains (modulo untouched pending_ratchet).
+                    should_enforce_missing_pass = True
+                elif not has_gradle_unit_link:
+                    # Strictly non-Gradle links (tools/test_*.py or app/src/androidTest/) in default
+                    # Gradle-XML / Android-weekly-baseline mode: Gradle testDebugUnitTest does NOT run
+                    # Python unittest or instrumentation suites, so only enforce if results actually
+                    # executed one of its linked classes.
+                    should_enforce_missing_pass = any_linked_class_executed
+                else:
+                    # Gradle JVM unit-test links (app/src/test/) in default mode (ATT-9515 Bounce 2 & 3):
+                    # Enforce AC 2 strictly when:
+                    #   (a) TST is added/modified in current diff AND live Gradle XMLs are present, OR
+                    #   (b) archived method-granularity baseline matches current HEAD commit, OR
+                    #   (c) any linked Gradle test class in an UNMODIFIED file (since baseline_commit) was
+                    #       executed in baseline_info (catching unexecuted @Tst helpers in unmodified classes
+                    #       without deadlocking post-baseline new methods added to existing test files or
+                    #       polluting with stale --verify-warm auto_gate_batches/ XMLs).
+                    if is_modified_in_diff and live_xml_count > 0:
+                        should_enforce_missing_pass = True
+                    elif baseline_has_method_granularity and (
+                        baseline_matches_head or any_unchanged_gradle_class_executed_in_baseline
+                    ):
+                        should_enforce_missing_pass = True
+
+            if should_enforce_missing_pass:
+                if is_modified_in_diff or base_tid not in pending_ratchet:
+                    errors.append(
+                        f"{rel_p}:{lno} [{raw_id}] claims [Verified] with method-level link but 0 passing "
+                        f"baseline testcases found (ATT-9515 AC 2)."
+                    )
+                    continue
+            if base_tid in legacy_weekly_pass_tsts:
+                method_linked_passing_count += 1
             else:
-                errors.append(
-                    f"{rel_p}:{lno} [{raw_id}] claims [Verified] without test code or passing test evidence "
-                    f"(outside ratchet baseline, REQ-PRO-099.3)."
+                method_linked_pending_count += 1
+            continue
+
+        # 3. No method-level link (either doc-lint-only, legacy comment-only, or completely unlinked)
+        is_doc_lint_only = base_tid in doc_lint_excluded_method or base_tid in doc_lint_ratchet
+        if not is_modified_in_diff and base_tid in effective_allowlist:
+            if is_doc_lint_only:
+                ratcheted_doc_lint_count += 1
+            else:
+                ratcheted_legacy_count += 1
+            if baseline_allowlist is not None:
+                # Preserve explicit per-item WARNING when caller passes explicit baseline_allowlist
+                warnings.append(
+                    f"WARNING (Legacy unbacked TST): {rel_p}:{lno} [{raw_id}] claims [Verified] without method-level "
+                    f"test linkage or passing baseline evidence (tolerated in ratchet baseline)."
                 )
+        else:
+            reason = (
+                "only referenced by a doc-lint contract test (excluded for SW TST-*, AC 3)"
+                if is_doc_lint_only
+                else "missing method-level test linkage (@Tst/@tst/method name) or passing baseline evidence"
+            )
+            scope_note = (
+                "modified/added in current diff (ratchet exemption prohibited post-ATT-9515)"
+                if is_modified_in_diff
+                else "outside ratchet baseline, REQ-PRO-099.3 / ATT-9515"
+            )
+            errors.append(f"{rel_p}:{lno} [{raw_id}] claims [Verified] but is {reason} ({scope_note}).")
 
     diagnostics = []
     if errors:
@@ -4238,9 +5615,23 @@ def verify_verified_test_evidence(
     for warn in warnings:
         diagnostics.append(warn)
 
+    total_v = len(verified_tsts)
+    total_method = method_linked_passing_count + method_linked_pending_count
+    pct_method = (total_method / total_v * 100.0) if total_v else 100.0
+    if baseline_info and live_xml_count > 0:
+        baseline_lbl = f"{baseline_info['target']}+live({live_xml_count})"
+    elif baseline_info:
+        baseline_lbl = baseline_info["target"]
+    elif has_method_execution_results:
+        baseline_lbl = "live JUnit XML"
+    else:
+        baseline_lbl = "clean worktree"
     diagnostics.append(
-        f"PASS: 100% of [Verified] TST specifications verified against test evidence "
-        f"({len(warnings)} legacy unbacked TSTs tolerated in ratchet baseline, {passed_count} backed)."
+        f"PASS: [Verified] TST method-level evidence gate passed "
+        f"(ATT-9515 re-baseline [{baseline_lbl}]: {total_method}/{total_v} [{pct_method:.1f}%] method-level linked "
+        f"[{method_linked_passing_count} passing in baseline, {method_linked_pending_count} pending baseline rerun], "
+        f"{ratcheted_doc_lint_count} doc-lint-only excluded, {ratcheted_legacy_count} legacy comment-only in shrinking ratchet, "
+        f"0 novel violations)."
     )
     return True, diagnostics
 
@@ -4250,10 +5641,18 @@ def has_verified_test_evidence(
     repo_root=None,
     test_results=None,
     code_tags=None,
+    method_links=None,
     baseline_allowlist=None,
+    require_passing_baseline=True,
+    baseline_json_path=None,
 ):
     """
-    Checks if a given TST ID has passing test evidence or backing test code (REQ-PRO-099.4).
+    Checks if a given TST ID is eligible for [Verified] status (REQ-PRO-099.4 / ATT-9515 Finding C-01):
+      1. Must have at least one method-level linked test method (@Tst / @tst / canonical method name),
+         strictly rejecting comment-only / KDoc / file-level tags and excluding doc-lint contract tests
+         from backing behavioral SW TST-*.
+      2. When require_passing_baseline=True (default), at least one linked (class_name, method_name)
+         must have PASSED (failures == 0, errors == 0, skipped == 0) in test_results or archived baseline.
     Returns (ok: bool, reason: str).
     """
     if repo_root is None:
@@ -4263,29 +5662,57 @@ def has_verified_test_evidence(
 
     base_tid = tst_id.split(".")[0] if "." in tst_id else tst_id
 
+    doc_lint_excluded = {}
+    if method_links is None and code_tags is None:
+        details = extract_method_level_tst_details(repo_root=repo_root, exclude_doc_lint_for_sw=True)
+        method_links = details["by_method"]
+        code_tags = details["by_tst"]
+        doc_lint_excluded = details["doc_lint_excluded"]
+
     if test_results is None:
-        test_results = parse_junit_xml_results(repo_root=repo_root)
-    if code_tags is None:
-        code_tags = extract_test_code_tags(repo_root=repo_root)
+        parsed_live = parse_junit_xml_results(repo_root=repo_root)
+        archived = load_archived_baseline_test_results(
+            repo_root=repo_root,
+            baseline_json_path=baseline_json_path,
+        )
+        test_results = _overlay_live_junit_onto_baseline(parsed_live, archived)
 
-    correlate_test_results_to_tsts(test_results, code_tags=code_tags)
-    by_tst = test_results.get("by_tst", {})
+    correlate_test_results_to_tsts(
+        test_results,
+        code_tags=code_tags,
+        method_links=method_links,
+        exclude_doc_lint_for_sw=True,
+    )
+    by_tst = test_results.get("by_tst", {}) if test_results else {}
 
+    # 1. Check execution failures / passes / skips first
     if base_tid in by_tst:
         tst_data = by_tst[base_tid]
-        if tst_data["status"] in ("FAIL", "ERROR"):
-            return False, f"Associated testcase failed in test results ({len(tst_data['failing_cases'])} failure(s))"
-        if len(tst_data["passing_cases"]) > 0:
-            return True, f"Verified by {len(tst_data['passing_cases'])} passing testcase(s)"
+        if tst_data.get("status") in ("FAIL", "ERROR"):
+            return False, f"Associated linked test method failed ({len(tst_data['failing_cases'])} failure(s))"
+        if len(tst_data.get("passing_cases", [])) > 0:
+            return True, f"Verified by {len(tst_data['passing_cases'])} passing linked test method(s)"
+        if len(tst_data.get("skipped_cases", [])) > 0:
+            return False, f"Linked test method(s) were SKIPPED ({len(tst_data['skipped_cases'])} skipped, 0 passing)"
 
-    if base_tid in code_tags:
-        loc_count = len(code_tags[base_tid])
-        return True, f"Backed by test code tag ({loc_count} location(s))"
+    # 2. Check static method-level linkage
+    has_method_link = False
+    if method_links:
+        has_method_link = any(base_tid in tids for tids in method_links.values())
+    elif code_tags and base_tid in code_tags:
+        has_method_link = any(bool(loc.get("method")) for loc in code_tags[base_tid])
 
-    if base_tid in baseline_allowlist:
-        return True, "Tolerated in ratchet baseline (legacy unbacked TST)"
+    if not has_method_link:
+        if base_tid in doc_lint_excluded:
+            return False, "Excluded: only referenced by doc-lint contract test (TST-PRO-* only, ATT-9515 AC 3)"
+        if base_tid in baseline_allowlist:
+            return True, "Tolerated in ratchet baseline (legacy unbacked TST)"
+        return False, "No method-level linked test method found (comment-only / file-level tags are rejected)"
 
-    return False, "No test code or passing test results found"
+    if require_passing_baseline:
+        return False, "Method-level linked test exists, but no passing baseline test result found for linked method(s)"
+
+    return True, "Method-level linked test method found (baseline execution check disabled)"
 
 
 def _collect_test_file_index(repo_root, test_sources=None):
@@ -4351,7 +5778,12 @@ def triage_unbacked_verified_tsts(
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     if baseline_allowlist is None:
-        baseline_allowlist = LEGACY_UNBACKED_VERIFIED_TSTS
+        ratchet_data = load_verified_tst_ratchet_baseline(repo_root=repo_root)
+        baseline_allowlist = (
+            LEGACY_UNBACKED_VERIFIED_TSTS
+            | ratchet_data["legacy_comment_only"]
+            | ratchet_data["doc_lint_only_excluded"]
+        )
     if code_tags is None:
         code_tags = extract_test_code_tags(test_sources=test_sources, repo_root=repo_root)
 
@@ -6586,6 +8018,16 @@ def verify_governance(
         return False, diagnostics
     diagnostics.extend(evidence_diag)
 
+    verified_tst_ok, verified_tst_diag = verify_verified_test_evidence(
+        repo_root=repo_root,
+        diff_text=diff_text,
+        base_ref=base_ref,
+    )
+    if not verified_tst_ok:
+        diagnostics.extend(verified_tst_diag)
+        return False, diagnostics
+    diagnostics.extend(verified_tst_diag)
+
     tests_ok, tests_diag = verify_tests_field_format()
     if not tests_ok:
         diagnostics.extend(tests_diag)
@@ -6958,7 +8400,12 @@ def main(argv=None):
     parser.add_argument(
         "--check-verified-evidence",
         action="store_true",
-        help="Verify that all [Verified] TST specifications are backed by passing test evidence and reject failing or unbacked items (REQ-PRO-099).",
+        help="Verify that all [Verified] TST specifications are backed by method-level test linkage and passing baseline evidence (REQ-PRO-099 / ATT-9515).",
+    )
+    parser.add_argument(
+        "--rebaseline-report",
+        action="store_true",
+        help="Print the complete ATT-9515 method-level [Verified] TST re-baseline delta report across the repository.",
     )
     parser.add_argument(
         "--triage-unbacked",
@@ -7215,8 +8662,19 @@ def main(argv=None):
             repo_root=args.repo_root,
             results_dir=args.test_results_dir,
             archive_path=args.test_archive_path,
+            diff_text=diff_content,
+            base_ref=args.base_ref,
         )
         _record_check(ok, diag, error_prefix_only=True)
+
+    if args.rebaseline_report:
+        rb_report = compute_verified_tst_rebaseline_report(
+            repo_root=args.repo_root,
+            results_dir=args.test_results_dir,
+            archive_path=args.test_archive_path,
+        )
+        print(format_verified_tst_rebaseline_markdown(rb_report))
+        ran_checks = True
 
     if args.triage_unbacked:
         _, diag = triage_unbacked_verified_tsts(out_csv=args.triage_csv)
