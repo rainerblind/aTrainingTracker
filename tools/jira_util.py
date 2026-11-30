@@ -3084,6 +3084,34 @@ def add_comment(issue_key, text, role="agent1"):
     jira_request(url, method="POST", payload=payload, role=role)
     print(f"Comment added to {issue_key}.")
 
+
+def update_comment(issue_key, comment_id, text, role="agent1"):
+    """Update an existing Jira comment in place via REST API v2 (accepts string/wiki markup bodies)."""
+    try:
+        text = resolve_text_input(text)
+    except ValueError as err:
+        print(f"Error: {err}", file=sys.stderr)
+        sys.exit(1)
+
+    is_clean, clean_errors = validate_clean_review_text(text, context="Comment")
+    if not is_clean:
+        print(f"Error: Comment update rejected for {issue_key} (ATT-9519):", file=sys.stderr)
+        for err in clean_errors:
+            print(f"  - {err}", file=sys.stderr)
+        sys.exit(1)
+
+    config = get_config()
+    url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}/comment/{comment_id}"
+
+    identity_prefix = get_comment_prefix(role)
+    full_text = text if (identity_prefix and text.startswith(identity_prefix)) else (identity_prefix + text)
+
+    payload = {
+        "body": full_text
+    }
+    jira_request(url, method="PUT", payload=payload, role=role)
+    print(f"Comment {comment_id} updated on {issue_key}.")
+
 def search_issues(jql, role="agent1"):
     config = get_config()
     url = get_search_endpoint(config)
@@ -4711,6 +4739,36 @@ def ensure_weekly_retro_ticket(role="coordinator", sprint_name=None, target_week
     return new_key
 
 
+def find_weekly_rollup_comment(weekly_key, marker, role="coordinator"):
+    """
+    Searches comments on `weekly_key` for `marker` and returns the latest matching
+    comment dict (`{"id": ..., "body": ..., "text": ...}`), or None if absent.
+    """
+    try:
+        config = get_config()
+        base = config["JIRA_URL"].rstrip("/")
+        start_at = 0
+        page_size = 100
+        matched = None
+        while True:
+            res = jira_request(
+                f"{base}/rest/api/2/issue/{weekly_key}/comment?startAt={start_at}&maxResults={page_size}",
+                role=role,
+            )
+            comments = (res or {}).get("comments", [])
+            for c in comments:
+                text = extract_text_from_comment_body(c.get("body", ""))
+                if marker in text:
+                    matched = {"id": c.get("id"), "body": c.get("body"), "text": text}
+            total = int((res or {}).get("total", len(comments)) or 0)
+            start_at += len(comments)
+            if not comments or start_at >= total:
+                break
+        return matched
+    except Exception:
+        return None
+
+
 def _weekly_rollup_already_posted(weekly_key, marker, role="coordinator"):
     """Checks whether a rollup comment containing `marker` is already present on `weekly_key`."""
     try:
@@ -4831,7 +4889,91 @@ def extract_retro_highlights_markdown(retro_file_path):
     return "\n".join(out).strip()
 
 
-def post_weekly_retro_rollup(sprint_arg=None, retro_file=None, note=None, role="coordinator"):
+def ensure_prior_week_method_scorecard_recorded(repo_root=None, role="coordinator", today=None):
+    """
+    ATT-9897: Backfills ONLY the completed prior ISO week into docs/engineering/metrics/method_scorecard.jsonl
+    (and posts/updates its Wochen Review & Retro comment) if missing. Never writes the active in-progress
+    week at Ceremony 1 / Schicht startup so 0-ticket snapshots are never persisted or frozen.
+    Returns True if a missing prior-week record was synced, False if already present.
+    """
+    from datetime import timedelta as _td
+
+    effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(_tools_dir, ".."))
+    ref_today = today or date.today()
+    prev_week = resolve_target_iso_week(target_week=(ref_today - _td(days=7)).strftime("%G-KW%V"))
+    scorecard_path = os.path.join(effective_root, "docs", "engineering", "metrics", "method_scorecard.jsonl")
+    has_prev = False
+    if os.path.isfile(scorecard_path):
+        with open(scorecard_path, "r", encoding="utf-8") as _sf:
+            for ln in _sf:
+                ln_s = ln.strip()
+                if not ln_s:
+                    continue
+                try:
+                    if json.loads(ln_s).get("iso_week") == prev_week:
+                        has_prev = True
+                        break
+                except json.JSONDecodeError:
+                    continue
+    if has_prev:
+        return False
+    sync_weekly_method_scorecard(
+        target_week=prev_week,
+        repo_root=effective_root,
+        role=role,
+        post_to_weekly_retro=True,
+    )
+    return True
+
+
+def sync_weekly_method_scorecard(
+    sprint_name=None,
+    target_week=None,
+    repo_root=None,
+    role="coordinator",
+    post_to_weekly_retro=True,
+):
+    """
+    ATT-9897: Computes and idempotently persists the weekly Method Scorecard to
+    docs/engineering/metrics/method_scorecard.jsonl, and optionally posts it
+    idempotently to the target week's rolling 'Wochen Review & Retro' ticket.
+    """
+    effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(_tools_dir, ".."))
+    import method_scorecard
+
+    week_label = resolve_target_iso_week(sprint_name=sprint_name, target_week=target_week)
+    head_state = _check_git_repo_head_state(effective_root)
+    git_ref = "HEAD" if head_state.get("is_git_repo") else "develop"
+
+    pm_path = os.path.join(effective_root, "docs", "engineering", "metrics", "process_metrics.jsonl")
+    baseline_path = os.path.join(effective_root, "docs", "engineering", "metrics", "baseline_2026-KW47.json")
+    po_sessions_path = os.path.join(effective_root, "docs", "engineering", "reviews", "po_sessions.jsonl")
+    scorecard_jsonl = os.path.join(effective_root, "docs", "engineering", "metrics", "method_scorecard.jsonl")
+
+    card = method_scorecard.compute_scorecard(
+        iso_week=week_label,
+        repo_root=effective_root,
+        ref=git_ref,
+        baseline_path=baseline_path,
+        process_metrics_path=pm_path,
+        po_sessions_path=po_sessions_path,
+        query_jira=True,
+        role=role,
+    )
+    method_scorecard.persist_scorecard_jsonl(card, jsonl_path=scorecard_jsonl)
+    if post_to_weekly_retro:
+        method_scorecard.post_scorecard_to_weekly_retro(card, role=role)
+    return card, scorecard_jsonl
+
+
+def post_weekly_retro_rollup(
+    sprint_arg=None,
+    retro_file=None,
+    note=None,
+    role="coordinator",
+    sync_scorecard=False,
+    repo_root=None,
+):
     """
     Extracts qualitative retrospective insights, tooling/governance proposals, and QA findings
     from the closing Schicht's Sprint_Review_and_Retro_<KEY>.md deliverable and idempotently posts
@@ -4860,8 +5002,8 @@ def post_weekly_retro_rollup(sprint_arg=None, retro_file=None, note=None, role="
                 retro_key = i["key"]
                 break
         if retro_key:
-            repo_root = os.path.abspath(os.path.join(_tools_dir, ".."))
-            candidate = os.path.join(repo_root, "docs", "engineering", "retros", f"Sprint_Review_and_Retro_{retro_key}.md")
+            effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(_tools_dir, ".."))
+            candidate = os.path.join(effective_root, "docs", "engineering", "retros", f"Sprint_Review_and_Retro_{retro_key}.md")
             if os.path.isfile(candidate):
                 retro_file = candidate
 
@@ -4872,23 +5014,33 @@ def post_weekly_retro_rollup(sprint_arg=None, retro_file=None, note=None, role="
         return None
     if _weekly_rollup_already_posted(weekly_key, marker, role=role):
         print(f"Weekly retro findings rollup for '{s_name}' already posted to {weekly_key}; skipping duplicate.")
-        return weekly_key
+    else:
+        parts = [f"h3. {marker}" + (f" ({retro_key})" if retro_key else "")]
+        if retro_file:
+            extracted = extract_retro_highlights_markdown(retro_file)
+            if extracted:
+                parts.append(extracted)
+            else:
+                parts.append(f"* *Retro File*: `{retro_file}` (no Section 3/4 highlights parsed)")
+        if note:
+            parts.append(f"\n* *Additional PO/Coordinator Note*: {note}")
+        if len(parts) == 1:
+            parts.append(f"* Schicht `{s_name}` closed; see `docs/engineering/retros/` for full details.")
 
-    parts = [f"h3. {marker}" + (f" ({retro_key})" if retro_key else "")]
-    if retro_file:
-        extracted = extract_retro_highlights_markdown(retro_file)
-        if extracted:
-            parts.append(extracted)
-        else:
-            parts.append(f"* *Retro File*: `{retro_file}` (no Section 3/4 highlights parsed)")
-    if note:
-        parts.append(f"\n* *Additional PO/Coordinator Note*: {note}")
-    if len(parts) == 1:
-        parts.append(f"* Schicht `{s_name}` closed; see `docs/engineering/retros/` for full details.")
+        comment_body = "\n".join(parts)
+        add_comment(weekly_key, comment_body, role=role)
+        print(f"Posted weekly retro findings rollup for '{s_name}' to {weekly_key}.")
 
-    comment_body = "\n".join(parts)
-    add_comment(weekly_key, comment_body, role=role)
-    print(f"Posted weekly retro findings rollup for '{s_name}' to {weekly_key}.")
+    if sync_scorecard:
+        try:
+            sync_weekly_method_scorecard(
+                sprint_name=s_name,
+                repo_root=repo_root,
+                role=role,
+                post_to_weekly_retro=True,
+            )
+        except Exception as exc:
+            print(f"Warning: Failed to sync weekly method scorecard: {exc}", file=sys.stderr)
     return weekly_key
 
 
@@ -5905,6 +6057,22 @@ def collect_sprint_metrics_for_id(sprint_id, sprint_name, board_id, role="coordi
     )
 
 
+def _build_sprint_issue_fetcher(role="coordinator"):
+    """Returns a callback fetching parent issues for a historical sprint (by sprint ID or sprint-<NAME> label)."""
+    def _fetch_for_sprint(s_id, s_name):
+        clauses = []
+        if s_id is not None and str(s_id).isdigit():
+            clauses.append(f"sprint = {int(s_id)}")
+        if s_name:
+            safe_lbl = str(s_name).strip().replace('"', '')
+            clauses.append(f'labels = "sprint-{safe_lbl}"')
+        if not clauses:
+            return []
+        jql = f"project = ATT AND issuetype not in subTaskIssueTypes() AND ({' OR '.join(clauses)})"
+        return paged_jql_search(jql, ["summary", "status", "issuetype", "labels", "issuelinks", "comment"], role=role)
+    return _fetch_for_sprint
+
+
 def cmd_sprint_metrics(
     sprint_arg=None,
     record=False,
@@ -5915,6 +6083,7 @@ def cmd_sprint_metrics(
     refresh_human_acceptance=False,
     repo_root=None,
     allow_detached=False,
+    auto_sync_weekly=True,
 ):
     effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(_tools_dir, ".."))
     config = get_config()
@@ -5922,21 +6091,9 @@ def cmd_sprint_metrics(
 
     if refresh_human_acceptance:
         followup_types = _fetch_po_review_followup_types(role=role)
-
-        def _fetch_for_sprint(s_id, s_name):
-            clauses = []
-            if s_id is not None and str(s_id).isdigit():
-                clauses.append(f"sprint = {int(s_id)}")
-            if s_name:
-                safe_lbl = str(s_name).strip().replace('"', '')
-                clauses.append(f'labels = "sprint-{safe_lbl}"')
-            if not clauses:
-                return []
-            jql = f"project = ATT AND issuetype not in subTaskIssueTypes() AND ({' OR '.join(clauses)})"
-            return paged_jql_search(jql, ["summary", "status", "issuetype", "labels", "issuelinks", "comment"], role=role)
-
         updated = refresh_human_acceptance_rates(
-            _fetch_for_sprint,
+            _build_sprint_issue_fetcher(role=role),
+            repo_root=effective_root,
             followup_issue_types_by_key=followup_types,
         )
         print(f"Refreshed human_acceptance_rate_percent & PO breakdown for {len(updated)} historical sprint(s):")
@@ -6040,6 +6197,32 @@ def cmd_sprint_metrics(
 
     if record:
         record_sprint_metrics(metrics, repo_root=effective_root)
+        if auto_sync_weekly:
+            try:
+                followup_types = _fetch_po_review_followup_types(role=role)
+                refresh_human_acceptance_rates(
+                    _build_sprint_issue_fetcher(role=role),
+                    repo_root=effective_root,
+                    followup_issue_types_by_key=followup_types,
+                    record_filter=lambda r: (
+                        r.get("process_version") == "aaa-v2"
+                        and (
+                            float((r.get("quality_gates") or {}).get("human_acceptance_rate_percent") or 0.0) < 100.0
+                            or not isinstance((r.get("quality_gates") or {}).get("po_acceptance_split"), dict)
+                        )
+                    ),
+                )
+            except Exception as exc:
+                print(f"Warning: Failed to auto-refresh historical human acceptance rates: {exc}", file=sys.stderr)
+            try:
+                sync_weekly_method_scorecard(
+                    sprint_name=s_name,
+                    repo_root=effective_root,
+                    role=role,
+                    post_to_weekly_retro=bool(post_to_retro and weekly_rollup),
+                )
+            except Exception as exc:
+                print(f"Warning: Failed to auto-sync weekly method scorecard: {exc}", file=sys.stderr)
 
     if post_to_retro:
         retro_key = None
@@ -7886,10 +8069,21 @@ if __name__ == "__main__":
             elif not a.startswith("--") and not sprint_arg:
                 sprint_arg = a
             idx += 1
-        post_weekly_retro_rollup(sprint_arg=sprint_arg, retro_file=retro_file_arg, note=note_arg, role=active_role)
+        post_weekly_retro_rollup(
+            sprint_arg=sprint_arg,
+            retro_file=retro_file_arg,
+            note=note_arg,
+            role=active_role,
+            sync_scorecard=True,
+        )
     elif cmd in ("ensure-weekly-reviews", "ensure_weekly_reviews", "ensure-weekly-review", "ensure_weekly_review"):
         force = "--force" in remaining_argv
         ensure_weekly_reviews(role=active_role, force=force)
+        try:
+            repo_root_cli = os.path.abspath(os.path.join(_tools_dir, ".."))
+            ensure_prior_week_method_scorecard_recorded(repo_root=repo_root_cli, role=active_role)
+        except Exception as exc:
+            print(f"Warning: Failed to backfill prior-week method scorecard during ensure-weekly-reviews: {exc}", file=sys.stderr)
     elif cmd in ("add-label", "add_label") and len(remaining_argv) == 3:
         add_label(remaining_argv[1], remaining_argv[2], role=active_role)
     elif cmd in ("link-issue", "link_issue") and len(remaining_argv) in (3, 4):

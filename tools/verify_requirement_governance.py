@@ -1099,6 +1099,7 @@ RETRO_ALLOWLIST_PATTERNS = [
     re.compile(r"^docs/engineering/reviews/.+"),
     re.compile(r"^docs/engineering/test_evidence/.+"),
     re.compile(r"^docs/engineering/metrics/process_metrics\.jsonl$"),
+    re.compile(r"^docs/engineering/metrics/method_scorecard\.jsonl$"),
     re.compile(r"^docs/management/risk_register\.md$"),
     re.compile(r"^docs/releases/[^/]+/manifest\.md$"),
 ]

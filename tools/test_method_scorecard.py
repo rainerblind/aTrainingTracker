@@ -161,16 +161,39 @@ class TestMethodScorecard(unittest.TestCase):
                 )
             },
         }
+        rendered_md = method_scorecard.render_scorecard_markdown(card)
+        stale_md = rendered_md.replace("| Completed tickets / SP | 0 / 0 | 0 / 0 |", "| Completed tickets / SP | 0 / 0 | 99 / 99 |")
+        prefix = "[Automated comment by AI Coordinator]\n\n"
+
         with patch("jira_util.ensure_weekly_retro_ticket", return_value="ATT-8223"), \
-             patch("jira_util._weekly_rollup_already_posted", side_effect=[False, True]), \
-             patch("jira_util.add_comment") as mock_comment:
+             patch("jira_util.get_comment_prefix", return_value=prefix), \
+             patch(
+                 "jira_util.find_weekly_rollup_comment",
+                 side_effect=[
+                     None,
+                     {"id": "555", "body": prefix + rendered_md, "text": prefix + rendered_md},
+                     {"id": "555", "body": prefix + stale_md, "text": prefix + stale_md},
+                 ],
+             ), \
+             patch("jira_util.add_comment") as mock_add, \
+             patch("jira_util.update_comment") as mock_update:
+            # 1. Absent -> adds new comment
             key1, posted1 = method_scorecard.post_scorecard_to_weekly_retro(card)
+            self.assertEqual((key1, posted1), ("ATT-8223", True))
+            mock_add.assert_called_once_with("ATT-8223", rendered_md, role="coordinator")
+            mock_update.assert_not_called()
+
+            # 2. Identical -> skips without add or update
             key2, posted2 = method_scorecard.post_scorecard_to_weekly_retro(card)
-            self.assertEqual(key1, "ATT-8223")
-            self.assertTrue(posted1)
-            self.assertEqual(key2, "ATT-8223")
-            self.assertFalse(posted2)
-            mock_comment.assert_called_once()
+            self.assertEqual((key2, posted2), ("ATT-8223", False))
+            mock_add.assert_called_once()
+            mock_update.assert_not_called()
+
+            # 3. Changed -> updates existing comment in place (no duplicate add)
+            key3, posted3 = method_scorecard.post_scorecard_to_weekly_retro(card)
+            self.assertEqual((key3, posted3), ("ATT-8223", True))
+            mock_add.assert_called_once()
+            mock_update.assert_called_once_with("ATT-8223", "555", rendered_md, role="coordinator")
 
     def test_classify_po_acceptance_buckets_distinguishes_clean_refinement_bug_and_ignores_beifang(self):
         accepted = [
@@ -335,6 +358,181 @@ class TestMethodScorecard(unittest.TestCase):
         self.assertIn("Stage 6 second-vendor independence", md)
         self.assertIn("33.3%", md)
         self.assertIn("with `quota_probe`: 1", md)
+
+    def test_collect_jira_metrics_excludes_german_subtask_epic_and_ceremony_retro(self):
+        """ATT-9897 AC-1 & AC-2: Exclude German Subtask, English Sub-task, Epic, and ceremony retros; detect ADF PO Review comments."""
+        import datetime as dt
+
+        adf_po_review = {
+            "type": "doc",
+            "version": 1,
+            "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": "[Automated comment by AI Coordinator]"}]},
+                {"type": "paragraph", "content": [{"type": "text", "text": "PO Review (2026-11-28, FixVersion V5.0.0): Looks great on Pixel 10."}]},
+            ],
+        }
+        mixed_issues = [
+            # Parent ticket (Tier A, accepted with ADF PO Review comment)
+            {
+                "key": "ATT-9788",
+                "fields": {
+                    "summary": "Fix clock drift",
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 3.0,
+                    "issuelinks": [],
+                    "comment": {"comments": [{"body": adf_po_review}]},
+                },
+            },
+            # Parent ticket (unclassified, Final Review Human)
+            {
+                "key": "ATT-8859",
+                "fields": {
+                    "summary": "Show only Front and Rear",
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "labels": [],
+                    "status": {"name": "Final Review (Human)"},
+                    "customfield_10016": 1.0,
+                    "issuelinks": [],
+                    "comment": {"comments": []},
+                },
+            },
+            # German Subtask with subtask=True -> MUST be excluded
+            {
+                "key": "ATT-9789",
+                "fields": {
+                    "summary": "[Impl-Plan] Fix clock drift",
+                    "issuetype": {"name": "Subtask", "subtask": True},
+                    "labels": [],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 0.0,
+                    "issuelinks": [],
+                    "comment": {"comments": []},
+                },
+            },
+            # English Sub-task even if subtask flag omitted -> MUST be excluded
+            {
+                "key": "ATT-9790",
+                "fields": {
+                    "summary": "[Analysis] Legacy subtask",
+                    "issuetype": {"name": "Sub-task"},
+                    "labels": [],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 0.0,
+                    "issuelinks": [],
+                    "comment": {"comments": []},
+                },
+            },
+            # Epic container -> MUST be excluded
+            {
+                "key": "ATT-826",
+                "fields": {
+                    "summary": "Laps",
+                    "issuetype": {"name": "Epic", "subtask": False},
+                    "labels": [],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 0.0,
+                    "issuelinks": [],
+                    "comment": {"comments": []},
+                },
+            },
+            # Ceremony Review & Retro -> MUST be excluded
+            {
+                "key": "ATT-9889",
+                "fields": {
+                    "summary": "Review & Retro - Schicht 2026-11-29_01_Früh",
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "labels": [],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 0.0,
+                    "issuelinks": [],
+                    "comment": {"comments": []},
+                },
+            },
+        ]
+
+        captured_jql = []
+
+        def fake_paged_search(jql, fields, role="coordinator", config=None, max_total=5000):
+            captured_jql.append((jql, fields))
+            if "status in ('Final Review (Human)', 'Erledigt')" in jql:
+                return mixed_issues
+            return []
+
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", side_effect=fake_paged_search):
+            res = method_scorecard.collect_jira_metrics(dt.date(2026, 11, 23), dt.date(2026, 11, 29))
+
+        tier_queries = [q for q, f in captured_jql if "Final Review (Human)" in q]
+        self.assertEqual(len(tier_queries), 1)
+        self.assertIn("subTaskIssueTypes()", tier_queries[0])
+        self.assertNotIn("issuetype != Sub-task", tier_queries[0])
+
+        self.assertEqual(res["tiers"]["tier-a"], {"tickets": 1, "story_points": 3.0})
+        self.assertEqual(res["tiers"]["unclassified"], {"tickets": 1, "story_points": 1.0})
+        self.assertEqual(res["po_acceptance_split"]["total_accepted"], 1)
+        self.assertEqual(res["po_acceptance_split"]["clean_accepted"], 1)
+        self.assertEqual(res["po_acceptance_split"]["with_po_comment"], 1)
+        self.assertEqual(res["po_acceptance_split"]["po_comment_coverage_percent"], 100.0)
+
+    def test_gate3_only_label_clarification_and_idempotent_persist_and_target_week_post(self):
+        """ATT-9897 AC-3: Clarify Gate 3 vs retired Gates 1/2/4/5, skip noop JSONL rewrite, and pass target_week when posting."""
+        with tempfile.TemporaryDirectory() as tmp:
+            pm_path = os.path.join(tmp, "process_metrics.jsonl")
+            with open(pm_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({
+                    "sprint_name": "2026-11-28_01_Früh",
+                    "process_version": "aaa-v2",
+                    "throughput": {"completed_tickets": 10, "completed_story_points": 20.0},
+                    "quality_gates": {
+                        "gates": {
+                            "gate_1": {"total_subtasks": 0, "revisions": 0},
+                            "gate_2": {"total_subtasks": 0, "revisions": 0},
+                            "gate_3": {"total_subtasks": 8, "revisions": 5},
+                            "gate_4": {"total_subtasks": 0, "revisions": 0},
+                            "gate_5": {"total_subtasks": 0, "revisions": 0},
+                            "gate_6": {"total_tickets": 10, "revisions": 4, "bounces": 5},
+                        }
+                    },
+                }) + "\n")
+
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n50\t0\tapp/src/main/A.kt\n")
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW48",
+                    process_version="aaa-v2",
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path=pm_path,
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    query_jira=False,
+                )
+
+            self.assertTrue(card["gates_1_to_5"]["gate_3_only"])
+            self.assertEqual(card["gates_1_to_5"]["active_gates"], ["gate_3"])
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("Gate 3 (`Tier A` Impl-Plan; Gates 1/2/4/5 retired) revision rate", md)
+            self.assertIn("**Gate Denominator Note**", md)
+            self.assertIn("(5/8)", md)
+
+            # Persist twice with a different recorded_at -> preserves original recorded_at when metrics match
+            out_jsonl = os.path.join(tmp, "method_scorecard.jsonl")
+            card["recorded_at"] = "2026-11-30T01:00:00+00:00"
+            method_scorecard.persist_scorecard_jsonl(card, out_jsonl)
+            card_copy = dict(card)
+            card_copy["recorded_at"] = "2026-11-30T02:00:00+00:00"
+            method_scorecard.persist_scorecard_jsonl(card_copy, out_jsonl)
+            with open(out_jsonl, "r", encoding="utf-8") as f:
+                rows = [json.loads(l) for l in f if l.strip()]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["recorded_at"], "2026-11-30T01:00:00+00:00")
+
+            # post_scorecard_to_weekly_retro forwards target_week=card["iso_week"]
+            with patch("jira_util.ensure_weekly_retro_ticket", return_value="ATT-9740") as mock_ensure, \
+                 patch("jira_util.find_weekly_rollup_comment", return_value=None), \
+                 patch("jira_util.add_comment"):
+                method_scorecard.post_scorecard_to_weekly_retro(card, role="coordinator")
+            mock_ensure.assert_called_once_with(role="coordinator", target_week="2026-KW48")
 
 
 if __name__ == "__main__":

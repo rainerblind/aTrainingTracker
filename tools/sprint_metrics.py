@@ -501,18 +501,24 @@ def parse_verdicts_from_comments(comments):
 
 
 PO_REVIEW_COMMENT_MARKER = "[po review comment]"
+PO_REVIEW_COMMENT_RE = re.compile(
+    r"\bPO\s+Review\s*\(\s*\d{4}-\d{2}-\d{2}[^)]*\)\s*:",
+    re.IGNORECASE,
+)
 
 
 def has_po_review_comment(issue):
     """
-    Returns True if the issue carries a persisted '[PO Review Comment]' entry
-    (posted atomically via set-fixversion / PO Abnahme) or a direct comment authored by the human PO.
+    Returns True if the issue carries a persisted PO review comment — either the canonical
+    'PO Review (<YYYY-MM-DD>[, FixVersion ...]): ...' format (Rule 3.1 / set-fixversion)
+    or legacy '[PO Review Comment]' marker, extracted from plain text or Jira v3 ADF —
+    or a direct comment authored by the human PO.
     """
     fields = issue.get("fields") or {}
     comments = issue.get("comments") or (fields.get("comment") or {}).get("comments") or []
     for c in comments:
         body_txt = extract_text_from_comment_body(c.get("body", ""))
-        if PO_REVIEW_COMMENT_MARKER in body_txt.lower():
+        if PO_REVIEW_COMMENT_MARKER in body_txt.lower() or PO_REVIEW_COMMENT_RE.search(body_txt):
             return True
         author = c.get("author") or {}
         if author.get("accountId") == "712020:9d9c7abd-b9d3-4b45-b2e0-91c432c3ab78":
@@ -1224,6 +1230,7 @@ def refresh_human_acceptance_rates(
     repo_root=None,
     now=None,
     followup_issue_types_by_key=None,
+    record_filter=None,
 ):
     """
     ATT-9499 / Finding M15:
@@ -1249,12 +1256,14 @@ def refresh_human_acceptance_rates(
     updated_summary = []
 
     for rec in records:
+        if record_filter is not None and not record_filter(rec):
+            continue
         s_id = rec.get("sprint_id")
         s_name = rec.get("sprint_name")
         if not s_id and not s_name:
             continue
         issues = fetch_issues_for_sprint_fn(s_id, s_name) or []
-        # Exclude subtasks, Review & Retro ceremony tickets, and Epic container ATT-232
+        # Exclude subtasks, Epics, Review & Retro ceremony tickets, and Epic container ATT-232
         parent_tickets = []
         seen_keys = set()
         for iss in issues:
@@ -1262,7 +1271,9 @@ def refresh_human_acceptance_rates(
             if k and k in seen_keys:
                 continue
             fields = iss.get("fields", {}) or {}
-            if fields.get("issuetype", {}).get("subtask", False):
+            itype = fields.get("issuetype") or {}
+            itype_name = str(itype.get("name") or "").strip().lower()
+            if itype.get("subtask", False) or itype_name in ("sub-task", "subtask", "unteraufgabe", "epic"):
                 continue
             if is_ceremony_retro_ticket(iss) or k == "ATT-232":
                 continue
@@ -1303,9 +1314,10 @@ def refresh_human_acceptance_rates(
             "po_acceptance_split": po_split,
         })
 
-    with open(target, "w", encoding="utf-8") as f:
-        for r in records:
-            f.write(json.dumps(r, sort_keys=True) + "\n")
+    if updated_summary:
+        with open(target, "w", encoding="utf-8") as f:
+            for r in records:
+                f.write(json.dumps(r, sort_keys=True) + "\n")
 
     return updated_summary
 

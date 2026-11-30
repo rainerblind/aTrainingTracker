@@ -323,6 +323,115 @@ class TestExportTestEvidenceMultiBatch(unittest.TestCase):
             self.assertEqual(res_bad.returncode, 1)
             self.assertIn("Unknown export-test-evidence flag", res_bad.stderr)
 
+    def test_post_weekly_rollup_syncs_method_scorecard_and_retro_allowlist(self):
+        """ATT-9897 AC-3: post_weekly_retro_rollup(..., sync_scorecard=True) records method_scorecard.jsonl and posts idempotently, and retro allowlist permits method_scorecard.jsonl."""
+        import json
+        from unittest.mock import patch
+        import method_scorecard
+        import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            retro_path = os.path.join(tmp_root, "Sprint_Review_and_Retro_ATT-9919.md")
+            with open(retro_path, "w", encoding="utf-8") as f:
+                f.write("# Retro\n\n## 3. Retrospective Insights\n- Automated scorecard.\n")
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\tapp/src/main/A.kt\n")
+
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.jira_request", return_value={"values": [{"id": 1}]}), \
+                 patch("jira_util.resolve_sprint_object", return_value={"id": 493, "name": "2026-11-29_02_Spät"}), \
+                 patch("jira_util.ensure_weekly_retro_ticket", return_value="ATT-9740"), \
+                 patch("jira_util._weekly_rollup_already_posted", return_value=False), \
+                 patch("jira_util.find_weekly_rollup_comment", return_value=None), \
+                 patch("jira_util.add_comment") as mock_comment, \
+                 patch("jira_util.paged_jql_search", return_value=[]), \
+                 patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                wkey = jira_util.post_weekly_retro_rollup(
+                    sprint_arg="2026-11-29_02_Spät",
+                    retro_file=retro_path,
+                    role="coordinator",
+                    sync_scorecard=True,
+                    repo_root=tmp_root,
+                )
+
+            self.assertEqual(wkey, "ATT-9740")
+            self.assertEqual(mock_comment.call_count, 2)
+            self.assertIn("[method-scorecard:2026-KW48:aaa-v2]", mock_comment.call_args_list[1][0][1])
+
+            scorecard_jsonl = os.path.join(tmp_root, "docs", "engineering", "metrics", "method_scorecard.jsonl")
+            self.assertTrue(os.path.isfile(scorecard_jsonl))
+            with open(scorecard_jsonl, "r", encoding="utf-8") as f:
+                rows = [json.loads(ln) for ln in f if ln.strip()]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["iso_week"], "2026-KW48")
+
+        ok, msgs = vrg.verify_retro_write_allowlist(
+            changed_files=["docs/engineering/metrics/method_scorecard.jsonl"],
+            commit_message="chore(ceremony2): sprint 2026-11-29_02_Spät closure (ATT-9919)",
+        )
+        self.assertTrue(ok, msgs)
+
+    def test_ensure_prior_week_method_scorecard_backfills_only_completed_prior_week(self):
+        """ATT-9897 Bounce 1/5: Ceremony 1 backfills missing prior completed week only, never active week, and is noop when present."""
+        import datetime as dt
+        import json
+        from unittest.mock import patch
+
+        monday_kw49 = dt.date(2026, 11, 30)
+        with tempfile.TemporaryDirectory() as tmp_root:
+            metrics_dir = os.path.join(tmp_root, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            jsonl_path = os.path.join(metrics_dir, "method_scorecard.jsonl")
+
+            # 1. Missing 2026-KW48 -> syncs strictly target_week='2026-KW48' (never active 2026-KW49)
+            with patch("jira_util.sync_weekly_method_scorecard") as mock_sync:
+                did_sync = jira_util.ensure_prior_week_method_scorecard_recorded(
+                    repo_root=tmp_root,
+                    role="coordinator",
+                    today=monday_kw49,
+                )
+            self.assertTrue(did_sync)
+            mock_sync.assert_called_once_with(
+                target_week="2026-KW48",
+                repo_root=tmp_root,
+                role="coordinator",
+                post_to_weekly_retro=True,
+            )
+
+            # 2. 2026-KW48 already persisted -> returns False with zero sync calls (no Ceremony 1 dirty write)
+            with open(jsonl_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW48", "process_version": "aaa-v2"}) + "\n")
+            with patch("jira_util.sync_weekly_method_scorecard") as mock_sync_noop:
+                did_sync_again = jira_util.ensure_prior_week_method_scorecard_recorded(
+                    repo_root=tmp_root,
+                    role="coordinator",
+                    today=monday_kw49,
+                )
+            self.assertFalse(did_sync_again)
+            mock_sync_noop.assert_not_called()
+
+    def test_find_weekly_rollup_comment_and_update_comment_in_place(self):
+        """ATT-9897 Bounce 1/5: find_weekly_rollup_comment paginates and update_comment issues PUT on existing comment ID."""
+        from unittest.mock import patch
+
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch(
+                 "jira_util.jira_request",
+                 side_effect=[
+                     {"comments": [{"id": "10", "body": "Other comment"}], "total": 2},
+                     {"comments": [{"id": "42", "body": "[Automated comment by AI Coordinator]\n\n[method-scorecard:2026-KW49:aaa-v2] old"}], "total": 2},
+                     {},
+                 ],
+             ) as mock_req:
+            found = jira_util.find_weekly_rollup_comment("ATT-9999", "[method-scorecard:2026-KW49:aaa-v2]", role="coordinator")
+            self.assertIsNotNone(found)
+            self.assertEqual(found["id"], "42")
+
+            jira_util.update_comment("ATT-9999", "42", "Updated scorecard body", role="coordinator")
+            put_call = mock_req.call_args_list[2]
+            self.assertEqual(put_call.kwargs["method"], "PUT")
+            self.assertTrue(put_call.args[0].endswith("/rest/api/2/issue/ATT-9999/comment/42"))
+            self.assertIn("Updated scorecard body", put_call.kwargs["payload"]["body"])
+
 
 if __name__ == "__main__":
     unittest.main()

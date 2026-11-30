@@ -203,6 +203,15 @@ def aggregate_process_metrics(jsonl_path, start_date, end_date, process_version=
         g6_bounced_tickets += int(g6.get("revisions", 0) or 0)
         g6_bounces += int(g6.get("bounces", 0) or 0)
 
+    active_gates = [
+        gk for gk in ("gate_1", "gate_2", "gate_3", "gate_4", "gate_5")
+        if (per_gate.get(gk) or {}).get("total_subtasks", 0) > 0
+    ]
+    gate_3_only = (
+        (per_gate.get("gate_3") or {}).get("total_subtasks", 0) > 0
+        and all((per_gate.get(gk) or {}).get("total_subtasks", 0) == 0 for gk in ("gate_1", "gate_2", "gate_4", "gate_5"))
+    )
+
     return {
         "schichten_completed": len(records),
         "gates_1_to_5": {
@@ -210,6 +219,8 @@ def aggregate_process_metrics(jsonl_path, start_date, end_date, process_version=
             "revisions": g15_rev,
             "revision_rate_percent": round(100.0 * g15_rev / g15_total, 2) if g15_total > 0 else 0.0,
             "per_gate": per_gate,
+            "active_gates": active_gates,
+            "gate_3_only": gate_3_only,
         },
         "stage_6_cold_review": {
             "tickets_evaluated": g6_eval,
@@ -362,6 +373,23 @@ def compute_independent_stage6_metrics(issues):
     }
 
 
+def _is_excluded_scorecard_issue(issue):
+    """Return True if issue is a Subtask/Sub-task, Epic, or retro ceremony container."""
+    fields = (issue or {}).get("fields") or {}
+    itype = fields.get("issuetype") or {}
+    if itype.get("subtask") is True:
+        return True
+    itype_name = str(itype.get("name") or "").strip().lower()
+    if itype_name in ("sub-task", "subtask", "unteraufgabe", "epic"):
+        return True
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import sprint_metrics
+
+    return sprint_metrics.is_ceremony_retro_ticket(issue)
+
+
 def collect_jira_metrics(start_date, end_date, role="coordinator"):
     """Query Jira for process-escape bugs, field bugs, tier breakdown, Stage 6 provenance, and 3-way PO acceptance split."""
     tools_dir = os.path.dirname(os.path.abspath(__file__))
@@ -380,15 +408,19 @@ def collect_jira_metrics(start_date, end_date, role="coordinator"):
     field_bugs = jira_util.paged_jql_search(field_jql, ["summary", "status", "labels"], role=role, config=config)
 
     tier_jql = (
-        f"project = ATT AND issuetype != Sub-task AND status in ('Final Review (Human)', 'Erledigt') "
+        f"project = ATT AND issuetype not in subTaskIssueTypes() AND status in ('Final Review (Human)', 'Erledigt') "
         f"AND updated >= '{start_s}' AND updated < '{end_plus_one}'"
     )
     tier_issues = jira_util.paged_jql_search(
-        tier_jql, ["labels", "status", "issuelinks", "comment", jira_util.STORY_POINTS_FIELD], role=role, config=config
+        tier_jql,
+        ["summary", "issuetype", "labels", "status", "issuelinks", "comment", jira_util.STORY_POINTS_FIELD],
+        role=role,
+        config=config,
     )
+    parent_issues = [iss for iss in (tier_issues or []) if not _is_excluded_scorecard_issue(iss)]
     tiers = {t: {"tickets": 0, "story_points": 0.0} for t in ("tier-a", "tier-b", "tier-c", "unclassified")}
     accepted_issues = []
-    for issue in tier_issues:
+    for issue in parent_issues:
         fields = issue.get("fields") or {}
         labels = {str(l).strip().lower() for l in (fields.get("labels") or [])}
         tier_key = next((t for t in ("tier-a", "tier-b", "tier-c") if t in labels), "unclassified")
@@ -406,7 +438,7 @@ def collect_jira_metrics(start_date, end_date, role="coordinator"):
         for i in followups
     }
     po_acceptance_split = classify_po_acceptance_buckets(accepted_issues, followup_types)
-    stage6_provenance = compute_independent_stage6_metrics(tier_issues)
+    stage6_provenance = compute_independent_stage6_metrics(parent_issues)
 
     return {
         "process_escape_bugs_count": len(escapes),
@@ -588,6 +620,17 @@ def render_scorecard_markdown(card):
     """Render scorecard with Baseline vs. Current vs. Delta table for Wochen Review & Retro."""
     c = card["comparisons"]
     marker = f"[method-scorecard:{card['iso_week']}:{card['process_version']}]"
+    g15 = card.get("gates_1_to_5") or {}
+    per_gate = g15.get("per_gate") or {}
+    is_gate3_only = bool(g15.get("gate_3_only")) or (
+        (per_gate.get("gate_3") or {}).get("total_subtasks", 0) > 0
+        and all((per_gate.get(gk) or {}).get("total_subtasks", 0) == 0 for gk in ("gate_1", "gate_2", "gate_4", "gate_5"))
+    )
+    gate_label = (
+        "Gate 3 (`Tier A` Impl-Plan; Gates 1/2/4/5 retired) revision rate"
+        if is_gate3_only
+        else "Gates 1–5 revision rate"
+    )
     lines = [
         f"### Weekly Method Scorecard — {card['iso_week']} (`process_version: {card['process_version']}`)",
         f"Marker: `{marker}` | Window: `{card['window_start']}` .. `{card['window_end']}` | Baseline: `{card['baseline_iso_week']}`",
@@ -600,7 +643,7 @@ def render_scorecard_markdown(card):
         f"| Living specs lines added | {_fmt(c['living_specs_share_percent']['baseline'], '%')} | {_fmt(c['living_specs_share_percent']['current'], '%')} | {_fmt_delta(c['living_specs_share_percent']['delta'], ' pp')} |",
         f"| Process tooling / other docs | {_fmt(c['process_tooling_share_percent']['baseline'], '%')} | {_fmt(c['process_tooling_share_percent']['current'], '%')} | {_fmt_delta(c['process_tooling_share_percent']['delta'], ' pp')} |",
         f"| Commits touching `app/src/main/` | {_fmt(c['commits_touching_prod_percent']['baseline'], '%')} | {_fmt(c['commits_touching_prod_percent']['current'], '%')} | {_fmt_delta(c['commits_touching_prod_percent']['delta'], ' pp')} |",
-        f"| Gates 1–5 revision rate | {_fmt(c['gates_1_to_5_revision_rate_percent']['baseline'], '%')} | {_fmt(c['gates_1_to_5_revision_rate_percent']['current'], '%')} | {_fmt_delta(c['gates_1_to_5_revision_rate_percent']['delta'], ' pp')} |",
+        f"| {gate_label} | {_fmt(c['gates_1_to_5_revision_rate_percent']['baseline'], '%')} | {_fmt(c['gates_1_to_5_revision_rate_percent']['current'], '%')} | {_fmt_delta(c['gates_1_to_5_revision_rate_percent']['delta'], ' pp')} |",
         f"| Stage 6 ticket bounce rate | {_fmt(c['stage_6_ticket_bounce_rate_percent']['baseline'], '%')} | {_fmt(c['stage_6_ticket_bounce_rate_percent']['current'], '%')} | {_fmt_delta(c['stage_6_ticket_bounce_rate_percent']['delta'], ' pp')} |",
         f"| Stage 6 second-vendor independence (`Tier A`) | {_fmt((c.get('independent_stage6_rate') or {}).get('baseline'), '%')} | {_fmt((c.get('independent_stage6_rate') or {}).get('current'), '%')} | {_fmt_delta((c.get('independent_stage6_rate') or {}).get('delta'), ' pp')} |",
         f"| `process-escape` bugs | {_fmt(c['process_escape_bugs_count']['baseline'])} | {_fmt(c['process_escape_bugs_count']['current'])} | {_fmt_delta(c['process_escape_bugs_count']['delta'])} |",
@@ -613,6 +656,13 @@ def render_scorecard_markdown(card):
             for t, v in card["tiers"].items()
         ),
     ]
+    if is_gate3_only:
+        g3 = per_gate.get("gate_3") or {}
+        lines.append(
+            f"**Gate Denominator Note**: Under Lean AAA v2 (`Rule 3.2`), Gates 1/2/4/5 prose subtasks are retired "
+            f"(replaced by `auto_gate.py`); current revision rate reflects `Tier A` Gate 3 (`Impl-Plan`) only "
+            f"({g3.get('revisions', 0)}/{g3.get('total_subtasks', 0)}), not directly comparable to the 5-gate `KW47` baseline."
+        )
     po_split = card.get("po_acceptance_split")
     if po_split:
         cov_str = ""
@@ -647,6 +697,12 @@ def persist_scorecard_jsonl(card, jsonl_path=DEFAULT_SCORECARD_JSONL):
                 if line:
                     existing.append(json.loads(line))
     key = (card["iso_week"], card["process_version"])
+    existing_match = next((r for r in existing if (r.get("iso_week"), r.get("process_version")) == key), None)
+    if existing_match is not None:
+        old_cmp = {k: v for k, v in existing_match.items() if k != "recorded_at"}
+        new_cmp = {k: v for k, v in card.items() if k != "recorded_at"}
+        if old_cmp == new_cmp:
+            return jsonl_path
     updated = [r for r in existing if (r.get("iso_week"), r.get("process_version")) != key]
     updated.append(card)
     updated.sort(key=lambda r: (r.get("iso_week", ""), r.get("process_version", "")))
@@ -657,18 +713,30 @@ def persist_scorecard_jsonl(card, jsonl_path=DEFAULT_SCORECARD_JSONL):
 
 
 def post_scorecard_to_weekly_retro(card, role="coordinator"):
-    """Post rendered scorecard idempotently to the rolling Wochen Review & Retro ticket."""
+    """
+    Post rendered scorecard to the rolling Wochen Review & Retro ticket, or update the existing
+    scorecard comment in place when the rendered markdown has changed (skipping only if identical).
+    """
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
     import jira_util
 
-    weekly_key = jira_util.ensure_weekly_retro_ticket(role=role)
+    weekly_key = jira_util.ensure_weekly_retro_ticket(role=role, target_week=card.get("iso_week"))
     marker = f"[method-scorecard:{card['iso_week']}:{card['process_version']}]"
-    if jira_util._weekly_rollup_already_posted(weekly_key, marker, role=role):
-        print(f"Method scorecard {marker} already posted to {weekly_key}; skipping duplicate.")
-        return weekly_key, False
     md = render_scorecard_markdown(card)
+    existing = jira_util.find_weekly_rollup_comment(weekly_key, marker, role=role)
+    if existing is not None:
+        existing_text = (existing.get("text") or "").strip()
+        expected_full = f"{jira_util.get_comment_prefix(role)}{md}".strip()
+        if existing_text == expected_full or existing_text == md.strip():
+            print(f"Method scorecard {marker} on {weekly_key} is up to date; skipping duplicate.")
+            return weekly_key, False
+        comment_id = existing.get("id")
+        if comment_id:
+            jira_util.update_comment(weekly_key, comment_id, md, role=role)
+            print(f"Updated method scorecard {marker} in place on {weekly_key} (comment {comment_id}).")
+            return weekly_key, True
     jira_util.add_comment(weekly_key, md, role=role)
     print(f"Posted method scorecard {marker} to {weekly_key}.")
     return weekly_key, True
