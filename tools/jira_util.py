@@ -7279,6 +7279,23 @@ def _evaluate_qa_role_separation(subtasks, parent_comments):
     return agent1_violations_count == 0 and agent2_verdicts_count > 0
 
 
+_CONCRETE_REQ_ID_RE = re.compile(r"(?<![A-Za-z0-9_-])REQ-[A-Z][A-Z0-9_]*-\d+(?![A-Za-z0-9_-])")
+_WILDCARD_REQ_RE = re.compile(r"(?<![A-Za-z0-9_*-])REQ-[A-Za-z0-9_.-]*(?<!\d)\*(?!\*)")
+
+
+def extract_concrete_req_ids(text):
+    """Extract concrete REQ-<DOMAIN>-<DIGITS> IDs while ignoring wildcards and placeholders.
+
+    Prevents placeholder tokens such as REQ-FIL-xxx (which previously truncated to 'REQ-FIL-'),
+    REQ-FIL-XXX, REQ-XXX, REQ-TRK-00x, REQ-FIL-*, REQ-FIL-059.*, or prefixes like
+    DOC-REQ-TRK-P3 from producing false-positive Living Documentation Parity failures in
+    qa-audit (ATT-9888), while preserving Markdown/Jira bold & italic concrete IDs
+    (*REQ-*, **REQ-**, **REQ-A / REQ-B**, **Amended by REQ-X**, *Amended by REQ-X*).
+    """
+    cleaned = _WILDCARD_REQ_RE.sub("", text or "")
+    return set(_CONCRETE_REQ_ID_RE.findall(cleaned))
+
+
 def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_role=None, repo_root=None, seed=None, allow_detached=False):
     """
     REQ-PRO-061.1 / TST-PRO-061.1 / REQ-PRO-091 / TST-PRO-091:
@@ -7450,7 +7467,7 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
                     pass
 
     combined_req_text = (shard_req_text + "\n" + req_master_text) if shard_req_text else req_master_text
-    master_req_ids = set(re.findall(r"\bREQ-[A-Z0-9_-]+\b", combined_req_text))
+    master_req_ids = extract_concrete_req_ids(combined_req_text)
 
     for item in sampled:
         key = item.get("key")
@@ -7528,14 +7545,10 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
         # 3. 4-Augen-Prinzip & Role Separation (REQ-PRO-091.6)
         role_sep_pass = _evaluate_qa_role_separation(subtasks, parent_comments)
 
-        # 4. Living Documentation Parity (REQ-PRO-091.6 / REQ-PRO-118.4)
-        def _extract_concrete_req_ids(text):
-            cleaned = re.sub(r"\bREQ-[A-Z0-9_-]*\*", "", text or "")
-            return set(re.findall(r"\bREQ-[A-Z0-9_-]+\b", cleaned))
-
+        # 4. Living Documentation Parity (REQ-PRO-091.6 / REQ-PRO-118.4 / ATT-9888)
         desc_text = extract_text_from_description(item.get("fields", {}).get("description"))
         ticket_text_combined = f"{summary} {desc_text}"
-        referenced_reqs = _extract_concrete_req_ids(ticket_text_combined)
+        referenced_reqs = extract_concrete_req_ids(ticket_text_combined)
 
         for d_path in [
             os.path.join(repo_root, "docs", "engineering", "test_specs", f"{key}_test_spec.md"),
@@ -7546,13 +7559,13 @@ def qa_audit(sprint_arg=None, sample_size=None, out_path=None, role="qa", as_rol
             if os.path.isfile(d_path):
                 try:
                     with open(d_path, "r", encoding="utf-8") as f:
-                        referenced_reqs.update(_extract_concrete_req_ids(f.read()))
+                        referenced_reqs.update(extract_concrete_req_ids(f.read()))
                 except Exception:
                     pass
 
         for line in combined_req_text.splitlines():
             if key in line:
-                referenced_reqs.update(_extract_concrete_req_ids(line))
+                referenced_reqs.update(extract_concrete_req_ids(line))
 
         if referenced_reqs and master_req_ids:
             living_doc_pass = referenced_reqs.issubset(master_req_ids)

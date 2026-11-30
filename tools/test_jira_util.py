@@ -433,6 +433,187 @@ class TestExportTestEvidenceMultiBatch(unittest.TestCase):
             self.assertIn("Updated scorecard body", put_call.kwargs["payload"]["body"])
 
 
+class TestQaAuditLivingDocParity(unittest.TestCase):
+    """ATT-9888: qa-audit Living Documentation Parity ignores placeholder REQ tokens."""
+
+    def test_extract_concrete_req_ids_ignores_placeholders_and_wildcards(self):
+        sample = (
+            "Introduces (`REQ-FIL-xxx`), `REQ-FIL-XXX`, `REQ-XXX`, `REQ-FIL-*`, "
+            "*REQ-FIL-*, `REQ-FIL-059.*`, `REQ-TRK-00x`, `REQ-TRK-00X`, "
+            "`DOC-REQ-TRK-P3`, and `SYSREQ-TRK-003`, while preserving formatted "
+            "concrete IDs `REQ-FIL-028`, **REQ-FIL-059.1**, *REQ-FIL-999*, "
+            "**REQ-PRO-118**, **REQ-UI-106 / REQ-PRO-001**, **Amended by REQ-FIL-998**, "
+            "*Amended by REQ-FIL-997*, and `REQ-SHARD-001`."
+        )
+        self.assertEqual(
+            jira_util.extract_concrete_req_ids(sample),
+            {
+                "REQ-FIL-028",
+                "REQ-FIL-059",
+                "REQ-FIL-997",
+                "REQ-FIL-998",
+                "REQ-FIL-999",
+                "REQ-PRO-001",
+                "REQ-PRO-118",
+                "REQ-SHARD-001",
+                "REQ-UI-106",
+            },
+        )
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://atrainingtracker.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_qa_audit_ignores_req_placeholder_in_description_and_catches_missing_reqs(self, mock_request, _mock_cfg):
+        import subprocess
+
+        agent2_id = jira_util.ROLE_ACCOUNT_IDS["agent2"]
+        human_id = jira_util.ROLE_ACCOUNT_IDS["human"]
+
+        def make_subtasks():
+            return [
+                {
+                    "key": "ATT-9885",
+                    "fields": {"summary": "[Impl-Plan] Gate 3", "status": {"name": "Erledigt"}},
+                    "comments": [{"author": {"accountId": agent2_id}, "body": "GATE_VERDICT: PASS"}],
+                }
+            ]
+
+        def make_comments(ticket_key):
+            return {
+                "comments": [
+                    {"author": {"accountId": agent2_id}, "body": f"[auto-gate:{ticket_key}:tier-a:PASS]"},
+                    {"author": {"accountId": agent2_id}, "body": "[FINAL REVIEW (AGENT) — PASS]"},
+                ]
+            }
+
+        issues_payload = {
+            "issues": [
+                {
+                    "key": "ATT-9834",
+                    "fields": {
+                        "summary": "Detect motorized vehicle driving",
+                        "description": "Introduces pure-JVM odometry (`REQ-FIL-xxx`).",
+                        "status": {"name": "Final Review (Human)"},
+                        "issuetype": {"subtask": False},
+                        "labels": ["tier-a"],
+                        "subtasks": make_subtasks(),
+                        "comment": make_comments("ATT-9834"),
+                    },
+                },
+                {
+                    "key": "ATT-9835",
+                    "fields": {
+                        "summary": "Tier-A ticket with only placeholder and no living doc",
+                        "description": "Plans (`REQ-FIL-xxx`) without concrete living doc.",
+                        "status": {"name": "Final Review (Human)"},
+                        "issuetype": {"subtask": False},
+                        "labels": ["tier-a"],
+                        "subtasks": make_subtasks(),
+                        "comment": make_comments("ATT-9835"),
+                    },
+                },
+                {
+                    "key": "ATT-9836",
+                    "fields": {
+                        "summary": "Ticket citing unmapped concrete REQ",
+                        "description": "Implements *REQ-FIL-999* and **REQ-FIL-998**.",
+                        "status": {"name": "Final Review (Human)"},
+                        "issuetype": {"subtask": False},
+                        "labels": ["tier-a"],
+                        "subtasks": make_subtasks(),
+                        "comment": make_comments("ATT-9836"),
+                    },
+                },
+                {
+                    "key": "ATT-9837",
+                    "fields": {
+                        "summary": "Tier-C ticket citing unmapped bold multi-word REQ",
+                        "description": "**Amended by REQ-FIL-999** without shard update.",
+                        "status": {"name": "Final Review (Human)"},
+                        "issuetype": {"subtask": False},
+                        "labels": ["tier-c"],
+                        "subtasks": [],
+                        "comment": {
+                            "comments": [
+                                {"author": {"accountId": agent2_id}, "body": "[auto-gate:ATT-9837:tier-c:PASS]"},
+                                {"author": {"accountId": agent2_id}, "body": "[FINAL REVIEW (AGENT) — PASS]"},
+                            ]
+                        },
+                    },
+                },
+            ]
+        }
+
+        def mock_jira(url, method="GET", payload=None, role="qa"):
+            if "/rest/agile/1.0/board" in url and "/sprint" not in url and "/backlog" not in url:
+                return {"values": [{"id": 1, "name": "ATT Board"}]}
+            if "/rest/agile/1.0/board/1/sprint?state=active" in url:
+                return {"values": [{"id": 491, "name": "2026-11-28_03_Nacht", "state": "active"}]}
+            if "/rest/agile/1.0/sprint/491/issue" in url:
+                return issues_payload
+            if "/changelog" in url:
+                return {"values": [{"author": {"accountId": human_id}, "items": [{"field": "status", "toString": "Approved"}]}]}
+            if "/rest/api/3/search/jql" in url or "/rest/api/2/search" in url:
+                return {"issues": [], "isLast": True}
+            if "/backlog" in url:
+                return {"issues": []}
+            if method == "POST" and "/rest/api/2/issue" in url:
+                return {"key": "ATT-9999"}
+            return {}
+
+        mock_request.side_effect = mock_jira
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.run(["git", "init"], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=tmpdir, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmpdir, check=True)
+            for msg in [
+                "ATT-9834: Detect motorized vehicle driving",
+                "ATT-9834: Resolve Tier-2 PMD CompareObjectsWithEquals",
+                "ATT-9835: Unbacked tier-a commit",
+                "ATT-9836: Missing REQ commit",
+                "ATT-9837: Tier-C unmapped bold REQ commit",
+            ]:
+                subprocess.run(["git", "commit", "--allow-empty", "-m", msg], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL)
+
+            for k, req_line in [
+                ("ATT-9834", "Implements **REQ-FIL-059.1** (`REQ-FIL-059.*`, `REQ-FIL-*`, `*REQ-FIL-*`).\n"),
+                ("ATT-9835", "Placeholder only `REQ-FIL-xxx`.\n"),
+                ("ATT-9836", "Cites **REQ-FIL-999** and *REQ-FIL-998*.\n"),
+            ]:
+                for subfolder, suffix in [
+                    ("analysis", "_analysis.md"),
+                    ("test_specs", "_test_spec.md"),
+                    ("plans", "_plan.md"),
+                    ("walkthroughs", "_walkthrough.md"),
+                ]:
+                    d = os.path.join(tmpdir, "docs", "engineering", subfolder)
+                    os.makedirs(d, exist_ok=True)
+                    with open(os.path.join(d, f"{k}{suffix}"), "w", encoding="utf-8") as f:
+                        f.write(req_line)
+
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(req_dir, exist_ok=True)
+            with open(os.path.join(req_dir, "req_tracking_cockpit_part3.md"), "w", encoding="utf-8") as f:
+                f.write("### REQ-FIL-059: Vehicle Driving Detection (`ATT-9834`) [Verified]\n")
+
+            out_file = os.path.join(tmpdir, "qa_audit.md")
+            _, results = jira_util.qa_audit(
+                sample_size=4,
+                out_path=out_file,
+                role="agent2",
+                repo_root=tmpdir,
+                allow_detached=True,
+            )
+            by_key = {r["key"]: r for r in results}
+
+            self.assertTrue(by_key["ATT-9834"]["living_doc_pass"], by_key["ATT-9834"])
+            self.assertTrue(by_key["ATT-9834"]["compliant"], by_key["ATT-9834"])
+            self.assertFalse(by_key["ATT-9835"]["living_doc_pass"], by_key["ATT-9835"])
+            self.assertFalse(by_key["ATT-9836"]["living_doc_pass"], by_key["ATT-9836"])
+            self.assertFalse(by_key["ATT-9837"]["living_doc_pass"], by_key["ATT-9837"])
+            self.assertEqual(by_key["ATT-9837"]["failed_categories"], ["Living Documentation Parity"])
+
+
 class TestSetTierAuditLogAndBundleCompat(unittest.TestCase):
     """ATT-9896 AC 3: Append-only set-tier change audit log & QA bundle verification."""
 
