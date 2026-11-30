@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMathTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-29T23:54:31.662Z" hostname="rainer-HP-EliteBook-850-G5" time="0.005">
+  <properties/>
+  <testcase name="testIsAnchorEligibleForLiveTrim_validAnchorAndTail_returnsTrue_tstWko041_1" classname="com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMathTest" time="0.002"/>
+  <testcase name="testResolveTailTrimEndIndex_ineligibleShortRetainedNoTailOrShortStream_tstWko041_1" classname="com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMathTest" time="0.001"/>
+  <testcase name="testResolveTailTrimEndIndex_zeroTimeTotalFallsBackToTimeActiveConsistently_tstWko041_1" classname="com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMathTest" time="0.001"/>
+  <testcase name="testResolveTailTrimEndIndex_exactAndGapBoundaryMatches_tstWko041_1" classname="com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMathTest" time="0.0"/>
+  <testcase name="testIsAnchorEligibleForLiveTrim_rejectsNullShortLowActiveOrNonIncreasingAnchors_tstWko041_1" classname="com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMathTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

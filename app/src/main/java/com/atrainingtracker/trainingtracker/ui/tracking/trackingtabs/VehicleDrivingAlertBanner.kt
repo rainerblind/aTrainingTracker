@@ -63,22 +63,27 @@ import com.atrainingtracker.trainingtracker.ui.theme.LightWarningBorder
 import com.atrainingtracker.trainingtracker.ui.theme.LightWarningContainer
 
 private const val STACKED_BUTTONS_FONT_SCALE_THRESHOLD = 1.25f
+private const val NARROW_SCREEN_STACK_WIDTH_DP = 340
 private const val DARK_SURFACE_LUMINANCE_THRESHOLD = 0.5f
 
 const val VEHICLE_DRIVING_OVERLAY_Z_INDEX = 3f
 const val VEHICLE_DRIVING_BANNER_TAG = "vehicle_driving_alert_banner"
+const val VEHICLE_DRIVING_STOP_AND_TRIM_BUTTON_TAG = "vehicle_driving_stop_and_trim_button"
 const val VEHICLE_DRIVING_STOP_BUTTON_TAG = "vehicle_driving_stop_tracking_button"
 const val VEHICLE_DRIVING_DISMISS_BUTTON_TAG = "vehicle_driving_not_driving_button"
 
 /**
- * Animated overlay host for [VehicleDrivingAlertBanner] inside `TrackingTabsScreen` (`REQ-TRK-100.5`).
+ * Animated overlay host for [VehicleDrivingAlertBanner] inside `TrackingTabsScreen`
+ * (`REQ-TRK-100.5`, `REQ-WKO-041.4`).
  */
 @Composable
 fun VehicleDrivingAlertOverlay(
     visible: Boolean,
     onStopTracking: () -> Unit,
     onNotDriving: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    canStopAndTrim: Boolean = false,
+    onStopAndTrim: () -> Unit = {}
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -88,34 +93,42 @@ fun VehicleDrivingAlertOverlay(
     ) {
         VehicleDrivingAlertBanner(
             onStopTracking = onStopTracking,
-            onNotDriving = onNotDriving
+            onNotDriving = onNotDriving,
+            canStopAndTrim = canStopAndTrim,
+            onStopAndTrim = onStopAndTrim
         )
     }
 }
 
 /**
  * Non-blocking, high-contrast semantic warning banner displayed in the live tracking Cockpit
- * whenever motorized car driving is confirmed (`REQ-TRK-100.1`, `REQ-TRK-100.5`, `ATT-9836`).
+ * whenever motorized car driving is confirmed (`REQ-TRK-100.1`, `REQ-TRK-100.5`, `REQ-WKO-041.4`,
+ * `ATT-9836`, `ATT-9837`).
  *
  * Visual & Ergonomic Invariants (`docs/design_guidelines.md` §2.8, §5.4, §5.7):
  * - 100% opaque semantic amber warning container (`LightWarningContainer` / `DarkWarningContainer`)
  *   for outdoor sunlight and AMOLED legibility; never uses primary blue.
- * - Both actions enforce `48.dp` minimum touch height and single-line non-wrapping labels
- *   (`maxLines = 1`, `softWrap = false`), gracefully stacking vertically at `>= 1.25x` font scale.
- * - Never launches async work on a self-cancelling composable scope; callbacks delegate directly
- *   to ViewModel / `VehicleDrivingAlertManager`.
+ * - When [canStopAndTrim] is `true`, renders a full-width primary `"Stop & Trim"` button above a
+ *   balanced 2-action secondary row (`"Stop Only"` + `"Not driving"`). When `false`, preserves the
+ *   2-action `"Stop Tracking"` + `"Not driving"` layout.
+ * - Every action enforces `48.dp` minimum touch height and single-line non-wrapping labels
+ *   (`maxLines = 1`, `softWrap = false`), stacking vertically at `fontScale >= 1.25x` or `< 340dp`.
  */
 @Composable
 fun VehicleDrivingAlertBanner(
     onStopTracking: () -> Unit,
     onNotDriving: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    canStopAndTrim: Boolean = false,
+    onStopAndTrim: () -> Unit = {}
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < DARK_SURFACE_LUMINANCE_THRESHOLD
     val containerColor = if (isDark) DarkWarningContainer else LightWarningContainer
     val contentColor = if (isDark) DarkOnWarningContainer else LightOnWarningContainer
     val borderColor = if (isDark) DarkWarning else LightWarningBorder
-    val stackActionsVertically = LocalConfiguration.current.fontScale >= STACKED_BUTTONS_FONT_SCALE_THRESHOLD
+    val config = LocalConfiguration.current
+    val stackActionsVertically =
+        config.fontScale >= STACKED_BUTTONS_FONT_SCALE_THRESHOLD || config.screenWidthDp < NARROW_SCREEN_STACK_WIDTH_DP
 
     Surface(
         modifier = modifier
@@ -136,16 +149,31 @@ fun VehicleDrivingAlertBanner(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             VehicleDrivingAlertHeader(contentColor = contentColor)
-            VehicleDrivingAlertActions(
-                stackVertically = stackActionsVertically,
-                contentColor = contentColor,
-                borderColor = borderColor,
-                onStopTracking = onStopTracking,
-                onNotDriving = onNotDriving
-            )
+            val palette = AlertButtonPalette(contentColor = contentColor, borderColor = borderColor)
+            if (canStopAndTrim) {
+                VehicleDrivingTrimActions(
+                    stackSecondary = stackActionsVertically,
+                    palette = palette,
+                    onStopAndTrim = onStopAndTrim,
+                    onStopTracking = onStopTracking,
+                    onNotDriving = onNotDriving
+                )
+            } else {
+                VehicleDrivingStandardActions(
+                    stackVertically = stackActionsVertically,
+                    palette = palette,
+                    onStopTracking = onStopTracking,
+                    onNotDriving = onNotDriving
+                )
+            }
         }
     }
 }
+
+private data class AlertButtonPalette(
+    val contentColor: androidx.compose.ui.graphics.Color,
+    val borderColor: androidx.compose.ui.graphics.Color
+)
 
 @Composable
 private fun VehicleDrivingAlertHeader(contentColor: androidx.compose.ui.graphics.Color) {
@@ -184,10 +212,67 @@ private fun VehicleDrivingAlertHeader(contentColor: androidx.compose.ui.graphics
 }
 
 @Composable
-private fun VehicleDrivingAlertActions(
+private fun VehicleDrivingTrimActions(
+    stackSecondary: Boolean,
+    palette: AlertButtonPalette,
+    onStopAndTrim: () -> Unit,
+    onStopTracking: () -> Unit,
+    onNotDriving: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        PrimaryErrorActionButton(
+            labelRes = R.string.vehicle_driving_action_stop_and_trim,
+            testTag = VEHICLE_DRIVING_STOP_AND_TRIM_BUTTON_TAG,
+            onClick = onStopAndTrim,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (stackSecondary) {
+            SecondaryWarningActionButton(
+                labelRes = R.string.vehicle_driving_action_stop_only,
+                testTag = VEHICLE_DRIVING_STOP_BUTTON_TAG,
+                palette = palette,
+                onClick = onStopTracking,
+                modifier = Modifier.fillMaxWidth()
+            )
+            SecondaryWarningActionButton(
+                labelRes = R.string.vehicle_driving_action_not_driving,
+                testTag = VEHICLE_DRIVING_DISMISS_BUTTON_TAG,
+                palette = palette,
+                onClick = onNotDriving,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SecondaryWarningActionButton(
+                    labelRes = R.string.vehicle_driving_action_stop_only,
+                    testTag = VEHICLE_DRIVING_STOP_BUTTON_TAG,
+                    palette = palette,
+                    onClick = onStopTracking,
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryWarningActionButton(
+                    labelRes = R.string.vehicle_driving_action_not_driving,
+                    testTag = VEHICLE_DRIVING_DISMISS_BUTTON_TAG,
+                    palette = palette,
+                    onClick = onNotDriving,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VehicleDrivingStandardActions(
     stackVertically: Boolean,
-    contentColor: androidx.compose.ui.graphics.Color,
-    borderColor: androidx.compose.ui.graphics.Color,
+    palette: AlertButtonPalette,
     onStopTracking: () -> Unit,
     onNotDriving: () -> Unit
 ) {
@@ -196,11 +281,17 @@ private fun VehicleDrivingAlertActions(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            StopTrackingActionButton(onClick = onStopTracking, modifier = Modifier.fillMaxWidth())
-            NotDrivingActionButton(
+            PrimaryErrorActionButton(
+                labelRes = R.string.vehicle_driving_action_stop_tracking,
+                testTag = VEHICLE_DRIVING_STOP_BUTTON_TAG,
+                onClick = onStopTracking,
+                modifier = Modifier.fillMaxWidth()
+            )
+            SecondaryWarningActionButton(
+                labelRes = R.string.vehicle_driving_action_not_driving,
+                testTag = VEHICLE_DRIVING_DISMISS_BUTTON_TAG,
+                palette = palette,
                 onClick = onNotDriving,
-                contentColor = contentColor,
-                borderColor = borderColor,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -210,11 +301,17 @@ private fun VehicleDrivingAlertActions(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            StopTrackingActionButton(onClick = onStopTracking, modifier = Modifier.weight(1f))
-            NotDrivingActionButton(
+            PrimaryErrorActionButton(
+                labelRes = R.string.vehicle_driving_action_stop_tracking,
+                testTag = VEHICLE_DRIVING_STOP_BUTTON_TAG,
+                onClick = onStopTracking,
+                modifier = Modifier.weight(1f)
+            )
+            SecondaryWarningActionButton(
+                labelRes = R.string.vehicle_driving_action_not_driving,
+                testTag = VEHICLE_DRIVING_DISMISS_BUTTON_TAG,
+                palette = palette,
                 onClick = onNotDriving,
-                contentColor = contentColor,
-                borderColor = borderColor,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -222,7 +319,9 @@ private fun VehicleDrivingAlertActions(
 }
 
 @Composable
-private fun StopTrackingActionButton(
+private fun PrimaryErrorActionButton(
+    labelRes: Int,
+    testTag: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -230,7 +329,7 @@ private fun StopTrackingActionButton(
         onClick = onClick,
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
-            .testTag(VEHICLE_DRIVING_STOP_BUTTON_TAG),
+            .testTag(testTag),
         shape = RoundedCornerShape(10.dp),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         colors = ButtonDefaults.buttonColors(
@@ -239,7 +338,7 @@ private fun StopTrackingActionButton(
         )
     ) {
         Text(
-            text = stringResource(R.string.vehicle_driving_action_stop_tracking),
+            text = stringResource(labelRes),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -250,24 +349,25 @@ private fun StopTrackingActionButton(
 }
 
 @Composable
-private fun NotDrivingActionButton(
+private fun SecondaryWarningActionButton(
+    labelRes: Int,
+    testTag: String,
+    palette: AlertButtonPalette,
     onClick: () -> Unit,
-    contentColor: androidx.compose.ui.graphics.Color,
-    borderColor: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier
 ) {
     OutlinedButton(
         onClick = onClick,
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
-            .testTag(VEHICLE_DRIVING_DISMISS_BUTTON_TAG),
+            .testTag(testTag),
         shape = RoundedCornerShape(10.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-        border = BorderStroke(1.dp, borderColor),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = contentColor)
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        border = BorderStroke(1.dp, palette.borderColor),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.contentColor)
     ) {
         Text(
-            text = stringResource(R.string.vehicle_driving_action_not_driving),
+            text = stringResource(labelRes),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -285,18 +385,41 @@ private fun VehicleDrivingAlertBannerLightPreview() {
     }
 }
 
-@Preview(name = "Vehicle Driving Banner - Dark", showBackground = true, widthDp = 360)
+@Preview(name = "Vehicle Driving Banner - Stop & Trim Light", showBackground = true, widthDp = 360)
 @Composable
-private fun VehicleDrivingAlertBannerDarkPreview() {
-    ATrainingTrackerTheme(darkTheme = true, amoled = false) {
-        VehicleDrivingAlertBanner(onStopTracking = {}, onNotDriving = {})
+private fun VehicleDrivingAlertBannerTrimLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+        VehicleDrivingAlertBanner(
+            onStopTracking = {},
+            onNotDriving = {},
+            canStopAndTrim = true,
+            onStopAndTrim = {}
+        )
     }
 }
 
-@Preview(name = "Vehicle Driving Banner - AMOLED", showBackground = true, widthDp = 360)
+@Preview(name = "Vehicle Driving Banner - Stop & Trim Dark", showBackground = true, widthDp = 360)
 @Composable
-private fun VehicleDrivingAlertBannerAmoledPreview() {
+private fun VehicleDrivingAlertBannerTrimDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = false) {
+        VehicleDrivingAlertBanner(
+            onStopTracking = {},
+            onNotDriving = {},
+            canStopAndTrim = true,
+            onStopAndTrim = {}
+        )
+    }
+}
+
+@Preview(name = "Vehicle Driving Banner - Stop & Trim AMOLED", showBackground = true, widthDp = 360)
+@Composable
+private fun VehicleDrivingAlertBannerTrimAmoledPreview() {
     ATrainingTrackerTheme(darkTheme = true, amoled = true) {
-        VehicleDrivingAlertBanner(onStopTracking = {}, onNotDriving = {})
+        VehicleDrivingAlertBanner(
+            onStopTracking = {},
+            onNotDriving = {},
+            canStopAndTrim = true,
+            onStopAndTrim = {}
+        )
     }
 }

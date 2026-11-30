@@ -1,0 +1,31 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "2c5ba0d98a462227b235e0f9271be8b701f8d4cc",
+  "files": {
+    "evidence_summary.json": "c9d34dbfae946f9dd4ba405bd66212a37fc56fbc72bb0b9efc0950888526165e",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "09a00e6f2a88e7bc244ed1d8cfdacd528f63f90fe6db4fb468a1e74efc13e0c9",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml": "bc2b180554f94ecabc61ae28462c64aa63b56bb5be98e5a3da231696c84a6707",
+    "junit/TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml": "7ae23cfb9ea5483ffaaaf86920102b8329326a92a0ca2fa91a7e628f29979e7c",
+    "junit/TEST-com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrDatabaseManagerTest.xml": "436bbfac42cb2a472900ba3e0b2d14807db897d6308ea6b553f8306a98041289",
+    "junit/TEST-com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMathTest.xml": "0c9f76eb9f0390537dd1e37b308589143c5d36473e7369aac3bf65d3feff6079",
+    "junit/TEST-com.atrainingtracker.trainingtracker.localization.TranslationParityTest.xml": "d36683a7a0c2083ab43d01064785c8ec5ac58df9ef2e16b18515f2a5f3553d05",
+    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputerTest.xml": "b194a4cf02b89eb28a935bfdb4a23b7d7d504ae3ccb0011e9a36ede64331f83f",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.TrackerServiceFinalizationTest.xml": "23a8efdd9e9c408403cb1a9a2b0d0e49eff8814ed9d4d68b266fb7377a2565ed",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.TrackerServiceResilienceTest.xml": "3e399b3138bfd0875eff328c3d8e5c81aaef8ea99a752348951f4fe0e8550634",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.TrackerServiceStateMachineCharacterisationTest.xml": "cdf522974d744436888877bc17d9eb9f60ce199b2f4dab21dd37b697013b64a1",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManagerTest.xml": "f1e1b9411a61d4fb1680a4932d91f16a9152520ea507fd8cb85786dbf635e055",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinatorTest.xml": "bdd8e287d94ac15f26e968c195b569295a50072d72e9382f391ef42fd3b16167",
+    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinatorTest.xml": "adf5a57e16a2951fd663b239601aa6b247ceef902457d4711fa0a36248962904",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryCropTest.xml": "34d72893ad1c064a61809bb1276e480c49569ecd50874781ddb30a072af831d4",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest.xml": "573d29e5b7fc56edd2d66a954b36ec4f85229a39d37b6ad1337e33d0dd311262",
+    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.VehicleDrivingAlertBannerTest.xml": "5cd80b7db6fea75afa1acedf99b5a2644e491803e6345368821d395229018c10",
+    "screenshots/ATT-9837_banner_trim_de_360dp.png": "466d3b345e311df5d9668490617c88b587e34a9ea32ad8ea8e58d4508a9a5cd9",
+    "screenshots/ATT-9837_banner_trim_pl_360dp.png": "be73a2acd17edeca86ba3a48c606117511d440e5176cb61f375e7ebb5d92a3bf",
+    "screenshots/ATT-9837_banner_trim_themes.png": "20c1f38d808507df9c401238ad53933ba4c07366a3c9f2a493560929bfb1b5d7",
+    "screenshots/ATT-9837_emulator_after_trim.png": "f2cbbd4137489a4947671c20289b9efad4f18cc9b12b67981d3a450096146c51",
+    "screenshots/ATT-9837_emulator_stop_trim_live.png": "b98adbe91386fba950b1d45ecf17e72e4eab6377a704e7b2379da181d2920ac7"
+  },
+  "run_started_utc": "2026-11-29T23:56:44.773466+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9837"
+}

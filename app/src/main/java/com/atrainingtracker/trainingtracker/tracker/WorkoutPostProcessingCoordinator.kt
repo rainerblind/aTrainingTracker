@@ -23,6 +23,7 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController
+import com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor
 import com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRecomputer
 import com.atrainingtracker.trainingtracker.exporter.ExportManager
@@ -59,15 +60,18 @@ object WorkoutPostProcessingCoordinator {
         val verityStartMs: Long,
         val verityArmedToken: Long,
         val ertsEnabled: Boolean,
-        val workoutEndMs: Long = 0L
+        val workoutEndMs: Long = 0L,
+        val trimToAnchor: MultisportTelemetryAnchor? = null
     )
 
     /**
-     * Injectable execution boundary for deterministic pure-JVM unit testing (`TST-TRK-091`, `TST-TRK-093`).
+     * Injectable execution boundary for deterministic pure-JVM unit testing
+     * (`TST-TRK-091`, `TST-TRK-093`, `TST-WKO-041`).
      */
     interface PostProcessingSteps {
         suspend fun runPolarH10Backfill(context: Context, request: PostProcessingRequest): Boolean
         suspend fun runPolarVerityBackfill(context: Context, request: PostProcessingRequest): Boolean
+        suspend fun runCarDriveTailTrim(context: Context, request: PostProcessingRequest): Boolean = false
         suspend fun runPhysiologyRecompute(context: Context, request: PostProcessingRequest): Boolean = false
         suspend fun runHrvRecompute(context: Context, workoutId: Long): Boolean
         suspend fun runErtsRecompute(context: Context, workoutId: Long): Boolean
@@ -90,6 +94,7 @@ object WorkoutPostProcessingCoordinator {
     private object DefaultPostProcessingSteps : PostProcessingSteps {
         override suspend fun runPolarH10Backfill(context: Context, request: PostProcessingRequest): Boolean {
             val baseName = request.baseFileName ?: return false
+            val effectiveEndMs = resolveEffectivePolarEndTimeMs(request)
             return PolarH10OfflineController.stopAndBackfillWorkout(
                 context = context,
                 workoutId = request.workoutId,
@@ -97,9 +102,14 @@ object WorkoutPostProcessingCoordinator {
                 startTimeMs = request.h10StartMs,
                 showOwnNotification = false,
                 expectedArmedToken = request.h10ArmedToken,
-                endTimeMs = request.workoutEndMs,
+                endTimeMs = effectiveEndMs,
                 runPostBackfillRecompute = false
             )
+        }
+
+        override suspend fun runCarDriveTailTrim(context: Context, request: PostProcessingRequest): Boolean {
+            val anchor = request.trimToAnchor ?: return false
+            return VehicleDrivingStopTrimCoordinator.executeTailTrim(context, request.workoutId, anchor)
         }
 
         override suspend fun runPolarVerityBackfill(context: Context, request: PostProcessingRequest): Boolean {
@@ -426,6 +436,11 @@ object WorkoutPostProcessingCoordinator {
 
                 updateProgress(PostProcessingStage.RECOMPUTE, completedSteps, totalSteps)
                 host.onStageStarted(appContext, PostProcessingStage.RECOMPUTE, completedSteps, totalSteps)
+                if (request.trimToAnchor != null) {
+                    hadWarning = runStageIsolated("Car-driving tail trim", request.workoutId) {
+                        steps.runCarDriveTailTrim(appContext, request)
+                    } || hadWarning
+                }
                 if (request.h10Armed || verityBackfilled) {
                     hadWarning = runStageIsolated("Post-backfill physiology recompute", request.workoutId) {
                         steps.runPhysiologyRecompute(appContext, request)
@@ -473,6 +488,12 @@ object WorkoutPostProcessingCoordinator {
             }
         }
         return hadWarning
+    }
+
+    @VisibleForTesting
+    internal fun resolveEffectivePolarEndTimeMs(request: PostProcessingRequest): Long {
+        val anchorMs = request.trimToAnchor?.timestampMs?.takeIf { it > 0L } ?: return request.workoutEndMs
+        return if (request.workoutEndMs > 0L) minOf(request.workoutEndMs, anchorMs) else anchorMs
     }
 
     private fun safeLogWarn(message: String) {

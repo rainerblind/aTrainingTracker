@@ -126,6 +126,11 @@ class TrackingTabsViewModel(
         VehicleDrivingAlertManager.handleStopTrackingAction(getApplication())
     }
 
+    fun stopAndTrimFromVehicleDrivingAlert() {
+        com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinator
+            .requestStopAndTrim(getApplication())
+    }
+
     fun dismissVehicleDrivingAlertForCurrentWorkout() {
         VehicleDrivingAlertManager.handleDismissNotDrivingAction(getApplication())
     }

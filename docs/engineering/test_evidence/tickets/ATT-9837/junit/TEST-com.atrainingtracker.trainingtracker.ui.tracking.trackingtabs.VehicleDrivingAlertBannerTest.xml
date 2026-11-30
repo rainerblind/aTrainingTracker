@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.VehicleDrivingAlertBannerTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-11-29T23:55:54.279Z" hostname="rainer-HP-EliteBook-850-G5" time="15.431">
+  <properties/>
+  <testcase name="testThreeActionTrimBanner_invokesCallbacksAndEnforces48dpTargets_tstWko041_4" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.VehicleDrivingAlertBannerTest" time="12.963"/>
+  <testcase name="testOverlayVisibility_respectsVisibleFlag_tstTrk100_1" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.VehicleDrivingAlertBannerTest" time="0.259"/>
+  <testcase name="testPolish360dpStressLocaleTrimBanner_capturesPng_tstWko041_5" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.VehicleDrivingAlertBannerTest" time="0.591"/>
+  <testcase name="testGerman360dpStressLocale_buttonsStaySingleLineAndCapturePng_tstTrk100_5" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.VehicleDrivingAlertBannerTest" time="0.247"/>
+  <testcase name="testTwoActionFallbackBanner_hidesStopAndTrimWhenIneligible_tstWko041_4" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.VehicleDrivingAlertBannerTest" time="0.155"/>
+  <testcase name="testThreeActionTrimBanner_stacksSecondaryButtonsAtHighFontScale_tstWko041_5" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.VehicleDrivingAlertBannerTest" time="0.185"/>
+  <testcase name="testCaptureVehicleDrivingBannerThemesScreenshot_lightDarkAmoled_tstTrk100_5" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.VehicleDrivingAlertBannerTest" time="0.297"/>
+  <testcase name="testGerman360dpStressLocaleTrimBanner_capturesPng_tstWko041_5" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.VehicleDrivingAlertBannerTest" time="0.255"/>
+  <testcase name="testCaptureTrimBannerThemesScreenshot_lightDarkAmoled_tstWko041_5" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.VehicleDrivingAlertBannerTest" time="0.323"/>
+  <testcase name="testBannerActions_invokeCallbacksAndEnforce48dpTouchTargets_tstTrk100_2_3" classname="com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.VehicleDrivingAlertBannerTest" time="0.156"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

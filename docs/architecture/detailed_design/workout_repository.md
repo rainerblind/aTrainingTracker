@@ -1,14 +1,14 @@
 # Detailed Design: WorkoutRepository (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-WKO`  
-**Version**: 1.0.11  
+**Version**: 1.0.12  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
-**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,100 LOC)  
-**Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutMmpRepositoryHelper`, `WorkoutMmpBenchmarkQueries`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `WorkoutPostProcessingCoordinator`  
+**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,072 LOC)  
+**Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutMmpRepositoryHelper`, `WorkoutMmpBenchmarkQueries`, `WorkoutCropExtremaRecomputer`, `VehicleDrivingTrimMath`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `WorkoutPostProcessingCoordinator`  
 **SWE.2 Alignment**: `docs/architecture.md` §1, §3.3, §4.1, §4.9, §5.1 (`IF-SWE-02`, `IF-SWE-05`, `IF-SWE-06`, `IF-SWE-07`)  
-**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-SET-139`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-TRK-091`
+**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-SET-139`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-TRK-091`
 
 ---
 
@@ -88,7 +88,7 @@ stateDiagram-v2
 | Test Class (`app/src/test/...`) | Verified Behavior & Invariants |
 | :--- | :--- |
 | `WorkoutRepositoryConcurrencyTest`, `WorkoutRepositoryStressTest` | Coalesced `refreshWorkout` (`activeReloadWorkoutIds` / `dirtyReloadWorkoutIds`), `isListLoading` single-flight guard, and `deletedDuringLoadIds` tombstone consistency |
-| `WorkoutRepositoryDeleteTest`, `WorkoutDeletionCascadeIntegrationTest`, `WorkoutRepositoryCropTest` | Cascade deletion (`deleteWorkoutCascade`, `deleteOldWorkoutsCascade`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`), `cropMutex` serialization, and extrema/lap consistency |
+| `WorkoutRepositoryDeleteTest`, `WorkoutDeletionCascadeIntegrationTest`, `WorkoutRepositoryCropTest`, `WorkoutCropExtremaRecomputerTest` | Cascade deletion (`deleteWorkoutCascade`, `deleteOldWorkoutsCascade`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`), `cropMutex` serialization, pre-commit `WorkoutCropExtremaRecomputer`, `triggerExport` gating, `lapOffset`, `WorkoutRrRepository` tail pruning, and extrema/lap consistency (`TST-WKO-041.3`) |
 | `WorkoutRepositoryBoundaryMoveTest`, `WorkoutRepositoryLapSplitTest`, `WorkoutRepositoryLapUpdateTest`, `WorkoutRepositoryLapDeleteTest` | Lap boundary mutations, splits, updates, and deletions |
 | `WorkoutRepositoryStreamTest`, `WorkoutRepositoryTelemetryTest`, `WorkoutRepositoryProjectionTest`, `WorkoutRepositoryTimestampFallbackTest`, `ActivityCarriageTimelineCalculatorTest` | Named source column discovery, overlay decimation (`MAX_OVERLAY_POINTS`), projection decoding, `parseTimestampOffset` fallback, and pre-decimation 1-Hz carriage-mode timeline coalescing |
 | `WorkoutRepositoryCardioPowerBackfillTest`, `WorkoutRepositoryExportStatusTest`, `WorkoutRepositoryHistoricalZoneTest`, `WorkoutRepositoryHrvConsensusTest`, `WorkoutRepositoryMapMarkerApexTest`, `WorkoutRepositoryMarkerTest`, `WorkoutRepositorySaveClusteringTest`, `WorkoutClimbIngestionTest`, `WorkoutHistoricalClimbBackfillTest`, `WorkoutSummariesRaceResultsMigrationTest` | Backfill, export status, zone/HRV consensus, map markers, cluster save integration, batch-deferred historical climb extraction (`WorkoutClimbIngestionCoordinator`), and `RaceResults` v33 migration / `RaceResultsStore` CRUD / cascade deletion (`REQ-DAT-051`) |
@@ -111,3 +111,4 @@ stateDiagram-v2
 | `1.0.9` | 2026-11-27 | Lane 1 Author (`ATT-9789`, `--as agent1`) | `ATT-9789` | Wired `WorkoutClusterRepository.refreshClusters()` post-commit in `assignClusterToWorkout()` and both `createNewClusterFromWorkout()` overloads for reactive cluster cache parity (`5,116 / 5,117` LoC, `REQ-SET-139.1`). |
 | `1.0.10` | 2026-11-28 | Lane 3 Author (`ATT-9798`, `--as agent1`) | `ATT-9798` | Added suspend `hasWorkoutOnDate(localDate, zoneId)` (`IF-SWE-02`) delegating local-day UTC-epoch bounds to `WorkoutSummariesDatabaseManager` (`5,115 / 5,117` LoC, `REQ-UI-525.3`). |
 | `1.0.11` | 2026-11-28 | Lane 2 Author (`ATT-9817`, `--as agent1`) | `ATT-9817` | Extracted `WorkoutMmpRepositoryHelper` (`ui/aftermath/`) for power-peak backfill & `setWorkoutExcludedFromPrs(workoutId, excluded)` (`WorkoutMutationEvent.Updated`), added window-aware `getHistoricalPowerBenchmarks(window)` preserving 0-arg overload, and propagated `excludeFromPrs` in `saveWorkoutWithRaceResult` (`5,100 / 5,117` LoC, `REQ-DAT-053`). |
+| `1.0.12` | 2026-11-29 | Lane 1 Author (`ATT-9837`, `--as agent1`) | `ATT-9837` | Hardened `cropWorkout(workoutId, startIndex, endIndex, triggerExport)` with pre-commit `WorkoutCropExtremaRecomputer` (dynamic all-numeric-sensor scan incl. radar, W'bal, pedal/running dynamics + `CALORIES`, `NP`/`IF`/`TSS`/`MMP`, `CardioPowerDynamics`, and selective stale-sensor clear preserving non-sample-column extrema), `lapOffset = (startLap - 1).coerceAtLeast(0)`, `triggerExport`-gated `invalidateWorkoutExport`/`exportWorkout`, `WorkoutRrRepository` tail pruning, and idempotent climb/cluster refresh (`5,083 / 5,117` LoC, `REQ-WKO-041`). |

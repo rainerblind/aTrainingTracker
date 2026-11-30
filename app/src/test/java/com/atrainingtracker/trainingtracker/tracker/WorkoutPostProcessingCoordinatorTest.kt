@@ -237,9 +237,14 @@ class WorkoutPostProcessingCoordinatorTest {
 
         WorkoutPostProcessingCoordinator.hostControllerOverride = object : HostController {
             override fun startForegroundHost(context: Context): Boolean = true
-            override fun stopForegroundHost(context: Context) {}
-            override fun onStageStarted(context: Context, stage: PostProcessingStage, currentStep: Int, totalSteps: Int) {}
-            override fun onBatchCompleted(context: Context, hadWarning: Boolean) {}
+            override fun stopForegroundHost(context: Context) { /* No-op for test */ }
+            override fun onStageStarted(
+                context: Context,
+                stage: PostProcessingStage,
+                currentStep: Int,
+                totalSteps: Int
+            ) { /* No-op for test */ }
+            override fun onBatchCompleted(context: Context, hadWarning: Boolean) { /* No-op for test */ }
         }
 
         WorkoutPostProcessingCoordinator.stepsOverride = object : PostProcessingSteps {
@@ -424,7 +429,9 @@ class WorkoutPostProcessingCoordinatorTest {
                 events.add("EXPORT_$baseFileName")
             }
             override suspend fun loadFreshWorkoutForExport(context: Context, workoutId: Long): WorkoutData? = null
-            override suspend fun triggerDeferredExport(context: Context, workoutData: WorkoutData) {}
+            override suspend fun triggerDeferredExport(context: Context, workoutData: WorkoutData) {
+                /* No-op for test */
+            }
         }
 
         // Enqueue workout 101, start processing, then enqueue workout 102 while 101 is active
@@ -473,9 +480,14 @@ class WorkoutPostProcessingCoordinatorTest {
 
         WorkoutPostProcessingCoordinator.hostControllerOverride = object : HostController {
             override fun startForegroundHost(context: Context): Boolean = true
-            override fun stopForegroundHost(context: Context) {}
-            override fun onStageStarted(context: Context, stage: PostProcessingStage, currentStep: Int, totalSteps: Int) {}
-            override fun onBatchCompleted(context: Context, hadWarning: Boolean) {}
+            override fun stopForegroundHost(context: Context) { /* No-op for test */ }
+            override fun onStageStarted(
+                context: Context,
+                stage: PostProcessingStage,
+                currentStep: Int,
+                totalSteps: Int
+            ) { /* No-op for test */ }
+            override fun onBatchCompleted(context: Context, hadWarning: Boolean) { /* No-op for test */ }
         }
 
         WorkoutPostProcessingCoordinator.stepsOverride = object : PostProcessingSteps {
@@ -637,7 +649,9 @@ class WorkoutPostProcessingCoordinatorTest {
                 exported.add(baseFileName)
             }
             override suspend fun loadFreshWorkoutForExport(context: Context, workoutId: Long): WorkoutData? = null
-            override suspend fun triggerDeferredExport(context: Context, workoutData: WorkoutData) {}
+            override suspend fun triggerDeferredExport(context: Context, workoutData: WorkoutData) {
+                /* No-op for test */
+            }
         }
 
         // Enqueue 3 jobs in a single batch: Job 1 sets batchHadWarning=true, Job 2 exits via CancellationException
@@ -677,9 +691,14 @@ class WorkoutPostProcessingCoordinatorTest {
 
         WorkoutPostProcessingCoordinator.hostControllerOverride = object : HostController {
             override fun startForegroundHost(context: Context): Boolean = true
-            override fun stopForegroundHost(context: Context) {}
-            override fun onStageStarted(context: Context, stage: PostProcessingStage, currentStep: Int, totalSteps: Int) {}
-            override fun onBatchCompleted(context: Context, hadWarning: Boolean) {}
+            override fun stopForegroundHost(context: Context) { /* No-op for test */ }
+            override fun onStageStarted(
+                context: Context,
+                stage: PostProcessingStage,
+                currentStep: Int,
+                totalSteps: Int
+            ) { /* No-op for test */ }
+            override fun onBatchCompleted(context: Context, hadWarning: Boolean) { /* No-op for test */ }
         }
 
         WorkoutPostProcessingCoordinator.stepsOverride = object : PostProcessingSteps {
@@ -708,7 +727,9 @@ class WorkoutPostProcessingCoordinatorTest {
                 events.add("EXPORT_$baseFileName")
             }
             override suspend fun loadFreshWorkoutForExport(context: Context, workoutId: Long): WorkoutData? = null
-            override suspend fun triggerDeferredExport(context: Context, workoutData: WorkoutData) {}
+            override suspend fun triggerDeferredExport(context: Context, workoutData: WorkoutData) {
+                /* No-op for test */
+            }
         }
 
         // 1. H10 armed: runs physiology recompute strictly after backfill and before HRV -> reload -> export
@@ -768,6 +789,100 @@ class WorkoutPostProcessingCoordinatorTest {
                 "HRV_RECOMPUTE_6002", "RELOAD_6002", "EXPORT_w6002",
                 "VERITY_BACKFILL", "PHYS_RECOMPUTE_6003", "HRV_RECOMPUTE_6003", "RELOAD_6003", "EXPORT_w6003"
             ),
+            events
+        )
+    }
+
+    @Test
+    fun testTrimToAnchor_clampsPolarEndTimeAndRunsTrimStrictlyBeforeHrvErtsAndExport_tstWko041_2() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        WorkoutPostProcessingCoordinator.dispatcher = dispatcher
+
+        val events = mutableListOf<String>()
+        var polarEndMsPassed = -1L
+
+        WorkoutPostProcessingCoordinator.hostControllerOverride = object : HostController {
+            override fun startForegroundHost(context: Context): Boolean = true
+            override fun stopForegroundHost(context: Context) { /* No-op for test */ }
+            override fun onStageStarted(
+                context: Context,
+                stage: PostProcessingStage,
+                currentStep: Int,
+                totalSteps: Int
+            ) { /* No-op for test */ }
+            override fun onBatchCompleted(context: Context, hadWarning: Boolean) { /* No-op for test */ }
+        }
+
+        WorkoutPostProcessingCoordinator.stepsOverride = object : PostProcessingSteps {
+            override suspend fun runPolarH10Backfill(context: Context, request: PostProcessingRequest): Boolean {
+                polarEndMsPassed = WorkoutPostProcessingCoordinator.resolveEffectivePolarEndTimeMs(request)
+                events.add("H10(end=$polarEndMsPassed)")
+                return true
+            }
+
+            override suspend fun runPolarVerityBackfill(context: Context, request: PostProcessingRequest): Boolean {
+                events.add("VERITY")
+                return false
+            }
+
+            override suspend fun runCarDriveTailTrim(
+                context: Context,
+                request: PostProcessingRequest
+            ): Boolean {
+                events.add("TRIM(${request.workoutId}@${request.trimToAnchor?.totalTimeS})")
+                return true
+            }
+
+            override suspend fun runHrvRecompute(context: Context, workoutId: Long): Boolean {
+                events.add("HRV")
+                return true
+            }
+
+            override suspend fun runErtsRecompute(context: Context, workoutId: Long): Boolean {
+                events.add("ERTS")
+                return true
+            }
+
+            override suspend fun reloadWorkout(context: Context, workoutId: Long) {
+                events.add("RELOAD")
+            }
+
+            override suspend fun markExportWorkoutFinished(context: Context, baseFileName: String) {
+                events.add("EXPORT($baseFileName)")
+            }
+
+            override suspend fun loadFreshWorkoutForExport(context: Context, workoutId: Long): WorkoutData? = null
+            override suspend fun triggerDeferredExport(context: Context, workoutData: WorkoutData) {
+                /* No-op for test */
+            }
+        }
+
+        val trimAnchor = com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(
+            timestampMs = 170_000L,
+            activeTimeS = 1800,
+            totalTimeS = 1800,
+            totalDistanceM = 9000.0
+        )
+        val req = PostProcessingRequest(
+            workoutId = 7001L,
+            baseFileName = "w7001",
+            h10Armed = true,
+            h10StartMs = 100_000L,
+            h10ArmedToken = 9L,
+            verityArmed = false,
+            verityStartMs = 0L,
+            verityArmedToken = 0L,
+            ertsEnabled = true,
+            workoutEndMs = 230_000L,
+            trimToAnchor = trimAnchor
+        )
+
+        WorkoutPostProcessingCoordinator.enqueue(mockContext, req)
+        advanceUntilIdle()
+
+        assertEquals(170_000L, polarEndMsPassed)
+        assertEquals(
+            listOf("H10(end=170000)", "TRIM(7001@1800)", "HRV", "ERTS", "RELOAD", "EXPORT(w7001)"),
             events
         )
     }

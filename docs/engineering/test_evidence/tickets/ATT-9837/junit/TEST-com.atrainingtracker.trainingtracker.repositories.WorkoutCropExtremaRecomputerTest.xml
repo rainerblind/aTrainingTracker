@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputerTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-29T23:54:32.120Z" hostname="rainer-HP-EliteBook-850-G5" time="11.033">
+  <properties/>
+  <testcase name="testCropWorkoutTailTrim_deletesExtremaForSensorsWithZeroRetainedSamples_tstWko041_3" classname="com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputerTest" time="10.458"/>
+  <testcase name="testCropWorkout_insufficientStorageReturnsCropStorageExceptionAndPreservesDb_tstWko041_3" classname="com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputerTest" time="0.176"/>
+  <testcase name="testCropWorkoutHeadTrim_lapOffsetReindexesWithoutMergingLaps_tstWko041_3" classname="com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputerTest" time="0.201"/>
+  <testcase name="testCropWorkoutTailTrim_recomputesAllExtremaCaloriesLapsRrAndSkipsExport_tstWko041_3" classname="com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputerTest" time="0.198"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

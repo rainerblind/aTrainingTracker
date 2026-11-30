@@ -185,14 +185,19 @@ class VehicleDrivingAlertManagerTest {
         assertEquals(1, postedNotifications.size)
         val notification = postedNotifications.single()
         assertSilentReminderNotification(notification)
-        assertEquals(2, notification.actions.size)
+        // sampleEvent() carries an eligible pre-drive exit anchor (1830s >= 30s) -> 3 actions (REQ-WKO-041.4)
+        assertEquals(3, notification.actions.size)
         assertEquals(
-            context.getString(R.string.vehicle_driving_action_stop_tracking),
+            context.getString(R.string.vehicle_driving_action_stop_and_trim),
             notification.actions[0].title.toString()
         )
         assertEquals(
-            context.getString(R.string.vehicle_driving_action_not_driving),
+            context.getString(R.string.vehicle_driving_action_stop_only),
             notification.actions[1].title.toString()
+        )
+        assertEquals(
+            context.getString(R.string.vehicle_driving_action_not_driving),
+            notification.actions[2].title.toString()
         )
     }
 
@@ -543,5 +548,89 @@ class VehicleDrivingAlertManagerTest {
 
         verify(exactly = 1) { mockStore.getTuningConfig() }
         manager.close()
+    }
+
+    @Test
+    fun testDrivingDetected_ineligibleAnchorPostsTwoActionNotification_tstWko041_4() {
+        val posted = mutableListOf<Notification>()
+        val manager = VehicleDrivingAlertManager(
+            context = context,
+            tuningDataStore = tuningDataStore,
+            audioManager = mockk(relaxed = true),
+            vibrator = mockk(relaxed = true),
+            notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager,
+            coroutineScope = testScope,
+            isTrackingProvider = { true },
+            stopTrackingDispatcher = {},
+            dismissDetectorAction = {},
+            isDetectorDismissedProvider = { false },
+            chimePlayer = {},
+            ttsSpeaker = { _, done -> done() },
+            notificationPoster = { posted.add(it) },
+            notificationCanceller = {},
+            sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+
+        val ineligible = VehicleDrivingEvent(
+            preDriveExitAnchor = MultisportTelemetryAnchor(1_700_000_000_000L, 10, 10, 80.0),
+            confirmedAnchor = MultisportTelemetryAnchor(1_700_000_030_000L, 40, 40, 500.0),
+            detectedSpeedMps = 18.0,
+            triggerReason = VehicleDrivingTriggerReason.RUN_EXCEEDED_SPEED_CEILING,
+            observedGradePercent = 0.0,
+            hadPriorActiveBikeHardware = false
+        )
+        manager.start()
+        manager.onVehicleDrivingDetected(ineligible)
+
+        assertEquals(1, posted.size)
+        val notification = posted.single()
+        assertEquals(2, notification.actions.size)
+        assertEquals(
+            context.getString(R.string.vehicle_driving_action_stop_tracking),
+            notification.actions[0].title.toString()
+        )
+        assertEquals(
+            context.getString(R.string.vehicle_driving_action_not_driving),
+            notification.actions[1].title.toString()
+        )
+        assertFalse(VehicleDrivingAlertStateRepository.alertState.value.canStopAndTrim)
+        manager.close()
+    }
+
+    @Test
+    fun testStopAndTrimBroadcastAndClose_armsAndClearsPendingTrimAnchor_tstWko041_2() {
+        var stopCount = 0
+        VehicleDrivingStopTrimCoordinator.onSessionStarted(42)
+
+        val manager = VehicleDrivingAlertManager(
+            context = context,
+            tuningDataStore = tuningDataStore,
+            audioManager = mockk(relaxed = true),
+            vibrator = mockk(relaxed = true),
+            notificationManager = mockk(relaxed = true),
+            coroutineScope = testScope,
+            isTrackingProvider = { true },
+            stopTrackingDispatcher = { stopCount++ },
+            dismissDetectorAction = {},
+            isDetectorDismissedProvider = { false },
+            chimePlayer = {},
+            ttsSpeaker = { _, done -> done() },
+            notificationPoster = {},
+            notificationCanceller = {},
+            sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        manager.start()
+        val evt = sampleEvent()
+        manager.onVehicleDrivingDetected(evt)
+        assertTrue(VehicleDrivingAlertStateRepository.alertState.value.canStopAndTrim)
+
+        manager.handleBroadcastIntent(Intent(VehicleDrivingStopTrimCoordinator.ACTION_STOP_AND_TRIM_FROM_ALERT))
+        assertEquals(1, stopCount)
+        assertFalse(VehicleDrivingAlertStateRepository.alertState.value.isActive)
+        assertEquals(evt.preDriveExitAnchor, VehicleDrivingStopTrimCoordinator.peekPendingTrimRequest()?.anchor)
+
+        // Closing manager clears any remaining unconsumed pending trim anchor
+        manager.close()
+        assertNull(VehicleDrivingStopTrimCoordinator.peekPendingTrimRequest())
     }
 }

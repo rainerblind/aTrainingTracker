@@ -198,4 +198,26 @@ class WorkoutRrDatabaseManagerTest {
         assertEquals(0, rows[3].artifactFlag)
         assertEquals(0, rows[3].gapBeats)
     }
+
+    @Test
+    fun deleteIntervalsAfterTimestamp_prunesTailOnlyForTargetWorkout_tstWko041_3() {
+        val targetId = 404L
+        val otherId = 405L
+        dbManager.insertIntervals(
+            listOf(
+                WorkoutRrInterval(workoutId = targetId, beatIndex = 0, beatTimestampMs = 1_000L, rrMs = 800f),
+                WorkoutRrInterval(workoutId = targetId, beatIndex = 1, beatTimestampMs = 2_000L, rrMs = 810f),
+                WorkoutRrInterval(workoutId = targetId, beatIndex = 2, beatTimestampMs = 3_000L, rrMs = 820f),
+                WorkoutRrInterval(workoutId = targetId, beatIndex = 3, beatTimestampMs = 4_000L, rrMs = 830f),
+                WorkoutRrInterval(workoutId = otherId, beatIndex = 0, beatTimestampMs = 5_000L, rrMs = 840f)
+            )
+        )
+
+        val deleted = dbManager.deleteIntervalsAfterTimestamp(targetId, 2_000L)
+        assertEquals(2, deleted)
+
+        val remainingTarget = dbManager.getIntervalsForWorkout(targetId)
+        assertEquals(listOf(1_000L, 2_000L), remainingTarget.map { it.beatTimestampMs })
+        assertEquals(1, dbManager.getIntervalsForWorkout(otherId).size)
+    }
 }

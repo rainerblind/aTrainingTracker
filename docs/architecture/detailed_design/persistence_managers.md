@@ -1,14 +1,14 @@
 # Detailed Design: SQLite Persistence Managers & Schema Lifecycle (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-PERSIST`  
-**Version**: 1.0.2  
+**Version**: 1.0.3  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
-**Units**: `BaseDatabaseManager` (`app/src/main/java/com/atrainingtracker/database/BaseDatabaseManager.kt`, 131 LOC), `WorkoutSummariesDatabaseManager` (`app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java`, 3,126 LOC), `WorkoutSamplesDatabaseManager` (`WorkoutSamplesDatabaseManager.java`, 1,478 LOC), `WorkoutClusterDatabaseManager` (`WorkoutClusterDatabaseManager.kt`, 863 LOC), `DevicesDatabaseManager` (`app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseManager.java`, 1,649 LOC), `DevicesDatabaseMigrationV17Helper` (`app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseMigrationV17Helper.kt`, 293 LOC)  
-**Collaborators**: `DatabaseConnectionManager`, `OpenDatabaseTracker`, `SqliteSchemaUtils`, `DatabaseSchemaRegistry`, `DatabaseExtensions.kt`, `LapsDatabaseManager`, `RaceResultsSchema`, `RaceResultsStore`, `WorkoutMmpBenchmarkQueries`, `AthleteMmpBenchmarkQueries`, `WorkoutRepository`, `WorkoutClusterRepository`, `DeviceDataRepository`  
+**Units**: `BaseDatabaseManager` (`app/src/main/java/com/atrainingtracker/database/BaseDatabaseManager.kt`, 131 LOC), `WorkoutSummariesDatabaseManager` (`app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java`, 3,136 LOC), `WorkoutSamplesDatabaseManager` (`WorkoutSamplesDatabaseManager.java`, 1,478 LOC), `WorkoutClusterDatabaseManager` (`WorkoutClusterDatabaseManager.kt`, 863 LOC), `DevicesDatabaseManager` (`app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseManager.java`, 1,649 LOC), `DevicesDatabaseMigrationV17Helper` (`app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseMigrationV17Helper.kt`, 293 LOC)  
+**Collaborators**: `DatabaseConnectionManager`, `OpenDatabaseTracker`, `SqliteSchemaUtils`, `DatabaseSchemaRegistry`, `DatabaseExtensions.kt`, `LapsDatabaseManager`, `RaceResultsSchema`, `RaceResultsStore`, `WorkoutMmpBenchmarkQueries`, `AthleteMmpBenchmarkQueries`, `WorkoutRrDatabaseManager`, `WorkoutRrRepository`, `WorkoutRepository`, `WorkoutClusterRepository`, `DeviceDataRepository`  
 **SWE.2 Alignment**: `docs/architecture.md` §1.1, §2, §4.1, §4.3, §4.9, §5.1 (`IF-SWE-06`, `ADR-004`)  
-**Requirement Trace**: `REQ-DAT-025`, `REQ-DAT-034`, `REQ-DAT-045`, `REQ-DAT-047`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-FIL-065`, `REQ-MIG-041`, `REQ-MIG-046`, `REQ-MIG-057`, `REQ-NFR-010`, `REQ-NFR-011`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-TRK-026`
+**Requirement Trace**: `REQ-DAT-025`, `REQ-DAT-034`, `REQ-DAT-045`, `REQ-DAT-047`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-FIL-065`, `REQ-MIG-041`, `REQ-MIG-046`, `REQ-MIG-057`, `REQ-NFR-010`, `REQ-NFR-011`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-TRK-026`, `REQ-WKO-041`
 
 ---
 
@@ -93,7 +93,7 @@ stateDiagram-v2
 ### 4.4 Resource Constraints
 * **Write Latency & Storage Budgets**: `< 30 ms` p99 1-Hz sample insert latency (`REQ-NFR-010`, `MeasuredNfrBenchmarkTest`); `~360 KB/h` storage growth (`~3.6 MB` per 10h session, `REQ-NFR-011`) enabled by dynamic per-workout column pruning (`makeColumns`) and `ENCODING_STEP_SIZE = 20` s downsampled summary polylines/streams.
 * **Identifier & Checkpoint Ceilings**: SQLite sample table names capped at `64` chars (`getTableName()`); `checkpointWithRetry` bounded to `3` retries (`10/25/50 ms` backoff); `WorkoutSummariesDatabaseManager` batch cluster stats use `GROUP BY` single-pass queries instead of $N+1$ lookups (`REQ-DAT-045`).
-* **Unit LoC Ceilings**: `WorkoutSummariesDatabaseManager.java` (`3,126 / 3,148` LoC), `DevicesDatabaseManager.java` (`1,649 / 1,671` LoC), `DevicesDatabaseMigrationV17Helper.kt` (`293 / 300` LoC), `WorkoutSamplesDatabaseManager.java` (`1,478 / 1,500` LoC), `WorkoutClusterDatabaseManager.kt` (`863 / 1,500` LoC), `BaseDatabaseManager.kt` (`131 / 1,500` LoC) (`ArchitectureConformanceContractTest`).
+* **Unit LoC Ceilings**: `WorkoutSummariesDatabaseManager.java` (`3,136 / 3,148` LoC), `DevicesDatabaseManager.java` (`1,649 / 1,671` LoC), `DevicesDatabaseMigrationV17Helper.kt` (`293 / 300` LoC), `WorkoutSamplesDatabaseManager.java` (`1,478 / 1,500` LoC), `WorkoutClusterDatabaseManager.kt` (`863 / 1,500` LoC), `BaseDatabaseManager.kt` (`131 / 1,500` LoC) (`ArchitectureConformanceContractTest`).
 
 ---
 
@@ -116,3 +116,4 @@ stateDiagram-v2
 | `1.0.0` | 2026-11-17 | Lane 2 Author (`ATT-9523`, `--as agent1`) | `ATT-9523` | Initial SWE.3 living detailed design specification for SQLite Persistence Managers (`BaseDatabaseManager`, `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `WorkoutClusterDatabaseManager`, `DevicesDatabaseManager`) and schema/quiescence lifecycle (Finding C-09 AC 2). |
 | `1.0.1` | 2026-11-28 | Lane 2 Author (`ATT-9817`, `--as agent1`) | `ATT-9817` | Bumped `WorkoutSummariesDbHelper.DB_VERSION = 34` with symmetric `EXCLUDE_FROM_PRS` (`excludeFromPrs int DEFAULT 0`) migration/persistence, delegated historical MMP benchmark queries to `WorkoutMmpBenchmarkQueries`, updated LoC (`3,126 / 3,148`), and linked `WorkoutSummariesExcludePrMigrationTest` (`REQ-DAT-053`). |
 | `1.0.2` | 2026-11-29 | Lane 2 Author (`ATT-9860`, `--as agent1`) | `ATT-9860` | Bumped `DevicesDbHelper.DB_VERSION = 17` (`case 17:` in `onCreate()`), added `DevicesDatabaseMigrationV17Helper.kt` (`293 / 300` LoC) for atomic `ATT_FUSED` unification + partial-pairing master-toggle preservation + schema-guarded cross-DB ID remap, added `getAttFusedDeviceId()` & `.canonical()` fallback in `DevicesDatabaseManager.java` (`1,649 / 1,671` LoC), and linked `DevicesDatabaseManagerMigrationV17Test` (`REQ-FIL-065.2`). |
+| `1.0.3` | 2026-11-30 | Lane 1 Author (`ATT-9837`, `--as agent1`) | `ATT-9837` | Extended `WorkoutSummariesDatabaseManager.ExtremaUpdateRecord` with optional `@Nullable Integer count` (5-arg overload preserving 4-arg ABI), hardened `updateCroppedWorkoutSummary()` (4-arg overload preserving 3-arg ABI) to selectively clear only stale derived sensors + `EFFICIENCY_FACTOR`/`AEROBIC_DECOUPLING` while preserving non-sample-column extrema, and added `WorkoutRrDatabaseManager.deleteIntervalsAfterTimestamp()` for atomic tail-trim RR pruning (`3,136 / 3,148` LoC, `REQ-WKO-041`). |

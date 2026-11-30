@@ -129,30 +129,29 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
         @JvmStatic
         fun createAndStart(context: Context): VehicleDrivingAlertManager? = try {
             VehicleDrivingAlertManager(context).also { it.start() }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to initialize VehicleDrivingAlertManager", t)
-            null
-        }
+        } catch (t: Throwable) { Log.w(TAG, "Failed to initialize VehicleDrivingAlertManager", t); null }
 
         /** Safe lifecycle hook for `TrackerService.stopTrackingControllersAndTransientState()`. */
         @JvmStatic
         fun onTrackerServiceStopped(manager: VehicleDrivingAlertManager?, fromOnDestroy: Boolean) {
             if (manager == null) return
-            try {
-                if (fromOnDestroy) manager.close() else manager.onTrackingStopped()
-            } catch (t: Throwable) {
-                Log.w(TAG, "Error stopping VehicleDrivingAlertManager", t)
-            }
+            try { if (fromOnDestroy) manager.close() else manager.onTrackingStopped() }
+            catch (t: Throwable) { Log.w(TAG, "Error stopping VehicleDrivingAlertManager", t) }
         }
 
         /** Synchronized `"Stop Tracking"` entry point for Cockpit banner & ViewModels (`REQ-TRK-100.2`). */
         @JvmStatic
         fun handleStopTrackingAction(context: Context) {
-            val instance = activeInstance
-            if (instance != null) {
-                instance.onUserStopTrackingRequested()
-                return
-            }
+            VehicleDrivingStopTrimCoordinator.clearPendingTrimAnchor()
+            dispatchStopActionInternal(context)
+        }
+
+        /** Synchronized `"Stop & Trim"` stop dispatch preserving the armed pending anchor (`REQ-WKO-041.2`). */
+        @JvmStatic
+        internal fun handleStopAndTrimAction(context: Context) = dispatchStopActionInternal(context)
+
+        private fun dispatchStopActionInternal(context: Context) {
+            activeInstance?.let { it.onUserStopKeepingPendingTrim(); return }
             VehicleDrivingAlertStateRepository.clearAlert()
             cancelNotificationSafe(context)
             dispatchStopTrackingBroadcast(context)
@@ -161,11 +160,8 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
         /** Synchronized `"I'm not driving"` entry point for Cockpit banner & ViewModels (`REQ-TRK-100.3`). */
         @JvmStatic
         fun handleDismissNotDrivingAction(context: Context) {
-            val instance = activeInstance
-            if (instance != null) {
-                instance.onUserDismissNotDrivingRequested()
-                return
-            }
+            VehicleDrivingStopTrimCoordinator.clearPendingTrimAnchor()
+            activeInstance?.let { it.onUserDismissNotDrivingRequested(); return }
             VehicleDrivingAlertStateRepository.clearAlert()
             cancelNotificationSafe(context)
             BANALService.dismissActiveVehicleDrivingAlertForCurrentWorkout()
@@ -179,9 +175,7 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
         ) {
             if (sdkInt < Build.VERSION_CODES.O || notificationManager == null) return
             try {
-                if (notificationManager.getNotificationChannel(NOTIFICATION_CHANNEL_VEHICLE_DRIVING_ALERT) != null) {
-                    return
-                }
+                if (notificationManager.getNotificationChannel(NOTIFICATION_CHANNEL_VEHICLE_DRIVING_ALERT) != null) return
                 val channel = NotificationChannel(
                     NOTIFICATION_CHANNEL_VEHICLE_DRIVING_ALERT,
                     context.getString(R.string.vehicle_driving_channel_name),
@@ -189,32 +183,21 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
                 ).apply {
                     description = context.getString(R.string.vehicle_driving_channel_description)
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                    enableVibration(false)
-                    setSound(null, null)
+                    enableVibration(false); setSound(null, null)
                 }
                 notificationManager.createNotificationChannel(channel)
-            } catch (t: Throwable) {
-                Log.w(TAG, "Failed to create vehicle driving notification channel", t)
-            }
+            } catch (t: Throwable) { Log.w(TAG, "Failed to create vehicle driving notification channel", t) }
         }
 
         private fun dispatchStopTrackingBroadcast(context: Context) {
             try {
-                val intent = Intent(TrainingApplication.REQUEST_STOP_TRACKING).apply {
-                    `package` = context.packageName
-                }
-                context.sendBroadcast(intent)
-            } catch (t: Throwable) {
-                Log.w(TAG, "Failed to dispatch REQUEST_STOP_TRACKING broadcast", t)
-            }
+                context.sendBroadcast(Intent(TrainingApplication.REQUEST_STOP_TRACKING).setPackage(context.packageName))
+            } catch (t: Throwable) { Log.w(TAG, "Failed to dispatch REQUEST_STOP_TRACKING broadcast", t) }
         }
 
         private fun cancelNotificationSafe(context: Context) {
-            try {
-                NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_VEHICLE_DRIVING_ALERT)
-            } catch (t: Throwable) {
-                Log.w(TAG, "Failed to cancel vehicle driving alert notification", t)
-            }
+            try { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_VEHICLE_DRIVING_ALERT) }
+            catch (t: Throwable) { Log.w(TAG, "Failed to cancel vehicle driving alert notification", t) }
         }
     }
 
@@ -223,6 +206,7 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
     private var isClosed = false
     private var isReceiverRegistered = false
     private var isDismissedForCurrentSession = false
+    private var latestEvent: VehicleDrivingEvent? = null
 
     private val actualDataStore: TuningPreferencesDataStore? by lazy {
         tuningDataStore ?: safeGet { TuningPreferencesDataStore.getInstance(context) }
@@ -319,6 +303,7 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
             isClosed = true
             isStarted = false
             if (activeInstance === this) activeInstance = null
+            VehicleDrivingStopTrimCoordinator.clearPendingTrimAnchor()
             clearActiveAlertLocked()
             unregisterInternalReceiverLocked()
             releaseAudioResourcesLocked()
@@ -336,6 +321,7 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
                 onVehicleDrivingDetected(event)
             }
             ACTION_STOP_TRACKING_FROM_ALERT -> onUserStopTrackingRequested()
+            VehicleDrivingStopTrimCoordinator.ACTION_STOP_AND_TRIM_FROM_ALERT -> onUserStopAndTrimRequested()
             ACTION_DISMISS_NOT_DRIVING -> onUserDismissNotDrivingRequested()
         }
     }
@@ -353,6 +339,7 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
                 isDetectorDismissedProvider()
             if (shouldSkip) return
 
+            latestEvent = event
             VehicleDrivingAlertStateRepository.showAlert(event)
             postAlertNotificationLocked()
             triggerAudioHapticsAndTtsLocked()
@@ -361,6 +348,20 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
 
     /** Handles user tap on `"Stop Tracking"` from notification or Cockpit banner (`REQ-TRK-100.2`). */
     fun onUserStopTrackingRequested() {
+        VehicleDrivingStopTrimCoordinator.clearPendingTrimAnchor()
+        onUserStopKeepingPendingTrim()
+    }
+
+    /** Handles user tap on `"Stop & Trim"` from notification (`REQ-WKO-041.2`). */
+    fun onUserStopAndTrimRequested() {
+        val eventSnapshot = synchronized(lock) {
+            latestEvent ?: VehicleDrivingAlertStateRepository.alertState.value.event
+        }
+        VehicleDrivingStopTrimCoordinator.armIfEligible(eventSnapshot)
+        onUserStopKeepingPendingTrim()
+    }
+
+    private fun onUserStopKeepingPendingTrim() {
         synchronized(lock) {
             if (isClosed) return
             clearActiveAlertLocked()
@@ -370,6 +371,7 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
 
     /** Handles user tap on `"I'm not driving"` from notification or Cockpit banner (`REQ-TRK-100.3`). */
     fun onUserDismissNotDrivingRequested() {
+        VehicleDrivingStopTrimCoordinator.clearPendingTrimAnchor()
         synchronized(lock) {
             if (isClosed) return
             isDismissedForCurrentSession = true
@@ -391,7 +393,7 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
         val stopPendingIntent = buildBroadcastPendingIntent(REQ_CODE_STOP_TRACKING, ACTION_STOP_TRACKING_FROM_ALERT)
         val notDrivingPendingIntent = buildBroadcastPendingIntent(REQ_CODE_NOT_DRIVING, ACTION_DISMISS_NOT_DRIVING)
         val body = context.getString(R.string.vehicle_driving_alert_body)
-        return NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_VEHICLE_DRIVING_ALERT)
+        val builder = NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_VEHICLE_DRIVING_ALERT)
             .setSmallIcon(R.drawable.ic_stat_notify_logo)
             .setContentTitle(context.getString(R.string.vehicle_driving_alert_title))
             .setContentText(body)
@@ -403,13 +405,9 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
             .setAutoCancel(false)
             .setOnlyAlertOnce(false)
             .setContentIntent(contentIntent)
-            .addAction(
-                R.drawable.control_stop,
-                context.getString(R.string.vehicle_driving_action_stop_tracking),
-                stopPendingIntent
-            )
-            .addAction(0, context.getString(R.string.vehicle_driving_action_not_driving), notDrivingPendingIntent)
-            .build()
+        return VehicleDrivingStopTrimCoordinator.addNotificationActions(
+            builder, context, latestEvent, stopPendingIntent, notDrivingPendingIntent
+        ).build()
     }
 
     private fun buildBroadcastPendingIntent(reqCode: Int, action: String): PendingIntent = PendingIntent.getBroadcast(
@@ -734,6 +732,7 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
     }
 
     private fun clearActiveAlertLocked() {
+        latestEvent = null
         VehicleDrivingAlertStateRepository.clearAlert()
         cancelPendingDelayedTtsLocked()
         pendingTtsPrompt = null
@@ -776,6 +775,7 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
             val filter = IntentFilter().apply {
                 addAction(BANALService.VEHICLE_DRIVING_DETECTED_INTENT)
                 addAction(ACTION_STOP_TRACKING_FROM_ALERT)
+                addAction(VehicleDrivingStopTrimCoordinator.ACTION_STOP_AND_TRIM_FROM_ALERT)
                 addAction(ACTION_DISMISS_NOT_DRIVING)
             }
             ContextCompat.registerReceiver(context, alertReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)

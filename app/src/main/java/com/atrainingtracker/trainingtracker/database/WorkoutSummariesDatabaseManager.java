@@ -1407,34 +1407,44 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         @NonNull public final ExtremaType extremaType;
         public final double value;
         @Nullable public final LatLng position;
+        @Nullable public final Integer count;
 
         public ExtremaUpdateRecord(@NonNull SensorType sensorType, @NonNull ExtremaType extremaType, double value, @Nullable LatLng position) {
+            this(sensorType, extremaType, value, position, null);
+        }
+
+        public ExtremaUpdateRecord(@NonNull SensorType sensorType, @NonNull ExtremaType extremaType, double value, @Nullable LatLng position, @Nullable Integer count) {
             this.sensorType = sensorType;
             this.extremaType = extremaType;
             this.value = value;
             this.position = position;
+            this.count = count;
         }
     }
 
-    /**
-     * Atomically updates summary scalars, encoded streams, bounding boxes, and replaces extrema values
-     * for a cropped workout session within a single SQLite transaction.
-     *
-     * @param workoutId The ID of the workout.
-     * @param summaryValues The updated summary columns (e.g. distance, active time, streams, bounds).
-     * @param extremaUpdates Optional list of updated extrema values to replace existing extrema.
-     */
+    /** Updates cropped summary scalars and upserts recomputed extrema without wiping unrelated sensors (`REQ-WKO-041.3`). */
     public void updateCroppedWorkoutSummary(long workoutId, @NonNull ContentValues summaryValues, @Nullable java.util.List<ExtremaUpdateRecord> extremaUpdates) {
+        updateCroppedWorkoutSummary(workoutId, summaryValues, extremaUpdates, null);
+    }
+
+    /** Updates cropped summary scalars, clears only {@code staleSensorsToClear} (+ EF/Decoupling), and upserts {@code extremaUpdates}. */
+    public void updateCroppedWorkoutSummary(long workoutId, @NonNull ContentValues summaryValues,
+            @Nullable java.util.List<ExtremaUpdateRecord> extremaUpdates, @Nullable java.util.Collection<SensorType> staleSensorsToClear) {
         SQLiteDatabase db = getDatabase();
         db.beginTransaction();
         try {
-            if (summaryValues.size() > 0) {
-                db.update(WorkoutSummaries.TABLE, summaryValues, WorkoutSummaries.C_ID + "=?", new String[]{String.valueOf(workoutId)});
+            if (summaryValues.size() > 0) db.update(WorkoutSummaries.TABLE, summaryValues, WorkoutSummaries.C_ID + "=?", new String[]{String.valueOf(workoutId)});
+            if (staleSensorsToClear != null) {
+                String wid = String.valueOf(workoutId);
+                for (SensorType stale : staleSensorsToClear) {
+                    db.delete(WorkoutSummaries.TABLE_EXTREMA_VALUES, WorkoutSummaries.WORKOUT_ID + "=? AND " + WorkoutSummaries.SENSOR_TYPE + "=?", new String[]{wid, stale.name()});
+                }
+                db.delete(WorkoutSummaries.TABLE_EXTREMA_VALUES, WorkoutSummaries.WORKOUT_ID + "=? AND " + WorkoutSummaries.EXTREMA_TYPE + " IN (?,?)",
+                        new String[]{wid, ExtremaType.EFFICIENCY_FACTOR.name(), ExtremaType.AEROBIC_DECOUPLING.name()});
             }
             if (extremaUpdates != null) {
-                db.delete(WorkoutSummaries.TABLE_EXTREMA_VALUES, WorkoutSummaries.WORKOUT_ID + "=?", new String[]{String.valueOf(workoutId)});
                 for (ExtremaUpdateRecord record : extremaUpdates) {
-                    updateExtremaValue(db, workoutId, record.sensorType, record.extremaType, record.value, record.position);
+                    updateExtremaValue(db, workoutId, record.sensorType, record.extremaType, record.value, record.position, record.count);
                 }
             }
             db.setTransactionSuccessful();

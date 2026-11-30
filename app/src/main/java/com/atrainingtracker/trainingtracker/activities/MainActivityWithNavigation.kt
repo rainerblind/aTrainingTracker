@@ -61,6 +61,8 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.ActivityType
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModel
 import androidx.lifecycle.Lifecycle
@@ -83,6 +85,8 @@ import com.atrainingtracker.trainingtracker.notifications.SensorBatteryNotificat
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertStateRepository
+import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingTrimFeedback
 import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodSummary
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutFilterCriteria
@@ -506,6 +510,8 @@ class MainActivityWithNavigation :
         if (savedInstanceState == null) {
             handleIntent(intent)
         }
+
+        observeVehicleDrivingTrimFeedback()
 
         lifecycleScope.launch(ioDispatcher) {
             checkGpsEnabledIfPermitted()
@@ -1172,6 +1178,32 @@ class MainActivityWithNavigation :
         } catch (e: IllegalArgumentException) {
             Log.w(TAG, "IllegalArgumentException while checking GPS provider: ${e.message}")
         }
+    }
+
+    private fun observeVehicleDrivingTrimFeedback() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                VehicleDrivingAlertStateRepository.trimFeedback.collect { feedback ->
+                    if (feedback != null) {
+                        VehicleDrivingAlertStateRepository.consumeTrimFeedback()
+                        showVehicleDrivingTrimFeedbackToast(feedback)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showVehicleDrivingTrimFeedbackToast(feedback: VehicleDrivingTrimFeedback) {
+        val message = when (feedback) {
+            is VehicleDrivingTrimFeedback.Applied -> getString(
+                R.string.vehicle_driving_trim_applied_feedback,
+                TimeFormatter().format_with_units(feedback.trimmedDurationS),
+                DistanceFormatter().format_with_units(feedback.trimmedDistanceM)
+            )
+            is VehicleDrivingTrimFeedback.FallbackUnmodified ->
+                getString(R.string.vehicle_driving_trim_fallback_feedback)
+        }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     private fun showGPSDisabledAlertToUser() {

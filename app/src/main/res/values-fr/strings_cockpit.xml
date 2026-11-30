@@ -92,4 +92,9 @@
     <string name="tuning_car_driving_reminder_title">Rappel de conduite</string>
     <string name="tuning_car_driving_reminder_desc">Alerte par notification, son, message vocal et bannière du Cockpit si une conduite est détectée.</string>
     <string name="tuning_car_driving_reminder_audio_title">Son et message vocal</string>
+    <!-- One-Tap Stop & Trim Car-Driving Tail (REQ-WKO-041 / ATT-9837) -->
+    <string name="vehicle_driving_action_stop_and_trim">Arrêter et couper</string>
+    <string name="vehicle_driving_action_stop_only">Arrêter</string>
+    <string name="vehicle_driving_trim_applied_feedback">Trajet en voiture coupé : %1$s (%2$s)</string>
+    <string name="vehicle_driving_trim_fallback_feedback">Entraînement enregistré sans coupe</string>
 </resources>

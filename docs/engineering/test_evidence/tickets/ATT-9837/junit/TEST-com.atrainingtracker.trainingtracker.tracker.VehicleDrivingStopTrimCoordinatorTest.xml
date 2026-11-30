@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinatorTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-29T23:55:52.148Z" hostname="rainer-HP-EliteBook-850-G5" time="0.668">
+  <properties/>
+  <testcase name="testNewSessionStandardStopAndDismiss_alwaysClearPendingAnchor_tstWko041_2" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinatorTest" time="0.08"/>
+  <testcase name="testRequestStopAndTrim_ineligibleAnchorDoesNotArm_tstWko041_2" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinatorTest" time="0.065"/>
+  <testcase name="testRealSessionBoundaryRace_onSessionStartedPreservesQueuedTrimAndNewSessionAnchor_tstWko041_2" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinatorTest" time="0.079"/>
+  <testcase name="testExecuteTailTrim_ineligibleOrCropFailurePublishesFallbackAndNeverThrows_tstWko041_2" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinatorTest" time="0.211"/>
+  <testcase name="testSessionBoundPendingAnchor_consumesOnceAndRejectsCrossWorkoutGeneration_tstWko041_2" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinatorTest" time="0.082"/>
+  <testcase name="testExecuteTailTrim_validSamplesCropsWithoutExportAndPublishesAppliedFeedback_tstWko041_2" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinatorTest" time="0.149"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_STOP_TRACKING pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$4@ea16514], context=[android.app.ContextImpl@2a061f63], intentFilter=[android.content.IntentFilter@7d394918]]]
+Intent = Intent { act=com.atrainingtracker.trainingapplication.REQUEST_STOP_TRACKING pkg=com.atrainingtracker.debug }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$4@6ffbbc9f], context=[android.app.ContextImpl@dc2f34d], intentFilter=[android.content.IntentFilter@63d16d09]]]
+]]></system-err>
+</testsuite>
