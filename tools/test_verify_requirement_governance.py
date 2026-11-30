@@ -35,6 +35,7 @@ from tools.verify_requirement_governance import (
     find_duplicate_heading_ids,
     parse_diff_requirements,
     recalculate_master_index_tables,
+    tst,
     validate_archaeology_section,
     verify_architecture_and_system_specs,
     verify_composable_islands,
@@ -243,7 +244,7 @@ index 1234567..89abcdef 100644
                     imported_modules.add(node.module.split(".")[0])
 
         # Allowed standard library modules
-        std_lib_modules = {"ast", "csv", "hashlib", "os", "sys", "re", "subprocess", "argparse", "unittest", "json", "math", "xml", "zipfile"}
+        std_lib_modules = {"ast", "csv", "datetime", "hashlib", "os", "sys", "re", "subprocess", "argparse", "unittest", "json", "math", "xml", "zipfile"}
         for mod in imported_modules:
             self.assertIn(
                 mod,
@@ -5703,6 +5704,188 @@ class TestMethodLevelTstLinkageAndBaselineBinding(unittest.TestCase):
                 f"Unexecuted @Tst helper in UNMODIFIED KW49 class MUST STILL FAIL: {diag_unmod}",
             )
             self.assertTrue(any("TST-TRK-998" in d for d in diag_unmod), diag_unmod)
+
+
+class TestATT9516RevertAndDeviationSurfacing(unittest.TestCase):
+    """ATT-9516 / TST-PRO-141.2 & TST-PRO-141.3: Spec revert + NOT PERFORMED deviation surfacing."""
+
+    @tst("TST-PRO-141.2")
+    def test_tst_pro_141_2_revert_verified_specs_for_ticket_and_sync_indexes(self):
+        from tools.verify_requirement_governance import (
+            find_specs_for_ticket,
+            revert_verified_specs_for_ticket,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            tst_dir = os.path.join(tmpdir, "docs", "tests")
+            os.makedirs(req_dir, exist_ok=True)
+            os.makedirs(tst_dir, exist_ok=True)
+
+            with open(os.path.join(req_dir, "req_demo.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Demo REQs\n\n**Document ID**: `DOC-REQ-DEMO`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "**Total Requirements**: 2\n\n---\n\n"
+                    "### REQ-TRK-888: Target Feature (`ATT-8733`) [Verified]\n"
+                    "- **Tests**: `TST-TRK-888`\n"
+                    "- **Tickets**: `ATT-8733`\n\n"
+                    "### REQ-TRK-889: Separate Feature (`ATT-8959`) [Verified]\n"
+                    "- **Tests**: `TST-TRK-889`\n"
+                    "- **Rationale**: Follow-up from Sprint Review of `ATT-8733` (`ATT-8959`).\n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tst_dir, "tst_demo.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Demo TSTs\n\n**Document ID**: `DOC-TST-DEMO`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "**Total Tests**: 2\n\n---\n\n"
+                    "### TST-TRK-888: Target Feature Test [Verified]\n"
+                    "- **Requirement(s)**: `REQ-TRK-888`\n"
+                    "- **Tickets**: `ATT-8733`\n\n"
+                    "### TST-TRK-889: Separate Feature Test (`ATT-8959`) [Verified]\n"
+                    "- **Requirement(s)**: `REQ-TRK-889`\n"
+                    "- **Jira**: `ATT-8959`\n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tmpdir, "docs", "requirements.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Master REQs\n\n**Document ID**: `DOC-REQ-INDEX`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "| Shard | Total | Verified | Implemented | Planned / Open |\n"
+                    "| :--- | :---: | :---: | :---: | :---: |\n"
+                    "| [Demo](requirements/req_demo.md) | 2 | 2 | 0 | 0 |\n\n"
+                    "**Total Living Requirements**: 2 across 1 domain shards.\n\n## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tmpdir, "docs", "tests.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Master TSTs\n\n**Document ID**: `DOC-TST-INDEX`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "| Shard | Total | Verified | Implemented | Planned / Open |\n"
+                    "| :--- | :---: | :---: | :---: | :---: |\n"
+                    "| [Demo](tests/tst_demo.md) | 2 | 2 | 0 | 0 |\n\n"
+                    "**Total Living Tests**: 2 across 1 domain shards.\n\n## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+
+            found = find_specs_for_ticket("ATT-8733", repo_root=tmpdir)
+            self.assertEqual([b["base_id"] for b in found["reqs"]], ["REQ-TRK-888"])
+            self.assertEqual([b["base_id"] for b in found["tsts"]], ["TST-TRK-888"])
+
+            res = revert_verified_specs_for_ticket("ATT-8733", defect_key="ATT-8958", reason="Legibility failed", repo_root=tmpdir)
+            self.assertEqual(res["reverted_reqs"], ["REQ-TRK-888"])
+            self.assertEqual(res["reverted_tsts"], ["TST-TRK-888"])
+
+            with open(os.path.join(req_dir, "req_demo.md"), "r", encoding="utf-8") as f:
+                req_text = f.read()
+            self.assertIn("### REQ-TRK-888: Target Feature (`ATT-8733`) [Implemented] (Reverted: ATT-8958)", req_text)
+            self.assertIn("### REQ-TRK-889: Separate Feature (`ATT-8959`) [Verified]", req_text)
+            self.assertIn("**Version**: 1.0.1", req_text)
+
+            with open(os.path.join(tmpdir, "docs", "requirements.md"), "r", encoding="utf-8") as f:
+                self.assertIn("| 2 | 1 | 1 | 0 |", f.read())
+
+    @tst("TST-PRO-141.3")
+    def test_tst_pro_141_3_verify_independent_reviews_surfaces_not_performed_deviations(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            rev_dir = os.path.join(tmpdir, "docs", "engineering", "reviews")
+            os.makedirs(rev_dir, exist_ok=True)
+            with open(os.path.join(rev_dir, "po_sessions.jsonl"), "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW47", "status": "NOT_PERFORMED", "deviation": "PO session not performed"}) + "\n")
+            with open(os.path.join(rev_dir, "sprint_2026-99.1.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Independent QA Review Record: Sprint 2026-99.1\n\n"
+                    "* **Reviewer**: Autonomous coordinator (Deferred Layer 4)\n"
+                    "* **Date**: 2026-11-30 15:00:00\n"
+                    "* **Scope**: Ceremony 2 Sprint Review\n"
+                    "* **Verdict**: **NOT PERFORMED**\n"
+                )
+
+            ok, msgs = verify_independent_reviews(sprint_name=None, repo_root=tmpdir)
+            self.assertTrue(ok, msgs)
+            self.assertTrue(any("OPEN DEVIATION (Weekly PO Session): 2026-KW47" in m for m in msgs), msgs)
+            self.assertTrue(any("OPEN DEVIATION (Deferred Per-Schicht Reviews): 1 review record(s)" in m for m in msgs), msgs)
+
+            ok_strict, msgs_strict = verify_independent_reviews(
+                sprint_name=None, repo_root=tmpdir, fail_on_open_deviations=True
+            )
+            self.assertFalse(ok_strict, msgs_strict)
+
+    @tst("TST-PRO-141.2")
+    def test_tst_pro_141_2_verifies_key_reverse_link_and_repeated_revert_cleanliness(self):
+        """TST-PRO-141.2 / ATT-9516: Broadened reqs_ref_re (- **Verifies**: / Target Requirement / Requirements Covered), reverse REQ->TST traversal, and non-stacking revert suffixes."""
+        from tools.verify_requirement_governance import (
+            find_specs_for_ticket,
+            revert_verified_specs_for_ticket,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            tst_dir = os.path.join(tmpdir, "docs", "tests")
+            os.makedirs(req_dir, exist_ok=True)
+            os.makedirs(tst_dir, exist_ok=True)
+            with open(os.path.join(req_dir, "req_demo.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Demo REQs\n\n**Document ID**: `DOC-REQ-DEMO`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "**Total Requirements**: 2\n\n---\n\n"
+                    "### REQ-PRO-701: Reverse-Edge Target [Verified]\n"
+                    "- **Tests**: `TST-PRO-701`\n\n"
+                    "### REQ-PRO-702: Target Requirement Label [Verified]\n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tst_dir, "tst_demo.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Demo TSTs\n\n**Document ID**: `DOC-TST-DEMO`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "**Total Tests**: 2\n\n---\n\n"
+                    "### TST-PRO-701: Verifies-Style Test (`ATT-8811`) [Verified]\n"
+                    "- **Verifies**: `REQ-PRO-701`\n\n"
+                    "### TST-PRO-702: Chained Test [Verified]\n"
+                    "- **Target Requirement**: `REQ-PRO-702`\n"
+                    "- **Tickets**: `ATT-8811`\n\n"
+                    "## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tmpdir, "docs", "requirements.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Master REQs\n\n**Document ID**: `DOC-REQ-INDEX`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "| Shard | Total | Verified | Implemented | Planned / Open |\n"
+                    "| :--- | :---: | :---: | :---: | :---: |\n"
+                    "| [Demo](requirements/req_demo.md) | 2 | 2 | 0 | 0 |\n\n"
+                    "**Total Living Requirements**: 2 across 1 domain shards.\n\n## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+            with open(os.path.join(tmpdir, "docs", "tests.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "# Master TSTs\n\n**Document ID**: `DOC-TST-INDEX`  \n**Version**: 1.0.0  \n**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n"
+                    "| Shard | Total | Verified | Implemented | Planned / Open |\n"
+                    "| :--- | :---: | :---: | :---: | :---: |\n"
+                    "| [Demo](tests/tst_demo.md) | 2 | 2 | 0 | 0 |\n\n"
+                    "**Total Living Tests**: 2 across 1 domain shards.\n\n## Change History\n| Version |\n| :--- |\n| `1.0.0` |\n"
+                )
+
+            found = find_specs_for_ticket("ATT-8811", repo_root=tmpdir)
+            self.assertEqual(sorted(b["base_id"] for b in found["reqs"]), ["REQ-PRO-701", "REQ-PRO-702"])
+            self.assertEqual(sorted(b["base_id"] for b in found["tsts"]), ["TST-PRO-701", "TST-PRO-702"])
+
+            res = revert_verified_specs_for_ticket("ATT-8811", defect_key="ATT-8812", reason="Bug found", repo_root=tmpdir)
+            self.assertEqual(res["reverted_reqs"], ["REQ-PRO-701", "REQ-PRO-702"])
+            self.assertEqual(res["reverted_tsts"], ["TST-PRO-701", "TST-PRO-702"])
+
+            # Simulate re-marking [Verified] while a stale (Reverted: ...) remains on heading, then re-reverting
+            req_file = os.path.join(req_dir, "req_demo.md")
+            with open(req_file, "r", encoding="utf-8") as f:
+                corrupted = f.read().replace(
+                    "### REQ-PRO-701: Reverse-Edge Target [Implemented] (Reverted: ATT-8812)",
+                    "### REQ-PRO-701: Reverse-Edge Target [Verified] (Reverted: ATT-8812)",
+                )
+            with open(req_file, "w", encoding="utf-8") as f:
+                f.write(corrupted)
+            revert_verified_specs_for_ticket("ATT-8811", defect_key="ATT-8899", reason="Second bug", repo_root=tmpdir)
+            with open(req_file, "r", encoding="utf-8") as f:
+                final_req_txt = f.read()
+            line_701 = [l for l in final_req_txt.splitlines() if l.startswith("### REQ-PRO-701:")][0]
+            self.assertEqual(line_701, "### REQ-PRO-701: Reverse-Edge Target [Implemented] (Reverted: ATT-8899)")
+            self.assertEqual(line_701.count("(Reverted:"), 1)
+
+            # Live repository probe for ATT-9517 (- **Verifies**: REQ-PRO-091, REQ-PRO-096)
+            live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+            live_9517 = find_specs_for_ticket("ATT-9517", repo_root=live_root)
+            live_req_ids = {b["base_id"] for b in live_9517["reqs"]}
+            self.assertIn("REQ-PRO-091", live_req_ids)
+            self.assertIn("REQ-PRO-096", live_req_ids)
 
 
 if __name__ == "__main__":

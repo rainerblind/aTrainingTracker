@@ -180,6 +180,22 @@ def sample_accepted_tickets(base_sha, target_ref="develop", repo_root=REPO_ROOT,
     return rng.sample(tickets, sample_count)
 
 
+def collect_open_review_deviations(
+    po_sessions_path=DEFAULT_PO_SESSIONS_PATH,
+    reviews_dir=DEFAULT_REVIEWS_DIR,
+    today=None,
+):
+    """
+    Collects all open weekly PO review deviations (ATT-9516 / AC 3) via the shared
+    canonical implementation in verify_requirement_governance.collect_open_po_session_deviations.
+    """
+    return verify_requirement_governance.collect_open_po_session_deviations(
+        po_sessions_path=po_sessions_path,
+        reviews_dir=reviews_dir,
+        today=today,
+    )
+
+
 def generate_weekly_digest(
     iso_week,
     repo_root=REPO_ROOT,
@@ -198,9 +214,10 @@ def generate_weekly_digest(
     doc_deltas = collect_governed_doc_deltas(resolved_base, target_ref, repo_root)
     rel_diff = collect_release_plan_diff(resolved_base, target_ref, repo_root)
     sampled = sample_accepted_tickets(resolved_base, target_ref, repo_root, sample_count=2, seed=seed)
-    open_deviations = [
-        r for r in load_po_sessions(po_sessions_path) if r.get("status") == "NOT_PERFORMED"
-    ]
+    open_deviations = collect_open_review_deviations(
+        po_sessions_path=po_sessions_path,
+        reviews_dir=out_dir,
+    )
     card = method_scorecard.compute_scorecard(
         iso_week=week_label,
         repo_root=repo_root,
@@ -513,6 +530,13 @@ def main(argv=None):
     p_stamp.add_argument("--doc", action="append", default=None, help="Specific governed doc path(s) to stamp")
     p_stamp.add_argument("--all", action="store_true", help="Stamp all governed DOC-* work products")
 
+    p_dev = sub.add_parser("check-deviations", help="Surface NOT_PERFORMED / missing weekly PO review sessions as open deviations")
+    p_dev.add_argument("--json", action="store_true", help="Print JSON output")
+    p_dev.add_argument("--strict", action="store_true", help="Exit 1 if any open deviation exists")
+
+    p_truth = sub.add_parser("ensure-truthfulness", help="Record truthful NOT_PERFORMED deviation if target week lacks an APPROVED session")
+    p_truth.add_argument("--week", default=method_scorecard.current_iso_week())
+
     args = parser.parse_args(argv)
     if args.cmd == "generate-digest":
         path, sha = generate_weekly_digest(
@@ -545,6 +569,20 @@ def main(argv=None):
             doc_paths=None if args.all else args.doc,
         )
         print(json.dumps({"stamped_docs": updated}, indent=2))
+    elif args.cmd == "check-deviations":
+        devs = collect_open_review_deviations()
+        if args.json:
+            print(json.dumps({"open_deviations": devs, "count": len(devs)}, indent=2, sort_keys=True))
+        elif devs:
+            print(f"OPEN DEVIATIONS ({len(devs)}):")
+            for d in devs:
+                print(f"  - {d['iso_week']}: [{d['status']}] {d['deviation']} — {d['notes']}")
+        else:
+            print("PASS: Zero open weekly PO review deviations.")
+        return 1 if (args.strict and devs) else 0
+    elif args.cmd == "ensure-truthfulness":
+        rec = ensure_weekly_session_truthfulness(args.week)
+        print(json.dumps(rec, indent=2, sort_keys=True))
     return 0
 
 

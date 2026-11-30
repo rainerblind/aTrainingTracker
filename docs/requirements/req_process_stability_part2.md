@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.97  
+**Version**: 1.0.98  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 114
+**Total Requirements**: 115
 
 ---
 
@@ -3681,6 +3681,28 @@
 
 ---
 
+### REQ-PRO-142: Unreleased `develop` Integration Baseline, `Erledigt`-Only Release Gate, Automatic REQ/TST Revert on PO Rejection & Weekly PO Review Deviation Surfacing (`ATT-9516`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-141`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/jira_util.py`, `tools/baseline_manager.py`, `tools/verify_requirement_governance.py`, `tools/po_weekly_session.py`, `tools/method_scorecard.py`, `tools/sprint_metrics.py`, `.agents/rules/aspice_governance.md`, `docs/management/cm_plan.md`, `.agents/skills/release-manager/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`
+- **Localization Parity**: `N/A - Python tooling & governance docs only`
+- **Rationale**: Independent ASPICE 4.0 Audit Finding `C-02` (`2026-11-21_claude_aspice_audit.md`: `SUP.10`, `SUP.9`, `GP 2.1.6`, `SUP.8`) identified three governance gaps: (1) `develop` receives Stage-6-verified `Final Review (Human)` commits before PO acceptance (`Erledigt`), requiring explicit baseline separation and a hard release-acceptance gate; (2) `severity-major`/`severity-critical` follow-up defects or PO rejections did not automatically revert `[Verified]` `REQ-*`/`TST-*` specs back to `[Implemented]`; and (3) per-Schicht Layer-4 human reviews produced 19 `NOT PERFORMED`/`SKIPPED`/`PARTIAL` records while `NOT PERFORMED` weekly sessions were not surfaced as open deviations across review/scorecard/manifest checks (`ATT-9516`).
+- **Description**:
+  1. *Unreleased `develop` Integration Baseline & Hard `Erledigt`-Only Release Gate (`REQ-PRO-142.1`, `.agents/rules/aspice_governance.md`, `docs/management/cm_plan.md`, `.agents/skills/release-manager/SKILL.md`, `tools/jira_util.py`, `tools/baseline_manager.py`)*: `aspice_governance.md` and `cm_plan.md` SHALL explicitly define `develop` as an **unreleased integration baseline** (holding Stage-6-verified `Final Review (Human)` commits for PO testing) and `release/*` / `V*` on `master` as a **human-accepted release baseline** restricted exclusively to product tickets in terminal Jira status `Erledigt`. `jira_util.check_release_acceptance()` (CLI `check-release-acceptance --from-ref <BASE_TAG> --to-ref <HEAD>` in both `tools/jira_util.py` and `tools/baseline_manager.py`, wired into `release-manager/SKILL.md` before `git flow release start` and before tagging) SHALL extract primary `ATT-\d+` ticket keys from non-merge commit subjects in `<from_ref>..<to_ref>`, exclude ceremony `Review & Retro` / `Wochen Review & Retro` tickets (`is_ceremony_retro_ticket`) and `ATT-232`, list every non-`Erledigt` or missing ticket with its status, and exit non-zero to block release creation/tagging.
+  2. *Automatic `[Verified]` $\rightarrow$ `[Implemented]` REQ/TST Revert on PO Rejection or Major/Critical Follow-Up Bug (`REQ-PRO-142.2`, `tools/verify_requirement_governance.py`, `tools/jira_util.py`)*: `verify_requirement_governance.find_specs_for_ticket()` and `revert_verified_specs_for_ticket()` (exposed via `jira_util.py revert-verified-reqs <KEY> [--bug <BUG_KEY>]`) SHALL locate owning `REQ-*` / `TST-*` specs (heading `(ATT-XXXX)` or `- **Tickets**:` / `- **Jira**:` metadata + bidirectional `- **Tests**:` / `- **Requirement(s)**:` links), revert `[Verified]` headings to `[Implemented] (Reverted: <DEFECT_KEY>)`, insert `- **Reverted By**: <DEFECT_KEY> (<YYYY-MM-DD>) — <reason>`, bump shard headers, and sync master indexes (`recalculate_master_index_tables`). `jira_util.create_issue(..., follow_up_of=ORIG_KEY)` SHALL trigger automatic revert whenever a `Bug` (`10006`) with `severity-major` or `severity-critical` targets a ticket accepted within `N` days (`acceptance_window_days=14` default), and `jira_util.transition_issue()` SHALL trigger automatic revert on PO rejection transitions from `Final Review (Human)` / `Erledigt` back to rework/rejected states. `ATT-8958` (`ATT-8733` / `REQ-TRK-089`) SHALL be triaged truthfully against live Jira state.
+  3. *Weekly PO Decision Cadence & Visible `NOT PERFORMED` Open Deviations (`REQ-PRO-142.3`, `tools/po_weekly_session.py`, `tools/verify_requirement_governance.py`, `tools/baseline_manager.py`, `tools/method_scorecard.py`, `tools/sprint_metrics.py`, `.agents/rules/aspice_governance.md`, `docs/management/cm_plan.md`, `sprint-planner/SKILL.md`, `schicht-orchestrator/SKILL.md`)*: Per-Schicht Layer-4 human sprint review SHALL be formally superseded by the weekly PO decision session in `Wochen Review & Retro` (`po_weekly_session.py`). `po_weekly_session.collect_open_review_deviations()` (`check-deviations` / `ensure-truthfulness`), `verify_requirement_governance.verify_independent_reviews()` (`--check-reviews`), `baseline_manager._collect_open_risks_and_deviations()`, `method_scorecard.compute_scorecard()` / `render_scorecard_markdown()`, and `sprint_metrics.format_metrics_markdown()` SHALL prominently surface any `NOT_PERFORMED` / `SKIPPED` weekly PO session (and `NOT PERFORMED` / `SKIPPED` review records or missing prior weekly sessions) as explicit `OPEN DEVIATION` entries while preserving truthful `NOT_PERFORMED` recording (`zero` synthetic approvals).
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-142` (`REQ-PRO-142.1`–`.3`) operationalizing ASPICE Finding `C-02` (`ATT-9516`) alongside `REQ-PRO-062`, `REQ-PRO-072`, `REQ-PRO-097`, `REQ-PRO-119`, and `ATT-9545` (`po_weekly_session.py`) without relaxing any existing gate or human-only `Erledigt` invariant.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `<BASE_TAG>..<HEAD>` containing a product ticket in `Final Review (Human)` or `Implementation` alongside a ceremony `Review & Retro` ticket, *When* `check-release-acceptance` runs, *Then* it ignores the ceremony ticket, prints the non-`Erledigt` product ticket + status, and exits `1`; when all product tickets are `Erledigt`, it exits `0`.
+  • *Given* an accepted ticket within `14` days with `[Verified]` `REQ-*`/`TST-*` specs, *When* a `severity-major`/`severity-critical` `Bug` is created with `--follow-up-of=<KEY>` OR the PO rejects `<KEY>` back to rework, *Then* linked `REQ-*`/`TST-*` entries revert to `[Implemented] (Reverted: ...)` with `- **Reverted By**:` metadata and synced master indexes.
+  • *Given* `NOT_PERFORMED` / `SKIPPED` entries in `po_sessions.jsonl` or `docs/engineering/reviews/`, *When* `--check-reviews`, `po_weekly_session.py check-deviations`, `baseline_manager.py manifest`, `method_scorecard.py`, or `sprint_metrics.py` run, *Then* `OPEN DEVIATION` entries are prominently surfaced.
+- **Invariants**: `Erledigt` remains human-only (`Rule 3.1`); zero synthetic approvals (`ATT-9545`); `test_jira_story_points.py` and `Scenario 17` compatibility preserved; `Localization Parity: N/A - Python tooling & governance docs only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3782,3 +3804,4 @@
 | `1.0.95` | 2026-11-30 | Lane 3 Author (`ATT-9517`, `--as agent1`) | `ATT-9517` | Refined `REQ-PRO-091.1`/`.5`/`.6` and `REQ-PRO-096.1` (`SUP.1.BP1`–`BP7`): exclusive `--as qa` for `qa-audit` (rejecting `agent1`/`agent2`/`coordinator`), `qa` blocked from authoring/gates/Stage-6, controlled provenance (`Account Provisioning`, `Account Isolation`, `Model`, `Vendor`, `Independence Status`) without hard-coded claims, KW48 `E-01` tier-aware `tier-a`/`tier-b`/`tier-c` QA strings, `weekly_qa_*.md` verification, and PAM 4.0 `SUP.1.BP1`–`BP7` migration in `qa_plan.md` & `aspice_audits/README.md`. |
 | `1.0.96` | 2026-11-30 | Lane 3 Author (`ATT-9922`, `--as agent1`) | `ATT-9922` | Added `[Planned]` `REQ-TST-005` (`REQ-TST-005.1`–`.4`, `Derived (SW-only)`) for extended deterministic on-device `androidTest` coverage: Golden E2E workout lifecycle, real Android config-change/background-foreground lifecycle resilience, deep multi-locale (`de`/`pl`) Compose UI/dialog/detail/landscape layout audit, and weekly `connectedDebugAndroidTest` execution guidance. |
 | `1.0.97` | 2026-11-30 | Lane 3 Author (`ATT-9922`, `--as agent1`) | `ATT-9922` | Promoted `REQ-TST-005` (`REQ-TST-005.1`–`.4`) to `[Verified]` after 2× consecutive `18/18 PASS` (`0` flakes, `0` crashes) `./gradlew :app:connectedDebugAndroidTest` runs on `emulator-5554` (`Pixel_8_Android_15`), `146/146` `tools/test_jira_accounts.py` PASS, `0` Detekt violations, and `Rule 8.5` inspection of 5 authentic `de`/Landscape PNG screenshots. |
+| `1.0.98` | 2026-11-30 | Lane 1 Author (`ATT-9516`, `--as agent1`) | `ATT-9516` | Added and verified `REQ-PRO-142` (`REQ-PRO-142.1`–`.3`, Finding `C-02`, `[Verified]`): unreleased `develop` integration baseline vs. `Erledigt`-only `check-release-acceptance` gate, automatic `[Verified]`$\rightarrow$`[Implemented]` REQ/TST revert on PO rejection / major-critical follow-up bug + `ATT-8958` verified `Erledigt` triage, and weekly PO decision cadence with visible `NOT PERFORMED` open deviations. |

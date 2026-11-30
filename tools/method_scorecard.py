@@ -297,6 +297,33 @@ def read_po_minutes(po_sessions_path, iso_week):
     return round(total, 1) if found else None
 
 
+def read_po_session_status_and_deviations(po_sessions_path, iso_week, reviews_dir=None, today=None):
+    """
+    Inspect po_sessions.jsonl and companion po_deviation_*.md / missing prior weeks for
+    iso_week's session status and open deviations via shared po_weekly_session logic (ATT-9516 / AC 3).
+    """
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import po_weekly_session
+
+    rows = po_weekly_session.load_po_sessions(po_sessions_path) if po_sessions_path else []
+    week_status = None
+    for rec in rows:
+        if rec.get("iso_week") == iso_week:
+            st = str(rec.get("status") or "").strip().upper()
+            week_status = st or None
+    effective_reviews_dir = (
+        reviews_dir if reviews_dir is not None else (os.path.dirname(po_sessions_path) if po_sessions_path else None)
+    )
+    open_devs = po_weekly_session.collect_open_review_deviations(
+        po_sessions_path=po_sessions_path,
+        reviews_dir=effective_reviews_dir,
+        today=today,
+    )
+    return week_status, open_devs
+
+
 def classify_po_acceptance_buckets(accepted_issues, followup_issue_types_by_key=None):
     """
     Delegate to sprint_metrics.classify_po_acceptance_buckets so weekly scorecard and per-Schicht
@@ -521,6 +548,7 @@ def compute_scorecard(
         process_version=process_version if filter_process_version else None,
     )
     po_minutes = po_minutes_override if po_minutes_override is not None else read_po_minutes(po_sessions_path, week_label)
+    po_session_status, open_po_deviations = read_po_session_status_and_deviations(po_sessions_path, week_label)
 
     if query_jira:
         jira_stats = collect_jira_metrics(start_date, end_date, role=role)
@@ -640,6 +668,8 @@ def compute_scorecard(
         "tiers": jira_stats["tiers"],
         "po_acceptance_split": jira_stats.get("po_acceptance_split"),
         "human_po_minutes": po_minutes,
+        "po_session_status": po_session_status,
+        "open_po_deviations": open_po_deviations,
         "comparisons": comparisons,
     }
 
@@ -731,6 +761,18 @@ def render_scorecard_markdown(card):
             f"`fallback`: {prov.get('tier_a_fallback', 0)} (with `quota_probe`: {prov.get('tier_a_fallback_with_quota_probe', 0)}) | "
             f"`verified_plan_model`: {prov.get('tier_a_verified_plan_model', 0)}/{prov.get('tier_a_total', 0)}"
         )
+    po_sess_status = card.get("po_session_status")
+    open_po_devs = card.get("open_po_deviations") or []
+    if po_sess_status in ("NOT_PERFORMED", "NOT PERFORMED", "SKIPPED"):
+        lines.append(
+            f"⚠️ **OPEN DEVIATION — Weekly PO Session ({card['iso_week']})**: `{po_sess_status}` "
+            f"(PO session not performed — no synthetic approval)."
+        )
+    elif po_sess_status == "APPROVED":
+        lines.append(f"**Weekly PO Session ({card['iso_week']})**: `APPROVED`")
+    if open_po_devs:
+        dev_str = ", ".join(f"{d.get('iso_week')} ({d.get('status')})" for d in open_po_devs)
+        lines.append(f"⚠️ **Open PO Review Deviations (`po_sessions.jsonl`)**: {dev_str}")
     return "\n".join(lines)
 
 

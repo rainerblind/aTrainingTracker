@@ -19,6 +19,7 @@ Invariants:
 
 import ast
 import csv
+import datetime
 import json
 import os
 import re
@@ -1485,12 +1486,135 @@ def verify_qa_audits(sprint_name=None, repo_root=None):
         return True, [f"PASS: Verified {valid_files} sprint QA process-compliance audit record(s) in {qa_dir}."]
 
 
-def verify_independent_reviews(sprint_name=None, repo_root=None):
+def collect_open_po_session_deviations(
+    po_sessions_path=None,
+    reviews_dir=None,
+    today=None,
+):
     """
-    REQ-PRO-062.4 / TST-PRO-062.2:
-    Verifies that independent QA review records (Human Ceremony 2 or Cross-Vendor AI)
-    exist in docs/engineering/reviews/ and satisfy schema requirements:
-    - Traceable reviewer metadata (Reviewer, Date, Scope, Findings/Verdict).
+    Collects all open weekly PO review deviations (ATT-9516 / AC 3):
+      1. Latest per-week records in po_sessions.jsonl with status in ('NOT_PERFORMED', 'NOT PERFORMED', 'SKIPPED').
+      2. Unapproved po_deviation_<YYYY-KWnn>.md files in reviews_dir.
+      3. Completed prior ISO weeks between the earliest recorded week and today lacking
+         an APPROVED or NOT_PERFORMED record in po_sessions.jsonl.
+    Returns a list of dicts sorted by iso_week.
+    """
+    if reviews_dir and not po_sessions_path:
+        po_sessions_path = os.path.join(reviews_dir, "po_sessions.jsonl")
+    if po_sessions_path and reviews_dir is None:
+        reviews_dir = os.path.dirname(po_sessions_path) or "."
+
+    records = []
+    if po_sessions_path and os.path.isfile(po_sessions_path):
+        try:
+            with open(po_sessions_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    s = line.strip()
+                    if not s:
+                        continue
+                    try:
+                        records.append(json.loads(s))
+                    except ValueError:
+                        continue
+        except OSError:
+            pass
+
+    by_week = {str(r.get("iso_week")): r for r in records if r.get("iso_week")}
+    deviations = []
+
+    for week in sorted(by_week.keys()):
+        rec = by_week[week]
+        st = str(rec.get("status") or "").strip().upper()
+        if st in ("NOT_PERFORMED", "NOT PERFORMED", "SKIPPED"):
+            deviations.append({
+                "iso_week": week,
+                "status": st,
+                "deviation": rec.get("deviation") or rec.get("notes") or "PO session not performed",
+                "notes": rec.get("notes") or "",
+                "source": "po_sessions.jsonl",
+            })
+
+    if reviews_dir and os.path.isdir(reviews_dir):
+        for fname in sorted(os.listdir(reviews_dir)):
+            m_dev = re.match(r"^po_deviation_(\d{4}-KW\d{2})\.md$", fname)
+            if not m_dev:
+                continue
+            w = m_dev.group(1)
+            rec = by_week.get(w)
+            if rec and str(rec.get("status") or "").strip().upper() == "APPROVED":
+                continue
+            if not rec:
+                deviations.append({
+                    "iso_week": w,
+                    "status": "NOT_PERFORMED",
+                    "deviation": "PO session not performed",
+                    "notes": f"Recorded in {fname}",
+                    "source": fname,
+                })
+
+    if by_week:
+        ref_today = today or datetime.date.today()
+        cur_year, cur_kw, _ = ref_today.isocalendar()
+        cur_label = f"{cur_year}-KW{cur_kw:02d}"
+        parsed_weeks = []
+        for w in by_week:
+            m_w = re.match(r"^(\d{4})-KW(\d{2})$", w)
+            if m_w:
+                parsed_weeks.append((int(m_w.group(1)), int(m_w.group(2))))
+        if parsed_weeks:
+            min_y, min_w = min(parsed_weeks)
+            start_mon = datetime.date.fromisocalendar(min_y, min_w, 1)
+            cur_mon = datetime.date.fromisocalendar(cur_year, cur_kw, 1)
+            probe = start_mon + datetime.timedelta(days=7)
+            jsonl_name = os.path.basename(po_sessions_path) if po_sessions_path else "po_sessions.jsonl"
+            while probe < cur_mon:
+                py, pk, _ = probe.isocalendar()
+                pw_label = f"{py}-KW{pk:02d}"
+                if pw_label != cur_label and pw_label not in by_week:
+                    deviations.append({
+                        "iso_week": pw_label,
+                        "status": "NOT_PERFORMED",
+                        "deviation": "PO session not performed (missing weekly record)",
+                        "notes": f"No APPROVED or NOT_PERFORMED record in {jsonl_name}.",
+                        "source": "missing_prior_week",
+                    })
+                probe += datetime.timedelta(days=7)
+
+    deviations.sort(key=lambda d: d["iso_week"])
+    return deviations
+
+
+def _collect_po_session_review_deviations(rev_dir):
+    """
+    Inspects docs/engineering/reviews/po_sessions.jsonl and po_deviation_*.md for
+    NOT_PERFORMED / SKIPPED weekly PO sessions and missing prior weeks (ATT-9516 / AC 3).
+    """
+    deviations = []
+    for d in collect_open_po_session_deviations(
+        po_sessions_path=os.path.join(rev_dir, "po_sessions.jsonl"),
+        reviews_dir=rev_dir,
+    ):
+        src = d.get("source")
+        w = d.get("iso_week")
+        st = d.get("status")
+        dev_txt = d.get("deviation") or "PO session not performed"
+        if src == "missing_prior_week":
+            deviations.append(
+                f"OPEN DEVIATION (Missing Weekly PO Session): {w} has no APPROVED or NOT_PERFORMED record in po_sessions.jsonl"
+            )
+        elif src and str(src).startswith("po_deviation_"):
+            deviations.append(f"OPEN DEVIATION (Weekly PO Session): {w} — {st} (recorded in {src})")
+        else:
+            deviations.append(f"OPEN DEVIATION (Weekly PO Session): {w} — {st} ({dev_txt})")
+    return deviations
+
+
+def verify_independent_reviews(sprint_name=None, repo_root=None, fail_on_open_deviations=False):
+    """
+    REQ-PRO-062.4 / TST-PRO-062.2 / REQ-PRO-142.3 (ATT-9516):
+    Verifies that independent QA review records (Weekly PO Decision Session / Cross-Vendor AI /
+    historical Ceremony 2) exist in docs/engineering/reviews/ and satisfy schema requirements,
+    while prominently surfacing any NOT PERFORMED / SKIPPED records as open deviations.
     """
     if repo_root is None:
         repo_root = os.getcwd()
@@ -1521,7 +1645,7 @@ def verify_independent_reviews(sprint_name=None, repo_root=None):
         # Also search for files containing the sprint name
         if not found_file:
             for fname in os.listdir(rev_dir):
-                if fname.endswith(".md") and not fname.startswith("."):
+                if fname.endswith(".md") and not fname.startswith(".") and not fname.startswith(("po_digest_", "po_deviation_")):
                     fpath = os.path.join(rev_dir, fname)
                     try:
                         with open(fpath, "r", encoding="utf-8") as f:
@@ -1549,19 +1673,42 @@ def verify_independent_reviews(sprint_name=None, repo_root=None):
                 (r"(?:\*\*Scope\*\*|Scope:?)\s*([^\n\r]+)", "Scope"),
                 (r"(?:\*\*Verdict\*\*|Verdict|Process Verdict)[\s:\*]+(PASS|FAIL|ACCEPTED|COMPLIANT|NOT PERFORMED|SKIPPED|PARTIAL)", "Verdict"),
             ]
+            verdict_val = None
             for pat, field_name in required_patterns:
-                if not re.search(pat, content, re.IGNORECASE):
+                m_req = re.search(pat, content, re.IGNORECASE)
+                if not m_req:
                     return False, [f"ERROR: Independent review record in {found_file} is missing required metadata field: {field_name}"]
+                if field_name == "Verdict":
+                    verdict_val = m_req.group(1).strip().upper()
 
-            return True, [f"PASS: Independent review record verified for '{sprint_name}': {found_file}"]
+            msgs = [f"PASS: Independent review record verified for '{sprint_name}': {found_file}"]
+            if verdict_val in ("NOT PERFORMED", "SKIPPED"):
+                dev_msg = (
+                    f"OPEN DEVIATION: Independent review record for '{sprint_name}' has verdict "
+                    f"'{verdict_val}' ({found_file})."
+                )
+                msgs.append(dev_msg)
+                if fail_on_open_deviations:
+                    return False, msgs
+            return True, msgs
         except Exception as e:
             return False, [f"ERROR: Failed to read review record file {found_file}: {e}"]
     else:
-        md_files = [f for f in os.listdir(rev_dir) if f.endswith(".md") and not f.startswith(".")]
-        if not md_files:
+        md_files = [
+            f for f in sorted(os.listdir(rev_dir))
+            if f.endswith(".md") and not f.startswith(".") and not f.startswith(("po_digest_", "po_deviation_"))
+        ]
+        po_deviations = _collect_po_session_review_deviations(rev_dir)
+        has_po_sessions = os.path.isfile(os.path.join(rev_dir, "po_sessions.jsonl"))
+        if not md_files and not has_po_sessions:
             return False, [f"ERROR: No independent review records (*.md) found in {rev_dir}"]
 
         valid_files = 0
+        deferred_records = []
+        verdict_re = re.compile(
+            r"(?:\*\*Verdict\*\*|Verdict|Process Verdict)[\s:\*]+(PASS|FAIL|ACCEPTED|COMPLIANT|NOT PERFORMED|SKIPPED|PARTIAL)",
+            re.IGNORECASE,
+        )
         for fname in md_files:
             fpath = os.path.join(rev_dir, fname)
             try:
@@ -1573,12 +1720,27 @@ def verify_independent_reviews(sprint_name=None, repo_root=None):
                     and re.search(r"(?:\*\*Verdict\*\*|Verdict:?)", content, re.IGNORECASE)
                 ):
                     valid_files += 1
+                    m_v = verdict_re.search(content)
+                    if m_v and m_v.group(1).strip().upper() in ("NOT PERFORMED", "SKIPPED"):
+                        deferred_records.append((fname, m_v.group(1).strip().upper()))
             except Exception:
                 pass
 
-        if valid_files == 0:
+        if valid_files == 0 and not has_po_sessions:
             return False, [f"ERROR: No valid, non-empty independent review records found in {rev_dir}"]
-        return True, [f"PASS: Verified {valid_files} independent review record(s) in {rev_dir}."]
+
+        msgs = [f"PASS: Verified {valid_files} independent review record(s) in {rev_dir}."]
+        for dev in po_deviations:
+            msgs.append(dev)
+        if deferred_records:
+            msgs.append(
+                f"OPEN DEVIATION (Deferred Per-Schicht Reviews): {len(deferred_records)} review record(s) marked "
+                f"NOT PERFORMED / SKIPPED in {rev_dir} (per-Schicht Layer-4 superseded by weekly PO decision session "
+                f"in po_weekly_session.py / Wochen Review & Retro)."
+            )
+        if fail_on_open_deviations and (po_deviations or deferred_records):
+            return False, msgs
+        return True, msgs
 
 
 RETRO_ALLOWLIST_CUTOFF_TS = 1794925800  # 2026-11-17T15:30:00+01:00 (ATT-8584 enforcement baseline)
@@ -6189,6 +6351,229 @@ def recalculate_master_index_tables(repo_root=None):
     return recalculated
 
 
+def _split_living_doc_blocks(lines, prefix):
+    """Parses a REQ or TST shard into heading blocks: list of dicts {id, base_id, start_idx, end_idx, heading, body_lines}."""
+    heading_re = re.compile(rf"^###\s+({prefix}-[A-Z]+-\d+(?:\.\d+)?)[^:\n]*:\s*(.+)$")
+    blocks = []
+    cur = None
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        m = heading_re.match(stripped)
+        if m:
+            if cur is not None:
+                cur["end_idx"] = idx
+                blocks.append(cur)
+            raw_id = m.group(1)
+            cur = {
+                "id": raw_id,
+                "base_id": raw_id.split(".")[0],
+                "start_idx": idx,
+                "end_idx": len(lines),
+                "heading": line,
+                "body_lines": [],
+            }
+            continue
+        if cur is not None:
+            if stripped.startswith("## ") or stripped == "---":
+                cur["end_idx"] = idx
+                blocks.append(cur)
+                cur = None
+            else:
+                cur["body_lines"].append(line)
+    if cur is not None:
+        cur["end_idx"] = len(lines)
+        blocks.append(cur)
+    return blocks
+
+
+def find_specs_for_ticket(ticket_key, repo_root=None):
+    """
+    Locates owning REQ-* and TST-* specification blocks for `ticket_key` across
+    docs/requirements/*.md and docs/tests/*.md (ATT-9516 / REQ-PRO-142.2).
+    Matches heading (ATT-XXXX) or - **Tickets**: / - **Ticket**: / - **Jira**: lines,
+    plus bidirectional - **Tests**: / - **Requirement(s)**: cross-references.
+    """
+    if repo_root is None:
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    tk = str(ticket_key or "").strip().upper()
+    if not tk:
+        return {"reqs": [], "tsts": []}
+
+    tk_re = re.compile(rf"\b{re.escape(tk)}\b", re.IGNORECASE)
+    meta_ticket_re = re.compile(r"^\s*-\s*\*\*(?:Tickets?|Jira)\*\*\s*:", re.IGNORECASE)
+    tests_ref_re = re.compile(r"^\s*-\s*\*\*Tests?\*\*\s*:\s*(.+)$", re.IGNORECASE)
+    reqs_ref_re = re.compile(
+        r"^\s*-\s*\*\*(?:Requirement(?:\(s\)|s)?(?:\s+Covered)?|Target\s+Requirement|Verifies)\*\*\s*:\s*(.+)$",
+        re.IGNORECASE,
+    )
+    req_id_re = re.compile(r"\bREQ-[A-Z]+-\d+\b")
+    tst_id_re = re.compile(r"\bTST-[A-Z]+-\d+\b")
+
+    all_reqs = []
+    all_tsts = []
+
+    for shard_dir_rel, prefix, bucket in (
+        ("docs/requirements", "REQ", all_reqs),
+        ("docs/tests", "TST", all_tsts),
+    ):
+        abs_dir = os.path.join(repo_root, shard_dir_rel)
+        if not os.path.isdir(abs_dir):
+            continue
+        for fname in sorted(os.listdir(abs_dir)):
+            if not fname.endswith(".md"):
+                continue
+            rel_path = f"{shard_dir_rel}/{fname}"
+            abs_path = os.path.join(abs_dir, fname)
+            with open(abs_path, "r", encoding="utf-8") as f:
+                lines = f.read().splitlines(keepends=True)
+            for blk in _split_living_doc_blocks(lines, prefix):
+                blk["rel_path"] = rel_path
+                blk["abs_path"] = abs_path
+                direct = bool(tk_re.search(blk["heading"]))
+                linked_tests = set()
+                linked_reqs = set()
+                for bl in blk["body_lines"]:
+                    if meta_ticket_re.match(bl) and tk_re.search(bl):
+                        direct = True
+                    m_t = tests_ref_re.match(bl)
+                    if m_t:
+                        linked_tests.update(tst_id_re.findall(m_t.group(1)))
+                    m_r = reqs_ref_re.match(bl)
+                    if m_r:
+                        linked_reqs.update(req_id_re.findall(m_r.group(1)))
+                blk["direct_match"] = direct
+                blk["linked_tests"] = linked_tests
+                blk["linked_reqs"] = linked_reqs
+                bucket.append(blk)
+
+    matched_req_ids = {b["base_id"] for b in all_reqs if b["direct_match"]}
+    matched_tst_ids = {b["base_id"] for b in all_tsts if b["direct_match"]}
+
+    # Fixed-point bidirectional traversal (forward and reverse REQ <-> TST edges)
+    changed = True
+    while changed:
+        changed = False
+        for b in all_reqs:
+            if b["base_id"] in matched_req_ids:
+                before = len(matched_tst_ids)
+                matched_tst_ids.update(b["linked_tests"])
+                if len(matched_tst_ids) != before:
+                    changed = True
+            elif b["linked_tests"] & matched_tst_ids:
+                matched_req_ids.add(b["base_id"])
+                changed = True
+        for b in all_tsts:
+            if b["base_id"] in matched_tst_ids:
+                before = len(matched_req_ids)
+                matched_req_ids.update(b["linked_reqs"])
+                if len(matched_req_ids) != before:
+                    changed = True
+            elif b["linked_reqs"] & matched_req_ids:
+                matched_tst_ids.add(b["base_id"])
+                changed = True
+
+    return {
+        "reqs": [b for b in all_reqs if b["base_id"] in matched_req_ids],
+        "tsts": [b for b in all_tsts if b["base_id"] in matched_tst_ids],
+    }
+
+
+def revert_verified_specs_for_ticket(
+    ticket_key,
+    defect_key=None,
+    reason=None,
+    repo_root=None,
+    sync_indexes=True,
+):
+    """
+    Reverts [Verified] REQ-* and TST-* specifications linked to `ticket_key` back to
+    [Implemented] (Reverted: <defect_label>) with explicit `- **Reverted By**:` linkage
+    and synchronizes master index tables (ATT-9516 / REQ-PRO-142.2).
+    """
+    if repo_root is None:
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    matches = find_specs_for_ticket(ticket_key, repo_root=repo_root)
+    defect_label = str(defect_key).strip() if defect_key and str(defect_key).strip() else "PO Rejection"
+    reason_clean = str(reason).strip() if reason and str(reason).strip() else f"Reverted on {defect_label}"
+    today_iso = datetime.date.today().isoformat()
+
+    reverted_reqs = []
+    reverted_tsts = []
+    already_non_verified = []
+    modified_files = []
+
+    blocks_by_file = {}
+    for kind, blk_list in (("REQ", matches["reqs"]), ("TST", matches["tsts"])):
+        for blk in blk_list:
+            blocks_by_file.setdefault((blk["abs_path"], blk["rel_path"]), []).append((kind, blk))
+
+    for (abs_path, rel_path), items in sorted(blocks_by_file.items()):
+        with open(abs_path, "r", encoding="utf-8") as f:
+            lines = f.read().splitlines(keepends=True)
+
+        file_changed = False
+        # Process from bottom to top so line insertions preserve earlier indices
+        for kind, blk in sorted(items, key=lambda pair: pair[1]["start_idx"], reverse=True):
+            h_idx = blk["start_idx"]
+            heading_line = lines[h_idx]
+            has_verified = bool(re.search(r"\[(?:Status:\s*)?Verified[^\]]*\]", heading_line, re.IGNORECASE))
+            if not has_verified:
+                already_non_verified.append(blk["base_id"])
+                continue
+
+            cleaned_heading = re.sub(r"[ \t]*\(Reverted:[^)]*\)", "", heading_line, flags=re.IGNORECASE)
+            new_heading = re.sub(
+                r"\[(?:Status:\s*)?Verified[^\]]*\]",
+                f"[Implemented] (Reverted: {defect_label})",
+                cleaned_heading,
+                count=1,
+                flags=re.IGNORECASE,
+            )
+            lines[h_idx] = new_heading
+            file_changed = True
+
+            # Insert or update `- **Reverted By**:` line cleanly inside block metadata
+            revert_bullet = f"- **Reverted By**: `{defect_label}` ({today_iso}) — {reason_clean}\n"
+            existing_rev_idx = None
+            insert_idx = h_idx + 1
+            for bi in range(h_idx + 1, blk["end_idx"]):
+                stripped_b = lines[bi].strip()
+                if stripped_b.startswith("- **Reverted By**:"):
+                    existing_rev_idx = bi
+                    break
+                if re.match(r"^-\s*\*\*(?:Target Release|Tests?|Requirement\(s\)|Tickets?|Jira|Priority|Type|Verification Method)\*\*:", stripped_b):
+                    insert_idx = bi + 1
+            if existing_rev_idx is not None:
+                lines[existing_rev_idx] = revert_bullet
+            else:
+                lines.insert(insert_idx, revert_bullet)
+
+            if kind == "REQ":
+                reverted_reqs.append(blk["base_id"])
+            else:
+                reverted_tsts.append(blk["base_id"])
+
+        if file_changed:
+            new_content = bump_work_product_header_on_edit("".join(lines), rel_path, repo_root=repo_root)
+            with open(abs_path, "w", encoding="utf-8") as f:
+                f.write(new_content)
+            modified_files.append(rel_path)
+
+    if modified_files and sync_indexes:
+        recalculate_master_index_tables(repo_root=repo_root)
+
+    return {
+        "ticket_key": ticket_key,
+        "defect_key": defect_key,
+        "defect_label": defect_label,
+        "reverted_reqs": sorted(set(reverted_reqs)),
+        "reverted_tsts": sorted(set(reverted_tsts)),
+        "already_non_verified": sorted(set(already_non_verified)),
+        "modified_files": modified_files,
+    }
+
+
 ALLOWLIST_COMPOSABLES = {
     "Theme",
     "ATrainingTrackerTheme",
@@ -8313,6 +8698,21 @@ def main(argv=None):
         help="Verify independent QA review records in docs/engineering/reviews/ (optionally specify sprint name).",
     )
     parser.add_argument(
+        "--fail-on-review-deviations",
+        action="store_true",
+        help="With --check-reviews, fail non-zero if any NOT PERFORMED / SKIPPED weekly or sprint review open deviation exists.",
+    )
+    parser.add_argument(
+        "--revert-for-ticket",
+        default=None,
+        help="Revert [Verified] REQ/TST specifications linked to a rejected/defective Jira ticket back to [Implemented].",
+    )
+    parser.add_argument(
+        "--defect",
+        default=None,
+        help="Optional defect Jira key (e.g. ATT-8958) to link when running --revert-for-ticket.",
+    )
+    parser.add_argument(
         "--check-retro-allowlist",
         nargs="?",
         const="",
@@ -8759,8 +9159,22 @@ def main(argv=None):
 
     if args.check_reviews is not None:
         target_sprint = args.check_reviews if args.check_reviews != "" else None
-        ok, diag = verify_independent_reviews(sprint_name=target_sprint, repo_root=args.repo_root)
+        ok, diag = verify_independent_reviews(
+            sprint_name=target_sprint,
+            repo_root=args.repo_root,
+            fail_on_open_deviations=args.fail_on_review_deviations,
+        )
         _record_check(ok, diag)
+
+    if args.revert_for_ticket:
+        res = revert_verified_specs_for_ticket(
+            args.revert_for_ticket,
+            defect_key=args.defect,
+            repo_root=args.repo_root,
+            sync_indexes=True,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        sys.exit(0)
 
     if args.check_retro_allowlist is not None:
         target_ref = args.check_retro_allowlist if args.check_retro_allowlist != "" else None

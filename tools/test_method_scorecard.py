@@ -16,6 +16,7 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
 import method_scorecard
+from verify_requirement_governance import tst
 
 
 class TestMethodScorecard(unittest.TestCase):
@@ -739,6 +740,52 @@ class TestMethodScorecard(unittest.TestCase):
         self.assertEqual(wk_k, "ATT-9947")
         self.assertTrue(changed)
         mock_sc_add.assert_called_once()
+
+    @tst("TST-PRO-141.3")
+    def test_tst_pro_141_3_scorecard_surfaces_not_performed_po_session_deviation(self):
+        """TST-PRO-141.3 / ATT-9516: Method scorecard renders OPEN DEVIATION when po_sessions.jsonl records NOT_PERFORMED."""
+        with tempfile.TemporaryDirectory() as tmp:
+            jsonl = os.path.join(tmp, "po_sessions.jsonl")
+            with open(jsonl, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW48", "status": "NOT_PERFORMED", "deviation": "PO session not performed"}) + "\n")
+            fake_git = method_scorecard.parse_git_numstat_output("")
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW48",
+                    baseline_path="/nonexistent/b.json",
+                    process_metrics_path="/nonexistent/p.jsonl",
+                    po_sessions_path=jsonl,
+                    query_jira=False,
+                )
+            self.assertEqual(card["po_session_status"], "NOT_PERFORMED")
+            self.assertEqual(len(card["open_po_deviations"]), 1)
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("OPEN DEVIATION — Weekly PO Session (2026-KW48)", md)
+            self.assertIn("2026-KW48 (NOT_PERFORMED)", md)
+
+    @tst("TST-PRO-141.3")
+    def test_tst_pro_141_3_scorecard_handles_missing_week_deviation_md_and_dedup(self):
+        """TST-PRO-141.3 / ATT-9516: read_po_session_status_and_deviations shares po_weekly_session logic for missing weeks, po_deviation_*.md, and supersession."""
+        import datetime as dt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            jsonl = os.path.join(tmp, "po_sessions.jsonl")
+            with open(jsonl, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW46", "status": "NOT_PERFORMED", "deviation": "Deferred"}) + "\n")
+                f.write(json.dumps({"iso_week": "2026-KW46", "status": "APPROVED", "minutes": 30}) + "\n")
+                f.write(json.dumps({"iso_week": "2026-KW47", "status": "APPROVED", "minutes": 25}) + "\n")
+            with open(os.path.join(tmp, "po_deviation_2026-KW45.md"), "w", encoding="utf-8") as f:
+                f.write("# PO Deviation 2026-KW45\n")
+
+            st46, devs = method_scorecard.read_po_session_status_and_deviations(
+                jsonl, "2026-KW46", today=dt.date(2026, 11, 30)
+            )
+            self.assertEqual(st46, "APPROVED")
+            by_w = {d["iso_week"]: d for d in devs}
+            self.assertNotIn("2026-KW46", by_w)
+            self.assertIn("2026-KW45", by_w)
+            self.assertIn("2026-KW48", by_w)
+            self.assertEqual(by_w["2026-KW48"]["source"], "missing_prior_week")
 
 
 if __name__ == "__main__":

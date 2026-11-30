@@ -31,6 +31,7 @@ from sprint_metrics import (
     parse_verdicts_from_comments,
     record_sprint_metrics,
 )
+from verify_requirement_governance import tst
 
 
 class TestSprintMetrics(unittest.TestCase):
@@ -1376,6 +1377,53 @@ class TestSprintMetrics(unittest.TestCase):
             issue = {"fields": {"summary": summary, "labels": [], "issuetype": {"name": "Verbesserung", "subtask": False}}}
             self.assertTrue(is_weekly_retro_ticket(issue), f"Weekly retro ceremony missed: {summary}")
             self.assertTrue(is_ceremony_retro_ticket(issue), f"Ceremony retro missed: {summary}")
+
+    @tst("TST-PRO-141.3")
+    def test_tst_pro_141_3_metrics_surfaces_open_po_session_deviations(self):
+        """TST-PRO-141.3 / ATT-9516: parse_sprint_gate_metrics & format_metrics_markdown surface NOT_PERFORMED PO sessions."""
+        import json
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            rev_dir = os.path.join(tmpdir, "docs", "engineering", "reviews")
+            os.makedirs(rev_dir, exist_ok=True)
+            with open(os.path.join(rev_dir, "po_sessions.jsonl"), "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW48", "status": "NOT_PERFORMED", "deviation": "PO session not performed"}) + "\n")
+
+            metrics = parse_sprint_gate_metrics([], {"id": 496, "name": "2026-11-30_02_Spät"}, repo_root=tmpdir)
+            self.assertEqual(len(metrics.get("open_po_deviations", [])), 1)
+            md = format_metrics_markdown(metrics)
+            self.assertIn("OPEN DEVIATION (2026-KW48)", md)
+            self.assertIn("NOT_PERFORMED", md)
+
+    @tst("TST-PRO-141.3")
+    def test_tst_pro_141_3_metrics_handles_missing_week_deviation_md_and_dedup(self):
+        """TST-PRO-141.3 / ATT-9516: sprint_metrics delegates open PO deviations to po_weekly_session (missing_prior_week, po_deviation_*.md, iso_week dedup)."""
+        import json
+        from unittest.mock import patch
+        import po_weekly_session
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            rev_dir = os.path.join(tmpdir, "docs", "engineering", "reviews")
+            os.makedirs(rev_dir, exist_ok=True)
+            with open(os.path.join(rev_dir, "po_sessions.jsonl"), "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW46", "status": "NOT_PERFORMED", "deviation": "Deferred"}) + "\n")
+                f.write(json.dumps({"iso_week": "2026-KW46", "status": "APPROVED", "minutes": 30}) + "\n")
+                f.write(json.dumps({"iso_week": "2026-KW47", "status": "APPROVED", "minutes": 25}) + "\n")
+            with open(os.path.join(rev_dir, "po_deviation_2026-KW45.md"), "w", encoding="utf-8") as f:
+                f.write("# PO Deviation 2026-KW45\n")
+
+            orig_collect = po_weekly_session.collect_open_review_deviations
+            with patch.object(
+                po_weekly_session,
+                "collect_open_review_deviations",
+                side_effect=lambda **kw: orig_collect(**{**kw, "today": datetime.date(2026, 11, 30)}),
+            ):
+                metrics = parse_sprint_gate_metrics([], {"id": 496, "name": "2026-11-30_02_Spät"}, repo_root=tmpdir)
+            by_w = {d["iso_week"]: d for d in metrics.get("open_po_deviations", [])}
+            self.assertNotIn("2026-KW46", by_w)
+            self.assertIn("2026-KW45", by_w)
+            self.assertIn("2026-KW48", by_w)
+            self.assertEqual(by_w["2026-KW48"]["source"], "missing_prior_week")
 
 
 if __name__ == "__main__":

@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.94  
+**Version**: 1.0.95  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 114
+**Total Tests**: 115
 
 ---
 
@@ -1966,6 +1966,24 @@
 
 ---
 
+### TST-PRO-141: **Unreleased `develop` Baseline, `Erledigt`-Only Release Gate, Automatic REQ/TST Revert & Weekly PO Deviation Surfacing Suite (`ATT-9516`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-142` (`REQ-PRO-142.1`–`REQ-PRO-142.3`)
+- **Component**: `tools/jira_util.py`, `tools/baseline_manager.py`, `tools/verify_requirement_governance.py`, `tools/po_weekly_session.py`, `tools/method_scorecard.py`, `tools/sprint_metrics.py`, `tools/test_baseline_manager.py`, `tools/test_jira_util.py`, `tools/test_po_weekly_session.py`, `tools/test_verify_requirement_governance.py`, `tools/test_sprint_metrics.py`, `tools/test_method_scorecard.py`, `.agents/rules/aspice_governance.md`, `docs/management/cm_plan.md`, `.agents/skills/release-manager/SKILL.md`
+- **Jira**: `ATT-9516`
+- **Test Description**:
+  1. *`Erledigt`-Only Release Acceptance Gate & Baseline Docs (`TST-PRO-141.1`, `tools/test_baseline_manager.py`, `tools/test_jira_util.py`, `tools/verify_skills.py`)*:
+     • Verify `check_release_acceptance()` in temporary Git repos with mocked Jira issues: blocks (`exit 1`) when any product ticket in `<from_ref>..<to_ref>` is in `Final Review (Human)`, `Implementation`, `Abgelehnt`, or missing in Jira; ignores ceremony `Review & Retro` / `Wochen Review & Retro` tickets (`is_ceremony_retro_ticket`) and cross-referenced keys inside `ATT-XXXX: ...` subjects; passes (`exit 0`) when all product tickets are `Erledigt`. Verify `aspice_governance.md`, `cm_plan.md`, and `release-manager/SKILL.md` pass `verify_skills.py` and `--check-doc-headers`. Tag method(s) with `@tst("TST-PRO-141.1")`.
+  2. *Automatic REQ/TST Revert on Major/Critical Follow-Up Bug & PO Rejection (`TST-PRO-141.2`, `tools/test_verify_requirement_governance.py`, `tools/test_jira_util.py`)*:
+     • Verify `find_specs_for_ticket()` and `revert_verified_specs_for_ticket()` locate owning `REQ-*`/`TST-*` specs (without touching unrelated rationales), rewrite `[Verified]` $\rightarrow$ `[Implemented] (Reverted: <BUG_KEY>)`, insert `- **Reverted By**:`, bump headers, and sync master indexes. Verify `create_issue(..., follow_up_of=...)` auto-reverts on `severity-major`/`severity-critical` `Bug` within `14` days (and skips minor bugs / stale tickets > `N` days) and `transition_issue()` auto-reverts on PO rejection from `Final Review (Human)`/`Erledigt`. Tag method(s) with `@tst("TST-PRO-141.2")`.
+  3. *Weekly PO Decision Cadence & Visible `NOT PERFORMED` Open Deviations (`TST-PRO-141.3`, `tools/test_po_weekly_session.py`, `tools/test_verify_requirement_governance.py`, `tools/test_baseline_manager.py`, `tools/test_sprint_metrics.py`, `tools/test_method_scorecard.py`)*:
+     • Verify `po_weekly_session.collect_open_review_deviations()` (`check-deviations`), `verify_independent_reviews()` (`--check-reviews`), `baseline_manager._collect_open_risks_and_deviations()`, `method_scorecard`, and `sprint_metrics` surface `NOT_PERFORMED` / `SKIPPED` weekly PO sessions and missing prior-week sessions as `OPEN DEVIATION` entries while keeping `Scenario 17` schema checks green (`Localization Parity: N/A - Python tooling & governance docs only`). Tag method(s) with `@tst("TST-PRO-141.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2064,3 +2082,4 @@
 | `1.0.92` | 2026-11-30 | Lane 3 Author (`ATT-9517`, `--as agent1`) | `ATT-9517` | Updated `TST-PRO-091.1` & `TST-PRO-096.4` (`TestATT9517QaIndependenceAndTierStrings`, `TestATT9517QaAuditCliEnforcement`, `test_scenario_85_att_9517_weekly_qa_sample_and_post_cutoff_role_guard`) covering exclusive `--as qa` enforcement, `qa` blocking on authoring/gates/Stage-6, controlled provenance, KW48 `E-01` tier-aware strings, `weekly_qa_*.md` verifier, and PAM 4.0 `SUP.1.BP1`–`BP7` migration. |
 | `1.0.93` | 2026-11-30 | Lane 3 Author (`ATT-9922`, `--as agent1`) | `ATT-9922` | Added `[Planned]` `TST-TST-005` (`TST-TST-005.1`–`.4`) covering Golden E2E workout lifecycle, real Android config-change/background-foreground resilience, deep multi-locale (`de`/`pl`) Compose UI/dialog/detail/landscape layout audit, and repeated 0-flake `connectedDebugAndroidTest` + weekly cadence integration. |
 | `1.0.94` | 2026-11-30 | Lane 3 Author (`ATT-9922`, `--as agent1`) | `ATT-9922` | Promoted `TST-TST-005` (`TST-TST-005.1`–`.4`) to `[Verified]` after 2× consecutive `18/18 PASS` (`0` flakes, `0` crashes) `./gradlew :app:connectedDebugAndroidTest` runs on `emulator-5554` (`Pixel_8_Android_15`), `146/146` `tools/test_jira_accounts.py` PASS, `0` Detekt findings, and `Rule 8.5` inspection of 5 authentic `de`/Landscape PNG screenshots. |
+| `1.0.95` | 2026-11-30 | Lane 1 Author (`ATT-9516`, `--as agent1`) | `ATT-9516` | Added and verified `TST-PRO-141` (`TST-PRO-141.1`–`.3`, `[Verified]`, `@tst`-linked): `check-release-acceptance` gate, automatic `[Verified]`$\rightarrow$`[Implemented]` REQ/TST revert on PO rejection / major-critical follow-up bug, and visible `NOT PERFORMED` open deviation surfacing. |
