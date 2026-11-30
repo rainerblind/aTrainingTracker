@@ -196,7 +196,7 @@ internal fun AttFusedOdometrySourcesCard(
  * Toggle changes are staged in [EditDeviceViewModel] draft state and persisted strictly on Save.
  */
 @Composable
-internal fun AttFusedAltitudeConfigSection(viewModel: EditDeviceViewModel) {
+internal fun AttFusedAltitudeConfigSection(viewModel: EditDeviceViewModel, useDirectGuards: Boolean = false) {
     val context = LocalContext.current
     val draftState by viewModel.attFusedAltitudeDraft.collectAsStateWithLifecycle()
     val effectiveDraft = draftState ?: remember {
@@ -208,9 +208,16 @@ internal fun AttFusedAltitudeConfigSection(viewModel: EditDeviceViewModel) {
         )
     }
 
-    val baroAvailable = remember { AttFusedAltitudePreferences.isBarometerAvailable(context) }
-    val demAvailable = remember { AttFusedAltitudePreferences.isDemAvailable(context) }
-    val gpsAvailable = remember { AttFusedAltitudePreferences.isGpsAvailable(context) }
+    val prefs = AttFusedAltitudePreferences
+    val baroAvailable = remember(useDirectGuards) {
+        if (useDirectGuards) prefs.isDirectBarometerAvailable(context) else prefs.isBarometerAvailable(context)
+    }
+    val demAvailable = remember(useDirectGuards) {
+        if (useDirectGuards) prefs.isDirectDemAvailable(context) else prefs.isDemAvailable(context)
+    }
+    val gpsAvailable = remember(useDirectGuards) {
+        if (useDirectGuards) prefs.isDirectGpsAvailable(context) else prefs.isGpsAvailable(context)
+    }
     val speedAvailable = remember { AttFusedAltitudePreferences.isSpeedAvailable(context) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -526,6 +533,7 @@ internal fun AttFusedToggleRow(
  * post-workout Extended Rauch-Tung-Striebel (`ERTS`) smoothing (`REQ-FIL-017.5`, `ATT-8113`).
  */
 internal fun shouldShowPostWorkoutErtsToggle(deviceType: DeviceType): Boolean =
+    deviceType == DeviceType.ATT_FUSED ||
     deviceType == DeviceType.SPEED_AND_LOCATION_ATT_FUSED ||
     deviceType == DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.database.EquipmentDbLinkContractTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-30T00:37:22.703Z" hostname="rainer-HP-EliteBook-850-G5" time="4.12">
+  <properties/>
+  <testcase name="testSetDeviceLink_delegatesCorrectly" classname="com.atrainingtracker.trainingtracker.database.EquipmentDbLinkContractTest" time="0.725"/>
+  <testcase name="testAddDeviceLink_whenAlreadyPresent_skipsInsert" classname="com.atrainingtracker.trainingtracker.database.EquipmentDbLinkContractTest" time="0.572"/>
+  <testcase name="testRemoveDeviceLink_validIds_deletesMatchingRow" classname="com.atrainingtracker.trainingtracker.database.EquipmentDbLinkContractTest" time="0.566"/>
+  <testcase name="testAddDeviceLink_whenNotPresent_insertsRow" classname="com.atrainingtracker.trainingtracker.database.EquipmentDbLinkContractTest" time="0.56"/>
+  <testcase name="testAddDeviceLink_invalidIds_noop" classname="com.atrainingtracker.trainingtracker.database.EquipmentDbLinkContractTest" time="0.573"/>
+  <testcase name="testGetAllRemoteSensors_queriesWithExpectedSelectionAndSortOrder" classname="com.atrainingtracker.trainingtracker.database.EquipmentDbLinkContractTest" time="0.569"/>
+  <testcase name="testRemoveDeviceLink_invalidIds_noop" classname="com.atrainingtracker.trainingtracker.database.EquipmentDbLinkContractTest" time="0.555"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

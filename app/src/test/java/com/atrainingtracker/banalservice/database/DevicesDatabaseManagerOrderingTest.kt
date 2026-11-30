@@ -214,16 +214,12 @@ class DevicesDatabaseManagerOrderingTest {
         assertEquals(1, devices[1].third) // Paired by default when Play Services is available (REQ-TRK-024.6, ATT-5491)
 
         assertEquals(3L, devices[2].first)
-        assertEquals(DeviceType.SPEED_AND_LOCATION_ATT_FUSED.name, devices[2].second)
-        assertEquals(0, devices[2].third) // Unpaired by default (REQ-SEN-028.1, ATT-7751)
+        assertEquals(DeviceType.ATT_FUSED.name, devices[2].second)
+        assertEquals(0, devices[2].third) // Unpaired by default (REQ-FIL-065.2, ATT-9860)
 
         assertEquals(4L, devices[3].first)
-        assertEquals(DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED.name, devices[3].second)
-        assertEquals(0, devices[3].third) // Unpaired by default (REQ-FIL-016.3, ATT-6279)
-
-        assertEquals(5L, devices[4].first)
-        assertEquals(DeviceType.ALTITUDE_FROM_POSITION.name, devices[4].second)
-        assertEquals(0, devices[4].third)
+        assertEquals(DeviceType.ALTITUDE_FROM_POSITION.name, devices[3].second)
+        assertEquals(0, devices[3].third)
     }
 
     /**
@@ -281,16 +277,12 @@ class DevicesDatabaseManagerOrderingTest {
         assertEquals(0, devices[1].third) // Unpaired when Play Services is missing
 
         assertEquals(3L, devices[2].first)
-        assertEquals(DeviceType.SPEED_AND_LOCATION_ATT_FUSED.name, devices[2].second)
-        assertEquals(0, devices[2].third) // Unpaired by default (REQ-SEN-028.1, ATT-7751)
+        assertEquals(DeviceType.ATT_FUSED.name, devices[2].second)
+        assertEquals(0, devices[2].third) // Unpaired by default (REQ-FIL-065.2, ATT-9860)
 
         assertEquals(4L, devices[3].first)
-        assertEquals(DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED.name, devices[3].second)
-        assertEquals(0, devices[3].third) // Unpaired by default (REQ-FIL-016.3, ATT-6279)
-
-        assertEquals(5L, devices[4].first)
-        assertEquals(DeviceType.ALTITUDE_FROM_POSITION.name, devices[4].second)
-        assertEquals(0, devices[4].third)
+        assertEquals(DeviceType.ALTITUDE_FROM_POSITION.name, devices[3].second)
+        assertEquals(0, devices[3].third)
     }
 
     /**

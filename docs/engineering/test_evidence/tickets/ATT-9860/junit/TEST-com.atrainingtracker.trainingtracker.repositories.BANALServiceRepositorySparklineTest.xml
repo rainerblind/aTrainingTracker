@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositorySparklineTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-30T00:43:08.396Z" hostname="rainer-HP-EliteBook-850-G5" time="2.137">
+  <properties/>
+  <testcase name="testResetAccumulatorsBroadcast_clearsSparklineBuffers" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositorySparklineTest" time="0.172"/>
+  <testcase name="testClearSparklineBuffers_andClearBreadcrumbs_resetsBuffersToEmpty" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositorySparklineTest" time="0.165"/>
+  <testcase name="testRegisterSparklineBuffer_sensorTypeChange_doesNotPreserveSamples" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositorySparklineTest" time="0.172"/>
+  <testcase name="testTrackingModeTransition_readyToTracking_clearsSparklineBuffers" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositorySparklineTest" time="0.959"/>
+  <testcase name="testRegisterSparklineBuffer_reusesExistingBufferAcrossViewModelRecreation" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositorySparklineTest" time="0.166"/>
+  <testcase name="testRemoveSparklineBuffer_removesRegistration" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositorySparklineTest" time="0.16"/>
+  <testcase name="testRegisterSparklineBuffer_horizonChange_preservesSamplesAndSpan" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositorySparklineTest" time="0.166"/>
+  <testcase name="testUpdateSparklineBuffers_appendsIncomingSamplesMatchingConfigHash" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositorySparklineTest" time="0.176"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

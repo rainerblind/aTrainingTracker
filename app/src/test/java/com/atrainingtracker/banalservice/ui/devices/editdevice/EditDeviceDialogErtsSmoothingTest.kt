@@ -134,6 +134,7 @@ class EditDeviceDialogErtsSmoothingTest {
     @Test
     fun testShouldShowPostWorkoutErtsToggle_exclusivelyForBothAttFusedSensors_tstFil017_5() {
         val expectedEnabled = setOf(
+            DeviceType.ATT_FUSED,
             DeviceType.SPEED_AND_LOCATION_ATT_FUSED,
             DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED
         )

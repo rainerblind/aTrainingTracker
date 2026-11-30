@@ -125,7 +125,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
             while (cursor.moveToNext()) {
                 long id = cursor.getLong(cursor.getColumnIndex(DevicesDbHelper.C_ID));
                 String name = BleDisStringSanitizer.sanitize(cursor.getString(cursor.getColumnIndex(DevicesDbHelper.NAME)));
-                DeviceType deviceType = EnumUtils.safeValueOfOrNull(DeviceType.class, cursor.getString(cursor.getColumnIndex(DevicesDbHelper.DEVICE_TYPE)), TAG);
+                DeviceType deviceType = DeviceType.fromPersistedNameOrNull(cursor.getString(cursor.getColumnIndex(DevicesDbHelper.DEVICE_TYPE)));
                 Protocol protocol = EnumUtils.safeValueOfOrNull(Protocol.class, cursor.getString(cursor.getColumnIndex(DevicesDbHelper.PROTOCOL)), TAG);
                 if (deviceType == null || protocol == null) {
                     Log.w(TAG, "Skipping device with invalid DeviceType or Protocol at id " + id);
@@ -412,7 +412,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
                 null)) {
             if (cursor != null) {
                 while (cursor.moveToNext()) {
-                    DeviceType deviceType = EnumUtils.safeValueOfOrNull(DeviceType.class, cursor.getString(cursor.getColumnIndex(DevicesDbHelper.DEVICE_TYPE)), TAG);
+                    DeviceType deviceType = DeviceType.fromPersistedNameOrNull(cursor.getString(cursor.getColumnIndex(DevicesDbHelper.DEVICE_TYPE)));
                     if (deviceType == null) {
                         continue;
                     }
@@ -630,7 +630,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
             if (DEBUG) Log.d(TAG, "readCalibrationFactor: device calibration factor is missing or NULL");
             try (Cursor fallbackCursor = getCursor(db, deviceID, DevicesDbHelper.DEVICE_TYPE)) {
                 if (fallbackCursor != null && fallbackCursor.moveToFirst() && !fallbackCursor.isNull(0)) {
-                    DeviceType deviceType = EnumUtils.safeValueOfOrNull(DeviceType.class, fallbackCursor.getString(0), TAG);
+                    DeviceType deviceType = DeviceType.fromPersistedNameOrNull(fallbackCursor.getString(0));
                     if (deviceType != null) {
                         calibrationFactor = deviceType.getDefaultCalibrationFactor();
                     }
@@ -722,7 +722,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
     }
 
     public DeviceType getDeviceType(long deviceId) {
-        return EnumUtils.safeValueOf(DeviceType.class, getString(deviceId, DevicesDbHelper.DEVICE_TYPE), DeviceType.DUMMY, TAG);
+        return DeviceType.fromPersistedName(getString(deviceId, DevicesDbHelper.DEVICE_TYPE), DeviceType.DUMMY);
     }
 
     @Nullable
@@ -972,7 +972,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
 
                 while (cursor.moveToNext()) {
                     DeviceType dt = (typeCol != -1 && !cursor.isNull(typeCol))
-                            ? EnumUtils.safeValueOfOrNull(DeviceType.class, cursor.getString(typeCol), TAG)
+                            ? DeviceType.fromPersistedNameOrNull(cursor.getString(typeCol))
                             : null;
                     sensors.add(new SimpleSensorInfo(
                             cursor.getLong(idCol),
@@ -1012,7 +1012,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
 
                 while (cursor.moveToNext()) {
                     DeviceType dt = (typeCol != -1 && !cursor.isNull(typeCol))
-                            ? EnumUtils.safeValueOfOrNull(DeviceType.class, cursor.getString(typeCol), TAG)
+                            ? DeviceType.fromPersistedNameOrNull(cursor.getString(typeCol))
                             : null;
                     sensors.add(new SimpleSensorInfo(
                             cursor.getLong(idCol),
@@ -1026,38 +1026,26 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
         return sensors;
     }
 
-    public long getSpeedAndLocationGPSDeviceId() {
-        return getSmartphoneDeviceId(DeviceType.SPEED_AND_LOCATION_GPS);
-    }
-
-    public long getSpeedAndLocationGoogleFusedDeviceId() {
-        return getSmartphoneDeviceId(DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED);
-    }
-
-    public long getSpeedAndLocationAttFusedDeviceId() {
-        return getSmartphoneDeviceId(DeviceType.SPEED_AND_LOCATION_ATT_FUSED);
-    }
-
-    public long getAltitudeAndSlopeAttFusedDeviceId() {
-        return getSmartphoneDeviceId(DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED);
-    }
-
-    public long getAltitudeFromPositionDeviceId() {
-        return getSmartphoneDeviceId(DeviceType.ALTITUDE_FROM_POSITION);
-    }
-
-    public long getAltitudeFromPressureDeviceId() {
-        return getSmartphoneDeviceId(DeviceType.ALTITUDE_FROM_PRESSURE);
-    }
+    public long getSpeedAndLocationGPSDeviceId() { return getSmartphoneDeviceId(DeviceType.SPEED_AND_LOCATION_GPS); }
+    public long getSpeedAndLocationGoogleFusedDeviceId() { return getSmartphoneDeviceId(DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED); }
+    public long getAttFusedDeviceId() { return getSmartphoneDeviceId(DeviceType.ATT_FUSED); }
+    public long getSpeedAndLocationAttFusedDeviceId() { return getSmartphoneDeviceId(DeviceType.SPEED_AND_LOCATION_ATT_FUSED); }
+    public long getAltitudeAndSlopeAttFusedDeviceId() { return getSmartphoneDeviceId(DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED); }
+    public long getAltitudeFromPositionDeviceId() { return getSmartphoneDeviceId(DeviceType.ALTITUDE_FROM_POSITION); }
+    public long getAltitudeFromPressureDeviceId() { return getSmartphoneDeviceId(DeviceType.ALTITUDE_FROM_PRESSURE); }
 
     public long getSmartphoneDeviceId(DeviceType deviceType) {
-        try (Cursor cursor = getDatabase().query(DevicesDbHelper.DEVICES,
-                new String[]{DevicesDbHelper.C_ID},
+        if (deviceType == null) return DatabaseConstants.INVALID_ID;
+        long id = querySmartphoneDeviceId(deviceType);
+        if (id != DatabaseConstants.INVALID_ID) return id;
+        DeviceType canonical = deviceType.canonical();
+        return canonical != deviceType ? querySmartphoneDeviceId(canonical) : DatabaseConstants.INVALID_ID;
+    }
+
+    private long querySmartphoneDeviceId(DeviceType deviceType) {
+        try (Cursor cursor = getDatabase().query(DevicesDbHelper.DEVICES, new String[]{DevicesDbHelper.C_ID},
                 DevicesDbHelper.PROTOCOL + "=? AND " + DevicesDbHelper.DEVICE_TYPE + "=?",
-                new String[]{Protocol.SMARTPHONE.name(), deviceType.name()},
-                null,
-                null,
-                null)) {
+                new String[]{Protocol.SMARTPHONE.name(), deviceType.name()}, null, null, null)) {
             return CursorUtils.mapFirst(cursor, DatabaseConstants.INVALID_ID, c -> {
                 int colIdx = c.getColumnIndex(DevicesDbHelper.C_ID);
                 return colIdx >= 0 ? c.getLong(colIdx) : DatabaseConstants.INVALID_ID;
@@ -1174,7 +1162,8 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
         // static final int DB_VERSION = 13;   // upgraded at 15.11.2026: added polarH10OfflineRecording (ATT-7762)
         // static final int DB_VERSION = 14;   // upgraded at 16.11.2026: added polarLiveImuEnabled (ATT-8016)
         // static final int DB_VERSION = 15;   // upgraded at 24.11.2026: sanitized NUL bytes in Devices4 (ATT-8996)
-        public static final int DB_VERSION = 16;   // upgraded at 25.11.2026: removed 'ATT ' prefix from Fused titles and fixed smartphone manufacturers (ATT-8111)
+        // static final int DB_VERSION = 16;   // upgraded at 25.11.2026: removed 'ATT ' prefix from Fused titles and fixed smartphone manufacturers (ATT-8111)
+        public static final int DB_VERSION = 17;   // upgraded at 29.11.2026: unified ATT_FUSED smartphone sensor & cross-DB ID remap (ATT-9860)
         private static final String TAG = "DeviceDbHelper";
         private static final boolean DEBUG = BANALService.getDebug(false);
         private static final String DEVICES_V3 = "Devices";               // in version 3, the table was simply called Devices
@@ -1303,6 +1292,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
                 case 14:
                 case 15:
                 case 16:
+                case 17:
                     db.execSQL(CREATE_DEVICE_DB_14);
                     if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_DEVICE_DB_14);
                     db.execSQL(CREATE_BIKE_POWER_SENSORS_TABLE_6);
@@ -1474,6 +1464,11 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
                 if (DEBUG) Log.i(TAG, "onUpgrade: upgrading from Version <= 15 to 16 (cleaning Fused titles and smartphone manufacturers)");
                 DevicesDatabaseMigrationV16Helper.migrateAttFusedTitlesAndSmartphoneManufacturers(db, mContext);
             }
+
+            if (oldVersion <= 16 && newVersion >= 17) {
+                if (DEBUG) Log.i(TAG, "onUpgrade: upgrading from Version <= 16 to 17 (unifying ATT_FUSED device row)");
+                DevicesDatabaseMigrationV17Helper.migrateToUnifiedAttFused(db, mContext);
+            }
         }
 
         private static void addColumnIfMissing(SQLiteDatabase db, String columnName, String columnDef) {
@@ -1626,18 +1621,10 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
 
             contentValues = new ContentValues();
             contentValues.put(PROTOCOL, Protocol.SMARTPHONE.name());
-            contentValues.put(DEVICE_TYPE, DeviceType.SPEED_AND_LOCATION_ATT_FUSED.name());
+            contentValues.put(DEVICE_TYPE, DeviceType.ATT_FUSED.name());
             contentValues.put(PAIRED, false);
-            contentValues.put(NAME, getStringSafely(R.string.devices_location_ATT_fused, "Odometry Fused"));
-            contentValues.put(MANUFACTURER_NAME, Manufacturer.getSmartphoneManufacturer(DeviceType.SPEED_AND_LOCATION_ATT_FUSED));
-            db.insert(DEVICES, null, contentValues);
-
-            contentValues = new ContentValues();
-            contentValues.put(PROTOCOL, Protocol.SMARTPHONE.name());
-            contentValues.put(DEVICE_TYPE, DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED.name());
-            contentValues.put(PAIRED, false);
-            contentValues.put(NAME, getStringSafely(R.string.devices_altitude_slope_ATT_fused, "Fused (Altitude & Slope)"));
-            contentValues.put(MANUFACTURER_NAME, Manufacturer.getSmartphoneManufacturer(DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED));
+            contentValues.put(NAME, getStringSafely(R.string.track_type_att_fused, "ATT Fused"));
+            contentValues.put(MANUFACTURER_NAME, Manufacturer.getSmartphoneManufacturer(DeviceType.ATT_FUSED));
             db.insert(DEVICES, null, contentValues);
 
             contentValues = new ContentValues();

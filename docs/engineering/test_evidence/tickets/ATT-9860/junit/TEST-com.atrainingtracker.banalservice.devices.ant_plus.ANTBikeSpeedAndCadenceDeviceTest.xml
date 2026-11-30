@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeSpeedAndCadenceDeviceTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-30T00:25:39.212Z" hostname="rainer-HP-EliteBook-850-G5" time="4.825">
+  <properties/>
+  <testcase name="testANTBikeSpeedAndCadence_negativeSpeed_emitsNullPace_tstCon058_2" classname="com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeSpeedAndCadenceDeviceTest" time="0.634"/>
+  <testcase name="testANTBikeSpeedAndCadence_nullCalculatedSpeed_afterMotionPreservesValuesWithoutNpe_tstCon058_2" classname="com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeSpeedAndCadenceDeviceTest" time="0.494"/>
+  <testcase name="testANTBikeSpeedAndCadence_initialZeroSpeed_setsZeroSpeedAndNullPace_tstCon058_2" classname="com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeSpeedAndCadenceDeviceTest" time="0.485"/>
+  <testcase name="testReleaseAccess_whenSecondaryHandleNull_unconditionallyReleasesPrimaryHandle" classname="com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeSpeedAndCadenceDeviceTest" time="0.591"/>
+  <testcase name="testReleaseAccess_whenSecondaryHandleThrows_primaryHandleStillCleanedUp" classname="com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeSpeedAndCadenceDeviceTest" time="0.57"/>
+  <testcase name="testANTBikeSpeedAndCadence_zeroSpeedAfterMotion_decaysPaceToNullAtThreshold_tstCon058_2" classname="com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeSpeedAndCadenceDeviceTest" time="0.504"/>
+  <testcase name="testANTBikeSpeedAndCadence_nullCalculatedSpeed_initialRemainsNullWithoutNpe_tstCon058_2" classname="com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeSpeedAndCadenceDeviceTest" time="0.498"/>
+  <testcase name="testReleaseAccess_whenBothHandlesActive_releasesBothSafely" classname="com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeSpeedAndCadenceDeviceTest" time="0.507"/>
+  <testcase name="testANTBikeSpeedAndCadence_positiveSpeed_publishesMetersPerSecondAndFinitePace_tstCon058_2" classname="com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeSpeedAndCadenceDeviceTest" time="0.542"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

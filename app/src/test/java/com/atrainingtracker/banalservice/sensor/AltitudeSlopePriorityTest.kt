@@ -77,7 +77,7 @@ class AltitudeSlopePriorityTest {
         assertEquals(0, MySensorManager.getPriorityRank(SensorType.DESCENT, dev))
 
         val expectedAltPriority = arrayOf(
-            DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED,
+            DeviceType.ATT_FUSED,
             DeviceType.ALTITUDE_FROM_POSITION,
             DeviceType.ALTITUDE_FROM_PRESSURE,
             DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED,
@@ -86,7 +86,7 @@ class AltitudeSlopePriorityTest {
         assertArrayEquals(expectedAltPriority, MySensorManager.ALTITUDE_PRIORITY)
 
         val expectedSlopePriority = arrayOf(
-            DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED,
+            DeviceType.ATT_FUSED,
             DeviceType.VERTICAL_SPEED_AND_SLOPE,
             DeviceType.BIKE_POWER
         )

@@ -199,6 +199,7 @@ fun raw2UiDeviceData(rawData: DeviceRawData, context: Context): DeviceUiData {
 internal fun formatDeviceManufacturer(rawData: DeviceRawData, context: Context): String {
     if (rawData.protocol == Protocol.SMARTPHONE) {
         when (rawData.deviceType) {
+            DeviceType.ATT_FUSED,
             DeviceType.SPEED_AND_LOCATION_ATT_FUSED,
             DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED,
             DeviceType.ALTITUDE_FROM_POSITION -> return Manufacturer.MANUFACTURER_A_TRAINING_TRACKER

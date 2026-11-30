@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManagerTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-30T00:49:23.454Z" hostname="rainer-HP-EliteBook-850-G5" time="5.533">
+  <properties/>
+  <testcase name="testDismissNotDrivingAction_suppressesRemainderOfWorkoutWithoutStoppingTracking_tstTrk100_3" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManagerTest" time="2.418"/>
+  <testcase name="testStopTrackingActionAndManualStop_clearBannerCancelNotificationAndDispatchStop_tstTrk100_2" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManagerTest" time="0.143"/>
+  <testcase name="testDismissBeforeChimeDelay_cancelsPendingDelayedTtsAndAbandonsAudioFocus_tstTrk100_3" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManagerTest" time="0.092"/>
+  <testcase name="testInit_loadsInitialConfigOnceWithoutDuplicateDataStoreRead_tstTrk100_4" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManagerTest" time="2.099"/>
+  <testcase name="testTtsInitError_releasesFailedTtsAndAbandonsAudioFocusImmediately_tstTrk100_1" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManagerTest" time="0.443"/>
+  <testcase name="testDrivingDetected_whenEnabledAndTracking_postsHighPriorityNotificationAudioTtsAndBanner_tstTrk100_1" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManagerTest" time="0.122"/>
+  <testcase name="testDrivingDetected_respectsDoNotDisturbMutedRingerAndAudioSubToggle_tstTrk100_1" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManagerTest" time="0.126"/>
+  <testcase name="testSettingsOptOut_disabledReminderSuppressesNotificationsAudioAndBanner_tstTrk100_4" classname="com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManagerTest" time="0.09"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

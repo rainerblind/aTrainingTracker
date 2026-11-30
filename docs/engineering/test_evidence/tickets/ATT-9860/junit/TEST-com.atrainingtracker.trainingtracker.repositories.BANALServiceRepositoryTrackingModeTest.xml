@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryTrackingModeTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-30T00:43:10.554Z" hostname="rainer-HP-EliteBook-850-G5" time="0.889">
+  <properties/>
+  <testcase name="testTrackingModeReceiver_updatesWasAutoPausedFromIntentExtra" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryTrackingModeTest" time="0.191"/>
+  <testcase name="testInit_initializesTrackingModeFromTrainingApplication" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryTrackingModeTest" time="0.177"/>
+  <testcase name="testInit_initializesWasAutoPausedFromTrainingApplication" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryTrackingModeTest" time="0.17"/>
+  <testcase name="testTrackingModeReceiver_nullIntentFallbackToTrainingApplication" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryTrackingModeTest" time="0.173"/>
+  <testcase name="testTrackingModeReceiver_updatesTrackingModeOnBroadcast" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryTrackingModeTest" time="0.178"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

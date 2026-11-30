@@ -207,7 +207,8 @@ class EditDeviceViewModel internal constructor(
             _persistedDeviceIdentity.value = snapshot
             _deviceSnapshot.value = snapshot
             _editingId.value = deviceId
-            if (snapshot.deviceType == DeviceType.SPEED_AND_LOCATION_ATT_FUSED) {
+            val dt = snapshot.deviceType
+            if (dt == DeviceType.ATT_FUSED || dt == DeviceType.SPEED_AND_LOCATION_ATT_FUSED) {
                 _attFusedDraft.value = runCatching {
                     AttFusedDraftConfig(
                         gnssEnabled = AttFusedPreferences.isGnssEnabled(application),
@@ -217,7 +218,7 @@ class EditDeviceViewModel internal constructor(
                     )
                 }.getOrElse { AttFusedDraftConfig() }
             }
-            if (snapshot.deviceType == DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED) {
+            if (dt == DeviceType.ATT_FUSED || dt == DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED) {
                 _attFusedAltitudeDraft.value = runCatching {
                     AttFusedAltitudeDraftConfig(
                         barometerEnabled = AttFusedAltitudePreferences.isBarometerEnabled(application),
@@ -613,13 +614,14 @@ class EditDeviceViewModel internal constructor(
         _radarLightDraft.value = null
         _postWorkoutErtsDraft.value = null
 
-        if (finalState.deviceType == DeviceType.SPEED_AND_LOCATION_ATT_FUSED && fusedDraft != null) {
+        val dt = finalState.deviceType
+        if ((dt == DeviceType.ATT_FUSED || dt == DeviceType.SPEED_AND_LOCATION_ATT_FUSED) && fusedDraft != null) {
             AttFusedPreferences.setGnssEnabled(application, fusedDraft.gnssEnabled)
             AttFusedPreferences.setWheelEnabled(application, fusedDraft.wheelEnabled)
             AttFusedPreferences.setGyroEnabled(application, fusedDraft.gyroEnabled)
             AttFusedPreferences.setAutoCalibEnabled(application, fusedDraft.autoCalibEnabled)
         }
-        if (finalState.deviceType == DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED && fusedAltDraft != null) {
+        if ((dt == DeviceType.ATT_FUSED || dt == DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED) && fusedAltDraft != null) {
             AttFusedAltitudePreferences.setBarometerEnabled(application, fusedAltDraft.barometerEnabled)
             AttFusedAltitudePreferences.setDemEnabled(application, fusedAltDraft.demEnabled)
             AttFusedAltitudePreferences.setGpsEnabled(application, fusedAltDraft.gpsEnabled)

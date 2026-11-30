@@ -48,25 +48,36 @@ class DeviceTypeSensorMappingTest {
         }
     }
 
-    // TST-FIL-029.4: Rule 81 CADENCE/STRIDES reachability includes SPEED_AND_LOCATION_ATT_FUSED without leaking into CALORIES
+    // TST-FIL-029.4 / TST-FIL-065.3: Rule 81 CADENCE/STRIDES mapping includes ATT_FUSED, not CALORIES
     @Test
     fun testCadenceAndStridesMappings_includeAttFusedWithoutPollutingCalories_tstFil029_4() {
         val cadenceDevices = DeviceType.getDeviceTypeList(SensorType.CADENCE)
         assertTrue(
-            "CADENCE mapping must include SPEED_AND_LOCATION_ATT_FUSED",
+            "CADENCE mapping must include canonical ATT_FUSED",
+            cadenceDevices != null && cadenceDevices.contains(DeviceType.ATT_FUSED)
+        )
+        assertFalse(
+            "CADENCE mapping must exclude deprecated SPEED_AND_LOCATION_ATT_FUSED",
             cadenceDevices != null && cadenceDevices.contains(DeviceType.SPEED_AND_LOCATION_ATT_FUSED)
         )
 
         val stridesDevices = DeviceType.getDeviceTypeList(SensorType.STRIDES)
         assertTrue(
-            "STRIDES mapping must include SPEED_AND_LOCATION_ATT_FUSED",
+            "STRIDES mapping must include canonical ATT_FUSED",
+            stridesDevices != null && stridesDevices.contains(DeviceType.ATT_FUSED)
+        )
+        assertFalse(
+            "STRIDES mapping must exclude deprecated SPEED_AND_LOCATION_ATT_FUSED",
             stridesDevices != null && stridesDevices.contains(DeviceType.SPEED_AND_LOCATION_ATT_FUSED)
         )
 
         val caloriesDevices = DeviceType.getDeviceTypeList(SensorType.CALORIES)
         assertFalse(
             "CALORIES mapping must stay isolated to RUN_SPEED",
-            caloriesDevices != null && caloriesDevices.contains(DeviceType.SPEED_AND_LOCATION_ATT_FUSED)
+            caloriesDevices != null && (
+                caloriesDevices.contains(DeviceType.ATT_FUSED) ||
+                    caloriesDevices.contains(DeviceType.SPEED_AND_LOCATION_ATT_FUSED)
+                )
         )
     }
 
@@ -106,7 +117,11 @@ class DeviceTypeSensorMappingTest {
                 deviceTypes != null && deviceTypes.contains(DeviceType.VERTICAL_SPEED_AND_SLOPE)
             )
             assertTrue(
-                "$sensor must retain ALTITUDE_AND_SLOPE_ATT_FUSED",
+                "$sensor must retain canonical ATT_FUSED",
+                deviceTypes != null && deviceTypes.contains(DeviceType.ATT_FUSED)
+            )
+            assertFalse(
+                "$sensor must exclude deprecated ALTITUDE_AND_SLOPE_ATT_FUSED",
                 deviceTypes != null && deviceTypes.contains(DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED)
             )
         }

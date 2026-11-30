@@ -196,10 +196,10 @@ class DevicesDatabaseManagerMigrationTest {
         helper.addLocationDevicesToDb(mockDb)
 
         val attFusedEntry = insertedRows.find {
-            it.deviceType == DeviceType.SPEED_AND_LOCATION_ATT_FUSED.name
+            it.deviceType == DeviceType.ATT_FUSED.name
         }
 
-        assertTrue("SPEED_AND_LOCATION_ATT_FUSED must be inserted by addLocationDevicesToDb", attFusedEntry != null)
+        assertTrue("ATT_FUSED must be inserted by addLocationDevicesToDb", attFusedEntry != null)
         assertEquals(Protocol.SMARTPHONE.name, attFusedEntry?.protocol)
         assertEquals(false, attFusedEntry?.paired)
     }

@@ -76,7 +76,7 @@ class MySensorManagerPriorityTest {
     @Test
     fun speedPriority_prioritizesGoogleFusedOverGps() {
         val expectedSpeedPriority = arrayOf(
-            DeviceType.SPEED_AND_LOCATION_ATT_FUSED,
+            DeviceType.ATT_FUSED,
             DeviceType.RUN_SPEED,
             DeviceType.BIKE_SPEED,
             DeviceType.BIKE_SPEED_AND_CADENCE,
@@ -87,7 +87,7 @@ class MySensorManagerPriorityTest {
         assertArrayEquals(expectedSpeedPriority, MySensorManager.SPEED_PRIORITY)
 
         val expectedAltitudePriority = arrayOf(
-            DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED,
+            DeviceType.ATT_FUSED,
             DeviceType.ALTITUDE_FROM_POSITION,
             DeviceType.ALTITUDE_FROM_PRESSURE,
             DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED,
@@ -110,7 +110,7 @@ class MySensorManagerPriorityTest {
         )
         assertEquals(
             listOf(
-                DeviceType.SPEED_AND_LOCATION_ATT_FUSED,
+                DeviceType.ATT_FUSED,
                 DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED,
                 DeviceType.SPEED_AND_LOCATION_GPS
             ),
@@ -423,14 +423,18 @@ class MySensorManagerPriorityTest {
         assertEquals(1, MySensorManager.getPriorityRank(SensorType.STRIDES, DeviceType.HRM))
         assertEquals(
             2,
+            MySensorManager.getPriorityRank(SensorType.STRIDES, DeviceType.ATT_FUSED)
+        )
+        assertEquals(
+            2,
             MySensorManager.getPriorityRank(SensorType.STRIDES, DeviceType.SPEED_AND_LOCATION_ATT_FUSED)
         )
         assertEquals(
-            listOf(DeviceType.RUN_SPEED, DeviceType.HRM, DeviceType.SPEED_AND_LOCATION_ATT_FUSED),
+            listOf(DeviceType.RUN_SPEED, DeviceType.HRM, DeviceType.ATT_FUSED),
             MySensorManager.getPriorityArray(SensorType.STRIDES)?.toList()
         )
         assertEquals(
-            listOf(DeviceType.RUN_SPEED, DeviceType.HRM, DeviceType.SPEED_AND_LOCATION_ATT_FUSED),
+            listOf(DeviceType.RUN_SPEED, DeviceType.HRM, DeviceType.ATT_FUSED),
             sensorManager.getPriorityList(SensorType.STRIDES)
         )
 

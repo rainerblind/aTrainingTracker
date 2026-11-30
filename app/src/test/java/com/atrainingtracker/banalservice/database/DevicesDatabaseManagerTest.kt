@@ -665,13 +665,13 @@ class DevicesDatabaseManagerTest {
                 override val database: SQLiteDatabase get() = mockDb
             }
 
-            // CADENCE: BLE H10 (1), BLE Verity Sense (2), Stryd (6), Crank-capable Bike Power (7) — excludes ANT+ H10 (3), TICKR (4), Spoof (5)
+            // CADENCE: H10 (1), Verity Sense (2), Stryd (6), Crank Bike Power (7), unified ATT Fused (8)
             val cadence = manager.getDeviceIdAndNameLists(com.atrainingtracker.banalservice.sensor.SensorType.CADENCE)
-            assertEquals(listOf(1L, 2L, 6L, 7L), cadence.deviceIds.toList())
+            assertEquals(listOf(1L, 2L, 6L, 7L, 8L), cadence.deviceIds.toList())
 
-            // STRIDES: BLE H10 (1), BLE Verity Sense (2), Stryd (6)
+            // STRIDES: BLE H10 (1), BLE Verity Sense (2), Stryd (6), unified ATT Fused (8)
             val strides = manager.getDeviceIdAndNameLists(com.atrainingtracker.banalservice.sensor.SensorType.STRIDES)
-            assertEquals(listOf(1L, 2L, 6L), strides.deviceIds.toList())
+            assertEquals(listOf(1L, 2L, 6L, 8L), strides.deviceIds.toList())
 
             // VERTICAL_OSCILLATION & GROUND_CONTACT_TIME: BLE H10 (1) ONLY
             val vo = manager.getDeviceIdAndNameLists(com.atrainingtracker.banalservice.sensor.SensorType.VERTICAL_OSCILLATION)

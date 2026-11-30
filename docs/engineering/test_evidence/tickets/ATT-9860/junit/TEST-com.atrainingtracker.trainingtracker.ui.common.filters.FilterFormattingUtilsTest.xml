@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.trainingtracker.ui.common.filters.FilterFormattingUtilsTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-11-30T00:50:16.664Z" hostname="rainer-HP-EliteBook-850-G5" time="0.007">
+  <properties/>
+  <testcase name="testFormatDistanceValue_stripsTrailingZeroForIntegers" classname="com.atrainingtracker.trainingtracker.ui.common.filters.FilterFormattingUtilsTest" time="0.004"/>
+  <testcase name="testGetElevationPresets_providesAthleticThresholds" classname="com.atrainingtracker.trainingtracker.ui.common.filters.FilterFormattingUtilsTest" time="0.0"/>
+  <testcase name="testFormatDistanceFilterString_metricAndImperial" classname="com.atrainingtracker.trainingtracker.ui.common.filters.FilterFormattingUtilsTest" time="0.001"/>
+  <testcase name="testGetDistancePresets_providesAthleticThresholds" classname="com.atrainingtracker.trainingtracker.ui.common.filters.FilterFormattingUtilsTest" time="0.0"/>
+  <testcase name="testFormatElevationInputValue_handlesNullAndZero" classname="com.atrainingtracker.trainingtracker.ui.common.filters.FilterFormattingUtilsTest" time="0.0"/>
+  <testcase name="testFormatDistanceValue_roundsToMaxOneDecimalPlace" classname="com.atrainingtracker.trainingtracker.ui.common.filters.FilterFormattingUtilsTest" time="0.001"/>
+  <testcase name="testFormatElevationFilterString_metricAndImperial" classname="com.atrainingtracker.trainingtracker.ui.common.filters.FilterFormattingUtilsTest" time="0.0"/>
+  <testcase name="testInputToMeterConversionAndBack_preservesAccuracy" classname="com.atrainingtracker.trainingtracker.ui.common.filters.FilterFormattingUtilsTest" time="0.0"/>
+  <testcase name="testFormatDistanceInputValue_handlesNullAndZero" classname="com.atrainingtracker.trainingtracker.ui.common.filters.FilterFormattingUtilsTest" time="0.0"/>
+  <testcase name="testFormatElevationValue_roundsToInteger" classname="com.atrainingtracker.trainingtracker.ui.common.filters.FilterFormattingUtilsTest" time="0.0"/>
+  <testcase name="testUnitAbbreviations" classname="com.atrainingtracker.trainingtracker.ui.common.filters.FilterFormattingUtilsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

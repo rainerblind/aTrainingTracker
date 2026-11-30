@@ -453,9 +453,9 @@ public class BANALService
         if (baroDevice != null) {
             baroDevice.reanchorSilently(lastAltitudeM);
         }
-        com.atrainingtracker.banalservice.devices.AltitudeAndSlopeDevice_ATTFused fusedAltDevice = dm.getAltitudeAndSlopeDevice_ATTFused();
-        if (fusedAltDevice != null) {
-            fusedAltDevice.reanchorOnResume(lastAltitudeM);
+        com.atrainingtracker.banalservice.devices.AttFusedDevice attFusedDevice = dm.getAttFusedDevice();
+        if (attFusedDevice != null) {
+            attFusedDevice.reanchorOnResume(lastAltitudeM);
         }
     }
 

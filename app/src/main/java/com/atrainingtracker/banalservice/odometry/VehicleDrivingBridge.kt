@@ -169,7 +169,7 @@ object VehicleDrivingBridge {
         )
         val dm = BANALService.getDeviceManager()
         val hw = MultisportTransitionBridge.inspectHardwareSignals(dm)
-        val attFused = safeCall { dm?.speedAndLocationDevice_ATTFused }
+        val attFused = safeCall { dm?.attFusedDevice }
         val attMonoMs = attFused?.timestampNormalizer?.currentMonotonicMs() ?: snapshot.tickElapsedRealtimeMs
         val fusedAlt = readActiveDoubleSensor(SensorType.ALTITUDE)
         val telemetry = VehicleDrivingTelemetry(

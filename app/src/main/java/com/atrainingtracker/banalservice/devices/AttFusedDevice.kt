@@ -57,7 +57,7 @@ import com.atrainingtracker.util.LifecycleUtils
 open class AttFusedDevice @JvmOverloads constructor(
     context: Context,
     mySensorManager: MySensorManager,
-    deviceType: DeviceType = DeviceType.SPEED_AND_LOCATION_ATT_FUSED,
+    deviceType: DeviceType = DeviceType.ATT_FUSED,
     private val autoStartScheduler: Boolean = true,
     private val demResolverFactory: (((Double) -> Unit) -> AttFusedDemResolver)? = null
 ) : SpeedAndLocationDevice(context, mySensorManager, deviceType),
@@ -118,6 +118,8 @@ open class AttFusedDevice @JvmOverloads constructor(
 
     val horizontalEkf: UnicycleOdometryEkf get() = horizontalController.ekf
     val verticalEkf: KinematicAltitudeSlopeEkf get() = verticalController.ekf
+    internal val carriageClassifier get() = horizontalController.carriageClassifier
+    internal val sportDiscriminator get() = horizontalController.sportDiscriminator
     internal val timestampNormalizer: AttFusedTimestampNormalizer get() = horizontalController.timestampNormalizer
 
     private val mSportChangedReceiver = object : BroadcastReceiver() {
@@ -132,7 +134,9 @@ open class AttFusedDevice @JvmOverloads constructor(
     }
 
     init {
-        mDeviceId = DevicesDatabaseManager.getInstance(mContext).speedAndLocationAttFusedDeviceId
+        val db = DevicesDatabaseManager.getInstance(mContext)
+        mDeviceId = if (deviceType == DeviceType.ATT_FUSED) db.attFusedDeviceId
+        else db.getSmartphoneDeviceId(deviceType)
         val locationManager = mContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         val sensorManager = mContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         hardwareBinder = AttFusedDeviceHardwareHelper.AttFusedHardwareBinder(

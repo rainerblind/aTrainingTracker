@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.atrainingtracker.banalservice.devices.AttFusedMasterTogglesTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-30T00:18:48.600Z" hostname="rainer-HP-EliteBook-850-G5" time="4.148">
+  <properties/>
+  <testcase name="directBarometerAndDemAvailableWithoutLegacyDevicePairing" classname="com.atrainingtracker.banalservice.devices.AttFusedMasterTogglesTest" time="0.915"/>
+  <testcase name="masterTogglesDefaultToTrueAndPersistIndependently" classname="com.atrainingtracker.banalservice.devices.AttFusedMasterTogglesTest" time="0.795"/>
+  <testcase name="directBarometerUnavailableWhenHardwareSensorAbsent" classname="com.atrainingtracker.banalservice.devices.AttFusedMasterTogglesTest" time="0.821"/>
+  <testcase name="directDemAndGpsUnavailableWhenLocationPermissionRevoked" classname="com.atrainingtracker.banalservice.devices.AttFusedMasterTogglesTest" time="0.818"/>
+  <testcase name="altitudeMasterToggleGatesDirectEffectiveStateToAllFalse" classname="com.atrainingtracker.banalservice.devices.AttFusedMasterTogglesTest" time="0.799"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+Intent = Intent { act=com.atrainingtracker.banalservice.NEW_TIME_EVENT_INTENT pkg=com.atrainingtracker.debug }; Matching wrappers: []
+]]></system-err>
+</testsuite>

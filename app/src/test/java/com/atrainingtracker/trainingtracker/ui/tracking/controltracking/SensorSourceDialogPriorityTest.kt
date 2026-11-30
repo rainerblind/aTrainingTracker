@@ -519,7 +519,7 @@ class SensorSourceDialogPriorityTest {
         val antH10 = createDevice(4L, "Polar H10 ANT+", DeviceType.HRM, Protocol.ANT_PLUS, "Polar")
         val bleGenericHrm = createDevice(5L, "Wahoo TICKR", DeviceType.HRM, Protocol.BLUETOOTH_LE, "Wahoo", btAddress = "11:22:33:44:55:66")
         val bikePower = createDevice(6L, "Assioma Duo", DeviceType.BIKE_POWER, Protocol.ANT_PLUS, "Favero")
-        val fusedAlt = createDevice(7L, "ATT Fused Alt", DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED, Protocol.SMARTPHONE, "Google")
+        val fusedAlt = createDevice(7L, "ATT Fused Alt", DeviceType.ATT_FUSED, Protocol.SMARTPHONE, "Google")
         val allDevices = listOf(bleH10Renamed, bleH10LegacyUnknownMfg, bleVerityRenamed, antH10, bleGenericHrm, bikePower, fusedAlt)
 
         val cadenceNotConnected = sortNotConnectedDevices(
@@ -529,7 +529,7 @@ class SensorSourceDialogPriorityTest {
             sensorType = SensorType.CADENCE,
             context = mockContext
         )
-        assertEquals(listOf(6L, 3L, 1L, 2L), cadenceNotConnected.map { it.id })
+        assertEquals(listOf(6L, 3L, 1L, 2L, 7L), cadenceNotConnected.map { it.id })
 
         val voNotConnected = sortNotConnectedDevices(
             allDevices = allDevices,
@@ -601,7 +601,7 @@ class SensorSourceDialogPriorityTest {
             isPaired = true, polarLiveImuEnabled = true
         )
         val attFused = createDevice(
-            18L, "ATT Fused", DeviceType.SPEED_AND_LOCATION_ATT_FUSED, Protocol.SMARTPHONE, "Google"
+            18L, "ATT Fused", DeviceType.ATT_FUSED, Protocol.SMARTPHONE, "Google"
         )
 
         val allDevices = listOf(

@@ -135,7 +135,7 @@ data class DeviceFilterCriteria(
                 if (json.has("deviceTypes")) {
                     val array = json.getJSONArray("deviceTypes")
                     for (i in 0 until array.length()) {
-                        safeEnumValueOfOrNull<DeviceType>(array.getString(i))?.let {
+                        DeviceType.fromPersistedNameOrNull(array.getString(i))?.let {
                             types.add(it)
                         }
                     }
