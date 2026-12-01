@@ -63,8 +63,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Warning
 import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Map
@@ -165,14 +163,8 @@ import com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetDesign
 import com.atrainingtracker.trainingtracker.ui.components.core.LiveTrackingSheetContainer
 import com.atrainingtracker.trainingtracker.ui.components.core.sheetContour
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
-import com.atrainingtracker.trainingtracker.ui.theme.DarkOnWarningContainer
-import com.atrainingtracker.trainingtracker.ui.theme.DarkWarning
 import com.atrainingtracker.trainingtracker.ui.theme.DarkWarningAction
-import com.atrainingtracker.trainingtracker.ui.theme.DarkWarningContainer
-import com.atrainingtracker.trainingtracker.ui.theme.LightOnWarningContainer
 import com.atrainingtracker.trainingtracker.ui.theme.LightWarningAction
-import com.atrainingtracker.trainingtracker.ui.theme.LightWarningBorder
-import com.atrainingtracker.trainingtracker.ui.theme.LightWarningContainer
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.SectionDividerInfo
@@ -1214,83 +1206,6 @@ fun AutoPauseHudBanner(
         onAction = onManualResume,
         modifier = modifier
     )
-}
-
-/**
- * Banner displaying indirect tire pressure monitoring (iTPMS) alerts (REQ-TRK-050, ATT-4880).
- */
-@Composable
-fun TpmsAlertBanner(
-    alert: WorkoutNavigationEvents.TpmsAlert,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val (containerColor, contentColor, borderColor) = when (alert.severity) {
-        WorkoutNavigationEvents.TpmsAlertSeverity.CRITICAL -> {
-            Triple(
-                MaterialTheme.colorScheme.errorContainer,
-                MaterialTheme.colorScheme.onErrorContainer,
-                MaterialTheme.colorScheme.error
-            )
-        }
-        WorkoutNavigationEvents.TpmsAlertSeverity.WARNING -> {
-            Triple(
-                if (isDark) DarkWarningContainer else LightWarningContainer,
-                if (isDark) DarkOnWarningContainer else LightOnWarningContainer,
-                if (isDark) DarkWarning else LightWarningBorder
-            )
-        }
-    }
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = containerColor,
-        contentColor = contentColor,
-        border = BorderStroke(1.5.dp, borderColor),
-        tonalElevation = 6.dp,
-        modifier = modifier
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Warning,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(24.dp)
-            )
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = alert.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = contentColor
-                )
-                Text(
-                    text = alert.message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = contentColor
-                )
-            }
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = stringResource(R.string.itpms_alert_dismiss),
-                    tint = contentColor,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    }
 }
 
 /**

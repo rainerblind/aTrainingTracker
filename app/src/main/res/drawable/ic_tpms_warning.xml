@@ -1,0 +1,49 @@
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- ISO 2575 tire cross-section outline (open top, curved sidewalls, flat contact patch) -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M6.2,4.2 C3.4,7.4 2.8,12.6 4.4,16.1 C5.0,17.4 5.9,18.2 7.0,18.2 L17.0,18.2 C18.1,18.2 19.0,17.4 19.6,16.1 C21.2,12.6 20.6,7.4 17.8,4.2"
+        android:strokeWidth="2.1"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Bottom tire tread lugs -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M7.2,18.4 L7.2,20.8 M9.6,18.4 L9.6,20.8 M12.0,18.4 L12.0,20.8 M14.4,18.4 L14.4,20.8 M16.8,18.4 L16.8,20.8"
+        android:strokeWidth="1.5"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round" />
+    <!-- Exclamation stem centered in tire cavity -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12.0,5.8 L12.0,11.4"
+        android:strokeWidth="2.3"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round" />
+    <!-- Exclamation dot -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M12.0,13.75 A1.25,1.25 0 1,0 12.0,16.25 A1.25,1.25 0 1,0 12.0,13.75 Z" />
+</vector>
