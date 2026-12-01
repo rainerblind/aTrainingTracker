@@ -63,7 +63,8 @@ object WorkoutCropExtremaRecomputer {
     private val POSITIVE_ONLY_SENSORS: Set<SensorType> = setOf(
         SensorType.HR, SensorType.CADENCE, SensorType.RADAR_PASSING_DISTANCE_m,
         SensorType.RADAR_APPROACH_SPEED_mps, SensorType.GROUND_CONTACT_TIME,
-        SensorType.VERTICAL_OSCILLATION, SensorType.PEDAL_POWER_BALANCE,
+        SensorType.VERTICAL_OSCILLATION, SensorType.GROUND_CONTACT_BALANCE,
+        SensorType.STEP_LENGTH, SensorType.VERTICAL_RATIO, SensorType.PEDAL_POWER_BALANCE,
         SensorType.PEDAL_SMOOTHNESS_L, SensorType.PEDAL_SMOOTHNESS_R,
         SensorType.TORQUE_EFFECTIVENESS_L, SensorType.TORQUE_EFFECTIVENESS_R
     )

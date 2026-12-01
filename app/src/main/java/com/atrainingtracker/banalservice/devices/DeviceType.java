@@ -185,6 +185,7 @@ public enum DeviceType {
 
             // only run
             case CALORIES:                                   // TODO: but only for ant+ and when supported
+            case STEP_LENGTH:
                 deviceTypes.add(DeviceType.RUN_SPEED);
                 break;
 

@@ -84,7 +84,12 @@ object ImportEngine {
         LapsDatabaseManager.Laps.DISTANCE_TOTAL_m,
         LapsDatabaseManager.Laps.SPEED_AVERAGE_mps,
         LapsDatabaseManager.Laps.NAME,
-        LapsDatabaseManager.Laps.DESCRIPTION
+        LapsDatabaseManager.Laps.DESCRIPTION,
+        LapsDatabaseManager.Laps.AVG_VERTICAL_OSCILLATION_cm,
+        LapsDatabaseManager.Laps.AVG_GROUND_CONTACT_TIME_ms,
+        LapsDatabaseManager.Laps.AVG_GROUND_CONTACT_BALANCE_pct,
+        LapsDatabaseManager.Laps.AVG_STEP_LENGTH_m,
+        LapsDatabaseManager.Laps.AVG_VERTICAL_RATIO_pct
     )
 
     internal val ALLOWED_RACE_RESULTS_COLUMNS = setOf(

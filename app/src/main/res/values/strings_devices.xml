@@ -226,12 +226,21 @@
     <string name="device_polar_live_imu_requires_android_13">Requires Android 13 or newer.</string>
     <string name="polar_live_imu_stream_blocked_warning">%1$s: Live IMU (%2$s) blocked by another app (e.g. Polar Flow) or stale sensor state. Close Polar Flow or restart the sensor.</string>
 
-    <!-- Polar H10 Running Dynamics (ATT-8018, REQ-SET-116) -->
+    <!-- Running Dynamics (ATT-8018, ATT-8191, REQ-SET-116, REQ-EXP-054) -->
     <string name="units_cm" translatable="false">cm</string>
+    <string name="units_inch" translatable="false">in</string>
     <string name="vertical_oscillation">Vertical Oscillation</string>
     <string name="vertical_oscillation_short">Vert. Osc.</string>
     <string name="ground_contact_time">Ground Contact Time</string>
     <string name="ground_contact_time_short">GCT</string>
+    <string name="ground_contact_balance">Ground Contact Balance</string>
+    <string name="ground_contact_balance_short">GCT Bal.</string>
+    <string name="step_length">Step Length</string>
+    <string name="step_length_short">Step Len.</string>
+    <string name="vertical_ratio">Vertical Ratio</string>
+    <string name="vertical_ratio_short">Vert. Ratio</string>
+    <string name="gct_balance_left_short">L</string>
+    <string name="gct_balance_right_short">R</string>
 
     <!-- Polar Raw Telemetry Sidecar & Retention (ATT-8019, REQ-SET-117) -->
     <string name="raw_telemetry_retention_title">Raw Sensor Telemetry Retention</string>

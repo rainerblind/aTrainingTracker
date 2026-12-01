@@ -33,6 +33,7 @@ import com.atrainingtracker.banalservice.sensor.formater.DefaultNumberFormatter;
 import com.atrainingtracker.banalservice.sensor.formater.DefaultStringFormatter;
 import com.atrainingtracker.banalservice.sensor.formater.DfaA1Formatter;
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter;
+import com.atrainingtracker.banalservice.sensor.formater.GroundContactBalanceFormatter;
 import com.atrainingtracker.banalservice.sensor.formater.IntegerFormatter;
 import com.atrainingtracker.banalservice.sensor.formater.IntensityFactorFormatter;
 import com.atrainingtracker.banalservice.sensor.formater.MyFormatter;
@@ -41,7 +42,10 @@ import com.atrainingtracker.banalservice.sensor.formater.PhoneCarriageModeFormat
 import com.atrainingtracker.banalservice.sensor.formater.PowerToWeightFormatter;
 import com.atrainingtracker.banalservice.sensor.formater.SignedIntegerFormatter;
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter;
+import com.atrainingtracker.banalservice.sensor.formater.StepLengthFormatter;
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter;
+import com.atrainingtracker.banalservice.sensor.formater.VerticalOscillationFormatter;
+import com.atrainingtracker.banalservice.sensor.formater.VerticalRatioFormatter;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 
 
@@ -475,22 +479,40 @@ public enum SensorType
     WORLD_YAW_RATE_radps(SensorCategory.SYSTEM_ENVIRONMENT_AND_DIAGNOSTICS, null, R.string.world_yaw_rate, R.string.world_yaw_rate_short, R.string.units_rad_per_sec, SensorValueType.DOUBLE, new DefaultNumberFormatter(), false, "rad/s"),
     /**
      * Running vertical oscillation amplitude.
-     * Internal unit: {@code cm} ({@code DOUBLE}, FIT export bounds {@code [1.0, 25.0]}); sentinel: {@code null} -> {@code "--"};
-     * display: {@link DefaultNumberFormatter} ({@code cm}); export: FIT {@code mm} ({@code voCm * CM_TO_MM}), CSV raw {@code cm}.
+     * Internal unit: {@code cm} ({@code DOUBLE}, FIT export bounds {@code [1.0, 25.0]}); sentinel: {@code null}/{@code < 0} -> {@code "--"};
+     * display: {@link VerticalOscillationFormatter} ({@code cm} Metric / {@code in} Imperial); export: FIT {@code mm} ({@code voCm * CM_TO_MM}), CSV raw {@code cm}.
      */
-    VERTICAL_OSCILLATION(SensorCategory.SPEED_PACE_AND_DISTANCE, R.string.vertical_oscillation, R.string.vertical_oscillation_short, R.string.units_cm, SensorValueType.DOUBLE, new DefaultNumberFormatter(), true, "cm"),
+    VERTICAL_OSCILLATION(SensorCategory.SPEED_PACE_AND_DISTANCE, SensorSubCategory.RUNNING_DYNAMICS, R.string.vertical_oscillation, R.string.vertical_oscillation_short, R.string.units_cm, SensorValueType.DOUBLE, new VerticalOscillationFormatter(), true, "cm"),
     /**
      * Running foot ground contact time.
      * Internal unit: {@code ms} ({@code DOUBLE}, FIT export bounds {@code [50.0, 1000.0]}); sentinel: {@code null} -> {@code "--"};
      * display: {@link IntegerFormatter} ({@code ms}); export: FIT {@code stanceTime} ({@code ms}), CSV raw {@code ms}.
      */
-    GROUND_CONTACT_TIME(SensorCategory.SPEED_PACE_AND_DISTANCE, R.string.ground_contact_time, R.string.ground_contact_time_short, R.string.units_time_ms, SensorValueType.DOUBLE, new IntegerFormatter(), true, "ms"),
+    GROUND_CONTACT_TIME(SensorCategory.SPEED_PACE_AND_DISTANCE, SensorSubCategory.RUNNING_DYNAMICS, R.string.ground_contact_time, R.string.ground_contact_time_short, R.string.units_time_ms, SensorValueType.DOUBLE, new IntegerFormatter(), true, "ms"),
     /**
      * Activity and smartphone carriage regime classified by IMU, orientation, barometer, and speed fusion.
      * Internal unit: {@code dimensionless} ({@code INTEGER}, {@code -1..7}: {@code UNKNOWN(-1)}, {@code STATIONARY(0)}, {@code WALKING_TRANSITION(1)}, {@code BIKE_HANDLEBAR(2)}, {@code BIKE_JERSEY_BACK(3)}, {@code BIKE_FRONT_POCKET(4)}, {@code RUN_WAIST_HIP(5)}, {@code RUN_BICEP_ARM(6)}, {@code RUN_HANDHELD(7)}); sentinel: {@code null}/{@code NaN} -> {@code "--"};
      * display: {@link PhoneCarriageModeFormatter} (localized label); export: CSV raw integer code.
      */
-    ACTIVITY_AND_CARRIAGE_MODE(SensorCategory.SYSTEM_ENVIRONMENT_AND_DIAGNOSTICS, null, R.string.activity_and_carriage_mode, R.string.activity_and_carriage_mode_short, R.string.units_none, SensorValueType.INTEGER, new PhoneCarriageModeFormatter(), false, "dimensionless");
+    ACTIVITY_AND_CARRIAGE_MODE(SensorCategory.SYSTEM_ENVIRONMENT_AND_DIAGNOSTICS, null, R.string.activity_and_carriage_mode, R.string.activity_and_carriage_mode_short, R.string.units_none, SensorValueType.INTEGER, new PhoneCarriageModeFormatter(), false, "dimensionless"),
+    /**
+     * Running left-foot ground contact time balance percentage (Garmin FIT {@code stance_time_balance} convention).
+     * Internal unit: {@code %} ({@code DOUBLE}, {@code [0.0, 100.0]} left-foot share); sentinel: {@code null}/{@code NaN}/{@code < 0}/{@code > 100} -> {@code "--"};
+     * display: {@link GroundContactBalanceFormatter} ({@code % L / % R}); export: FIT {@code stanceTimeBalance} ({@code %}), CSV raw {@code %}.
+     */
+    GROUND_CONTACT_BALANCE(SensorCategory.SPEED_PACE_AND_DISTANCE, SensorSubCategory.RUNNING_DYNAMICS, R.string.ground_contact_balance, R.string.ground_contact_balance_short, R.string.units_none, SensorValueType.DOUBLE, new GroundContactBalanceFormatter(), true, "%"),
+    /**
+     * Instantaneous running step length.
+     * Internal unit: {@code m} ({@code DOUBLE}, FIT export bounds {@code [0.2, 3.0]}); sentinel: {@code null}/{@code NaN}/{@code < 0} -> {@code "--"};
+     * display: {@link StepLengthFormatter} ({@code m} Metric / {@code ft} Imperial); export: FIT {@code stepLength} in {@code mm} ({@code stepLengthM * M_TO_MM}), CSV raw {@code m}.
+     */
+    STEP_LENGTH(SensorCategory.SPEED_PACE_AND_DISTANCE, SensorSubCategory.RUNNING_DYNAMICS, R.string.step_length, R.string.step_length_short, R.string.units_distance_basic, SensorValueType.DOUBLE, new StepLengthFormatter(), true, "m"),
+    /**
+     * Running vertical ratio ({@code VERTICAL_OSCILLATION / STEP_LENGTH} in percent).
+     * Internal unit: {@code %} ({@code DOUBLE}, FIT export bounds {@code [0.5, 30.0]}); sentinel: {@code null}/{@code NaN}/{@code < 0} -> {@code "--"};
+     * display: {@link VerticalRatioFormatter} ({@code %}); export: FIT {@code verticalRatio} ({@code %}), CSV raw {@code %}.
+     */
+    VERTICAL_RATIO(SensorCategory.SPEED_PACE_AND_DISTANCE, SensorSubCategory.RUNNING_DYNAMICS, R.string.vertical_ratio, R.string.vertical_ratio_short, R.string.units_percent, SensorValueType.DOUBLE, new VerticalRatioFormatter(), true, "%");
 
     // max bit = 118
 
@@ -561,7 +583,8 @@ public enum SensorType
             case ALTITUDE -> R.drawable.ic_altitude;
             case DISTANCE_m -> R.drawable.ic_distance;
             case SPEED_mps, ACTIVITY_AND_CARRIAGE_MODE -> R.drawable.ic_speed;
-            case CADENCE, VERTICAL_OSCILLATION, GROUND_CONTACT_TIME -> R.drawable.ic_cadence;
+            case CADENCE, VERTICAL_OSCILLATION, GROUND_CONTACT_TIME,
+                 GROUND_CONTACT_BALANCE, STEP_LENGTH, VERTICAL_RATIO -> R.drawable.ic_cadence;
             case HR, RR_INTERVAL, HRV_RMSSD, HRV_DFA_A1, HRV_ARTIFACT_RATE, HRV_SDNN, LIVE_HR_DRIFT -> R.drawable.ic_heart_rate;
             case POWER, POWER_TO_WEIGHT, NORMALIZED_POWER, INTENSITY_FACTOR, WORK_KJ, TSS, W_PRIME_BAL,
                  POWER_5S, POWER_1M, POWER_5M, POWER_20M,

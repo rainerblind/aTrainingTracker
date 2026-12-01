@@ -150,9 +150,29 @@ class ActivityTypeTest {
 
     @Test
     fun testGetSensorTypeArray_runSpeedAndCadenceContainsRunningDynamics() {
-        // TST-SET-118.3
+        // TST-SET-118.3, TST-EXP-054.1
+        val rdSensors = listOf(
+            SensorType.VERTICAL_OSCILLATION,
+            SensorType.GROUND_CONTACT_TIME,
+            SensorType.GROUND_CONTACT_BALANCE,
+            SensorType.STEP_LENGTH,
+            SensorType.VERTICAL_RATIO
+        )
         val runSensors = ActivityType.getSensorTypeArray(ActivityType.RUN_SPEED_AND_CADENCE, null).toList()
-        assertTrue("RUN_SPEED_AND_CADENCE must contain VERTICAL_OSCILLATION", runSensors.contains(SensorType.VERTICAL_OSCILLATION))
-        assertTrue("RUN_SPEED_AND_CADENCE must contain GROUND_CONTACT_TIME", runSensors.contains(SensorType.GROUND_CONTACT_TIME))
+        rdSensors.forEach { rd ->
+            assertTrue("RUN_SPEED_AND_CADENCE must contain ${rd.name}", runSensors.contains(rd))
+        }
+
+        val nonRunActivities = listOf(
+            ActivityType.GENERIC_HR,
+            ActivityType.BIKE_SPEED_AND_CADENCE,
+            ActivityType.BIKE_POWER
+        )
+        nonRunActivities.forEach { activity ->
+            val sensors = ActivityType.getSensorTypeArray(activity, null).toList()
+            rdSensors.forEach { rd ->
+                assertFalse("${activity.name} must NOT contain ${rd.name}", sensors.contains(rd))
+            }
+        }
     }
 }

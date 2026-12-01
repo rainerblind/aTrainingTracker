@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.migration.parsers
 import android.content.ContentValues
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.database.LapRunningDynamics
 import com.atrainingtracker.trainingtracker.migration.ParsedLap
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.google.android.gms.maps.model.LatLng
@@ -67,7 +68,8 @@ data class ParsedWorkoutData(
     val sessionFeel: Int? = null,
     val rawRrIntervals: List<Double> = emptyList(),
     val parsedRrBeats: List<FitRrBeat> = emptyList(),
-    val raceResult: RaceResult? = null
+    val raceResult: RaceResult? = null,
+    val sessionRunningDynamics: LapRunningDynamics? = null
 )
 
 /**

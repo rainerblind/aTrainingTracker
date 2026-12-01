@@ -18,27 +18,38 @@
 
 package com.atrainingtracker.banalservice.ui.devices.devicelist
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 
 /**
- * Bottom popup presented when a base version athlete attempts to pair a 3rd device (REQ-SET-084, REQ-UI-149, ATT-5661).
- * Allows a 1-tap atomic swap with a currently paired device (with smart recommendation)
+ * Bottom popup presented when a base version athlete attempts to pair a 2nd external (BLE/ANT+)
+ * sensor (REQ-SET-084, REQ-UI-149, ATT-5661, ATT-9931).
+ * Allows a 1-tap atomic swap with an existing paired external sensor (with smart recommendation)
  * or navigation to the Supporter screen ("Support Development" / REQ-SET-084.4).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,16 +63,12 @@ fun SwapOrUpgradeDialog(
     onDismiss: () -> Unit,
     showFreeTrialHint: Boolean = false
 ) {
-    var selectedUnpairId by remember(candidateDevice.id) {
+    var selectedUnpairId by remember(candidateDevice.id, currentlyPairedDevices) {
         mutableStateOf(
             if (currentlyPairedDevices.any { it.id == recommendedUnpairDeviceId }) {
                 recommendedUnpairDeviceId
             } else {
-                val nonLocationDevice = currentlyPairedDevices.firstOrNull {
-                    it.deviceType != DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED &&
-                        it.deviceType != DeviceType.SPEED_AND_LOCATION_GPS
-                }
-                nonLocationDevice?.id ?: currentlyPairedDevices.firstOrNull()?.id ?: -1L
+                currentlyPairedDevices.firstOrNull()?.id ?: -1L
             }
         )
     }
@@ -71,120 +78,75 @@ fun SwapOrUpgradeDialog(
         onDismissRequest = onDismiss,
         icon = Icons.Default.SwapHoriz,
         actions = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = stringResource(R.string.cancel),
-                    textAlign = TextAlign.Center
-                )
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text(text = stringResource(R.string.cancel), textAlign = TextAlign.Center)
             }
         }
     ) {
-        Text(
-            text = stringResource(R.string.swap_dialog_message, candidateDevice.deviceName),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        SwapOrUpgradeSheetBody(
+            candidateDevice = candidateDevice,
+            currentlyPairedDevices = currentlyPairedDevices,
+            recommendedUnpairDeviceId = recommendedUnpairDeviceId,
+            selectedUnpairId = selectedUnpairId,
+            onSelectUnpairId = { selectedUnpairId = it },
+            onSwapConfirmed = onSwapConfirmed,
+            onNavigateToSupporter = onNavigateToSupporter,
+            onDismiss = onDismiss,
+            showFreeTrialHint = showFreeTrialHint
         )
+    }
+}
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        Text(
-            text = stringResource(R.string.swap_dialog_select_device_to_unpair),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold
+@Composable
+internal fun SwapOrUpgradeSheetBody(
+    candidateDevice: DeviceUiData,
+    currentlyPairedDevices: List<DeviceUiData>,
+    recommendedUnpairDeviceId: Long,
+    selectedUnpairId: Long,
+    onSelectUnpairId: (Long) -> Unit,
+    onSwapConfirmed: (unpairDeviceId: Long, pairDeviceId: Long) -> Unit,
+    onNavigateToSupporter: () -> Unit,
+    onDismiss: () -> Unit,
+    showFreeTrialHint: Boolean = false
+) {
+    Text(
+        text = stringResource(R.string.swap_dialog_message, candidateDevice.deviceName),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    Text(
+        text = stringResource(R.string.swap_dialog_select_device_to_unpair),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold
+    )
+    currentlyPairedDevices.forEach { device ->
+        QuotaSensorChoiceRow(
+            deviceName = device.deviceName,
+            isSelected = device.id == selectedUnpairId,
+            isRecommended = device.id == recommendedUnpairDeviceId,
+            onSelect = { onSelectUnpairId(device.id) }
         )
-
-        currentlyPairedDevices.forEach { device ->
-            val isSelected = device.id == selectedUnpairId
-            val isRecommended = device.id == recommendedUnpairDeviceId
-
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { selectedUnpairId = device.id },
-                shape = RoundedCornerShape(8.dp),
-                color = if (isSelected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                } else {
-                    MaterialTheme.colorScheme.surface
-                }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(
-                        selected = isSelected,
-                        onClick = { selectedUnpairId = device.id }
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = device.deviceName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                        )
-                        if (isRecommended) {
-                            Text(
-                                text = stringResource(R.string.supporter_recommended_badge),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        if (showFreeTrialHint) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = stringResource(R.string.supporter_trial_dialog_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-        }
-
-        // Stacked Full-Width Action Buttons (Rule 73 / REQ-SET-084.8 / ATT-5470)
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    }
+    Spacer(modifier = Modifier.height(4.dp))
+    if (showFreeTrialHint) {
+        QuotaFreeTrialHintBanner()
+    }
+    // Stacked Full-Width Action Buttons (Rule 73 / REQ-SET-084.8 / ATT-5470)
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = { if (selectedUnpairId != -1L) onSwapConfirmed(selectedUnpairId, candidateDevice.id) },
+            enabled = selectedUnpairId != -1L,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Button(
-                onClick = {
-                    if (selectedUnpairId != -1L) {
-                        onSwapConfirmed(selectedUnpairId, candidateDevice.id)
-                    }
-                },
-                enabled = selectedUnpairId != -1L,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(text = stringResource(R.string.swap_dialog_action_swap))
-            }
-
-            FilledTonalButton(
-                onClick = {
-                    onDismiss()
-                    onNavigateToSupporter()
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(text = stringResource(R.string.swap_dialog_action_unlock))
-            }
+            Text(text = stringResource(R.string.swap_dialog_action_swap))
+        }
+        FilledTonalButton(
+            onClick = { onDismiss(); onNavigateToSupporter() },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(text = stringResource(R.string.swap_dialog_action_unlock))
         }
     }
 }

@@ -36,6 +36,7 @@ import com.google.android.gms.maps.model.LatLng
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -52,8 +53,9 @@ internal data class ItpmsTelemetryTick(
     val bearingDeg: Double?,
     val speedMps: Double?,
     val altitudeMeters: Double?,
-    val yawRateRadPerSec: Double,
-    val timestampMs: Long
+    val yawRateRadPerSec: Double?,
+    val timestampMs: Long,
+    val bearingTimestampMs: Long? = if (bearingDeg != null) timestampMs else null
 )
 
 /**
@@ -80,6 +82,8 @@ internal class ItpmsSessionCoordinator(
     private val baselineLoadGenerations = ConcurrentHashMap<Long, AtomicLong>()
     private val pendingPersistPerDevice = LinkedHashMap<Long, Double>()
     private var pendingPersistFallbackMeters: Double? = null
+    private var prevDualBearingDeg: Double? = null
+    private var prevDualBearingTimestampMs: Long? = null
     @Volatile private var itpmsIoDispatcher: CoroutineDispatcher = Dispatchers.IO
     @Volatile private var baselineCircumferenceLoader: suspend (Long) -> Double = ::loadPersistedBaselineMeters
     @Volatile private var rawBaselineReader: (Long) -> Double = ::readRawBaselineMeters
@@ -101,14 +105,14 @@ internal class ItpmsSessionCoordinator(
         cachedBaselineCircumferences.clear()
         pendingBaselineLoads.clear()
         baselineLoadGenerations.clear()
-        synchronized(itpmsLock) { clearPendingPersistLocked() }
+        synchronized(itpmsLock) { clearPendingPersistLocked(); clearDualBearingFallbackLocked() }
     }
     internal fun processTelemetryTick(tick: ItpmsTelemetryTick, wheelPositionResolver: (MyDevice) -> WheelPosition?) {
-        if (tick.wheelDevices.isEmpty()) return
         val pendingAlerts = mutableListOf<PendingTpmsAlert>()
         synchronized(itpmsLock) {
-            if (isValidGnssTick(tick)) processSingleWheelGnssTick(tick, pendingAlerts)
+            if (tick.wheelDevices.isNotEmpty() && isValidGnssTick(tick)) processSingleWheelGnssTick(tick, pendingAlerts)
             if (tick.wheelDevices.size >= 2) processDualWheelTick(tick, wheelPositionResolver, pendingAlerts)
+            else breakDualWheelSegmentLocked()
         }
         for (alert in pendingAlerts) emitTpmsAlert(alert)
     }
@@ -140,21 +144,56 @@ internal class ItpmsSessionCoordinator(
     ) {
         val front = tick.wheelDevices.firstOrNull { wheelPositionResolver(it) == WheelPosition.FRONT }
         val rear = tick.wheelDevices.firstOrNull { wheelPositionResolver(it) == WheelPosition.REAR }
-        if (front != null && rear != null) {
-            val frontCal = ensureBaselineLoaded(front.deviceId) > 0.0
-            val rearCal = ensureBaselineLoaded(rear.deviceId) > 0.0
-            dualWheelTpmsEstimator.isCalibrated = frontCal && rearCal
-            val fDist = (front.getSensor(SensorType.DISTANCE_m)?.value as? Number)?.toDouble()
-            val rDist = (rear.getSensor(SensorType.DISTANCE_m)?.value as? Number)?.toDouble()
-            if (fDist != null && rDist != null) {
-                val fCalib = (front as? MyRemoteDevice)?.calibrationFactor ?: DEFAULT_CALIBRATION_METERS
-                val rCalib = (rear as? MyRemoteDevice)?.calibrationFactor ?: DEFAULT_CALIBRATION_METERS
-                dualWheelTpmsEstimator.processTelemetry(
-                    fDist, rDist, tick.speedMps ?: 0.0, tick.yawRateRadPerSec, fCalib, rCalib
-                )?.let { pendingAlerts.add(mapDualWheelAlert(it)) }
+        if (front == null || rear == null) { breakDualWheelSegmentLocked(); return }
+        val fDist = (front.getSensor(SensorType.DISTANCE_m)?.value as? Number)?.toDouble()
+        val rDist = (rear.getSensor(SensorType.DISTANCE_m)?.value as? Number)?.toDouble()
+        if (fDist == null || rDist == null) { breakDualWheelSegmentLocked(); return }
+        val frontCal = ensureBaselineLoaded(front.deviceId) > 0.0
+        val rearCal = ensureBaselineLoaded(rear.deviceId) > 0.0
+        dualWheelTpmsEstimator.isCalibrated = frontCal && rearCal
+        val effectiveYawRate = resolveEffectiveYawRateRadPerSecLocked(tick)
+        val fCalib = (front as? MyRemoteDevice)?.calibrationFactor ?: DEFAULT_CALIBRATION_METERS
+        val rCalib = (rear as? MyRemoteDevice)?.calibrationFactor ?: DEFAULT_CALIBRATION_METERS
+        dualWheelTpmsEstimator.processTelemetry(
+            fDist, rDist, tick.speedMps ?: 0.0, effectiveYawRate, fCalib, rCalib
+        )?.let { pendingAlerts.add(mapDualWheelAlert(it)) }
+    }
+
+    private fun resolveEffectiveYawRateRadPerSecLocked(tick: ItpmsTelemetryTick): Double? =
+        tick.yawRateRadPerSec?.takeIf { it.isFinite() }?.also { clearDualBearingFallbackLocked() }
+            ?: computeGnssBearingRateLocked(tick)
+
+    private fun computeGnssBearingRateLocked(tick: ItpmsTelemetryTick): Double? {
+        val bTs = resolveFreshBearingTimestamp(tick)
+        val validBearing = tick.bearingDeg?.takeIf { it.isFinite() && isValidFallbackAccuracy(tick.accuracyMeters) }
+        val prevB = prevDualBearingDeg; val prevT = prevDualBearingTimestampMs
+        val dtSec = if (bTs != null && prevT != null) (bTs - prevT) / MILLIS_PER_SECOND else Double.NaN
+        val backwardTs = dtSec.isFinite() && dtSec < 0.0
+        var rateRadPerSec: Double? = null
+        if (bTs == null || validBearing == null || backwardTs) {
+            clearDualBearingFallbackLocked()
+        } else if (dtSec != 0.0) {
+            prevDualBearingDeg = validBearing; prevDualBearingTimestampMs = bTs
+            if (prevB != null && dtSec.isFinite() && dtSec <= MAX_DUAL_BEARING_DT_SEC) {
+                val wrapped = ((validBearing - prevB) % FULL_CIRCLE_DEG + HALF_CIRCLE_OFFSET_DEG) % FULL_CIRCLE_DEG
+                rateRadPerSec = Math.toRadians(abs(wrapped - HALF_CIRCLE_DEG) / dtSec)
             }
         }
+        return rateRadPerSec
     }
+
+    private fun resolveFreshBearingTimestamp(tick: ItpmsTelemetryTick): Long? =
+        tick.bearingTimestampMs?.takeIf { it > 0L && (tick.timestampMs - it) in 0L..MAX_DUAL_BEARING_AGE_MS }
+
+    private fun isValidFallbackAccuracy(acc: Double?): Boolean =
+        acc != null && acc.isFinite() && acc in 0.0..MAX_FALLBACK_ACC_M
+
+    internal fun breakDualWheelSegment() = synchronized(itpmsLock) { breakDualWheelSegmentLocked() }
+    private fun breakDualWheelSegmentLocked() {
+        dualWheelTpmsEstimator.breakSegment()
+        clearDualBearingFallbackLocked()
+    }
+    private fun clearDualBearingFallbackLocked() { prevDualBearingDeg = null; prevDualBearingTimestampMs = null }
 
     private fun mapSingleWheelAlert(alert: IndirectTpmsEstimator.TpmsAlertResult): PendingTpmsAlert = when (alert) {
         is IndirectTpmsEstimator.TpmsAlertResult.LowPressure -> PendingTpmsAlert(
@@ -199,7 +238,7 @@ internal class ItpmsSessionCoordinator(
     }
     /** Clears unconsumed stale snapshots on `READY -> TRACKING` start and refreshes baselines (`REQ-SEN-036.3`). */
     internal fun onTrackingStarted() {
-        synchronized(itpmsLock) { clearPendingPersistLocked() }
+        synchronized(itpmsLock) { clearPendingPersistLocked(); clearDualBearingFallbackLocked() }
         refreshAllBaselines()
     }
     /** Snapshots locked circumferences before reset across duplicate `clearBreadcrumbs()` (`REQ-SEN-036.3`). */
@@ -212,13 +251,11 @@ internal class ItpmsSessionCoordinator(
             itpmsEstimator.resetSession()
             perDeviceItpmsEstimators.values.forEach { it.resetSession() }
             dualWheelTpmsEstimator.resetSession()
+            clearDualBearingFallbackLocked()
         }
         refreshAllBaselines()
     }
-    private fun clearPendingPersistLocked() {
-        pendingPersistPerDevice.clear()
-        pendingPersistFallbackMeters = null
-    }
+    private fun clearPendingPersistLocked() { pendingPersistPerDevice.clear(); pendingPersistFallbackMeters = null }
     private fun snapshotLockedEstimatorsLocked(target: MutableMap<Long, Double>) {
         for ((devId, est) in perDeviceItpmsEstimators) {
             if (est.isStartLocked && isValidCircumferenceMeters(est.startCircumferenceMeters)) {
@@ -339,6 +376,7 @@ internal class ItpmsSessionCoordinator(
             pendingPersistPerDevice.remove(deviceId)
             dualWheelTpmsEstimator.resetSession()
             dualWheelTpmsEstimator.isCalibrated = false
+            clearDualBearingFallbackLocked()
         }
     }
     private fun loadPersistedBaselineMeters(deviceId: Long): Double = rawBaselineReader(deviceId).let { raw ->
@@ -371,6 +409,13 @@ internal class ItpmsSessionCoordinator(
         private val DEBUG = BANALService.getDebug(true)
         private const val DEFAULT_CALIBRATION_METERS = 2.100
         private const val MILLIMETERS_PER_METER = 1000.0
+        private const val MILLIS_PER_SECOND = 1000.0
+        private const val MAX_DUAL_BEARING_DT_SEC = 5.0
+        private const val MAX_DUAL_BEARING_AGE_MS = 5_000L
+        private const val MAX_FALLBACK_ACC_M = 12.0
+        private const val FULL_CIRCLE_DEG = 360.0
+        private const val HALF_CIRCLE_DEG = 180.0
+        private const val HALF_CIRCLE_OFFSET_DEG = 540.0
         internal const val MIN_VALID_CIRCUMFERENCE_METERS = 0.5
         internal const val MAX_VALID_CIRCUMFERENCE_METERS = 4.0
         internal fun isValidCircumferenceMeters(meters: Double): Boolean =

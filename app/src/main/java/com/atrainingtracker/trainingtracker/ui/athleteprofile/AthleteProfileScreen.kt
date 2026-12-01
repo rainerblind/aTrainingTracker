@@ -147,36 +147,44 @@ fun AthleteProfileScreen(
     initialTab: Int = 0,
     onOpenDrawer: (() -> Unit)? = null,
     onNavigateToMorningHrv: (() -> Unit)? = null,
+    onNavigateToMorningWellness: (() -> Unit)? = onNavigateToMorningHrv,
     onNavigateToZones: ((Int) -> Unit)? = null,
     onNavigateToWorkoutDetail: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
-    AthleteProfileContent(
-        uiState = uiState,
-        onSelectPlotMetric = viewModel::selectPlotMetric,
-        onSelectTimeRange = viewModel::selectTimeRange,
-        onSelectPmcTimeRange = viewModel::selectTimeRange,
-        onSelectCardioMetric = viewModel::selectCardioTrendMetric,
-        onSelectCardioTimeRange = viewModel::selectTimeRange,
-        onSelectMmpTimeWindow = viewModel::selectMmpTimeWindow,
-        onToggleMmpDensityHeatmap = viewModel::setMmpDensityHeatmapEnabled,
-        onSelectHistoryFilter = viewModel::selectHistoryFilter,
-        onAddEntry = viewModel::addEntry,
-        onUpdateEntry = viewModel::updateEntry,
-        onDeleteEntry = viewModel::deleteEntry,
-        onSelectHrvPosture = viewModel::selectHrvPosture,
-        onSelectHrvMetricMode = viewModel::selectHrvMetricMode,
-        onToggleHrvTrainingLoad = viewModel::toggleHrvTrainingLoad,
-        onDeleteHrvReading = viewModel::deleteHrvReading,
-        onOpenDrawer = onOpenDrawer,
-        onNavigateToMorningHrv = onNavigateToMorningHrv,
-        onNavigateToZones = onNavigateToZones,
-        onNavigateToWorkoutDetail = onNavigateToWorkoutDetail,
-        initialTab = initialTab,
-        modifier = modifier
-    )
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalWellnessTabCallbacks provides WellnessTabCallbacks(
+            onSelectTimeRange = viewModel::selectWellnessTimeRange,
+            onNavigateToMorningWellness = onNavigateToMorningWellness
+        )
+    ) {
+        AthleteProfileContent(
+            uiState = uiState,
+            onSelectPlotMetric = viewModel::selectPlotMetric,
+            onSelectTimeRange = viewModel::selectTimeRange,
+            onSelectPmcTimeRange = viewModel::selectTimeRange,
+            onSelectCardioMetric = viewModel::selectCardioTrendMetric,
+            onSelectCardioTimeRange = viewModel::selectTimeRange,
+            onSelectMmpTimeWindow = viewModel::selectMmpTimeWindow,
+            onToggleMmpDensityHeatmap = viewModel::setMmpDensityHeatmapEnabled,
+            onSelectHistoryFilter = viewModel::selectHistoryFilter,
+            onAddEntry = viewModel::addEntry,
+            onUpdateEntry = viewModel::updateEntry,
+            onDeleteEntry = viewModel::deleteEntry,
+            onSelectHrvPosture = viewModel::selectHrvPosture,
+            onSelectHrvMetricMode = viewModel::selectHrvMetricMode,
+            onToggleHrvTrainingLoad = viewModel::toggleHrvTrainingLoad,
+            onDeleteHrvReading = viewModel::deleteHrvReading,
+            onOpenDrawer = onOpenDrawer,
+            onNavigateToMorningHrv = onNavigateToMorningHrv,
+            onNavigateToZones = onNavigateToZones,
+            onNavigateToWorkoutDetail = onNavigateToWorkoutDetail,
+            initialTab = initialTab,
+            modifier = modifier
+        )
+    }
 }
 
 /**
@@ -325,6 +333,7 @@ fun AthleteProfileContent(
                                 R.string.fitness_tab_body -> Modifier.testTag("fitness_hub_tab_body")
                                 R.string.fitness_tab_pmc -> Modifier.testTag("fitness_hub_tab_pmc")
                                 R.string.fitness_tab_hrv -> Modifier.testTag("fitness_hub_tab_hrv")
+                                R.string.fitness_tab_wellness -> Modifier.testTag("fitness_hub_tab_wellness")
                                 else -> Modifier
                             }
                             Tab(
@@ -469,6 +478,18 @@ fun AthleteProfileContent(
                                 }
                             }
                         }
+                    }
+                    R.string.fitness_tab_wellness -> {
+                        val wellnessCallbacks = LocalWellnessTabCallbacks.current
+                        MorningWellnessTabContent(
+                            series = uiState.wellnessTrendSeries,
+                            hasAnyWellnessEntries = uiState.hasAnyWellnessEntries,
+                            selectedTimeRange = uiState.selectedWellnessTimeRange,
+                            onSelectTimeRange = wellnessCallbacks.onSelectTimeRange,
+                            onNavigateToMorningWellness =
+                                wellnessCallbacks.onNavigateToMorningWellness ?: onNavigateToMorningHrv,
+                            navBarBottomPadding = navBarBottomPadding
+                        )
                     }
                     R.string.fitness_tab_body -> {
                         LazyColumn(

@@ -38,7 +38,8 @@ public enum SensorSubCategory {
     LAP_METRICS(R.string.sensor_sub_category_lap_metrics),
     RADAR_SAFETY(R.string.sensor_sub_category_radar_safety),
     AMBIENT_TEMPERATURE(R.string.sensor_sub_category_ambient_temperature),
-    PHONE_BATTERY_GROUP(R.string.sensor_sub_category_phone_battery);
+    PHONE_BATTERY_GROUP(R.string.sensor_sub_category_phone_battery),
+    RUNNING_DYNAMICS(R.string.sensor_sub_category_running_dynamics);
 
     @StringRes
     private final int titleResId;

@@ -2397,14 +2397,14 @@
     <string name="supporter_price_per_period">%1$s / %2$s</string>
     <string name="supporter_core_invariant_title" formatted="false">Funzionalità di base 100% gratuite</string>
     <string name="supporter_core_invariant_body" formatted="false">La registrazione degli allenamenti, le mappe, la telemetria dei sensori e l\'esportazione offline GPX/TCX/FIT rimangono gratuiti al 100% e senza pubblicità per sempre. Ogni contributo dei sostenitori finanzia direttamente lo sviluppo continuo, la manutenzione e il miglioramento di aTrainingTracker: grazie per aiutarci a far crescere l\'app!</string>
-    <string name="swap_dialog_title">Limite dispositivi (2/2 posti utilizzati)</string>
-    <string name="swap_dialog_select_device_to_unpair">Seleziona il dispositivo da dissociare:</string>
-    <string name="swap_dialog_message">Nella versione base possono essere associati al massimo 2 dispositivi contemporaneamente (es. GPS + Barometro). Per associare \'%1$s\', deseleziona un dispositivo esistente o sostieni lo sviluppo continuo dell\'app per sbloccare sensori illimitati.</string>
+    <string name="swap_dialog_title">Limite sensori esterni (1/1 posto utilizzato)</string>
+    <string name="swap_dialog_select_device_to_unpair">Seleziona il sensore esterno da dissociare:</string>
+    <string name="swap_dialog_message">Nella versione base tutti i sensori dello smartphone restano gratuiti e può essere associato 1 sensore esterno (BLE/ANT+) alla volta. Per associare \'%1$s\', dissocia un sensore esterno esistente o sostieni lo sviluppo continuo dell\'app per sbloccare sensori esterni illimitati.</string>
     <string name="swap_dialog_action_swap">Sostituisci &amp; associa</string>
     <string name="swap_dialog_action_unlock">Sostieni lo sviluppo</string>
-    <string name="keep_two_sensors_title">Seleziona 2 sensori attivi</string>
-    <string name="keep_two_sensors_message">Il tuo abbonamento è scaduto e la versione base supporta fino a 2 sensori attivi. Seleziona 2 sensori da mantenere attivi. I sensori in eccesso verranno dissociati senza cancellare dati di calibrazione o equipaggiamento.</string>
-    <string name="keep_two_sensors_selection_header">Sensori attivi (%1$d/%2$d):</string>
+    <string name="keep_two_sensors_title">Seleziona 1 sensore esterno attivo</string>
+    <string name="keep_two_sensors_message">Il tuo abbonamento è scaduto. Nella versione base tutti i sensori dello smartphone restano attivi e 1 sensore esterno (BLE/ANT+) può rimanere associato. Seleziona 1 sensore esterno da mantenere attivo. Gli altri sensori esterni verranno dissociati senza cancellare dati di calibrazione o equipaggiamento.</string>
+    <string name="keep_two_sensors_selection_header">Sensori esterni (%1$d/%2$d):</string>
     <string name="keep_two_sensors_action_confirm">Conferma selezione</string>
     <string name="keep_two_sensors_action_unlock">Sostieni lo sviluppo</string>
     <string name="drawer_supporter">Sostenitore &amp; Pro</string>

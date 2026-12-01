@@ -23,6 +23,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import com.atrainingtracker.database.BaseDatabaseManager;
+import com.atrainingtracker.database.SqliteSchemaUtils;
 import android.database.sqlite.SQLiteFullException;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.provider.BaseColumns;
@@ -111,6 +112,22 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
      * @param description Optional lap description.
      */
     public void saveLap(long workoutId, long lapNr, @Nullable String timeStart, int lapTime, double lapDistance, double averageSpeed, @Nullable String name, @Nullable String description) {
+        saveLap(workoutId, lapNr, timeStart, lapTime, lapDistance, averageSpeed, name, description, null);
+    }
+
+    /**
+     * Inserts a new lap record with optional persisted Running Dynamics averages (`REQ-EXP-054.3`, `Laps.db` v4).
+     */
+    public void saveLap(
+            long workoutId,
+            long lapNr,
+            @Nullable String timeStart,
+            int lapTime,
+            double lapDistance,
+            double averageSpeed,
+            @Nullable String name,
+            @Nullable String description,
+            @Nullable LapRunningDynamics runningDynamics) {
         if (DEBUG)
             Log.i(TAG, "saveLap: workoutId=" + workoutId + ", lapNr=" + lapNr + ", timeStart=" + timeStart + ", lapTime=" + lapTime + ", lapDistance=" + lapDistance + ", name=" + name);
 
@@ -147,12 +164,35 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
         if (description != null) {
             values.put(Laps.DESCRIPTION, description);
         }
+        putRunningDynamics(values, runningDynamics);
 
         try {
             getDatabase().insertOrThrow(Laps.TABLE, null, values);
         } catch (Exception e) {
             Log.e(TAG, "Error saving lap for workoutId: " + workoutId, e);
         }
+    }
+
+    private static void putFiniteDouble(@NonNull ContentValues values, @NonNull String column, @Nullable Double value) {
+        if (value != null && !Double.isNaN(value) && !Double.isInfinite(value)) {
+            values.put(column, value);
+        }
+    }
+
+    private static void putRunningDynamics(@NonNull ContentValues values, @Nullable LapRunningDynamics runningDynamics) {
+        if (runningDynamics == null) {
+            return;
+        }
+        putFiniteDouble(values, Laps.AVG_VERTICAL_OSCILLATION_cm, runningDynamics.getAvgVerticalOscillationCm());
+        putFiniteDouble(values, Laps.AVG_GROUND_CONTACT_TIME_ms, runningDynamics.getAvgGroundContactTimeMs());
+        putFiniteDouble(values, Laps.AVG_GROUND_CONTACT_BALANCE_pct, runningDynamics.getAvgGroundContactBalancePct());
+        putFiniteDouble(values, Laps.AVG_STEP_LENGTH_m, runningDynamics.getAvgStepLengthM());
+        putFiniteDouble(values, Laps.AVG_VERTICAL_RATIO_pct, runningDynamics.getAvgVerticalRatioPct());
+    }
+
+    @Nullable
+    private static Double getNullableDouble(@NonNull Cursor cursor, int columnIndex) {
+        return (columnIndex != -1 && !cursor.isNull(columnIndex)) ? cursor.getDouble(columnIndex) : null;
     }
 
     public void saveLap(long workoutId, long lapNr, @Nullable String timeStart, int lapTime, double lapDistance, double averageSpeed) {
@@ -222,6 +262,11 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
                 int speedAvgIdx = cursor.getColumnIndexOrThrow(Laps.SPEED_AVERAGE_mps);
                 int nameIdx = cursor.getColumnIndex(Laps.NAME);
                 int descIdx = cursor.getColumnIndex(Laps.DESCRIPTION);
+                int avgVoIdx = cursor.getColumnIndex(Laps.AVG_VERTICAL_OSCILLATION_cm);
+                int avgGctIdx = cursor.getColumnIndex(Laps.AVG_GROUND_CONTACT_TIME_ms);
+                int avgGctbIdx = cursor.getColumnIndex(Laps.AVG_GROUND_CONTACT_BALANCE_pct);
+                int avgStepIdx = cursor.getColumnIndex(Laps.AVG_STEP_LENGTH_m);
+                int avgVrIdx = cursor.getColumnIndex(Laps.AVG_VERTICAL_RATIO_pct);
 
                 while (cursor.moveToNext()) {
                     long id = cursor.getLong(idIdx);
@@ -235,7 +280,12 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
                     String desc = descIdx != -1 && !cursor.isNull(descIdx) ? cursor.getString(descIdx) : null;
 
                     laps.add(new com.atrainingtracker.trainingtracker.ui.aftermath.LapData(
-                            id, wId, lapNr, timeStart, timeTotal, distTotal, speedAvg, name, desc
+                            id, wId, lapNr, timeStart, timeTotal, distTotal, speedAvg, name, desc,
+                            getNullableDouble(cursor, avgVoIdx),
+                            getNullableDouble(cursor, avgGctIdx),
+                            getNullableDouble(cursor, avgGctbIdx),
+                            getNullableDouble(cursor, avgStepIdx),
+                            getNullableDouble(cursor, avgVrIdx)
                     ));
                 }
             }
@@ -294,6 +344,11 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
                     int speedAvgIdx = cursor.getColumnIndexOrThrow(Laps.SPEED_AVERAGE_mps);
                     int nameIdx = cursor.getColumnIndex(Laps.NAME);
                     int descIdx = cursor.getColumnIndex(Laps.DESCRIPTION);
+                    int avgVoIdx = cursor.getColumnIndex(Laps.AVG_VERTICAL_OSCILLATION_cm);
+                    int avgGctIdx = cursor.getColumnIndex(Laps.AVG_GROUND_CONTACT_TIME_ms);
+                    int avgGctbIdx = cursor.getColumnIndex(Laps.AVG_GROUND_CONTACT_BALANCE_pct);
+                    int avgStepIdx = cursor.getColumnIndex(Laps.AVG_STEP_LENGTH_m);
+                    int avgVrIdx = cursor.getColumnIndex(Laps.AVG_VERTICAL_RATIO_pct);
 
                     while (cursor.moveToNext()) {
                         long id = cursor.getLong(idIdx);
@@ -312,7 +367,12 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
                             result.put(wId, list);
                         }
                         list.add(new com.atrainingtracker.trainingtracker.ui.aftermath.LapData(
-                                id, wId, lapNr, timeStart, timeTotal, distTotal, speedAvg, name, desc
+                                id, wId, lapNr, timeStart, timeTotal, distTotal, speedAvg, name, desc,
+                                getNullableDouble(cursor, avgVoIdx),
+                                getNullableDouble(cursor, avgGctIdx),
+                                getNullableDouble(cursor, avgGctbIdx),
+                                getNullableDouble(cursor, avgStepIdx),
+                                getNullableDouble(cursor, avgVrIdx)
                         ));
                     }
                 }
@@ -386,6 +446,7 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
                 if (lap.getDescription() != null) {
                     values.put(Laps.DESCRIPTION, lap.getDescription());
                 }
+                putRunningDynamics(values, lap.toRunningDynamicsOrNull());
                 db.insertOrThrow(Laps.TABLE, null, values);
             }
 
@@ -531,11 +592,16 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
         public static final String SPEED_AVERAGE_mps = "speedAverage_mps";
         public static final String NAME = "name";
         public static final String DESCRIPTION = "description";
+        public static final String AVG_VERTICAL_OSCILLATION_cm = "avgVerticalOscillation_cm";
+        public static final String AVG_GROUND_CONTACT_TIME_ms = "avgGroundContactTime_ms";
+        public static final String AVG_GROUND_CONTACT_BALANCE_pct = "avgGroundContactBalance_pct";
+        public static final String AVG_STEP_LENGTH_m = "avgStepLength_m";
+        public static final String AVG_VERTICAL_RATIO_pct = "avgVerticalRatio_pct";
     }
 
     public static class LapsDbHelper extends SQLiteOpenHelper {
         public static final String DB_NAME = "Laps.db";
-        public static final int DB_VERSION = 3; // Bumped to 3 for idx_laps_workout_id (REQ-DAT-034, ATT-4008)
+        public static final int DB_VERSION = 4; // Bumped to 4 for Running Dynamics lap average columns (REQ-EXP-054.3, ATT-8191)
         protected static final String CREATE_TABLE = "create table " + Laps.TABLE + " ("
                 + Laps.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + Laps.WORKOUT_ID + " int,"
@@ -545,7 +611,12 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
                 + Laps.DISTANCE_TOTAL_m + " real,"
                 + Laps.SPEED_AVERAGE_mps + " real,"
                 + Laps.NAME + " TEXT,"
-                + Laps.DESCRIPTION + " TEXT)";
+                + Laps.DESCRIPTION + " TEXT,"
+                + Laps.AVG_VERTICAL_OSCILLATION_cm + " real,"
+                + Laps.AVG_GROUND_CONTACT_TIME_ms + " real,"
+                + Laps.AVG_GROUND_CONTACT_BALANCE_pct + " real,"
+                + Laps.AVG_STEP_LENGTH_m + " real,"
+                + Laps.AVG_VERTICAL_RATIO_pct + " real)";
         public static final String CREATE_INDEX_WORKOUT_ID = "CREATE INDEX IF NOT EXISTS idx_laps_workout_id ON "
                 + Laps.TABLE + " (" + Laps.WORKOUT_ID + ");";
         private static final String TAG = "LapsDbHelper";
@@ -588,6 +659,14 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
                 } catch (Exception e) {
                     Log.w(TAG, "Failed creating index idx_laps_workout_id", e);
                 }
+            }
+
+            if (oldVersion < 4) {
+                SqliteSchemaUtils.addColumnIfNotExistsLenient(db, Laps.TABLE, Laps.AVG_VERTICAL_OSCILLATION_cm, "real", null);
+                SqliteSchemaUtils.addColumnIfNotExistsLenient(db, Laps.TABLE, Laps.AVG_GROUND_CONTACT_TIME_ms, "real", null);
+                SqliteSchemaUtils.addColumnIfNotExistsLenient(db, Laps.TABLE, Laps.AVG_GROUND_CONTACT_BALANCE_pct, "real", null);
+                SqliteSchemaUtils.addColumnIfNotExistsLenient(db, Laps.TABLE, Laps.AVG_STEP_LENGTH_m, "real", null);
+                SqliteSchemaUtils.addColumnIfNotExistsLenient(db, Laps.TABLE, Laps.AVG_VERTICAL_RATIO_pct, "real", null);
             }
 
             if (DEBUG) Log.d(TAG, "onUpgraded from " + oldVersion + " to " + newVersion);

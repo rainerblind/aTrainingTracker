@@ -1,14 +1,14 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.71  
+**Version**: 1.0.72  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 83
+**Total Requirements**: 84
 
 ---
 
@@ -2481,6 +2481,32 @@
 
 ---
 
+### REQ-HRV-056: Fitness & Physiology Wellness Tab with 3-Lane Sleep, Subjective Ratings, and Quantified Context-Tag Charts (`ATT-9952`) [Verified]
+- **System Requirement(s)**: Derived (SW-only) extending `SYSREQ-TRK-012` (longitudinal morning wellness visualization in Fitness & Physiology)
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-HRV-056`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `MorningWellnessTrendModel.kt`, `MorningWellnessTrendChart.kt`, `MorningWellnessTrendCard.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `ATrainingTrackerApp.kt`, `Color.kt`, `values*/strings_hrv.xml`
+- **Localization Parity**: `9/9 locales (values*/strings_hrv.xml: fitness_tab_wellness, wellness_log_morning_cta, wellness_trend_title, wellness_trend_subtitle, wellness_range_7d, wellness_range_14d, wellness_range_28d, wellness_lane_sleep, wellness_lane_ratings, wellness_lane_tags, wellness_legend_sleep_duration, wellness_legend_sleep_target, wellness_legend_sleep_quality, wellness_legend_morning_feeling, wellness_legend_muscle_soreness, wellness_legend_alcohol_scale, wellness_readout_no_entry, wellness_readout_score_fmt, wellness_readout_scrub_hint, wellness_empty_onboarding_title, wellness_empty_onboarding_desc, wellness_empty_window_title, wellness_empty_window_desc)`
+- **Rationale**: Morning Check persists sleep duration/schedule, subjective ratings (1–5), and quantified context tags (`Alcohol:1..4+`, `Sick`, `Travel`, `Rest`) in `HrvReadiness.db`, but `HrvReadinessTrendCard` plots only autonomic HRV and hides in pure-wellness mode. A dedicated Wellness tab lets athletes inspect longitudinal sleep, feeling, soreness, and lifestyle context directly on narrow portrait screens (`ATT-9952`).
+- **Description**:
+  1. *Dedicated Wellness Tab & Isolated ViewModel State (`REQ-HRV-056.1`)*: `resolveFitnessHubTabs` and `AthleteProfileScreen` (`PrimaryScrollableTabRow` + `HorizontalPager`) SHALL include a dedicated **Wellness** tab (`R.string.fitness_tab_wellness`, `fitness_hub_tab_wellness`) immediately after `HRV & Readiness` without placing time-range controls in the tab bar, while `AthleteProfileViewModel` exposes an isolated `wellnessUiState` (`AthleteWellnessTabUiState`, zero cross-tab PMC recomputation) and refreshes reactively via `hrvReadinessRepo.readinessMutationEvents`. `ATrainingTrackerApp` SHALL wire `onNavigateToMorningWellness` to `NavRoutes.morningHrv(forceFullHrv = false)` while preserving `forceFullHrv = true` on the HRV tab (`REQ-HRV-045`).
+  2. *Dedicated 7d / 14d / 28d Time-Range Selector (`REQ-HRV-056.2`)*: Inside `MorningWellnessTrendCard`, a dedicated Material 3 `SingleChoiceSegmentedButtonRow` + `SegmentedButton(icon = {})` (`design_guidelines.md §1.4`) SHALL switch between **7 days** (`7d`), **14 days** (`14d`, default), and **4 weeks** (`28d`), smoothly updating the fixed calendar grid with legible, horizontally clamped, non-overlapping X-axis date ticks across all 3 ranges.
+  3. *Settings-Driven Visibility, Pure-Wellness Support & Sparse-Data Resilience (`REQ-HRV-056.3`)*: `MorningWellnessTrendProjector` SHALL filter visible lanes and metrics strictly according to Morning Check preferences (`enableSleepDurationAndQuality`, `enableMorningEnergy`, `enableMuscleSoreness`, `enableContextTags`), project pure-wellness rows with `rmssdMs == null && lnRmssd == null` (deduplicating same-day rows by `isPrimaryForDay`, populated visible wellness field count, and latest timestamp), and render sparse data (`1–2` logged days inside a `7d/14d/28d` window) with clean empty gaps on unlogged days.
+  4. *Aligned 3-Lane Chart, Responsive 28-Day Context Strip & Gesture-Safe Scrubbing (`REQ-HRV-056.4`)*: `MorningWellnessTrendCanvas` SHALL render all enabled lanes on one shared calendar X-axis (`columnCenterX(i)`): (a) Sleep Duration vertical bars (`Rule 69` rounded top, sharp bottom) with dashed `7.5h` target reference line + surface-backed label pill and clean Y-axis; (b) Subjective Ratings (`1–5`) smooth monotone cubic curves (gapped on unlogged days) with distinct point markers (`Sleep Quality` ring, `Morning Feeling` filled circle, `Muscle Soreness` diamond) and `1/3/5` Y-axis; (c) Context Tags & Quantified Alcohol strip showing `Alcohol:1..4+` color-tinted by intensity (`MILD` -> `MODERATE` -> `HIGH`) and crisp geometric glyphs (`Sick`, `Travel`, `Rest`) scaling automatically to non-overlapping intensity-coded vertical mini-bars and stacked micro-dots in `28d` portrait mode. Horizontal tap/scrub (`ChartGestureDisambiguator`) SHALL highlight the selected day across all visible lanes while yielding vertical drags to the parent `LazyColumn` and updating the compact readout header above the chart with exact sleep duration (plus `ATT-9971` bedtime–wake range when present), enabled subjective scores, and localized context tag badges (`HrvContextTagBadgesRow`).
+  5. *9-Locale Parity, Centralized Theme Tokens & `Rule 8.5` Stress-Locale Ergonomics (`REQ-HRV-056.5`)*: All Wellness strings SHALL maintain `9/9` locale parity in `values*/strings_hrv.xml` (positional specifiers, zero emojis); all chart colors SHALL reside in centralized Light/Dark/AMOLED `TTColor` tokens (`resolveWellnessPalette`, zero inline hex colors); and `360.dp` `de`/`pl` `1.3x` font-scale layouts SHALL render with zero mid-word wrapping or truncation across the Wellness tab, segmented selector, readout header, and `FlowRow` legend (`Rule 8.5`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* the user opens **Fitness & Physiology** (`AthleteProfileScreen`), *When* viewing the top tab bar in `360.dp` portrait mode, *Then* the **Wellness** tab is present without crowding or embedding time-range controls in the tab bar.
+  • *Given* the user is on the **Wellness** tab, *When* switching between **7 days**, **14 days**, and **4 weeks**, *Then* the chart updates cleanly to `7`/`14`/`28` calendar slots with legible non-overlapping X-axis labels and portrait layout.
+  • *Given* pure-wellness entries without HRV sensor data and specific Morning Check metrics disabled in settings (including sparse `1–2` logged days), *When* the Wellness tab renders, *Then* only enabled lanes/metrics are displayed, unlogged days render cleanly as gaps, and the card remains visible without HRV sensor data.
+  • *Given* entries with `Alcohol:1..4+` and `Sick`/`Travel`/`Rest` tags plus bedtime–wake sleep times, *When* the user views the chart and taps or scrubs a day, *Then* the aligned context strip highlights alcohol intensity and context glyphs and the readout header shows exact sleep duration/range, subjective scores, and context tags.
+  • *Given* all 9 supported locales and Light, Dark, and AMOLED themes, *When* the Wellness tab renders, *Then* all labels, legends, range buttons, and empty states are localized with high-contrast theme-aware colors and zero mid-word wrapping.
+- **Invariants**: `AthleteProfileScreen.kt <= 1,975` LoC (`1,879`); `AthleteProfileViewModel.kt <= 1,500` LoC (`1,053`); `0` Detekt unbaselined issues (`app/detekt-baseline.xml` untouched); `0` inline hex colors (`ThemeColorCentralizationAuditTest` PASS); `REQ-UI-2803.3` zero cross-tab PMC recomputation; `9/9` locale parity (`TranslationParityTest` PASS).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2557,3 +2583,4 @@
 | `1.0.69` | 2026-12-01 | Lane 3 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Gate 3 (`ATT-9975`) Rev 2 hardening on `[Planned]` `REQ-HRV-055` (`.2`–`.5`): hosted M3 `TimePicker` in `AppModalBottomSheet` (`design_guidelines.md §5.3/§5.8`), specified `Manual Edit > Hydrated Entry > HC Prefill > Smart Default` precedence, independent `tuningConfigFlow` + one-shot `lastSleepTimesFlow` + injectable `ioDispatcher`, non-binding hydration on HRV-bearing rows (`rmssdMs != null`), `DURATION_SLIDER` nulling + `coerceIn(180f, 720f)` + `setSleepDurationMinutes` legacy parity, `Math.floorMod` & `bed==wake -> 0` / `23:58 -> 00:00` edge rules, and multi-surface `Rule 8.5` visual inspection scope. |
 | `1.0.70` | 2026-12-01 | Lane 3 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Promoted `REQ-HRV-055` (`.1`–`.5`) to `[Verified]` following Stages 4–5 implementation (`MorningHrvSleepCoordinator.kt` extracted for Detekt hygiene), 158/158 passing Tier 1 unit/migration/UI/l10n/contract tests across 16 suites, 0 Detekt issues, `Rule 8.5` PNG audits (Light/Dark + `360dp` `de`/`pl` @ `1.3x`), and live `emulator-5554` verification (`CRASH_LOG_LEN=0`). |
 | `1.0.71` | 2026-12-01 | Lane 2 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Stage 6 Bounce 1/5 heal: gated `MorningHrvSleepCoordinator` smart defaults strictly on `SleepInputMode.BEDTIME_AND_WAKE` (preserving/restoring `SleepScheduleMath.DEFAULT_SLEEP_DURATION_MIN = 450` in `DURATION_SLIDER` mode across both flow emission orders), unified clamped slider header/thumb display + `Locale.getDefault()` fallback in `MorningHrvContextComponents.kt`, and replaced fire-and-forget `saveLastSleepTimes` launch in `MorningHrvCheckViewModel.saveStandaloneWellness()` with structured `withContext(ioDispatcher)`. |
+| `1.0.72` | 2026-12-01 | Lane 3 Author (`ATT-9952`, `--as agent1`) | `ATT-9952` | Added and verified (`[Verified]`) `REQ-HRV-056` (`.1`–`.5`, Derived SW-only extending `SYSREQ-TRK-012`) for Fitness & Physiology Wellness tab, isolated `wellnessUiState`, `SingleChoiceSegmentedButtonRow` `7d/14d/28d` selector, settings-filtered pure-wellness 3-lane Canvas chart (Sleep Duration + 7.5h target, Subjective Ratings 1–5, responsive Quantified Alcohol `1..4+` & Context Tags strip) with `ChartGestureDisambiguator` tap/scrub readout, centralized `TTColor` tokens, 9-locale `strings_hrv.xml` parity, `60/60` targeted/contract PASS, `:app:detekt` `0` issues, `Rule 8.5` 360dp EN/DE/PL Light/Dark/AMOLED PNG audit, and live `emulator-5554` verification (`CRASH_COUNT=0`). |

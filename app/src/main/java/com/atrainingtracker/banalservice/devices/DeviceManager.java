@@ -245,6 +245,7 @@ public class DeviceManager {
             long deviceId = -1;
             boolean isNew = false;
             boolean isWorkoutActive = false;
+            boolean shouldAutoPair = true;
 
             synchronized (mDeviceDbLock) {
                 isWorkoutActive = (TrainingApplication.getTrackingMode() == TrackingMode.TRACKING);
@@ -252,7 +253,8 @@ public class DeviceManager {
                     if (DEBUG)
                         Log.d(TAG, "device is not yet in the database, so we have to add it to the database");
 
-                    deviceId = mDeviceDataRepository.insertNewAntDeviceIntoDB(deviceType, deviceDisplayName, antDeviceNumber, true, manufacturer, batteryPercentage);
+                    shouldAutoPair = !isFreeTierQuotaRestricted() || !mDeviceDataRepository.hasPairedRemoteDevices();
+                    deviceId = mDeviceDataRepository.insertNewAntDeviceIntoDB(deviceType, deviceDisplayName, antDeviceNumber, shouldAutoPair, manufacturer, batteryPercentage);
                     isNew = true;
                 } else {
                     if (DEBUG)
@@ -278,7 +280,7 @@ public class DeviceManager {
             }
 
             if (deviceId > 0) {
-                if (isNew && !isWorkoutActive) {
+                if (isNew && shouldAutoPair && !isWorkoutActive) {
                     pairingChanged(deviceId, true);
                 }
                 sendNewDeviceFoundBroadcast(deviceId);
@@ -302,13 +304,15 @@ public class DeviceManager {
             long deviceId = -1;
             boolean isNew = false;
             boolean isWorkoutActive = false;
+            boolean shouldAutoPair = true;
 
             synchronized (mDeviceDbLock) {
                 isWorkoutActive = (TrainingApplication.getTrackingMode() == TrackingMode.TRACKING);
                 if (!mDeviceDataRepository.isBluetoothDeviceInDB(deviceType, BluetoothMACAddress)) {
                     if (DEBUG) Log.d(TAG, "device is not yet in the database, so we have to add it");
 
-                    deviceId = mDeviceDataRepository.insertNewBluetoothDeviceIntoDB(deviceType, BluetoothMACAddress, name, manufacturer, batteryPercentage, true);
+                    shouldAutoPair = !isFreeTierQuotaRestricted() || !mDeviceDataRepository.hasPairedRemoteDevices();
+                    deviceId = mDeviceDataRepository.insertNewBluetoothDeviceIntoDB(deviceType, BluetoothMACAddress, name, manufacturer, batteryPercentage, shouldAutoPair);
                     isNew = true;
                 } else {
                     if (DEBUG) Log.d(TAG, "Device already in database, so we do not add it");
@@ -323,7 +327,7 @@ public class DeviceManager {
             }
 
             if (deviceId > 0) {
-                if (isNew && !isWorkoutActive) {
+                if (isNew && shouldAutoPair && !isWorkoutActive) {
                     pairingChanged(deviceId, true);
                 }
                 sendNewDeviceFoundBroadcast(deviceId);
@@ -913,6 +917,10 @@ public class DeviceManager {
             if (!paired) {
                 PolarOfflineGattCoordinator.forceDisconnectDevice(mContext, mDeviceDataRepository.getBluetoothMACAddress(deviceId), null);
             } else {
+                if (isFreeTierQuotaRestricted() && mMyRemoteDevices.size() >= com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
+                    Log.i(TAG, "pairingChanged(): Free tier external sensor quota reached (" + mMyRemoteDevices.size() + "), clamping connection for device " + deviceId);
+                    return;
+                }
                 MyRemoteDevice myRemoteDevice = createRemoteDevice(deviceId);
                 if (myRemoteDevice != null) {
                     mMyRemoteDeviceTries.put(myRemoteDevice, 1);   // 1 should be sufficient here.
@@ -1008,10 +1016,10 @@ public class DeviceManager {
             mSearchQueue.addFirst(myRemoteDevice);
         }
 
-        // Defense-in-depth hardware connection clamping on Free tier (REQ-SET-084.7)
-        if (isFreeTierQuotaRestricted() && mSearchQueue.size() > com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_PAIRED_DEVICES) {
-            Log.i(TAG, "startSearchForPairedDevices(): Clamping search queue from " + mSearchQueue.size() + " to " + com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_PAIRED_DEVICES + " on Free tier");
-            while (mSearchQueue.size() > com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_PAIRED_DEVICES) {
+        // Defense-in-depth external hardware connection clamping on Free tier (REQ-SET-084.7, ATT-9931)
+        if (isFreeTierQuotaRestricted() && mSearchQueue.size() > com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
+            Log.i(TAG, "startSearchForPairedDevices(): Clamping search queue from " + mSearchQueue.size() + " to " + com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES + " on Free tier");
+            while (mSearchQueue.size() > com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
                 mSearchQueue.removeLast();
             }
         }
@@ -1534,8 +1542,8 @@ public class DeviceManager {
         List<PairedRemoteDeviceDto> pairedDevices = mDeviceDataRepository.getPairedRemoteDevices(protocol);
         for (PairedRemoteDeviceDto device : pairedDevices) {
             if (device.isPaired()) {
-                if (isFreeTierQuotaRestricted() && mMyRemoteDevices.size() >= com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_PAIRED_DEVICES) {
-                    Log.i(TAG, "createPairedRemoteDevices(): Free tier sensor quota reached (" + mMyRemoteDevices.size() + "), clamping connection");
+                if (isFreeTierQuotaRestricted() && mMyRemoteDevices.size() >= com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
+                    Log.i(TAG, "createPairedRemoteDevices(): Free tier external sensor quota reached (" + mMyRemoteDevices.size() + "), clamping connection");
                     break;
                 }
 

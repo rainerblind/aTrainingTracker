@@ -353,4 +353,29 @@
     <string name="morning_hrv_sleep_picker_wakeup_title">Aufwachzeit wählen</string>
     <string name="morning_hrv_sleep_summary_with_range">Schlaf: %1$s (%2$s – %3$s)</string>
     <string name="morning_hrv_sleep_summary_duration_only">Schlaf: %1$s</string>
+
+    <!-- Fitness & Physiology Wellness Tab & 3-Lane Trend Chart (ATT-9952 / REQ-HRV-056) -->
+    <string name="fitness_tab_wellness">Wellness</string>
+    <string name="wellness_log_morning_cta">Morgen-Check erfassen</string>
+    <string name="wellness_trend_title">Morgen-Wohlbefinden</string>
+    <string name="wellness_trend_subtitle">Schlaf, Morgenbefinden &amp; Kontext-Tags</string>
+    <string name="wellness_range_7d">7 Tage</string>
+    <string name="wellness_range_14d">14 Tage</string>
+    <string name="wellness_range_28d">4 Wochen</string>
+    <string name="wellness_lane_sleep">Schlaf (h)</string>
+    <string name="wellness_lane_ratings">Bewertung (1–5)</string>
+    <string name="wellness_lane_tags">Tags</string>
+    <string name="wellness_legend_sleep_duration">Schlaf</string>
+    <string name="wellness_legend_sleep_target">7,5h Ziel</string>
+    <string name="wellness_legend_sleep_quality">Schlafqualität</string>
+    <string name="wellness_legend_morning_feeling">Morgenbefinden</string>
+    <string name="wellness_legend_muscle_soreness">Muskelkater</string>
+    <string name="wellness_legend_alcohol_scale">Alkohol (1–4+)</string>
+    <string name="wellness_readout_no_entry">Kein Eintrag</string>
+    <string name="wellness_readout_score_fmt">%1$s: %2$d/5</string>
+    <string name="wellness_readout_scrub_hint">Tippen oder ziehen für Tagesdetails</string>
+    <string name="wellness_empty_onboarding_title">Morgen-Wohlbefinden verfolgen</string>
+    <string name="wellness_empty_onboarding_desc">Erfasse Schlafdauer, Morgenbefinden, Muskelkater und Kontext-Tags im Morgen-Check – mit oder ohne HRV-Sensor.</string>
+    <string name="wellness_empty_window_title">Keine Einträge in diesem Zeitraum</string>
+    <string name="wellness_empty_window_desc">Wähle einen längeren Zeitraum oder erfasse einen neuen Morgen-Check.</string>
 </resources>

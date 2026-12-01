@@ -80,7 +80,7 @@ class DeviceListViewModelFilterTest {
         every { mockBanalRepo.newlyFoundDevicesIds } returns newlyFoundIdsFlow
         every { mockBanalRepo.allActiveDevicesTelemetry } returns activeTelemetryFlow
         every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
-        every { mockReconciliationManager.keepTwoSensorsDialogEvent } returns MutableStateFlow(null)
+        every { mockReconciliationManager.keepExternalSensorDialogEvent } returns MutableStateFlow(null)
         coEvery { mockGarageLeagueDetector.evaluateNudge() } returns null
     }
 

@@ -27,6 +27,7 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriter
 import com.atrainingtracker.trainingtracker.exporter.writer.FitRaceResultCodec
+import com.atrainingtracker.trainingtracker.exporter.writer.FitRunningDynamicsCodec
 import com.atrainingtracker.trainingtracker.migration.FitSportMapper
 import com.atrainingtracker.trainingtracker.migration.ParsedLap
 import com.garmin.fit.Decode
@@ -211,6 +212,7 @@ object FitWorkoutParser : WorkoutParser {
                 val lapCalories = lapMesg.totalCalories
                 val lapAvgHr = lapMesg.avgHeartRate?.toInt()
                 val lapMaxHr = lapMesg.maxHeartRate?.toInt()
+                val lapRunningDynamics = FitRunningDynamicsCodec.readLapAverages(lapMesg)
 
                 parsedLaps.add(
                     ParsedLap(
@@ -221,7 +223,8 @@ object FitWorkoutParser : WorkoutParser {
                         maxSpeed = lapMaxSpeed,
                         calories = lapCalories,
                         avgHeartRate = lapAvgHr,
-                        maxHeartRate = lapMaxHr
+                        maxHeartRate = lapMaxHr,
+                        runningDynamics = lapRunningDynamics
                     )
                 )
             }
@@ -351,6 +354,9 @@ object FitWorkoutParser : WorkoutParser {
                     }
                 }
 
+                // Decode Garmin FIT Running Dynamics (REQ-EXP-054.4 / ATT-8191)
+                FitRunningDynamicsCodec.readRecordFields(record, values, foundSensors)
+
                 // Decode Garmin FIT V2.0 Developer Fields for Bike Radar strictly scoped by APP_ID (REQ-MIG-053.4, REQ-MIG-058.1)
                 record.developerFields?.forEach { devField ->
                     if (!matchesAppId(devField, devDataAppIds, FitFileWriter.RADAR_DEVELOPER_DATA_APP_ID) &&
@@ -461,6 +467,7 @@ object FitWorkoutParser : WorkoutParser {
             val sessionFeel = primarySession?.workoutFeel?.toInt()?.let { raw ->
                 (Math.round(raw.toFloat() / 25f) + 1).coerceIn(1, 5)
             }
+            val sessionRunningDynamics = FitRunningDynamicsCodec.readSessionAverages(primarySession)
 
             var bSportType = FitSportMapper.mapFitSport(primarySession?.sport, primarySession?.subSport)
             var resolvedSportId = if (bSportType != BSportType.UNKNOWN) {
@@ -578,7 +585,8 @@ object FitWorkoutParser : WorkoutParser {
                     sessionFeel = sessionFeel,
                     rawRrIntervals = extractedRrIntervals,
                     parsedRrBeats = extractedRrBeats,
-                    raceResult = raceResultDecoder.buildOrNull()
+                    raceResult = raceResultDecoder.buildOrNull(),
+                    sessionRunningDynamics = sessionRunningDynamics
                 )
             )
         } catch (e: Exception) {

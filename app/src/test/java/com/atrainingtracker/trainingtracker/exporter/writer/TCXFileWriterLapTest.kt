@@ -35,6 +35,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.exporter.ExportType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import io.mockk.every
 import io.mockk.mockk
@@ -45,7 +46,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.xml.sax.InputSource
 import java.io.File
+import java.io.StringReader
+import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * Unit tests verifying TCX export serialization of lap names and descriptions,
@@ -333,5 +337,174 @@ class TCXFileWriterLapTest {
         assertTrue("Must contain [Recovery Spin] in <Notes>", xml.contains("<Notes>[Recovery Spin]</Notes>"))
         assertTrue("Must contain <att:Name>Recovery Spin</att:Name>", xml.contains("<att:Name>Recovery Spin</att:Name>"))
         assertTrue("Must NOT contain <att:Description>", !xml.contains("<att:Description>"))
+    }
+
+    @Test
+    @Tst("TST-EXP-054.4")
+    fun testTcxExportZeroBasedSingleLapFitImportedWorkout_emitsValidLapAndTrackWrapper() {
+        val workoutId = 1003L
+        val fileBaseName = "test_fit_imported_single_lap_0"
+        stubSummaryAndSamples(
+            workoutId = workoutId,
+            lapNumbers = listOf(0, 0),
+            times = listOf("2026-12-01 08:00:00", "2026-12-01 08:05:00"),
+            laps = listOf(
+                LapData(
+                    id = 10L,
+                    workoutId = workoutId,
+                    lapNr = 0L,
+                    timeStart = "2026-12-01 08:00:00",
+                    timeTotalS = 300,
+                    distanceTotalM = 1000.0,
+                    speedAverageMps = 3.33,
+                    name = "FIT Lap 0",
+                    description = null
+                )
+            )
+        )
+
+        val exportInfo = ExportInfo(fileBaseName, FileFormat.TCX, ExportType.FILE)
+        val result = TCXFileWriter(mockContext).export(exportInfo)
+        assertTrue("Export must succeed: ${result.answer()}", result.success())
+
+        val xml = File(tempDir, exportInfo.shortPath).readText()
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(InputSource(StringReader(xml)))
+        val lapNodes = doc.getElementsByTagName("Lap")
+        val trackNodes = doc.getElementsByTagName("Track")
+        val trackpointNodes = doc.getElementsByTagName("Trackpoint")
+
+        assertEquals("0-based single-lap FIT workout must emit 1 <Lap>", 1, lapNodes.length)
+        assertEquals("0-based single-lap FIT workout must emit 1 <Track>", 1, trackNodes.length)
+        assertEquals("Must emit 2 <Trackpoint> entries", 2, trackpointNodes.length)
+        for (i in 0 until trackpointNodes.length) {
+            assertEquals(
+                "Every <Trackpoint> must be nested inside <Track>",
+                "Track",
+                trackpointNodes.item(i).parentNode.nodeName
+            )
+        }
+        assertTrue("Must emit Lap 0 name extension", xml.contains("<att:Name>FIT Lap 0</att:Name>"))
+    }
+
+    @Test
+    @Tst("TST-EXP-054.4")
+    fun testTcxExportZeroBasedMultiLapFitImportedWorkout_emitsDistinctLap0AndLap1Wrappers() {
+        val workoutId = 1004L
+        val fileBaseName = "test_fit_imported_multi_lap_0_1"
+        stubSummaryAndSamples(
+            workoutId = workoutId,
+            lapNumbers = listOf(0, 0, 1, 1),
+            times = listOf(
+                "2026-12-01 09:00:00",
+                "2026-12-01 09:04:00",
+                "2026-12-01 09:05:00",
+                "2026-12-01 09:10:00"
+            ),
+            laps = listOf(
+                LapData(
+                    id = 20L,
+                    workoutId = workoutId,
+                    lapNr = 0L,
+                    timeStart = "2026-12-01 09:00:00",
+                    timeTotalS = 300,
+                    distanceTotalM = 1000.0,
+                    speedAverageMps = 3.33,
+                    name = "Warmup 0",
+                    description = null
+                ),
+                LapData(
+                    id = 21L,
+                    workoutId = workoutId,
+                    lapNr = 1L,
+                    timeStart = "2026-12-01 09:05:00",
+                    timeTotalS = 300,
+                    distanceTotalM = 1200.0,
+                    speedAverageMps = 4.0,
+                    name = "Tempo 1",
+                    description = null
+                )
+            )
+        )
+
+        val exportInfo = ExportInfo(fileBaseName, FileFormat.TCX, ExportType.FILE)
+        val result = TCXFileWriter(mockContext).export(exportInfo)
+        assertTrue("Export must succeed: ${result.answer()}", result.success())
+
+        val xml = File(tempDir, exportInfo.shortPath).readText()
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(InputSource(StringReader(xml)))
+        val lapNodes = doc.getElementsByTagName("Lap")
+        val trackNodes = doc.getElementsByTagName("Track")
+        val trackpointNodes = doc.getElementsByTagName("Trackpoint")
+
+        assertEquals("0-based multi-lap FIT workout must emit 2 <Lap> elements", 2, lapNodes.length)
+        assertEquals("0-based multi-lap FIT workout must emit 2 <Track> elements", 2, trackNodes.length)
+        assertEquals("Must emit 4 <Trackpoint> entries", 4, trackpointNodes.length)
+        for (i in 0 until trackpointNodes.length) {
+            assertEquals(
+                "Every <Trackpoint> must be nested inside <Track>",
+                "Track",
+                trackpointNodes.item(i).parentNode.nodeName
+            )
+        }
+        assertTrue("Must emit Lap 0 name", xml.contains("<att:Name>Warmup 0</att:Name>"))
+        assertTrue("Must emit Lap 1 name", xml.contains("<att:Name>Tempo 1</att:Name>"))
+    }
+
+    private fun stubSummaryAndSamples(
+        workoutId: Long,
+        lapNumbers: List<Int>,
+        times: List<String>,
+        laps: List<LapData>
+    ) {
+        val summaryCursor = mockk<Cursor>(relaxed = true)
+        every { summaryCursor.moveToFirst() } returns true
+        val summaryColumns = mapOf(
+            WorkoutSummaries.C_ID to workoutId.toString(),
+            WorkoutSummaries.SPORT_ID to "1",
+            WorkoutSummaries.TRAINER to "0",
+            WorkoutSummaries.TIME_START to times.first(),
+            WorkoutSummaries.TIME_TOTAL_s to "600",
+            WorkoutSummaries.GC_DATA to "-DSHCPNAG",
+            WorkoutSummaries.GOAL to "",
+            WorkoutSummaries.METHOD to "",
+            WorkoutSummaries.DISTANCE_TOTAL_m to "2200",
+            WorkoutSummaries.DESCRIPTION to "",
+            WorkoutSummaries.WORKOUT_NAME to ""
+        )
+        summaryColumns.keys.toList().forEachIndexed { index, col ->
+            every { summaryCursor.getColumnIndex(col) } returns index
+            every { summaryCursor.getColumnIndexOrThrow(col) } returns index
+            every { summaryCursor.getString(index) } returns summaryColumns[col]!!
+            every { summaryCursor.getLong(index) } returns (summaryColumns[col]!!.toLongOrNull() ?: 0L)
+            every { summaryCursor.getInt(index) } returns (summaryColumns[col]!!.toIntOrNull() ?: 0)
+        }
+        every { mockSqlDb.query(WorkoutSummaries.TABLE, any(), any(), any(), any(), any(), any()) } returns summaryCursor
+
+        val sampleCursor = mockk<Cursor>(relaxed = true)
+        every { sampleCursor.count } returns lapNumbers.size
+        var sampleRow = -1
+        every { sampleCursor.moveToNext() } answers {
+            sampleRow++
+            sampleRow < lapNumbers.size
+        }
+        every { sampleCursor.getColumnIndexOrThrow(any()) } returns -1
+        every { sampleCursor.getColumnIndex(any()) } returns -1
+        every { sampleCursor.getColumnIndexOrThrow(SensorType.LAP_NR.name) } returns 0
+        every { sampleCursor.getColumnIndex(SensorType.LAP_NR.name) } returns 0
+        every { sampleCursor.isNull(0) } returns false
+        every { sampleCursor.getInt(0) } answers { lapNumbers[sampleRow] }
+        every { sampleCursor.getColumnIndexOrThrow(WorkoutSamplesDbHelper.TIME) } returns 1
+        every { sampleCursor.getColumnIndex(WorkoutSamplesDbHelper.TIME) } returns 1
+        every { sampleCursor.isNull(1) } returns false
+        every { sampleCursor.getString(1) } answers { times[sampleRow] }
+        every { sampleCursor.getColumnIndexOrThrow(SensorType.DISTANCE_m.name) } returns 2
+        every { sampleCursor.getColumnIndex(SensorType.DISTANCE_m.name) } returns 2
+        every { sampleCursor.isNull(2) } returns false
+        every { sampleCursor.getDouble(2) } answers { (sampleRow * 500).toDouble() }
+
+        every { mockSqlDb.query(match { it != WorkoutSummaries.TABLE }, any(), any(), any(), any(), any(), any()) } returns sampleCursor
+        every { mockLapsDb.getLaps(workoutId) } returns laps
     }
 }

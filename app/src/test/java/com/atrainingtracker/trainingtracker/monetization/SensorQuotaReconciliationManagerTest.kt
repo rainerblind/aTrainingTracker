@@ -23,7 +23,6 @@ import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
-import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -45,9 +44,10 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Unit tests for [SensorQuotaReconciliationManager] verifying downgrade reconciliation,
- * sensible default preselection, active tracking suppression, and confirmation/dismissal pruning
- * (REQ-SET-084.5, TST-SET-084.9).
+ * Unit tests for [SensorQuotaReconciliationManager] verifying external-only Free Core quota
+ * classification, downgrade reconciliation (> 1 external BLE/ANT+ sensor), internal smartphone
+ * sensor exclusion, active tracking suppression, UTC timestamp ranking, and confirmation/dismissal
+ * pruning (REQ-SET-083, REQ-SET-084.2, REQ-SET-084.5, TST-SET-083, TST-SET-084.9, ATT-9931).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SensorQuotaReconciliationManagerTest {
@@ -78,6 +78,7 @@ class SensorQuotaReconciliationManagerTest {
         deviceType: DeviceType,
         protocol: Protocol = if (deviceType == DeviceType.SPEED_AND_LOCATION_GPS ||
             deviceType == DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED ||
+            deviceType == DeviceType.ATT_FUSED ||
             deviceType == DeviceType.ALTITUDE_FROM_PRESSURE ||
             deviceType == DeviceType.ALTITUDE_FROM_POSITION
         ) Protocol.SMARTPHONE else Protocol.BLUETOOTH_LE,
@@ -112,13 +113,27 @@ class SensorQuotaReconciliationManagerTest {
     }
 
     @Test
-    fun testCheckDowngradeReconciliation_triggers_whenFreeTierAndPairedDevicesGreaterThanTwo() = runTest(testDispatcher) {
+    fun testIsExternalProtocol_positiveAllowlist_TST_SET_083() {
+        assertEquals(1, SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES)
+        assertTrue(SensorQuotaReconciliationManager.isExternalProtocol(Protocol.BLUETOOTH_LE))
+        assertTrue(SensorQuotaReconciliationManager.isExternalProtocol(Protocol.ANT_PLUS))
+        assertFalse(SensorQuotaReconciliationManager.isExternalProtocol(Protocol.SMARTPHONE))
+        assertFalse(SensorQuotaReconciliationManager.isExternalProtocol(Protocol.ALL))
+        assertFalse(SensorQuotaReconciliationManager.isExternalProtocol(null))
+
+        assertTrue(SensorQuotaReconciliationManager.isExternalDevice(createUiDevice(1L, DeviceType.BIKE_SPEED_AND_CADENCE, Protocol.ANT_PLUS)))
+        assertFalse(SensorQuotaReconciliationManager.isExternalDevice(createUiDevice(2L, DeviceType.ATT_FUSED, Protocol.SMARTPHONE)))
+    }
+
+    @Test
+    fun testCheckDowngradeReconciliation_triggers_whenFreeTierAndPairedExternalGreaterThanOne_TST_SET_084_9() = runTest(testDispatcher) {
         val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS)
         val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE)
-        val pairedHrm = createUiDevice(3L, DeviceType.HRM)
-        val pairedPwr = createUiDevice(4L, DeviceType.BIKE_POWER)
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE, isConnected = true)
+        val pairedPwr = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS, isConnected = false)
 
-        coEvery { mockDeviceRepo.getPairedDevices() } returns listOf(pairedGps, pairedBaro, pairedHrm, pairedPwr)
+        // Even if repo mock returns mixed devices, manager filters strictly to external BLE/ANT+ devices
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedGps, pairedBaro, pairedHrm, pairedPwr)
         isProActiveFlow.value = false
 
         val manager = SensorQuotaReconciliationManager(
@@ -129,22 +144,41 @@ class SensorQuotaReconciliationManagerTest {
         )
 
         val triggered = manager.checkDowngradeReconciliation()
-        assertTrue("Reconciliation must trigger when paired > 2 on Free tier", triggered)
+        assertTrue("Reconciliation must trigger when paired external > 1 on Free tier", triggered)
 
-        val event = manager.keepTwoSensorsDialogEvent.value
+        val event = manager.keepExternalSensorDialogEvent.value
         assertNotNull(event)
-        assertEquals(4, event?.currentlyPairedDevices?.size)
-        // Defaults must be GPS (Slot 1) + first remote sensor HRM (Slot 2)
-        assertEquals(setOf(1L, 3L), event?.defaultKeepDeviceIds)
+        // Internal smartphone sensors (GPS, Barometer) MUST NEVER be included
+        assertEquals(listOf(3L, 4L), event?.currentlyPairedDevices?.map { it.id })
+        // Default must be connected external HRM (3L) only
+        assertEquals(setOf(3L), event?.defaultKeepDeviceIds)
     }
 
     @Test
-    fun testCheckDowngradeReconciliation_suppressed_duringActiveTracking() = runTest(testDispatcher) {
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS)
-        val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE)
-        val pairedHrm = createUiDevice(3L, DeviceType.HRM)
+    fun testCheckDowngradeReconciliation_doesNotTrigger_withManyInternalAndOneExternal_TST_SET_084_9() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(5L, DeviceType.HRM, Protocol.BLUETOOTH_LE)
 
-        coEvery { mockDeviceRepo.getPairedDevices() } returns listOf(pairedGps, pairedBaro, pairedHrm)
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm)
+        isProActiveFlow.value = false
+
+        val manager = SensorQuotaReconciliationManager(
+            context = mockContext,
+            devicesDBRepository = mockDeviceRepo,
+            proFeatureManager = mockProFeatureManager,
+            isTrackingProvider = { false }
+        )
+
+        val triggered = manager.checkDowngradeReconciliation()
+        assertFalse("Reconciliation must NOT trigger when paired external <= 1 (regardless of internal sensors)", triggered)
+        assertNull(manager.keepExternalSensorDialogEvent.value)
+    }
+
+    @Test
+    fun testCheckDowngradeReconciliation_suppressed_duringActiveTracking_TST_SET_084_9() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE)
+        val pairedPwr = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS)
+
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedPwr)
         isProActiveFlow.value = false
 
         val manager = SensorQuotaReconciliationManager(
@@ -156,16 +190,15 @@ class SensorQuotaReconciliationManagerTest {
 
         val triggered = manager.checkDowngradeReconciliation()
         assertFalse("Reconciliation MUST NOT trigger during active workout tracking", triggered)
-        assertNull(manager.keepTwoSensorsDialogEvent.value)
+        assertNull(manager.keepExternalSensorDialogEvent.value)
     }
 
     @Test
-    fun testCheckDowngradeReconciliation_doesNotTrigger_whenProTierActive() = runTest(testDispatcher) {
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS)
-        val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE)
-        val pairedHrm = createUiDevice(3L, DeviceType.HRM)
+    fun testCheckDowngradeReconciliation_doesNotTrigger_whenProTierActive_TST_SET_084_9() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE)
+        val pairedPwr = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS)
 
-        coEvery { mockDeviceRepo.getPairedDevices() } returns listOf(pairedGps, pairedBaro, pairedHrm)
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedPwr)
         isProActiveFlow.value = true
 
         val manager = SensorQuotaReconciliationManager(
@@ -177,36 +210,15 @@ class SensorQuotaReconciliationManagerTest {
 
         val triggered = manager.checkDowngradeReconciliation()
         assertFalse("Reconciliation must not trigger when athlete is Pro active", triggered)
-        assertNull(manager.keepTwoSensorsDialogEvent.value)
+        assertNull(manager.keepExternalSensorDialogEvent.value)
     }
 
     @Test
-    fun testCheckDowngradeReconciliation_doesNotTrigger_whenPairedDevicesCountLessThanOrEqualTwo() = runTest(testDispatcher) {
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS)
-        val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE)
+    fun testConfirmKeepExternalSensor_clampsToSingleId_andClearsEvent_TST_SET_084_9() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE)
+        val pairedPwr = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS)
 
-        coEvery { mockDeviceRepo.getPairedDevices() } returns listOf(pairedGps, pairedBaro)
-        isProActiveFlow.value = false
-
-        val manager = SensorQuotaReconciliationManager(
-            context = mockContext,
-            devicesDBRepository = mockDeviceRepo,
-            proFeatureManager = mockProFeatureManager,
-            isTrackingProvider = { false }
-        )
-
-        val triggered = manager.checkDowngradeReconciliation()
-        assertFalse("Reconciliation must not trigger when paired devices <= 2", triggered)
-        assertNull(manager.keepTwoSensorsDialogEvent.value)
-    }
-
-    @Test
-    fun testConfirmKeepTwoSensors_reconcilesSelectedIds_andClearsEvent() = runTest(testDispatcher) {
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS)
-        val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE)
-        val pairedHrm = createUiDevice(3L, DeviceType.HRM)
-
-        coEvery { mockDeviceRepo.getPairedDevices() } returns listOf(pairedGps, pairedBaro, pairedHrm)
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedPwr)
         isProActiveFlow.value = false
 
         val manager = SensorQuotaReconciliationManager(
@@ -217,22 +229,22 @@ class SensorQuotaReconciliationManagerTest {
         )
 
         manager.checkDowngradeReconciliation()
-        assertNotNull(manager.keepTwoSensorsDialogEvent.value)
+        assertNotNull(manager.keepExternalSensorDialogEvent.value)
 
-        manager.confirmKeepTwoSensors(setOf(1L, 3L))
+        // Passing > 1 ID defensively clamps to MAX_FREE_EXTERNAL_PAIRED_DEVICES (1)
+        manager.confirmKeepExternalSensor(setOf(4L, 3L))
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { mockDeviceRepo.reconcilePairedDevices(setOf(1L, 3L)) }
-        assertNull("Event must be cleared after confirmation", manager.keepTwoSensorsDialogEvent.value)
+        coVerify(exactly = 1) { mockDeviceRepo.reconcilePairedDevices(setOf(4L)) }
+        assertNull("Event must be cleared after confirmation", manager.keepExternalSensorDialogEvent.value)
     }
 
     @Test
-    fun testDismissKeepTwoSensors_reconcilesDefaultIds_toPreventBypass() = runTest(testDispatcher) {
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS)
-        val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE)
-        val pairedHrm = createUiDevice(3L, DeviceType.HRM)
+    fun testDismissKeepExternalSensor_reconcilesSingleDefaultId_toPreventBypass_TST_SET_084_9() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE, isConnected = false, lastSeen = "2026-11-06 08:00:00")
+        val pairedPwr = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS, isConnected = true, lastSeen = "2026-11-06 07:00:00")
 
-        coEvery { mockDeviceRepo.getPairedDevices() } returns listOf(pairedGps, pairedBaro, pairedHrm)
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedPwr)
         isProActiveFlow.value = false
 
         val manager = SensorQuotaReconciliationManager(
@@ -243,17 +255,17 @@ class SensorQuotaReconciliationManagerTest {
         )
 
         manager.checkDowngradeReconciliation()
-        assertNotNull(manager.keepTwoSensorsDialogEvent.value)
+        assertNotNull(manager.keepExternalSensorDialogEvent.value)
 
-        manager.dismissKeepTwoSensors()
+        manager.dismissKeepExternalSensor()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { mockDeviceRepo.reconcilePairedDevices(setOf(1L, 3L)) }
-        assertNull("Event must be cleared after dismissal", manager.keepTwoSensorsDialogEvent.value)
+        coVerify(exactly = 1) { mockDeviceRepo.reconcilePairedDevices(setOf(4L)) }
+        assertNull("Event must be cleared after dismissal", manager.keepExternalSensorDialogEvent.value)
     }
 
     @Test
-    fun testDetermineDefaultKeepDeviceIds_bothGpsAndFusedPaired_preselectsFusedAndActiveRemote() {
+    fun testDetermineDefaultKeepDeviceIds_selectsSingleMostActiveExternalIgnoringInternal_TST_SET_084_9() {
         val manager = SensorQuotaReconciliationManager(
             context = mockContext,
             devicesDBRepository = mockDeviceRepo,
@@ -261,20 +273,24 @@ class SensorQuotaReconciliationManagerTest {
             isTrackingProvider = { false }
         )
 
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS)
-        val pairedFused = createUiDevice(2L, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
+        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS, isConnected = true)
+        val pairedFused = createUiDevice(2L, DeviceType.ATT_FUSED, isConnected = true)
         val pairedHrm = createUiDevice(3L, DeviceType.HRM, isConnected = false, lastSeen = "2026-11-06 10:00:00")
         val pairedPwr = createUiDevice(4L, DeviceType.BIKE_POWER, isConnected = true, lastSeen = "2026-11-06 09:00:00")
 
-        val result = manager.determineDefaultKeepDeviceIds(listOf(pairedGps, pairedFused, pairedHrm, pairedPwr))
+        // Connected external BIKE_POWER (4L) wins; internal sensors never included
+        assertEquals(setOf(4L), manager.determineDefaultKeepDeviceIds(listOf(pairedGps, pairedFused, pairedHrm, pairedPwr)))
 
-        // Slot 1: Google Fused (2L) preferred over GPS (1L)
-        // Slot 2: Connected BIKE_POWER (4L) preferred over disconnected HRM (3L)
-        assertEquals(setOf(2L, 4L), result)
+        // Between disconnected externals, newer lastSeen HRM (3L) wins
+        val disconnectedPwr = createUiDevice(4L, DeviceType.BIKE_POWER, isConnected = false, lastSeen = "2026-11-06 08:00:00")
+        assertEquals(setOf(3L), manager.determineDefaultKeepDeviceIds(listOf(pairedGps, disconnectedPwr, pairedHrm)))
+
+        // Internal-only list returns empty set
+        assertEquals(emptySet<Long>(), manager.determineDefaultKeepDeviceIds(listOf(pairedGps, pairedFused)))
     }
 
     @Test
-    fun testDetermineDefaultKeepDeviceIds_remoteSensorsSortedByLastSeenTimestamp() {
+    fun testDetermineRecommendedUnpairDeviceId_externalOnlyAndLeastActiveFirst_TST_SET_084() {
         val manager = SensorQuotaReconciliationManager(
             context = mockContext,
             devicesDBRepository = mockDeviceRepo,
@@ -282,106 +298,20 @@ class SensorQuotaReconciliationManagerTest {
             isTrackingProvider = { false }
         )
 
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS)
-        val pairedHrm = createUiDevice(3L, DeviceType.HRM, isConnected = false, lastSeen = "2026-11-06 12:00:00")
-        val pairedPwr = createUiDevice(4L, DeviceType.BIKE_POWER, isConnected = false, lastSeen = "2026-11-06 08:00:00")
-
-        val result = manager.determineDefaultKeepDeviceIds(listOf(pairedGps, pairedPwr, pairedHrm))
-
-        // Slot 1: GPS (1L)
-        // Slot 2: HRM (3L) with newer lastSeen timestamp over Power (4L)
-        assertEquals(setOf(1L, 3L), result)
-    }
-
-    @Test
-    fun testDetermineDefaultKeepDeviceIds_onlyFusedPaired_preservesFusedAndActiveRemote() {
-        val manager = SensorQuotaReconciliationManager(
-            context = mockContext,
-            devicesDBRepository = mockDeviceRepo,
-            proFeatureManager = mockProFeatureManager,
-            isTrackingProvider = { false }
-        )
-
-        val pairedFused = createUiDevice(2L, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
-        val pairedHrm = createUiDevice(3L, DeviceType.HRM)
-        val pairedBaro = createUiDevice(5L, DeviceType.ALTITUDE_FROM_PRESSURE)
-
-        val result = manager.determineDefaultKeepDeviceIds(listOf(pairedFused, pairedHrm, pairedBaro))
-
-        // Slot 1: Google Fused (2L)
-        // Slot 2: Remote HRM (3L)
-        assertEquals(setOf(2L, 3L), result)
-    }
-
-    @Test
-    fun testDetermineDefaultKeepDeviceIds_noRemoteSensors_fallsBackToBarometer() {
-        val manager = SensorQuotaReconciliationManager(
-            context = mockContext,
-            devicesDBRepository = mockDeviceRepo,
-            proFeatureManager = mockProFeatureManager,
-            isTrackingProvider = { false }
-        )
-
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS)
-        val pairedFused = createUiDevice(2L, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
-        val pairedBaro = createUiDevice(3L, DeviceType.ALTITUDE_FROM_PRESSURE)
-
-        val result = manager.determineDefaultKeepDeviceIds(listOf(pairedGps, pairedFused, pairedBaro))
-
-        // Slot 1: Google Fused (2L)
-        // Slot 2: Barometer fallback (3L)
-        assertEquals(setOf(2L, 3L), result)
-    }
-
-    @Test
-    fun testDetermineRecommendedUnpairDeviceId_unpairHierarchy() {
-        val manager = SensorQuotaReconciliationManager(
-            context = mockContext,
-            devicesDBRepository = mockDeviceRepo,
-            proFeatureManager = mockProFeatureManager,
-            isTrackingProvider = { false }
-        )
-
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS)
-        val pairedFused = createUiDevice(2L, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
-        val pairedBaro = createUiDevice(3L, DeviceType.ALTITUDE_FROM_PRESSURE)
-        val pairedHrm = createUiDevice(4L, DeviceType.HRM)
-
-        // 1. Barometer present -> recommend unpairing Barometer first
-        assertEquals(3L, manager.determineRecommendedUnpairDeviceId(listOf(pairedGps, pairedFused, pairedBaro, pairedHrm)))
-
-        // 2. Both Fused and GPS present without Barometer -> recommend unpairing GPS next
-        assertEquals(1L, manager.determineRecommendedUnpairDeviceId(listOf(pairedGps, pairedFused, pairedHrm)))
-
-        // 3. Fused + Remote present -> NEVER recommend Fused; recommend remote sensor (REQ-SET-084.2, ATT-5657)
-        assertEquals(4L, manager.determineRecommendedUnpairDeviceId(listOf(pairedFused, pairedHrm)))
-
-        // 4. Sole GPS + Remote present -> NEVER recommend GPS; recommend remote sensor (ATT-5657)
-        assertEquals(4L, manager.determineRecommendedUnpairDeviceId(listOf(pairedGps, pairedHrm)))
-    }
-
-    @Test
-    fun testDetermineRecommendedUnpairDeviceId_remoteSensorPrioritization() {
-        val manager = SensorQuotaReconciliationManager(
-            context = mockContext,
-            devicesDBRepository = mockDeviceRepo,
-            proFeatureManager = mockProFeatureManager,
-            isTrackingProvider = { false }
-        )
-
-        val pairedFused = createUiDevice(2L, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
+        val pairedFused = createUiDevice(1L, DeviceType.ATT_FUSED, isConnected = false)
+        val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE, isConnected = false)
         val connectedHrm = createUiDevice(3L, DeviceType.HRM, isConnected = true, lastSeen = "2026-11-06 10:00:00")
         val disconnectedPwr = createUiDevice(4L, DeviceType.BIKE_POWER, isConnected = false, lastSeen = "2026-11-06 11:00:00")
-
-        // Disconnected sensor preferred over connected sensor for unpairing
-        assertEquals(4L, manager.determineRecommendedUnpairDeviceId(listOf(pairedFused, connectedHrm, disconnectedPwr)))
-
-        // Between disconnected sensors, oldest lastSeen timestamp preferred for unpairing
         val olderCad = createUiDevice(5L, DeviceType.BIKE_CADENCE, isConnected = false, lastSeen = "2026-11-06 08:00:00")
+
+        // Disconnected external preferred over connected external; Barometer/ATT_FUSED ignored
+        assertEquals(4L, manager.determineRecommendedUnpairDeviceId(listOf(pairedFused, pairedBaro, connectedHrm, disconnectedPwr)))
+
+        // Between disconnected externals, oldest lastSeen preferred
         assertEquals(5L, manager.determineRecommendedUnpairDeviceId(listOf(pairedFused, disconnectedPwr, olderCad)))
 
-        // When only location sensor present, fallback to location sensor
-        assertEquals(2L, manager.determineRecommendedUnpairDeviceId(listOf(pairedFused)))
+        // Internal-only list yields -1L (never recommends an internal smartphone sensor)
+        assertEquals(-1L, manager.determineRecommendedUnpairDeviceId(listOf(pairedFused, pairedBaro)))
     }
 
     @Test
@@ -389,7 +319,6 @@ class SensorQuotaReconciliationManagerTest {
         val originalLocale = java.util.Locale.getDefault()
         val originalTz = java.util.TimeZone.getDefault()
         try {
-            // Summer time in Europe/Berlin is UTC+2 (CEST)
             java.util.Locale.setDefault(java.util.Locale.GERMANY)
             java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/Berlin"))
 
@@ -400,9 +329,7 @@ class SensorQuotaReconciliationManagerTest {
                 isTrackingProvider = { false }
             )
 
-            // 2026-07-15T12:00:00Z = 14:00:00 CEST (older, written as legacy local DateFormat)
             val olderMillis = java.time.Instant.parse("2026-07-15T12:00:00Z").toEpochMilli()
-            // 2026-07-15T12:30:00Z = 14:30:00 CEST (30 min newer, written as canonical UTC ISO-8601 'Z')
             val newerMillis = java.time.Instant.parse("2026-07-15T12:30:00Z").toEpochMilli()
 
             val legacyLocalOlder = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(olderMillis))
@@ -419,12 +346,12 @@ class SensorQuotaReconciliationManagerTest {
                 parsedNewer > parsedOlder
             )
 
-            // End-to-end ranking verification: newer UTC sensor must be kept, older legacy sensor recommended for unpair
             val pairedFused = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
             val olderLegacyHrm = createUiDevice(2L, DeviceType.HRM, isConnected = false, lastSeen = legacyLocalOlder)
             val newerUtcPower = createUiDevice(3L, DeviceType.BIKE_POWER, isConnected = false, lastSeen = utcIsoNewer)
 
-            assertEquals(setOf(1L, 3L), manager.determineDefaultKeepDeviceIds(listOf(pairedFused, olderLegacyHrm, newerUtcPower)))
+            // Only the newer external sensor (3L) is selected to keep; older external (2L) is recommended to unpair
+            assertEquals(setOf(3L), manager.determineDefaultKeepDeviceIds(listOf(pairedFused, olderLegacyHrm, newerUtcPower)))
             assertEquals(2L, manager.determineRecommendedUnpairDeviceId(listOf(pairedFused, olderLegacyHrm, newerUtcPower)))
         } finally {
             java.util.Locale.setDefault(originalLocale)

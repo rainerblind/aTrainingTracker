@@ -261,7 +261,7 @@ class MainActivityWithNavigation :
                     isJubileeActive = { firstJubileeCelebrationState != null },
                     isQuotaSheetActive = {
                         SensorQuotaReconciliationManager.getInstance(applicationContext)
-                            .keepTwoSensorsDialogEvent.value != null
+                            .keepExternalSensorDialogEvent.value != null
                     }
                 )
                 if (event != null) {

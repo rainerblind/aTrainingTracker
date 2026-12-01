@@ -23,10 +23,9 @@ import android.content.Context
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.database.LastActiveDateFormatter
-import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
-import com.atrainingtracker.banalservice.ui.devices.devicelist.KeepTwoSensorsDialogEvent
+import com.atrainingtracker.banalservice.ui.devices.devicelist.KeepExternalSensorDialogEvent
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,12 +39,12 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Centralized manager responsible for sensor pairing quota reconciliation when an athlete
- * downgrades to Free tier with > 2 paired sensors (REQ-SET-084.5).
+ * Centralized manager responsible for external-sensor pairing quota reconciliation when an athlete
+ * is on the Free Core tier with > [MAX_FREE_EXTERNAL_PAIRED_DEVICES] paired external BLE/ANT+ sensors
+ * (REQ-SET-083, REQ-SET-084.5, ATT-9931).
  *
- * Evaluates paired sensor count against [MAX_FREE_PAIRED_DEVICES], emits [KeepTwoSensorsDialogEvent]
- * for global presentation across the app, and non-destructively unpairs unselected sensors
- * while strictly suppressing reconciliation during active tracking ([isTrackingProvider]).
+ * Internal smartphone sensors ([Protocol.SMARTPHONE]) are permanently free and strictly excluded
+ * from quota counting, downgrade prompts, and non-destructive unpairing.
  */
 class SensorQuotaReconciliationManager @JvmOverloads constructor(
     private val context: Context,
@@ -63,11 +62,13 @@ class SensorQuotaReconciliationManager @JvmOverloads constructor(
     private val coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 ) {
 
-    private val _keepTwoSensorsDialogEvent = MutableStateFlow<KeepTwoSensorsDialogEvent?>(null)
-    val keepTwoSensorsDialogEvent: StateFlow<KeepTwoSensorsDialogEvent?> = _keepTwoSensorsDialogEvent.asStateFlow()
+    private val _keepExternalSensorDialogEvent = MutableStateFlow<KeepExternalSensorDialogEvent?>(null)
+    val keepExternalSensorDialogEvent: StateFlow<KeepExternalSensorDialogEvent?> =
+        _keepExternalSensorDialogEvent.asStateFlow()
 
     /**
-     * Checks if sensor quota reconciliation is required on Free tier (> 2 paired devices outside active tracking).
+     * Checks if external-sensor quota reconciliation is required on Free tier
+     * (> [MAX_FREE_EXTERNAL_PAIRED_DEVICES] paired external BLE/ANT+ devices outside active tracking).
      *
      * @return true if reconciliation event was emitted, false otherwise.
      */
@@ -75,11 +76,12 @@ class SensorQuotaReconciliationManager @JvmOverloads constructor(
         if (isTrackingProvider()) return false
 
         if (!proFeatureManager.isProActive.value) {
-            val pairedDevices = devicesDBRepository.getPairedDevices()
-            if (pairedDevices.size > MAX_FREE_PAIRED_DEVICES) {
-                val defaultKeepIds = determineDefaultKeepDeviceIds(pairedDevices)
-                _keepTwoSensorsDialogEvent.value = KeepTwoSensorsDialogEvent(
-                    currentlyPairedDevices = pairedDevices,
+            val pairedExternalDevices = devicesDBRepository.getPairedExternalDevices()
+                .filter { isExternalDevice(it) }
+            if (pairedExternalDevices.size > MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
+                val defaultKeepIds = determineDefaultKeepDeviceIds(pairedExternalDevices)
+                _keepExternalSensorDialogEvent.value = KeepExternalSensorDialogEvent(
+                    currentlyPairedDevices = pairedExternalDevices,
                     defaultKeepDeviceIds = defaultKeepIds
                 )
                 return true
@@ -89,27 +91,29 @@ class SensorQuotaReconciliationManager @JvmOverloads constructor(
     }
 
     /**
-     * Confirms the athlete's selection of up to 2 sensors to keep, non-destructively
-     * unpairing all unselected devices in persistence (REQ-SET-084.5).
+     * Confirms the athlete's selection of up to [MAX_FREE_EXTERNAL_PAIRED_DEVICES] external sensor to keep,
+     * non-destructively unpairing unselected external sensors while leaving all internal smartphone sensors
+     * untouched (REQ-SET-084.5).
      */
-    fun confirmKeepTwoSensors(selectedIds: Set<Long>) {
+    fun confirmKeepExternalSensor(selectedIds: Set<Long>) {
+        val clampedIds = selectedIds.take(MAX_FREE_EXTERNAL_PAIRED_DEVICES).toSet()
         coroutineScope.launch {
-            devicesDBRepository.reconcilePairedDevices(selectedIds)
-            _keepTwoSensorsDialogEvent.value = null
+            devicesDBRepository.reconcilePairedDevices(clampedIds)
+            _keepExternalSensorDialogEvent.value = null
         }
     }
 
     /**
      * Dismisses the reconciliation sheet. To prevent bypassing the Free tier quota,
-     * automatically applies the sensible default sensors (GPS + Barometer).
+     * automatically applies the default kept external sensor while leaving all internal sensors intact.
      */
-    fun dismissKeepTwoSensors() {
-        val event = _keepTwoSensorsDialogEvent.value
+    fun dismissKeepExternalSensor() {
+        val event = _keepExternalSensorDialogEvent.value
         coroutineScope.launch {
             if (event != null) {
                 devicesDBRepository.reconcilePairedDevices(event.defaultKeepDeviceIds)
             }
-            _keepTwoSensorsDialogEvent.value = null
+            _keepExternalSensorDialogEvent.value = null
         }
     }
 
@@ -158,91 +162,56 @@ class SensorQuotaReconciliationManager @JvmOverloads constructor(
     }
 
     /**
-     * Determines 2 sensible default sensors to keep on Free tier downgrade (REQ-SET-084.5, ATT-5490):
-     * - Slot 1: Primary location sensor (prefers [DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED] if both
-     *   Google Fused and GPS are paired; otherwise preserves whichever single location sensor is paired).
-     * - Slot 2: Most recently active remote sensor ([Protocol.SMARTPHONE] excluded), prioritized by
-     *   connected status first ([DeviceUiData.isConnected]), latest [parseLastSeenTimestamp] second,
-     *   and original list order third.
-     * - Fallback: If < 2 sensors are selected, falls back to [DeviceType.ALTITUDE_FROM_PRESSURE]
-     *   and remaining paired devices in list order.
+     * Determines up to [MAX_FREE_EXTERNAL_PAIRED_DEVICES] default external sensor to keep on Free tier
+     * downgrade (REQ-SET-084.5, ATT-9931): filters strictly to external BLE/ANT+ sensors and prioritizes
+     * connected status first ([DeviceUiData.isConnected]), latest [parseLastSeenTimestamp] second,
+     * and original list order third.
      */
     fun determineDefaultKeepDeviceIds(pairedDevices: List<DeviceUiData>): Set<Long> {
-        val keep = mutableSetOf<Long>()
-
-        // Slot 1: Primary location sensor
-        val fused = pairedDevices.firstOrNull { it.deviceType == DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED }
-        val gps = pairedDevices.firstOrNull { it.deviceType == DeviceType.SPEED_AND_LOCATION_GPS }
-        val locationDevice = if (fused != null && gps != null) {
-            fused
-        } else {
-            fused ?: gps
-        }
-        if (locationDevice != null) {
-            keep.add(locationDevice.id)
-        }
-
-        // Slot 2: Most recently active remote sensor (non-smartphone)
-        val remoteSensors = pairedDevices
-            .filter { it.protocol != Protocol.SMARTPHONE && it.id !in keep }
+        val topExternal = pairedDevices
+            .filter { isExternalDevice(it) }
             .sortedWith(
                 compareByDescending<DeviceUiData> { it.isConnected }
                     .thenByDescending { parseLastSeenTimestamp(it.lastSeen) }
             )
-        val topRemote = remoteSensors.firstOrNull()
-        if (topRemote != null && keep.size < MAX_FREE_PAIRED_DEVICES) {
-            keep.add(topRemote.id)
-        }
-
-        // Fallback: Barometer and remaining devices if < MAX_FREE_PAIRED_DEVICES
-        if (keep.size < MAX_FREE_PAIRED_DEVICES) {
-            val baro = pairedDevices.firstOrNull { it.deviceType == DeviceType.ALTITUDE_FROM_PRESSURE && it.id !in keep }
-            if (baro != null) {
-                keep.add(baro.id)
-            }
-        }
-        if (keep.size < MAX_FREE_PAIRED_DEVICES) {
-            for (dev in pairedDevices) {
-                if (keep.size >= MAX_FREE_PAIRED_DEVICES) break
-                keep.add(dev.id)
-            }
-        }
-        return keep
+            .firstOrNull()
+        return if (topExternal != null) setOf(topExternal.id) else emptySet()
     }
 
     /**
-     * Determines the recommended device to unpair when pairing a 3rd device on Free tier (REQ-SET-084.2, ATT-5490, ATT-5657):
-     * 1. Recommends [DeviceType.ALTITUDE_FROM_PRESSURE] first if paired.
-     * 2. If both Google Fused and GPS are paired, recommends [DeviceType.SPEED_AND_LOCATION_GPS] (retaining Google Fused).
-     * 3. Prioritizes non-location sensors (disconnected first, oldest [parseLastSeenTimestamp] second, list order third)
-     *    and NEVER recommends [DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED] or a sole location sensor if any non-location sensor exists.
-     * 4. Otherwise falls back to the first paired device in list order.
+     * Determines the recommended external sensor to unpair when pairing a 2nd external sensor
+     * on Free tier (REQ-SET-084.2, ATT-9931): filters strictly to external BLE/ANT+ sensors and
+     * prioritizes disconnected sensors first, oldest [parseLastSeenTimestamp] second, and original
+     * list order third. Internal smartphone sensors are never recommended for unpairing.
      */
     fun determineRecommendedUnpairDeviceId(pairedDevices: List<DeviceUiData>): Long {
-        val barometer = pairedDevices.firstOrNull { it.deviceType == DeviceType.ALTITUDE_FROM_PRESSURE }
-        if (barometer != null) return barometer.id
-
-        val hasFused = pairedDevices.any { it.deviceType == DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED }
-        val gps = pairedDevices.firstOrNull { it.deviceType == DeviceType.SPEED_AND_LOCATION_GPS }
-        if (hasFused && gps != null) return gps.id
-
-        val nonLocationDevices = pairedDevices.filter {
-            it.deviceType != DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED &&
-                it.deviceType != DeviceType.SPEED_AND_LOCATION_GPS
-        }
-        if (nonLocationDevices.isNotEmpty()) {
-            val candidate = nonLocationDevices.sortedWith(
+        val candidate = pairedDevices
+            .filter { isExternalDevice(it) }
+            .sortedWith(
                 compareBy<DeviceUiData> { it.isConnected }
                     .thenBy { parseLastSeenTimestamp(it.lastSeen) }
-            ).firstOrNull()
-            if (candidate != null) return candidate.id
-        }
-
-        return pairedDevices.firstOrNull()?.id ?: -1L
+            )
+            .firstOrNull()
+        return candidate?.id ?: -1L
     }
 
     companion object {
-        const val MAX_FREE_PAIRED_DEVICES = 2
+        const val MAX_FREE_EXTERNAL_PAIRED_DEVICES = 1
+
+        /**
+         * Canonical external hardware sensor protocol allowlist (REQ-SET-083.1, ATT-9931).
+         * Returns true strictly for [Protocol.BLUETOOTH_LE] and [Protocol.ANT_PLUS];
+         * excludes [Protocol.SMARTPHONE], [Protocol.ALL], and null.
+         */
+        @JvmStatic
+        fun isExternalProtocol(protocol: Protocol?): Boolean =
+            protocol == Protocol.BLUETOOTH_LE || protocol == Protocol.ANT_PLUS
+
+        /**
+         * Returns true iff [device] is an external BLE/ANT+ hardware sensor subject to the Free quota.
+         */
+        @JvmStatic
+        fun isExternalDevice(device: DeviceUiData): Boolean = isExternalProtocol(device.protocol)
 
         @Volatile
         private var INSTANCE: SensorQuotaReconciliationManager? = null

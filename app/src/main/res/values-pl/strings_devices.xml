@@ -190,6 +190,14 @@
     <string name="vertical_oscillation_short">Odch. pion.</string>
     <string name="ground_contact_time">Czas kontaktu z podłożem</string>
     <string name="ground_contact_time_short">GCT</string>
+    <string name="ground_contact_balance">Bilans czasu kontaktu</string>
+    <string name="ground_contact_balance_short">Bil. GCT</string>
+    <string name="step_length">Długość kroku</string>
+    <string name="step_length_short">Krok</string>
+    <string name="vertical_ratio">Odchylenie do długości</string>
+    <string name="vertical_ratio_short">Wsp. pion.</string>
+    <string name="gct_balance_left_short">L</string>
+    <string name="gct_balance_right_short">P</string>
 
     <!-- Polar Raw Telemetry Sidecar & Retention (ATT-8019, REQ-SET-117) -->
     <string name="raw_telemetry_retention_title">Przechowywanie surowych danych</string>

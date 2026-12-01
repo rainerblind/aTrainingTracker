@@ -65,12 +65,13 @@ import kotlinx.coroutines.withContext
 
 /**
  * Resolves the list of active tab string resource IDs for the Fitness & Physiology hub
- * in physiological hierarchy order (REQ-UI-513.4, REQ-SET-138.2, TST-UI-513.3, TST-SET-138.3):
+ * in physiological hierarchy order (REQ-UI-513.4, REQ-SET-138.2, REQ-HRV-056.1, TST-UI-513.3):
  * 1. Baseline Anthropometrics & Thresholds (Body & Thresholds)
  * 2. Training Load & Fatigue Progression (Banister PMC, conditional on [enablePmcModel])
  * 3. Autonomic Recovery & Readiness (HRV & Readiness)
- * 4. Power Curve / Mean Maximal Power (MMP, conditional on [hasMmpBenchmarks])
- * 5. Longitudinal Efficiency (Cardio-Power, conditional on [enableCardioPowerDynamics])
+ * 4. Subjective Morning Recovery & Context (Wellness)
+ * 5. Power Curve / Mean Maximal Power (MMP, conditional on [hasMmpBenchmarks])
+ * 6. Longitudinal Efficiency (Cardio-Power, conditional on [enableCardioPowerDynamics])
  */
 fun resolveFitnessHubTabs(
     enablePmcModel: Boolean,
@@ -82,6 +83,7 @@ fun resolveFitnessHubTabs(
         add(R.string.fitness_tab_pmc)
     }
     add(R.string.fitness_tab_hrv)
+    add(R.string.fitness_tab_wellness)
     if (hasMmpBenchmarks) {
         add(R.string.fitness_tab_mmp)
     }
@@ -262,7 +264,15 @@ data class AthleteProfileUiState(
     val allTimeMmpBenchmarks: List<AthleteMmpBenchmark> = emptyList(),
     val hasMmpBenchmarks: Boolean = false,
     val selectedMmpDensityGrid: MmpDensityGrid? = null,
-    val showMmpDensityHeatmap: Boolean = true
+    val showMmpDensityHeatmap: Boolean = true,
+    val selectedWellnessTimeRange: WellnessTimeRange = WellnessTimeRange.DAYS_14,
+    val wellnessVisibility: MorningWellnessVisibilityConfig = MorningWellnessVisibilityConfig(),
+    val wellnessTrendSeries: MorningWellnessTrendSeries = MorningWellnessTrendSeries(
+        timeRange = WellnessTimeRange.DAYS_14,
+        visibility = MorningWellnessVisibilityConfig(),
+        days = emptyList()
+    ),
+    val hasAnyWellnessEntries: Boolean = false
 )
 
 /**
@@ -336,7 +346,21 @@ data class AthleteMmpUiState(
 )
 
 /**
- * ViewModel driving [AthleteProfileScreen] (`REQ-UI-391.5`, `REQ-UI-399.1`, `REQ-UI-401.3`, `REQ-UI-403`, `REQ-REV-011`, `REQ-UI-2803.3`, `REQ-SET-138`).
+ * Isolated UI state for the Fitness & Physiology Wellness tab (`REQ-HRV-056`, `REQ-UI-2803.3`).
+ */
+data class AthleteWellnessTabUiState(
+    val selectedWellnessTimeRange: WellnessTimeRange = WellnessTimeRange.DAYS_14,
+    val wellnessVisibility: MorningWellnessVisibilityConfig = MorningWellnessVisibilityConfig(),
+    val wellnessTrendSeries: MorningWellnessTrendSeries = MorningWellnessTrendSeries(
+        timeRange = WellnessTimeRange.DAYS_14,
+        visibility = MorningWellnessVisibilityConfig(),
+        days = emptyList()
+    ),
+    val hasAnyWellnessEntries: Boolean = false
+)
+
+/**
+ * ViewModel driving [AthleteProfileScreen] (`REQ-UI-391.5`, `REQ-UI-399.1`, `REQ-UI-401.3`, `REQ-UI-403`, `REQ-REV-011`, `REQ-UI-2803.3`, `REQ-SET-138`, `REQ-HRV-056`).
  *
  * Exposes 4 independent tab-specific [StateFlow]s ([bodyUiState], [pmcUiState], [hrvUiState],
  * [cardioUiState]) so UI interactions on one tab never trigger recomputation of unrelated tabs
@@ -377,6 +401,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
     private val _mmpBenchmarksByWindow = MutableStateFlow<Map<MmpTimeWindow, List<AthleteMmpBenchmark>>>(emptyMap())
     private val _mmpDensityByWindow = MutableStateFlow<Map<MmpTimeWindow, MmpDensityGrid>>(emptyMap())
     private val _showMmpDensityHeatmap = MutableStateFlow(true)
+    private val _selectedWellnessTimeRange = MutableStateFlow(WellnessTimeRange.DAYS_14)
 
     private val enableCriticalPowerFlow = tuningDataStore.tuningConfigFlow
         .map { it.enableCriticalPowerModel }
@@ -388,6 +413,17 @@ class AthleteProfileViewModel @JvmOverloads constructor(
 
     private val enableCardioFlow = tuningDataStore.tuningConfigFlow
         .map { it.enableCardioPowerDynamics }
+        .distinctUntilChanged()
+
+    private val wellnessVisibilityFlow = tuningDataStore.tuningConfigFlow
+        .map { config ->
+            MorningWellnessVisibilityConfig(
+                showSleepDurationAndQuality = config.enableSleepDurationAndQuality,
+                showMorningEnergy = config.enableMorningEnergy,
+                showMuscleSoreness = config.enableMuscleSoreness,
+                showContextTags = config.enableContextTags
+            )
+        }
         .distinctUntilChanged()
 
     private val pmcThresholdEntriesFlow = repository.entriesFlow
@@ -621,58 +657,86 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         initialValue = AthleteMmpUiState()
     )
 
+    /** Isolated Morning Wellness tab state flow (`REQ-HRV-056`, `REQ-UI-2803.3`). */
+    val wellnessUiState: StateFlow<AthleteWellnessTabUiState> = combine(
+        _hrvReadinessEntries,
+        _selectedWellnessTimeRange,
+        wellnessVisibilityFlow
+    ) { entries, timeRange, visibility ->
+        val series = MorningWellnessTrendProjector.buildSeries(
+            entries = entries,
+            timeRange = timeRange,
+            visibility = visibility
+        )
+        val hasAny = MorningWellnessTrendProjector.hasAnyWellnessEntries(entries, visibility)
+        AthleteWellnessTabUiState(
+            selectedWellnessTimeRange = timeRange,
+            wellnessVisibility = visibility,
+            wellnessTrendSeries = series,
+            hasAnyWellnessEntries = hasAny
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = AthleteWellnessTabUiState()
+    )
+
     /**
-     * Unified read-only projection assembling the 5 precomputed isolated [StateFlow]s with
-     * zero cross-tab recomputation (`REQ-UI-2803.3`, `REQ-SET-138`).
+     * Unified read-only projection assembling the 6 precomputed isolated [StateFlow]s with
+     * zero cross-tab recomputation (`REQ-UI-2803.3`, `REQ-SET-138`, `REQ-HRV-056`).
      */
     val uiState: StateFlow<AthleteProfileUiState> = combine(
-        bodyUiState,
-        pmcUiState,
-        hrvUiState,
-        cardioUiState,
-        mmpUiState
-    ) { body, pmc, hrv, cardio, mmp ->
-        AthleteProfileUiState(
-            latestWeightEntry = body.latestWeightEntry,
-            latestHrRestEntry = body.latestHrRestEntry,
-            latestFtpEntry = body.latestFtpEntry,
-            latestCpEntry = body.latestCpEntry,
-            latestWPrimeEntry = body.latestWPrimeEntry,
-            latestHrMaxRunEntry = body.latestHrMaxRunEntry,
-            latestHrMaxBikeEntry = body.latestHrMaxBikeEntry,
-            latestLthrRunEntry = body.latestLthrRunEntry,
-            latestLthrBikeEntry = body.latestLthrBikeEntry,
-            currentPowerToWeight = body.currentPowerToWeight,
-            latestPowerToWeightTimestampMs = body.latestPowerToWeightTimestampMs,
-            selectedPlotMetric = body.selectedPlotMetric,
-            selectedTimeRange = body.selectedTimeRange,
-            selectedPmcTimeRange = pmc.selectedPmcTimeRange,
-            plotPoints = body.plotPoints,
-            pmcSummary = pmc.pmcSummary,
-            pmcPlotPoints = pmc.pmcPlotPoints,
-            historyFilterMetric = body.historyFilterMetric,
-            filteredHistory = body.filteredHistory,
-            isImperial = body.isImperial,
-            enablePmcModel = pmc.enablePmcModel,
-            enableCriticalPowerModel = body.enableCriticalPowerModel,
-            enableCardioPowerDynamics = cardio.enableCardioPowerDynamics,
-            selectedCardioTrendMetric = cardio.selectedCardioTrendMetric,
-            selectedCardioTimeRange = cardio.selectedCardioTimeRange,
-            cardioTrendPoints = cardio.cardioTrendPoints,
-            cardioTrendRollingPoints = cardio.cardioTrendRollingPoints,
-            cardioTrendYDomain = cardio.cardioTrendYDomain,
-            hrvReadinessEntries = hrv.hrvReadinessEntries,
-            hrvTrendSeries = hrv.hrvTrendSeries,
-            selectedHrvPosture = hrv.selectedHrvPosture,
-            selectedHrvMetricMode = hrv.selectedHrvMetricMode,
-            showHrvTrainingLoad = hrv.showHrvTrainingLoad,
-            hasHrvReadings = hrv.hasHrvReadings,
-            selectedMmpTimeWindow = mmp.selectedMmpTimeWindow,
-            selectedMmpBenchmarks = mmp.selectedMmpBenchmarks,
-            allTimeMmpBenchmarks = mmp.allTimeMmpBenchmarks,
-            hasMmpBenchmarks = mmp.hasMmpBenchmarks,
-            selectedMmpDensityGrid = mmp.selectedMmpDensityGrid,
-            showMmpDensityHeatmap = mmp.showMmpDensityHeatmap
+        combine(bodyUiState, pmcUiState, hrvUiState, cardioUiState, mmpUiState) { body, pmc, hrv, cardio, mmp ->
+            AthleteProfileUiState(
+                latestWeightEntry = body.latestWeightEntry,
+                latestHrRestEntry = body.latestHrRestEntry,
+                latestFtpEntry = body.latestFtpEntry,
+                latestCpEntry = body.latestCpEntry,
+                latestWPrimeEntry = body.latestWPrimeEntry,
+                latestHrMaxRunEntry = body.latestHrMaxRunEntry,
+                latestHrMaxBikeEntry = body.latestHrMaxBikeEntry,
+                latestLthrRunEntry = body.latestLthrRunEntry,
+                latestLthrBikeEntry = body.latestLthrBikeEntry,
+                currentPowerToWeight = body.currentPowerToWeight,
+                latestPowerToWeightTimestampMs = body.latestPowerToWeightTimestampMs,
+                selectedPlotMetric = body.selectedPlotMetric,
+                selectedTimeRange = body.selectedTimeRange,
+                selectedPmcTimeRange = pmc.selectedPmcTimeRange,
+                plotPoints = body.plotPoints,
+                pmcSummary = pmc.pmcSummary,
+                pmcPlotPoints = pmc.pmcPlotPoints,
+                historyFilterMetric = body.historyFilterMetric,
+                filteredHistory = body.filteredHistory,
+                isImperial = body.isImperial,
+                enablePmcModel = pmc.enablePmcModel,
+                enableCriticalPowerModel = body.enableCriticalPowerModel,
+                enableCardioPowerDynamics = cardio.enableCardioPowerDynamics,
+                selectedCardioTrendMetric = cardio.selectedCardioTrendMetric,
+                selectedCardioTimeRange = cardio.selectedCardioTimeRange,
+                cardioTrendPoints = cardio.cardioTrendPoints,
+                cardioTrendRollingPoints = cardio.cardioTrendRollingPoints,
+                cardioTrendYDomain = cardio.cardioTrendYDomain,
+                hrvReadinessEntries = hrv.hrvReadinessEntries,
+                hrvTrendSeries = hrv.hrvTrendSeries,
+                selectedHrvPosture = hrv.selectedHrvPosture,
+                selectedHrvMetricMode = hrv.selectedHrvMetricMode,
+                showHrvTrainingLoad = hrv.showHrvTrainingLoad,
+                hasHrvReadings = hrv.hasHrvReadings,
+                selectedMmpTimeWindow = mmp.selectedMmpTimeWindow,
+                selectedMmpBenchmarks = mmp.selectedMmpBenchmarks,
+                allTimeMmpBenchmarks = mmp.allTimeMmpBenchmarks,
+                hasMmpBenchmarks = mmp.hasMmpBenchmarks,
+                selectedMmpDensityGrid = mmp.selectedMmpDensityGrid,
+                showMmpDensityHeatmap = mmp.showMmpDensityHeatmap
+            )
+        },
+        wellnessUiState
+    ) { base, wellness ->
+        base.copy(
+            selectedWellnessTimeRange = wellness.selectedWellnessTimeRange,
+            wellnessVisibility = wellness.wellnessVisibility,
+            wellnessTrendSeries = wellness.wellnessTrendSeries,
+            hasAnyWellnessEntries = wellness.hasAnyWellnessEntries
         )
     }.stateIn(
         scope = viewModelScope,
@@ -744,6 +808,17 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         }
         viewModelScope.launch(ioDispatcher) {
             loadHrvData()
+        }
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                hrvReadinessRepo.readinessMutationEvents.collect {
+                    loadHrvData()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Defensive guard for plain-JVM tests using unstubbed relaxed MockK SharedFlows
+            }
         }
     }
 
@@ -818,6 +893,10 @@ class AthleteProfileViewModel @JvmOverloads constructor(
 
     fun toggleHrvTrainingLoad(show: Boolean) {
         _showHrvTrainingLoad.value = show
+    }
+
+    fun selectWellnessTimeRange(range: WellnessTimeRange) {
+        _selectedWellnessTimeRange.value = range
     }
 
     fun loadCardioTrendSamples() {

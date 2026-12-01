@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath
 
 import androidx.compose.runtime.Immutable
+import com.atrainingtracker.trainingtracker.database.LapRunningDynamics
 
 /**
  * Immutable domain model representing an individual lap / split within a workout session.
@@ -32,9 +33,14 @@ import androidx.compose.runtime.Immutable
  * @property speedAverageMps The average speed of the lap in meters per second.
  * @property name An optional custom name for the lap (e.g. "Warmup", "Hill Sprint").
  * @property description An optional short description or personal notes for the lap.
+ * @property avgVerticalOscillationCm Optional lap average vertical oscillation in cm (`Laps.db` v4).
+ * @property avgGroundContactTimeMs Optional lap average ground contact time in ms (`Laps.db` v4).
+ * @property avgGroundContactBalancePct Optional lap average left-foot ground contact balance in % (`Laps.db` v4).
+ * @property avgStepLengthM Optional lap average step length in m (`Laps.db` v4).
+ * @property avgVerticalRatioPct Optional lap average vertical ratio in % (`Laps.db` v4).
  */
 @Immutable
-data class LapData(
+data class LapData @JvmOverloads constructor(
     val id: Long = 0L,
     val workoutId: Long,
     val lapNr: Long,
@@ -43,7 +49,12 @@ data class LapData(
     val distanceTotalM: Double,
     val speedAverageMps: Double,
     val name: String? = null,
-    val description: String? = null
+    val description: String? = null,
+    val avgVerticalOscillationCm: Double? = null,
+    val avgGroundContactTimeMs: Double? = null,
+    val avgGroundContactBalancePct: Double? = null,
+    val avgStepLengthM: Double? = null,
+    val avgVerticalRatioPct: Double? = null
 ) {
     /**
      * Resolves the user-facing title for the lap:
@@ -55,5 +66,17 @@ data class LapData(
         } else {
             "Lap $fallbackIndex"
         }
+    }
+
+    /** Returns persisted Running Dynamics lap averages, or `null` if none are present. */
+    fun toRunningDynamicsOrNull(): LapRunningDynamics? {
+        val rd = LapRunningDynamics(
+            avgVerticalOscillationCm = avgVerticalOscillationCm,
+            avgGroundContactTimeMs = avgGroundContactTimeMs,
+            avgGroundContactBalancePct = avgGroundContactBalancePct,
+            avgStepLengthM = avgStepLengthM,
+            avgVerticalRatioPct = avgVerticalRatioPct
+        )
+        return rd.takeIf { it.hasAnyValue() }
     }
 }

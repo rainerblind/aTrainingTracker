@@ -43,6 +43,7 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOffline
 import com.atrainingtracker.banalservice.ui.devices.devicedata.RawDeviceDataProvider
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
+import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
@@ -558,19 +559,16 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
         }
     }
 
-    /**
-     * Returns an instantaneous snapshot of currently paired devices (REQ-SET-083).
-     */
-    fun getPairedDevices(): List<DeviceUiData> {
-        return _allDevices.value.filter { it.isPaired }
+    /** Returns an instantaneous snapshot of currently paired devices across all protocols. */
+    fun getPairedDevices(): List<DeviceUiData> = _allDevices.value.filter { it.isPaired }
+
+    /** Returns paired external (BLE/ANT+) devices subject to Free Core quota (REQ-SET-083, ATT-9931). */
+    fun getPairedExternalDevices(): List<DeviceUiData> = _allDevices.value.filter {
+        it.isPaired && SensorQuotaReconciliationManager.isExternalDevice(it)
     }
 
-    /**
-     * Returns the count of currently paired devices (REQ-SET-083).
-     */
-    fun getPairedDevicesCount(): Int {
-        return _allDevices.value.count { it.isPaired }
-    }
+    /** Returns total count of paired devices across all protocols (quota uses [getPairedExternalDevices]). */
+    fun getPairedDevicesCount(): Int = _allDevices.value.count { it.isPaired }
 
     /**
      * Atomically swaps pairing state between an existing paired device and a newly requested candidate (REQ-SET-084).
@@ -592,15 +590,19 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     }
 
     /**
-     * Reconciles paired devices during subscription downgrade (REQ-SET-084.5).
-     * Unpairs any currently paired device not contained in [keepDeviceIds],
-     * preserving all other device metadata (calibration, equipment links, names).
+     * Reconciles paired external (BLE/ANT+) devices during subscription downgrade or pre-swap hardening
+     * (REQ-SET-084.5, REQ-SET-084.6, ATT-9931).
+     * Strictly unpairs only external BLE/ANT+ devices not contained in [keepDeviceIds]; internal
+     * smartphone sensors ([Protocol.SMARTPHONE]) are NEVER unpaired. Preserves all device metadata
+     * (calibration, equipment links, names).
      */
     suspend fun reconcilePairedDevices(keepDeviceIds: Set<Long>) {
         withContext(ioDispatcher) {
             val paired = getPairedDevices()
             for (device in paired) {
-                if (device.id !in keepDeviceIds) {
+                if (SensorQuotaReconciliationManager.isExternalDevice(device) &&
+                    device.id !in keepDeviceIds
+                ) {
                     updateDevice(device.copy(isPaired = false))
                 }
             }

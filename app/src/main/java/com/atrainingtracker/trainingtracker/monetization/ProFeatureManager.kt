@@ -21,7 +21,6 @@ package com.atrainingtracker.trainingtracker.monetization
 import android.content.Context
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.BuildConfig
-import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -117,16 +116,17 @@ class ProFeatureManager private constructor(
     )
 
     /**
-     * Evaluates whether pairing another device is permitted under the current quota (REQ-SET-083).
+     * Evaluates whether pairing another external (BLE/ANT+) device is permitted under the current quota
+     * (REQ-SET-083, ATT-9931). Internal smartphone sensors are never subject to this limit.
      *
-     * @param currentPairedCount Total devices currently marked paired in SQLite.
-     * @return true if pairing is allowed, false if quota is reached on Free tier.
+     * @param currentPairedExternalCount External BLE/ANT+ devices currently marked paired in SQLite.
+     * @return true if pairing is allowed, false if external-sensor quota is reached on Free tier.
      */
-    fun isDevicePairingAllowed(currentPairedCount: Int): Boolean {
+    fun isDevicePairingAllowed(currentPairedExternalCount: Int): Boolean {
         if (effectiveTier.value.isPro) {
             return true
         }
-        return currentPairedCount < DevicesDatabaseManager.MAX_FREE_PAIRED_DEVICES
+        return currentPairedExternalCount < SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES
     }
 
     companion object {

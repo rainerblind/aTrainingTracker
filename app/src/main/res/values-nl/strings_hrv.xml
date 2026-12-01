@@ -353,4 +353,29 @@
     <string name="morning_hrv_sleep_picker_wakeup_title">Wektijd kiezen</string>
     <string name="morning_hrv_sleep_summary_with_range">Slaap: %1$s (%2$s – %3$s)</string>
     <string name="morning_hrv_sleep_summary_duration_only">Slaap: %1$s</string>
+
+    <!-- Fitness & Physiology Wellness Tab & 3-Lane Trend Chart (ATT-9952 / REQ-HRV-056) -->
+    <string name="fitness_tab_wellness">Welzijn</string>
+    <string name="wellness_log_morning_cta">Ochtendwelzijn vastleggen</string>
+    <string name="wellness_trend_title">Ochtendwelzijn</string>
+    <string name="wellness_trend_subtitle">Slaap, ochtendgevoel en contexttags</string>
+    <string name="wellness_range_7d">7 dagen</string>
+    <string name="wellness_range_14d">14 dagen</string>
+    <string name="wellness_range_28d">4 weken</string>
+    <string name="wellness_lane_sleep">Slaap (u)</string>
+    <string name="wellness_lane_ratings">Scores (1–5)</string>
+    <string name="wellness_lane_tags">Tags</string>
+    <string name="wellness_legend_sleep_duration">Slaap</string>
+    <string name="wellness_legend_sleep_target">Doel 7,5u</string>
+    <string name="wellness_legend_sleep_quality">Slaapkwaliteit</string>
+    <string name="wellness_legend_morning_feeling">Ochtendgevoel</string>
+    <string name="wellness_legend_muscle_soreness">Spierpijn</string>
+    <string name="wellness_legend_alcohol_scale">Alcohol (1–4+)</string>
+    <string name="wellness_readout_no_entry">Geen invoer</string>
+    <string name="wellness_readout_score_fmt">%1$s: %2$d/5</string>
+    <string name="wellness_readout_scrub_hint">Tik of sleep voor dagdetails</string>
+    <string name="wellness_empty_onboarding_title">Volg je ochtendwelzijn</string>
+    <string name="wellness_empty_onboarding_desc">Leg slaapduur, ochtendgevoel, spierpijn en contexttags vast in de ochtendcheck – met of zonder HRV-sensor.</string>
+    <string name="wellness_empty_window_title">Geen metingen in deze periode</string>
+    <string name="wellness_empty_window_desc">Kies een langere periode of leg een nieuwe ochtendcheck vast.</string>
 </resources>

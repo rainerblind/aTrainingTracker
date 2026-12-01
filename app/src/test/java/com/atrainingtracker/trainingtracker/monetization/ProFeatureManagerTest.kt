@@ -109,18 +109,34 @@ class ProFeatureManagerTest {
     }
 
     @Test
-    fun testDevicePairingAllowedQuotaRules() {
-        // Free tier
+    fun testDevicePairingAllowedQuotaRules_TST_SET_083() = runTest {
         assertFalse(SupporterTier.FREE.isPro)
-        val freeQuotaLimit = DevicesDatabaseManager.MAX_FREE_PAIRED_DEVICES // 2
+        assertEquals(1, DevicesDatabaseManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES)
+        assertEquals(1, SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES)
 
-        // When 0 or 1 device paired, Free user can pair
-        assertTrue(0 < freeQuotaLimit)
-        assertTrue(1 < freeQuotaLimit)
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+        val mockDbManager = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
 
-        // When 2 devices already paired, Free user cannot pair 3rd device
-        assertFalse(2 < freeQuotaLimit)
-        assertFalse(3 < freeQuotaLimit)
+        every { mockSettingsDataStore.isPioneerEarlyAdopter } returns flowOf(false)
+        every { mockSettingsDataStore.pioneerSinceYear } returns flowOf(null)
+        every { mockSettingsDataStore.supporterTierOverride } returns flowOf(SupporterTierOverride.AUTO)
+        every { mockSettingsDataStore.supporterTier } returns flowOf(SupporterTier.FREE)
+        every { mockDbManager.hasPioneerEarlyAdopterWorkout() } returns false
+        every { mockDbManager.getEarliestWorkoutYear() } returns null
+
+        val freeManager = ProFeatureManager.createForTesting(
+            context = mockContext,
+            settingsDataStore = mockSettingsDataStore,
+            workoutSummariesDatabaseManager = mockDbManager,
+            coroutineScope = backgroundScope,
+            isDebugBuild = false
+        )
+
+        // Free tier: 0 external sensors paired -> allowed; >= 1 external sensors paired -> blocked
+        assertTrue(freeManager.isDevicePairingAllowed(0))
+        assertFalse(freeManager.isDevicePairingAllowed(1))
+        assertFalse(freeManager.isDevicePairingAllowed(2))
 
         // Pro tiers (Pioneer, Bronze, Silver, Gold, Diamond)
         listOf(

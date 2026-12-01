@@ -255,12 +255,14 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
     }
 
     /**
-     * Maximum number of simultaneously paired devices allowed on the Free tier across all protocols (REQ-SET-083).
+     * Maximum number of simultaneously paired external (BLE/ANT+) devices allowed on the Free Core tier (REQ-SET-083, ATT-9931).
+     * Internal smartphone sensors ({@link Protocol#SMARTPHONE}) are permanently free and excluded from this limit.
      */
-    public static final int MAX_FREE_PAIRED_DEVICES = 2;
+    public static final int MAX_FREE_EXTERNAL_PAIRED_DEVICES = 1;
 
     /**
-     * Returns the total number of paired devices across all protocols (SMARTPHONE, BLUETOOTH_LE, ANT_PLUS) (REQ-SET-083).
+     * Returns the total number of paired devices across all protocols (SMARTPHONE, BLUETOOTH_LE, ANT_PLUS).
+     * Note: Free Core quota evaluation uses external BLE/ANT+ devices only (see {@link #MAX_FREE_EXTERNAL_PAIRED_DEVICES}).
      *
      * @return count of devices currently marked paired.
      */

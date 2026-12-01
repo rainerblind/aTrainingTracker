@@ -190,6 +190,14 @@
     <string name="vertical_oscillation_short">Osc. vert.</string>
     <string name="ground_contact_time">Tiempo contacto suelo</string>
     <string name="ground_contact_time_short">TCS</string>
+    <string name="ground_contact_balance">Equilibrio de contacto</string>
+    <string name="ground_contact_balance_short">Eq. TCS</string>
+    <string name="step_length">Longitud de zancada</string>
+    <string name="step_length_short">Zancada</string>
+    <string name="vertical_ratio">Relación vertical</string>
+    <string name="vertical_ratio_short">Rel. Vert.</string>
+    <string name="gct_balance_left_short">I</string>
+    <string name="gct_balance_right_short">D</string>
 
     <!-- Polar Raw Telemetry Sidecar & Retention (ATT-8019, REQ-SET-117) -->
     <string name="raw_telemetry_retention_title">Retención de telemetría sin procesar</string>

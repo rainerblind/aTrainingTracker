@@ -221,4 +221,45 @@ class AthleteProfileViewModelHrvTest {
 
         collectJob.cancel()
     }
+
+    @Test
+    fun testWellnessState_projectsPureWellnessEntriesAndSwitchesTimeRange_TST_HRV_056_1() = runTest(testDispatcher) {
+        val todayIso = java.time.LocalDate.now().toString()
+        val pureWellness = HrvReadinessEntry(
+            id = 77L,
+            timestampMs = System.currentTimeMillis(),
+            dateIso = todayIso,
+            timezoneId = "UTC",
+            rmssdMs = null,
+            lnRmssd = null,
+            posture = HrvPosture.SUPINE,
+            isPrimaryForDay = true,
+            sleepDurationMin = 460,
+            sleepQuality1To5 = 4,
+            morningEnergy1To5 = 5
+        )
+        val viewModel = createViewModel(listOf(pureWellness))
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        testScheduler.advanceUntilIdle()
+
+        val initial = viewModel.uiState.value
+        assertTrue("Pure-wellness entry must populate wellness tab without HRV sensor data", initial.hasAnyWellnessEntries)
+        assertEquals(WellnessTimeRange.DAYS_14, initial.selectedWellnessTimeRange)
+        assertEquals(14, initial.wellnessTrendSeries.days.size)
+        assertEquals(1, initial.wellnessTrendSeries.loggedDayCount)
+
+        viewModel.selectWellnessTimeRange(WellnessTimeRange.DAYS_7)
+        testScheduler.advanceUntilIdle()
+        assertEquals(WellnessTimeRange.DAYS_7, viewModel.uiState.value.selectedWellnessTimeRange)
+        assertEquals(7, viewModel.uiState.value.wellnessTrendSeries.days.size)
+
+        viewModel.selectWellnessTimeRange(WellnessTimeRange.WEEKS_4)
+        testScheduler.advanceUntilIdle()
+        assertEquals(WellnessTimeRange.WEEKS_4, viewModel.uiState.value.selectedWellnessTimeRange)
+        assertEquals(28, viewModel.uiState.value.wellnessTrendSeries.days.size)
+
+        collectJob.cancel()
+    }
 }

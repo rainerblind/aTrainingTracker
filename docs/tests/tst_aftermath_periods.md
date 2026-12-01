@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.79  
+**Version**: 1.0.80  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 89
+**Total Tests**: 90
 
 ---
 
@@ -1684,6 +1684,29 @@
 
 ---
 
+### TST-HRV-056: **Fitness & Physiology Wellness Tab, 3-Lane Morning Wellness Chart & 9-Locale Stress Verification Suite** (`ATT-9952`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-HRV-056` (`REQ-HRV-056.1`–`REQ-HRV-056.5`)
+- **Component**: `MorningWellnessTrendModel.kt`, `MorningWellnessTrendChart.kt`, `MorningWellnessTrendCard.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `ATrainingTrackerApp.kt`, `Color.kt`, `values*/strings_hrv.xml`
+- **Jira**: `ATT-9952`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Localization Parity**: `9/9 locales (values*/strings_hrv.xml: fitness_tab_wellness, wellness_log_morning_cta, wellness_trend_title, wellness_trend_subtitle, wellness_range_7d, wellness_range_14d, wellness_range_28d, wellness_lane_sleep, wellness_lane_ratings, wellness_lane_tags, wellness_legend_sleep_duration, wellness_legend_sleep_target, wellness_legend_sleep_quality, wellness_legend_morning_feeling, wellness_legend_muscle_soreness, wellness_legend_alcohol_scale, wellness_readout_no_entry, wellness_readout_score_fmt, wellness_readout_scrub_hint, wellness_empty_onboarding_title, wellness_empty_onboarding_desc, wellness_empty_window_title, wellness_empty_window_desc)`
+- **Test Description**:
+  1. *Dedicated Wellness Tab Ordering & Isolated ViewModel State (`TST-HRV-056.1` — `AthleteProfileContractAndLocalizationTest` 8/8, `AthleteProfileViewModelHrvTest` 6/6, `AthleteProfileTabFlowIsolationTest` 4/4)*:
+     • Verified `AthleteProfileContractAndLocalizationTest#resolveFitnessHubTabs resolves exact tab ordering and conditional presence for all permutations (REQ-UI-513_4, REQ-SET-138_2, REQ-HRV-056_1, TST-UI-513_3a)` places `R.string.fitness_tab_wellness` immediately after `R.string.fitness_tab_hrv` across all 8 permutations; verified `AthleteProfileViewModelHrvTest#testWellnessState_projectsPureWellnessEntriesAndSwitchesTimeRange_TST_HRV_056_1` projects pure-wellness entries without HRV and switches `7d/14d/28d`; verified `AthleteProfileTabFlowIsolationTest` confirms zero cross-tab PMC recomputation.
+  2. *7d / 14d / 28d Calendar Grid, X-Axis Ticks & Segmented Range Switching (`TST-HRV-056.2` — `MorningWellnessTrendProjectorTest` 6/6, `MorningWellnessTrendUiTest` 5/5)*:
+     • Verified `MorningWellnessTrendProjectorTest#buildSeries generates exact 7d, 14d, and 28d calendar slots with sparse gaps (TST-HRV-056_2, TST-HRV-056_3)` and `slot hit-testing, X-axis ticks, and dynamic sleep Y-axis ceiling behave cleanly (TST-HRV-056_2, TST-HRV-056_4)` (`7/14/28` slots, evenly spaced X-axis ticks `[0,2,4,6]`, `[0,4,8,13]`, `[0,9,18,27]`, dynamic sleep ceiling `10h -> 12h`); verified `MorningWellnessTrendUiTest#Wellness tab renders in AthleteProfileContent and switches 7d, 14d, 28d cleanly (TST-HRV-056_1, TST-HRV-056_2)`.
+  3. *Settings-Driven Filtering, Pure-Wellness Support & Daily Deduplication (`TST-HRV-056.3` — `MorningWellnessTrendProjectorTest`, `MorningWellnessTrendUiTest`)*:
+     • Verified `MorningWellnessTrendProjectorTest#pure wellness entries without HRV sensor fields are projected and detected (TST-HRV-056_3)`, `settings visibility filters disabled lanes and metrics out cleanly (TST-HRV-056_3)`, and `daily deduplication prefers primary wellness entry over HRV-only stub on same day (TST-HRV-056_3)`; verified `MorningWellnessTrendUiTest#settings filtering hides disabled lanes and sparse pure-wellness renders cleanly without HRV (TST-HRV-056_3)`.
+  4. *Quantified Alcohol `1..4+`, Context Tags & Tap/Scrub Readout Header (`TST-HRV-056.4` — `MorningWellnessTrendProjectorTest`, `MorningWellnessTrendUiTest`)*:
+     • Verified `MorningWellnessTrendProjectorTest#alcohol portion counts 1 to 4+ and legacy Alcohol map to mild, moderate, high tiers (TST-HRV-056_4)` (`Alcohol`, `Alcohol:1..4+`, `Sick`, `Travel`, `Rest`); verified `MorningWellnessTrendUiTest#tap and scrub updates day readout header with bedtime-wake range, scores, and context tags (TST-HRV-056_4)` updates readout from `23:35 – 06:30` / `Alcohol (4+)` to gap `"No entry logged"` and back to `23:50 – 06:20`.
+  5. *9-Locale Parity, Theme Color Audit, Stress-Locale `360.dp @ 1.3x` & Live `emulator-5554` Verification (`TST-HRV-056.5` — `TranslationParityTest` 12/12, `ThemeColorCentralizationAuditTest` 5/5, `ArchitectureConformanceContractTest` 14/14, `MorningWellnessTrendUiTest`, `:app:detekt` 0 issues, live `emulator-5554`)*:
+     • Verified `60/60` PASS (`0` fail, `0` skip) across all 8 suites + `:app:detekt` (`0` issues); verified `MorningWellnessTrendUiTest#stress locales de, pl, es, fr at 360dp and 1_3x font scale have zero mid-word wrapping (TST-HRV-056_5)` and `dark theme 28d capture verifies high-contrast dark palette on 360dp portrait (TST-HRV-056_5)`; verified live `emulator-5554` (`Pixel_8_Android_15`) install, pure-wellness DB seeding, navigation to *Fitness & Physiology -> Wellness*, `7d/14d/28d` switching, `CRASH_COUNT=0 MAIN_FATAL=0`, and `read_file` visual inspection of all 9 PNG screenshots in `docs/engineering/test_evidence/tickets/ATT-9952/screenshots/`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1768,3 +1791,4 @@
 | `1.0.77` | 2026-12-01 | Lane 3 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Gate 3 (`ATT-9975`) Rev 2 alignment on `[Planned]` `TST-HRV-055` (`.1`, `.3`, `.4`): added `Math.floorMod` & `bed==wake -> 0` / `23:58 -> 00:00` assertions, `Manual Edit > Hydrated Entry > HC Prefill > Smart Default` precedence + injected `ioDispatcher` + non-binding HRV-row hydration + `DURATION_SLIDER` nulling/`coerceIn(180f, 720f)` + `setSleepDurationMinutes(480)` parity, `AppModalBottomSheet` M3 `TimePicker`, and explicit multi-surface `Rule 8.5` scrolled/expanded PNG inspection plan. |
 | `1.0.78` | 2026-12-01 | Lane 3 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Promoted `TST-HRV-055` (`.1`–`.5`) to `[Verified]` with verbatim test citations across 16 suites (`158/158` PASS), `:app:detekt` (0 issues), `Rule 8.5` multi-surface PNG inspections, and live `emulator-5554` verification (`CRASH_LOG_LEN=0`). |
 | `1.0.79` | 2026-12-01 | Lane 2 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Stage 6 Bounce 1/5 heal: added `MorningHrvSleepViewModelTest#testDurationSliderMode_preservesDefault450At0100AcrossBothEmissionOrderings_TST_HRV_055_3` and `testSaveStandaloneWellness_persistsLastSleepTimesBeforeReturningWithoutExtraAdvance_TST_HRV_055_3` (`7/7` PASS), strengthened clamped `"3h 00m"` header assertion in `MorningHrvSleepUiTest#testDurationSliderModeAndOutOfRangeCoercion_TST_HRV_055_4`, isolated test DataStore/`ioDispatcher` in `MorningHrvAutoSaveAndWellnessDecouplingTest` (`9/9`) & `MorningHrvCheckViewModelHelpers`, and verified `85/85` targeted PASS + `:app:detekt` (`0` issues). |
+| `1.0.80` | 2026-12-01 | Lane 3 Author (`ATT-9952`, `--as agent1`) | `ATT-9952` | Added and verified (`[Verified]`) `TST-HRV-056` (`.1`–`.5`, symmetric with `REQ-HRV-056`) with verbatim test citations across 8 targeted/localization/theme/architecture suites (`60/60` PASS, `0` fail, `0` skip, `:app:detekt` `0` issues), `Rule 8.5` Light/Dark/AMOLED & `360.dp` `de`/`pl` `1.3x` PNG visual audits, live `emulator-5554` verification (`CRASH_COUNT=0 MAIN_FATAL=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9952/`). |

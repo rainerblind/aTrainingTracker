@@ -400,7 +400,13 @@ class AthleteProfileContractAndLocalizationTest {
             "hrv_empty_onboarding_desc",
             "hrv_delete_entry_title",
             "hrv_delete_entry_confirm",
-            "hrv_history_title"
+            "hrv_history_title",
+            "fitness_tab_wellness",
+            "wellness_log_morning_cta",
+            "wellness_trend_title",
+            "wellness_range_7d",
+            "wellness_range_14d",
+            "wellness_range_28d"
         )
 
         val root = resolveModuleRoot()
@@ -418,13 +424,14 @@ class AthleteProfileContractAndLocalizationTest {
     }
 
     @Test
-    fun `resolveFitnessHubTabs resolves exact tab ordering and conditional presence for all permutations (REQ-UI-513_4, REQ-SET-138_2, TST-UI-513_3a)`() {
+    fun `resolveFitnessHubTabs resolves exact tab ordering and conditional presence for all permutations (REQ-UI-513_4, REQ-SET-138_2, REQ-HRV-056_1, TST-UI-513_3a)`() {
         // Permutations without MMP benchmarks (default hasMmpBenchmarks = false)
         assertEquals(
             listOf(
                 R.string.fitness_tab_body,
                 R.string.fitness_tab_pmc,
                 R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
                 R.string.fitness_tab_cardio_power
             ),
             resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = true)
@@ -433,6 +440,7 @@ class AthleteProfileContractAndLocalizationTest {
             listOf(
                 R.string.fitness_tab_body,
                 R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
                 R.string.fitness_tab_cardio_power
             ),
             resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = true)
@@ -441,14 +449,16 @@ class AthleteProfileContractAndLocalizationTest {
             listOf(
                 R.string.fitness_tab_body,
                 R.string.fitness_tab_pmc,
-                R.string.fitness_tab_hrv
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness
             ),
             resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = false)
         )
         assertEquals(
             listOf(
                 R.string.fitness_tab_body,
-                R.string.fitness_tab_hrv
+                R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness
             ),
             resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = false)
         )
@@ -459,6 +469,7 @@ class AthleteProfileContractAndLocalizationTest {
                 R.string.fitness_tab_body,
                 R.string.fitness_tab_pmc,
                 R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
                 R.string.fitness_tab_mmp,
                 R.string.fitness_tab_cardio_power
             ),
@@ -468,6 +479,7 @@ class AthleteProfileContractAndLocalizationTest {
             listOf(
                 R.string.fitness_tab_body,
                 R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
                 R.string.fitness_tab_mmp,
                 R.string.fitness_tab_cardio_power
             ),
@@ -478,6 +490,7 @@ class AthleteProfileContractAndLocalizationTest {
                 R.string.fitness_tab_body,
                 R.string.fitness_tab_pmc,
                 R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
                 R.string.fitness_tab_mmp
             ),
             resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = false, hasMmpBenchmarks = true)
@@ -486,6 +499,7 @@ class AthleteProfileContractAndLocalizationTest {
             listOf(
                 R.string.fitness_tab_body,
                 R.string.fitness_tab_hrv,
+                R.string.fitness_tab_wellness,
                 R.string.fitness_tab_mmp
             ),
             resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = false, hasMmpBenchmarks = true)
