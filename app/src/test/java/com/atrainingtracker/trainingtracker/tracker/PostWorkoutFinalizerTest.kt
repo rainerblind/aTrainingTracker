@@ -34,6 +34,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.physiology.AerobicEfficiencyResult
 import com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator
@@ -601,5 +602,74 @@ class PostWorkoutFinalizerTest {
             "Stage 5 failure must be captured in diagnostic collector",
             !collector.isEmpty()
         )
+    }
+
+    @Test
+    @Tst("TST-STB-037.3")
+    fun finalizeLiveSession_degradedRehydratePreservesPersistedStreamsAndExtremaAndBlocksLineDistanceOverwrite() {
+        val persistedPoly = "persisted_full_route_polyline"
+        val persistedAlt = "persisted_full_alt_stream"
+        val persistedDist = "persisted_full_dist_stream"
+        every { mockRepo.getEncodedStreams(42L) } returns WorkoutSummariesDatabaseManager.EncodedStreams(
+            persistedPoly, persistedAlt, persistedDist
+        )
+        every { mockRepo.getExtremaForWorkouts(listOf(42L)) } returns listOf(
+            WorkoutSummariesDatabaseManager.ExtremaRecord(42L, SensorType.LATITUDE, ExtremaType.START, 48.000, LatLng(48.0, 11.0), null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(42L, SensorType.LONGITUDE, ExtremaType.START, 11.000, LatLng(48.0, 11.0), null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(42L, SensorType.POWER, ExtremaType.MIN, 120.0, null, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(42L, SensorType.POWER, ExtremaType.MAX, 400.0, null, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(42L, SensorType.POWER, ExtremaType.AVG, 260.0, null, 1800),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(42L, SensorType.HR, ExtremaType.MAX, 170.0, null, null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(42L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX, 8500.0, LatLng(48.08, 11.08), null),
+            WorkoutSummariesDatabaseManager.ExtremaRecord(42L, SensorType.W_PRIME_BAL, ExtremaType.END, 12000.0, null, null)
+        )
+        every { mockRepo.getPowerSpeedHrSamples(any()) } returns PowerSpeedHrSamples(emptyList(), emptyList(), emptyList())
+        every { mockRepo.getExtremaPosition(42L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns LatLng(48.08, 11.08)
+
+        // Post-resume degraded session has weaker POWER (150..300), tighter HR MAX (185), and larger LINE_DISTANCE_m in sensorStats
+        val degradedSession = LiveWorkoutSession(42L, TrackerService.IMPORTANT_SENSOR_TYPES).apply {
+            markRehydrateFailed()
+            val p1 = LatLng(48.200, 11.600)
+            val p2 = LatLng(48.205, 11.605)
+            setStartLatLng(p1)
+            setLastLatLng(p2)
+            recordStreamPoint(p1, 500.0, 0.0)
+            addSample(SensorType.POWER, 150.0, p1)
+            addSample(SensorType.POWER, 300.0, p2)
+            addSample(SensorType.HR, 185.0, p2)
+            addSample(SensorType.LINE_DISTANCE_m, 9999.0, p2)
+            addSample(SensorType.W_PRIME_BAL, 18000.0, p2)
+        }
+
+        PostWorkoutFinalizer.finalizeLiveSession(createInput(liveSession = degradedSession))
+
+        // 1. Non-empty persisted streams must NOT be overwritten
+        verify(exactly = 0) { mockRepo.updateMapAndStreams(42L, any(), any(), any()) }
+        // 2. Persisted START, AVG, W_PRIME_BAL END, weaker POWER MIN/MAX, and LINE_DISTANCE_m MAX (both sensorStats loop AND apex!) must NOT be overwritten
+        verify(exactly = 0) { mockRepo.updateExtremaValue(42L, SensorType.LATITUDE, ExtremaType.START, any(), any()) }
+        verify(exactly = 0) { mockRepo.updateExtremaValue(42L, SensorType.LONGITUDE, ExtremaType.START, any(), any()) }
+        verify(exactly = 0) { mockRepo.updateExtremaValue(42L, SensorType.POWER, ExtremaType.MIN, any(), any()) }
+        verify(exactly = 0) { mockRepo.updateExtremaValue(42L, SensorType.POWER, ExtremaType.MAX, any(), any()) }
+        verify(exactly = 0) { mockRepo.updateExtremaValue(42L, SensorType.POWER, ExtremaType.AVG, any(), any(), any()) }
+        verify(exactly = 0) { mockRepo.updateExtremaValue(42L, SensorType.W_PRIME_BAL, ExtremaType.END, any(), any()) }
+        verify(exactly = 0) { mockRepo.updateExtremaValue(42L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX, any(), any()) }
+        // 3. Strictly tighter post-resume MAX (HR 185 > persisted 170) and END coordinates ARE permitted
+        verify(exactly = 1) { mockRepo.updateExtremaValue(42L, SensorType.HR, ExtremaType.MAX, 185.0, any()) }
+        verify(exactly = 1) { mockRepo.updateExtremaValue(42L, SensorType.LATITUDE, ExtremaType.END, 48.205, any()) }
+    }
+
+    @Test
+    @Tst("TST-STB-037.3")
+    fun finalizeLiveSession_degradedRehydrateFailsClosedWhenPersistedReadsNullOrThrow() {
+        every { mockRepo.getEncodedStreams(42L) } returns null
+        every { mockRepo.getExtremaForWorkouts(listOf(42L)) } throws IllegalStateException("DB busy")
+        every { mockRepo.getPowerSpeedHrSamples(any()) } returns PowerSpeedHrSamples(emptyList(), emptyList(), emptyList())
+
+        val degradedSession = buildLiveSessionWithGps().apply { markRehydrateFailed() }
+        PostWorkoutFinalizer.finalizeLiveSession(createInput(liveSession = degradedSession))
+
+        verify(exactly = 0) { mockRepo.updateMapAndStreams(42L, any(), any(), any()) }
+        verify(exactly = 0) { mockRepo.updateExtremaValue(42L, SensorType.POWER, any(), any(), any()) }
+        assertTrue(collector.getEntries().any { it.stage == DiagnosticStage.FINALIZE })
     }
 }

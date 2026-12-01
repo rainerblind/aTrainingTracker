@@ -2321,6 +2321,351 @@ class TrackerServiceFinalizationTest {
             VehicleDrivingAlertStateRepository.consumeTrimFeedback()
         }
     }
+
+    @Test
+    @Tst("TST-STB-037.1")
+    fun testOnDestroyWithVehicleDrivingAlertManager_preservesArmedStopTrimAnchorUntilEndWorkout() {
+        val evt = com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent(
+            com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(1_700_000_000_000L, 600, 600, 3000.0),
+            com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(1_700_000_045_000L, 645, 645, 3800.0),
+            22.0, com.atrainingtracker.banalservice.odometry.VehicleDrivingTriggerReason.BIKE_FLAT_OR_UPHILL_MOTORIZED_CRUISE, 0.0, true
+        )
+        try {
+            VehicleDrivingStopTrimCoordinator.resetForTesting()
+            VehicleDrivingAlertStateRepository.consumeTrimFeedback()
+            val queued = mutableListOf<Runnable>()
+            var consumedAnchor: com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor? = null
+            val genField = TrackerService::class.java.getDeclaredField("mFinalizationSessionGeneration").apply { isAccessible = true }
+            val mockApp = mockk<com.atrainingtracker.trainingtracker.TrainingApplication>(relaxed = true)
+            every { mockApp.searchingAndTrackingNotification } returns mockk(relaxed = true)
+            val svc = object : TestableTrackerService() {
+                override fun endWorkout(
+                    snapshot: BanalFinalizationSnapshot?,
+                    workoutId: Long,
+                    baseFileName: String?,
+                    liveSession: LiveWorkoutSession?
+                ) {
+                    @Suppress("UNCHECKED_CAST")
+                    val g = (genField.get(this) as ThreadLocal<Int?>).get() ?: -1
+                    consumedAnchor = VehicleDrivingStopTrimCoordinator.consumePendingTrimAnchor(g, workoutId)
+                    super.endWorkout(snapshot, workoutId, baseFileName, liveSession)
+                }
+            }
+            TrackerService::class.java.getDeclaredField("mTrainingApplication").apply { isAccessible = true }.set(svc, mockApp)
+            val fifoExec = mockk<ExecutorService>(relaxed = true)
+            every { fifoExec.execute(any()) } answers { queued.add(firstArg()) }
+            TrackerService::class.java.getDeclaredField("mDbExecutor").apply { isAccessible = true }.set(svc, fifoExec)
+
+            val alertMgr = VehicleDrivingAlertManager(
+                context = mockk(relaxed = true),
+                audioManager = mockk(relaxed = true),
+                vibrator = mockk(relaxed = true),
+                notificationManager = mockk(relaxed = true),
+                isTrackingProvider = { true },
+                stopTrackingDispatcher = {},
+                dismissDetectorAction = {},
+                isDetectorDismissedProvider = { false },
+                chimePlayer = {},
+                ttsSpeaker = { _, done -> done() },
+                notificationPoster = {},
+                notificationCanceller = {},
+                sdkInt = 0
+            )
+            TrackerService::class.java.getDeclaredField("mVehicleDrivingAlertManager").apply { isAccessible = true }.set(svc, alertMgr)
+
+            val startIntent = mockk<Intent>(relaxed = true)
+            every { startIntent.action } returns null
+            every { startIntent.getStringExtra(TrackerService.START_TYPE) } returns TrackerService.StartType.START_NORMAL.name
+            svc.onStartCommand(startIntent, 0, 1)
+            val gen1 = svc.getSessionGenerationForTesting()
+            TrackerService::class.java.getDeclaredField("mWorkoutID").apply { isAccessible = true }.set(svc, 9939L)
+            TrackerService::class.java.getDeclaredField("mBaseFileName").apply { isAccessible = true }.set(svc, "2026-12-01_ondestroy_trim")
+            VehicleDrivingStopTrimCoordinator.armIfEligible(evt)
+
+            // onDestroy() closes VehicleDrivingAlertManager before queued endWorkout runs on mDbExecutor
+            svc.onDestroy()
+            assertEquals(
+                "Armed Stop & Trim anchor must survive VehicleDrivingAlertManager.close() in onDestroy()",
+                evt.preDriveExitAnchor,
+                VehicleDrivingStopTrimCoordinator.peekPendingTrimRequest(gen1)?.anchor
+            )
+            queued.last().run()
+            assertEquals(evt.preDriveExitAnchor, consumedAnchor)
+            org.junit.Assert.assertNull(VehicleDrivingAlertStateRepository.consumeTrimFeedback())
+        } finally {
+            VehicleDrivingStopTrimCoordinator.resetForTesting()
+            VehicleDrivingAlertStateRepository.consumeTrimFeedback()
+        }
+    }
+
+    @Test
+    @Tst("TST-STB-037.2")
+    fun testOverlappingStopAndStart_isolatesTrackerSessionContextEndToEnd() {
+        val queued = mutableListOf<Runnable>()
+        val mockApp = mockk<com.atrainingtracker.trainingtracker.TrainingApplication>(relaxed = true)
+        every { mockApp.searchingAndTrackingNotification } returns mockk(relaxed = true)
+        val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+        val mockDeviceRepo = mockk<DeviceDataRepository>(relaxed = true)
+        val mockRrRepo = mockk<com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository>(relaxed = true)
+        val flushedBatches = mutableListOf<List<com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrInterval>>()
+        every { mockRrRepo.insertIntervalsBlocking(any()) } answers {
+            val batch = firstArg<List<com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrInterval>>()
+            flushedBatches.add(batch)
+            batch.size
+        }
+        val recordedDevices = mutableListOf<Pair<Long, Long>>()
+        every { mockDeviceRepo.recordActiveDevice(any(), any()) } answers {
+            recordedDevices.add(firstArg<Long>() to secondArg<Long>())
+        }
+        val persistedErrors = mutableMapOf<Long, String?>()
+        every { mockWorkoutRepo.updateRecordingErrors(any(), any()) } answers {
+            persistedErrors[firstArg()] = secondArg()
+        }
+
+        val svc = TestableTrackerService().apply {
+            delegateToRealEndWorkout = true
+            mWorkoutRepository = mockWorkoutRepo
+            mDeviceDataRepository = mockDeviceRepo
+            mWorkoutRrRepository = mockRrRepo
+        }
+        TrackerService::class.java.getDeclaredField("mTrainingApplication").apply { isAccessible = true }.set(svc, mockApp)
+        val fifoExec = mockk<ExecutorService>(relaxed = true)
+        every { fifoExec.execute(any()) } answers { queued.add(firstArg()) }
+        TrackerService::class.java.getDeclaredField("mDbExecutor").apply { isAccessible = true }.set(svc, fifoExec)
+
+        val startIntent = mockk<Intent>(relaxed = true)
+        every { startIntent.action } returns null
+        every { startIntent.getStringExtra(TrackerService.START_TYPE) } returns TrackerService.StartType.START_NORMAL.name
+
+        // 1. Start session 1 and populate all 4 per-session state channels
+        svc.onStartCommand(startIntent, 0, 1)
+        val ctx1 = svc.getSessionContextForTesting()
+        TrackerService::class.java.getDeclaredField("mWorkoutID").apply { isAccessible = true }.set(svc, 101L)
+        TrackerService::class.java.getDeclaredField("mBaseFileName").apply { isAccessible = true }.set(svc, "2026-12-01_s1")
+        ctx1.activeSessionDeviceIds.add(701L)
+        ctx1.diagnosticCollector.record(DiagnosticStage.SAMPLE_WRITE, IllegalStateException("Session1Err"), "Session1Err")
+        ctx1.liveRrQueue.add(
+            com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrInterval(null, 101L, 0, 1_700_000_000_000L, 810f, 0, 0)
+        )
+        ctx1.multisportLapCoordinator.planAndCommitAnchorTransition(
+            null,
+            com.atrainingtracker.banalservice.odometry.MultisportTransitionEvent(
+                fromSport = BSportType.BIKE,
+                toSport = BSportType.RUN,
+                exitAnchor = com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(1_700_000_600_000L, 600, 600, 4000.0),
+                enterAnchor = com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(1_700_000_620_000L, 620, 620, 4050.0),
+                confirmAnchor = com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(1_700_000_640_000L, 640, 640, 4150.0)
+            ),
+            1,
+            "2026-12-01_s1"
+        )
+
+        // 2. Stop session 1 (finalizationTask queued, NOT yet executed)
+        svc.handleActionStop()
+        val stopIdx = queued.lastIndex
+
+        // 3. Overlapping START_NORMAL for session 2 BEFORE session 1 finalizes
+        svc.onStartCommand(startIntent, 0, 2)
+        val ctx2 = svc.getSessionContextForTesting()
+        assertFalse("Session 2 must install a distinct TrackerSessionContext", ctx1 === ctx2)
+        TrackerService::class.java.getDeclaredField("mWorkoutID").apply { isAccessible = true }.set(svc, 202L)
+        TrackerService::class.java.getDeclaredField("mBaseFileName").apply { isAccessible = true }.set(svc, "2026-12-01_s2")
+        ctx2.activeSessionDeviceIds.add(802L)
+        ctx2.diagnosticCollector.record(DiagnosticStage.SAMPLE_WRITE, IllegalStateException("Session2Err"), "Session2Err")
+        ctx2.liveRrQueue.add(
+            com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrInterval(null, 202L, 0, 1_700_001_000_000L, 760f, 0, 0)
+        )
+
+        // Session 1's captured context must NOT have been wiped by session 2's START_NORMAL
+        assertEquals(1, ctx1.liveRrQueue.size)
+        assertEquals(setOf(701L), ctx1.activeSessionDeviceIds)
+        assertEquals("Run", ctx1.multisportLapCoordinator.getActiveLapName())
+        assertTrue(ctx1.diagnosticCollector.getEntries().any { it.message == "Session1Err" })
+
+        // 4. Execute session 1's queued finalizationTask and verify zero cross-session bleed
+        queued[stopIdx].run()
+
+        val flushedWorkoutIds = flushedBatches.flatten().map { it.workoutId }.toSet()
+        assertEquals("Session 1 must flush strictly workout 101 RR beats", setOf(101L), flushedWorkoutIds)
+        assertEquals("Session 2 RR queue must remain untouched", 1, ctx2.liveRrQueue.size)
+        assertEquals(202L, ctx2.liveRrQueue.peek()?.workoutId)
+        assertTrue("Session 1 must record device 701L", (101L to 701L) in recordedDevices)
+        assertFalse("Session 1 must NOT record session 2 device 802L", (101L to 802L) in recordedDevices)
+        assertTrue(persistedErrors[101L]?.contains("Session1Err") == true)
+        assertFalse(persistedErrors[101L]?.contains("Session2Err") == true)
+        assertTrue("Session 2 diagnostic collector must remain intact", ctx2.diagnosticCollector.getEntries().any { it.message == "Session2Err" })
+        svc.onDestroy()
+    }
+
+    @Test
+    @Tst("TST-STB-037.2")
+    fun testPauseResumeIntents_incrementLifecycleGenerationWithoutAdvancingSessionGenerationOrPruningTrimAnchor() {
+        val evt1 = com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent(
+            com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(1_700_000_000_000L, 600, 600, 3000.0),
+            com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(1_700_000_045_000L, 645, 645, 3800.0),
+            22.0, com.atrainingtracker.banalservice.odometry.VehicleDrivingTriggerReason.BIKE_FLAT_OR_UPHILL_MOTORIZED_CRUISE, 0.0, true
+        )
+        try {
+            VehicleDrivingStopTrimCoordinator.resetForTesting()
+            VehicleDrivingAlertStateRepository.consumeTrimFeedback()
+            val queued = mutableListOf<Runnable>()
+            val mockApp = mockk<com.atrainingtracker.trainingtracker.TrainingApplication>(relaxed = true)
+            every { mockApp.searchingAndTrackingNotification } returns mockk(relaxed = true)
+            val svc = TestableTrackerService()
+            TrackerService::class.java.getDeclaredField("mTrainingApplication").apply { isAccessible = true }.set(svc, mockApp)
+            val fifoExec = mockk<ExecutorService>(relaxed = true)
+            every { fifoExec.execute(any()) } answers { queued.add(firstArg()) }
+            TrackerService::class.java.getDeclaredField("mDbExecutor").apply { isAccessible = true }.set(svc, fifoExec)
+
+            fun intentOf(type: TrackerService.StartType): Intent = mockk<Intent>(relaxed = true).apply {
+                every { action } returns null
+                every { getStringExtra(TrackerService.START_TYPE) } returns type.name
+            }
+
+            // Session 1 starts (gen 1) and arms Stop & Trim, then stops
+            svc.onStartCommand(intentOf(TrackerService.StartType.START_NORMAL), 0, 1)
+            val gen1 = svc.getSessionGenerationForTesting()
+            val lc1 = svc.getLifecycleGenerationForTesting()
+            TrackerService::class.java.getDeclaredField("mWorkoutID").apply { isAccessible = true }.set(svc, 501L)
+            TrackerService::class.java.getDeclaredField("mBaseFileName").apply { isAccessible = true }.set(svc, "2026-12-01_p1")
+            VehicleDrivingStopTrimCoordinator.armIfEligible(evt1)
+            svc.handleActionStop()
+
+            // Session 2 starts (gen 2), then user pauses & resumes twice BEFORE session 1 finalizes
+            svc.onStartCommand(intentOf(TrackerService.StartType.START_NORMAL), 0, 2)
+            val gen2 = svc.getSessionGenerationForTesting()
+            val lc2 = svc.getLifecycleGenerationForTesting()
+            assertEquals(gen1 + 1, gen2)
+            assertEquals(lc1 + 1, lc2)
+
+            svc.onStartCommand(intentOf(TrackerService.StartType.RESUME_BY_USER), 0, 3)
+            svc.onStartCommand(intentOf(TrackerService.StartType.RESUME_AUTOMATICALLY), 0, 4)
+
+            assertEquals("Pause/resume must NOT advance logical mSessionGeneration", gen2, svc.getSessionGenerationForTesting())
+            assertEquals("Every onStartCommand must advance mLifecycleGeneration", lc2 + 2, svc.getLifecycleGenerationForTesting())
+            assertEquals(
+                "Pause/resume in session 2 must NOT prune session 1's queued < gen-1 trim anchor",
+                evt1.preDriveExitAnchor,
+                VehicleDrivingStopTrimCoordinator.peekPendingTrimRequest(gen1)?.anchor
+            )
+            svc.onDestroy()
+        } finally {
+            VehicleDrivingStopTrimCoordinator.resetForTesting()
+            VehicleDrivingAlertStateRepository.consumeTrimFeedback()
+        }
+    }
+
+    @Test
+    @Tst("TST-STB-037.2")
+    fun testSampleInsertFailureDuringOverlappingSession_doesNotBleedDiagnosticsOntoSession2WorkoutId() {
+        every { SettingsDataStoreJavaHelper.getAutoPauseConfig(any()) } returns
+            com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig()
+        mockkConstructor(ContentValues::class)
+        every { anyConstructed<ContentValues>().put(any<String>(), any<Int>()) } just Runs
+        every { anyConstructed<ContentValues>().put(any<String>(), any<Long>()) } just Runs
+        every { anyConstructed<ContentValues>().put(any<String>(), any<Double>()) } just Runs
+        every { anyConstructed<ContentValues>().put(any<String>(), any<String>()) } just Runs
+        every { anyConstructed<ContentValues>().putNull(any<String>()) } just Runs
+        every { anyConstructed<ContentValues>().keySet() } returns emptySet()
+        com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+            com.atrainingtracker.trainingtracker.TrackingMode.TRACKING
+        )
+        try {
+            val queued = mutableListOf<Runnable>()
+            val persistedErrors = mutableMapOf<Long, String>()
+
+            val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+            every {
+                mockRepo.recordLiveSample(eq("2026-12-01_s1"), eq(101L), any(), any(), any(), isNull(), any(), any())
+            } answers {
+                val onError = arg<WorkoutRepository.LiveSampleFailureCallback>(7)
+                onError.onFailure("Sample insert failed in session 1", android.database.SQLException("DB busy"))
+                false
+            }
+            every { mockRepo.updateRecordingErrors(any(), any()) } answers {
+                persistedErrors[firstArg()] = secondArg()
+            }
+
+            val mockApp = mockk<com.atrainingtracker.trainingtracker.TrainingApplication>(relaxed = true)
+            every { mockApp.searchingAndTrackingNotification } returns mockk(relaxed = true)
+
+            val svc = TestableTrackerService()
+            svc.mWorkoutRepository = mockRepo
+            TrackerService::class.java.getDeclaredField("mTrainingApplication").apply { isAccessible = true }.set(svc, mockApp)
+            val fifoExec = mockk<ExecutorService>(relaxed = true)
+            every { fifoExec.execute(any()) } answers { queued.add(firstArg()) }
+            every { fifoExec.submit(any<Runnable>()) } answers {
+                queued.add(firstArg())
+                java.util.concurrent.CompletableFuture.completedFuture(null)
+            }
+            TrackerService::class.java.getDeclaredField("mDbExecutor").apply { isAccessible = true }.set(svc, fifoExec)
+
+            val startIntent = mockk<Intent>(relaxed = true).apply {
+                every { action } returns null
+                every { getStringExtra(TrackerService.START_TYPE) } returns TrackerService.StartType.START_NORMAL.name
+            }
+
+            // 1. Session 1 active with workoutId = 101L
+            svc.onStartCommand(startIntent, 0, 1)
+            val ctx1 = svc.getSessionContextForTesting()
+            ctx1.createdWorkoutId = 101L
+            TrackerService::class.java.getDeclaredField("mWorkoutID").apply { isAccessible = true }.set(svc, 101L)
+            TrackerService::class.java.getDeclaredField("mBaseFileName").apply { isAccessible = true }.set(svc, "2026-12-01_s1")
+            TrackerService::class.java.getDeclaredField("mSamplesTableName").apply { isAccessible = true }.set(svc, "\"2026-12-01_s1\"")
+            TrackerService::class.java.getDeclaredField("mTableInitializationFuture").apply { isAccessible = true }
+                .set(svc, java.util.concurrent.CompletableFuture.completedFuture<Void>(null))
+            queued.clear()
+
+            val mockBanal = mockk<com.atrainingtracker.banalservice.BANALService.BANALServiceComm>(relaxed = true)
+            every { mockBanal.getBestSensorData(any()) } returns null
+            every { mockBanal.allSensorData } returns emptyList()
+            every { mockBanal.bSportType } returns BSportType.BIKE
+
+            // Queue Session 1's 1-Hz sample write on mDbExecutor (not yet executed)
+            svc.sampleAndWriteToDb(mockBanal)
+            val sampleWriteTask = queued.removeAt(0)
+
+            // 2. Session 2 starts on Main Thread BEFORE Session 1's sample write runs, switching mWorkoutID & mBaseFileName
+            svc.onStartCommand(startIntent, 0, 2)
+            val ctx2 = svc.getSessionContextForTesting()
+            ctx2.createdWorkoutId = 202L
+            ctx2.baseFileName = "2026-12-01_s2"
+            TrackerService::class.java.getDeclaredField("mWorkoutID").apply { isAccessible = true }.set(svc, 202L)
+            TrackerService::class.java.getDeclaredField("mBaseFileName").apply { isAccessible = true }.set(svc, "2026-12-01_s2")
+            TrackerService::class.java.getDeclaredField("mSamplesTableName").apply { isAccessible = true }.set(svc, "\"2026-12-01_s2\"")
+
+            // 3. Execute Session 1's queued sample write (which fails and invokes logSampleInsertFailure)
+            sampleWriteTask.run()
+
+            // Session 1's sample write MUST use Session 1's captured baseFileName & workoutId (never Session 2's),
+            // preserve Session 2's mSamplesTableName, and persist diagnostics strictly against 101L
+            verify(exactly = 1) {
+                mockRepo.recordLiveSample(eq("2026-12-01_s1"), eq(101L), any(), any(), any(), isNull(), any(), any())
+            }
+            verify(exactly = 0) {
+                mockRepo.recordLiveSample(eq("2026-12-01_s2"), any(), any(), any(), any(), any(), any(), any())
+            }
+            assertEquals(
+                "Session 2 mSamplesTableName must remain untouched",
+                "\"2026-12-01_s2\"",
+                TrackerService::class.java.getDeclaredField("mSamplesTableName").apply { isAccessible = true }.get(svc)
+            )
+            assertTrue(
+                "Session 1 sample insert diagnostic must persist against workout 101L",
+                persistedErrors[101L]?.contains("Sample insert failed in session 1") == true
+            )
+            assertFalse(
+                "Session 1 sample insert diagnostic must NOT bleed onto Session 2 workout 202L",
+                persistedErrors.containsKey(202L)
+            )
+            assertTrue("Session 2 diagnostic collector must remain empty", ctx2.diagnosticCollector.isEmpty())
+            svc.onDestroy()
+        } finally {
+            com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+                com.atrainingtracker.trainingtracker.TrackingMode.READY
+            )
+        }
+    }
 }
 
 

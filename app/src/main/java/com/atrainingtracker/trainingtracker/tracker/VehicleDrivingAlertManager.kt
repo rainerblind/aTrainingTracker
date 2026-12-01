@@ -286,7 +286,6 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
             isClosed = true
             isStarted = false
             if (activeInstance === this) activeInstance = null
-            VehicleDrivingStopTrimCoordinator.clearPendingTrimAnchor()
             val detached = detachAlertAndAudioLocked(releaseEngine = true)
             val job = configJob
             configJob = null

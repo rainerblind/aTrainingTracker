@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.110  
+**Version**: 1.0.113  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 120
+**Total Requirements**: 121
 
 ---
 
@@ -3837,6 +3837,33 @@
 
 ---
 
+### REQ-STB-037: Per-Session TrackerService Isolation, Stop & Trim Anchor Preservation, Degraded Rehydrate Protection & Init-Failure Compensation (`ATT-9939`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-037`
+- **System Requirement(s)**: Derived (SW-only) — Isolates per-session recording state, preserves Stop & Trim anchors across teardown, protects persisted streams/extrema on rehydrate failure, prevents init-failure orphans, and makes trim feedback atomic (`SYSREQ-TRK-005`, `SYSREQ-TRK-013`).
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Implementation**: `TrackerSessionContext.kt`, `TrackerService.java`, `VehicleDrivingAlertManager.kt`, `VehicleDrivingAlertStateRepository.kt`, `LiveWorkoutSession.java`, `WorkoutRecordingErrorCollector.kt`, `PostWorkoutFinalizer.kt`, `WorkoutRepository.kt`
+- **Localization Parity**: N/A - 0 UI string changes (pure backend session isolation and persistence safety).
+- **Rationale**: Weekly dual-vendor code review (`ATT-8313`: `G-01`, `CON-01`, `ERR-01`, `RES-01`, `G-05`, `ERR-05`, `ADV-03`) uncovered 5 critical/major data-loss and concurrency defects: (1) `VehicleDrivingAlertManager.close()` clears armed Stop & Trim anchors during `onDestroy()` before async `endWorkout()` consumes them; (2) overlapping stop$\rightarrow$start sessions share mutable lap, RR, diagnostic, and active-device state while pause/resume intents increment `mSessionGeneration` and prune `< gen - 1` trim anchors; (3) silent rehydrate failures allow live ticks and `PostWorkoutFinalizer` to overwrite persisted streams and extrema with empty/partial data; (4) init failures between `createNewTrackedWorkout()` and `createSamplesTable()` leave orphaned `FINISHED = 0` rows, `notifyTrackingStarted()` runs inside the fatal `try` block, and `getResumedWorkoutState()` lacks `WHERE FINISHED = 0`; and (5) `consumeTrimFeedback()` is non-atomic (`ATT-9939`).
+- **Description**:
+  1. *Stop & Trim Anchor Preservation on `close()` (`REQ-STB-037.1`, `VehicleDrivingAlertManager.kt`)*: `VehicleDrivingAlertManager.close()` SHALL NOT call `VehicleDrivingStopTrimCoordinator.clearPendingTrimAnchor()`; unconsumed anchor cleanup SHALL rely on `TrackerService.enqueueAsyncFinalization()`'s generation-scoped `finally` alongside explicit user Stop/Dismiss and not-tracking stop handlers.
+  2. *Per-Session `TrackerSessionContext` & Separated Session/Lifecycle Generations (`REQ-STB-037.2`, `TrackerSessionContext.kt`, `TrackerService.java`)*: `TrackerService` SHALL isolate `sessionGeneration`, `MultisportLapCoordinator`, `liveRrQueue` (with RR counters/lock/future), `WorkoutRecordingErrorCollector`, and `activeSessionDeviceIds` inside a fresh per-session `TrackerSessionContext` created on `START_NORMAL` and captured by `enqueueAsyncFinalization()` / `endWorkout()` without mutating prior sessions, and SHALL separate `mLifecycleGeneration` (every `onStartCommand()`) from `mSessionGeneration` (`START_NORMAL` / initial `0 -> 1` only) so pause/resume never prunes `< gen - 1` trim anchors.
+  3. *`DiagnosticStage.REHYDRATE` & Fail-Closed Degraded-Rehydrate Protection (`REQ-STB-037.3`, `WorkoutRecordingErrorCollector.kt`, `LiveWorkoutSession.java`, `TrackerService.java`, `PostWorkoutFinalizer.kt`)*: `DiagnosticStage` SHALL include `REHYDRATE`; isolated `rehydrateLiveSession()` / `applyResumedState()` failures SHALL record `DiagnosticStage.REHYDRATE` (strictly off Main Thread for DB sync) and flag degraded channels on `LiveWorkoutSession`; live ticks MUST suppress un-anchored extrema/stream increments while retaining in-memory updates, and `PostWorkoutFinalizer` MUST fail-closed, NEVER overwriting non-empty persisted streams, `START`, `AVG`, `LINE_DISTANCE_m` `MAX` (both in `sensorStats` loop and apex block), or tighter `MIN`/`MAX` extrema.
+  4. *Init-Failure Compensation, `notifyTrackingStarted()` Isolation & `WHERE FINISHED = 0` Resume Filter (`REQ-STB-037.4`, `TrackerService.java`, `WorkoutRepository.kt`)*: `createNewWorkout()` SHALL assign `mWorkoutID` immediately after `createNewTrackedWorkout()`; init failures post-insert SHALL record `DiagnosticStage.INIT`, compensate via `deleteWorkoutSummary(orphanId)` (falling back to SQLite `updateRecordingErrors` + `markWorkoutFinishedBlocking` on failure), and reset `mWorkoutID = -1L`; `notifyTrackingStarted()` SHALL run in an isolated `try/catch` after `initFuture.complete(null)`; `WorkoutRepository.getResumedWorkoutState()` MUST filter `WHERE FINISHED = 0`.
+  5. *Atomic `consumeTrimFeedback()` (`REQ-STB-037.5`, `VehicleDrivingAlertStateRepository.kt`)*: `consumeTrimFeedback()` MUST use atomic `_trimFeedback.getAndUpdate { null }`.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-STB-037` (`.1`–`.5`) hardening `REQ-WKO-041.2`, `REQ-TRK-076.3`, `REQ-TRK-031.3`, `REQ-TRK-036.2`, `REQ-TRK-053.2`, and `REQ-STB-009` while preserving explicit Stop/Dismiss clears, `onStartCommand` teardown fencing, healthy rehydration, and `0` UI string changes.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* an armed Stop & Trim anchor, *When* `VehicleDrivingAlertManager.close()` / `onDestroy()` runs before async `endWorkout()`, *Then* the anchor survives until `endWorkout()` consumes it (or `finally` emits `FallbackUnmodified`).
+  • *Given* overlapping stop$\rightarrow$start sessions and subsequent pause/resume intents, *When* session 1 finalizes concurrently, *Then* session 1 uses strictly its own `TrackerSessionContext` with zero bleed, and pause/resume preserves `mSessionGeneration` and prior trim anchors while `mLifecycleGeneration` suppresses stale teardown.
+  • *Given* a resume rehydrate failure, *When* live ticks and `PostWorkoutFinalizer` execute, *Then* `DiagnosticStage.REHYDRATE` is recorded and non-empty persisted streams and extrema are NEVER overwritten.
+  • *Given* init failure after `createNewTrackedWorkout()`, throwing `notifyTrackingStarted()`, or a `FINISHED = 1` latest row, *When* executed, *Then* the orphan is compensated, healthy tracking does not abort on notify error, and `getResumedWorkoutState()` returns only `FINISHED = 0` rows (or `null`).
+  • *Given* concurrent `publishTrimFeedback()` / `consumeTrimFeedback()` calls, *When* executed, *Then* consumption is atomic via `getAndUpdate { null }` with zero duplicate reads or dropped updates.
+- **Invariants**: `TrackerService.java <= 3,220` LoC; `WorkoutRepository.kt <= 5,117` LoC; disjoint leaf locks (zero AB-BA deadlocks); `0` new PMD/Detekt issues; `0` UI string changes.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3951,3 +3978,6 @@
 | `1.0.108` | 2026-12-01 | Lane 3 Author (`ATT-9982`, `--as agent1`) | `ATT-9982` | Added `[Planned]` `REQ-PRO-144` (`REQ-PRO-144.1`–`.4`) for weekly PO-approved Play Store Open Testing (`beta`) release workflow from `develop` (6th weekly backlog pillar, `-PbetaVersionName` override, `baseline_manager.py` beta helpers, SHA-pinned failure-safe `.github/workflows/android-weekly-beta.yml`, and ASPICE/Play Console setup docs). |
 | `1.0.109` | 2026-12-01 | Lane 3 Author (`ATT-9982`, `--as agent1`) | `ATT-9982` | Gate 3 (`ATT-9984`) Rev 2 hardening on `REQ-PRO-144.1`–`.4`: non-deprecated `tracks: beta` + `serviceAccountJsonPlainText`/`releaseFiles`/`mappingFile`, substantive commit filtering excluding `chore(beta|baseline): bump versionCode`, normal vs. concurrent-push `max(origin_vc, uploaded_vc)` + `git config` bot identity, immutable annotated `beta/*` tags via `baseline_manager.py tag` (`REQ-PRO-119.1`), `(status != "Erledigt" OR summary ~ "<week_label>")` + `tier="tier-a"`, and end-to-end `jira_comment_posted` closing audit loop. |
 | `1.0.110` | 2026-12-01 | Lane 3 Author (`ATT-9982`, `--as agent1`) | `ATT-9982` | Promoted `REQ-PRO-144` (`REQ-PRO-144.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-9984` PASS), `45/45` targeted Gradle contract tests (`ManifestAndBuildConfigContractTest` `9/9`, `ReleaseCiAndLintConfigContractTest` `36/36`), `:app:detekt` clean, live `-PbetaVersionName` validation PASS, `21/21` `test_baseline_manager.py` & `TST-PRO-143.1` `test_jira_accounts.py` PASS, `verify_skills.py` `12/12`, `check_secrets_hygiene.py` PASS, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9982/`. |
+| `1.0.111` | 2026-12-01 | Lane 1 Author (`ATT-9939`, `--as agent1`) | `ATT-9939` | Added `[Planned]` `REQ-STB-037` (`REQ-STB-037.1`–`.5`) for Stop & Trim anchor preservation across `close()`/`onDestroy()`, per-session `TrackerSessionContext` + dual session/lifecycle generations, `DiagnosticStage.REHYDRATE` + fail-closed degraded-rehydrate protection, init-failure compensation + `notifyTrackingStarted()` isolation + `WHERE FINISHED = 0` resume filter, and atomic `consumeTrimFeedback()`. |
+| `1.0.112` | 2026-12-01 | Lane 1 Author (`ATT-9939`, `--as agent1`) | `ATT-9939` | Gate 3 (`ATT-9976`) Rev 2 hardening on `REQ-STB-037.2`/`.3`/`.4`: preserved 4-arg `endWorkout` hook via `mFinalizationSessionContext` `ThreadLocal`, retained volatile `mLastRrFlushTimeMs` alias, captured `TrackerSessionContext` across `applyResumedState()`/`START_NORMAL` with off-Main DB sync & session-gated `mWorkoutID` reset, and blocked `LINE_DISTANCE_m MAX` overwrite in both `sensorStats` loop and apex block. |
+| `1.0.113` | 2026-12-01 | Lane 1 Author (`ATT-9939`, `--as agent1`) | `ATT-9939` | Promoted `REQ-STB-037` (`REQ-STB-037.1`–`.5`) to `[Verified]` after Gate 3 (`ATT-9976` PASS), `160/160 PASS` across 16 targeted JVM/Robolectric/contract suites, `:app:pmdMain` `0` new violations, `:app:detekt` `0` unbaselined issues, `TrackerService.java` `3,070 / 3,220` LoC, `TrackerSessionContext.kt` `71 / 95` LoC, `WorkoutRepository.kt` `5,105 / 5,117` LoC, live `emulator-5554` Start/FGS smoke (`isForeground=true foregroundId=1`, `0` crashes, `ATT-9939_emulator_smoke.png` inspected), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9939/`. |

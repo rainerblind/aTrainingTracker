@@ -34,6 +34,7 @@ import java.util.LinkedHashMap
  */
 enum class DiagnosticStage {
     INIT,
+    REHYDRATE,
     SAMPLE_WRITE,
     FINALIZE
 }
@@ -504,6 +505,7 @@ class WorkoutRecordingErrorCollector {
     private fun resolveSummaryStage(entries: List<DiagnosticErrorEntry>): DiagnosticStage {
         return when {
             entries.all { it.stage == DiagnosticStage.FINALIZE } -> DiagnosticStage.FINALIZE
+            entries.all { it.stage == DiagnosticStage.REHYDRATE } -> DiagnosticStage.REHYDRATE
             entries.all { it.stage == DiagnosticStage.INIT } -> DiagnosticStage.INIT
             else -> DiagnosticStage.SAMPLE_WRITE
         }

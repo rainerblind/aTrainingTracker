@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.107  
+**Version**: 1.0.110  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 120
+**Total Tests**: 121
 
 ---
 
@@ -2080,6 +2080,28 @@
 
 ---
 
+### TST-STB-037: **Per-Session TrackerService Isolation, Stop & Trim Anchor Preservation, Degraded Rehydrate Protection & Init-Failure Compensation Suite (`ATT-9939`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-037` (`REQ-STB-037.1`–`REQ-STB-037.5`)
+- **Component**: `TrackerSessionContext.kt`, `TrackerService.java`, `VehicleDrivingAlertManager.kt`, `VehicleDrivingAlertStateRepository.kt`, `LiveWorkoutSession.java`, `WorkoutRecordingErrorCollector.kt`, `PostWorkoutFinalizer.kt`, `WorkoutRepository.kt`, `VehicleDrivingAlertManagerTest.kt`, `VehicleDrivingStopTrimCoordinatorTest.kt`, `TrackerServiceFinalizationTest.kt`, `TrackerServiceResumeTest.kt`, `TrackerServiceAsyncInitTest.kt`, `PostWorkoutFinalizerTest.kt`, `WorkoutDiagnosticCollectorTest.kt`, `TrackerServiceIntegrationTest.kt`
+- **Jira**: `ATT-9939`
+- **Test Description**:
+  1. *Stop & Trim Anchor Survival Across `close()` / `onDestroy()` (`TST-STB-037.1`, `VehicleDrivingAlertManagerTest.kt`, `VehicleDrivingStopTrimCoordinatorTest.kt`, `TrackerServiceFinalizationTest.kt`)*:
+     • Verify `VehicleDrivingAlertManager.close()` and `TrackerService.onDestroy()` preserve an armed Stop & Trim anchor until queued `endWorkout()` consumes it, while explicit `"Stop Tracking"`/`"I'm not driving"` still clear active anchors and interrupted `finally` publishes `FallbackUnmodified`. Tag `@Tst("TST-STB-037.1")`.
+  2. *Overlapping Stop$\rightarrow$Start `TrackerSessionContext` Isolation & Separated Generations (`TST-STB-037.2`, `TrackerServiceFinalizationTest.kt`, `TrackerServiceRrFlushTest.kt`, `TrackerServiceMultisportMonotonicLapTest.kt`, `TrackerServiceLapTest.kt`, `TrackerServiceRrOpticalIsolationTest.kt`)*:
+     • Verify latch-held session 1 finalization executes strictly against its captured `TrackerSessionContext` (`MultisportLapCoordinator`, `liveRrQueue`, `WorkoutRecordingErrorCollector`, `activeSessionDeviceIds`) without wipe/bleed from concurrent session 2 `START_NORMAL`, and verify pause/resume (`RESUME_BY_USER`/`RESUME_AUTOMATICALLY`) increments `mLifecycleGeneration` (suppressing stale stop teardown) without advancing `mSessionGeneration` or pruning prior `< gen - 1` trim anchors. Tag `@Tst("TST-STB-037.2")`.
+  3. *`DiagnosticStage.REHYDRATE` & Fail-Closed Degraded-Rehydrate Protection (`TST-STB-037.3`, `TrackerServiceResumeTest.kt`, `PostWorkoutFinalizerTest.kt`, `WorkoutDiagnosticCollectorTest.kt`)*:
+     • Verify stream-decode and repository/SQLite failures in `rehydrateLiveSession()` record `DiagnosticStage.REHYDRATE` (round-tripped in JSON) and set degraded flags on `LiveWorkoutSession`; verify live ticks suppress un-anchored extrema/stream increments; verify `PostWorkoutFinalizer` preserves non-empty persisted polyline/altitude/distance streams, `START`, `AVG`, `LINE_DISTANCE_m` `MAX`, and tighter `MIN`/`MAX` extrema (and fails closed when persisted reads fail). Tag `@Tst("TST-STB-037.3")`.
+  4. *Init-Failure Compensation, `notifyTrackingStarted()` Isolation & `WHERE FINISHED = 0` Resume Filter (`TST-STB-037.4`, `TrackerServiceAsyncInitTest.kt`, `TrackerServiceResumeTest.kt`, `TrackerServiceIntegrationTest.kt`)*:
+     • Verify failures in `ExportManager.newWorkout()` or `createSamplesTable()` after `createNewTrackedWorkout()` delete the orphaned row (or persist `INIT` errors + mark `FINISHED = 1` if delete fails) and reset `mWorkoutID == -1L`; verify throwing `notifyTrackingStarted()` post-`initFuture.complete(null)` does not abort healthy tracking; verify real SQLite `WorkoutRepository.getResumedWorkoutState()` enforces `WHERE FINISHED = 0`. Tag `@Tst("TST-STB-037.4")`.
+  5. *Atomic `consumeTrimFeedback()` & Static/Contract Gates (`TST-STB-037.5`, `VehicleDrivingStopTrimCoordinatorTest.kt`, `ArchitectureConformanceContractTest.kt`, `InterfaceSignatureDriftContractTest.kt`, `DetailedDesignParityContractTest.kt`, `:app:pmdMain`, `:app:detekt`)*:
+     • Verify concurrent `publishTrimFeedback()` / `consumeTrimFeedback()` calls execute atomically via `getAndUpdate { null }` with zero duplicate reads or dropped updates; verify LoC ceilings, `DetailedDesignParityContractTest`, `:app:pmdMain`, and `:app:detekt` pass cleanly. Tag `@Tst("TST-STB-037.5")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2191,3 +2213,6 @@
 | `1.0.105` | 2026-12-01 | Lane 3 Author (`ATT-9982`, `--as agent1`) | `ATT-9982` | Added `[Planned]` `TST-PRO-143` (`TST-PRO-143.1`–`.4`) covering weekly Play Store Open Testing backlog pillar, `-PbetaVersionName` + `baseline_manager.py` beta helpers, SHA-pinned failure-safe `android-weekly-beta.yml` workflow contract, and ASPICE/Play Console setup governance. |
 | `1.0.106` | 2026-12-01 | Lane 3 Author (`ATT-9982`, `--as agent1`) | `ATT-9982` | Gate 3 (`ATT-9984`) Rev 2 hardening on `TST-PRO-143.1`–`.4`: non-deprecated `tracks: beta` + `serviceAccountJsonPlainText`/`releaseFiles`/`mappingFile`, substantive commit filtering, `max(origin_vc, uploaded_vc)` reconciliation, annotated `beta/*` tags via `baseline_manager.py tag`, `(status != "Erledigt" OR summary ~ "<week_label>")` + `tier="tier-a"`, and `jira_comment_posted` closing audit runbook. |
 | `1.0.107` | 2026-12-01 | Lane 3 Author (`ATT-9982`, `--as agent1`) | `ATT-9982` | Promoted `TST-PRO-143` (`TST-PRO-143.1`–`.4`, `@Tst`-linked) to `[Verified]` (`ManifestAndBuildConfigContractTest` `9/9`, `ReleaseCiAndLintConfigContractTest` `36/36`, `:app:detekt` clean, live `-PbetaVersionName` validation PASS, `test_baseline_manager.py` `21/21`, `test_jira_accounts.py` `TST-PRO-143.1` PASS, `verify_skills.py` `12/12`, `check_secrets_hygiene.py` PASS, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9982/`). |
+| `1.0.108` | 2026-12-01 | Lane 1 Author (`ATT-9939`, `--as agent1`) | `ATT-9939` | Added `[Planned]` `TST-STB-037` (`TST-STB-037.1`–`.5`) covering Stop & Trim anchor survival across `close()`/`onDestroy()`, overlapping stop$\rightarrow$start `TrackerSessionContext` isolation & separated generations, `DiagnosticStage.REHYDRATE` + fail-closed degraded-rehydrate protection, init-failure compensation + `notifyTrackingStarted()` isolation + `WHERE FINISHED = 0` resume filter, and atomic `consumeTrimFeedback()`. |
+| `1.0.109` | 2026-12-01 | Lane 1 Author (`ATT-9939`, `--as agent1`) | `ATT-9939` | Gate 3 (`ATT-9976`) Rev 2 alignment: verified 4-arg `endWorkout` override hook preservation (`TrackerServiceFinalizationTest`, `TrackerServiceResilienceTest`), `mLastRrFlushTimeMs` volatile alias (`TrackerServiceRrOpticalIsolationTest`), `LINE_DISTANCE_m MAX` loop+apex non-overwrite (`PostWorkoutFinalizerTest`), and `VehicleDrivingAlertManagerTest:632-634` update. |
+| `1.0.110` | 2026-12-01 | Lane 1 Author (`ATT-9939`, `--as agent1`) | `ATT-9939` | Promoted `TST-STB-037` (`TST-STB-037.1`–`.5`) to `[Verified]` (`160/160 PASS` across 16 targeted suites incl. 13 `@Tst("TST-STB-037.*")` methods: `testClosePreservesArmedStopAndTrimAnchorForAsyncEndWorkout`, `testOnDestroyWithVehicleDrivingAlertManager_preservesArmedStopTrimAnchorUntilEndWorkout`, `testOverlappingStopAndStart_isolatesTrackerSessionContextEndToEnd`, `testPauseResumeIntents_incrementLifecycleGenerationWithoutAdvancingSessionGenerationOrPruningTrimAnchor`, `testRehydrateStageRecordsRoundTripsAndResolvesSummaryStageUnderTruncation`, `finalizeLiveSession_degradedRehydratePreservesPersistedStreamsAndExtremaAndBlocksLineDistanceOverwrite`, `finalizeLiveSession_degradedRehydrateFailsClosedWhenPersistedReadsNullOrThrow`, `testRehydrateLiveSessionFailure_recordsRehydrateDiagnosticSetsDegradedFlagsAndSuppressesLiveOverwrites`, `testCreateSamplesTableFailure_compensatesOrphanSummaryByDeleteAndResetsWorkoutId`, `testCreateSamplesTableFailure_whenDeleteFails_persistsInitErrorsAndMarksOrphanFinished`, `testNotifyTrackingStartedThrowing_doesNotAbortInitializedWorkout`, `testGetResumedWorkoutState_filtersStrictlyUnfinishedWorkoutsInRealSqlite`, `testConsumeTrimFeedback_isAtomicUnderConcurrentPublishAndConsume`; `:app:pmdMain` `0` new violations; `:app:detekt` `0` unbaselined issues; live `emulator-5554` Start/FGS smoke `0` crashes + `ATT-9939_emulator_smoke.png` inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9939/`). |

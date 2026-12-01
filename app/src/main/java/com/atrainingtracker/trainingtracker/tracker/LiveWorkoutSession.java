@@ -70,10 +70,36 @@ public class LiveWorkoutSession {
     private double postEpochRawAltMin = Double.MAX_VALUE;
     private double postEpochRawAltMax = -Double.MAX_VALUE;
 
+    private volatile boolean polylineRehydrateDegraded = false;
+    private volatile boolean altitudeRehydrateDegraded = false;
+    private volatile boolean distanceRehydrateDegraded = false;
+    private volatile boolean extremaRehydrateDegraded = false;
+
     public LiveWorkoutSession(long workoutId, Set<SensorType> sensorsForAverage) {
         this.workoutId = workoutId;
         this.sensorsForAverage = sensorsForAverage;
     }
+
+    /** Marks degraded rehydration channels so persisted streams/extrema are never overwritten ({@code REQ-STB-037.3}). */
+    public void markPolylineRehydrateFailed() { this.polylineRehydrateDegraded = true; }
+    public void markAltitudeRehydrateFailed() { this.altitudeRehydrateDegraded = true; }
+    public void markDistanceRehydrateFailed() { this.distanceRehydrateDegraded = true; }
+    public void markExtremaRehydrateFailed() { this.extremaRehydrateDegraded = true; }
+    public void markRehydrateFailed() {
+        this.polylineRehydrateDegraded = true;
+        this.altitudeRehydrateDegraded = true;
+        this.distanceRehydrateDegraded = true;
+        this.extremaRehydrateDegraded = true;
+    }
+
+    public boolean isPolylineRehydrateDegraded() { return polylineRehydrateDegraded; }
+    public boolean isAltitudeRehydrateDegraded() { return altitudeRehydrateDegraded; }
+    public boolean isDistanceRehydrateDegraded() { return distanceRehydrateDegraded; }
+    public boolean isExtremaRehydrateDegraded() { return extremaRehydrateDegraded; }
+    public boolean isAnyStreamRehydrateDegraded() {
+        return polylineRehydrateDegraded || altitudeRehydrateDegraded || distanceRehydrateDegraded;
+    }
+    public boolean isRehydrateDegraded() { return isAnyStreamRehydrateDegraded() || extremaRehydrateDegraded; }
 
     /**
      * Anchors the current process/session epoch boundary for retroactive Case A calibration

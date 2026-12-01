@@ -96,22 +96,10 @@ object PostWorkoutFinalizer {
 
         if (input.debugLogging) Log.i(TAG, "finalizeLiveSession for workout $workoutId")
 
-        // 1. Finalize Map and Streams first so route geometry and profile streams are never lost if downstream steps fail (REQ-TRK-030.4)
+        // 1. Finalize Map and Streams first so route geometry and profile streams are never lost
+        // if downstream steps fail (REQ-TRK-030.4, REQ-STB-037.3)
         try {
-            val rawPoints = liveSession.rawLatLngs
-            val pointsToSimplify = if (rawPoints == null || rawPoints.isEmpty()) {
-                liveSession.sampledLatLngs
-            } else {
-                rawPoints
-            }
-            val encodedPolyline = StreamSummaryCalculator.encodePolyline(
-                pointsToSimplify,
-                StreamSummaryCalculator.DEFAULT_POLYLINE_SIMPLIFY_TOLERANCE_M
-            )
-            val polyline = encodedPolyline ?: ""
-            val altStream = StreamSummaryCalculator.encodeDoubleStreamOrEmpty(liveSession.sampledAltitudes)
-            val distStream = StreamSummaryCalculator.encodeDoubleStreamOrEmpty(liveSession.sampledDistances)
-            repository.updateMapAndStreams(workoutId, polyline, altStream, distStream)
+            persistMapAndStreamsSafely(repository, workoutId, liveSession)
         } catch (t: Throwable) {
             Log.e(TAG, "finalizeLiveSession: Error persisting map polyline and elevation/distance streams", t)
             diagnosticCollector.record(
@@ -123,61 +111,9 @@ object PostWorkoutFinalizer {
 
         val finalizedPowerAndLineSensors = EnumSet.noneOf(SensorType::class.java)
 
-        // 2. Save START and END locations, Sensor Extrema, and Max Line Distance (REQ-TRK-030.4)
+        // 2. Save START and END locations, Sensor Extrema, and Max Line Distance (REQ-TRK-030.4, REQ-STB-037.3)
         try {
-            val startPos = liveSession.startLatLng
-            val endPos = liveSession.lastLatLng
-
-            if (startPos != null) {
-                repository.updateExtremaValue(workoutId, SensorType.LATITUDE, ExtremaType.START, startPos.latitude, startPos)
-                repository.updateExtremaValue(workoutId, SensorType.LONGITUDE, ExtremaType.START, startPos.longitude, startPos)
-            }
-
-            if (endPos != null) {
-                repository.updateExtremaValue(workoutId, SensorType.LATITUDE, ExtremaType.END, endPos.latitude, endPos)
-                repository.updateExtremaValue(workoutId, SensorType.LONGITUDE, ExtremaType.END, endPos.longitude, endPos)
-            }
-
-            for ((sensor, stats) in liveSession.sensorStats) {
-                if (stats == null) continue
-
-                if (stats.min.isFinite() && stats.min != Double.MAX_VALUE) {
-                    repository.updateExtremaValue(workoutId, sensor, ExtremaType.MIN, stats.min, stats.minPos)
-                }
-                if (stats.max.isFinite() && stats.max != -Double.MAX_VALUE) {
-                    repository.updateExtremaValue(workoutId, sensor, ExtremaType.MAX, stats.max, stats.maxPos)
-                }
-                if (input.importantSensorTypes.contains(sensor)) {
-                    var avgValue = stats.average
-                    // Special case: for Speed, use the authoritative distance/time average (SCRUM-108)
-                    if (sensor == SensorType.SPEED_mps && input.effectiveAvgSpeedCalculable) {
-                        avgValue = input.effectiveAvgSpeed
-                    }
-                    if (avgValue.isFinite()) {
-                        val avgCount = if (stats.count > 0) stats.count else null
-                        repository.updateExtremaValue(workoutId, sensor, ExtremaType.AVG, avgValue, null, avgCount)
-                    }
-                }
-                if (sensor == SensorType.W_PRIME_BAL && stats.count > 0 && stats.last.isFinite()) {
-                    repository.updateExtremaValue(workoutId, sensor, ExtremaType.END, stats.last, endPos)
-                }
-            }
-
-            // REQ-MAP-020 (ATT-528), REQ-SET-097 (ATT-5899): Non-degenerate elliptical apex calculation from recorded track
-            val sampledPoints = liveSession.sampledLatLngs
-            if (startPos != null && sampledPoints != null && sampledPoints.isNotEmpty()) {
-                val calculatedApex = WorkoutClusterEngine.getInstance(context)
-                    .findApexFromPoints(startPos, sampledPoints, endPos)
-                val calculatedMaxDisp = WorkoutClusterEngine.distanceBetween(startPos, calculatedApex).toDouble()
-                repository.updateExtremaValue(
-                    workoutId,
-                    SensorType.LINE_DISTANCE_m,
-                    ExtremaType.MAX,
-                    calculatedMaxDisp,
-                    calculatedApex
-                )
-                finalizedPowerAndLineSensors.add(SensorType.LINE_DISTANCE_m)
-            }
+            persistLocationsAndExtremaSafely(input, finalizedPowerAndLineSensors)
         } catch (t: Throwable) {
             Log.e(TAG, "finalizeLiveSession: Error persisting start/end locations and sensor extrema", t)
             diagnosticCollector.record(
@@ -526,6 +462,132 @@ object PostWorkoutFinalizer {
             repository.setCommuteAndTrainer(workoutId, commute, trainer)
         }
     }
+
+    private fun persistMapAndStreamsSafely(repo: WorkoutRepository, id: Long, session: LiveWorkoutSession) {
+        val raw = session.rawLatLngs
+        val pts = if (raw == null || raw.isEmpty()) session.sampledLatLngs else raw
+        val poly = StreamSummaryCalculator.encodePolyline(
+            pts, StreamSummaryCalculator.DEFAULT_POLYLINE_SIMPLIFY_TOLERANCE_M
+        ) ?: ""
+        val alt = StreamSummaryCalculator.encodeDoubleStreamOrEmpty(session.sampledAltitudes)
+        val dist = StreamSummaryCalculator.encodeDoubleStreamOrEmpty(session.sampledDistances)
+        if (!session.isAnyStreamRehydrateDegraded()) {
+            repo.updateMapAndStreams(id, poly, alt, dist)
+        } else {
+            // REQ-STB-037.3: Fail-closed when streams failed rehydration — never overwrite non-empty persisted data
+            repo.getEncodedStreams(id)?.let { existing ->
+                val ep = existing.mapPolyline ?: ""
+                val ea = existing.altitudeStream ?: ""
+                val ed = existing.distanceStream ?: ""
+                val fp = resolveDegradedStream(session.isPolylineRehydrateDegraded(), ep, poly)
+                val fa = resolveDegradedStream(session.isAltitudeRehydrateDegraded(), ea, alt)
+                val fd = resolveDegradedStream(session.isDistanceRehydrateDegraded(), ed, dist)
+                if (fp != ep || fa != ea || fd != ed) repo.updateMapAndStreams(id, fp, fa, fd)
+            }
+        }
+    }
+
+    private fun resolveDegradedStream(degraded: Boolean, persisted: String, computed: String): String =
+        if (degraded && persisted.isNotEmpty()) persisted else computed
+
+    private fun persistLocationsAndExtremaSafely(input: FinalizationInput, finalized: EnumSet<SensorType>) {
+        val repo = input.repository
+        val id = input.workoutId
+        val session = input.liveSession
+        val extDeg = session.isExtremaRehydrateDegraded()
+        val polyDeg = session.isPolylineRehydrateDegraded()
+        val existing = if (extDeg || polyDeg) loadPersistedExtremaValues(repo, id) else emptyMap()
+
+        val startPos = session.startLatLng
+        val endPos = session.lastLatLng
+        persistStartEndLocations(repo, id, startPos, endPos, extDeg, existing)
+
+        val blockLineDist = (extDeg || polyDeg) && existing.containsKey(SensorType.LINE_DISTANCE_m to ExtremaType.MAX)
+        for ((sensor, stats) in session.sensorStats) {
+            if (stats != null) persistSensorStats(input, sensor, stats, endPos, extDeg, blockLineDist, existing)
+        }
+
+        // REQ-MAP-020 (ATT-528), REQ-SET-097 (ATT-5899): Non-degenerate elliptical apex calculation
+        val sampled = session.sampledLatLngs
+        if (!blockLineDist && startPos != null && !sampled.isNullOrEmpty()) {
+            val apex = WorkoutClusterEngine.getInstance(input.context).findApexFromPoints(startPos, sampled, endPos)
+            val maxDisp = WorkoutClusterEngine.distanceBetween(startPos, apex).toDouble()
+            repo.updateExtremaValue(id, SensorType.LINE_DISTANCE_m, ExtremaType.MAX, maxDisp, apex)
+            finalized.add(SensorType.LINE_DISTANCE_m)
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun persistStartEndLocations(
+        repo: WorkoutRepository,
+        id: Long,
+        startPos: LatLng?,
+        endPos: LatLng?,
+        extDeg: Boolean,
+        existing: Map<Pair<SensorType, ExtremaType>, Double>
+    ) {
+        val hasStart = extDeg && (existing.containsKey(SensorType.LATITUDE to ExtremaType.START) ||
+            existing.containsKey(SensorType.LONGITUDE to ExtremaType.START))
+        if (startPos != null && !hasStart) {
+            repo.updateExtremaValue(id, SensorType.LATITUDE, ExtremaType.START, startPos.latitude, startPos)
+            repo.updateExtremaValue(id, SensorType.LONGITUDE, ExtremaType.START, startPos.longitude, startPos)
+        }
+        if (endPos != null) {
+            repo.updateExtremaValue(id, SensorType.LATITUDE, ExtremaType.END, endPos.latitude, endPos)
+            repo.updateExtremaValue(id, SensorType.LONGITUDE, ExtremaType.END, endPos.longitude, endPos)
+        }
+    }
+
+    @Suppress("LongParameterList", "CyclomaticComplexMethod")
+    private fun persistSensorStats(
+        input: FinalizationInput,
+        sensor: SensorType,
+        stats: LiveWorkoutSession.RunningStats,
+        endPos: LatLng?,
+        extDeg: Boolean,
+        blockLineDist: Boolean,
+        existing: Map<Pair<SensorType, ExtremaType>, Double>
+    ) {
+        val repo = input.repository
+        val id = input.workoutId
+        if (stats.min.isFinite() && stats.min != Double.MAX_VALUE) {
+            val prevMin = existing[sensor to ExtremaType.MIN]
+            if (!extDeg || prevMin == null || stats.min < prevMin) {
+                repo.updateExtremaValue(id, sensor, ExtremaType.MIN, stats.min, stats.minPos)
+            }
+        }
+        if (stats.max.isFinite() && stats.max != -Double.MAX_VALUE) {
+            val blocked = sensor == SensorType.LINE_DISTANCE_m && blockLineDist
+            val prevMax = existing[sensor to ExtremaType.MAX]
+            val improves = !extDeg || prevMax == null || stats.max > prevMax
+            if (!blocked && improves) repo.updateExtremaValue(id, sensor, ExtremaType.MAX, stats.max, stats.maxPos)
+        }
+        val keepAvg = extDeg && existing.containsKey(sensor to ExtremaType.AVG)
+        if (input.importantSensorTypes.contains(sensor) && !keepAvg) {
+            val avg = if (sensor == SensorType.SPEED_mps && input.effectiveAvgSpeedCalculable) {
+                input.effectiveAvgSpeed
+            } else {
+                stats.average
+            }
+            if (avg.isFinite()) {
+                val count = stats.count.takeIf { it > 0 }
+                repo.updateExtremaValue(id, sensor, ExtremaType.AVG, avg, null, count)
+            }
+        }
+        val keepEnd = extDeg && existing.containsKey(sensor to ExtremaType.END)
+        val finiteWPrime = sensor == SensorType.W_PRIME_BAL && stats.count > 0 && stats.last.isFinite()
+        if (finiteWPrime && !keepEnd) repo.updateExtremaValue(id, sensor, ExtremaType.END, stats.last, endPos)
+    }
+
+    private fun loadPersistedExtremaValues(
+        repo: WorkoutRepository,
+        id: Long
+    ): Map<Pair<SensorType, ExtremaType>, Double> = repo.getExtremaForWorkouts(listOf(id))
+        .mapNotNull { rec ->
+            val s = rec.sensorType
+            val t = rec.extremaType
+            if (s != null && t != null && rec.value.isFinite()) (s to t) to rec.value else null
+        }.toMap()
 
     private fun resolveWorkoutPolyline(
         liveSession: LiveWorkoutSession,
