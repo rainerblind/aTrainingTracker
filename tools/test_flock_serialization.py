@@ -7,11 +7,18 @@ Validates exclusive POSIX flock serialization, timeout handling, exit code propa
 automatic cleanup on normal and exceptional terminations, and deterministic multi-worktree --merge-ticket execution.
 """
 
+import fcntl
 import importlib.util
 import os
+import pty
+import select
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import termios
+import threading
 import time
 import unittest
 
@@ -721,6 +728,391 @@ class TestFlockSerialization(unittest.TestCase):
             text=True,
         )
         self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_fair_blocking_flock_prevents_poll_starvation(self):
+        """
+        ATT-9966: Verifies blocking kernel LOCK_EX wakes promptly on holder release
+        (no 0.25s/0.5s polling delay) and serializes fairly alongside blocking flock(1) workers.
+        """
+        cli_path = os.path.join(_TOOLS_DIR, "parallel_sprint_lock.py")
+        trace_file = os.path.join(self.temp_dir.name, "fair_trace.log")
+
+        holder_script = (
+            "import fcntl, os, sys, time\n"
+            "lock_path, trace_path, hold_sec = sys.argv[1], sys.argv[2], float(sys.argv[3])\n"
+            "fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)\n"
+            "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+            "with open(trace_path, 'a') as f:\n"
+            "    f.write(f'HOLDER_START:{time.monotonic():.6f}\\n')\n"
+            "time.sleep(hold_sec)\n"
+            "with open(trace_path, 'a') as f:\n"
+            "    f.write(f'HOLDER_RELEASE:{time.monotonic():.6f}\\n')\n"
+            "fcntl.flock(fd, fcntl.LOCK_UN)\n"
+            "os.close(fd)\n"
+        )
+        waiter_script = (
+            "import sys, time\n"
+            "tag, trace_path = sys.argv[1], sys.argv[2]\n"
+            "with open(trace_path, 'a') as f:\n"
+            "    f.write(f'{tag}_ACQUIRE:{time.monotonic():.6f}\\n')\n"
+            "time.sleep(0.05)\n"
+            "with open(trace_path, 'a') as f:\n"
+            "    f.write(f'{tag}_END:{time.monotonic():.6f}\\n')\n"
+        )
+
+        holder = subprocess.Popen([sys.executable, "-c", holder_script, self.lock_file, trace_file, "0.25"])
+        time.sleep(0.08)
+        psl_waiter = subprocess.Popen(
+            [
+                sys.executable,
+                cli_path,
+                "--lock-file",
+                self.lock_file,
+                "--timeout",
+                "5",
+                "--",
+                sys.executable,
+                "-c",
+                waiter_script,
+                "PSL",
+                trace_file,
+            ],
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        time.sleep(0.04)
+
+        flock_bin = shutil.which("flock")
+        flock_proc = None
+        if flock_bin:
+            flock_proc = subprocess.Popen(
+                [
+                    flock_bin,
+                    "-w",
+                    "5",
+                    self.lock_file,
+                    sys.executable,
+                    "-c",
+                    waiter_script,
+                    "FLOCK",
+                    trace_file,
+                ]
+            )
+
+        holder.wait(timeout=10)
+        psl_rc = psl_waiter.wait(timeout=10)
+        psl_stderr = psl_waiter.stderr.read()
+        psl_waiter.stderr.close()
+        self.assertEqual(holder.returncode, 0)
+        self.assertEqual(psl_rc, 0, psl_stderr)
+        if flock_proc is not None:
+            flock_proc.wait(timeout=10)
+            self.assertEqual(flock_proc.returncode, 0)
+
+        with open(trace_file, "r", encoding="utf-8") as f:
+            events = {}
+            for line in f:
+                k, v = line.strip().split(":", 1)
+                events[k] = float(v)
+
+        self.assertGreaterEqual(events["PSL_ACQUIRE"], events["HOLDER_RELEASE"])
+        # Blocking kernel wake should acquire far faster than old 0.25s/0.5s sleep-polling
+        self.assertLess(events["PSL_ACQUIRE"] - events["HOLDER_RELEASE"], 0.15)
+        if flock_proc is not None:
+            non_overlapping = (
+                events["FLOCK_ACQUIRE"] >= events["PSL_END"]
+                or events["PSL_ACQUIRE"] >= events["FLOCK_END"]
+            )
+            self.assertTrue(non_overlapping, f"Overlapping lock execution detected: {events}")
+
+    def test_sigalrm_handler_and_itimer_restored_after_contention_and_timeout(self):
+        """
+        ATT-9966: Verifies prior SIGALRM handler and ITIMER_REAL are saved and restored
+        cleanly both after contended lock timeout and after contended acquisition.
+        """
+        orig_handler = signal.getsignal(signal.SIGALRM)
+        orig_itimer = signal.getitimer(signal.ITIMER_REAL)
+        custom_fired = []
+
+        def _custom_handler(_signum, _frame):
+            custom_fired.append(time.monotonic())
+
+        holder_script = (
+            "import fcntl, os, sys, time\n"
+            "fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o666)\n"
+            "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+            "time.sleep(float(sys.argv[2]))\n"
+            "fcntl.flock(fd, fcntl.LOCK_UN)\n"
+            "os.close(fd)\n"
+        )
+
+        try:
+            signal.signal(signal.SIGALRM, _custom_handler)
+            signal.setitimer(signal.ITIMER_REAL, 0.8)
+
+            # 1. Contended timeout path must restore handler & remaining itimer
+            holder1 = subprocess.Popen([sys.executable, "-c", holder_script, self.lock_file, "0.45"])
+            time.sleep(0.08)
+            try:
+                with self.assertRaises(TimeoutError):
+                    run_locked([sys.executable, "-c", "pass"], lock_path=self.lock_file, timeout_sec=0.12)
+                self.assertIs(signal.getsignal(signal.SIGALRM), _custom_handler)
+                rem_after_timeout, _ = signal.getitimer(signal.ITIMER_REAL)
+                self.assertGreater(rem_after_timeout, 0.0)
+            finally:
+                holder1.wait(timeout=5)
+
+            # 2. Contended acquisition path must restore handler & let original itimer fire
+            signal.setitimer(signal.ITIMER_REAL, 0.35)
+            holder2 = subprocess.Popen([sys.executable, "-c", holder_script, self.lock_file, "0.15"])
+            time.sleep(0.05)
+            try:
+                rc = run_locked([sys.executable, "-c", "import sys; sys.exit(0)"], lock_path=self.lock_file, timeout_sec=2.0)
+                self.assertEqual(rc, 0)
+                self.assertIs(signal.getsignal(signal.SIGALRM), _custom_handler)
+            finally:
+                holder2.wait(timeout=5)
+
+            deadline = time.monotonic() + 1.0
+            while not custom_fired and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(custom_fired, "Previously armed ITIMER_REAL did not fire after sprint_lock restored it.")
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0.0, 0.0)
+            signal.signal(signal.SIGALRM, orig_handler)
+            if orig_itimer[0] > 0.0 or orig_itimer[1] > 0.0:
+                signal.setitimer(signal.ITIMER_REAL, orig_itimer[0], orig_itimer[1])
+
+    def test_non_main_thread_sprint_lock_contention_and_timeout(self):
+        """
+        ATT-9966: Verifies sprint_lock works safely from non-main threads without
+        SIGALRM registration errors on both timeout and contended acquisition.
+        """
+        holder_script = (
+            "import fcntl, os, sys, time\n"
+            "fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o666)\n"
+            "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+            "time.sleep(float(sys.argv[2]))\n"
+            "fcntl.flock(fd, fcntl.LOCK_UN)\n"
+            "os.close(fd)\n"
+        )
+
+        # Timeout off main thread
+        holder1 = subprocess.Popen([sys.executable, "-c", holder_script, self.lock_file, "0.4"])
+        time.sleep(0.08)
+        results = {}
+        try:
+            def _worker_timeout():
+                try:
+                    run_locked([sys.executable, "-c", "pass"], lock_path=self.lock_file, timeout_sec=0.12)
+                    results["timeout"] = "NO_TIMEOUT"
+                except Exception as exc:
+                    results["timeout"] = exc
+
+            t1 = threading.Thread(target=_worker_timeout)
+            t1.start()
+            t1.join(timeout=5)
+            self.assertIsInstance(results.get("timeout"), TimeoutError)
+        finally:
+            holder1.wait(timeout=5)
+
+        # Contended acquisition off main thread
+        holder2 = subprocess.Popen([sys.executable, "-c", holder_script, self.lock_file, "0.18"])
+        time.sleep(0.06)
+        try:
+            def _worker_acquire():
+                try:
+                    results["acquire"] = run_locked(
+                        [sys.executable, "-c", "import sys; sys.exit(7)"],
+                        lock_path=self.lock_file,
+                        timeout_sec=2.0,
+                    )
+                except Exception as exc:
+                    results["acquire"] = exc
+
+            t2 = threading.Thread(target=_worker_acquire)
+            t2.start()
+            t2.join(timeout=5)
+            self.assertEqual(results.get("acquire"), 7)
+        finally:
+            holder2.wait(timeout=5)
+        self.assertFalse(is_lock_busy(self.lock_file))
+
+    def test_cli_cmd_timeout_terminates_process_tree_returns_124_and_releases_lock(self):
+        """
+        ATT-9966: Verifies --cmd-timeout terminates the entire child process tree,
+        returns exit code 124, and releases the flock cleanly.
+        """
+        cli_path = os.path.join(_TOOLS_DIR, "parallel_sprint_lock.py")
+        pid_file = os.path.join(self.temp_dir.name, "grandchild.pid")
+        spawner = (
+            "import subprocess, sys, time\n"
+            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+            "with open(sys.argv[1], 'w') as f:\n"
+            "    f.write(str(p.pid))\n"
+            "p.wait()\n"
+        )
+
+        t0 = time.monotonic()
+        res = subprocess.run(
+            [
+                sys.executable,
+                cli_path,
+                "--lock-file",
+                self.lock_file,
+                "--cmd-timeout",
+                "0.35",
+                "--",
+                sys.executable,
+                "-c",
+                spawner,
+                pid_file,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        elapsed = time.monotonic() - t0
+
+        self.assertEqual(res.returncode, 124)
+        self.assertLess(elapsed, 4.0)
+        self.assertIn("[cmd-timeout]", res.stderr)
+        self.assertFalse(is_lock_busy(self.lock_file))
+
+        self.assertTrue(os.path.isfile(pid_file))
+        with open(pid_file, "r", encoding="utf-8") as f:
+            grandchild_pid = int(f.read().strip())
+        # Grandchild process must no longer be alive
+        with self.assertRaises(ProcessLookupError):
+            os.kill(grandchild_pid, 0)
+
+    def test_cli_verify_warm_cmd_timeout_returns_124_and_releases_lock(self):
+        """
+        ATT-9966: Verifies --verify-warm --cmd-timeout returns 124 and releases flock on timeout.
+        """
+        main_repo = self._init_git_repo()
+        wt1 = os.path.join(self.temp_dir.name, "wt_warm_to")
+        warm_dir = os.path.join(self.temp_dir.name, "warm_to")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-WARM-TO", wt1, "sprint/2026-46.3"],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        cli_path = os.path.join(_TOOLS_DIR, "parallel_sprint_lock.py")
+        t0 = time.monotonic()
+        res = subprocess.run(
+            [
+                sys.executable,
+                cli_path,
+                "--lock-file",
+                self.lock_file,
+                "--verify-warm",
+                "--ref",
+                "feature/ATT-WARM-TO",
+                "--warm-dir",
+                warm_dir,
+                "--cmd-timeout",
+                "0.35",
+                "--",
+                sys.executable,
+                "-c",
+                "import time; time.sleep(30)",
+            ],
+            cwd=main_repo,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(res.returncode, 124)
+        self.assertLess(time.monotonic() - t0, 4.0)
+        self.assertIn("[cmd-timeout]", res.stderr)
+        self.assertFalse(is_lock_busy(self.lock_file))
+
+    def test_pty_tostop_no_sigttou_suspension_and_lock_release(self):
+        """
+        ATT-9966: Verifies running under a PTY with TOSTOP never triggers SIGTTOU
+        suspension and releases the flock cleanly both on success and on --cmd-timeout.
+        """
+        cli_path = os.path.join(_TOOLS_DIR, "parallel_sprint_lock.py")
+        master_fd, slave_fd = pty.openpty()
+        try:
+            attrs = termios.tcgetattr(slave_fd)
+            attrs[3] |= termios.TOSTOP
+            termios.tcsetattr(slave_fd, termios.TCSANOW, attrs)
+
+            def _attach_controlling_pty():
+                os.setsid()
+                fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)
+
+            ok_res = subprocess.run(
+                [
+                    sys.executable,
+                    cli_path,
+                    "--lock-file",
+                    self.lock_file,
+                    "--cmd-timeout",
+                    "3.0",
+                    "--",
+                    "bash",
+                    "-c",
+                    "echo pty_ok_marker",
+                ],
+                stdin=slave_fd,
+                stdout=slave_fd,
+                stderr=slave_fd,
+                preexec_fn=_attach_controlling_pty,
+                timeout=8,
+            )
+            self.assertEqual(ok_res.returncode, 0)
+            self.assertFalse(is_lock_busy(self.lock_file))
+
+            t0 = time.monotonic()
+            to_res = subprocess.run(
+                [
+                    sys.executable,
+                    cli_path,
+                    "--lock-file",
+                    self.lock_file,
+                    "--cmd-timeout",
+                    "0.35",
+                    "--",
+                    "bash",
+                    "-c",
+                    "echo pty_timeout_marker; sleep 30",
+                ],
+                stdin=slave_fd,
+                stdout=slave_fd,
+                stderr=slave_fd,
+                preexec_fn=_attach_controlling_pty,
+                timeout=8,
+            )
+            self.assertEqual(to_res.returncode, 124)
+            self.assertLess(time.monotonic() - t0, 4.0)
+            self.assertFalse(is_lock_busy(self.lock_file))
+
+            # Drain PTY master output and confirm both markers appeared without SIGTTOU freeze
+            os.close(slave_fd)
+            slave_fd = None
+            chunks = []
+            while True:
+                rlist, _, _ = select.select([master_fd], [], [], 0.2)
+                if not rlist:
+                    break
+                try:
+                    data = os.read(master_fd, 4096)
+                except OSError:
+                    break
+                if not data:
+                    break
+                chunks.append(data.decode("utf-8", errors="replace"))
+            pty_output = "".join(chunks)
+            self.assertIn("pty_ok_marker", pty_output)
+            self.assertIn("pty_timeout_marker", pty_output)
+        finally:
+            if slave_fd is not None:
+                os.close(slave_fd)
+            os.close(master_fd)
 
 
 if __name__ == "__main__":
