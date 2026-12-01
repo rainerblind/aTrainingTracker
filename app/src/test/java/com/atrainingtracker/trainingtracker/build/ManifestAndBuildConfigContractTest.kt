@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.build
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -304,6 +305,31 @@ class ManifestAndBuildConfigContractTest {
         assertFalse(
             "buildTypes.release must NOT apply debug versionNameSuffix stamping (ATT-9960)",
             releaseBlockMatch!!.value.contains("versionNameSuffix")
+        )
+    }
+
+    @Tst("TST-PRO-143.2")
+    @Test
+    fun testBuildGradle_betaVersionNameOverrideContract() {
+        val content = findAppBuildGradleFile().readText()
+
+        assertTrue(
+            "app/build.gradle must preserve literal versionName = \"5.0.0-dev\" in defaultConfig (REQ-PRO-144.2)",
+            Regex("""versionName\s*=\s*"\d+\.\d+(\.\d+)?-dev"""").containsMatchIn(content)
+        )
+        assertTrue(
+            "app/build.gradle must support optional -PbetaVersionName property (REQ-PRO-144.2, ATT-9982)",
+            content.contains("project.findProperty('betaVersionName')")
+        )
+        assertTrue(
+            "app/build.gradle must validate -PbetaVersionName against <base>-beta.<YYYY-MM-DD> and throw GradleException (REQ-PRO-144.2)",
+            content.contains("""-beta\.[0-9]{4}-[0-9]{2}-[0-9]{2}""") &&
+                content.contains("throw new GradleException")
+        )
+        assertTrue(
+            "app/build.gradle defaultConfig must apply betaVersionNameProp only when provided (REQ-PRO-144.2)",
+            content.contains("if (betaVersionNameProp)") &&
+                content.contains("versionName = betaVersionNameProp")
         )
     }
 }

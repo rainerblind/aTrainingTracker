@@ -373,3 +373,36 @@ When an emergency production regression or fatal crash occurs in a deployed rele
 4. **Active Sprint Rebase / Merge**: If an active sprint branch (`sprint/<ID>`) is in flight during the hotfix, immediately merge the hotfix changes into `sprint/<ID>` so in-flight sprint feature branches build upon the hotfix baseline.
 5. **Dual Branch Cherry-Picking for In-Sprint Hotfixes**: When an in-sprint ticket has a `FixVersion` targeting an active hotfix release, backport/cherry-pick the verified code, resources, and deliverables onto the active hotfix branch immediately following Stage 5 verification on the sprint branch.
 
+---
+
+## Phase 7: Weekly PO-Approved Open Testing (Beta) Release Workflow (`develop` → `beta`, `REQ-PRO-144` / `ATT-9982`)
+
+### Strict Governance Separation vs. Formal Production Releases
+| Dimension | Weekly Open Testing (`develop` → `beta`) | Formal Production Release (`release/*` → `master`) |
+| :--- | :--- | :--- |
+| **Source Branch** | `develop` (unreleased integration baseline) | `release/V<ver>__<code>` → `master` |
+| **PO Approval Gate** | Weekly ticket `Play Store Open Testing Release (<YYYY>-KW<ww>)` explicitly moved by PO from Product Backlog into `Vom PO Freigegeben` (`447`) | Every product ticket in range in terminal `Erledigt` (`check-release-acceptance`, `REQ-PRO-142.1`) + 4-pillar weekly currency + `SYS.5` `sys_verification_record.md` + `verification_summary.md` (`REQ-PRO-072`) |
+| **Play Store Track** | Exclusively `tracks: beta` (Open Testing); **never** touches `production` or global Store Listing | Production / Internal-to-Production per `ATT-170` |
+| **Versioning & Tag** | Monotonic `versionCode` bump on `develop`; `-PbetaVersionName=<base>-beta.<YYYY-MM-DD>` (keeps `-dev` on `develop`); immutable annotated `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>` via `baseline_manager.py tag` | Clean `versionName` on `release/*`; dual `V<ver>__<code>` & `V<ver>` tags on `master` |
+
+### Executing Schicht Agent Runbook
+1. **Trigger Workflow on `develop`** (only after PO moved the weekly ticket into `Vom PO Freigegeben` and the Schicht pulled it):
+   ```bash
+   gh workflow run android-weekly-beta.yml --ref develop \
+     -f schicht_name="<SCHICHT_NAME>" \
+     -f jira_ticket_key="<TICKET_KEY>"
+   ```
+2. **Wait for Completion & Download Audit Artifact**:
+   ```bash
+   RUN_ID=$(gh run list --workflow=android-weekly-beta.yml --branch=develop --limit 1 --json databaseId --jq '.[0].databaseId')
+   gh run watch "$RUN_ID" --exit-status
+   gh run download "$RUN_ID" -n beta-release-evidence -D /tmp/beta-evidence
+   ```
+3. **Guarantee Jira Audit Comment (`Criterion 4`)**:
+   Inspect `/tmp/beta-evidence/beta_release_evidence.json`. If `jira_comment_posted == false` (e.g., optional `JIRA_*` GitHub Secrets are unset per `docs/ci-secrets.md`), post the complete audit evidence (Schicht name, commit SHA, `versionCode`, `versionName`, `beta_tag`, Play Store release name, generated release notes, and `workflow_run_url`) directly onto `<TICKET_KEY>` via:
+   ```bash
+   python3 tools/jira_util.py --as agent1 comment <TICKET_KEY> "<formatted evidence>"
+   ```
+   before advancing `<TICKET_KEY>` to `Final Review (Human)`.
+4. **One-Time PO Play Console Setup**: See `docs/ci-secrets.md` (*Google Play Open Testing (Beta) Publishing*) for initial Open Testing track activation, least-privilege *Release to testing tracks* Service Account setup, and `PLAY_STORE_SERVICE_ACCOUNT_JSON`.
+

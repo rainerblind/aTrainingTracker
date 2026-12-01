@@ -26,6 +26,9 @@ _SWEEP_VERDICT_RE = re.compile(r"\*\*Verdict\*\*:\s*`?([A-Za-z0-9_-]+)`?")
 _SWEEP_ROW_VERDICT_RE = re.compile(r"\|\s*`(PASS|FAIL)`\s*\|")
 DEFAULT_MAX_ARCHIVED_APKS = 10
 _ARCHIVE_APK_FILENAME_RE = re.compile(r"^aTrainingTracker-.+\.apk$")
+_BETA_BUMP_COMMIT_RE = re.compile(r"^chore\((?:beta|baseline)\):\s*bump\s+versionCode\b", re.IGNORECASE)
+_BETA_NOISE_COMMIT_RE = re.compile(r"^(?:chore\((?:ceremony2|baseline|beta)\):|Merge\b)", re.IGNORECASE)
+_VERSION_CODE_RE = re.compile(r"(versionCode\s*=\s*)(\d+)")
 
 
 def _run_git(args: List[str], repo_root: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -1093,6 +1096,138 @@ def audit_and_cleanup_branches(
     return True, report, msg
 
 
+def _read_gradle_version_info(build_gradle_path: str) -> Tuple[str, int]:
+    """Reads (versionName, versionCode) from app/build.gradle."""
+    with open(build_gradle_path, "r", encoding="utf-8") as f:
+        content = f.read()
+    m_name = re.search(r'versionName\s*=\s*["\']([^"\']+)["\']', content)
+    m_code = _VERSION_CODE_RE.search(content)
+    if not m_name or not m_code:
+        raise ValueError(f"Could not parse versionName/versionCode from {build_gradle_path}")
+    return m_name.group(1).strip(), int(m_code.group(2))
+
+
+def get_latest_beta_tag_info(repo_root: str = ".") -> Optional[Tuple[str, int]]:
+    """Returns (tag_name, unix_timestamp) for latest beta/* tag via %(creatordate:unix)."""
+    res = _run_git(["for-each-ref", "--sort=-creatordate", "--format=%(refname:short) %(creatordate:unix)", "refs/tags/beta/*"], repo_root, check=False)
+    for line in (res.stdout.splitlines() if res.returncode == 0 else ()):
+        parts = line.strip().rsplit(" ", 1)
+        if len(parts) == 2 and parts[1].isdigit():
+            return parts[0], int(parts[1])
+    return None
+
+
+def count_substantive_commits_since_tag(since_tag: Optional[str], target_ref: str = "HEAD", repo_root: str = ".") -> int:
+    """Counts non-merge commits in <since_tag>..<target_ref> excluding pure bump versionCode commits."""
+    rev_spec = f"{since_tag}..{target_ref}" if since_tag else target_ref
+    res = _run_git(["log", "--no-merges", "--format=%s", rev_spec], repo_root, check=False)
+    return 0 if res.returncode != 0 else sum(1 for ln in res.stdout.splitlines() if ln.strip() and not _BETA_BUMP_COMMIT_RE.match(ln.strip()))
+
+
+def plan_beta_release(schicht_name: str, release_date: Optional[str] = None, force: bool = False, target_ref: str = "HEAD", repo_root: str = ".") -> Tuple[bool, Dict[str, Any], str]:
+    """REQ-PRO-144.2: Computes deterministic beta release metadata, no-new-commits guard, and tag collision check."""
+    schicht_clean = (schicht_name or "").strip()
+    schicht_slug = normalize_schicht_name(schicht_clean)
+    if not schicht_slug:
+        return False, {}, "ERROR: --schicht must contain at least one alphanumeric character."
+    date_str = (release_date or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")).strip()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_str):
+        return False, {}, f"ERROR: Invalid --date '{date_str}'. Expected YYYY-MM-DD."
+    try:
+        version_name, current_vc = _read_gradle_version_info(os.path.join(repo_root, "app", "build.gradle"))
+    except (OSError, ValueError) as exc:
+        return False, {}, f"ERROR: {exc}"
+    base_version = re.sub(r"-dev$", "", version_name)
+    beta_tag = f"beta/{date_str}_{schicht_slug}"
+    latest_info = get_latest_beta_tag_info(repo_root)
+    latest_beta_tag = latest_info[0] if latest_info else None
+    substantive = count_substantive_commits_since_tag(latest_beta_tag, target_ref, repo_root)
+    should_skip = latest_beta_tag is not None and substantive == 0 and not force
+    report = {
+        "base_version": base_version, "current_version_code": current_vc, "next_version_code": current_vc + 1,
+        "beta_version_name": f"{base_version}-beta.{date_str}", "schicht_name": schicht_clean, "schicht_slug": schicht_slug,
+        "release_date": date_str, "beta_tag": beta_tag,
+        "play_store_release_name": f"V{base_version}-beta ({date_str} · {schicht_clean})",
+        "latest_beta_tag": latest_beta_tag, "commits_since_last_beta": substantive, "should_skip": should_skip, "force": bool(force),
+    }
+    if not should_skip:
+        for ref in (f"refs/tags/{beta_tag}", f"refs/heads/{beta_tag}", f"refs/remotes/origin/{beta_tag}"):
+            if _ref_exists(ref, repo_root):
+                return False, report, f"ERROR: Ref '{ref}' already exists; overwriting immutable beta tag prohibited (REQ-PRO-119.1)."
+    return True, report, f"BETA_PLAN: {'SKIP (no substantive commits)' if should_skip else f'READY ({beta_tag}, vc={current_vc + 1})'}"
+
+
+def bump_gradle_version_code(next_version_code: int, build_gradle_path: Optional[str] = None, repo_root: str = ".") -> Tuple[bool, Dict[str, Any], str]:
+    """REQ-PRO-144.2: Monotonically updates versionCode in app/build.gradle while preserving literal versionName."""
+    path = build_gradle_path or os.path.join(repo_root, "app", "build.gradle")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+    except OSError as exc:
+        return False, {}, f"ERROR: Cannot read {path}: {exc}"
+    m = _VERSION_CODE_RE.search(content)
+    if not m:
+        return False, {}, f"ERROR: versionCode assignment not found in {path}"
+    old_vc = int(m.group(2))
+    if next_version_code <= old_vc:
+        return False, {"old_version_code": old_vc, "new_version_code": next_version_code}, f"ERROR: Monotonic versionCode violation ({next_version_code} <= {old_vc})."
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(_VERSION_CODE_RE.sub(rf"\g<1>{next_version_code}", content, count=1))
+    return True, {"old_version_code": old_vc, "new_version_code": next_version_code, "path": path}, f"BUMPED: versionCode {old_vc} -> {next_version_code} in {path}"
+
+
+def generate_beta_release_notes(
+    schicht_name: str, release_date: Optional[str] = None, since_tag: Optional[str] = None,
+    out_dir: str = "build-evidence/beta-whatsnew", max_chars: int = 500, target_ref: str = "HEAD", repo_root: str = ".",
+) -> Tuple[bool, Dict[str, Any], str]:
+    """REQ-PRO-144.2: Generates <= 500-char per-track whatsnew-en-US from commits since previous beta/* tag."""
+    date_str = (release_date or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")).strip()
+    resolved_since = (since_tag or "").strip() or None
+    if not resolved_since:
+        latest_beta = get_latest_beta_tag_info(repo_root)
+        if latest_beta:
+            resolved_since = latest_beta[0]
+        else:
+            v_tags = [t.strip() for t in _run_git(["tag", "-l", "V*", "--sort=-creatordate"], repo_root, check=False).stdout.splitlines() if t.strip()]
+            resolved_since = v_tags[0] if v_tags else None
+    git_args = ["log", "--no-merges", "--format=%s"] + ([f"{resolved_since}..{target_ref}"] if resolved_since else ["-n20", target_ref])
+    subjects, seen = [], set()
+    for raw in _run_git(git_args, repo_root, check=False).stdout.splitlines():
+        subj = " ".join(raw.strip().split())
+        if subj and not _BETA_NOISE_COMMIT_RE.match(subj) and subj not in seen:
+            seen.add(subj)
+            subjects.append(subj)
+    header = f"Beta {date_str} ({schicht_name.strip()}):"
+    lines, included = [header], 0
+    for idx, subj in enumerate(subjects):
+        rem = len(subjects) - (idx + 1)
+        reserve = len(f"\n... and {rem} more changes.") if rem > 0 else 0
+        if len("\n".join(lines + [f"- {subj}"])) + reserve <= max_chars:
+            lines.append(f"- {subj}")
+            included += 1
+        else:
+            break
+    omitted = len(subjects) - included
+    if included == 0:
+        notes = f"{header}\n- Maintenance, stability, and test improvements."[:max_chars]
+    else:
+        if omitted > 0:
+            suffix = f"... and {omitted} more change{'s' if omitted != 1 else ''}."
+            while len(lines) > 1 and len("\n".join(lines + [suffix])) > max_chars:
+                lines.pop()
+                included -= 1
+                omitted += 1
+                suffix = f"... and {omitted} more change{'s' if omitted != 1 else ''}."
+            lines.append(suffix)
+        notes = "\n".join(lines)[:max_chars]
+    os.makedirs(out_dir, exist_ok=True)
+    whatsnew_path = os.path.join(out_dir, "whatsnew-en-US")
+    with open(whatsnew_path, "w", encoding="utf-8") as f:
+        f.write(notes)
+    report = {"whatsnew_path": whatsnew_path, "char_count": len(notes), "max_chars": max_chars, "included_count": included, "omitted_count": omitted, "since_tag": resolved_since, "notes": notes}
+    return True, report, f"BETA_NOTES: wrote {whatsnew_path} ({len(notes)}/{max_chars} chars, {included} items, {omitted} omitted)"
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="ASPICE SUP.8 Baseline Manager (REQ-PRO-119).")
     parser.add_argument("--repo-root", default=".", help="Repository root path (default: .)")
@@ -1161,6 +1296,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_res.add_argument("--serial", default=None, help="Physical device serial for suggested install command")
     p_res.add_argument("--print-path", action="store_true", help="Print only latest.apk path on match")
     p_res.add_argument("--json", action="store_true", help="Print JSON report")
+
+    p_bp = sub.add_parser("beta-release-plan", help="Plan weekly Play Store Open Testing (beta) release metadata & guards (ATT-9982).")
+    p_bp.add_argument("--schicht", required=True, help="Schicht name (e.g. 2026-12-01_01_Früh)")
+    p_bp.add_argument("--date", default=None, help="Override UTC release date YYYY-MM-DD")
+    p_bp.add_argument("--target", default="HEAD", help="Target ref (default: HEAD)")
+    p_bp.add_argument("--force", action="store_true", help="Allow beta release even with zero new substantive commits")
+    p_bp.add_argument("--json", action="store_true", help="Print JSON report")
+
+    p_bv = sub.add_parser("bump-version-code", help="Monotonically bump versionCode in app/build.gradle (ATT-9982).")
+    p_bv.add_argument("--version-code", type=int, required=True, help="Target strictly greater integer versionCode")
+    p_bv.add_argument("--build-gradle", default=None, help="Optional path to app/build.gradle")
+    p_bv.add_argument("--json", action="store_true", help="Print JSON report")
+
+    p_bn = sub.add_parser("generate-beta-notes", help="Generate <= 500-char whatsnew-en-US per-track beta release notes (ATT-9982).")
+    p_bn.add_argument("--schicht", required=True, help="Schicht name")
+    p_bn.add_argument("--date", default=None, help="Override UTC date YYYY-MM-DD")
+    p_bn.add_argument("--since-tag", default=None, help="Previous beta/* tag ref")
+    p_bn.add_argument("--out-dir", default="build-evidence/beta-whatsnew", help="Output directory for whatsnew-en-US")
+    p_bn.add_argument("--max-chars", type=int, default=500, help="Maximum Play Store character limit (default: 500)")
+    p_bn.add_argument("--target", default="HEAD", help="Target ref (default: HEAD)")
+    p_bn.add_argument("--json", action="store_true", help="Print JSON report")
 
     args = parser.parse_args(argv)
     if args.command is None:
@@ -1270,6 +1426,28 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print(report["latest_apk_path"])
         else:
             print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "beta-release-plan":
+        ok, report, msg = plan_beta_release(
+            schicht_name=args.schicht, release_date=args.date, force=args.force, target_ref=args.target, repo_root=args.repo_root
+        )
+        print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "bump-version-code":
+        ok, report, msg = bump_gradle_version_code(
+            next_version_code=args.version_code, build_gradle_path=args.build_gradle, repo_root=args.repo_root
+        )
+        print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "generate-beta-notes":
+        ok, report, msg = generate_beta_release_notes(
+            schicht_name=args.schicht, release_date=args.date, since_tag=args.since_tag,
+            out_dir=args.out_dir, max_chars=args.max_chars, target_ref=args.target, repo_root=args.repo_root,
+        )
+        print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
 
     return 1

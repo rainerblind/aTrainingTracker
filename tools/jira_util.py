@@ -6827,27 +6827,122 @@ def ensure_weekly_qa_sample_ticket(role="coordinator", force=False):
     return new_key
 
 
+_BETA_BUMP_COMMIT_RE = re.compile(r"^chore\((?:beta|baseline)\):\s*bump\s+versionCode\b", re.IGNORECASE)
+
+
+def _get_latest_beta_tag_info(repo_root=None):
+    """REQ-PRO-144.1: Returns (tag_name, naive_local_datetime) for latest beta/* tag via %(creatordate:unix)."""
+    if repo_root is None:
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        res = subprocess.run(
+            ["git", "for-each-ref", "--sort=-creatordate", "--format=%(refname:short) %(creatordate:unix)", "refs/tags/beta/*"],
+            cwd=repo_root, capture_output=True, text=True, timeout=10,
+        )
+        if res.returncode == 0:
+            for line in res.stdout.splitlines():
+                parts = line.strip().rsplit(" ", 1)
+                if len(parts) == 2 and parts[1].isdigit():
+                    return parts[0], datetime.fromtimestamp(int(parts[1]))
+    except Exception:
+        pass
+    return None
+
+
+def _has_substantive_commits_since_tag(tag_name, repo_root=None, target_ref="develop"):
+    """REQ-PRO-144.1: Returns True iff <tag_name>..<target_ref> has non-merge commits beyond bump versionCode."""
+    if repo_root is None:
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for ref in (target_ref, "HEAD"):
+        try:
+            res = subprocess.run(
+                ["git", "log", "--no-merges", "--format=%s", f"{tag_name}..{ref}"],
+                cwd=repo_root, capture_output=True, text=True, timeout=10,
+            )
+            if res.returncode == 0:
+                return any(ln.strip() and not _BETA_BUMP_COMMIT_RE.match(ln.strip()) for ln in res.stdout.splitlines())
+        except Exception:
+            pass
+    return True
+
+
+def is_weekly_play_store_beta_overdue(days_threshold=6, repo_root=None, now=None, has_new_commits_fn=None):
+    """REQ-PRO-144.1 / ATT-9982: True if no beta/* tag exists or (new ISO week or >= days_threshold) with substantive develop commits."""
+    if repo_root is None:
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    latest = _get_latest_beta_tag_info(repo_root=repo_root)
+    if latest is None:
+        return True
+    latest_tag, latest_dt = latest
+    ref_now = now if now is not None else datetime.now()
+    new_iso_week = ref_now.isocalendar()[:2] > latest_dt.isocalendar()[:2]
+    elapsed_overdue = (ref_now - latest_dt).days >= days_threshold
+    if not new_iso_week and not elapsed_overdue:
+        return False
+    commits_checker = has_new_commits_fn or _has_substantive_commits_since_tag
+    return bool(commits_checker(latest_tag, repo_root))
+
+
+def ensure_weekly_play_store_beta_ticket(role="coordinator", force=False):
+    """
+    REQ-PRO-144.1 / ATT-9982:
+    Idempotently creates one PO-gated Play Store Open Testing Release ticket in the Product Backlog
+    (add_to_sprint=False, tier='tier-a', awaiting PO move to Vom PO Freigegeben ID 447).
+    Deduplicates both open tickets and already-closed current-ISO-week tickets.
+    """
+    if not force and not is_weekly_play_store_beta_overdue():
+        print("Weekly Play Store Open Testing Release is not overdue.")
+        return None
+
+    iso_year, iso_week, _ = datetime.now().isocalendar()
+    week_label = f"{iso_year}-KW{iso_week:02d}"
+    config = get_config()
+    jql = (
+        f'project = ATT AND parent = ATT-232 AND (status != "Erledigt" OR summary ~ "{week_label}") '
+        'AND (labels = "weekly-play-store-beta" OR summary ~ "Play Store Open Testing Release") '
+        'ORDER BY created DESC'
+    )
+    existing = paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config)
+    for issue in existing:
+        fields = issue.get("fields", {}) or {}
+        summary = fields.get("summary", "")
+        labels = [str(lbl).lower() for lbl in (fields.get("labels") or [])]
+        if "weekly-play-store-beta" in labels or ("play store" in summary.lower() and "open testing" in summary.lower()):
+            status = fields.get("status", {}).get("name", "Unknown")
+            print(f"Weekly Play Store Open Testing Release ticket already exists: {issue['key']} — {summary} [{status}]")
+            return issue["key"]
+
+    summary = f"Play Store Open Testing Release ({week_label})"
+    desc = (
+        f"h2. Weekly PO-Approved Play Store Open Testing (Beta) Release ({week_label})\n"
+        "*Governance*: Product Backlog item awaiting explicit PO move to `Vom PO Freigegeben` (ID `447`) before Schicht execution (REQ-PRO-144 / ATT-9982). "
+        "Publishes exclusively `develop` -> Play Store Open Testing (`tracks: beta`); never touches `production` track or global Store Listing.\n\n"
+        "h3. Executing Schicht Agent Runbook\n"
+        "1. Trigger `.github/workflows/android-weekly-beta.yml` on `develop`:\n"
+        "   `gh workflow run android-weekly-beta.yml --ref develop -f schicht_name=<SCHICHT_NAME> -f jira_ticket_key=<TICKET_KEY>`\n"
+        "2. Monitor until completion: `gh run watch <RUN_ID> --exit-status`\n"
+        "3. Download audit evidence: `gh run download <RUN_ID> -n beta-release-evidence -D /tmp/beta-evidence`\n"
+        "4. Inspect `beta_release_evidence.json`; if `jira_comment_posted == false`, post full audit evidence (Schicht name, commit SHA, `versionCode`, `versionName`, Play Store release name, release notes, workflow run URL) via `python3 tools/jira_util.py --as agent1 comment <TICKET_KEY> ...` before advancing to `Final Review (Human)`.\n"
+    )
+    new_key = create_issue(
+        summary=summary, description=desc, issuetype_id="Verbesserung", parent_key="ATT-232",
+        role=role, add_to_sprint=False, priority="Medium",
+        labels=["process", "release", "weekly-play-store-beta", "weekly-review", "tier-a"],
+        rank_top=True, points=1.0, tier="tier-a",
+    )
+    print(f"Created Weekly Play Store Open Testing Release ticket {new_key} ({week_label}) ranked at top of backlog.")
+    return new_key
+
+
 def ensure_weekly_reviews(role="coordinator", force=False):
-    """
-    REQ-PRO-095.3 / REQ-PRO-096.3 / REQ-PRO-135.4 / REQ-PRO-136.2 / ATT-9546 / ATT-9902:
-    Coordinates all 5 weekly governance & verification pillars:
-    1. Weekly Dual-Vendor Code Review ticket (ATT-8213)
-    2. Weekly Dual-Vendor ASPICE 4.0 Audit ticket (ATT-8212)
-    3. Weekly Multi-OS & 9-Language Emulator UI Verification Sweep ticket (ATT-8222)
-    4. Weekly Full Test Suite, Static Analysis & Finding Remediation ticket (ATT-9567)
-    5. Weekly Second-Vendor QA Sample ticket (ATT-9546 / ATT-9902)
-    """
-    code_review_key = ensure_weekly_review_ticket(role=role, force=force)
-    aspice_audit_key = ensure_weekly_aspice_audit_ticket(role=role, force=force)
-    emulator_sweep_key = ensure_weekly_emulator_sweep_ticket(role=role, force=force)
-    full_test_suite_key = ensure_weekly_full_test_suite_ticket(role=role, force=force)
-    qa_sample_key = ensure_weekly_qa_sample_ticket(role=role, force=force)
+    """Coordinates all 6 weekly governance, verification & Open Testing pillars (REQ-PRO-095/096/135/136/144)."""
     return {
-        "code_review": code_review_key,
-        "aspice_audit": aspice_audit_key,
-        "emulator_sweep": emulator_sweep_key,
-        "full_test_suite": full_test_suite_key,
-        "qa_sample": qa_sample_key,
+        "code_review": ensure_weekly_review_ticket(role=role, force=force),
+        "aspice_audit": ensure_weekly_aspice_audit_ticket(role=role, force=force),
+        "emulator_sweep": ensure_weekly_emulator_sweep_ticket(role=role, force=force),
+        "full_test_suite": ensure_weekly_full_test_suite_ticket(role=role, force=force),
+        "qa_sample": ensure_weekly_qa_sample_ticket(role=role, force=force),
+        "play_store_beta": ensure_weekly_play_store_beta_ticket(role=role, force=force),
     }
 
 
@@ -9142,7 +9237,7 @@ USAGE_TEXT = (
     "  ensure-weekly-retro                                   Check/create rolling 'Wochen Review & Retro' ticket under ATT-232\n"
     "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>]\n"
     "                                                        Idempotently post Schicht Retro insights, proposals & QA findings to rolling Wochen Review & Retro\n"
-    "  ensure-weekly-reviews [--force]                       Check/create mandatory 5-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite & QA Sample tickets\n"
+    "  ensure-weekly-reviews [--force]                       Check/create mandatory 6-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample & Play Store Beta tickets\n"
     "  add-label KEY LABEL[,LABEL2]                          Append label(s) to an issue idempotently\n"
     "  link-issue FROM_KEY TO_KEY [LINK_TYPE]                Create Jira issueLink where FROM_KEY <outward> TO_KEY (e.g. Follow-up, Beifang, Relates, Blocks)\n"
     "  pack-sprint TARGET_SPRINT_ID [--lanes N] [--max-sp-per-lane SP]\n"

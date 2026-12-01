@@ -819,5 +819,140 @@ class TestBaselineManager(unittest.TestCase):
                 self.assertEqual(rep_hit["status"], "matched")
 
 
+class TestWeeklyBetaReleaseHelpers(unittest.TestCase):
+    """TST-PRO-143.2 / REQ-PRO-144.2: Deterministic weekly Play Store beta planning, versionCode bump & <=500-char notes."""
+
+    def _init_beta_repo(self, repo_dir: str, version_name: str = "5.0.0-dev", version_code: int = 273) -> None:
+        _init_temp_git_repo(repo_dir)
+        app_dir = os.path.join(repo_dir, "app")
+        os.makedirs(app_dir, exist_ok=True)
+        with open(os.path.join(app_dir, "build.gradle"), "w", encoding="utf-8") as f:
+            f.write(
+                f'android {{\n    defaultConfig {{\n        versionName = "{version_name}"\n'
+                f'        versionCode = {version_code}\n    }}\n}}\n'
+            )
+        subprocess.check_call(["git", "add", "app/build.gradle"], cwd=repo_dir, stdout=subprocess.DEVNULL)
+        subprocess.check_call(
+            ["git", "commit", "-m", "ATT-9982: seed gradle version"],
+            cwd=repo_dir, env=_git_env(), stdout=subprocess.DEVNULL,
+        )
+
+    def test_plan_beta_release_first_drop_skip_guard_force_and_collision(self):
+        from baseline_manager import (
+            bump_gradle_version_code,
+            create_annotated_tag,
+            get_latest_beta_tag_info,
+            plan_beta_release,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._init_beta_repo(tmpdir)
+            self.assertIsNone(get_latest_beta_tag_info(tmpdir))
+
+            ok, rep, _ = plan_beta_release(
+                schicht_name="2026-12-01_01_Früh", release_date="2026-12-01", repo_root=tmpdir
+            )
+            self.assertTrue(ok)
+            self.assertEqual(rep["base_version"], "5.0.0")
+            self.assertEqual(rep["beta_version_name"], "5.0.0-beta.2026-12-01")
+            self.assertEqual(rep["current_version_code"], 273)
+            self.assertEqual(rep["next_version_code"], 274)
+            self.assertEqual(rep["schicht_slug"], "2026-12-01_01_Frueh")
+            self.assertEqual(rep["beta_tag"], "beta/2026-12-01_2026-12-01_01_Frueh")
+            self.assertEqual(rep["play_store_release_name"], "V5.0.0-beta (2026-12-01 · 2026-12-01_01_Früh)")
+            self.assertFalse(rep["should_skip"])
+
+            # Tag current commit and add ONLY a pure versionCode bump commit -> must skip unless forced
+            ok_tag, _ = create_annotated_tag("beta/2026-11-24_01_Frueh", target_ref="HEAD", message="prior beta", repo_root=tmpdir)
+            self.assertTrue(ok_tag)
+            ok_bump, bump_rep, _ = bump_gradle_version_code(274, repo_root=tmpdir)
+            self.assertTrue(ok_bump)
+            self.assertEqual(bump_rep["new_version_code"], 274)
+            with open(os.path.join(tmpdir, "app", "build.gradle"), "r", encoding="utf-8") as f:
+                gradle_text = f.read()
+            self.assertIn('versionName = "5.0.0-dev"', gradle_text)
+            self.assertIn("versionCode = 274", gradle_text)
+            subprocess.check_call(["git", "add", "app/build.gradle"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(
+                ["git", "commit", "-m", "chore(beta): bump versionCode to 274 for beta/2026-11-24_01_Frueh (ATT-9982)"],
+                cwd=tmpdir, env=_git_env(), stdout=subprocess.DEVNULL,
+            )
+
+            ok_skip, rep_skip, _ = plan_beta_release(schicht_name="01_Früh", release_date="2026-12-01", repo_root=tmpdir)
+            self.assertTrue(ok_skip)
+            self.assertEqual(rep_skip["commits_since_last_beta"], 0)
+            self.assertTrue(rep_skip["should_skip"])
+
+            ok_force, rep_force, _ = plan_beta_release(
+                schicht_name="01_Früh", release_date="2026-12-01", force=True, repo_root=tmpdir
+            )
+            self.assertTrue(ok_force)
+            self.assertFalse(rep_force["should_skip"])
+
+            # Upfront tag collision refusal (REQ-PRO-119.1)
+            ok_col, _, msg_col = plan_beta_release(
+                schicht_name="01_Früh", release_date="2026-11-24", force=True, repo_root=tmpdir
+            )
+            self.assertFalse(ok_col)
+            self.assertIn("REQ-PRO-119.1", msg_col)
+
+            # Non-monotonic bump rejected
+            ok_bad, _, _ = bump_gradle_version_code(274, repo_root=tmpdir)
+            self.assertFalse(ok_bad)
+
+    def test_generate_beta_release_notes_filters_noise_caps_500_chars_and_fallback(self):
+        from baseline_manager import create_annotated_tag, generate_beta_release_notes
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._init_beta_repo(tmpdir)
+            create_annotated_tag("beta/2026-11-24_01_Frueh", target_ref="HEAD", message="prior", repo_root=tmpdir)
+            out_dir = os.path.join(tmpdir, "whatsnew")
+
+            # Empty diff -> clean maintenance fallback <= 500 chars
+            ok_fb, rep_fb, _ = generate_beta_release_notes(
+                schicht_name="2026-12-01_01_Früh", release_date="2026-12-01",
+                since_tag="beta/2026-11-24_01_Frueh", out_dir=out_dir, repo_root=tmpdir,
+            )
+            self.assertTrue(ok_fb)
+            self.assertLessEqual(rep_fb["char_count"], 500)
+            self.assertIn("Maintenance", rep_fb["notes"])
+            self.assertEqual(os.listdir(out_dir), ["whatsnew-en-US"])
+
+            # Add noisy ceremony commit + 20 substantive commits -> noise filtered, <= 500 chars with overflow count
+            for idx in range(20):
+                p = os.path.join(tmpdir, f"f_{idx}.txt")
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(str(idx))
+                subprocess.check_call(["git", "add", p], cwd=tmpdir, stdout=subprocess.DEVNULL)
+                msg = (
+                    "chore(ceremony2): archive retro metrics (ATT-9982)"
+                    if idx == 0
+                    else f"ATT-{9000 + idx}: Improve BLE sensor telemetry stability and workout summary chart rendering #{idx}"
+                )
+                subprocess.check_call(["git", "commit", "-m", msg], cwd=tmpdir, env=_git_env(), stdout=subprocess.DEVNULL)
+
+            ok_cap, rep_cap, _ = generate_beta_release_notes(
+                schicht_name="2026-12-01_01_Früh", release_date="2026-12-01",
+                since_tag="beta/2026-11-24_01_Frueh", out_dir=out_dir, max_chars=500, repo_root=tmpdir,
+            )
+            self.assertTrue(ok_cap)
+            self.assertLessEqual(len(rep_cap["notes"]), 500)
+            self.assertNotIn("ceremony2", rep_cap["notes"])
+            self.assertGreater(rep_cap["omitted_count"], 0)
+            self.assertIn("more change", rep_cap["notes"])
+            self.assertEqual(os.listdir(out_dir), ["whatsnew-en-US"])
+
+    def test_cli_beta_subcommands_roundtrip(self):
+        from baseline_manager import main as bm_main
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._init_beta_repo(tmpdir)
+            out_dir = os.path.join(tmpdir, "out_notes")
+            self.assertEqual(bm_main(["--repo-root", tmpdir, "beta-release-plan", "--schicht", "01_Früh", "--date", "2026-12-01", "--json"]), 0)
+            self.assertEqual(bm_main(["--repo-root", tmpdir, "bump-version-code", "--version-code", "274", "--json"]), 0)
+            self.assertEqual(bm_main(["--repo-root", tmpdir, "generate-beta-notes", "--schicht", "01_Früh", "--date", "2026-12-01", "--out-dir", out_dir, "--json"]), 0)
+            self.assertTrue(os.path.isfile(os.path.join(out_dir, "whatsnew-en-US")))
+
+
 if __name__ == "__main__":
     unittest.main()

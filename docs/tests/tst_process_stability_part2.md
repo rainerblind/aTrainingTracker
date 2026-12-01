@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.104  
+**Version**: 1.0.107  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 119
+**Total Tests**: 120
 
 ---
 
@@ -2060,6 +2060,26 @@
 
 ---
 
+### TST-PRO-143: **Weekly PO-Approved Play Store Open Testing (Beta) Release Workflow & Governance Suite (`ATT-9982`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-144` (`REQ-PRO-144.1`–`REQ-PRO-144.4`)
+- **Component**: `tools/test_jira_accounts.py`, `tools/test_baseline_manager.py`, `ManifestAndBuildConfigContractTest.kt`, `ReleaseCiAndLintConfigContractTest.kt`, `tools/check_secrets_hygiene.py`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`, `tools/shard_living_docs.py`
+- **Jira**: `ATT-9982`
+- **Test Description**:
+  1. *Weekly Play Store Open Testing Backlog Pillar Suite (`TST-PRO-143.1`, `tools/test_jira_accounts.py`)*:
+     • Verify `_get_latest_beta_tag_info()` (`%(creatordate:unix)` on annotated & lightweight tags) and `is_weekly_play_store_beta_overdue()` across missing `beta/*` tags, same-week recent tag (`False`), new-ISO-week + substantive commits (`True`), new-ISO-week + only `chore(beta): bump versionCode` (`False`), and `>= 6` days + substantive commits (`True`); verify `ensure_weekly_play_store_beta_ticket()` overdue-first short-circuit, open-ticket AND already-closed same-ISO-week deduplication (`(status != "Erledigt" OR summary ~ "<week_label>")`), `add_to_sprint=False`, `parent="ATT-232"`, explicit `tier="tier-a"` + `labels`, `rank_top=True`, and runbook instructions; verify `ensure_weekly_reviews()` dispatches all 6 pillars including `"play_store_beta"`.
+  2. *Gradle `-PbetaVersionName` Override & `baseline_manager.py` Beta Helper Suite (`TST-PRO-143.2`, `tools/test_baseline_manager.py`, `ManifestAndBuildConfigContractTest.kt`)*:
+     • Verify `beta-release-plan` (date `versionName`, `next_version_code`, ASCII `SCHICHT_SLUG`, Play Store `releaseName`, substantive no-new-commits skip ignoring pure `chore(beta|baseline): bump versionCode` vs `--force`, upfront tag collision refusal), `bump-version-code` (monotonic update preserving literal `versionName = "5.0.0-dev"`), and `generate-beta-notes` (filtering ceremony/bump commits, strict `<= 500` char cap with overflow count, maintenance fallback, `whatsnew-en-US` only); verify `app/build.gradle` `-PbetaVersionName` regex validation and untouched `buildTypes.release`.
+  3. *Automated Open Testing Workflow & Failure-Safe Push Contract Suite (`TST-PRO-143.3`, `ReleaseCiAndLintConfigContractTest.kt`, `tools/check_secrets_hygiene.py`)*:
+     • Verify `.github/workflows/android-weekly-beta.yml` declares `workflow_dispatch` inputs, `cancel-in-progress: false`, least-privilege `permissions`, `refs/heads/develop` guard, fail-fast secret checks, zero plaintext passwords on disk (`REQ-STP-008`), strict step ordering (`testDebugUnitTest` & `check_secrets_hygiene.py` & `bundleRelease -PbetaVersionName` < SHA-pinned `r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5` < `git push`), explicit `serviceAccountJsonPlainText`, `releaseFiles`, `mappingFile`, `tracks: beta` (zero deprecated `track:`/`releaseFile:`), `whatsNewDirectory`, `git config user.name`/`user.email`, `baseline_manager.py tag`, hook-compliant commit message, normal vs. concurrent-push `max(origin_vc, uploaded_vc)` reconciliation, and `beta_release_evidence.json` with `jira_comment_posted`.
+  4. *ASPICE Separation, Play Console Setup & Living-Doc Governance Suite (`TST-PRO-143.4`, `ReleaseCiAndLintConfigContractTest.kt`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`, `tools/shard_living_docs.py`)*:
+     • Verify `.agents/skills/release-manager/SKILL.md` cleanly separates weekly `develop -> beta` drops from `REQ-PRO-072`/`REQ-PRO-142.1` production release gates and documents the `gh workflow run` / `gh run watch --exit-status` / `gh run download` / `jira_comment_posted == false` comment runbook; verify `docs/ci-secrets.md` documents `PLAY_STORE_SERVICE_ACCOUNT_JSON`, least-privilege *Release to testing tracks*, initial track activation, and optional `JIRA_URL`/`JIRA_USER`/`JIRA_API_TOKEN`; verify `docs/management/cm_plan.md` documents immutable annotated `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>` tags (`REQ-PRO-119.1`); verify `verify_skills.py`, `verify_requirement_governance.py`, and `shard_living_docs.py --check-size --strict` exit `0` (`Localization Parity: N/A - 0 UI string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2168,3 +2188,6 @@
 | `1.0.102` | 2026-11-30 | Lane 1 Author (`ATT-9940`, `--as agent1`) | `ATT-9940` | Added `[Planned]` `TST-STB-036` (`TST-STB-036.1`–`.4`) covering `TrackerService` FGS fallback notification & `START_NOT_STICKY` fatal aborts, `WorkoutPostProcessingService` try-guarded build / locked `stopService()` / `onDestroy()` + `15_000 ms` TTL cleanup, `WorkoutPostProcessingNotificationManager` null-safe `applicationContext`, and atomic receiver rollback / synchronized 24h-bounded `acquireWakeLock()` / `mTrainingApplication` guards. |
 | `1.0.103` | 2026-11-30 | Lane 1 Author (`ATT-9940`, `--as agent1`) | `ATT-9940` | Gate 3 (`ATT-9974`) Rev 2 hardening on `TST-STB-036.2`: added negative regression vector verifying delayed `onDestroy()` after failed promotion or `ACTION_STOP` never wipes newer `pendingFgsGeneration = N+1` and verified `pendingFgsTimestampMs` reset + `0`/negative clock TTL expiry. |
 | `1.0.104` | 2026-12-01 | Lane 1 Author (`ATT-9940`, `--as agent1`) | `ATT-9940` | Promoted `TST-STB-036` (`TST-STB-036.1`–`.4`) to `[Verified]` (`146/146 PASS` across 14 targeted suites incl. `@Tst("TST-STB-036.*")` methods in `TrackerServiceResilienceTest` `10/10`, `WorkoutPostProcessingServiceTest` `11/11`, `WorkoutPostProcessingNotificationManagerTest` `4/4`; `:app:pmdMain` `0` issues; `:app:detekt` `0` unbaselined issues; live `emulator-5554` Start/FGS smoke `0` crashes/errors + `ATT-9940_emulator_smoke.png` inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9940/`). |
+| `1.0.105` | 2026-12-01 | Lane 3 Author (`ATT-9982`, `--as agent1`) | `ATT-9982` | Added `[Planned]` `TST-PRO-143` (`TST-PRO-143.1`–`.4`) covering weekly Play Store Open Testing backlog pillar, `-PbetaVersionName` + `baseline_manager.py` beta helpers, SHA-pinned failure-safe `android-weekly-beta.yml` workflow contract, and ASPICE/Play Console setup governance. |
+| `1.0.106` | 2026-12-01 | Lane 3 Author (`ATT-9982`, `--as agent1`) | `ATT-9982` | Gate 3 (`ATT-9984`) Rev 2 hardening on `TST-PRO-143.1`–`.4`: non-deprecated `tracks: beta` + `serviceAccountJsonPlainText`/`releaseFiles`/`mappingFile`, substantive commit filtering, `max(origin_vc, uploaded_vc)` reconciliation, annotated `beta/*` tags via `baseline_manager.py tag`, `(status != "Erledigt" OR summary ~ "<week_label>")` + `tier="tier-a"`, and `jira_comment_posted` closing audit runbook. |
+| `1.0.107` | 2026-12-01 | Lane 3 Author (`ATT-9982`, `--as agent1`) | `ATT-9982` | Promoted `TST-PRO-143` (`TST-PRO-143.1`–`.4`, `@Tst`-linked) to `[Verified]` (`ManifestAndBuildConfigContractTest` `9/9`, `ReleaseCiAndLintConfigContractTest` `36/36`, `:app:detekt` clean, live `-PbetaVersionName` validation PASS, `test_baseline_manager.py` `21/21`, `test_jira_accounts.py` `TST-PRO-143.1` PASS, `verify_skills.py` `12/12`, `check_secrets_hygiene.py` PASS, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9982/`). |
