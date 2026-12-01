@@ -35,10 +35,33 @@ plugins {
 //   and fresh Stage 6 Cold Reviewer worktrees reuse :app:compileDebugKotlin / :app:compileDebugJavaWithJavac
 //   directly FROM-CACHE (~30-60s instead of ~12 min cold recompile).
 // - Pass `-PstampGitHash=true` (e.g., Schichtwechsel Pixel 10 deploy) to stamp `-<short-sha>` into `5.0.0-dev-<sha>`.
+// - Pass `-PstampSchichtName=<SCHICHT>` (with or without `-PstampGitHash=true`) to stamp ASCII-normalized
+//   Schicht name into `5.0.0-dev-<ASCII_SCHICHT>-<sha>` (or `5.0.0-dev-<ASCII_SCHICHT>`).
+def normalizeSchichtName = { raw ->
+    if (raw == null) return ""
+    def s = raw.toString().trim()
+    if (!s) return ""
+    s = s.replace("ä", "ae").replace("Ä", "Ae")
+         .replace("ö", "oe").replace("Ö", "Oe")
+         .replace("ü", "ue").replace("Ü", "Ue")
+         .replace("ß", "ss")
+    s = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+         .replaceAll('\\p{M}+', '')
+    s = s.replaceAll('[^A-Za-z0-9._-]', '_')
+         .replaceAll('_+', '_')
+         .replaceAll('-+', '-')
+         .replaceAll('^[-_.]+|[-_.]+$', '')
+    return s
+}
 def stampGitHash = project.findProperty('stampGitHash')?.toString()?.toBoolean() ?: false
+def stampSchichtName = normalizeSchichtName(project.findProperty('stampSchichtName'))
 def getGitHash = stampGitHash ? providers.exec {
     commandLine('git', 'rev-parse', '--short', 'HEAD')
 }.standardOutput.asText.get().strip() : ""
+def debugVersionNameSuffix = [
+    stampSchichtName ?: null,
+    (stampGitHash && getGitHash) ? getGitHash : null
+].findAll { it }.collect { "-${it}" }.join("")
 
 android {
     compileSdkVersion = 37
@@ -78,7 +101,7 @@ android {
         debug {
             // Separate the debug build
             applicationIdSuffix = ".debug"
-            versionNameSuffix = stampGitHash ? "-${getGitHash}" : ""
+            versionNameSuffix = debugVersionNameSuffix
             debuggable = true
             minifyEnabled false
         }

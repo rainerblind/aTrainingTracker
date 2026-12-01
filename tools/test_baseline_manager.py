@@ -14,12 +14,15 @@ from unittest.mock import patch
 
 from tools.baseline_manager import (
     _resolve_governance_status,
+    archive_schicht_apk,
     audit_and_cleanup_branches,
     check_remote_sync_lag,
     create_annotated_tag,
     generate_baseline_manifest,
     main as baseline_main,
+    normalize_schicht_name,
     prune_stale_local_branches,
+    resolve_cached_apk,
     sanitize_baseline_dirname,
 )
 from tools.verify_requirement_governance import tst
@@ -616,6 +619,204 @@ class TestBaselineManager(unittest.TestCase):
             self.assertNotIn("2026-KW46", content)
             self.assertIn("Weekly PO Decision Session `2026-KW45` — `NOT_PERFORMED`", content)
             self.assertIn("Weekly PO Decision Session `2026-KW48` — `NOT_PERFORMED`", content)
+
+    def test_att_9960_normalize_schicht_name_ascii_umlauts_and_sanitization(self):
+        """ATT-9960: German umlauts and non-[A-Za-z0-9._-] chars normalize cleanly to ASCII."""
+        self.assertEqual(normalize_schicht_name("2026-11-30_01_Früh"), "2026-11-30_01_Frueh")
+        self.assertEqual(normalize_schicht_name("2026-11-30_02_Spät"), "2026-11-30_02_Spaet")
+        self.assertEqual(normalize_schicht_name("2026-11-30_03_Nacht"), "2026-11-30_03_Nacht")
+        self.assertEqual(normalize_schicht_name("ÄÖÜäöüß"), "AeOeUeaeoeuess")
+        self.assertEqual(normalize_schicht_name("  --2026-12-01 / 01_Früh__ "), "2026-12-01_01_Frueh")
+        self.assertEqual(normalize_schicht_name(""), "")
+        self.assertEqual(normalize_schicht_name(None), "")
+
+    def test_att_9960_archive_apk_atomic_metadata_pruning_and_resolve(self):
+        """ATT-9960: archive-apk creates stamped APK, atomic latest.apk + latest.json, prunes to max 10, and resolve-cached-apk matches/rejects."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_dir = os.path.join(tmpdir, "repo")
+            cache_dir = os.path.join(tmpdir, "cache")
+            os.makedirs(os.path.join(repo_dir, "app"), exist_ok=True)
+            _init_temp_git_repo(repo_dir)
+            with open(os.path.join(repo_dir, "app", "build.gradle"), "w", encoding="utf-8") as f:
+                f.write('defaultConfig {\n    versionName = "5.0.0-dev"\n}\n')
+
+            src_apk = os.path.join(tmpdir, "app-debug.apk")
+            with open(src_apk, "wb") as f:
+                f.write(b"PK\x03\x04dummy-apk-payload")
+
+            # Missing cache initially
+            ok_miss, rep_miss, _ = resolve_cached_apk(target_sha="abc1234", cache_dir=cache_dir, repo_root=repo_dir)
+            self.assertFalse(ok_miss)
+            self.assertEqual(rep_miss["status"], "missing")
+
+            # Archive 12 APKs with increasing mtimes to verify max-10 pruning
+            last_sha = ""
+            for idx in range(12):
+                sha = f"deadbe{idx:02d}"
+                last_sha = sha
+                schicht = f"2026-11-{10 + idx:02d}_01_Früh" if idx % 2 == 0 else f"2026-11-{10 + idx:02d}_02_Spät"
+                ok_a, rep_a, msg_a = archive_schicht_apk(
+                    apk_path=src_apk,
+                    schicht=schicht,
+                    commit_sha=sha,
+                    cache_dir=cache_dir,
+                    max_keep=10,
+                    repo_root=repo_dir,
+                )
+                self.assertTrue(ok_a, msg_a)
+                # Ensure deterministic ascending mtime_ns across fast loop iterations
+                ts_ns = (1_700_000_000 + idx) * 1_000_000_000
+                os.utime(rep_a["apk_path"], ns=(ts_ns, ts_ns))
+
+            archived_apks = sorted(
+                fn for fn in os.listdir(cache_dir)
+                if fn.startswith("aTrainingTracker-") and fn.endswith(".apk")
+            )
+            archived_jsons = sorted(
+                fn for fn in os.listdir(cache_dir)
+                if fn.startswith("aTrainingTracker-") and fn.endswith(".json")
+            )
+            self.assertEqual(len(archived_apks), 10)
+            self.assertEqual(len(archived_jsons), 10)
+            self.assertTrue(os.path.islink(os.path.join(cache_dir, "latest.apk")))
+
+            with open(os.path.join(cache_dir, "latest.json"), "r", encoding="utf-8") as f:
+                latest_meta = json.load(f)
+            self.assertEqual(latest_meta["schicht"], "2026-11-21_02_Spät")
+            self.assertEqual(latest_meta["ascii_schicht"], "2026-11-21_02_Spaet")
+            self.assertEqual(latest_meta["commit_sha"], last_sha)
+            self.assertEqual(latest_meta["version_name"], f"5.0.0-dev-2026-11-21_02_Spaet-{last_sha}")
+            self.assertTrue(os.path.isfile(latest_meta["apk_path"]))
+            self.assertTrue(latest_meta["archived_at_utc"].endswith("Z"))
+
+            # Resolve matching SHA (exact and prefix)
+            ok_hit, rep_hit, _ = resolve_cached_apk(target_sha=last_sha, cache_dir=cache_dir, repo_root=repo_dir)
+            self.assertTrue(ok_hit)
+            self.assertEqual(rep_hit["status"], "matched")
+            self.assertEqual(rep_hit["version_name"], f"5.0.0-dev-2026-11-21_02_Spaet-{last_sha}")
+
+            # Resolve stale SHA
+            ok_stale, rep_stale, _ = resolve_cached_apk(target_sha="99999999", cache_dir=cache_dir, repo_root=repo_dir)
+            self.assertFalse(ok_stale)
+            self.assertEqual(rep_stale["status"], "stale")
+
+            # CLI resolve-cached-apk --print-path exit codes
+            rc_hit = baseline_main(["--repo-root", repo_dir, "resolve-cached-apk", "--sha", last_sha, "--cache-dir", cache_dir, "--print-path"])
+            self.assertEqual(rc_hit, 0)
+            rc_stale = baseline_main(["--repo-root", repo_dir, "resolve-cached-apk", "--sha", "99999999", "--cache-dir", cache_dir, "--print-path"])
+            self.assertEqual(rc_stale, 1)
+
+    def test_att_9960_archive_apk_install_if_attached_behavior(self):
+        """ATT-9960: --install-if-attached skips cleanly when unplugged and installs onto attached physical device."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_dir = os.path.join(tmpdir, "repo")
+            cache_dir = os.path.join(tmpdir, "cache")
+            os.makedirs(repo_dir, exist_ok=True)
+            _init_temp_git_repo(repo_dir)
+            src_apk = os.path.join(tmpdir, "app-debug.apk")
+            with open(src_apk, "wb") as f:
+                f.write(b"PK\x03\x04apk")
+
+            with patch("tools.baseline_manager._detect_attached_physical_serials", return_value=[]):
+                ok_unplugged, rep_unplugged, _ = archive_schicht_apk(
+                    apk_path=src_apk,
+                    schicht="2026-12-01_01_Früh",
+                    commit_sha="63e2ddcf",
+                    cache_dir=cache_dir,
+                    install_if_attached=True,
+                    repo_root=repo_dir,
+                )
+            self.assertTrue(ok_unplugged)
+            self.assertFalse(rep_unplugged["installed"])
+            self.assertEqual(rep_unplugged["install_status"], "skipped_no_device")
+
+            real_run = subprocess.run
+            adb_calls = []
+
+            def _selective_run(cmd, *args, **kwargs):
+                if cmd and cmd[0] == "adb":
+                    adb_calls.append(cmd)
+                    return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="Success\n", stderr="")
+                return real_run(cmd, *args, **kwargs)
+
+            with patch("tools.baseline_manager._detect_attached_physical_serials", return_value=["66020DLCR002FL"]), \
+                 patch("tools.baseline_manager.subprocess.run", side_effect=_selective_run):
+                ok_plugged, rep_plugged, _ = archive_schicht_apk(
+                    apk_path=src_apk,
+                    schicht="2026-12-01_01_Früh",
+                    commit_sha="63e2ddcf",
+                    cache_dir=cache_dir,
+                    install_if_attached=True,
+                    repo_root=repo_dir,
+                )
+            self.assertTrue(ok_plugged)
+            self.assertTrue(rep_plugged["installed"])
+            self.assertEqual(rep_plugged["install_status"], "installed")
+            self.assertEqual(len(adb_calls), 1)
+            self.assertEqual(adb_calls[0][:5], ["adb", "-s", "66020DLCR002FL", "install", "-r"])
+
+    def test_att_9960_archive_apk_resolves_symbolic_git_refs_to_full_sha(self):
+        """ATT-9960 Bounce 1+2 Fix: --sha develop / annotated tag peels to commit full_sha & short_sha for both archive and resolve."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_dir = os.path.join(tmpdir, "repo")
+            cache_dir = os.path.join(tmpdir, "cache")
+            os.makedirs(repo_dir, exist_ok=True)
+            full_sha = _init_temp_git_repo(repo_dir)
+            short_sha = subprocess.check_output(
+                ["git", "rev-parse", "--short", "develop"], cwd=repo_dir, text=True
+            ).strip()
+            self.assertTrue(full_sha.startswith(short_sha))
+
+            # Create an annotated tag whose tag object SHA differs from commit full_sha
+            subprocess.check_call(
+                ["git", "tag", "-a", "sprint/2026-12-01_01_Früh", "-m", "annotated baseline"],
+                cwd=repo_dir,
+                env=_git_env(),
+                stdout=subprocess.DEVNULL,
+            )
+
+            src_apk = os.path.join(tmpdir, "app-debug.apk")
+            with open(src_apk, "wb") as f:
+                f.write(b"PK\x03\x04apk")
+
+            # Archive via annotated tag ref and verify peeled commit full_sha + short_sha
+            ok_tag, rep_tag, msg_tag = archive_schicht_apk(
+                apk_path=src_apk,
+                schicht="2026-12-01_01_Früh",
+                commit_sha="sprint/2026-12-01_01_Früh",
+                cache_dir=cache_dir,
+                repo_root=repo_dir,
+            )
+            self.assertTrue(ok_tag, msg_tag)
+            self.assertEqual(rep_tag["commit_sha"], full_sha)
+            self.assertEqual(rep_tag["short_sha"], short_sha)
+            self.assertTrue(rep_tag["commit_sha"].startswith(rep_tag["short_sha"]))
+
+            # Archive via symbolic branch ref 'develop'
+            ok, rep, msg = archive_schicht_apk(
+                apk_path=src_apk,
+                schicht="2026-12-01_01_Früh",
+                commit_sha="develop",
+                cache_dir=cache_dir,
+                repo_root=repo_dir,
+            )
+            self.assertTrue(ok, msg)
+            self.assertEqual(rep["commit_sha"], full_sha)
+            self.assertEqual(len(rep["commit_sha"]), 40)
+            self.assertEqual(rep["short_sha"], short_sha)
+            self.assertTrue(rep["commit_sha"].startswith(rep["short_sha"]))
+            self.assertEqual(rep["version_name"], f"5.0.0-dev-2026-12-01_01_Frueh-{short_sha}")
+
+            with open(os.path.join(cache_dir, "latest.json"), "r", encoding="utf-8") as f:
+                latest_meta = json.load(f)
+            self.assertEqual(latest_meta["commit_sha"], full_sha)
+            self.assertEqual(latest_meta["short_sha"], short_sha)
+
+            # resolve_cached_apk matches short SHA, symbolic ref 'develop', and annotated tag ref
+            for target in (short_sha, "develop", "sprint/2026-12-01_01_Früh"):
+                ok_hit, rep_hit, _ = resolve_cached_apk(target_sha=target, cache_dir=cache_dir, repo_root=repo_dir)
+                self.assertTrue(ok_hit, f"Expected HIT for target={target}, got {rep_hit}")
+                self.assertEqual(rep_hit["status"], "matched")
 
 
 if __name__ == "__main__":

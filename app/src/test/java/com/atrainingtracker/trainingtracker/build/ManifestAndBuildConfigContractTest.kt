@@ -51,6 +51,9 @@ class ManifestAndBuildConfigContractTest {
     private fun findGradlePropertiesFile(): File =
         findRepoRootFile("gradle.properties", "../gradle.properties")
 
+    private fun findAppBuildGradleFile(): File =
+        findRepoRootFile("app/build.gradle", "build.gradle")
+
     private fun parseManifestDocument(): org.w3c.dom.Document {
         val factory = DocumentBuilderFactory.newInstance()
         factory.isNamespaceAware = true
@@ -258,6 +261,49 @@ class ManifestAndBuildConfigContractTest {
         assertTrue(
             "gradle.properties must enable android.enableAppCompileTimeRClass=true to isolate R.jar on resource edits (REQ-BLD-003.4, ATT-9365)",
             content.contains("android.enableAppCompileTimeRClass=true")
+        )
+    }
+
+    @Test
+    fun testBuildGradle_schichtStampingAndCacheStableDebugSuffix() {
+        val content = findAppBuildGradleFile().readText()
+
+        assertTrue(
+            "app/build.gradle must define normalizeSchichtName helper for ASCII umlaut normalization (ATT-9960)",
+            content.contains("def normalizeSchichtName")
+        )
+        for (umlautMapping in listOf(
+            "replace(\"ä\", \"ae\")",
+            "replace(\"Ä\", \"Ae\")",
+            "replace(\"ö\", \"oe\")",
+            "replace(\"Ö\", \"Oe\")",
+            "replace(\"ü\", \"ue\")",
+            "replace(\"Ü\", \"Ue\")",
+            "replace(\"ß\", \"ss\")"
+        )) {
+            assertTrue(
+                "app/build.gradle normalizeSchichtName must include $umlautMapping (ATT-9960)",
+                content.contains(umlautMapping)
+            )
+        }
+        assertTrue(
+            "app/build.gradle must sanitize non-[A-Za-z0-9._-] characters (ATT-9960)",
+            content.contains("[^A-Za-z0-9._-]")
+        )
+        assertTrue(
+            "app/build.gradle must support optional -PstampSchichtName property (ATT-9960)",
+            content.contains("project.findProperty('stampSchichtName')")
+        )
+        assertTrue(
+            "app/build.gradle must keep default debug versionNameSuffix cache-stable unless stampGitHash or stampSchichtName is provided (Rule 8.6, ATT-9960)",
+            content.contains("versionNameSuffix = debugVersionNameSuffix")
+        )
+
+        val releaseBlockMatch = Regex("""release\s*\{[\s\S]*?\n\s{8}\}""").find(content)
+        assertNotNull("app/build.gradle must define buildTypes.release", releaseBlockMatch)
+        assertFalse(
+            "buildTypes.release must NOT apply debug versionNameSuffix stamping (ATT-9960)",
+            releaseBlockMatch!!.value.contains("versionNameSuffix")
         )
     }
 }
