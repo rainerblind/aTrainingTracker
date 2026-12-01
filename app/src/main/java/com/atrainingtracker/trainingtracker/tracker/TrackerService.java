@@ -36,7 +36,6 @@ import android.os.IBinder;
 import android.util.Log;
 import java.util.concurrent.CompletableFuture;
 import com.atrainingtracker.util.EnumUtils;
-import com.atrainingtracker.util.LifecycleUtils;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -951,7 +950,7 @@ public class TrackerService extends Service {
                     if (AutoPauseManager.shouldStartInAutoPause(config, sportType, speedMps, hasSpeedSource)) {
                         mAutoPauseManager.setState(AutoPauseState.AUTO_PAUSED);
                         mAutoPauseManager.resetDebounceCounter();
-                        mTrainingApplication.pauseTracking(true);
+                        if (mTrainingApplication != null) mTrainingApplication.pauseTracking(true);
                     }
                 }
             }
@@ -979,7 +978,8 @@ public class TrackerService extends Service {
         // ATT-3045: Ensure location devices are checked/initialized defensively upon service creation
         BANALService.checkOrInitializeLocationDevices();
 
-        mTrainingApplication = (TrainingApplication) getApplication();
+        Application app = getApplication();
+        mTrainingApplication = (app instanceof TrainingApplication) ? (TrainingApplication) app : null;
         mWorkoutRepository = getWorkoutRepository();
         mSportTypesRepository = getSportTypesRepository();
         mDeviceDataRepository = getDeviceDataRepository();
@@ -1012,49 +1012,30 @@ public class TrackerService extends Service {
         acquireWakeLock();
     }
 
+    private BroadcastReceiver[] transientReceivers() {
+        return new BroadcastReceiver[]{mSearchingFinishedReceiver, mAltitudeCorrectionReceiver, mLapSummaryReceiver, mMultisportTransitionReceiver, mUserSelectedSportTypeChangedReceiver};
+    }
+
     protected synchronized void registerTransientReceivers() {
         if (!mReceiversRegistered) {
             try {
-                ContextCompat.registerReceiver(this, mSearchingFinishedReceiver, mSearchingFinishedFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
-                ContextCompat.registerReceiver(this, mAltitudeCorrectionReceiver, mAltitudeCorrectionFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
-                ContextCompat.registerReceiver(this, mLapSummaryReceiver, mLapSummaryFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
-                ContextCompat.registerReceiver(this, mMultisportTransitionReceiver, new IntentFilter(BANALService.MULTISPORT_TRANSITION_INTENT), ContextCompat.RECEIVER_NOT_EXPORTED);
-                ContextCompat.registerReceiver(this, mUserSelectedSportTypeChangedReceiver, new IntentFilter(BANALService.SPORT_TYPE_CHANGED_BY_USER_INTENT), ContextCompat.RECEIVER_NOT_EXPORTED);
-                mReceiversRegistered = true;
-            } catch (Throwable t) {
-                Log.w(TAG, "Error registering transient receivers", t);
-            }
+                IntentFilter[] filters = {mSearchingFinishedFilter, mAltitudeCorrectionFilter, mLapSummaryFilter, new IntentFilter(BANALService.MULTISPORT_TRANSITION_INTENT), new IntentFilter(BANALService.SPORT_TYPE_CHANGED_BY_USER_INTENT)};
+                mReceiversRegistered = TrackerServiceLifecycleHelper.registerReceiversAtomically(this, transientReceivers(), filters, TAG);
+            } catch (Throwable t) { Log.w(TAG, "Error registering transient receivers", t); }
         }
     }
 
     protected synchronized void unregisterTransientReceivers() {
         if (mReceiversRegistered) {
             try {
-                LifecycleUtils.safeUnregisterReceiver(this, mSearchingFinishedReceiver, TAG);
-                LifecycleUtils.safeUnregisterReceiver(this, mAltitudeCorrectionReceiver, TAG);
-                LifecycleUtils.safeUnregisterReceiver(this, mLapSummaryReceiver, TAG);
-                LifecycleUtils.safeUnregisterReceiver(this, mMultisportTransitionReceiver, TAG);
-                LifecycleUtils.safeUnregisterReceiver(this, mUserSelectedSportTypeChangedReceiver, TAG);
+                TrackerServiceLifecycleHelper.unregisterReceiversSafely(this, transientReceivers(), TAG);
                 mReceiversRegistered = false;
-            } catch (Throwable t) {
-                Log.w(TAG, "Error unregistering transient receivers", t);
-            }
+            } catch (Throwable t) { Log.w(TAG, "Error unregistering transient receivers", t); }
         }
     }
 
-    protected void acquireWakeLock() {
-        if (wakeLock == null) {
-            try {
-                android.os.PowerManager powerManager = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
-                if (powerManager != null) {
-                    wakeLock = powerManager.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "aTrainingTracker:TrackingLock");
-                    wakeLock.acquire();
-                    if (DEBUG) Log.d(TAG, "WakeLock acquired");
-                }
-            } catch (Throwable t) {
-                Log.w(TAG, "Error acquiring WakeLock", t);
-            }
-        }
+    protected synchronized void acquireWakeLock() {
+        wakeLock = TrackerServiceLifecycleHelper.acquireOrRefreshWakeLock(this, wakeLock, TAG);
     }
 
     protected synchronized void releaseWakeLock() {
@@ -1139,10 +1120,10 @@ public class TrackerService extends Service {
             mTrackingInterrupted = true;
             showTrackingInterruptedNotification();
             performStopSelf();
-            return Service.START_STICKY;
+            return Service.START_NOT_STICKY;
         }
         if (!promoteForegroundForStart()) {
-            return Service.START_STICKY;
+            return Service.START_NOT_STICKY;
         }
         if (sPendingStopBeforeStart.getAndSet(false)) {
             if (DEBUG) Log.d(TAG, "onStartCommand: deferred pre-start stop fulfilled after FGS promotion");
@@ -1357,15 +1338,19 @@ public class TrackerService extends Service {
         performStopSelf();
     }
 
+    protected Notification createFallbackForegroundNotification() {
+        return TrackerServiceLifecycleHelper.buildFallbackTrackingNotification(this);
+    }
+
     private boolean promoteForegroundForStart() {
-        Notification notification = mTrainingApplication != null ? mTrainingApplication.getSearchingAndTrackingNotification() : null;
-        if (notification == null) { sFgsStartPending.set(false); return true; }
         try {
+            Notification notification = TrackerServiceLifecycleHelper.resolveForegroundNotification(
+                    mTrainingApplication, this::createFallbackForegroundNotification, TAG);
             performStartForeground(TrainingApplication.TRACKING_NOTIFICATION_ID, notification, determineForegroundServiceType());
             mIsForegroundPromoted = true;
             sFgsStartPending.set(false);
             return true;
-        } catch (SecurityException | IllegalStateException e) {
+        } catch (RuntimeException e) {
             Log.e(TAG, "Failed to start foreground service: " + e.getMessage(), e);
             sFgsStartPending.set(false); mIsForegroundPromoted = false; mTrackingInterrupted = true;
             if (mTableInitializationFuture != null && !mTableInitializationFuture.isDone()) mTableInitializationFuture.cancel(false);

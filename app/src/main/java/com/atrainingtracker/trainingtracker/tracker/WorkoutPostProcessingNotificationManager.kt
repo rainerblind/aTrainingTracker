@@ -46,8 +46,16 @@ class WorkoutPostProcessingNotificationManager @VisibleForTesting constructor(
 ) {
 
     constructor(context: Context) : this(
-        context.applicationContext,
-        NotificationManagerCompat.from(context.applicationContext)
+        context.applicationContext ?: context,
+        resolved = true
+    )
+
+    private constructor(
+        resolvedContext: Context,
+        @Suppress("UNUSED_PARAMETER") resolved: Boolean
+    ) : this(
+        resolvedContext,
+        NotificationManagerCompat.from(resolvedContext)
     )
 
     /**

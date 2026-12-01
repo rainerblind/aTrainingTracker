@@ -40,6 +40,21 @@ import androidx.core.content.ContextCompat
  */
 open class WorkoutPostProcessingService : Service() {
 
+    private var onCreateCalled: Boolean = false
+    private var createdAtGeneration: Long = 0L
+    private var handledStartCommand: Boolean = false
+    private var ownedGeneration: Long = 0L
+
+    @VisibleForTesting
+    internal open fun performSuperOnCreate() {
+        super.onCreate()
+    }
+
+    @VisibleForTesting
+    internal open fun performSuperOnDestroy() {
+        super.onDestroy()
+    }
+
     @VisibleForTesting
     internal open fun getBuildVersionSdkInt(): Int = Build.VERSION.SDK_INT
 
@@ -77,17 +92,34 @@ open class WorkoutPostProcessingService : Service() {
         }
     }
 
+    override fun onCreate() {
+        performSuperOnCreate()
+        synchronized(lifecycleLock) {
+            onCreateCalled = true
+            createdAtGeneration = maxOf(pendingFgsGeneration, nextGeneration)
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun recordStartCommandEntryLocked(): Long {
+        handledStartCommand = true
+        clearExpiredPendingFgsLocked()
+        if (pendingFgsGeneration > 0L) {
+            ownedGeneration = maxOf(ownedGeneration, pendingFgsGeneration)
+        }
+        return pendingFgsGeneration
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            val pendingGen = synchronized(lifecycleLock) { pendingFgsGeneration }
+            val pendingGen = synchronized(lifecycleLock) { recordStartCommandEntryLocked() }
             if (pendingGen > 0L && !tryPromoteForeground(startId, pendingGen)) {
                 return START_NOT_STICKY
             }
             synchronized(lifecycleLock) {
                 if (pendingGen > 0L && pendingFgsGeneration == pendingGen) {
-                    pendingFgsGeneration = 0L
+                    clearPendingFgsLocked()
                 }
                 if (activeInstance === this || activeInstance == null) {
                     promotedFgsGeneration = 0L
@@ -99,15 +131,16 @@ open class WorkoutPostProcessingService : Service() {
             return START_NOT_STICKY
         }
 
-        val gen = synchronized(lifecycleLock) { pendingFgsGeneration }
+        val gen = synchronized(lifecycleLock) { recordStartCommandEntryLocked() }
         if (!tryPromoteForeground(startId, gen)) {
             return START_NOT_STICKY
         }
 
         val shouldStopNow = synchronized(lifecycleLock) {
             val effectiveGen = if (gen > 0L) gen else ++nextGeneration
+            ownedGeneration = maxOf(ownedGeneration, effectiveGen)
             if (gen > 0L && pendingFgsGeneration == gen) {
-                pendingFgsGeneration = 0L
+                clearPendingFgsLocked()
             }
             activeInstance = this
             val stopRequested = (gen > 0L && stopRequestedForGeneration >= gen) ||
@@ -130,19 +163,19 @@ open class WorkoutPostProcessingService : Service() {
     }
 
     private fun tryPromoteForeground(startId: Int, gen: Long): Boolean {
-        val notifManager = createNotificationManager()
-        val progress = WorkoutPostProcessingCoordinator.getCurrentProgress()
-        val initialStage = progress?.stage
-            ?: WorkoutPostProcessingCoordinator.getCurrentStage()
-            ?: WorkoutPostProcessingNotificationManager.PostProcessingStage.RECOMPUTE
-        val initialCurrentStep = progress?.currentStep ?: 0
-        val initialTotalSteps = progress?.totalSteps ?: 1
-        val initialNotification = notifManager.buildProgressNotification(
-            initialStage,
-            initialCurrentStep,
-            initialTotalSteps
-        )
         return try {
+            val notifManager = createNotificationManager()
+            val progress = WorkoutPostProcessingCoordinator.getCurrentProgress()
+            val initialStage = progress?.stage
+                ?: WorkoutPostProcessingCoordinator.getCurrentStage()
+                ?: WorkoutPostProcessingNotificationManager.PostProcessingStage.RECOMPUTE
+            val initialCurrentStep = progress?.currentStep ?: 0
+            val initialTotalSteps = progress?.totalSteps ?: 1
+            val initialNotification = notifManager.buildProgressNotification(
+                initialStage,
+                initialCurrentStep,
+                initialTotalSteps
+            )
             promoteForeground(
                 WorkoutPostProcessingNotificationManager.NOTIFICATION_ID_POST_PROCESSING,
                 initialNotification,
@@ -153,7 +186,10 @@ open class WorkoutPostProcessingService : Service() {
             Log.w(TAG, "Unable to promote WorkoutPostProcessingService to foreground: ${t.message}")
             synchronized(lifecycleLock) {
                 if (gen > 0L && pendingFgsGeneration == gen) {
-                    pendingFgsGeneration = 0L
+                    clearPendingFgsLocked()
+                    if (stopRequestedForGeneration == gen) {
+                        stopRequestedForGeneration = 0L
+                    }
                 }
                 if (activeInstance === this) {
                     promotedFgsGeneration = 0L
@@ -164,14 +200,29 @@ open class WorkoutPostProcessingService : Service() {
         }
     }
 
+    private fun shouldClearUnpromotedPendingLocked(): Boolean {
+        if (handledStartCommand || activeInstance != null || pendingFgsGeneration <= 0L) {
+            return false
+        }
+        return !onCreateCalled || pendingFgsGeneration <= createdAtGeneration
+    }
+
     override fun onDestroy() {
         synchronized(lifecycleLock) {
+            clearExpiredPendingFgsLocked()
             if (activeInstance === this) {
                 activeInstance = null
                 promotedFgsGeneration = 0L
+                if (pendingFgsGeneration > 0L && pendingFgsGeneration <= ownedGeneration) {
+                    clearPendingFgsLocked()
+                    stopRequestedForGeneration = 0L
+                }
+            } else if (shouldClearUnpromotedPendingLocked()) {
+                clearPendingFgsLocked()
+                stopRequestedForGeneration = 0L
             }
         }
-        super.onDestroy()
+        performSuperOnDestroy()
     }
 
     /**
@@ -209,15 +260,36 @@ open class WorkoutPostProcessingService : Service() {
 
     companion object {
         private const val TAG = "WorkoutPostProcService"
+        private const val NANOS_PER_MILLISECOND = 1_000_000L
         const val ACTION_START = "com.atrainingtracker.trainingtracker.tracker.ACTION_START_POST_PROCESSING"
         const val ACTION_STOP = "com.atrainingtracker.trainingtracker.tracker.ACTION_STOP_POST_PROCESSING"
+        internal const val PENDING_FGS_TTL_MS = 15_000L
 
+        @VisibleForTesting
+        internal var monotonicClockMsProvider: () -> Long = { System.nanoTime() / NANOS_PER_MILLISECOND }
+
+        // Strict lock DAG: WorkoutPostProcessingCoordinator.hostLock -> lifecycleLock -> stateLock.
         private val lifecycleLock = Any()
         private var nextGeneration: Long = 0L
         private var pendingFgsGeneration: Long = 0L
+        private var pendingFgsTimestampMs: Long = 0L
         private var promotedFgsGeneration: Long = 0L
         private var stopRequestedForGeneration: Long = 0L
         private var activeInstance: WorkoutPostProcessingService? = null
+
+        private fun clearPendingFgsLocked() {
+            pendingFgsGeneration = 0L
+            pendingFgsTimestampMs = 0L
+        }
+
+        private fun clearExpiredPendingFgsLocked() {
+            val elapsedMs = monotonicClockMsProvider() - pendingFgsTimestampMs
+            if (pendingFgsGeneration > 0L && elapsedMs >= PENDING_FGS_TTL_MS) {
+                Log.w(TAG, "Clearing expired pending FGS generation $pendingFgsGeneration after ${elapsedMs}ms")
+                clearPendingFgsLocked()
+                stopRequestedForGeneration = 0L
+            }
+        }
 
         /**
          * Attempts to start [WorkoutPostProcessingService] as a foreground service, gracefully
@@ -239,6 +311,7 @@ open class WorkoutPostProcessingService : Service() {
         ): Boolean {
             val appContext = context.applicationContext ?: context
             synchronized(lifecycleLock) {
+                clearExpiredPendingFgsLocked()
                 if ((promotedFgsGeneration > 0L && activeInstance != null) || pendingFgsGeneration > 0L) {
                     stopRequestedForGeneration = 0L
                     return true
@@ -247,6 +320,7 @@ open class WorkoutPostProcessingService : Service() {
                     val intent = intentFactory(appContext)
                     starter(appContext, intent)
                     pendingFgsGeneration = ++nextGeneration
+                    pendingFgsTimestampMs = monotonicClockMsProvider()
                     stopRequestedForGeneration = 0L
                     true
                 } catch (e: IllegalStateException) {
@@ -265,7 +339,8 @@ open class WorkoutPostProcessingService : Service() {
         /**
          * Stops [WorkoutPostProcessingService] once the post-processing queue has drained.
          * Defers shutdown while `startForegroundService()` has not yet executed `startForeground()`
-         * so `stopService()` never triggers `ForegroundServiceDidNotStartInTimeException` (`REQ-TRK-095.2`).
+         * and serializes `stopService()` under [lifecycleLock] so concurrent starts cannot race
+         * (`REQ-TRK-095.2`, `REQ-STB-036.2`).
          */
         @JvmStatic
         @JvmOverloads
@@ -279,25 +354,19 @@ open class WorkoutPostProcessingService : Service() {
             }
         ) {
             val appContext = context.applicationContext ?: context
-            val shouldStopService = synchronized(lifecycleLock) {
+            synchronized(lifecycleLock) {
+                clearExpiredPendingFgsLocked()
                 if (pendingFgsGeneration > 0L) {
                     stopRequestedForGeneration = pendingFgsGeneration
-                    false
                 } else if (promotedFgsGeneration > 0L) {
                     promotedFgsGeneration = 0L
                     stopRequestedForGeneration = 0L
-                    true
-                } else {
-                    false
+                    try {
+                        stopper(appContext, intentFactory(appContext))
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "Non-fatal error stopping WorkoutPostProcessingService: ${t.message}")
+                    }
                 }
-            }
-            if (!shouldStopService) {
-                return
-            }
-            try {
-                stopper(appContext, intentFactory(appContext))
-            } catch (t: Throwable) {
-                Log.w(TAG, "Non-fatal error stopping WorkoutPostProcessingService: ${t.message}")
             }
         }
 
@@ -305,10 +374,11 @@ open class WorkoutPostProcessingService : Service() {
         internal fun resetLifecycleStateForTesting() {
             synchronized(lifecycleLock) {
                 nextGeneration = 0L
-                pendingFgsGeneration = 0L
+                clearPendingFgsLocked()
                 promotedFgsGeneration = 0L
                 stopRequestedForGeneration = 0L
                 activeInstance = null
+                monotonicClockMsProvider = { System.nanoTime() / NANOS_PER_MILLISECOND }
             }
         }
     }

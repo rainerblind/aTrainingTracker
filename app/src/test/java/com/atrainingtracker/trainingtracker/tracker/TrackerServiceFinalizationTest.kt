@@ -164,6 +164,8 @@ class TrackerServiceFinalizationTest {
             return mockCreatedWorkoutId ?: super.createNewWorkout()
         }
 
+        override fun createFallbackForegroundNotification(): android.app.Notification = mockk(relaxed = true)
+
         override fun performStartForeground(id: Int, notification: android.app.Notification?, foregroundServiceType: Int) {
             // No-op in unit tests
         }

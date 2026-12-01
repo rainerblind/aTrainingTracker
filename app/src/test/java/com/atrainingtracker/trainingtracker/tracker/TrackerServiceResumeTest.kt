@@ -109,6 +109,7 @@ class TrackerServiceResumeTest {
         }
 
         val sentBroadcasts = mutableListOf<Intent>()
+        override fun createFallbackForegroundNotification(): Notification = mockk(relaxed = true)
         override fun performStartForeground(id: Int, notification: Notification?, foregroundServiceType: Int) {}
         override fun sendBroadcast(intent: Intent?) {
             if (intent != null) {

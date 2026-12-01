@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.104  
+**Version**: 1.0.107  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 118
+**Total Requirements**: 119
 
 ---
 
@@ -3781,6 +3781,35 @@
 
 ---
 
+### REQ-STB-036: TrackerService & WorkoutPostProcessingService FGS Promotion Fallback, START_NOT_STICKY Failure Handling, and Receiver/WakeLock Lifecycle Hardening (`ATT-9940`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-036`
+- **System Requirement(s)**: Derived (SW-only) — Hardens `TrackerService` and `WorkoutPostProcessingService` foreground service startup/teardown contracts, WakeLock bounding, atomic receiver rollback, and null-context safety (`SYSREQ-TRK-005`, `SYSREQ-TRK-013`).
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Implementation**: `TrackerService.java`, `TrackerServiceLifecycleHelper.kt`, `WorkoutPostProcessingService.kt`, `WorkoutPostProcessingNotificationManager.kt`
+- **Localization Parity**: N/A - 0 UI string changes (pure backend service lifecycle and stability hardening).
+- **Rationale**: Weekly dual-vendor code review (`ATT-8313`: `ERR-02`, `G-15`, `G-05`, `ERR-08`, `RES-02`, `G-06`/`CON-07`, `ADV-02`) identified 5 crash/resource-leak defects across `TrackerService`, `WorkoutPostProcessingService`, and `WorkoutPostProcessingNotificationManager`: (1) `promoteForegroundForStart()` returns `true` without calling `startForeground()` when `notification == null` and leaves notification building outside `try/catch` (`ForegroundServiceDidNotStartInTimeException` risk); (2) `onStartCommand()` returns `START_STICKY` after `performStopSelf()` on fatal FGS/permission failures; (3) `WorkoutPostProcessingService.tryPromoteForeground()` builds notifications outside `try/catch`, `stopIfRunning()` calls `stopService()` outside `lifecycleLock`, and `onDestroy()` / dropped AMS starts can strand `pendingFgsGeneration`; (4) `WorkoutPostProcessingNotificationManager(context)` dereferences `context.applicationContext` without fallback; and (5) `TrackerService.registerTransientReceivers()` leaks partial registrations on error, `acquireWakeLock()` is unsynchronized without a bounded safety timeout, and `mBanalConnection.onServiceConnected()` dereferences `mTrainingApplication` without a null guard (`ATT-9940`).
+- **Description**:
+  1. *`TrackerService` Guaranteed FGS Promotion Fallback & `START_NOT_STICKY` Fatal Abort (`REQ-STB-036.1`, `TrackerService.java`, `TrackerServiceLifecycleHelper.kt`)*: `promoteForegroundForStart()` SHALL wrap `mTrainingApplication.getSearchingAndTrackingNotification()` in `try/catch (RuntimeException)` and, whenever `mTrainingApplication` is `null`, returns `null`, or throws, build a minimal ongoing fallback notification on `NOTIFICATION_CHANNEL__TRACKING_2` via `createFallbackForegroundNotification()` so `performStartForeground(...)` is ALWAYS invoked; if fallback building or `performStartForeground(...)` fails, it SHALL abort cleanly (`sFgsStartPending=false`, `mIsForegroundPromoted=false`, `mTrackingInterrupted=true`, cancel pending init future & tracker handle, `showTrackingInterruptedNotification()`, `performStopSelf()`, return `false`). `onStartCommand()` SHALL return `Service.START_NOT_STICKY` on fatal permission/FGS abort branches while preserving `Service.START_STICKY` on healthy sessions.
+  2. *`WorkoutPostProcessingService` Try-Guarded Notification Build, Serialized `stopService()` & `pendingFgsGeneration` Cleanup/TTL (`REQ-STB-036.2`, `WorkoutPostProcessingService.kt`)*: `tryPromoteForeground()` MUST move `createNotificationManager()` and `buildProgressNotification(...)` inside its `try/catch` block; `stopIfRunning()` MUST invoke `stopper(appContext, ...)` inside `synchronized(lifecycleLock)`; `onDestroy()` SHALL clear stranded `pendingFgsGeneration` strictly when `activeInstance === this && pendingFgsGeneration <= ownedGeneration` or when unpromoted (`!handledStartCommand && activeInstance == null && (!onCreateCalled || pendingFgsGeneration <= createdAtGeneration)`), never clobbering a newer `N+1` generation from a delayed `onDestroy()` of a prior failed-promotion or `ACTION_STOP` instance; `startForPostProcessing()`, `stopIfRunning()`, and `onDestroy()` SHALL expire stale pending starts after `PENDING_FGS_TTL_MS = 15_000L` via a monotonic clock (resetting `pendingFgsTimestampMs = 0L` on all clear paths without gating TTL on `> 0L`).
+  3. *`WorkoutPostProcessingNotificationManager` Null-Safe `applicationContext` (`REQ-STB-036.3`, `WorkoutPostProcessingNotificationManager.kt`)*: `WorkoutPostProcessingNotificationManager(context)` MUST resolve `context.applicationContext ?: context` once and pass it to both `this.context` and `NotificationManagerCompat.from(...)`.
+  4. *`TrackerService` Atomic Receiver Rollback, Synchronized Bounded WakeLock & `mTrainingApplication` Guards (`REQ-STB-036.4`, `TrackerService.java`, `TrackerServiceLifecycleHelper.kt`)*: `registerTransientReceivers()` SHALL register all 5 receivers atomically via `TrackerServiceLifecycleHelper.registerReceiversAtomically(...)`, rolling back partial registrations in reverse order via `LifecycleUtils.safeUnregisterReceiver(...)` on any `Throwable`; `acquireWakeLock()` MUST be `synchronized`, set `setReferenceCounted(false)`, and acquire with `WAKE_LOCK_TIMEOUT_MS = 24L * 60L * 60L * 1000L`; `onServiceConnected()` MUST null-guard `mTrainingApplication` before `pauseTracking(true)` and `onCreate()` MUST guard `getApplication() instanceof TrainingApplication`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-STB-036` (`REQ-STB-036.1`–`.4`), refining `REQ-STB-002` fatal startup-abort return values while preserving `REQ-STB-002` healthy `START_STICKY`, `REQ-TRK-095`, and `REQ-NFR-009`.
+  2. *Historical Origin & Commit Trace*: `ATT-622` (`06990c88`) introduced `REQ-STB-002` for Android 14+ FGS crash immunity; `ATT-9498` (`9c218678`) added `REQ-TRK-095` FGS handshakes.
+  3. *Root Reason for Existing Formulation*: `REQ-STB-002` mandated `START_STICKY` so Android recreates `TrackerService` after mid-workout kills; early fatal abort paths inadvertently kept `START_STICKY` after `performStopSelf()`.
+  4. *Preservation of Core Invariants*: Healthy `onStartCommand()` returns remain `Service.START_STICKY`; only fatal startup-abort branches switch to `Service.START_NOT_STICKY`; `TrackerService.java <= 3,220` LoC, `acquireWakeLock()`/`releaseWakeLock()` anchors, and `0` UI string changes are strictly preserved.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `TrackerService` with `null` or throwing `getSearchingAndTrackingNotification()`, *When* `onStartCommand()` executes, *Then* a minimal fallback notification is passed to `performStartForeground()`, while missing background location or FGS failure stops self and returns `START_NOT_STICKY`.
+  • *Given* `WorkoutPostProcessingService` with throwing `buildProgressNotification()`, concurrent `stopIfRunning()`/`startForPostProcessing()`, pre-start `onDestroy()`, or `>= 15_000 ms` stale `pendingFgsGeneration`, *When* lifecycle transitions execute, *Then* errors clean up without crashing, `stopService()` is serialized under `lifecycleLock`, and stranded pending generations self-heal without clobbering newer starts.
+  • *Given* `WorkoutPostProcessingNotificationManager(context)` with `context.applicationContext == null`, *When* constructed, *Then* construction succeeds without NPE using `context`.
+  • *Given* a partial receiver registration failure, `acquireWakeLock()` inspection/call, and `onServiceConnected()` auto-pause with `mTrainingApplication == null`, *When* executed, *Then* prior receivers roll back in reverse order, `acquireWakeLock()` is `synchronized` with `24h` timeout + `setReferenceCounted(false)`, and zero NPE occurs.
+- **Invariants**: `TrackerService.java <= 3,220` LoC; healthy `onStartCommand()` returns `START_STICKY`; `0` new PMD/Detekt issues; `app/detekt-baseline.xml` & `app/pmd-baseline.xml` untouched; `0` UI string changes.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3889,3 +3918,6 @@
 | `1.0.102` | 2026-11-30 | Lane 3 Author (`ATT-9941`, `--as agent1`) | `ATT-9941` | Promoted `REQ-STB-035` (`REQ-STB-035.1`–`.3`) to `[Verified]` (`44/44 PASS` across 5 targeted suites: `WorkoutDiagnosticCollectorTest` `10/10`, `WorkoutDiagnosticBottomSheetTest` `5/5`, `PostWorkoutFinalizerTest` `9/9`, `TranslationParityTest` `12/12`, `HardcodedStringsAndUnitsContractTest` `8/8`; `:app:detekt` `0` issues with `app/detekt-baseline.xml` untouched; Compose UI screenshot inspected). |
 | `1.0.103` | 2026-11-30 | Lane 1 Author (`ATT-9944`, `--as agent1`) | `ATT-9944` | Added `[Planned]` `REQ-PRO-143` (`REQ-PRO-143.1`–`.4`, `ATT-8313` remediation): real-SUT rewrite of export/ERTS/decoupled-summary tests, dead `TrackerService` member removal & live `WorkoutRepository.recordLiveSample()` retargeting, deterministic real-`endWorkout`/`ClockTickSnapshot`/latch/XML-DOM tests, and `tracker.model` cycle-breaking decoupling. |
 | `1.0.104` | 2026-11-30 | Lane 3 Author (`ATT-9944`, `--as agent1`) | `ATT-9944` | Promoted `REQ-PRO-143` (`REQ-PRO-143.1`–`.4`) to `[Verified]` after targeted unit & architecture contract suites, `:app:detekt` `0` unbaselined issues, `:app:pmdMain` `0` new Java issues (`TrackerService.java` `3,053 / 3,220` LoC, `WorkoutRepository.kt` `5,103 / 5,117` LoC), and `0` `Thread.sleep` barriers in `tracker/` tests. |
+| `1.0.105` | 2026-11-30 | Lane 1 Author (`ATT-9940`, `--as agent1`) | `ATT-9940` | Added `[Planned]` `REQ-STB-036` (`REQ-STB-036.1`–`.4`) for `TrackerService` FGS fallback notification & `START_NOT_STICKY` fatal aborts, `WorkoutPostProcessingService` try-guarded notification build / locked `stopService()` / `onDestroy()` + `15_000 ms` TTL `pendingFgsGeneration` cleanup, `WorkoutPostProcessingNotificationManager` null-safe `applicationContext`, and atomic receiver rollback / synchronized 24h-bounded `acquireWakeLock()` / `mTrainingApplication` guards. |
+| `1.0.106` | 2026-11-30 | Lane 1 Author (`ATT-9940`, `--as agent1`) | `ATT-9940` | Gate 3 (`ATT-9974`) Rev 2 hardening on `REQ-STB-036.2`: fenced `onDestroy()` pending cleanup on `!handledStartCommand && (!onCreateCalled || pendingFgsGeneration <= createdAtGeneration)` so delayed `onDestroy()` after failed promotion or `ACTION_STOP` never wipes newer `N+1` generations, and reset `pendingFgsTimestampMs = 0L` on all clear paths without `> 0L` TTL gating. |
+| `1.0.107` | 2026-12-01 | Lane 1 Author (`ATT-9940`, `--as agent1`) | `ATT-9940` | Promoted `REQ-STB-036` (`REQ-STB-036.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-9974` PASS), `146/146 PASS` across 14 targeted JVM/Robolectric/contract suites (`2bbf0ee0`), `:app:pmdMain` `0` issues, `:app:detekt` `0` unbaselined issues, `TrackerService.java` `3,202 / 3,220` LoC, `TrackerServiceLifecycleHelper.kt` `118 / 120` LoC, live `emulator-5554` Start/FGS smoke (`isForeground=true foregroundId=1`, `0` crashes/errors, `Rule 8.5` PNG inspected), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9940/`. |
