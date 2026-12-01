@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.97  
+**Version**: 1.0.104  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 116
+**Total Tests**: 119
 
 ---
 
@@ -2002,6 +2002,64 @@
 
 ---
 
+### TST-STB-035: **WorkoutRecordingErrorCollector UTF-8 JSON Truncation, 64-Key Map Cap & 9-Language Email Localization Suite (`ATT-9941`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-STB-035` (`REQ-STB-035.1`–`REQ-STB-035.3`)
+- **Component**: `WorkoutRecordingErrorCollector.kt`, `WorkoutDiagnosticBottomSheet.kt`, `WorkoutDiagnosticCollectorTest.kt`, `WorkoutDiagnosticBottomSheetTest.kt`, `TranslationParityTest.kt`
+- **Jira**: `ATT-9941`
+- **Test Description**:
+  1. *Exact UTF-8 Byte-Budgeted Valid JSON Round-Trip (`TST-STB-035.1`, `WorkoutDiagnosticCollectorTest.kt`)*:
+     • Populate `WorkoutRecordingErrorCollector` with >8 KB of both ASCII errors and multibyte UTF-8 characters (e.g., emojis / CJK / umlauts); assert `toJson()!!.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES` (`8192`), `JSONArray(json)` parses cleanly without throwing `JSONException`, `fromJson(json)` recovers valid `DiagnosticErrorEntry` objects (no `UnparseablePayloadException`) plus the structured `DiagnosticPayloadTruncated` summary (`truncated = true`, `omittedCount > 0`), and `resolvePrimaryCauseCategory()` remains consistent. Tag methods with `@Tst("TST-STB-035.1")`.
+  2. *64-Key `errorMap` Cap & Overflow Aggregation (`TST-STB-035.2`, `WorkoutDiagnosticCollectorTest.kt`)*:
+     • Record `> 64` distinct error keys (e.g., `100` distinct messages/IDs); verify distinct entries remain bounded at `64` + `1` `DiagnosticOverflowSummary` entry with accurate aggregated `count`, `firstTimestampMs`, updated `lastTimestampMs`, and latest sample context; verify repeated hits to an existing key among the first `64` increment that key without hitting overflow, and `clear()` resets both map and overflow state. Tag methods with `@Tst("TST-STB-035.2")`.
+  3. *9-Language Localized `formatEmailBody()` & Static Gates (`TST-STB-035.3`, `WorkoutDiagnosticCollectorTest.kt`, `WorkoutDiagnosticBottomSheetTest.kt`, `TranslationParityTest.kt`, `:app:detekt`)*:
+     • Verify `formatEmailBody(context, ...)` emits localized English vs. German labels (and zero hardcoded German strings in English locale), verify `TranslationParityTest` passes across all 9 locales for all new `workout_diagnostic_email_*` keys, and verify `:app:detekt` reports `0` unbaselined weighted issues on modified files with `app/detekt-baseline.xml` untouched. Tag methods with `@Tst("TST-STB-035.3")`.
+
+---
+
+### TST-PRO-142: **`tracker/` Architecture Decoupling, Dead Code Excision & Real-SUT Behavioral Verification Suite (`ATT-9944`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-143` (`REQ-PRO-143.1`–`REQ-PRO-143.4`)
+- **Component**: `TrackerServiceExportGatingTest.kt`, `TrackerServiceErtsFinalizationTest.kt`, `TrackerServiceDecoupledSummaryTest.kt`, `TrackerServiceDeviceNameQuotingTest.kt`, `TrackerServiceResumeTest.kt`, `TrackerServiceFinalizationTest.kt`, `TrackerServiceResilienceTest.kt`, `WorkoutPostProcessingCoordinatorTest.kt`, `ClockTrackerSynchronizationTest.kt`, `TrackerServiceRrFlushTest.kt`, `MergedManifestFgsAuditTest.kt`, `LiveWorkoutCardStateStoreTest.kt`, `WorkoutSummaryLiveUpdateUiTest.kt`, `VehicleDrivingStopTrimCoordinatorTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`
+- **Jira**: `ATT-9944`
+- **Test Description**:
+  1. *Real-SUT Export Gating, ERTS Toggle & Decoupled Summary Suite (`TST-PRO-142.1`, `TrackerServiceExportGatingTest.kt`, `TrackerServiceErtsFinalizationTest.kt`, `TrackerServiceDecoupledSummaryTest.kt`)*:
+     • Verify real `TrackerService.endWorkout()` $\rightarrow$ `WorkoutPostProcessingCoordinator.enqueueFromEndWorkout()` $\rightarrow$ real `DefaultPostProcessingSteps` ordering (Polar H10 backfill $\rightarrow$ physiology/HRV/ERTS recompute $\rightarrow$ `WorkoutRepository.reloadWorkoutData` $\rightarrow$ `ExportManager.workoutFinished` / deferred `exportWorkout`), fault isolation, ERTS disabled vs. enabled toggle gating, and real SQLite `WorkoutRepository.recordLiveSample()` decoupled summary commit + post-transaction `LiveWorkoutCardStateStore` update. Bind methods with `@Tst("TST-PRO-142.1")`.
+  2. *Live `WorkoutRepository.recordLiveSample()` Schema-Healing & Dead Member Excision Suite (`TST-PRO-142.2`, `TrackerServiceDeviceNameQuotingTest.kt`, `TrackerServiceResumeTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+     • Verify live `WorkoutRepository.recordLiveSample()` / `handleMissingColumns()` self-heals missing sample tables/quoted columns and propagates unrecoverable `SQLException`s to `TrackerService`'s rate-limited failure telemetry; verify via reflection that `TrackerService` no longer declares `handleMissingColumns`, `hasColumnInCursor`, `mTrackerHandle`, or `mDeferHrPhysiologyToPostProcessing`. Bind methods with `@Tst("TST-PRO-142.2")`.
+  3. *Deterministic Real-`endWorkout`, `ClockTickSnapshot`, Latch-Synchronized & XML-DOM Manifest Suite (`TST-PRO-142.3`, `TrackerServiceFinalizationTest.kt`, `TrackerServiceResilienceTest.kt`, `WorkoutPostProcessingCoordinatorTest.kt`, `ClockTrackerSynchronizationTest.kt`, `TrackerServiceRrFlushTest.kt`, `MergedManifestFgsAuditTest.kt`)*:
+     • Verify `TrackerServiceFinalizationTest` executes real `endWorkout()` by default, `TrackerServiceResilienceTest` exercises `runSamplingTick(ClockTickSnapshot)`, all four concurrency suites synchronize via `CountDownLatch`/thread-state barriers with `0` `Thread.sleep` calls, and `MergedManifestFgsAuditTest` parses `AndroidManifest.xml` (and reordered attribute fixtures) via `DocumentBuilderFactory` XML DOM. Bind methods with `@Tst("TST-PRO-142.3")`.
+  4. *Acyclic `tracker.model` Boundary, UI Overlay Relocation & Post-Processing Assembly Suite (`TST-PRO-142.4`, `ArchitectureConformanceContractTest.kt`, `LiveWorkoutCardStateStoreTest.kt`, `WorkoutSummaryLiveUpdateUiTest.kt`, `WorkoutPostProcessingCoordinatorTest.kt`, `VehicleDrivingStopTrimCoordinatorTest.kt`, `DetailedDesignParityContractTest.kt`)*:
+     • Verify `ArchitectureConformanceContractTest` enforces zero `ui/aftermath -> tracker` (non-model) imports, zero `tracker/model -> ui/compose/tracker` imports, zero `tracker -> compose/ui.components/ui.util` imports, and absence of `VehicleDrivingStopTrimCoordinator.enqueuePostProcessing`; verify `WorkoutPostProcessingCoordinator.enqueueFromEndWorkout()` assembles Polar/ERTS requests, `ui.aftermath.applyLiveSnapshot` overlays live card state cleanly, and `:app:pmdMain` / `:app:detekt` report `0` new violations. Bind methods with `@Tst("TST-PRO-142.4")`.
+
+---
+
+### TST-STB-036: **TrackerService & WorkoutPostProcessingService FGS Promotion Fallback, START_NOT_STICKY Failure Handling, and Receiver/WakeLock Lifecycle Suite (`ATT-9940`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-036` (`REQ-STB-036.1`–`REQ-STB-036.4`)
+- **Component**: `TrackerService.java`, `TrackerServiceLifecycleHelper.kt`, `WorkoutPostProcessingService.kt`, `WorkoutPostProcessingNotificationManager.kt`, `TrackerServiceResilienceTest.kt`, `WorkoutPostProcessingServiceTest.kt`, `WorkoutPostProcessingNotificationManagerTest.kt`
+- **Jira**: `ATT-9940`
+- **Test Description**:
+  1. *`TrackerService` FGS Fallback Promotion & `START_NOT_STICKY` Fatal Abort (`TST-STB-036.1`, `TrackerServiceResilienceTest.kt`, `TrackerServiceFGSTypeTest.kt`, `TrackerServiceResumeTest.kt`, `TrackerServiceAsyncInitTest.kt`, `TrackerServiceCrashRecoveryCharacterisationTest.kt`)*:
+     • Verify `promoteForegroundForStart()` builds and passes a non-null fallback notification to `performStartForeground()` when `mTrainingApplication` is `null`, returns `null`, or throws `RuntimeException` from `getSearchingAndTrackingNotification()`; verify fallback/FGS failure aborts cleanly and returns `Service.START_NOT_STICKY`; verify missing background location on `intent == null` and `SecurityException`/`IllegalStateException` during `performStartForeground()` return `Service.START_NOT_STICKY` while healthy `START_NORMAL`/`RESUME_*` sessions retain `Service.START_STICKY`. Tag methods with `@Tst("TST-STB-036.1")`.
+  2. *`WorkoutPostProcessingService` Try-Guarded Notification Build, Locked `stopService()`, and `pendingFgsGeneration` Cleanup/TTL (`TST-STB-036.2`, `WorkoutPostProcessingServiceTest.kt`, `WorkoutPostProcessingCoordinatorTest.kt`)*:
+     • Verify `buildProgressNotification()` throwing `RuntimeException` in `tryPromoteForeground()` clears `pendingFgsGeneration`/`pendingFgsTimestampMs`, calls `performStopSelf(startId)`, returns `START_NOT_STICKY`, and allows subsequent `startForPostProcessing()` calls; verify `stopIfRunning()` invokes `stopper` while holding `lifecycleLock` (blocking concurrent `startForPostProcessing()` until `stopper` returns); verify `onDestroy()` clears unpromoted stranded `pendingFgsGeneration` (`!handledStartCommand`) while a delayed `onDestroy()` of a prior failed-promotion, `ACTION_STOP`, or promoted instance NEVER wipes a newer `pendingFgsGeneration = N+1`; verify `PENDING_FGS_TTL_MS` (`15_000 ms`) expiry via `monotonicClockMsProvider` (incl. `0`/negative timestamps) self-heals a dropped start. Tag methods with `@Tst("TST-STB-036.2")`.
+  3. *`WorkoutPostProcessingNotificationManager` Null-Safe `applicationContext` Fallback (`TST-STB-036.3`, `WorkoutPostProcessingNotificationManagerTest.kt`)*:
+     • Verify `WorkoutPostProcessingNotificationManager(context)` succeeds without NPE when `context.applicationContext` returns `null`, invoking `NotificationManagerCompat.from(context)` with `context`. Tag methods with `@Tst("TST-STB-036.3")`.
+  4. *`TrackerService` Atomic Receiver Rollback, Synchronized Bounded WakeLock, `mTrainingApplication` Null Guard & Static/Contract Gates (`TST-STB-036.4`, `TrackerServiceResilienceTest.kt`, `MeasuredNfrBenchmarkTest.kt`, `InterfaceSignatureDriftContractTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`, `:app:pmdMain`, `:app:detekt`)*:
+     • Verify `registerTransientReceivers()` rolls back prior registered receivers in reverse order via `LifecycleUtils.safeUnregisterReceiver(...)` when receiver `k` throws and leaves `mReceiversRegistered == false` (and succeeds cleanly on retry); verify `acquireWakeLock()` carries `Modifier.SYNCHRONIZED`, configures `setReferenceCounted(false)` + `acquire(86_400_000L)`, and passes `MeasuredNfrBenchmarkTest`; verify `mBanalConnection.onServiceConnected()` with `mTrainingApplication == null` and auto-pause startup sets `AUTO_PAUSED` without NPE; verify `TrackerService.java <= 3,220` LoC, `DetailedDesignParityContractTest`, `:app:pmdMain`, and `:app:detekt` pass with `0` new issues (`Localization Parity: N/A - 0 UI string changes`). Tag methods with `@Tst("TST-STB-036.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2103,3 +2161,10 @@
 | `1.0.95` | 2026-11-30 | Lane 1 Author (`ATT-9516`, `--as agent1`) | `ATT-9516` | Added and verified `TST-PRO-141` (`TST-PRO-141.1`–`.3`, `[Verified]`, `@tst`-linked): `check-release-acceptance` gate, automatic `[Verified]`$\rightarrow$`[Implemented]` REQ/TST revert on PO rejection / major-critical follow-up bug, and visible `NOT PERFORMED` open deviation surfacing. |
 | `1.0.96` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Added `[Planned]` `TST-STB-034` (`TST-STB-034.1`–`.4`) covering `LiveWorkoutSession` NaN/Infinity/initial-altitude/Case-A/immutable-snapshot guards, non-paused ECG RR capture/flush/detach/re-attach, `AutoPauseManager` `@Volatile` & lock-free `playTone()`, and `SampleClockSynchronizer` per-future FIFO/rejection & `TrackerService` init-barrier routing. |
 | `1.0.97` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Promoted `TST-STB-034` (`TST-STB-034.1`–`.4`) to `[Verified]` (`170/170 PASS` across 15 targeted suites, `:app:pmdMain` `0` issues, `:app:detekt` `0` issues on touched files, live `emulator-5554` Start/Pause/Resume/Stop smoke `0` crashes/ANRs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9942/`). |
+| `1.0.98` | 2026-11-30 | Lane 3 Author (`ATT-9941`, `--as agent1`) | `ATT-9941` | Added `[Planned]` `TST-STB-035` (`TST-STB-035.1`–`.3`) covering exact UTF-8 byte-budgeted JSON truncation round-trip, 64-key `errorMap` cap with overflow aggregator, 9-language `formatEmailBody()` localization, `TranslationParityTest`, and `:app:detekt`. |
+| `1.0.99` | 2026-11-30 | Lane 3 Author (`ATT-9941`, `--as agent1`) | `ATT-9941` | Promoted `TST-STB-035` (`TST-STB-035.1`–`.3`) to `[Verified]` (`44/44 PASS` across 5 targeted suites: `WorkoutDiagnosticCollectorTest` `10/10`, `WorkoutDiagnosticBottomSheetTest` `5/5`, `PostWorkoutFinalizerTest` `9/9`, `TranslationParityTest` `12/12`, `HardcodedStringsAndUnitsContractTest` `8/8`; `:app:detekt` `0` unbaselined issues; Compose UI screenshot + evidence bundle `docs/engineering/test_evidence/tickets/ATT-9941/`). |
+| `1.0.100` | 2026-11-30 | Lane 1 Author (`ATT-9944`, `--as agent1`) | `ATT-9944` | Added `[Planned]` `TST-PRO-142` (`TST-PRO-142.1`–`.4`, `@Tst`-linked): real-SUT export/ERTS/decoupled-summary tests, live `WorkoutRepository.recordLiveSample()` retargeting + dead-member reflection guard, deterministic real-`endWorkout`/`ClockTickSnapshot`/latch/XML-DOM tests, and `tracker.model` cycle-breaking contract checks. |
+| `1.0.101` | 2026-11-30 | Lane 3 Author (`ATT-9944`, `--as agent1`) | `ATT-9944` | Promoted `TST-PRO-142` (`TST-PRO-142.1`–`.4`, `@Tst`-linked) to `[Verified]` after targeted unit & architecture contract suites (`0` failures, `0` skipped), `:app:detekt` `0` unbaselined issues, and `:app:pmdMain` `0` new Java issues. |
+| `1.0.102` | 2026-11-30 | Lane 1 Author (`ATT-9940`, `--as agent1`) | `ATT-9940` | Added `[Planned]` `TST-STB-036` (`TST-STB-036.1`–`.4`) covering `TrackerService` FGS fallback notification & `START_NOT_STICKY` fatal aborts, `WorkoutPostProcessingService` try-guarded build / locked `stopService()` / `onDestroy()` + `15_000 ms` TTL cleanup, `WorkoutPostProcessingNotificationManager` null-safe `applicationContext`, and atomic receiver rollback / synchronized 24h-bounded `acquireWakeLock()` / `mTrainingApplication` guards. |
+| `1.0.103` | 2026-11-30 | Lane 1 Author (`ATT-9940`, `--as agent1`) | `ATT-9940` | Gate 3 (`ATT-9974`) Rev 2 hardening on `TST-STB-036.2`: added negative regression vector verifying delayed `onDestroy()` after failed promotion or `ACTION_STOP` never wipes newer `pendingFgsGeneration = N+1` and verified `pendingFgsTimestampMs` reset + `0`/negative clock TTL expiry. |
+| `1.0.104` | 2026-12-01 | Lane 1 Author (`ATT-9940`, `--as agent1`) | `ATT-9940` | Promoted `TST-STB-036` (`TST-STB-036.1`–`.4`) to `[Verified]` (`146/146 PASS` across 14 targeted suites incl. `@Tst("TST-STB-036.*")` methods in `TrackerServiceResilienceTest` `10/10`, `WorkoutPostProcessingServiceTest` `11/11`, `WorkoutPostProcessingNotificationManagerTest` `4/4`; `:app:pmdMain` `0` issues; `:app:detekt` `0` unbaselined issues; live `emulator-5554` Start/FGS smoke `0` crashes/errors + `ATT-9940_emulator_smoke.png` inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9940/`). |

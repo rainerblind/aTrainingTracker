@@ -32,6 +32,9 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.repositories.MultisportLapSamplesRepositoryHelper
+import com.atrainingtracker.trainingtracker.repositories.MultisportLapTransitionWindow
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.every
 import io.mockk.mockk
@@ -361,7 +364,21 @@ class MultisportLapCoordinatorTest {
         )
         val plan = coordinator.planAndCommitAnchorTransition(context, event, 1)
 
-        coordinator.backfillWorkoutSamplesTable(db, table, plan)
+        MultisportLapSamplesRepositoryHelper.applyTransitionWindowsToTable(
+            db,
+            table,
+            listOf(
+                MultisportLapTransitionWindow(
+                    hasTransition = plan.hasTransition,
+                    transitionLapNr = plan.transitionLapNr,
+                    newLegLapNr = plan.newLegLapNr,
+                    exitTotalS = plan.effectiveExitAnchor.totalTimeS.toLong(),
+                    enterTotalS = plan.effectiveEnterAnchor.totalTimeS.toLong(),
+                    exitEpochS = plan.effectiveExitAnchor.timestampMs / 1000L,
+                    enterEpochS = plan.effectiveEnterAnchor.timestampMs / 1000L
+                )
+            )
+        )
 
         val rows = mutableMapOf<String, Int>()
         db.rawQuery("SELECT time, ${SensorType.LAP_NR.name} FROM $table", null).use { c ->
@@ -450,9 +467,10 @@ class MultisportLapCoordinatorTest {
             false, repo, { _, _, _, _ -> unnamedCalled++ }, {}
         )
         assertEquals(0, unnamedCalled)
-        // Must resolve updated anchor (emptySplitMs), never a leaked pre-mutation pending timestamp
+        // REQ-WKO-044.4: Empty split must NOT mutate currentLapStartAnchor or leak a pending timestamp
+        assertEquals(sessionStartMs, coordinator.getCurrentLapStartAnchor().timestampMs)
         assertEquals(
-            MultisportLapCoordinator.formatUtcTimestamp(emptySplitMs),
+            MultisportLapCoordinator.formatUtcTimestamp(sessionStartMs),
             coordinator.consumeLapStartTimeUtc(60)
         )
     }
@@ -923,6 +941,134 @@ class MultisportLapCoordinatorTest {
             onDiscreteEdge = {}
         )
         assertNotNull(planLegacy)
+    }
+
+    @Test
+    @Tst("TST-WKO-044.4")
+    fun emptySplitDuringActiveMultisportLeg_preservesAnchorAndLegMetadata_TST_WKO_044_4() {
+        val repo = WorkoutRepository.getInstance(context)
+        val coordinator = MultisportLapCoordinator { _, _, _ -> }
+        coordinator.resetForSession(sessionStartMs, 0, 0, 0.0)
+
+        val event = MultisportTransitionEvent(
+            fromSport = BSportType.BIKE,
+            toSport = BSportType.RUN,
+            exitAnchor = MultisportTelemetryAnchor(sessionStartMs + 600_000L, 600, 600, 4800.0),
+            enterAnchor = MultisportTelemetryAnchor(sessionStartMs + 630_000L, 630, 630, 4830.0),
+            confirmAnchor = MultisportTelemetryAnchor(sessionStartMs + 645_000L, 645, 645, 4880.0)
+        )
+        val plan = coordinator.planAndCommitAnchorTransition(context, event, 1)
+        val activeLegNameBefore = coordinator.getActiveLapName()
+        assertNotNull(activeLegNameBefore)
+        assertEquals(plan.effectiveEnterAnchor.timestampMs, coordinator.getCurrentLapStartAnchor().timestampMs)
+
+        val emptySplitIntent = Intent(BANALService.LAP_SUMMARY)
+            .putExtra(BANALService.IS_PAUSE, false)
+            .putExtra(BANALService.PREV_LAP_NR, 3)
+            .putExtra(BANALService.PREV_LAP_TIME_S, 0)
+            .putExtra(BANALService.PREV_LAP_DISTANCE_m, 0.0)
+        var unnamedCalled = 0
+        coordinator.onLapSummaryIntent(
+            emptySplitIntent, 991L, sessionStartMs + 700_000L, 700, 700, 5100.0,
+            false, repo, { _, _, _, _ -> unnamedCalled++ }, {}
+        )
+        assertEquals(0, unnamedCalled)
+        assertEquals(plan.effectiveEnterAnchor.timestampMs, coordinator.getCurrentLapStartAnchor().timestampMs)
+        assertEquals(activeLegNameBefore, coordinator.getActiveLapName())
+    }
+
+    @Test
+    @Tst("TST-WKO-044.4")
+    fun asyncRapidUnnamedSplits_preserveImmutableStartUtcAndFifoOrder_TST_WKO_044_4() {
+        val workoutId = 992L
+        val repo = WorkoutRepository.getInstance(context)
+        val lapsDb = LapsDatabaseManager.getInstance(context)
+        val coordinator = MultisportLapCoordinator { _, _, _ -> }
+        coordinator.resetForSession(sessionStartMs, 0, 0, 0.0)
+
+        val initFuture = CompletableFuture<Void>()
+        val synchronizer = SampleClockSynchronizer(
+            schedulerProvider = { Executors.newSingleThreadScheduledExecutor() },
+            isStoppingProvider = { false },
+            onSamplingTick = com.atrainingtracker.banalservice.devices.ClockTickListener {}
+        )
+        val queuedTasks = mutableListOf<Runnable>()
+        val manualExecutor = Executor { queuedTasks.add(it) }
+
+        val lap1EndMs = sessionStartMs + 300_000L
+        val lap2EndMs = sessionStartMs + 600_000L
+
+        val lap1Intent = Intent(BANALService.LAP_SUMMARY)
+            .putExtra(BANALService.IS_PAUSE, false)
+            .putExtra(BANALService.PREV_LAP_NR, 1)
+            .putExtra(BANALService.PREV_LAP_TIME_S, 300)
+            .putExtra(BANALService.PREV_LAP_DISTANCE_m, 1500.0)
+            .putExtra(BANALService.PREV_LAP_SPEED_mps, 5.0)
+        val lap2Intent = Intent(BANALService.LAP_SUMMARY)
+            .putExtra(BANALService.IS_PAUSE, false)
+            .putExtra(BANALService.PREV_LAP_NR, 2)
+            .putExtra(BANALService.PREV_LAP_TIME_S, 300)
+            .putExtra(BANALService.PREV_LAP_DISTANCE_m, 1800.0)
+            .putExtra(BANALService.PREV_LAP_SPEED_mps, 6.0)
+
+        // Dispatch BOTH splits while tableInitFuture is still incomplete — no SQL must run yet
+        coordinator.onLapSummaryIntent(
+            intent = lap1Intent,
+            workoutId = workoutId,
+            currentTimestampMs = lap1EndMs,
+            currentActiveTimeS = 300,
+            currentTotalTimeS = 300,
+            currentDistanceM = 1500.0,
+            isStopping = false,
+            workoutRepository = repo,
+            saveUnnamedLap = { _, _, _, _ -> },
+            onDiscreteEdge = {},
+            tableInitFuture = initFuture,
+            dbExecutor = manualExecutor,
+            sampleClockSynchronizer = synchronizer,
+            workoutIdProvider = { workoutId }
+        )
+        coordinator.onLapSummaryIntent(
+            intent = lap2Intent,
+            workoutId = workoutId,
+            currentTimestampMs = lap2EndMs,
+            currentActiveTimeS = 600,
+            currentTotalTimeS = 600,
+            currentDistanceM = 3300.0,
+            isStopping = false,
+            workoutRepository = repo,
+            saveUnnamedLap = { _, _, _, _ -> },
+            onDiscreteEdge = {},
+            tableInitFuture = initFuture,
+            dbExecutor = manualExecutor,
+            sampleClockSynchronizer = synchronizer,
+            workoutIdProvider = { workoutId }
+        )
+        assertEquals("No lap persistence before initFuture completes", 0, queuedTasks.size)
+
+        // Complete initFuture -> FIFO drain onto manualExecutor
+        initFuture.complete(null)
+        assertEquals("Both rapid splits must flush in FIFO order", 2, queuedTasks.size)
+        queuedTasks.forEach { it.run() }
+
+        val laps = lapsDb.getLaps(workoutId)
+        assertEquals(2, laps.size)
+        assertEquals(MultisportLapCoordinator.formatUtcTimestamp(sessionStartMs), laps[0].timeStart)
+        assertEquals(MultisportLapCoordinator.formatUtcTimestamp(lap1EndMs), laps[1].timeStart)
+    }
+
+    @Test
+    @Tst("TST-WKO-044.4")
+    fun coordinatorEncapsulatesSqlBehindWorkoutRepository_TST_WKO_044_4() {
+        val methods = MultisportLapCoordinator::class.java.declaredMethods
+        for (method in methods) {
+            for (paramType in method.parameterTypes) {
+                assertTrue(
+                    "MultisportLapCoordinator.${method.name} must not accept SQLiteDatabase or *DatabaseManager (coding_standards §2.5)",
+                    !paramType.name.contains("SQLiteDatabase") && !paramType.name.contains("DatabaseManager")
+                )
+            }
+        }
     }
 
     private fun parseUtcMs(utcText: String): Long {

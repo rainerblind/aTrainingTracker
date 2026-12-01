@@ -1,0 +1,52 @@
+{
+  "commit_sha": "31bc666c843819f1e054a0098ea80dbd69736150",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-11-30T20:43:56.459905+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerTest.xml",
+      "source_xml_sha256": "3be153a4027e065395ed5a3888675ca9d67d2bed9e931d055cad0a6ca65f95c2",
+      "tests": 9,
+      "time": 22.651
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.tracker.WorkoutDiagnosticCollectorTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.tracker.WorkoutDiagnosticCollectorTest.xml",
+      "source_xml_sha256": "09c932ae91d837d6818bccabab574d60bc621ba64005a6a0b4bd95fdec691722",
+      "tests": 10,
+      "time": 7.398
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.dialogs.WorkoutDiagnosticBottomSheetTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.dialogs.WorkoutDiagnosticBottomSheetTest.xml",
+      "source_xml_sha256": "8668daa7438f3606cb1831c8710ddc2e155cc69d4d7cbd88d3607207aa8f51b8",
+      "tests": 5,
+      "time": 13.993
+    }
+  ],
+  "ticket_key": "ATT-9941",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 3,
+    "suites": 3,
+    "tests": 24,
+    "time_seconds": 44.042
+  }
+}

@@ -38,6 +38,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.every
@@ -571,6 +572,7 @@ class ClockTrackerSynchronizationTest {
      * `drainPendingInitQueue` is mid-drain onto `dbExecutor`), plus exceptional-init error fanout.
      */
     @Test
+    @Tst("TST-PRO-142.3")
     fun testEnqueueAfterInit_strictFifoAcrossCompletionAndDrainWindows_tstTrk099_3() {
         val sync = SampleClockSynchronizer(
             schedulerProvider = { directScheduler },
@@ -615,19 +617,25 @@ class ClockTrackerSynchronizationTest {
         for (i in 1..5) {
             sync.enqueueAfterInit(futureB, gatedExecB, { orderB.add(i) }, {})
         }
+        val workerEntered = CountDownLatch(1)
         val worker = Thread {
             assertTrue("Drain should enter mid-loop", midDrainEntered.await(2, TimeUnit.SECONDS))
-            val releaseTimer = Thread {
-                Thread.sleep(50L)
-                allowDrainFinish.countDown()
-            }
-            releaseTimer.start()
+            workerEntered.countDown()
             sync.enqueueAfterInit(futureB, gatedExecB, { orderB.add(6) }, {})
-            releaseTimer.join(2000L)
+        }
+        val releaseMonitor = Thread {
+            assertTrue(workerEntered.await(2, TimeUnit.SECONDS))
+            val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (worker.state != Thread.State.BLOCKED && System.nanoTime() < deadlineNs) {
+                Thread.yield()
+            }
+            allowDrainFinish.countDown()
         }
         worker.start()
+        releaseMonitor.start()
         futureB.complete(null)
         worker.join(3000L)
+        releaseMonitor.join(3000L)
         assertEquals(
             "Window B: concurrent tick during drain must never overtake queued ticks 1..5",
             listOf(1, 2, 3, 4, 5, 6),

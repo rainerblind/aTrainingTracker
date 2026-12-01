@@ -13,22 +13,37 @@
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
  */
 
 package com.atrainingtracker.trainingtracker.tracker
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Document
+import org.w3c.dom.Element
+import org.xml.sax.InputSource
 import java.io.File
+import java.io.StringReader
+import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * Architectural audit test verifying that the application manifest and merged manifest
- * strictly omit FOREGROUND_SERVICE_CONNECTED_DEVICE and define streamlined location|health
- * foreground service types for TrackerService and BANALService (REQ-TRK-022, TST-TRK-014, ATT-3567).
+ * XML-DOM architectural audit test verifying that the application manifest and merged manifest
+ * strictly omit `FOREGROUND_SERVICE_CONNECTED_DEVICE` and define streamlined foreground service
+ * types for `TrackerService`, `BANALService`, `WorkoutPostProcessingService`, and
+ * `SystemForegroundService` (`REQ-TRK-022`, `REQ-TRK-091.3`, `REQ-MAP-072.5`, `REQ-PRO-143.3`,
+ * `TST-TRK-014`, `TST-PRO-142.3`, `ATT-3567`, `ATT-9944`).
  */
 class MergedManifestFgsAuditTest {
+
+    companion object {
+        private const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
+        private const val TOOLS_NS = "http://schemas.android.com/tools"
+    }
 
     private fun resolveManifestFile(): File {
         val candidates = listOf(
@@ -40,157 +55,198 @@ class MergedManifestFgsAuditTest {
             ?: throw IllegalStateException("Could not locate AndroidManifest.xml in any candidate path: $candidates")
     }
 
+    private fun parseXmlFile(file: File): Document {
+        return DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+        }.newDocumentBuilder().parse(file)
+    }
+
+    private fun parseXmlString(xml: String): Document {
+        return DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+        }.newDocumentBuilder().parse(InputSource(StringReader(xml)))
+    }
+
+    private fun getAndroidAttr(element: Element, localName: String): String {
+        val byNs = element.getAttributeNS(ANDROID_NS, localName)
+        if (byNs.isNotEmpty()) return byNs
+        return element.getAttribute("android:$localName")
+    }
+
+    private fun getToolsAttr(element: Element, localName: String): String {
+        val byNs = element.getAttributeNS(TOOLS_NS, localName)
+        if (byNs.isNotEmpty()) return byNs
+        return element.getAttribute("tools:$localName")
+    }
+
+    private fun usesPermissions(doc: Document): Set<String> {
+        val nodes = doc.getElementsByTagName("uses-permission")
+        return (0 until nodes.length)
+            .mapNotNull { (nodes.item(it) as? Element)?.let { el -> getAndroidAttr(el, "name") } }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+
+    private fun findService(doc: Document, serviceName: String): Element? {
+        val nodes = doc.getElementsByTagName("service")
+        for (i in 0 until nodes.length) {
+            val el = nodes.item(i) as? Element ?: continue
+            val name = getAndroidAttr(el, "name")
+            if (name == serviceName || name.endsWith(serviceName)) {
+                return el
+            }
+        }
+        return null
+    }
+
+    private fun parseFgsTypes(element: Element): Set<String> {
+        val raw = getAndroidAttr(element, "foregroundServiceType")
+        return raw.split('|').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
     @Test
+    @Tst("TST-PRO-142.3")
     fun testManifest_doesNotDeclareForegroundServiceConnectedDevice() {
-        val manifest = resolveManifestFile()
-        val content = manifest.readText()
+        val doc = parseXmlFile(resolveManifestFile())
+        val permissions = usesPermissions(doc)
 
         assertFalse(
             "AndroidManifest.xml must NOT declare FOREGROUND_SERVICE_CONNECTED_DEVICE permission (REQ-TRK-022)",
-            content.contains("android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE")
+            "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" in permissions
         )
     }
 
     @Test
+    @Tst("TST-PRO-142.3")
     fun testManifest_retainsForegroundServiceLocationAndHealthPermissions() {
-        val manifest = resolveManifestFile()
-        val content = manifest.readText()
+        val doc = parseXmlFile(resolveManifestFile())
+        val permissions = usesPermissions(doc)
 
         assertTrue(
             "AndroidManifest.xml must retain FOREGROUND_SERVICE_LOCATION permission",
-            content.contains("android.permission.FOREGROUND_SERVICE_LOCATION")
+            "android.permission.FOREGROUND_SERVICE_LOCATION" in permissions
         )
         assertTrue(
             "AndroidManifest.xml must retain FOREGROUND_SERVICE_HEALTH permission",
-            content.contains("android.permission.FOREGROUND_SERVICE_HEALTH")
+            "android.permission.FOREGROUND_SERVICE_HEALTH" in permissions
         )
     }
 
     @Test
+    @Tst("TST-PRO-142.3")
     fun testManifest_trackerService_declaresLocationAndHealthForegroundServiceType() {
-        val manifest = resolveManifestFile()
-        val content = manifest.readText()
+        val doc = parseXmlFile(resolveManifestFile())
+        val serviceEl = findService(doc, ".trainingtracker.tracker.TrackerService")
+        assertNotNull("TrackerService declaration not found in AndroidManifest.xml", serviceEl)
 
-        // Match TrackerService definition block
-        val trackerServiceRegex = Regex(
-            """<service\s+[^>]*android:name="\.trainingtracker\.tracker\.TrackerService"[^>]*android:foregroundServiceType="([^"]+)"[^>]*/>""",
-            RegexOption.DOT_MATCHES_ALL
-        )
-        val match = trackerServiceRegex.find(content)
-            ?: throw AssertionError("TrackerService declaration with android:foregroundServiceType not found in manifest")
-
-        val fgsTypeAttr = match.groupValues[1]
-        assertTrue(
-            "TrackerService foregroundServiceType must be 'location|health', was '$fgsTypeAttr'",
-            fgsTypeAttr == "location|health"
+        val fgsTypes = parseFgsTypes(serviceEl!!)
+        assertEquals(
+            "TrackerService foregroundServiceType must be location|health, was $fgsTypes",
+            setOf("location", "health"),
+            fgsTypes
         )
         assertFalse(
             "TrackerService foregroundServiceType must NOT contain 'connectedDevice'",
-            fgsTypeAttr.contains("connectedDevice")
+            "connectedDevice" in fgsTypes
         )
     }
 
     @Test
+    @Tst("TST-PRO-142.3")
     fun testManifest_banalService_declaresLocationAndHealthForegroundServiceType() {
-        val manifest = resolveManifestFile()
-        val content = manifest.readText()
+        val doc = parseXmlFile(resolveManifestFile())
+        val serviceEl = findService(doc, ".banalservice.BANALService")
+        assertNotNull("BANALService declaration not found in AndroidManifest.xml", serviceEl)
 
-        // Match BANALService definition block
-        val banalServiceRegex = Regex(
-            """<service\s+[^>]*android:name="\.banalservice\.BANALService"[^>]*android:foregroundServiceType="([^"]+)"[^>]*/>""",
-            RegexOption.DOT_MATCHES_ALL
-        )
-        val match = banalServiceRegex.find(content)
-            ?: throw AssertionError("BANALService declaration with android:foregroundServiceType not found in manifest")
-
-        val fgsTypeAttr = match.groupValues[1]
-        assertTrue(
-            "BANALService foregroundServiceType must be 'location|health', was '$fgsTypeAttr'",
-            fgsTypeAttr == "location|health"
+        val fgsTypes = parseFgsTypes(serviceEl!!)
+        assertEquals(
+            "BANALService foregroundServiceType must be location|health, was $fgsTypes",
+            setOf("location", "health"),
+            fgsTypes
         )
         assertFalse(
             "BANALService foregroundServiceType must NOT contain 'connectedDevice'",
-            fgsTypeAttr.contains("connectedDevice")
+            "connectedDevice" in fgsTypes
         )
     }
 
     @Test
+    @Tst("TST-PRO-142.3")
     fun testMergedManifest_ifGenerated_omitsConnectedDevicePermissionAndAttribute() {
         val mergedCandidates = listOf(
             File("build/intermediates/merged_manifests/debug/processDebugMainManifest/AndroidManifest.xml"),
             File("app/build/intermediates/merged_manifests/debug/processDebugMainManifest/AndroidManifest.xml")
         )
         val mergedFile = mergedCandidates.firstOrNull { it.exists() } ?: return
+        val doc = parseXmlFile(mergedFile)
 
-        val content = mergedFile.readText()
         assertFalse(
-            "Merged manifest must NOT contain android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
-            content.contains("android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE")
+            "Merged manifest must NOT declare FOREGROUND_SERVICE_CONNECTED_DEVICE",
+            "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" in usesPermissions(doc)
         )
-        assertFalse(
-            "Merged manifest must NOT contain 'connectedDevice' in foregroundServiceType",
-            content.contains("connectedDevice")
-        )
+        val services = doc.getElementsByTagName("service")
+        for (i in 0 until services.length) {
+            val el = services.item(i) as? Element ?: continue
+            assertFalse(
+                "Merged manifest service ${getAndroidAttr(el, "name")} must NOT declare connectedDevice FGS type",
+                "connectedDevice" in parseFgsTypes(el)
+            )
+        }
     }
 
     @Test
+    @Tst("TST-PRO-142.3", "TST-TRK-091.3")
     fun testManifest_postProcessingService_declaresShortServiceAndExportedFalse_tstTrk091_3() {
-        // REQ-TRK-091.3 / TST-TRK-091.3
-        val manifest = resolveManifestFile()
-        val content = manifest.readText()
+        val doc = parseXmlFile(resolveManifestFile())
+        val serviceEl = findService(doc, ".trainingtracker.tracker.WorkoutPostProcessingService")
+        assertNotNull("WorkoutPostProcessingService declaration not found in AndroidManifest.xml", serviceEl)
 
-        val postProcessingRegex = Regex(
-            """<service\s+[^>]*android:name="\.trainingtracker\.tracker\.WorkoutPostProcessingService"[^>]*/>""",
-            RegexOption.DOT_MATCHES_ALL
-        )
-        val match = postProcessingRegex.find(content)
-            ?: throw AssertionError("WorkoutPostProcessingService declaration not found in AndroidManifest.xml")
-
-        val block = match.value
-        assertTrue(
-            "WorkoutPostProcessingService must declare android:foregroundServiceType=\"shortService\"",
-            block.contains("""android:foregroundServiceType="shortService"""")
-        )
-        assertTrue(
-            "WorkoutPostProcessingService must declare android:exported=\"false\"",
-            block.contains("""android:exported="false"""")
-        )
-        assertFalse(
-            "WorkoutPostProcessingService must NOT contain 'connectedDevice'",
-            block.contains("connectedDevice")
-        )
+        val fgsTypes = parseFgsTypes(serviceEl!!)
+        assertEquals(setOf("shortService"), fgsTypes)
+        assertEquals("false", getAndroidAttr(serviceEl, "exported"))
+        assertFalse("connectedDevice" in fgsTypes)
     }
 
     @Test
+    @Tst("TST-PRO-142.3", "TST-MAP-075.5")
     fun testManifest_offlineMapWorkManager_declaresDataSyncPermissionAndServiceMerge_tstMap075_5() {
-        // REQ-MAP-072.5 / TST-MAP-075.5 / ATT-9770
-        val manifest = resolveManifestFile()
-        val content = manifest.readText()
-
+        val doc = parseXmlFile(resolveManifestFile())
         assertTrue(
-            "AndroidManifest.xml must declare android.permission.FOREGROUND_SERVICE_DATA_SYNC for OfflineMapDownloadWorker",
-            content.contains("android.permission.FOREGROUND_SERVICE_DATA_SYNC")
+            "AndroidManifest.xml must declare FOREGROUND_SERVICE_DATA_SYNC for OfflineMapDownloadWorker",
+            "android.permission.FOREGROUND_SERVICE_DATA_SYNC" in usesPermissions(doc)
         )
 
-        val systemForegroundRegex = Regex(
-            """<service\s+[^>]*android:name="androidx\.work\.impl\.foreground\.SystemForegroundService"[^>]*/>""",
-            RegexOption.DOT_MATCHES_ALL
+        val serviceEl = findService(doc, "androidx.work.impl.foreground.SystemForegroundService")
+        assertNotNull(
+            "androidx.work.impl.foreground.SystemForegroundService declaration not found in AndroidManifest.xml",
+            serviceEl
         )
-        val match = systemForegroundRegex.find(content)
-            ?: throw AssertionError("androidx.work.impl.foreground.SystemForegroundService declaration not found in AndroidManifest.xml")
+        assertEquals(setOf("dataSync"), parseFgsTypes(serviceEl!!))
+        assertEquals("merge", getToolsAttr(serviceEl, "node"))
+        assertFalse("connectedDevice" in parseFgsTypes(serviceEl))
+    }
 
-        val block = match.value
-        assertTrue(
-            "SystemForegroundService must declare android:foregroundServiceType=\"dataSync\"",
-            block.contains("""android:foregroundServiceType="dataSync"""")
-        )
-        assertTrue(
-            "SystemForegroundService must declare tools:node=\"merge\"",
-            block.contains("""tools:node="merge"""")
-        )
-        assertFalse(
-            "SystemForegroundService must NOT contain 'connectedDevice'",
-            block.contains("connectedDevice")
-        )
+    @Test
+    @Tst("TST-PRO-142.3")
+    fun testXmlDomParser_handlesReorderedAttributesAndChildElementsWithoutRegexFragility() {
+        val reorderedManifest = """
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+                xmlns:tools="http://schemas.android.com/tools"
+                package="com.atrainingtracker">
+                <application>
+                    <service
+                        android:exported="false"
+                        android:foregroundServiceType="health|location"
+                        android:name=".trainingtracker.tracker.TrackerService">
+                        <meta-data android:name="test" android:value="1" />
+                    </service>
+                </application>
+            </manifest>
+        """.trimIndent()
+        val doc = parseXmlString(reorderedManifest)
+        val serviceEl = findService(doc, ".trainingtracker.tracker.TrackerService")
+        assertNotNull("XML DOM must locate service regardless of attribute order or child elements", serviceEl)
+        assertEquals(setOf("location", "health"), parseFgsTypes(serviceEl!!))
+        assertEquals("false", getAndroidAttr(serviceEl, "exported"))
     }
 }

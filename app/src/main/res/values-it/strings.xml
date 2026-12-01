@@ -2513,6 +2513,20 @@
     <string name="workout_diagnostic_action_clear_warning">Cancella avviso</string>
     <string name="workout_diagnostic_clear_confirm_title">Cancellare l\'avviso?</string>
     <string name="workout_diagnostic_clear_confirm_message">L\'avviso di diagnostica per questo allenamento verrà rimosso in modo permanente.</string>
+    <string name="workout_diagnostic_email_header">=== Segnalazione di bug aTrainingTracker ===</string>
+    <string name="workout_diagnostic_email_label_app_version">Versione app</string>
+    <string name="workout_diagnostic_email_label_device">Dispositivo</string>
+    <string name="workout_diagnostic_email_label_android">Android</string>
+    <string name="workout_diagnostic_email_label_workout">Allenamento</string>
+    <string name="workout_diagnostic_email_label_timestamp">Timestamp</string>
+    <string name="workout_diagnostic_email_log_section">--- Registro diagnostico ---</string>
+    <string name="workout_diagnostic_email_no_details">Nessun dettaglio dell\'errore disponibile.</string>
+    <string name="workout_diagnostic_email_label_exception">Eccezione</string>
+    <string name="workout_diagnostic_email_label_message">Messaggio</string>
+    <string name="workout_diagnostic_email_label_occurrences">Occorrenze</string>
+    <string name="workout_diagnostic_email_label_first_seen">Prima occorrenza</string>
+    <string name="workout_diagnostic_email_label_last_seen">Ultima occorrenza</string>
+    <string name="workout_diagnostic_email_label_stack_trace">Stack trace</string>
     <!-- Hardware Volume Keys Cockpit Tab Cycling (REQ-TRK-054 / ATT-5905) -->
     <string name="prefs_volume_keys_switch_cockpit_tabs_title">Tasti volume per schede cockpit</string>
     <string name="prefs_volume_keys_switch_cockpit_tabs_summary">Sfoglia ciclicamente le schede nel cockpit con volume +/-</string>

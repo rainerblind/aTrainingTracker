@@ -24,8 +24,15 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.tracker.model.ExtremaUpdate
+import com.atrainingtracker.trainingtracker.tracker.model.LiveLapSnapshot
+import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardSnapshot
+import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardStateStore
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
+import com.atrainingtracker.trainingtracker.ui.aftermath.LiveExtremaLabels
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.applyLiveSnapshot
 import com.atrainingtracker.trainingtracker.ui.components.workoutextrema.ExtremaDataRow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -183,8 +190,8 @@ class LiveWorkoutCardStateStoreTest {
         assertTrue(paused.isPaused)
 
         // Live lap saved appends and deduplicates by lapNr.
-        val lap1 = LapData(workoutId = 42L, lapNr = 1L, timeTotalS = 12, distanceTotalM = 102.0, speedAverageMps = 8.5)
-        val lap2 = LapData(workoutId = 42L, lapNr = 2L, timeTotalS = 15, distanceTotalM = 135.0, speedAverageMps = 9.0)
+        val lap1 = LiveLapSnapshot(workoutId = 42L, lapNr = 1L, timeTotalS = 12, distanceTotalM = 102.0, speedAverageMps = 8.5)
+        val lap2 = LiveLapSnapshot(workoutId = 42L, lapNr = 2L, timeTotalS = 15, distanceTotalM = 135.0, speedAverageMps = 9.0)
         store.onLapSaved(workoutId = 42L, lap = lap2)
         store.onLapSaved(workoutId = 42L, lap = lap1)
         store.onLapSaved(workoutId = 42L, lap = lap1.copy(distanceTotalM = 105.0))
@@ -228,7 +235,7 @@ class LiveWorkoutCardStateStoreTest {
             put(SensorType.CADENCE.name, 91.0)
         }
         val extremaUpdates = listOf(
-            TrackerService.ExtremaUpdate(SensorType.POWER, ExtremaType.AVG, 245.0, null, 60)
+            ExtremaUpdate(SensorType.POWER, ExtremaType.AVG, 245.0, null, 60)
         )
 
         store.onLiveSamplePersisted(77L, summaryValues, samplingValues, extremaUpdates)
@@ -305,6 +312,7 @@ class LiveWorkoutCardStateStoreTest {
     }
 
     @Test
+    @Tst("TST-PRO-142.4")
     fun applyLiveSnapshot_guardsFinishedAndMismatchedCardsAndPreservesVerticalOscillation_TST_PER_055_1() {
         val finishedCard = createWorkoutData(id = 10L, finished = true)
         val otherUnfinished = createWorkoutData(id = 11L, finished = false)
@@ -335,7 +343,7 @@ class LiveWorkoutCardStateStoreTest {
             avgPowerWatts = 285.0,
             avgCadenceRpm = 176.0,
             laps = listOf(
-                LapData(workoutId = 12L, lapNr = 1L, timeTotalS = 300, distanceTotalM = 1000.0, speedAverageMps = 3.33)
+                LiveLapSnapshot(workoutId = 12L, lapNr = 1L, timeTotalS = 300, distanceTotalM = 1000.0, speedAverageMps = 3.33)
             )
         )
 
@@ -446,7 +454,7 @@ class LiveWorkoutCardStateStoreTest {
                     val lapNr = activeSec / 1_000L
                     store.onLapSaved(
                         workoutId = activeWorkoutId,
-                        lap = LapData(
+                        lap = LiveLapSnapshot(
                             workoutId = activeWorkoutId,
                             lapNr = lapNr,
                             timeTotalS = 1000,

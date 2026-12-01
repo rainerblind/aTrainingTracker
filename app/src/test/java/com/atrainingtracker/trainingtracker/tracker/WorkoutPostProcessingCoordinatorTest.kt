@@ -21,6 +21,10 @@ package com.atrainingtracker.trainingtracker.tracker
 import android.content.Context
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator.HostController
 import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator.PostProcessingRequest
 import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator.PostProcessingSteps
@@ -28,6 +32,7 @@ import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingNotific
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import kotlinx.coroutines.CancellationException
@@ -531,10 +536,12 @@ class WorkoutPostProcessingCoordinatorTest {
     }
 
     @Test
+    @Tst("TST-PRO-142.3")
     fun testEnqueueDuringIdleFinalization_hostLockPreventsFgsOrNotificationClobber_tstTrk091_1() {
         val executor = Executors.newFixedThreadPool(2)
         val events = Collections.synchronizedList(mutableListOf<String>())
         val firstBatchEnteredFinalize = CountDownLatch(1)
+        val releaseFirstBatchFinalize = CountDownLatch(1)
         val allBatchesDone = CountDownLatch(2)
         var batchCalls = 0
 
@@ -555,8 +562,11 @@ class WorkoutPostProcessingCoordinatorTest {
                     events.add("BATCH_DONE_$batchCalls($hadWarning)")
                     if (batchCalls == 1) {
                         firstBatchEnteredFinalize.countDown()
-                        // Hold hostLock long enough for concurrent Thread 2 to attempt enqueue()
-                        Thread.sleep(80)
+                        // Hold hostLock deterministically until Thread 2 blocks on hostLock inside enqueue()
+                        assertTrue(
+                            "Release latch must fire promptly",
+                            releaseFirstBatchFinalize.await(3, TimeUnit.SECONDS)
+                        )
                     }
                 }
             }
@@ -583,13 +593,26 @@ class WorkoutPostProcessingCoordinatorTest {
             )
 
             // Concurrent enqueue arriving while batch 1 is inside onBatchCompleted() holding hostLock
+            val secondEnqueueDispatched = CountDownLatch(1)
             val enqueuerThread = Thread {
+                secondEnqueueDispatched.countDown()
                 WorkoutPostProcessingCoordinator.enqueue(
                     mockContext,
                     PostProcessingRequest(4002L, "w4002", false, 0L, 0L, false, 0L, 0L, false)
                 )
             }
             enqueuerThread.start()
+            assertTrue(secondEnqueueDispatched.await(2, TimeUnit.SECONDS))
+            val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (enqueuerThread.state != Thread.State.BLOCKED && System.nanoTime() < deadlineNs) {
+                Thread.yield()
+            }
+            assertEquals(
+                "Concurrent enqueue thread must deterministically contend on hostLock",
+                Thread.State.BLOCKED,
+                enqueuerThread.state
+            )
+            releaseFirstBatchFinalize.countDown()
             enqueuerThread.join(3000)
 
             assertTrue(
@@ -885,5 +908,55 @@ class WorkoutPostProcessingCoordinatorTest {
             listOf("H10(end=170000)", "TRIM(7001@1800)", "HRV", "ERTS", "RELOAD", "EXPORT(w7001)"),
             events
         )
+    }
+
+    @Test
+    @Tst("TST-PRO-142.4")
+    fun testEnqueueFromEndWorkout_assemblesPolarErtsAndTrimAnchorSnapshot() {
+        mockkStatic(PolarH10OfflineController::class)
+        mockkStatic(PolarVeritySenseOfflineController::class)
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+
+        every { PolarH10OfflineController.getEffectiveAnchorStartTimeMs() } returns 111_000L
+        every { PolarH10OfflineController.getArmedSessionToken() } returns 17L
+        every { PolarVeritySenseOfflineController.isRecordingArmed() } returns true
+        every { PolarVeritySenseOfflineController.getSessionStartTimeMs() } returns 222_000L
+        every { PolarVeritySenseOfflineController.getArmedSessionToken() } returns 29L
+        every { SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(any()) } returns true
+
+        var capturedRequest: PostProcessingRequest? = null
+        WorkoutPostProcessingCoordinator.enqueueHookForTesting = { _, req ->
+            capturedRequest = req
+            true
+        }
+
+        val anchor = com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(
+            timestampMs = 333_000L,
+            activeTimeS = 900,
+            totalTimeS = 910,
+            totalDistanceM = 4500.0
+        )
+
+        WorkoutPostProcessingCoordinator.enqueueFromEndWorkout(
+            appContext = mockContext,
+            workoutId = 8080L,
+            baseFileName = "2026-11-30_180000",
+            h10Armed = true,
+            trimToAnchor = anchor
+        )
+
+        val req = capturedRequest
+        assertTrue("enqueueFromEndWorkout must build and enqueue PostProcessingRequest", req != null)
+        assertEquals(8080L, req!!.workoutId)
+        assertEquals("2026-11-30_180000", req.baseFileName)
+        assertTrue(req.h10Armed)
+        assertEquals(111_000L, req.h10StartMs)
+        assertEquals(17L, req.h10ArmedToken)
+        assertTrue(req.verityArmed)
+        assertEquals(222_000L, req.verityStartMs)
+        assertEquals(29L, req.verityArmedToken)
+        assertTrue(req.ertsEnabled)
+        assertEquals(anchor, req.trimToAnchor)
+        assertTrue("workoutEndMs must be stamped", req.workoutEndMs > 0L)
     }
 }

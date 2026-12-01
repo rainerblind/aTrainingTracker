@@ -2598,6 +2598,20 @@
     <string name="workout_diagnostic_action_clear_warning">Warnung löschen</string>
     <string name="workout_diagnostic_clear_confirm_title">Warnung löschen?</string>
     <string name="workout_diagnostic_clear_confirm_message">Die Diagnosewarnung für diese Einheit wird dauerhaft entfernt.</string>
+    <string name="workout_diagnostic_email_header">=== aTrainingTracker Fehlerbericht ===</string>
+    <string name="workout_diagnostic_email_label_app_version">App-Version</string>
+    <string name="workout_diagnostic_email_label_device">Gerät</string>
+    <string name="workout_diagnostic_email_label_android">Android</string>
+    <string name="workout_diagnostic_email_label_workout">Training</string>
+    <string name="workout_diagnostic_email_label_timestamp">Zeitstempel</string>
+    <string name="workout_diagnostic_email_log_section">--- Diagnose-Protokoll ---</string>
+    <string name="workout_diagnostic_email_no_details">Keine Fehlerdetails vorhanden.</string>
+    <string name="workout_diagnostic_email_label_exception">Ausnahme</string>
+    <string name="workout_diagnostic_email_label_message">Nachricht</string>
+    <string name="workout_diagnostic_email_label_occurrences">Häufigkeit</string>
+    <string name="workout_diagnostic_email_label_first_seen">Erstes Auftreten</string>
+    <string name="workout_diagnostic_email_label_last_seen">Letztes Auftreten</string>
+    <string name="workout_diagnostic_email_label_stack_trace">Stack-Trace</string>
     <!-- Hardware Volume Keys Cockpit Tab Cycling (REQ-TRK-054 / ATT-5905) -->
     <string name="prefs_volume_keys_switch_cockpit_tabs_title">Lautstärketasten für Cockpit-Tabs</string>
     <string name="prefs_volume_keys_switch_cockpit_tabs_summary">Im Cockpit mit Lautstärke +/- zyklisch durch die Tabs blättern</string>

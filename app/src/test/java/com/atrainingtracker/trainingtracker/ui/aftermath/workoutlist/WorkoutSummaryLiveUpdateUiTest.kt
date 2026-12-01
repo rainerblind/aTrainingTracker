@@ -44,9 +44,9 @@ import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.WorkoutCardSectionPreferences
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
-import com.atrainingtracker.trainingtracker.tracker.LiveWorkoutCardSnapshot
-import com.atrainingtracker.trainingtracker.tracker.LiveWorkoutCardStateStore
-import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
+import com.atrainingtracker.trainingtracker.tracker.model.LiveLapSnapshot
+import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardSnapshot
+import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardStateStore
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -217,7 +217,7 @@ class WorkoutSummaryLiveUpdateUiTest {
             avgPowerWatts = 238.0,
             avgCadenceRpm = 88.0,
             laps = listOf(
-                LapData(workoutId = 9001L, lapNr = 1L, timeTotalS = 600, distanceTotalM = 5000.0, speedAverageMps = 8.33)
+                LiveLapSnapshot(workoutId = 9001L, lapNr = 1L, timeTotalS = 600, distanceTotalM = 5000.0, speedAverageMps = 8.33)
             ),
             isPaused = false
         )
@@ -328,8 +328,8 @@ class WorkoutSummaryLiveUpdateUiTest {
                 avgPowerWatts = 238.0,
                 avgCadenceRpm = 88.0,
                 laps = listOf(
-                    LapData(workoutId = 9201L, lapNr = 1L, timeTotalS = 720, distanceTotalM = 5600.0, speedAverageMps = 7.78),
-                    LapData(workoutId = 9201L, lapNr = 2L, timeTotalS = 738, distanceTotalM = 5820.0, speedAverageMps = 7.89)
+                    LiveLapSnapshot(workoutId = 9201L, lapNr = 1L, timeTotalS = 720, distanceTotalM = 5600.0, speedAverageMps = 7.78),
+                    LiveLapSnapshot(workoutId = 9201L, lapNr = 2L, timeTotalS = 738, distanceTotalM = 5820.0, speedAverageMps = 7.89)
                 ),
                 isPaused = false
             )

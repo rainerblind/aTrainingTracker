@@ -23,6 +23,7 @@ import android.content.Context
 import android.content.Intent
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrInterval
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.After
@@ -102,6 +103,7 @@ class TrackerServiceRrFlushTest {
     }
 
     @Test
+    @Tst("TST-PRO-142.3")
     fun testFlushLiveRrQueueSync_blocksUntilInFlightAsyncFlushCompletes() {
         val asyncStartLatch = CountDownLatch(1)
         val asyncBlockLatch = CountDownLatch(1)
@@ -131,15 +133,32 @@ class TrackerServiceRrFlushTest {
         assertFalse("Async task should be blocked", asyncCompleted.get())
 
         // In a separate thread, trigger flushLiveRrQueueSync
+        val syncStartedLatch = CountDownLatch(1)
         val syncCompleted = AtomicBoolean(false)
         val syncThread = Thread {
+            syncStartedLatch.countDown()
             trackerService.flushLiveRrQueueSync(42L)
             syncCompleted.set(true)
         }
         syncThread.start()
 
-        // Give sync thread time to reach lock/await
-        Thread.sleep(50)
+        // Deterministically wait until syncThread blocks waiting on the in-flight async flush future/lock
+        assertTrue("Sync thread should start", syncStartedLatch.await(2, TimeUnit.SECONDS))
+        val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        while (
+            syncThread.state != Thread.State.WAITING &&
+            syncThread.state != Thread.State.TIMED_WAITING &&
+            syncThread.state != Thread.State.BLOCKED &&
+            System.nanoTime() < deadlineNs
+        ) {
+            Thread.yield()
+        }
+        assertTrue(
+            "Sync thread must be parked/blocked waiting for in-flight async flush, was ${syncThread.state}",
+            syncThread.state == Thread.State.WAITING ||
+                syncThread.state == Thread.State.TIMED_WAITING ||
+                syncThread.state == Thread.State.BLOCKED
+        )
         assertFalse("Sync flush must NOT return while async flush is in-flight", syncCompleted.get())
 
         // Unblock async task

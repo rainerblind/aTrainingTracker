@@ -300,7 +300,7 @@ object MigrationEngine {
                         androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
                             .edit()
                             .remove(com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1)
-                            .apply()
+                            .commit()
                         Log.i(TAG, "Reset ${com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1} due to legacy archive restore lacking Climbs.db")
                     } catch (e: Exception) {
                         Log.w(TAG, "Failed to reset climbs_workout_backfill_v1 pref after restore", e)

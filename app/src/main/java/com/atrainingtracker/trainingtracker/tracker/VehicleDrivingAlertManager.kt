@@ -21,15 +21,12 @@ package com.atrainingtracker.trainingtracker.tracker
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -37,12 +34,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.VibrationEffect
 import android.os.Vibrator
 import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.atrainingtracker.R
@@ -50,33 +44,28 @@ import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingBridge
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.settings.safeDataStoreScope
 import com.atrainingtracker.util.LifecycleUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Coordinates live car-driving alerts during active workouts (`REQ-TRK-100`, `ATT-9836`):
- * - Listens for package-scoped [BANALService.VEHICLE_DRIVING_DETECTED_INTENT] while tracking.
- * - Posts high-priority lock-screen notification [NOTIFICATION_ID_VEHICLE_DRIVING_ALERT] with
- *   `"Stop Tracking"` and `"I'm not driving"` [PendingIntent] actions.
- * - Plays an attention chime, haptic vibration pattern, and localized [TextToSpeech] prompt
- *   using transient audio ducking ([AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK]), respecting
- *   system Do-Not-Disturb / muted audio preferences and guaranteeing focus release.
- * - Synchronizes state with [VehicleDrivingAlertStateRepository] for the live Cockpit banner.
- * - Alert-only: NEVER silently stops or discards a workout without explicit user action.
+ * Coordinates live car-driving alerts during active workouts (`REQ-TRK-100`, `REQ-WKO-044.5`):
+ * retains strictly `applicationContext`, starts config collection on [start], rethrows
+ * [CancellationException], uses monotonic TTS utterance IDs and generation guards, executes all
+ * Binder IPC outside [lock], and releases audio resources on [onTrackingStopped] and [close].
  */
 @Suppress("TooGenericExceptionCaught")
 class VehicleDrivingAlertManager @JvmOverloads constructor(
-    private val context: Context,
+    context: Context,
     private val tuningDataStore: TuningPreferencesDataStore? = null,
     audioManager: AudioManager? = null,
     vibrator: Vibrator? = null,
@@ -84,7 +73,7 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
     handler: Handler? = null,
     private val coroutineScope: CoroutineScope = safeDataStoreScope(Dispatchers.Default, TAG),
     private val isTrackingProvider: () -> Boolean = { TrainingApplication.isTracking() },
-    private val stopTrackingDispatcher: () -> Unit = { dispatchStopTrackingBroadcast(context) },
+    private val stopTrackingDispatcher: (() -> Unit)? = null,
     private val dismissDetectorAction: () -> Unit = {
         BANALService.dismissActiveVehicleDrivingAlertForCurrentWorkout()
     },
@@ -109,27 +98,31 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
         const val ACTION_DISMISS_NOT_DRIVING =
             "com.atrainingtracker.trainingtracker.VEHICLE_DRIVING_NOT_DRIVING"
 
-        private const val REQ_CODE_CONTENT = 80500
-        private const val REQ_CODE_STOP_TRACKING = 80501
-        private const val REQ_CODE_NOT_DRIVING = 80502
-
         private const val CHIME_VOLUME = 90
         private const val CHIME_DURATION_MS = 250
         internal const val TTS_AFTER_CHIME_DELAY_MS = 300L
         private const val AUDIO_FOCUS_SAFETY_TIMEOUT_MS = 10_000L
-        private const val TTS_UTTERANCE_ID = "att_vehicle_driving_alert"
-        private val VIBRATION_PATTERN_MS = longArrayOf(0L, 280L, 140L, 280L)
+        private const val TTS_UTTERANCE_PREFIX = "att_vehicle_driving_alert_"
 
         @Volatile
         @JvmStatic
         var activeInstance: VehicleDrivingAlertManager? = null
             internal set
 
-        /** Safe lifecycle hook for `TrackerService.onCreate()`. */
+        /** Safe lifecycle hook for `TrackerService.onCreate()`, closing on `start()` failure (`REQ-WKO-044.5`). */
         @JvmStatic
-        fun createAndStart(context: Context): VehicleDrivingAlertManager? = try {
-            VehicleDrivingAlertManager(context).also { it.start() }
-        } catch (t: Throwable) { Log.w(TAG, "Failed to initialize VehicleDrivingAlertManager", t); null }
+        fun createAndStart(context: Context): VehicleDrivingAlertManager? {
+            var manager: VehicleDrivingAlertManager? = null
+            return try {
+                manager = VehicleDrivingAlertManager(context)
+                manager.start()
+                manager
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed to initialize VehicleDrivingAlertManager", t)
+                runCatching { manager?.close() }
+                null
+            }
+        }
 
         /** Safe lifecycle hook for `TrackerService.stopTrackingControllersAndTransientState()`. */
         @JvmStatic
@@ -167,31 +160,16 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
             BANALService.dismissActiveVehicleDrivingAlertForCurrentWorkout()
         }
 
-        @SuppressLint("NewApi")
         internal fun ensureNotificationChannel(
             context: Context,
             notificationManager: NotificationManager?,
             sdkInt: Int = Build.VERSION.SDK_INT
-        ) {
-            if (sdkInt < Build.VERSION_CODES.O || notificationManager == null) return
-            try {
-                if (notificationManager.getNotificationChannel(NOTIFICATION_CHANNEL_VEHICLE_DRIVING_ALERT) != null) return
-                val channel = NotificationChannel(
-                    NOTIFICATION_CHANNEL_VEHICLE_DRIVING_ALERT,
-                    context.getString(R.string.vehicle_driving_channel_name),
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = context.getString(R.string.vehicle_driving_channel_description)
-                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                    enableVibration(false); setSound(null, null)
-                }
-                notificationManager.createNotificationChannel(channel)
-            } catch (t: Throwable) { Log.w(TAG, "Failed to create vehicle driving notification channel", t) }
-        }
+        ) = VehicleDrivingAlertPlatformHelper.ensureNotificationChannel(context, notificationManager, sdkInt)
 
         private fun dispatchStopTrackingBroadcast(context: Context) {
             try {
-                context.sendBroadcast(Intent(TrainingApplication.REQUEST_STOP_TRACKING).setPackage(context.packageName))
+                val appCtx = context.applicationContext ?: context
+                appCtx.sendBroadcast(Intent(TrainingApplication.REQUEST_STOP_TRACKING).setPackage(appCtx.packageName))
             } catch (t: Throwable) { Log.w(TAG, "Failed to dispatch REQUEST_STOP_TRACKING broadcast", t) }
         }
 
@@ -201,7 +179,9 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
         }
     }
 
+    private val appContext: Context = context.applicationContext ?: context
     private val lock = Any()
+    private val utteranceSeq = AtomicLong(0L)
     private var isStarted = false
     private var isClosed = false
     private var isReceiverRegistered = false
@@ -209,7 +189,7 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
     private var latestEvent: VehicleDrivingEvent? = null
 
     private val actualDataStore: TuningPreferencesDataStore? by lazy {
-        tuningDataStore ?: safeGet { TuningPreferencesDataStore.getInstance(context) }
+        tuningDataStore ?: safeGet { TuningPreferencesDataStore.getInstance(appContext) }
     }
 
     @Volatile
@@ -221,96 +201,105 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
     private var configJob: Job? = null
 
     private val audioManager: AudioManager? =
-        audioManager ?: safeGet { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+        audioManager ?: safeGet { appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
 
     @Suppress("DEPRECATION")
     private val vibrator: Vibrator? =
-        vibrator ?: safeGet { context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator }
+        vibrator ?: safeGet { appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator }
 
     private val notificationManager: NotificationManager? = notificationManager
-        ?: safeGet { context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager }
+        ?: safeGet { appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager }
 
     private val handler: Handler? = handler ?: safeGet { Handler(Looper.getMainLooper()) }
 
-    private inline fun <T> safeGet(block: () -> T): T? = try {
-        block()
-    } catch (_: Throwable) {
-        null
-    }
+    private inline fun <T> safeGet(block: () -> T): T? = try { block() } catch (_: Throwable) { null }
 
     private var activeFocusRequest: AudioFocusRequest? = null
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { /* transient ducking */ }
     private var toneGenerator: ToneGenerator? = null
     private var textToSpeech: TextToSpeech? = null
     private var isTtsReady = false
+    private var pendingTtsInitReady = false
+    private var ttsGeneration = 0L
+    private var activeUtteranceId: String? = null
     private var pendingTtsPrompt: String? = null
     private var pendingDelayedTtsRunnable: Runnable? = null
 
-    private val abandonFocusRunnable = Runnable {
-        synchronized(lock) {
-            abandonAudioFocusLocked()
-        }
-    }
+    private val abandonFocusRunnable = Runnable { clearAudioFocus() }
 
     private val alertReceiver = object : BroadcastReceiver() {
-        override fun onReceive(ctx: Context?, intent: Intent?) {
-            handleBroadcastIntent(intent)
-        }
+        override fun onReceive(ctx: Context?, intent: Intent?) { handleBroadcastIntent(intent) }
     }
 
     init {
         val initialConfig = loadInitialConfig()
         reminderEnabled = initialConfig.carDrivingReminderEnabled
         audioEnabled = initialConfig.carDrivingReminderAudioEnabled
-        actualDataStore?.let { store ->
-            configJob = coroutineScope.launch {
-                try {
-                    store.tuningConfigFlow.collect { cfg ->
-                        reminderEnabled = cfg.carDrivingReminderEnabled
-                        audioEnabled = cfg.carDrivingReminderAudioEnabled
-                    }
-                } catch (t: Throwable) {
-                    Log.w(TAG, "Error collecting car-driving reminder settings", t)
-                }
-            }
-        }
     }
 
-    /** Registers internal broadcast receiver for driving events and notification actions. */
+    /** Registers internal broadcast receiver and starts config collection outside [lock] IPC (`REQ-WKO-044.5`). */
     fun start() {
-        synchronized(lock) {
+        val shouldRegister = synchronized(lock) {
             if (isClosed || isStarted) return
             isStarted = true
             isDismissedForCurrentSession = false
             activeInstance = this
-            ensureNotificationChannel(context, notificationManager, sdkInt)
-            registerInternalReceiverLocked()
+            startConfigCollectionLocked()
+            !isReceiverRegistered && sdkInt != 0
+        }
+        ensureNotificationChannel(appContext, notificationManager, sdkInt)
+        if (shouldRegister) {
+            registerInternalReceiver()
         }
     }
 
-    /** Clears active notification, banner, TTS, and audio focus when tracking stops (`REQ-TRK-100.2`). */
-    fun onTrackingStopped() {
-        synchronized(lock) {
-            isDismissedForCurrentSession = false
-            clearActiveAlertLocked()
+    private fun startConfigCollectionLocked() {
+        if (configJob != null) return
+        val store = actualDataStore ?: return
+        configJob = coroutineScope.launch {
+            try {
+                store.tuningConfigFlow.collect { cfg ->
+                    reminderEnabled = cfg.carDrivingReminderEnabled
+                    audioEnabled = cfg.carDrivingReminderAudioEnabled
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Log.w(TAG, "Error collecting car-driving reminder settings", t)
+            }
         }
+    }
+
+    /** Clears notification/banner and releases TTS, ToneGenerator & audio focus (`REQ-TRK-100.2`, `REQ-WKO-044.5`). */
+    fun onTrackingStopped() {
+        val resources = synchronized(lock) {
+            isDismissedForCurrentSession = false
+            detachAlertAndAudioLocked(releaseEngine = true)
+        }
+        cleanupDetachedResources(resources)
     }
 
     /** Releases receivers, notification, TTS, ToneGenerator, audio focus, and coroutine scope. */
     override fun close() {
-        synchronized(lock) {
+        val (resources, jobToCancel, shouldUnregister) = synchronized(lock) {
             if (isClosed) return
             isClosed = true
             isStarted = false
             if (activeInstance === this) activeInstance = null
             VehicleDrivingStopTrimCoordinator.clearPendingTrimAnchor()
-            clearActiveAlertLocked()
-            unregisterInternalReceiverLocked()
-            releaseAudioResourcesLocked()
-            configJob?.cancel()
+            val detached = detachAlertAndAudioLocked(releaseEngine = true)
+            val job = configJob
             configJob = null
-            coroutineScope.cancel()
+            val wasRegistered = isReceiverRegistered
+            isReceiverRegistered = false
+            Triple(detached, job, wasRegistered)
         }
+        cleanupDetachedResources(resources)
+        if (shouldUnregister) {
+            LifecycleUtils.safeUnregisterReceiver(appContext, alertReceiver, TAG)
+        }
+        jobToCancel?.cancel()
+        coroutineScope.cancel()
     }
 
     /** Processes an incoming broadcast intent (`VEHICLE_DRIVING_DETECTED_INTENT` or action buttons). */
@@ -327,23 +316,26 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
     }
 
     /**
-     * Handles a confirmed [VehicleDrivingEvent] while tracking (`REQ-TRK-100.1`, `REQ-TRK-100.4`).
-     * Never auto-stops or discards the active workout.
+     * Handles a confirmed [VehicleDrivingEvent] while tracking (`REQ-TRK-100.1`, `REQ-WKO-044.5`).
+     * Never auto-stops or discards the active workout; performs all Binder IPC outside [lock].
      */
     fun onVehicleDrivingDetected(event: VehicleDrivingEvent) {
-        synchronized(lock) {
-            val shouldSkip = isClosed ||
+        val shouldProceed = synchronized(lock) {
+            val skip = isClosed ||
                 !isTrackingProvider() ||
                 !isReminderEnabledNow() ||
                 isDismissedForCurrentSession ||
                 isDetectorDismissedProvider()
-            if (shouldSkip) return
-
-            latestEvent = event
-            VehicleDrivingAlertStateRepository.showAlert(event)
-            postAlertNotificationLocked()
-            triggerAudioHapticsAndTtsLocked()
+            if (!skip) {
+                latestEvent = event
+            }
+            !skip
         }
+        if (!shouldProceed) return
+
+        VehicleDrivingAlertStateRepository.showAlert(event)
+        postAlertNotification(event)
+        triggerAudioHapticsAndTts()
     }
 
     /** Handles user tap on `"Stop Tracking"` from notification or Cockpit banner (`REQ-TRK-100.2`). */
@@ -362,60 +354,30 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
     }
 
     private fun onUserStopKeepingPendingTrim() {
-        synchronized(lock) {
+        val detached = synchronized(lock) {
             if (isClosed) return
-            clearActiveAlertLocked()
+            detachAlertAndAudioLocked(releaseEngine = false)
         }
-        stopTrackingDispatcher()
+        cleanupDetachedResources(detached)
+        stopTrackingDispatcher?.invoke() ?: dispatchStopTrackingBroadcast(appContext)
     }
 
     /** Handles user tap on `"I'm not driving"` from notification or Cockpit banner (`REQ-TRK-100.3`). */
     fun onUserDismissNotDrivingRequested() {
         VehicleDrivingStopTrimCoordinator.clearPendingTrimAnchor()
-        synchronized(lock) {
+        val detached = synchronized(lock) {
             if (isClosed) return
             isDismissedForCurrentSession = true
-            clearActiveAlertLocked()
+            detachAlertAndAudioLocked(releaseEngine = false)
         }
+        cleanupDetachedResources(detached)
         dismissDetectorAction()
     }
 
-    internal fun buildAlertNotification(): Notification {
-        ensureNotificationChannel(context, notificationManager, sdkInt)
-        val contentIntent = PendingIntent.getActivity(
-            context,
-            REQ_CODE_CONTENT,
-            Intent(context, MainActivityWithNavigation::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val stopPendingIntent = buildBroadcastPendingIntent(REQ_CODE_STOP_TRACKING, ACTION_STOP_TRACKING_FROM_ALERT)
-        val notDrivingPendingIntent = buildBroadcastPendingIntent(REQ_CODE_NOT_DRIVING, ACTION_DISMISS_NOT_DRIVING)
-        val body = context.getString(R.string.vehicle_driving_alert_body)
-        val builder = NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_VEHICLE_DRIVING_ALERT)
-            .setSmallIcon(R.drawable.ic_stat_notify_logo)
-            .setContentTitle(context.getString(R.string.vehicle_driving_alert_title))
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setSilent(true)
-            .setAutoCancel(false)
-            .setOnlyAlertOnce(false)
-            .setContentIntent(contentIntent)
-        return VehicleDrivingStopTrimCoordinator.addNotificationActions(
-            builder, context, latestEvent, stopPendingIntent, notDrivingPendingIntent
-        ).build()
+    internal fun buildAlertNotification(eventOverride: VehicleDrivingEvent? = null): Notification {
+        val event = eventOverride ?: synchronized(lock) { latestEvent }
+        return VehicleDrivingAlertPlatformHelper.buildAlertNotification(appContext, notificationManager, event, sdkInt)
     }
-
-    private fun buildBroadcastPendingIntent(reqCode: Int, action: String): PendingIntent = PendingIntent.getBroadcast(
-        context,
-        reqCode,
-        Intent(action).setPackage(context.packageName),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
 
     internal fun shouldPlayAudioAndTts(): Boolean =
         isAudioEnabledNow() && !isDoNotDisturbActive() && resolveRingerMode() == AudioManager.RINGER_MODE_NORMAL
@@ -442,15 +404,11 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
         }
     }
 
-    private fun isReminderEnabledNow(): Boolean {
-        val store = actualDataStore
-        return store?.getTuningConfig()?.carDrivingReminderEnabled ?: reminderEnabled
-    }
+    private fun isReminderEnabledNow(): Boolean =
+        actualDataStore?.getTuningConfig()?.carDrivingReminderEnabled ?: reminderEnabled
 
-    private fun isAudioEnabledNow(): Boolean {
-        val store = actualDataStore
-        return store?.getTuningConfig()?.carDrivingReminderAudioEnabled ?: audioEnabled
-    }
+    private fun isAudioEnabledNow(): Boolean =
+        actualDataStore?.getTuningConfig()?.carDrivingReminderAudioEnabled ?: audioEnabled
 
     private fun loadInitialConfig(): TuningConfig = try {
         actualDataStore?.getTuningConfig() ?: TuningConfig(
@@ -461,10 +419,10 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
         TuningConfig()
     }
 
-    private fun postAlertNotificationLocked() {
+    private fun postAlertNotification(event: VehicleDrivingEvent) {
         val poster = notificationPoster
         if (poster != null) {
-            poster(buildAlertNotification())
+            poster(buildAlertNotification(event))
             return
         }
         if (!hasNotificationPermission()) {
@@ -472,9 +430,9 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
             return
         }
         try {
-            NotificationManagerCompat.from(context).notify(
+            NotificationManagerCompat.from(appContext).notify(
                 NOTIFICATION_ID_VEHICLE_DRIVING_ALERT,
-                buildAlertNotification()
+                buildAlertNotification(event)
             )
         } catch (se: SecurityException) {
             Log.w(TAG, "POST_NOTIFICATIONS denied while posting vehicle driving alert", se)
@@ -487,207 +445,232 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
     private fun hasNotificationPermission(): Boolean {
         if (sdkInt < Build.VERSION_CODES.TIRAMISU) return true
         return try {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED
         } catch (_: Throwable) {
             false
         }
     }
 
-    private fun triggerAudioHapticsAndTtsLocked() {
+    private fun triggerAudioHapticsAndTts() {
         if (shouldVibrate()) {
-            vibrateAttentionPatternLocked()
+            VehicleDrivingAlertPlatformHelper.vibrateAttentionPattern(vibrator, sdkInt)
         }
         if (!shouldPlayAudioAndTts()) return
 
-        requestTransientAudioFocusLocked()
+        requestTransientAudioFocus()
         handler?.removeCallbacks(abandonFocusRunnable)
         handler?.postDelayed(abandonFocusRunnable, AUDIO_FOCUS_SAFETY_TIMEOUT_MS)
 
-        playAttentionChimeLocked()
-        val prompt = context.getString(R.string.vehicle_driving_tts_prompt)
-        scheduleTtsAfterChimeLocked(prompt)
+        playAttentionChime()
+        val prompt = appContext.getString(R.string.vehicle_driving_tts_prompt)
+        scheduleTtsAfterChime(prompt)
     }
 
-    private fun scheduleTtsAfterChimeLocked(prompt: String) {
-        cancelPendingDelayedTtsLocked()
+    private fun scheduleTtsAfterChime(prompt: String) {
         val dispatchTask = Runnable {
-            synchronized(lock) {
+            val closed = synchronized(lock) {
                 pendingDelayedTtsRunnable = null
-                if (isClosed) return@synchronized
-                invokeTtsSpeakerLocked(prompt)
+                isClosed
+            }
+            if (!closed) {
+                invokeTtsSpeaker(prompt)
             }
         }
         val activeHandler = handler
+        val prev = synchronized(lock) {
+            val old = pendingDelayedTtsRunnable
+            pendingDelayedTtsRunnable = if (activeHandler != null && chimeToTtsDelayMs > 0L) dispatchTask else null
+            old
+        }
+        if (prev != null) activeHandler?.removeCallbacks(prev)
         if (activeHandler != null && chimeToTtsDelayMs > 0L) {
-            pendingDelayedTtsRunnable = dispatchTask
             activeHandler.postDelayed(dispatchTask, chimeToTtsDelayMs)
         } else {
-            invokeTtsSpeakerLocked(prompt)
+            invokeTtsSpeaker(prompt)
         }
     }
 
-    private fun invokeTtsSpeakerLocked(prompt: String) {
+    private fun invokeTtsSpeaker(prompt: String) {
         val customSpeaker = ttsSpeaker
         if (customSpeaker != null) {
-            customSpeaker(prompt) { synchronized(lock) { clearAudioFocusLocked() } }
+            val uttId = synchronized(lock) { nextUtteranceIdLocked() }
+            customSpeaker(prompt) { onTtsUtteranceFinished(uttId) }
         } else {
-            speakPromptViaSystemTtsLocked(prompt)
+            speakPromptViaSystemTts(prompt)
         }
     }
 
-    private fun cancelPendingDelayedTtsLocked() {
-        pendingDelayedTtsRunnable?.let { runnable ->
-            handler?.removeCallbacks(runnable)
-            pendingDelayedTtsRunnable = null
-        }
+    private fun nextUtteranceIdLocked(): String {
+        val id = "$TTS_UTTERANCE_PREFIX${utteranceSeq.incrementAndGet()}"
+        activeUtteranceId = id
+        return id
     }
 
-    private fun clearAudioFocusLocked() {
+    private fun clearAudioFocus() {
         handler?.removeCallbacks(abandonFocusRunnable)
-        abandonAudioFocusLocked()
-    }
-
-    @SuppressLint("NewApi")
-    private fun vibrateAttentionPatternLocked() {
-        val vib = vibrator ?: return
-        try {
-            if (!vib.hasVibrator()) return
-            if (sdkInt >= Build.VERSION_CODES.O) {
-                vib.vibrate(VibrationEffect.createWaveform(VIBRATION_PATTERN_MS, -1))
-            } else {
-                @Suppress("DEPRECATION")
-                vib.vibrate(VIBRATION_PATTERN_MS, -1)
-            }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to vibrate for vehicle driving alert", t)
+        val reqToAbandon = synchronized(lock) {
+            activeUtteranceId = null
+            val req = activeFocusRequest
+            activeFocusRequest = null
+            req
         }
+        VehicleDrivingAlertPlatformHelper.abandonAudioFocus(audioManager, sdkInt, reqToAbandon, focusChangeListener)
     }
 
-    private fun playAttentionChimeLocked() {
+    private fun playAttentionChime() {
         val customChime = chimePlayer
         if (customChime != null) {
             customChime()
             return
         }
         try {
-            val gen = toneGenerator ?: ToneGenerator(AudioManager.STREAM_MUSIC, CHIME_VOLUME).also {
-                toneGenerator = it
+            if (synchronized(lock) { toneGenerator == null }) {
+                val created = ToneGenerator(AudioManager.STREAM_MUSIC, CHIME_VOLUME)
+                val releaseCreated = synchronized(lock) {
+                    if (isClosed || toneGenerator != null) true else {
+                        toneGenerator = created
+                        false
+                    }
+                }
+                if (releaseCreated) runCatching { created.release() }
             }
-            gen.startTone(ToneGenerator.TONE_PROP_BEEP2, CHIME_DURATION_MS)
+            val activeGen = synchronized(lock) { if (isClosed) null else toneGenerator } ?: return
+            activeGen.startTone(ToneGenerator.TONE_PROP_BEEP2, CHIME_DURATION_MS)
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to play vehicle driving alert chime", t)
         }
     }
 
-    private fun speakPromptViaSystemTtsLocked(prompt: String) {
-        if (isTtsReady && textToSpeech != null) {
-            dispatchTtsUtteranceLocked(prompt)
-            return
+    private fun speakPromptViaSystemTts(prompt: String) {
+        val readyDispatch = synchronized(lock) {
+            when {
+                isClosed -> null
+                isTtsReady && textToSpeech != null -> Triple(textToSpeech, nextUtteranceIdLocked(), -1L)
+                textToSpeech != null -> {
+                    pendingTtsPrompt = prompt
+                    null
+                }
+                else -> {
+                    pendingTtsPrompt = prompt
+                    pendingTtsInitReady = false
+                    Triple(null, null, ++ttsGeneration)
+                }
+            }
+        } ?: return
+        val existingTts = readyDispatch.first
+        val existingUttId = readyDispatch.second
+        if (existingTts != null && existingUttId != null) {
+            dispatchTtsUtterance(existingTts, prompt, existingUttId)
+        } else {
+            allocateAndBindSystemTts(readyDispatch.third)
         }
-        pendingTtsPrompt = prompt
-        if (textToSpeech != null) return
+    }
+
+    private fun allocateAndBindSystemTts(expectedGen: Long) {
         try {
-            val appCtx = context.applicationContext ?: context
-            val listener = TextToSpeech.OnInitListener { status -> onTtsInitialized(status) }
-            textToSpeech = ttsFactory?.invoke(appCtx, listener) ?: TextToSpeech(appCtx, listener)
+            val listener = TextToSpeech.OnInitListener { status -> onTtsInitialized(status, expectedGen) }
+            val created = ttsFactory?.invoke(appContext, listener) ?: TextToSpeech(appContext, listener)
+            val action = synchronized(lock) {
+                if (isClosed || ttsGeneration != expectedGen || textToSpeech != null) {
+                    pendingTtsInitReady = false
+                    TtsInitAction(shutdownTts = created)
+                } else {
+                    textToSpeech = created
+                    if (pendingTtsInitReady) {
+                        pendingTtsInitReady = false
+                        buildReadyTtsActionLocked(created)
+                    } else {
+                        TtsInitAction()
+                    }
+                }
+            }
+            executeTtsInitAction(action)
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to initialize TextToSpeech", t)
-            releaseTtsLocked()
-            clearAudioFocusLocked()
+            synchronized(lock) { detachTtsOnlyLocked() }?.let { shutdownTtsSafe(it) }
+            clearAudioFocus()
         }
     }
 
     internal fun hasAllocatedTts(): Boolean = synchronized(lock) { textToSpeech != null }
 
-    internal fun onTtsInitialized(status: Int) {
-        synchronized(lock) {
-            if (isClosed) {
-                releaseTtsLocked()
-                return
+    internal fun onTtsInitialized(status: Int) = onTtsInitialized(status, expectedGeneration = null)
+
+    internal fun onTtsInitialized(status: Int, expectedGeneration: Long?) {
+        val action = synchronized(lock) {
+            val stale = expectedGeneration != null && expectedGeneration != ttsGeneration
+            if (isClosed || stale) {
+                return@synchronized TtsInitAction(shutdownTts = if (isClosed) detachTtsOnlyLocked() else null)
             }
             if (status != TextToSpeech.SUCCESS) {
                 Log.w(TAG, "TextToSpeech init failed with status=$status")
-                releaseTtsLocked()
-                clearAudioFocusLocked()
-                return
+                return@synchronized TtsInitAction(shutdownTts = detachTtsOnlyLocked(), clearFocus = true)
             }
-            isTtsReady = true
-            configureTtsLocked()
-            val queued = pendingTtsPrompt
-            pendingTtsPrompt = null
-            if (!queued.isNullOrBlank()) dispatchTtsUtteranceLocked(queued)
+            val tts = textToSpeech
+            if (tts == null) {
+                pendingTtsInitReady = true
+                TtsInitAction()
+            } else {
+                buildReadyTtsActionLocked(tts)
+            }
         }
+        executeTtsInitAction(action)
     }
 
-    @SuppressLint("NewApi")
-    private fun configureTtsLocked() {
-        val tts = textToSpeech ?: return
-        try {
-            val locale = resolveAppLocale()
-            val langResult = tts.setLanguage(locale)
-            if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts.setLanguage(Locale.ENGLISH)
-            }
-            if (sdkInt >= Build.VERSION_CODES.LOLLIPOP) {
-                tts.setAudioAttributes(buildGuidanceAudioAttributes())
-            }
-            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) { /* no-op */ }
-                override fun onDone(utteranceId: String?) { onTtsUtteranceFinished() }
-
-                @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) { onTtsUtteranceFinished() }
-
-                override fun onError(utteranceId: String?, errorCode: Int) { onTtsUtteranceFinished() }
-            })
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to configure TextToSpeech", t)
-        }
+    private fun buildReadyTtsActionLocked(tts: TextToSpeech): TtsInitAction {
+        isTtsReady = true
+        val queued = pendingTtsPrompt
+        pendingTtsPrompt = null
+        val uttId = if (!queued.isNullOrBlank()) nextUtteranceIdLocked() else null
+        return TtsInitAction(configureAndSpeakTts = tts, queuedPrompt = queued, utteranceId = uttId)
     }
 
-    private fun dispatchTtsUtteranceLocked(prompt: String) {
-        val tts = textToSpeech ?: return
+    private fun executeTtsInitAction(action: TtsInitAction) {
+        action.shutdownTts?.let { shutdownTtsSafe(it) }
+        if (action.clearFocus) { clearAudioFocus(); return }
+        val tts = action.configureAndSpeakTts ?: return
+        VehicleDrivingAlertPlatformHelper.configureTts(appContext, tts, sdkInt, ::onTtsUtteranceFinished)
+        val prompt = action.queuedPrompt
+        val uttId = action.utteranceId
+        if (!prompt.isNullOrBlank() && uttId != null) dispatchTtsUtterance(tts, prompt, uttId)
+    }
+
+    private data class TtsInitAction(
+        val shutdownTts: TextToSpeech? = null,
+        val clearFocus: Boolean = false,
+        val configureAndSpeakTts: TextToSpeech? = null,
+        val queuedPrompt: String? = null,
+        val utteranceId: String? = null
+    )
+
+    private fun dispatchTtsUtterance(tts: TextToSpeech, prompt: String, utteranceId: String) {
         try {
-            val params = Bundle().apply { putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, TTS_UTTERANCE_ID) }
-            if (tts.speak(prompt, TextToSpeech.QUEUE_FLUSH, params, TTS_UTTERANCE_ID) != TextToSpeech.SUCCESS) {
-                clearAudioFocusLocked()
+            val params = Bundle().apply { putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId) }
+            if (tts.speak(prompt, TextToSpeech.QUEUE_FLUSH, params, utteranceId) != TextToSpeech.SUCCESS) {
+                onTtsUtteranceFinished(utteranceId)
             }
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to speak vehicle driving TTS prompt", t)
-            clearAudioFocusLocked()
+            onTtsUtteranceFinished(utteranceId)
         }
     }
 
-    private fun onTtsUtteranceFinished() {
-        synchronized(lock) { clearAudioFocusLocked() }
-    }
-
-    @SuppressLint("NewApi")
-    private fun resolveAppLocale(): Locale = try {
-        if (sdkInt >= Build.VERSION_CODES.N) {
-            val locales = context.resources.configuration.locales
-            if (!locales.isEmpty) locales[0] else Locale.getDefault()
-        } else {
-            @Suppress("DEPRECATION")
-            context.resources.configuration.locale ?: Locale.getDefault()
+    private fun onTtsUtteranceFinished(utteranceId: String?) {
+        val shouldClear = synchronized(lock) {
+            val matches = utteranceId == null || activeUtteranceId == null || utteranceId == activeUtteranceId
+            if (matches) activeUtteranceId = null
+            matches
         }
-    } catch (_: Throwable) {
-        Locale.getDefault()
+        if (shouldClear) clearAudioFocus()
     }
 
     @SuppressLint("NewApi")
-    private fun buildGuidanceAudioAttributes(): AudioAttributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-        .build()
-
-    @SuppressLint("NewApi")
-    private fun requestTransientAudioFocusLocked() {
+    private fun requestTransientAudioFocus() {
         val am = audioManager ?: return
         try {
             if (sdkInt >= Build.VERSION_CODES.O) {
-                requestAudioFocusApi26Locked(am)
+                requestAudioFocusApi26(am)
             } else {
                 @Suppress("DEPRECATION")
                 am.requestAudioFocus(
@@ -702,75 +685,82 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
     }
 
     @SuppressLint("NewApi")
-    private fun requestAudioFocusApi26Locked(am: AudioManager) {
-        if (activeFocusRequest != null) return
+    private fun requestAudioFocusApi26(am: AudioManager) {
+        if (synchronized(lock) { activeFocusRequest != null }) return
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(buildGuidanceAudioAttributes())
+            .setAudioAttributes(VehicleDrivingAlertPlatformHelper.buildGuidanceAudioAttributes())
             .setOnAudioFocusChangeListener(focusChangeListener)
             .build()
-        if (am.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            activeFocusRequest = request
-        }
-    }
-
-    @SuppressLint("NewApi")
-    private fun abandonAudioFocusLocked() {
-        val am = audioManager ?: return
-        try {
-            if (sdkInt >= Build.VERSION_CODES.O) {
-                activeFocusRequest?.let { req ->
-                    am.abandonAudioFocusRequest(req)
-                    activeFocusRequest = null
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                am.abandonAudioFocus(focusChangeListener)
+        if (am.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
+        val abandonImmediately = synchronized(lock) {
+            if (isClosed || activeFocusRequest != null) true else {
+                activeFocusRequest = request
+                false
             }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to abandon audio focus", t)
         }
+        if (abandonImmediately) am.abandonAudioFocusRequest(request)
     }
 
-    private fun clearActiveAlertLocked() {
+    private data class DetachedResources(
+        val delayedTtsRunnable: Runnable?,
+        val focusRequest: AudioFocusRequest?,
+        val ttsToStop: TextToSpeech?,
+        val ttsToShutdown: TextToSpeech?,
+        val toneToRelease: ToneGenerator?
+    )
+
+    private fun detachAlertAndAudioLocked(releaseEngine: Boolean): DetachedResources {
         latestEvent = null
-        VehicleDrivingAlertStateRepository.clearAlert()
-        cancelPendingDelayedTtsLocked()
+        val delayed = pendingDelayedTtsRunnable
+        pendingDelayedTtsRunnable = null
         pendingTtsPrompt = null
-        try {
-            textToSpeech?.stop()
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to stop TextToSpeech", t)
-        }
-        clearAudioFocusLocked()
-        notificationCanceller?.invoke() ?: cancelNotificationSafe(context)
+        activeUtteranceId = null
+        val focusReq = activeFocusRequest
+        activeFocusRequest = null
+        val ttsShutdown = if (releaseEngine) detachTtsOnlyLocked() else null
+        val ttsStop = if (!releaseEngine) textToSpeech else null
+        val tone = if (releaseEngine) toneGenerator.also { toneGenerator = null } else null
+        return DetachedResources(delayed, focusReq, ttsStop, ttsShutdown, tone)
     }
 
-    private fun releaseAudioResourcesLocked() {
-        releaseTtsLocked()
-        try {
-            toneGenerator?.release()
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to release ToneGenerator", t)
-        } finally {
-            toneGenerator = null
-        }
+    private fun detachTtsOnlyLocked(): TextToSpeech? {
+        ttsGeneration++
+        val tts = textToSpeech
+        textToSpeech = null
+        isTtsReady = false
+        pendingTtsInitReady = false
+        pendingTtsPrompt = null
+        activeUtteranceId = null
+        return tts
     }
 
-    private fun releaseTtsLocked() {
+    private fun cleanupDetachedResources(resources: DetachedResources) {
+        VehicleDrivingAlertStateRepository.clearAlert()
+        resources.delayedTtsRunnable?.let { handler?.removeCallbacks(it) }
+        handler?.removeCallbacks(abandonFocusRunnable)
+        resources.ttsToStop?.let { tts ->
+            try { tts.stop() } catch (t: Throwable) { Log.w(TAG, "Failed to stop TextToSpeech", t) }
+        }
+        resources.ttsToShutdown?.let { shutdownTtsSafe(it) }
+        resources.toneToRelease?.let { tone ->
+            try { tone.release() } catch (t: Throwable) { Log.w(TAG, "Failed to release ToneGenerator", t) }
+        }
+        VehicleDrivingAlertPlatformHelper.abandonAudioFocus(
+            audioManager, sdkInt, resources.focusRequest, focusChangeListener
+        )
+        notificationCanceller?.invoke() ?: cancelNotificationSafe(appContext)
+    }
+
+    private fun shutdownTtsSafe(tts: TextToSpeech) {
         try {
-            textToSpeech?.stop()
-            textToSpeech?.shutdown()
+            tts.stop()
+            tts.shutdown()
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to shut down TextToSpeech", t)
-        } finally {
-            textToSpeech = null
-            isTtsReady = false
-            pendingTtsPrompt = null
         }
     }
 
-    private fun registerInternalReceiverLocked() {
-        if (isReceiverRegistered || sdkInt == 0) return
+    private fun registerInternalReceiver() {
         try {
             val filter = IntentFilter().apply {
                 addAction(BANALService.VEHICLE_DRIVING_DETECTED_INTENT)
@@ -778,16 +768,20 @@ class VehicleDrivingAlertManager @JvmOverloads constructor(
                 addAction(VehicleDrivingStopTrimCoordinator.ACTION_STOP_AND_TRIM_FROM_ALERT)
                 addAction(ACTION_DISMISS_NOT_DRIVING)
             }
-            ContextCompat.registerReceiver(context, alertReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-            isReceiverRegistered = true
+            ContextCompat.registerReceiver(appContext, alertReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            val closedDuringRegister = synchronized(lock) {
+                if (isClosed) {
+                    true
+                } else {
+                    isReceiverRegistered = true
+                    false
+                }
+            }
+            if (closedDuringRegister) {
+                LifecycleUtils.safeUnregisterReceiver(appContext, alertReceiver, TAG)
+            }
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to register vehicle driving alert receiver", t)
         }
-    }
-
-    private fun unregisterInternalReceiverLocked() {
-        if (!isReceiverRegistered) return
-        isReceiverRegistered = false
-        LifecycleUtils.safeUnregisterReceiver(context, alertReceiver, TAG)
     }
 }

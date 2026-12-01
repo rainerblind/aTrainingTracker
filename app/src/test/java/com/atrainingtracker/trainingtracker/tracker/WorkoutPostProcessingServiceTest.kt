@@ -24,6 +24,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -40,6 +41,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Unit tests for [WorkoutPostProcessingService] verifying API 34+ `shortService` FGS type,
@@ -61,6 +65,8 @@ class WorkoutPostProcessingServiceTest {
         var promoteException: Throwable? = null
         val events = mutableListOf<String>()
 
+        override fun performSuperOnCreate() {}
+        override fun performSuperOnDestroy() {}
         override fun getBuildVersionSdkInt(): Int = sdkInt
         override fun createNotificationManager(): WorkoutPostProcessingNotificationManager = notifManager
         override fun promoteForeground(notificationId: Int, notification: Notification, fgsType: Int) {
@@ -407,5 +413,183 @@ class WorkoutPostProcessingServiceTest {
             WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ }
         )
         assertEquals("Pending FGS state must be cleared on promote failure", 3, startCalls)
+    }
+
+    @Test
+    @Tst("TST-STB-036.2")
+    fun testTryPromoteForeground_throwingBuildNotificationCleansUpAndUnblocksNextStart_tstStb036_2() {
+        val ctx = mockk<Context>(relaxed = true)
+        every { ctx.applicationContext } returns ctx
+        val throwingNotifMgr = mockk<WorkoutPostProcessingNotificationManager>(relaxed = true)
+        every { throwingNotifMgr.buildProgressNotification(any(), any(), any()) } throws RuntimeException("Resource lookup failed")
+
+        var startCalls = 0
+        assertTrue(
+            WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ }
+        )
+        assertEquals(1, startCalls)
+
+        val service = TestablePostProcessingService(Build.VERSION_CODES.UPSIDE_DOWN_CAKE, throwingNotifMgr)
+        val result = service.onStartCommand(null, 0, 21)
+
+        assertEquals(android.app.Service.START_NOT_STICKY, result)
+        assertEquals(listOf("stopSelf(21)"), service.events)
+
+        // Pending state must be cleared so subsequent start issues a fresh FGS start
+        assertTrue(
+            WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ }
+        )
+        assertEquals("Throwing buildProgressNotification must clear pendingFgsGeneration", 2, startCalls)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    @Tst("TST-STB-036.2")
+    fun testStopIfRunning_serializesStopperUnderLifecycleLockAgainstConcurrentStart_tstStb036_2() = runTest {
+        val ctx = mockk<Context>(relaxed = true)
+        every { ctx.applicationContext } returns ctx
+        val notifMgr = mockk<WorkoutPostProcessingNotificationManager>(relaxed = true)
+        every { notifMgr.buildProgressNotification(any(), any(), any()) } returns mockk(relaxed = true)
+
+        val workGate = CompletableDeferred<Unit>()
+        WorkoutPostProcessingCoordinator.dispatcher = StandardTestDispatcher(testScheduler)
+        WorkoutPostProcessingCoordinator.hostControllerOverride = object : WorkoutPostProcessingCoordinator.HostController {
+            override fun startForegroundHost(context: Context): Boolean = true
+            override fun stopForegroundHost(context: Context) {}
+            override fun onStageStarted(context: Context, stage: WorkoutPostProcessingNotificationManager.PostProcessingStage, currentStep: Int, totalSteps: Int) {}
+            override fun onBatchCompleted(context: Context, hadWarning: Boolean) {}
+        }
+        WorkoutPostProcessingCoordinator.stepsOverride = object : WorkoutPostProcessingCoordinator.PostProcessingSteps {
+            override suspend fun runPolarH10Backfill(context: Context, request: WorkoutPostProcessingCoordinator.PostProcessingRequest): Boolean = true
+            override suspend fun runPolarVerityBackfill(context: Context, request: WorkoutPostProcessingCoordinator.PostProcessingRequest): Boolean = true
+            override suspend fun runHrvRecompute(context: Context, workoutId: Long): Boolean { workGate.await(); return true }
+            override suspend fun runErtsRecompute(context: Context, workoutId: Long): Boolean = true
+            override suspend fun reloadWorkout(context: Context, workoutId: Long) {}
+            override suspend fun markExportWorkoutFinished(context: Context, baseFileName: String) {}
+            override suspend fun loadFreshWorkoutForExport(context: Context, workoutId: Long) = null
+            override suspend fun triggerDeferredExport(context: Context, workoutData: com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData) {}
+        }
+        WorkoutPostProcessingCoordinator.enqueue(
+            ctx,
+            WorkoutPostProcessingCoordinator.PostProcessingRequest(9940L, "2026-11-30_lock", false, 0L, 0L, false, 0L, 0L, false)
+        )
+        testScheduler.runCurrent()
+
+        val service = TestablePostProcessingService(Build.VERSION_CODES.UPSIDE_DOWN_CAKE, notifMgr)
+        service.onStartCommand(null, 0, 31)
+
+        val insideStopper = CountDownLatch(1)
+        val releaseStopper = CountDownLatch(1)
+        val concurrentStartFinishedBeforeStopper = AtomicBoolean(false)
+        val concurrentStartDone = CountDownLatch(1)
+
+        val stopperThread = Thread {
+            WorkoutPostProcessingService.stopIfRunning(ctx, { mockk(relaxed = true) }) { _, _ ->
+                insideStopper.countDown()
+                releaseStopper.await(3, TimeUnit.SECONDS)
+            }
+        }
+        stopperThread.start()
+        assertTrue(insideStopper.await(2, TimeUnit.SECONDS))
+
+        val starterThread = Thread {
+            WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> }
+            if (releaseStopper.count > 0) {
+                concurrentStartFinishedBeforeStopper.set(true)
+            }
+            concurrentStartDone.countDown()
+        }
+        starterThread.start()
+        // Wait briefly to prove starterThread is blocked on lifecycleLock while stopper holds it
+        assertFalse(
+            "Concurrent startForPostProcessing must block until stopIfRunning finishes stopper under lifecycleLock",
+            concurrentStartDone.await(150, TimeUnit.MILLISECONDS)
+        )
+        releaseStopper.countDown()
+        assertTrue(concurrentStartDone.await(2, TimeUnit.SECONDS))
+        stopperThread.join(2000)
+        starterThread.join(2000)
+        assertFalse(concurrentStartFinishedBeforeStopper.get())
+
+        workGate.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    @Tst("TST-STB-036.2")
+    fun testOnDestroy_clearsStrandedUnpromotedPendingWithoutClobberingNewerGeneration_tstStb036_2() {
+        val ctx = mockk<Context>(relaxed = true)
+        every { ctx.applicationContext } returns ctx
+        val notifMgr = mockk<WorkoutPostProcessingNotificationManager>(relaxed = true)
+        every { notifMgr.buildProgressNotification(any(), any(), any()) } returns mockk(relaxed = true)
+        var startCalls = 0
+
+        // (A) Service created and destroyed BEFORE onStartCommand -> clears stranded pendingFgsGeneration
+        assertTrue(WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ })
+        val unpromotedService = TestablePostProcessingService(Build.VERSION_CODES.UPSIDE_DOWN_CAKE, notifMgr)
+        unpromotedService.onCreate()
+        unpromotedService.onDestroy()
+        assertTrue(WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ })
+        assertEquals("Unpromoted onDestroy must clear stranded pendingFgsGeneration", 2, startCalls)
+
+        // (B) Negative regression: prior service fails tryPromoteForeground -> gen N+1 starts -> delayed onDestroy MUST NOT clobber N+1
+        val failingService = TestablePostProcessingService(Build.VERSION_CODES.UPSIDE_DOWN_CAKE, notifMgr).apply {
+            promoteException = IllegalStateException("Promote failed")
+        }
+        failingService.onCreate()
+        failingService.onStartCommand(null, 0, 41)
+        // New generation N+1 starts while failingService's onDestroy is still queued
+        assertTrue(WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ })
+        assertEquals(3, startCalls)
+        failingService.onDestroy()
+        // Calling startForPostProcessing again MUST coalesce (startCalls remains 3) because N+1 is intact!
+        assertTrue(WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ })
+        assertEquals("Delayed onDestroy of failed-promotion instance must NOT wipe pending generation N+1", 3, startCalls)
+
+        // (C) Negative regression: prior ACTION_STOP instance delayed onDestroy MUST NOT clobber newer gen N+2
+        val stopIntent = mockk<Intent>(relaxed = true)
+        every { stopIntent.action } returns WorkoutPostProcessingService.ACTION_STOP
+        val stopService = TestablePostProcessingService(Build.VERSION_CODES.UPSIDE_DOWN_CAKE, notifMgr)
+        stopService.onCreate()
+        stopService.onStartCommand(stopIntent, 0, 42)
+        assertTrue(WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ })
+        assertEquals(4, startCalls)
+        stopService.onDestroy()
+        assertTrue(WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ })
+        assertEquals("Delayed onDestroy of ACTION_STOP instance must NOT wipe pending generation N+2", 4, startCalls)
+    }
+
+    @Test
+    @Tst("TST-STB-036.2")
+    fun testPendingFgsTtlExpiry_selfHealsDroppedStartIncludingZeroAndNegativeClock_tstStb036_2() {
+        val ctx = mockk<Context>(relaxed = true)
+        every { ctx.applicationContext } returns ctx
+        var fakeClockMs = -5_000L
+        WorkoutPostProcessingService.monotonicClockMsProvider = { fakeClockMs }
+        var startCalls = 0
+
+        // Start at negative monotonic clock value (-5_000 ms)
+        assertTrue(WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ })
+        assertEquals(1, startCalls)
+
+        // Before TTL (14_999 ms elapsed) -> coalesces
+        fakeClockMs = 9_999L
+        assertTrue(WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ })
+        assertEquals(1, startCalls)
+
+        // At TTL (15_000 ms elapsed) -> expires and self-heals with a fresh start!
+        fakeClockMs = 10_000L
+        assertTrue(WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ })
+        assertEquals("Expired pendingFgsGeneration must self-heal after PENDING_FGS_TTL_MS", 2, startCalls)
+
+        // Start at clock == 0L and expire at 15_000L (verifies no > 0L timestamp gating bug)
+        WorkoutPostProcessingService.resetLifecycleStateForTesting()
+        fakeClockMs = 0L
+        WorkoutPostProcessingService.monotonicClockMsProvider = { fakeClockMs }
+        assertTrue(WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ })
+        assertEquals(3, startCalls)
+        fakeClockMs = WorkoutPostProcessingService.PENDING_FGS_TTL_MS
+        assertTrue(WorkoutPostProcessingService.startForPostProcessing(ctx, { mockk(relaxed = true) }) { _, _ -> startCalls++ })
+        assertEquals("Clock starting at 0L must still expire cleanly at PENDING_FGS_TTL_MS", 4, startCalls)
     }
 }

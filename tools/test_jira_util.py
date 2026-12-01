@@ -3,6 +3,7 @@
 Regression unit tests for tools/jira_util.py weekly Schicht rollup ISO-week routing (ATT-9899).
 """
 
+import io
 import os
 import subprocess
 import sys
@@ -1170,6 +1171,219 @@ class TestATT9516BaselineGateAndAutoRevert(unittest.TestCase):
                 )
             self.assertEqual(events[:3], ["post_issue", "post_link", "get_orig"])
             self.assertEqual(events[3][0], "comment")
+
+
+class TestPackSprintUpstreamDependencyGuard(unittest.TestCase):
+    """ATT-9967: pack-sprint skips candidates blocked by unresolved Jira Blocks links or Depends on/Dependencies declarations."""
+
+    mock_config = {
+        "JIRA_URL": "https://jira.example.com",
+        "JIRA_COORDINATOR_USER": "coord@example.com",
+        "JIRA_COORDINATOR_TOKEN": "coord-tok",
+    }
+
+    @staticmethod
+    def _candidate(key, epic="ATT-68", status="Zu erledigen", tier="tier-b", sp=2.0, issuelinks=None, description=""):
+        fields = {
+            "issuetype": {"name": "Feature"},
+            "summary": f"Ticket {key}",
+            "status": {"name": status},
+            "labels": [tier] if tier else [],
+            "parent": {"key": epic} if epic else None,
+            jira_util.STORY_POINTS_FIELD: sp,
+        }
+        if issuelinks is not None:
+            fields["issuelinks"] = issuelinks
+        if description is not None:
+            fields["description"] = description
+        return {"key": key, "fields": fields}
+
+    @patch("jira_util.move_issues_to_sprint_guarded")
+    @patch("jira_util.paged_jql_search")
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config")
+    def test_blocks_inward_link_skips_blocked_and_pulls_upstream_or_next_then_allows_resolved(
+        self, mock_cfg, mock_req, mock_search, mock_move
+    ):
+        mock_cfg.return_value = self.mock_config
+        # Active sprint has 0 occupied lanes
+        mock_req.return_value = {"total": 0, "issues": []}
+
+        # Scenario 1: ATT-9904 is blocked by ATT-9895 (still Zu erledigen in 447, same Epic ATT-68).
+        # pack-sprint must skip ATT-9904 with warning and pull ATT-9895 instead (plus ATT-9910 on Epic-2).
+        blocks_link_open = [{
+            "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+            "inwardIssue": {"key": "ATT-9895", "fields": {"status": {"name": "Zu erledigen"}}},
+        }]
+        # Outward 'blocks' link and 'Relates' link on ATT-9910 must NOT block ATT-9910
+        non_blocking_links = [
+            {
+                "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                "outwardIssue": {"key": "ATT-9999", "fields": {"status": {"name": "Zu erledigen"}}},
+            },
+            {
+                "type": {"name": "Relates", "inward": "relates to", "outward": "relates to"},
+                "inwardIssue": {"key": "ATT-9888", "fields": {"status": {"name": "Zu erledigen"}}},
+            },
+        ]
+        mock_search.return_value = [
+            self._candidate("ATT-9904", epic="ATT-68", tier="tier-b", issuelinks=blocks_link_open),
+            self._candidate("ATT-9895", epic="ATT-68", tier="tier-a"),
+            self._candidate("ATT-9910", epic="ATT-166", tier="tier-c", issuelinks=non_blocking_links),
+        ]
+
+        stdout_capture = io.StringIO()
+        with patch("sys.stdout", stdout_capture):
+            keys = jira_util.pack_sprint_from_po_queue(497, max_lanes=3, role="coordinator")
+
+        self.assertEqual(keys, ["ATT-9895", "ATT-9910"])
+        self.assertIn(
+            "Skipping ATT-9904: blocked by unresolved upstream dependency ATT-9895 (Zu erledigen)",
+            stdout_capture.getvalue(),
+        )
+        # Verify pack-sprint requests issuelinks and description fields
+        searched_fields = mock_search.call_args[0][1]
+        self.assertIn("issuelinks", searched_fields)
+        self.assertIn("description", searched_fields)
+        mock_move.assert_called_once_with(
+            497, ["ATT-9895", "ATT-9910"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID
+        )
+
+        # Scenario 2: Upstream ATT-9895 is resolved ('Final Review (Human)' or 'Erledigt') -> ATT-9904 is pulled
+        for resolved_status in ("Final Review (Human)", "Erledigt"):
+            mock_move.reset_mock()
+            blocks_link_resolved = [{
+                "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                "inwardIssue": {"key": "ATT-9895", "fields": {"status": {"name": resolved_status}}},
+            }]
+            mock_search.return_value = [
+                self._candidate("ATT-9904", epic="ATT-68", tier="tier-b", issuelinks=blocks_link_resolved),
+            ]
+            stdout_capture = io.StringIO()
+            with patch("sys.stdout", stdout_capture):
+                keys_ok = jira_util.pack_sprint_from_po_queue(497, max_lanes=3, role="coordinator")
+            self.assertEqual(keys_ok, ["ATT-9904"])
+            self.assertNotIn("Skipping ATT-9904", stdout_capture.getvalue())
+            mock_move.assert_called_once()
+
+    @patch("jira_util.move_issues_to_sprint_guarded")
+    @patch("jira_util.paged_jql_search")
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config")
+    def test_description_depends_on_and_dependencies_guard(self, mock_cfg, mock_req, mock_search, mock_move):
+        mock_cfg.return_value = self.mock_config
+
+        upstream_status_map = {
+            "ATT-9895": "Implementation",
+            "ATT-9896": "Final Review (Human)",
+            "ATT-9897": "Erledigt",
+        }
+
+        def fake_jira_request(url, method="GET", payload=None, is_binary=False, role="agent1"):
+            if "/rest/agile/1.0/sprint/" in url:
+                return {"total": 0, "issues": []}
+            if "/rest/api/2/issue/" in url:
+                for key, st in upstream_status_map.items():
+                    if f"/rest/api/2/issue/{key}" in url:
+                        return {"key": key, "fields": {"status": {"name": st}}}
+                raise RuntimeError("404 Not Found")
+            raise AssertionError(f"Unexpected jira_request: {url}")
+
+        mock_req.side_effect = fake_jira_request
+
+        # 1. Plain text 'Depends on: ATT-9895' (open) & Jira list 'Dependencies:\n* [ATT-9895|...]' -> skipped
+        # 2. Markdown '**Dependencies:**\n- [ATT-9896](...)' (Final Review (Human)) -> pulled
+        # 3. ADF dict with inlineCard ATT-9897 (Erledigt) + self-reference ATT-9912 -> pulled
+        # 4. Unrelated mention 'Source: ATT-9740' + 'Dependencies: None\n\nh2. AC\n* ATT-9895' -> pulled
+        adf_desc = {
+            "type": "doc",
+            "version": 1,
+            "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": "Depends on:"}]},
+                {
+                    "type": "bulletList",
+                    "content": [
+                        {
+                            "type": "listItem",
+                            "content": [
+                                {
+                                    "type": "paragraph",
+                                    "content": [
+                                        {"type": "inlineCard", "attrs": {"url": "https://jira.example.com/browse/ATT-9897"}},
+                                    ],
+                                }
+                            ],
+                        },
+                        {
+                            "type": "listItem",
+                            "content": [
+                                {"type": "paragraph", "content": [{"type": "text", "text": "ATT-9912 (self)"}]}
+                            ],
+                        },
+                    ],
+                },
+            ],
+        }
+        mock_search.return_value = [
+            self._candidate(
+                "ATT-9904",
+                epic="ATT-68",
+                tier="tier-b",
+                description="Source: Retro ATT-9740\nDepends on: ATT-9895",
+            ),
+            self._candidate(
+                "ATT-9905",
+                epic="ATT-166",
+                tier="tier-b",
+                description="h2. Dependencies\n* [ATT-9895|https://jira.example.com/browse/ATT-9895]",
+            ),
+            self._candidate(
+                "ATT-9906",
+                epic="ATT-232",
+                tier="tier-c",
+                description="Dependencies: ATT-999999",  # Missing/404 upstream must be treated as unresolved
+            ),
+            self._candidate(
+                "ATT-9911",
+                epic="ATT-68",
+                tier="tier-b",
+                description="**Dependencies**:\n\n- [ATT-9896](https://jira.example.com/browse/ATT-9896)",
+            ),
+            self._candidate(
+                "ATT-9912",
+                epic="ATT-166",
+                tier="tier-b",
+                description=adf_desc,
+            ),
+            self._candidate(
+                "ATT-9913",
+                epic="ATT-235",
+                tier="tier-c",
+                description="Source: KW48 (ATT-9740)\nDependencies: None\n\nh2. Acceptance Criteria\n* ATT-9895 stays independent",
+            ),
+        ]
+
+        stdout_capture = io.StringIO()
+        with patch("sys.stdout", stdout_capture):
+            keys = jira_util.pack_sprint_from_po_queue(497, max_lanes=3, role="coordinator")
+
+        out = stdout_capture.getvalue()
+        self.assertEqual(keys, ["ATT-9911", "ATT-9912", "ATT-9913"])
+        self.assertIn("Skipping ATT-9904: blocked by unresolved upstream dependency ATT-9895 (Implementation)", out)
+        self.assertIn("Skipping ATT-9905: blocked by unresolved upstream dependency ATT-9895 (Implementation)", out)
+        self.assertIn("Skipping ATT-9906: blocked by unresolved upstream dependency ATT-999999 (UNKNOWN)", out)
+
+        # Now mark ATT-9895 as Erledigt -> ATT-9904 is pulled cleanly
+        mock_move.reset_mock()
+        upstream_status_map["ATT-9895"] = "Erledigt"
+        mock_search.return_value = [
+            self._candidate("ATT-9904", epic="ATT-68", tier="tier-b", description="Depends on: ATT-9895"),
+        ]
+        stdout_capture = io.StringIO()
+        with patch("sys.stdout", stdout_capture):
+            keys_after = jira_util.pack_sprint_from_po_queue(497, max_lanes=3, role="coordinator")
+        self.assertEqual(keys_after, ["ATT-9904"])
+        mock_move.assert_called_once()
 
 
 if __name__ == "__main__":

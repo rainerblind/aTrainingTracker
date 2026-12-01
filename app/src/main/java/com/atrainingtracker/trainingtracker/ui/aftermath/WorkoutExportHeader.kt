@@ -118,11 +118,12 @@ data class WorkoutDuplicateMetadata(
 )
 
 /**
- * Encapsulated sample data collections for physiology computation (REQ-DAT-042.4).
+ * Encapsulated sample data collections for physiology computation (REQ-DAT-042.4, REQ-WKO-044.3).
  */
 data class PowerSpeedHrSamples(
     val powerSamples: List<Double?>,
     val speedSamples: List<Double?>,
     val hrSamples: List<Double?>,
-    val timestampsSec: List<Long?> = emptyList()
+    val timestampsSec: List<Long?> = emptyList(),
+    val positions: List<com.google.android.gms.maps.model.LatLng?> = emptyList()
 )

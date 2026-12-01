@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.tracker
 
+import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardStateStore
+
 /**
  * Functional callback invoked when a discrete workout lifecycle transition should notify
  * internal repository listeners via {@link TrackerService#WORKOUT_UPDATED_INTENT}.

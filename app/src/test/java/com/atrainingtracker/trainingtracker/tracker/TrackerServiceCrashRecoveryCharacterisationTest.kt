@@ -41,7 +41,7 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataReposit
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
-import com.atrainingtracker.trainingtracker.tracker.TrackerService.ResumedWorkoutState
+import com.atrainingtracker.trainingtracker.tracker.model.ResumedWorkoutState
 import com.atrainingtracker.trainingtracker.tracker.TrackerService.StartType
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseManager
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseState
@@ -188,6 +188,7 @@ class TrackerServiceCrashRecoveryCharacterisationTest {
 
     @Before
     fun setUp() {
+        TrackerService.resetFgsStartStateForTesting()
         context = ApplicationProvider.getApplicationContext()
 
         val appContextField = TrainingApplication::class.java.getDeclaredField("cAppContext")
@@ -240,6 +241,7 @@ class TrackerServiceCrashRecoveryCharacterisationTest {
 
     @After
     fun tearDown() {
+        TrackerService.resetFgsStartStateForTesting()
         RadarLightController.reset()
         BANALServiceRepository.resetForTesting(null)
         WorkoutRepository.resetForTesting(null)

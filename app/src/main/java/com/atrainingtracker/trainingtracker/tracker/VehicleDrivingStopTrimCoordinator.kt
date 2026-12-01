@@ -25,13 +25,10 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController
-import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController
 import com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
 import com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMath
-import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.ConcurrentHashMap
@@ -174,42 +171,6 @@ object VehicleDrivingStopTrimCoordinator {
     }
 
     /**
-     * Captures armed Polar/ERTS snapshot + consumed session-bound trim anchor and enqueues
-     * asynchronous post-processing from `TrackerService.endWorkout()` (`REQ-WKO-041.2`).
-     */
-    @JvmStatic
-    fun enqueuePostProcessing(
-        appContext: Context,
-        workoutId: Long,
-        baseFileName: String?,
-        h10Armed: Boolean,
-        sessionGeneration: Int
-    ) {
-        val trimAnchor = consumePendingTrimAnchor(sessionGeneration, workoutId)
-        if (workoutId <= 0L && (baseFileName == null || baseFileName.trim().isEmpty())) return
-        val h10StartMs = if (h10Armed) PolarH10OfflineController.getEffectiveAnchorStartTimeMs() else 0L
-        val h10Token = if (h10Armed) PolarH10OfflineController.getArmedSessionToken() else 0L
-        val verityArmed = PolarVeritySenseOfflineController.isRecordingArmed()
-        val verityStartMs = if (verityArmed) PolarVeritySenseOfflineController.getSessionStartTimeMs() else 0L
-        val verityToken = if (verityArmed) PolarVeritySenseOfflineController.getArmedSessionToken() else 0L
-        val ertsEnabled = SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(appContext)
-        val request = WorkoutPostProcessingCoordinator.PostProcessingRequest(
-            workoutId = workoutId,
-            baseFileName = baseFileName,
-            h10Armed = h10Armed,
-            h10StartMs = h10StartMs,
-            h10ArmedToken = h10Token,
-            verityArmed = verityArmed,
-            verityStartMs = verityStartMs,
-            verityArmedToken = verityToken,
-            ertsEnabled = ertsEnabled,
-            workoutEndMs = System.currentTimeMillis(),
-            trimToAnchor = trimAnchor
-        )
-        WorkoutPostProcessingCoordinator.enqueue(appContext, request)
-    }
-
-    /**
      * Executes transactional car-driving tail truncation inside `WorkoutPostProcessingCoordinator`
      * strictly before HRV/ERTS recomputation and export (`REQ-WKO-041.2`, `REQ-WKO-041.3`).
      */
@@ -239,9 +200,7 @@ object VehicleDrivingStopTrimCoordinator {
                 triggerExport = false
             )
             if (cropResult.isSuccess) {
-                if (anchor.timestampMs > 0L) {
-                    runCatching { rrRepository.deleteIntervalsAfterTimestamp(workoutId, anchor.timestampMs) }
-                }
+                deleteTrimmedRrIntervalsSafe(rrRepository, workoutId, anchor.timestampMs)
                 VehicleDrivingAlertStateRepository.publishTrimFeedback(
                     VehicleDrivingTrimFeedback.Applied(workoutId, tailDurationS, tailDistanceM)
                 )
@@ -261,6 +220,24 @@ object VehicleDrivingStopTrimCoordinator {
                 VehicleDrivingTrimFeedback.FallbackUnmodified(workoutId)
             )
             false
+        }
+    }
+
+    private suspend fun deleteTrimmedRrIntervalsSafe(
+        rrRepository: WorkoutRrRepository,
+        workoutId: Long,
+        anchorTimestampMs: Long
+    ) {
+        if (anchorTimestampMs <= 0L) return
+        try {
+            rrRepository.deleteIntervalsAfterTimestamp(workoutId, anchorTimestampMs)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            safeWarn(
+                "Failed deleting trimmed RR intervals after $anchorTimestampMs " +
+                    "for workout $workoutId: ${t.message}"
+            )
         }
     }
 

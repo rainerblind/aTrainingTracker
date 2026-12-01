@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.tracker
 
+import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardStateStore
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

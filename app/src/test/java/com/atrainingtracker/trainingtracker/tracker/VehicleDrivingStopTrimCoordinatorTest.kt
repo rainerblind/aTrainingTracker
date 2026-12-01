@@ -19,19 +19,24 @@
 package com.atrainingtracker.trainingtracker.tracker
 
 import android.content.Context
+import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingTriggerReason
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -283,5 +288,72 @@ class VehicleDrivingStopTrimCoordinatorTest {
             VehicleDrivingTrimFeedback.FallbackUnmodified(88L),
             VehicleDrivingAlertStateRepository.consumeTrimFeedback()
         )
+    }
+
+    @Test
+    @Tst("TST-WKO-044.5")
+    fun executeTailTrim_logsWarningWhenRrDeletionThrowsAndStillReturnsApplied_TST_WKO_044_5() = runTest {
+        mockkStatic(Log::class)
+        every { Log.w(any<String>(), any<String>()) } returns 0
+
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        val mockRrRepo = mockk<WorkoutRrRepository>(relaxed = true)
+        val samples = listOf(
+            sample(1L, 0, 0L, 0.0),
+            sample(2L, 1, 60L, 300.0),
+            sample(3L, 2, 180L, 3300.0)
+        )
+        coEvery { mockRepo.getCropSamplePoints(91L) } returns samples
+        coEvery { mockRepo.cropWorkout(91L, 0, 1, triggerExport = false) } returns Result.success(Unit)
+        coEvery {
+            mockRrRepo.deleteIntervalsAfterTimestamp(91L, 1_700_000_060_000L)
+        } throws IllegalStateException("RR DB busy")
+
+        val anchor = MultisportTelemetryAnchor(1_700_000_060_000L, 60, 60, 300.0)
+        val ok = VehicleDrivingStopTrimCoordinator.executeTailTrim(
+            context = context,
+            workoutId = 91L,
+            anchor = anchor,
+            repository = mockRepo,
+            rrRepository = mockRrRepo
+        )
+
+        assertTrue("Non-fatal RR deletion failure must preserve Applied crop outcome", ok)
+        verify(atLeast = 1) {
+            Log.w(any<String>(), match<String> { it.contains("Failed deleting trimmed RR intervals") && it.contains("91") })
+        }
+        assertTrue(VehicleDrivingAlertStateRepository.consumeTrimFeedback() is VehicleDrivingTrimFeedback.Applied)
+    }
+
+    @Test
+    @Tst("TST-WKO-044.5")
+    fun executeTailTrim_rethrowsCancellationExceptionFromRrDeletion_TST_WKO_044_5() = runTest {
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        val mockRrRepo = mockk<WorkoutRrRepository>(relaxed = true)
+        val samples = listOf(
+            sample(1L, 0, 0L, 0.0),
+            sample(2L, 1, 60L, 300.0),
+            sample(3L, 2, 180L, 3300.0)
+        )
+        coEvery { mockRepo.getCropSamplePoints(92L) } returns samples
+        coEvery { mockRepo.cropWorkout(92L, 0, 1, triggerExport = false) } returns Result.success(Unit)
+        coEvery {
+            mockRrRepo.deleteIntervalsAfterTimestamp(92L, 1_700_000_060_000L)
+        } throws CancellationException("Coroutine cancelled during RR trim")
+
+        val anchor = MultisportTelemetryAnchor(1_700_000_060_000L, 60, 60, 300.0)
+        var cancelled = false
+        try {
+            VehicleDrivingStopTrimCoordinator.executeTailTrim(
+                context = context,
+                workoutId = 92L,
+                anchor = anchor,
+                repository = mockRepo,
+                rrRepository = mockRrRepo
+            )
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+        assertTrue("CancellationException from RR deletion must propagate", cancelled)
     }
 }

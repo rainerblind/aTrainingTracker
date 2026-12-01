@@ -29,8 +29,6 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.ServiceConnection;
 import android.content.pm.ServiceInfo;
-import android.database.Cursor;
-import android.database.SQLException;
 import android.database.sqlite.SQLiteDatabase;
 import android.location.Location;
 import android.os.Build;
@@ -38,7 +36,6 @@ import android.os.IBinder;
 import android.util.Log;
 import java.util.concurrent.CompletableFuture;
 import com.atrainingtracker.util.EnumUtils;
-import com.atrainingtracker.util.LifecycleUtils;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -113,6 +110,11 @@ import java.util.HashSet;
 import java.util.Set;
 import com.atrainingtracker.banalservice.BSportType;
 import com.atrainingtracker.banalservice.odometry.MovingSpeedSummary;
+import com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor;
+import com.atrainingtracker.trainingtracker.tracker.model.AltitudeStatsSnapshot;
+import com.atrainingtracker.trainingtracker.tracker.model.ExtremaUpdate;
+import com.atrainingtracker.trainingtracker.tracker.model.ResumedWorkoutState;
+import com.atrainingtracker.trainingtracker.tracker.model.TrackerBroadcastContracts;
 import java.util.Locale;
 import java.util.Map;
 import java.util.SortedSet;
@@ -120,24 +122,9 @@ import java.util.TreeSet;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * The core background service responsible for live workout tracking and session persistence.
- *
- * This service manages the "1Hz Technical Sampling Loop" which ensures a deterministic
- * time-base for all recorded data. Its primary responsibilities include:
- * 1. **Data Acquisition**: Coordinating with [BANALService] to pull real-time sensor telemetry.
- * 2. **Session Persistence**: Maintaining the `WorkoutSummaries` and `WorkoutSamples` databases.
- * 3. **Lifecycle Management**: Handling Start/Stop/Pause states and implementing WakeLock
- *    protection to prevent data gaps during screen-off periods.
- * 4. **Post-Processing**: Calculating session averages and extrema (peaks) upon completion.
- *
- * Architectural Role: Primary business logic layer for real-time data recording.
- * Threading: Uses a dedicated [ScheduledExecutorService] for the high-precision sampling loop.
- */
 /**
  * The core background service responsible for live workout tracking and session persistence.
  *
@@ -153,14 +140,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Threading: Uses a dedicated ScheduledExecutorService for the high-precision sampling loop.
  */
 public class TrackerService extends Service {
-    // TODO: probably, we also have to remove this and use the keywords of WorkoutSummaries directly.
-    // there seems to be also a problem with workout_name and the base_file_name...
-    public static final String WORKOUT_NAME = "de.rainerblind.trainingtracker.TrackerService.WORKOUT_NAME";
-    public static final String TRACKING_STARTED_INTENT = "de.rainerblind.trainingtracker.TrackerService.TRACKING_STARTED_INTENT";
-    public static final String TRACKING_FINISHED_INTENT = "de.rainerblind.trainingtracker.TrackerService.TRACKING_FINISHED_INTENT";
-    public static final String TRACKING_ABORTED_INTENT = "com.atrainingtracker.trainingtracker.tracker.TrackerService.TRACKING_ABORTED_INTENT";
-    public static final String WORKOUT_ID               = "WORKOUT_ID";
-    public static final String WORKOUT_UPDATED_INTENT   = "com.atrainingtracker.trainingtracker.WOKRKOUT_UPDATED_INTENT";
+    public static final String WORKOUT_NAME = TrackerBroadcastContracts.WORKOUT_NAME;
+    public static final String TRACKING_STARTED_INTENT = TrackerBroadcastContracts.TRACKING_STARTED_INTENT;
+    public static final String TRACKING_FINISHED_INTENT = TrackerBroadcastContracts.TRACKING_FINISHED_INTENT;
+    public static final String TRACKING_ABORTED_INTENT = TrackerBroadcastContracts.TRACKING_ABORTED_INTENT;
+    public static final String WORKOUT_ID               = TrackerBroadcastContracts.WORKOUT_ID;
+    public static final String WORKOUT_UPDATED_INTENT   = TrackerBroadcastContracts.WORKOUT_UPDATED_INTENT;
 
     // Same sensor types from the old thread. Used for Averages.
     @VisibleForTesting
@@ -202,7 +187,6 @@ public class TrackerService extends Service {
     private final ThreadLocal<Integer> mFinalizationSessionGeneration = new ThreadLocal<>();
     private volatile boolean mReceiversRegistered = false;
     @Nullable private volatile MilestoneAutoNamingManager.MilestoneCelebrationData mFirstJubileeCelebrationData = null;
-    private volatile boolean mDeferHrPhysiologyToPostProcessing = false;
     // we assume that we start while the BANAL Service is searching
     protected volatile boolean mSearching = true;
     protected volatile boolean mCreateNewLapWhenConnectedToBanalService = false;
@@ -291,7 +275,6 @@ public class TrackerService extends Service {
         }
         return mWorkoutRrRepository;
     }
-    private volatile ScheduledFuture mTrackerHandle;
     private final SampleClockSynchronizer mSampleClockSynchronizer = new SampleClockSynchronizer(
             () -> mScheduler, () -> mIsStopping, this::runSamplingTick);
     private static final int RR_FLUSH_BATCH_THRESHOLD = 100;
@@ -468,16 +451,11 @@ public class TrackerService extends Service {
     }
 
     /**
-     * Cancels the active 1 Hz sampling tracker handle and clears the reference ({@code REQ-TRK-026.3}, {@code REQ-TRK-033.1}).
+     * Stops the active 1 Hz sampling listener ({@code REQ-TRK-026.3}, {@code REQ-TRK-033.1}).
      */
     @VisibleForTesting
     void cancelTrackerHandle() {
         mSampleClockSynchronizer.stopSampling(mBanalService);
-        ScheduledFuture<?> handle = mTrackerHandle;
-        if (handle != null) {
-            handle.cancel(true);
-            mTrackerHandle = null;
-        }
     }
 
     /**
@@ -719,9 +697,11 @@ public class TrackerService extends Service {
     private final Set<Long> mActiveSessionDeviceIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile LiveWorkoutSession mLiveSession;
     private volatile boolean mIsRehydrating = false;
+    private volatile boolean mIsResumingState = false;
     private volatile CompletableFuture<Void> mTableInitializationFuture = CompletableFuture.completedFuture(null);
     private final WorkoutRecordingErrorCollector mDiagnosticCollector = new WorkoutRecordingErrorCollector();
     private volatile StartType mStartType;
+    private volatile Boolean mExplicitIndoorOverride = null;
     private volatile boolean mWorkoutStartLocationRecorded = false;
 
     public CompletableFuture<Void> getTableInitializationFuture() {
@@ -738,7 +718,8 @@ public class TrackerService extends Service {
             mMultisportLapCoordinator.onLapSummaryIntent(intent, mWorkoutID, System.currentTimeMillis(),
                     mTimeActive_s, mTimeTotal_s, mDistanceTotal_m, mIsStopping, getWorkoutRepository(),
                     (nr, t, d, s) -> { saveLap(nr, t, d, s); return kotlin.Unit.INSTANCE; },
-                    id -> { mBroadcastTracker.onDiscreteEdge(id); return kotlin.Unit.INSTANCE; });
+                    id -> { mBroadcastTracker.onDiscreteEdge(id); return kotlin.Unit.INSTANCE; },
+                    mTableInitializationFuture, mDbExecutor, mSampleClockSynchronizer, () -> mWorkoutID);
         }
     };
     final BroadcastReceiver mMultisportTransitionReceiver = new BroadcastReceiver() {
@@ -808,12 +789,15 @@ public class TrackerService extends Service {
                 if (isBaroCanonical && (canonicalShifted > 0 || sessionEpochStartTimeMs <= 0)) {
                     if (session != null) {
                         LiveWorkoutSession.RunningStats altStats = session.getSensorStatsSnapshot(SensorType.ALTITUDE);
+                        AltitudeStatsSnapshot altSnapshot = altStats != null
+                                ? new AltitudeStatsSnapshot(altStats.min, altStats.max, altStats.getAverage(), altStats.getCount())
+                                : null;
                         getWorkoutRepository().syncAltitudeSummaryFromSession(
                                 workoutId,
                                 session.getSampledAltitudes(),
                                 session.getSampledAscent(),
                                 session.getSampledDescent(),
-                                altStats);
+                                altSnapshot);
                     } else {
                         getWorkoutRepository().shiftAltitudeData(workoutId, altitudeCorrection, prevCalTimeMs, currentCalTimeMs);
                     }
@@ -864,7 +848,8 @@ public class TrackerService extends Service {
     // finally the main tracking routine, triggered by ClockDevice's authoritative 1-Hz tick
     final Runnable tracker = () -> runSamplingTick(null);
 
-    private void runSamplingTick(@Nullable ClockTickSnapshot clockSnapshot) {
+    @VisibleForTesting
+    void runSamplingTick(@Nullable ClockTickSnapshot clockSnapshot) {
             try {
                 if (mIsStopping) {
                     return;
@@ -916,12 +901,7 @@ public class TrackerService extends Service {
             if (DEBUG) Log.i(TAG, "connected to BANAL Service");
             if (mBanalService != null) {
                 if (!mIsStopping) mBanalService.addRrBeatListener(mRrBeatListener);
-                try {
-                    long sportTypeId = getSportTypeId();
-                    boolean isIndoor = getSportTypesRepository().isIndoorSportType(sportTypeId);
-                    mBanalService.setIndoorMode(isIndoor);
-                } catch (Throwable ignored) {
-                }
+                applySportIndoorModeAsync(mBanalService);
                 syncRadarLightCyclingState(mBanalService);
             }
 
@@ -934,18 +914,15 @@ public class TrackerService extends Service {
             if (mResumeFromPausedWhenConnectedToBanalService) {
                 recreateValuesWhenResuming();
                 mResumeFromPausedWhenConnectedToBanalService = false;
-                // mBanalService.resumeFromPaused();
             }
-
             if (mResumeTrackingWhenConnectedToBanalService) {
                 recreateValuesWhenResuming();
                 mResumeTrackingWhenConnectedToBanalService = false;
-                // mBanalService.resumeTracking();
             }
-
             if (mCreateNewLapWhenConnectedToBanalService) {
                 mCreateNewLapWhenConnectedToBanalService = false;
-                createNewLap();
+                mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor,
+                        TrackerService.this::createNewLap, ex -> Log.e(TAG, "Deferred createNewLap skipped: " + ex.getMessage()));
             }
 
             if (!BANALService.isSearching()) {
@@ -968,7 +945,7 @@ public class TrackerService extends Service {
                     if (AutoPauseManager.shouldStartInAutoPause(config, sportType, speedMps, hasSpeedSource)) {
                         mAutoPauseManager.setState(AutoPauseState.AUTO_PAUSED);
                         mAutoPauseManager.resetDebounceCounter();
-                        mTrainingApplication.pauseTracking(true);
+                        if (mTrainingApplication != null) mTrainingApplication.pauseTracking(true);
                     }
                 }
             }
@@ -996,7 +973,8 @@ public class TrackerService extends Service {
         // ATT-3045: Ensure location devices are checked/initialized defensively upon service creation
         BANALService.checkOrInitializeLocationDevices();
 
-        mTrainingApplication = (TrainingApplication) getApplication();
+        Application app = getApplication();
+        mTrainingApplication = (app instanceof TrainingApplication) ? (TrainingApplication) app : null;
         mWorkoutRepository = getWorkoutRepository();
         mSportTypesRepository = getSportTypesRepository();
         mDeviceDataRepository = getDeviceDataRepository();
@@ -1029,49 +1007,30 @@ public class TrackerService extends Service {
         acquireWakeLock();
     }
 
+    private BroadcastReceiver[] transientReceivers() {
+        return new BroadcastReceiver[]{mSearchingFinishedReceiver, mAltitudeCorrectionReceiver, mLapSummaryReceiver, mMultisportTransitionReceiver, mUserSelectedSportTypeChangedReceiver};
+    }
+
     protected synchronized void registerTransientReceivers() {
         if (!mReceiversRegistered) {
             try {
-                ContextCompat.registerReceiver(this, mSearchingFinishedReceiver, mSearchingFinishedFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
-                ContextCompat.registerReceiver(this, mAltitudeCorrectionReceiver, mAltitudeCorrectionFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
-                ContextCompat.registerReceiver(this, mLapSummaryReceiver, mLapSummaryFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
-                ContextCompat.registerReceiver(this, mMultisportTransitionReceiver, new IntentFilter(BANALService.MULTISPORT_TRANSITION_INTENT), ContextCompat.RECEIVER_NOT_EXPORTED);
-                ContextCompat.registerReceiver(this, mUserSelectedSportTypeChangedReceiver, new IntentFilter(BANALService.SPORT_TYPE_CHANGED_BY_USER_INTENT), ContextCompat.RECEIVER_NOT_EXPORTED);
-                mReceiversRegistered = true;
-            } catch (Throwable t) {
-                Log.w(TAG, "Error registering transient receivers", t);
-            }
+                IntentFilter[] filters = {mSearchingFinishedFilter, mAltitudeCorrectionFilter, mLapSummaryFilter, new IntentFilter(BANALService.MULTISPORT_TRANSITION_INTENT), new IntentFilter(BANALService.SPORT_TYPE_CHANGED_BY_USER_INTENT)};
+                mReceiversRegistered = TrackerServiceLifecycleHelper.registerReceiversAtomically(this, transientReceivers(), filters, TAG);
+            } catch (Throwable t) { Log.w(TAG, "Error registering transient receivers", t); }
         }
     }
 
     protected synchronized void unregisterTransientReceivers() {
         if (mReceiversRegistered) {
             try {
-                LifecycleUtils.safeUnregisterReceiver(this, mSearchingFinishedReceiver, TAG);
-                LifecycleUtils.safeUnregisterReceiver(this, mAltitudeCorrectionReceiver, TAG);
-                LifecycleUtils.safeUnregisterReceiver(this, mLapSummaryReceiver, TAG);
-                LifecycleUtils.safeUnregisterReceiver(this, mMultisportTransitionReceiver, TAG);
-                LifecycleUtils.safeUnregisterReceiver(this, mUserSelectedSportTypeChangedReceiver, TAG);
+                TrackerServiceLifecycleHelper.unregisterReceiversSafely(this, transientReceivers(), TAG);
                 mReceiversRegistered = false;
-            } catch (Throwable t) {
-                Log.w(TAG, "Error unregistering transient receivers", t);
-            }
+            } catch (Throwable t) { Log.w(TAG, "Error unregistering transient receivers", t); }
         }
     }
 
-    protected void acquireWakeLock() {
-        if (wakeLock == null) {
-            try {
-                android.os.PowerManager powerManager = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
-                if (powerManager != null) {
-                    wakeLock = powerManager.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "aTrainingTracker:TrackingLock");
-                    wakeLock.acquire();
-                    if (DEBUG) Log.d(TAG, "WakeLock acquired");
-                }
-            } catch (Throwable t) {
-                Log.w(TAG, "Error acquiring WakeLock", t);
-            }
-        }
+    protected synchronized void acquireWakeLock() {
+        wakeLock = TrackerServiceLifecycleHelper.acquireOrRefreshWakeLock(this, wakeLock, TAG);
     }
 
     protected synchronized void releaseWakeLock() {
@@ -1156,10 +1115,10 @@ public class TrackerService extends Service {
             mTrackingInterrupted = true;
             showTrackingInterruptedNotification();
             performStopSelf();
-            return Service.START_STICKY;
+            return Service.START_NOT_STICKY;
         }
         if (!promoteForegroundForStart()) {
-            return Service.START_STICKY;
+            return Service.START_NOT_STICKY;
         }
         if (sPendingStopBeforeStart.getAndSet(false)) {
             if (DEBUG) Log.d(TAG, "onStartCommand: deferred pre-start stop fulfilled after FGS promotion");
@@ -1201,25 +1160,17 @@ public class TrackerService extends Service {
             }
         }
         if (startType == StartType.START_NORMAL || startType == StartType.RESUME_BY_USER || startType == StartType.RESUME_AUTOMATICALLY) {
-            try {
-                RadarLightController.onWorkoutStarted(this, RadarLightController.resolveIsCycling(mBanalService));
-            } catch (Throwable ignored) {}
-
-            long sportTypeId = getSportTypeId();
-            boolean isIndoor = false;
+            try { RadarLightController.onWorkoutStarted(this, RadarLightController.resolveIsCycling(mBanalService)); } catch (Throwable ignored) {}
             if (intent != null && intent.hasExtra(EXTRA_INDOOR)) {
-                isIndoor = intent.getBooleanExtra(EXTRA_INDOOR, false);
+                boolean isIndoor = intent.getBooleanExtra(EXTRA_INDOOR, false);
+                mExplicitIndoorOverride = isIndoor;
+                if (mBanalService != null) { mBanalService.setIndoorMode(isIndoor); } else { BANALService.setStaticIndoorMode(isIndoor); }
             } else {
-                try {
-                    isIndoor = getSportTypesRepository().isIndoorSportType(sportTypeId);
-                } catch (Throwable ignored) {
-                }
+                mExplicitIndoorOverride = null;
+                if (startType != StartType.START_NORMAL) applySportIndoorModeAsync(mBanalService);
             }
-            if (mBanalService != null) {
-                mBanalService.setIndoorMode(isIndoor);
-            } else {
-                BANALService.setStaticIndoorMode(isIndoor);
-            }
+        } else {
+            mExplicitIndoorOverride = null;
         }
         switch (startType) {
             case START_NORMAL:
@@ -1250,20 +1201,6 @@ public class TrackerService extends Service {
                 if (BuildConfig.DEBUG) {
                     getDebugHeapWatchdog().startSession(mBaseFileName);
                 }
-                try {
-                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder.startActiveSession(
-                            getApplicationContext(),
-                            mBaseFileName,
-                            startTimeMs,
-                            (int) getSportTypeId()
-                    );
-                } catch (Throwable t) {
-                    Log.w(TAG, "Error starting PolarRawTelemetryRecorder active session: " + t.getMessage());
-                }
-                try {
-                    BSportType startSport = getSportTypesRepository().getBSportType(getSportTypeId());
-                    com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.startActiveSession(getApplicationContext(), mBaseFileName, getSportTypeId(), startSport != null ? startSport.ordinal() : -1);
-                } catch (Throwable t) { Log.w(TAG, "Error starting SmartphoneRawTelemetryRecorder: " + t.getMessage()); }
                 mSamplesTableName = WorkoutRepository.getSamplesTableName(mBaseFileName);
                 mLiveSession = new LiveWorkoutSession(0, IMPORTANT_SENSOR_TYPES);
                 mLiveSession.setSessionEpochStartTimeMs(startTimeMs);
@@ -1374,15 +1311,19 @@ public class TrackerService extends Service {
         performStopSelf();
     }
 
+    protected Notification createFallbackForegroundNotification() {
+        return TrackerServiceLifecycleHelper.buildFallbackTrackingNotification(this);
+    }
+
     private boolean promoteForegroundForStart() {
-        Notification notification = mTrainingApplication != null ? mTrainingApplication.getSearchingAndTrackingNotification() : null;
-        if (notification == null) { sFgsStartPending.set(false); return true; }
         try {
+            Notification notification = TrackerServiceLifecycleHelper.resolveForegroundNotification(
+                    mTrainingApplication, this::createFallbackForegroundNotification, TAG);
             performStartForeground(TrainingApplication.TRACKING_NOTIFICATION_ID, notification, determineForegroundServiceType());
             mIsForegroundPromoted = true;
             sFgsStartPending.set(false);
             return true;
-        } catch (SecurityException | IllegalStateException e) {
+        } catch (RuntimeException e) {
             Log.e(TAG, "Failed to start foreground service: " + e.getMessage(), e);
             sFgsStartPending.set(false); mIsForegroundPromoted = false; mTrackingInterrupted = true;
             if (mTableInitializationFuture != null && !mTableInitializationFuture.isDone()) mTableInitializationFuture.cancel(false);
@@ -1498,6 +1439,7 @@ public class TrackerService extends Service {
      *                      simulator/snooze and watchdog session while keeping executors alive).
      */
     private void stopTrackingControllersAndTransientState(boolean fromOnDestroy) {
+        mExplicitIndoorOverride = null;
         cancelTrackerHandle();
         detachRrBeatListener();
         if (fromOnDestroy) {
@@ -1768,47 +1710,6 @@ public class TrackerService extends Service {
         enqueueAsyncFinalization(true, null);
     }
 
-    @VisibleForTesting
-    public static final class ResumedWorkoutState {
-        public final String baseFileName;
-        public final long workoutId;
-        public final int timeTotal_s;
-        public final int timeActive_s;
-        public final int calories;
-        public final int lapNr;
-        public final double distanceTotal_m;
-        public final double ascent;
-        public final double descent;
-        public final int timeLap_s;
-        public final double distanceLap_m;
-        public final double lastAltitudeM;
-
-        public ResumedWorkoutState(
-                @NonNull String baseFileName, long workoutId, int timeTotal_s, int timeActive_s,
-                int calories, int lapNr, double distanceTotal_m, double ascent, double descent,
-                int timeLap_s, double distanceLap_m, double lastAltitudeM) {
-            this.baseFileName = baseFileName; this.workoutId = workoutId;
-            this.timeTotal_s = timeTotal_s; this.timeActive_s = timeActive_s;
-            this.calories = calories; this.lapNr = lapNr;
-            this.distanceTotal_m = distanceTotal_m; this.ascent = ascent; this.descent = descent;
-            this.timeLap_s = timeLap_s; this.distanceLap_m = distanceLap_m;
-            this.lastAltitudeM = lastAltitudeM;
-        }
-
-        public ResumedWorkoutState(
-                @NonNull String baseFileName, long workoutId, int timeTotal_s, int timeActive_s,
-                int calories, int lapNr, double distanceTotal_m, double ascent, double descent,
-                int timeLap_s, double distanceLap_m) {
-            this(baseFileName, workoutId, timeTotal_s, timeActive_s, calories, lapNr, distanceTotal_m, ascent, descent, timeLap_s, distanceLap_m, Double.NaN);
-        }
-
-        public ResumedWorkoutState(
-                @NonNull String baseFileName, long workoutId, int timeTotal_s, int timeActive_s,
-                int calories, int lapNr, double distanceTotal_m) {
-            this(baseFileName, workoutId, timeTotal_s, timeActive_s, calories, lapNr, distanceTotal_m, 0.0, 0.0, timeActive_s, distanceTotal_m, Double.NaN);
-        }
-    }
-
     /**
      * Resolves the quoted sample table name for the given {@code baseFileName} safely at the
      * service boundary ({@code REQ-TRK-026.2}, {@code ATT-3980}).
@@ -1828,51 +1729,70 @@ public class TrackerService extends Service {
         }
     }
 
-    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    void recreateValuesWhenResuming() {
-        ResumedWorkoutState state = null;
-        try {
-            state = getWorkoutRepository().getResumedWorkoutState();
-            if (state == null) {
-                Log.w(TAG, "recreateValuesWhenResuming: No workout summary record found to resume.");
-                if (mTableInitializationFuture != null && !mTableInitializationFuture.isDone()) {
-                    mTableInitializationFuture.completeExceptionally(
-                            new IllegalStateException("No workout summary record found to resume"));
-                }
-                return;
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "recreateValuesWhenResuming: Failed to extract resume record from database", e);
-            if (mTableInitializationFuture != null && !mTableInitializationFuture.isDone()) {
-                mTableInitializationFuture.completeExceptionally(e);
-            }
-            return;
+    private boolean runOnDbExecutor(@NonNull Runnable task) {
+        if (mDbExecutor != null && !mDbExecutor.isShutdown()) {
+            try { mDbExecutor.execute(task); return true; } catch (java.util.concurrent.RejectedExecutionException e) { Log.w(TAG, "DB task dropped: " + e.getMessage()); return false; }
         }
-
-        applyResumedState(state);
+        task.run();
+        return true;
     }
 
-    /**
-     * Applies restored workout state on resume ({@code RESUME_BY_USER} or {@code RESUME_SERVICE_RECREATION}),
-     * synchronizing {@code mSamplesTableName} with {@code mBaseFileName}, instantiating and rehydrating
-     * {@code mLiveSession} on {@code mDbExecutor}, completing {@code mTableInitializationFuture}, and
-     * broadcasting {@code notifyTrackingStarted(mWorkoutID)}
-     * ({@code REQ-TRK-026.1}, {@code REQ-TRK-026.3}, {@code REQ-TRK-031.3}, {@code ATT-3980}, {@code ATT-3987}).
-     */
+    private void applySportIndoorModeAsync(@Nullable final BANALServiceComm banal) {
+        final Boolean explicitIndoor = mExplicitIndoorOverride;
+        if (explicitIndoor != null) {
+            BANALServiceComm target = banal != null ? banal : mBanalService;
+            if (target != null) { target.setIndoorMode(explicitIndoor); } else { BANALService.setStaticIndoorMode(explicitIndoor); }
+            return;
+        }
+        runOnDbExecutor(() -> {
+            try {
+                Boolean overrideNow = mExplicitIndoorOverride;
+                boolean isIndoor = overrideNow != null ? overrideNow : getSportTypesRepository().isIndoorSportType(getSportTypeId());
+                BANALServiceComm target = banal != null ? banal : mBanalService;
+                if (target != null) { target.setIndoorMode(isIndoor); } else { BANALService.setStaticIndoorMode(isIndoor); }
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    void recreateValuesWhenResuming() {
+        if (mTableInitializationFuture == null || mTableInitializationFuture.isDone()) mTableInitializationFuture = new CompletableFuture<>();
+        mIsResumingState = true;
+        boolean submitted = runOnDbExecutor(() -> {
+            try {
+                ResumedWorkoutState state = getWorkoutRepository().getResumedWorkoutState();
+                if (state == null) {
+                    Log.w(TAG, "recreateValuesWhenResuming: No workout summary record found to resume.");
+                    if (mTableInitializationFuture != null && !mTableInitializationFuture.isDone()) {
+                        mTableInitializationFuture.completeExceptionally(
+                                new IllegalStateException("No workout summary record found to resume"));
+                    }
+                    return;
+                }
+                applyResumedState(state);
+            } catch (Exception e) {
+                Log.e(TAG, "recreateValuesWhenResuming: Failed to extract resume record from database", e);
+                if (mTableInitializationFuture != null && !mTableInitializationFuture.isDone()) {
+                    mTableInitializationFuture.completeExceptionally(e);
+                }
+            } finally {
+                mIsResumingState = false;
+            }
+        });
+        if (!submitted) {
+            mIsResumingState = false;
+            if (mTableInitializationFuture != null && !mTableInitializationFuture.isDone()) mTableInitializationFuture.completeExceptionally(new java.util.concurrent.RejectedExecutionException("mDbExecutor rejected resume"));
+        }
+    }
+
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     void applyResumedState(@NonNull ResumedWorkoutState state) {
         mBaseFileName = state.baseFileName;
         mSamplesTableName = resolveSamplesTableNameSafely(mBaseFileName);
         mWorkoutID = state.workoutId;
-        mTimeTotal_s = state.timeTotal_s;
-        mTimeActive_s = state.timeActive_s;
-        mDistanceTotal_m = state.distanceTotal_m;
-        try {
-            int maxBeat = getWorkoutRrRepository().getMaxBeatIndexBlocking(mWorkoutID);
-            mRrBeatIndexCounter.set(maxBeat >= 0 ? maxBeat + 1 : 0);
-        } catch (Throwable t) {
-            Log.e(TAG, "Error restoring RR beat index counter on resume for workout " + mWorkoutID, t);
-        }
+        mTimeTotal_s = state.timeTotalS;
+        mTimeActive_s = state.timeActiveS;
+        mDistanceTotal_m = state.distanceTotalM;
 
         if (mSamplesTableName == null) {
             Log.e(TAG, "applyResumedState: Invalid baseFileName (" + mBaseFileName + ") for workoutId=" + mWorkoutID);
@@ -1886,18 +1806,10 @@ public class TrackerService extends Service {
             return;
         }
 
-        Log.d(TAG, "resuming with mBaseFileName=" + mBaseFileName
-                + ", mSamplesTableName=" + mSamplesTableName
-                + ", mWorkoutId=" + mWorkoutID
-                + ", time_total_s=" + mTimeTotal_s
-                + ", time_active_s=" + mTimeActive_s
-                + ", calories=" + state.calories
-                + ", lapNr=" + state.lapNr
-                + ", distance_m=" + mDistanceTotal_m
-                + ", ascent=" + state.ascent
-                + ", descent=" + state.descent
-                + ", timeLap_s=" + state.timeLap_s
-                + ", distanceLap_m=" + state.distanceLap_m);
+        Log.d(TAG, "resuming with mBaseFileName=" + mBaseFileName + ", mSamplesTableName=" + mSamplesTableName
+                + ", mWorkoutId=" + mWorkoutID + ", time_total_s=" + mTimeTotal_s + ", time_active_s=" + mTimeActive_s
+                + ", calories=" + state.calories + ", lapNr=" + state.lapNr + ", distance_m=" + mDistanceTotal_m
+                + ", timeLap_s=" + state.timeLapS + ", distanceLap_m=" + state.distanceLapM);
 
         BANALService.setInitialSensorValue(SensorType.TIME_TOTAL, mTimeTotal_s);
         BANALService.setInitialSensorValue(SensorType.TIME_ACTIVE, mTimeActive_s);
@@ -1906,67 +1818,76 @@ public class TrackerService extends Service {
         BANALService.setInitialSensorValue(SensorType.DISTANCE_m, mDistanceTotal_m);
         BANALService.setInitialSensorValue(SensorType.ASCENT, state.ascent);
         BANALService.setInitialSensorValue(SensorType.DESCENT, state.descent);
-        BANALService.setInitialSensorValue(SensorType.TIME_LAP, state.timeLap_s);
-        BANALService.setInitialSensorValue(SensorType.DISTANCE_m_LAP, state.distanceLap_m);
+        BANALService.setInitialSensorValue(SensorType.TIME_LAP, state.timeLapS);
+        BANALService.setInitialSensorValue(SensorType.DISTANCE_m_LAP, state.distanceLapM);
         if (Double.isFinite(state.lastAltitudeM)) {
             BANALService.reanchorBarometricAltitudeOnResume(state.lastAltitudeM);
         }
-        try {
-            long resumedStartEpochMs = Math.max(0L, System.currentTimeMillis() - mTimeTotal_s * 1000L);
-            com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder.resumeOrStartActiveSession(
-                    getApplicationContext(), mBaseFileName, resumedStartEpochMs, (int) getSportTypeId());
-        } catch (Throwable t) {
-            Log.w(TAG, "Error resuming PolarRawTelemetryRecorder active session: " + t.getMessage());
-        }
-        try {
-            BSportType resumedSport = getSportTypesRepository().getBSportType(getSportTypeId());
-            propagateResolvedBSportType(resumedSport);
-            com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.resumeOrStartActiveSession(getApplicationContext(), mBaseFileName, getSportTypeId(), resumedSport != null ? resumedSport.ordinal() : -1);
-        } catch (Throwable t) { Log.w(TAG, "Error resuming SmartphoneRawTelemetryRecorder: " + t.getMessage()); }
 
         final long resumedWorkoutId = mWorkoutID;
+        final String resumedBaseFileName = mBaseFileName;
+        final int resumedTotalS = mTimeTotal_s;
         final int resumedActiveTimeS = mTimeActive_s;
 
-        // ATT-4095 (REQ-TRK-036.1): Reuse existing in-memory LiveWorkoutSession on RESUME_BY_USER when service stayed alive
+        // ATT-4095 / REQ-WKO-044.1: Reuse live session while offloading RR/sport/recorder restoration to mDbExecutor
         if (mLiveSession != null && mLiveSession.getWorkoutId() == resumedWorkoutId && !mIsRehydrating) {
             Log.i(TAG, "applyResumedState: Reusing existing in-memory LiveWorkoutSession for workoutId=" + resumedWorkoutId);
-            if (mTableInitializationFuture != null && !mTableInitializationFuture.isDone()) {
-                mTableInitializationFuture.complete(null);
-            }
-            if (resumedWorkoutId > 0) {
-                notifyTrackingStarted(resumedWorkoutId);
+            boolean submitted = runOnDbExecutor(() -> {
+                try {
+                    restoreResumedRrAndRecordersOnDb(resumedWorkoutId, resumedBaseFileName, resumedTotalS);
+                } finally {
+                    if (mTableInitializationFuture != null && !mTableInitializationFuture.isDone()) mTableInitializationFuture.complete(null);
+                    if (resumedWorkoutId > 0) notifyTrackingStarted(resumedWorkoutId);
+                }
+            });
+            if (!submitted) {
+                mIsResumingState = false;
+                if (mTableInitializationFuture != null && !mTableInitializationFuture.isDone()) {
+                    mTableInitializationFuture.completeExceptionally(new java.util.concurrent.RejectedExecutionException("mDbExecutor rejected live-reuse resume"));
+                }
             }
             return;
         }
 
-        mMultisportLapCoordinator.resetForSession(Math.max(0L, System.currentTimeMillis() - state.timeLap_s * 1000L), Math.max(0, mTimeActive_s - state.timeLap_s), Math.max(0, mTimeTotal_s - state.timeLap_s), Math.max(0.0, mDistanceTotal_m - state.distanceLap_m));
-
-        if (mSessionEpochStartTimeMs <= 0L) {
-            mSessionEpochStartTimeMs = System.currentTimeMillis();
-        }
+        mMultisportLapCoordinator.resetForSession(Math.max(0L, System.currentTimeMillis() - state.timeLapS * 1000L), Math.max(0, mTimeActive_s - state.timeLapS), Math.max(0, mTimeTotal_s - state.timeLapS), Math.max(0.0, mDistanceTotal_m - state.distanceLapM));
+        if (mSessionEpochStartTimeMs <= 0L) mSessionEpochStartTimeMs = System.currentTimeMillis();
         final long epochStartMs = mSessionEpochStartTimeMs;
-        // ATT-4095 (REQ-TRK-036.2): Construct, rehydrate, and publish candidate session on mDbExecutor
-        if (mTableInitializationFuture == null || mTableInitializationFuture.isDone()) {
-            mTableInitializationFuture = new CompletableFuture<>();
-        }
+        if (mTableInitializationFuture == null || mTableInitializationFuture.isDone()) mTableInitializationFuture = new CompletableFuture<>();
         mIsRehydrating = true;
-        Runnable rehydrateTask = () -> {
+        SampleClockSynchronizer.executeOrRunInline(mDbExecutor, () -> {
             try {
+                restoreResumedRrAndRecordersOnDb(resumedWorkoutId, resumedBaseFileName, resumedTotalS);
                 LiveWorkoutSession newSession = new LiveWorkoutSession(resumedWorkoutId, IMPORTANT_SENSOR_TYPES);
                 rehydrateLiveSession(newSession, resumedWorkoutId, resumedActiveTimeS);
                 newSession.setSessionEpochStartTimeMs(epochStartMs);
                 mLiveSession = newSession;
             } finally {
                 mIsRehydrating = false;
-                if (mTableInitializationFuture != null && !mTableInitializationFuture.isDone()) {
-                    mTableInitializationFuture.complete(null);
-                }
-                if (resumedWorkoutId > 0) {
-                    notifyTrackingStarted(resumedWorkoutId);
-                }
+                if (mTableInitializationFuture != null && !mTableInitializationFuture.isDone()) mTableInitializationFuture.complete(null);
+                if (resumedWorkoutId > 0) notifyTrackingStarted(resumedWorkoutId);
             }
-        };
-        SampleClockSynchronizer.executeOrRunInline(mDbExecutor, rehydrateTask);
+        });
+    }
+
+    private void restoreResumedRrAndRecordersOnDb(long workoutId, @Nullable String baseFileName, int timeTotalS) {
+        try {
+            int maxBeat = getWorkoutRrRepository().getMaxBeatIndexBlocking(workoutId);
+            mRrBeatIndexCounter.set(maxBeat >= 0 ? maxBeat + 1 : 0);
+        } catch (Throwable t) {
+            Log.e(TAG, "Error restoring RR beat index counter on resume for workout " + workoutId, t);
+        }
+        long sportId = getSportTypeId();
+        try {
+            long resumedStartEpochMs = Math.max(0L, System.currentTimeMillis() - timeTotalS * 1000L);
+            com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder.resumeOrStartActiveSession(
+                    getApplicationContext(), baseFileName, resumedStartEpochMs, (int) sportId);
+        } catch (Throwable t) { Log.w(TAG, "Error resuming PolarRawTelemetryRecorder active session: " + t.getMessage()); }
+        try {
+            BSportType resumedSport = getSportTypesRepository().getBSportType(sportId);
+            propagateResolvedBSportType(resumedSport);
+            com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.resumeOrStartActiveSession(
+                    getApplicationContext(), baseFileName, sportId, resumedSport != null ? resumedSport.ordinal() : -1);
+        } catch (Throwable t) { Log.w(TAG, "Error resuming SmartphoneRawTelemetryRecorder: " + t.getMessage()); }
     }
 
     /**
@@ -2291,12 +2212,15 @@ public class TrackerService extends Service {
         long sportTypeId = getSportTypeId();
         BSportType bSport = getSportTypesRepository().getBSportType(sportTypeId);
         propagateResolvedBSportType(bSport);
+        try { com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder.startActiveSession(getApplicationContext(), mBaseFileName, mSessionEpochStartTimeMs, (int) sportTypeId); } catch (Throwable t) { Log.w(TAG, "Error starting PolarRawTelemetryRecorder: " + t.getMessage()); }
+        try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.startActiveSession(getApplicationContext(), mBaseFileName, sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error starting SmartphoneRawTelemetryRecorder: " + t.getMessage()); }
         try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.updateSportState(sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error updating SmartphoneRawTelemetryRecorder sport state: " + t.getMessage()); }
-        boolean isIndoor = false;
-        try {
-            isIndoor = getSportTypesRepository().isIndoorSportType(sportTypeId);
-        } catch (Throwable ignored) {
+        Boolean explicitIndoor = mExplicitIndoorOverride;
+        boolean isIndoor = explicitIndoor != null ? explicitIndoor : false;
+        if (explicitIndoor == null) {
+            try { isIndoor = getSportTypesRepository().isIndoorSportType(sportTypeId); } catch (Throwable ignored) {}
         }
+        if (mBanalService != null) { mBanalService.setIndoorMode(isIndoor); } else { BANALService.setStaticIndoorMode(isIndoor); }
         long workoutId = getWorkoutRepository().createNewTrackedWorkout(mBaseFileName, sportTypeId, bSport, isIndoor);
 
         ExportManager exportManager = new ExportManager(this);
@@ -2307,29 +2231,21 @@ public class TrackerService extends Service {
 
 
     protected void onSearchingFinished() {
-        if (DEBUG) {
-            Log.d(TAG, "onSearchingFinished()");
-        }
-
+        if (DEBUG) Log.d(TAG, "onSearchingFinished()");
         mSearching = false;
         final BANALServiceComm banalService = mBanalService;
-        if (banalService == null) {
-            return;
-        }
-
-        long sportTypeId = getSportTypeId();
-        BSportType bSport = getSportTypesRepository().getBSportType(sportTypeId);
-        propagateResolvedBSportType(bSport);
+        if (banalService == null) return;
         syncRadarLightCyclingState(banalService);
-        try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.updateSportState(sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error updating SmartphoneRawTelemetryRecorder sport state: " + t.getMessage()); }
-        String gcData = banalService.getGCDataString();
-
+        final String gcData = banalService.getGCDataString();
         mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, () -> {
             try {
+                long sportTypeId = getSportTypeId();
+                BSportType bSport = getSportTypesRepository().getBSportType(sportTypeId);
+                propagateResolvedBSportType(bSport);
+                syncRadarLightCyclingState(banalService);
+                try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.updateSportState(sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error updating SmartphoneRawTelemetryRecorder sport state: " + t.getMessage()); }
                 getWorkoutRepository().updateWorkoutSportAndGcData(mWorkoutID, sportTypeId, bSport, gcData);
-                if (!mIsStopping && mWorkoutID > 0) {
-                    mBroadcastTracker.onDiscreteEdge(mWorkoutID);
-                }
+                if (!mIsStopping && mWorkoutID > 0) mBroadcastTracker.onDiscreteEdge(mWorkoutID);
             } catch (Exception e) {
                 Log.e(TAG, "Failed to update summaries DB on searching finished", e);
             }
@@ -2337,29 +2253,18 @@ public class TrackerService extends Service {
     }
 
     private void onUserSelectedSportTypeChanged() {
-        long sportTypeId = getSportTypeId();
-        BSportType bSport = getSportTypesRepository().getBSportType(sportTypeId);
-        try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.updateSportState(sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error updating SmartphoneRawTelemetryRecorder sport state: " + t.getMessage()); }
-        boolean isIndoor = false;
-        try {
-            isIndoor = getSportTypesRepository().isIndoorSportType(sportTypeId);
-        } catch (Throwable ignored) {
-        }
-        if (mBanalService != null) {
-            mBanalService.setIndoorMode(isIndoor);
-        } else {
-            BANALService.setStaticIndoorMode(isIndoor);
-        }
-
-        syncRadarLightCyclingState(mBanalService);
-
-        final boolean finalIsIndoor = isIndoor;
+        final BANALServiceComm banalService = mBanalService;
         mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, () -> {
             try {
-                getWorkoutRepository().updateWorkoutSport(mWorkoutID, sportTypeId, bSport, finalIsIndoor);
-                if (!mIsStopping && mWorkoutID > 0) {
-                    mBroadcastTracker.onDiscreteEdge(mWorkoutID);
-                }
+                long sportTypeId = getSportTypeId();
+                BSportType bSport = getSportTypesRepository().getBSportType(sportTypeId);
+                try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.updateSportState(sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error updating SmartphoneRawTelemetryRecorder sport state: " + t.getMessage()); }
+                boolean isIndoor = false;
+                try { isIndoor = getSportTypesRepository().isIndoorSportType(sportTypeId); } catch (Throwable ignored) {}
+                if (banalService != null) { banalService.setIndoorMode(isIndoor); } else { BANALService.setStaticIndoorMode(isIndoor); }
+                syncRadarLightCyclingState(banalService);
+                getWorkoutRepository().updateWorkoutSport(mWorkoutID, sportTypeId, bSport, isIndoor);
+                if (!mIsStopping && mWorkoutID > 0) mBroadcastTracker.onDiscreteEdge(mWorkoutID);
             } catch (Exception e) {
                 Log.e(TAG, "Failed to update sport type in summaries DB", e);
             }
@@ -2443,6 +2348,11 @@ public class TrackerService extends Service {
             // 1. Critical state transition: commit FINISHED = 1 first in its own dedicated, minimal transaction (REQ-TRK-030.1)
             mPauseRecorder.onWorkoutStopped(getSafeContext(), workoutId, System.currentTimeMillis());
             try {
+                WorkoutPostProcessingCoordinator.markPending(getSafeContext(), workoutId, baseFileName);
+            } catch (Throwable t) {
+                Log.w(TAG, "Non-fatal error persisting POST_PROCESSING_PENDING marker for workout " + workoutId, t);
+            }
+            try {
                 getWorkoutRepository().markWorkoutFinishedBlocking(workoutId);
             } catch (Throwable t) {
                 Log.e(TAG, "Error setting FINISHED=1 in summaries table during endWorkout", t);
@@ -2486,16 +2396,13 @@ public class TrackerService extends Service {
         }
 
         final boolean h10Armed = PolarH10OfflineController.isRecordingArmed();
-        mDeferHrPhysiologyToPostProcessing = h10Armed;
         try {
             // Finalize Live Session (Auto Name, Commute, Trainer)
             if (liveSession != null) {
-                finalizeLiveSession(snapshot, workoutId, baseFileName, liveSession);
+                finalizeLiveSession(snapshot, workoutId, baseFileName, liveSession, h10Armed);
             }
         } catch (Throwable t) {
             Log.e(TAG, "Error finalizing live session during endWorkout", t);
-        } finally {
-            mDeferHrPhysiologyToPostProcessing = false;
         }
 
         try {
@@ -2513,12 +2420,14 @@ public class TrackerService extends Service {
         }
 
         try {
-            // ATT-9154 (REQ-TRK-091.1), ATT-8124 (REQ-TRK-093) & ATT-9837 (REQ-WKO-041.2):
-            // Capture armed snapshot + session-bound trim anchor and enqueue post-processing (< 1 s).
+            // ATT-9154 (REQ-TRK-091.1), ATT-8124 (REQ-TRK-093), ATT-9837 (REQ-WKO-041.2) & ATT-9944 (REQ-PRO-143.4):
+            // Consume session-bound trim anchor and enqueue post-processing (< 1 s) via WorkoutPostProcessingCoordinator.
             Integer capturedGeneration = mFinalizationSessionGeneration.get();
             int effectiveGeneration = capturedGeneration != null ? capturedGeneration : mSessionGeneration.get();
-            VehicleDrivingStopTrimCoordinator.enqueuePostProcessing(
-                    getApplicationContext(), workoutId, baseFileName, h10Armed, effectiveGeneration);
+            MultisportTelemetryAnchor trimAnchor = VehicleDrivingStopTrimCoordinator.consumePendingTrimAnchor(
+                    effectiveGeneration, workoutId);
+            WorkoutPostProcessingCoordinator.enqueueFromEndWorkout(
+                    getSafeContext(), workoutId, baseFileName, h10Armed, trimAnchor);
         } catch (Throwable t) {
             Log.e(TAG, "Error enqueueing async post-workout processing for workout " + workoutId, t);
         } finally {
@@ -2596,7 +2505,7 @@ public class TrackerService extends Service {
     void sampleAndWriteToDb(@Nullable final BANALServiceComm banalService, @Nullable final ClockTickSnapshot clockSnapshot) {
         if (DEBUG) Log.d(TAG, "sampleAndWriteToDb()");
 
-        if (mIsStopping || banalService == null) return;
+        if (mIsStopping || mIsResumingState || banalService == null) return;
 
         updateActiveSessionDevices(banalService);
 
@@ -2955,35 +2864,11 @@ public class TrackerService extends Service {
     }
 
     /**
-     * Checks whether a {@link Cursor} already contains the specified unquoted column name.
-     *
-     * <p>First checks {@link Cursor#getColumnIndex(String)}; if that returns {@code < 0} (which can
-     * happen in Android's {@code AbstractWindowedCursor} when a column name contains a period
-     * {@code .} due to table-prefix stripping), falls back to inspecting
-     * {@link Cursor#getColumnNames()} directly ({@code REQ-TRK-029.2}).
-     */
-    @VisibleForTesting
-    static boolean hasColumnInCursor(@NonNull Cursor cursor, @NonNull String rawColumnName) {
-        if (cursor.getColumnIndex(rawColumnName) >= 0) {
-            return true;
-        }
-        String[] columnNames = cursor.getColumnNames();
-        if (columnNames != null) {
-            for (String columnName : columnNames) {
-                if (rawColumnName.equals(columnName) || rawColumnName.equalsIgnoreCase(columnName)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
      * Retrieves the set of all column names currently present in the specified table
      * using {@code PRAGMA table_info}, bypassing Android SQLite prepared statement cache staleness
      * on Android <= 14 (API <= 34) ({@code REQ-TRK-051.1}, {@code ATT-4968}).
      *
-     * <p>Ensures every {@link Cursor} is wrapped in a try-with-resources block for leak safety.
+     * <p>Ensures every cursor is wrapped in a try-with-resources block for leak safety.
      *
      * @param db the database to inspect
      * @param tableName the table name to inspect
@@ -3007,7 +2892,8 @@ public class TrackerService extends Service {
                 || failureCount % SAMPLE_INSERT_FAILURE_LOG_INTERVAL == 0);
     }
 
-    private void logSampleInsertFailure(@NonNull String message, @Nullable Throwable cause) {
+    @VisibleForTesting
+    void logSampleInsertFailure(@NonNull String message, @Nullable Throwable cause) {
         int count = mSampleInsertFailureCount.incrementAndGet();
         if (shouldLogSampleInsertFailure(count)) {
             String formattedMessage = message + " (sampleInsertFailureCount=" + count + ")";
@@ -3026,99 +2912,6 @@ public class TrackerService extends Service {
                 } catch (Throwable ignored) {
                 }
             }
-        }
-    }
-
-    /**
-     * Recovers from missing columns (when new sensors are discovered mid-workout) or a missing
-     * sample table for a valid {@code mBaseFileName}, and logs/rejects unrecoverable SQLite errors
-     * ({@code REQ-TRK-026.4}, {@code REQ-TRK-029}, {@code ATT-3980}, {@code ATT-3985}).
-     *
-     * @return {@code true} if the sample row was successfully inserted after recovery, {@code false} otherwise
-     */
-    @VisibleForTesting
-    boolean handleMissingColumns(SQLiteDatabase samplesDb, String tableName, ContentValues values, Map<String, SensorValueType> name2Type, @Nullable SQLException insertException) {
-        String errMsg = insertException != null ? insertException.getMessage() : null;
-        if (errMsg != null && errMsg.contains("no such table")) {
-            String validTable = resolveSamplesTableNameSafely(mBaseFileName);
-            if (validTable != null) {
-                Log.w(TAG, "Sample table " + tableName + " missing for valid baseFileName " + mBaseFileName + "; recreating table", insertException);
-                try {
-                    getWorkoutRepository().createSamplesTable(mBaseFileName, Arrays.asList(SensorType.values()));
-                    tableName = validTable;
-                    mSamplesTableName = validTable;
-                } catch (Exception createEx) {
-                    logSampleInsertFailure("Failed to self-heal missing sample table " + validTable, createEx);
-                    return false;
-                }
-            } else {
-                logSampleInsertFailure("Unrecoverable SQLite error: sample table " + tableName + " does not exist and baseFileName (" + mBaseFileName + ") is invalid", insertException);
-                return false;
-            }
-        } else if (errMsg != null && !errMsg.contains("no such column") && !errMsg.contains("has no column named")) {
-            logSampleInsertFailure("Unrecoverable SQLite error inserting sample into table " + tableName, insertException);
-            return false;
-        }
-
-        // Implementation of the ALTER TABLE logic using PRAGMA table_info to avoid
-        // SQLiteConnection.mPreparedStatementCache staleness on Android <= 14 (REQ-TRK-051.1 / ATT-4968).
-        Set<String> existingColumns = getTableColumnNames(samplesDb, tableName);
-        if (existingColumns.isEmpty()) {
-            // Fallback: If pragma returned no columns, attempt cursor query inspection
-            try (Cursor cursor = samplesDb.query(tableName, null, null, null, null, null, null, "1")) {
-                if (cursor != null) {
-                    String[] cols = cursor.getColumnNames();
-                    if (cols != null) {
-                        for (String col : cols) {
-                            existingColumns.add(col);
-                        }
-                    }
-                }
-            } catch (Exception ignored) {
-            }
-        }
-
-        try {
-            for (String key : values.keySet()) {
-                String queryKey = unquoteSqlColumnIdentifier(key);
-                if (!existingColumns.contains(queryKey)) {
-                    SensorValueType valueType = name2Type != null ? name2Type.get(key) : null;
-                    String type = valueType == null ? "text" : switch (valueType) {
-                        case INTEGER -> "int";
-                        case DOUBLE -> "double";
-                        default -> "text";
-                    };
-                    String quotedColumn = quoteSqlColumnIdentifier(queryKey);
-                    samplesDb.execSQL("ALTER TABLE " + tableName + " ADD COLUMN " + quotedColumn + " " + type + " null;");
-                    existingColumns.add(queryKey);
-                }
-            }
-            samplesDb.insertOrThrow(tableName, null, values);
-            return true;
-        } catch (Exception e) {
-            logSampleInsertFailure("Failed to fix schema or insert after schema fix for table " + tableName, e);
-            return false;
-        }
-    }
-
-    public static class ExtremaUpdate {
-        public final SensorType type;
-        public final ExtremaType extrema;
-        public final double value;
-        public final LatLng pos;
-        @Nullable
-        public final Integer count;
-
-        public ExtremaUpdate(SensorType type, ExtremaType extrema, double value, LatLng pos) {
-            this(type, extrema, value, pos, null);
-        }
-
-        public ExtremaUpdate(SensorType type, ExtremaType extrema, double value, LatLng pos, @Nullable Integer count) {
-            this.type = type;
-            this.extrema = extrema;
-            this.value = value;
-            this.pos = pos;
-            this.count = count;
         }
     }
 
@@ -3168,6 +2961,16 @@ public class TrackerService extends Service {
             long workoutId,
             @Nullable String baseFileName,
             @Nullable LiveWorkoutSession liveSession) {
+        finalizeLiveSession(snapshot, workoutId, baseFileName, liveSession, false);
+    }
+
+    @VisibleForTesting
+    protected void finalizeLiveSession(
+            @Nullable BanalFinalizationSnapshot snapshot,
+            long workoutId,
+            @Nullable String baseFileName,
+            @Nullable LiveWorkoutSession liveSession,
+            boolean deferHrPhysiologyToPostProcessing) {
         if (liveSession == null) return;
         final double effectiveAvgSpeed = (snapshot != null) ? snapshot.avgSpeed : getAverageSpeed();
         final boolean effectiveAvgSpeedCalculable = (snapshot != null) ? snapshot.avgSpeedCalculable : averageSpeedCalculateable();
@@ -3188,7 +2991,7 @@ public class TrackerService extends Service {
                 effectiveAvgSpeedCalculable,
                 effectiveDistanceTotal_m,
                 effectiveTimeActive_s,
-                mDeferHrPhysiologyToPostProcessing,
+                deferHrPhysiologyToPostProcessing,
                 () -> new HashSet<>(mActiveSessionDeviceIds),
                 this::getSportTypeId,
                 IMPORTANT_SENSOR_TYPES,

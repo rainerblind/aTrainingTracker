@@ -43,6 +43,7 @@ import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.PowerSpeedHrSamples
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
@@ -387,7 +388,7 @@ class PostWorkoutFinalizerTest {
                 guessCallback = { guessInvoked = true }
             )
         )
-        assertNull(result)
+        assertNotNull("Stage 6 milestone auto-naming must still execute when Stage 5 fails (REQ-WKO-044.3)", result)
         assertTrue("Stage 4 must execute before Stage 5 provider error", guessInvoked)
         assertTrue("Stage 5 provider error must be recorded in DiagnosticCollector", collector.getEntries().isNotEmpty())
         verify(atLeast = 1) { mockRepo.updateMapAndStreams(42L, any(), any(), any()) }
@@ -574,5 +575,31 @@ class PostWorkoutFinalizerTest {
             createInput(liveSession = liveSession).copy(effectiveDistanceTotalM = 2400.0)
         )
         verify(exactly = 1) { mockRepo.updateWorkoutClusterId(42L, 10L) }
+    }
+
+    @Test
+    @Tst("TST-WKO-044.3")
+    fun finalizeLiveSession_stage5FailureStillExecutesStage6MilestoneWithFallbackSport_TST_WKO_044_3() {
+        every { mockRepo.getPowerSpeedHrSamples("2026-11-22_test") } returns PowerSpeedHrSamples(
+            emptyList(), emptyList(), emptyList()
+        )
+        every { mockRepo.getWorkoutMethod(42L) } returns null
+        every {
+            mockDiscoveryManager.resolveIdentity(any<Set<Long>>(), any<BSportType>(), any<Double>())
+        } throws IllegalStateException("Simulated Stage 5 discovery crash")
+
+        val celebration = PostWorkoutFinalizer.finalizeLiveSession(
+            createInput(fallbackSportIdProvider = { 7L })
+        )
+
+        assertNotNull("Stage 6 must still execute and return milestone celebration when Stage 5 fails", celebration)
+        assertEquals(100, celebration?.count)
+        verify(exactly = 1) {
+            MilestoneAutoNamingManager.evaluateAndApplyMilestone(mockContext, 42L, 7L, BSportType.UNKNOWN, any())
+        }
+        assertTrue(
+            "Stage 5 failure must be captured in diagnostic collector",
+            !collector.isEmpty()
+        )
     }
 }

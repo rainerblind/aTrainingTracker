@@ -516,6 +516,8 @@ class MainActivityWithNavigation :
 
         lifecycleScope.launch(ioDispatcher) {
             checkGpsEnabledIfPermitted()
+            com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator
+                .recoverPendingWorkouts(applicationContext)
             WorkoutRepository.getInstance(applicationContext).triggerHistoricalPowerPeakBackfillIfPending()
             com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
                 .getInstance(applicationContext).triggerDriftedClusterHealIfPending()

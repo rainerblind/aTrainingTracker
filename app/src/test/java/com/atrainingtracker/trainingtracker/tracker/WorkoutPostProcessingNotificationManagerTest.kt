@@ -27,6 +27,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingNotificationManager.PostProcessingStage
 import io.mockk.every
 import io.mockk.mockk
@@ -142,5 +143,18 @@ class WorkoutPostProcessingNotificationManagerTest {
         verify(exactly = 1) { mockNotificationManager.notify(8048, dummyNotification) }
         verify(exactly = 0) { mockNotificationManager.notify(8047, any()) }
         verify(exactly = 2) { mockNotificationManager.cancel(8047) }
+    }
+
+    @Test
+    @Tst("TST-STB-036.3")
+    fun testSecondaryConstructor_nullApplicationContextFallsBackToProvidedContext_tstStb036_3() {
+        val rawContext = mockk<Context>(relaxed = true)
+        every { rawContext.applicationContext } returns null
+        mockkStatic(NotificationManagerCompat::class)
+        every { NotificationManagerCompat.from(rawContext) } returns mockNotificationManager
+
+        val manager = WorkoutPostProcessingNotificationManager(rawContext)
+        assertNotNull(manager)
+        verify(exactly = 1) { NotificationManagerCompat.from(rawContext) }
     }
 }

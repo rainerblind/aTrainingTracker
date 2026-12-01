@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.tracker
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -27,6 +28,7 @@ import android.os.Build
 import android.os.Looper
 import android.os.Vibrator
 import android.speech.tts.TextToSpeech
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
@@ -36,10 +38,16 @@ import com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingTriggerReason
 import com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -632,5 +640,291 @@ class VehicleDrivingAlertManagerTest {
         // Closing manager clears any remaining unconsumed pending trim anchor
         manager.close()
         assertNull(VehicleDrivingStopTrimCoordinator.peekPendingTrimRequest())
+    }
+
+    @Test
+    @Tst("TST-WKO-044.5")
+    fun constructorWithServiceContext_retainsOnlyAppContextAndClosesOnStartFailure_TST_WKO_044_5() {
+        val mockService = mockk<Service>(relaxed = true)
+        every { mockService.applicationContext } returns context
+
+        val manager = VehicleDrivingAlertManager(
+            context = mockService,
+            tuningDataStore = tuningDataStore,
+            audioManager = mockk(relaxed = true),
+            vibrator = mockk(relaxed = true),
+            notificationManager = mockk(relaxed = true),
+            coroutineScope = testScope,
+            isTrackingProvider = { true },
+            dismissDetectorAction = {},
+            isDetectorDismissedProvider = { false },
+            sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+
+        // Inspect all declared fields: zero references to mockService may be retained
+        for (field in VehicleDrivingAlertManager::class.java.declaredFields) {
+            field.isAccessible = true
+            val value = field.get(manager)
+            assertFalse(
+                "Field ${field.name} must not retain raw Service context",
+                value === mockService
+            )
+        }
+        val appCtxField = VehicleDrivingAlertManager::class.java.getDeclaredField("appContext").apply {
+            isAccessible = true
+        }
+        assertEquals(context, appCtxField.get(manager))
+
+        // Before start(), configJob must NOT be started yet (prevents orphaned job if start() is never called)
+        val configJobField = VehicleDrivingAlertManager::class.java.getDeclaredField("configJob").apply {
+            isAccessible = true
+        }
+        assertNull("configJob must only launch in start(), not init", configJobField.get(manager))
+        manager.start()
+        assertNotNull("configJob must launch in start()", configJobField.get(manager))
+        manager.close()
+    }
+
+    @Test
+    @Tst("TST-WKO-044.5")
+    fun onTrackingStopped_releasesTtsAndStaleOnTtsInitializedDoesNotCorruptNewInstance_TST_WKO_044_5() {
+        val audioManager = mockk<AudioManager>(relaxed = true)
+        every { audioManager.ringerMode } returns AudioManager.RINGER_MODE_NORMAL
+        every { audioManager.requestAudioFocus(any<android.media.AudioFocusRequest>()) } returns
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+
+        val firstTts = mockk<TextToSpeech>(relaxed = true)
+        val secondTts = mockk<TextToSpeech>(relaxed = true)
+        val ttsInstances = ArrayDeque(listOf(firstTts, secondTts))
+        var latestInitListener: TextToSpeech.OnInitListener? = null
+        val capturedListeners = mutableListOf<TextToSpeech.OnInitListener>()
+
+        val manager = VehicleDrivingAlertManager(
+            context = context,
+            tuningDataStore = tuningDataStore,
+            audioManager = audioManager,
+            vibrator = mockk(relaxed = true),
+            notificationManager = mockk(relaxed = true),
+            coroutineScope = testScope,
+            isTrackingProvider = { true },
+            stopTrackingDispatcher = {},
+            dismissDetectorAction = {},
+            isDetectorDismissedProvider = { false },
+            chimePlayer = {},
+            ttsFactory = { _, listener ->
+                latestInitListener = listener
+                capturedListeners.add(listener)
+                ttsInstances.removeFirst()
+            },
+            notificationPoster = {},
+            notificationCanceller = {},
+            sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        manager.start()
+        manager.onVehicleDrivingDetected(sampleEvent())
+        advanceChimeToTtsDelay()
+        assertTrue("First TTS instance must be allocated on demand", manager.hasAllocatedTts())
+        assertEquals(1, capturedListeners.size)
+        val staleFirstListener = capturedListeners[0]
+
+        // Stopping tracking must release TTS engine to free native resources
+        manager.onTrackingStopped()
+        assertFalse("onTrackingStopped must release TextToSpeech", manager.hasAllocatedTts())
+        verify(exactly = 1) { firstTts.shutdown() }
+
+        // Next alert allocates a fresh TTS generation
+        manager.onVehicleDrivingDetected(sampleEvent())
+        advanceChimeToTtsDelay()
+        assertTrue(manager.hasAllocatedTts())
+        assertEquals(2, capturedListeners.size)
+
+        // Late ERROR callback from stale first generation must NOT shut down or corrupt secondTts
+        staleFirstListener.onInit(TextToSpeech.ERROR)
+        assertTrue("Stale onInit(ERROR) must not tear down active second TTS generation", manager.hasAllocatedTts())
+        verify(exactly = 0) { secondTts.shutdown() }
+
+        // Current generation onInit(SUCCESS) configures and speaks secondTts
+        latestInitListener?.onInit(TextToSpeech.SUCCESS)
+        verify(atLeast = 1) { secondTts.speak(any(), any(), any(), any()) }
+        manager.close()
+    }
+
+    @Test
+    @Tst("TST-WKO-044.5")
+    fun ttsMonotonicUtteranceId_ignoresStaleCompletion_andRunsPlatformCallbacksLockFree_TST_WKO_044_5() {
+        val audioManager = mockk<AudioManager>(relaxed = true)
+        every { audioManager.ringerMode } returns AudioManager.RINGER_MODE_NORMAL
+        every { audioManager.requestAudioFocus(any<android.media.AudioFocusRequest>()) } returns
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+
+        val lockField = VehicleDrivingAlertManager::class.java.getDeclaredField("lock").apply { isAccessible = true }
+        var managerRef: VehicleDrivingAlertManager? = null
+        var posterHeldLock = true
+        var chimeHeldLock = true
+        var ttsHeldLock = true
+        val completions = mutableListOf<() -> Unit>()
+
+        val manager = VehicleDrivingAlertManager(
+            context = context,
+            tuningDataStore = tuningDataStore,
+            audioManager = audioManager,
+            vibrator = mockk(relaxed = true),
+            notificationManager = mockk(relaxed = true),
+            coroutineScope = testScope,
+            isTrackingProvider = { true },
+            stopTrackingDispatcher = {},
+            dismissDetectorAction = {},
+            isDetectorDismissedProvider = { false },
+            chimePlayer = {
+                chimeHeldLock = Thread.holdsLock(requireNotNull(lockField.get(managerRef!!)))
+            },
+            ttsSpeaker = { _, onDone ->
+                ttsHeldLock = Thread.holdsLock(requireNotNull(lockField.get(managerRef!!)))
+                completions.add(onDone)
+            },
+            notificationPoster = {
+                posterHeldLock = Thread.holdsLock(requireNotNull(lockField.get(managerRef!!)))
+            },
+            notificationCanceller = {},
+            sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        managerRef = manager
+        manager.start()
+
+        manager.onVehicleDrivingDetected(sampleEvent())
+        advanceChimeToTtsDelay()
+        assertFalse("notificationPoster must run outside synchronized(lock)", posterHeldLock)
+        assertFalse("chimePlayer must run outside synchronized(lock)", chimeHeldLock)
+        assertFalse("ttsSpeaker must run outside synchronized(lock)", ttsHeldLock)
+
+        // Dispatch a second alert before the first utterance completes -> monotonic utterance ID changes
+        manager.onVehicleDrivingDetected(sampleEvent())
+        advanceChimeToTtsDelay()
+        assertEquals(2, completions.size)
+
+        // Stale first completion callback must NOT abandon focus while second utterance is active
+        completions[0].invoke()
+        verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
+
+        // Current second completion callback abandons focus cleanly
+        completions[1].invoke()
+        verify(exactly = 1) { audioManager.abandonAudioFocusRequest(any()) }
+        manager.close()
+    }
+
+    @Test
+    @Tst("TST-WKO-044.5")
+    fun configCollector_rethrowsCancellationExceptionWithoutWarning_TST_WKO_044_5() {
+        val configJobField = VehicleDrivingAlertManager::class.java
+            .getDeclaredField("configJob")
+            .apply { isAccessible = true }
+        val cancelStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { cancelStore.tuningConfigFlow } returns flow {
+            throw CancellationException("scope cancelled")
+        }
+        val errorStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { errorStore.tuningConfigFlow } returns flow {
+            throw IllegalStateException("disk read error")
+        }
+        mockkStatic(Log::class)
+        try {
+            every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
+            val cancelManager = VehicleDrivingAlertManager(
+                context = context,
+                tuningDataStore = cancelStore,
+                audioManager = mockk(relaxed = true),
+                vibrator = mockk(relaxed = true),
+                notificationManager = mockk(relaxed = true),
+                coroutineScope = TestScope(UnconfinedTestDispatcher()),
+                isTrackingProvider = { true },
+                stopTrackingDispatcher = {},
+                dismissDetectorAction = {},
+                isDetectorDismissedProvider = { false },
+                notificationPoster = {},
+                notificationCanceller = {},
+                sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            )
+            cancelManager.start()
+            val cancelJob = requireNotNull(configJobField.get(cancelManager) as? Job)
+            assertTrue("CancellationException must cancel configJob rather than being swallowed", cancelJob.isCancelled)
+            verify(exactly = 0) { Log.w(any<String>(), any<String>(), any<Throwable>()) }
+            cancelManager.close()
+
+            val errorManager = VehicleDrivingAlertManager(
+                context = context,
+                tuningDataStore = errorStore,
+                audioManager = mockk(relaxed = true),
+                vibrator = mockk(relaxed = true),
+                notificationManager = mockk(relaxed = true),
+                coroutineScope = TestScope(UnconfinedTestDispatcher()),
+                isTrackingProvider = { true },
+                stopTrackingDispatcher = {},
+                dismissDetectorAction = {},
+                isDetectorDismissedProvider = { false },
+                notificationPoster = {},
+                notificationCanceller = {},
+                sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            )
+            errorManager.start()
+            val errorJob = requireNotNull(configJobField.get(errorManager) as? Job)
+            assertFalse("Non-cancellation error must be caught without cancelling configJob", errorJob.isCancelled)
+            assertTrue(errorJob.isCompleted)
+            verify(exactly = 1) {
+                Log.w(any<String>(), "Error collecting car-driving reminder settings", any<IllegalStateException>())
+            }
+            errorManager.close()
+        } finally {
+            unmockkStatic(Log::class)
+        }
+    }
+
+    @Test
+    @Tst("TST-WKO-044.5")
+    fun synchronousOnTtsInitSuccessInsideFactory_configuresTtsAndSpeaksQueuedPrompt_TST_WKO_044_5() {
+        val audioManager = mockk<AudioManager>(relaxed = true)
+        every { audioManager.ringerMode } returns AudioManager.RINGER_MODE_NORMAL
+        every { audioManager.requestAudioFocus(any<android.media.AudioFocusRequest>()) } returns
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+
+        val lockField = VehicleDrivingAlertManager::class.java.getDeclaredField("lock").apply { isAccessible = true }
+        var managerRef: VehicleDrivingAlertManager? = null
+        var speakHeldLock = true
+        val mockTts = mockk<TextToSpeech>(relaxed = true)
+        every { mockTts.speak(any<CharSequence>(), any(), any(), any()) } answers {
+            speakHeldLock = Thread.holdsLock(requireNotNull(lockField.get(managerRef!!)))
+            TextToSpeech.SUCCESS
+        }
+
+        val manager = VehicleDrivingAlertManager(
+            context = context,
+            tuningDataStore = tuningDataStore,
+            audioManager = audioManager,
+            vibrator = mockk(relaxed = true),
+            notificationManager = mockk(relaxed = true),
+            coroutineScope = testScope,
+            isTrackingProvider = { true },
+            stopTrackingDispatcher = {},
+            dismissDetectorAction = {},
+            isDetectorDismissedProvider = { false },
+            chimePlayer = {},
+            ttsFactory = { _, listener ->
+                // Fire onInit(SUCCESS) synchronously BEFORE textToSpeech = created runs
+                listener.onInit(TextToSpeech.SUCCESS)
+                mockTts
+            },
+            notificationPoster = {},
+            notificationCanceller = {},
+            sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        managerRef = manager
+        manager.start()
+
+        manager.onVehicleDrivingDetected(sampleEvent())
+        advanceChimeToTtsDelay()
+
+        verify(exactly = 1) { mockTts.setOnUtteranceProgressListener(any()) }
+        verify(exactly = 1) { mockTts.speak(any<CharSequence>(), eq(TextToSpeech.QUEUE_FLUSH), any(), any()) }
+        assertFalse("TTS speak() after synchronous onInit(SUCCESS) must run lock-free", speakHeldLock)
+        manager.close()
     }
 }

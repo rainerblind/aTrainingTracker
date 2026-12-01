@@ -18,8 +18,10 @@
 
 package com.atrainingtracker.trainingtracker.tracker
 
+import android.content.Context
 import android.os.Build
 import com.atrainingtracker.BuildConfig
+import com.atrainingtracker.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.PrintWriter
@@ -70,7 +72,16 @@ class WorkoutRecordingErrorCollector {
 
     companion object {
         const val MAX_PAYLOAD_BYTES: Int = 8192
+        const val MAX_DISTINCT_KEYS: Int = 64
+        const val OVERFLOW_EXCEPTION_CLASS: String = "DiagnosticOverflowSummary"
+        const val TRUNCATED_EXCEPTION_CLASS: String = "DiagnosticPayloadTruncated"
         private const val MAX_STACK_TRACE_LINES: Int = 12
+        private const val MAX_MESSAGE_CHARS: Int = 250
+        private const val MAX_OVERFLOW_MESSAGE_CHARS: Int = 250
+        private const val SYNC_COUNT_FIRST: Int = 1
+        private const val SYNC_COUNT_TEN: Int = 10
+        private const val SYNC_COUNT_FIFTY: Int = 50
+        private const val SYNC_INTERVAL_HUNDRED: Int = 100
 
         /**
          * Resolves the user-facing explanation category from structured diagnostic entries.
@@ -165,47 +176,141 @@ class WorkoutRecordingErrorCollector {
         }
 
         /**
-         * Formats a pre-filled email bug report body including device and app metadata.
+         * Formats a pre-filled email bug report body including localized device and app metadata.
+         */
+        @JvmStatic
+        fun formatEmailBody(
+            context: Context,
+            workoutName: String,
+            sportName: String,
+            recordingErrorsJson: String?
+        ): String = formatEmailBodyWithLabels(
+            labels = EmailLabels.fromContext(context),
+            workoutName = workoutName,
+            sportName = sportName,
+            recordingErrorsJson = recordingErrorsJson
+        )
+
+        /**
+         * Backward-compatible overload defaulting to canonical English labels when no [Context] is supplied.
          */
         @JvmStatic
         fun formatEmailBody(
             workoutName: String,
             sportName: String,
             recordingErrorsJson: String?
+        ): String = formatEmailBodyWithLabels(
+            labels = EmailLabels.ENGLISH_FALLBACK,
+            workoutName = workoutName,
+            sportName = sportName,
+            recordingErrorsJson = recordingErrorsJson
+        )
+
+        private fun formatEmailBodyWithLabels(
+            labels: EmailLabels,
+            workoutName: String,
+            sportName: String,
+            recordingErrorsJson: String?
         ): String {
             val sb = StringBuilder()
-            sb.append("=== aTrainingTracker Fehlerbericht ===\n\n")
-            sb.append("App Version: ").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.VERSION_CODE).append(")\n")
-            sb.append("Gerät: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\n")
-            sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
-            sb.append("Training: ").append(workoutName).append(" (").append(sportName).append(")\n")
-            sb.append("Zeitstempel: ").append(System.currentTimeMillis()).append("\n\n")
-            sb.append("--- Diagnose-Protokoll ---\n")
+            sb.append(labels.header).append("\n\n")
+            sb.append(labels.appVersion).append(": ")
+                .append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.VERSION_CODE).append(")\n")
+            sb.append(labels.device).append(": ")
+                .append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\n")
+            sb.append(labels.android).append(": ")
+                .append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
+            sb.append(labels.workout).append(": ").append(workoutName).append(" (").append(sportName).append(")\n")
+            sb.append(labels.timestamp).append(": ").append(System.currentTimeMillis()).append("\n\n")
+            sb.append(labels.logSection).append("\n")
             if (recordingErrorsJson.isNullOrBlank()) {
-                sb.append("Keine Fehlerdetails vorhanden.\n")
+                sb.append(labels.noDetails).append("\n")
             } else {
-                val entries = fromJson(recordingErrorsJson)
-                entries.forEachIndexed { index, entry ->
-                    sb.append("\n[#").append(index + 1).append(" - ").append(entry.stage.name).append("]\n")
-                    sb.append("Ausnahme: ").append(entry.exceptionClass).append("\n")
-                    sb.append("Nachricht: ").append(entry.message).append("\n")
-                    sb.append("Häufigkeit: ").append(entry.count).append("x\n")
-                    sb.append("Erstes Auftreten: ").append(entry.firstTimestampMs).append("\n")
-                    sb.append("Letztes Auftreten: ").append(entry.lastTimestampMs).append("\n")
-                    if (entry.stackTrace.isNotBlank()) {
-                        sb.append("Stack Trace:\n").append(entry.stackTrace).append("\n")
-                    }
-                }
+                appendEntriesToEmailBody(sb, labels, fromJson(recordingErrorsJson))
             }
             sb.append("\n======================================\n")
             return sb.toString()
         }
+
+        private fun appendEntriesToEmailBody(
+            sb: StringBuilder,
+            labels: EmailLabels,
+            entries: List<DiagnosticErrorEntry>
+        ) {
+            entries.forEachIndexed { index, entry ->
+                sb.append("\n[#").append(index + 1).append(" - ").append(entry.stage.name).append("]\n")
+                sb.append(labels.exception).append(": ").append(entry.exceptionClass).append("\n")
+                sb.append(labels.message).append(": ").append(entry.message).append("\n")
+                sb.append(labels.occurrences).append(": ").append(entry.count).append("x\n")
+                sb.append(labels.firstSeen).append(": ").append(entry.firstTimestampMs).append("\n")
+                sb.append(labels.lastSeen).append(": ").append(entry.lastTimestampMs).append("\n")
+                if (entry.stackTrace.isNotBlank()) {
+                    sb.append(labels.stackTrace).append(":\n").append(entry.stackTrace).append("\n")
+                }
+            }
+        }
     }
 
-    private val errorMap = Collections.synchronizedMap(LinkedHashMap<Triple<DiagnosticStage, String, String>, DiagnosticErrorEntry>())
+    private data class EmailLabels(
+        val header: String,
+        val appVersion: String,
+        val device: String,
+        val android: String,
+        val workout: String,
+        val timestamp: String,
+        val logSection: String,
+        val noDetails: String,
+        val exception: String,
+        val message: String,
+        val occurrences: String,
+        val firstSeen: String,
+        val lastSeen: String,
+        val stackTrace: String
+    ) {
+        companion object {
+            val ENGLISH_FALLBACK = EmailLabels(
+                header = "=== aTrainingTracker Bug Report ===",
+                appVersion = "App Version",
+                device = "Device",
+                android = "Android",
+                workout = "Workout",
+                timestamp = "Timestamp",
+                logSection = "--- Diagnostic Log ---",
+                noDetails = "No error details available.",
+                exception = "Exception",
+                message = "Message",
+                occurrences = "Occurrences",
+                firstSeen = "First seen",
+                lastSeen = "Last seen",
+                stackTrace = "Stack trace"
+            )
+
+            fun fromContext(context: Context): EmailLabels = EmailLabels(
+                header = context.getString(R.string.workout_diagnostic_email_header),
+                appVersion = context.getString(R.string.workout_diagnostic_email_label_app_version),
+                device = context.getString(R.string.workout_diagnostic_email_label_device),
+                android = context.getString(R.string.workout_diagnostic_email_label_android),
+                workout = context.getString(R.string.workout_diagnostic_email_label_workout),
+                timestamp = context.getString(R.string.workout_diagnostic_email_label_timestamp),
+                logSection = context.getString(R.string.workout_diagnostic_email_log_section),
+                noDetails = context.getString(R.string.workout_diagnostic_email_no_details),
+                exception = context.getString(R.string.workout_diagnostic_email_label_exception),
+                message = context.getString(R.string.workout_diagnostic_email_label_message),
+                occurrences = context.getString(R.string.workout_diagnostic_email_label_occurrences),
+                firstSeen = context.getString(R.string.workout_diagnostic_email_label_first_seen),
+                lastSeen = context.getString(R.string.workout_diagnostic_email_label_last_seen),
+                stackTrace = context.getString(R.string.workout_diagnostic_email_label_stack_trace)
+            )
+        }
+    }
+
+    private val errorMap = Collections.synchronizedMap(
+        LinkedHashMap<Triple<DiagnosticStage, String, String>, DiagnosticErrorEntry>()
+    )
+    private var overflowEntry: DiagnosticErrorEntry? = null
 
     /**
-     * Records a caught exception or failure message.
+     * Records a caught exception or failure message, capping distinct keys at [MAX_DISTINCT_KEYS].
      *
      * @return `true` if this is a newly registered distinct error or if the count reached
      * a reporting interval (1, 10, 50, 100, 200, ...), indicating that callers should update the DB.
@@ -219,89 +324,190 @@ class WorkoutRecordingErrorCollector {
         val now = System.currentTimeMillis()
         val exceptionClass = throwable?.javaClass?.name ?: "DiagnosticMessage"
         val rawMessage = customMessage ?: throwable?.message ?: "Unknown error"
-        val sanitizedMessage = rawMessage.take(250)
+        val sanitizedMessage = rawMessage.take(MAX_MESSAGE_CHARS)
         val key = Triple(stage, exceptionClass, sanitizedMessage)
 
         val existing = errorMap[key]
-        return if (existing != null) {
-            existing.lastTimestampMs = now
-            existing.count++
-            shouldTriggerDbSync(existing.count)
-        } else {
-            val trace = sanitizeStackTrace(throwable)
-            errorMap[key] = DiagnosticErrorEntry(
-                stage = stage,
-                exceptionClass = exceptionClass,
-                message = sanitizedMessage,
-                firstTimestampMs = now,
-                lastTimestampMs = now,
-                count = 1,
-                stackTrace = trace
-            )
-            true
+        return when {
+            existing != null -> {
+                existing.lastTimestampMs = now
+                existing.count++
+                shouldTriggerDbSync(existing.count)
+            }
+            errorMap.size < MAX_DISTINCT_KEYS -> {
+                errorMap[key] = DiagnosticErrorEntry(
+                    stage = stage,
+                    exceptionClass = exceptionClass,
+                    message = sanitizedMessage,
+                    firstTimestampMs = now,
+                    lastTimestampMs = now,
+                    count = 1,
+                    stackTrace = sanitizeStackTrace(throwable)
+                )
+                true
+            }
+            else -> recordOverflow(stage, exceptionClass, sanitizedMessage, throwable, now)
         }
     }
 
+    private fun recordOverflow(
+        stage: DiagnosticStage,
+        exceptionClass: String,
+        sanitizedMessage: String,
+        throwable: Throwable?,
+        now: Long
+    ): Boolean {
+        val previous = overflowEntry
+        val newCount = (previous?.count ?: 0) + 1
+        val firstTs = previous?.firstTimestampMs ?: now
+        val overflowMsg = "Overflow ($newCount distinct errors > $MAX_DISTINCT_KEYS cap); " +
+            "latest [$exceptionClass] $sanitizedMessage"
+        overflowEntry = DiagnosticErrorEntry(
+            stage = stage,
+            exceptionClass = OVERFLOW_EXCEPTION_CLASS,
+            message = overflowMsg.take(MAX_OVERFLOW_MESSAGE_CHARS),
+            firstTimestampMs = firstTs,
+            lastTimestampMs = now,
+            count = newCount,
+            stackTrace = sanitizeStackTrace(throwable)
+        )
+        return shouldTriggerDbSync(newCount)
+    }
+
     private fun shouldTriggerDbSync(count: Int): Boolean {
-        return count == 1 || count == 10 || count == 50 || count % 100 == 0
+        return count == SYNC_COUNT_FIRST ||
+            count == SYNC_COUNT_TEN ||
+            count == SYNC_COUNT_FIFTY ||
+            count % SYNC_INTERVAL_HUNDRED == 0
     }
 
     @Synchronized
     fun getEntries(): List<DiagnosticErrorEntry> {
-        return errorMap.values.toList()
+        val snapshot = errorMap.values.mapTo(ArrayList(errorMap.size + 1)) { it.copy() }
+        overflowEntry?.let { snapshot.add(it.copy()) }
+        return snapshot
     }
 
     @Synchronized
-    fun isEmpty(): Boolean = errorMap.isEmpty()
+    fun isEmpty(): Boolean = errorMap.isEmpty() && overflowEntry == null
 
     @Synchronized
     fun clear() {
         errorMap.clear()
+        overflowEntry = null
     }
 
     /**
-     * Serializes all recorded diagnostic entries to a compact JSON string, capped at [MAX_PAYLOAD_BYTES].
+     * Serializes all recorded diagnostic entries to a valid JSON array string strictly within
+     * [MAX_PAYLOAD_BYTES] UTF-8 bytes. Drops stack traces first if needed, then builds an
+     * exact byte-budgeted prefix followed by a structured truncation summary object.
      */
     @Synchronized
     fun toJson(): String? {
-        if (errorMap.isEmpty()) return null
+        val entries = getEntries()
+        if (entries.isEmpty()) return null
 
-        val array = JSONArray()
-        for (entry in errorMap.values) {
-            val obj = JSONObject().apply {
-                put("stage", entry.stage.name)
-                put("exceptionClass", entry.exceptionClass)
-                put("message", entry.message)
-                put("firstTimestampMs", entry.firstTimestampMs)
-                put("lastTimestampMs", entry.lastTimestampMs)
-                put("count", entry.count)
-                if (entry.stackTrace.isNotBlank()) {
-                    put("stackTrace", entry.stackTrace)
-                }
-            }
-            array.put(obj)
+        val fullJson = serializeEntries(entries, includeStackTrace = true)
+        val compactJson = if (utf8ByteSize(fullJson) <= MAX_PAYLOAD_BYTES) {
+            fullJson
+        } else {
+            serializeEntries(entries, includeStackTrace = false)
         }
 
-        var json = array.toString()
-        if (json.toByteArray(Charsets.UTF_8).size > MAX_PAYLOAD_BYTES) {
-            // Drop stack traces if payload exceeds size limit
-            val fallbackArray = JSONArray()
-            for (entry in errorMap.values) {
-                val obj = JSONObject().apply {
-                    put("stage", entry.stage.name)
-                    put("exceptionClass", entry.exceptionClass)
-                    put("message", entry.message)
-                    put("firstTimestampMs", entry.firstTimestampMs)
-                    put("lastTimestampMs", entry.lastTimestampMs)
-                    put("count", entry.count)
-                }
-                fallbackArray.put(obj)
-            }
-            json = fallbackArray.toString()
-            if (json.toByteArray(Charsets.UTF_8).size > MAX_PAYLOAD_BYTES) {
-                json = json.take(MAX_PAYLOAD_BYTES - 20) + "\"...[TRUNCATED]\"]"
-            }
+        return if (utf8ByteSize(compactJson) <= MAX_PAYLOAD_BYTES) {
+            compactJson
+        } else {
+            serializeTruncatedToByteBudget(entries)
         }
-        return json
     }
+
+    private fun serializeEntries(
+        entries: List<DiagnosticErrorEntry>,
+        includeStackTrace: Boolean
+    ): String {
+        val array = JSONArray()
+        for (entry in entries) {
+            array.put(entryToJsonObject(entry, includeStackTrace))
+        }
+        return array.toString()
+    }
+
+    private fun serializeTruncatedToByteBudget(entries: List<DiagnosticErrorEntry>): String {
+        var bestJson: String? = null
+        val prefixObjects = ArrayList<JSONObject>(entries.size)
+        for (keepCount in 1 until entries.size) {
+            prefixObjects.add(entryToJsonObject(entries[keepCount - 1], includeStackTrace = false))
+            val omitted = entries.subList(keepCount, entries.size)
+            val candidateArray = JSONArray()
+            for (obj in prefixObjects) {
+                candidateArray.put(obj)
+            }
+            candidateArray.put(buildTruncationSummaryObject(omitted))
+            val candidateJson = candidateArray.toString()
+            if (utf8ByteSize(candidateJson) <= MAX_PAYLOAD_BYTES) {
+                bestJson = candidateJson
+            } else {
+                break
+            }
+        }
+        return bestJson ?: buildFallbackSummaryJson(entries)
+    }
+
+    private fun buildFallbackSummaryJson(entries: List<DiagnosticErrorEntry>): String {
+        val summaryOnlyJson = JSONArray().put(buildTruncationSummaryObject(entries)).toString()
+        val minimalJson = JSONArray().put(
+            JSONObject().apply {
+                put("stage", resolveSummaryStage(entries).name)
+                put("exceptionClass", TRUNCATED_EXCEPTION_CLASS)
+                put("message", "Truncated")
+                put("count", entries.sumOf { it.count })
+                put("truncated", true)
+                put("omittedCount", entries.size)
+            }
+        ).toString()
+        return if (utf8ByteSize(summaryOnlyJson) <= MAX_PAYLOAD_BYTES) summaryOnlyJson else minimalJson
+    }
+
+    private fun entryToJsonObject(entry: DiagnosticErrorEntry, includeStackTrace: Boolean): JSONObject {
+        return JSONObject().apply {
+            put("stage", entry.stage.name)
+            put("exceptionClass", entry.exceptionClass)
+            put("message", entry.message)
+            put("firstTimestampMs", entry.firstTimestampMs)
+            put("lastTimestampMs", entry.lastTimestampMs)
+            put("count", entry.count)
+            if (includeStackTrace && entry.stackTrace.isNotBlank()) {
+                put("stackTrace", entry.stackTrace)
+            }
+        }
+    }
+
+    private fun buildTruncationSummaryObject(omitted: List<DiagnosticErrorEntry>): JSONObject {
+        val omittedCount = omitted.size
+        val omittedOccurrences = omitted.sumOf { it.count }
+        return JSONObject().apply {
+            put("stage", resolveSummaryStage(omitted).name)
+            put("exceptionClass", TRUNCATED_EXCEPTION_CLASS)
+            put(
+                "message",
+                "Truncated at $MAX_PAYLOAD_BYTES UTF-8 bytes " +
+                    "($omittedCount entries, $omittedOccurrences occurrences omitted)"
+            )
+            put("firstTimestampMs", omitted.minOf { it.firstTimestampMs })
+            put("lastTimestampMs", omitted.maxOf { it.lastTimestampMs })
+            put("count", omittedOccurrences)
+            put("truncated", true)
+            put("omittedCount", omittedCount)
+        }
+    }
+
+    private fun resolveSummaryStage(entries: List<DiagnosticErrorEntry>): DiagnosticStage {
+        return when {
+            entries.all { it.stage == DiagnosticStage.FINALIZE } -> DiagnosticStage.FINALIZE
+            entries.all { it.stage == DiagnosticStage.INIT } -> DiagnosticStage.INIT
+            else -> DiagnosticStage.SAMPLE_WRITE
+        }
+    }
+
+    private fun utf8ByteSize(value: String): Int = value.toByteArray(Charsets.UTF_8).size
 }
