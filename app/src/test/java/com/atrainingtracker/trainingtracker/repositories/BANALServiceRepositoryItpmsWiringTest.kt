@@ -364,9 +364,9 @@ class BANALServiceRepositoryItpmsWiringTest {
         val rearDevice = createWheelDevice(rearId, 2.105) { rearDist }
 
         var ts = 50_000L
-        // Phase 1: 40 ticks at 10 m/s = 400 m (> 300 m lock) with NO GNSS fix, accuracy, or bearing.
+        // Phase 1: 100 ticks at 10 m/s = 1,000 m (> 800 m lock) with NO GNSS fix, accuracy, or bearing.
         // Allow off-main-thread baseline hydration for calibrated front & rear sensors after tick 0.
-        repeat(40) { idx ->
+        repeat(100) { idx ->
             repository.processItpmsTelemetryTick(
                 wheelDevices = listOf(frontDevice, rearDevice),
                 location = null,
@@ -389,8 +389,8 @@ class BANALServiceRepositoryItpmsWiringTest {
             repository.perDeviceItpmsEstimators.isEmpty()
         )
 
-        // Phase 2: Rear tire deflates by 1.5% -> rear revolutions increase by ~1.52% over 300 m
-        repeat(35) {
+        // Phase 2: Rear tire deflates by ~1.8% -> rear revolutions increase by ~1.8% over disjoint 500 m blocks
+        repeat(200) {
             repository.processItpmsTelemetryTick(
                 wheelDevices = listOf(frontDevice, rearDevice),
                 location = null,
@@ -402,7 +402,7 @@ class BANALServiceRepositoryItpmsWiringTest {
                 timestampMs = ts
             )
             frontDist += 10.0
-            rearDist += 10.16
+            rearDist += 10.18
             ts += 1000L
         }
 
@@ -1059,5 +1059,397 @@ class BANALServiceRepositoryItpmsWiringTest {
                 est.baselineCircumferenceMeters,
                 0.002
             )
+        }
+
+    // REQ-SEN-037.3 / TST-SEN-037.3: Null gyro yaw-rate uses wrapped GNSS bearing rate (acc in 0..12 m) to reject turns & allow straight detection
+    @Test
+    @Tst("TST-SEN-037.3")
+    fun testNullYawRate_usesWrappedGnssBearingRateToRejectCornersAndDetectStraightPuncture_tstSen037_3() =
+        runTest(testDispatcher) {
+            val frontId = 971L
+            val rearId = 972L
+            repository.configureItpmsForTesting(loader = { 2.105 }, ioDispatcher = testDispatcher)
+            repository.setCachedWheelPosition(frontId, WheelPosition.FRONT, equipmentId = 30L)
+            repository.setCachedWheelPosition(rearId, WheelPosition.REAR, equipmentId = 30L)
+
+            var fDist = 0.0
+            var rDist = 0.0
+            val frontDev = createWheelDevice(frontId, 2.105) { fDist }
+            val rearDev = createWheelDevice(rearId, 2.105) { rDist }
+
+            var ts = 600_000L
+            // 1. Cornering with yawRateRadPerSec = null and bearing wrapping 355° -> 10° -> 25° (15 deg/s >= 5 deg/s)
+            var bearing = 355.0
+            repeat(150) { idx ->
+                repository.processItpmsTelemetryTick(
+                    wheelDevices = listOf(frontDev, rearDev),
+                    location = null,
+                    accuracyMeters = 5.0,
+                    bearingDeg = bearing,
+                    speedMps = 8.0,
+                    altitudeMeters = null,
+                    yawRateRadPerSec = null,
+                    timestampMs = ts
+                )
+                if (idx == 0) testScheduler.advanceUntilIdle()
+                bearing = (bearing + 15.0) % 360.0
+                fDist += 8.4 // 5% cornering differential
+                rDist += 8.0
+                ts += 1000L
+            }
+            assertFalse("GNSS bearing-rate fallback must reject >= 5 deg/s turns", repository.dualWheelTpmsEstimator.isStartLocked)
+            assertNull(WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull())
+
+            // 2. Straight GNSS-only riding (bearing constant 25°, acc = 8.0 m <= 12.0 m) -> locks & detects 2.0% rear puncture
+            repeat(140) {
+                repository.processItpmsTelemetryTick(
+                    listOf(frontDev, rearDev), null, 8.0, 25.0, 8.0, null, null, ts
+                )
+                fDist += 8.0
+                rDist += 8.0
+                ts += 1000L
+            }
+            assertTrue("Straight GNSS-only fallback must lock baseline", repository.dualWheelTpmsEstimator.isStartLocked)
+
+            repeat(220) {
+                repository.processItpmsTelemetryTick(
+                    listOf(frontDev, rearDev), null, 8.0, 25.0, 8.0, null, null, ts
+                )
+                fDist += 8.0
+                rDist += 8.0 / 0.98
+                ts += 1000L
+            }
+            val alert = WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()
+            assertNotNull("Straight GNSS-only fallback must detect genuine 2.0% rear puncture", alert)
+            assertEquals("Rear Wheel Pressure Loss!", alert!!.title)
+        }
+
+    // REQ-SEN-037.3 / TST-SEN-037.3: Null yaw-rate pauses dual-wheel evaluation when GNSS accuracy is null/>12 m or bearing is missing
+    @Test
+    @Tst("TST-SEN-037.3")
+    fun testNullYawRate_pausesWhenGnssAccuracyNullPoorOrBearingMissing_tstSen037_3() =
+        runTest(testDispatcher) {
+            val frontId = 981L
+            val rearId = 982L
+            repository.configureItpmsForTesting(loader = { 2.105 }, ioDispatcher = testDispatcher)
+            repository.setCachedWheelPosition(frontId, WheelPosition.FRONT, equipmentId = 31L)
+            repository.setCachedWheelPosition(rearId, WheelPosition.REAR, equipmentId = 31L)
+
+            var fDist = 0.0
+            var rDist = 0.0
+            val frontDev = createWheelDevice(frontId, 2.105) { fDist }
+            val rearDev = createWheelDevice(rearId, 2.105) { rDist }
+
+            val invalidFallbacks = listOf(
+                null to 10.0, // null accuracy MUST be rejected (aligned with REQ-SEN-034.2)
+                15.0 to 10.0, // accuracy > 12.0 m MUST be rejected
+                -1.0 to 10.0, // negative accuracy MUST be rejected
+                Double.NaN to 10.0,
+                4.0 to null, // missing bearing MUST be rejected
+                4.0 to Double.NaN
+            )
+
+            var ts = 700_000L
+            for ((acc, brg) in invalidFallbacks) {
+                repeat(150) { idx ->
+                    repository.processItpmsTelemetryTick(
+                        listOf(frontDev, rearDev), null, acc, brg, 8.0, null, null, ts
+                    )
+                    if (idx == 0) testScheduler.advanceUntilIdle()
+                    fDist += 8.4
+                    rDist += 8.0
+                    ts += 1000L
+                }
+            }
+            assertFalse(
+                "Dual-wheel estimator must pause (never default yaw-rate to 0.0) when gyro & valid GNSS bearing are unavailable",
+                repository.dualWheelTpmsEstimator.isStartLocked
+            )
+            assertNull(WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull())
+        }
+
+    // REQ-SEN-037.3 / TST-SEN-037.3: 6-point bearing-fallback reset across session start, gyro handoff, dt <= 0, gap > 5 s & mid-ride reset
+    @Test
+    @Tst("TST-SEN-037.3")
+    fun testDualBearingFallback_clearsStateAcrossLifecycleAndTimestampBoundaries_tstSen037_3() =
+        runTest(testDispatcher) {
+            val frontId = 991L
+            val rearId = 992L
+            val rawDb = mutableMapOf(frontId to 2.105, rearId to 2.105)
+            repository.configureItpmsForTesting(
+                loader = { id -> rawDb[id] ?: 0.0 },
+                ioDispatcher = testDispatcher
+            )
+            repository.setCachedWheelPosition(frontId, WheelPosition.FRONT, equipmentId = 32L)
+            repository.setCachedWheelPosition(rearId, WheelPosition.REAR, equipmentId = 32L)
+
+            var fDist = 0.0
+            var rDist = 0.0
+            val frontDev = createWheelDevice(frontId, 2.105) { fDist }
+            val rearDev = createWheelDevice(rearId, 2.105) { rDist }
+
+            var ts = 800_000L
+            // Seed Workout 1 bearing = 0.0° and hydrate baselines
+            repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 0.0, 8.0, null, null, ts)
+            testScheduler.advanceUntilIdle()
+            fDist += 8.0; rDist += 8.0; ts += 1000L
+
+            // 1. onTrackingStarted() clears prior session bearing -> next tick at bearing=90° re-anchors cleanly (does NOT emit false turn)
+            repository.onItpmsTrackingStartedForTesting()
+            repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 90.0, 8.0, null, null, ts)
+            fDist += 8.0; rDist += 8.0; ts += 1000L
+            // Follow with steady 90° ticks -> accumulates gated distance
+            repeat(5) {
+                repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 90.0, 8.0, null, null, ts)
+                fDist += 8.0; rDist += 8.0; ts += 1000L
+            }
+            val distBeforeGyro = repository.dualWheelTpmsEstimator.startGatedDistanceMeters
+            assertTrue("Should accumulate straight distance after onTrackingStarted() bearing clear", distBeforeGyro > 0.0)
+
+            // 2. Finite gyro tick clears stale bearing so next null-gyro tick re-anchors (1-tick pause) instead of using old bearing
+            repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 90.0, 8.0, null, 0.0, ts)
+            fDist += 8.0; rDist += 8.0; ts += 1000L
+            val distAfterGyro = repository.dualWheelTpmsEstimator.startGatedDistanceMeters
+            repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 90.0, 8.0, null, null, ts)
+            assertEquals("First null-gyro tick after finite gyro handoff must pause to re-anchor bearing", distAfterGyro, repository.dualWheelTpmsEstimator.startGatedDistanceMeters, 1e-6)
+
+            // 3. Duplicate/non-monotonic timestamp (dtSec <= 0.0) clears bearing and pauses
+            fDist += 8.0; rDist += 8.0
+            repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 90.0, 8.0, null, null, ts) // dt = 0
+            assertEquals(distAfterGyro, repository.dualWheelTpmsEstimator.startGatedDistanceMeters, 1e-6)
+
+            // 4. Gap > 5.0 s re-anchors cleanly and pauses on the gap tick
+            ts += 1000L; fDist += 8.0; rDist += 8.0
+            repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 90.0, 8.0, null, null, ts) // anchor
+            ts += 7000L; fDist += 8.0; rDist += 8.0
+            repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 90.0, 8.0, null, null, ts) // dt=7s > 5s -> pause & re-anchor
+            assertEquals(distAfterGyro, repository.dualWheelTpmsEstimator.startGatedDistanceMeters, 1e-6)
+
+            // 5. Mid-ride reset (applyResolvedBaseline with -1.0) clears bearing state alongside dualWheelTpmsEstimator
+            rawDb[frontId] = DevicesDatabaseManager.BASELINE_PENDING_RECALIBRATION
+            DeviceDataRepository.notifyBaselineCircumferenceChanged(frontId)
+            testScheduler.advanceUntilIdle()
+            assertFalse(repository.dualWheelTpmsEstimator.isCalibrated)
+            assertEquals(0.0, repository.dualWheelTpmsEstimator.startGatedDistanceMeters, 1e-6)
+        }
+
+    // REQ-SEN-037.3 / TST-SEN-037.3 (Stage 6 Bounce 1 Finding 1): Frozen/stale GNSS bearing timestamp must NEVER fabricate 0.0 rad/s
+    @Test
+    @Tst("TST-SEN-037.3")
+    fun testFrozenOrStaleGnssBearingTimestamp_pausesDualWheelEvaluationNeverFabricatesZeroYaw_tstSen037_3() =
+        runTest(testDispatcher) {
+            val frontId = 993L
+            val rearId = 994L
+            repository.configureItpmsForTesting(loader = { 2.105 }, ioDispatcher = testDispatcher)
+            repository.setCachedWheelPosition(frontId, WheelPosition.FRONT, equipmentId = 33L)
+            repository.setCachedWheelPosition(rearId, WheelPosition.REAR, equipmentId = 33L)
+
+            var fDist = 0.0
+            var rDist = 0.0
+            val frontDev = createWheelDevice(frontId, 2.105) { fDist }
+            val rearDev = createWheelDevice(rearId, 2.105) { rDist }
+
+            var ts = 900_000L
+            // Seed 3 fresh advancing GNSS bearing ticks (straight at 90°) so fallback is live
+            repeat(3) { idx ->
+                repository.processItpmsTelemetryTick(
+                    listOf(frontDev, rearDev), null, 4.0, 90.0, 8.0, null, null, ts, bearingTimestampMs = ts
+                )
+                if (idx == 0) testScheduler.advanceUntilIdle()
+                fDist += 8.0; rDist += 8.0; ts += 1000L
+            }
+            val frozenBearingTs = ts - 1000L
+            val distBeforeBlackout = repository.dualWheelTpmsEstimator.startGatedDistanceMeters
+
+            // Simulate GPS satellite blackout / tunnel: cached bearing=90° & accuracy=4 m stay frozen at frozenBearingTs while turning
+            repeat(200) {
+                repository.processItpmsTelemetryTick(
+                    listOf(frontDev, rearDev), null, 4.0, 90.0, 8.0, null, null, ts,
+                    bearingTimestampMs = frozenBearingTs
+                )
+                fDist += 8.4 // 5% cornering differential
+                rDist += 8.0
+                ts += 1000L
+            }
+            // Also verify 0L, null, and stale (> 5 s old) bearing timestamps pause evaluation
+            for (badTs in listOf(0L, null, ts - 6_000L)) {
+                repeat(20) {
+                    repository.processItpmsTelemetryTick(
+                        listOf(frontDev, rearDev), null, 4.0, 90.0, 8.0, null, null, ts,
+                        bearingTimestampMs = badTs
+                    )
+                    fDist += 8.4; rDist += 8.0; ts += 1000L
+                }
+            }
+            assertEquals(
+                "Frozen/stale/missing GNSS bearing timestamps must pause dual-wheel accumulation completely",
+                distBeforeBlackout,
+                repository.dualWheelTpmsEstimator.startGatedDistanceMeters,
+                1e-6
+            )
+            assertFalse(repository.dualWheelTpmsEstimator.isStartLocked)
+            assertNull(WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull())
+        }
+
+    // REQ-SEN-037.1 / TST-SEN-037.1 (Stage 6 Bounce 1 Finding 2): Missing wheel, null DISTANCE_m & TRACKING->PAUSED break segment cleanly
+    @Test
+    @Tst("TST-SEN-037.1")
+    fun testWheelDisconnectNullDistanceAndTrackingPause_breakDualWheelSegmentAndBearingFallback_tstSen037_1() =
+        runTest(testDispatcher) {
+            val frontId = 995L
+            val rearId = 996L
+            repository.configureItpmsForTesting(loader = { 2.105 }, ioDispatcher = testDispatcher)
+            repository.setCachedWheelPosition(frontId, WheelPosition.FRONT, equipmentId = 34L)
+            repository.setCachedWheelPosition(rearId, WheelPosition.REAR, equipmentId = 34L)
+
+            var fDist: Double? = 0.0
+            var rDist: Double? = 0.0
+            val frontDev = mockk<MyRemoteDevice>(relaxed = true)
+            val rearDev = mockk<MyRemoteDevice>(relaxed = true)
+            val fSensor = mockk<MySensor<Number>>(relaxed = true)
+            val rSensor = mockk<MySensor<Number>>(relaxed = true)
+            every { frontDev.deviceId } returns frontId
+            every { frontDev.deviceType } returns DeviceType.BIKE_SPEED
+            every { frontDev.calibrationFactor } returns 2.105
+            every { frontDev.getSensor(SensorType.DISTANCE_m) } returns fSensor
+            every { fSensor.value } answers { fDist }
+            every { rearDev.deviceId } returns rearId
+            every { rearDev.deviceType } returns DeviceType.BIKE_SPEED
+            every { rearDev.calibrationFactor } returns 2.105
+            every { rearDev.getSensor(SensorType.DISTANCE_m) } returns rSensor
+            every { rSensor.value } answers { rDist }
+
+            var ts = 1_000_000L
+            // 1. Lock baseline cleanly (~900 m)
+            repeat(130) { idx ->
+                repository.processItpmsTelemetryTick(
+                    listOf(frontDev, rearDev), null, 4.0, 45.0, 8.0, null, 0.0, ts
+                )
+                if (idx == 0) testScheduler.advanceUntilIdle()
+                fDist = (fDist ?: 0.0) + 8.0; rDist = (rDist ?: 0.0) + 8.0; ts += 1000L
+            }
+            assertTrue(repository.dualWheelTpmsEstimator.isStartLocked)
+
+            // 2. Rear disconnects (wheelDevices.size == 1) for 40 ticks while Front keeps rolling +320 m
+            repeat(40) {
+                repository.processItpmsTelemetryTick(listOf(frontDev), null, 4.0, 45.0, 8.0, null, 0.0, ts)
+                fDist = (fDist ?: 0.0) + 8.0; ts += 1000L
+            }
+            // 3. Rear returns with deactivated null DISTANCE_m for 20 ticks while Front rolls +160 m
+            val savedRear = rDist!!
+            rDist = null
+            repeat(20) {
+                repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 45.0, 8.0, null, 0.0, ts)
+                fDist = (fDist ?: 0.0) + 8.0; ts += 1000L
+            }
+            // 4. Rear resumes cleanly + TRACKING -> PAUSED gap where Front rolls +80 m while Rear rolls +8 m
+            rDist = savedRear + 8.0
+            repeat(80) {
+                repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 45.0, 8.0, null, null, ts)
+                fDist = (fDist ?: 0.0) + 8.0; rDist = (rDist ?: 0.0) + 8.0; ts += 1000L
+            }
+            repository.onItpmsTrackingPausedForTesting()
+            fDist = (fDist ?: 0.0) + 80.0
+            rDist = (rDist ?: 0.0) + 8.0
+            ts += 3000L
+            // Resume with straight 1:1 riding for 1 km -> zero false puncture alerts & clean ratio
+            repeat(140) {
+                repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 45.0, 8.0, null, null, ts)
+                fDist = (fDist ?: 0.0) + 8.0; rDist = (rDist ?: 0.0) + 8.0; ts += 1000L
+            }
+            assertNull(
+                "Disconnect, null DISTANCE_m, and pause/resume gaps must break dual-wheel segments with zero false alerts",
+                WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()
+            )
+            assertFalse(repository.dualWheelTpmsEstimator.frontAlertFired)
+            assertFalse(repository.dualWheelTpmsEstimator.rearAlertFired)
+            assertEquals(1.0, repository.dualWheelTpmsEstimator.currentRatio, 0.005)
+        }
+
+    // REQ-SEN-037.3 / TST-SEN-037.3 (Stage 6 Bounce 2 Finding 2): dtSec == 0.0 preserves prior bearing anchor for 0.5 Hz & phase-jitter fixes
+    @Test
+    @Tst("TST-SEN-037.3")
+    fun testHalfHzAndPhaseJitterDuplicateBearingTimestamp_preservesAnchorAndComputesNextAdvancingRate_tstSen037_3() =
+        runTest(testDispatcher) {
+            val frontId = 997L
+            val rearId = 998L
+            repository.configureItpmsForTesting(loader = { 2.105 }, ioDispatcher = testDispatcher)
+            repository.setCachedWheelPosition(frontId, WheelPosition.FRONT, equipmentId = 35L)
+            repository.setCachedWheelPosition(rearId, WheelPosition.REAR, equipmentId = 35L)
+
+            var fDist = 0.0
+            var rDist = 0.0
+            val frontDev = createWheelDevice(frontId, 2.105) { fDist }
+            val rearDev = createWheelDevice(rearId, 2.105) { rDist }
+
+            var ts = 1_200_000L
+            // 1. 0.5 Hz cornering (20° every 2 s = 10°/s >= 5°/s, with dtSec == 0.0 duplicate tick between fixes):
+            //    preserving prevDualBearingTimestampMs on dt == 0 lets the advancing tick compute 10°/s and reject turns
+            var bearing = 0.0
+            var lastFixTs = ts
+            repeat(120) { idx ->
+                if (idx % 2 == 0) {
+                    lastFixTs = ts
+                    bearing = (bearing + 20.0) % 360.0
+                }
+                repository.processItpmsTelemetryTick(
+                    listOf(frontDev, rearDev), null, 4.0, bearing, 8.0, null, null, ts,
+                    bearingTimestampMs = lastFixTs
+                )
+                if (idx == 0) testScheduler.advanceUntilIdle()
+                fDist += 8.4; rDist += 8.0; ts += 1000L
+            }
+            assertFalse("0.5 Hz cornering must stay gated out", repository.dualWheelTpmsEstimator.isStartLocked)
+            assertEquals(0.0, repository.dualWheelTpmsEstimator.startGatedDistanceMeters, 1e-6)
+
+            // 2. Prove dtSec == 0.0 preserves bearing anchor (no wasted re-seed tick on next advancing fix):
+            //    t0 (seed bearing) -> t1 (yaw=0, dual anchor) -> t2 (step +8 m) -> t3 (duplicate bTs=t2, dt=0 pause)
+            //    -> t4 (advancing bTs=t4, dt=2s -> yaw=0 immediately, dual anchor) -> t5 (step +8 m!)
+            val t0 = ts
+            repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 45.0, 8.0, null, null, t0, t0)
+            fDist += 8.0; rDist += 8.0
+            repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 45.0, 8.0, null, null, t0 + 1000L, t0 + 1000L)
+            fDist += 8.0; rDist += 8.0
+            repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 45.0, 8.0, null, null, t0 + 2000L, t0 + 2000L)
+            val distBeforeDup = repository.dualWheelTpmsEstimator.startGatedDistanceMeters
+            assertTrue("Should accumulate step before duplicate bTs", distBeforeDup > 0.0)
+            fDist += 8.0; rDist += 8.0
+            repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 45.0, 8.0, null, null, t0 + 3000L, t0 + 2000L) // dt=0
+            assertEquals("dt=0 tick must pause", distBeforeDup, repository.dualWheelTpmsEstimator.startGatedDistanceMeters, 1e-6)
+            fDist += 8.0; rDist += 8.0
+            repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 45.0, 8.0, null, null, t0 + 4000L, t0 + 4000L) // dt=2s -> yaw=0
+            fDist += 8.0; rDist += 8.0
+            repository.processItpmsTelemetryTick(listOf(frontDev, rearDev), null, 4.0, 45.0, 8.0, null, null, t0 + 5000L, t0 + 5000L) // step +8m
+            assertTrue(
+                "Advancing tick immediately after dt==0 duplicate must compute bearing rate without wasted re-seed tick",
+                repository.dualWheelTpmsEstimator.startGatedDistanceMeters > distBeforeDup
+            )
+            ts = t0 + 6000L; fDist += 8.0; rDist += 8.0
+
+            // 3. Straight 1 Hz riding with periodic phase-jitter duplicate bearingTimestampMs (every 60th tick) -> locks & detects 2% puncture
+            var prevValidTs = t0 + 5000L
+            repeat(220) { idx ->
+                val bTs = if (idx > 0 && idx % 60 == 0) prevValidTs else ts
+                if (bTs == ts) prevValidTs = ts
+                repository.processItpmsTelemetryTick(
+                    listOf(frontDev, rearDev), null, 4.0, 45.0, 8.0, null, null, ts,
+                    bearingTimestampMs = bTs
+                )
+                fDist += 8.0; rDist += 8.0; ts += 1000L
+            }
+            assertTrue("Phase-jitter duplicate bTs must preserve anchor and lock baseline", repository.dualWheelTpmsEstimator.isStartLocked)
+
+            repeat(340) { idx ->
+                val bTs = if (idx > 0 && idx % 60 == 0) prevValidTs else ts
+                if (bTs == ts) prevValidTs = ts
+                repository.processItpmsTelemetryTick(
+                    listOf(frontDev, rearDev), null, 4.0, 45.0, 8.0, null, null, ts,
+                    bearingTimestampMs = bTs
+                )
+                fDist += 8.0; rDist += 8.0 / 0.98; ts += 1000L
+            }
+            val alert = WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()
+            assertNotNull("Phase-jitter GNSS fallback must detect genuine 2.0% rear puncture", alert)
+            assertEquals("Rear Wheel Pressure Loss!", alert!!.title)
         }
 }

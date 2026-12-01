@@ -275,6 +275,7 @@ class BANALServiceRepository private constructor(context: Context) {
                 clearSparklineBuffers()
                 itpmsCoordinator.onTrackingStarted()
             }
+            if (newTrackingMode == TrackingMode.PAUSED) itpmsCoordinator.breakDualWheelSegment()
             if (newTrackingMode == TrackingMode.TRACKING || newTrackingMode == TrackingMode.PAUSED) {
                 checkAndTriggerRehydration()
             }
@@ -637,7 +638,8 @@ class BANALServiceRepository private constructor(context: Context) {
 
                         _currentSpeed.value = currentSpeed
                         _currentAltitude.value = currentAltitude
-                        _currentBearing.value = binder.getBestSensorData(SensorType.BEARING)?.value as? Double
+                        val bearingData = binder.getBestSensorData(SensorType.BEARING)
+                        _currentBearing.value = bearingData?.value as? Double
                         _currentDistance.value = currentDistance
                         _isAltimeterCalibrated.value = binder.isAltimeterCalibrated()
 
@@ -704,7 +706,11 @@ class BANALServiceRepository private constructor(context: Context) {
                             } ?: emptyList()
 
                             if (wheelDevices.isNotEmpty()) {
-                                val currentYawRate = (binder.getBestSensorData(SensorType.WORLD_YAW_RATE_radps)?.value as? Number)?.toDouble() ?: 0.0
+                                val yawValue = binder
+                                    .getBestSensorData(SensorType.WORLD_YAW_RATE_radps)?.value
+                                val currentYawRate = (yawValue as? Number)
+                                    ?.toDouble()?.takeIf { it.isFinite() }
+                                val bearingTs = bearingData?.timestamp?.takeIf { it > 0L }
                                 processItpmsTelemetryTick(
                                     wheelDevices = wheelDevices,
                                     location = location,
@@ -712,9 +718,10 @@ class BANALServiceRepository private constructor(context: Context) {
                                     bearingDeg = _currentBearing.value,
                                     speedMps = currentSpeed,
                                     altitudeMeters = currentAltitude,
-                                    yawRateRadPerSec = currentYawRate
+                                    yawRateRadPerSec = currentYawRate,
+                                    bearingTimestampMs = bearingTs
                                 )
-                            }
+                            } else itpmsCoordinator.breakDualWheelSegment()
                         }
 
                         if (DEBUG) Log.i(TAG, "BANALService update loop - binder=$binder")
@@ -743,8 +750,9 @@ class BANALServiceRepository private constructor(context: Context) {
         bearingDeg: Double?,
         speedMps: Double?,
         altitudeMeters: Double?,
-        yawRateRadPerSec: Double,
-        timestampMs: Long = System.currentTimeMillis()
+        yawRateRadPerSec: Double?,
+        timestampMs: Long = System.currentTimeMillis(),
+        bearingTimestampMs: Long? = if (bearingDeg != null) timestampMs else null
     ) {
         val currentEqId = activeEquipmentId
         itpmsCoordinator.processTelemetryTick(
@@ -756,7 +764,8 @@ class BANALServiceRepository private constructor(context: Context) {
                 speedMps = speedMps,
                 altitudeMeters = altitudeMeters,
                 yawRateRadPerSec = yawRateRadPerSec,
-                timestampMs = timestampMs
+                timestampMs = timestampMs,
+                bearingTimestampMs = bearingTimestampMs
             ),
             wheelPositionResolver = { dev ->
                 if (currentEqId != null && currentEqId > 0) {
@@ -789,6 +798,9 @@ class BANALServiceRepository private constructor(context: Context) {
     internal fun onItpmsTrackingStartedForTesting() {
         itpmsCoordinator.onTrackingStarted()
     }
+
+    @VisibleForTesting
+    internal fun onItpmsTrackingPausedForTesting() = itpmsCoordinator.breakDualWheelSegment()
 
     fun clearBreadcrumbs() {
         if (DEBUG) Log.i(TAG, "clearBreadcrumbs()")

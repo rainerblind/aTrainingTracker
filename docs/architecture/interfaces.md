@@ -1,7 +1,7 @@
 # Software Interface Specifications: aTrainingTracker (ASPICE 4.0 SWE.2.BP1)
 
 **Document ID**: `DOC-ARC-IF`  
-**Version**: 1.0.4  
+**Version**: 1.0.5  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -76,7 +76,7 @@ Each architectural interface defines its provider, consumer, operations, data sc
   * `fun getBestSensorData(sensorType: SensorType): SensorData`: Priority-resolved single metric query (`BANALServiceComm`).
   * `fun setLightMode(mode: RadarLightMode): Boolean`: Dispatches debounced tail-light mode selection to `RadarLightDeviceClient` (`RadarLightController`).
   * `fun onGatedStep(dist3dMeters: Double, wheelRevDelta: Double): IndirectTpmsEstimator.TpmsAlertResult?`: Evaluates single-wheel CUSUM deflation/puncture drift (`IndirectTpmsEstimator`).
-  * `fun processTelemetry(frontDistanceMeters: Double, rearDistanceMeters: Double, speedMps: Double, yawRateRadPerSec: Double, frontCalibrationMeters: Double = ..., rearCalibrationMeters: Double = ...): DualWheelTpmsEstimator.DualWheelTpmsAlert?`: Evaluates dual-wheel differential puncture alerts (`DualWheelTpmsEstimator`).
+  * `fun processTelemetry(frontDistanceMeters: Double, rearDistanceMeters: Double, speedMps: Double, yawRateRadPerSec: Double?, frontCalibrationMeters: Double = ..., rearCalibrationMeters: Double = ...): DualWheelTpmsEstimator.DualWheelTpmsAlert?`: Evaluates dual-wheel differential puncture alerts (`DualWheelTpmsEstimator`).
   * `Intent(RESET_ACCUMULATORS_INTENT)` / `Intent(REQUEST_PAUSE_TRACKING)`: IPC action broadcast signaling.
 * **Data Payloads / Schemas**:
   * `SensorData<T>` and `FilteredSensorData` holding timestamp, raw value, smoothed value, and sensor address.
@@ -184,3 +184,4 @@ Each architectural interface defines its provider, consumer, operations, data sc
 | `1.0.2` | 2026-11-27 | Lane 1 Author (`ATT-9791`, `--as agent1`) | `ATT-9791` | Added `minAltValue: Double? = null, maxAltValue: Double? = null` to `IF-SWE-05` `WorkoutClusterEngine.suggestCluster` signature for vertical-relief altitude-extrema gating (`REQ-SET-065`). |
 | `1.0.3` | 2026-11-27 | Lane 2 Author (`ATT-9523`, `--as agent1`) | `ATT-9523` | Re-aligned `IF-SWE-04` error-handling note with `BTLERadarDevice`/`ANTBikeRadarDevice` 3.5 s watchdog and `MySensorManager`/`ProxySensor` event-driven priority fallback (`REQ-NFR-008`). |
 | `1.0.4` | 2026-11-30 | Lane 1 Author (`ATT-9944`, `--as agent1`) | `ATT-9944` | Updated `IF-SWE-06` `WorkoutRepository.recordLiveSample()` DTO parameter types to acyclic `tracker.model.ExtremaUpdate` and `tracker.model.StreamIncrement` (`REQ-PRO-143.4`). |
+| `1.0.5` | 2026-12-01 | Lane 2 Author (`ATT-9949`, `--as agent1`) | `ATT-9949` | Updated `IF-SWE-03` `DualWheelTpmsEstimator.processTelemetry()` parameter `yawRateRadPerSec` to nullable `Double?` to prevent silent `0.0` cornering-gate bypass (`REQ-SEN-037.3`, `REQ-SEN-037.4`). |
