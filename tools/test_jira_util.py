@@ -4,6 +4,7 @@ Regression unit tests for tools/jira_util.py weekly Schicht rollup ISO-week rout
 """
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -1554,6 +1555,279 @@ class TestFollowUpAndBeifangIssueLinks(unittest.TestCase):
         )
         self.assertEqual(cli_proc.returncode, 1)
         self.assertIn("mutually exclusive", cli_proc.stderr)
+
+
+class TestRiskTierCustomField10206(unittest.TestCase):
+    """ATT-9963: Bidirectional wiring of Jira Cloud Risk Tier customfield_10206 with label fallback."""
+
+    mock_config = {"JIRA_URL": "https://example.atlassian.net"}
+
+    def test_bidirectional_mapping_and_field_precedence(self):
+        self.assertEqual(jira_util.RISK_TIER_FIELD_ID, "customfield_10206")
+        self.assertEqual(jira_util.format_risk_tier_field_value("tier-a"), {"value": "Tier A (High Risk)"})
+        self.assertEqual(jira_util.format_risk_tier_field_value("Tier B"), {"value": "Tier B (Standard)"})
+        self.assertEqual(jira_util.format_risk_tier_field_value("c"), {"value": "Tier C (Low Risk)"})
+        self.assertEqual(jira_util.format_risk_tier_field_value("Tier A (High Risk)"), {"value": "Tier A (High Risk)"})
+
+        # Option dict / ID / string extraction
+        self.assertEqual(
+            jira_util.extract_risk_tier({"fields": {"customfield_10206": {"value": "Tier A (High Risk)", "id": "10020"}, "labels": ["tier-c"]}}),
+            "tier-a",
+        )
+        self.assertEqual(
+            jira_util.extract_risk_tier({"fields": {"customfield_10206": {"id": "10021"}, "labels": []}}),
+            "tier-b",
+        )
+        self.assertEqual(
+            jira_util.extract_risk_tier({"fields": {"customfield_10206": "tier c (low risk)", "labels": []}}),
+            "tier-c",
+        )
+        # Fallback to legacy labels when customfield_10206 is None/missing
+        self.assertEqual(
+            jira_util.extract_risk_tier_with_source({"fields": {"customfield_10206": None, "labels": ["backend", "tier-b", "tier-a"]}}),
+            ("tier-a", "labels"),
+        )
+        self.assertEqual(
+            jira_util.extract_risk_tier_with_source({"fields": {"customfield_10206": {"value": "Tier C (Low Risk)"}, "labels": []}}),
+            ("tier-c", "customfield_10206"),
+        )
+        self.assertEqual(jira_util.extract_risk_tier({"fields": {"labels": ["backend"]}}), None)
+
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config")
+    def test_set_risk_tier_writes_customfield_10206_syncs_labels_blocks_downgrade_and_logs(
+        self, mock_cfg, mock_req, mock_comment
+    ):
+        mock_cfg.return_value = self.mock_config
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            audit_log = os.path.join(tmp_dir, "tier_changes.jsonl")
+
+            # 1. Ticket classified ONLY via customfield_10206 (no tier-* label) -> silent downgrade blocked
+            mock_req.side_effect = [
+                {
+                    "fields": {
+                        "labels": ["backend"],
+                        "summary": "BLE Gatt callback fix",
+                        "customfield_10206": {"value": "Tier A (High Risk)", "id": "10020"},
+                    }
+                }
+            ]
+            stderr_buf = io.StringIO()
+            with patch("sys.stderr", stderr_buf):
+                with self.assertRaises(SystemExit) as cm:
+                    jira_util.set_risk_tier(
+                        "ATT-9963", "tier-b", po_override=False, role="coordinator", audit_log_path=audit_log
+                    )
+            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("Silent risk-tier downgrade", stderr_buf.getvalue())
+            self.assertIn("customfield_10206", mock_req.call_args_list[0][0][0])
+
+            # 2. Authorized --po-override downgrade writes customfield_10206 + syncs labels + logs JSONL
+            mock_req.reset_mock()
+            mock_req.side_effect = [
+                {
+                    "fields": {
+                        "labels": ["backend", "tier-a"],
+                        "summary": "UI copy change",
+                        "customfield_10206": {"value": "Tier A (High Risk)", "id": "10020"},
+                    }
+                },
+                {},
+            ]
+            res = jira_util.set_risk_tier(
+                "ATT-9963",
+                "tier-c",
+                po_override=True,
+                reason="PO approved UI-only scope",
+                role="coordinator",
+                audit_log_path=audit_log,
+            )
+            self.assertEqual(res, "tier-c")
+            put_payload = mock_req.call_args_list[1][1]["payload"]
+            self.assertEqual(put_payload["fields"]["labels"], ["backend", "tier-c"])
+            self.assertEqual(put_payload["fields"]["customfield_10206"], {"value": "Tier C (Low Risk)"})
+            mock_comment.assert_called_once()
+            self.assertIn("PO override", mock_comment.call_args[0][1])
+            with open(audit_log, "r", encoding="utf-8") as f:
+                records = [json.loads(line) for line in f if line.strip()]
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]["previous_tier"], "tier-a")
+            self.assertEqual(records[0]["new_tier"], "tier-c")
+            self.assertEqual(records[0]["action"], "downgrade_po_override")
+
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config")
+    def test_show_issue_displays_customfield_10206_and_label_fallback(self, mock_cfg, mock_req):
+        mock_cfg.return_value = self.mock_config
+        mock_req.return_value = {
+            "key": "ATT-9963",
+            "fields": {
+                "issuetype": {"name": "Verbesserung", "subtask": False},
+                "status": {"name": "Implementation"},
+                "summary": "Wire Risk Tier field",
+                "assignee": None,
+                "priority": {"name": "Medium"},
+                "customfield_10016": 2.0,
+                "labels": ["tooling"],
+                "customfield_10206": {"value": "Tier B (Standard)", "id": "10021"},
+                "fixVersions": [],
+                "parent": None,
+                "subtasks": [],
+                "description": "Desc",
+                "attachment": [],
+                "comment": {"comments": []},
+            },
+        }
+        out1 = io.StringIO()
+        with patch("sys.stdout", out1):
+            jira_util.show_issue("ATT-9963", role="agent1")
+        self.assertIn("customfield_10206", mock_req.call_args[0][0])
+        self.assertIn("*Risk Tier*: tier-b (customfield_10206)", out1.getvalue())
+
+        # Fallback when customfield_10206 is None
+        mock_req.return_value["fields"]["customfield_10206"] = None
+        mock_req.return_value["fields"]["labels"] = ["tier-c"]
+        out2 = io.StringIO()
+        with patch("sys.stdout", out2):
+            jira_util.show_issue("ATT-9963", role="agent1")
+        self.assertIn("*Risk Tier*: tier-c (fallback: labels)", out2.getvalue())
+
+    @patch("jira_util.move_issues_to_sprint_guarded")
+    @patch("jira_util.get_active_sprint_lane_occupancy", return_value=(set(), 0))
+    @patch("jira_util.paged_jql_search")
+    @patch("jira_util.get_config")
+    def test_pack_sprint_requests_and_reads_customfield_10206_with_label_fallback(
+        self, mock_cfg, mock_search, mock_occ, mock_move
+    ):
+        mock_cfg.return_value = self.mock_config
+        mock_search.return_value = [
+            {
+                "key": "ATT-9901",
+                "fields": {
+                    "summary": "Field-only tier",
+                    "status": {"name": "Zu erledigen"},
+                    "issuetype": {"name": "Verbesserung"},
+                    "parent": {"key": "ATT-232"},
+                    "labels": [],
+                    "customfield_10206": {"value": "Tier C (Low Risk)", "id": "10022"},
+                    "customfield_10016": 2.0,
+                },
+            },
+            {
+                "key": "ATT-9902",
+                "fields": {
+                    "summary": "Legacy label-only tier",
+                    "status": {"name": "Zu erledigen"},
+                    "issuetype": {"name": "Bug"},
+                    "parent": {"key": "ATT-235"},
+                    "labels": ["tier-a"],
+                    "customfield_10206": None,
+                    "customfield_10016": 3.0,
+                },
+            },
+        ]
+        out = io.StringIO()
+        with patch("sys.stdout", out):
+            packed = jira_util.pack_sprint_from_po_queue(500, max_lanes=3, role="coordinator")
+        self.assertEqual(packed, ["ATT-9901", "ATT-9902"])
+        requested_fields = mock_search.call_args[0][1]
+        self.assertIn("customfield_10206", requested_fields)
+        self.assertIn("Packed Tier Mix: tier-a=1, tier-b=0, tier-c=1", out.getvalue())
+
+    @patch("jira_util.rank_at_top_of_backlog")
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config")
+    def test_create_issue_populates_customfield_10206_from_tier_or_label(
+        self, mock_cfg, mock_req, mock_rank
+    ):
+        mock_cfg.return_value = self.mock_config
+        mock_req.return_value = {"key": "ATT-9990"}
+        jira_util.create_issue(
+            summary="Tooling fix",
+            description="Details",
+            issuetype_id="Verbesserung",
+            tier="tier-b",
+            labels=["tooling"],
+        )
+        fields_sent = mock_req.call_args[1]["payload"]["fields"]
+        self.assertEqual(fields_sent["customfield_10206"], {"value": "Tier B (Standard)"})
+        self.assertEqual(fields_sent["labels"], ["tooling", "tier-b"])
+
+    @patch("jira_util.paged_jql_search")
+    @patch("jira_util.resolve_active_sprint", return_value={"id": 500, "name": "2026-12-01_01_Früh"})
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config")
+    def test_backfill_tier_field_dry_run_and_apply(self, mock_cfg, mock_req, mock_active, mock_search):
+        mock_cfg.return_value = self.mock_config
+        sample_issues = [
+            {
+                "key": "ATT-9910",
+                "fields": {
+                    "summary": "Needs backfill",
+                    "status": {"name": "Zu erledigen"},
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-a", "ble"],
+                    "customfield_10206": None,
+                },
+            },
+            {
+                "key": "ATT-9911",
+                "fields": {
+                    "summary": "Already populated",
+                    "status": {"name": "Implementation"},
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "labels": ["tier-b"],
+                    "customfield_10206": {"value": "Tier B (Standard)", "id": "10021"},
+                },
+            },
+            {
+                "key": "ATT-9912",
+                "fields": {
+                    "summary": "No tier yet",
+                    "status": {"name": "Zu erledigen"},
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "labels": ["ui"],
+                    "customfield_10206": None,
+                },
+            },
+        ]
+        mock_search.return_value = sample_issues
+
+        def fake_req(url, method="GET", payload=None, role="coordinator"):
+            if method == "GET" and url.endswith("/rest/agile/1.0/board"):
+                return {"values": [{"id": 1}]}
+            if method == "PUT":
+                return {}
+            raise AssertionError(f"Unexpected call: {method} {url}")
+
+        mock_req.side_effect = fake_req
+
+        # 1. Dry-run performs zero PUT calls
+        dry_res = jira_util.backfill_risk_tier_field(dry_run=True, role="agent1")
+        self.assertTrue(dry_res["dry_run"])
+        self.assertEqual(len(dry_res["updated"]), 1)
+        self.assertEqual(dry_res["updated"][0]["key"], "ATT-9910")
+        self.assertEqual(dry_res["already_populated"], 1)
+        self.assertEqual(dry_res["unclassified"], ["ATT-9912"])
+        put_calls_dry = [c for c in mock_req.call_args_list if c[1].get("method") == "PUT"]
+        self.assertEqual(put_calls_dry, [])
+        jql_passed = mock_search.call_args[0][0]
+        for expected_sid in ("447", "453", "454", "500"):
+            self.assertIn(expected_sid, jql_passed)
+
+        # 2. Apply mode writes customfield_10206 only for ATT-9910
+        mock_req.reset_mock()
+        apply_res = jira_util.backfill_risk_tier_field(dry_run=False, role="coordinator")
+        self.assertFalse(apply_res["dry_run"])
+        self.assertEqual(len(apply_res["updated"]), 1)
+        put_calls = [c for c in mock_req.call_args_list if c[1].get("method") == "PUT"]
+        self.assertEqual(len(put_calls), 1)
+        self.assertTrue(put_calls[0][0][0].endswith("/rest/api/2/issue/ATT-9910"))
+        self.assertEqual(
+            put_calls[0][1]["payload"],
+            {"fields": {"customfield_10206": {"value": "Tier A (High Risk)"}}},
+        )
 
 
 if __name__ == "__main__":

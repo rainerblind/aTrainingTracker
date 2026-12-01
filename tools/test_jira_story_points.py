@@ -450,6 +450,7 @@ class TestRiskTiers(unittest.TestCase):
             self.assertEqual(res, "tier-a")
             put_payload = mock_req.call_args_list[1][1]["payload"]
             self.assertEqual(put_payload["fields"]["labels"], ["backend", "tier-a"])
+            self.assertEqual(put_payload["fields"]["customfield_10206"], {"value": "Tier A (High Risk)"})
             mock_comment.assert_called_once()
             self.assertIn("escalated", mock_comment.call_args[0][1])
 
