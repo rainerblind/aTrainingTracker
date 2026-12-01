@@ -4687,6 +4687,205 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
     return active_epics, occupied_lanes
 
 
+RESOLVED_DEPENDENCY_STATUSES = {
+    "final review (human)",
+    "erledigt",
+}
+
+_DEP_HEADER_START_RE = re.compile(
+    r"(?i)^(?:h[1-6]\.\s*|#+\s*|[*\-•+]\s*|\d+[.)]\s*|[*_`>\s])*?"
+    r"(?:depends\s+on|dependenc(?:y|ies))\b(?:\s*[:\-–—*_`]*\s*(.*))?$"
+)
+_DEP_INLINE_RE = re.compile(
+    r"(?i)(?:^|[\s*(•\-–—#*_>`\[])(?:depends\s+on|dependenc(?:y|ies))\b(.*)$"
+)
+_DEP_LIST_ITEM_RE = re.compile(r"^(?:\s*(?:[*+\-•]|\d+[.)])\s+|\s{2,})(.*)$")
+_DEP_SECTION_HEADING_RE = re.compile(r"^(?:h[1-6]\.\s+|#+\s+)")
+_DEP_KEY_RE = re.compile(r"\bATT-\d+\b", re.IGNORECASE)
+
+
+def _extract_description_lines_for_dependencies(desc):
+    """Extracts line-delimited text from plain strings or Jira ADF dicts (including inlineCard/link URLs)."""
+    if not desc:
+        return []
+    if isinstance(desc, str):
+        return desc.splitlines()
+    if not isinstance(desc, dict):
+        return str(desc).splitlines()
+
+    lines = []
+    current = []
+
+    def _flush():
+        lines.append("".join(current))
+        current.clear()
+
+    def _walk(node):
+        if isinstance(node, dict):
+            ntype = node.get("type")
+            if ntype == "text":
+                txt = str(node.get("text") or "")
+                current.append(txt)
+                for mark in (node.get("marks") or []):
+                    if isinstance(mark, dict) and mark.get("type") == "link":
+                        href = str((mark.get("attrs") or {}).get("href") or "")
+                        if href and _DEP_KEY_RE.search(href) and not _DEP_KEY_RE.search(txt):
+                            current.append(f" ({href})")
+                return
+            if ntype in ("inlineCard", "blockCard"):
+                url = str((node.get("attrs") or {}).get("url") or "")
+                if url:
+                    current.append(url)
+                if ntype == "blockCard":
+                    _flush()
+                return
+            if ntype == "hardBreak":
+                _flush()
+                return
+            if ntype == "listItem":
+                if not current:
+                    current.append("- ")
+                for child in (node.get("content") or []):
+                    _walk(child)
+                if current:
+                    _flush()
+                return
+            if ntype in ("paragraph", "heading", "blockquote", "codeBlock", "tableRow"):
+                for child in (node.get("content") or []):
+                    _walk(child)
+                _flush()
+                return
+            if "content" in node and isinstance(node["content"], list):
+                for child in node["content"]:
+                    _walk(child)
+            else:
+                for val in node.values():
+                    _walk(val)
+        elif isinstance(node, list):
+            for item in node:
+                _walk(item)
+
+    _walk(desc)
+    if current:
+        _flush()
+    return lines
+
+
+def extract_upstream_dependencies(issue):
+    """
+    Extracts upstream blocking dependency ticket keys from Jira `issuelinks`
+    (Blocks where `inwardIssue` blocks this candidate, i.e. `is blocked by`)
+    and explicit `Depends on` / `Dependencies:` declarations in `description`.
+
+    Returns `(dep_keys, inline_statuses)` where `dep_keys` is a deduplicated
+    order-preserving list of uppercase `ATT-<N>` keys excluding self-references,
+    and `inline_statuses` maps any `inwardIssue` key whose status was embedded in
+    `issuelinks` to its status string.
+    """
+    self_key = str((issue or {}).get("key") or "").strip().upper()
+    fields = (issue or {}).get("fields") or {}
+    dep_keys = []
+    seen = set()
+    inline_statuses = {}
+
+    def _add_dep(raw_key):
+        k = str(raw_key or "").strip().upper()
+        if not k or k == self_key:
+            return
+        if k not in seen:
+            seen.add(k)
+            dep_keys.append(k)
+
+    for lk in (fields.get("issuelinks") or []):
+        if not isinstance(lk, dict):
+            continue
+        link_type = lk.get("type") or {}
+        type_name = str(link_type.get("name") or "").strip().lower()
+        inward_label = str(link_type.get("inward") or "").strip().lower()
+        inward_issue = lk.get("inwardIssue")
+        if isinstance(inward_issue, dict) and (inward_label == "is blocked by" or type_name == "blocks"):
+            up_key = str(inward_issue.get("key") or "").strip().upper()
+            if up_key and up_key != self_key:
+                _add_dep(up_key)
+                up_status = (((inward_issue.get("fields") or {}).get("status") or {}).get("name") or "").strip()
+                if up_status and up_key not in inline_statuses:
+                    inline_statuses[up_key] = up_status
+
+    lines = _extract_description_lines_for_dependencies(fields.get("description"))
+    in_dep_list = False
+    allow_leading_blank = False
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped:
+            if in_dep_list and allow_leading_blank:
+                continue
+            in_dep_list = False
+            allow_leading_blank = False
+            continue
+
+        header_match = _DEP_HEADER_START_RE.match(stripped)
+        if header_match:
+            tail = (header_match.group(1) or "").strip()
+            for m in _DEP_KEY_RE.findall(tail):
+                _add_dep(m)
+            in_dep_list = True
+            allow_leading_blank = (tail == "")
+            continue
+
+        if in_dep_list:
+            if _DEP_SECTION_HEADING_RE.match(stripped):
+                in_dep_list = False
+                allow_leading_blank = False
+            else:
+                list_match = _DEP_LIST_ITEM_RE.match(raw_line)
+                if list_match:
+                    for m in _DEP_KEY_RE.findall(list_match.group(1)):
+                        _add_dep(m)
+                    allow_leading_blank = False
+                    continue
+                if re.match(r"^(?:\[)?ATT-\d+\b", stripped, re.IGNORECASE):
+                    for m in _DEP_KEY_RE.findall(stripped):
+                        _add_dep(m)
+                    allow_leading_blank = False
+                    continue
+                in_dep_list = False
+                allow_leading_blank = False
+
+        inline_match = _DEP_INLINE_RE.search(stripped)
+        if inline_match:
+            for m in _DEP_KEY_RE.findall(inline_match.group(1)):
+                _add_dep(m)
+
+    return dep_keys, inline_statuses
+
+
+def _check_candidate_upstream_blockers(issue, known_statuses, status_resolver=None):
+    """
+    Returns list of `(upstream_key, status_name)` tuples for any unresolved upstream
+    dependencies blocking `issue`. Only `Final Review (Human)` and `Erledigt` are
+    considered resolved; all other statuses (or missing/unknown) block the candidate.
+    """
+    dep_keys, inline_statuses = extract_upstream_dependencies(issue)
+    if not dep_keys:
+        return []
+    blockers = []
+    for dep_key in dep_keys:
+        status_name = known_statuses.get(dep_key)
+        if not status_name:
+            status_name = inline_statuses.get(dep_key)
+            if status_name:
+                known_statuses[dep_key] = status_name
+        if not status_name and status_resolver is not None:
+            resolved = status_resolver(dep_key)
+            status_name = str(resolved).strip() if resolved else "UNKNOWN"
+            known_statuses[dep_key] = status_name
+        if not status_name:
+            status_name = "UNKNOWN"
+        if status_name.strip().lower() not in RESOLVED_DEPENDENCY_STATUSES:
+            blockers.append((dep_key, status_name))
+    return blockers
+
+
 def select_greedy_bin_pack_tickets(
     ranked_issues,
     max_lanes=3,
@@ -4694,6 +4893,8 @@ def select_greedy_bin_pack_tickets(
     require_tier=False,
     active_epics=None,
     occupied_lanes=None,
+    upstream_statuses=None,
+    status_resolver=None,
 ):
     """
     Multi-Lane Just-in-Time (JIT) Disjoint-Epic Pull & Legacy Bin-Packing (ATT-8030, ATT-8162, REQ-PRO-097.2, ATT-9540):
@@ -4753,6 +4954,17 @@ def select_greedy_bin_pack_tickets(
     if available_lanes == 0:
         return []
 
+    known_statuses = {}
+    for issue in ranked_issues:
+        k = str((issue or {}).get("key") or "").strip().upper()
+        st = ((((issue or {}).get("fields") or {}).get("status") or {}).get("name") or "").strip()
+        if k and st:
+            known_statuses[k] = st
+    if upstream_statuses:
+        for k, st in upstream_statuses.items():
+            if k and st:
+                known_statuses[str(k).strip().upper()] = str(st).strip()
+
     selected = []
     lane_epics = []
     lane_sp = {}
@@ -4785,6 +4997,13 @@ def select_greedy_bin_pack_tickets(
         except (ValueError, TypeError):
             issue_sp = 3.0
         if issue_sp > float(PO_DECISION_ANALYSIS_SP):
+            continue
+
+        blockers = _check_candidate_upstream_blockers(issue, known_statuses, status_resolver=status_resolver)
+        if blockers:
+            candidate_key = str(issue.get("key") or "?").strip().upper()
+            for dep_key, dep_status in blockers:
+                print(f"Skipping {candidate_key}: blocked by unresolved upstream dependency {dep_key} ({dep_status})")
             continue
 
         if epic_key in lane_sp:
@@ -4831,7 +5050,24 @@ def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=Non
             )
             return []
     jql = f"project = ATT AND sprint = {PO_RELEASED_QUEUE_SPRINT_ID} AND issuetype != Sub-task ORDER BY rank ASC"
-    ranked = paged_jql_search(jql, ["summary", "status", "issuetype", "parent", "labels", STORY_POINTS_FIELD], role=role, config=config)
+    ranked = paged_jql_search(
+        jql,
+        ["summary", "status", "issuetype", "parent", "labels", "issuelinks", "description", STORY_POINTS_FIELD],
+        role=role,
+        config=config,
+    )
+    base_url = (config.get("JIRA_URL") or "").rstrip("/")
+
+    def _resolve_upstream_status(dep_key):
+        if not base_url:
+            return "UNKNOWN"
+        try:
+            data = jira_request(f"{base_url}/rest/api/2/issue/{dep_key}?fields=status", role=role)
+            st = (((data or {}).get("fields") or {}).get("status") or {}).get("name")
+            return str(st).strip() if st else "UNKNOWN"
+        except Exception:
+            return "UNKNOWN"
+
     chosen = select_greedy_bin_pack_tickets(
         ranked,
         max_lanes=max_lanes,
@@ -4839,6 +5075,7 @@ def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=Non
         require_tier=require_tier,
         active_epics=active_epics if max_sp_per_lane is None else None,
         occupied_lanes=occupied_lanes if max_sp_per_lane is None else None,
+        status_resolver=_resolve_upstream_status,
     )
     keys = [c["key"] for c in chosen]
     if not keys:
