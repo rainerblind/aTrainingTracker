@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 1 of 5)
 
 **Document ID**: `DOC-REQ-UI-P1`  
-**Version**: 1.0.2  
+**Version**: 1.0.3  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1465,7 +1465,7 @@ All user-facing action labels and formatting strings SHALL be localized across a
 • Destructive confirmation dialogs (`DeleteConfirmationDialog`, `WorkoutDeleteDialog`, `DeleteOldWorkoutsDialog`), deletion progress dialogs (`WorkoutDeletionProgressDialog`), and system redirects (`GPSDisabledDialog`, `StartOrResumeDialog`) MUST remain centered `AlertDialog`s.
 8. *Monetization, Nudge & History Dialog Modernization (`ATT-5399`, `ATT-5470`, `ATT-5468`, `ATT-5661`)*:
 • `SwapOrUpgradeDialog.kt` SHALL compose `AppModalBottomSheet` displaying candidate devices for swap, smart recommendation, and upgrade navigation (`NavRoutes.SUPPORTER`) with swap action button, appreciative support development action (*'Entwicklung unterstützen'*, `@string/swap_dialog_action_unlock`), and dismiss action (and stacked full-width layout per Rule 73, ATT-5470, ATT-5661).
-• `KeepTwoSensorsBottomSheet.kt` SHALL compose `AppModalBottomSheet` guiding athletes to retain up to 2 active sensors with appreciative base version copy and support development CTA (*'Entwicklung unterstützen'*, `@string/keep_two_sensors_action_unlock`) (ATT-5661).
+• `KeepExternalSensorBottomSheet.kt` SHALL compose `AppModalBottomSheet` (`actions = null`, single-select `RadioButton` rows, Rule 73 stacked full-width CTAs) guiding athletes to retain 1 active external (BLE/ANT+) sensor with appreciative base version copy and support development CTA (*'Entwicklung unterstützen'*, `@string/keep_two_sensors_action_unlock`) (`ATT-5661`, `ATT-9931`).
 • `GarageUpgradeNudgeDialog.kt` SHALL compose `AppModalBottomSheet` displaying dynamic gear counts and upgrade navigation to Gold Pro or Diamond Sponsor with dismiss action (and stacked full-width layout per Rule 73, ATT-5468).
 • `FirstJubileeCelebrationDialog.kt` SHALL compose `AppModalBottomSheet` displaying milestone achievements, tier-gated engagement actions, and dismiss action.
 • `ZoneHistoryDialog.kt` SHALL compose `AppModalBottomSheet` with `scrollable = false` for the outer sheet container displaying the zone snapshot list (`LazyColumn`), and `ZoneSnapshotEditDialog` SHALL compose `AppModalBottomSheet(scrollable = true)` for editing individual snapshot boundaries.
@@ -3963,3 +3963,4 @@ Specifically:
 | `1.0.0` | 2026-11-18 | AI Agent (`ATT-8206`) | `ATT-8206` | Split oversized shard into compliant sub-shard (<= 4,000 lines, `REQ-PRO-093.4`, `REQ-PRO-127.3`). |
 | `1.0.1` | 2026-11-19 | Lane A Flash (`ATT-8324`, `--as agent1`) | `ATT-8324` | Promoted `REQ-UI-120` (`TST-PER-010`) and `REQ-UI-125` (`TST-PER-017`) to `[Verified]` in Stage 5 following Robolectric Compose UI, `PeriodsViewModel`, and 9-locale `TranslationParityTest` verification (`Rule 7.5`). |
 | `1.0.2` | 2026-11-20 | Lane A Flash (`ATT-8330`, `--as agent1`) | `ATT-8330` | Promoted 32 unblocked UI Design System requirements to `[Verified]` following Gate 4 (`3e20473b`, `129/129` PASS, `Rule 7.5`); retained multi-TST blocked `REQ-UI-011` and Bucket C requirements at `[Implemented]`. |
+| `1.0.3` | 2026-12-01 | Lane 1 Author (`ATT-9931`, `--as agent1`) | `ATT-9931` | Updated `REQ-UI-149` citation from retired `KeepTwoSensorsBottomSheet.kt` to `KeepExternalSensorBottomSheet.kt` (`actions = null`, single-select `RadioButton`, Rule 73 stacked CTAs, 1 active external sensor). |

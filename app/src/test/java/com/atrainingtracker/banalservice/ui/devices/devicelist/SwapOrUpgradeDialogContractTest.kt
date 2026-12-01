@@ -28,14 +28,14 @@ import java.lang.reflect.Modifier
 import java.util.regex.Pattern
 
 /**
- * Architectural and contract test for SwapOrUpgradeDialog and KeepTwoSensorsBottomSheet
- * (REQ-SET-084.4, REQ-SET-084.8, REQ-UI-149, TST-SET-084, TST-UI-102, ATT-5470, ATT-5661).
+ * Architectural and resource contract test for SwapOrUpgradeDialog and KeepExternalSensorBottomSheet
+ * (REQ-SET-084.4, REQ-SET-084.8, REQ-UI-149, TST-SET-084, TST-UI-102, ATT-5470, ATT-5661, ATT-9931).
  *
  * Verifies via programmatic reflection and resource contract audit (strictly adhering to docs/coding_standards.md §5.4):
- * 1. SwapOrUpgradeDialogKt class exists and exposes a public composable function with valid parameters.
- * 2. All 5 dialog string keys exist across all 9 supported locales with 100% placeholder parity and zero emojis.
- * 3. Appreciative base version wording ("Basisversion" / "base version") and support development CTA
- *    ("Entwicklung unterstützen" / "Support Development") replace SaaS paywall phrasing in DE and EN.
+ * 1. SwapOrUpgradeDialogKt exposes a public composable function with valid parameters.
+ * 2. All 10 quota dialog string keys exist across all 9 supported locales with 100% placeholder parity and zero emojis.
+ * 3. Appreciative base version wording ("Basisversion" / "base version"), "1 external sensor" (1/1) scope,
+ *    and "Support Development" / "Entwicklung unterstützen" CTAs hold in DE and EN.
  */
 class SwapOrUpgradeDialogContractTest {
 
@@ -52,26 +52,19 @@ class SwapOrUpgradeDialogContractTest {
         val method = methods.first()
         val paramTypes = method.parameterTypes
 
-        // 1. Candidate device
         val deviceUiDataClass = Class.forName("com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData")
         assertTrue(
             "Must accept candidate device parameter of type DeviceUiData",
             paramTypes.any { it == deviceUiDataClass }
         )
-
-        // 2. Currently paired devices list
         assertTrue(
             "Must accept currentlyPairedDevices parameter of type List",
             paramTypes.any { it == List::class.java }
         )
-
-        // 3. Recommended device id
         assertTrue(
             "Must accept recommendedUnpairDeviceId parameter of type Long",
             paramTypes.any { it == Long::class.javaPrimitiveType || it == Long::class.javaObjectType }
         )
-
-        // 4. Callbacks: onSwapConfirmed, onNavigateToSupporter, onDismiss
         val functionTypes = paramTypes.filter { it.name.startsWith("kotlin.jvm.functions.Function") }
         assertTrue(
             "Must accept at least 3 callback functions (onSwapConfirmed, onNavigateToSupporter, onDismiss)",
@@ -80,16 +73,20 @@ class SwapOrUpgradeDialogContractTest {
     }
 
     @Test
-    fun testSwapAndKeepSensorsStrings_existAcrossAll9LocalesWithPlaceholderParity() {
+    fun testSwapAndKeepSensorsStrings_existAcrossAll9LocalesWithPlaceholderParity_TST_SET_084_13() {
         val keys = listOf(
             "swap_dialog_title",
+            "swap_dialog_select_device_to_unpair",
             "swap_dialog_message",
+            "swap_dialog_action_swap",
             "swap_dialog_action_unlock",
-            "keep_two_sensors_action_unlock",
-            "keep_two_sensors_message"
+            "keep_two_sensors_title",
+            "keep_two_sensors_message",
+            "keep_two_sensors_selection_header",
+            "keep_two_sensors_action_confirm",
+            "keep_two_sensors_action_unlock"
         )
 
-        // Emoji pattern forbidding inline decorative Unicode emojis (ATT-5400)
         val emojiPattern = Pattern.compile("[\\x{1F300}-\\x{1F64F}\\x{1F680}-\\x{1F6FF}\\x{2600}-\\x{26FF}\\x{2700}-\\x{27BF}]")
 
         for (locale in LocalizationTestCache.LOCALES) {
@@ -105,50 +102,70 @@ class SwapOrUpgradeDialogContractTest {
                 )
             }
 
-            val swapMessage = strings["swap_dialog_message"]
+            val swapTitle = strings["swap_dialog_title"]!!
+            assertTrue("swap_dialog_title in $locale must reflect 1/1 slot limit: $swapTitle", swapTitle.contains("1/1"))
+            assertFalse("swap_dialog_title in $locale must NOT contain legacy 2/2: $swapTitle", swapTitle.contains("2/2"))
+
+            val swapMessage = strings["swap_dialog_message"]!!
             assertTrue(
                 "swap_dialog_message in $locale must contain positional placeholder '%1\$s'",
-                swapMessage!!.contains("%1\$s")
+                swapMessage.contains("%1\$s")
             )
+            assertTrue("swap_dialog_message in $locale must mention BLE/ANT+", swapMessage.contains("BLE/ANT+"))
+
+            val keepHeader = strings["keep_two_sensors_selection_header"]!!
+            assertTrue(
+                "keep_two_sensors_selection_header in $locale must contain '%1\$d/%2\$d'",
+                keepHeader.contains("%1\$d/%2\$d")
+            )
+
+            val keepMessage = strings["keep_two_sensors_message"]!!
+            assertTrue("keep_two_sensors_message in $locale must mention BLE/ANT+", keepMessage.contains("BLE/ANT+"))
         }
     }
 
     @Test
-    fun testSwapAndKeepSensorsStrings_appreciativeWordingGermanAndEnglish() {
-        // 1. German locale (values-de)
+    fun testSwapAndKeepSensorsStrings_appreciativeExternalQuotaWordingGermanAndEnglish_TST_SET_084_13() {
         val deStrings = LocalizationTestCache.getStrings("values-de")
         val deTitle = deStrings["swap_dialog_title"]
         val deMessage = deStrings["swap_dialog_message"]
         val deSwapUnlock = deStrings["swap_dialog_action_unlock"]
+        val deKeepTitle = deStrings["keep_two_sensors_title"]
         val deKeepUnlock = deStrings["keep_two_sensors_action_unlock"]
         val deKeepMessage = deStrings["keep_two_sensors_message"]
 
-        assertEquals("Geräte-Limit (2/2 Plätze belegt)", deTitle)
+        assertEquals("Externes Sensor-Limit (1/1 Platz belegt)", deTitle)
         assertTrue("DE message must contain 'In der Basisversion'", deMessage!!.contains("In der Basisversion"))
+        assertTrue("DE message must clarify 1 external sensor", deMessage.contains("1 externer Sensor (BLE/ANT+)"))
         assertTrue("DE message must contain 'unterstütze die Weiterentwicklung'", deMessage.contains("unterstütze die Weiterentwicklung"))
         assertFalse("DE message must not contain 'Free-Tier'", deMessage.contains("Free-Tier"))
         assertFalse("DE message must not contain 'Pay what you want'", deMessage.contains("Pay what you want"))
         assertEquals("Entwicklung unterstützen", deSwapUnlock)
+        assertEquals("1 aktiven externen Sensor auswählen", deKeepTitle)
         assertEquals("Entwicklung unterstützen", deKeepUnlock)
-        assertTrue("DE keep message must contain 'in der Basisversion'", deKeepMessage!!.contains("in der Basisversion"))
+        assertTrue("DE keep message must contain 'In der Basisversion'", deKeepMessage!!.contains("In der Basisversion"))
+        assertTrue("DE keep message must clarify 1 external sensor", deKeepMessage.contains("1 externer Sensor (BLE/ANT+)"))
         assertFalse("DE keep message must not contain 'Free-Tarif'", deKeepMessage.contains("Free-Tarif"))
 
-        // 2. English / Default locale (values)
         val enStrings = LocalizationTestCache.getStrings("values")
         val enTitle = enStrings["swap_dialog_title"]
         val enMessage = enStrings["swap_dialog_message"]
         val enSwapUnlock = enStrings["swap_dialog_action_unlock"]
+        val enKeepTitle = enStrings["keep_two_sensors_title"]
         val enKeepUnlock = enStrings["keep_two_sensors_action_unlock"]
         val enKeepMessage = enStrings["keep_two_sensors_message"]
 
-        assertEquals("Device Limit (2/2 Slots Used)", enTitle)
+        assertEquals("External Sensor Limit (1/1 Slot Used)", enTitle)
         assertTrue("EN message must contain 'In the base version'", enMessage!!.contains("In the base version"))
+        assertTrue("EN message must clarify 1 external sensor", enMessage.contains("1 external sensor (BLE/ANT+)"))
         assertTrue("EN message must contain 'support the ongoing development'", enMessage.contains("support the ongoing development"))
         assertFalse("EN message must not contain 'Free tier'", enMessage.contains("Free tier"))
         assertFalse("EN message must not contain 'Pay what you want'", enMessage.contains("Pay what you want"))
         assertEquals("Support Development", enSwapUnlock)
+        assertEquals("Keep 1 Active External Sensor", enKeepTitle)
         assertEquals("Support Development", enKeepUnlock)
-        assertTrue("EN keep message must contain 'the base version'", enKeepMessage!!.contains("the base version"))
+        assertTrue("EN keep message must contain 'In the base version'", enKeepMessage!!.contains("In the base version"))
+        assertTrue("EN keep message must clarify 1 external sensor", enKeepMessage.contains("1 external sensor (BLE/ANT+)"))
         assertFalse("EN keep message must not contain 'Free tier'", enKeepMessage.contains("Free tier"))
     }
 }

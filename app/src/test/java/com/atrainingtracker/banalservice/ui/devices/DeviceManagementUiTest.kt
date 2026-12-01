@@ -180,7 +180,7 @@ class DeviceManagementUiTest {
             every { getFilteredDevices(any(), any(), any()) } returns MutableStateFlow(listOf(sampleDevice()))
             every { zoneNavigationEvent } returns MutableSharedFlow()
             every { swapOrUpgradeDialogEvent } returns MutableStateFlow(null)
-            every { keepTwoSensorsDialogEvent } returns MutableStateFlow(null)
+            every { keepExternalSensorDialogEvent } returns MutableStateFlow(null)
             every { garageNudgeEvent } returns MutableStateFlow(null)
         }
         val mockEquipVm = mockk<EquipmentViewModel>(relaxed = true)

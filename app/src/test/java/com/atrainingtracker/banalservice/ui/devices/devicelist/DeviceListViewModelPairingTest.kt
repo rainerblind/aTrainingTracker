@@ -90,7 +90,7 @@ class DeviceListViewModelPairingTest {
         every { mockBanalRepo.allActiveDevicesTelemetry } returns activeTelemetryFlow
         every { mockProFeatureManager.isDevicePairingAllowed(any()) } returns true
         every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
-        every { mockReconciliationManager.keepTwoSensorsDialogEvent } returns MutableStateFlow(null)
+        every { mockReconciliationManager.keepExternalSensorDialogEvent } returns MutableStateFlow(null)
         coEvery { mockGarageLeagueDetector.evaluateNudge() } returns null
     }
 

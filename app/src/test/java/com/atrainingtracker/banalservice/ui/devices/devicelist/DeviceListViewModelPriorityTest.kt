@@ -126,7 +126,7 @@ class DeviceListViewModelPriorityTest {
         every { mockBanalServiceRepository.allActiveDevicesTelemetry } returns telemetryFlow
         every { mockBanalServiceRepository.newlyFoundDevicesIds } returns newlyFoundFlow
         every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
-        every { mockReconciliationManager.keepTwoSensorsDialogEvent } returns MutableStateFlow(null)
+        every { mockReconciliationManager.keepExternalSensorDialogEvent } returns MutableStateFlow(null)
         coEvery { mockGarageLeagueDetector.evaluateNudge() } returns null
 
         SettingsDataStore.setInstanceForTesting(mockSettingsDataStore)

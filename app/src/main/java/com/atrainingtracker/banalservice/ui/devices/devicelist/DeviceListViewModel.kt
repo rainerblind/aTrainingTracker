@@ -54,7 +54,7 @@ data class SwapOrUpgradeDialogEvent(
     val recommendedUnpairDeviceId: Long
 )
 
-data class KeepTwoSensorsDialogEvent(
+data class KeepExternalSensorDialogEvent(
     val currentlyPairedDevices: List<DeviceUiData>,
     val defaultKeepDeviceIds: Set<Long>
 )
@@ -91,7 +91,8 @@ class DeviceListViewModel @JvmOverloads constructor(
     private val _swapOrUpgradeDialogEvent = MutableStateFlow<SwapOrUpgradeDialogEvent?>(null)
     val swapOrUpgradeDialogEvent: StateFlow<SwapOrUpgradeDialogEvent?> = _swapOrUpgradeDialogEvent.asStateFlow()
 
-    val keepTwoSensorsDialogEvent: StateFlow<KeepTwoSensorsDialogEvent?> = reconciliationManager.keepTwoSensorsDialogEvent
+    val keepExternalSensorDialogEvent: StateFlow<KeepExternalSensorDialogEvent?> =
+        reconciliationManager.keepExternalSensorDialogEvent
 
     private val _garageNudgeEvent = MutableStateFlow<GarageNudgeEvent?>(null)
     val garageNudgeEvent: StateFlow<GarageNudgeEvent?> = _garageNudgeEvent.asStateFlow()
@@ -167,14 +168,15 @@ class DeviceListViewModel @JvmOverloads constructor(
             val wasPaired = currentState.isPaired
             val newPaired = !wasPaired
 
-            // Free-tier Quota Interception (REQ-SET-083, REQ-SET-084)
-            if (!wasPaired && newPaired) {
-                val pairedDevices = devicesDBRepository.getPairedDevices()
-                if (!proFeatureManager.isDevicePairingAllowed(pairedDevices.size)) {
-                    val recommendedId = determineRecommendedUnpairDeviceId(pairedDevices)
+            // Free-tier External-Only Quota Interception (REQ-SET-083, REQ-SET-084, ATT-9931)
+            if (!wasPaired && newPaired && SensorQuotaReconciliationManager.isExternalDevice(currentState)) {
+                val pairedExternalDevices = devicesDBRepository.getPairedExternalDevices()
+                    .filter { SensorQuotaReconciliationManager.isExternalDevice(it) }
+                if (!proFeatureManager.isDevicePairingAllowed(pairedExternalDevices.size)) {
+                    val recommendedId = determineRecommendedUnpairDeviceId(pairedExternalDevices)
                     _swapOrUpgradeDialogEvent.value = SwapOrUpgradeDialogEvent(
                         candidateDevice = currentState,
-                        currentlyPairedDevices = pairedDevices,
+                        currentlyPairedDevices = pairedExternalDevices,
                         recommendedUnpairDeviceId = recommendedId
                     )
                     return@launch
@@ -197,24 +199,23 @@ class DeviceListViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Executes 1-tap atomic swap of pairing status between an active device and a candidate device (REQ-SET-084).
-     * Hardened to ensure total paired sensors is strictly <= 2 on Free tier even if pairedCount > 2 previously existed (REQ-SET-084.6).
+     * Executes 1-tap atomic swap of pairing status between an active external sensor and a candidate
+     * external sensor (REQ-SET-084.3, REQ-SET-084.6, ATT-9931).
+     * Hardened to reconcile any excess external sensors STRICTLY BEFORE swapping so DeviceManager's
+     * Free-tier remote clamping (max 1) never drops the newly paired candidate. Internal smartphone
+     * sensors are never touched.
      */
     fun executeSwapAndPair(unpairDeviceId: Long, candidateDeviceId: Long) {
         viewModelScope.launch {
-            devicesDBRepository.swapPairedDevice(unpairDeviceId, candidateDeviceId)
-            // Multi-Sensor Hardening (REQ-SET-084.6):
+            // Pre-Swap Multi-Sensor Hardening (REQ-SET-084.6):
             if (!proFeatureManager.isProActive.value) {
-                val paired = devicesDBRepository.getPairedDevices()
-                if (paired.size > 2) {
-                    val retained = paired.filter { it.id != candidateDeviceId && it.id != unpairDeviceId }
-                        .take(1)
-                        .map { it.id }
-                        .toSet()
-                    val keepIds = retained + candidateDeviceId
-                    devicesDBRepository.reconcilePairedDevices(keepIds)
+                val pairedExternal = devicesDBRepository.getPairedExternalDevices()
+                    .filter { SensorQuotaReconciliationManager.isExternalDevice(it) }
+                if (pairedExternal.size > SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
+                    devicesDBRepository.reconcilePairedDevices(setOf(unpairDeviceId, candidateDeviceId))
                 }
             }
+            devicesDBRepository.swapPairedDevice(unpairDeviceId, candidateDeviceId)
             _swapOrUpgradeDialogEvent.value = null
             val candidate = devicesDBRepository.getDeviceSnapshotById(candidateDeviceId)
             if (candidate != null) {
@@ -229,20 +230,20 @@ class DeviceListViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Reconciles sensor pairing quota when returning to Free tier with > 2 paired sensors (REQ-SET-084.5).
-     * Strictly gated on !isTracking() to avoid in-ride disruption. Delegated to [SensorQuotaReconciliationManager].
+     * Reconciles external sensor pairing quota when returning to Free tier with > 1 paired external sensor
+     * (REQ-SET-084.5). Strictly gated on !isTracking() to avoid in-ride disruption.
      */
     fun checkDowngradeReconciliation() {
         if (isTrackingProvider()) return
         reconciliationManager.checkDowngradeReconciliation()
     }
 
-    fun confirmKeepTwoSensors(selectedIds: Set<Long>) {
-        reconciliationManager.confirmKeepTwoSensors(selectedIds)
+    fun confirmKeepExternalSensor(selectedIds: Set<Long>) {
+        reconciliationManager.confirmKeepExternalSensor(selectedIds)
     }
 
-    fun dismissKeepTwoSensors() {
-        reconciliationManager.dismissKeepTwoSensors()
+    fun dismissKeepExternalSensor() {
+        reconciliationManager.dismissKeepExternalSensor()
     }
 
     fun determineDefaultKeepDeviceIds(pairedDevices: List<DeviceUiData>): Set<Long> {

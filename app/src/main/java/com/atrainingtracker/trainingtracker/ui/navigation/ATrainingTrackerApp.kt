@@ -77,7 +77,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.ui.devices.ant.AntServicesStatusSheet
-import com.atrainingtracker.banalservice.ui.devices.devicelist.KeepTwoSensorsBottomSheet
+import com.atrainingtracker.banalservice.ui.devices.devicelist.KeepExternalSensorBottomSheet
 import com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreen
 import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
@@ -207,11 +207,11 @@ fun ATrainingTrackerApp(
     // Hoist subscription downgrade & modal collision state so post-workout reliability banners
     // never collide with Jubilee, Quota, or Garage modals (REQ-PRI-007 / ATT-9638).
     val reconciliationManager = remember { SensorQuotaReconciliationManager.getInstance(context) }
-    val keepTwoSensorsEvent by reconciliationManager.keepTwoSensorsDialogEvent.collectAsState()
+    val keepExternalSensorEvent by reconciliationManager.keepExternalSensorDialogEvent.collectAsState()
     val proFeatureManager = remember { ProFeatureManager.getInstance(context) }
     val isProActive by proFeatureManager.isProActive.collectAsState()
     val isExternalModalActive = activity.firstJubileeCelebrationState != null ||
-        keepTwoSensorsEvent != null ||
+        keepExternalSensorEvent != null ||
         activity.garageNudgeState != null
 
     // Bind drawerController to Compose DrawerState as Single Source of Truth (REQ-UI-162)
@@ -934,20 +934,20 @@ fun ATrainingTrackerApp(
         )
     }
 
-    // Subscription Downgrade Keep-2-Sensors Reconciliation Bottom Sheet (REQ-SET-084.5, REQ-SET-115.5)
+    // Subscription Downgrade External-Sensor Reconciliation Bottom Sheet (REQ-SET-084.5, REQ-SET-115.5, ATT-9931)
     val billingOfferProvider = remember(context) { SupporterBillingClient.getInstance(context) }
     LaunchedEffect(isProActive) {
         if (!isProActive) {
             reconciliationManager.checkDowngradeReconciliation()
         }
     }
-    LaunchedEffect(keepTwoSensorsEvent != null) {
-        if (keepTwoSensorsEvent != null) {
+    LaunchedEffect(keepExternalSensorEvent != null) {
+        if (keepExternalSensorEvent != null) {
             billingOfferProvider.refreshOffers()
         }
     }
 
-    keepTwoSensorsEvent?.let { event ->
+    keepExternalSensorEvent?.let { event ->
         val settingsDataStore = remember(context) { SettingsDataStore.getInstance(context) }
         val effectiveTier by proFeatureManager.effectiveTier.collectAsState()
         val isPioneerState by settingsDataStore.isPioneerEarlyAdopter.collectAsState(initial = null)
@@ -962,24 +962,24 @@ fun ATrainingTrackerApp(
             )
             SupporterOfferSelector.hasAnyEligibleYearlyTrial(resolved, effectiveTier, isPioneerForTrial)
         }
-        KeepTwoSensorsBottomSheet(
+        KeepExternalSensorBottomSheet(
             currentlyPairedDevices = event.currentlyPairedDevices,
             defaultKeepDeviceIds = event.defaultKeepDeviceIds,
             onConfirmSelection = { selectedIds ->
-                reconciliationManager.confirmKeepTwoSensors(selectedIds)
+                reconciliationManager.confirmKeepExternalSensor(selectedIds)
             },
             onNavigateToSupporter = {
                 activity.navigateToDrawerItem(R.id.drawer_supporter)
             },
             onDismiss = {
-                reconciliationManager.dismissKeepTwoSensors()
+                reconciliationManager.dismissKeepExternalSensor()
             },
             showFreeTrialHint = showFreeTrialHint
         )
     }
 
     // Post-Workout Engagement-Gated N+1 Garage Upgrade Nudge (REQ-SET-115.2)
-    if (activity.firstJubileeCelebrationState == null && keepTwoSensorsEvent == null) {
+    if (activity.firstJubileeCelebrationState == null && keepExternalSensorEvent == null) {
         activity.garageNudgeState?.let { nudgeEvent ->
             GarageUpgradeNudgeDialog(
                 event = nudgeEvent,

@@ -29,6 +29,7 @@ import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -50,7 +51,8 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Unit and contract tests for Free-tier quota interception and 1-tap swap flow (TST-SET-083, TST-SET-084).
+ * Unit and contract tests for external-only Free Core quota interception, pre-swap reconciliation
+ * ordering, and downgrade reconciliation (TST-SET-083, TST-SET-084, ATT-9931).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class DeviceListViewModelQuotaTest {
@@ -88,6 +90,7 @@ class DeviceListViewModelQuotaTest {
         every { mockSettingsDataStore.isHrZonesConfigured } returns flowOf(true)
         every { mockSettingsDataStore.isPwrZonesConfigured } returns flowOf(true)
         every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
+        every { mockDeviceRepo.getPairedExternalDevices() } returns emptyList()
         coEvery { mockGarageLeagueDetector.evaluateNudge() } returns null
     }
 
@@ -108,6 +111,7 @@ class DeviceListViewModelQuotaTest {
         deviceType: DeviceType,
         protocol: Protocol = if (deviceType == DeviceType.SPEED_AND_LOCATION_GPS ||
             deviceType == DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED ||
+            deviceType == DeviceType.ATT_FUSED ||
             deviceType == DeviceType.ALTITUDE_FROM_PRESSURE ||
             deviceType == DeviceType.ALTITUDE_FROM_POSITION
         ) Protocol.SMARTPHONE else Protocol.BLUETOOTH_LE,
@@ -141,301 +145,218 @@ class DeviceListViewModelQuotaTest {
         )
     }
 
+    private fun createViewModel(isTracking: Boolean = false): DeviceListViewModel = DeviceListViewModel(
+        application = mockApplication,
+        settingsDataStore = mockSettingsDataStore,
+        devicesDBRepository = mockDeviceRepo,
+        banalServiceRepository = mockBanalRepo,
+        proFeatureManager = mockProFeatureManager,
+        garageLeagueDetector = mockGarageLeagueDetector,
+        isTrackingProvider = { isTracking }
+    )
+
     @Test
-    fun testQuotaInterception_emitsSwapOrUpgradeDialogEvent_whenFreeQuotaReached() = runTest(testDispatcher) {
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS, isPaired = true)
-        val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE, isPaired = true)
-        val candidateSensor = createUiDevice(3L, DeviceType.HRM, isPaired = false)
+    fun testInternalSmartphoneSensorsAndFirstExternalSensor_pairFreelyWithoutDialog_TST_SET_083() = runTest(testDispatcher) {
+        val candidateAttFused = createUiDevice(1L, DeviceType.ATT_FUSED, Protocol.SMARTPHONE, isPaired = false)
+        val candidateCombo = createUiDevice(2L, DeviceType.BIKE_SPEED_AND_CADENCE, Protocol.ANT_PLUS, isPaired = false)
 
-        coEvery { mockDeviceRepo.getDeviceSnapshotById(3L) } returns candidateSensor
-        coEvery { mockDeviceRepo.getPairedDevices() } returns listOf(pairedGps, pairedBaro)
-        every { mockProFeatureManager.isDevicePairingAllowed(2) } returns false
+        every { mockDeviceRepo.getDeviceSnapshotById(1L) } returns candidateAttFused
+        every { mockDeviceRepo.getDeviceSnapshotById(2L) } returns candidateCombo
+        every { mockDeviceRepo.getPairedExternalDevices() } returns emptyList()
+        every { mockProFeatureManager.isDevicePairingAllowed(0) } returns true
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager,
-            garageLeagueDetector = mockGarageLeagueDetector
-        )
+        val viewModel = createViewModel()
 
-        // Attempt to pair candidate device 3
-        viewModel.onPairedChanged(3L, true)
+        // Toggling internal smartphone sensor succeeds without quota interception
+        viewModel.onPairedChanged(1L, true)
         advanceUntilIdle()
+        assertNull(viewModel.swapOrUpgradeDialogEvent.value)
+        coVerify(exactly = 1) { mockDeviceRepo.updateDevice(match { it.id == 1L && it.isPaired }) }
 
-        // Verify updateDevice was NOT called for candidate
-        coVerify(exactly = 0) { mockDeviceRepo.updateDevice(match { it.id == 3L && it.isPaired }) }
-
-        // Verify SwapOrUpgradeDialogEvent was emitted
-        val event = viewModel.swapOrUpgradeDialogEvent.value
-        assertNotNull("SwapOrUpgradeDialogEvent must be emitted", event)
-        assertEquals(3L, event?.candidateDevice?.id)
-        assertEquals(2, event?.currentlyPairedDevices?.size)
-        // Barometer is recommended to unpair first (outdoor default)
-        assertEquals(2L, event?.recommendedUnpairDeviceId)
+        // Pairing 1st external combo sensor succeeds even when multiple internal sensors are paired
+        viewModel.onPairedChanged(2L, true)
+        advanceUntilIdle()
+        assertNull(viewModel.swapOrUpgradeDialogEvent.value)
+        coVerify(exactly = 1) { mockDeviceRepo.updateDevice(match { it.id == 2L && it.isPaired }) }
     }
 
     @Test
-    fun testExecuteSwapAndPair_invokesRepositorySwap_andClearsDialogEvent() = runTest(testDispatcher) {
-        val candidate = createUiDevice(3L, DeviceType.HRM, isPaired = false)
-        coEvery { mockDeviceRepo.getDeviceSnapshotById(3L) } returns candidate
+    fun testInternalSensorToggle_neverIntercepted_evenWhenExternalQuotaFull_TST_SET_084() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(10L, DeviceType.HRM, Protocol.BLUETOOTH_LE, isPaired = true)
+        val candidateBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE, Protocol.SMARTPHONE, isPaired = false)
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager,
-            garageLeagueDetector = mockGarageLeagueDetector
-        )
+        every { mockDeviceRepo.getDeviceSnapshotById(2L) } returns candidateBaro
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm)
+        every { mockProFeatureManager.isDevicePairingAllowed(1) } returns false
+
+        val viewModel = createViewModel()
+        viewModel.onPairedChanged(2L, true)
+        advanceUntilIdle()
+
+        assertNull("Internal smartphone sensor must NEVER trigger SwapOrUpgradeDialog", viewModel.swapOrUpgradeDialogEvent.value)
+        coVerify(exactly = 1) { mockDeviceRepo.updateDevice(match { it.id == 2L && it.isPaired }) }
+    }
+
+    @Test
+    fun testQuotaInterception_emitsSwapOrUpgradeDialogEvent_onSecondExternalSensorEvenIndoors_TST_SET_084() = runTest(testDispatcher) {
+        // 0 internal sensors (indoor cyclist) + 1 external HRM -> 2nd external Power triggers SwapOrUpgradeDialog
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE, isPaired = true)
+        val candidatePower = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS, isPaired = false)
+
+        every { mockDeviceRepo.getDeviceSnapshotById(4L) } returns candidatePower
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm)
+        every { mockProFeatureManager.isDevicePairingAllowed(1) } returns false
+
+        val viewModel = createViewModel()
+
+        viewModel.onPairedChanged(4L, true)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { mockDeviceRepo.updateDevice(match { it.id == 4L && it.isPaired }) }
+
+        val event = viewModel.swapOrUpgradeDialogEvent.value
+        assertNotNull("SwapOrUpgradeDialogEvent must be emitted on 2nd external sensor", event)
+        assertEquals(4L, event?.candidateDevice?.id)
+        assertEquals(listOf(3L), event?.currentlyPairedDevices?.map { it.id })
+        assertEquals(3L, event?.recommendedUnpairDeviceId)
+    }
+
+    @Test
+    fun testExecuteSwapAndPair_invokesRepositorySwap_andClearsDialogEvent_TST_SET_084() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(2L, DeviceType.HRM, Protocol.BLUETOOTH_LE, isPaired = true)
+        val candidate = createUiDevice(3L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS, isPaired = false)
+        every { mockDeviceRepo.getDeviceSnapshotById(3L) } returns candidate
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm)
+
+        val viewModel = createViewModel()
 
         viewModel.executeSwapAndPair(unpairDeviceId = 2L, candidateDeviceId = 3L)
         advanceUntilIdle()
 
+        coVerify(exactly = 0) { mockDeviceRepo.reconcilePairedDevices(any()) }
         coVerify(exactly = 1) { mockDeviceRepo.swapPairedDevice(2L, 3L) }
         assertNull("Event must be cleared after swap", viewModel.swapOrUpgradeDialogEvent.value)
     }
 
     @Test
     fun testDismissSwapOrUpgradeDialog_clearsEvent() = runTest(testDispatcher) {
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager,
-            garageLeagueDetector = mockGarageLeagueDetector
-        )
-
+        val viewModel = createViewModel()
         viewModel.dismissSwapOrUpgradeDialog()
         assertNull(viewModel.swapOrUpgradeDialogEvent.value)
     }
 
     @Test
     fun testProUser_bypassesQuotaInterception() = runTest(testDispatcher) {
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS, isPaired = true)
-        val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE, isPaired = true)
-        val candidate = createUiDevice(3L, DeviceType.HRM, isPaired = false)
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE, isPaired = true)
+        val candidate = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS, isPaired = false)
 
-        coEvery { mockDeviceRepo.getDeviceSnapshotById(3L) } returns candidate
-        coEvery { mockDeviceRepo.getPairedDevices() } returns listOf(pairedGps, pairedBaro)
-        // Pro user allows pairing beyond 2 devices
-        every { mockProFeatureManager.isDevicePairingAllowed(2) } returns true
+        every { mockDeviceRepo.getDeviceSnapshotById(4L) } returns candidate
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm)
+        every { mockProFeatureManager.isDevicePairingAllowed(1) } returns true
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager,
-            garageLeagueDetector = mockGarageLeagueDetector
-        )
+        val viewModel = createViewModel()
 
-        viewModel.onPairedChanged(3L, true)
+        viewModel.onPairedChanged(4L, true)
         advanceUntilIdle()
 
-        // Dialog must NOT be shown
         assertNull("Dialog must not be shown for Pro user", viewModel.swapOrUpgradeDialogEvent.value)
-        // Update device must be called
-        coVerify(exactly = 1) { mockDeviceRepo.updateDevice(match { it.id == 3L && it.isPaired }) }
+        coVerify(exactly = 1) { mockDeviceRepo.updateDevice(match { it.id == 4L && it.isPaired }) }
     }
 
     @Test
-    fun testDowngradeDetection_triggersReconciliationWithDefaults() = runTest(testDispatcher) {
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS, isPaired = true)
-        val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE, isPaired = true)
-        val pairedHrm = createUiDevice(3L, DeviceType.HRM, isPaired = true)
-        val pairedPower = createUiDevice(4L, DeviceType.BIKE_POWER, isPaired = true)
+    fun testDowngradeDetection_triggersReconciliationWithSingleExternalDefault_TST_SET_084_9() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE, isPaired = true, isConnected = true)
+        val pairedPower = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS, isPaired = true, isConnected = false)
 
-        coEvery { mockDeviceRepo.getPairedDevices() } returns listOf(pairedGps, pairedBaro, pairedHrm, pairedPower)
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedPower)
         every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager,
-            garageLeagueDetector = mockGarageLeagueDetector,
-            isTrackingProvider = { false }
-        )
-
+        val viewModel = createViewModel(isTracking = false)
         viewModel.checkDowngradeReconciliation()
         advanceUntilIdle()
 
-        val event = viewModel.keepTwoSensorsDialogEvent.value
-        assertNotNull("Reconciliation dialog must be triggered when paired > 2 on Free tier", event)
-        assertEquals(4, event?.currentlyPairedDevices?.size)
-        // Defaults must be GPS (Slot 1) + HRM (Slot 2, remote sensor)
-        assertEquals(setOf(1L, 3L), event?.defaultKeepDeviceIds)
+        val event = viewModel.keepExternalSensorDialogEvent.value
+        assertNotNull("Reconciliation dialog must be triggered when paired external > 1 on Free tier", event)
+        assertEquals(listOf(3L, 4L), event?.currentlyPairedDevices?.map { it.id })
+        assertEquals(setOf(3L), event?.defaultKeepDeviceIds)
     }
 
     @Test
-    fun testDowngradeDetection_doesNotTrigger_whenActiveTracking() = runTest(testDispatcher) {
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS, isPaired = true)
-        val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE, isPaired = true)
-        val pairedHrm = createUiDevice(3L, DeviceType.HRM, isPaired = true)
+    fun testDowngradeDetection_doesNotTrigger_whenActiveTracking_TST_SET_084_9() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE, isPaired = true)
+        val pairedPower = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS, isPaired = true)
 
-        coEvery { mockDeviceRepo.getPairedDevices() } returns listOf(pairedGps, pairedBaro, pairedHrm)
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedPower)
         every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager,
-            garageLeagueDetector = mockGarageLeagueDetector,
-            isTrackingProvider = { true }
-        )
-
+        val viewModel = createViewModel(isTracking = true)
         viewModel.checkDowngradeReconciliation()
         advanceUntilIdle()
 
-        assertNull("Reconciliation dialog must NOT trigger during active workout recording", viewModel.keepTwoSensorsDialogEvent.value)
+        assertNull("Reconciliation dialog must NOT trigger during active workout recording", viewModel.keepExternalSensorDialogEvent.value)
     }
 
     @Test
-    fun testConfirmKeepTwoSensors_invokesRepositoryReconcile_andClearsEvent() = runTest(testDispatcher) {
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS, isPaired = true)
-        val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE, isPaired = true)
-        val pairedHrm = createUiDevice(3L, DeviceType.HRM, isPaired = true)
+    fun testConfirmKeepExternalSensor_invokesRepositoryReconcile_andClearsEvent_TST_SET_084_9() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE, isPaired = true)
+        val pairedPower = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS, isPaired = true)
 
-        coEvery { mockDeviceRepo.getPairedDevices() } returns listOf(pairedGps, pairedBaro, pairedHrm)
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedPower)
         every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager,
-            garageLeagueDetector = mockGarageLeagueDetector,
-            isTrackingProvider = { false }
-        )
-
+        val viewModel = createViewModel(isTracking = false)
         viewModel.checkDowngradeReconciliation()
         advanceUntilIdle()
-        assertNotNull(viewModel.keepTwoSensorsDialogEvent.value)
+        assertNotNull(viewModel.keepExternalSensorDialogEvent.value)
 
-        viewModel.confirmKeepTwoSensors(setOf(1L, 3L))
+        viewModel.confirmKeepExternalSensor(setOf(4L))
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { mockDeviceRepo.reconcilePairedDevices(setOf(1L, 3L)) }
-        assertNull("Event must be cleared after confirmation", viewModel.keepTwoSensorsDialogEvent.value)
+        coVerify(exactly = 1) { mockDeviceRepo.reconcilePairedDevices(setOf(4L)) }
+        assertNull("Event must be cleared after confirmation", viewModel.keepExternalSensorDialogEvent.value)
     }
 
     @Test
-    fun testDismissKeepTwoSensors_appliesDefaults_andClearsEvent() = runTest(testDispatcher) {
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS, isPaired = true)
-        val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE, isPaired = true)
-        val pairedHrm = createUiDevice(3L, DeviceType.HRM, isPaired = true)
+    fun testDismissKeepExternalSensor_appliesSingleDefault_andClearsEvent_TST_SET_084_9() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE, isPaired = true, isConnected = true)
+        val pairedPower = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS, isPaired = true, isConnected = false)
 
-        coEvery { mockDeviceRepo.getPairedDevices() } returns listOf(pairedGps, pairedBaro, pairedHrm)
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedPower)
         every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager,
-            garageLeagueDetector = mockGarageLeagueDetector,
-            isTrackingProvider = { false }
-        )
-
+        val viewModel = createViewModel(isTracking = false)
         viewModel.checkDowngradeReconciliation()
         advanceUntilIdle()
-        assertNotNull(viewModel.keepTwoSensorsDialogEvent.value)
+        assertNotNull(viewModel.keepExternalSensorDialogEvent.value)
 
-        // Dismissal must apply the default keep IDs (1L and 3L) to prevent Free quota bypass
-        viewModel.dismissKeepTwoSensors()
+        viewModel.dismissKeepExternalSensor()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { mockDeviceRepo.reconcilePairedDevices(setOf(1L, 3L)) }
-        assertNull("Event must be cleared after dismissal", viewModel.keepTwoSensorsDialogEvent.value)
+        coVerify(exactly = 1) { mockDeviceRepo.reconcilePairedDevices(setOf(3L)) }
+        assertNull("Event must be cleared after dismissal", viewModel.keepExternalSensorDialogEvent.value)
     }
 
     @Test
-    fun testDetermineRecommendedUnpairDeviceId_delegatesCorrectly() {
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager,
-            garageLeagueDetector = mockGarageLeagueDetector,
-            isTrackingProvider = { false }
-        )
+    fun testMultiSensorSwap_reconcilesExcessExternalStrictlyBeforeSwap_coVerifyOrder_TST_SET_084() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE, isPaired = true)
+        val pairedCadence = createUiDevice(4L, DeviceType.BIKE_CADENCE, Protocol.ANT_PLUS, isPaired = true)
+        val candidatePower = createUiDevice(5L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS, isPaired = false)
 
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS, isPaired = true)
-        val pairedFused = createUiDevice(2L, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED, isPaired = true)
-        val pairedBaro = createUiDevice(3L, DeviceType.ALTITUDE_FROM_PRESSURE, isPaired = true)
-        val pairedHrm = createUiDevice(4L, DeviceType.HRM, isPaired = true)
-
-        // 1. Recommends Barometer if present
-        assertEquals(3L, viewModel.determineRecommendedUnpairDeviceId(listOf(pairedGps, pairedFused, pairedBaro, pairedHrm)))
-
-        // 2. Recommends GPS when both Fused and GPS are present without Barometer
-        assertEquals(1L, viewModel.determineRecommendedUnpairDeviceId(listOf(pairedGps, pairedFused, pairedHrm)))
-
-        // 3. Recommends remote sensor (HRM) over Google Fused (ATT-5657)
-        assertEquals(4L, viewModel.determineRecommendedUnpairDeviceId(listOf(pairedFused, pairedHrm)))
-
-        // 4. Recommends remote sensor (HRM) over sole GPS (ATT-5657)
-        assertEquals(4L, viewModel.determineRecommendedUnpairDeviceId(listOf(pairedGps, pairedHrm)))
-    }
-
-    @Test
-    fun testDetermineDefaultKeepDeviceIds_preselectsFusedAndActiveRemote() {
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager,
-            garageLeagueDetector = mockGarageLeagueDetector,
-            isTrackingProvider = { false }
-        )
-
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS, isPaired = true)
-        val pairedFused = createUiDevice(2L, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED, isPaired = true)
-        val pairedHrm = createUiDevice(3L, DeviceType.HRM, isPaired = true, isConnected = true)
-        val pairedPwr = createUiDevice(4L, DeviceType.BIKE_POWER, isPaired = true, isConnected = false)
-
-        val keepIds = viewModel.determineDefaultKeepDeviceIds(listOf(pairedGps, pairedFused, pairedHrm, pairedPwr))
-        assertEquals(setOf(2L, 3L), keepIds)
-    }
-
-    @Test
-    fun testMultiSensorSwap_hardensExcessSensorsToStrictlyTwo() = runTest(testDispatcher) {
-        val pairedGps = createUiDevice(1L, DeviceType.SPEED_AND_LOCATION_GPS, isPaired = true)
-        val pairedBaro = createUiDevice(2L, DeviceType.ALTITUDE_FROM_PRESSURE, isPaired = true)
-        val pairedHrm = createUiDevice(3L, DeviceType.HRM, isPaired = true)
-        val candidatePower = createUiDevice(4L, DeviceType.BIKE_POWER, isPaired = false)
-
-        coEvery { mockDeviceRepo.getDeviceSnapshotById(4L) } returns candidatePower
-        coEvery { mockDeviceRepo.getPairedDevices() } returns listOf(pairedGps, pairedBaro, pairedHrm)
+        every { mockDeviceRepo.getDeviceSnapshotById(5L) } returns candidatePower
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedCadence)
         every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
 
-        val viewModel = DeviceListViewModel(
-            application = mockApplication,
-            settingsDataStore = mockSettingsDataStore,
-            devicesDBRepository = mockDeviceRepo,
-            banalServiceRepository = mockBanalRepo,
-            proFeatureManager = mockProFeatureManager,
-            garageLeagueDetector = mockGarageLeagueDetector,
-            isTrackingProvider = { false }
-        )
+        val viewModel = createViewModel(isTracking = false)
 
-        // Swapping device 2 (Baro) with 4 (Power) when 3 devices were previously paired
-        viewModel.executeSwapAndPair(unpairDeviceId = 2L, candidateDeviceId = 4L)
+        // Swapping HRM (3L) with Power (5L) while excess external Cadence (4L) is also paired
+        viewModel.executeSwapAndPair(unpairDeviceId = 3L, candidateDeviceId = 5L)
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { mockDeviceRepo.swapPairedDevice(2L, 4L) }
-        // Hardening must reconcile so that candidate 4L plus at most 1 retained device are kept
-        coVerify(exactly = 1) { mockDeviceRepo.reconcilePairedDevices(match { it.contains(4L) && it.size <= 2 }) }
+        // CRITICAL ordering invariant (Gate 3 ATT-9988): excess external sensors MUST be pruned BEFORE swap
+        coVerifyOrder {
+            mockDeviceRepo.reconcilePairedDevices(setOf(3L, 5L))
+            mockDeviceRepo.swapPairedDevice(3L, 5L)
+        }
         assertNull(viewModel.swapOrUpgradeDialogEvent.value)
     }
 }

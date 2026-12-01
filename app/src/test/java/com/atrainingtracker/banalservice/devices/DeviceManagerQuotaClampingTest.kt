@@ -143,11 +143,11 @@ class DeviceManagerQuotaClampingTest {
     }
 
     @Test
-    fun testStartSearchForPairedDevices_clampsSearchQueue_whenFreeTier() {
+    fun testStartSearchForPairedDevices_clampsSearchQueueToOne_whenFreeTier_TST_SET_084_12() {
         isProActiveFlow.value = false
         val deviceManager = DeviceManager(mockBanalService, mockSensorManager)
 
-        // Seed 4 devices into the search queue
+        // Seed 4 external devices into the search queue
         addMockDeviceToQueue(deviceManager, 1L, "Device 1")
         addMockDeviceToQueue(deviceManager, 2L, "Device 2")
         addMockDeviceToQueue(deviceManager, 3L, "Device 3")
@@ -157,18 +157,19 @@ class DeviceManagerQuotaClampingTest {
 
         deviceManager.startSearchForPairedDevices()
 
-        // Total active search items (current searching device + searchQueue remaining) clamped to MAX_FREE_PAIRED_DEVICES (2)
+        // Total active search items clamped to MAX_FREE_EXTERNAL_PAIRED_DEVICES (1) on Free tier
         val totalActiveDevices = (if (deviceManager.currentlySearchingForRemoteDevice != null) 1 else 0) + deviceManager.searchQueue.size
-        assertEquals(SensorQuotaReconciliationManager.MAX_FREE_PAIRED_DEVICES, totalActiveDevices)
-        assertEquals(SensorQuotaReconciliationManager.MAX_FREE_PAIRED_DEVICES, deviceManager.mMyRemoteDeviceTries.size)
+        assertEquals(1, SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES)
+        assertEquals(SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES, totalActiveDevices)
+        assertEquals(SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES, deviceManager.mMyRemoteDeviceTries.size)
     }
 
     @Test
-    fun testStartSearchForPairedDevices_doesNotClampSearchQueue_whenProTier() {
+    fun testStartSearchForPairedDevices_doesNotClampSearchQueue_whenProTier_TST_SET_084_12() {
         isProActiveFlow.value = true
         val deviceManager = DeviceManager(mockBanalService, mockSensorManager)
 
-        // Seed 4 devices into the search queue
+        // Seed 4 external devices into the search queue
         addMockDeviceToQueue(deviceManager, 1L, "Device 1")
         addMockDeviceToQueue(deviceManager, 2L, "Device 2")
         addMockDeviceToQueue(deviceManager, 3L, "Device 3")
@@ -178,9 +179,38 @@ class DeviceManagerQuotaClampingTest {
 
         deviceManager.startSearchForPairedDevices()
 
-        // Total active search items (current searching device + searchQueue remaining) retains all 4 devices on Pro tier
+        // Total active search items retains all 4 devices on Pro tier
         val totalActiveDevices = (if (deviceManager.currentlySearchingForRemoteDevice != null) 1 else 0) + deviceManager.searchQueue.size
         assertEquals(4, totalActiveDevices)
         assertEquals(4, deviceManager.mMyRemoteDeviceTries.size)
+    }
+
+    @Test
+    fun testPairingChanged_clampsSecondRemoteDevice_whenFreeTier_TST_SET_084_12() {
+        isProActiveFlow.value = false
+        val deviceManager = DeviceManager(mockBanalService, mockSensorManager)
+
+        // Pre-populate 1 active external remote device in mMyRemoteDevices
+        val remoteDevicesField = DeviceManager::class.java.getDeclaredField("mMyRemoteDevices")
+        remoteDevicesField.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val remoteMap = remoteDevicesField.get(deviceManager) as MutableMap<Long, MyRemoteDevice>
+        val existingRemote = mockk<MyRemoteDevice>(relaxed = true)
+        every { existingRemote.deviceId } returns 10L
+        remoteMap[10L] = existingRemote
+
+        // Attempt to pair a 2nd external remote device (id=20L) via pairingChanged
+        every { mockDevicesDbManager.getProtocol(20L) } returns com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE
+        every { mockDevicesDbManager.getDeviceType(20L) } returns DeviceType.BIKE_POWER
+        every { mockDevicesDbManager.getBluetoothMACAddress(20L) } returns "AA:BB:CC:DD:EE:20"
+
+        val pairingChangedMethod = DeviceManager::class.java.getDeclaredMethod("pairingChanged", Long::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+        pairingChangedMethod.isAccessible = true
+        pairingChangedMethod.invoke(deviceManager, 20L, true)
+
+        // Second remote device must be clamped on Free tier (size stays 1)
+        assertEquals(1, remoteMap.size)
+        assertEquals(true, remoteMap.containsKey(10L))
+        assertEquals(false, remoteMap.containsKey(20L))
     }
 }

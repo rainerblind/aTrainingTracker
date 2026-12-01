@@ -25,7 +25,7 @@ import androidx.compose.ui.test.performClick
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
-import com.atrainingtracker.banalservice.ui.devices.devicelist.KeepTwoSensorsBottomSheet
+import com.atrainingtracker.banalservice.ui.devices.devicelist.KeepExternalSensorBottomSheet
 import com.atrainingtracker.banalservice.ui.devices.devicelist.SwapOrUpgradeDialog
 import com.atrainingtracker.trainingtracker.monetization.ResolvedPlanOffer
 import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
@@ -161,7 +161,7 @@ class SupporterTrialUiTest {
     @Test
     fun swapOrUpgradeDialog_showsTrialHintStrictlyWhenEligible() {
         val candidate = sampleDevice(3L, "Stages Power")
-        val paired = listOf(sampleDevice(1L, "GPS"), sampleDevice(2L, "Polar H10"))
+        val paired = listOf(sampleDevice(2L, "Polar H10"))
 
         composeTestRule.setContent {
             ATrainingTrackerTheme {
@@ -183,14 +183,14 @@ class SupporterTrialUiTest {
     }
 
     @Test
-    fun keepTwoSensorsBottomSheet_suppressesTrialHintWhenIneligible() {
-        val paired = listOf(sampleDevice(1L, "GPS"), sampleDevice(2L, "Barometer"), sampleDevice(3L, "Polar H10"))
+    fun keepExternalSensorBottomSheet_suppressesTrialHintWhenIneligible() {
+        val paired = listOf(sampleDevice(1L, "Polar H10"), sampleDevice(2L, "Stages Power"))
 
         composeTestRule.setContent {
             ATrainingTrackerTheme {
-                KeepTwoSensorsBottomSheet(
+                KeepExternalSensorBottomSheet(
                     currentlyPairedDevices = paired,
-                    defaultKeepDeviceIds = setOf(1L, 2L),
+                    defaultKeepDeviceIds = setOf(1L),
                     onConfirmSelection = {},
                     onNavigateToSupporter = {},
                     onDismiss = {},

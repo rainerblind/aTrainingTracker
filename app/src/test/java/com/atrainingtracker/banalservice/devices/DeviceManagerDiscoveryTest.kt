@@ -322,4 +322,95 @@ class DeviceManagerDiscoveryTest {
         // createPairedRemoteDevices strictly filters by protocol and inspects database
         verify(atLeast = 1) { mockDevicesDbManager.database }
     }
+
+    /**
+     * TST-SET-084.12 (ATT-9931): On Free tier when >= 1 external remote device is already paired,
+     * discovering a 2nd BLE sensor inserts with paired = false and suppresses immediate pairingChanged.
+     */
+    @Test
+    fun testBtDiscovery_freeTierWithExistingPairedRemote_insertsUnpairedWithoutBypass_TST_SET_084_12() {
+        val mockPro = mockk<com.atrainingtracker.trainingtracker.monetization.ProFeatureManager>(relaxed = true)
+        every { mockPro.isProActive } returns kotlinx.coroutines.flow.MutableStateFlow(false)
+        mockkObject(com.atrainingtracker.trainingtracker.monetization.ProFeatureManager.Companion)
+        every { com.atrainingtracker.trainingtracker.monetization.ProFeatureManager.getInstance(any()) } returns mockPro
+
+        every { mockDevicesDbManager.hasPairedRemoteDevices() } returns true
+        every { mockDevicesDbManager.isBluetoothDeviceInDB(DeviceType.BIKE_POWER, "22:33:44:55:66:77") } returns false
+        every {
+            mockDevicesDbManager.insertNewBluetoothDeviceIntoDB(
+                DeviceType.BIKE_POWER, "22:33:44:55:66:77", "Assioma Duo", "Favero", 88, false
+            )
+        } returns 61L
+
+        val deviceManager = DeviceManager(mockBanalService, mockSensorManager)
+        clearMocks(mockBanalService, answers = false, recordedCalls = true, childMocks = false)
+
+        deviceManager.mBTSearchInterface.onNewDeviceFound(
+            DeviceType.BIKE_POWER, "22:33:44:55:66:77", "Assioma Duo", "Favero", 88
+        )
+
+        verify(exactly = 1) {
+            mockDevicesDbManager.insertNewBluetoothDeviceIntoDB(
+                DeviceType.BIKE_POWER, "22:33:44:55:66:77", "Assioma Duo", "Favero", 88, false
+            )
+        }
+        assertTrue(deviceManager.idsOfNewlyFoundDevices.contains(61L))
+        verify(exactly = 0) { mockDevicesDbManager.getProtocol(61L) }
+    }
+
+    /**
+     * TST-SET-084.12 (ATT-9931): On Free tier when >= 1 external remote device is already paired,
+     * discovering a 2nd ANT+ sensor inserts with paired = false and suppresses immediate pairingChanged,
+     * whereas Pro tier continues auto-pairing unconditionally.
+     */
+    @Test
+    fun testAntDiscovery_freeTierGatesSecondRemote_whileProTierAutoPairs_TST_SET_084_12() {
+        val proFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val mockPro = mockk<com.atrainingtracker.trainingtracker.monetization.ProFeatureManager>(relaxed = true)
+        every { mockPro.isProActive } returns proFlow
+        mockkObject(com.atrainingtracker.trainingtracker.monetization.ProFeatureManager.Companion)
+        every { com.atrainingtracker.trainingtracker.monetization.ProFeatureManager.getInstance(any()) } returns mockPro
+
+        every { mockDevicesDbManager.hasPairedRemoteDevices() } returns true
+        every { mockDevicesDbManager.isANTDeviceInDB(DeviceType.BIKE_CADENCE, 77777) } returns false
+        every {
+            mockDevicesDbManager.insertNewAntDeviceIntoDB(
+                DeviceType.BIKE_CADENCE, "Wahoo Cadence", 77777, false, "Wahoo", 90
+            )
+        } returns 62L
+
+        val deviceManager = DeviceManager(mockBanalService, mockSensorManager)
+        deviceManager.mANTAsyncSearchEngineInterface.onNewDeviceFound(
+            DeviceType.BIKE_CADENCE, 77777, "Wahoo Cadence", true, "Wahoo", 90
+        )
+
+        verify(exactly = 1) {
+            mockDevicesDbManager.insertNewAntDeviceIntoDB(
+                DeviceType.BIKE_CADENCE, "Wahoo Cadence", 77777, false, "Wahoo", 90
+            )
+        }
+        verify(exactly = 0) { mockDevicesDbManager.getProtocol(62L) }
+
+        // Now switch to Pro tier: discovering another ANT+ device auto-pairs with paired = true
+        proFlow.value = true
+        every { mockDevicesDbManager.isANTDeviceInDB(DeviceType.BIKE_POWER, 88888) } returns false
+        every {
+            mockDevicesDbManager.insertNewAntDeviceIntoDB(
+                DeviceType.BIKE_POWER, "Stages Pro", 88888, true, "Stages", 95
+            )
+        } returns 63L
+        every { mockDevicesDbManager.getProtocol(63L) } returns com.atrainingtracker.banalservice.Protocol.ANT_PLUS
+        every { mockDevicesDbManager.getDeviceType(63L) } returns DeviceType.BIKE_POWER
+        every { mockDevicesDbManager.getAntDeviceNumber(63L) } returns 88888
+
+        deviceManager.mANTAsyncSearchEngineInterface.onNewDeviceFound(
+            DeviceType.BIKE_POWER, 88888, "Stages Pro", true, "Stages", 95
+        )
+
+        verify(exactly = 1) {
+            mockDevicesDbManager.insertNewAntDeviceIntoDB(
+                DeviceType.BIKE_POWER, "Stages Pro", 88888, true, "Stages", 95
+            )
+        }
+    }
 }
