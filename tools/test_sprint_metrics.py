@@ -1425,6 +1425,114 @@ class TestSprintMetrics(unittest.TestCase):
             self.assertIn("2026-KW48", by_w)
             self.assertEqual(by_w["2026-KW48"]["source"], "missing_prior_week")
 
+    def test_classify_po_acceptance_buckets_followup_vs_beifang_links(self):
+        """ATT-9965: Recognize Follow-up (10038) & legacy Relates+po-review-followup while ignoring Beifang (10039) & review-beifang."""
+        from sprint_metrics import classify_po_acceptance_buckets
+
+        issues = [
+            # 1. Dedicated Follow-up link (Bug) without po-review-followup in followup_types -> Bug Escape
+            {
+                "key": "ATT-9001",
+                "fields": {
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Follow-up", "inward": "has follow-up", "outward": "is follow-up of "},
+                            "inwardIssue": {"key": "ATT-9011", "fields": {"issuetype": {"name": "Bug"}}},
+                        }
+                    ],
+                    "comment": {"comments": [{"body": "PO Review (2026-12-01, FixVersion V5.0.0): Bug filed."}]},
+                },
+            },
+            # 2. Dedicated Follow-up link (Verbesserung) -> Accepted with Refinement
+            {
+                "key": "ATT-9002",
+                "fields": {
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Follow-up", "inward": "has follow-up", "outward": "is follow-up of "},
+                            "inwardIssue": {"key": "ATT-9012", "fields": {"issuetype": {"name": "Verbesserung"}}},
+                        }
+                    ],
+                    "comment": {"comments": [{"body": "PO Review (2026-12-01, FixVersion V5.0.0): Refinement."}]},
+                },
+            },
+            # 3. Dedicated Beifang link (even with Bug issuetype!) -> MUST remain Clean Accepted
+            {
+                "key": "ATT-9003",
+                "fields": {
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Beifang", "inward": "has unrelated sighting", "outward": "spotted during review of"},
+                            "inwardIssue": {
+                                "key": "ATT-9013",
+                                "fields": {"issuetype": {"name": "Bug"}, "labels": ["review-beifang"]},
+                            },
+                        }
+                    ],
+                    "comment": {"comments": [{"body": "PO Review (2026-12-01, FixVersion V5.0.0): Clean."}]},
+                },
+            },
+            # 4. Legacy Relates link + review-beifang-only (no po-review-followup) -> MUST remain Clean Accepted
+            {
+                "key": "ATT-9004",
+                "fields": {
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Relates"},
+                            "inwardIssue": {
+                                "key": "ATT-9014",
+                                "fields": {"issuetype": {"name": "Bug"}, "labels": ["review-beifang"]},
+                            },
+                        }
+                    ],
+                    "comment": {"comments": [{"body": "PO Review (2026-12-01, FixVersion V5.0.0): Clean."}]},
+                },
+            },
+            # 5. Legacy Relates link + po-review-followup (in followup_types) -> Accepted with Refinement
+            {
+                "key": "ATT-9005",
+                "fields": {
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Relates"},
+                            "outwardIssue": {"key": "ATT-9015", "fields": {"issuetype": {"name": "Feature"}}},
+                        }
+                    ],
+                    "comment": {"comments": [{"body": "PO Review (2026-12-01, FixVersion V5.0.0): Feature follow-up."}]},
+                },
+            },
+            # 6. Follow-up child itself accepted later (only outwardIssue pointing to reviewed parent) -> Clean Accepted
+            {
+                "key": "ATT-9012",
+                "fields": {
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Follow-up", "inward": "has follow-up", "outward": "is follow-up of "},
+                            "outwardIssue": {"key": "ATT-9002", "fields": {"issuetype": {"name": "Bug"}}},
+                        }
+                    ],
+                    "comment": {"comments": [{"body": "PO Review (2026-12-02, FixVersion V5.0.0): Verified."}]},
+                },
+            },
+        ]
+
+        # With explicit followup_types dict (containing only legacy Relates key ATT-9015)
+        split = classify_po_acceptance_buckets(issues, followup_issue_types_by_key={"ATT-9015": "Feature"})
+        self.assertEqual(split, {
+            "total_accepted": 6,
+            "clean_accepted": 3,
+            "accepted_with_refinement": 2,
+            "accepted_with_bug_escape": 1,
+            "with_po_comment": 6,
+            "po_comment_coverage_percent": 100.0,
+        })
+
+        # Even with followup_issue_types_by_key=None, Beifang & review-beifang-only MUST still be ignored!
+        split_no_map = classify_po_acceptance_buckets(issues, followup_issue_types_by_key=None)
+        self.assertEqual(split_no_map["clean_accepted"], 3)
+        self.assertEqual(split_no_map["accepted_with_refinement"], 2)
+        self.assertEqual(split_no_map["accepted_with_bug_escape"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

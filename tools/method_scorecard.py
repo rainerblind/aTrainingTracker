@@ -327,8 +327,9 @@ def read_po_session_status_and_deviations(po_sessions_path, iso_week, reviews_di
 def classify_po_acceptance_buckets(accepted_issues, followup_issue_types_by_key=None):
     """
     Delegate to sprint_metrics.classify_po_acceptance_buckets so weekly scorecard and per-Schicht
-    metrics use identical 3-way follow-up bucketing (clean / refinement / bug_escape) AND
-    persisted '[PO Review Comment]' coverage tracking.
+    metrics use identical 3-way follow-up bucketing (clean / refinement / bug_escape, recognizing
+    dedicated 'Follow-up' links + legacy 'Relates' + 'po-review-followup' while ignoring 'Beifang'
+    / 'review-beifang') AND persisted '[PO Review Comment]' coverage tracking.
     """
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:

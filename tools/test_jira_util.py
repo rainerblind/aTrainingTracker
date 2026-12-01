@@ -1386,5 +1386,175 @@ class TestPackSprintUpstreamDependencyGuard(unittest.TestCase):
         mock_move.assert_called_once()
 
 
+class TestFollowUpAndBeifangIssueLinks(unittest.TestCase):
+    """ATT-9965: Dedicated Follow-up (10038) and Beifang (10039) Jira issue link wiring and direction."""
+
+    mock_config = {
+        "JIRA_URL": "https://jira.example.com",
+        "JIRA_USER": "u",
+        "JIRA_TOKEN": "t",
+    }
+
+    def test_link_issues_direction_matches_jira_cloud_semantics(self):
+        """link_issues(from_key, to_key, link_type) sets inwardIssue=from_key and outwardIssue=to_key so from_key displays type.outward."""
+        captured = []
+
+        def fake_req(url, method="GET", payload=None, role="agent1"):
+            captured.append((url, method, payload, role))
+            return {}
+
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", side_effect=fake_req):
+            jira_util.link_issues("ATT-NEW", "ATT-OLD", link_type="Follow-up", role="agent1")
+            jira_util.link_issues("ATT-A", "ATT-B", link_type="Blocks", role="coordinator")
+
+        self.assertEqual(len(captured), 2)
+        p1 = captured[0][2]
+        self.assertEqual(p1["type"]["name"], "Follow-up")
+        self.assertEqual(p1["inwardIssue"]["key"], "ATT-NEW")
+        self.assertEqual(p1["outwardIssue"]["key"], "ATT-OLD")
+
+        p2 = captured[1][2]
+        self.assertEqual(p2["type"]["name"], "Blocks")
+        self.assertEqual(p2["inwardIssue"]["key"], "ATT-A")
+        self.assertEqual(p2["outwardIssue"]["key"], "ATT-B")
+
+    def test_create_issue_follow_up_uses_followup_link_and_falls_back_to_relates(self):
+        """--follow-up-of creates Follow-up link (inwardIssue=NEW, outwardIssue=REVIEWED) and falls back to Relates if rejected."""
+        link_payloads = []
+
+        def fake_req(url, method="GET", payload=None, role="agent1"):
+            if method == "POST" and url.endswith("/rest/api/2/issue"):
+                return {"key": "ATT-9970"}
+            if method == "POST" and url.endswith("/rest/api/2/issueLink"):
+                link_payloads.append(payload)
+                if payload["type"]["name"] == "Follow-up":
+                    raise RuntimeError("HTTP Error 400: No issue link type with name 'Follow-up' found.")
+                return {}
+            raise AssertionError(f"Unexpected call: {method} {url}")
+
+        stderr_buf = io.StringIO()
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", side_effect=fake_req), \
+             patch("jira_util.rank_at_top_of_backlog"), \
+             patch("jira_util.add_comment") as mock_cmt, \
+             patch("sys.stderr", stderr_buf):
+            new_key = jira_util.create_issue(
+                summary="Follow-up polish",
+                description="Polish detail",
+                issuetype_id="10008",
+                follow_up_of="ATT-9100",
+            )
+
+        self.assertEqual(new_key, "ATT-9970")
+        self.assertEqual(len(link_payloads), 2)
+        self.assertEqual(link_payloads[0]["type"]["name"], "Follow-up")
+        self.assertEqual(link_payloads[0]["inwardIssue"]["key"], "ATT-9970")
+        self.assertEqual(link_payloads[0]["outwardIssue"]["key"], "ATT-9100")
+        self.assertEqual(link_payloads[1]["type"]["name"], "Relates")
+        self.assertEqual(link_payloads[1]["inwardIssue"]["key"], "ATT-9970")
+        self.assertEqual(link_payloads[1]["outwardIssue"]["key"], "ATT-9100")
+        self.assertIn("falling back to 'Relates'", stderr_buf.getvalue())
+        mock_cmt.assert_called_once()
+        self.assertEqual(mock_cmt.call_args[0][0], "ATT-9100")
+
+    def test_create_issue_beifang_of_creates_beifang_link_no_followup_label_no_revert(self):
+        """--beifang-of creates Beifang link (inwardIssue=NEW, outwardIssue=REVIEWED) + review-beifang, never po-review-followup, never auto-reverts."""
+        captured_posts = []
+
+        def fake_req(url, method="GET", payload=None, role="agent1"):
+            captured_posts.append((url, method, payload))
+            if method == "POST" and url.endswith("/rest/api/2/issue"):
+                return {"key": "ATT-9980"}
+            if method == "POST" and url.endswith("/rest/api/2/issueLink"):
+                return {}
+            raise AssertionError(f"Unexpected call: {method} {url}")
+
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", side_effect=fake_req), \
+             patch("jira_util.rank_at_top_of_backlog"), \
+             patch("jira_util.add_comment") as mock_cmt, \
+             patch("jira_util._maybe_auto_revert_on_followup_bug") as mock_revert:
+            new_key = jira_util.create_issue(
+                summary="Unrelated Beifang crash elsewhere",
+                description="Spotted on another screen",
+                issuetype_id="10006",
+                severity="major",
+                beifang_of="ATT-9100",
+            )
+
+        self.assertEqual(new_key, "ATT-9980")
+        self.assertEqual(len(captured_posts), 2)
+        issue_labels = captured_posts[0][2]["fields"]["labels"]
+        self.assertIn("review-beifang", issue_labels)
+        self.assertNotIn("po-review-followup", issue_labels)
+
+        link_payload = captured_posts[1][2]
+        self.assertEqual(link_payload["type"]["name"], "Beifang")
+        self.assertEqual(link_payload["inwardIssue"]["key"], "ATT-9980")
+        self.assertEqual(link_payload["outwardIssue"]["key"], "ATT-9100")
+        mock_cmt.assert_not_called()
+        mock_revert.assert_not_called()
+
+    def test_create_issue_beifang_link_failure_handled_gracefully(self):
+        """If target Jira instance rejects Beifang link type, issue creation still succeeds with review-beifang label."""
+        def fake_req(url, method="GET", payload=None, role="agent1"):
+            if method == "POST" and url.endswith("/rest/api/2/issue"):
+                return {"key": "ATT-9981"}
+            if method == "POST" and url.endswith("/rest/api/2/issueLink"):
+                raise RuntimeError("HTTP Error 400: No issue link type with name 'Beifang' found.")
+            raise AssertionError(f"Unexpected call: {method} {url}")
+
+        stderr_buf = io.StringIO()
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", side_effect=fake_req), \
+             patch("jira_util.rank_at_top_of_backlog"), \
+             patch("sys.stderr", stderr_buf):
+            new_key = jira_util.create_issue(
+                summary="Beifang UI glitch",
+                description="Minor text glitch",
+                issuetype_id="10008",
+                beifang_of="ATT-9100",
+            )
+
+        self.assertEqual(new_key, "ATT-9981")
+        self.assertIn("Could not create 'Beifang' link", stderr_buf.getvalue())
+
+    def test_create_issue_rejects_simultaneous_follow_up_of_and_beifang_of(self):
+        """Passing both follow_up_of and beifang_of must fail immediately before creating any Jira issue."""
+        stderr_buf = io.StringIO()
+        with patch("jira_util.jira_request") as mock_req, \
+             patch("sys.stderr", stderr_buf):
+            with self.assertRaises(SystemExit) as cm:
+                jira_util.create_issue(
+                    summary="Invalid dual link",
+                    description="Should fail",
+                    issuetype_id="10008",
+                    follow_up_of="ATT-9100",
+                    beifang_of="ATT-9100",
+                )
+        self.assertEqual(cm.exception.code, 1)
+        self.assertIn("mutually exclusive", stderr_buf.getvalue())
+        mock_req.assert_not_called()
+
+        # Also verify CLI rejects passing both --follow-up-of and --beifang-of
+        cli_proc = subprocess.run(
+            [
+                sys.executable,
+                os.path.join(TOOLS_DIR, "jira_util.py"),
+                "create-issue",
+                "Dual flag",
+                "Desc",
+                "Verbesserung",
+                "--follow-up-of=ATT-9100",
+                "--beifang-of=ATT-9100",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(cli_proc.returncode, 1)
+        self.assertIn("mutually exclusive", cli_proc.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

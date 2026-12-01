@@ -219,7 +219,7 @@ class TestMethodScorecard(unittest.TestCase):
                     "comment": {"comments": [{"body": "Just a bot status update."}]},
                 },
             },
-            # ATT-4 has an unrelated non-followup link (e.g. Epic/Beifang not in po-review-followup) -> still clean
+            # ATT-4 has an unrelated non-followup link (e.g. Epic/Relates not in po-review-followup) -> still clean
             {
                 "key": "ATT-4",
                 "fields": {
@@ -227,16 +227,45 @@ class TestMethodScorecard(unittest.TestCase):
                     "comment": {"comments": [{"body": "[PO Review Comment]: Clean acceptance."}]},
                 },
             },
+            # ATT-5 has an explicit Beifang (10039) link to a Bug -> MUST remain clean
+            {
+                "key": "ATT-5",
+                "fields": {
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Beifang", "inward": "has unrelated sighting", "outward": "spotted during review of"},
+                            "inwardIssue": {
+                                "key": "ATT-50",
+                                "fields": {"issuetype": {"name": "Bug"}, "labels": ["review-beifang"]},
+                            },
+                        }
+                    ],
+                    "comment": {"comments": [{"body": "[PO Review Comment]: Clean acceptance despite Beifang."}]},
+                },
+            },
+            # ATT-6 has a dedicated Follow-up (10038) link to a Verbesserung -> Accepted with Refinement
+            {
+                "key": "ATT-6",
+                "fields": {
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Follow-up", "inward": "has follow-up", "outward": "is follow-up of "},
+                            "inwardIssue": {"key": "ATT-60", "fields": {"issuetype": {"name": "Verbesserung"}}},
+                        }
+                    ],
+                    "comment": {"comments": [{"body": "[PO Review Comment]: Accepted with dedicated Follow-up."}]},
+                },
+            },
         ]
         followup_types = {"ATT-20": "Verbesserung", "ATT-30": "Bug"}
         split = method_scorecard.classify_po_acceptance_buckets(accepted, followup_types)
         self.assertEqual(split, {
-            "total_accepted": 4,
-            "clean_accepted": 2,
-            "accepted_with_refinement": 1,
+            "total_accepted": 6,
+            "clean_accepted": 3,
+            "accepted_with_refinement": 2,
             "accepted_with_bug_escape": 1,
-            "with_po_comment": 3,
-            "po_comment_coverage_percent": 75.0,
+            "with_po_comment": 5,
+            "po_comment_coverage_percent": 83.3,
         })
 
     def test_compute_independent_stage6_metrics_and_scorecard_exposure(self):

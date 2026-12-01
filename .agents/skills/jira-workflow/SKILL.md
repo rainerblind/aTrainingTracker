@@ -66,9 +66,14 @@ python3 tools/jira_util.py ensure-retro
 # Close a verified per-Schicht 'Review & Retro' ticket post-rollup (coordinator only; rejects product/weekly tickets)
 python3 tools/jira_util.py --as coordinator close-retro <RETRO_KEY>
 
-# Create a parent / follow-up issue (automatically ranked at the top of the backlog!)
+# Create a parent / follow-up / Beifang issue (automatically ranked at the top of the backlog!)
 # TYPE can be "Bug" (10006), "Feature" (10007), or "Verbesserung" / "Improvement" (10008)
-python3 tools/jira_util.py create-issue "<SUMMARY>" "<DESC_OR_@FILE>" [Feature|Bug|Verbesserung] [EPIC_KEY]
+# --follow-up-of=KEY creates a 'Follow-up' (10038, fallback Relates) link + 'po-review-followup' label + back-reference comment
+# --beifang-of=KEY creates a 'Beifang' (10039) link + 'review-beifang' label (mutually exclusive with --follow-up-of; never triggers auto-revert)
+python3 tools/jira_util.py create-issue "<SUMMARY>" "<DESC_OR_@FILE>" [Feature|Bug|Verbesserung] [EPIC_KEY] [--follow-up-of=KEY | --beifang-of=KEY]
+
+# Create a native Jira issue link where FROM_KEY <type.outward> TO_KEY (e.g. Follow-up, Beifang, Relates, Blocks)
+python3 tools/jira_util.py link-issue <FROM_KEY> <TO_KEY> [Follow-up|Beifang|Relates|Blocks]
 
 # Upload / attach a screenshot or log file to an issue
 python3 tools/jira_util.py upload <KEY> <FILE_PATH>

@@ -709,7 +709,7 @@ class TestSecondVendorStage6(unittest.TestCase):
     @patch("jira_util.jira_request")
     @patch("jira_util.get_config")
     def test_create_issue_follow_up_links_and_beifang_does_not_link(self, mock_cfg, mock_req, mock_rank, mock_comment):
-        """PO review follow-up links via Relates + po-review-followup; Beifang (follow_up_of=None) creates zero links."""
+        """PO review follow-up links via Follow-up (10038) + po-review-followup; standalone Beifang (follow_up_of=None) creates zero links."""
         mock_cfg.return_value = self.mock_config
         mock_req.side_effect = [{"key": "ATT-9950"}, {}]
         new_key = jira_util.create_issue(
@@ -725,9 +725,9 @@ class TestSecondVendorStage6(unittest.TestCase):
         link_call_url = mock_req.call_args_list[1][0][0]
         link_payload = mock_req.call_args_list[1][1]["payload"]
         self.assertTrue(link_call_url.endswith("/rest/api/2/issueLink"))
-        self.assertEqual(link_payload["type"]["name"], "Relates")
-        self.assertEqual(link_payload["outwardIssue"]["key"], "ATT-9950")
-        self.assertEqual(link_payload["inwardIssue"]["key"], "ATT-9100")
+        self.assertEqual(link_payload["type"]["name"], "Follow-up")
+        self.assertEqual(link_payload["inwardIssue"]["key"], "ATT-9950")
+        self.assertEqual(link_payload["outwardIssue"]["key"], "ATT-9100")
         mock_comment.assert_called_once()
         self.assertEqual(mock_comment.call_args[0][0], "ATT-9100")
 
