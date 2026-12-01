@@ -74,12 +74,40 @@ class TrackerServiceLapTest {
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
         every { Log.e(any<String>(), any<String>()) } returns 0
+        every { Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
 
         service = TestableLapTrackerService()
         mockBanalService = mockk<BANALServiceComm>(relaxed = true)
         service.mBanalService = mockBanalService
         mockContext = mockk<Context>(relaxed = true)
+
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        every { mockRepo.saveLap(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            service.savedLaps.add(
+                SavedLapRecord(
+                    lapNr = secondArg(),
+                    lapTime = arg(3),
+                    lapDistance = arg(4),
+                    averageSpeed = arg(5)
+                )
+            )
+        }
+        TrackerService::class.java.getDeclaredField("mWorkoutRepository").apply {
+            isAccessible = true
+            set(service, mockRepo)
+        }
+        TrackerService::class.java.getDeclaredField("mWorkoutID").apply {
+            isAccessible = true
+            setLong(service, 1L)
+        }
+        val directExecutor = mockk<java.util.concurrent.ExecutorService>(relaxed = true)
+        every { directExecutor.execute(any()) } answers { firstArg<Runnable>().run() }
+        TrackerService::class.java.getDeclaredField("mDbExecutor").apply {
+            isAccessible = true
+            set(service, directExecutor)
+        }
     }
 
     @After

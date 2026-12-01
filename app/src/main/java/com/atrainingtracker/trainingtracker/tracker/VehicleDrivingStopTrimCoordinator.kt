@@ -200,9 +200,7 @@ object VehicleDrivingStopTrimCoordinator {
                 triggerExport = false
             )
             if (cropResult.isSuccess) {
-                if (anchor.timestampMs > 0L) {
-                    runCatching { rrRepository.deleteIntervalsAfterTimestamp(workoutId, anchor.timestampMs) }
-                }
+                deleteTrimmedRrIntervalsSafe(rrRepository, workoutId, anchor.timestampMs)
                 VehicleDrivingAlertStateRepository.publishTrimFeedback(
                     VehicleDrivingTrimFeedback.Applied(workoutId, tailDurationS, tailDistanceM)
                 )
@@ -222,6 +220,24 @@ object VehicleDrivingStopTrimCoordinator {
                 VehicleDrivingTrimFeedback.FallbackUnmodified(workoutId)
             )
             false
+        }
+    }
+
+    private suspend fun deleteTrimmedRrIntervalsSafe(
+        rrRepository: WorkoutRrRepository,
+        workoutId: Long,
+        anchorTimestampMs: Long
+    ) {
+        if (anchorTimestampMs <= 0L) return
+        try {
+            rrRepository.deleteIntervalsAfterTimestamp(workoutId, anchorTimestampMs)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            safeWarn(
+                "Failed deleting trimmed RR intervals after $anchorTimestampMs " +
+                    "for workout $workoutId: ${t.message}"
+            )
         }
     }
 

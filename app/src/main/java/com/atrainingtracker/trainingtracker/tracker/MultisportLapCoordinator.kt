@@ -21,8 +21,6 @@ package com.atrainingtracker.trainingtracker.tracker
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.database.sqlite.SQLiteDatabase
-import com.atrainingtracker.database.SqliteSchemaUtils
 import android.util.Log
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
@@ -32,8 +30,7 @@ import com.atrainingtracker.banalservice.odometry.MultisportTransitionBridge
 import com.atrainingtracker.banalservice.odometry.MultisportTransitionDetector
 import com.atrainingtracker.banalservice.odometry.MultisportTransitionEvent
 import com.atrainingtracker.banalservice.sensor.SensorType
-import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
-import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.repositories.MultisportLapTransitionWindow
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import java.time.Instant
 import java.time.LocalDateTime
@@ -67,6 +64,8 @@ class MultisportLapCoordinator(
         private const val FALLBACK_NAME_TRANSITION = "Transition"
         private const val FALLBACK_NAME_RUN = "Run"
         private const val MAX_PENDING_RECONCILIATION_SESSIONS = 4
+        private const val SAMPLE_TIME_COLUMN = "time"
+        private const val SUMMARY_LAPS_COLUMN = "laps"
 
         private val UTC_TIMESTAMP_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
@@ -238,6 +237,7 @@ class MultisportLapCoordinator(
      * [currentLapStartAnchor] while clearing any multisport active-leg metadata on non-pause laps.
      * Captures the closing lap's pre-mutation UTC start timestamp for unnamed laps (`REQ-TRK-090.1`).
      */
+    @JvmOverloads
     fun onLapSummaryIntent(
         intent: Intent,
         workoutId: Long,
@@ -248,65 +248,141 @@ class MultisportLapCoordinator(
         isStopping: Boolean,
         workoutRepository: WorkoutRepository,
         saveUnnamedLap: (Long, Int, Double, Double) -> Unit,
-        onDiscreteEdge: (Long) -> Unit
+        onDiscreteEdge: (Long) -> Unit,
+        tableInitFuture: CompletableFuture<Void>? = null,
+        dbExecutor: Executor? = null,
+        sampleClockSynchronizer: SampleClockSynchronizer? = null,
+        workoutIdProvider: () -> Long = { workoutId }
     ) {
         val isPause = intent.getBooleanExtra(BANALService.IS_PAUSE, false)
         val lapTime = intent.getIntExtra(BANALService.PREV_LAP_TIME_S, 0)
         val lapDistance = intent.getDoubleExtra(BANALService.PREV_LAP_DISTANCE_m, 0.0)
 
-        var closingStartUtc: String? = null
-        var closingName: String? = null
-        var previousLapStartMs = 0L
-        if (!isPause) {
-            synchronized(this) {
-                previousLapStartMs = currentLapStartAnchor.timestampMs
-                closingStartUtc = activeLegStartTimeUtc
-                closingName = activeLegName
-                val safeDist = if (currentDistanceM.isFinite() && currentDistanceM >= 0.0) currentDistanceM else 0.0
-                currentLapStartAnchor = MultisportTelemetryAnchor(
-                    timestampMs = currentTimestampMs.coerceAtLeast(0L),
-                    activeTimeS = currentActiveTimeS.coerceAtLeast(0),
-                    totalTimeS = currentTotalTimeS.coerceAtLeast(0),
-                    totalDistanceM = safeDist
-                )
-                activeLegStartTimeUtc = null
-                activeLegName = null
-                pendingUnnamedLapStartUtc = null
-            }
-        }
-
-        // ATT-896 / REQ-TRK-002: Discard empty split summaries
+        // ATT-896 / REQ-TRK-002 / REQ-WKO-044.4: Discard empty split summaries BEFORE mutating anchors/active leg.
         if (lapTime <= 0 && lapDistance <= 0.0) {
-            synchronized(this) {
-                pendingUnnamedLapStartUtc = null
-            }
             return
         }
+
+        val capture = captureAndAdvanceLapAnchor(
+            isPause = isPause,
+            currentTimestampMs = currentTimestampMs,
+            currentActiveTimeS = currentActiveTimeS,
+            currentTotalTimeS = currentTotalTimeS,
+            currentDistanceM = currentDistanceM,
+            lapTime = lapTime,
+            useAsyncPersistence = dbExecutor != null
+        )
 
         var lapSpeed = intent.getDoubleExtra(BANALService.PREV_LAP_SPEED_mps, 0.0)
         if (lapSpeed.isNaN() || lapSpeed.isInfinite()) {
             lapSpeed = safeAverageSpeed(lapDistance, lapTime)
         }
         val prevLapNr = intent.getIntExtra(BANALService.PREV_LAP_NR, 0).toLong()
-        if (closingStartUtc != null || closingName != null) {
-            synchronized(this) {
-                pendingUnnamedLapStartUtc = null
+        if (dbExecutor != null) {
+            val persistTask = Runnable {
+                val effectiveWorkoutId = workoutIdProvider()
+                if (effectiveWorkoutId <= 0L) return@Runnable
+                workoutRepository.saveLap(
+                    effectiveWorkoutId,
+                    prevLapNr,
+                    capture.resolvedStartUtc,
+                    lapTime,
+                    lapDistance,
+                    lapSpeed,
+                    capture.closingName,
+                    null
+                )
+                if (!isStopping) {
+                    onDiscreteEdge(effectiveWorkoutId)
+                }
             }
+            scheduleDbPersistence(tableInitFuture, dbExecutor, sampleClockSynchronizer, "lap summary", persistTask)
+        } else if (capture.hasNamedMetadata) {
             workoutRepository.saveLap(
-                workoutId, prevLapNr, closingStartUtc, lapTime, lapDistance, lapSpeed, closingName, null
+                workoutId, prevLapNr, capture.resolvedStartUtc, lapTime,
+                lapDistance, lapSpeed, capture.closingName, null
             )
             if (!isStopping) {
                 onDiscreteEdge(workoutId)
             }
         } else {
-            synchronized(this) {
-                pendingUnnamedLapStartUtc = if (!isPause && previousLapStartMs > 0L) {
-                    formatUtcTimestamp(previousLapStartMs)
+            saveUnnamedLap(prevLapNr, lapTime, lapDistance, lapSpeed)
+        }
+    }
+
+    private data class LapAnchorCapture(
+        val resolvedStartUtc: String?,
+        val closingName: String?,
+        val hasNamedMetadata: Boolean
+    )
+
+    @Synchronized
+    private fun captureAndAdvanceLapAnchor(
+        isPause: Boolean,
+        currentTimestampMs: Long,
+        currentActiveTimeS: Int,
+        currentTotalTimeS: Int,
+        currentDistanceM: Double,
+        lapTime: Int,
+        useAsyncPersistence: Boolean
+    ): LapAnchorCapture {
+        var closingStartUtc: String? = null
+        var closingName: String? = null
+        val previousLapStartMs = currentLapStartAnchor.timestampMs
+        if (!isPause) {
+            closingStartUtc = activeLegStartTimeUtc
+            closingName = activeLegName
+            val safeDist = if (currentDistanceM.isFinite() && currentDistanceM >= 0.0) currentDistanceM else 0.0
+            currentLapStartAnchor = MultisportTelemetryAnchor(
+                timestampMs = currentTimestampMs.coerceAtLeast(0L),
+                activeTimeS = currentActiveTimeS.coerceAtLeast(0),
+                totalTimeS = currentTotalTimeS.coerceAtLeast(0),
+                totalDistanceM = safeDist
+            )
+            activeLegStartTimeUtc = null
+            activeLegName = null
+        }
+        val hasNamed = closingStartUtc != null || closingName != null
+        val resolvedStartUtc = when {
+            hasNamed -> closingStartUtc
+            previousLapStartMs > 0L -> formatUtcTimestamp(previousLapStartMs)
+            lapTime > 0 -> formatUtcTimestamp(currentTimestampMs - lapTime * 1000L)
+            else -> null
+        }
+        val captureLegacyUnnamed = !useAsyncPersistence && !hasNamed
+        pendingUnnamedLapStartUtc = if (captureLegacyUnnamed && !isPause && previousLapStartMs > 0L) {
+            formatUtcTimestamp(previousLapStartMs)
+        } else {
+            null
+        }
+        return LapAnchorCapture(resolvedStartUtc, closingName, hasNamed)
+    }
+
+    private fun scheduleDbPersistence(
+        tableInitFuture: CompletableFuture<Void>?,
+        dbExecutor: Executor,
+        sampleClockSynchronizer: SampleClockSynchronizer?,
+        label: String,
+        persistTask: Runnable
+    ) {
+        if (tableInitFuture != null && sampleClockSynchronizer != null) {
+            sampleClockSynchronizer.enqueueAfterInit(tableInitFuture, dbExecutor, persistTask) { ex ->
+                Log.e(TAG, "Multisport $label persistence failed: ${ex.message}", ex)
+            }
+        } else if (tableInitFuture != null) {
+            tableInitFuture.whenComplete { _, ex ->
+                if (ex != null) {
+                    Log.e(TAG, "Multisport $label persistence failed: ${ex.message}", ex)
                 } else {
-                    null
+                    SampleClockSynchronizer.executeSafely(dbExecutor, persistTask) { rej ->
+                        Log.e(TAG, "Multisport $label persistence rejected: ${rej.message}", rej)
+                    }
                 }
             }
-            saveUnnamedLap(prevLapNr, lapTime, lapDistance, lapSpeed)
+        } else {
+            SampleClockSynchronizer.executeSafely(dbExecutor, persistTask) { ex ->
+                Log.e(TAG, "Multisport $label persistence rejected: ${ex.message}", ex)
+            }
         }
     }
 
@@ -409,35 +485,8 @@ class MultisportLapCoordinator(
             }
         }
 
-        scheduleTransitionPersistence(tableInitFuture, dbExecutor, persistTask, sampleClockSynchronizer)
+        scheduleDbPersistence(tableInitFuture, dbExecutor, sampleClockSynchronizer, "lap", persistTask)
         return plan
-    }
-
-    private fun scheduleTransitionPersistence(
-        tableInitFuture: CompletableFuture<Void>?,
-        dbExecutor: Executor,
-        persistTask: Runnable,
-        sampleClockSynchronizer: SampleClockSynchronizer?
-    ) {
-        if (tableInitFuture != null && sampleClockSynchronizer != null) {
-            sampleClockSynchronizer.enqueueAfterInit(tableInitFuture, dbExecutor, persistTask) { ex ->
-                Log.e(TAG, "Multisport lap persistence failed: ${ex.message}", ex)
-            }
-        } else if (tableInitFuture != null) {
-            tableInitFuture.whenComplete { _, ex ->
-                if (ex != null) {
-                    Log.e(TAG, "Multisport lap persistence failed: ${ex.message}", ex)
-                } else {
-                    SampleClockSynchronizer.executeSafely(dbExecutor, persistTask) { rej ->
-                        Log.e(TAG, "Multisport lap persistence rejected: ${rej.message}", rej)
-                    }
-                }
-            }
-        } else {
-            SampleClockSynchronizer.executeSafely(dbExecutor, persistTask) { ex ->
-                Log.e(TAG, "Multisport lap persistence rejected: ${ex.message}", ex)
-            }
-        }
     }
 
     /**
@@ -560,7 +609,7 @@ class MultisportLapCoordinator(
             resolveRequiredLapNrByTotalTime(matchingWindows, timeTotalS)
         } else {
             val parsedEpochS = parseUtcTimestampEpochSeconds(
-                samplingValues.getAsString(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME)
+                samplingValues.getAsString(SAMPLE_TIME_COLUMN)
             ) ?: sampleEpochS
             resolveRequiredLapNrByEpoch(matchingWindows, parsedEpochS)
         }
@@ -571,19 +620,19 @@ class MultisportLapCoordinator(
             }
         }
 
-        if (summaryValues != null && summaryValues.containsKey(WorkoutSummariesDatabaseManager.WorkoutSummaries.LAPS)) {
+        if (summaryValues != null && summaryValues.containsKey(SUMMARY_LAPS_COLUMN)) {
             val maxCommittedNewLegLapNr = matchingWindows.maxOf { it.newLegLapNr }
-            val currentSummaryLaps = summaryValues.getAsInteger(WorkoutSummariesDatabaseManager.WorkoutSummaries.LAPS)
+            val currentSummaryLaps = summaryValues.getAsInteger(SUMMARY_LAPS_COLUMN)
             if (currentSummaryLaps == null || currentSummaryLaps < maxCommittedNewLegLapNr) {
-                summaryValues.put(WorkoutSummariesDatabaseManager.WorkoutSummaries.LAPS, maxCommittedNewLegLapNr)
+                summaryValues.put(SUMMARY_LAPS_COLUMN, maxCommittedNewLegLapNr)
             }
         }
     }
 
     /**
      * Idempotently reconciles `WorkoutSamples.db` `LAP_NR` at workout finalization on `mDbExecutor`
-     * strictly before post-processing/export (`REQ-TRK-096.2`). Performs zero SQLite work for
-     * single-sport workouts or blank `baseFileName`, and never throws out of finalization.
+     * strictly before post-processing/export (`REQ-TRK-096.2`, `REQ-WKO-044.4`). Performs zero SQLite
+     * work for single-sport workouts or blank `baseFileName`, and never throws out of finalization.
      */
     fun reconcileWorkoutSamplesOnFinalization(context: Context, baseFileName: String?) {
         val normalizedFileName = baseFileName?.takeIf { it.isNotBlank() } ?: return
@@ -599,15 +648,25 @@ class MultisportLapCoordinator(
         }
         if (windowsToApply.isEmpty()) return
         try {
-            val manager = WorkoutSamplesDatabaseManager.getInstance(context)
-            if (!manager.existsTable(normalizedFileName)) return
-            val db = manager.database
-            val table = WorkoutSamplesDatabaseManager.getTableName(normalizedFileName)
-            reconcileWorkoutSamplesTable(db, table, windowsToApply)
+            WorkoutRepository.getInstance(context).applyMultisportTransitionLapWindows(
+                normalizedFileName,
+                windowsToApply.map { it.toRepositoryWindow() }
+            )
         } catch (t: Throwable) {
             Log.e(TAG, "Failed reconciling WorkoutSamples LAP_NR on finalization for $normalizedFileName: ${t.message}", t)
         }
     }
+
+    private fun CommittedTransitionWindow.toRepositoryWindow(): MultisportLapTransitionWindow =
+        MultisportLapTransitionWindow(
+            exitTotalS = exitTotalS,
+            enterTotalS = enterTotalS,
+            exitEpochS = exitEpochS,
+            enterEpochS = enterEpochS,
+            hasTransition = hasTransition,
+            transitionLapNr = transitionLapNr,
+            newLegLapNr = newLegLapNr
+        )
 
     private fun resolveRequiredLapNrByTotalTime(
         windows: List<CommittedTransitionWindow>,
@@ -658,15 +717,8 @@ class MultisportLapCoordinator(
         )
 
     /**
-     * Retroactively updates `LAP_NR` in `WorkoutSamples.db` without editing
-     * `WorkoutSamplesDatabaseManager.java` (`1,533 / 1,533` LoC ceiling) via
-     * [applyTransitionWindowsToTable]:
-     * - Checks `PRAGMA table_info(table)` for `LAP_NR` (adding `INTEGER DEFAULT 1` if missing), `TIME_TOTAL`, and `time`.
-     * - Uses strict monotonic predicates `(LAP_NR < targetLapNr OR LAP_NR IS NULL)` across half-open
-     *   `[exit, enter)` (`transitionLapNr`) and `>= enter` (`newLegLapNr`) so stale `oldLapNr`, torn
-     *   intermediate `oldLapNr + 1`, and `NULL` rows upgrade without ever downgrading higher manual laps.
-     * - Uses combined `TIME_TOTAL IS NULL` + `CAST(strftime('%s', time) AS INTEGER)` fallback predicates
-     *   when both `TIME_TOTAL` and `time` columns exist (and preserves single-column branches).
+     * Retroactively updates `LAP_NR` in `WorkoutSamples.db` behind [WorkoutRepository]
+     * (`coding_standards.md` §2.5, `REQ-WKO-044.4`).
      */
     fun backfillWorkoutSamplesLapNumbers(
         context: Context,
@@ -674,114 +726,13 @@ class MultisportLapCoordinator(
         plan: RetroactiveLapPlan
     ) {
         try {
-            val manager = WorkoutSamplesDatabaseManager.getInstance(context)
-            if (!manager.existsTable(baseFileName)) return
-            val db = manager.database
-            val table = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
-            backfillWorkoutSamplesTable(db, table, plan)
+            WorkoutRepository.getInstance(context).applyMultisportTransitionLapWindows(
+                baseFileName,
+                listOf(plan.toCommittedWindow(null).toRepositoryWindow())
+            )
         } catch (t: Throwable) {
             Log.e(TAG, "Failed backfilling WorkoutSamples LAP_NR for $baseFileName: ${t.message}", t)
         }
-    }
-
-    internal fun backfillWorkoutSamplesTable(
-        db: SQLiteDatabase,
-        table: String,
-        plan: RetroactiveLapPlan
-    ) {
-        applyTransitionWindowsToTable(db, table, listOf(plan.toCommittedWindow(null)))
-    }
-
-    internal fun reconcileWorkoutSamplesTable(
-        db: SQLiteDatabase,
-        table: String,
-        windows: List<CommittedTransitionWindow>
-    ) {
-        if (windows.isEmpty()) return
-        applyTransitionWindowsToTable(db, table, windows)
-    }
-
-    private fun applyTransitionWindowsToTable(
-        db: SQLiteDatabase,
-        table: String,
-        windows: List<CommittedTransitionWindow>
-    ) {
-        if (windows.isEmpty()) return
-        val columns = readTableColumns(db, table)
-        if (columns.isEmpty()) return
-
-        val lapNrCol = SensorType.LAP_NR.name
-        val timeTotalCol = SensorType.TIME_TOTAL.name
-        val timeCol = WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME
-        val hasLapNr = columns.contains(lapNrCol)
-        val hasTimeTotal = columns.contains(timeTotalCol)
-        val hasTimeCol = columns.contains(timeCol)
-        if (!hasTimeTotal && !hasTimeCol) return
-
-        val epochExpr = "CAST(strftime('%s', $timeCol) AS INTEGER)"
-
-        db.beginTransaction()
-        try {
-            if (!hasLapNr) {
-                db.execSQL("ALTER TABLE $table ADD COLUMN $lapNrCol INTEGER DEFAULT 1")
-            }
-
-            for (w in windows) {
-                if (hasTimeTotal && hasTimeCol) {
-                    if (w.hasTransition) {
-                        val hasTotalSpan = w.enterTotalS > w.exitTotalS
-                        val hasEpochSpan = w.enterEpochS > w.exitEpochS
-                        when {
-                            hasTotalSpan && hasEpochSpan -> db.execSQL(
-                                "UPDATE $table SET $lapNrCol = ? WHERE (($timeTotalCol >= ? AND $timeTotalCol < ?) OR ($timeTotalCol IS NULL AND $epochExpr >= ? AND $epochExpr < ?)) AND ($lapNrCol < ? OR $lapNrCol IS NULL)",
-                                arrayOf<Any>(w.transitionLapNr, w.exitTotalS, w.enterTotalS, w.exitEpochS, w.enterEpochS, w.transitionLapNr)
-                            )
-                            hasTotalSpan -> db.execSQL(
-                                "UPDATE $table SET $lapNrCol = ? WHERE $timeTotalCol >= ? AND $timeTotalCol < ? AND ($lapNrCol < ? OR $lapNrCol IS NULL)",
-                                arrayOf<Any>(w.transitionLapNr, w.exitTotalS, w.enterTotalS, w.transitionLapNr)
-                            )
-                            hasEpochSpan -> db.execSQL(
-                                "UPDATE $table SET $lapNrCol = ? WHERE $timeTotalCol IS NULL AND $epochExpr >= ? AND $epochExpr < ? AND ($lapNrCol < ? OR $lapNrCol IS NULL)",
-                                arrayOf<Any>(w.transitionLapNr, w.exitEpochS, w.enterEpochS, w.transitionLapNr)
-                            )
-                        }
-                    }
-                    db.execSQL(
-                        "UPDATE $table SET $lapNrCol = ? WHERE ($timeTotalCol >= ? OR ($timeTotalCol IS NULL AND $epochExpr >= ?)) AND ($lapNrCol < ? OR $lapNrCol IS NULL)",
-                        arrayOf<Any>(w.newLegLapNr, w.enterTotalS, w.enterEpochS, w.newLegLapNr)
-                    )
-                } else if (hasTimeTotal) {
-                    if (w.hasTransition && w.enterTotalS > w.exitTotalS) {
-                        db.execSQL(
-                            "UPDATE $table SET $lapNrCol = ? WHERE $timeTotalCol >= ? AND $timeTotalCol < ? AND ($lapNrCol < ? OR $lapNrCol IS NULL)",
-                            arrayOf<Any>(w.transitionLapNr, w.exitTotalS, w.enterTotalS, w.transitionLapNr)
-                        )
-                    }
-                    db.execSQL(
-                        "UPDATE $table SET $lapNrCol = ? WHERE $timeTotalCol >= ? AND ($lapNrCol < ? OR $lapNrCol IS NULL)",
-                        arrayOf<Any>(w.newLegLapNr, w.enterTotalS, w.newLegLapNr)
-                    )
-                } else {
-                    if (w.hasTransition && w.enterEpochS > w.exitEpochS) {
-                        db.execSQL(
-                            "UPDATE $table SET $lapNrCol = ? WHERE $epochExpr >= ? AND $epochExpr < ? AND ($lapNrCol < ? OR $lapNrCol IS NULL)",
-                            arrayOf<Any>(w.transitionLapNr, w.exitEpochS, w.enterEpochS, w.transitionLapNr)
-                        )
-                    }
-                    db.execSQL(
-                        "UPDATE $table SET $lapNrCol = ? WHERE $epochExpr >= ? AND ($lapNrCol < ? OR $lapNrCol IS NULL)",
-                        arrayOf<Any>(w.newLegLapNr, w.enterEpochS, w.newLegLapNr)
-                    )
-                }
-            }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-    }
-
-    private fun readTableColumns(db: SQLiteDatabase, table: String): Set<String> {
-        return SqliteSchemaUtils.getTableColumnNames(db, table)
     }
 
     private fun clampAnchor(

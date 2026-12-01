@@ -34,10 +34,12 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Coordinates decoupled asynchronous stop-workout post-processing (Polar H10/Verity Sense offline
@@ -63,7 +65,8 @@ object WorkoutPostProcessingCoordinator {
         val verityArmedToken: Long,
         val ertsEnabled: Boolean,
         val workoutEndMs: Long = 0L,
-        val trimToAnchor: MultisportTelemetryAnchor? = null
+        val trimToAnchor: MultisportTelemetryAnchor? = null,
+        val physiologyRecomputePending: Boolean = false
     )
 
     /**
@@ -74,7 +77,7 @@ object WorkoutPostProcessingCoordinator {
         suspend fun runPolarH10Backfill(context: Context, request: PostProcessingRequest): Boolean
         suspend fun runPolarVerityBackfill(context: Context, request: PostProcessingRequest): Boolean
         suspend fun runCarDriveTailTrim(context: Context, request: PostProcessingRequest): Boolean = false
-        suspend fun runPhysiologyRecompute(context: Context, request: PostProcessingRequest): Boolean = false
+        suspend fun runPhysiologyRecompute(context: Context, request: PostProcessingRequest): Boolean = true
         suspend fun runHrvRecompute(context: Context, workoutId: Long): Boolean
         suspend fun runErtsRecompute(context: Context, workoutId: Long): Boolean
         suspend fun reloadWorkout(context: Context, workoutId: Long)
@@ -126,34 +129,20 @@ object WorkoutPostProcessingCoordinator {
             )
         }
 
-        override suspend fun runPhysiologyRecompute(context: Context, request: PostProcessingRequest): Boolean {
-            return PostWorkoutPhysiologyRecomputer.recomputeAfterHrBackfill(
-                context,
-                request.workoutId,
-                request.baseFileName
-            )
-        }
-
-        override suspend fun runHrvRecompute(context: Context, workoutId: Long): Boolean {
-            return HrvPostWorkoutRecomputer.recomputeWorkout(context, workoutId)
-        }
-
-        override suspend fun runErtsRecompute(context: Context, workoutId: Long): Boolean {
-            return ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId)
-        }
-
+        override suspend fun runPhysiologyRecompute(context: Context, request: PostProcessingRequest): Boolean =
+            PostWorkoutPhysiologyRecomputer.recomputeAfterHrBackfill(context, request.workoutId, request.baseFileName)
+        override suspend fun runHrvRecompute(context: Context, workoutId: Long): Boolean =
+            HrvPostWorkoutRecomputer.recomputeWorkout(context, workoutId)
+        override suspend fun runErtsRecompute(context: Context, workoutId: Long): Boolean =
+            ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId)
         override suspend fun reloadWorkout(context: Context, workoutId: Long) {
             WorkoutRepository.getInstance(context).reloadWorkoutData(workoutId)
         }
-
         override suspend fun markExportWorkoutFinished(context: Context, baseFileName: String) {
             ExportManager(context).workoutFinished(baseFileName)
         }
-
-        override suspend fun loadFreshWorkoutForExport(context: Context, workoutId: Long): WorkoutData? {
-            return WorkoutRepository.getInstance(context).loadFreshWorkoutForExport(workoutId)
-        }
-
+        override suspend fun loadFreshWorkoutForExport(context: Context, workoutId: Long): WorkoutData? =
+            WorkoutRepository.getInstance(context).loadFreshWorkoutForExport(workoutId)
         override suspend fun triggerDeferredExport(context: Context, workoutData: WorkoutData) {
             ExportManager(context).exportWorkout(workoutData)
         }
@@ -224,9 +213,14 @@ object WorkoutPostProcessingCoordinator {
     private val hostLock = Any()
     private val stateLock = Any()
     private val activeWorkouts = mutableSetOf<Long>()
+    private val markedInProcess = mutableSetOf<Long>()
     private val deferredExportWorkouts = mutableMapOf<Long, Boolean?>()
     private val pendingQueue = ArrayDeque<QueuedJob>()
     private var isDraining = false
+    private val hasAttemptedStartupRecovery = AtomicBoolean(false)
+
+    @Volatile
+    private var lastAppContext: Context? = null
 
     @Volatile
     private var currentStage: PostProcessingStage? = null
@@ -244,6 +238,12 @@ object WorkoutPostProcessingCoordinator {
     internal var hostControllerOverride: HostController? = null
 
     @VisibleForTesting
+    internal var pendingStoreOverride: PostProcessingPendingStoreContract? = null
+
+    @VisibleForTesting
+    internal var workoutExistsOverride: ((Context, Long) -> Boolean)? = null
+
+    @VisibleForTesting
     internal var enqueueHookForTesting: ((Context, PostProcessingRequest) -> Boolean)? = null
 
     private val supervisorJob = SupervisorJob()
@@ -255,6 +255,18 @@ object WorkoutPostProcessingCoordinator {
     private fun activeSteps(): PostProcessingSteps = stepsOverride ?: DefaultPostProcessingSteps
 
     private fun activeHost(): HostController = hostControllerOverride ?: DefaultHostController
+
+    private fun activePendingStore(): PostProcessingPendingStoreContract =
+        pendingStoreOverride ?: PostProcessingPendingStore
+
+    private fun workoutExistsInDb(context: Context, workoutId: Long): Boolean {
+        workoutExistsOverride?.let { return it(context, workoutId) }
+        return try {
+            WorkoutRepository.getInstance(context).getBaseFileName(workoutId) != null
+        } catch (_: Throwable) {
+            true
+        }
+    }
 
     @JvmStatic
     fun getCurrentStage(): PostProcessingStage? = currentStage
@@ -276,26 +288,45 @@ object WorkoutPostProcessingCoordinator {
         return activeWorkouts.isNotEmpty() || pendingQueue.isNotEmpty() || isDraining
     }
 
+    private val pendingStoreLock = Any()
+
+    @JvmStatic
+    fun markPending(context: Context?, workoutId: Long, baseFileName: String?) {
+        if (context == null || workoutId <= 0L) return
+        val appContext = context.applicationContext ?: context
+        lastAppContext = appContext
+        synchronized(pendingStoreLock) {
+            synchronized(stateLock) { markedInProcess.add(workoutId) }
+            try {
+                activePendingStore().markMinimalPending(appContext, workoutId, baseFileName)
+            } catch (t: Throwable) {
+                safeLogWarn("Failed persisting minimal pending marker for workout $workoutId: ${t.message}")
+            }
+        }
+    }
+
     /**
-     * Atomically records a deferred export request (including the transient per-workout
-     * [syncToHealthConnect] toggle) iff [workoutId] is currently undergoing post-processing
-     * (`REQ-TRK-091.2`).
-     *
-     * @return `true` when export was deferred to post-processing completion, `false` when the
-     * caller may execute `ExportManager.exportWorkout()` immediately.
+     * Atomically records a deferred export request iff [workoutId] is undergoing post-processing
+     * (`REQ-TRK-091.2`, `REQ-WKO-044.2`), serializing under [pendingStoreLock] -> [stateLock].
      */
     @JvmStatic
     @JvmOverloads
     fun deferExportIfPostProcessing(
         workoutId: Long,
         syncToHealthConnect: Boolean? = null
-    ): Boolean = synchronized(stateLock) {
-        if (workoutId in activeWorkouts) {
-            deferredExportWorkouts[workoutId] = syncToHealthConnect
-            true
-        } else {
-            false
+    ): Boolean = synchronized(pendingStoreLock) {
+        val deferred = synchronized(stateLock) {
+            if (workoutId in activeWorkouts || workoutId in markedInProcess) {
+                deferredExportWorkouts[workoutId] = syncToHealthConnect
+                true
+            } else {
+                false
+            }
         }
+        if (deferred) {
+            lastAppContext?.let { activePendingStore().updateDeferredExport(it, workoutId, syncToHealthConnect) }
+        }
+        deferred
     }
 
     /**
@@ -305,17 +336,13 @@ object WorkoutPostProcessingCoordinator {
     @VisibleForTesting
     internal fun completePostProcessing(workoutId: Long): DeferredExportDecision = synchronized(stateLock) {
         activeWorkouts.remove(workoutId)
+        markedInProcess.remove(workoutId)
         val pending = deferredExportWorkouts.containsKey(workoutId)
         val syncToHealthConnect = deferredExportWorkouts.remove(workoutId)
         DeferredExportDecision(pending = pending, syncToHealthConnect = syncToHealthConnect)
     }
 
-    /**
-     * Captures armed Polar H10 / Verity Sense and ERTS toggle snapshots alongside an optional
-     * consumed car-driving tail-trim anchor and enqueues asynchronous post-processing from
-     * `TrackerService.endWorkout()` (`REQ-TRK-091.1`, `REQ-TRK-093`, `REQ-WKO-041.2`,
-     * `REQ-PRO-143.4`).
-     */
+    /** Captures armed Polar/ERTS snapshot + trim anchor and enqueues from `endWorkout()` (`REQ-PRO-143.4`). */
     @JvmStatic
     @JvmOverloads
     fun enqueueFromEndWorkout(
@@ -332,25 +359,60 @@ object WorkoutPostProcessingCoordinator {
         val verityStartMs = if (verityArmed) PolarVeritySenseOfflineController.getSessionStartTimeMs() else 0L
         val verityToken = if (verityArmed) PolarVeritySenseOfflineController.getArmedSessionToken() else 0L
         val ertsEnabled = SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(appContext)
-        val request = PostProcessingRequest(
-            workoutId = workoutId,
-            baseFileName = baseFileName,
-            h10Armed = h10Armed,
-            h10StartMs = h10StartMs,
-            h10ArmedToken = h10Token,
-            verityArmed = verityArmed,
-            verityStartMs = verityStartMs,
-            verityArmedToken = verityToken,
-            ertsEnabled = ertsEnabled,
-            workoutEndMs = System.currentTimeMillis(),
-            trimToAnchor = trimToAnchor
+        enqueue(
+            appContext,
+            PostProcessingRequest(
+                workoutId, baseFileName, h10Armed, h10StartMs, h10Token,
+                verityArmed, verityStartMs, verityToken, ertsEnabled, System.currentTimeMillis(), trimToAnchor
+            )
         )
-        enqueue(appContext, request)
+    }
+
+    /** One-shot startup recovery re-enqueueing surviving `POST_PROCESSING_PENDING` entries (`REQ-WKO-044.2`). */
+    @JvmStatic
+    fun recoverPendingWorkouts(context: Context) {
+        if (!hasAttemptedStartupRecovery.compareAndSet(false, true)) return
+        val appContext = context.applicationContext ?: context
+        val store = activePendingStore()
+        for (record in store.loadAll(appContext)) recoverSingleRecord(appContext, store, record)
+    }
+
+    private fun recoverSingleRecord(
+        appContext: Context,
+        store: PostProcessingPendingStoreContract,
+        record: PostProcessingPendingStore.PendingRecord
+    ) {
+        val workoutId = record.request.workoutId
+        val ownedByLiveProcess = synchronized(stateLock) { workoutId in activeWorkouts || workoutId in markedInProcess }
+        when {
+            ownedByLiveProcess -> Unit
+            !workoutExistsInDb(appContext, workoutId) -> store.remove(appContext, workoutId)
+            record.recoveryAttempts >= PostProcessingPendingStore.MAX_RECOVERY_ATTEMPTS -> {
+                safeLogWarn("Evicting poison-pill POST_PROCESSING_PENDING for workout $workoutId")
+                store.remove(appContext, workoutId)
+            }
+            else -> {
+                store.incrementRecoveryAttempts(appContext, workoutId)
+                val needsPhys = record.request.physiologyRecomputePending ||
+                    record.request.h10Armed || record.request.verityArmed
+                enqueueInternal(
+                    appContext = appContext,
+                    request = record.request.copy(
+                        h10Armed = false,
+                        verityArmed = false,
+                        physiologyRecomputePending = needsPhys
+                    ),
+                    fromRecovery = true,
+                    recoveredDeferred = record.deferredExportPending,
+                    recoveredSyncToHealthConnect = record.syncToHealthConnect
+                )
+            }
+        }
     }
 
     /**
      * Enqueues a workout for asynchronous foreground-protected post-processing and returns
-     * immediately without blocking `TrackerService.endWorkout()` (`REQ-TRK-091.1`).
+     * immediately without blocking `TrackerService.endWorkout()` (`REQ-TRK-091.1`, `REQ-WKO-044.2`).
      */
     @JvmStatic
     fun enqueue(context: Context, request: PostProcessingRequest) {
@@ -361,12 +423,45 @@ object WorkoutPostProcessingCoordinator {
         enqueueHookForTesting?.let { hook ->
             if (hook(appContext, request)) return
         }
+        enqueueInternal(
+            appContext = appContext,
+            request = request,
+            fromRecovery = false,
+            recoveredDeferred = false,
+            recoveredSyncToHealthConnect = null
+        )
+    }
+
+    private fun enqueueInternal(
+        appContext: Context,
+        request: PostProcessingRequest,
+        fromRecovery: Boolean,
+        recoveredDeferred: Boolean,
+        recoveredSyncToHealthConnect: Boolean?
+    ) {
+        lastAppContext = appContext
+        if (request.workoutId > 0L && !fromRecovery) {
+            synchronized(pendingStoreLock) {
+                val id = request.workoutId
+                val preDeferred = synchronized(stateLock) {
+                    Pair(deferredExportWorkouts.containsKey(id), deferredExportWorkouts[id])
+                }
+                activePendingStore().save(
+                    appContext,
+                    PostProcessingPendingStore.PendingRecord(request, preDeferred.first, preDeferred.second, 0)
+                )
+            }
+        }
 
         val shouldStartDrain: Boolean
         synchronized(hostLock) {
             synchronized(stateLock) {
                 if (request.workoutId > 0L) {
                     activeWorkouts.add(request.workoutId)
+                    markedInProcess.remove(request.workoutId)
+                    if (recoveredDeferred) {
+                        deferredExportWorkouts[request.workoutId] = recoveredSyncToHealthConnect
+                    }
                 }
                 pendingQueue.addLast(QueuedJob(appContext, request))
                 shouldStartDrain = !isDraining
@@ -379,13 +474,56 @@ object WorkoutPostProcessingCoordinator {
                     currentProgress = StageProgress(initialStage, 0, totalStepsFor(request))
                 }
             }
-            activeHost().startForegroundHost(appContext)
+            safeStartForegroundHost(appContext)
         }
 
         if (shouldStartDrain) {
-            CoroutineScope(supervisorJob + dispatcher).launch {
-                drainQueue(appContext, initialHadWarning = false)
+            launchDrainSafe(appContext, initialHadWarning = false)
+        }
+    }
+
+    private fun safeStartForegroundHost(appContext: Context) {
+        try {
+            activeHost().startForegroundHost(appContext)
+        } catch (t: Throwable) {
+            safeLogWarn("Non-fatal startForegroundHost error; continuing in-process: ${t.message}")
+        }
+    }
+
+    private fun safeStopForegroundHost(appContext: Context) {
+        try {
+            activeHost().stopForegroundHost(appContext)
+        } catch (t: Throwable) {
+            safeLogWarn("Non-fatal stopForegroundHost error: ${t.message}")
+        }
+    }
+
+    private fun launchDrainSafe(appContext: Context, initialHadWarning: Boolean) {
+        val cleaned = AtomicBoolean(false)
+        val cleanup: () -> Unit = { if (cleaned.compareAndSet(false, true)) resetDrainingAndStopHost(appContext) }
+        val handler = CoroutineExceptionHandler { _, t ->
+            cleanup()
+            safeLogWarn("Post-processing drain dispatch failed: ${t.message}")
+        }
+        try {
+            CoroutineScope(supervisorJob + dispatcher + handler).launch { drainQueue(appContext, initialHadWarning) }
+        } catch (ce: CancellationException) {
+            cleanup(); throw ce
+        } catch (t: Throwable) {
+            cleanup(); safeLogWarn("Failed launching post-processing drain coroutine: ${t.message}")
+        }
+    }
+
+    private fun resetDrainingAndStopHost(appContext: Context) {
+        synchronized(hostLock) {
+            val shouldStopHost = synchronized(stateLock) {
+                val wasDraining = isDraining
+                isDraining = false
+                currentStage = null
+                currentProgress = null
+                wasDraining
             }
+            if (shouldStopHost) safeStopForegroundHost(appContext)
         }
     }
 
@@ -439,12 +577,12 @@ object WorkoutPostProcessingCoordinator {
                 }
             }
             if (shouldRestartDrain) {
-                CoroutineScope(supervisorJob + dispatcher).launch {
-                    drainQueue(lastContext, initialHadWarning = batchHadWarning)
-                }
+                launchDrainSafe(lastContext, initialHadWarning = batchHadWarning)
             }
         }
     }
+
+    private data class BooleanStageResult(val succeeded: Boolean, val hadWarning: Boolean)
 
     private suspend fun processRequest(
         appContext: Context,
@@ -456,51 +594,19 @@ object WorkoutPostProcessingCoordinator {
         var completedSteps = 0
         var hadWarning = false
         var finalizedUnderLock = false
+        var completedNormally = false
 
         try {
             if (request.workoutId > 0L) {
-                if (request.h10Armed) {
-                    updateProgress(PostProcessingStage.POLAR_H10, completedSteps, totalSteps)
-                    host.onStageStarted(appContext, PostProcessingStage.POLAR_H10, completedSteps, totalSteps)
-                    hadWarning = runStageIsolated("Polar H10 backfill", request.workoutId) {
-                        steps.runPolarH10Backfill(appContext, request)
-                    } || hadWarning
-                    completedSteps++
-                }
+                val (backfillSteps, backfillWarning, verityBackfilled) = runBackfillStages(
+                    appContext, request, steps, host, completedSteps, totalSteps
+                )
+                completedSteps = backfillSteps
+                hadWarning = hadWarning || backfillWarning
 
-                var verityBackfilled = false
-                if (request.verityArmed) {
-                    updateProgress(PostProcessingStage.POLAR_VERITY, completedSteps, totalSteps)
-                    host.onStageStarted(appContext, PostProcessingStage.POLAR_VERITY, completedSteps, totalSteps)
-                    hadWarning = runStageIsolated("Polar Verity Sense backfill", request.workoutId) {
-                        verityBackfilled = steps.runPolarVerityBackfill(appContext, request)
-                    } || hadWarning
-                    completedSteps++
-                }
-
-                updateProgress(PostProcessingStage.RECOMPUTE, completedSteps, totalSteps)
-                host.onStageStarted(appContext, PostProcessingStage.RECOMPUTE, completedSteps, totalSteps)
-                if (request.trimToAnchor != null) {
-                    hadWarning = runStageIsolated("Car-driving tail trim", request.workoutId) {
-                        steps.runCarDriveTailTrim(appContext, request)
-                    } || hadWarning
-                }
-                if (request.h10Armed || verityBackfilled) {
-                    hadWarning = runStageIsolated("Post-backfill physiology recompute", request.workoutId) {
-                        steps.runPhysiologyRecompute(appContext, request)
-                    } || hadWarning
-                }
-                hadWarning = runStageIsolated("HRV recompute", request.workoutId) {
-                    steps.runHrvRecompute(appContext, request.workoutId)
-                } || hadWarning
-                if (request.ertsEnabled) {
-                    hadWarning = runStageIsolated("ERTS recompute", request.workoutId) {
-                        steps.runErtsRecompute(appContext, request.workoutId)
-                    } || hadWarning
-                }
-                hadWarning = runStageIsolated("WorkoutRepository reload", request.workoutId) {
-                    steps.reloadWorkout(appContext, request.workoutId)
-                } || hadWarning
+                hadWarning = runRecomputeStages(
+                    appContext, request, steps, host, completedSteps, totalSteps, verityBackfilled
+                ) || hadWarning
                 completedSteps++
             }
 
@@ -526,11 +632,100 @@ object WorkoutPostProcessingCoordinator {
                     } || hadWarning
                 }
             }
+            completedNormally = true
         } finally {
             if (!finalizedUnderLock && request.workoutId > 0L) {
                 completePostProcessing(request.workoutId)
             }
+            if (completedNormally && request.workoutId > 0L) {
+                synchronized(pendingStoreLock) {
+                    activePendingStore().remove(appContext, request.workoutId)
+                }
+            }
         }
+        return hadWarning
+    }
+
+    private suspend fun runBackfillStages(
+        appContext: Context,
+        request: PostProcessingRequest,
+        steps: PostProcessingSteps,
+        host: HostController,
+        startStep: Int,
+        totalSteps: Int
+    ): Triple<Int, Boolean, Boolean> {
+        var step = startStep
+        var hadWarning = false
+        var verityBackfilled = false
+        if (request.h10Armed) {
+            updateProgress(PostProcessingStage.POLAR_H10, step, totalSteps)
+            host.onStageStarted(appContext, PostProcessingStage.POLAR_H10, step, totalSteps)
+            val outcome = runBooleanStageIsolated("Polar H10 backfill", request.workoutId, warnOnFalse = true) {
+                steps.runPolarH10Backfill(appContext, request)
+            }
+            hadWarning = outcome.hadWarning || hadWarning
+            step++
+        }
+        if (request.verityArmed) {
+            updateProgress(PostProcessingStage.POLAR_VERITY, step, totalSteps)
+            host.onStageStarted(appContext, PostProcessingStage.POLAR_VERITY, step, totalSteps)
+            val outcome = runBooleanStageIsolated(
+                "Polar Verity Sense backfill",
+                request.workoutId,
+                warnOnFalse = true
+            ) {
+                steps.runPolarVerityBackfill(appContext, request)
+            }
+            verityBackfilled = outcome.succeeded
+            hadWarning = outcome.hadWarning || hadWarning
+            step++
+        }
+        return Triple(step, hadWarning, verityBackfilled)
+    }
+
+    @Suppress("LongParameterList")
+    private suspend fun runRecomputeStages(
+        appContext: Context,
+        request: PostProcessingRequest,
+        steps: PostProcessingSteps,
+        host: HostController,
+        completedSteps: Int,
+        totalSteps: Int,
+        verityBackfilled: Boolean
+    ): Boolean {
+        var hadWarning = false
+        updateProgress(PostProcessingStage.RECOMPUTE, completedSteps, totalSteps)
+        host.onStageStarted(appContext, PostProcessingStage.RECOMPUTE, completedSteps, totalSteps)
+        if (request.trimToAnchor != null) {
+            val outcome = runBooleanStageIsolated("Car-driving tail trim", request.workoutId, warnOnFalse = true) {
+                steps.runCarDriveTailTrim(appContext, request)
+            }
+            if (outcome.succeeded) {
+                activePendingStore().clearTrimAnchor(appContext, request.workoutId)
+            }
+            hadWarning = outcome.hadWarning || hadWarning
+        }
+        if (request.h10Armed || verityBackfilled || request.physiologyRecomputePending) {
+            val outcome = runBooleanStageIsolated(
+                "Post-backfill physiology recompute",
+                request.workoutId,
+                warnOnFalse = true
+            ) {
+                steps.runPhysiologyRecompute(appContext, request)
+            }
+            hadWarning = outcome.hadWarning || hadWarning
+        }
+        hadWarning = runBooleanStageIsolated("HRV recompute", request.workoutId, warnOnFalse = false) {
+            steps.runHrvRecompute(appContext, request.workoutId)
+        }.hadWarning || hadWarning
+        if (request.ertsEnabled) {
+            hadWarning = runBooleanStageIsolated("ERTS recompute", request.workoutId, warnOnFalse = false) {
+                steps.runErtsRecompute(appContext, request.workoutId)
+            }.hadWarning || hadWarning
+        }
+        hadWarning = runStageIsolated("WorkoutRepository reload", request.workoutId) {
+            steps.reloadWorkout(appContext, request.workoutId)
+        } || hadWarning
         return hadWarning
     }
 
@@ -541,48 +736,56 @@ object WorkoutPostProcessingCoordinator {
     }
 
     private fun safeLogWarn(message: String) {
-        try {
-            Log.w(TAG, message)
-        } catch (_: RuntimeException) {
-            // Unmocked android.util.Log in plain JVM unit test teardown
-        }
+        try { Log.w(TAG, message) } catch (_: RuntimeException) { /* Plain JVM tests */ }
     }
 
-    private suspend inline fun runStageIsolated(
+    private suspend inline fun runBooleanStageIsolated(
         stageName: String,
         workoutId: Long,
-        block: () -> Unit
-    ): Boolean {
-        return try {
-            block()
-            false
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            try {
-                Log.e(TAG, "Error during $stageName for workout $workoutId: ${t.message}", t)
-            } catch (_: RuntimeException) {
-                // Unmocked android.util.Log in plain JVM unit test teardown
-            }
-            true
+        warnOnFalse: Boolean,
+        block: () -> Boolean
+    ): BooleanStageResult = try {
+        val ok = block()
+        if (!ok && warnOnFalse) {
+            safeLogWarn("$stageName returned false for workout $workoutId; flagging warning")
+            BooleanStageResult(succeeded = false, hadWarning = true)
+        } else {
+            BooleanStageResult(succeeded = ok, hadWarning = false)
         }
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (t: Throwable) {
+        try {
+            Log.e(TAG, "Error during $stageName for workout $workoutId: ${t.message}", t)
+        } catch (_: RuntimeException) {
+            // Unmocked android.util.Log in plain JVM tests
+        }
+        BooleanStageResult(succeeded = false, hadWarning = true)
     }
+
+    private suspend inline fun runStageIsolated(stageName: String, workoutId: Long, block: () -> Unit): Boolean =
+        runBooleanStageIsolated(stageName, workoutId, warnOnFalse = false) { block(); true }.hadWarning
 
     @VisibleForTesting
     internal fun resetForTesting() {
         synchronized(hostLock) {
             synchronized(stateLock) {
                 activeWorkouts.clear()
+                markedInProcess.clear()
                 deferredExportWorkouts.clear()
                 pendingQueue.clear()
                 isDraining = false
             }
         }
+        hasAttemptedStartupRecovery.set(false)
+        lastAppContext = null
         currentStage = null
         currentProgress = null
         dispatcher = Dispatchers.IO
         stepsOverride = null
         hostControllerOverride = null
+        pendingStoreOverride = null
+        workoutExistsOverride = null
         enqueueHookForTesting = null
         WorkoutPostProcessingService.resetLifecycleStateForTesting()
     }

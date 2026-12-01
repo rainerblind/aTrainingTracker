@@ -84,6 +84,8 @@ import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.exporter.ExportManager
+import com.atrainingtracker.trainingtracker.repositories.MultisportLapSamplesRepositoryHelper
+import com.atrainingtracker.trainingtracker.repositories.MultisportLapTransitionWindow
 import com.atrainingtracker.trainingtracker.exporter.ExportStatusChangedBroadcaster
 import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
@@ -605,34 +607,17 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         }
     }
 
-    private fun queryLastFiniteAltitude(baseFileName: String): Double {
-        if (baseFileName.isBlank()) return Double.NaN
-        return try {
-            if (!samplesManager.existsTable(baseFileName)) return Double.NaN
-            val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
-            val altCol = SensorType.ALTITUDE.name
-            val idCol = WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.C_ID
-            samplesManager.database.query(
-                tableName,
-                arrayOf(altCol),
-                "$altCol IS NOT NULL",
-                null,
-                null,
-                null,
-                "$idCol DESC",
-                "1"
-            ).use { altCursor ->
-                if (altCursor.moveToFirst() && !altCursor.isNull(0)) {
-                    altCursor.getDouble(0).takeIf { it.isFinite() } ?: Double.NaN
-                } else {
-                    Double.NaN
-                }
-            }
-        } catch (t: Throwable) {
-            Log.w("WorkoutRepository", "Failed to query last finite altitude for $baseFileName", t)
-            Double.NaN
-        }
-    }
+    private fun queryLastFiniteAltitude(baseFileName: String): Double =
+        MultisportLapSamplesRepositoryHelper.queryLastFiniteAltitude(samplesManager, baseFileName)
+
+    /**
+     * Retroactively backfills or reconciles multisport `LAP_NR` windows in `WorkoutSamples.db`
+     * behind the repository boundary (`REQ-TRK-096`, `REQ-WKO-044.4`, `coding_standards.md` §2.5).
+     */
+    fun applyMultisportTransitionLapWindows(
+        baseFileName: String,
+        windows: List<MultisportLapTransitionWindow>
+    ) = MultisportLapSamplesRepositoryHelper.applyTransitionWindows(samplesManager, baseFileName, windows)
 
     fun interface LiveSampleFailureCallback {
         fun onFailure(message: String, exception: Exception?)
@@ -1598,8 +1583,9 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         val speedSamples = mutableListOf<Double?>()
         val hrSamples = mutableListOf<Double?>()
         val timestampsSec = mutableListOf<Long?>()
+        val positions = mutableListOf<LatLng?>()
         if (!samplesManager.existsTable(baseFileName)) {
-            return PowerSpeedHrSamples(emptyList(), emptyList(), emptyList(), emptyList())
+            return PowerSpeedHrSamples(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
         }
         val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
         try {
@@ -1617,6 +1603,8 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     val powerIdx = cursor.getColumnIndex(SensorType.POWER.name)
                     val speedIdx = cursor.getColumnIndex(SensorType.SPEED_mps.name)
                     val hrIdx = cursor.getColumnIndex(SensorType.HR.name)
+                    val latIdx = cursor.getColumnIndex(SensorType.LATITUDE.name)
+                    val lngIdx = cursor.getColumnIndex(SensorType.LONGITUDE.name)
                     var anchorEpochSec: Long? = null
                     while (cursor.moveToNext()) {
                         val timeStr = if (timeIdx != -1 && !cursor.isNull(timeIdx)) cursor.getString(timeIdx) else null
@@ -1629,13 +1617,14 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                         powerSamples.add(p)
                         speedSamples.add(s)
                         hrSamples.add(hr)
+                        positions.add(MultisportLapSamplesRepositoryHelper.readValidLatLng(cursor, latIdx, lngIdx))
                     }
                 }
             }
         } catch (e: Exception) {
             Log.w(TAG, "getPowerSpeedHrSamples failed for $baseFileName", e)
         }
-        return PowerSpeedHrSamples(powerSamples, speedSamples, hrSamples, timestampsSec)
+        return PowerSpeedHrSamples(powerSamples, speedSamples, hrSamples, timestampsSec, positions)
     }
 
     fun executeCompensatoryImportCleanup(baseFileName: String, workoutId: Long) {
@@ -4107,9 +4096,9 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             val updatedRows = updated.extremaRows.map { row ->
                 if (row.sensorType == sensorType || (row.sensorType == null && row.sensorLabel == fallbackLabel)) {
                     when (extremaType) {
-                        ExtremaType.MIN -> row.copy(minValue = formattedValue, minLatLng = position)
+                        ExtremaType.MIN -> row.copy(minValue = formattedValue, minLatLng = position ?: row.minLatLng)
                         ExtremaType.AVG -> row.copy(avgValue = formattedValue)
-                        ExtremaType.MAX -> row.copy(maxValue = formattedValue, maxLatLng = position)
+                        ExtremaType.MAX -> row.copy(maxValue = formattedValue, maxLatLng = position ?: row.maxLatLng)
                         else -> row
                     }
                 } else row

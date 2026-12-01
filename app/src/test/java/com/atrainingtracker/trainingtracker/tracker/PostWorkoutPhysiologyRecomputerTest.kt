@@ -27,9 +27,11 @@ import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.physiology.AerobicEfficiencyResult
 import com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.PowerSpeedHrSamples
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSummaryUpdateData
+import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -61,6 +63,7 @@ class PostWorkoutPhysiologyRecomputerTest {
         every { mockContext.applicationContext } returns mockContext
 
         mockRepo = mockk(relaxed = true)
+        every { mockRepo.getExtremaPosition(any(), any(), any()) } returns null
         WorkoutRepository.resetForTesting(mockRepo)
     }
 
@@ -179,5 +182,67 @@ class PostWorkoutPhysiologyRecomputerTest {
         verify(exactly = 0) { mockRepo.updateExtremaValue(any(), any(), any(), any(), any(), any()) }
         verify(exactly = 0) { mockRepo.updateExtremaValue(any(), any(), any(), any(), any()) }
         verify(exactly = 0) { mockRepo.saveCardioPowerDynamics(any(), any()) }
+    }
+
+    @Test
+    @Tst("TST-WKO-044.3")
+    fun recomputeAfterHrBackfill_preservesHrPeakCoordinatesAndFallsBackToExistingPosition_TST_WKO_044_3() {
+        val minPos = LatLng(48.101, 11.501)
+        val fallbackMaxPos = LatLng(48.202, 11.602)
+        val hrSamples = listOf(112.0, 150.0, 191.0)
+        // Peak max index has null position -> must fall back to persisted extrema position rather than wiping to null
+        val positions = listOf(minPos, LatLng(48.150, 11.550), null)
+
+        every { mockRepo.getPowerSpeedHrSamples("gps_ride_01") } returns PowerSpeedHrSamples(
+            powerSamples = listOf(200.0, 240.0, 310.0),
+            speedSamples = listOf(8.0, 9.0, 10.0),
+            hrSamples = hrSamples,
+            positions = positions
+        )
+        every { mockRepo.getExtremaPosition(55L, SensorType.HR, ExtremaType.MAX) } returns fallbackMaxPos
+        every { mockRepo.getWorkoutSummaryUpdateData("gps_ride_01") } returns null
+        mockkStatic(PowerPhysiologyCalculator::class)
+        every {
+            PowerPhysiologyCalculator.computeAerobicEfficiencyAndDecoupling(any(), any(), any(), any())
+        } returns AerobicEfficiencyResult(1.5, null, 1.5, null, true, false)
+        mockkStatic(PowerHrDynamicsCalculator::class)
+        every { PowerHrDynamicsCalculator.calculate(any(), any(), any(), any(), any()) } returns null
+
+        assertTrue(PostWorkoutPhysiologyRecomputer.recomputeAfterHrBackfill(mockContext, 55L, "gps_ride_01"))
+
+        verify(exactly = 1) { mockRepo.updateExtremaValue(55L, SensorType.HR, ExtremaType.MIN, 112.0, minPos, 3) }
+        verify(exactly = 1) { mockRepo.updateExtremaValue(55L, SensorType.HR, ExtremaType.MAX, 191.0, fallbackMaxPos, 3) }
+        verify(exactly = 1) { mockRepo.updateExtremaValue(55L, SensorType.HR, ExtremaType.AVG, 151.0, null, 3) }
+    }
+
+    @Test
+    @Tst("TST-WKO-044.3")
+    fun computeAndPersistAerobicAndDynamics_sharedHelperPersistsEfficiencyAndDynamics_TST_WKO_044_3() {
+        val power = listOf(220.0, 230.0)
+        val speed = listOf(8.5, 8.8)
+        val hr = listOf(145.0, 148.0)
+
+        mockkStatic(PowerPhysiologyCalculator::class)
+        every {
+            PowerPhysiologyCalculator.computeAerobicEfficiencyAndDecoupling(power, speed, hr, BSportType.BIKE)
+        } returns AerobicEfficiencyResult(1.54, 2.8, 1.56, 1.52, true, false)
+
+        val mockDynamics = mockk<CardioPowerDynamicsRecord>(relaxed = true)
+        mockkStatic(PowerHrDynamicsCalculator::class)
+        every { PowerHrDynamicsCalculator.calculate(power, hr, 88L, 1.0, any()) } returns mockDynamics
+
+        val updated = PostWorkoutPhysiologyRecomputer.computeAndPersistAerobicAndDynamics(
+            repository = mockRepo,
+            workoutId = 88L,
+            powerSamples = power,
+            speedSamples = speed,
+            hrSamples = hr,
+            bSportType = BSportType.BIKE
+        )
+
+        assertTrue(updated)
+        verify(exactly = 1) { mockRepo.updateExtremaValue(88L, SensorType.POWER, ExtremaType.EFFICIENCY_FACTOR, 1.54, null) }
+        verify(exactly = 1) { mockRepo.updateExtremaValue(88L, SensorType.POWER, ExtremaType.AEROBIC_DECOUPLING, 2.8, null) }
+        verify(exactly = 1) { mockRepo.saveCardioPowerDynamics(88L, mockDynamics) }
     }
 }

@@ -188,6 +188,7 @@ class TrackerServiceCrashRecoveryCharacterisationTest {
 
     @Before
     fun setUp() {
+        TrackerService.resetFgsStartStateForTesting()
         context = ApplicationProvider.getApplicationContext()
 
         val appContextField = TrainingApplication::class.java.getDeclaredField("cAppContext")
@@ -240,6 +241,7 @@ class TrackerServiceCrashRecoveryCharacterisationTest {
 
     @After
     fun tearDown() {
+        TrackerService.resetFgsStartStateForTesting()
         RadarLightController.reset()
         BANALServiceRepository.resetForTesting(null)
         WorkoutRepository.resetForTesting(null)

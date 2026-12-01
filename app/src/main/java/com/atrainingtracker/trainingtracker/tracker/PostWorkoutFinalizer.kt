@@ -29,7 +29,6 @@ import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.MilestoneAutoNamingManager
 import com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
-import com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
@@ -202,30 +201,14 @@ object PostWorkoutFinalizer {
                         } else {
                             banalService?.bSportType ?: BSportType.UNKNOWN
                         }
-                        val aerobicResult = PowerPhysiologyCalculator.computeAerobicEfficiencyAndDecoupling(
-                            powerSamples,
-                            speedSamples,
-                            hrSamples,
-                            liveSport
+                        PostWorkoutPhysiologyRecomputer.computeAndPersistAerobicAndDynamics(
+                            repository = repository,
+                            workoutId = workoutId,
+                            powerSamples = powerSamples,
+                            speedSamples = speedSamples,
+                            hrSamples = hrSamples,
+                            bSportType = liveSport
                         )
-                        val targetSensor = if (aerobicResult.isPowerBased) SensorType.POWER else SensorType.SPEED_mps
-                        aerobicResult.efficiencyFactor?.let { ef ->
-                            repository.updateExtremaValue(workoutId, targetSensor, ExtremaType.EFFICIENCY_FACTOR, ef, null)
-                        }
-                        aerobicResult.decouplingPct?.let { dec ->
-                            repository.updateExtremaValue(workoutId, targetSensor, ExtremaType.AEROBIC_DECOUPLING, dec, null)
-                        }
-
-                        // REQ-REV-009.2 (ATT-3904): 1st-order dynamical Power-HR identification
-                        val dynamics = PowerHrDynamicsCalculator.calculate(
-                            powerSamples,
-                            hrSamples,
-                            workoutId,
-                            1.0
-                        )
-                        if (dynamics != null) {
-                            repository.saveCardioPowerDynamics(workoutId, dynamics)
-                        }
                     }
 
                     // REQ-MIG-039.4 (ATT-3860 / ATT-3858): Calculate and persist session power training metrics (NP, IF, TSS, Work kJ, W/kg)
@@ -445,31 +428,6 @@ object PostWorkoutFinalizer {
                 // No spatial data -> use hardware identity
                 repository.applyInferredIdentity(workoutId, resolvedIdentity)
             }
-
-            // 6. Milestone Workout Auto-Naming & First Jubilee Evaluation (ATT-2308 / REQ-REV-001, REQ-REV-002, REQ-REV-004)
-            try {
-                val finalSportId = if (resolvedIdentity.sportId > 0) {
-                    resolvedIdentity.sportId
-                } else {
-                    snapshot?.sportTypeId ?: input.fallbackSportTypeIdProvider()
-                }
-                val finalSportType = if (resolvedIdentity.bSportType != BSportType.UNKNOWN) {
-                    resolvedIdentity.bSportType
-                } else if (snapshot != null && snapshot.bSportType != BSportType.UNKNOWN) {
-                    snapshot.bSportType
-                } else {
-                    banalSportType
-                }
-                celebrationData = MilestoneAutoNamingManager.evaluateAndApplyMilestone(
-                    context,
-                    workoutId,
-                    finalSportId,
-                    finalSportType
-                )
-            } catch (t: Throwable) {
-                Log.e(TAG, "finalizeLiveSession: Error evaluating milestone auto-naming", t)
-                diagnosticCollector.record(DiagnosticStage.FINALIZE, t, "Error evaluating milestone auto-naming")
-            }
         } catch (t: Throwable) {
             Log.e(TAG, "finalizeLiveSession: Error in identity determination, clustering, or auto-naming", t)
             diagnosticCollector.record(
@@ -477,6 +435,32 @@ object PostWorkoutFinalizer {
                 t,
                 "Error in identity determination, clustering, or auto-naming"
             )
+        }
+
+        // 6. Milestone Workout Auto-Naming & First Jubilee Evaluation — fault-isolated from Stage 5 (REQ-WKO-044.3)
+        try {
+            val resolvedIdentity = identity
+            val finalSportId = if (resolvedIdentity != null && resolvedIdentity.sportId > 0) {
+                resolvedIdentity.sportId
+            } else {
+                snapshot?.sportTypeId ?: input.fallbackSportTypeIdProvider()
+            }
+            val finalSportType = if (resolvedIdentity != null && resolvedIdentity.bSportType != BSportType.UNKNOWN) {
+                resolvedIdentity.bSportType
+            } else if (snapshot != null && snapshot.bSportType != BSportType.UNKNOWN) {
+                snapshot.bSportType
+            } else {
+                banalService?.bSportType ?: BSportType.UNKNOWN
+            }
+            celebrationData = MilestoneAutoNamingManager.evaluateAndApplyMilestone(
+                context,
+                workoutId,
+                finalSportId,
+                finalSportType
+            )
+        } catch (t: Throwable) {
+            Log.e(TAG, "finalizeLiveSession: Error evaluating milestone auto-naming", t)
+            diagnosticCollector.record(DiagnosticStage.FINALIZE, t, "Error evaluating milestone auto-naming")
         }
 
         // 7a. Persist Converged Wheel Circumferences for Bike Equipment (REQ-SEN-030.3, ATT-7753)
