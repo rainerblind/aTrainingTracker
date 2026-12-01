@@ -1,7 +1,7 @@
 # Agile Agentic ASPICE (AAA) In-Sprint Core Governance Rules: aTrainingTracker
 
 **Document ID**: `DOC-GOV-RULES`  
-**Version**: 1.0.28  
+**Version**: 1.0.29  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -54,6 +54,7 @@ These **9 Core Rules** operationalize **Agile Agentic ASPICE (AAA)** (Tripwires,
 
 ## Rule 5: Ticket Creation Stops Immediately
 * **Rule 5.1 (Immediate Stop on Backlog Ticket Creation)**: When creating a backlog or follow-up ticket (`python3 tools/jira_util.py create-issue ...`, which automatically ranks it at the top of the backlog), the agent SHALL report the new issue key and stop immediately. Branching, creating sub-tasks, or starting implementation is prohibited unless explicitly instructed.
+* **Rule 5.2 (Default Socratic Requirements Elicitation on New `Feature` / `Verbesserung` Creation — `ATT-9964`)**: Whenever the human PO asks to create a new **`Feature`** or **`Verbesserung`** ticket outside an interactive PO Ticket Review / Sprint Review session (`Rule 3.1`), the agent SHALL act as a Requirements Expert and ask **3–5 targeted clarifying questions** BEFORE calling `python3 tools/jira_util.py create-issue` — probing **scope boundaries**, **non-goals**, **edge cases** (offline/background behavior, sensor disconnects, backwards compatibility), **UI/sensor touchpoints**, and **Given-When-Then acceptance criteria** (see `.agents/skills/brainstormer/SKILL.md` and `.agents/skills/jira-workflow/SKILL.md`). Bypass this elicitation ONLY when the PO explicitly directs the agent to file directly (e.g., *"just file it as-is"*). **Sprint-Review / PO Ticket Review Lean-Capture Exemption (`Rule 3.1`)**: During interactive PO Ticket Review / Sprint Review sessions (`Bereit für PO Abnahme`), fast/lean capture of defect (`Bug` / `--follow-up-of`) and *Beifang* (`--beifang-of`) tickets remains explicitly exempt from deep upfront analysis or 3–5 question Socratic interviews.
 
 ## Rule 6: Unattended Escalation via Jira
 * **Rule 6.1 (Unattended Mid-Sprint Escalation)**: If a requirement ambiguity or design decision blocks a sub-task mid-sprint, the agent SHALL NOT block the console. The agent SHALL:
@@ -132,3 +133,4 @@ These **9 Core Rules** operationalize **Agile Agentic ASPICE (AAA)** (Tripwires,
 | `1.0.25` | 2026-11-29 | Master Orchestrator (`Interactive-PO`) | `ATT-8223` | Switched `Rule 9.1` and `tools/jira_util.py pack-sprint` from upfront `--max-sp-per-lane 13` 3-Epic batch hoarding to Just-in-Time (JIT) 1-ticket-per-free-lane disjoint-Epic pull (`get_active_sprint_lane_occupancy` excludes in-flight lane Epics while ignoring terminal `Final Review (Human)` / `Erledigt` / ceremony tickets), preventing lower-ranked follow-up tickets from leapfrogging higher-ranked 4th+ Epics (`ATT-8313`) and preserving PO rank order in `Vom PO Freigegeben` (`447`). |
 | `1.0.27` | 2026-11-30 | Lane 1 Author (`ATT-9516`, `--as agent1`) | `ATT-9516` | Codified `develop` as an unreleased integration baseline vs. `Erledigt`-only `release/*`/`V*` release baselines (`check-release-acceptance` in `Rule 3.1.6`), automatic `[Verified]`$\rightarrow$`[Implemented]` REQ/TST revert on PO rejection or `severity-major`/`critical` follow-up bug (`Rule 3.1.4`), and formal supersession of per-Schicht Layer-4 reviews by the weekly PO decision session with visible `NOT PERFORMED` open deviations (`Rule 2.2`, `Rule 3.1.3`, `REQ-PRO-142`). |
 | `1.0.28` | 2026-12-01 | Lane 3 Author (`ATT-9965`, `--as agent1`) | `ATT-9965` | Wired dedicated Jira link types `Follow-up` (`10038`, `--follow-up-of` with `Relates` fallback) and `Beifang` (`10039`, `--beifang-of` + `review-beifang`, mutually exclusive with `--follow-up-of`) into `jira_util.py`, `sprint_metrics.classify_po_acceptance_buckets`, `sprint-planner`, `jira-workflow`, and `Rule 3.1.4`. |
+| `1.0.29` | 2026-12-01 | Lane 3 Author (`ATT-9964`, `--as agent1`) | `ATT-9964` | Codified `Rule 5.2` default Socratic requirements elicitation (3–5 targeted clarifying questions before `create-issue` on new `Feature`/`Verbesserung` tickets, with explicit *"just file it as-is"* override) while preserving the `Rule 3.1` Sprint-Review / PO Ticket Review lean-capture exemption across `aspice_governance.md`, `brainstormer`, and `jira-workflow`. |
