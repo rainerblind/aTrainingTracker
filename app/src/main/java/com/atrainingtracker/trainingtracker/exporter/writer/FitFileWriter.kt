@@ -129,7 +129,6 @@ class FitFileWriter(context: Context) : BaseFileWriter(context.applicationContex
         internal const val MAX_FIT_SOFTWARE_VERSION: Float = 655.34f
 
         private const val SEMICIRCLES_FACTOR: Double = 2147483648.0 / 180.0
-        private const val CM_TO_MM: Double = 10.0
         private val DATE_TIME_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
 
@@ -256,42 +255,6 @@ class FitFileWriter(context: Context) : BaseFileWriter(context.applicationContex
                 if (acc.psCombCount > 0) {
                     sessionMesg.setAvgCombinedPedalSmoothness((acc.psCombSum / acc.psCombCount).toFloat())
                 }
-            }
-        }
-
-        private fun applyRunningDynamicsToLap(lapMesg: LapMesg, acc: RunningDynamicsAccumulator?) {
-            if (acc == null) return
-            if (acc.voCount > 0) {
-                val avgVoMm = ((acc.voSumCm / acc.voCount) * CM_TO_MM).toFloat()
-                lapMesg.setAvgVerticalOscillation(avgVoMm)
-            }
-            if (acc.gctCount > 0) {
-                val avgGctMs = (acc.gctSumMs / acc.gctCount).toFloat()
-                lapMesg.setAvgStanceTime(avgGctMs)
-            }
-        }
-
-        private fun applyRunningDynamicsToSession(
-            sessionMesg: SessionMesg,
-            acc: RunningDynamicsAccumulator?,
-            avgVoFallbackCm: Double?,
-            avgGctFallbackMs: Double?
-        ) {
-            val voCm = if (acc != null && acc.voCount > 0) {
-                acc.voSumCm / acc.voCount
-            } else {
-                avgVoFallbackCm
-            }
-            if (voCm != null && !voCm.isNaN() && voCm > 0.0) {
-                sessionMesg.setAvgVerticalOscillation((voCm * CM_TO_MM).toFloat())
-            }
-            val gctMs = if (acc != null && acc.gctCount > 0) {
-                acc.gctSumMs / acc.gctCount
-            } else {
-                avgGctFallbackMs
-            }
-            if (gctMs != null && !gctMs.isNaN() && gctMs > 0.0) {
-                sessionMesg.setAvgStanceTime(gctMs.toFloat())
             }
         }
     }
@@ -642,8 +605,8 @@ class FitFileWriter(context: Context) : BaseFileWriter(context.applicationContex
             val prevVehCount = intArrayOf(0)
             val sessionPedalAcc = PedalDynamicsAccumulator()
             val lapPedalAccMap = HashMap<Int, PedalDynamicsAccumulator>()
-            val sessionRdAcc = RunningDynamicsAccumulator()
-            val lapRdAccMap = HashMap<Int, RunningDynamicsAccumulator>()
+            val sessionRdAcc = FitRunningDynamicsCodec.Accumulator()
+            val lapRdAccMap = HashMap<Int, FitRunningDynamicsCodec.Accumulator>()
 
             try {
                 WorkoutRepository.getInstance(mContext).streamSamples(exportInfo.fileBaseName) { sample ->
@@ -770,18 +733,11 @@ class FitFileWriter(context: Context) : BaseFileWriter(context.applicationContex
                         }
                     }
 
-                    // Running Dynamics (REQ-SET-116.4 / ATT-8018: FIT SDK expects mm and ms)
-                    val voCm = sample.verticalOscillationCm
-                    if (voCm != null && !voCm.isNaN() && voCm in 1.0..25.0) {
-                        record.setVerticalOscillation((voCm * CM_TO_MM).toFloat())
-                    }
-                    val gctMs = sample.groundContactTimeMs
-                    if (gctMs != null && !gctMs.isNaN() && gctMs in 50.0..1000.0) {
-                        record.setStanceTime(gctMs.toFloat())
-                    }
+                    // Running Dynamics (REQ-SET-116.4, REQ-EXP-054.4: FIT SDK expects mm, ms, %)
+                    FitRunningDynamicsCodec.writeRecordFields(record, sample)
 
-                    // Accumulate online pedal and running dynamics (REQ-EXP-043.3, REQ-SET-116.4, REQ-EXP-051.3)
-                    val sampleLap = if (sample.lapNr > 0) sample.lapNr else 1
+                    // Accumulate online pedal and running dynamics preserving 0-based and 1-based lapNr (REQ-EXP-054.4)
+                    val sampleLap = if (sample.lapNr >= 0) sample.lapNr else 1
                     if (includePowerData) {
                         sessionPedalAcc.add(sample)
                         var lapAcc = lapPedalAccMap[sampleLap]
@@ -792,7 +748,7 @@ class FitFileWriter(context: Context) : BaseFileWriter(context.applicationContex
                         lapAcc.add(sample)
                     }
                     sessionRdAcc.add(sample)
-                    val lapRdAcc = lapRdAccMap.getOrPut(sampleLap) { RunningDynamicsAccumulator() }
+                    val lapRdAcc = lapRdAccMap.getOrPut(sampleLap) { FitRunningDynamicsCodec.Accumulator() }
                     lapRdAcc.add(sample)
 
                     // Temperature
@@ -924,7 +880,6 @@ class FitFileWriter(context: Context) : BaseFileWriter(context.applicationContex
             // 3. LapMesg entries
             val laps = WorkoutRepository.getInstance(mContext).getLaps(workoutID)
             if (!laps.isNullOrEmpty()) {
-                var lapSeq = 1
                 for (lap in laps) {
                     val lapMesg = LapMesg()
                     var lapStart = startDate
@@ -948,15 +903,12 @@ class FitFileWriter(context: Context) : BaseFileWriter(context.applicationContex
                     lapMesg.setIntensity(Intensity.ACTIVE)
                     lapMesg.setSport(sport)
                     lapMesg.setSubSport(subSport)
-                    var lapAcc = lapPedalAccMap[lap.lapNr.toInt()]
-                    if (lapAcc == null) {
-                        lapAcc = lapPedalAccMap[lapSeq]
-                    }
+                    val lapAcc = lapPedalAccMap[lap.lapNr.toInt()]
                     applyPedalDynamicsToLap(lapMesg, lapAcc ?: sessionPedalAcc)
-                    val lapRdAcc = lapRdAccMap[lap.lapNr.toInt()] ?: lapRdAccMap[lapSeq]
-                    applyRunningDynamicsToLap(lapMesg, lapRdAcc ?: sessionRdAcc)
+                    val lapRdAcc = lapRdAccMap[lap.lapNr.toInt()]
+                    val rdFallback = if (laps.size == 1) sessionRdAcc else null
+                    FitRunningDynamicsCodec.applyToLap(lapMesg, lapRdAcc, lap.toRunningDynamicsOrNull(), rdFallback)
                     encoder.write(lapMesg)
-                    lapSeq++
                 }
             } else {
                 // Transient representation for FIT protocol compliance; zero mutations to Laps.db
@@ -974,7 +926,7 @@ class FitFileWriter(context: Context) : BaseFileWriter(context.applicationContex
                     setSubSport(subSport)
                 }
                 applyPedalDynamicsToLap(lapMesg, sessionPedalAcc)
-                applyRunningDynamicsToLap(lapMesg, sessionRdAcc)
+                FitRunningDynamicsCodec.applyToLap(lapMesg, sessionRdAcc, null, null)
                 encoder.write(lapMesg)
             }
 
@@ -1038,9 +990,24 @@ class FitFileWriter(context: Context) : BaseFileWriter(context.applicationContex
             val avgSpeed = repo.getExtremaValue(resolvedWorkoutId, SensorType.SPEED_mps, ExtremaType.AVG)
             if (avgSpeed != null) sessionMesg.setAvgSpeed(avgSpeed.toFloat())
 
-            val avgVoFallback = repo.getExtremaValue(resolvedWorkoutId, SensorType.VERTICAL_OSCILLATION, ExtremaType.AVG)
-            val avgGctFallback = repo.getExtremaValue(resolvedWorkoutId, SensorType.GROUND_CONTACT_TIME, ExtremaType.AVG)
-            applyRunningDynamicsToSession(sessionMesg, sessionRdAcc, avgVoFallback, avgGctFallback)
+            val sessionRdFallback = com.atrainingtracker.trainingtracker.database.LapRunningDynamics(
+                avgVerticalOscillationCm = repo.getExtremaValue(
+                    resolvedWorkoutId, SensorType.VERTICAL_OSCILLATION, ExtremaType.AVG
+                ),
+                avgGroundContactTimeMs = repo.getExtremaValue(
+                    resolvedWorkoutId, SensorType.GROUND_CONTACT_TIME, ExtremaType.AVG
+                ),
+                avgGroundContactBalancePct = repo.getExtremaValue(
+                    resolvedWorkoutId, SensorType.GROUND_CONTACT_BALANCE, ExtremaType.AVG
+                ),
+                avgStepLengthM = repo.getExtremaValue(
+                    resolvedWorkoutId, SensorType.STEP_LENGTH, ExtremaType.AVG
+                ),
+                avgVerticalRatioPct = repo.getExtremaValue(
+                    resolvedWorkoutId, SensorType.VERTICAL_RATIO, ExtremaType.AVG
+                )
+            )
+            FitRunningDynamicsCodec.applyToSession(sessionMesg, sessionRdAcc, sessionRdFallback)
 
             // Populate standard FIT session power/stress metrics (REQ-MIG-053.2 / ATT-7747, REQ-EXP-051.3)
             if (includePowerData) {
@@ -1243,29 +1210,6 @@ class FitFileWriter(context: Context) : BaseFileWriter(context.applicationContex
             if (psComb != null && !psComb.isNaN() && psComb in 0.0..100.0) {
                 psCombSum += psComb
                 psCombCount++
-            }
-        }
-    }
-
-    /**
-     * Bounded O(1) online accumulator for Polar H10 Running Dynamics averages (`REQ-SET-116.4`).
-     */
-    private class RunningDynamicsAccumulator {
-        var voSumCm: Double = 0.0
-        var voCount: Int = 0
-        var gctSumMs: Double = 0.0
-        var gctCount: Int = 0
-
-        fun add(sample: WorkoutSampleRecord) {
-            val vo = sample.verticalOscillationCm
-            if (vo != null && !vo.isNaN() && vo in 1.0..25.0) {
-                voSumCm += vo
-                voCount++
-            }
-            val gct = sample.groundContactTimeMs
-            if (gct != null && !gct.isNaN() && gct in 50.0..1000.0) {
-                gctSumMs += gct
-                gctCount++
             }
         }
     }

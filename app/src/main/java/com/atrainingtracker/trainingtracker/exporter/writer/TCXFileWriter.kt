@@ -22,7 +22,6 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.atrainingtracker.BuildConfig
-import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.helpers.HavePressureSensor
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo
@@ -191,7 +190,7 @@ class TCXFileWriter(context: Context) : BaseFileWriter(context) {
                 val actId = dbTime2XMLTime(startTime ?: "")
                 TcxSerializer.startActivityHeader(tcxSport, actId, bufferedWriter)
 
-                val prevLineLap = longArrayOf(BANALService.INIT_LAP_NR - 1L)
+                val prevLineLap = longArrayOf(Long.MIN_VALUE)
                 val currentLapNotes = arrayOf<String?>(null)
                 val currentLapExt = arrayOf<TcxLapExtensions?>(null)
                 val latitude = doubleArrayOf(0.0)
@@ -205,7 +204,7 @@ class TCXFileWriter(context: Context) : BaseFileWriter(context) {
                     try {
                         val lap = sample.lapNr
                         if (prevLineLap[0] != lap.toLong()) { // new lap
-                            if (prevLineLap[0] != BANALService.INIT_LAP_NR - 1L) { // finish previous lap
+                            if (prevLineLap[0] != Long.MIN_VALUE) { // finish previous lap
                                 TcxSerializer.endLap(bufferedWriter, currentLapNotes[0], currentLapExt[0])
                             }
 
@@ -355,7 +354,7 @@ class TCXFileWriter(context: Context) : BaseFileWriter(context) {
                     }
                 }
 
-                if (prevLineLap[0] != BANALService.INIT_LAP_NR - 1L) {
+                if (prevLineLap[0] != Long.MIN_VALUE) {
                     TcxSerializer.endLap(bufferedWriter, currentLapNotes[0], currentLapExt[0])
                 }
 

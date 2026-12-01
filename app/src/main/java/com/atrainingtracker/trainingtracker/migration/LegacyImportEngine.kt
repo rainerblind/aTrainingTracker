@@ -25,6 +25,7 @@ import com.atrainingtracker.trainingtracker.migration.parsers.WorkoutTimestampPa
 import com.atrainingtracker.trainingtracker.migration.parsers.WorkoutTimestampSanitizer
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.ExtremaType
+import com.atrainingtracker.trainingtracker.database.LapRunningDynamics
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
@@ -63,7 +64,8 @@ data class ParsedLap(
     var maxHeartRate: Int? = null,
     var name: String? = null,
     var description: String? = null,
-    var activeTimeSeconds: Double? = null
+    var activeTimeSeconds: Double? = null,
+    var runningDynamics: LapRunningDynamics? = null
 )
 
 /**
@@ -648,6 +650,7 @@ object LegacyImportEngine {
                 sessionTss = parsedWorkout.sessionTss,
                 sessionWorkKj = parsedWorkout.sessionWorkKj
             )
+            persistRunningDynamicsSessionFallback(workoutRepo, workoutId, parsedWorkout.sessionRunningDynamics)
 
             val hasBeats = (parsedWorkout.parsedRrBeats.isNotEmpty() || parsedWorkout.rawRrIntervals.isNotEmpty())
             if (hasBeats && workoutId > 0) {
@@ -808,7 +811,27 @@ object LegacyImportEngine {
                     }
                     val lapDistance = if (lap.distanceMeters > 0) lap.distanceMeters else totalDistance
                     val lapAvgSpeed = if (lapDuration > 0) lapDistance / lapDuration else 0.0
-                    if (lap.name != null || lap.description != null) {
+                    val rd = lap.runningDynamics
+                    if (rd != null) {
+                        workoutRepo.saveLapWithRunningDynamics(
+                            workoutId,
+                            com.atrainingtracker.trainingtracker.ui.aftermath.LapData(
+                                workoutId = workoutId,
+                                lapNr = lap.lapNr,
+                                timeStart = lap.startTime ?: firstTime,
+                                timeTotalS = lapDuration,
+                                distanceTotalM = lapDistance,
+                                speedAverageMps = lapAvgSpeed,
+                                name = lap.name,
+                                description = lap.description,
+                                avgVerticalOscillationCm = rd.avgVerticalOscillationCm,
+                                avgGroundContactTimeMs = rd.avgGroundContactTimeMs,
+                                avgGroundContactBalancePct = rd.avgGroundContactBalancePct,
+                                avgStepLengthM = rd.avgStepLengthM,
+                                avgVerticalRatioPct = rd.avgVerticalRatioPct
+                            )
+                        )
+                    } else if (lap.name != null || lap.description != null) {
                         workoutRepo.saveLap(
                             workoutId,
                             lap.lapNr,
@@ -1264,6 +1287,42 @@ object LegacyImportEngine {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to schedule community upload for workout $workoutId ($baseFileName)", e)
+        }
+    }
+
+    /**
+     * Persists FIT `SessionMesg` Running Dynamics averages as `ExtremaType.AVG` fallback in
+     * `TABLE_EXTREMA_VALUES` whenever 1-Hz sample extrema were absent (`REQ-EXP-054.2`, `REQ-EXP-054.4`).
+     */
+    private fun persistRunningDynamicsSessionFallback(
+        workoutRepo: WorkoutRepository,
+        workoutId: Long,
+        sessionRd: LapRunningDynamics?
+    ) {
+        if (sessionRd != null) {
+            val fallbacks = listOf(
+                SensorType.VERTICAL_OSCILLATION to sessionRd.avgVerticalOscillationCm,
+                SensorType.GROUND_CONTACT_TIME to sessionRd.avgGroundContactTimeMs,
+                SensorType.GROUND_CONTACT_BALANCE to sessionRd.avgGroundContactBalancePct,
+                SensorType.STEP_LENGTH to sessionRd.avgStepLengthM,
+                SensorType.VERTICAL_RATIO to sessionRd.avgVerticalRatioPct
+            )
+            for ((sensor, fallbackVal) in fallbacks) {
+                if (fallbackVal != null && fallbackVal.isFinite() &&
+                    workoutRepo.getExtremaValue(workoutId, sensor, ExtremaType.AVG) == null
+                ) {
+                    workoutRepo.updateExtremaValue(workoutId, sensor, ExtremaType.AVG, fallbackVal, null)
+                }
+            }
+        }
+        if (workoutRepo.getExtremaValue(workoutId, SensorType.VERTICAL_RATIO, ExtremaType.AVG) == null) {
+            val avgVo = workoutRepo.getExtremaValue(workoutId, SensorType.VERTICAL_OSCILLATION, ExtremaType.AVG)
+            val avgSl = workoutRepo.getExtremaValue(workoutId, SensorType.STEP_LENGTH, ExtremaType.AVG)
+            val derivedVr = com.atrainingtracker.banalservice.sensor.RunningDynamicsMath
+                .deriveVerticalRatioPct(avgVo, avgSl)
+            if (derivedVr != null) {
+                workoutRepo.updateExtremaValue(workoutId, SensorType.VERTICAL_RATIO, ExtremaType.AVG, derivedVr, null)
+            }
         }
     }
 }

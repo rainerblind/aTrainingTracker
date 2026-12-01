@@ -32,6 +32,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig
 import io.mockk.every
 import io.mockk.mockk
@@ -236,6 +237,79 @@ class TrackerServiceMultiSensorSummaryTest {
         assertEquals(4370.0, currentTickSamplingMap["DISTANCE_m"] as Double, 0.001)
         assertTrue(currentTickSamplingMap.containsKey("\"DISTANCE_m (Google Fused)\""))
         assertEquals(13377.31, currentTickSamplingMap["\"DISTANCE_m (Google Fused)\""] as Double, 0.001)
+    }
+
+    @Test
+    @Tst("TST-EXP-054.2")
+    fun testSampleAndWriteToDb_derivesVerticalRatioWhenExplicitVrAbsent() {
+        val liveSession = runVerticalRatioTick(voCm = 8.5, stepLengthM = 1.00, explicitVr = null)
+        assertEquals(8.5, currentTickSamplingMap[SensorType.VERTICAL_RATIO.name] as Double, 0.001)
+        val stats = liveSession.getSensorStatsSnapshot(SensorType.VERTICAL_RATIO)
+        assertNotNull("LiveWorkoutSession must record derived VERTICAL_RATIO stats", stats)
+        assertEquals(8.5, stats!!.getAverage(), 0.001)
+    }
+
+    @Test
+    @Tst("TST-EXP-054.2")
+    fun testSampleAndWriteToDb_preservesValidExplicitVerticalRatioOverDerivation() {
+        val liveSession = runVerticalRatioTick(voCm = 8.5, stepLengthM = 1.00, explicitVr = 9.2)
+        assertEquals(9.2, currentTickSamplingMap[SensorType.VERTICAL_RATIO.name] as Double, 0.001)
+        val stats = liveSession.getSensorStatsSnapshot(SensorType.VERTICAL_RATIO)
+        assertNotNull(stats)
+        assertEquals(9.2, stats!!.getAverage(), 0.001)
+    }
+
+    @Test
+    @Tst("TST-EXP-054.2")
+    fun testSampleAndWriteToDb_fallsBackToDerivedVerticalRatioWhenExplicitVrInvalid() {
+        // Non-finite (NaN) explicit VR -> must fall back to derived 8.5%
+        val nanSession = runVerticalRatioTick(voCm = 8.5, stepLengthM = 1.00, explicitVr = Double.NaN)
+        assertEquals(8.5, currentTickSamplingMap[SensorType.VERTICAL_RATIO.name] as Double, 0.001)
+        assertEquals(8.5, nanSession.getSensorStatsSnapshot(SensorType.VERTICAL_RATIO)!!.getAverage(), 0.001)
+
+        // Out-of-range (99.0%) explicit VR -> must fall back to derived 8.5%
+        currentTickSamplingMap.clear()
+        val oorSession = runVerticalRatioTick(voCm = 8.5, stepLengthM = 1.00, explicitVr = 99.0)
+        assertEquals(8.5, currentTickSamplingMap[SensorType.VERTICAL_RATIO.name] as Double, 0.001)
+        assertEquals(8.5, oorSession.getSensorStatsSnapshot(SensorType.VERTICAL_RATIO)!!.getAverage(), 0.001)
+    }
+
+    private fun runVerticalRatioTick(
+        voCm: Double,
+        stepLengthM: Double,
+        explicitVr: Double?
+    ): LiveWorkoutSession {
+        val liveSession = LiveWorkoutSession(
+            501L,
+            setOf(SensorType.VERTICAL_OSCILLATION, SensorType.STEP_LENGTH, SensorType.VERTICAL_RATIO)
+        )
+        setPrivateField(service, "mWorkoutID", 501L)
+        setPrivateField(service, "mBaseFileName", "2026-12-01_120000")
+        setPrivateField(service, "mSamplesTableName", "\"2026-12-01_120000\"")
+        setPrivateField(service, "mTableInitializationFuture", CompletableFuture.completedFuture<Void>(null))
+        setPrivateField(service, "mDbExecutor", newDirectExecutorService())
+        setPrivateField(service, "mLiveSession", liveSession)
+
+        val voData = SensorData<Number>(SensorType.VERTICAL_OSCILLATION, voCm, voCm.toString(), null)
+        val slData = SensorData<Number>(SensorType.STEP_LENGTH, stepLengthM, stepLengthM.toString(), null)
+        val vrData = explicitVr?.let {
+            SensorData<Number>(SensorType.VERTICAL_RATIO, it, it.toString(), null)
+        }
+        val telemetry = mutableListOf<SensorData<*>>(voData, slData)
+        if (vrData != null) telemetry.add(vrData)
+
+        val mockBanalComm = mockk<BANALServiceComm>(relaxed = true)
+        every { mockBanalComm.databaseIdsOfActiveRemoteDevices } returns emptyList()
+        every { mockBanalComm.bSportType } returns BSportType.RUN
+        every { mockBanalComm.getBestSensorData(any()) } returns null
+        every { mockBanalComm.getBestSensorData(SensorType.VERTICAL_OSCILLATION) } returns voData
+        every { mockBanalComm.getBestSensorData(SensorType.STEP_LENGTH) } returns slData
+        every { mockBanalComm.getBestSensorData(SensorType.VERTICAL_RATIO) } returns vrData
+        every { mockBanalComm.allSensorData } returns ArrayList(telemetry)
+        setPrivateField(service, "mBanalService", mockBanalComm)
+
+        service.sampleAndWriteToDb()
+        return liveSession
     }
 
     private fun setPrivateField(target: Any, fieldName: String, value: Any?) {

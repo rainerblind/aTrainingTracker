@@ -202,6 +202,14 @@
     <string name="vertical_oscillation_short">Vert. Osz.</string>
     <string name="ground_contact_time">Bodenkontaktzeit</string>
     <string name="ground_contact_time_short">BKZ</string>
+    <string name="ground_contact_balance">Bodenkontakt-Balance</string>
+    <string name="ground_contact_balance_short">BKZ-Bal.</string>
+    <string name="step_length">Schrittlänge</string>
+    <string name="step_length_short">Schrittl.</string>
+    <string name="vertical_ratio">Vertikales Verhältnis</string>
+    <string name="vertical_ratio_short">Vert. Verh.</string>
+    <string name="gct_balance_left_short">L</string>
+    <string name="gct_balance_right_short">R</string>
 
     <!-- Polar Raw Telemetry Sidecar & Retention (ATT-8019, REQ-SET-117) -->
     <string name="raw_telemetry_retention_title">Rohdaten-Aufbewahrung</string>

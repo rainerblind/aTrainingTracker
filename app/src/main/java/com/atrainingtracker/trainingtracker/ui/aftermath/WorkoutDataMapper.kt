@@ -27,6 +27,7 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
+import com.atrainingtracker.banalservice.sensor.SensorSubCategory
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
@@ -78,10 +79,8 @@ class WorkoutDataMapper(
     }
 
     // Define all sensors to check
-    val sensorsToCheck = SensorType.CORE_METRICS + listOf(
-        SensorType.VERTICAL_OSCILLATION,
-        SensorType.GROUND_CONTACT_TIME
-    )
+    val sensorsToCheck = SensorType.CORE_METRICS +
+        SensorType.values().filter { it.subCategory == SensorSubCategory.RUNNING_DYNAMICS }
 
     /**
      * Creates a WorkoutData object from the current position of a cursor.
@@ -829,26 +828,23 @@ class WorkoutDataMapper(
         val avg = avgVal?.let { sensorType.myFormatter.format(it) }
         val max = rawMaxVal?.let { sensorType.myFormatter.format(it) }
 
-        val iconResId = when (sensorType) {
-            SensorType.HR -> R.drawable.ic_heart_rate
-            SensorType.SPEED_mps -> R.drawable.ic_speed
-            SensorType.PACE_spm -> R.drawable.ic_speed
-            SensorType.CADENCE,
-            SensorType.VERTICAL_OSCILLATION,
-            SensorType.GROUND_CONTACT_TIME -> R.drawable.ic_cadence
-            SensorType.POWER -> R.drawable.ic_power
-            SensorType.ALTITUDE -> R.drawable.ic_altitude
-            SensorType.TEMPERATURE -> R.drawable.ic_temp_max
+        val isRunningDynamics = sensorType.subCategory == SensorSubCategory.RUNNING_DYNAMICS
+        val iconResId = when {
+            sensorType == SensorType.HR -> R.drawable.ic_heart_rate
+            sensorType == SensorType.SPEED_mps || sensorType == SensorType.PACE_spm -> R.drawable.ic_speed
+            sensorType == SensorType.CADENCE || isRunningDynamics -> R.drawable.ic_cadence
+            sensorType == SensorType.POWER -> R.drawable.ic_power
+            sensorType == SensorType.ALTITUDE -> R.drawable.ic_altitude
+            sensorType == SensorType.TEMPERATURE -> R.drawable.ic_temp_max
             else -> null
         }
 
-        val isMinRelevant = when (sensorType) {
-            SensorType.SPEED_mps, SensorType.PACE_spm, SensorType.CADENCE, SensorType.POWER,
-            SensorType.VERTICAL_OSCILLATION, SensorType.GROUND_CONTACT_TIME -> {
-                rawMinVal != null && rawMinVal.isFinite() && rawMinVal > 0.0 && min != null && min != "~~"
-            }
-            else -> true
-        }
+        val isPositiveOnly = sensorType == SensorType.SPEED_mps || sensorType == SensorType.PACE_spm ||
+            sensorType == SensorType.CADENCE || sensorType == SensorType.POWER || isRunningDynamics
+        val isMinRelevant = !isPositiveOnly || (
+            rawMinVal != null && rawMinVal.isFinite() && rawMinVal > 0.0 &&
+                min != null && min != "~~" && min != "--"
+            )
 
         val data = ExtremaDataRow(
             sensorLabel = context.getString(sensorType.shortNameId),
@@ -861,7 +857,7 @@ class WorkoutDataMapper(
             iconResId = iconResId,
             isMinRelevant = isMinRelevant,
             boldMin = sensorType == SensorType.ALTITUDE || sensorType == SensorType.TEMPERATURE,
-            boldAvg = sensorType == SensorType.HR || sensorType == SensorType.SPEED_mps || sensorType == SensorType.PACE_spm || sensorType == SensorType.CADENCE || sensorType == SensorType.POWER || sensorType == SensorType.VERTICAL_OSCILLATION || sensorType == SensorType.GROUND_CONTACT_TIME,
+            boldAvg = sensorType == SensorType.HR || isPositiveOnly,
             boldMax = sensorType == SensorType.HR || sensorType == SensorType.POWER || sensorType == SensorType.ALTITUDE || sensorType == SensorType.TEMPERATURE,
             sensorType = sensorType
         )

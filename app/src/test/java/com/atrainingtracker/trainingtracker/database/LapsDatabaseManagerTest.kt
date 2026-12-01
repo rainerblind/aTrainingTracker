@@ -93,17 +93,25 @@ class LapsDatabaseManagerTest {
             LapsDatabaseManager.Laps.DISTANCE_TOTAL_m to 5,
             LapsDatabaseManager.Laps.SPEED_AVERAGE_mps to 6,
             LapsDatabaseManager.Laps.NAME to 7,
-            LapsDatabaseManager.Laps.DESCRIPTION to 8
+            LapsDatabaseManager.Laps.DESCRIPTION to 8,
+            LapsDatabaseManager.Laps.AVG_VERTICAL_OSCILLATION_cm to 9,
+            LapsDatabaseManager.Laps.AVG_GROUND_CONTACT_TIME_ms to 10,
+            LapsDatabaseManager.Laps.AVG_GROUND_CONTACT_BALANCE_pct to 11,
+            LapsDatabaseManager.Laps.AVG_STEP_LENGTH_m to 12,
+            LapsDatabaseManager.Laps.AVG_VERTICAL_RATIO_pct to 13
         )
         colMap.forEach { (name, idx) ->
             every { mockCursor.getColumnIndex(name) } returns idx
             every { mockCursor.getColumnIndexOrThrow(name) } returns idx
         }
+        (9..13).forEach { idx ->
+            every { mockCursor.isNull(idx) } returns true
+        }
     }
 
     @Test
     fun testDbHelperConstantsAndSchema() {
-        assertEquals("Database version must be upgraded to 3", 3, LapsDatabaseManager.LapsDbHelper.DB_VERSION)
+        assertEquals("Database version must be upgraded to 4", 4, LapsDatabaseManager.LapsDbHelper.DB_VERSION)
         assertTrue(
             "CREATE_TABLE must declare name TEXT column",
             LapsDatabaseManager.LapsDbHelper.CREATE_TABLE.contains("name TEXT")

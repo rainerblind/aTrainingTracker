@@ -82,7 +82,10 @@ data class WorkoutSampleRecord(
     val pedalSmoothnessR: Double? = null,
     val pedalSmoothnessCombined: Double? = null,
     val verticalOscillationCm: Double? = null,
-    val groundContactTimeMs: Double? = null
+    val groundContactTimeMs: Double? = null,
+    val groundContactBalancePct: Double? = null,
+    val stepLengthM: Double? = null,
+    val verticalRatioPct: Double? = null
 )
 
 /**

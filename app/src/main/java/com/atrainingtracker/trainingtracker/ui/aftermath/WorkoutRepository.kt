@@ -832,6 +832,9 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 val psCombIdx = col(SensorType.PEDAL_SMOOTHNESS.name)
                 val voIdx = col(SensorType.VERTICAL_OSCILLATION.name)
                 val gctIdx = col(SensorType.GROUND_CONTACT_TIME.name)
+                val gctbIdx = col(SensorType.GROUND_CONTACT_BALANCE.name)
+                val stepIdx = col(SensorType.STEP_LENGTH.name)
+                val vrIdx = col(SensorType.VERTICAL_RATIO.name)
 
                 fun getDoubleOrNull(idx: Int): Double? =
                     if (idx >= 0 && !cursor.isNull(idx)) {
@@ -844,10 +847,10 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     } else null
 
                 while (cursor.moveToNext()) {
-                    val rawLap = if (lapIdx >= 0) {
+                    val rawLap = if (lapIdx >= 0 && !cursor.isNull(lapIdx)) {
                         try { cursor.getInt(lapIdx) } catch (e: Exception) { 1 }
                     } else 1
-                    val lapVal = if (rawLap > 0) rawLap else 1
+                    val lapVal = if (rawLap >= 0) rawLap else 1
 
                     val timeVal = if (timeIdx >= 0) {
                         try { cursor.getString(timeIdx) } catch (e: Exception) { null }
@@ -878,7 +881,10 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                         pedalSmoothnessR = getDoubleOrNull(psRIdx),
                         pedalSmoothnessCombined = getDoubleOrNull(psCombIdx),
                         verticalOscillationCm = getDoubleOrNull(voIdx),
-                        groundContactTimeMs = getDoubleOrNull(gctIdx)
+                        groundContactTimeMs = getDoubleOrNull(gctIdx),
+                        groundContactBalancePct = getDoubleOrNull(gctbIdx),
+                        stepLengthM = getDoubleOrNull(stepIdx),
+                        verticalRatioPct = getDoubleOrNull(vrIdx)
                     )
                     consumer.accept(record)
                 }
@@ -1522,6 +1528,13 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         )
     }
 
+    fun saveLapWithRunningDynamics(workoutId: Long, lap: LapData) {
+        lapsDatabaseManager.saveLap(
+            workoutId, lap.lapNr, lap.timeStart, lap.timeTotalS, lap.distanceTotalM,
+            lap.speedAverageMps, lap.name, lap.description, lap.toRunningDynamicsOrNull()
+        )
+    }
+
     fun calculateAndSaveExtrema(
         workoutId: Long,
         baseFileName: String,
@@ -1531,7 +1544,8 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         val sensorsToCalculate = mutableListOf(
             SensorType.HR, SensorType.CADENCE, SensorType.POWER, SensorType.SPEED_mps,
             SensorType.ALTITUDE, SensorType.TEMPERATURE,
-            SensorType.VERTICAL_OSCILLATION, SensorType.GROUND_CONTACT_TIME
+            SensorType.VERTICAL_OSCILLATION, SensorType.GROUND_CONTACT_TIME,
+            SensorType.GROUND_CONTACT_BALANCE, SensorType.STEP_LENGTH, SensorType.VERTICAL_RATIO
         )
         if (hasRadarData(workoutId, baseFileName)) {
             sensorsToCalculate.addAll(

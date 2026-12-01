@@ -61,13 +61,13 @@ class SensorCategoryAndSelectorContractTest {
         }
 
         val subCategories = SensorSubCategory.values()
-        assertEquals("SensorSubCategory must define exactly 9 sub-categories", 9, subCategories.size)
+        assertEquals("SensorSubCategory must define exactly 10 sub-categories", 10, subCategories.size)
         subCategories.forEach { subCategory ->
             assertTrue("titleResId must be non-zero for $subCategory", subCategory.titleResId != 0)
         }
 
         val allSensors = SensorType.values().toList()
-        assertEquals("SensorType must contain 68 constants", 68, allSensors.size)
+        assertEquals("SensorType must contain 71 constants", 71, allSensors.size)
         allSensors.forEach { sensorType ->
             assertNotNull("SensorType.${sensorType.name} must have a non-null category", sensorType.category)
         }
@@ -114,7 +114,10 @@ class SensorCategoryAndSelectorContractTest {
                 SensorType.CADENCE,
                 SensorType.STRIDES,
                 SensorType.VERTICAL_OSCILLATION,
-                SensorType.GROUND_CONTACT_TIME
+                SensorType.GROUND_CONTACT_TIME,
+                SensorType.GROUND_CONTACT_BALANCE,
+                SensorType.STEP_LENGTH,
+                SensorType.VERTICAL_RATIO
             ),
             SensorCategory.TIME_AND_LAPS to setOf(
                 SensorType.TIME_ACTIVE,
@@ -219,6 +222,13 @@ class SensorCategoryAndSelectorContractTest {
             SensorSubCategory.PHONE_BATTERY_GROUP to setOf(
                 SensorType.PHONE_BATTERY,
                 SensorType.BATTERY_REMAINING_TIME
+            ),
+            SensorSubCategory.RUNNING_DYNAMICS to setOf(
+                SensorType.VERTICAL_OSCILLATION,
+                SensorType.GROUND_CONTACT_TIME,
+                SensorType.GROUND_CONTACT_BALANCE,
+                SensorType.STEP_LENGTH,
+                SensorType.VERTICAL_RATIO
             )
         )
 
@@ -238,8 +248,6 @@ class SensorCategoryAndSelectorContractTest {
             SensorType.DISTANCE_m,
             SensorType.CADENCE,
             SensorType.STRIDES,
-            SensorType.VERTICAL_OSCILLATION,
-            SensorType.GROUND_CONTACT_TIME,
             SensorType.TIME_ACTIVE,
             SensorType.TIME_TOTAL,
             SensorType.TIME_OF_DAY,
@@ -392,6 +400,15 @@ class SensorCategoryAndSelectorContractTest {
             "sensor_sub_category_radar_safety",
             "sensor_sub_category_ambient_temperature",
             "sensor_sub_category_phone_battery",
+            "sensor_sub_category_running_dynamics",
+            "ground_contact_balance",
+            "ground_contact_balance_short",
+            "step_length",
+            "step_length_short",
+            "vertical_ratio",
+            "vertical_ratio_short",
+            "gct_balance_left_short",
+            "gct_balance_right_short",
             "sensor_capability_bar",
             "sensor_capability_graph",
             "sensor_type_search_hint",

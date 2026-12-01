@@ -1,16 +1,16 @@
 # Canonical SensorType Internal Storage, Display & Export Unit Data Dictionary (REQ-TRK-083)
 
 **Document ID**: `DOC-ARC-UNITS`  
-**Version**: 1.0.2  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.4  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 
-This document defines the canonical unit contract for all **68** enum constants in [`SensorType.java`](../../app/src/main/java/com/atrainingtracker/banalservice/sensor/SensorType.java).
+This document defines the canonical unit contract for all **71** enum constants in [`SensorType.java`](../../app/src/main/java/com/atrainingtracker/banalservice/sensor/SensorType.java).
 It separates **internal SQLite / sensor-bus storage units** (`SensorType.getInternalUnit()`, SQLite columns named `sensorType.name()` via `WorkoutSamplesDatabaseManager.makeColumns`) from **UI display formatting** (`MyFormatter`, `SensorType.getUnitId()`, `MyHelper.getUnitsId()`) and **file export conversions** (`FitFileWriter.kt`, `TCXFileWriter.kt`, `GPXFileWriter.java`, `CSVFileWriter.java`, `GCFileWriter.java`).
 
 ---
 
-## 1. Canonical 68-Sensor Data Dictionary
+## 1. Canonical 71-Sensor Data Dictionary
 
 | SensorType | SensorCategory | SensorSubCategory | Internal Unit | SensorValueType | Range & Sentinels | UI Formatter & Display Unit | Export Units (FIT / TCX / GPX / CSV / GC) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -79,9 +79,12 @@ It separates **internal SQLite / sensor-bus storage units** (`SensorType.getInte
 | `RADAR_LARGE_VEHICLE_COUNT` | `SYSTEM_ENVIRONMENT_AND_DIAGNOSTICS` | `RADAR_SAFETY` | `dimensionless` | `INTEGER` | `>= 0` cumulative large vehicles; `null` -> `"--"` | `IntegerFormatter` (`units_none`) | FIT: `vehicles` (DevField `large_vehicle_count`) / TCX: — / GPX: — / CSV: raw count / GC: — |
 | `LIVE_HR_DRIFT` | `HEART_RATE_AND_ENERGY` | `HRV_AND_DRIFT` | `bpm` | `INTEGER` | Signed HR drift; `null` / `NaN` / `Infinite` -> `"--"` | `SignedIntegerFormatter` (`+` prefix when `> 0`, `units_heart_rate` = `bpm`) | FIT: — / TCX: — / GPX: — / CSV: raw `bpm` / GC: — |
 | `WORLD_YAW_RATE_radps` | `SYSTEM_ENVIRONMENT_AND_DIAGNOSTICS` | `null` | `rad/s` | `DOUBLE` | Signed vertical-axis yaw rate; `null` -> `"--"` | `DefaultNumberFormatter` (`%.1f`, `units_rad_per_sec` = `rad/s`) | FIT: — / TCX: — / GPX: — / CSV: raw `rad/s` / GC: — |
-| `VERTICAL_OSCILLATION` | `SPEED_PACE_AND_DISTANCE` | `null` | `cm` | `DOUBLE` | FIT export range `[1.0, 25.0]`; `null` -> `"--"` | `DefaultNumberFormatter` (`%.1f`, `units_cm` = `cm`) | FIT: `mm` (`voCm * CM_TO_MM`, `RecordMesg`/`LapMesg`/`SessionMesg`) / TCX: — / GPX: — / CSV: raw `cm` / GC: — |
-| `GROUND_CONTACT_TIME` | `SPEED_PACE_AND_DISTANCE` | `null` | `ms` | `DOUBLE` | FIT export range `[50.0, 1000.0]`; `null` -> `"--"` | `IntegerFormatter` (`units_time_ms` = `ms`) | FIT: `ms` (`stanceTime`, `RecordMesg`/`LapMesg`/`SessionMesg`) / TCX: — / GPX: — / CSV: raw `ms` / GC: — |
+| `VERTICAL_OSCILLATION` | `SPEED_PACE_AND_DISTANCE` | `RUNNING_DYNAMICS` | `cm` | `DOUBLE` | FIT export range `[1.0, 25.0]`; `null` -> `"--"` | `VerticalOscillationFormatter` (`%.1f`, Metric: `cm`, Imperial: `in` via `CM_PER_INCH = 2.54`; `MyHelper.getUnitsId` -> `cm`/`in`) | FIT: `mm` (`voCm * CM_TO_MM`, `RecordMesg`/`LapMesg`/`SessionMesg` via `FitRunningDynamicsCodec`) / TCX: — / GPX: — / CSV: raw `cm` / GC: — |
+| `GROUND_CONTACT_TIME` | `SPEED_PACE_AND_DISTANCE` | `RUNNING_DYNAMICS` | `ms` | `DOUBLE` | FIT export range `[50.0, 1000.0]`; `null` -> `"--"` | `IntegerFormatter` (`units_time_ms` = `ms`) | FIT: `ms` (`stanceTime`, `RecordMesg`/`LapMesg`/`SessionMesg` via `FitRunningDynamicsCodec`) / TCX: — / GPX: — / CSV: raw `ms` / GC: — |
 | `ACTIVITY_AND_CARRIAGE_MODE` | `SYSTEM_ENVIRONMENT_AND_DIAGNOSTICS` | `null` | `dimensionless` | `INTEGER` | `UNKNOWN(-1)` + active modes `0..7` (`STATIONARY`..`RUN_HANDHELD`); `null` / `NaN` / `Infinite` -> `"--"` | `PhoneCarriageModeFormatter` (localized carriage labels, `units_none`) | FIT: — / TCX: — / GPX: — / CSV: raw integer code / GC: — |
+| `GROUND_CONTACT_BALANCE` | `SPEED_PACE_AND_DISTANCE` | `RUNNING_DYNAMICS` | `%` | `DOUBLE` | Left-foot ground contact share `[0.0, 100.0]` (`< 0` / `> 100` / `NaN` / `Infinite` / `null` -> `"--"`); FIT plausibility `[0.0, 100.0]` | `GroundContactBalanceFormatter` (`%.1f%% L / %.1f%% R` & `formatDominant(leftPct)` Garmin FIT left-foot rule, `units_none`) | FIT: `%` (`stanceTimeBalance`, `RecordMesg`/`LapMesg`/`SessionMesg` via `FitRunningDynamicsCodec`) / TCX: — / GPX: — / CSV: raw `%` / GC: — |
+| `STEP_LENGTH` | `SPEED_PACE_AND_DISTANCE` | `RUNNING_DYNAMICS` | `m` | `DOUBLE` | FIT export range `[0.2, 3.0]`; `< 0` / `NaN` / `Infinite` / `null` -> `"--"` | `StepLengthFormatter` (`%.2f`, Metric: `m`, Imperial: `ft` via `METER_PER_FOOT = 0.3048`; `MyHelper.getUnitsId` -> `m`/`ft`) | FIT: `mm` (`stepM * M_TO_MM`, `RecordMesg`/`LapMesg`/`SessionMesg` via `FitRunningDynamicsCodec`) / TCX: — / GPX: — / CSV: raw `m` / GC: — |
+| `VERTICAL_RATIO` | `SPEED_PACE_AND_DISTANCE` | `RUNNING_DYNAMICS` | `%` | `DOUBLE` | FIT export range `[0.5, 30.0]`, auto-derived `(voCm / (stepM * 100)) * 100` when omitted (`RunningDynamicsMath`); `< 0` / `NaN` / `Infinite` / `null` -> `"--"` | `VerticalRatioFormatter` (`%.1f`, `units_percent` = `%`) | FIT: `%` (`verticalRatio`, `RecordMesg`/`LapMesg`/`SessionMesg` via `FitRunningDynamicsCodec`) / TCX: — / GPX: — / CSV: raw `%` / GC: — |
 
 ---
 
@@ -89,9 +92,9 @@ It separates **internal SQLite / sensor-bus storage units** (`SensorType.getInte
 
 1. **`VERTICAL_SPEED` & `ErtsPostWorkoutRecomputer` (`ATT-8577`)**: `VerticalSpeedAndSlopeDevice.java` (`calculateVam`), `AltitudeAndSlopeDevice_ATTFused.kt`, and `ErtsPostWorkoutRecomputer.kt` (`bindColumnValue`, fixed in `ATT-8577`) all persist `VERTICAL_SPEED` in **`m/h`** integers (clamped `[-3000, 3000]`), matching `R.string.units_vertical_speed_basic` (`"m/h"`). (Historical workouts recomputed prior to `ATT-8577` retain legacy `m/s` values in `WorkoutSamples.db`.)
 2. **`W_PRIME_BAL` Formatter Mismatch**: `CyclingPowerMetricsDevice.java` emits `W_PRIME_BAL` in **`kJ`** (`mCurrentWPrimeBalJoules / 1000.0`) and `SensorType.W_PRIME_BAL` declares `unitId = R.string.units_work_kj` (`"kJ"`), yet binds `PowerToWeightFormatter` (`format_with_units` outputs `"W/kg"` and treats `< 0` as `"--"`). Documented verbatim without runtime modification.
-3. **`MyHelper.getUnitsId()` Radar Distance Unit Fallback**: `RADAR_CLOSEST_DISTANCE_m` and `RADAR_PASSING_DISTANCE_m` bind `DistanceFormatter` (which scales to `km`/`mile`), whereas `MyHelper.getUnitsId(SensorType)` only remaps `SPEED_mps`, `RADAR_APPROACH_SPEED_mps` (`ATT-8676`, `REQ-TRK-088`), `PACE_spm`, `DISTANCE_m`, `DISTANCE_m_LAP`, `LINE_DISTANCE_m`, `ALTITUDE`, `ASCENT`, and `DESCENT`, falling back to `sensorType.getUnitId()` (`units_distance_basic` = `"m"`) for radar distance metrics.
+3. **`MyHelper.getUnitsId()` Radar Distance Unit Fallback**: `RADAR_CLOSEST_DISTANCE_m` and `RADAR_PASSING_DISTANCE_m` bind `DistanceFormatter` (which scales to `km`/`mile`), whereas `MyHelper.getUnitsId(SensorType)` only remaps `SPEED_mps`, `RADAR_APPROACH_SPEED_mps` (`ATT-8676`, `REQ-TRK-088`), `PACE_spm`, `DISTANCE_m`, `DISTANCE_m_LAP`, `LINE_DISTANCE_m`, `ALTITUDE`, `ASCENT`, `DESCENT`, `VERTICAL_OSCILLATION` (`cm`/`in`), and `STEP_LENGTH` (`m`/`ft`, `ATT-8191`, `REQ-EXP-054.1`), falling back to `sensorType.getUnitId()` (`units_distance_basic` = `"m"`) for radar distance metrics.
 4. **Summary of Non-Identity Export Transforms**:
-   - **FIT (`FitFileWriter.kt`)**: `LATITUDE`/`LONGITUDE` `deg -> semicircles` (`* SEMICIRCLES_FACTOR`); `VERTICAL_OSCILLATION` `cm -> mm` (`* CM_TO_MM`); `WORK_KJ` `kJ -> J` (`* 1000.0`); `RR_INTERVAL` `ms -> s` (`rrMs / 1000.0f`); `PEDAL_POWER_BALANCE` bit-packed right-pedal `%`.
+   - **FIT (`FitFileWriter.kt`, `FitRunningDynamicsCodec.kt`)**: `LATITUDE`/`LONGITUDE` `deg -> semicircles` (`* SEMICIRCLES_FACTOR`); `VERTICAL_OSCILLATION` `cm -> mm` (`* CM_TO_MM`); `STEP_LENGTH` `m -> mm` (`* M_TO_MM`); `WORK_KJ` `kJ -> J` (`* 1000.0`); `RR_INTERVAL` `ms -> s` (`rrMs / 1000.0f`); `PEDAL_POWER_BALANCE` bit-packed right-pedal `%`.
    - **Golden Cheetah (`GCFileWriter.java`)**: `DISTANCE_m -> km` (`/ 1000.0`, `KM`); `SPEED_mps -> km/h` (`* 3.6`, `KPH`).
    - **TCX (`TCXFileWriter.kt`), GPX (`GPXFileWriter.java`), CSV (`CSVFileWriter.java`)**: Export raw internal SI/SQLite values (`m`, `m/s`, `deg`, `bpm`, `W`, `1/min`, `s`, or verbatim SQLite text/numbers in CSV).
 
@@ -104,3 +107,5 @@ It separates **internal SQLite / sensor-bus storage units** (`SensorType.getInte
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-ARC-UNITS` work-product control header and Change History. |
 | `1.0.1` | 2026-11-18 | AI Agent (`ATT-8676`) | `ATT-8676` | Updated `RADAR_APPROACH_SPEED_mps` display unit documentation (`MyHelper.getUnitsId` -> `km/h`/`mile/h`, `getShortUnitsId` -> `km/h`/`mi/h`) per `REQ-TRK-088`. |
 | `1.0.2` | 2026-11-18 | AI Agent (`ATT-8890`, `--as agent1`) | `ATT-8890` | Added `ACTIVITY_AND_CARRIAGE_MODE` (`ordinal 67`, `INTEGER`, `dimensionless`, `PhoneCarriageModeFormatter`, `filteringPossible = false`), bumping dictionary to `68` constants per `REQ-FIL-028.2`. |
+| `1.0.3` | 2026-12-01 | Lane 1 Author (`ATT-8191`, `--as agent1`) | `ATT-8191` | Added `GROUND_CONTACT_BALANCE` (`ordinal 68`, `%`), `STEP_LENGTH` (`ordinal 69`, `m`), and `VERTICAL_RATIO` (`ordinal 70`, `%`), grouped all 5 Running Dynamics sensors under `SensorSubCategory.RUNNING_DYNAMICS`, wired `VerticalOscillationFormatter` (`cm`/`in`) & `StepLengthFormatter` (`m`/`ft`) into `MyHelper.getUnitsId()`, and documented `FitRunningDynamicsCodec` FIT `mm`/`ms`/`%` transforms, bumping dictionary to `71` constants (`REQ-EXP-054`). |
+| `1.0.4` | 2026-12-01 | Lane 3 Author (`ATT-8191`, `--as agent1`) | `ATT-8191` | Stage 6 Bounce 2/5 code-grounding alignment: synced `GROUND_CONTACT_BALANCE` (`[0.0, 100.0]`, `units_none`), `STEP_LENGTH` (`[0.2, 3.0]`, `< 0 -> "--"`), and `VERTICAL_RATIO` (`[0.5, 30.0]`, `< 0 -> "--"`) strictly to `RunningDynamicsMath.kt`, `SensorType.java`, `StepLengthFormatter.kt`, and `VerticalRatioFormatter.kt`. |

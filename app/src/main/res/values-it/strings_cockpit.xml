@@ -65,6 +65,7 @@
     <string name="sensor_sub_category_radar_safety">Sicurezza radar</string>
     <string name="sensor_sub_category_ambient_temperature">Temperatura ambiente</string>
     <string name="sensor_sub_category_phone_battery">Batteria dello smartphone</string>
+    <string name="sensor_sub_category_running_dynamics">Dinamiche di corsa</string>
     <string name="sensor_capability_bar">Barra</string>
     <string name="sensor_capability_graph">Grafico</string>
 

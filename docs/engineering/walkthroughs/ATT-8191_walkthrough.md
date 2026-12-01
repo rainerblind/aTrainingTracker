@@ -1,0 +1,34 @@
+# Stage 5 Walkthrough — ATT-8191: Running Dynamics Domain, SQLite Persistence & FIT Round-Trip
+
+**Ticket**: [ATT-8191](https://rainerblind.atlassian.net/browse/ATT-8191) (`3 SP`, `tier-a`) | **Epic**: `ATT-8190` | **Sprint**: `2026-12-01_01_Früh`  
+**Target Release**: `V5.0.0` | **Req**: `REQ-EXP-054` (`[Verified]`) | **Test**: `TST-EXP-054` (`[Verified]`) | **Branch**: `feature/ATT-8191` | **Author**: `agent1` (`Lane 1 Author`)
+
+## 1. Delivered Changes Summary
+1. **5-Metric Running Dynamics Domain, Unit Formatters & 9-Locale Parity (`REQ-EXP-054.1`, `.2`)**:
+   - Added `SensorSubCategory.RUNNING_DYNAMICS` under `SensorCategory.SPEED_PACE_AND_DISTANCE` grouping `VERTICAL_OSCILLATION`, `GROUND_CONTACT_TIME`, `GROUND_CONTACT_BALANCE`, `STEP_LENGTH`, and `VERTICAL_RATIO`.
+   - Appended `GROUND_CONTACT_BALANCE` (`68`, `%`), `STEP_LENGTH` (`69`, `m`), and `VERTICAL_RATIO` (`70`, `%`) strictly at the end of `SensorType.java` (preserving Parcelable ordinals `0..67`, `Internal unit:` Javadocs across all `71` constants, `getIconResId()` -> `R.drawable.ic_cadence`), scoped to `ActivityType.RUN_SPEED_AND_CADENCE` (`BSportType.RUN` only) and `DeviceType.RUN_SPEED` (`DeviceType.HRM` H10 gating untouched).
+   - Implemented `RunningDynamicsMath.kt` (`deriveVerticalRatioPct`, `resolveVerticalRatioPct`, unit constants/plausibility bounds) and 4 formatters (`VerticalOscillationFormatter`, `GroundContactBalanceFormatter` with `0.0..100.0` bounds + `formatDominant(leftPct)` Garmin FIT left-foot `%` rule, `StepLengthFormatter`, `VerticalRatioFormatter`), wired `MyHelper.getUnitsId()`/`getShortUnitsId()`, and added `9/9` locale strings (`strings_cockpit.xml`, `strings_devices.xml`).
+2. **SQLite `Laps.db` v3 -> v4 Migration, Extrema & `.attbackup` Symmetry (`REQ-EXP-054.3`)**:
+   - Added `database.LapRunningDynamics` (`41` LoC, keeping `LapsDatabaseManager.java` at `0` `.ui.*` imports and `676 / 760` LoC), bumped `LapsDbHelper.DB_VERSION` `3 -> 4` with symmetric `onCreate`/`onUpgrade` nullable `REAL` columns, extended `LapData` (`@JvmOverloads`), `LapsDatabaseManager` (`Rule 20` single/batch/save/crop parity), and `ImportEngine.ALLOWED_LAPS_COLUMNS`.
+   - Wired all 5 RD sensors into `WorkoutExportHeader`, `WorkoutRepository.kt` (`5,108 / 5,110` LoC — preserving 8-arg `saveLap` & adding `saveLapWithRunningDynamics(workoutId, lap)`, `streamSamples()` preserving `rawLap >= 0`), `WorkoutDataMapper.kt` (`1,093 / 1,140` LoC with `"--"`/`"~~"` guard), `WorkoutCropExtremaRecomputer`, `WorkoutSensorMergeEngine`/`Repository`, and `TrackerService.java` (`3,116 / 3,120` LoC with auto-VR derivation). `WorkoutSummariesDatabaseManager.java` (`3,143`) and `WorkoutSamplesDatabaseManager.java` (`1,478`) remained `+0` LoC untouched.
+3. **Lossless Multi-Lap Garmin FIT Round-Trip & TCX 0-Based Lap Parity (`REQ-EXP-054.4`)**:
+   - Extracted `FitRunningDynamicsCodec.kt` (`233 / 260` LoC) and refactored `FitFileWriter.kt` (`1,216 / 1,300` LoC, `-56` net), `FitWorkoutParser.kt` (`656 / 720` LoC), `ParsedWorkoutData.kt`, and `LegacyImportEngine.kt` (`1,328 / 1,330` LoC) for lossless `RecordMesg`/`LapMesg`/`SessionMesg` encoding/decoding (`mm`/`ms`/`%`), exact `lap.lapNr` lookup (zero off-by-one `lapSeq` accumulator stealing across empty-sample laps), strict per-lap RD isolation (single-lap-only `sessionRdAcc` fallback, no multi-lap or partial-RD mixing), persisted `LapData` RD fallback, session extrema fallback, and automatic VR derivation.
+   - Updated `TCXFileWriter.kt` lap sentinel from `BANALService.INIT_LAP_NR - 1L` (`0L`) to `Long.MIN_VALUE` (matching `GPXFileWriter.java`) so 0-based FIT-imported single-lap and multi-lap workouts emit schema-valid `<Lap>`/`<Track>` wrappers.
+4. **SWE.2 / SWE.3 Living Documentation Sync (`REQ-EXP-054.5`)**:
+   - Synchronized `docs/architecture/sensor_units.md` (`v1.0.4`, `71` rows), `docs/architecture.md` (`v1.0.74`), `docs/architecture/detailed_design/persistence_managers.md` (`v1.0.6`, exact SQLite `Laps` column names), `workout_repository.md` (`v1.0.16`), and `tracker_service.md` (`v1.0.25`).
+
+## 2. Verification Evidence (Stage 5 + Bounce 1/5 & 2/5 Heal — `0` Failures / Errors / Skips)
+- **Evidence Bundle**: [`docs/engineering/test_evidence/tickets/ATT-8191/`](../test_evidence/tickets/ATT-8191/) (`manifest.json` + SHA-256 `junit_summary.json`).
+- **New & Extended Ticket Suites (tagged `@Tst("TST-EXP-054.*")`)**:
+  - `RunningDynamicsFormattersAndMathTest`: `5/5` PASS (`TST-EXP-054.1`, `.2`)
+  - `LapsDbRunningDynamicsMigrationTest`: `3/3` PASS (genuine v3->v4 SQLite upgrade, `onCreate == onUpgrade` parity, `Rule 20` single/batch/crop symmetry, `streamSamples()` 0-based `lapNr` & legacy-table safety — `TST-EXP-054.3`)
+  - `FitRunningDynamicsRoundTripTest`: `5/5` PASS (distinct 0-based `lap 0` vs `lap 1` FIT round-trip, summary-only fallback, explicit-vs-derived VR, multi-lap non-RD walking lap & partial-RD lap isolation, 3-lap empty-middle-lap non-stealing — `TST-EXP-054.2`, `.4`)
+  - `TCXFileWriterLapTest`: `5/5` PASS (incl. 0-based single-lap and multi-lap FIT-imported TCX `<Lap>`/`<Track>` XML validity — `TST-EXP-054.4`)
+  - `TrackerServiceMultiSensorSummaryTest`: `4/4` PASS (incl. `TrackerService.sampleAndWriteToDb()` derived VR, valid explicit VR precedence, and invalid/non-finite explicit VR fallback — `TST-EXP-054.2`)
+- **Regression & Contract Suites (`137/137` PASS across `19` suites)**: `DatabaseMigrationIndexTest` (`7/7`), `LapsDatabaseManagerTest` (`11/11`), `SqliteSchemaParityContractTest` (`6/6`), `SensorCategoryAndSelectorContractTest` (`4/4`), `SensorTypeUnitsContractTest` (`2/2`), `ActivityTypeTest` (`7/7`), `FitFileWriterTest` (`20/20`), `FitWorkoutParserTest` (`10/10`), `FitLosslessRoundTripTest` (`9/9`), `WorkoutRepositoryProjectionTest` (`5/5`), `TrackerServiceLapTest` (`7/7`), `TrackerServiceMainThreadSqlOffloadTest` (`5/5`), `DatabaseSchemaRegistryParityContractTest` (`2/2`), `BackupMigrationCycleTest` (`5/5`), `TranslationParityTest` (`12/12`), `ArchitectureConformanceContractTest` (`14/14`), `DetailedDesignParityContractTest` (`3/3`), `InterfaceSignatureDriftContractTest` (`3/3`), `TryWithResourcesCursorAuditTest` (`5/5`).
+- **Static Analysis & Governance**:
+  - `:app:detekt`: **PASS** (`0` unbaselined findings).
+  - `:app:pmdMain`: **PASS** (`0` new findings across all 8 modified Java files).
+  - `python3 tools/verify_requirement_governance.py --base-ref sprint/2026-12-01_02_Spät`: **EXIT 0** (`71` `SensorType` Javadoc/unit parity verified).
+- **Live `emulator-5554` Verification (`Rule 8.5` & `Rule 9.3`)**:
+  - Installed `app-debug.apk` on `Pixel_8_Android_15(AVD)` (`emulator-5554`), cold-launched `MainActivityWithNavigation` (`LaunchState: COLD`, `CRASH_LOGCAT_CLEAN`, `0` crashes/exceptions), captured and visually inspected via `read_file`: ![ATT-8191 Emulator Cold Boot Smoke](img/ATT-8191_emulator_smoke.png).

@@ -190,6 +190,14 @@
     <string name="vertical_oscillation_short">上下動</string>
     <string name="ground_contact_time">接地時間</string>
     <string name="ground_contact_time_short">接地時間</string>
+    <string name="ground_contact_balance">接地時間バランス</string>
+    <string name="ground_contact_balance_short">接地バランス</string>
+    <string name="step_length">歩幅</string>
+    <string name="step_length_short">歩幅</string>
+    <string name="vertical_ratio">上下動比</string>
+    <string name="vertical_ratio_short">上下動比</string>
+    <string name="gct_balance_left_short">左</string>
+    <string name="gct_balance_right_short">右</string>
 
     <!-- Polar Raw Telemetry Sidecar & Retention (ATT-8019, REQ-SET-117) -->
     <string name="raw_telemetry_retention_title">生センサーテレメトリ保持</string>

@@ -154,6 +154,9 @@ public class TrackerService extends Service {
         IMPORTANT_SENSOR_TYPES.add(SensorType.W_PRIME_BAL);
         IMPORTANT_SENSOR_TYPES.add(SensorType.VERTICAL_OSCILLATION);
         IMPORTANT_SENSOR_TYPES.add(SensorType.GROUND_CONTACT_TIME);
+        IMPORTANT_SENSOR_TYPES.add(SensorType.GROUND_CONTACT_BALANCE);
+        IMPORTANT_SENSOR_TYPES.add(SensorType.STEP_LENGTH);
+        IMPORTANT_SENSOR_TYPES.add(SensorType.VERTICAL_RATIO);
     }
 
     // Sensors to track for Min/Max and used for average if in IMPORTANT_SENSOR_TYPES
@@ -2661,9 +2664,21 @@ public class TrackerService extends Service {
             final boolean suppressExtremaWrites = activeLiveSession.isExtremaRehydrateDegraded();
             for (SensorType sensorType : SENSORS_TO_TRACK) {
                 SensorData<Number> bestData = banalService.getBestSensorData(sensorType);
-                if (bestData == null || bestData.getValue() == null) continue;
+                Double sampleValObj = (bestData != null && bestData.getValue() != null)
+                        ? bestData.getValue().doubleValue()
+                        : null;
+                if (sensorType == SensorType.VERTICAL_RATIO) {
+                    SensorData<Number> voData = banalService.getBestSensorData(SensorType.VERTICAL_OSCILLATION);
+                    SensorData<Number> slData = banalService.getBestSensorData(SensorType.STEP_LENGTH);
+                    sampleValObj = com.atrainingtracker.banalservice.sensor.RunningDynamicsMath.resolveVerticalRatioPct(
+                            sampleValObj,
+                            (voData != null && voData.getValue() != null) ? voData.getValue().doubleValue() : null,
+                            (slData != null && slData.getValue() != null) ? slData.getValue().doubleValue() : null
+                    );
+                }
+                if (sampleValObj == null) continue;
 
-                double sampleVal = bestData.getValue().doubleValue();
+                double sampleVal = sampleValObj;
                 // REQ-MAP-020 (ATT-528): Authoritative dynamic line distance anchored to session start
                 if (sensorType == SensorType.LINE_DISTANCE_m && currentPos != null && activeLiveSession.getStartLatLng() != null) {
                     sampleVal = WorkoutClusterEngine.Companion.distanceBetween(activeLiveSession.getStartLatLng(), currentPos);
@@ -2703,6 +2718,9 @@ public class TrackerService extends Service {
             }
         }
 
+        Double canonicalExplicitVr = null;
+        Double canonicalVoCm = null;
+        Double canonicalStepLengthM = null;
         if (allSensorDataList != null) {
             for (SensorData sensorDataObj : allSensorDataList) {
                 SensorData<Number> sensorData = (SensorData<Number>) sensorDataObj;
@@ -2723,6 +2741,12 @@ public class TrackerService extends Service {
                     } else {
                         sensorName = quoteSqlColumnIdentifier(sensorName + " (" + deviceName + ")");
                     }
+                } else if (sensorType == SensorType.VERTICAL_RATIO) {
+                    canonicalExplicitVr = sensorData.getValue().doubleValue();
+                } else if (sensorType == SensorType.VERTICAL_OSCILLATION) {
+                    canonicalVoCm = sensorData.getValue().doubleValue();
+                } else if (sensorType == SensorType.STEP_LENGTH) {
+                    canonicalStepLengthM = sensorData.getValue().doubleValue();
                 }
                 SensorValueType type = sensorType.getSensorValueType();
                 sensorName2Type.put(sensorName, type);
@@ -2756,6 +2780,18 @@ public class TrackerService extends Service {
                         case DESCENT -> summaryValues.put(WorkoutSummaries.DESCENDING, sensorData.getValue().doubleValue());
                     }
                     canonicalSensorTypes.add(sensorType);
+                }
+            }
+        }
+
+        // REQ-EXP-054.2: Derive 1-Hz VERTICAL_RATIO when explicit VR is absent or invalid
+        if (!com.atrainingtracker.banalservice.sensor.RunningDynamicsMath.isValidVerticalRatioPct(canonicalExplicitVr)) {
+            Double derivedVr = com.atrainingtracker.banalservice.sensor.RunningDynamicsMath.deriveVerticalRatioPct(canonicalVoCm, canonicalStepLengthM);
+            if (derivedVr != null) {
+                samplingValues.put(SensorType.VERTICAL_RATIO.name(), derivedVr);
+                sensorName2Type.put(SensorType.VERTICAL_RATIO.name(), SensorValueType.DOUBLE);
+                if (activeLiveSession != null && !mIsRehydrating) {
+                    activeLiveSession.recordObservedSensorType(SensorType.VERTICAL_RATIO);
                 }
             }
         }
