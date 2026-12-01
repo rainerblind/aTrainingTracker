@@ -45,11 +45,12 @@ class DatabaseSchemaRegistryHrvTest {
             supportedVersion
         )
 
-        // REQ-HRV-049.3 / TST-HRV-049.3: HrvReadiness.db v3 (.attbackup parity via Rule 62)
+        // REQ-HRV-055.4 / TST-HRV-055.2: HrvReadiness.db v4 (.attbackup parity via Rule 62)
         assertTrue(DatabaseSchemaRegistry.isVersionSupported(HrvReadinessDbHelper.DB_NAME, 1))
         assertTrue(DatabaseSchemaRegistry.isVersionSupported(HrvReadinessDbHelper.DB_NAME, 2))
         assertTrue(DatabaseSchemaRegistry.isVersionSupported(HrvReadinessDbHelper.DB_NAME, 3))
-        assertFalse(DatabaseSchemaRegistry.isVersionSupported(HrvReadinessDbHelper.DB_NAME, 4))
+        assertTrue(DatabaseSchemaRegistry.isVersionSupported(HrvReadinessDbHelper.DB_NAME, 4))
+        assertFalse(DatabaseSchemaRegistry.isVersionSupported(HrvReadinessDbHelper.DB_NAME, 5))
     }
 
     @Test

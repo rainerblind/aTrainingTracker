@@ -340,4 +340,17 @@
     <string name="hrv_modality_ecg_short">ECG</string>
     <string name="hrv_modality_optical_ppi_short">光学 (PPI)</string>
     <string name="hrv_modality_optical_ppi_badge">光学PPI</string>
+
+    <!-- Morning Check Bedtime & Wake-up Sleep Input (ATT-9971 / REQ-HRV-055) -->
+    <string name="tuning_morning_sleep_input_mode_title">睡眠入力モード</string>
+    <string name="tuning_morning_sleep_input_mode_bedtime">就寝・起床時刻</string>
+    <string name="tuning_morning_sleep_input_mode_slider">時間スライダー</string>
+    <string name="morning_hrv_sleep_bedtime_label">就寝時刻</string>
+    <string name="morning_hrv_sleep_wakeup_label">起床時刻</string>
+    <string name="morning_hrv_sleep_step_minus_5m">-5m</string>
+    <string name="morning_hrv_sleep_step_plus_5m">+5m</string>
+    <string name="morning_hrv_sleep_picker_bedtime_title">就寝時刻を選択</string>
+    <string name="morning_hrv_sleep_picker_wakeup_title">起床時刻を選択</string>
+    <string name="morning_hrv_sleep_summary_with_range">睡眠: %1$s (%2$s – %3$s)</string>
+    <string name="morning_hrv_sleep_summary_duration_only">睡眠: %1$s</string>
 </resources>

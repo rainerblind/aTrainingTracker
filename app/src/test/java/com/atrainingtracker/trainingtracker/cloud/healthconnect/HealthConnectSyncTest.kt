@@ -217,4 +217,33 @@ class HealthConnectSyncTest {
         assertEquals(ExportStatus.FINISHED_FAILED, hcRow?.status)
         assertEquals("Missing Health Connect exercise write permission", hcRow?.answer)
     }
+
+    @Test
+    fun testGetLastNightSleepSession_extractsBedtimeWakeAndDuration_TST_HRV_055_3() = runBlocking {
+        coEvery { mockPermissionController.getGrantedPermissions() } returns HealthConnectManager.SLEEP_READ_PERMISSIONS
+
+        val startInstant = java.time.Instant.parse("2026-11-30T23:10:00Z")
+        val endInstant = java.time.Instant.parse("2026-12-01T06:50:00Z")
+        val sleepRecord = androidx.health.connect.client.records.SleepSessionRecord(
+            startTime = startInstant,
+            startZoneOffset = java.time.ZoneOffset.UTC,
+            endTime = endInstant,
+            endZoneOffset = java.time.ZoneOffset.UTC,
+            metadata = androidx.health.connect.client.records.metadata.Metadata.unknownRecordingMethod()
+        )
+        val response = mockk<androidx.health.connect.client.response.ReadRecordsResponse<androidx.health.connect.client.records.SleepSessionRecord>>()
+        io.mockk.every { response.records } returns listOf(sleepRecord)
+        coEvery {
+            mockClient.readRecords(any<androidx.health.connect.client.request.ReadRecordsRequest<androidx.health.connect.client.records.SleepSessionRecord>>())
+        } returns response
+
+        val session = HealthConnectManager.getLastNightSleepSession(context, java.time.ZoneOffset.UTC)
+        assertNotNull("Sleep session must be returned when permission granted and record exists", session)
+        assertEquals(460, session!!.durationMinutes)
+        assertEquals(23 * 60 + 10, session.bedtimeMin)
+        assertEquals(6 * 60 + 50, session.wakeTimeMin)
+
+        // Backwards-compatible duration getter delegates cleanly
+        assertEquals(460, HealthConnectManager.getLastNightSleepDurationMinutes(context))
+    }
 }

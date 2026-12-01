@@ -276,6 +276,9 @@ object TuningPreferencesDefaults {
 
     const val DEFAULT_ENABLE_MORNING_SLEEP_AND_WELLNESS = false
     const val DEFAULT_ENABLE_SLEEP_DURATION_AND_QUALITY = true
+    val DEFAULT_SLEEP_INPUT_MODE = SleepInputMode.BEDTIME_AND_WAKE
+    const val DEFAULT_LAST_SLEEP_BEDTIME_MIN = 23 * 60 // 23:00
+    const val DEFAULT_LAST_SLEEP_WAKE_MIN = 6 * 60 + 30 // 06:30
     const val DEFAULT_ENABLE_MORNING_ENERGY = true
     const val DEFAULT_ENABLE_MUSCLE_SORENESS = false
     const val DEFAULT_ENABLE_CONTEXT_TAGS = false

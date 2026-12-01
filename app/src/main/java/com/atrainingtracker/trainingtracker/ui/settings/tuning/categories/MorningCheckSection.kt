@@ -28,12 +28,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.SubordinateTuningToggleItem
+import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSegmentedButtonRow
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningToggleItem
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -54,6 +57,8 @@ fun MorningCheckSection(
     onEnableMorningSleepAndWellnessChange: (Boolean) -> Unit = {},
     enableSleepDurationAndQuality: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_SLEEP_DURATION_AND_QUALITY,
     onEnableSleepDurationAndQualityChange: (Boolean) -> Unit = {},
+    sleepInputMode: SleepInputMode = TuningPreferencesDefaults.DEFAULT_SLEEP_INPUT_MODE,
+    onSleepInputModeChange: (SleepInputMode) -> Unit = {},
     enableMorningEnergy: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_ENERGY,
     onEnableMorningEnergyChange: (Boolean) -> Unit = {},
     enableMuscleSoreness: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_MUSCLE_SORENESS,
@@ -71,66 +76,102 @@ fun MorningCheckSection(
             .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Morning Sleep & Wellness Tracking (REQ-HRV-038)
-        TuningToggleItem(
-            title = stringResource(R.string.tuning_morning_sleep_wellness_title),
-            isChecked = enableMorningSleepAndWellness,
-            onCheckedChange = onEnableMorningSleepAndWellnessChange,
-            summary = stringResource(R.string.tuning_morning_sleep_wellness_desc)
+        // Morning Sleep & Wellness Tracking (REQ-HRV-038, REQ-HRV-055.1)
+        MorningSleepWellnessControls(
+            enableMorningSleepAndWellness = enableMorningSleepAndWellness,
+            onEnableMorningSleepAndWellnessChange = onEnableMorningSleepAndWellnessChange,
+            enableSleepDurationAndQuality = enableSleepDurationAndQuality,
+            onEnableSleepDurationAndQualityChange = onEnableSleepDurationAndQualityChange,
+            sleepInputMode = sleepInputMode,
+            onSleepInputModeChange = onSleepInputModeChange,
+            enableMorningEnergy = enableMorningEnergy,
+            onEnableMorningEnergyChange = onEnableMorningEnergyChange,
+            enableMuscleSoreness = enableMuscleSoreness,
+            onEnableMuscleSorenessChange = onEnableMuscleSorenessChange,
+            enableContextTags = enableContextTags,
+            onEnableContextTagsChange = onEnableContextTagsChange
         )
-        if (enableMorningSleepAndWellness) {
-            SubordinateTuningToggleItem(
-                title = stringResource(R.string.tuning_morning_sleep_duration_quality_title),
-                isChecked = enableSleepDurationAndQuality,
-                onCheckedChange = onEnableSleepDurationAndQualityChange
-            )
-            SubordinateTuningToggleItem(
-                title = stringResource(R.string.tuning_morning_energy_title),
-                isChecked = enableMorningEnergy,
-                onCheckedChange = onEnableMorningEnergyChange
-            )
-            SubordinateTuningToggleItem(
-                title = stringResource(R.string.tuning_morning_muscle_soreness_title),
-                isChecked = enableMuscleSoreness,
-                onCheckedChange = onEnableMuscleSorenessChange
-            )
-            SubordinateTuningToggleItem(
-                title = stringResource(R.string.tuning_morning_context_tags_title),
-                isChecked = enableContextTags,
-                onCheckedChange = onEnableContextTagsChange
-            )
-        }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-        // Morning HRV Check on Start Screen (REQ-UI-525.1)
         TuningToggleItem(
             title = stringResource(R.string.tuning_show_morning_check_on_start_screen_title),
             isChecked = showMorningCheckOnStartScreen,
             onCheckedChange = onShowMorningCheckOnStartScreenChange,
             summary = stringResource(R.string.tuning_show_morning_check_on_start_screen_desc)
         )
-        // Cutoff hour slider available when either HRV start screen check or morning wellness is enabled (ATT-8469 / REQ-UI-525.1)
         if (showMorningCheckOnStartScreen || enableMorningSleepAndWellness) {
+            val minHour = TuningPreferencesDefaults.MIN_MORNING_CHECK_CUTOFF_HOUR
+            val maxHour = TuningPreferencesDefaults.MAX_MORNING_CHECK_CUTOFF_HOUR
             TuningSliderItem(
                 title = stringResource(R.string.tuning_morning_check_cutoff_hour_title),
                 valueText = String.format(Locale.US, "%02d:00", morningCheckCutoffHour),
                 helperText = stringResource(R.string.tuning_morning_check_cutoff_hour_desc, morningCheckCutoffHour),
                 defaultText = String.format(Locale.US, "%02d:00", TuningPreferencesDefaults.DEFAULT_MORNING_CHECK_CUTOFF_HOUR),
                 value = morningCheckCutoffHour.toFloat(),
-                onValueChange = { hourFloat ->
-                    onMorningCheckCutoffHourChange(
-                        round(hourFloat).toInt().coerceIn(
-                            TuningPreferencesDefaults.MIN_MORNING_CHECK_CUTOFF_HOUR,
-                            TuningPreferencesDefaults.MAX_MORNING_CHECK_CUTOFF_HOUR
-                        )
-                    )
-                },
-                valueRange = TuningPreferencesDefaults.MIN_MORNING_CHECK_CUTOFF_HOUR.toFloat()..TuningPreferencesDefaults.MAX_MORNING_CHECK_CUTOFF_HOUR.toFloat(),
-                steps = TuningPreferencesDefaults.MAX_MORNING_CHECK_CUTOFF_HOUR - TuningPreferencesDefaults.MIN_MORNING_CHECK_CUTOFF_HOUR - 1
+                onValueChange = { onMorningCheckCutoffHourChange(round(it).toInt().coerceIn(minHour, maxHour)) },
+                valueRange = minHour.toFloat()..maxHour.toFloat(),
+                steps = maxHour - minHour - 1
             )
         }
     }
+}
+
+@Composable
+private fun MorningSleepWellnessControls(
+    enableMorningSleepAndWellness: Boolean,
+    onEnableMorningSleepAndWellnessChange: (Boolean) -> Unit,
+    enableSleepDurationAndQuality: Boolean,
+    onEnableSleepDurationAndQualityChange: (Boolean) -> Unit,
+    sleepInputMode: SleepInputMode,
+    onSleepInputModeChange: (SleepInputMode) -> Unit,
+    enableMorningEnergy: Boolean,
+    onEnableMorningEnergyChange: (Boolean) -> Unit,
+    enableMuscleSoreness: Boolean,
+    onEnableMuscleSorenessChange: (Boolean) -> Unit,
+    enableContextTags: Boolean,
+    onEnableContextTagsChange: (Boolean) -> Unit
+) {
+    TuningToggleItem(
+        title = stringResource(R.string.tuning_morning_sleep_wellness_title),
+        isChecked = enableMorningSleepAndWellness,
+        onCheckedChange = onEnableMorningSleepAndWellnessChange,
+        summary = stringResource(R.string.tuning_morning_sleep_wellness_desc)
+    )
+    if (!enableMorningSleepAndWellness) return
+    SubordinateTuningToggleItem(
+        title = stringResource(R.string.tuning_morning_sleep_duration_quality_title),
+        isChecked = enableSleepDurationAndQuality,
+        onCheckedChange = onEnableSleepDurationAndQualityChange
+    )
+    if (enableSleepDurationAndQuality) {
+        val bedtimeLabel = stringResource(R.string.tuning_morning_sleep_input_mode_bedtime)
+        val sliderLabel = stringResource(R.string.tuning_morning_sleep_input_mode_slider)
+        TuningSegmentedButtonRow(
+            title = stringResource(R.string.tuning_morning_sleep_input_mode_title),
+            options = listOf(SleepInputMode.BEDTIME_AND_WAKE, SleepInputMode.DURATION_SLIDER),
+            selectedOption = sleepInputMode,
+            onOptionSelected = onSleepInputModeChange,
+            labelProvider = { if (it == SleepInputMode.BEDTIME_AND_WAKE) bedtimeLabel else sliderLabel },
+            modifier = Modifier
+                .padding(start = 16.dp)
+                .testTag("morning_check_sleep_input_mode_selector")
+        )
+    }
+    SubordinateTuningToggleItem(
+        title = stringResource(R.string.tuning_morning_energy_title),
+        isChecked = enableMorningEnergy,
+        onCheckedChange = onEnableMorningEnergyChange
+    )
+    SubordinateTuningToggleItem(
+        title = stringResource(R.string.tuning_morning_muscle_soreness_title),
+        isChecked = enableMuscleSoreness,
+        onCheckedChange = onEnableMuscleSorenessChange
+    )
+    SubordinateTuningToggleItem(
+        title = stringResource(R.string.tuning_morning_context_tags_title),
+        isChecked = enableContextTags,
+        onCheckedChange = onEnableContextTagsChange
+    )
 }
 
 @Preview(name = "Default - Light", showBackground = true)
@@ -143,20 +184,6 @@ private fun MorningCheckSectionPreview() {
                 enableMorningSleepAndWellness = true,
                 showMorningCheckOnStartScreen = true,
                 morningCheckCutoffHour = 10
-            )
-        }
-    }
-}
-
-@Preview(name = "Pure Wellness - Light", showBackground = true)
-@Composable
-private fun MorningCheckSectionPureWellnessPreview() {
-    ATrainingTrackerTheme {
-        Surface {
-            MorningCheckSection(
-                enableMorningSleepAndWellness = true,
-                showMorningCheckOnStartScreen = false,
-                morningCheckCutoffHour = 9
             )
         }
     }

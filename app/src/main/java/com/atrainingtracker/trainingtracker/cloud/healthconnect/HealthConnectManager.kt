@@ -51,7 +51,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+
+/**
+ * Extracted last-night sleep session from Android Health Connect (`REQ-HRV-055.3`).
+ *
+ * @property durationMinutes Total duration in minutes (`> 0`).
+ * @property bedtimeMin Local bedtime in minutes since midnight (`0..1439`).
+ * @property wakeTimeMin Local wake-up time in minutes since midnight (`0..1439`).
+ */
+data class HealthConnectSleepSession(
+    val durationMinutes: Int,
+    val bedtimeMin: Int,
+    val wakeTimeMin: Int
+)
 
 /**
  * Manages Health Connect SDK availability, permission inspection, and
@@ -286,10 +300,14 @@ object HealthConnectManager {
     }
 
     /**
-     * Reads the most recent sleep session duration in minutes within the last 24 hours (`REQ-HRV-042`).
+     * Reads the most recent sleep session within the last 24 hours (`REQ-HRV-042`, `REQ-HRV-055.3`),
+     * returning both total duration and local bedtime / wake-up minutes since midnight (`0..1439`).
      * Returns null if Health Connect is unavailable, permissions are not granted, or no record is found.
      */
-    suspend fun getLastNightSleepDurationMinutes(context: Context): Int? = withContext(Dispatchers.IO) {
+    suspend fun getLastNightSleepSession(
+        context: Context,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): HealthConnectSleepSession? = withContext(Dispatchers.IO) {
         if (!isAvailable(context)) return@withContext null
         try {
             val client = getClient(context)
@@ -297,7 +315,7 @@ object HealthConnectManager {
             if (!granted.containsAll(SLEEP_READ_PERMISSIONS)) return@withContext null
 
             val now = Instant.now()
-            val startTime = now.minus(24, ChronoUnit.HOURS)
+            val startTime = now.minus(SLEEP_LOOKBACK_HOURS, ChronoUnit.HOURS)
             val request = ReadRecordsRequest(
                 recordType = SleepSessionRecord::class,
                 timeRangeFilter = TimeRangeFilter.between(startTime, now),
@@ -307,12 +325,30 @@ object HealthConnectManager {
             val response = client.readRecords(request)
             val session = response.records.firstOrNull() ?: return@withContext null
             val durationMinutes = ChronoUnit.MINUTES.between(session.startTime, session.endTime).toInt()
-            if (durationMinutes > 0) durationMinutes else null
+            if (durationMinutes <= 0) return@withContext null
+
+            val startLocal = session.startTime.atZone(session.startZoneOffset ?: zoneId).toLocalTime()
+            val endLocal = session.endTime.atZone(session.endZoneOffset ?: zoneId).toLocalTime()
+            HealthConnectSleepSession(
+                durationMinutes = durationMinutes,
+                bedtimeMin = startLocal.hour * MINUTES_PER_HOUR + startLocal.minute,
+                wakeTimeMin = endLocal.hour * MINUTES_PER_HOUR + endLocal.minute
+            )
         } catch (e: Exception) {
             Log.w(TAG, "Failed to read SleepSessionRecord from Health Connect: ${e.message}")
             null
         }
     }
+
+    /**
+     * Reads the most recent sleep session duration in minutes within the last 24 hours (`REQ-HRV-042`).
+     * Delegates to [getLastNightSleepSession] for backwards compatibility.
+     */
+    suspend fun getLastNightSleepDurationMinutes(context: Context): Int? =
+        getLastNightSleepSession(context)?.durationMinutes
+
+    private const val SLEEP_LOOKBACK_HOURS = 24L
+    private const val MINUTES_PER_HOUR = 60
 
     private suspend fun insertOrUpdateRecords(client: HealthConnectClient, records: List<Record>) {
         try {

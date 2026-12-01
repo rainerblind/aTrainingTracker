@@ -39,7 +39,10 @@ class HrvReadinessDbHelper(context: Context) :
 
     companion object {
         const val DB_NAME = "HrvReadiness.db"
-        const val DB_VERSION = 3
+        private const val DB_VERSION_WELLNESS = 2
+        private const val DB_VERSION_MODALITY = 3
+        private const val DB_VERSION_SLEEP_TIMES = 4
+        const val DB_VERSION = DB_VERSION_SLEEP_TIMES
 
         const val TABLE_HRV_READINESS = "hrv_readiness_entries"
 
@@ -63,6 +66,8 @@ class HrvReadinessDbHelper(context: Context) :
         const val COLUMN_MUSCLE_SORENESS_1_5 = "muscle_soreness_1_5"
         const val COLUMN_CONTEXT_TAGS = "context_tags"
         const val COLUMN_SENSOR_MODALITY = "sensor_modality"
+        const val COLUMN_SLEEP_BEDTIME_MIN = "sleep_bedtime_min"
+        const val COLUMN_SLEEP_WAKE_MIN = "sleep_wake_min"
 
         const val CREATE_TABLE_HRV_READINESS = """
             CREATE TABLE IF NOT EXISTS $TABLE_HRV_READINESS (
@@ -85,7 +90,9 @@ class HrvReadinessDbHelper(context: Context) :
                 $COLUMN_MORNING_ENERGY_1_5 INTEGER,
                 $COLUMN_MUSCLE_SORENESS_1_5 INTEGER,
                 $COLUMN_CONTEXT_TAGS TEXT,
-                $COLUMN_SENSOR_MODALITY TEXT NOT NULL DEFAULT 'ECG'
+                $COLUMN_SENSOR_MODALITY TEXT NOT NULL DEFAULT 'ECG',
+                $COLUMN_SLEEP_BEDTIME_MIN INTEGER,
+                $COLUMN_SLEEP_WAKE_MIN INTEGER
             );
         """
 
@@ -107,61 +114,70 @@ class HrvReadinessDbHelper(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) {
-            db.execSQL(
-                """
-                CREATE TABLE ${TABLE_HRV_READINESS}_v2 (
-                    $COLUMN_ID INTEGER PRIMARY KEY AUTOINCREMENT,
-                    $COLUMN_TIMESTAMP_MS INTEGER NOT NULL,
-                    $COLUMN_DATE_ISO TEXT NOT NULL,
-                    $COLUMN_TIMEZONE_ID TEXT NOT NULL,
-                    $COLUMN_RESTING_HR_BPM INTEGER,
-                    $COLUMN_RMSSD_MS REAL,
-                    $COLUMN_LN_RMSSD REAL,
-                    $COLUMN_HRV_SCORE_100 REAL,
-                    $COLUMN_SDNN_MS REAL,
-                    $COLUMN_ARTIFACT_RATE_PCT REAL,
-                    $COLUMN_DURATION_SEC INTEGER,
-                    $COLUMN_POSTURE TEXT NOT NULL,
-                    $COLUMN_IS_PRIMARY_FOR_DAY INTEGER NOT NULL DEFAULT 0,
-                    $COLUMN_NOTES TEXT,
-                    $COLUMN_SLEEP_DURATION_MIN INTEGER,
-                    $COLUMN_SLEEP_QUALITY_1_5 INTEGER,
-                    $COLUMN_MORNING_ENERGY_1_5 INTEGER,
-                    $COLUMN_MUSCLE_SORENESS_1_5 INTEGER,
-                    $COLUMN_CONTEXT_TAGS TEXT
-                );
-                """.trimIndent()
-            )
-
-            db.execSQL(
-                """
-                INSERT INTO ${TABLE_HRV_READINESS}_v2 (
-                    $COLUMN_ID, $COLUMN_TIMESTAMP_MS, $COLUMN_DATE_ISO, $COLUMN_TIMEZONE_ID,
-                    $COLUMN_RESTING_HR_BPM, $COLUMN_RMSSD_MS, $COLUMN_LN_RMSSD, $COLUMN_HRV_SCORE_100,
-                    $COLUMN_SDNN_MS, $COLUMN_ARTIFACT_RATE_PCT, $COLUMN_DURATION_SEC, $COLUMN_POSTURE,
-                    $COLUMN_IS_PRIMARY_FOR_DAY, $COLUMN_NOTES
-                )
-                SELECT 
-                    $COLUMN_ID, $COLUMN_TIMESTAMP_MS, $COLUMN_DATE_ISO, $COLUMN_TIMEZONE_ID,
-                    $COLUMN_RESTING_HR_BPM, $COLUMN_RMSSD_MS, $COLUMN_LN_RMSSD, $COLUMN_HRV_SCORE_100,
-                    $COLUMN_SDNN_MS, $COLUMN_ARTIFACT_RATE_PCT, $COLUMN_DURATION_SEC, $COLUMN_POSTURE,
-                    $COLUMN_IS_PRIMARY_FOR_DAY, $COLUMN_NOTES
-                FROM $TABLE_HRV_READINESS;
-                """.trimIndent()
-            )
-
-            db.execSQL("DROP TABLE $TABLE_HRV_READINESS;")
-            db.execSQL("ALTER TABLE ${TABLE_HRV_READINESS}_v2 RENAME TO $TABLE_HRV_READINESS;")
-
-            db.execSQL(CREATE_INDEX_DATE_POSTURE)
-            db.execSQL(CREATE_INDEX_TIMESTAMP)
+        if (oldVersion < DB_VERSION_WELLNESS) {
+            upgradeToV2(db)
         }
-        if (oldVersion < 3) {
+        if (oldVersion < DB_VERSION_MODALITY) {
             db.execSQL(
                 "ALTER TABLE $TABLE_HRV_READINESS ADD COLUMN $COLUMN_SENSOR_MODALITY TEXT NOT NULL DEFAULT 'ECG';"
             )
         }
+        if (oldVersion < DB_VERSION_SLEEP_TIMES) {
+            db.execSQL(
+                "ALTER TABLE $TABLE_HRV_READINESS ADD COLUMN $COLUMN_SLEEP_BEDTIME_MIN INTEGER;"
+            )
+            db.execSQL(
+                "ALTER TABLE $TABLE_HRV_READINESS ADD COLUMN $COLUMN_SLEEP_WAKE_MIN INTEGER;"
+            )
+        }
+    }
+
+    private fun upgradeToV2(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE ${TABLE_HRV_READINESS}_v2 (
+                $COLUMN_ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                $COLUMN_TIMESTAMP_MS INTEGER NOT NULL,
+                $COLUMN_DATE_ISO TEXT NOT NULL,
+                $COLUMN_TIMEZONE_ID TEXT NOT NULL,
+                $COLUMN_RESTING_HR_BPM INTEGER,
+                $COLUMN_RMSSD_MS REAL,
+                $COLUMN_LN_RMSSD REAL,
+                $COLUMN_HRV_SCORE_100 REAL,
+                $COLUMN_SDNN_MS REAL,
+                $COLUMN_ARTIFACT_RATE_PCT REAL,
+                $COLUMN_DURATION_SEC INTEGER,
+                $COLUMN_POSTURE TEXT NOT NULL,
+                $COLUMN_IS_PRIMARY_FOR_DAY INTEGER NOT NULL DEFAULT 0,
+                $COLUMN_NOTES TEXT,
+                $COLUMN_SLEEP_DURATION_MIN INTEGER,
+                $COLUMN_SLEEP_QUALITY_1_5 INTEGER,
+                $COLUMN_MORNING_ENERGY_1_5 INTEGER,
+                $COLUMN_MUSCLE_SORENESS_1_5 INTEGER,
+                $COLUMN_CONTEXT_TAGS TEXT
+            );
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO ${TABLE_HRV_READINESS}_v2 (
+                $COLUMN_ID, $COLUMN_TIMESTAMP_MS, $COLUMN_DATE_ISO, $COLUMN_TIMEZONE_ID,
+                $COLUMN_RESTING_HR_BPM, $COLUMN_RMSSD_MS, $COLUMN_LN_RMSSD, $COLUMN_HRV_SCORE_100,
+                $COLUMN_SDNN_MS, $COLUMN_ARTIFACT_RATE_PCT, $COLUMN_DURATION_SEC, $COLUMN_POSTURE,
+                $COLUMN_IS_PRIMARY_FOR_DAY, $COLUMN_NOTES
+            )
+            SELECT
+                $COLUMN_ID, $COLUMN_TIMESTAMP_MS, $COLUMN_DATE_ISO, $COLUMN_TIMEZONE_ID,
+                $COLUMN_RESTING_HR_BPM, $COLUMN_RMSSD_MS, $COLUMN_LN_RMSSD, $COLUMN_HRV_SCORE_100,
+                $COLUMN_SDNN_MS, $COLUMN_ARTIFACT_RATE_PCT, $COLUMN_DURATION_SEC, $COLUMN_POSTURE,
+                $COLUMN_IS_PRIMARY_FOR_DAY, $COLUMN_NOTES
+            FROM $TABLE_HRV_READINESS;
+            """.trimIndent()
+        )
+        db.execSQL("DROP TABLE $TABLE_HRV_READINESS;")
+        db.execSQL("ALTER TABLE ${TABLE_HRV_READINESS}_v2 RENAME TO $TABLE_HRV_READINESS;")
+        db.execSQL(CREATE_INDEX_DATE_POSTURE)
+        db.execSQL(CREATE_INDEX_TIMESTAMP)
     }
 }
 
@@ -451,6 +467,23 @@ class HrvReadinessDatabaseManager private constructor(context: Context) {
             ORDER BY ${HrvReadinessDbHelper.COLUMN_TIMESTAMP_MS} ASC
         """
         db.rawQuery(query, arrayOf(dateIso, posture.name)).use { cursor ->
+            return HrvReadinessEntry.fromCursorBatch(cursor)
+        }
+    }
+
+    /**
+     * Retrieves all entries for a specific local calendar date [dateIso] across all postures
+     * ordered by timestamp ascending (`REQ-HRV-055.2`).
+     */
+    @Synchronized
+    fun getEntriesForDateIso(dateIso: String): List<HrvReadinessEntry> {
+        val db = database
+        val query = """
+            SELECT * FROM ${HrvReadinessDbHelper.TABLE_HRV_READINESS}
+            WHERE ${HrvReadinessDbHelper.COLUMN_DATE_ISO} = ?
+            ORDER BY ${HrvReadinessDbHelper.COLUMN_TIMESTAMP_MS} ASC
+        """
+        db.rawQuery(query, arrayOf(dateIso)).use { cursor ->
             return HrvReadinessEntry.fromCursorBatch(cursor)
         }
     }

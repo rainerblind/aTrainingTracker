@@ -366,4 +366,82 @@ class HrvReadinessEntryTest {
             legacy.parsedContextTags
         )
     }
+
+    @Test
+    fun sleepBedtimeAndWake_roundTripSymmetricallyAndDefaultNullOnLegacyCursor_TST_HRV_055_2() {
+        val entryWithRange = HrvReadinessEntry(
+            id = 51L,
+            timestampMs = 1731572800000L,
+            dateIso = "2026-12-01",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = 50,
+            rmssdMs = 64.0,
+            lnRmssd = 4.16,
+            hrvScore100 = 83.2,
+            posture = HrvPosture.SUPINE,
+            isPrimaryForDay = true,
+            sleepDurationMin = 450,
+            sleepBedtimeMin = 23 * 60 + 5,
+            sleepWakeMin = 6 * 60 + 35
+        )
+        val cv = entryWithRange.toContentValues()
+        assertEquals(1385, cv.getAsInteger(HrvReadinessDbHelper.COLUMN_SLEEP_BEDTIME_MIN).toInt())
+        assertEquals(395, cv.getAsInteger(HrvReadinessDbHelper.COLUMN_SLEEP_WAKE_MIN).toInt())
+
+        val sliderEntry = entryWithRange.copy(id = 52L, sleepBedtimeMin = null, sleepWakeMin = null)
+        val sliderCv = sliderEntry.toContentValues()
+        assertNull(sliderCv.getAsInteger(HrvReadinessDbHelper.COLUMN_SLEEP_BEDTIME_MIN))
+        assertNull(sliderCv.getAsInteger(HrvReadinessDbHelper.COLUMN_SLEEP_WAKE_MIN))
+
+        val v4Cols = fullColumns + arrayOf(
+            HrvReadinessDbHelper.COLUMN_SENSOR_MODALITY,
+            HrvReadinessDbHelper.COLUMN_SLEEP_BEDTIME_MIN,
+            HrvReadinessDbHelper.COLUMN_SLEEP_WAKE_MIN
+        )
+        val v4Cursor = MatrixCursor(v4Cols).apply {
+            addRow(
+                arrayOf<Any?>(
+                    51L, 1731572800000L, "2026-12-01", "Europe/Berlin",
+                    50, 64.0, 4.16, 83.2, null, null, null, "SUPINE", 1, null,
+                    450, 4, 4, 1, null, "ECG", 1385, 395
+                )
+            )
+            addRow(
+                arrayOf<Any?>(
+                    52L, 1731576400000L, "2026-12-01", "Europe/Berlin",
+                    50, 64.0, 4.16, 83.2, null, null, null, "SUPINE", 0, null,
+                    420, 3, 3, 1, null, "ECG", null, null
+                )
+            )
+        }
+        v4Cursor.moveToPosition(0)
+        val single0 = HrvReadinessEntry.fromCursor(v4Cursor)
+        v4Cursor.moveToPosition(1)
+        val single1 = HrvReadinessEntry.fromCursor(v4Cursor)
+        val batch = HrvReadinessEntry.fromCursorBatch(v4Cursor)
+
+        assertEquals(listOf(single0, single1), batch)
+        assertEquals(1385, single0.sleepBedtimeMin)
+        assertEquals(395, single0.sleepWakeMin)
+        assertNull(single1.sleepBedtimeMin)
+        assertNull(single1.sleepWakeMin)
+
+        // Legacy cursor without v4 columns yields null symmetrically
+        val legacyCursor = MatrixCursor(fullColumns).apply {
+            addRow(
+                arrayOf<Any?>(
+                    53L, 1731576400000L, "2026-12-01", "Europe/Berlin",
+                    50, 64.0, 4.16, 83.2, null, null, null, "SUPINE", 1, null,
+                    450, 4, 4, 1, null
+                )
+            )
+        }
+        legacyCursor.moveToFirst()
+        val legacySingle = HrvReadinessEntry.fromCursor(legacyCursor)
+        val legacyBatch = HrvReadinessEntry.fromCursorBatch(legacyCursor).single()
+        assertEquals(legacySingle, legacyBatch)
+        assertNull(legacySingle.sleepBedtimeMin)
+        assertNull(legacySingle.sleepWakeMin)
+        assertEquals(450, legacySingle.sleepDurationMin)
+    }
 }
