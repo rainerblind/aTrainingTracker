@@ -1823,13 +1823,16 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertEqual(key2, "ATT-9204")
             mock_create.assert_not_called()
 
+    @patch("jira_util.ensure_weekly_play_store_beta_ticket", return_value="ATT-9205")
     @patch("jira_util.ensure_weekly_qa_sample_ticket", return_value="ATT-9204")
     @patch("jira_util.ensure_weekly_full_test_suite_ticket", return_value="ATT-9203")
     @patch("jira_util.ensure_weekly_emulator_sweep_ticket", return_value="ATT-9202")
     @patch("jira_util.ensure_weekly_aspice_audit_ticket", return_value="ATT-9201")
     @patch("jira_util.ensure_weekly_review_ticket", return_value="ATT-9200")
-    def test_ensure_weekly_reviews_coordinates_both_pillars(self, mock_review, mock_audit, mock_sweep, mock_suite, mock_qa):
-        """TST-PRO-096.3 / TST-PRO-135.4 / TST-PRO-136.2 / ATT-9902: ensure_weekly_reviews dispatches all 5 weekly pillars."""
+    def test_ensure_weekly_reviews_coordinates_both_pillars(
+        self, mock_review, mock_audit, mock_sweep, mock_suite, mock_qa, mock_beta
+    ):
+        """TST-PRO-096.3 / TST-PRO-135.4 / TST-PRO-136.2 / TST-PRO-143.1 / ATT-9902 / ATT-9982: ensure_weekly_reviews dispatches all 6 weekly pillars."""
         res = jira_util.ensure_weekly_reviews(role="coordinator", force=True)
         self.assertEqual(
             res,
@@ -1839,6 +1842,7 @@ class TestJiraCliTooling(unittest.TestCase):
                 "emulator_sweep": "ATT-9202",
                 "full_test_suite": "ATT-9203",
                 "qa_sample": "ATT-9204",
+                "play_store_beta": "ATT-9205",
             },
         )
         mock_review.assert_called_once_with(role="coordinator", force=True)
@@ -1846,6 +1850,7 @@ class TestJiraCliTooling(unittest.TestCase):
         mock_sweep.assert_called_once_with(role="coordinator", force=True)
         mock_suite.assert_called_once_with(role="coordinator", force=True)
         mock_qa.assert_called_once_with(role="coordinator", force=True)
+        mock_beta.assert_called_once_with(role="coordinator", force=True)
 
     def test_select_greedy_bin_pack_tickets_with_capacity_ceiling(self):
         """TST-PRO-097.1: Multi-lane greedy bin-packing accumulates tickets up to max_sp_per_lane."""
@@ -6590,6 +6595,121 @@ class TestATT9517QaIndependenceAndTierStrings(unittest.TestCase):
             sweeps_readme = f.read()
         self.assertIn("connectedDebugAndroidTest", sweeps_readme)
         self.assertIn("GoldenWorkoutE2eAndroidTest", sweeps_readme)
+
+    def test_tst_pro_143_1_weekly_play_store_beta_overdue_and_ticket_creation(self):
+        """TST-PRO-143.1 / REQ-PRO-144.1 / ATT-9982: Beta tag overdue detection, substantive commits, closed-KW dedup & tier-a backlog ticket."""
+        from datetime import datetime, timedelta
+        import subprocess
+        import tempfile
+
+        git_env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "Test Bot",
+            "GIT_AUTHOR_EMAIL": "bot@example.com",
+            "GIT_COMMITTER_NAME": "Test Bot",
+            "GIT_COMMITTER_EMAIL": "bot@example.com",
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as f:
+                f.write("init\n")
+            subprocess.check_call(["git", "add", "README.md"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            init_env = {**git_env, "GIT_AUTHOR_DATE": "2026-11-10T10:00:00+00:00", "GIT_COMMITTER_DATE": "2026-11-10T10:00:00+00:00"}
+            subprocess.check_call(["git", "commit", "-m", "ATT-9982: init"], cwd=tmpdir, env=init_env, stdout=subprocess.DEVNULL)
+
+            # 1. No beta/* tags -> overdue
+            self.assertIsNone(jira_util._get_latest_beta_tag_info(repo_root=tmpdir))
+            self.assertTrue(jira_util.is_weekly_play_store_beta_overdue(repo_root=tmpdir))
+
+            # 2. Lightweight tag supported by %(creatordate:unix), then superseded by annotated tag
+            subprocess.check_call(["git", "tag", "beta/2026-11-10_01_Frueh"], cwd=tmpdir, env=git_env)
+            lw_info = jira_util._get_latest_beta_tag_info(repo_root=tmpdir)
+            self.assertIsNotNone(lw_info)
+            self.assertEqual(lw_info[0], "beta/2026-11-10_01_Frueh")
+
+            tag_env = {**git_env, "GIT_COMMITTER_DATE": "2026-11-25T10:00:00+00:00"}
+            subprocess.check_call(
+                ["git", "tag", "-a", "beta/2026-11-25_01_Frueh", "-m", "annotated beta"],
+                cwd=tmpdir, env=tag_env,
+            )
+            ann_info = jira_util._get_latest_beta_tag_info(repo_root=tmpdir)
+            self.assertEqual(ann_info[0], "beta/2026-11-25_01_Frueh")
+
+            # Same ISO week (2026-KW48, 2 days later) -> NOT overdue
+            self.assertFalse(
+                jira_util.is_weekly_play_store_beta_overdue(repo_root=tmpdir, now=datetime(2026, 11, 27, 12, 0))
+            )
+
+            # New ISO week (2026-KW49 Monday) with ONLY a pure bump versionCode commit -> NOT overdue
+            with open(os.path.join(tmpdir, "README.md"), "a", encoding="utf-8") as f:
+                f.write("bump\n")
+            subprocess.check_call(["git", "add", "README.md"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(
+                ["git", "commit", "-m", "chore(beta): bump versionCode to 274 for beta/2026-11-25_01_Frueh (ATT-9982)"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+            self.assertFalse(
+                jira_util.is_weekly_play_store_beta_overdue(repo_root=tmpdir, now=datetime(2026, 11, 30, 9, 0))
+            )
+
+            # Add substantive commit -> overdue on new ISO week (Monday KW49, only 5 days after Wed KW48) AND >= 6 days
+            with open(os.path.join(tmpdir, "README.md"), "a", encoding="utf-8") as f:
+                f.write("feature\n")
+            subprocess.check_call(["git", "add", "README.md"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(
+                ["git", "commit", "-m", "ATT-9999: Add radar chart filter"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+            self.assertTrue(
+                jira_util.is_weekly_play_store_beta_overdue(repo_root=tmpdir, now=datetime(2026, 11, 30, 9, 0))
+            )
+            self.assertTrue(
+                jira_util.is_weekly_play_store_beta_overdue(
+                    repo_root=tmpdir, now=ann_info[1] + timedelta(days=6)
+                )
+            )
+
+        # 3. Overdue-first short-circuit skips Jira search
+        with patch("jira_util.is_weekly_play_store_beta_overdue", return_value=False), \
+             patch("jira_util.paged_jql_search") as mock_search:
+            self.assertIsNone(jira_util.ensure_weekly_play_store_beta_ticket(role="coordinator"))
+            mock_search.assert_not_called()
+
+        # 4. Deduplication queries both open AND already-closed current-ISO-week tickets
+        with patch("jira_util.is_weekly_play_store_beta_overdue", return_value=True), \
+             patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", return_value=[{
+                 "key": "ATT-9888",
+                 "fields": {
+                     "summary": "Play Store Open Testing Release (2026-KW49)",
+                     "status": {"name": "Erledigt"},
+                     "labels": ["weekly-play-store-beta"],
+                 },
+             }]) as mock_search, \
+             patch("jira_util.create_issue") as mock_create:
+            existing_key = jira_util.ensure_weekly_play_store_beta_ticket(role="coordinator")
+            self.assertEqual(existing_key, "ATT-9888")
+            mock_create.assert_not_called()
+            jql_arg = mock_search.call_args.args[0]
+            self.assertIn('status != "Erledigt" OR summary ~', jql_arg)
+
+        # 5. Ticket creation passes add_to_sprint=False, parent='ATT-232', explicit tier='tier-a', and runbook
+        with patch("jira_util.is_weekly_play_store_beta_overdue", return_value=True), \
+             patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", return_value=[]), \
+             patch("jira_util.create_issue", return_value="ATT-9991") as mock_create:
+            new_key = jira_util.ensure_weekly_play_store_beta_ticket(role="coordinator")
+            self.assertEqual(new_key, "ATT-9991")
+            kw = mock_create.call_args.kwargs
+            self.assertEqual(kw["parent_key"], "ATT-232")
+            self.assertFalse(kw["add_to_sprint"])
+            self.assertTrue(kw["rank_top"])
+            self.assertEqual(kw["tier"], "tier-a")
+            self.assertIn("tier-a", kw["labels"])
+            self.assertIn("weekly-play-store-beta", kw["labels"])
+            self.assertIn("gh workflow run android-weekly-beta.yml", kw["description"])
+            self.assertIn("gh run watch", kw["description"])
+            self.assertIn("jira_comment_posted == false", kw["description"])
 
 
 if __name__ == "__main__":

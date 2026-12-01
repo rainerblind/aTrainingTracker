@@ -16,20 +16,108 @@ Invariants:
 
 import argparse
 import contextlib
+import errno
 import fcntl
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 
 DEFAULT_LOCK_FILE = "/tmp/att_build_merge.lock"
 DEFAULT_TIMEOUT_SEC = 600.0
 POLL_INTERVAL_SEC = 0.25
+CMD_TIMEOUT_EXIT_CODE = 124
 DEFAULT_WARM_VERIFY_WORKTREE = os.path.expanduser("~/.cache/att_wt_verify_warm")
 WARM_WORKTREE_ENV_VAR = "ATT_WARM_VERIFY_WORKTREE"
 WARM_CONFIG_SYMLINKS = ("local.properties", "secrets.properties", ".env.jira")
+
+
+def _acquire_flock_with_sigalrm(fd, lock_path, timeout_sec):
+    """
+    Acquires blocking kernel LOCK_EX on the main thread with an interruptible SIGALRM
+    itimer deadline, saving and restoring any prior SIGALRM handler and ITIMER_REAL.
+    """
+    if timeout_sec is None:
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                return
+            except InterruptedError:
+                continue
+
+    timeout_val = float(timeout_sec)
+    prev_handler = signal.getsignal(signal.SIGALRM)
+    prev_itimer = signal.getitimer(signal.ITIMER_REAL)
+    wait_start = time.monotonic()
+    deadline = wait_start + timeout_val
+    lock_acquired = False
+
+    def _alarm_handler(_signum, _frame):
+        if lock_acquired:
+            return
+        raise TimeoutError(
+            f"Timeout ({timeout_val:.1f}s) exceeded waiting for lock on {lock_path}"
+        )
+
+    try:
+        signal.signal(signal.SIGALRM, _alarm_handler)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.0:
+                raise TimeoutError(
+                    f"Timeout ({timeout_val:.1f}s) exceeded waiting for lock on {lock_path}"
+                )
+            signal.setitimer(signal.ITIMER_REAL, remaining)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                lock_acquired = True
+                return
+            except InterruptedError:
+                continue
+    finally:
+        elapsed = time.monotonic() - wait_start
+        signal.setitimer(signal.ITIMER_REAL, 0.0, 0.0)
+        signal.signal(signal.SIGALRM, prev_handler)
+        old_rem, old_interval = prev_itimer
+        if old_rem > 0.0 or old_interval > 0.0:
+            restored_rem = max(1e-6, old_rem - elapsed) if old_rem > 0.0 else 0.0
+            signal.setitimer(signal.ITIMER_REAL, restored_rem, old_interval)
+
+
+def _acquire_flock_non_main_thread(fd, lock_path, timeout_sec, poll_interval):
+    """
+    Thread-safe fallback when sprint_lock runs off the main thread (where SIGALRM
+    cannot be registered). Uses blocking LOCK_EX when timeout_sec is None, or
+    bounded LOCK_NB polling when a finite timeout is requested.
+    """
+    if timeout_sec is None:
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                return
+            except InterruptedError:
+                continue
+
+    timeout_val = float(timeout_sec)
+    deadline = time.monotonic() + timeout_val
+    sleep_step = max(0.01, min(float(poll_interval), 0.05))
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.0:
+                raise TimeoutError(
+                    f"Timeout ({timeout_val:.1f}s) exceeded waiting for lock on {lock_path}"
+                )
+            time.sleep(min(sleep_step, remaining))
 
 
 @contextlib.contextmanager
@@ -40,7 +128,8 @@ def sprint_lock(
 ):
     """
     Context manager acquiring an exclusive POSIX flock on lock_path.
-    Polls with non-blocking LOCK_NB until acquired or timeout_sec is exceeded.
+    Uses a fast non-blocking probe followed by fair blocking kernel LOCK_EX guarded
+    by SIGALRM on the main thread (with safe fallback for non-main threads).
     Releases lock and closes fd in finally block.
     """
     lock_dir = os.path.dirname(os.path.abspath(lock_path))
@@ -52,34 +141,40 @@ def sprint_lock(
         return
 
     fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)
-    start_time = time.time()
     acquired = False
-    printed_wait = False
     prev_env = os.environ.get("ATT_SPRINT_LOCK_HELD")
 
     try:
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                acquired = True
-                if lock_path == DEFAULT_LOCK_FILE:
-                    os.environ["ATT_SPRINT_LOCK_HELD"] = "1"
-                break
-            except (BlockingIOError, IOError, OSError):
-                elapsed = time.time() - start_time
-                if elapsed >= timeout_sec:
-                    raise TimeoutError(
-                        f"Timeout ({timeout_sec:.1f}s) exceeded waiting for lock on {lock_path}"
-                    )
-                if not printed_wait:
-                    print(
-                        f"[flock] Waiting for lock on {lock_path} (held by concurrent worker)...",
-                        file=sys.stderr,
-                        flush=True,
-                    )
-                    printed_wait = True
-                time.sleep(poll_interval)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            acquired = True
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+                raise
 
+        if not acquired:
+            if timeout_sec is not None and float(timeout_sec) <= 0.0:
+                raise TimeoutError(
+                    f"Timeout ({float(timeout_sec):.1f}s) exceeded waiting for lock on {lock_path}"
+                )
+            print(
+                f"[flock] Waiting for lock on {lock_path} (held by concurrent worker)...",
+                file=sys.stderr,
+                flush=True,
+            )
+            can_use_sigalrm = (
+                threading.current_thread() is threading.main_thread()
+                and hasattr(signal, "SIGALRM")
+                and hasattr(signal, "setitimer")
+            )
+            if can_use_sigalrm:
+                _acquire_flock_with_sigalrm(fd, lock_path, timeout_sec)
+            else:
+                _acquire_flock_non_main_thread(fd, lock_path, timeout_sec, poll_interval)
+            acquired = True
+
+        if lock_path == DEFAULT_LOCK_FILE:
+            os.environ["ATT_SPRINT_LOCK_HELD"] = "1"
         yield fd
     finally:
         if acquired and lock_path == DEFAULT_LOCK_FILE:
@@ -96,6 +191,67 @@ def sprint_lock(
             os.close(fd)
         except OSError:
             pass
+
+
+def _terminate_process_group(proc, pgid=None):
+    """Terminates the child process group (SIGTERM then SIGKILL) before reaping."""
+    if pgid is not None and hasattr(os, "killpg"):
+        for sig, pause in ((signal.SIGTERM, 0.1), (signal.SIGKILL, 0.0)):
+            try:
+                os.killpg(pgid, sig)
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+            if pause > 0:
+                time.sleep(pause)
+    else:
+        try:
+            proc.terminate()
+            time.sleep(0.1)
+            proc.kill()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=2.0)
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+
+
+def _run_subprocess(cmd, cwd=None, cmd_timeout_sec=None):
+    """
+    Runs cmd with stdin=DEVNULL in its own session (preventing PTY SIGTTIN/SIGTTOU
+    lock wedges), enforces optional cmd_timeout_sec, and cleanly terminates the
+    entire child process tree on timeout or interruption.
+    """
+    if cmd_timeout_sec is not None and float(cmd_timeout_sec) <= 0.0:
+        raise ValueError(f"cmd_timeout_sec must be > 0, got {cmd_timeout_sec}")
+
+    use_shell = isinstance(cmd, str)
+    cmd_arg = cmd if use_shell else list(cmd)
+    timeout_val = float(cmd_timeout_sec) if cmd_timeout_sec is not None else None
+
+    popen_kwargs = {
+        "shell": use_shell,
+        "cwd": cwd,
+        "stdin": subprocess.DEVNULL,
+    }
+    if os.name == "posix":
+        popen_kwargs["start_new_session"] = True
+
+    proc = subprocess.Popen(cmd_arg, **popen_kwargs)
+    pgid = proc.pid if os.name == "posix" else None
+    try:
+        return proc.wait(timeout=timeout_val)
+    except subprocess.TimeoutExpired:
+        _terminate_process_group(proc, pgid=pgid)
+        print(
+            f"[cmd-timeout] Command exceeded {timeout_val:.1f}s timeout; terminated process tree.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return CMD_TIMEOUT_EXIT_CODE
+    except BaseException:
+        _terminate_process_group(proc, pgid=pgid)
+        raise
 
 
 def is_lock_busy(lock_path=DEFAULT_LOCK_FILE):
@@ -120,18 +276,21 @@ def is_lock_busy(lock_path=DEFAULT_LOCK_FILE):
             pass
 
 
-def run_locked(cmd, lock_path=DEFAULT_LOCK_FILE, timeout_sec=DEFAULT_TIMEOUT_SEC):
+def run_locked(
+    cmd,
+    lock_path=DEFAULT_LOCK_FILE,
+    timeout_sec=DEFAULT_TIMEOUT_SEC,
+    cmd_timeout_sec=None,
+):
     """
     Executes cmd under an exclusive POSIX flock.
     cmd can be a list of string args or a single shell string.
-    Returns the subprocess exit code.
+    Returns the subprocess exit code (124 if cmd_timeout_sec is exceeded).
     """
+    if cmd_timeout_sec is not None and float(cmd_timeout_sec) <= 0.0:
+        raise ValueError(f"cmd_timeout_sec must be > 0, got {cmd_timeout_sec}")
     with sprint_lock(lock_path=lock_path, timeout_sec=timeout_sec):
-        if isinstance(cmd, str):
-            res = subprocess.run(cmd, shell=True)
-        else:
-            res = subprocess.run(cmd)
-        return res.returncode
+        return _run_subprocess(cmd, cmd_timeout_sec=cmd_timeout_sec)
 
 
 def git_cmd(args, cwd=None, check=True):
@@ -789,11 +948,14 @@ def run_in_warm_worktree(
     cwd=None,
     lock_path=DEFAULT_LOCK_FILE,
     timeout_sec=DEFAULT_TIMEOUT_SEC,
+    cmd_timeout_sec=None,
 ):
     """
     Prepares the persistent warm verify worktree at `ref` (detached HEAD) under flock
-    and optionally executes `cmd` inside it, propagating its exit code.
+    and optionally executes `cmd` inside it, propagating its exit code (124 on cmd timeout).
     """
+    if cmd_timeout_sec is not None and float(cmd_timeout_sec) <= 0.0:
+        raise ValueError(f"cmd_timeout_sec must be > 0, got {cmd_timeout_sec}")
     with sprint_lock(lock_path=lock_path, timeout_sec=timeout_sec):
         info = prepare_warm_verify_worktree(ref=ref, warm_dir=warm_dir, cwd=cwd)
         print(
@@ -804,11 +966,11 @@ def run_in_warm_worktree(
         if not cmd:
             print(info["warm_dir"])
             return 0
-        if isinstance(cmd, str):
-            res = subprocess.run(cmd, shell=True, cwd=info["warm_dir"])
-        else:
-            res = subprocess.run(list(cmd), cwd=info["warm_dir"])
-        return res.returncode
+        return _run_subprocess(
+            cmd,
+            cwd=info["warm_dir"],
+            cmd_timeout_sec=cmd_timeout_sec,
+        )
 
 
 def main():
@@ -826,6 +988,13 @@ def main():
         type=float,
         default=float(os.environ.get("ATT_LOCK_TIMEOUT", DEFAULT_TIMEOUT_SEC)),
         help=f"Timeout in seconds waiting for lock (default: {DEFAULT_TIMEOUT_SEC}s or $ATT_LOCK_TIMEOUT).",
+    )
+    parser.add_argument(
+        "--cmd-timeout",
+        type=float,
+        default=None,
+        metavar="SEC",
+        help="Optional timeout in seconds for the wrapped command itself (terminates child process tree cleanly, exits 124, and releases lock without PTY SIGTTOU).",
     )
     parser.add_argument(
         "--check-status",
@@ -888,6 +1057,9 @@ def main():
 
     args = parser.parse_args()
 
+    if args.cmd_timeout is not None and args.cmd_timeout <= 0.0:
+        parser.error("--cmd-timeout must be > 0")
+
     if args.check_status:
         busy = is_lock_busy(args.lock_file)
         if busy:
@@ -930,6 +1102,7 @@ def main():
                 warm_dir=args.warm_dir,
                 lock_path=args.lock_file,
                 timeout_sec=args.timeout,
+                cmd_timeout_sec=args.cmd_timeout,
             )
             sys.exit(ret)
         except TimeoutError as te:
@@ -944,7 +1117,12 @@ def main():
         sys.exit(2)
 
     try:
-        ret = run_locked(cmd, lock_path=args.lock_file, timeout_sec=args.timeout)
+        ret = run_locked(
+            cmd,
+            lock_path=args.lock_file,
+            timeout_sec=args.timeout,
+            cmd_timeout_sec=args.cmd_timeout,
+        )
         sys.exit(ret)
     except TimeoutError as te:
         print(f"ERROR: {te}", file=sys.stderr)

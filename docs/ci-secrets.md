@@ -92,3 +92,21 @@ After adding secrets:
 
 - Push any commit to a branch to trigger the **Android Branch Build** workflow.
 - Create and push a tag matching `v*` or `release-*` to trigger the **Android Release** workflow.
+- Trigger **Android Weekly Open Testing (Beta)** via `workflow_dispatch` on `develop` (`gh workflow run android-weekly-beta.yml --ref develop -f schicht_name=<SCHICHT> -f jira_ticket_key=<KEY>`).
+
+## Google Play Open Testing (Beta) Publishing (`ATT-9982` / `REQ-PRO-144`)
+
+Weekly PO-approved `develop` $\rightarrow$ Open Testing (`tracks: beta`) drops via `.github/workflows/android-weekly-beta.yml` reuse the release signing secrets above (`RELEASE_KEYSTORE_BASE64`, `RELEASE_KEY_ALIAS`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_PASSWORD`) plus one required Play Console secret and optional Jira automation secrets:
+
+| Secret | Required | Purpose |
+|--------|----------|---------|
+| `PLAY_STORE_SERVICE_ACCOUNT_JSON` | **Yes** | Full JSON key of a dedicated Google Cloud / Play Console Service Account restricted strictly to **Release to testing tracks** (*never* Production or Store Listing). |
+| `JIRA_URL` | Optional | Base Jira URL (e.g. `https://atrainingtracker.atlassian.net`) for direct CI audit commenting on the weekly ticket. |
+| `JIRA_USER` | Optional | Jira service account email paired with `JIRA_API_TOKEN`. |
+| `JIRA_API_TOKEN` | Optional | Jira API token for posting the automated beta release audit comment (when omitted, the executing Schicht agent posts the comment from `beta_release_evidence.json`). |
+
+### One-Time PO Play Console Setup
+1. **Activate Open Testing Track Once**: In Google Play Console (**Testing → Open testing**), upload one initial signed AAB manually to activate the `beta` track (Google Play requires one initial manual upload before the Android Publisher API can create edits on a track).
+2. **Create Least-Privilege Service Account**: In Google Cloud Console (linked to Play Console), create a Service Account (e.g. `att-beta-publisher`) and generate a JSON key. Never commit the JSON key to Git; if stored locally, restrict permissions to `0600` (`check_secrets_hygiene.py`).
+3. **Grant Minimal Play Console Permissions**: Under **Play Console → Users and permissions → Invite new users**, invite the Service Account email with **App permissions** scoped strictly to `com.atrainingtracker` and **Release to testing tracks** ONLY (explicitly **uncheck** *Release to production* and *Manage store presence*).
+4. **Store GitHub Secret**: Paste the full Service Account JSON contents into GitHub **Settings → Secrets and variables → Actions → `PLAY_STORE_SERVICE_ACCOUNT_JSON`**.

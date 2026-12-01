@@ -23,6 +23,7 @@ import com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMath
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 
 /**
  * Immutable UI state representing whether a live car-driving reminder alert is currently active
@@ -88,11 +89,7 @@ object VehicleDrivingAlertStateRepository {
         _trimFeedback.value = feedback
     }
 
-    /** Consumes and clears any pending trim feedback event. */
+    /** Atomically consumes and clears any pending trim feedback event (`REQ-STB-037.5`). */
     @JvmStatic
-    fun consumeTrimFeedback(): VehicleDrivingTrimFeedback? {
-        val current = _trimFeedback.value
-        _trimFeedback.value = null
-        return current
-    }
+    fun consumeTrimFeedback(): VehicleDrivingTrimFeedback? = _trimFeedback.getAndUpdate { null }
 }

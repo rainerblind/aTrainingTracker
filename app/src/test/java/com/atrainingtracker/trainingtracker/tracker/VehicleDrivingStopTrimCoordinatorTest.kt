@@ -356,4 +356,46 @@ class VehicleDrivingStopTrimCoordinatorTest {
         }
         assertTrue("CancellationException from RR deletion must propagate", cancelled)
     }
+
+    @Test
+    @Tst("TST-STB-037.5")
+    fun testConsumeTrimFeedback_isAtomicUnderConcurrentPublishAndConsume() {
+        val totalPublishes = 2_000
+        val seenIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+        val duplicateCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val startGate = java.util.concurrent.CountDownLatch(1)
+        val producerDone = java.util.concurrent.atomic.AtomicBoolean(false)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val consumers = (1..3).map {
+                pool.submit {
+                    startGate.await()
+                    while (!producerDone.get() || VehicleDrivingAlertStateRepository.trimFeedback.value != null) {
+                        val consumed = VehicleDrivingAlertStateRepository.consumeTrimFeedback()
+                        if (consumed != null && !seenIds.add(consumed.workoutId)) {
+                            duplicateCount.incrementAndGet()
+                        }
+                    }
+                }
+            }
+            val producer = pool.submit {
+                startGate.await()
+                for (id in 1L..totalPublishes.toLong()) {
+                    VehicleDrivingAlertStateRepository.publishTrimFeedback(
+                        VehicleDrivingTrimFeedback.FallbackUnmodified(id)
+                    )
+                }
+                producerDone.set(true)
+            }
+            startGate.countDown()
+            producer.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            consumers.forEach { it.get(10, java.util.concurrent.TimeUnit.SECONDS) }
+
+            assertEquals("Each published trim feedback must be consumed at most once", 0, duplicateCount.get())
+            assertTrue("Consumers must observe published feedback items", seenIds.isNotEmpty())
+            assertNull("State must be cleared after draining", VehicleDrivingAlertStateRepository.consumeTrimFeedback())
+        } finally {
+            pool.shutdownNow()
+        }
+    }
 }

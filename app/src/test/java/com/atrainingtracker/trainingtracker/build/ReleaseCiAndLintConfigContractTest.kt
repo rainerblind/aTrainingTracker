@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.build
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -1290,5 +1291,81 @@ class ReleaseCiAndLintConfigContractTest {
             "docs/ci-secrets.md must document check_secrets_hygiene.py (REQ-PRO-124.1)",
             ciSecretsContent.contains("check_secrets_hygiene.py")
         )
+    }
+
+    @Tst("TST-PRO-143.3")
+    @Test
+    fun testWeeklyBetaWorkflow_securityOrderingInputsAndPostUploadPushContract() {
+        val betaWorkflowFile = findRepoRootFile(
+            ".github/workflows/android-weekly-beta.yml",
+            "../.github/workflows/android-weekly-beta.yml"
+        )
+        assertTrue("Weekly beta workflow must exist (REQ-PRO-144.3)", betaWorkflowFile.isFile)
+        val content = betaWorkflowFile.readText()
+
+        // Workflow triggers, concurrency, least privilege, and develop branch guard
+        assertTrue("Must trigger via workflow_dispatch (REQ-PRO-144.3)", content.contains("workflow_dispatch:"))
+        for (input in listOf("schicht_name:", "jira_ticket_key:", "force:", "changes_not_sent_for_review:")) {
+            assertTrue("Must declare input $input (REQ-PRO-144.3)", content.contains(input))
+        }
+        assertTrue("Must serialize with cancel-in-progress: false (REQ-PRO-144.3)", content.contains("cancel-in-progress: false"))
+        assertTrue("Must declare top-level contents: read (REQ-PRO-144.3)", content.contains("contents: read"))
+        assertTrue("Must scope contents: write to publish job (REQ-PRO-144.3)", content.contains("contents: write"))
+        assertTrue("Must guard refs/heads/develop (REQ-PRO-144.3)", content.contains("refs/heads/develop"))
+
+        // Secret hygiene (REQ-STP-008) & fail-fast check
+        assertTrue("Must require PLAY_STORE_SERVICE_ACCOUNT_JSON", content.contains("PLAY_STORE_SERVICE_ACCOUNT_JSON"))
+        assertFalse("Must never write keyStorePassword to disk (REQ-STP-008)", content.contains("keyStorePassword="))
+        assertFalse("Must never write keyAliasPassword to disk (REQ-STP-008)", content.contains("keyAliasPassword="))
+
+        // SHA-pinned r0adkll/upload-google-play@v1.1.5 non-deprecated inputs
+        val uploadPin = "r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5"
+        assertTrue("Must pin r0adkll/upload-google-play to v1.1.5 SHA (REQ-PRO-144.3)", content.contains(uploadPin))
+        assertTrue("Must use serviceAccountJsonPlainText", content.contains("serviceAccountJsonPlainText: \${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}"))
+        assertTrue("Must use releaseFiles for app-release.aab", content.contains("releaseFiles: app/build/outputs/bundle/release/app-release.aab"))
+        assertTrue("Must upload R8 mappingFile", content.contains("mappingFile: app/build/outputs/mapping/release/mapping.txt"))
+        assertTrue("Must target tracks: beta", content.contains("tracks: beta"))
+        assertTrue("Must pass whatsNewDirectory", content.contains("whatsNewDirectory: build-evidence/beta-whatsnew"))
+        assertFalse("Must NOT use deprecated 'track:' key", Regex("""(?m)^\s*track:\s*""").containsMatchIn(content))
+        assertFalse("Must NOT use deprecated 'releaseFile:' key", Regex("""(?m)^\s*releaseFile:\s*""").containsMatchIn(content))
+        assertFalse("Must never target production track", Regex("""(?m)^\s*tracks?:\s*production\b""").containsMatchIn(content))
+
+        // Strict ordering: testDebugUnitTest & secret hygiene & bundleRelease < upload < git push
+        val testIdx = content.indexOf("./gradlew :app:testDebugUnitTest")
+        val hygieneIdx = content.indexOf("python3 tools/check_secrets_hygiene.py")
+        val bundleIdx = content.indexOf("./gradlew :app:bundleRelease -PbetaVersionName=")
+        val uploadIdx = content.indexOf(uploadPin)
+        val pushIdx = content.indexOf("git push origin")
+        assertTrue("testDebugUnitTest must precede bundleRelease", testIdx in 0 until bundleIdx)
+        assertTrue("check_secrets_hygiene.py must precede bundleRelease", hygieneIdx in 0 until bundleIdx)
+        assertTrue("bundleRelease must precede Play Store upload", bundleIdx in 0 until uploadIdx)
+        assertTrue("Play Store upload must strictly precede git push (Criterion 4)", uploadIdx in 0 until pushIdx)
+
+        // Post-upload git identity, annotated tag via baseline_manager.py tag, concurrent reconciliation & evidence JSON
+        assertTrue("Must configure git user.name", content.contains("git config user.name"))
+        assertTrue("Must configure git user.email", content.contains("git config user.email"))
+        assertTrue("Must create annotated tag via baseline_manager.py tag", content.contains("python3 tools/baseline_manager.py tag"))
+        assertTrue("Must check ORIGIN_VC < UPLOADED_VC on concurrent advance", content.contains("ORIGIN_VC") && content.contains("-lt"))
+        assertTrue("Must emit beta_release_evidence.json with jira_comment_posted", content.contains("beta_release_evidence.json") && content.contains("jira_comment_posted"))
+    }
+
+    @Tst("TST-PRO-143.4")
+    @Test
+    fun testWeeklyBetaGovernanceDocsAndPlayConsoleSetupContract() {
+        val releaseSkill = findRepoRootFile(".agents/skills/release-manager/SKILL.md", "../.agents/skills/release-manager/SKILL.md").readText()
+        assertTrue("release-manager must document Phase 7 Open Testing beta workflow (REQ-PRO-144.4)", releaseSkill.contains("Phase 7: Weekly PO-Approved Open Testing (Beta)"))
+        assertTrue("release-manager must document gh workflow run / gh run watch / jira_comment_posted runbook", releaseSkill.contains("gh workflow run android-weekly-beta.yml") && releaseSkill.contains("gh run watch") && releaseSkill.contains("jira_comment_posted == false"))
+        assertTrue("release-manager must retain production check-release-acceptance & REQ-PRO-072 gates", releaseSkill.contains("check-release-acceptance") && releaseSkill.contains("REQ-PRO-072"))
+
+        val ciSecrets = findRepoRootFile("docs/ci-secrets.md", "../docs/ci-secrets.md").readText()
+        for (token in listOf("PLAY_STORE_SERVICE_ACCOUNT_JSON", "Release to testing tracks", "Open testing", "JIRA_URL", "JIRA_USER", "JIRA_API_TOKEN")) {
+            assertTrue("docs/ci-secrets.md must document '$token' (REQ-PRO-144.4)", ciSecrets.contains(token))
+        }
+
+        val cmPlan = findRepoRootFile("docs/management/cm_plan.md", "../docs/management/cm_plan.md").readText()
+        assertTrue("cm_plan.md must document immutable annotated beta/* tags (REQ-PRO-144.4)", cmPlan.contains("beta/<YYYY-MM-DD>_<SCHICHT_SLUG>") && cmPlan.contains("REQ-PRO-144"))
+
+        val govRules = findRepoRootFile(".agents/rules/aspice_governance.md", "../.agents/rules/aspice_governance.md").readText()
+        assertTrue("aspice_governance.md Rule 3.5 must document 6th weekly Play Store Beta pillar (REQ-PRO-144)", govRules.contains("REQ-PRO-144") && govRules.contains("Play Store Open Testing"))
     }
 }

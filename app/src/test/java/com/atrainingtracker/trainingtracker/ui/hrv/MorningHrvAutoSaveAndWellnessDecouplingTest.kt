@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.hrv
 
 import android.app.Application
 import android.content.Context
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.ProtocolType
@@ -32,9 +33,13 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDbHelper
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -50,11 +55,15 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 import java.time.LocalDate
+import java.util.UUID
 
 private const val TEST_STABILIZATION_SEC = 1
 private const val TEST_DURATION_SEC = 2
@@ -87,9 +96,13 @@ private const val PRIOR_SCORE_100 = 80.2
 @Config(sdk = [34])
 class MorningHrvAutoSaveAndWellnessDecouplingTest {
 
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
     private lateinit var application: Application
     private lateinit var hrvRepository: HrvReadinessRepository
     private lateinit var banalRepository: BANALServiceRepository
+    private lateinit var dataStoreScope: CoroutineScope
     private val testDispatcher = StandardTestDispatcher()
 
     @Before
@@ -103,17 +116,33 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
         application.deleteDatabase(HrvReadinessDbHelper.DB_NAME)
         HrvReadinessDatabaseManager.resetForTesting(null)
         HrvReadinessRepository.resetForTesting(null)
+        TuningPreferencesDataStore.setInstanceForTesting(null)
 
         val dbManager = HrvReadinessDatabaseManager.getInstance(application)
         hrvRepository = HrvReadinessRepository(dbManager, testDispatcher)
         HrvReadinessRepository.resetForTesting(hrvRepository)
         BANALServiceRepository.resetForTesting(null)
         banalRepository = BANALServiceRepository.getInstance(application)
+
+        dataStoreScope = CoroutineScope(testDispatcher + SupervisorJob())
+        val rawDataStore = PreferenceDataStoreFactory.create(
+            scope = dataStoreScope,
+            produceFile = { File(tempFolder.root, "autosave_tuning_${UUID.randomUUID()}.preferences_pb") }
+        )
+        TuningPreferencesDataStore.setInstanceForTesting(
+            TuningPreferencesDataStore.createForTesting(
+                context = application,
+                testScope = dataStoreScope,
+                dataStoreOverride = rawDataStore
+            )
+        )
     }
 
     @After
     fun tearDown() {
         BANALServiceRepository.resetForTesting(null)
+        TuningPreferencesDataStore.setInstanceForTesting(null)
+        dataStoreScope.cancel()
         Dispatchers.resetMain()
         application.deleteDatabase(HrvReadinessDbHelper.DB_NAME)
         HrvReadinessDatabaseManager.resetForTesting(null)
@@ -124,7 +153,8 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
         application = application,
         banalServiceRepository = banalRepository,
         hrvReadinessRepository = hrvRepository,
-        dispatcher = testDispatcher
+        dispatcher = testDispatcher,
+        ioDispatcher = testDispatcher
     )
 
     private fun TestScope.runCleanMeasurementToCompletion(viewModel: MorningHrvCheckViewModel) {

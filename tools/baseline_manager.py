@@ -9,11 +9,14 @@ Manages immutable annotated baseline tags, deterministic baseline content manife
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
 
@@ -21,6 +24,11 @@ PROTECTED_BRANCHES = frozenset({"master", "develop", "HEAD"})
 _SWEEP_REPORT_FILENAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_sweep\.md$")
 _SWEEP_VERDICT_RE = re.compile(r"\*\*Verdict\*\*:\s*`?([A-Za-z0-9_-]+)`?")
 _SWEEP_ROW_VERDICT_RE = re.compile(r"\|\s*`(PASS|FAIL)`\s*\|")
+DEFAULT_MAX_ARCHIVED_APKS = 10
+_ARCHIVE_APK_FILENAME_RE = re.compile(r"^aTrainingTracker-.+\.apk$")
+_BETA_BUMP_COMMIT_RE = re.compile(r"^chore\((?:beta|baseline)\):\s*bump\s+versionCode\b", re.IGNORECASE)
+_BETA_NOISE_COMMIT_RE = re.compile(r"^(?:chore\((?:ceremony2|baseline|beta)\):|Merge\b)", re.IGNORECASE)
+_VERSION_CODE_RE = re.compile(r"(versionCode\s*=\s*)(\d+)")
 
 
 def _run_git(args: List[str], repo_root: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -42,6 +50,355 @@ def sanitize_baseline_dirname(baseline: str) -> str:
     """Converts a baseline tag (e.g. 'sprint/2026-11-17_02_Spät' or 'V5.0.0') into a single directory name."""
     cleaned = baseline.strip().strip("/")
     return cleaned.replace("/", "_")
+
+
+def get_default_apk_cache_dir() -> str:
+    """Returns the default local cache directory for Schicht Abschlussstand APKs."""
+    return os.path.expanduser("~/.cache/att_schicht_apks")
+
+
+def normalize_schicht_name(raw: Optional[str]) -> str:
+    """
+    ASCII-normalizes a Schicht name identically to app/build.gradle's normalizeSchichtName:
+    replaces German umlauts/ß (ä->ae, ö->oe, ü->ue, ß->ss), strips combining marks,
+    sanitizes non-[A-Za-z0-9._-] characters to '_', collapses repeated '_' and '-',
+    and trims leading/trailing '-', '_', and '.'.
+    """
+    if raw is None:
+        return ""
+    s = str(raw).strip()
+    if not s:
+        return ""
+    for src, dst in (
+        ("ä", "ae"), ("Ä", "Ae"),
+        ("ö", "oe"), ("Ö", "Oe"),
+        ("ü", "ue"), ("Ü", "Ue"),
+        ("ß", "ss"),
+    ):
+        s = s.replace(src, dst)
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    s = re.sub(r"[^A-Za-z0-9._-]", "_", s)
+    s = re.sub(r"_+", "_", s)
+    s = re.sub(r"-+", "-", s)
+    return s.strip("-_.")
+
+
+def _read_base_debug_version_name(repo_root: str) -> str:
+    """Reads defaultConfig.versionName from app/build.gradle (fallback '5.0.0-dev')."""
+    build_gradle = os.path.join(repo_root, "app", "build.gradle")
+    if os.path.isfile(build_gradle):
+        try:
+            with open(build_gradle, "r", encoding="utf-8") as f:
+                content = f.read()
+            m = re.search(r'versionName\s*=\s*["\']([^"\']+)["\']', content)
+            if m:
+                return m.group(1).strip()
+        except OSError:
+            pass
+    return "5.0.0-dev"
+
+
+def _resolve_git_sha_pair(target_ref: Optional[str], repo_root: str) -> Tuple[str, str]:
+    """Resolves (commit_sha, short_sha) for target_ref or HEAD, falling back cleanly if non-git."""
+    ref = target_ref.strip() if target_ref and target_ref.strip() else "HEAD"
+    full_res = _run_git(["rev-parse", "--verify", f"{ref}^{{commit}}"], repo_root, check=False)
+    short_res = _run_git(["rev-parse", "--short", f"{ref}^{{commit}}"], repo_root, check=False)
+    if full_res.returncode == 0 and short_res.returncode == 0:
+        return full_res.stdout.strip(), short_res.stdout.strip()
+    if target_ref and target_ref.strip():
+        raw = target_ref.strip()
+        short = raw[:8] if len(raw) > 12 else raw
+        return raw, short
+    return "", ""
+
+
+def _sha_matches(cached_sha: Optional[str], target_sha: Optional[str]) -> bool:
+    """Returns True if cached_sha and target_sha match exactly or by >=7-char hex prefix."""
+    a = (cached_sha or "").strip().lower()
+    b = (target_sha or "").strip().lower()
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    if len(a) >= 7 and len(b) >= 7:
+        return a.startswith(b) or b.startswith(a)
+    return False
+
+
+def _detect_attached_physical_serials(adb_bin: str = "adb") -> List[str]:
+    """Returns serials of connected physical Android devices (skipping emulator-*)."""
+    try:
+        res = subprocess.run([adb_bin, "devices"], capture_output=True, text=True, check=False, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if res.returncode != 0:
+        return []
+    serials: List[str] = []
+    for line in res.stdout.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("List of devices") or stripped.startswith("*"):
+            continue
+        parts = stripped.split()
+        if len(parts) >= 2 and parts[1] == "device" and not parts[0].startswith("emulator-"):
+            serials.append(parts[0])
+    return serials
+
+
+def _atomic_write_json(target_path: str, payload: Dict[str, Any]) -> None:
+    """Atomically writes a JSON file via temp file + os.replace."""
+    parent = os.path.dirname(os.path.abspath(target_path))
+    os.makedirs(parent, exist_ok=True)
+    tmp_path = f"{target_path}.tmp.{os.getpid()}"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp_path, target_path)
+
+
+def _atomic_update_symlink(target_name: str, link_path: str) -> None:
+    """Atomically replaces a symlink via temporary symlink + os.replace."""
+    parent = os.path.dirname(os.path.abspath(link_path))
+    os.makedirs(parent, exist_ok=True)
+    tmp_link = f"{link_path}.tmp.{os.getpid()}"
+    if os.path.lexists(tmp_link):
+        os.unlink(tmp_link)
+    os.symlink(target_name, tmp_link)
+    os.replace(tmp_link, link_path)
+
+
+def _prune_apk_archives(
+    cache_dir: str,
+    keep_count: int = DEFAULT_MAX_ARCHIVED_APKS,
+    protected_filename: Optional[str] = None,
+) -> List[str]:
+    """Retains at most keep_count most recent archived APKs (plus companion .json metadata) in cache_dir."""
+    if keep_count < 1:
+        keep_count = 1
+    entries: List[Tuple[int, str]] = []
+    if not os.path.isdir(cache_dir):
+        return []
+    for name in os.listdir(cache_dir):
+        full = os.path.join(cache_dir, name)
+        if os.path.islink(full) or not os.path.isfile(full):
+            continue
+        if not _ARCHIVE_APK_FILENAME_RE.match(name):
+            continue
+        st = os.stat(full)
+        entries.append((st.st_mtime_ns, name))
+
+    # Newest first; keep protected_filename always at the top if present
+    entries.sort(key=lambda item: (1 if item[1] == protected_filename else 0, item[0], item[1]), reverse=True)
+    to_prune = entries[keep_count:]
+    pruned: List[str] = []
+    for _, name in to_prune:
+        apk_file = os.path.join(cache_dir, name)
+        meta_file = os.path.join(cache_dir, name[:-4] + ".json")
+        try:
+            os.remove(apk_file)
+            pruned.append(apk_file)
+        except OSError:
+            pass
+        if os.path.isfile(meta_file) and not os.path.islink(meta_file):
+            try:
+                os.remove(meta_file)
+            except OSError:
+                pass
+    return pruned
+
+
+def archive_schicht_apk(
+    apk_path: str,
+    schicht: str,
+    commit_sha: Optional[str] = None,
+    version_name: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    max_keep: int = DEFAULT_MAX_ARCHIVED_APKS,
+    install_if_attached: bool = False,
+    serial: Optional[str] = None,
+    repo_root: str = ".",
+    adb_bin: str = "adb",
+) -> Tuple[bool, Dict[str, Any], str]:
+    """
+    ATT-9960: Copies a Schicht-stamped debug APK to ~/.cache/att_schicht_apks/,
+    atomically updates latest.apk symlink and latest.json sidecar, prunes old archives
+    beyond max_keep (default 10), and optionally installs onto an attached physical phone.
+    """
+    src_apk = apk_path if os.path.isabs(apk_path) else os.path.join(repo_root, apk_path)
+    if not os.path.isfile(src_apk):
+        return False, {}, f"ERROR: Source APK not found at '{src_apk}'."
+
+    ascii_schicht = normalize_schicht_name(schicht)
+    if not ascii_schicht:
+        return False, {}, f"ERROR: Schicht name '{schicht}' normalized to an empty string."
+
+    resolved_sha, short_sha = _resolve_git_sha_pair(commit_sha, repo_root)
+    if not resolved_sha:
+        return False, {}, "ERROR: Could not resolve commit SHA (pass --sha explicitly or run in a git repository)."
+
+    eff_version_name = (version_name or "").strip()
+    if not eff_version_name:
+        base_ver = _read_base_debug_version_name(repo_root)
+        eff_version_name = f"{base_ver}-{ascii_schicht}-{short_sha}" if short_sha else f"{base_ver}-{ascii_schicht}"
+
+    safe_ver = re.sub(r"[^A-Za-z0-9._-]", "_", eff_version_name).strip("-_.")
+    eff_cache_dir = os.path.abspath(os.path.expanduser(cache_dir or get_default_apk_cache_dir()))
+    os.makedirs(eff_cache_dir, exist_ok=True)
+
+    dest_filename = f"aTrainingTracker-{safe_ver}.apk"
+    dest_apk_path = os.path.join(eff_cache_dir, dest_filename)
+    tmp_apk_path = f"{dest_apk_path}.tmp.{os.getpid()}"
+    shutil.copy2(src_apk, tmp_apk_path)
+    os.replace(tmp_apk_path, dest_apk_path)
+
+    h = hashlib.sha256()
+    with open(dest_apk_path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    apk_sha256 = h.hexdigest()
+    apk_size = os.path.getsize(dest_apk_path)
+
+    archived_at_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    latest_apk_path = os.path.join(eff_cache_dir, "latest.apk")
+    latest_json_path = os.path.join(eff_cache_dir, "latest.json")
+    per_apk_json_path = os.path.join(eff_cache_dir, f"aTrainingTracker-{safe_ver}.json")
+
+    metadata: Dict[str, Any] = {
+        "schicht": schicht.strip(),
+        "ascii_schicht": ascii_schicht,
+        "commit_sha": resolved_sha,
+        "short_sha": short_sha,
+        "version_name": eff_version_name,
+        "apk_path": dest_apk_path,
+        "latest_apk_path": latest_apk_path,
+        "filename": dest_filename,
+        "size_bytes": apk_size,
+        "sha256": apk_sha256,
+        "archived_at_utc": archived_at_utc,
+    }
+
+    _atomic_update_symlink(dest_filename, latest_apk_path)
+    _atomic_write_json(per_apk_json_path, metadata)
+    _atomic_write_json(latest_json_path, metadata)
+    pruned = _prune_apk_archives(eff_cache_dir, keep_count=max_keep, protected_filename=dest_filename)
+
+    attached_serials = [serial.strip()] if (serial and serial.strip()) else _detect_attached_physical_serials(adb_bin=adb_bin)
+    chosen_serial = attached_serials[0] if attached_serials else None
+    install_cmd = f"{adb_bin} -s {chosen_serial or '<physical_serial>'} install -r {dest_apk_path}"
+
+    installed = False
+    install_status = "not_requested"
+    install_detail = ""
+    if install_if_attached:
+        if not chosen_serial:
+            install_status = "skipped_no_device"
+            install_detail = "No physical Android device attached (emulator-* ignored); archived for later PO review."
+        else:
+            res = subprocess.run(
+                [adb_bin, "-s", chosen_serial, "install", "-r", dest_apk_path],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode == 0:
+                installed = True
+                install_status = "installed"
+                install_detail = (res.stdout or "").strip() or f"Installed onto {chosen_serial}"
+            else:
+                install_status = "failed"
+                install_detail = (res.stderr or res.stdout or "").strip()
+                report = {
+                    **metadata,
+                    "pruned_apks": pruned,
+                    "installed": False,
+                    "install_status": install_status,
+                    "install_serial": chosen_serial,
+                    "install_command": install_cmd,
+                    "install_detail": install_detail,
+                }
+                return False, report, f"ERROR: adb install failed on {chosen_serial}: {install_detail}"
+
+    report = {
+        **metadata,
+        "pruned_apks": pruned,
+        "installed": installed,
+        "install_status": install_status,
+        "install_serial": chosen_serial,
+        "install_command": install_cmd,
+        "install_detail": install_detail,
+    }
+    msg = (
+        f"ARCHIVED {dest_apk_path} (versionName={eff_version_name}, sha={short_sha}, "
+        f"pruned={len(pruned)}, install={install_status})"
+    )
+    return True, report, msg
+
+
+def resolve_cached_apk(
+    target_sha: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    repo_root: str = ".",
+    serial: Optional[str] = None,
+) -> Tuple[bool, Dict[str, Any], str]:
+    """
+    ATT-9960: Verifies whether ~/.cache/att_schicht_apks/latest.apk + latest.json exist,
+    point to a readable APK, and match target_sha (defaults to `git rev-parse --short develop`).
+    """
+    eff_cache_dir = os.path.abspath(os.path.expanduser(cache_dir or get_default_apk_cache_dir()))
+    latest_apk_path = os.path.join(eff_cache_dir, "latest.apk")
+    latest_json_path = os.path.join(eff_cache_dir, "latest.json")
+
+    raw_target = (target_sha or "").strip()
+    ref_to_check = raw_target if raw_target else ("develop" if _ref_exists("refs/heads/develop", repo_root) else "HEAD")
+    _, eff_target_sha = _resolve_git_sha_pair(ref_to_check, repo_root)
+
+    base_report: Dict[str, Any] = {
+        "matched": False,
+        "status": "missing",
+        "target_sha": eff_target_sha,
+        "cache_dir": eff_cache_dir,
+        "latest_apk_path": latest_apk_path,
+        "latest_json_path": latest_json_path,
+    }
+
+    if not os.path.isfile(latest_json_path) or not os.path.exists(latest_apk_path):
+        return False, base_report, f"MISSING: No cached Schicht APK found at {latest_apk_path}"
+
+    resolved_apk_path = os.path.realpath(latest_apk_path)
+    if not os.path.isfile(resolved_apk_path) or os.path.getsize(resolved_apk_path) == 0:
+        return False, {**base_report, "status": "missing"}, f"MISSING: Cached APK symlink target invalid ({resolved_apk_path})"
+
+    try:
+        with open(latest_json_path, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError) as exc:
+        return False, {**base_report, "status": "corrupt"}, f"MISSING: Could not parse {latest_json_path}: {exc}"
+
+    cached_commit = str(meta.get("commit_sha") or "").strip()
+    cached_short = str(meta.get("short_sha") or "").strip()
+    matched = _sha_matches(cached_short, eff_target_sha) or _sha_matches(cached_commit, eff_target_sha)
+    eff_serial = (serial or "").strip() or "<physical_serial>"
+    install_cmd = f"adb -s {eff_serial} install -r {latest_apk_path}"
+
+    report = {
+        **base_report,
+        **meta,
+        "matched": matched,
+        "status": "matched" if matched else "stale",
+        "resolved_apk_path": resolved_apk_path,
+        "install_command": install_cmd,
+    }
+    if not matched:
+        return (
+            False,
+            report,
+            f"STALE: Cached APK is at {cached_short or cached_commit} ({meta.get('ascii_schicht', '?')}), expected {eff_target_sha}",
+        )
+    return (
+        True,
+        report,
+        f"MATCHED: {latest_apk_path} -> {os.path.basename(resolved_apk_path)} (sha={cached_short or cached_commit}, versionName={meta.get('version_name')})",
+    )
 
 
 def create_annotated_tag(
@@ -739,6 +1096,138 @@ def audit_and_cleanup_branches(
     return True, report, msg
 
 
+def _read_gradle_version_info(build_gradle_path: str) -> Tuple[str, int]:
+    """Reads (versionName, versionCode) from app/build.gradle."""
+    with open(build_gradle_path, "r", encoding="utf-8") as f:
+        content = f.read()
+    m_name = re.search(r'versionName\s*=\s*["\']([^"\']+)["\']', content)
+    m_code = _VERSION_CODE_RE.search(content)
+    if not m_name or not m_code:
+        raise ValueError(f"Could not parse versionName/versionCode from {build_gradle_path}")
+    return m_name.group(1).strip(), int(m_code.group(2))
+
+
+def get_latest_beta_tag_info(repo_root: str = ".") -> Optional[Tuple[str, int]]:
+    """Returns (tag_name, unix_timestamp) for latest beta/* tag via %(creatordate:unix)."""
+    res = _run_git(["for-each-ref", "--sort=-creatordate", "--format=%(refname:short) %(creatordate:unix)", "refs/tags/beta/*"], repo_root, check=False)
+    for line in (res.stdout.splitlines() if res.returncode == 0 else ()):
+        parts = line.strip().rsplit(" ", 1)
+        if len(parts) == 2 and parts[1].isdigit():
+            return parts[0], int(parts[1])
+    return None
+
+
+def count_substantive_commits_since_tag(since_tag: Optional[str], target_ref: str = "HEAD", repo_root: str = ".") -> int:
+    """Counts non-merge commits in <since_tag>..<target_ref> excluding pure bump versionCode commits."""
+    rev_spec = f"{since_tag}..{target_ref}" if since_tag else target_ref
+    res = _run_git(["log", "--no-merges", "--format=%s", rev_spec], repo_root, check=False)
+    return 0 if res.returncode != 0 else sum(1 for ln in res.stdout.splitlines() if ln.strip() and not _BETA_BUMP_COMMIT_RE.match(ln.strip()))
+
+
+def plan_beta_release(schicht_name: str, release_date: Optional[str] = None, force: bool = False, target_ref: str = "HEAD", repo_root: str = ".") -> Tuple[bool, Dict[str, Any], str]:
+    """REQ-PRO-144.2: Computes deterministic beta release metadata, no-new-commits guard, and tag collision check."""
+    schicht_clean = (schicht_name or "").strip()
+    schicht_slug = normalize_schicht_name(schicht_clean)
+    if not schicht_slug:
+        return False, {}, "ERROR: --schicht must contain at least one alphanumeric character."
+    date_str = (release_date or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")).strip()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_str):
+        return False, {}, f"ERROR: Invalid --date '{date_str}'. Expected YYYY-MM-DD."
+    try:
+        version_name, current_vc = _read_gradle_version_info(os.path.join(repo_root, "app", "build.gradle"))
+    except (OSError, ValueError) as exc:
+        return False, {}, f"ERROR: {exc}"
+    base_version = re.sub(r"-dev$", "", version_name)
+    beta_tag = f"beta/{date_str}_{schicht_slug}"
+    latest_info = get_latest_beta_tag_info(repo_root)
+    latest_beta_tag = latest_info[0] if latest_info else None
+    substantive = count_substantive_commits_since_tag(latest_beta_tag, target_ref, repo_root)
+    should_skip = latest_beta_tag is not None and substantive == 0 and not force
+    report = {
+        "base_version": base_version, "current_version_code": current_vc, "next_version_code": current_vc + 1,
+        "beta_version_name": f"{base_version}-beta.{date_str}", "schicht_name": schicht_clean, "schicht_slug": schicht_slug,
+        "release_date": date_str, "beta_tag": beta_tag,
+        "play_store_release_name": f"V{base_version}-beta ({date_str} · {schicht_clean})",
+        "latest_beta_tag": latest_beta_tag, "commits_since_last_beta": substantive, "should_skip": should_skip, "force": bool(force),
+    }
+    if not should_skip:
+        for ref in (f"refs/tags/{beta_tag}", f"refs/heads/{beta_tag}", f"refs/remotes/origin/{beta_tag}"):
+            if _ref_exists(ref, repo_root):
+                return False, report, f"ERROR: Ref '{ref}' already exists; overwriting immutable beta tag prohibited (REQ-PRO-119.1)."
+    return True, report, f"BETA_PLAN: {'SKIP (no substantive commits)' if should_skip else f'READY ({beta_tag}, vc={current_vc + 1})'}"
+
+
+def bump_gradle_version_code(next_version_code: int, build_gradle_path: Optional[str] = None, repo_root: str = ".") -> Tuple[bool, Dict[str, Any], str]:
+    """REQ-PRO-144.2: Monotonically updates versionCode in app/build.gradle while preserving literal versionName."""
+    path = build_gradle_path or os.path.join(repo_root, "app", "build.gradle")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+    except OSError as exc:
+        return False, {}, f"ERROR: Cannot read {path}: {exc}"
+    m = _VERSION_CODE_RE.search(content)
+    if not m:
+        return False, {}, f"ERROR: versionCode assignment not found in {path}"
+    old_vc = int(m.group(2))
+    if next_version_code <= old_vc:
+        return False, {"old_version_code": old_vc, "new_version_code": next_version_code}, f"ERROR: Monotonic versionCode violation ({next_version_code} <= {old_vc})."
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(_VERSION_CODE_RE.sub(rf"\g<1>{next_version_code}", content, count=1))
+    return True, {"old_version_code": old_vc, "new_version_code": next_version_code, "path": path}, f"BUMPED: versionCode {old_vc} -> {next_version_code} in {path}"
+
+
+def generate_beta_release_notes(
+    schicht_name: str, release_date: Optional[str] = None, since_tag: Optional[str] = None,
+    out_dir: str = "build-evidence/beta-whatsnew", max_chars: int = 500, target_ref: str = "HEAD", repo_root: str = ".",
+) -> Tuple[bool, Dict[str, Any], str]:
+    """REQ-PRO-144.2: Generates <= 500-char per-track whatsnew-en-US from commits since previous beta/* tag."""
+    date_str = (release_date or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")).strip()
+    resolved_since = (since_tag or "").strip() or None
+    if not resolved_since:
+        latest_beta = get_latest_beta_tag_info(repo_root)
+        if latest_beta:
+            resolved_since = latest_beta[0]
+        else:
+            v_tags = [t.strip() for t in _run_git(["tag", "-l", "V*", "--sort=-creatordate"], repo_root, check=False).stdout.splitlines() if t.strip()]
+            resolved_since = v_tags[0] if v_tags else None
+    git_args = ["log", "--no-merges", "--format=%s"] + ([f"{resolved_since}..{target_ref}"] if resolved_since else ["-n20", target_ref])
+    subjects, seen = [], set()
+    for raw in _run_git(git_args, repo_root, check=False).stdout.splitlines():
+        subj = " ".join(raw.strip().split())
+        if subj and not _BETA_NOISE_COMMIT_RE.match(subj) and subj not in seen:
+            seen.add(subj)
+            subjects.append(subj)
+    header = f"Beta {date_str} ({schicht_name.strip()}):"
+    lines, included = [header], 0
+    for idx, subj in enumerate(subjects):
+        rem = len(subjects) - (idx + 1)
+        reserve = len(f"\n... and {rem} more changes.") if rem > 0 else 0
+        if len("\n".join(lines + [f"- {subj}"])) + reserve <= max_chars:
+            lines.append(f"- {subj}")
+            included += 1
+        else:
+            break
+    omitted = len(subjects) - included
+    if included == 0:
+        notes = f"{header}\n- Maintenance, stability, and test improvements."[:max_chars]
+    else:
+        if omitted > 0:
+            suffix = f"... and {omitted} more change{'s' if omitted != 1 else ''}."
+            while len(lines) > 1 and len("\n".join(lines + [suffix])) > max_chars:
+                lines.pop()
+                included -= 1
+                omitted += 1
+                suffix = f"... and {omitted} more change{'s' if omitted != 1 else ''}."
+            lines.append(suffix)
+        notes = "\n".join(lines)[:max_chars]
+    os.makedirs(out_dir, exist_ok=True)
+    whatsnew_path = os.path.join(out_dir, "whatsnew-en-US")
+    with open(whatsnew_path, "w", encoding="utf-8") as f:
+        f.write(notes)
+    report = {"whatsnew_path": whatsnew_path, "char_count": len(notes), "max_chars": max_chars, "included_count": included, "omitted_count": omitted, "since_tag": resolved_since, "notes": notes}
+    return True, report, f"BETA_NOTES: wrote {whatsnew_path} ({len(notes)}/{max_chars} chars, {included} items, {omitted} omitted)"
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="ASPICE SUP.8 Baseline Manager (REQ-PRO-119).")
     parser.add_argument("--repo-root", default=".", help="Repository root path (default: .)")
@@ -783,6 +1272,51 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_rel.add_argument("--to-ref", default="HEAD", help="Target release head ref (default: HEAD)")
     p_rel.add_argument("--as", dest="role", default="coordinator", help="Jira actor role (default: coordinator)")
     p_rel.add_argument("--json", action="store_true", help="Print JSON report")
+
+    p_arch = sub.add_parser(
+        "archive-apk",
+        help="Archive a Schicht-stamped debug APK to ~/.cache/att_schicht_apks/, update latest.apk/latest.json, and prune old archives (ATT-9960).",
+    )
+    p_arch.add_argument("--schicht", required=True, help="Schicht name (e.g. 2026-12-01_01_Früh)")
+    p_arch.add_argument("--apk", default="app/build/outputs/apk/debug/app-debug.apk", help="Path to built debug APK")
+    p_arch.add_argument("--sha", default=None, help="Commit SHA or ref (defaults to HEAD)")
+    p_arch.add_argument("--version-name", default=None, help="Override stamped versionName")
+    p_arch.add_argument("--cache-dir", default=None, help="Override APK cache directory (default: ~/.cache/att_schicht_apks)")
+    p_arch.add_argument("--max-keep", type=int, default=DEFAULT_MAX_ARCHIVED_APKS, help="Maximum archived APKs to keep (default: 10)")
+    p_arch.add_argument("--install-if-attached", action="store_true", help="Install archived APK onto attached physical phone if connected")
+    p_arch.add_argument("--serial", default=None, help="Explicit physical device serial for --install-if-attached")
+    p_arch.add_argument("--json", action="store_true", help="Print JSON report")
+
+    p_res = sub.add_parser(
+        "resolve-cached-apk",
+        help="Check whether ~/.cache/att_schicht_apks/latest.apk matches target SHA for fast PO Review install (ATT-9960).",
+    )
+    p_res.add_argument("--sha", default=None, help="Expected commit SHA (defaults to short SHA of develop/HEAD)")
+    p_res.add_argument("--cache-dir", default=None, help="Override APK cache directory (default: ~/.cache/att_schicht_apks)")
+    p_res.add_argument("--serial", default=None, help="Physical device serial for suggested install command")
+    p_res.add_argument("--print-path", action="store_true", help="Print only latest.apk path on match")
+    p_res.add_argument("--json", action="store_true", help="Print JSON report")
+
+    p_bp = sub.add_parser("beta-release-plan", help="Plan weekly Play Store Open Testing (beta) release metadata & guards (ATT-9982).")
+    p_bp.add_argument("--schicht", required=True, help="Schicht name (e.g. 2026-12-01_01_Früh)")
+    p_bp.add_argument("--date", default=None, help="Override UTC release date YYYY-MM-DD")
+    p_bp.add_argument("--target", default="HEAD", help="Target ref (default: HEAD)")
+    p_bp.add_argument("--force", action="store_true", help="Allow beta release even with zero new substantive commits")
+    p_bp.add_argument("--json", action="store_true", help="Print JSON report")
+
+    p_bv = sub.add_parser("bump-version-code", help="Monotonically bump versionCode in app/build.gradle (ATT-9982).")
+    p_bv.add_argument("--version-code", type=int, required=True, help="Target strictly greater integer versionCode")
+    p_bv.add_argument("--build-gradle", default=None, help="Optional path to app/build.gradle")
+    p_bv.add_argument("--json", action="store_true", help="Print JSON report")
+
+    p_bn = sub.add_parser("generate-beta-notes", help="Generate <= 500-char whatsnew-en-US per-track beta release notes (ATT-9982).")
+    p_bn.add_argument("--schicht", required=True, help="Schicht name")
+    p_bn.add_argument("--date", default=None, help="Override UTC date YYYY-MM-DD")
+    p_bn.add_argument("--since-tag", default=None, help="Previous beta/* tag ref")
+    p_bn.add_argument("--out-dir", default="build-evidence/beta-whatsnew", help="Output directory for whatsnew-en-US")
+    p_bn.add_argument("--max-chars", type=int, default=500, help="Maximum Play Store character limit (default: 500)")
+    p_bn.add_argument("--target", default="HEAD", help="Target ref (default: HEAD)")
+    p_bn.add_argument("--json", action="store_true", help="Print JSON report")
 
     args = parser.parse_args(argv)
     if args.command is None:
@@ -858,6 +1392,62 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
         if args.json:
             print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0 if ok else 1
+
+    if args.command == "archive-apk":
+        ok, report, msg = archive_schicht_apk(
+            apk_path=args.apk,
+            schicht=args.schicht,
+            commit_sha=args.sha,
+            version_name=args.version_name,
+            cache_dir=args.cache_dir,
+            max_keep=args.max_keep,
+            install_if_attached=args.install_if_attached,
+            serial=args.serial,
+            repo_root=args.repo_root,
+        )
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "resolve-cached-apk":
+        ok, report, msg = resolve_cached_apk(
+            target_sha=args.sha,
+            cache_dir=args.cache_dir,
+            repo_root=args.repo_root,
+            serial=args.serial,
+        )
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        elif args.print_path:
+            if ok:
+                print(report["latest_apk_path"])
+        else:
+            print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "beta-release-plan":
+        ok, report, msg = plan_beta_release(
+            schicht_name=args.schicht, release_date=args.date, force=args.force, target_ref=args.target, repo_root=args.repo_root
+        )
+        print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "bump-version-code":
+        ok, report, msg = bump_gradle_version_code(
+            next_version_code=args.version_code, build_gradle_path=args.build_gradle, repo_root=args.repo_root
+        )
+        print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "generate-beta-notes":
+        ok, report, msg = generate_beta_release_notes(
+            schicht_name=args.schicht, release_date=args.date, since_tag=args.since_tag,
+            out_dir=args.out_dir, max_chars=args.max_chars, target_ref=args.target, repo_root=args.repo_root,
+        )
+        print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
 
     return 1

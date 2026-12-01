@@ -327,8 +327,9 @@ def read_po_session_status_and_deviations(po_sessions_path, iso_week, reviews_di
 def classify_po_acceptance_buckets(accepted_issues, followup_issue_types_by_key=None):
     """
     Delegate to sprint_metrics.classify_po_acceptance_buckets so weekly scorecard and per-Schicht
-    metrics use identical 3-way follow-up bucketing (clean / refinement / bug_escape) AND
-    persisted '[PO Review Comment]' coverage tracking.
+    metrics use identical 3-way follow-up bucketing (clean / refinement / bug_escape, recognizing
+    dedicated 'Follow-up' links + legacy 'Relates' + 'po-review-followup' while ignoring 'Beifang'
+    / 'review-beifang') AND persisted '[PO Review Comment]' coverage tracking.
     """
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:
@@ -389,9 +390,13 @@ def compute_independent_stage6_metrics(issues):
     all_tagged_total = 0
     all_independent = 0
 
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import jira_util
+
     for issue in (issues or []):
         fields = issue.get("fields") or {}
-        labels = {str(l).strip().lower() for l in (fields.get("labels") or [])}
         comments = issue.get("comments") or (fields.get("comment") or {}).get("comments") or []
         prov_list = parse_stage6_provenance_from_comments(comments)
         if not prov_list:
@@ -417,7 +422,7 @@ def compute_independent_stage6_metrics(issues):
         if is_independent:
             all_independent += 1
 
-        if "tier-a" in labels:
+        if jira_util.extract_risk_tier(issue) == "tier-a":
             tier_a_total += 1
             if is_independent:
                 tier_a_independent += 1
@@ -481,7 +486,7 @@ def collect_jira_metrics(start_date, end_date, role="coordinator"):
     )
     tier_issues = jira_util.paged_jql_search(
         tier_jql,
-        ["summary", "issuetype", "labels", "status", "issuelinks", "comment", jira_util.STORY_POINTS_FIELD],
+        ["summary", "issuetype", "labels", "status", "issuelinks", "comment", jira_util.STORY_POINTS_FIELD, jira_util.RISK_TIER_FIELD_ID],
         role=role,
         config=config,
     )
@@ -490,8 +495,7 @@ def collect_jira_metrics(start_date, end_date, role="coordinator"):
     accepted_issues = []
     for issue in parent_issues:
         fields = issue.get("fields") or {}
-        labels = {str(l).strip().lower() for l in (fields.get("labels") or [])}
-        tier_key = next((t for t in ("tier-a", "tier-b", "tier-c") if t in labels), "unclassified")
+        tier_key = jira_util.extract_risk_tier(issue) or "unclassified"
         sp_raw = fields.get(jira_util.STORY_POINTS_FIELD)
         sp_val = float(sp_raw) if sp_raw is not None else 0.0
         tiers[tier_key]["tickets"] += 1

@@ -566,11 +566,10 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             WorkoutSummaries.TIME_ACTIVE_s, WorkoutSummaries.CALORIES, WorkoutSummaries.LAPS,
             WorkoutSummaries.DISTANCE_TOTAL_m, WorkoutSummaries.ASCENDING, WorkoutSummaries.DESCENDING
         )
-        summariesManager.database.query(
-            WorkoutSummaries.TABLE, projection, null, null, null, null, "${WorkoutSummaries.C_ID} DESC", "1"
-        ).use { c ->
-            return if (c.moveToFirst()) readResumedWorkoutStateFromCursor(c) else null
-        }
+        return summariesManager.database.query(
+            WorkoutSummaries.TABLE, projection, "${WorkoutSummaries.FINISHED} = 0",
+            null, null, null, "${WorkoutSummaries.C_ID} DESC", "1"
+        ).use { if (it.moveToFirst()) readResumedWorkoutStateFromCursor(it) else null }
     }
 
     private fun readResumedWorkoutStateFromCursor(cursor: Cursor): ResumedWorkoutState {

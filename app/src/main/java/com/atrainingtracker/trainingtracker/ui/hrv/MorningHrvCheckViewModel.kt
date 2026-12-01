@@ -33,7 +33,6 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter
-import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessCalculator
@@ -42,6 +41,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessResult
 import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import kotlinx.coroutines.CoroutineDispatcher
@@ -65,6 +65,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -128,10 +129,13 @@ data class MorningHrvUiState(
     val enableMorningSleepAndWellness: Boolean = false,
     val showMorningCheckOnStartScreen: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_MORNING_CHECK_ON_START_SCREEN,
     val enableSleepDurationAndQuality: Boolean = true,
+    val sleepInputMode: SleepInputMode = TuningPreferencesDefaults.DEFAULT_SLEEP_INPUT_MODE,
     val enableMorningEnergy: Boolean = true,
     val enableMuscleSoreness: Boolean = false,
     val enableContextTags: Boolean = false,
-    val sleepDurationMinutes: Int = 450,
+    val sleepBedtimeMinutes: Int = TuningPreferencesDefaults.DEFAULT_LAST_SLEEP_BEDTIME_MIN,
+    val sleepWakeMinutes: Int = TuningPreferencesDefaults.DEFAULT_LAST_SLEEP_WAKE_MIN,
+    val sleepDurationMinutes: Int = SleepScheduleMath.DEFAULT_SLEEP_DURATION_MIN,
     val sleepQuality1To5: Int = 3,
     val morningEnergy1To5: Int = 3,
     val muscleSoreness1To5: Int = 1,
@@ -200,7 +204,10 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     application: Application,
     private val banalServiceRepository: BANALServiceRepository = BANALServiceRepository.getInstance(application),
     private val hrvReadinessRepository: HrvReadinessRepository = HrvReadinessRepository.getInstance(application),
-    private val dispatcher: CoroutineDispatcher = Dispatchers.Main
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Main,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val localTimeProvider: () -> LocalTime = { LocalTime.now() },
+    private val localDateProvider: () -> LocalDate = { LocalDate.now() }
 ) : AndroidViewModel(application) {
 
     private val bufferedBeats = CopyOnWriteArrayList<RrBeatEvent>()
@@ -210,6 +217,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     private val rrBeatGeneration = AtomicLong(0L)
     private val hadActiveHrSensorInRepo = AtomicBoolean(false)
     private val persistenceMutex = Mutex()
+    private val sleepCoordinator: MorningHrvSleepCoordinator
 
     private val _uiState: MutableStateFlow<MorningHrvUiState>
     val uiState: StateFlow<MorningHrvUiState>
@@ -246,6 +254,13 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             )
         )
         uiState = _uiState.asStateFlow()
+        sleepCoordinator = MorningHrvSleepCoordinator(
+            uiState = _uiState,
+            tuningDataStore = tuningDataStore,
+            hrvReadinessRepository = hrvReadinessRepository,
+            localTimeProvider = localTimeProvider,
+            localDateProvider = localDateProvider
+        )
 
         banalServiceRepository.bindToBANALService()
         banalServiceRepository.startSearchingForPairedDevices()
@@ -308,37 +323,35 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                         enableMorningSleepAndWellness = config.enableMorningSleepAndWellness,
                         showMorningCheckOnStartScreen = config.showMorningCheckOnStartScreen,
                         enableSleepDurationAndQuality = config.enableSleepDurationAndQuality,
+                        sleepInputMode = config.sleepInputMode,
                         enableMorningEnergy = config.enableMorningEnergy,
                         enableMuscleSoreness = config.enableMuscleSoreness,
                         enableContextTags = config.enableContextTags
                     )
                 }
+                sleepCoordinator.onTuningConfigUpdated(
+                    cutoffHour = config.morningCheckCutoffHour,
+                    sleepInputMode = config.sleepInputMode
+                )
             }
         }
 
-        launchHealthConnectSleepPrefill(application)
+        sleepCoordinator.launchInitialLoads(viewModelScope, application, dispatcher, ioDispatcher)
         if (TrainingApplication.isHealthConnectHrvImportEnabled()) {
             launchHealthConnectHrvImport(application)
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
-    private fun launchHealthConnectSleepPrefill(application: Application) {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val sleepMinutes = HealthConnectManager.getLastNightSleepDurationMinutes(application)
-                if (sleepMinutes != null && sleepMinutes > 0) {
-                    _uiState.update { it.copy(sleepDurationMinutes = sleepMinutes) }
-                }
-            } catch (e: Exception) {
-                Log.w("MorningHrvCheckVM", "Health Connect sleep prefill omitted: ${e.message}")
-            }
-        }
-    }
+    /**
+     * Loads persisted bedtime/wake-up times from an existing [entry] without binding
+     * `savedWellnessEntryId` (`REQ-HRV-055.2`).
+     */
+    fun loadExistingEntrySleepTimes(entry: HrvReadinessEntry) =
+        sleepCoordinator.loadExistingEntrySleepTimes(entry)
 
     @Suppress("TooGenericExceptionCaught")
     private fun launchHealthConnectHrvImport(application: Application) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(ioDispatcher) {
             try {
                 HealthConnectHrvImporter.importRecentHrv(
                     context = application,
@@ -351,12 +364,14 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         }
     }
 
-    /**
-     * Updates subjective sleep duration in minutes (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`).
-     */
-    fun setSleepDurationMinutes(minutes: Int) {
-        _uiState.update { it.copy(sleepDurationMinutes = minutes, isWellnessSaved = false) }
-    }
+    /** Updates subjective sleep duration in minutes (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`, `REQ-HRV-055.2`). */
+    fun setSleepDurationMinutes(minutes: Int) = sleepCoordinator.setSleepDurationMinutes(minutes)
+
+    /** Updates bedtime (`0..1439`), recomputes wrap-around duration, and locks out late prefill (`REQ-HRV-055.2`). */
+    fun setSleepBedtimeMinutes(minutes: Int) = sleepCoordinator.setSleepBedtimeMinutes(minutes)
+
+    /** Updates wake-up time (`0..1439`) and recomputes wrap-around duration (`REQ-HRV-055.2`). */
+    fun setSleepWakeMinutes(minutes: Int) = sleepCoordinator.setSleepWakeMinutes(minutes)
 
     /**
      * Updates subjective sleep quality on a 1-5 scale (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`).
@@ -448,13 +463,15 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         enableMorningEnergy: Boolean = true,
         enableMuscleSoreness: Boolean = true,
         enableContextTags: Boolean = true,
-        showMorningCheckOnStartScreen: Boolean = _uiState.value.showMorningCheckOnStartScreen
+        showMorningCheckOnStartScreen: Boolean = _uiState.value.showMorningCheckOnStartScreen,
+        sleepInputMode: SleepInputMode = _uiState.value.sleepInputMode
     ) {
         _uiState.update {
             it.copy(
                 enableMorningSleepAndWellness = enableMorningSleepAndWellness,
                 showMorningCheckOnStartScreen = showMorningCheckOnStartScreen,
                 enableSleepDurationAndQuality = enableSleepDurationAndQuality,
+                sleepInputMode = sleepInputMode,
                 enableMorningEnergy = enableMorningEnergy,
                 enableMuscleSoreness = enableMuscleSoreness,
                 enableContextTags = enableContextTags
@@ -982,7 +999,8 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
      * or inserts a standalone no-strap wellness row (`REQ-HRV-040`).
      */
     suspend fun saveStandaloneWellness(): Long = withContext(NonCancellable) {
-        persistenceMutex.withLock {
+        var persistedState: MorningHrvUiState? = null
+        val savedRowId = persistenceMutex.withLock {
             val state = _uiState.value
             val existingRowId = state.savedEntryId ?: state.savedWellnessEntryId
             if (existingRowId != null) {
@@ -990,6 +1008,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                 if (existing != null) {
                     val merged = applyEnabledWellnessFields(existing, state)
                     if (hrvReadinessRepository.updateEntry(merged)) {
+                        persistedState = state
                         _uiState.update { current ->
                             val updatedEntry = if (current.savedEntryId == existingRowId) {
                                 merged
@@ -1010,6 +1029,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             val entry = buildStandaloneWellnessEntry(state)
             val rowId = hrvReadinessRepository.insertEntry(entry)
             if (rowId > 0) {
+                persistedState = state
                 _uiState.update {
                     it.copy(
                         isWellnessSaved = true,
@@ -1019,6 +1039,12 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             }
             rowId
         }
+        persistedState?.let { state ->
+            withContext(ioDispatcher) {
+                sleepCoordinator.persistLastSleepTimesIfApplicable(state)
+            }
+        }
+        savedRowId
     }
 
     private fun applyEnabledWellnessFields(
@@ -1030,9 +1056,15 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         } else {
             null
         }
+        val persistBedtimeWake = state.enableSleepDurationAndQuality &&
+            state.sleepInputMode == SleepInputMode.BEDTIME_AND_WAKE
+        val bedtime = if (persistBedtimeWake) SleepScheduleMath.normalizeMinutes(state.sleepBedtimeMinutes) else null
+        val wake = if (persistBedtimeWake) SleepScheduleMath.normalizeMinutes(state.sleepWakeMinutes) else null
         return target.copy(
             sleepDurationMin = if (state.enableSleepDurationAndQuality) state.sleepDurationMinutes else null,
             sleepQuality1To5 = if (state.enableSleepDurationAndQuality) state.sleepQuality1To5 else null,
+            sleepBedtimeMin = bedtime,
+            sleepWakeMin = wake,
             morningEnergy1To5 = if (state.enableMorningEnergy) state.morningEnergy1To5 else null,
             muscleSoreness1To5 = if (state.enableMuscleSoreness) state.muscleSoreness1To5 else null,
             contextTags = tagsString
@@ -1043,7 +1075,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         applyEnabledWellnessFields(
             target = HrvReadinessEntry(
                 timestampMs = System.currentTimeMillis(),
-                dateIso = LocalDate.now().toString(),
+                dateIso = localDateProvider().toString(),
                 timezoneId = ZoneId.systemDefault().id,
                 restingHrBpm = null,
                 rmssdMs = null,

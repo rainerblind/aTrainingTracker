@@ -3,9 +3,9 @@
 **Document ID**: `DOC-MGT-CM`  
 **Document Identifier**: `CM-PLAN-ATT`  
 **Standard**: ASPICE 4.0 `SUP.8` (Configuration Management)  
-**Target Release**: `V5.0.0` | **Version**: 1.2.3  
-**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Date**: 2026-11-30  
-**Governing Ticket**: [ATT-6152](https://rainerblind.atlassian.net/browse/ATT-6152), [ATT-6733](https://rainerblind.atlassian.net/browse/ATT-6733), [ATT-8163](https://rainerblind.atlassian.net/browse/ATT-8163), [ATT-8164](https://rainerblind.atlassian.net/browse/ATT-8164), [ATT-9516](https://rainerblind.atlassian.net/browse/ATT-9516) | **Requirement**: `REQ-STP-009`, `REQ-PRO-057`, `REQ-PRO-119`, `REQ-PRO-120`, `REQ-PRO-142`  
+**Target Release**: `V5.0.0` | **Version**: 1.2.4  
+**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Date**: 2026-12-01  
+**Governing Ticket**: [ATT-6152](https://rainerblind.atlassian.net/browse/ATT-6152), [ATT-6733](https://rainerblind.atlassian.net/browse/ATT-6733), [ATT-8163](https://rainerblind.atlassian.net/browse/ATT-8163), [ATT-8164](https://rainerblind.atlassian.net/browse/ATT-8164), [ATT-9516](https://rainerblind.atlassian.net/browse/ATT-9516), [ATT-9982](https://rainerblind.atlassian.net/browse/ATT-9982) | **Requirement**: `REQ-STP-009`, `REQ-PRO-057`, `REQ-PRO-119`, `REQ-PRO-120`, `REQ-PRO-142`, `REQ-PRO-144`  
 
 ---
 
@@ -66,6 +66,7 @@ All work products subject to formal configuration control are classified as Conf
 ### Milestone & Release Tagging Nomenclature (Immutable Annotated Baselines)
 * **Immutability & Collision Guard (`REQ-PRO-119.1`)**: All sprint and release baseline tags MUST be created as annotated Git tag objects (`git tag -a` via `tools/baseline_manager.py tag`). Force-overwriting existing tags (`git tag -f`) is strictly prohibited; tooling refuses with non-zero exit if `refs/tags/<baseline>` already exists or collides with `refs/heads/<baseline>` / `refs/remotes/origin/<baseline>`.
 * **Sprint Milestone Tags**: At sprint close (Ceremony 2 Step 6), an immutable annotated milestone tag `sprint/<SPRINT_NAME>` (e.g. `sprint/2026-46.1`) is cut on the `--no-ff` merge commit in `develop`, accompanied by `docs/releases/sprint_<SPRINT_NAME>/manifest.md`.
+* **Weekly Open Testing (Beta) Tags (`REQ-PRO-144`, `REQ-PRO-119.1`)**: Weekly PO-approved `develop` $\rightarrow$ Play Store Open Testing (`tracks: beta`) uploads create an immutable annotated tag `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>` via `python3 tools/baseline_manager.py tag` (aligning with `REQ-PRO-119.1` & `cleanup-audit` over informal lightweight tags) strictly post-upload. These dogfooding drops remain clearly distinct from formal `master` production releases.
 * **Production Release Tags**: Every production release commit on `master` follows the immutable annotated convention (never fabricated prior to SYS.5 sign-off):
   - Dual format: `V<versionName>__<versionCode>` (e.g. `V5.0.0__273`) alongside `V<versionName>` (e.g. `V5.0.0`), accompanied by `docs/releases/V<versionName>/manifest.md`.
 
@@ -142,3 +143,4 @@ Changes must traverse 5 sequential verification gates plus independent Stage 6 C
 | `1.2.1` | 2026-11-18 | AI Agent (`ATT-8207`) | `ATT-8207` | Deferred atomic `--merge-ticket` squash onto `sprint/<SPRINT_NAME>` until post-Stage-6 `PASS` (`REQ-PRO-125`), keeping `feature/<KEY>` intact across Stage 6 bounces. |
 | `1.2.2` | 2026-11-20 | Lane A Flash (`ATT-8222`, `--as agent1`) | `ATT-8222` | Registered `docs/engineering/emulator_sweeps/` as a governed CM configuration item for weekly and pre-release Multi-OS & 9-Language emulator UI verification sweeps (`REQ-PRO-135`). |
 | `1.2.3` | 2026-11-30 | Lane 1 Author (`ATT-9516`, `--as agent1`) | `ATT-9516` | Defined `develop` as an unreleased integration baseline vs. `Erledigt`-only `release/*`/`V*` release baselines (`check-release-acceptance`), documented automatic `[Verified]`$\rightarrow$`[Implemented]` REQ/TST revert on PO rejection / major-critical follow-up defects, and formalized weekly PO decision session cadence + `NOT PERFORMED` open deviation surfacing (`REQ-PRO-142`; `Status: Reviewed` pending PO sign-off). |
+| `1.2.4` | 2026-12-01 | Lane 3 Author (`ATT-9982`, `--as agent1`) | `ATT-9982` | Registered immutable annotated `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>` tags (`tools/baseline_manager.py tag`, `REQ-PRO-119.1` alignment) for weekly PO-approved `develop` $\rightarrow$ Play Store Open Testing (`tracks: beta`) drops (`REQ-PRO-144`), strictly distinct from `Erledigt`-only `master` production tags. |

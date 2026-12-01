@@ -110,6 +110,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvReadiness
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendMetricMode
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendSeries
 import com.atrainingtracker.trainingtracker.ui.hrv.HrvContextTagBadgesRow
+import com.atrainingtracker.trainingtracker.ui.hrv.HrvSleepSummaryRow
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.components.DeleteConfirmationDialog
@@ -1085,6 +1086,14 @@ private fun HrvHistoryEntryRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (entry.sleepDurationMin != null) {
+                    HrvSleepSummaryRow(
+                        entry = entry,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .testTag("hrv_history_entry_sleep_${entry.id}")
+                    )
+                }
                 if (!entry.contextTags.isNullOrBlank()) {
                     HrvContextTagBadgesRow(
                         contextTags = entry.contextTags,

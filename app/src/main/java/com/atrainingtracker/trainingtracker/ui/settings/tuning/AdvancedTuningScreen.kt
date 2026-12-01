@@ -155,6 +155,7 @@ fun AdvancedTuningScreen(
     }
     var enableMorningSleepAndWellness by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_SLEEP_AND_WELLNESS) }
     var enableSleepDurationAndQuality by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_SLEEP_DURATION_AND_QUALITY) }
+    var sleepInputMode by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_SLEEP_INPUT_MODE) }
     var enableMorningEnergy by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_ENERGY) }
     var enableMuscleSoreness by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_MUSCLE_SORENESS) }
     var enableContextTags by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_CONTEXT_TAGS) }
@@ -230,6 +231,7 @@ fun AdvancedTuningScreen(
         carDrivingReminderAudioEnabled = config.carDrivingReminderAudioEnabled
         enableMorningSleepAndWellness = config.enableMorningSleepAndWellness
         enableSleepDurationAndQuality = config.enableSleepDurationAndQuality
+        sleepInputMode = config.sleepInputMode
         enableMorningEnergy = config.enableMorningEnergy
         enableMuscleSoreness = config.enableMuscleSoreness
         enableContextTags = config.enableContextTags
@@ -290,6 +292,7 @@ fun AdvancedTuningScreen(
             hrvArtifactGateThresholdPercent = hrvArtifactGateThresholdPercent,
             enableMorningSleepAndWellness = enableMorningSleepAndWellness,
             enableSleepDurationAndQuality = enableSleepDurationAndQuality,
+            sleepInputMode = sleepInputMode,
             enableMorningEnergy = enableMorningEnergy,
             enableMuscleSoreness = enableMuscleSoreness,
             enableContextTags = enableContextTags,
@@ -595,6 +598,8 @@ fun AdvancedTuningScreen(
                     onEnableMorningSleepAndWellnessChange = { enableMorningSleepAndWellness = it },
                     enableSleepDurationAndQuality = enableSleepDurationAndQuality,
                     onEnableSleepDurationAndQualityChange = { enableSleepDurationAndQuality = it },
+                    sleepInputMode = sleepInputMode,
+                    onSleepInputModeChange = { sleepInputMode = it },
                     enableMorningEnergy = enableMorningEnergy,
                     onEnableMorningEnergyChange = { enableMorningEnergy = it },
                     enableMuscleSoreness = enableMuscleSoreness,

@@ -102,6 +102,17 @@ PO_DECISION_ANALYSIS_SP = 8
 DEFAULT_MAX_SP_PER_LANE = 13
 VALID_RISK_TIERS = ("tier-a", "tier-b", "tier-c")
 RISK_TIER_RANK = {"tier-a": 3, "tier-b": 2, "tier-c": 1}
+RISK_TIER_FIELD_ID = "customfield_10206"
+RISK_TIER_FIELD_OPTIONS = {
+    "tier-a": "Tier A (High Risk)",
+    "tier-b": "Tier B (Standard)",
+    "tier-c": "Tier C (Low Risk)",
+}
+RISK_TIER_OPTION_IDS = {
+    "10020": "tier-a",
+    "10021": "tier-b",
+    "10022": "tier-c",
+}
 TIER_CHANGES_REL_PATH = os.path.join("docs", "engineering", "metrics", "tier_changes.jsonl")
 ACCEPTED_RELEASE_STATUSES = frozenset({"erledigt", "done", "closed"})
 DEFAULT_ACCEPTANCE_REVERT_WINDOW_DAYS = 14
@@ -173,15 +184,46 @@ def read_tier_change_audit_log(issue_key=None, repo_root=None, audit_log_path=No
     return records
 
 
-def normalize_risk_tier(tier):
-    """Normalize 'a'|'tier-a'|'Tier A' etc. to canonical 'tier-a'|'tier-b'|'tier-c'; exit(1) if invalid."""
-    raw = str(tier or "").strip().lower().replace("_", "-").replace(" ", "-")
+def _parse_risk_tier_token(raw_val):
+    """
+    Bidirectional case-insensitive parser mapping canonical tiers ('tier-a', 'a'),
+    Jira Cloud customfield_10206 option values ('Tier A (High Risk)', 'Tier B (Standard)',
+    'Tier C (Low Risk)'), and option IDs ('10020', '10021', '10022') to 'tier-a'|'tier-b'|'tier-c'.
+    Returns None when unrecognized.
+    """
+    if raw_val is None:
+        return None
+    if isinstance(raw_val, dict):
+        opt_id = str(raw_val.get("id") or "").strip()
+        if opt_id in RISK_TIER_OPTION_IDS:
+            return RISK_TIER_OPTION_IDS[opt_id]
+        raw_val = raw_val.get("value") or raw_val.get("name") or ""
+    text = str(raw_val).strip()
+    if not text:
+        return None
+    if text in RISK_TIER_OPTION_IDS:
+        return RISK_TIER_OPTION_IDS[text]
+    low = text.lower()
+    for canon, opt_label in RISK_TIER_FIELD_OPTIONS.items():
+        if low == opt_label.lower():
+            return canon
+    norm = low.replace("_", "-").replace(" ", "-")
     aliases = {
         "a": "tier-a", "tier-a": "tier-a", "tiera": "tier-a",
         "b": "tier-b", "tier-b": "tier-b", "tierb": "tier-b",
         "c": "tier-c", "tier-c": "tier-c", "tierc": "tier-c",
     }
-    norm = aliases.get(raw)
+    if norm in aliases:
+        return aliases[norm]
+    m = re.match(r"^tier[\s_-]*([abc])(?:\b|[\s_-]*\(.*\)$)", low)
+    if m:
+        return f"tier-{m.group(1)}"
+    return None
+
+
+def normalize_risk_tier(tier):
+    """Normalize 'a'|'tier-a'|'Tier A'|'Tier A (High Risk)' etc. to canonical 'tier-a'|'tier-b'|'tier-c'; exit(1) if invalid."""
+    norm = _parse_risk_tier_token(tier)
     if not norm:
         print(
             f"Error: Invalid risk tier '{tier}'. Allowed tiers: {', '.join(VALID_RISK_TIERS)} (ATT-9540).",
@@ -191,14 +233,52 @@ def normalize_risk_tier(tier):
     return norm
 
 
-def get_issue_risk_tier(issue_or_fields):
-    """Extract the highest-risk canonical tier-* label from a Jira issue or fields dict, or None."""
-    fields = issue_or_fields.get("fields", issue_or_fields) if isinstance(issue_or_fields, dict) else {}
-    labels = [str(l).strip().lower() for l in (fields.get("labels") or [])]
-    found = [t for t in VALID_RISK_TIERS if t in labels]
+def format_risk_tier_field_value(tier):
+    """Format canonical risk tier into Jira Cloud customfield_10206 select option payload."""
+    norm = normalize_risk_tier(tier)
+    return {"value": RISK_TIER_FIELD_OPTIONS[norm]}
+
+
+def extract_risk_tier_from_field(raw_val):
+    """Extract canonical 'tier-a'|'tier-b'|'tier-c' from Jira customfield_10206 value (dict, string, or None)."""
+    return _parse_risk_tier_token(raw_val)
+
+
+def extract_risk_tier_from_labels(labels):
+    """Extract highest-risk canonical 'tier-a'|'tier-b'|'tier-c' from a labels iterable, or None."""
+    norm_labels = [str(l).strip().lower() for l in (labels or [])]
+    found = [t for t in VALID_RISK_TIERS if t in norm_labels]
     if not found:
         return None
     return max(found, key=lambda t: RISK_TIER_RANK[t])
+
+
+def extract_risk_tier_with_source(issue_or_fields):
+    """
+    Extract canonical risk tier from customfield_10206 first, falling back to legacy tier-* labels.
+    Returns (tier_or_None, source_or_None) where source is 'customfield_10206' or 'labels'.
+    """
+    fields = issue_or_fields.get("fields", issue_or_fields) if isinstance(issue_or_fields, dict) else {}
+    if not isinstance(fields, dict):
+        return None, None
+    field_tier = extract_risk_tier_from_field(fields.get(RISK_TIER_FIELD_ID))
+    if field_tier:
+        return field_tier, RISK_TIER_FIELD_ID
+    label_tier = extract_risk_tier_from_labels(fields.get("labels"))
+    if label_tier:
+        return label_tier, "labels"
+    return None, None
+
+
+def extract_risk_tier(issue_or_fields):
+    """Extract canonical 'tier-a'|'tier-b'|'tier-c' from customfield_10206 first, falling back to labels."""
+    tier, _ = extract_risk_tier_with_source(issue_or_fields)
+    return tier
+
+
+def get_issue_risk_tier(issue_or_fields):
+    """Extract canonical risk tier from a Jira issue or fields dict (customfield_10206 with label fallback)."""
+    return extract_risk_tier(issue_or_fields)
 
 
 def set_risk_tier(
@@ -211,17 +291,18 @@ def set_risk_tier(
     audit_log_path=None,
 ):
     """
-    Assign or escalate a ticket's risk tier label (tier-a / tier-b / tier-c) per ATT-9540,
-    and append an audit record to docs/engineering/metrics/tier_changes.jsonl (ATT-9896 AC 3).
+    Assign or escalate a ticket's risk tier in Jira Cloud customfield_10206 AND labels
+    (tier-a / tier-b / tier-c) per ATT-9540 / ATT-9963, and append an audit record to
+    docs/engineering/metrics/tier_changes.jsonl (ATT-9896 AC 3).
     Upward escalation is permitted and logged in Jira; silent downgrade is prohibited unless --po-override.
     """
     config = get_config()
     norm_target = normalize_risk_tier(target_tier)
-    url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=labels,summary"
+    url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=labels,summary,{RISK_TIER_FIELD_ID}"
     issue = jira_request(url, role=role)
     fields = issue.get("fields") or {}
     existing_labels = list(fields.get("labels") or [])
-    current_tier = get_issue_risk_tier(fields)
+    current_tier = extract_risk_tier(fields)
 
     if current_tier and RISK_TIER_RANK[norm_target] < RISK_TIER_RANK[current_tier] and not po_override:
         print(
@@ -233,8 +314,11 @@ def set_risk_tier(
 
     new_labels = [l for l in existing_labels if str(l).strip().lower() not in VALID_RISK_TIERS]
     new_labels.append(norm_target)
+    put_fields = {"labels": new_labels}
+    if not is_datacenter(config):
+        put_fields[RISK_TIER_FIELD_ID] = format_risk_tier_field_value(norm_target)
     put_url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}"
-    jira_request(put_url, method="PUT", payload={"fields": {"labels": new_labels}}, role=role)
+    jira_request(put_url, method="PUT", payload={"fields": put_fields}, role=role)
 
     if current_tier != norm_target:
         if current_tier is None:
@@ -268,6 +352,111 @@ def set_risk_tier(
     else:
         print(f"Set risk tier for {issue_key} to {norm_target}.")
     return norm_target
+
+
+def backfill_risk_tier_field(
+    dry_run=False,
+    role="coordinator",
+    sprint_ids=None,
+    include_active_sprint=True,
+    config=None,
+):
+    """
+    Sync customfield_10206 on open non-subtask tickets in 447/453/454 and the active sprint
+    that have a legacy tier-* label but empty customfield_10206 (ATT-9963).
+    Idempotent: skips issues where customfield_10206 is already populated.
+    """
+    if not dry_run:
+        _reject_qa_role_for_non_audit(role, "backfilling customfield_10206")
+    if config is None:
+        config = get_config()
+    if is_datacenter(config):
+        print("Skipping backfill-tier-field: customfield_10206 is a Jira Cloud field.", file=sys.stderr)
+        return {"scanned": 0, "updated": [], "already_populated": 0, "unclassified": [], "dry_run": dry_run}
+
+    base = (config.get("JIRA_URL") or "").rstrip("/")
+    target_sprints = []
+    default_ids = (
+        [PO_RELEASED_QUEUE_SPRINT_ID, PO_REVIEW_QUEUE_SPRINT_ID, PO_SYSTEMTEST_QUEUE_SPRINT_ID]
+        if sprint_ids is None
+        else list(sprint_ids)
+    )
+    for sid in default_ids:
+        if sid is not None and int(sid) not in target_sprints:
+            target_sprints.append(int(sid))
+
+    if include_active_sprint and sprint_ids is None:
+        try:
+            boards = (jira_request(f"{base}/rest/agile/1.0/board", role=role) or {}).get("values") or []
+            if boards:
+                active_sprint = resolve_active_sprint(boards[0]["id"], role=role)
+                if active_sprint and active_sprint.get("id") is not None:
+                    active_id = int(active_sprint["id"])
+                    if active_id not in target_sprints:
+                        target_sprints.append(active_id)
+        except Exception as exc:
+            print(f"Warning: Could not resolve active sprint for backfill ({exc}).", file=sys.stderr)
+
+    if not target_sprints:
+        print("No target sprints resolved for backfill-tier-field.")
+        return {"scanned": 0, "updated": [], "already_populated": 0, "unclassified": [], "dry_run": dry_run}
+
+    sprint_csv = ", ".join(str(s) for s in target_sprints)
+    jql = (
+        f"project = ATT AND issuetype not in subTaskIssueTypes() "
+        f"AND status != 'Erledigt' AND sprint in ({sprint_csv}) ORDER BY rank ASC"
+    )
+    issues = paged_jql_search(
+        jql,
+        ["summary", "status", "issuetype", "labels", RISK_TIER_FIELD_ID],
+        role=role,
+        config=config,
+    )
+
+    updated = []
+    already_populated = 0
+    unclassified = []
+    for issue in issues:
+        key = issue.get("key")
+        fields = issue.get("fields") or {}
+        itype = fields.get("issuetype") or {}
+        itype_name = str(itype.get("name") or "").strip().lower()
+        if itype.get("subtask") or itype_name in ("sub-task", "subtask", "unteraufgabe", "epic"):
+            continue
+        field_tier = extract_risk_tier_from_field(fields.get(RISK_TIER_FIELD_ID))
+        if field_tier:
+            already_populated += 1
+            continue
+        label_tier = extract_risk_tier_from_labels(fields.get("labels"))
+        if not label_tier:
+            if key:
+                unclassified.append(key)
+            continue
+        field_payload = format_risk_tier_field_value(label_tier)
+        if dry_run:
+            print(f"[DRY-RUN] Would backfill {key} {RISK_TIER_FIELD_ID}={field_payload['value']} (from labels: {label_tier})")
+        else:
+            jira_request(
+                f"{base}/rest/api/2/issue/{key}",
+                method="PUT",
+                payload={"fields": {RISK_TIER_FIELD_ID: field_payload}},
+                role=role,
+            )
+            print(f"Backfilled {key}: {RISK_TIER_FIELD_ID}={field_payload['value']} (from labels: {label_tier})")
+        updated.append({"key": key, "tier": label_tier, "value": field_payload["value"]})
+
+    mode = "DRY-RUN" if dry_run else "APPLIED"
+    print(
+        f"backfill-tier-field ({mode}): scanned={len(issues)}, updated={len(updated)}, "
+        f"already_populated={already_populated}, unclassified={len(unclassified)}"
+    )
+    return {
+        "scanned": len(issues),
+        "updated": updated,
+        "already_populated": already_populated,
+        "unclassified": unclassified,
+        "dry_run": dry_run,
+    }
 
 
 def validate_story_points(points):
@@ -820,7 +1009,7 @@ def set_story_points(issue_key, points, role="agent1"):
 
 def show_issue(issue_key, role="agent1"):
     config = get_config()
-    url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=summary,description,comment,attachment,parent,issuetype,status,subtasks,fixVersions,assignee,priority,labels,{STORY_POINTS_FIELD}"
+    url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=summary,description,comment,attachment,parent,issuetype,status,subtasks,fixVersions,assignee,priority,labels,{STORY_POINTS_FIELD},{RISK_TIER_FIELD_ID}"
     issue = jira_request(url, role=role)
 
     itype = issue['fields']['issuetype']['name']
@@ -850,6 +1039,14 @@ def show_issue(issue_key, role="agent1"):
     labels = issue['fields'].get('labels', [])
     if labels:
         print(f"\n*Labels*: {', '.join(labels)}")
+
+    risk_tier, risk_tier_source = extract_risk_tier_with_source(issue['fields'])
+    if risk_tier and risk_tier_source == RISK_TIER_FIELD_ID:
+        print(f"\n*Risk Tier*: {risk_tier} ({RISK_TIER_FIELD_ID})")
+    elif risk_tier:
+        print(f"\n*Risk Tier*: {risk_tier} (fallback: {risk_tier_source})")
+    else:
+        print("\n*Risk Tier*: None")
 
     # Fix Version / Lösungsversion (REQ-PRO-097.3 / Rule 8.3)
     fix_versions = issue['fields'].get('fixVersions', [])
@@ -1830,10 +2027,10 @@ def submit_tier_c(parent_key, text_or_file, role="agent1"):
         summary_text = text_or_file
 
     config = get_config()
-    parent_url = f"{config['JIRA_URL']}/rest/api/2/issue/{parent_key}?fields=summary,status,labels"
+    parent_url = f"{config['JIRA_URL']}/rest/api/2/issue/{parent_key}?fields=summary,status,labels,{RISK_TIER_FIELD_ID}"
     parent_info = jira_request(parent_url, role=role)
     parent_fields = parent_info.get("fields") or {}
-    tier = get_issue_risk_tier(parent_fields)
+    tier = extract_risk_tier(parent_fields)
     if tier != "tier-c":
         print(
             f"Error: submit-tier-c is strictly restricted to 'tier-c' tickets (ATT-9542). "
@@ -3022,7 +3219,7 @@ def final_review_verdict(
     if config is None:
         config = get_config()
 
-    issue_url = f"{config['JIRA_URL']}/rest/api/2/issue/{parent_key}?fields=issuetype,status,summary,comment,subtasks,labels"
+    issue_url = f"{config['JIRA_URL']}/rest/api/2/issue/{parent_key}?fields=issuetype,status,summary,comment,subtasks,labels,{RISK_TIER_FIELD_ID}"
     issue_info = jira_request(issue_url, role=auditor_role)
     fields_data = issue_info.get("fields", {})
     if fields_data.get("issuetype", {}).get("subtask", False):
@@ -3077,7 +3274,7 @@ def final_review_verdict(
             )
             sys.exit(1)
 
-    ticket_tier = get_issue_risk_tier(fields_data)
+    ticket_tier = extract_risk_tier(fields_data)
     if ticket_tier == "tier-a":
         if not norm_vendor or not norm_model:
             print(
@@ -3955,13 +4152,13 @@ def create_process_escape_bug(summary, description, severity="major", source="ti
 
 
 def link_issues(from_key, to_key, link_type="Relates", role="coordinator"):
-    """Create a native Jira issueLink (default 'Relates') connecting from_key to to_key."""
+    """Create a native Jira issueLink where from_key <type.outward> to_key (in Jira REST API, inwardIssue gets type.outward pointing to outwardIssue)."""
     config = get_config()
     url = f"{config['JIRA_URL']}/rest/api/2/issueLink"
     payload = {
         "type": {"name": link_type},
-        "outwardIssue": {"key": from_key},
-        "inwardIssue": {"key": to_key},
+        "inwardIssue": {"key": from_key},
+        "outwardIssue": {"key": to_key},
     }
     jira_request(url, method="POST", payload=payload, role=role)
     print(f"Linked {from_key} -> {to_key} ({link_type}).")
@@ -4226,7 +4423,14 @@ def check_release_acceptance(
     return passed, report
 
 
-def create_issue(summary, description, issuetype_id="10007", parent_key=None, role="agent1", add_to_sprint=False, fix_version=None, priority=None, labels=None, rank_top=True, points=None, severity=None, follow_up_of=None, acceptance_window_days=DEFAULT_ACCEPTANCE_REVERT_WINDOW_DAYS, repo_root=None):
+def create_issue(summary, description, issuetype_id="10007", parent_key=None, role="agent1", add_to_sprint=False, fix_version=None, priority=None, labels=None, rank_top=True, points=None, severity=None, follow_up_of=None, beifang_of=None, acceptance_window_days=DEFAULT_ACCEPTANCE_REVERT_WINDOW_DAYS, repo_root=None, tier=None):
+    if follow_up_of and beifang_of:
+        print(
+            "Error: --follow-up-of and --beifang-of are mutually exclusive; specify only one.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     if description.startswith("@") and os.path.exists(description[1:]):
         with open(description[1:], "r", encoding="utf-8") as f:
             description = f.read()
@@ -4295,6 +4499,14 @@ def create_issue(summary, description, issuetype_id="10007", parent_key=None, ro
     if follow_up_of:
         if "po-review-followup" not in labels_list:
             labels_list.append("po-review-followup")
+    elif beifang_of:
+        if "review-beifang" not in labels_list:
+            labels_list.append("review-beifang")
+
+    resolved_tier = normalize_risk_tier(tier) if tier else extract_risk_tier_from_labels(labels_list)
+    if tier:
+        labels_list = [l for l in labels_list if str(l).strip().lower() not in VALID_RISK_TIERS]
+        labels_list.append(resolved_tier)
 
     labels = labels_list if labels_list else None
 
@@ -4306,6 +4518,8 @@ def create_issue(summary, description, issuetype_id="10007", parent_key=None, ro
         "description": description,
         "issuetype": {"id": issuetype_id}
     }
+    if resolved_tier and not is_datacenter(config):
+        fields[RISK_TIER_FIELD_ID] = format_risk_tier_field_value(resolved_tier)
     valid_epic_key = resolve_valid_epic_key(parent_key, role=role) if parent_key else None
     if valid_epic_key:
         if is_datacenter(config):
@@ -4338,7 +4552,16 @@ def create_issue(summary, description, issuetype_id="10007", parent_key=None, ro
         rank_at_top_of_backlog(new_key, role=role)
 
     if follow_up_of:
-        link_issues(new_key, follow_up_of, link_type="Relates", role=role)
+        try:
+            link_issues(new_key, follow_up_of, link_type="Follow-up", role=role)
+        except StopIteration:
+            raise
+        except Exception as exc:
+            print(
+                f"Warning: 'Follow-up' link type rejected ({exc}); falling back to 'Relates' for {new_key} -> {follow_up_of}.",
+                file=sys.stderr,
+            )
+            link_issues(new_key, follow_up_of, link_type="Relates", role=role)
         orig_issue_snapshot = None
         if str(issuetype_id) == "10006" and sev_clean in ("major", "critical"):
             snap_url = f"{config['JIRA_URL']}/rest/api/2/issue/{follow_up_of}?fields=status,resolutiondate,updated,summary"
@@ -4361,6 +4584,16 @@ def create_issue(summary, description, issuetype_id="10007", parent_key=None, ro
                 repo_root=repo_root,
                 role=role,
                 orig_issue=orig_issue_snapshot,
+            )
+    elif beifang_of:
+        try:
+            link_issues(new_key, beifang_of, link_type="Beifang", role=role)
+        except StopIteration:
+            raise
+        except Exception as exc:
+            print(
+                f"Warning: Could not create 'Beifang' link between {new_key} and {beifang_of} ({exc}); keeping label 'review-beifang'.",
+                file=sys.stderr,
             )
 
     if add_to_sprint:
@@ -4941,7 +5174,7 @@ def select_greedy_bin_pack_tickets(
         if unlabeled:
             print(
                 f"ERROR: Refusing to pack sprint — {len(unlabeled)} eligible ticket(s) in '{PO_RELEASED_QUEUE_NAME}' "
-                f"lack a mandatory risk-tier label (tier-a / tier-b / tier-c) per ATT-9540:\n"
+                f"lack a mandatory risk tier ({RISK_TIER_FIELD_ID} or tier-a / tier-b / tier-c label) per ATT-9540:\n"
                 f"  Unclassified: {', '.join(unlabeled)}\n"
                 f"Classify each ticket first via: python3 tools/jira_util.py --as coordinator set-tier <KEY> <tier-a|tier-b|tier-c>",
                 file=sys.stderr,
@@ -5052,7 +5285,7 @@ def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=Non
     jql = f"project = ATT AND sprint = {PO_RELEASED_QUEUE_SPRINT_ID} AND issuetype != Sub-task ORDER BY rank ASC"
     ranked = paged_jql_search(
         jql,
-        ["summary", "status", "issuetype", "parent", "labels", "issuelinks", "description", STORY_POINTS_FIELD],
+        ["summary", "status", "issuetype", "parent", "labels", "issuelinks", "description", STORY_POINTS_FIELD, RISK_TIER_FIELD_ID],
         role=role,
         config=config,
     )
@@ -6594,27 +6827,122 @@ def ensure_weekly_qa_sample_ticket(role="coordinator", force=False):
     return new_key
 
 
+_BETA_BUMP_COMMIT_RE = re.compile(r"^chore\((?:beta|baseline)\):\s*bump\s+versionCode\b", re.IGNORECASE)
+
+
+def _get_latest_beta_tag_info(repo_root=None):
+    """REQ-PRO-144.1: Returns (tag_name, naive_local_datetime) for latest beta/* tag via %(creatordate:unix)."""
+    if repo_root is None:
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        res = subprocess.run(
+            ["git", "for-each-ref", "--sort=-creatordate", "--format=%(refname:short) %(creatordate:unix)", "refs/tags/beta/*"],
+            cwd=repo_root, capture_output=True, text=True, timeout=10,
+        )
+        if res.returncode == 0:
+            for line in res.stdout.splitlines():
+                parts = line.strip().rsplit(" ", 1)
+                if len(parts) == 2 and parts[1].isdigit():
+                    return parts[0], datetime.fromtimestamp(int(parts[1]))
+    except Exception:
+        pass
+    return None
+
+
+def _has_substantive_commits_since_tag(tag_name, repo_root=None, target_ref="develop"):
+    """REQ-PRO-144.1: Returns True iff <tag_name>..<target_ref> has non-merge commits beyond bump versionCode."""
+    if repo_root is None:
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for ref in (target_ref, "HEAD"):
+        try:
+            res = subprocess.run(
+                ["git", "log", "--no-merges", "--format=%s", f"{tag_name}..{ref}"],
+                cwd=repo_root, capture_output=True, text=True, timeout=10,
+            )
+            if res.returncode == 0:
+                return any(ln.strip() and not _BETA_BUMP_COMMIT_RE.match(ln.strip()) for ln in res.stdout.splitlines())
+        except Exception:
+            pass
+    return True
+
+
+def is_weekly_play_store_beta_overdue(days_threshold=6, repo_root=None, now=None, has_new_commits_fn=None):
+    """REQ-PRO-144.1 / ATT-9982: True if no beta/* tag exists or (new ISO week or >= days_threshold) with substantive develop commits."""
+    if repo_root is None:
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    latest = _get_latest_beta_tag_info(repo_root=repo_root)
+    if latest is None:
+        return True
+    latest_tag, latest_dt = latest
+    ref_now = now if now is not None else datetime.now()
+    new_iso_week = ref_now.isocalendar()[:2] > latest_dt.isocalendar()[:2]
+    elapsed_overdue = (ref_now - latest_dt).days >= days_threshold
+    if not new_iso_week and not elapsed_overdue:
+        return False
+    commits_checker = has_new_commits_fn or _has_substantive_commits_since_tag
+    return bool(commits_checker(latest_tag, repo_root))
+
+
+def ensure_weekly_play_store_beta_ticket(role="coordinator", force=False):
+    """
+    REQ-PRO-144.1 / ATT-9982:
+    Idempotently creates one PO-gated Play Store Open Testing Release ticket in the Product Backlog
+    (add_to_sprint=False, tier='tier-a', awaiting PO move to Vom PO Freigegeben ID 447).
+    Deduplicates both open tickets and already-closed current-ISO-week tickets.
+    """
+    if not force and not is_weekly_play_store_beta_overdue():
+        print("Weekly Play Store Open Testing Release is not overdue.")
+        return None
+
+    iso_year, iso_week, _ = datetime.now().isocalendar()
+    week_label = f"{iso_year}-KW{iso_week:02d}"
+    config = get_config()
+    jql = (
+        f'project = ATT AND parent = ATT-232 AND (status != "Erledigt" OR summary ~ "{week_label}") '
+        'AND (labels = "weekly-play-store-beta" OR summary ~ "Play Store Open Testing Release") '
+        'ORDER BY created DESC'
+    )
+    existing = paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config)
+    for issue in existing:
+        fields = issue.get("fields", {}) or {}
+        summary = fields.get("summary", "")
+        labels = [str(lbl).lower() for lbl in (fields.get("labels") or [])]
+        if "weekly-play-store-beta" in labels or ("play store" in summary.lower() and "open testing" in summary.lower()):
+            status = fields.get("status", {}).get("name", "Unknown")
+            print(f"Weekly Play Store Open Testing Release ticket already exists: {issue['key']} — {summary} [{status}]")
+            return issue["key"]
+
+    summary = f"Play Store Open Testing Release ({week_label})"
+    desc = (
+        f"h2. Weekly PO-Approved Play Store Open Testing (Beta) Release ({week_label})\n"
+        "*Governance*: Product Backlog item awaiting explicit PO move to `Vom PO Freigegeben` (ID `447`) before Schicht execution (REQ-PRO-144 / ATT-9982). "
+        "Publishes exclusively `develop` -> Play Store Open Testing (`tracks: beta`); never touches `production` track or global Store Listing.\n\n"
+        "h3. Executing Schicht Agent Runbook\n"
+        "1. Trigger `.github/workflows/android-weekly-beta.yml` on `develop`:\n"
+        "   `gh workflow run android-weekly-beta.yml --ref develop -f schicht_name=<SCHICHT_NAME> -f jira_ticket_key=<TICKET_KEY>`\n"
+        "2. Monitor until completion: `gh run watch <RUN_ID> --exit-status`\n"
+        "3. Download audit evidence: `gh run download <RUN_ID> -n beta-release-evidence -D /tmp/beta-evidence`\n"
+        "4. Inspect `beta_release_evidence.json`; if `jira_comment_posted == false`, post full audit evidence (Schicht name, commit SHA, `versionCode`, `versionName`, Play Store release name, release notes, workflow run URL) via `python3 tools/jira_util.py --as agent1 comment <TICKET_KEY> ...` before advancing to `Final Review (Human)`.\n"
+    )
+    new_key = create_issue(
+        summary=summary, description=desc, issuetype_id="Verbesserung", parent_key="ATT-232",
+        role=role, add_to_sprint=False, priority="Medium",
+        labels=["process", "release", "weekly-play-store-beta", "weekly-review", "tier-a"],
+        rank_top=True, points=1.0, tier="tier-a",
+    )
+    print(f"Created Weekly Play Store Open Testing Release ticket {new_key} ({week_label}) ranked at top of backlog.")
+    return new_key
+
+
 def ensure_weekly_reviews(role="coordinator", force=False):
-    """
-    REQ-PRO-095.3 / REQ-PRO-096.3 / REQ-PRO-135.4 / REQ-PRO-136.2 / ATT-9546 / ATT-9902:
-    Coordinates all 5 weekly governance & verification pillars:
-    1. Weekly Dual-Vendor Code Review ticket (ATT-8213)
-    2. Weekly Dual-Vendor ASPICE 4.0 Audit ticket (ATT-8212)
-    3. Weekly Multi-OS & 9-Language Emulator UI Verification Sweep ticket (ATT-8222)
-    4. Weekly Full Test Suite, Static Analysis & Finding Remediation ticket (ATT-9567)
-    5. Weekly Second-Vendor QA Sample ticket (ATT-9546 / ATT-9902)
-    """
-    code_review_key = ensure_weekly_review_ticket(role=role, force=force)
-    aspice_audit_key = ensure_weekly_aspice_audit_ticket(role=role, force=force)
-    emulator_sweep_key = ensure_weekly_emulator_sweep_ticket(role=role, force=force)
-    full_test_suite_key = ensure_weekly_full_test_suite_ticket(role=role, force=force)
-    qa_sample_key = ensure_weekly_qa_sample_ticket(role=role, force=force)
+    """Coordinates all 6 weekly governance, verification & Open Testing pillars (REQ-PRO-095/096/135/136/144)."""
     return {
-        "code_review": code_review_key,
-        "aspice_audit": aspice_audit_key,
-        "emulator_sweep": emulator_sweep_key,
-        "full_test_suite": full_test_suite_key,
-        "qa_sample": qa_sample_key,
+        "code_review": ensure_weekly_review_ticket(role=role, force=force),
+        "aspice_audit": ensure_weekly_aspice_audit_ticket(role=role, force=force),
+        "emulator_sweep": ensure_weekly_emulator_sweep_ticket(role=role, force=force),
+        "full_test_suite": ensure_weekly_full_test_suite_ticket(role=role, force=force),
+        "qa_sample": ensure_weekly_qa_sample_ticket(role=role, force=force),
+        "play_store_beta": ensure_weekly_play_store_beta_ticket(role=role, force=force),
     }
 
 
@@ -6738,7 +7066,7 @@ def collect_sprint_metrics_for_id(sprint_id, sprint_name, board_id, role="coordi
     issues = fetch_all_sprint_issues(
         base,
         sprint_id,
-        f"summary,status,issuetype,priority,subtasks,comment,issuelinks,labels,description,created,resolution,resolutiondate,{STORY_POINTS_FIELD}",
+        f"summary,status,issuetype,priority,subtasks,comment,issuelinks,labels,description,created,resolution,resolutiondate,{STORY_POINTS_FIELD},{RISK_TIER_FIELD_ID}",
         role=role
     )
 
@@ -6787,7 +7115,7 @@ def _build_sprint_issue_fetcher(role="coordinator"):
         if not clauses:
             return []
         jql = f"project = ATT AND issuetype not in subTaskIssueTypes() AND ({' OR '.join(clauses)})"
-        return paged_jql_search(jql, ["summary", "status", "issuetype", "labels", "issuelinks", "comment"], role=role)
+        return paged_jql_search(jql, ["summary", "status", "issuetype", "labels", "issuelinks", "comment", RISK_TIER_FIELD_ID], role=role)
     return _fetch_for_sprint
 
 
@@ -8148,7 +8476,7 @@ def qa_audit(
     issues = fetch_all_sprint_issues(
         base,
         s_id,
-        f"summary,description,status,issuetype,priority,labels,subtasks,comment,{STORY_POINTS_FIELD}",
+        f"summary,description,status,issuetype,priority,labels,subtasks,comment,{STORY_POINTS_FIELD},{RISK_TIER_FIELD_ID}",
         role=role
     )
 
@@ -8179,7 +8507,7 @@ def qa_audit(
             f"AND labels in ({labels_jql}) ORDER BY key ASC"
         )
         fallback_fields = [
-            "summary", "description", "status", "issuetype", "priority", "labels", "subtasks", "comment", STORY_POINTS_FIELD
+            "summary", "description", "status", "issuetype", "priority", "labels", "subtasks", "comment", STORY_POINTS_FIELD, RISK_TIER_FIELD_ID
         ]
         archived_issues = paged_jql_search(fallback_jql, fallback_fields, role=role, config=config)
         parent_issues = [
@@ -8899,7 +9227,8 @@ USAGE_TEXT = (
     "  show KEY                                              Show issue details, description, comments, and subtasks\n"
     "  set-points KEY POINTS                                 Set Fibonacci story points (customfield_10016): 0, 1, 2, 3, 5, 8, 13, 21, or 'none'\n"
     "  set-tier KEY <tier-a|tier-b|tier-c> [--po-override] [--reason TEXT]\n"
-    "                                                        Set or escalate risk-tier label (ATT-9540; silent downgrade blocked)\n"
+    "                                                        Set or escalate risk tier in customfield_10206 + labels (ATT-9540, ATT-9963; silent downgrade blocked)\n"
+    "  backfill-tier-field [--dry-run]                       Sync customfield_10206 from legacy tier-* labels on open 447/453/454/active sprint tickets\n"
     "  status KEY                                            Show issue status\n"
     "  search JQL                                            Search issues using JQL\n"
     "  ensure-retro                                          Check/create 'Review & Retro' ticket in the active sprint (and normalize bare titles)\n"
@@ -8908,9 +9237,9 @@ USAGE_TEXT = (
     "  ensure-weekly-retro                                   Check/create rolling 'Wochen Review & Retro' ticket under ATT-232\n"
     "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>]\n"
     "                                                        Idempotently post Schicht Retro insights, proposals & QA findings to rolling Wochen Review & Retro\n"
-    "  ensure-weekly-reviews [--force]                       Check/create mandatory 5-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite & QA Sample tickets\n"
+    "  ensure-weekly-reviews [--force]                       Check/create mandatory 6-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample & Play Store Beta tickets\n"
     "  add-label KEY LABEL[,LABEL2]                          Append label(s) to an issue idempotently\n"
-    "  link-issue FROM_KEY TO_KEY [LINK_TYPE]                Create Jira issueLink (default: Relates; NEVER link unrelated Beifang)\n"
+    "  link-issue FROM_KEY TO_KEY [LINK_TYPE]                Create Jira issueLink where FROM_KEY <outward> TO_KEY (e.g. Follow-up, Beifang, Relates, Blocks)\n"
     "  pack-sprint TARGET_SPRINT_ID [--lanes N] [--max-sp-per-lane SP]\n"
     "                                                        JIT pull 1 highest-ranked disjoint-Epic ticket per free lane from Vom PO Freigegeben (447) respecting active sprint Epics (optional --max-sp-per-lane for legacy batch cap)\n"
     "  return-unstarted [SPRINT_ARG]                         Return untouched Zu erledigen sprint tickets to Vom PO Freigegeben (447)\n"
@@ -8966,7 +9295,7 @@ USAGE_TEXT = (
     "                                                        Block release creation/tagging if any product ticket in git range is not Erledigt (ATT-9516)\n"
     "  revert-verified-reqs KEY [--bug BUG_KEY] [--reason TEXT] [--post-jira]\n"
     "                                                        Revert [Verified] REQ/TST entries linked to KEY back to [Implemented] (ATT-9516)\n"
-    "  create-issue SUMMARY DESC [TYPE_ID|Bug|Feature|Verbesserung] [PARENT_KEY] [--type=...] [--parent=...] [--follow-up-of=KEY] [--acceptance-window-days=N] [--bottom] [--points=N] [--severity=critical|major|minor|cosmetic]"
+    "  create-issue SUMMARY DESC [TYPE_ID|Bug|Feature|Verbesserung] [PARENT_KEY] [--type=...] [--parent=...] [--follow-up-of=KEY | --beifang-of=KEY] [--acceptance-window-days=N] [--bottom] [--points=N] [--severity=critical|major|minor|cosmetic]"
 )
 
 if __name__ == "__main__":
@@ -9127,6 +9456,9 @@ if __name__ == "__main__":
                 idx += 1
             idx += 1
         set_risk_tier(t_key, t_val, po_override=po_ov, reason=reason, role=active_role)
+    elif cmd in ("backfill-tier-field", "backfill_tier_field", "--backfill-tier-field"):
+        dry_run = "--dry-run" in remaining_argv[1:]
+        backfill_risk_tier_field(dry_run=dry_run, role=active_role)
     elif cmd == "status" and len(remaining_argv) == 2:
         print_status(remaining_argv[1], role=active_role)
     elif cmd == "check-gate" and len(remaining_argv) == 2:
@@ -9399,7 +9731,9 @@ if __name__ == "__main__":
         labels_arg = None
         points_arg = None
         severity_arg = None
+        tier_arg = None
         follow_up_arg = None
+        beifang_arg = None
         window_days_arg = DEFAULT_ACCEPTANCE_REVERT_WINDOW_DAYS
         explicit_type = None
         explicit_parent = None
@@ -9437,6 +9771,11 @@ if __name__ == "__main__":
             elif arg == "--severity" and idx + 1 < len(remaining_argv):
                 severity_arg = remaining_argv[idx + 1]
                 idx += 1
+            elif arg.startswith("--tier="):
+                tier_arg = arg.split("=", 1)[1]
+            elif arg == "--tier" and idx + 1 < len(remaining_argv):
+                tier_arg = remaining_argv[idx + 1]
+                idx += 1
             elif arg.startswith("--summary="):
                 explicit_summary = arg.split("=", 1)[1]
             elif arg == "--summary" and idx + 1 < len(remaining_argv):
@@ -9462,6 +9801,11 @@ if __name__ == "__main__":
             elif arg == "--follow-up-of" and idx + 1 < len(remaining_argv):
                 follow_up_arg = remaining_argv[idx + 1]
                 idx += 1
+            elif arg.startswith("--beifang-of="):
+                beifang_arg = arg.split("=", 1)[1]
+            elif arg == "--beifang-of" and idx + 1 < len(remaining_argv):
+                beifang_arg = remaining_argv[idx + 1]
+                idx += 1
             elif arg.startswith("--acceptance-window-days="):
                 window_days_arg = int(arg.split("=", 1)[1])
             elif arg == "--acceptance-window-days" and idx + 1 < len(remaining_argv):
@@ -9471,16 +9815,23 @@ if __name__ == "__main__":
                 filtered_args.append(arg)
             idx += 1
 
+        if follow_up_arg and beifang_arg:
+            print(
+                "Error: --follow-up-of and --beifang-of are mutually exclusive; specify only one.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
         summary = explicit_summary if explicit_summary else (filtered_args[0] if len(filtered_args) >= 1 else None)
         desc = explicit_desc if explicit_desc else (filtered_args[1] if len(filtered_args) >= 2 else (filtered_args[0] if explicit_summary and len(filtered_args) >= 1 else None))
         if not summary or not desc:
-            print("Usage: create-issue SUMMARY DESC [TYPE_ID|Bug|Feature|Verbesserung] [PARENT_KEY] [--type=...] [--parent=...] [--follow-up-of=KEY] [--bottom] [--priority=PRIORITY] [--labels=L1,L2] [--points=N] [--severity=critical|major|minor|cosmetic]", file=sys.stderr)
+            print("Usage: create-issue SUMMARY DESC [TYPE_ID|Bug|Feature|Verbesserung] [PARENT_KEY] [--type=...] [--parent=...] [--follow-up-of=KEY | --beifang-of=KEY] [--bottom] [--priority=PRIORITY] [--labels=L1,L2] [--points=N] [--severity=critical|major|minor|cosmetic]", file=sys.stderr)
             sys.exit(1)
 
         pos_offset = (0 if explicit_summary else 1) + (0 if explicit_desc else 1)
         type_id = explicit_type if explicit_type else (filtered_args[pos_offset] if len(filtered_args) > pos_offset else "10008")
         parent = explicit_parent if explicit_parent else (filtered_args[pos_offset + 1] if len(filtered_args) > pos_offset + 1 else None)
-        create_issue(summary, desc, type_id, parent, role=active_role, add_to_sprint=add_sprint, fix_version=fix_ver, priority=priority_arg, labels=labels_arg, rank_top=rank_top, points=points_arg, severity=severity_arg, follow_up_of=follow_up_arg, acceptance_window_days=window_days_arg)
+        create_issue(summary, desc, type_id, parent, role=active_role, add_to_sprint=add_sprint, fix_version=fix_ver, priority=priority_arg, labels=labels_arg, rank_top=rank_top, points=points_arg, severity=severity_arg, follow_up_of=follow_up_arg, beifang_of=beifang_arg, acceptance_window_days=window_days_arg, tier=tier_arg)
     elif cmd in ("recalculate-living-docs", "recalc-docs"):
         recalculate_master_index_tables()
     elif cmd in ("sprint-metrics", "sprint_metrics"):

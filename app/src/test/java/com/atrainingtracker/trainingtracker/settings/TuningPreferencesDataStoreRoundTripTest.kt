@@ -138,6 +138,7 @@ class TuningPreferencesDataStoreRoundTripTest {
                 showCardioPowerInWorkoutSummary = false,
                 enableMorningSleepAndWellness = true,
                 enableSleepDurationAndQuality = false,
+                sleepInputMode = SleepInputMode.DURATION_SLIDER,
                 enableMorningEnergy = false,
                 enableMuscleSoreness = true,
                 enableContextTags = true,
@@ -184,7 +185,7 @@ class TuningPreferencesDataStoreRoundTripTest {
                 "autoPauseDebounceSec"
             )
             val fields = TuningConfig::class.java.declaredFields.filter { !Modifier.isStatic(it.modifiers) }
-            assertEquals("Expected all 107 TuningConfig backing fields to be inspected", 107, fields.size)
+            assertEquals("Expected all 108 TuningConfig backing fields to be inspected", 108, fields.size)
             for (field in fields) {
                 field.isAccessible = true
                 if (field.name !in excludedFromDiffCheck) {

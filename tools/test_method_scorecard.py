@@ -219,7 +219,7 @@ class TestMethodScorecard(unittest.TestCase):
                     "comment": {"comments": [{"body": "Just a bot status update."}]},
                 },
             },
-            # ATT-4 has an unrelated non-followup link (e.g. Epic/Beifang not in po-review-followup) -> still clean
+            # ATT-4 has an unrelated non-followup link (e.g. Epic/Relates not in po-review-followup) -> still clean
             {
                 "key": "ATT-4",
                 "fields": {
@@ -227,16 +227,45 @@ class TestMethodScorecard(unittest.TestCase):
                     "comment": {"comments": [{"body": "[PO Review Comment]: Clean acceptance."}]},
                 },
             },
+            # ATT-5 has an explicit Beifang (10039) link to a Bug -> MUST remain clean
+            {
+                "key": "ATT-5",
+                "fields": {
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Beifang", "inward": "has unrelated sighting", "outward": "spotted during review of"},
+                            "inwardIssue": {
+                                "key": "ATT-50",
+                                "fields": {"issuetype": {"name": "Bug"}, "labels": ["review-beifang"]},
+                            },
+                        }
+                    ],
+                    "comment": {"comments": [{"body": "[PO Review Comment]: Clean acceptance despite Beifang."}]},
+                },
+            },
+            # ATT-6 has a dedicated Follow-up (10038) link to a Verbesserung -> Accepted with Refinement
+            {
+                "key": "ATT-6",
+                "fields": {
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Follow-up", "inward": "has follow-up", "outward": "is follow-up of "},
+                            "inwardIssue": {"key": "ATT-60", "fields": {"issuetype": {"name": "Verbesserung"}}},
+                        }
+                    ],
+                    "comment": {"comments": [{"body": "[PO Review Comment]: Accepted with dedicated Follow-up."}]},
+                },
+            },
         ]
         followup_types = {"ATT-20": "Verbesserung", "ATT-30": "Bug"}
         split = method_scorecard.classify_po_acceptance_buckets(accepted, followup_types)
         self.assertEqual(split, {
-            "total_accepted": 4,
-            "clean_accepted": 2,
-            "accepted_with_refinement": 1,
+            "total_accepted": 6,
+            "clean_accepted": 3,
+            "accepted_with_refinement": 2,
             "accepted_with_bug_escape": 1,
-            "with_po_comment": 3,
-            "po_comment_coverage_percent": 75.0,
+            "with_po_comment": 5,
+            "po_comment_coverage_percent": 83.3,
         })
 
     def test_compute_independent_stage6_metrics_and_scorecard_exposure(self):
@@ -786,6 +815,86 @@ class TestMethodScorecard(unittest.TestCase):
             self.assertIn("2026-KW45", by_w)
             self.assertIn("2026-KW48", by_w)
             self.assertEqual(by_w["2026-KW48"]["source"], "missing_prior_week")
+
+    def test_risk_tier_customfield_10206_precedence_and_label_fallback(self):
+        """ATT-9963: collect_jira_metrics and compute_independent_stage6_metrics read customfield_10206 with label fallback."""
+        import datetime as dt
+
+        tier_issues = [
+            # 1. Tier A via customfield_10206 ONLY (labels empty) + independent Stage 6 provenance
+            {
+                "key": "ATT-9970",
+                "fields": {
+                    "summary": "Tier A via customfield",
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": [],
+                    "customfield_10206": {"value": "Tier A (High Risk)", "id": "10020"},
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 5.0,
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-sonnet-5-5-high "
+                                    "author_vendor=google independent=true fallback=none]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            # 2. Tier B via customfield_10206 overriding legacy tier-c label
+            {
+                "key": "ATT-9971",
+                "fields": {
+                    "summary": "Tier B overrides label",
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "labels": ["tier-c"],
+                    "customfield_10206": {"value": "Tier B (Standard)", "id": "10021"},
+                    "status": {"name": "Final Review (Human)"},
+                    "customfield_10016": 3.0,
+                    "issuelinks": [],
+                    "comment": {"comments": []},
+                },
+            },
+            # 3. Legacy Tier C via labels only (customfield_10206=None)
+            {
+                "key": "ATT-9972",
+                "fields": {
+                    "summary": "Legacy tier-c label",
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "labels": ["tier-c"],
+                    "customfield_10206": None,
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 2.0,
+                    "issuelinks": [],
+                    "comment": {"comments": []},
+                },
+            },
+        ]
+
+        captured_fields = []
+
+        def fake_paged_search(jql, fields, role="coordinator", config=None, max_total=5000):
+            if "Final Review (Human)" in jql:
+                captured_fields.append(fields)
+                return tier_issues
+            return []
+
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", side_effect=fake_paged_search):
+            res = method_scorecard.collect_jira_metrics(dt.date(2026, 11, 30), dt.date(2026, 12, 6))
+
+        self.assertEqual(len(captured_fields), 1)
+        self.assertIn("customfield_10206", captured_fields[0])
+        self.assertEqual(res["tiers"]["tier-a"], {"tickets": 1, "story_points": 5.0})
+        self.assertEqual(res["tiers"]["tier-b"], {"tickets": 1, "story_points": 3.0})
+        self.assertEqual(res["tiers"]["tier-c"], {"tickets": 1, "story_points": 2.0})
+        self.assertEqual(res["tiers"]["unclassified"], {"tickets": 0, "story_points": 0.0})
+        self.assertEqual(res["stage_6_provenance"]["tier_a_total"], 1)
+        self.assertEqual(res["stage_6_provenance"]["tier_a_independent"], 1)
+        self.assertEqual(res["independent_stage6_rate"], 100.0)
 
 
 if __name__ == "__main__":

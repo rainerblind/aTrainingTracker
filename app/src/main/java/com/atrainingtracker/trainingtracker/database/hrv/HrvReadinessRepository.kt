@@ -77,6 +77,10 @@ class HrvReadinessRepository(
         databaseManager.getEntriesForDate(dateIso, posture)
     }
 
+    suspend fun getEntriesForDateIso(dateIso: String): List<HrvReadinessEntry> = withContext(ioDispatcher) {
+        databaseManager.getEntriesForDateIso(dateIso)
+    }
+
     suspend fun getPrimaryEntryForDate(
         dateIso: String,
         posture: HrvPosture,

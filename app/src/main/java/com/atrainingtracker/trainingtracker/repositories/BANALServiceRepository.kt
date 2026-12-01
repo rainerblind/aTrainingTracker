@@ -34,12 +34,10 @@ import com.atrainingtracker.banalservice.ActivityType
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.Protocol
-import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
-import com.atrainingtracker.banalservice.devices.MyRemoteDevice
-import com.atrainingtracker.banalservice.devices.RrBeatListener
 import com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice
 import com.atrainingtracker.banalservice.devices.MyDevice
+import com.atrainingtracker.banalservice.devices.RrBeatListener
 import com.atrainingtracker.banalservice.filters.FilterData
 import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.filters.FilteredSensorData
@@ -50,15 +48,12 @@ import com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
-import com.atrainingtracker.R
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutTelemetrySample
-import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.LiveSparklineBuffer
 import com.atrainingtracker.trainingtracker.ui.util.SingleLiveEvent
@@ -66,8 +61,6 @@ import com.atrainingtracker.trainingtracker.util.SnapshotChunkedList
 import com.google.android.gms.maps.model.LatLng
 import java.util.Objects
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,7 +72,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -108,7 +100,6 @@ class BANALServiceRepository private constructor(context: Context) {
 
     private var workoutSamplesRepo: WorkoutSamplesRepository = WorkoutSamplesRepository.getInstance(context)
     private val trackLock = Any()
-    private val itpmsLock = Any()
     private val connectionLock = Any()
 
     @Volatile
@@ -206,26 +197,30 @@ class BANALServiceRepository private constructor(context: Context) {
     val itpmsEstimator = IndirectTpmsEstimator()
     val perDeviceItpmsEstimators = ConcurrentHashMap<Long, IndirectTpmsEstimator>()
     val dualWheelTpmsEstimator = DualWheelTpmsEstimator()
-    private val cachedBaselineCircumferences = ConcurrentHashMap<Long, Double>()
-    private val pendingBaselineLoads = ConcurrentHashMap.newKeySet<Long>()
-    private val baselineLoadGenerations = ConcurrentHashMap<Long, AtomicLong>()
-    @Volatile
-    private var itpmsIoDispatcher: CoroutineDispatcher = Dispatchers.IO
-    @Volatile
-    private var baselineCircumferenceLoader: suspend (Long) -> Double = { deviceId ->
-        DevicesDatabaseManager.getInstance(appContext).getBaselineCircumference(deviceId)
-    }
+    private val itpmsCoordinator = ItpmsSessionCoordinator(
+        appContext = appContext,
+        repositoryScope = repositoryScope,
+        itpmsEstimator = itpmsEstimator,
+        perDeviceItpmsEstimators = perDeviceItpmsEstimators,
+        dualWheelTpmsEstimator = dualWheelTpmsEstimator,
+        activeDeviceIdsProvider = { _activeRemoteDevicesIds.value }
+    )
 
     @VisibleForTesting
     internal fun configureItpmsForTesting(
-        loader: suspend (Long) -> Double,
-        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+        loader: (suspend (Long) -> Double)? = null,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        rawReader: ((Long) -> Double)? = null,
+        writer: ((Long, Double) -> Unit)? = null,
+        historyReader: ((Long) -> List<WheelCircumferenceRecord>)? = null
     ) {
-        baselineCircumferenceLoader = loader
-        itpmsIoDispatcher = ioDispatcher
-        cachedBaselineCircumferences.clear()
-        pendingBaselineLoads.clear()
-        baselineLoadGenerations.clear()
+        itpmsCoordinator.configureForTesting(
+            loader = loader,
+            ioDispatcher = ioDispatcher,
+            rawReader = rawReader,
+            writer = writer,
+            historyReader = historyReader
+        )
     }
 
     // --- Cached Wheel Positions & Active Equipment (REQ-SEN-030.2, ATT-7753 Finding 1 & 2) ---
@@ -278,7 +273,7 @@ class BANALServiceRepository private constructor(context: Context) {
             }
             if (previousMode == TrackingMode.READY && newTrackingMode == TrackingMode.TRACKING) {
                 clearSparklineBuffers()
-                refreshAllItpmsBaselines()
+                itpmsCoordinator.onTrackingStarted()
             }
             if (newTrackingMode == TrackingMode.TRACKING || newTrackingMode == TrackingMode.PAUSED) {
                 checkAndTriggerRehydration()
@@ -591,6 +586,7 @@ class BANALServiceRepository private constructor(context: Context) {
                         if (_activeRemoteDevicesIds.value != currentActiveIds) {
                             _activeRemoteDevicesIds.value = currentActiveIds
                             refreshWheelPositionsCache()
+                            refreshAllItpmsBaselines()
                         }
                         _newlyFoundDevicesIds.value = binder.getIdsOfNewlyFoundDevices()
 
@@ -750,203 +746,48 @@ class BANALServiceRepository private constructor(context: Context) {
         yawRateRadPerSec: Double,
         timestampMs: Long = System.currentTimeMillis()
     ) {
-        if (wheelDevices.isEmpty()) return
-
-        val pendingAlerts = mutableListOf<Triple<Int, Int, Pair<WorkoutNavigationEvents.TpmsAlertSeverity, Double>>>()
-
-        synchronized(itpmsLock) {
-            // 1. Multi-Sensor Per-Device GNSS iTPMS (REQ-SEN-030.2, REQ-SEN-034.1, REQ-SEN-034.2)
-            if (location != null &&
-                accuracyMeters != null && accuracyMeters.isFinite() && accuracyMeters >= 0.0 &&
-                bearingDeg != null && bearingDeg.isFinite()
-            ) {
-                for (wheelDevice in wheelDevices) {
-                    val devId = wheelDevice.deviceId
-                    val wheelDist = (wheelDevice.getSensor(SensorType.DISTANCE_m)?.value as? Number)?.toDouble()
-                    val calib = (wheelDevice as? MyRemoteDevice)?.calibrationFactor ?: 2.100
-
-                    if (wheelDist != null) {
-                        val estimator = getOrCreateItpmsEstimator(devId)
-                        val alert = estimator.processTelemetry(
-                            lat = location.latitude,
-                            lon = location.longitude,
-                            bearingDeg = bearingDeg,
-                            accuracyMeters = accuracyMeters,
-                            speedMps = speedMps ?: 0.0,
-                            elevationMeters = altitudeMeters,
-                            wheelDistanceMeters = wheelDist,
-                            calibrationFactorMeters = calib,
-                            timestampMs = timestampMs
-                        )
-                        if (alert != null) {
-                            val (titleRes, msgRes, severity) = when (alert) {
-                                is IndirectTpmsEstimator.TpmsAlertResult.LowPressure -> Triple(
-                                    R.string.itpms_low_pressure_reminder_title,
-                                    R.string.itpms_low_pressure_reminder_message,
-                                    WorkoutNavigationEvents.TpmsAlertSeverity.WARNING
-                                )
-                                is IndirectTpmsEstimator.TpmsAlertResult.SlowPuncture -> Triple(
-                                    R.string.itpms_slow_puncture_alert_title,
-                                    R.string.itpms_slow_puncture_alert_message,
-                                    WorkoutNavigationEvents.TpmsAlertSeverity.CRITICAL
-                                )
-                            }
-                            pendingAlerts.add(Triple(titleRes, msgRes, severity to alert.dropPercentage))
-                        }
-                    }
-                }
-            }
-
-            // 2. GPS-Free Dual-Wheel Ratio iTPMS (REQ-SEN-030.1, REQ-SEN-034.2)
-            if (wheelDevices.size >= 2) {
-                val currentEqId = activeEquipmentId
-                fun resolvePos(dev: MyDevice): WheelPosition? = if (currentEqId != null && currentEqId > 0) {
-                    cachedScopedWheelPositions[Pair(currentEqId, dev.deviceId)] ?: cachedActiveWheelPositions[dev.deviceId]
+        val currentEqId = activeEquipmentId
+        itpmsCoordinator.processTelemetryTick(
+            tick = ItpmsTelemetryTick(
+                wheelDevices = wheelDevices,
+                location = location,
+                accuracyMeters = accuracyMeters,
+                bearingDeg = bearingDeg,
+                speedMps = speedMps,
+                altitudeMeters = altitudeMeters,
+                yawRateRadPerSec = yawRateRadPerSec,
+                timestampMs = timestampMs
+            ),
+            wheelPositionResolver = { dev ->
+                if (currentEqId != null && currentEqId > 0) {
+                    cachedScopedWheelPositions[Pair(currentEqId, dev.deviceId)]
+                        ?: cachedActiveWheelPositions[dev.deviceId]
                 } else {
                     cachedActiveWheelPositions[dev.deviceId]
                 }
-                val frontDevice = wheelDevices.firstOrNull { resolvePos(it) == WheelPosition.FRONT }
-                val rearDevice = wheelDevices.firstOrNull { resolvePos(it) == WheelPosition.REAR }
-
-                if (frontDevice != null && rearDevice != null) {
-                    val frontDist = (frontDevice.getSensor(SensorType.DISTANCE_m)?.value as? Number)?.toDouble()
-                    val rearDist = (rearDevice.getSensor(SensorType.DISTANCE_m)?.value as? Number)?.toDouble()
-                    val frontCalib = (frontDevice as? MyRemoteDevice)?.calibrationFactor ?: 2.100
-                    val rearCalib = (rearDevice as? MyRemoteDevice)?.calibrationFactor ?: 2.100
-
-                    if (frontDist != null && rearDist != null) {
-                        val dualAlert = dualWheelTpmsEstimator.processTelemetry(
-                            frontDistanceMeters = frontDist,
-                            rearDistanceMeters = rearDist,
-                            speedMps = speedMps ?: 0.0,
-                            yawRateRadPerSec = yawRateRadPerSec,
-                            frontCalibrationMeters = frontCalib,
-                            rearCalibrationMeters = rearCalib
-                        )
-                        if (dualAlert != null) {
-                            val (titleRes, msgRes) = when (dualAlert) {
-                                is DualWheelTpmsEstimator.DualWheelTpmsAlert.RearPuncture ->
-                                    R.string.itpms_dual_puncture_rear_title to R.string.itpms_dual_puncture_rear_message
-                                is DualWheelTpmsEstimator.DualWheelTpmsAlert.FrontPuncture ->
-                                    R.string.itpms_dual_puncture_front_title to R.string.itpms_dual_puncture_front_message
-                            }
-                            pendingAlerts.add(Triple(titleRes, msgRes, WorkoutNavigationEvents.TpmsAlertSeverity.CRITICAL to dualAlert.dropPercentage))
-                        }
-                    }
-                }
             }
-        }
-
-        for ((titleRes, msgRes, sevAndDrop) in pendingAlerts) {
-            emitTpmsAlert(titleRes, msgRes, sevAndDrop.first, sevAndDrop.second)
-        }
-    }
-
-    private fun emitTpmsAlert(
-        titleRes: Int,
-        msgRes: Int,
-        severity: WorkoutNavigationEvents.TpmsAlertSeverity,
-        dropPercentage: Double
-    ) {
-        val dropStr = String.format(java.util.Locale.US, "%.1f%%", dropPercentage)
-        WorkoutNavigationEvents.triggerTpmsAlert(
-            WorkoutNavigationEvents.TpmsAlert(
-                title = appContext.getString(titleRes),
-                message = appContext.getString(msgRes, dropStr),
-                severity = severity,
-                dropPercentage = dropPercentage
-            )
         )
     }
 
-    private fun nextBaselineLoadGeneration(deviceId: Long): Long {
-        return baselineLoadGenerations
-            .computeIfAbsent(deviceId) { AtomicLong(0L) }
-            .incrementAndGet()
-    }
-
-    private fun getOrCreateItpmsEstimator(deviceId: Long): IndirectTpmsEstimator {
-        val cachedBaseline = cachedBaselineCircumferences[deviceId]
-        val estimator = perDeviceItpmsEstimators.getOrPut(deviceId) {
-            IndirectTpmsEstimator(cachedBaseline ?: 0.0)
-        }
-        if (cachedBaseline != null) {
-            estimator.baselineCircumferenceMeters = cachedBaseline
-        } else if (deviceId > 0L && pendingBaselineLoads.add(deviceId)) {
-            val generation = nextBaselineLoadGeneration(deviceId)
-            repositoryScope.launch {
-                try {
-                    loadAndApplyItpmsBaseline(deviceId, generation)
-                } finally {
-                    pendingBaselineLoads.remove(deviceId)
-                }
-            }
-        }
-        return estimator
-    }
-
     /**
-     * Reloads the persisted `baselineCircumference` for [deviceId] off the main thread and applies
-     * the result on [repositoryScope] (`Dispatchers.Default`) atomically guarded by `itpmsLock` and
-     * a monotonic generation token so stale out-of-order completions cannot overwrite newer baselines (REQ-SEN-034.1, REQ-UI-2800.1).
+     * Reloads the persisted `baselineCircumference` for [deviceId] off the main thread via
+     * [ItpmsSessionCoordinator] (`REQ-SEN-034.1`, `REQ-SEN-036.4`, `REQ-UI-2800.1`).
      */
     fun refreshItpmsBaselineForDevice(deviceId: Long) {
-        if (deviceId <= 0L) return
-        val generation = nextBaselineLoadGeneration(deviceId)
-        repositoryScope.launch {
-            loadAndApplyItpmsBaseline(deviceId, generation)
-        }
+        itpmsCoordinator.refreshBaselineForDevice(deviceId)
     }
 
     /**
      * Reloads persisted `baselineCircumference` values off the main thread for all known/active wheel
-     * devices and pushes them onto live cached [IndirectTpmsEstimator] instances on [repositoryScope]
-     * (`Dispatchers.Default`) atomically guarded by `itpmsLock` and per-device monotonic generation tokens (REQ-SEN-034.1, REQ-UI-2800.1).
+     * devices via [ItpmsSessionCoordinator] (`REQ-SEN-034.1`, `REQ-SEN-036.4`, `REQ-UI-2800.1`).
      */
     fun refreshAllItpmsBaselines() {
-        val deviceIds = linkedSetOf<Long>()
-        deviceIds.addAll(perDeviceItpmsEstimators.keys)
-        deviceIds.addAll(cachedBaselineCircumferences.keys)
-        deviceIds.addAll(_activeRemoteDevicesIds.value)
-        val targetGenerations = deviceIds.filter { it > 0L }.associateWith { nextBaselineLoadGeneration(it) }
-        if (targetGenerations.isEmpty()) return
-        repositoryScope.launch {
-            for ((devId, generation) in targetGenerations) {
-                loadAndApplyItpmsBaseline(devId, generation)
-            }
-        }
+        itpmsCoordinator.refreshAllBaselines()
     }
 
-    private suspend fun loadAndApplyItpmsBaseline(deviceId: Long, generation: Long) {
-        if (deviceId <= 0L) return
-        val raw = try {
-            withContext(itpmsIoDispatcher) {
-                baselineCircumferenceLoader(deviceId)
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            try {
-                if (DEBUG) Log.w(TAG, "Failed to load iTPMS baseline for device $deviceId: ${t.message}")
-            } catch (_: Throwable) {
-            }
-            return
-        }
-        // Atomically verify generation and apply baseline under itpmsLock (REQ-UI-2800.1).
-        synchronized(itpmsLock) {
-            if (baselineLoadGenerations[deviceId]?.get() != generation) return
-            applyResolvedBaseline(deviceId, raw)
-        }
-    }
-
-    private fun applyResolvedBaseline(deviceId: Long, rawBaselineMeters: Double) {
-        val resolved = if (rawBaselineMeters.isFinite() && rawBaselineMeters > 0.0) {
-            rawBaselineMeters
-        } else {
-            0.0
-        }
-        cachedBaselineCircumferences[deviceId] = resolved
-        perDeviceItpmsEstimators[deviceId]?.baselineCircumferenceMeters = resolved
+    @VisibleForTesting
+    internal fun onItpmsTrackingStartedForTesting() {
+        itpmsCoordinator.onTrackingStarted()
     }
 
     fun clearBreadcrumbs() {
@@ -955,12 +796,7 @@ class BANALServiceRepository private constructor(context: Context) {
             _currentTrack.value = emptyList()
             _currentPathPoints.value = emptyList()
         }
-        synchronized(itpmsLock) {
-            itpmsEstimator.resetSession()
-            perDeviceItpmsEstimators.values.forEach { it.resetSession() }
-            dualWheelTpmsEstimator.resetSession()
-        }
-        refreshAllItpmsBaselines()
+        itpmsCoordinator.clearSession()
         clearSparklineBuffers()
         cachedRehydrationSamples = null
     }
@@ -1040,67 +876,18 @@ class BANALServiceRepository private constructor(context: Context) {
         equipmentId: Long? = null,
         timestampMs: Long = System.currentTimeMillis()
     ): List<Long> {
-        val targetEqId = equipmentId ?: activeEquipmentId ?: run {
-            cachedScopedWheelPositions.keys.firstOrNull()?.first
-        } ?: return emptyList()
-
-        if (targetEqId <= 0) return emptyList()
-
-        val eqRepo = EquipmentRepository.getInstance(appContext)
-        val insertedIds = mutableListOf<Long>()
-
-        val lockedPerDevice: List<Pair<Long, Int>>
-        val fallbackCircMm: Int?
-        synchronized(itpmsLock) {
-            lockedPerDevice = perDeviceItpmsEstimators.entries.mapNotNull { (deviceId, estimator) ->
-                if (estimator.isStartLocked && estimator.startCircumferenceMeters > 0.0) {
-                    deviceId to (estimator.startCircumferenceMeters * 1000.0).toInt()
-                } else {
-                    null
-                }
-            }
-            fallbackCircMm = if (itpmsEstimator.isStartLocked && itpmsEstimator.startCircumferenceMeters > 0.0) {
-                (itpmsEstimator.startCircumferenceMeters * 1000.0).toInt()
-            } else {
-                null
-            }
-        }
-
-        for ((deviceId, circMm) in lockedPerDevice) {
-            val position = cachedScopedWheelPositions[Pair(targetEqId, deviceId)]
-                ?: cachedActiveWheelPositions[deviceId]
-                ?: eqRepo.getWheelPosition(targetEqId, deviceId)
-                ?: WheelPosition.UNSPECIFIED
-
-            val rowId = eqRepo.addCircumferenceHistory(
-                equipmentId = targetEqId,
-                timestampMs = timestampMs,
-                wheelPosition = position,
-                circumferenceMm = circMm,
-                source = WheelCircumferenceRecord.SOURCE_GNSS_AUTO
-            )
-            if (rowId > 0) {
-                insertedIds.add(rowId)
-            }
-            if (DEBUG) Log.i(TAG, "Persisted circumference history for eq=$targetEqId, dev=$deviceId, pos=$position, circ=$circMm mm (rowId=$rowId)")
-        }
-
-        // Single-estimator fallback if perDeviceItpmsEstimators had no locked entries
-        if (insertedIds.isEmpty() && fallbackCircMm != null) {
-            val rowId = eqRepo.addCircumferenceHistory(
-                equipmentId = targetEqId,
-                timestampMs = timestampMs,
-                wheelPosition = WheelPosition.UNSPECIFIED,
-                circumferenceMm = fallbackCircMm,
-                source = WheelCircumferenceRecord.SOURCE_GNSS_AUTO
-            )
-            if (rowId > 0) {
-                insertedIds.add(rowId)
-            }
-            if (DEBUG) Log.i(TAG, "Persisted circumference history from single estimator for eq=$targetEqId: $fallbackCircMm mm")
-        }
-
-        return insertedIds
+        val targetEqId = equipmentId ?: activeEquipmentId
+            ?: cachedScopedWheelPositions.keys.firstOrNull()?.first
+        return itpmsCoordinator.persistConvergedCircumferences(
+            targetEquipmentId = targetEqId,
+            positionLookup = { eqId, devId ->
+                cachedScopedWheelPositions[Pair(eqId, devId)]
+                    ?: cachedActiveWheelPositions[devId]
+                    ?: EquipmentRepository.getInstance(appContext).getWheelPosition(eqId, devId)
+                    ?: WheelPosition.UNSPECIFIED
+            },
+            timestampMs = timestampMs
+        )
     }
 
     /**

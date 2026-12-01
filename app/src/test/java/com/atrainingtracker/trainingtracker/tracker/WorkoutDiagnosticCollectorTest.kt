@@ -385,6 +385,35 @@ class WorkoutDiagnosticCollectorTest {
         assertFalse(fallbackBody.contains("Fehlerbericht"))
     }
 
+    @Test
+    @Tst("TST-STB-037.3")
+    fun testRehydrateStageRecordsRoundTripsAndResolvesSummaryStageUnderTruncation() {
+        val collector = WorkoutRecordingErrorCollector()
+        collector.record(
+            DiagnosticStage.REHYDRATE,
+            IllegalStateException("Corrupt polyline stream"),
+            "Failed to decode mapPolyline during resume"
+        )
+        val json = collector.toJson()
+        assertNotNull(json)
+        val parsed = WorkoutRecordingErrorCollector.fromJson(json)
+        assertEquals(1, parsed.size)
+        assertEquals(DiagnosticStage.REHYDRATE, parsed[0].stage)
+        assertEquals("Failed to decode mapPolyline during resume", parsed[0].message)
+
+        // Under truncation when all entries are REHYDRATE, summary object must preserve REHYDRATE stage
+        val heavyCollector = WorkoutRecordingErrorCollector()
+        val longMsg = "R".repeat(240)
+        for (i in 0 until 60) {
+            heavyCollector.record(DiagnosticStage.REHYDRATE, RuntimeException("Rehydrate err $i"), "Err $i $longMsg")
+        }
+        val truncatedJson = heavyCollector.toJson()
+        assertNotNull(truncatedJson)
+        assertTrue(truncatedJson!!.toByteArray(Charsets.UTF_8).size <= WorkoutRecordingErrorCollector.MAX_PAYLOAD_BYTES)
+        val truncatedEntries = WorkoutRecordingErrorCollector.fromJson(truncatedJson)
+        assertTrue(truncatedEntries.all { it.stage == DiagnosticStage.REHYDRATE })
+    }
+
     private fun createLocaleContext(base: Context, locale: Locale): Context {
         val config = Configuration(base.resources.configuration)
         config.setLocale(locale)

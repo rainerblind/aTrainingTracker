@@ -1,0 +1,441 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+ */
+
+package com.atrainingtracker.trainingtracker.ui.hrv
+
+import android.app.Application
+import android.content.Context
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager
+import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectSleepSession
+import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDbHelper
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.settings.SleepInputMode
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.yield
+import java.util.concurrent.atomic.AtomicBoolean
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.UUID
+
+/**
+ * ViewModel & DataStore integration tests for Morning Check Bedtime & Wake-up smart defaults,
+ * Health Connect prefill precedence, today-entry hydration safety, and mode-aware persistence
+ * (`REQ-HRV-055.1`–`.3`, `TST-HRV-055.3`).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MorningHrvSleepViewModelTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private lateinit var application: Application
+    private lateinit var hrvRepository: HrvReadinessRepository
+    private lateinit var banalRepository: BANALServiceRepository
+    private lateinit var tuningDataStore: TuningPreferencesDataStore
+    private lateinit var dataStoreScope: CoroutineScope
+    private val testDispatcher = StandardTestDispatcher()
+    private val fixedDate = LocalDate.of(2026, 12, 1)
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        application = ApplicationProvider.getApplicationContext()
+        val prefs = application.getSharedPreferences("test_prefs_sleep_vm", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        TrainingApplication.setSharedPreferencesForTesting(prefs)
+
+        application.deleteDatabase(HrvReadinessDbHelper.DB_NAME)
+        HrvReadinessDatabaseManager.resetForTesting(null)
+        HrvReadinessRepository.resetForTesting(null)
+        TuningPreferencesDataStore.setInstanceForTesting(null)
+        BANALServiceRepository.resetForTesting(null)
+
+        val dbManager = HrvReadinessDatabaseManager.getInstance(application)
+        hrvRepository = HrvReadinessRepository(dbManager, testDispatcher)
+        HrvReadinessRepository.resetForTesting(hrvRepository)
+        banalRepository = BANALServiceRepository.getInstance(application)
+        dataStoreScope = CoroutineScope(testDispatcher + SupervisorJob())
+        val rawDataStore = PreferenceDataStoreFactory.create(
+            scope = dataStoreScope,
+            produceFile = { File(tempFolder.root, "tuning_${UUID.randomUUID()}.preferences_pb") }
+        )
+        tuningDataStore = TuningPreferencesDataStore.createForTesting(
+            context = application,
+            testScope = dataStoreScope,
+            dataStoreOverride = rawDataStore
+        )
+        TuningPreferencesDataStore.setInstanceForTesting(tuningDataStore)
+    }
+
+    @After
+    fun tearDown() {
+        unmockkObject(HealthConnectManager)
+        BANALServiceRepository.resetForTesting(null)
+        TuningPreferencesDataStore.setInstanceForTesting(null)
+        dataStoreScope.cancel()
+        Dispatchers.resetMain()
+        application.deleteDatabase(HrvReadinessDbHelper.DB_NAME)
+        HrvReadinessDatabaseManager.resetForTesting(null)
+        HrvReadinessRepository.resetForTesting(null)
+    }
+
+    private fun createViewModel(nowTime: LocalTime): MorningHrvCheckViewModel = MorningHrvCheckViewModel(
+        application = application,
+        banalServiceRepository = banalRepository,
+        hrvReadinessRepository = hrvRepository,
+        dispatcher = testDispatcher,
+        ioDispatcher = testDispatcher,
+        localTimeProvider = { nowTime },
+        localDateProvider = { fixedDate }
+    )
+
+    @Test
+    fun testSmartDefaults_beforeCutoffAfterCutoffAndOver14hFallback_TST_HRV_055_3() = runTest(testDispatcher) {
+        mockkObject(HealthConnectManager)
+        coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns null
+
+        tuningDataStore.saveLastSleepTimes(22 * 60 + 45, 6 * 60 + 15)
+        tuningDataStore.saveTuningConfig(
+            TuningConfig(
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                morningCheckCutoffHour = 8
+            )
+        )
+
+        // AC 3: Opened at 06:32 before cutoff (8:00) -> bedtime 22:45, wake 06:30, duration 465m (7h 45m)
+        val morningVm = createViewModel(LocalTime.of(6, 32))
+        advanceUntilIdle()
+        assertEquals(22 * 60 + 45, morningVm.uiState.value.sleepBedtimeMinutes)
+        assertEquals(6 * 60 + 30, morningVm.uiState.value.sleepWakeMinutes)
+        assertEquals(465, morningVm.uiState.value.sleepDurationMinutes)
+
+        // Opened past cutoff (09:15 >= 8:00) -> fallback wake 06:15
+        val lateVm = createViewModel(LocalTime.of(9, 15))
+        advanceUntilIdle()
+        assertEquals(22 * 60 + 45, lateVm.uiState.value.sleepBedtimeMinutes)
+        assertEquals(6 * 60 + 15, lateVm.uiState.value.sleepWakeMinutes)
+        assertEquals(450, lateVm.uiState.value.sleepDurationMinutes)
+
+        // Duration > 14h (bed 16:00 -> now 06:30 = 14h 30m > 14h) -> fallback wake 06:15
+        tuningDataStore.saveLastSleepTimes(16 * 60, 6 * 60 + 15)
+        val over14hVm = createViewModel(LocalTime.of(6, 30))
+        advanceUntilIdle()
+        assertEquals(16 * 60, over14hVm.uiState.value.sleepBedtimeMinutes)
+        assertEquals(6 * 60 + 15, over14hVm.uiState.value.sleepWakeMinutes)
+    }
+
+    @Test
+    fun testHealthConnectPrefill_appliesWhenUneditedAndBlockedByManualEdit_TST_HRV_055_3() = runTest(testDispatcher) {
+        mockkObject(HealthConnectManager)
+        coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns HealthConnectSleepSession(
+            durationMinutes = 460,
+            bedtimeMin = 23 * 60 + 10,
+            wakeTimeMin = 6 * 60 + 50
+        )
+
+        // AC 4: Unedited -> HC pre-fills 23:10 -> 06:50 (460m)
+        val uneditedVm = createViewModel(LocalTime.of(7, 12))
+        advanceUntilIdle()
+        assertEquals(23 * 60 + 10, uneditedVm.uiState.value.sleepBedtimeMinutes)
+        assertEquals(6 * 60 + 50, uneditedVm.uiState.value.sleepWakeMinutes)
+        assertEquals(460, uneditedVm.uiState.value.sleepDurationMinutes)
+
+        // Manual edit before HC finishes -> HC must NOT overwrite manual choice
+        val manualVm = createViewModel(LocalTime.of(7, 12))
+        manualVm.setSleepBedtimeMinutes(22 * 60)
+        manualVm.setSleepWakeMinutes(6 * 60)
+        advanceUntilIdle()
+        assertEquals(22 * 60, manualVm.uiState.value.sleepBedtimeMinutes)
+        assertEquals(6 * 60, manualVm.uiState.value.sleepWakeMinutes)
+        assertEquals(480, manualVm.uiState.value.sleepDurationMinutes)
+    }
+
+    @Test
+    fun testHydratedTodayEntry_blocksSmartDefaultAndHcWithoutBindingHrvRow_TST_HRV_055_3() = runTest(testDispatcher) {
+        mockkObject(HealthConnectManager)
+        coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns HealthConnectSleepSession(
+            durationMinutes = 460,
+            bedtimeMin = 23 * 60 + 10,
+            wakeTimeMin = 6 * 60 + 50
+        )
+
+        // Insert a pre-existing HRV-bearing row for today with persisted bedtime/wake
+        hrvRepository.insertEntry(
+            HrvReadinessEntry(
+                timestampMs = 1_733_032_800_000L,
+                dateIso = fixedDate.toString(),
+                timezoneId = "Europe/Berlin",
+                restingHrBpm = 50,
+                rmssdMs = 66.0,
+                lnRmssd = 4.19,
+                hrvScore100 = 83.8,
+                posture = HrvPosture.SUPINE,
+                isPrimaryForDay = true,
+                sleepDurationMin = 445,
+                sleepBedtimeMin = 23 * 60 + 15,
+                sleepWakeMin = 6 * 60 + 40
+            )
+        )
+
+        val vm = createViewModel(LocalTime.of(7, 0))
+        advanceUntilIdle()
+
+        // Hydrated Entry > HC Prefill > Smart Default
+        assertEquals(23 * 60 + 15, vm.uiState.value.sleepBedtimeMinutes)
+        assertEquals(6 * 60 + 40, vm.uiState.value.sleepWakeMinutes)
+        assertEquals(445, vm.uiState.value.sleepDurationMinutes)
+        assertNull("Hydration must NEVER bind savedWellnessEntryId to pre-existing HRV row", vm.uiState.value.savedWellnessEntryId)
+        assertNull("Hydration must NEVER bind savedEntryId to pre-existing HRV row", vm.uiState.value.savedEntryId)
+    }
+
+    @Test
+    fun testSaveBedtimeWakePersistsColumnsAndLastSleepTimes_unclobberedBySaveTuningConfig_TST_HRV_055_3() =
+        runTest(testDispatcher) {
+            mockkObject(HealthConnectManager)
+            coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns null
+
+            val vm = createViewModel(LocalTime.of(7, 0))
+            advanceUntilIdle()
+            vm.setWellnessTogglesForTesting(
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                sleepInputMode = SleepInputMode.BEDTIME_AND_WAKE
+            )
+            vm.setSleepBedtimeMinutes(23 * 60 + 15)
+            vm.setSleepWakeMinutes(6 * 60 + 40)
+
+            val savedId = vm.saveStandaloneWellness()
+            advanceUntilIdle()
+            assertTrue(savedId > 0L)
+
+            val persisted = hrvRepository.getEntryById(savedId)
+            assertNotNull(persisted)
+            assertEquals(445, persisted!!.sleepDurationMin)
+            assertEquals(23 * 60 + 15, persisted.sleepBedtimeMin)
+            assertEquals(6 * 60 + 40, persisted.sleepWakeMin)
+            assertEquals(23 * 60 + 15 to 6 * 60 + 40, tuningDataStore.lastSleepTimesFlow.first())
+
+            // Saving unrelated TuningConfig must NOT clobber learned last-sleep times
+            tuningDataStore.saveTuningConfig(TuningConfig(morningCheckCutoffHour = 10))
+            assertEquals(23 * 60 + 15 to 6 * 60 + 40, tuningDataStore.lastSleepTimesFlow.first())
+        }
+
+    @Test
+    fun testSwitchToDurationSlider_nullsBedtimeWakeOnExistingRowAndSkipsLastSleepSave_TST_HRV_055_3() =
+        runTest(testDispatcher) {
+            mockkObject(HealthConnectManager)
+            coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns null
+
+            tuningDataStore.saveLastSleepTimes(22 * 60 + 30, 6 * 60)
+
+            val vm = createViewModel(LocalTime.of(9, 0))
+            advanceUntilIdle()
+            vm.setWellnessTogglesForTesting(
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                sleepInputMode = SleepInputMode.BEDTIME_AND_WAKE
+            )
+            vm.setSleepBedtimeMinutes(23 * 60)
+            vm.setSleepWakeMinutes(7 * 60)
+            val rowId = vm.saveStandaloneWellness()
+            advanceUntilIdle()
+            assertEquals(23 * 60, hrvRepository.getEntryById(rowId)!!.sleepBedtimeMin)
+
+            // Switch to DURATION_SLIDER and re-save existing row -> bedtime/wake explicitly nulled & lastSleepTimes untouched
+            vm.setWellnessTogglesForTesting(
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                sleepInputMode = SleepInputMode.DURATION_SLIDER
+            )
+            vm.setSleepDurationMinutes(420)
+            vm.saveStandaloneWellness()
+            advanceUntilIdle()
+
+            val updated = hrvRepository.getEntryById(rowId)!!
+            assertEquals(420, updated.sleepDurationMin)
+            assertNull("Slider mode save must null sleepBedtimeMin", updated.sleepBedtimeMin)
+            assertNull("Slider mode save must null sleepWakeMin", updated.sleepWakeMin)
+            assertEquals(23 * 60 to 7 * 60, tuningDataStore.lastSleepTimesFlow.first())
+        }
+
+    @Test
+    fun testDurationSliderMode_preservesDefault450At0100AcrossBothEmissionOrderings_TST_HRV_055_3() =
+        runTest(testDispatcher) {
+            mockkObject(HealthConnectManager)
+            coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns null
+
+            // End-to-end real DataStore: DURATION_SLIDER opened at 01:00 before cutoff without HC
+            // must preserve classic 450 min (7h 30m) instead of clobbering to 120 min (23:00 -> 01:00).
+            val sliderConfig = TuningConfig(
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                sleepInputMode = SleepInputMode.DURATION_SLIDER,
+                morningCheckCutoffHour = 8
+            )
+            tuningDataStore.saveLastSleepTimes(23 * 60, 6 * 60 + 30)
+            tuningDataStore.saveTuningConfig(sliderConfig)
+
+            val realVm = createViewModel(LocalTime.of(1, 0))
+            advanceUntilIdle()
+            assertEquals(SleepInputMode.DURATION_SLIDER, realVm.uiState.value.sleepInputMode)
+            assertEquals(SleepScheduleMath.DEFAULT_SLEEP_DURATION_MIN, realVm.uiState.value.sleepDurationMinutes)
+
+            // Deterministic emission-order tests: both lastSleepTimesFlow-before-tuningConfigFlow
+            // and tuningConfigFlow-before-lastSleepTimesFlow must preserve/restore 450 min.
+            try {
+                // Ordering A: lastSleepTimesFlow emits BEFORE tuningConfigFlow
+                val configFlowA = MutableSharedFlow<TuningConfig>()
+                val lastSleepFlowA = MutableSharedFlow<Pair<Int, Int>>()
+                val mockStoreA = mockk<TuningPreferencesDataStore>(relaxed = true)
+                every { mockStoreA.tuningConfigFlow } returns configFlowA
+                every { mockStoreA.lastSleepTimesFlow } returns lastSleepFlowA
+                TuningPreferencesDataStore.setInstanceForTesting(mockStoreA)
+
+                val vmOrderA = createViewModel(LocalTime.of(1, 0))
+                runCurrent()
+                lastSleepFlowA.emit(23 * 60 to 6 * 60 + 30)
+                runCurrent()
+                configFlowA.emit(sliderConfig)
+                advanceUntilIdle()
+                assertEquals(SleepInputMode.DURATION_SLIDER, vmOrderA.uiState.value.sleepInputMode)
+                assertEquals(
+                    "lastSleepTimesFlow-before-tuningConfigFlow must restore 450 min in DURATION_SLIDER mode",
+                    SleepScheduleMath.DEFAULT_SLEEP_DURATION_MIN,
+                    vmOrderA.uiState.value.sleepDurationMinutes
+                )
+
+                // Ordering B: tuningConfigFlow emits BEFORE lastSleepTimesFlow
+                val configFlowB = MutableSharedFlow<TuningConfig>()
+                val lastSleepFlowB = MutableSharedFlow<Pair<Int, Int>>()
+                val mockStoreB = mockk<TuningPreferencesDataStore>(relaxed = true)
+                every { mockStoreB.tuningConfigFlow } returns configFlowB
+                every { mockStoreB.lastSleepTimesFlow } returns lastSleepFlowB
+                TuningPreferencesDataStore.setInstanceForTesting(mockStoreB)
+
+                val vmOrderB = createViewModel(LocalTime.of(1, 0))
+                runCurrent()
+                configFlowB.emit(sliderConfig)
+                runCurrent()
+                lastSleepFlowB.emit(23 * 60 to 6 * 60 + 30)
+                advanceUntilIdle()
+                assertEquals(SleepInputMode.DURATION_SLIDER, vmOrderB.uiState.value.sleepInputMode)
+                assertEquals(
+                    "tuningConfigFlow-before-lastSleepTimesFlow must preserve 450 min in DURATION_SLIDER mode",
+                    SleepScheduleMath.DEFAULT_SLEEP_DURATION_MIN,
+                    vmOrderB.uiState.value.sleepDurationMinutes
+                )
+            } finally {
+                TuningPreferencesDataStore.setInstanceForTesting(tuningDataStore)
+            }
+        }
+
+    @Test
+    fun testSaveStandaloneWellness_persistsLastSleepTimesBeforeReturningWithoutExtraAdvance_TST_HRV_055_3() =
+        runTest(testDispatcher) {
+            mockkObject(HealthConnectManager)
+            coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns null
+
+            // Part 1: Deterministic synchronous-before-return proof (would fail with fire-and-forget launch)
+            val persistedBeforeReturn = AtomicBoolean(false)
+            val mockStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+            every { mockStore.tuningConfigFlow } returns MutableSharedFlow()
+            every { mockStore.lastSleepTimesFlow } returns MutableSharedFlow()
+            coEvery { mockStore.saveLastSleepTimes(22 * 60 + 40, 6 * 60 + 25) } coAnswers {
+                yield()
+                persistedBeforeReturn.set(true)
+            }
+            TuningPreferencesDataStore.setInstanceForTesting(mockStore)
+            try {
+                val mockVm = createViewModel(LocalTime.of(7, 0))
+                advanceUntilIdle()
+                mockVm.setWellnessTogglesForTesting(
+                    enableMorningSleepAndWellness = true,
+                    enableSleepDurationAndQuality = true,
+                    sleepInputMode = SleepInputMode.BEDTIME_AND_WAKE
+                )
+                mockVm.setSleepBedtimeMinutes(22 * 60 + 40)
+                mockVm.setSleepWakeMinutes(6 * 60 + 25)
+
+                val mockSavedId = mockVm.saveStandaloneWellness()
+                assertTrue("Standalone wellness row must be saved", mockSavedId > 0L)
+                assertTrue(
+                    "saveLastSleepTimes must complete before saveStandaloneWellness() returns without advanceUntilIdle()",
+                    persistedBeforeReturn.get()
+                )
+            } finally {
+                TuningPreferencesDataStore.setInstanceForTesting(tuningDataStore)
+            }
+
+            // Part 2: End-to-end real DataStore persistence without extra advanceUntilIdle()
+            val realVm = createViewModel(LocalTime.of(7, 0))
+            advanceUntilIdle()
+            realVm.setWellnessTogglesForTesting(
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                sleepInputMode = SleepInputMode.BEDTIME_AND_WAKE
+            )
+            realVm.setSleepBedtimeMinutes(22 * 60 + 40)
+            realVm.setSleepWakeMinutes(6 * 60 + 25)
+
+            val savedId = realVm.saveStandaloneWellness()
+            assertTrue("Standalone wellness row must be saved", savedId > 0L)
+            assertEquals(22 * 60 + 40 to 6 * 60 + 25, tuningDataStore.lastSleepTimesFlow.first())
+        }
+}

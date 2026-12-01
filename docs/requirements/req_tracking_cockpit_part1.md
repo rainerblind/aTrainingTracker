@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P1`  
-**Version**: 1.0.29  
+**Version**: 1.0.30  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2888,7 +2888,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `IndirectTpmsEstimator.kt`, `DevicesDatabaseManager.java`, `DeviceData.kt`, `EditDeviceViewModel.kt`, `SensorGridScreen.kt`
+- **Implementation**: `IndirectTpmsEstimator.kt`, `DevicesDatabaseManager.java`, `DeviceData.kt`, `EditDeviceViewModel.kt`, `SensorGridScreen.kt`, `TpmsAlertBanner.kt`, `ic_tpms_warning.xml`
 - **Rationale**: When riding with a paired ANT+/BLE wheel speed sensor alongside GNSS, comparing 3D ground distance with wheel revolutions yields the effective rolling circumference $C_{\text{eff}} = \Delta s_{3D} / \Delta N_{\text{wheel}}$. Air deflation increases vertical tire deflection under load, reducing $C_{\text{eff}}$ by $1.0\%\text{--}2.2\%$. Tracking $C_{\text{eff}}$ across straight-line, good-GPS segments enables early warnings for slow punctures and reminders for multi-day low tire pressure without requiring valve-stem hardware sensors (ATT-4880, Parent Epic ATT-166, complementing `REQ-CON-009`, `REQ-TRK-024`, and `REQ-TRK-048`):
 1. *Straight-Line, 3D-Slope & GNSS Quality Gating (`REQ-TRK-050.1`)*:
 • `IndirectTpmsEstimator` SHALL accumulate $(\Delta s_{3D}, \Delta N_{\text{wheel}})$ sample windows ONLY when:
@@ -2904,8 +2904,9 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 4. *Persistent Fresh-Pump Baseline & Device Configuration Action (`REQ-TRK-050.4`)*:
 • `DevicesDatabaseManager` SHALL store `baselineCircumference REAL DEFAULT 0.0` in `Devices.db` (migrated to `DB_VERSION = 8`).
 • `EditDeviceDialog` / `EditDeviceViewModel` SHALL provide an action "Reset Tire Pressure Baseline (Just Pumped Tires)" that updates $C_{\text{baseline}}$ to the current wheel circumference calibration value.
-5. *Design System Semantic Alert Containers & 9-Language Parity (`REQ-TRK-050.5`)*:
-• The UI SHALL render low pressure reminders using amber warning containers (`LightWarningContainer` / `DarkWarningContainer`) and in-ride slow puncture warnings using error red containers (`MaterialTheme.colorScheme.errorContainer`), localized symmetrically across all 9 supported application locales.
+5. *Design System Semantic Alert Containers, Handlebar Ergonomics, Swipe-to-Dismiss & 9-Language Parity (`REQ-TRK-050.5`, refined `ATT-9950`)*:
+• The UI (`TpmsAlertBanner`) SHALL render low pressure reminders using 100% opaque amber warning containers (`LightWarningContainer` / `DarkWarningContainer`) and in-ride slow puncture warnings using error red containers (`MaterialTheme.colorScheme.errorContainer`), localized symmetrically across all 9 supported application locales.
+• For handlebar-mounted glanceability and glove-friendly dismissal (`ATT-9950`), `TpmsAlertBanner` SHALL render enlarged typography (`titleLarge` $\ge 20\text{ sp}$ bold, `bodyLarge` $\ge 16\text{ sp}$), a dedicated explaining tire-pressure warning icon (`ic_tpms_warning`, $\ge 36\text{ dp}$), a dismiss `IconButton` touch target of at least `56.dp × 56.dp` protected against clipping on narrow (`360dp`) screens and `1.3x` font scaling, and bidirectional horizontal swipe-to-dismiss (`SwipeToDismissBox`, left or right) invoking `onDismiss` cleanly once without flipping the surrounding cockpit `HorizontalPager`.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: Net-new requirement `REQ-TRK-050`, extending `REQ-CON-009` (Per-Device Wheel Circumference), `REQ-TRK-024` (Speed & Distance Priority), and `REQ-TRK-048` (Stationary Pinning). Targets `IndirectTpmsEstimator.kt`, `DevicesDatabaseManager.java`, `DeviceData.kt`, `EditDeviceViewModel.kt`, and `SensorGridScreen.kt`.
@@ -3943,6 +3944,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.30` | 2026-12-01 | Lane 1 Author (`ATT-9950`, `--as agent1`) | `ATT-9950` | Refined `REQ-TRK-050.5` for handlebar-legible iTPMS banner ergonomics (`TpmsAlertBanner.kt`, `ic_tpms_warning.xml`): enlarged `titleLarge` bold & `bodyLarge` typography, `40.dp` ISO tire-pressure icon, `56.dp × 56.dp` dismiss touch target, and bidirectional `SwipeToDismissBox` without flipping `HorizontalPager`. |
 | `1.0.29` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Promoted `REQ-CON-065` to `[Verified]` after Stage 4–5 implementation (`RadarLightController.kt` `1,072` LoC, `TrackerService.java` `3,210/3,220` LoC, `BTLERadarDevice.java` `1,485/1,500` LoC, `ANTBikeRadarDevice.kt` `672` LoC), `206/206` PASS across 12 targeted unit/contract suites (`0` fail, `0` err, `0` skip, `0` new warnings), and clean `emulator-5554` APK install & cold-boot smoke (`0` crashes). |
 | `1.0.28` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Added `[Planned]` `REQ-CON-065` (`.1`–`.4`, `SYSREQ-TRK-007`, `SYSREQ-TRK-001`) for bind-race-safe cycling resolution, resume/mid-ride radar light self-healing, and BLE/ANT+ radar search-to-`BIKE` readiness (`TST-CON-065`, `N/A - 0 string changes`). |
 | `1.0.25` | 2026-11-22 | Lane 3 Author (`ATT-8123`, `--as agent1`) | `ATT-8123` | Bounce 1 concurrency hardening & sprint sync (`ATT-6178`): marked `mLightControlCharacteristic`/`mRadarControlWriteChar`/`mRadarControlNotifyChar` `volatile` with local snapshot in `setLightMode()`, guarded fallback timer posting under `mLightRegistrationLock`, and gated clamped legacy `updateHardwareLightMode()` on `writeQueued && clamped && isLegacyLightOnly` + post-write disconnect re-check (`141/141` PASS). |

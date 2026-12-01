@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.banalservice.database
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
@@ -411,24 +413,10 @@ class DevicesDatabaseManagerTest {
         assertEquals("42", whereArgsSlot.captured[0])
     }
 
+    // REQ-SEN-036.4 / TST-SEN-036.4
     @Test
-    fun testResetBaselineCircumference_copiesCalibrationFactor() {
-        val cursor = MockCursorFactory.create(
-            columns = listOf(DevicesDatabaseManager.DevicesDbHelper.CALIBRATION_FACTOR),
-            rows = listOf(listOf(2.115))
-        )
-        every {
-            mockDb.query(
-                DevicesDatabaseManager.DevicesDbHelper.DEVICES,
-                arrayOf(DevicesDatabaseManager.DevicesDbHelper.CALIBRATION_FACTOR),
-                "${DevicesDatabaseManager.DevicesDbHelper.C_ID}=?",
-                arrayOf("42"),
-                null,
-                null,
-                null
-            )
-        } returns cursor
-
+    @Tst("TST-SEN-036.4")
+    fun testResetBaselineCircumference_writesPendingRecalibrationSentinel_tstSen036_4() {
         val valuesSlot = slot<android.content.ContentValues>()
         every {
             mockDb.update(
@@ -446,6 +434,26 @@ class DevicesDatabaseManagerTest {
         manager.resetBaselineCircumference(42L)
 
         assertTrue(valuesSlot.isCaptured)
+        verify(exactly = 1) {
+            mockDb.update(
+                DevicesDatabaseManager.DevicesDbHelper.DEVICES,
+                any(),
+                eq("${DevicesDatabaseManager.DevicesDbHelper.C_ID}=?"),
+                arrayOf("42")
+            )
+        }
+        verify(exactly = 0) {
+            mockDb.query(
+                DevicesDatabaseManager.DevicesDbHelper.DEVICES,
+                arrayOf(DevicesDatabaseManager.DevicesDbHelper.CALIBRATION_FACTOR),
+                any(),
+                any(),
+                any(),
+                any(),
+                any()
+            )
+        }
+        assertEquals(-1.0, DevicesDatabaseManager.BASELINE_PENDING_RECALIBRATION, 1e-9)
     }
 
     @Test

@@ -160,8 +160,8 @@ class MorningHrvCheckScreenTest {
         composeTestRule.onNodeWithTag("morning_hrv_posture_duration_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_wellness_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_pacing_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("morning_hrv_start_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_start_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_save_wellness_primary_button").assertDoesNotExist()
     }
 

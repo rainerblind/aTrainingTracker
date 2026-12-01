@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.banalservice.ui.devices.editdevice
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -319,25 +321,91 @@ class EditDeviceWheelCircumferenceTest {
         viewModel.loadInitialDeviceData(55L)
         assertEquals(initialRecords, viewModel.wheelCircumferenceHistory.value)
 
-        // 2. Edit draft circumference and tap Reset Baseline -> staged in draft only (0 DB writes until Save; REQ-UI-2799.2)
+        // 2. Edit draft circumference and tap Reset Baseline -> staged in draft as -1.0 (0 DB writes until Save; REQ-UI-2799.2, REQ-SEN-036.4)
         viewModel.onWheelCircumferenceChanged(2136)
         viewModel.resetTirePressureBaseline()
 
-        assertEquals(2.136, viewModel.deviceSnapshot.value?.baselineCircumference ?: 0.0, 1e-6)
+        assertEquals(
+            DeviceDataRepository.BASELINE_PENDING_RECALIBRATION,
+            viewModel.deviceSnapshot.value?.baselineCircumference ?: 0.0,
+            1e-6
+        )
         coVerify(exactly = 0) { devicesRepo.resetTirePressureBaseline(any(), any()) }
         verify(exactly = 0) { equipRepo.recordManualBaselineResetForDevice(any(), any(), any()) }
 
-        // 2b. Save commits both draft circumference and baseline reset -> both DBs receive 2136 and history refreshes
+        // 2b. Save commits draft circumference and silent-learning baseline reset without writing nominal SOURCE_MANUAL_RESET history
         viewModel.saveChanges()
 
         coVerify(exactly = 1) { devicesRepo.resetTirePressureBaseline(55L, 2136) }
-        verify(exactly = 1) { equipRepo.recordManualBaselineResetForDevice(55L, 2136, any()) }
+        verify(exactly = 0) { equipRepo.recordManualBaselineResetForDevice(any(), any(), any()) }
         assertEquals(refreshedRecords, viewModel.wheelCircumferenceHistory.value)
-        assertEquals(2.136, viewModel.deviceSnapshot.value?.baselineCircumference ?: 0.0, 1e-6)
+        assertEquals(
+            DeviceDataRepository.BASELINE_PENDING_RECALIBRATION,
+            viewModel.deviceSnapshot.value?.baselineCircumference ?: 0.0,
+            1e-6
+        )
 
         // 3. Switching to a non-wheel device clears stale history cleanly
         viewModel.loadInitialDeviceData(77L)
         assertTrue(viewModel.wheelCircumferenceHistory.value.isEmpty())
+    }
+
+    // REQ-SEN-036.4 / TST-SEN-036.4: Editing wheel circumference AFTER tapping Reset Baseline must not be clobbered on Save
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    @Tst("TST-SEN-036.4")
+    fun testEditDeviceViewModel_resetBaselineThenEditCircumferenceThenSave_preservesEditedCircumference_tstSen036_4() {
+        val app = context as Application
+        val wheelDevice = DeviceUiData(
+            id = 56L,
+            protocol = Protocol.BLUETOOTH_LE,
+            deviceType = DeviceType.BIKE_SPEED,
+            lastSeen = "Now",
+            manufacturer = "Garmin",
+            deviceName = "Rear Speed",
+            isPaired = true,
+            linkedEquipment = emptyList(),
+            availableEquipment = emptyList(),
+            powerFeaturesFlags = null,
+            batteryPercentage = 90,
+            linkedSportTypes = emptyList(),
+            deviceTypeIconRes = R.drawable.bt_bike_spd,
+            batteryStatusIconRes = R.drawable.ic_battery_full,
+            onEquipmentResId = R.string.devices_on_equipment_text,
+            wheelCircumference = 2105,
+            calibrationFactor = 2.105,
+            powerFeatures = null,
+            isConnected = false,
+            mainValue = null,
+            allValues = null,
+            baselineCircumference = 2.098
+        )
+        val devicesRepo = mockk<DeviceDataRepository>(relaxed = true)
+        val banalRepo = mockk<BANALServiceRepository>(relaxed = true)
+        val discoveryMgr = mockk<EquipmentAndSportTypeDiscoveryManager>(relaxed = true)
+        val equipRepo = mockk<EquipmentRepository>(relaxed = true)
+        every { devicesRepo.getDeviceSnapshotById(56L) } returns wheelDevice
+        every { equipRepo.getCircumferenceHistoryForDevice(56L) } returns emptyList()
+        coEvery { devicesRepo.resetTirePressureBaseline(56L, any()) } returns Unit
+
+        val viewModel = EditDeviceViewModel(
+            application = app,
+            devicesRepository = devicesRepo,
+            banalServiceRepository = banalRepo,
+            discoveryManager = discoveryMgr,
+            equipmentRepository = equipRepo,
+            ioDispatcher = UnconfinedTestDispatcher()
+        )
+
+        viewModel.loadInitialDeviceData(56L)
+        // Tap Reset Baseline first (when circumference is 2105), then change tire size to 2136, then Save
+        viewModel.resetTirePressureBaseline()
+        viewModel.onWheelCircumferenceChanged(2136)
+        viewModel.saveChanges()
+
+        coVerify(exactly = 1) { devicesRepo.updateDevice(match { it.id == 56L && it.wheelCircumference == 2136 }) }
+        coVerify(exactly = 1) { devicesRepo.resetTirePressureBaseline(56L, 2136) }
+        coVerify(exactly = 0) { devicesRepo.resetTirePressureBaseline(56L, 2105) }
     }
 
     // REQ-SEN-033.3 / TST-SEN-033.3: WheelCircumferenceHistoryChart renders conditional UNSPECIFIED legend & sensor empty state without regressing Front/Rear parity
@@ -539,5 +607,130 @@ class EditDeviceWheelCircumferenceTest {
             assertTrue("Legend '$label' must have positive width (was ${bounds.right - bounds.left})", (bounds.right - bounds.left) > 0.dp)
             assertTrue("Legend '$label' must fit within 280.dp container (right=${bounds.right})", bounds.right <= 280.dp)
         }
+    }
+
+    // REQ-SEN-036.5 / TST-SEN-036.5: Pending baseline label renders safely for null, 0.0, -1.0, NaN, and Infinity
+    @Test
+    @Tst("TST-SEN-036.5")
+    fun testWheelCircumferenceSection_pendingBaselineLabelForNullZeroNegativeAndNonFinite_tstSen036_5() {
+        val pendingValues = listOf<Double?>(null, 0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pendingValues.forEachIndexed { idx, baseline ->
+                        Surface(modifier = Modifier.testTag("pending_host_$idx")) {
+                            WheelCircumferenceSection(
+                                wheelCircumferenceMm = 2136,
+                                baselineCircumferenceMeters = baseline,
+                                wheelSizeNames = listOf("700 x 28"),
+                                wheelSizeValues = listOf("2136"),
+                                historyRecords = emptyList(),
+                                onWheelCircumferenceChanged = {},
+                                onResetBaseline = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        composeTestRule
+            .onAllNodesWithTag("wheel_circumference_baseline_pending_label")
+            .assertCountEquals(pendingValues.size)
+        composeTestRule
+            .onAllNodesWithTag("wheel_circumference_baseline_label")
+            .assertCountEquals(0)
+        composeTestRule
+            .onAllNodesWithText(context.getString(R.string.devices_wheel_baseline_pending))
+            .assertCountEquals(pendingValues.size)
+    }
+
+    // REQ-SEN-036.5 / TST-SEN-036.5: Rule 8.5 Light (EN) 360dp PNG capture of pending baseline label
+    @Test
+    @Tst("TST-SEN-036.5")
+    @Config(sdk = [34], qualifiers = "en-rUS-w360dp-h740dp-xhdpi")
+    fun testCapturePendingBaselineVisualEvidencePng_enLight_rule85_tstSen036_5() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .width(360.dp)
+                        .testTag("Att9948PendingBaselineEnLightRoot")
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Light (EN 360dp) — Pending Baseline (-1.0)", style = MaterialTheme.typography.titleMedium)
+                        WheelCircumferenceSection(
+                            wheelCircumferenceMm = 2136,
+                            baselineCircumferenceMeters = DeviceDataRepository.BASELINE_PENDING_RECALIBRATION,
+                            wheelSizeNames = listOf("700 x 28"),
+                            wheelSizeValues = listOf("2136"),
+                            historyRecords = emptyList(),
+                            onWheelCircumferenceChanged = {},
+                            onResetBaseline = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        val bmp = composeTestRule.onNodeWithTag("Att9948PendingBaselineEnLightRoot")
+            .captureToImage()
+            .asAndroidBitmap()
+
+        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-9948/screenshots/ATT-9948_wheel_baseline_pending_en_light.png")
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("Captured EN Light ATT-9948 PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
+    }
+
+    // REQ-SEN-036.5 / TST-SEN-036.5: Rule 8.5 Dark (DE stress locale) 360dp PNG capture of pending baseline label
+    @Test
+    @Tst("TST-SEN-036.5")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h740dp-xhdpi")
+    fun testCapturePendingBaselineVisualEvidencePng_deDarkStressLocale_rule85_tstSen036_5() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .width(360.dp)
+                        .testTag("Att9948PendingBaselineDeDarkRoot")
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Dark (DE 360dp) — Pending Baseline (0.0)", style = MaterialTheme.typography.titleMedium)
+                        WheelCircumferenceSection(
+                            wheelCircumferenceMm = 2136,
+                            baselineCircumferenceMeters = 0.0,
+                            wheelSizeNames = listOf("700 x 28"),
+                            wheelSizeValues = listOf("2136"),
+                            historyRecords = emptyList(),
+                            onWheelCircumferenceChanged = {},
+                            onResetBaseline = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        composeTestRule
+            .onNodeWithText(context.getString(R.string.devices_wheel_baseline_pending))
+            .assertIsDisplayed()
+
+        val bmp = composeTestRule.onNodeWithTag("Att9948PendingBaselineDeDarkRoot")
+            .captureToImage()
+            .asAndroidBitmap()
+
+        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-9948/screenshots/ATT-9948_wheel_baseline_pending_de_dark.png")
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("Captured DE Dark ATT-9948 PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 }

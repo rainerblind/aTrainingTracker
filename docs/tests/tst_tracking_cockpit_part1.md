@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 1 of 2)
 
 **Document ID**: `DOC-TST-TRK-P1`  
-**Version**: 1.0.130  
+**Version**: 1.0.131  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1429,8 +1429,8 @@
 
 ### TST-TRK-050: **Indirect Tire Pressure Monitoring (iTPMS) Gated Estimator, CUSUM Detector & Baseline Verification** [Verified]
 - **Requirement(s)**: `REQ-TRK-050`
-- **Component**: `IndirectTpmsEstimatorTest.kt`, `DevicesDatabaseManagerMigrationTest.kt`, `EditDeviceViewModelTest.kt`, `TranslationParityTest.kt`
-- **Jira**: `ATT-4880`
+- **Component**: `IndirectTpmsEstimatorTest.kt`, `DevicesDatabaseManagerMigrationTest.kt`, `EditDeviceViewModelTest.kt`, `TpmsAlertBannerUiTest.kt`, `TranslationParityTest.kt`
+- **Jira**: `ATT-4880`, `ATT-9950`
 - **Test Description**:
   1. *Gated Circumference Estimator & Straight-Line/3D-Slope Filtering (`TST-TRK-050.1`)*:
   • Unit test feeding synthetic GPS fixes and wheel sensor revolution events:
@@ -1453,8 +1453,9 @@
     - `onCreate()` and `onUpgrade()` yield identical schemas.
     - `DatabaseSchemaRegistry` reflects `DevicesDbHelper.DB_VERSION = 8`.
     - `EditDeviceViewModel.resetTirePressureBaseline(deviceId)` saves current circumference to `baselineCircumference`.
-  5. *9-Language Localization Parity Audit (`TST-TRK-050.5`)*:
-  • Automated assertion in `TranslationParityTest` verifying all iTPMS strings (`devices_reset_tire_pressure_baseline`, `itpms_slow_puncture_alert_title`, `itpms_slow_puncture_alert_message`, `itpms_low_pressure_reminder_title`, `itpms_low_pressure_reminder_message`) exist across all 9 locales with valid positional specifiers (`%1$s`).
+  5. *9-Language Localization Parity & Enlarged Handlebar Banner Ergonomics / Swipe-to-Dismiss (`TST-TRK-050.5`, refined `ATT-9950`)*:
+  • Automated assertion in `TranslationParityTest` verifying all iTPMS strings (`devices_reset_tire_pressure_baseline`, `itpms_slow_puncture_alert_title`, `itpms_slow_puncture_alert_message`, `itpms_low_pressure_reminder_title`, `itpms_low_pressure_reminder_message`, `itpms_alert_dismiss`) exist across all 9 locales with valid positional specifiers (`%1$s`).
+  • Behavioral Compose UI tests in `TpmsAlertBannerUiTest` verifying `WARNING` and `CRITICAL` rendering (`titleLarge >= 20.sp` bold, `bodyLarge >= 16.sp`, `ic_tpms_warning >= 36.dp`), dismiss button bounds `>= 56.dp × 56.dp` + click dismissal, bidirectional swipe left/right dismissal invoking `onDismiss` cleanly once (including inside `HorizontalPager` without changing pages), and Light/Dark/AMOLED + `de`/`pl` `360dp` @ `1.3x` font-scale non-clipping screenshot rendering.
 
 
 ### TST-SEN-026: **Specialized Altitude Devices Naming Parity, Idempotent SQLite Migration & Educational Details Verification** [Verified]
@@ -1990,6 +1991,7 @@
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.131` | 2026-12-01 | Lane 1 Author (`ATT-9950`, `--as agent1`) | `ATT-9950` | Refined `TST-TRK-050.5` with `TpmsAlertBannerUiTest.kt` (`7/7` PASS, `164/164` dependent Android tests PASS, `0` Detekt issues) covering enlarged typography/icon, `56.dp × 56.dp` dismiss target, bidirectional swipe-to-dismiss inside `HorizontalPager`, and Light/Dark/AMOLED + `de`/`pl` `360dp` @ `1.3x` font-scale screenshots. |
 | `1.0.130` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Promoted `TST-CON-065` to `[Verified]` (`206/206` PASS across 12 targeted unit/contract suites including `RadarLightControllerTest`, `TrackerServiceRadarCyclingTest`, `BANALServiceSportInferenceTest`, `BTLERadarDeviceTest`, `ANTBikeRadarDeviceTest`, `RadarBrakeLightConcurrencyStressTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`; `N/A - 0 string changes`). |
 | `1.0.129` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Added `[Planned]` `TST-CON-065` (`.1`–`.4`, symmetric with `REQ-CON-065`) covering bind-race-safe cycling resolution, resume/mid-ride radar light self-healing, `TrackerService` lifecycle sync, and BLE/ANT+ radar sport readiness (`N/A - 0 string changes`). |
 | `1.0.127` | 2026-11-22 | Interactive-PO (`ATT-9504`) | `ATT-9504` | Split `tst_tracking_cockpit.md` into `part1` + `part2` to keep all shards comfortably below 4,000 lines (`ATT-9504`). |

@@ -1,0 +1,62 @@
+{
+  "commit_sha": "67776fae93414126d2116d4bcb85288e284a0efa",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-01T10:05:58.106784+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsConfigFocusUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsConfigFocusUiTest.xml",
+      "source_xml_sha256": "b02124d0322ccb6c0d18dcd83d46a30866386ccacd3d700e7f62f8b2ed8e38c2",
+      "tests": 3,
+      "time": 19.741
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsConfigRenameUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsConfigRenameUiTest.xml",
+      "source_xml_sha256": "a3f0606e675ee95b1309aa1bcd73c854a5def4d9a366cba75644d9183aa4a942",
+      "tests": 7,
+      "time": 17.954
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsTest.xml",
+      "source_xml_sha256": "689010d132f7b3e8b8fd89a617fcef52344e8cfbc0a42e522dc09d14a9f01f5a",
+      "tests": 25,
+      "time": 1.05
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutDetailPowerCurveTabUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutDetailPowerCurveTabUiTest.xml",
+      "source_xml_sha256": "a3011f4683fed88a132c3b3a41695e69b185ca1d01a70bdeb4f8c2b43ec55168",
+      "tests": 4,
+      "time": 2.811
+    }
+  ],
+  "ticket_key": "ATT-9981",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 4,
+    "suites": 4,
+    "tests": 39,
+    "time_seconds": 41.556
+  }
+}

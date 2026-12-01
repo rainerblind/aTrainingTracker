@@ -41,6 +41,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrDatabaseManager
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseState
@@ -634,5 +635,26 @@ class TrackerServiceIntegrationTest {
             ),
             persisted
         )
+    }
+
+    @Test
+    @Tst("TST-STB-037.4")
+    fun testGetResumedWorkoutState_filtersStrictlyUnfinishedWorkoutsInRealSqlite() {
+        val repo = WorkoutRepository.getInstance(context)
+
+        // 1. Create workout #1 (FINISHED = 0) and workout #2 (FINISHED = 1)
+        val unfinishedId = repo.createNewTrackedWorkout("2026-12-01_unfinished", 1L, BSportType.BIKE, false)
+        val finishedId = repo.createNewTrackedWorkout("2026-12-01_finished", 1L, BSportType.BIKE, false)
+        repo.markWorkoutFinishedBlocking(finishedId)
+
+        // Latest row in table is finishedId (FINISHED = 1), so getResumedWorkoutState MUST skip it and return unfinishedId
+        val resumed = repo.getResumedWorkoutState()
+        assertNotNull("Unfinished workout must be returned even when a newer finished workout exists", resumed)
+        assertEquals(unfinishedId, resumed!!.workoutId)
+        assertEquals("2026-12-01_unfinished", resumed.baseFileName)
+
+        // 2. Once all workouts are finished, getResumedWorkoutState MUST return null (never adopt a FINISHED = 1 row)
+        repo.markWorkoutFinishedBlocking(unfinishedId)
+        assertNull("getResumedWorkoutState must return null when no FINISHED = 0 workout exists", repo.getResumedWorkoutState())
     }
 }

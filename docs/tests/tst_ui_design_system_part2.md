@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 2 of 3)
 
 **Document ID**: `DOC-TST-UI-P2`  
-**Version**: 1.0.13  
+**Version**: 1.0.14  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2233,7 +2233,7 @@
 ### TST-UI-371: **Individually Configurable Workout Detail Tabs, Conflict-Free Layout Modes, Smart Gesture Isolation, Auto-Hiding Empty Tabs & 9-Language Parity Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-408`
 - **Component**: **Individually Configurable Workout Detail Tabs, Conflict-Free Layout Modes, Smart Gesture Isolation, Auto-Hiding Empty Tabs & 9-Language Parity Verification Suite**
-- **Jira**: `ATT-3920`, `ATT-5483`, `ATT-5655`, `ATT-9713`
+- **Jira**: `ATT-3920`, `ATT-5483`, `ATT-5655`, `ATT-9713`, `ATT-9981`
 - **Test Description**:
   1. *Domain Model, Default 4-Tab Archetype & Serialization Unit Tests (`WorkoutDetailTabsTest.kt`)*:
   • Verify `WorkoutDetailSectionType.entries.size == 11`, `WorkoutSectionType.entries.size == 10`, and `WorkoutDetailTabConfig.DEFAULT_TABS` defines the 4 default tabs (`OVERVIEW`: `[DETAILS, PHOTOS, DESCRIPTION, EXTREMA, EXPORT_STATUS]`, `MAP_AND_GRAPHS`: `[MAP, ELEVATION, CHARTS]`, `ZONES`: `[ZONES]`, `LAPS_AND_SEGMENTS`: `[LAPS, STRAVA]`).
@@ -2243,9 +2243,10 @@
   • Verify `requiresHorizontalGestureIsolation` returns `true` for tabs containing active `MAP`, `ELEVATION`, or `CHARTS` and `false` for card-only tabs.
   • Verify `filterVisibleWorkoutDetailTabs` hides tabs with zero available sections for the current workout while keeping at least 1 tab.
   • Verify `addCustomTab`, `renameTab`, `moveTab`, `deleteTab` (min 1 tab), `toggleSectionInTab`, and `moveSectionInTab` (`MAP` pinned at index `0`).
-  3. *UI Integration, Active-Tab Focus, Tuning Modularity (`< 400` lines) & 9-Language Parity Audit (`WorkoutDetailTabsTest.kt`, `WorkoutDetailTabsConfigFocusUiTest.kt`)*:
+  3. *UI Integration, Active-Tab Focus, Async Rename Resilience, Tuning Modularity (`< 400` lines) & 9-Language Parity Audit (`WorkoutDetailTabsTest.kt`, `WorkoutDetailTabsConfigFocusUiTest.kt`, `WorkoutDetailTabsConfigRenameUiTest.kt`)*:
   • Verify `TrackOnMapScreen.kt` routes to `WorkoutDetailTabbedContent` and `WorkoutDetailTabsConfigSheet` while preserving legacy `MapDetailLayout` fallback contracts, `MyPreferenceManager.kt` exposes `workoutDetailTabsOrderFlow`, and every `.kt` file under `ui/settings/tuning/` has `< 400` lines.
   • Verify (`ATT-9713`, `WorkoutDetailTabsConfigFocusUiTest.kt`) that `resolveInitialSelectedTabIndex` maps active tab IDs cleanly (falling back to `0` on null/unknown/empty), `WorkoutDetailTabsConfigSheet` opens pre-selected on `initialSelectedTabId` and re-focuses on each newly active tab after dismiss/reopen/reorder, and `WorkoutDetailTabbedContent` forwards `activeTab.id` accurately even when empty tabs (`tab_hrv`) are hidden.
+  • Verify (`ATT-9981`, `WorkoutDetailTabsConfigRenameUiTest.kt`) that `WorkoutDetailTabsDraftState` and `WorkoutDetailTabsConfigSheet` preserve rapid typing, backspace, German/Unicode input, and active typing spaces under delayed/out-of-order async DataStore echoes, flush trimmed titles atomically across tab switch, structural section/tab mutations, IME `Done`, focus loss, and sheet dismiss (including whitespace-only reset to `""`), clear renamed `tab_overview` immediately on "Reset to defaults" even against late pre-reset echoes, and pass live `emulator-5554` EN + DE interactive rename/persist/reset verification (`Rule 8.5`).
   • Verify that in `WorkoutDetailTabbedContent`, clicking a lap in `WorkoutDetailSectionType.LAPS` propagates `onLapClick(lap)`, triggering `LapEditBottomSheet` as a modal overlay alongside tabbed content without unmounting or resetting the active tab (`Rule 47`).
   • Verify all new `workout_detail_tab_*`, `workout_detail_section_*`, and `workout_detail_tabs_config_*` string resources exist and are non-blank across all 9 locales (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`).
   4. *Clean-Room Full Suite Regression Execution*:
@@ -3197,3 +3198,4 @@
 | `1.0.11` | 2026-11-26 | Lane 3 Author (`ATT-9727`, `--as agent1`) | `ATT-9727` | Updated `TST-UI-379.5` (`[Verified]`) with `TrackingViewModelWPrimeZoneDisplayTest` (`6/6 PASS`) and `ZonesSettingsWPrimeDisplayTest` (`5/5 PASS`) covering live `wPrimeDisplayOptions` wiring, 5-zone `zoneColor`, stale `Color.Transparent` fallback, and Light/Dark/AMOLED + live `emulator-5554` visual verification (`96/96 PASS` across 17 suites). |
 | `1.0.12` | 2026-11-27 | Lane 2 Author (`ATT-9794`, `--as agent1`) | `ATT-9794` | Updated `TST-UI-379.3` (`[Verified]`) with canonical `TTColor.Zone1..Zone5` fill-color verification (`WPrimeBatteryGaugeBarLayoutTest.testCanonicalZoneFillColorsAcrossAllFiveTiers_noLightStrokeRemap` + Robolectric Light-mode pixel assertion `ZonesSettingsWPrimeDisplayTest.wPrimeBatteryGaugeBar_lightModeZone1_rendersCanonicalZone1Color`) and live Light-mode `emulator-5554` visual verification (`Rule 8.5`). |
 | `1.0.13` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Updated `TST-UI-315` (`[Verified]`) with `ElevationProfilePathSanitizerTest` (`9/9`), `TrackingElevationProfileResolutionTest` (`7/7`), and `LiveElevationProfileRegressionUiTest` (`2/2` Robolectric `411.dp` Light/Dark single-curve sanitization + `88.dp` floating-button clearance) + live `emulator-5554` Karte tab smoke (`docs/engineering/test_evidence/tickets/ATT-9816/`). |
+| `1.0.14` | 2026-12-01 | Lane 3 Author (`ATT-9981`, `--as agent1`) | `ATT-9981` | Updated `TST-UI-371` (`[Verified]`) with `WorkoutDetailTabsConfigRenameUiTest` (`7/7` JVM + Robolectric Compose UI tests simulating delayed/out-of-order async DataStore round-trips, rapid typing/backspace, German Unicode, whitespace, IME `Done`, sibling edits, and Reset to defaults; `39/39` total across adjacent tab suites + `:app:detekt` `0` issues) and live `emulator-5554` EN+DE interactive rename/persistence screenshots (`docs/engineering/test_evidence/tickets/ATT-9981/screenshots/`, `Rule 8.5`). |

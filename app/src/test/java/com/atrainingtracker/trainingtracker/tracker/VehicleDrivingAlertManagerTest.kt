@@ -637,8 +637,11 @@ class VehicleDrivingAlertManagerTest {
         assertFalse(VehicleDrivingAlertStateRepository.alertState.value.isActive)
         assertEquals(evt.preDriveExitAnchor, VehicleDrivingStopTrimCoordinator.peekPendingTrimRequest()?.anchor)
 
-        // Closing manager clears any remaining unconsumed pending trim anchor
+        // REQ-STB-037.1 (ATT-9939): Closing manager during TrackerService.onDestroy() MUST preserve
+        // any armed Stop & Trim anchor until async endWorkout() consumes it or generation-scoped finally clears it.
         manager.close()
+        assertEquals(evt.preDriveExitAnchor, VehicleDrivingStopTrimCoordinator.peekPendingTrimRequest()?.anchor)
+        VehicleDrivingStopTrimCoordinator.clearPendingTrimAnchorForGeneration(42)
         assertNull(VehicleDrivingStopTrimCoordinator.peekPendingTrimRequest())
     }
 
@@ -926,5 +929,42 @@ class VehicleDrivingAlertManagerTest {
         verify(exactly = 1) { mockTts.speak(any<CharSequence>(), eq(TextToSpeech.QUEUE_FLUSH), any(), any()) }
         assertFalse("TTS speak() after synchronous onInit(SUCCESS) must run lock-free", speakHeldLock)
         manager.close()
+    }
+
+    @Test
+    @Tst("TST-STB-037.1")
+    fun testClosePreservesArmedStopAndTrimAnchorForAsyncEndWorkout() {
+        VehicleDrivingStopTrimCoordinator.resetForTesting()
+        VehicleDrivingStopTrimCoordinator.onSessionStarted(19)
+        val manager = VehicleDrivingAlertManager(
+            context = context,
+            tuningDataStore = tuningDataStore,
+            audioManager = mockk(relaxed = true),
+            vibrator = mockk(relaxed = true),
+            notificationManager = mockk(relaxed = true),
+            isTrackingProvider = { true },
+            stopTrackingDispatcher = {},
+            dismissDetectorAction = {},
+            isDetectorDismissedProvider = { false },
+            chimePlayer = {},
+            ttsSpeaker = { _, done -> done() },
+            notificationPoster = {},
+            notificationCanceller = {},
+            sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        manager.start()
+        val evt = sampleEvent()
+        manager.onVehicleDrivingDetected(evt)
+        manager.onUserStopAndTrimRequested()
+        assertEquals(evt.preDriveExitAnchor, VehicleDrivingStopTrimCoordinator.peekPendingTrimRequest(19)?.anchor)
+
+        // Closing manager (as in TrackerService.onDestroy()) must NOT wipe the armed anchor
+        manager.close()
+        assertEquals(evt.preDriveExitAnchor, VehicleDrivingStopTrimCoordinator.peekPendingTrimRequest(19)?.anchor)
+
+        // Async endWorkout() consumes it cleanly
+        assertEquals(evt.preDriveExitAnchor, VehicleDrivingStopTrimCoordinator.consumePendingTrimAnchor(19, 9939L))
+        assertNull(VehicleDrivingAlertStateRepository.consumeTrimFeedback())
+        VehicleDrivingStopTrimCoordinator.resetForTesting()
     }
 }

@@ -47,7 +47,9 @@ data class HrvReadinessEntry(
     val morningEnergy1To5: Int? = null,
     val muscleSoreness1To5: Int? = null,
     val contextTags: String? = null,
-    val sensorModality: HrvSensorModality = HrvSensorModality.ECG
+    val sensorModality: HrvSensorModality = HrvSensorModality.ECG,
+    val sleepBedtimeMin: Int? = null,
+    val sleepWakeMin: Int? = null
 ) {
     /**
      * Parsed structured context tags decoded from [contextTags] (`REQ-HRV-054`).
@@ -138,6 +140,16 @@ data class HrvReadinessEntry(
             cv.putNull(HrvReadinessDbHelper.COLUMN_CONTEXT_TAGS)
         }
         cv.put(HrvReadinessDbHelper.COLUMN_SENSOR_MODALITY, sensorModality.name)
+        if (sleepBedtimeMin != null) {
+            cv.put(HrvReadinessDbHelper.COLUMN_SLEEP_BEDTIME_MIN, sleepBedtimeMin)
+        } else {
+            cv.putNull(HrvReadinessDbHelper.COLUMN_SLEEP_BEDTIME_MIN)
+        }
+        if (sleepWakeMin != null) {
+            cv.put(HrvReadinessDbHelper.COLUMN_SLEEP_WAKE_MIN, sleepWakeMin)
+        } else {
+            cv.putNull(HrvReadinessDbHelper.COLUMN_SLEEP_WAKE_MIN)
+        }
         return cv
     }
 
@@ -168,6 +180,8 @@ data class HrvReadinessEntry(
             val sorenessIdx = cursor.getColumnIndex(HrvReadinessDbHelper.COLUMN_MUSCLE_SORENESS_1_5)
             val tagsIdx = cursor.getColumnIndex(HrvReadinessDbHelper.COLUMN_CONTEXT_TAGS)
             val modalityIdx = cursor.getColumnIndex(HrvReadinessDbHelper.COLUMN_SENSOR_MODALITY)
+            val sleepBedIdx = cursor.getColumnIndex(HrvReadinessDbHelper.COLUMN_SLEEP_BEDTIME_MIN)
+            val sleepWakeIdx = cursor.getColumnIndex(HrvReadinessDbHelper.COLUMN_SLEEP_WAKE_MIN)
 
             val postureName = cursor.getString(postIdx)
             val posture = HrvPosture.fromNameOrNull(postureName)
@@ -192,6 +206,10 @@ data class HrvReadinessEntry(
             } else {
                 HrvSensorModality.ECG
             }
+            val sleepBed =
+                if (sleepBedIdx != -1 && !cursor.isNull(sleepBedIdx)) cursor.getInt(sleepBedIdx) else null
+            val sleepWake =
+                if (sleepWakeIdx != -1 && !cursor.isNull(sleepWakeIdx)) cursor.getInt(sleepWakeIdx) else null
 
             return HrvReadinessEntry(
                 id = cursor.getLong(idIdx),
@@ -213,7 +231,9 @@ data class HrvReadinessEntry(
                 morningEnergy1To5 = energy,
                 muscleSoreness1To5 = soreness,
                 contextTags = tags,
-                sensorModality = modality
+                sensorModality = modality,
+                sleepBedtimeMin = sleepBed,
+                sleepWakeMin = sleepWake
             )
         }
 
@@ -246,6 +266,8 @@ data class HrvReadinessEntry(
             val sorenessIdx = cursor.getColumnIndex(HrvReadinessDbHelper.COLUMN_MUSCLE_SORENESS_1_5)
             val tagsIdx = cursor.getColumnIndex(HrvReadinessDbHelper.COLUMN_CONTEXT_TAGS)
             val modalityIdx = cursor.getColumnIndex(HrvReadinessDbHelper.COLUMN_SENSOR_MODALITY)
+            val sleepBedIdx = cursor.getColumnIndex(HrvReadinessDbHelper.COLUMN_SLEEP_BEDTIME_MIN)
+            val sleepWakeIdx = cursor.getColumnIndex(HrvReadinessDbHelper.COLUMN_SLEEP_WAKE_MIN)
 
             do {
                 val postureName = cursor.getString(postIdx)
@@ -269,6 +291,10 @@ data class HrvReadinessEntry(
                 } else {
                     HrvSensorModality.ECG
                 }
+                val sleepBed =
+                    if (sleepBedIdx != -1 && !cursor.isNull(sleepBedIdx)) cursor.getInt(sleepBedIdx) else null
+                val sleepWake =
+                    if (sleepWakeIdx != -1 && !cursor.isNull(sleepWakeIdx)) cursor.getInt(sleepWakeIdx) else null
 
                 list.add(
                     HrvReadinessEntry(
@@ -291,7 +317,9 @@ data class HrvReadinessEntry(
                         morningEnergy1To5 = energy,
                         muscleSoreness1To5 = soreness,
                         contextTags = tags,
-                        sensorModality = modality
+                        sensorModality = modality,
+                        sleepBedtimeMin = sleepBed,
+                        sleepWakeMin = sleepWake
                     )
                 )
             } while (cursor.moveToNext())

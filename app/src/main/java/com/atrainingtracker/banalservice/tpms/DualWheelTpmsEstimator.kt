@@ -72,6 +72,10 @@ class DualWheelTpmsEstimator {
         val revsRear: Double
     )
 
+    // Calibration readiness gate (REQ-SEN-036.2, ATT-9948): defaults to true for standalone callers/tests;
+    // BANALServiceRepository / ItpmsSessionCoordinator sets this to (frontCalibrated && rearCalibrated).
+    var isCalibrated: Boolean = true
+
     // Cumulative telemetry state
     private var prevFrontDistanceMeters: Double? = null
     private var prevRearDistanceMeters: Double? = null
@@ -145,6 +149,10 @@ class DualWheelTpmsEstimator {
         yawRateRadPerSec: Double,
         stepDistanceMeters: Double = ((deltaRevsFront + deltaRevsRear) / 2.0) * DEFAULT_WHEEL_CIRCUMFERENCE_METERS
     ): DualWheelTpmsAlert? {
+        if (!isCalibrated) {
+            return null
+        }
+
         // 1. Strict Gating Verification
         if (speedMps < MIN_SPEED_MPS || abs(yawRateRadPerSec) >= MAX_YAW_RATE_RAD_PER_SEC) {
             return null

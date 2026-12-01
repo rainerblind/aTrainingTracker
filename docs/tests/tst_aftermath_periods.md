@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.75  
+**Version**: 1.0.79  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 88
+**Total Tests**: 89
 
 ---
 
@@ -1661,6 +1661,29 @@
 
 ---
 
+### TST-HRV-055: **Morning Check Bedtime & Wake-up Sleep Input, Smart Defaults, Health Connect Prefill & SQLite v4 Migration Suite** (`ATT-9971`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-HRV-055` (`REQ-HRV-055.1`–`REQ-HRV-055.5`)
+- **Component**: `SleepInputMode.kt`, `SleepScheduleMath.kt`, `MorningHrvSleepCoordinator.kt`, `MorningHrvSleepComponents.kt`, `HrvReadinessDatabaseManager.kt`, `HrvReadinessEntry.kt`, `HrvReadinessRepository.kt`, `HealthConnectManager.kt`, `TuningPreferencesDefaults.kt`, `TuningPreferencesDataStore.kt`, `MorningCheckSection.kt`, `AdvancedTuningScreen.kt`, `MorningHrvCheckViewModel.kt`, `MorningHrvContextComponents.kt`, `MorningHrvCheckScreen.kt`, `AthleteProfileScreen.kt`, `values*/strings_hrv.xml`
+- **Jira**: `ATT-9971`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Localization Parity**: `9/9 locales (values*/strings_hrv.xml: tuning_morning_sleep_input_mode_title, tuning_morning_sleep_input_mode_bedtime, tuning_morning_sleep_input_mode_slider, morning_hrv_sleep_bedtime_label, morning_hrv_sleep_wakeup_label, morning_hrv_sleep_step_minus_5m, morning_hrv_sleep_step_plus_5m, morning_hrv_sleep_picker_bedtime_title, morning_hrv_sleep_picker_wakeup_title, morning_hrv_sleep_summary_with_range, morning_hrv_sleep_summary_duration_only)`
+- **Test Description**:
+  1. *Pure-JVM Wrap-Around Math, Stepping, Rounding & Smart Default Fallback (`TST-HRV-055.1` — `SleepScheduleMathTest`, 5/5 PASS)*:
+     • Verified `SleepScheduleMathTest#testComputeDurationMinutes_midnightWrapAndEqualTime_TST_HRV_055_1`, `testStepMinutes_wrapsCleanlyAcrossMidnight_TST_HRV_055_1`, `testRoundToNearest5Minutes_roundsAndWraps2358To0000_TST_HRV_055_1`, `testResolveSmartDefaultWakeMin_cutoff14hAndZeroGuards_TST_HRV_055_1`, and `testFormatters_hhmmDurationAndRange_TST_HRV_055_1`.
+  2. *SQLite v3→v4 Migration, Cursor Symmetry & Schema Registry Parity (`TST-HRV-055.2` — `HrvReadinessDatabaseManagerTest` 16/16, `HrvReadinessEntryTest` 7/7, `DatabaseSchemaRegistryHrvTest` 3/3, `DatabaseSchemaRegistryParityContractTest` 2/2)*:
+     • Verified `HrvReadinessDatabaseManagerTest#migrationV3ToV4_preservesHistoricalRowsAndMatchesFreshOnCreateSchema_TST_HRV_055_2`, `schemaUpgrade_v1ToV3_and_v2ToV3_matchOnCreateV3ExactParity_TST_HRV_049`, `HrvReadinessEntryTest#sleepBedtimeAndWake_roundTripSymmetricallyAndDefaultNullOnLegacyCursor_TST_HRV_055_2`, and v1..v4/v5 `DatabaseSchemaRegistry` parity.
+  3. *Health Connect Session Extraction, DataStore Mode/Last-Sleep Persistence & ViewModel Precedence (`TST-HRV-055.3` — `HealthConnectSyncTest` 8/8, `MorningHrvSleepViewModelTest` 7/7, `MorningHrvCheckViewModelTest` 30/30, `MorningHrvAutoSaveAndWellnessDecouplingTest` 9/9)*:
+     • Verified `HealthConnectSyncTest#testGetLastNightSleepSession_extractsBedtimeWakeAndDuration_TST_HRV_055_3`, `MorningHrvSleepViewModelTest#testSmartDefaults_beforeCutoffAfterCutoffAndOver14hFallback_TST_HRV_055_3`, `testHealthConnectPrefill_appliesWhenUneditedAndBlockedByManualEdit_TST_HRV_055_3`, `testHydratedTodayEntry_blocksSmartDefaultAndHcWithoutBindingHrvRow_TST_HRV_055_3`, `testSaveBedtimeWakePersistsColumnsAndLastSleepTimes_unclobberedBySaveTuningConfig_TST_HRV_055_3`, `testSwitchToDurationSlider_nullsBedtimeWakeOnExistingRowAndSkipsLastSleepSave_TST_HRV_055_3`, `testDurationSliderMode_preservesDefault450At0100AcrossBothEmissionOrderings_TST_HRV_055_3`, and `testSaveStandaloneWellness_persistsLastSleepTimesBeforeReturningWithoutExtraAdvance_TST_HRV_055_3`.
+  4. *Compose UI Steppers, `AppModalBottomSheet` M3 `TimePicker`, Settings Toggle, Summary Range & `Rule 8.5` Multi-Surface Audit (`TST-HRV-055.4` — `MorningHrvSleepUiTest` 7/7, `MorningHrvCheckScreenTest` 27/27, `MorningHrvAutoSaveScreenTest` 7/7, `MorningCheckCutoffScreenshotTest` 2/2)*:
+     • Verified `MorningHrvSleepUiTest#testBedtimeWakeSteppersAndAppModalBottomSheetTimePicker_TST_HRV_055_4`, `testDurationSliderModeAndOutOfRangeCoercion_TST_HRV_055_4`, `testResultAndHistorySummaryRangeDisplay_andCaptureLightDarkPngs_TST_HRV_055_4`, `testMorningCheckSection_subordinateToggleAndStressLocales360dp_TST_HRV_055_4`, `testStressLocales360dpFontScale1_3_settingsAndBedtimeSteppers_TST_HRV_055_4`, `testSleepTimePickerBottomSheet_rendersLightPng_TST_HRV_055_4`, and `testSleepTimePickerBottomSheet_rendersDarkPng_TST_HRV_055_4`.
+  5. *9-Locale Parity, Architecture Contracts & Live `emulator-5554` Verification (`TST-HRV-055.5` — `TranslationParityTest` 12/12, `ArchitectureConformanceContractTest` 14/14, `ChipRowWrappingAuditContractTest` 4/4, `:app:detekt` 0 issues, live `emulator-5554`)*:
+     • Verified 158/158 unit/UI/migration/contract tests across 16 suites, 0 Detekt issues, `9/9` locale parity in `values*/strings_hrv.xml`, and live `emulator-5554` verification of expanded `MorningCheckSection`, scrolled below-the-fold Morning Check with live `03:28 → 03:30` smart default, and full `AppModalBottomSheet` M3 `TimePicker` (`CRASH_LOG_LEN=0`, 6 PNGs audited via `read_file`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1741,3 +1764,7 @@
 | `1.0.73` | 2026-11-30 | Lane 2 Author (`ATT-9943`, `--as agent1`) | `ATT-9943` | Gate 3 (`ATT-9962`) Rev 2 alignment on `[Planned]` `TST-WKO-044` (`.1`–`.5`): added dual-path `applyResumedState` offload, `mIsResumingState` 1-Hz gate, `enqueueAfterInit` FIFO & immutable `resolvedStartUtc`, one-shot recovery + `markedInProcess` + corrupt/orphan/poison-pill eviction + `CancellationException` retention + orphaned-FGS stop, nullable `stopTrackingDispatcher`, monotonic `ttsGeneration`, lock-free `configureTts`/`speak`, and zero `WorkoutSamplesDatabaseManager` import checks. |
 | `1.0.74` | 2026-11-30 | Lane 2 Author (`ATT-9943`, `--as agent1`) | `ATT-9943` | Promoted `TST-WKO-044` (`.1`–`.5`) to `[Verified]` with verbatim `TestClass#testMethod` citations for all 20 `@Tst("TST-WKO-044.*")` methods and `177/177` PASS across 18 targeted/contract suites (`0` fail, `0` skip, `0` Detekt issues, `0` new PMD issues), live `emulator-5554` smoke (`CRASH_LOG_LEN=0`, `ATT-9943_emulator_smoke.png` audited via `read_file`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9943/`). |
 | `1.0.75` | 2026-12-01 | Lane 2 Author (`ATT-9943`, `--as agent1`) | `ATT-9943` | Stage 6 Bounce 1/5 heal: added 5 targeted regression tests (`testRecoveryOfCrashedH10Workout_preservesDeferredPhysiologyRecompute_TST_WKO_044_2`, `testStoreRmwRaces_savePreservesDeferredExportAndCompletePreventsResurrection_TST_WKO_044_2`, `testOnStartCommand_offloadsSqliteAndPreservesExplicitExtraIndoorOverride_TST_WKO_044_1`, `testApplyResumedState_liveReuseExecutorRejectionCompletesFutureExceptionally_TST_WKO_044_1`, `synchronousOnTtsInitSuccessInsideFactory_configuresTtsAndSpeaksQueuedPrompt_TST_WKO_044_5` — 25 `@Tst("TST-WKO-044.*")` methods total) and fixed 3 `VehicleDrivingAlertManagerTest` compiler warnings. |
+| `1.0.76` | 2026-12-01 | Lane 3 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Added `[Planned]` `TST-HRV-055` (`.1`–`.5`, symmetric with `REQ-HRV-055`) covering pure-JVM wrap-around sleep math & smart defaults, `HrvReadiness.db` v3→v4 migration & `Rule 20` cursor symmetry & `DatabaseSchemaRegistry` v4/v5, Health Connect session prefill & ViewModel manual-edit guard, Compose bedtime/wake steppers & M3 `TimePicker` & `MorningCheckSection` `TuningSegmentedButtonRow` & `360dp` `de`/`pl` stress locales, 9-locale parity, LoC contracts, and live `emulator-5554` verification. |
+| `1.0.77` | 2026-12-01 | Lane 3 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Gate 3 (`ATT-9975`) Rev 2 alignment on `[Planned]` `TST-HRV-055` (`.1`, `.3`, `.4`): added `Math.floorMod` & `bed==wake -> 0` / `23:58 -> 00:00` assertions, `Manual Edit > Hydrated Entry > HC Prefill > Smart Default` precedence + injected `ioDispatcher` + non-binding HRV-row hydration + `DURATION_SLIDER` nulling/`coerceIn(180f, 720f)` + `setSleepDurationMinutes(480)` parity, `AppModalBottomSheet` M3 `TimePicker`, and explicit multi-surface `Rule 8.5` scrolled/expanded PNG inspection plan. |
+| `1.0.78` | 2026-12-01 | Lane 3 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Promoted `TST-HRV-055` (`.1`–`.5`) to `[Verified]` with verbatim test citations across 16 suites (`158/158` PASS), `:app:detekt` (0 issues), `Rule 8.5` multi-surface PNG inspections, and live `emulator-5554` verification (`CRASH_LOG_LEN=0`). |
+| `1.0.79` | 2026-12-01 | Lane 2 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Stage 6 Bounce 1/5 heal: added `MorningHrvSleepViewModelTest#testDurationSliderMode_preservesDefault450At0100AcrossBothEmissionOrderings_TST_HRV_055_3` and `testSaveStandaloneWellness_persistsLastSleepTimesBeforeReturningWithoutExtraAdvance_TST_HRV_055_3` (`7/7` PASS), strengthened clamped `"3h 00m"` header assertion in `MorningHrvSleepUiTest#testDurationSliderModeAndOutOfRangeCoercion_TST_HRV_055_4`, isolated test DataStore/`ioDispatcher` in `MorningHrvAutoSaveAndWellnessDecouplingTest` (`9/9`) & `MorningHrvCheckViewModelHelpers`, and verified `85/85` targeted PASS + `:app:detekt` (`0` issues). |

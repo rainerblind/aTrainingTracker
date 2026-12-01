@@ -649,10 +649,12 @@ class HrvReadinessDatabaseManagerTest {
         val freshDb = freshHelper.writableDatabase
         val expectedCols = readTableInfo(freshDb)
         val expectedIndexes = readIndexes(freshDb)
-        assertEquals(20, expectedCols.size)
+        assertEquals(22, expectedCols.size)
         assertEquals("19:sensor_modality:TEXT:1:'ECG'", expectedCols[19])
+        assertEquals("20:sleep_bedtime_min:INTEGER:0:null", expectedCols[20])
+        assertEquals("21:sleep_wake_min:INTEGER:0:null", expectedCols[21])
 
-        // Simulate v1 -> v3
+        // Simulate v1 -> latest (v4)
         val v1Db = android.database.sqlite.SQLiteDatabase.create(null)
         v1Db.execSQL(
             """
@@ -681,16 +683,16 @@ class HrvReadinessDatabaseManagerTest {
             VALUES (1731398400000, '2026-11-12', 'UTC', 52, 65.0, 4.17, 83.4, 60, 'SUPINE', 1);
             """.trimIndent()
         )
-        freshHelper.onUpgrade(v1Db, 1, 3)
-        assertEquals("v1->v3 table_info must match onCreate(v3)", expectedCols, readTableInfo(v1Db))
-        assertEquals("v1->v3 indexes must match onCreate(v3)", expectedIndexes, readIndexes(v1Db))
+        freshHelper.onUpgrade(v1Db, 1, HrvReadinessDbHelper.DB_VERSION)
+        assertEquals("v1->latest table_info must match onCreate", expectedCols, readTableInfo(v1Db))
+        assertEquals("v1->latest indexes must match onCreate", expectedIndexes, readIndexes(v1Db))
         v1Db.rawQuery("SELECT sensor_modality FROM ${HrvReadinessDbHelper.TABLE_HRV_READINESS}", null).use { c ->
             assertTrue(c.moveToFirst())
             assertEquals("ECG", c.getString(0))
         }
         v1Db.close()
 
-        // Simulate v2 -> v3
+        // Simulate v2 -> latest (v4)
         val v2Db = android.database.sqlite.SQLiteDatabase.create(null)
         v2Db.execSQL(
             """
@@ -726,9 +728,9 @@ class HrvReadinessDatabaseManagerTest {
             VALUES (1731398400000, '2026-11-12', 'UTC', 52, 65.0, 4.17, 83.4, 60, 'SUPINE', 1);
             """.trimIndent()
         )
-        freshHelper.onUpgrade(v2Db, 2, 3)
-        assertEquals("v2->v3 table_info must match onCreate(v3)", expectedCols, readTableInfo(v2Db))
-        assertEquals("v2->v3 indexes must match onCreate(v3)", expectedIndexes, readIndexes(v2Db))
+        freshHelper.onUpgrade(v2Db, 2, HrvReadinessDbHelper.DB_VERSION)
+        assertEquals("v2->latest table_info must match onCreate", expectedCols, readTableInfo(v2Db))
+        assertEquals("v2->latest indexes must match onCreate", expectedIndexes, readIndexes(v2Db))
         v2Db.rawQuery("SELECT sensor_modality FROM ${HrvReadinessDbHelper.TABLE_HRV_READINESS}", null).use { c ->
             assertTrue(c.moveToFirst())
             assertEquals("ECG", c.getString(0))
@@ -805,5 +807,104 @@ class HrvReadinessDatabaseManagerTest {
         assertTrue("Old ECG cohort must recompute and promote ecgId2", manager.getEntryById(ecgId2)!!.isPrimaryForDay)
         assertTrue("Moved entry must be primary in OPTICAL_PPI cohort", manager.getEntryById(ecgId1)!!.isPrimaryForDay)
         assertFalse("Previous OPTICAL_PPI primary must be demoted", manager.getEntryById(opticalId)!!.isPrimaryForDay)
+    }
+
+    @Test
+    fun migrationV3ToV4_preservesHistoricalRowsAndMatchesFreshOnCreateSchema_TST_HRV_055_2() {
+        // 1. Capture fresh v4 onCreate schema columns
+        fun readTableColumns(db: android.database.sqlite.SQLiteDatabase): List<Pair<String, String>> {
+            val cols = mutableListOf<Pair<String, String>>()
+            db.rawQuery("PRAGMA table_info(${HrvReadinessDbHelper.TABLE_HRV_READINESS});", null).use { c ->
+                val nameIdx = c.getColumnIndexOrThrow("name")
+                val typeIdx = c.getColumnIndexOrThrow("type")
+                while (c.moveToNext()) {
+                    cols.add(c.getString(nameIdx) to c.getString(typeIdx))
+                }
+            }
+            return cols
+        }
+
+        val freshColumns = readTableColumns(manager.database)
+        assertTrue(freshColumns.any { it.first == HrvReadinessDbHelper.COLUMN_SLEEP_BEDTIME_MIN && it.second == "INTEGER" })
+        assertTrue(freshColumns.any { it.first == HrvReadinessDbHelper.COLUMN_SLEEP_WAKE_MIN && it.second == "INTEGER" })
+
+        // 2. Build an authentic v3 database with a historical entry lacking bedtime/wake columns
+        manager.close()
+        context.deleteDatabase(HrvReadinessDbHelper.DB_NAME)
+        HrvReadinessDatabaseManager.resetForTesting(null)
+
+        val dbPath = context.getDatabasePath(HrvReadinessDbHelper.DB_NAME)
+        dbPath.parentFile?.mkdirs()
+        val legacyDb = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(dbPath, null)
+        legacyDb.execSQL(
+            """
+            CREATE TABLE ${HrvReadinessDbHelper.TABLE_HRV_READINESS} (
+                ${HrvReadinessDbHelper.COLUMN_ID} INTEGER PRIMARY KEY AUTOINCREMENT,
+                ${HrvReadinessDbHelper.COLUMN_TIMESTAMP_MS} INTEGER NOT NULL,
+                ${HrvReadinessDbHelper.COLUMN_DATE_ISO} TEXT NOT NULL,
+                ${HrvReadinessDbHelper.COLUMN_TIMEZONE_ID} TEXT NOT NULL,
+                ${HrvReadinessDbHelper.COLUMN_RESTING_HR_BPM} INTEGER,
+                ${HrvReadinessDbHelper.COLUMN_RMSSD_MS} REAL,
+                ${HrvReadinessDbHelper.COLUMN_LN_RMSSD} REAL,
+                ${HrvReadinessDbHelper.COLUMN_HRV_SCORE_100} REAL,
+                ${HrvReadinessDbHelper.COLUMN_SDNN_MS} REAL,
+                ${HrvReadinessDbHelper.COLUMN_ARTIFACT_RATE_PCT} REAL,
+                ${HrvReadinessDbHelper.COLUMN_DURATION_SEC} INTEGER,
+                ${HrvReadinessDbHelper.COLUMN_POSTURE} TEXT NOT NULL,
+                ${HrvReadinessDbHelper.COLUMN_IS_PRIMARY_FOR_DAY} INTEGER NOT NULL DEFAULT 0,
+                ${HrvReadinessDbHelper.COLUMN_NOTES} TEXT,
+                ${HrvReadinessDbHelper.COLUMN_SLEEP_DURATION_MIN} INTEGER,
+                ${HrvReadinessDbHelper.COLUMN_SLEEP_QUALITY_1_5} INTEGER,
+                ${HrvReadinessDbHelper.COLUMN_MORNING_ENERGY_1_5} INTEGER,
+                ${HrvReadinessDbHelper.COLUMN_MUSCLE_SORENESS_1_5} INTEGER,
+                ${HrvReadinessDbHelper.COLUMN_CONTEXT_TAGS} TEXT,
+                ${HrvReadinessDbHelper.COLUMN_SENSOR_MODALITY} TEXT NOT NULL DEFAULT 'ECG'
+            );
+            """.trimIndent()
+        )
+        legacyDb.execSQL(
+            """
+            INSERT INTO ${HrvReadinessDbHelper.TABLE_HRV_READINESS} (
+                ${HrvReadinessDbHelper.COLUMN_TIMESTAMP_MS}, ${HrvReadinessDbHelper.COLUMN_DATE_ISO},
+                ${HrvReadinessDbHelper.COLUMN_TIMEZONE_ID}, ${HrvReadinessDbHelper.COLUMN_RESTING_HR_BPM},
+                ${HrvReadinessDbHelper.COLUMN_RMSSD_MS}, ${HrvReadinessDbHelper.COLUMN_LN_RMSSD},
+                ${HrvReadinessDbHelper.COLUMN_HRV_SCORE_100}, ${HrvReadinessDbHelper.COLUMN_POSTURE},
+                ${HrvReadinessDbHelper.COLUMN_IS_PRIMARY_FOR_DAY}, ${HrvReadinessDbHelper.COLUMN_SLEEP_DURATION_MIN}
+            ) VALUES (1731222000000, '2026-11-10', 'Europe/Berlin', 51, 64.0, 4.16, 83.2, 'SUPINE', 1, 465);
+            """.trimIndent()
+        )
+        legacyDb.version = 3
+        legacyDb.close()
+
+        // 3. Reopen through HrvReadinessDatabaseManager -> triggers onUpgrade(3 -> 4)
+        manager = HrvReadinessDatabaseManager.getInstance(context)
+        val upgradedColumns = readTableColumns(manager.database)
+        assertEquals("Upgraded v3->v4 schema must match fresh v4 onCreate 1:1", freshColumns, upgradedColumns)
+        assertEquals(4, manager.database.version)
+
+        val historical = manager.getAllEntries().single()
+        assertEquals(465, historical.sleepDurationMin)
+        assertNull("Historical entry sleepBedtimeMin must migrate as null", historical.sleepBedtimeMin)
+        assertNull("Historical entry sleepWakeMin must migrate as null", historical.sleepWakeMin)
+
+        // 4. Insert a new v4 entry with bedtime & wake-up and verify round-trip
+        val newId = manager.insertEntry(
+            HrvReadinessEntry(
+                timestampMs = 1731308400000L,
+                dateIso = "2026-12-01",
+                timezoneId = "Europe/Berlin",
+                posture = HrvPosture.SUPINE,
+                isPrimaryForDay = true,
+                sleepDurationMin = 445,
+                sleepBedtimeMin = 23 * 60 + 15,
+                sleepWakeMin = 6 * 60 + 40
+            )
+        )
+        val inserted = manager.getEntryById(newId)
+        assertNotNull(inserted)
+        assertEquals(445, inserted!!.sleepDurationMin)
+        assertEquals(23 * 60 + 15, inserted.sleepBedtimeMin)
+        assertEquals(6 * 60 + 40, inserted.sleepWakeMin)
+        assertEquals(listOf(inserted), manager.getEntriesForDateIso("2026-12-01"))
     }
 }

@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.banalservice.tpms
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -231,5 +233,41 @@ class DualWheelTpmsEstimatorTest {
 
         assertNotNull(alert)
         assertTrue(alert is DualWheelTpmsEstimator.DualWheelTpmsAlert.RearPuncture)
+    }
+
+    // REQ-SEN-036.2 / TST-SEN-036.2
+    @Test
+    @Tst("TST-SEN-036.2")
+    fun testUncalibratedFlag_suppressesRatioAccumulationAndAlertsAndSurvivesResetSession_tstSen036_2() {
+        estimator.isCalibrated = false
+
+        // Feed > 300 m baseline + > 250 m severe 1.5% rear deflation: must emit zero alerts and accumulate nothing
+        repeat(160) {
+            assertNull(estimator.processStep(1.0, 1.0, speedMps = 6.0, yawRateRadPerSec = 0.0, stepDistanceMeters = 2.0))
+        }
+        assertFalse("Uncalibrated dual estimator must not lock startRatio", estimator.isStartLocked)
+
+        repeat(150) {
+            assertNull(estimator.processStep(1.0, 1.015, speedMps = 6.0, yawRateRadPerSec = 0.0, stepDistanceMeters = 2.0))
+        }
+        assertFalse(estimator.rearAlertFired)
+        assertFalse(estimator.frontAlertFired)
+
+        // resetSession() must preserve isCalibrated = false
+        estimator.resetSession()
+        assertFalse("resetSession() must preserve isCalibrated flag", estimator.isCalibrated)
+
+        // Once calibrated, normal lock and puncture detection resume cleanly
+        estimator.isCalibrated = true
+        repeat(155) {
+            assertNull(estimator.processStep(1.0, 1.0, speedMps = 6.0, yawRateRadPerSec = 0.0, stepDistanceMeters = 2.0))
+        }
+        assertTrue(estimator.isStartLocked)
+        var detected: DualWheelTpmsEstimator.DualWheelTpmsAlert? = null
+        repeat(125) {
+            val res = estimator.processStep(1.0, 1.012, speedMps = 6.0, yawRateRadPerSec = 0.0, stepDistanceMeters = 2.0)
+            if (res != null && detected == null) detected = res
+        }
+        assertTrue(detected is DualWheelTpmsEstimator.DualWheelTpmsAlert.RearPuncture)
     }
 }

@@ -66,9 +66,18 @@ python3 tools/jira_util.py ensure-retro
 # Close a verified per-Schicht 'Review & Retro' ticket post-rollup (coordinator only; rejects product/weekly tickets)
 python3 tools/jira_util.py --as coordinator close-retro <RETRO_KEY>
 
-# Create a parent / follow-up issue (automatically ranked at the top of the backlog!)
+# Create a parent / follow-up / Beifang issue (automatically ranked at the top of the backlog!)
 # TYPE can be "Bug" (10006), "Feature" (10007), or "Verbesserung" / "Improvement" (10008)
-python3 tools/jira_util.py create-issue "<SUMMARY>" "<DESC_OR_@FILE>" [Feature|Bug|Verbesserung] [EPIC_KEY]
+# Rule 5.2 Guardrail (ATT-9964): For new Feature/Verbesserung tickets outside a PO Ticket Review / Sprint Review session,
+# act as a Requirements Expert and ask 3-5 targeted clarifying questions (scope boundaries, non-goals, edge cases,
+# UI/sensor touchpoints, Given-When-Then ACs) BEFORE calling create-issue — bypass ONLY on explicit PO "just file it as-is".
+# Sprint-Review / PO Ticket Review Lean-Capture Exemption (Rule 3.1): review follow-ups (--follow-up-of) & Beifang (--beifang-of) remain lean.
+# --follow-up-of=KEY creates a 'Follow-up' (10038, fallback Relates) link + 'po-review-followup' label + back-reference comment
+# --beifang-of=KEY creates a 'Beifang' (10039) link + 'review-beifang' label (mutually exclusive with --follow-up-of; never triggers auto-revert)
+python3 tools/jira_util.py create-issue "<SUMMARY>" "<DESC_OR_@FILE>" [Feature|Bug|Verbesserung] [EPIC_KEY] [--follow-up-of=KEY | --beifang-of=KEY]
+
+# Create a native Jira issue link where FROM_KEY <type.outward> TO_KEY (e.g. Follow-up, Beifang, Relates, Blocks)
+python3 tools/jira_util.py link-issue <FROM_KEY> <TO_KEY> [Follow-up|Beifang|Relates|Blocks]
 
 # Upload / attach a screenshot or log file to an issue
 python3 tools/jira_util.py upload <KEY> <FILE_PATH>
@@ -118,7 +127,7 @@ python3 tools/parallel_sprint_lock.py <command>
 1. **Subtask Direct Completion & Automatic Context Injection**: Subtasks in `In Überprüfung` that pass Gate audit transition directly to `Erledigt` via `gate-verdict <SUBTASK_KEY> PASS` (or `move <SUBTASK_KEY> freigabe`), which synchronously advances the parent ticket one column forward and prints the next stage's `SKILL.md` to `stdout`.
 2. **Parent Final Review Gate & `Erledigt` Prohibition**: Parent tickets mandate a `Final Review (Human)` state after Stage 5 (`Test`). AI agents are strictly forbidden from transitioning parent tickets (`Feature`, `Bug`, `Verbesserung`, or rolling weekly `Wochen Review & Retro`) to `Erledigt` (the sole narrow retro exemption is `--as coordinator close-retro <RETRO_KEY>` strictly for dedicated per-Schicht `Review & Retro` ceremony tickets after verified metrics + `post-weekly-rollup` completion).
 3. **Prohibition on Agent Sprint Manipulation (Except `ensure-retro`)**: Agents must NEVER move backlog feature/bug tickets into active sprints autonomously.
-4. **Separation of Ticket Creation vs. Implementation**: Creating a ticket (`create-issue`) is strictly an ideation/logging step. Report the new issue key and STOP immediately.
+4. **Separation of Ticket Creation vs. Implementation & Default Socratic Elicitation (`Rule 5.1`, `Rule 5.2`, `ATT-9964`)**: Before calling `create-issue` for any new `Feature` (`10007`) or `Verbesserung` (`10008`) ticket outside an interactive PO Ticket Review / Sprint Review session, ask **3–5 targeted clarifying questions** (covering scope boundaries, non-goals, edge cases, UI/sensor touchpoints, and Given-When-Then acceptance criteria) unless the PO explicitly says *"just file it as-is"*; during PO Ticket Review sessions (`Rule 3.1`), lean capture of review follow-ups (`--follow-up-of`) and *Beifang* (`--beifang-of`) remains exempt. Creating a ticket (`create-issue`) is strictly an ideation/logging step — report the new issue key and STOP immediately.
 5. **Fix Version Hygiene**: Sub-tasks must NEVER receive a `Lösungsversion` (`fixVersions`). Parent tickets receive `Lösungsversion` only upon completion/acceptance during Sprint Review or release.
 6. **Unattended Autonomous In-Sprint Escalation**: When a decision requires human input mid-sprint, assign the blocked sub-task to `human`, post the question as a comment, and immediately continue with the next sprint ticket.
 7. **Triple Guardrail on Epic Closure (`REQ-PRO-040`)**: Milestone Epics can be closed via `close-epic <KEY>` only under `--as coordinator` or `human`, only if the issue type is `Epic`, and only if exactly 0 open child tickets remain. Standard parent tickets (`Feature`, `Bug`, `Verbesserung`) remain 100% blocked from `Erledigt` transition by AI agents.

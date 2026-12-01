@@ -73,7 +73,8 @@ internal fun createMorningHrvViewModel(
     application = application,
     banalServiceRepository = banalRepository,
     hrvReadinessRepository = hrvRepository,
-    dispatcher = dispatcher
+    dispatcher = dispatcher,
+    ioDispatcher = dispatcher
 )
 
 private suspend fun seedHistoricalSupineEcgDays(

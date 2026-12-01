@@ -530,7 +530,9 @@ def has_po_review_comment(issue):
 def classify_po_acceptance_buckets(accepted_issues, followup_issue_types_by_key=None):
     """
     Split PO-accepted ('Erledigt'/terminal) issues into 3 truthful buckets based on linked
-    PO review follow-ups (label 'po-review-followup'; unrelated Beifang is never linked!)
+    PO review follow-ups (dedicated Jira 'Follow-up' link type 10038 where inwardIssue is the
+    follow-up, OR legacy 'Relates' + label 'po-review-followup') while explicitly ignoring
+    'Beifang' links (type.name == 'Beifang' or 'review-beifang'-only without 'po-review-followup')
     AND measure persisted '[PO Review Comment]' coverage:
       - clean_accepted: 0 linked follow-up issues
       - accepted_with_refinement: >= 1 linked Verbesserung/Feature follow-up and 0 linked Bug follow-ups
@@ -555,17 +557,29 @@ def classify_po_acceptance_buckets(accepted_issues, followup_issue_types_by_key=
         linked_bug = False
         linked_refinement = False
         for lk in links:
-            other = lk.get("outwardIssue") or lk.get("inwardIssue") or {}
+            link_type_name = str((lk.get("type") or {}).get("name") or "").strip().lower()
+            if link_type_name == "beifang":
+                continue
+            is_explicit_followup_link = link_type_name == "follow-up"
+            if is_explicit_followup_link:
+                # Jira Cloud Follow-up (10038): reviewed issue displays "has follow-up <inwardIssue>".
+                # If only outwardIssue is present, this issue itself is the follow-up pointing to its parent.
+                other = lk.get("inwardIssue") or {}
+            else:
+                other = lk.get("outwardIssue") or lk.get("inwardIssue") or {}
             other_key = other.get("key")
             if not other_key:
                 continue
             other_fields = other.get("fields") or {}
+            other_labels = {str(lbl).strip().lower() for lbl in (other_fields.get("labels") or [])}
+            if "review-beifang" in other_labels and "po-review-followup" not in other_labels:
+                continue
+            if not is_explicit_followup_link and followup_issue_types_by_key is not None and other_key not in followup_types:
+                continue
             other_type = (
                 followup_types.get(other_key)
                 or (other_fields.get("issuetype") or {}).get("name", "")
             ).strip().lower()
-            if followup_issue_types_by_key is not None and other_key not in followup_types:
-                continue
             if other_type == "bug":
                 linked_bug = True
             elif other_type in ("verbesserung", "improvement", "feature"):

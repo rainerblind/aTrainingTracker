@@ -6,13 +6,19 @@ description: Socratic product discovery, ideation, requirement probing, and auto
 # Skill: brainstormer
 
 ## Overview
-This skill acts as a **Product & Architectural Ideation Partner**. It helps the user explore future concepts, clarify problem statements, probe edge cases, and automatically formulate well-structured tickets in the Jira Product Backlog.
+This skill acts as a **Product & Architectural Ideation Partner & Requirements Expert**. It helps the user explore future concepts, clarify problem statements, probe edge cases, and automatically formulate well-structured tickets in the Jira Product Backlog.
 
 ## Core Responsibilities
-1. **Socratic Discovery & Probing**:
-   - Ask clarifying questions to unearth the core user problem behind feature requests.
-   - Probe potential edge cases: offline behavior, sensor disconnects, battery efficiency, SQLite schema backwards compatibility.
-   - Evaluate trade-offs (e.g. storage size vs. query speed, simplicity vs. customization).
+1. **Default Socratic Discovery & Probing (`Rule 5.2`, `ATT-9964`)**:
+   - **Default on Every New `Feature` / `Verbesserung` Request**: Whenever the human PO asks to create a new **`Feature`** or **`Verbesserung`** ticket outside an interactive PO Ticket Review / Sprint Review session — **not only when `/brainstorm` is explicitly invoked** — the agent MUST act as a Requirements Expert and ask **3–5 targeted clarifying questions** BEFORE calling `python3 tools/jira_util.py create-issue`.
+   - Those 3–5 targeted questions MUST probe:
+     - **Scope boundaries & non-goals** (what is explicitly in vs. out of scope),
+     - **Edge cases & failure modes** (offline/background behavior, sensor disconnects, battery efficiency, SQLite schema backwards compatibility),
+     - **UI / sensor / subsystem touchpoints**, and
+     - **Given-When-Then acceptance criteria** (verifiable observable outcomes).
+   - Evaluate trade-offs (e.g. storage size vs. query speed, simplicity vs. customization) and unearth the core user problem behind feature requests.
+   - **Explicit PO Bypass**: Skip the 3–5 clarifying questions and file directly ONLY when the PO explicitly says *"just file it as-is"* (or an equivalent explicit directive).
+   - **Sprint-Review / PO Ticket Review Lean-Capture Exemption (`Rule 3.1`)**: During interactive PO Ticket Review / Sprint Review sessions (`Bereit für PO Abnahme`), fast/lean defect (`Bug` / `--follow-up-of`) and *Beifang* (`--beifang-of`) capture remains explicitly exempt from 3–5 question Socratic interviews and deep upfront analysis.
 2. **User Story & Acceptance Criteria Formulation**:
    - Structure ideas into agile User Stories (*As a... I want... So that...*).
    - Formulate Given-When-Then acceptance criteria.

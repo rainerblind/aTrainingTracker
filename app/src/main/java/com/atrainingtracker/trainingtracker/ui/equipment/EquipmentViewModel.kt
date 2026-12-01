@@ -24,8 +24,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.SimpleSensorInfo
+import com.atrainingtracker.banalservice.ui.devices.devicedata.isWheelSpeedSensor
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
@@ -329,26 +331,44 @@ class EquipmentViewModel @JvmOverloads constructor(
     }
 
     /**
-     * REQ-SEN-030.4: Resets or establishes a freshly pumped circumference baseline for FRONT and REAR wheels.
+     * REQ-SEN-030.4, REQ-SEN-036.4: Arms silent next-ride iTPMS baseline calibration for all
+     * wheel-capable sensors linked to [equipmentId] without writing nominal circumference values
+     * or mutating non-wheel sensors (HRM, cadence-only, radar).
      */
+    @Suppress("UNUSED_PARAMETER")
     fun resetCircumferenceBaseline(equipmentId: Long, baselineFrontMm: Int = 2105, baselineRearMm: Int = 2105) {
         viewModelScope.launch(ioDispatcher) {
-            val now = System.currentTimeMillis()
-            effectiveEquipmentRepo.addCircumferenceHistory(
-                equipmentId = equipmentId,
-                timestampMs = now,
-                wheelPosition = WheelPosition.FRONT,
-                circumferenceMm = baselineFrontMm,
-                source = WheelCircumferenceRecord.SOURCE_MANUAL_RESET
-            )
-            effectiveEquipmentRepo.addCircumferenceHistory(
-                equipmentId = equipmentId,
-                timestampMs = now,
-                wheelPosition = WheelPosition.REAR,
-                circumferenceMm = baselineRearMm,
-                source = WheelCircumferenceRecord.SOURCE_MANUAL_RESET
-            )
+            val linkedDeviceIds = effectiveEquipmentRepo.getDeviceIdsForEquipment(equipmentId)
+            val wheelPositions = effectiveEquipmentRepo.getDeviceWheelPositionsForEquipment(equipmentId)
+            val sensorTypesById = _allRemoteSensors.value.associate { it.id to it.deviceType }
+            val wheelCapableIds = linkedDeviceIds.filter { devId ->
+                isWheelCapableLinkedSensor(devId, sensorTypesById, wheelPositions)
+            }
+            for (deviceId in wheelCapableIds) {
+                effectiveDeviceRepo.resetTirePressureBaseline(deviceId, null)
+            }
             loadEquipment()
+        }
+    }
+
+    private fun isWheelCapableLinkedSensor(
+        deviceId: Long,
+        sensorTypesById: Map<Long, DeviceType?>,
+        wheelPositions: Map<Long, WheelPosition>
+    ): Boolean {
+        val snapshot = effectiveDeviceRepo.getDeviceSnapshotById(deviceId)
+        val knownType = sensorTypesById[deviceId]
+        val assignedPos = wheelPositions[deviceId]
+        return when {
+            snapshot != null -> isWheelSpeedSensor(snapshot.deviceType) || (
+                snapshot.deviceType == DeviceType.BIKE_POWER && (
+                    snapshot.powerFeatures?.wheelRevolutionDataSupported == true ||
+                        snapshot.powerFeatures?.wheelSpeedDataSupported == true ||
+                        snapshot.powerFeatures?.wheelDistanceDataSupported == true
+                    )
+                )
+            knownType != null -> isWheelSpeedSensor(knownType)
+            else -> assignedPos == WheelPosition.FRONT || assignedPos == WheelPosition.REAR
         }
     }
 

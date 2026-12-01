@@ -218,6 +218,7 @@ class TrackerServiceCrashRecoveryCharacterisationTest {
         every { BANALService.setStaticIndoorMode(any()) } returns Unit
 
         RadarLightController.reset()
+        TrackerService.resetFgsStartStateForTesting()
 
         mockkStatic(PolarH10OfflineController::class)
         every { PolarH10OfflineController.setSessionStartTimeMs(any()) } returns Unit

@@ -35,6 +35,13 @@ import kotlin.math.sqrt
 class IndirectTpmsEstimator(
     var baselineCircumferenceMeters: Double = 0.0
 ) {
+    /**
+     * Whether this wheel sensor has an established calibrated rolling circumference baseline
+     * (`REQ-SEN-036.1`, `ATT-9948`). Alerts (`LowPressure`, `SlowPuncture`) are suppressed while `false`,
+     * while Phase 1 continues locking [startCircumferenceMeters] for workout-end persistence.
+     */
+    val isBaselineCalibrated: Boolean
+        get() = baselineCircumferenceMeters.isFinite() && baselineCircumferenceMeters > 0.0
     companion object {
         const val MAX_BEARING_RATE_DEG_PER_SEC = 3.0
         const val MAX_GNSS_ACCURACY_METERS = 6.0
@@ -217,7 +224,7 @@ class IndirectTpmsEstimator(
                 isStartLocked = true
 
                 // Check multi-day low pressure drift against freshly-pumped baseline
-                if (baselineCircumferenceMeters > 0.0 && !lowPressureAlertFired) {
+                if (isBaselineCalibrated && !lowPressureAlertFired) {
                     val driftRatio = (startCircumferenceMeters / baselineCircumferenceMeters) - 1.0
                     if (driftRatio <= -LOW_PRESSURE_THRESHOLD_RATIO) {
                         lowPressureAlertFired = true
@@ -229,6 +236,11 @@ class IndirectTpmsEstimator(
                     }
                 }
             }
+            return null
+        }
+
+        // Suppress Phase 2 slow-puncture evaluation until wheel circumference is calibrated (REQ-SEN-036.1)
+        if (!isBaselineCalibrated) {
             return null
         }
 

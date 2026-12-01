@@ -213,6 +213,7 @@ data class TuningConfig(
     val showCardioPowerInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY,
     val enableMorningSleepAndWellness: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_SLEEP_AND_WELLNESS,
     val enableSleepDurationAndQuality: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_SLEEP_DURATION_AND_QUALITY,
+    val sleepInputMode: SleepInputMode = TuningPreferencesDefaults.DEFAULT_SLEEP_INPUT_MODE,
     val enableMorningEnergy: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_ENERGY,
     val enableMuscleSoreness: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_MUSCLE_SORENESS,
     val enableContextTags: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_CONTEXT_TAGS,
@@ -432,6 +433,10 @@ class TuningPreferencesDataStore private constructor(
         val KEY_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_show_cardio_power_in_workout_summary")
         val KEY_ENABLE_MORNING_SLEEP_AND_WELLNESS: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_enable_morning_sleep_and_wellness")
         val KEY_ENABLE_SLEEP_DURATION_AND_QUALITY: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_enable_sleep_duration_and_quality")
+        val KEY_SLEEP_INPUT_MODE: Preferences.Key<String> = stringPreferencesKey("tuning_sleep_input_mode")
+        val KEY_LAST_SLEEP_BEDTIME_MIN: Preferences.Key<Int> = intPreferencesKey("tuning_last_sleep_bedtime_min")
+        val KEY_LAST_SLEEP_WAKE_MIN: Preferences.Key<Int> = intPreferencesKey("tuning_last_sleep_wake_min")
+        private const val MINUTES_PER_DAY = 1440
         val KEY_ENABLE_MORNING_ENERGY: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_enable_morning_energy")
         val KEY_ENABLE_MUSCLE_SORENESS: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_enable_muscle_soreness")
         val KEY_ENABLE_CONTEXT_TAGS: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_enable_context_tags")
@@ -626,6 +631,9 @@ class TuningPreferencesDataStore private constructor(
             KEY_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY,
             KEY_ENABLE_MORNING_SLEEP_AND_WELLNESS,
             KEY_ENABLE_SLEEP_DURATION_AND_QUALITY,
+            KEY_SLEEP_INPUT_MODE,
+            KEY_LAST_SLEEP_BEDTIME_MIN,
+            KEY_LAST_SLEEP_WAKE_MIN,
             KEY_ENABLE_MORNING_ENERGY,
             KEY_ENABLE_MUSCLE_SORENESS,
             KEY_ENABLE_CONTEXT_TAGS,
@@ -1196,6 +1204,7 @@ data class AutoPausePreferences(
             showCardioPowerInWorkoutSummary = prefs[KEY_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY] ?: TuningPreferencesDefaults.DEFAULT_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY,
             enableMorningSleepAndWellness = prefs[KEY_ENABLE_MORNING_SLEEP_AND_WELLNESS] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_SLEEP_AND_WELLNESS,
             enableSleepDurationAndQuality = prefs[KEY_ENABLE_SLEEP_DURATION_AND_QUALITY] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_SLEEP_DURATION_AND_QUALITY,
+            sleepInputMode = SleepInputMode.fromNameOrDefault(prefs[KEY_SLEEP_INPUT_MODE]),
             enableMorningEnergy = prefs[KEY_ENABLE_MORNING_ENERGY] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_ENERGY,
             enableMuscleSoreness = prefs[KEY_ENABLE_MUSCLE_SORENESS] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_MUSCLE_SORENESS,
             enableContextTags = prefs[KEY_ENABLE_CONTEXT_TAGS] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_CONTEXT_TAGS,
@@ -1296,6 +1305,33 @@ data class AutoPausePreferences(
     suspend fun setMorningCheckCutoffHour(hour: Int) {
         dataStore.edit { prefs ->
             PREF_MORNING_CHECK_CUTOFF_HOUR.write(prefs, hour)
+        }
+    }
+
+    /**
+     * Emits the last-used morning check `(bedtimeMin, wakeTimeMin)` pair in local minutes since
+     * midnight (`0..1439`), defaulting to `(23:00, 06:30)` (`REQ-HRV-055.1`).
+     */
+    val lastSleepTimesFlow: Flow<Pair<Int, Int>> = dataStore.data.map { prefs ->
+        val bed = Math.floorMod(
+            prefs[KEY_LAST_SLEEP_BEDTIME_MIN] ?: TuningPreferencesDefaults.DEFAULT_LAST_SLEEP_BEDTIME_MIN,
+            MINUTES_PER_DAY
+        )
+        val wake = Math.floorMod(
+            prefs[KEY_LAST_SLEEP_WAKE_MIN] ?: TuningPreferencesDefaults.DEFAULT_LAST_SLEEP_WAKE_MIN,
+            MINUTES_PER_DAY
+        )
+        bed to wake
+    }
+
+    /**
+     * Persists last-used bedtime and fallback wake-up minutes independently of [saveTuningConfig]
+     * so saving unrelated Expert Settings never clobbers learned sleep schedules (`REQ-HRV-055.1`).
+     */
+    suspend fun saveLastSleepTimes(bedtimeMin: Int, wakeTimeMin: Int) {
+        dataStore.edit { prefs ->
+            prefs[KEY_LAST_SLEEP_BEDTIME_MIN] = Math.floorMod(bedtimeMin, MINUTES_PER_DAY)
+            prefs[KEY_LAST_SLEEP_WAKE_MIN] = Math.floorMod(wakeTimeMin, MINUTES_PER_DAY)
         }
     }
 
@@ -1452,6 +1488,7 @@ data class AutoPausePreferences(
             prefs[KEY_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY] = config.showCardioPowerInWorkoutSummary
             prefs[KEY_ENABLE_MORNING_SLEEP_AND_WELLNESS] = config.enableMorningSleepAndWellness
             prefs[KEY_ENABLE_SLEEP_DURATION_AND_QUALITY] = config.enableSleepDurationAndQuality
+            prefs[KEY_SLEEP_INPUT_MODE] = config.sleepInputMode.name
             prefs[KEY_ENABLE_MORNING_ENERGY] = config.enableMorningEnergy
             prefs[KEY_ENABLE_MUSCLE_SORENESS] = config.enableMuscleSoreness
             prefs[KEY_ENABLE_CONTEXT_TAGS] = config.enableContextTags

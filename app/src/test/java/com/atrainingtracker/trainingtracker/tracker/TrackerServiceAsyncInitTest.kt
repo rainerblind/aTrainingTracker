@@ -29,10 +29,13 @@ import android.database.SQLException
 import android.util.Log
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,9 +76,14 @@ class TrackerServiceAsyncInitTest {
         override fun hasBackgroundLocationPermission(): Boolean = true
         override fun hasLocationPermission(): Boolean = true
 
+        var delegateCreateNewWorkoutToSuper = false
+
         override fun createNewWorkout(): Long {
             createNewWorkoutCalled = true
             createNewWorkoutThreadName = Thread.currentThread().name
+            if (delegateCreateNewWorkoutToSuper) {
+                return super.createNewWorkout()
+            }
             tableCreationException?.let { throw it }
             return simulatedWorkoutId
         }
@@ -99,8 +107,11 @@ class TrackerServiceAsyncInitTest {
             // No-op
         }
 
+        var trackingStartedException: Throwable? = null
+
         override fun notifyTrackingStarted(workoutId: Long) {
             trackingStartedBroadcastWorkoutId = workoutId
+            trackingStartedException?.let { throw it }
         }
 
         var trackingAbortedBroadcasted = false
@@ -330,5 +341,133 @@ class TrackerServiceAsyncInitTest {
 
         // Then:
         assertEquals(98765L, session.workoutId)
+    }
+
+    @Test
+    @Tst("TST-STB-037.4")
+    fun testCreateSamplesTableFailure_compensatesOrphanSummaryByDeleteAndResetsWorkoutId() {
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        every { mockRepo.createSamplesTable(any(), any()) } throws SQLException("Disk full on samples table")
+        every { mockRepo.deleteWorkoutSummary(12345L) } returns true
+        service.mWorkoutRepository = mockRepo
+
+        val intent = mockk<Intent>(relaxed = true)
+        every { intent.getStringExtra(TrackerService.START_TYPE) } returns TrackerService.StartType.START_NORMAL.name
+
+        service.onStartCommand(intent, 0, 1)
+        assertTrue(service.stopSelfLatch.await(5, TimeUnit.SECONDS))
+
+        assertTrue(service.tableInitializationFuture.isCompletedExceptionally)
+        assertEquals(-1L, service.workoutID)
+        verify(exactly = 1) { mockRepo.deleteWorkoutSummary(12345L) }
+        verify(exactly = 0) { mockRepo.markWorkoutFinishedBlocking(12345L) }
+        assertTrue(service.diagnosticCollector.getEntries().any { it.stage == DiagnosticStage.INIT })
+    }
+
+    @Test
+    @Tst("TST-STB-037.4")
+    fun testCreateSamplesTableFailure_whenDeleteFails_persistsInitErrorsAndMarksOrphanFinished() {
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        every { mockRepo.createSamplesTable(any(), any()) } throws SQLException("Samples init failed")
+        every { mockRepo.deleteWorkoutSummary(12345L) } returns false
+        service.mWorkoutRepository = mockRepo
+
+        val intent = mockk<Intent>(relaxed = true)
+        every { intent.getStringExtra(TrackerService.START_TYPE) } returns TrackerService.StartType.START_NORMAL.name
+
+        service.onStartCommand(intent, 0, 1)
+        assertTrue(service.stopSelfLatch.await(5, TimeUnit.SECONDS))
+
+        assertEquals(-1L, service.workoutID)
+        verify(exactly = 1) { mockRepo.deleteWorkoutSummary(12345L) }
+        verify(exactly = 1) { mockRepo.updateRecordingErrors(12345L, any()) }
+        verify(exactly = 1) { mockRepo.markWorkoutFinishedBlocking(12345L) }
+    }
+
+    @Test
+    @Tst("TST-STB-037.4")
+    fun testNotifyTrackingStartedThrowing_doesNotAbortInitializedWorkout() {
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        service.mWorkoutRepository = mockRepo
+        service.trackingStartedException = RuntimeException("Broadcast receiver failure")
+
+        val intent = mockk<Intent>(relaxed = true)
+        every { intent.getStringExtra(TrackerService.START_TYPE) } returns TrackerService.StartType.START_NORMAL.name
+
+        service.onStartCommand(intent, 0, 1)
+        service.tableInitializationFuture.get(5, TimeUnit.SECONDS)
+
+        assertTrue(service.tableInitializationFuture.isDone && !service.tableInitializationFuture.isCompletedExceptionally)
+        assertFalse("Healthy initialized workout must NOT abort on notifyTrackingStarted error", service.isTrackingInterrupted)
+        assertFalse("Healthy initialized workout must NOT stopSelf on notifyTrackingStarted error", service.stoppedSelf)
+        assertEquals(12345L, service.workoutID)
+    }
+
+    @Test
+    @Tst("TST-STB-037.4")
+    fun testSupersededStartNormalFailure_doesNotClobberActiveWorkoutIdCompensatesOrphanAndDoesNotAbortSession2() {
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        val mockSportRepo = mockk<com.atrainingtracker.trainingtracker.repositories.SportTypesRepository>(relaxed = true)
+        every { mockSportRepo.getBSportType(any()) } returns com.atrainingtracker.banalservice.BSportType.BIKE
+        every { mockSportRepo.isIndoorSportType(any()) } returns false
+        service.mWorkoutRepository = mockRepo
+        TrackerService::class.java.getDeclaredField("mSportTypesRepository").apply { isAccessible = true }
+            .set(service, mockSportRepo)
+        service.delegateCreateNewWorkoutToSuper = true
+
+        mockkStatic(com.atrainingtracker.banalservice.BANALService::class)
+        every { com.atrainingtracker.banalservice.BANALService.setStaticIndoorMode(any()) } returns Unit
+        every { com.atrainingtracker.banalservice.BANALService.updateActiveResolvedBSportType(any()) } returns Unit
+
+        val queued = mutableListOf<Runnable>()
+        val fifoExec = mockk<java.util.concurrent.ExecutorService>(relaxed = true)
+        every { fifoExec.submit(any<Runnable>()) } answers {
+            queued.add(firstArg())
+            CompletableFuture.completedFuture(null)
+        }
+        TrackerService::class.java.getDeclaredField("mDbExecutor").apply { isAccessible = true }.set(service, fifoExec)
+
+        val baseFileField = TrackerService::class.java.getDeclaredField("mBaseFileName").apply { isAccessible = true }
+        val workoutIdField = TrackerService::class.java.getDeclaredField("mWorkoutID").apply { isAccessible = true }
+
+        val startIntent = mockk<Intent>(relaxed = true).apply {
+            every { getStringExtra(TrackerService.START_TYPE) } returns TrackerService.StartType.START_NORMAL.name
+        }
+
+        // 1. Session 1 starts (START_NORMAL) -> DB init queued, NOT yet executed
+        service.onStartCommand(startIntent, 0, 1)
+        val initFuture1 = service.tableInitializationFuture
+        val session1BaseFile = baseFileField.get(service) as String
+        val session1Task = queued.removeAt(0)
+
+        // 2. Session 2 supersedes Session 1 BEFORE Session 1's createNewWorkout() runs
+        service.onStartCommand(startIntent, 0, 2)
+        baseFileField.set(service, "2026-12-01_session2_active")
+        workoutIdField.set(service, 202L)
+        service.getSessionContextForTesting().baseFileName = "2026-12-01_session2_active"
+        service.getSessionContextForTesting().createdWorkoutId = 202L
+
+        // Session 1's createNewTrackedWorkout inserts orphan row 101L using session1BaseFile, then ExportManager fails
+        every { mockRepo.createNewTrackedWorkout(eq(session1BaseFile), any(), any(), any()) } returns 101L
+        every { mockRepo.deleteWorkoutSummary(101L) } returns true
+        io.mockk.mockkConstructor(com.atrainingtracker.trainingtracker.exporter.ExportManager::class)
+        every {
+            anyConstructed<com.atrainingtracker.trainingtracker.exporter.ExportManager>().newWorkout(eq(session1BaseFile))
+        } throws RuntimeException("Simulated ExportManager failure in superseded Session 1")
+
+        // 3. Execute superseded Session 1's DB init task
+        session1Task.run()
+
+        // Must use Session 1's own baseFileName (never Session 2's), NEVER clobber mWorkoutID (202L),
+        // ALWAYS compensate orphan row 101L, and NEVER abort/stop healthy Session 2!
+        verify(exactly = 1) { mockRepo.createNewTrackedWorkout(eq(session1BaseFile), any(), any(), any()) }
+        verify(exactly = 0) { mockRepo.createNewTrackedWorkout(eq("2026-12-01_session2_active"), any(), any(), any()) }
+        assertEquals("Superseded Session 1 must NOT clobber Session 2's mWorkoutID", 202L, service.workoutID)
+        verify(exactly = 1) { mockRepo.deleteWorkoutSummary(101L) }
+        assertTrue("Superseded Session 1 initFuture must complete exceptionally", initFuture1.isCompletedExceptionally)
+        assertFalse("Superseded Session 1 failure must NOT set mTrackingInterrupted on Session 2", service.isTrackingInterrupted)
+        assertFalse("Superseded Session 1 failure must NOT call performStopSelf() on Session 2", service.stoppedSelf)
+        assertFalse("Superseded Session 1 failure must NOT show interrupted notification on Session 2", service.notificationShown)
+        assertFalse("Superseded Session 1 failure must NOT broadcast tracking aborted on Session 2", service.trackingAbortedBroadcasted)
     }
 }

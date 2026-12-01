@@ -1,0 +1,283 @@
+name: Android Weekly Open Testing (Beta)
+
+on:
+  workflow_dispatch:
+    inputs:
+      schicht_name:
+        description: 'Schicht name for release label & tag (e.g. 2026-12-01_01_Früh)'
+        required: true
+        type: string
+      jira_ticket_key:
+        description: 'Optional weekly Jira ticket key (e.g. ATT-12345)'
+        required: false
+        default: ''
+        type: string
+      force:
+        description: 'Force beta upload even if no new substantive commits since last beta/* tag'
+        required: false
+        default: false
+        type: boolean
+      changes_not_sent_for_review:
+        description: 'Set true only if Play Console requires manual review submission'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: android-weekly-beta
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish-beta:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout develop
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Guard develop branch and validate inputs
+        id: guard
+        env:
+          JIRA_TICKET_KEY: ${{ inputs.jira_ticket_key }}
+        run: |
+          set -euo pipefail
+          [ "${GITHUB_REF}" = "refs/heads/develop" ] || { echo "FATAL: Must run strictly on refs/heads/develop (got '${GITHUB_REF}')." >&2; exit 1; }
+          if [ -n "${JIRA_TICKET_KEY}" ] && ! echo "${JIRA_TICKET_KEY}" | grep -qE '^ATT-[0-9]+$'; then
+            echo "FATAL: jira_ticket_key '${JIRA_TICKET_KEY}' must match ^ATT-[0-9]+$." >&2; exit 1
+          fi
+          echo "built_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Plan beta release & check substantive commits
+        id: plan
+        env:
+          SCHICHT_NAME: ${{ inputs.schicht_name }}
+          FORCE_RELEASE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          mkdir -p build-evidence
+          ARGS=(beta-release-plan --schicht "${SCHICHT_NAME}" --json)
+          [ "${FORCE_RELEASE}" = "true" ] && ARGS+=(--force)
+          python3 tools/baseline_manager.py "${ARGS[@]}" > build-evidence/beta_plan.json
+          python3 -c '
+          import json
+          p = json.load(open("build-evidence/beta_plan.json", encoding="utf-8"))
+          for k in ("should_skip","beta_version_name","next_version_code","beta_tag","play_store_release_name","latest_beta_tag","commits_since_last_beta","release_date","schicht_slug"):
+              v = p.get(k)
+              print(f"{k}=" + ("" if v is None else str(v).lower() if isinstance(v, bool) else str(v)))
+          ' >> "$GITHUB_OUTPUT"
+          if grep -q '"should_skip": true' build-evidence/beta_plan.json; then
+            printf '### Play Store Open Testing (Beta) — Skipped\nNo new substantive commits on `develop` since last `beta/*` tag.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Fail fast if required signing or Play Store secrets are missing
+        if: steps.plan.outputs.should_skip != 'true'
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          PLAY_STORE_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          for v in RELEASE_KEYSTORE_BASE64 RELEASE_KEY_ALIAS RELEASE_KEYSTORE_PASSWORD RELEASE_KEY_PASSWORD PLAY_STORE_SERVICE_ACCOUNT_JSON; do
+            [ -n "${!v}" ] || { echo "FATAL: Required secret ${v} is unset (see docs/ci-secrets.md)." >&2; exit 1; }
+          done
+
+      - name: Set up JDK
+        if: steps.plan.outputs.should_skip != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        if: steps.plan.outputs.should_skip != 'true'
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        if: steps.plan.outputs.should_skip != 'true'
+        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
+
+      - name: Configure app secrets.properties and google-services.json
+        if: steps.plan.outputs.should_skip != 'true'
+        env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+          STRAVA_CLIENT_ID: ${{ secrets.STRAVA_CLIENT_ID }}
+          STRAVA_CLIENT_SECRET: ${{ secrets.STRAVA_CLIENT_SECRET }}
+          DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MAPS_API_KEY}" ] || [ -z "${STRAVA_CLIENT_ID}" ] || [ -z "${STRAVA_CLIENT_SECRET}" ] || [ -z "${DROPBOX_APP_KEY}" ]; then
+            echo "::warning::Optional app API secret(s) unset; falling back to ci-dummy placeholders (see docs/ci-secrets.md)."
+          fi
+          printf 'MAPS_API_KEY=%s\nSTRAVA_CLIENT_ID=%s\nSTRAVA_CLIENT_SECRET=%s\nDROPBOX_APP_KEY=%s\n' \
+            "${MAPS_API_KEY:-ci-dummy-key}" "${STRAVA_CLIENT_ID:-ci-dummy-id}" "${STRAVA_CLIENT_SECRET:-ci-dummy-secret}" "${DROPBOX_APP_KEY:-ci-dummy-key}" > secrets.properties
+          if [ -n "${GOOGLE_SERVICES_JSON}" ]; then
+            printf '%s\n' "${GOOGLE_SERVICES_JSON}" > app/google-services.json
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON unset; using ci-dummy google-services.json placeholder."
+            printf '%s\n' '{"project_info":{"project_number":"0","project_id":"atrainingtracker-ci","storage_bucket":"atrainingtracker-ci.appspot.com","firebase_url":"https://atrainingtracker-ci.firebaseio.com"},"client":[{"client_info":{"mobilesdk_app_id":"1:0:android:0000000000000000","android_client_info":{"package_name":"com.atrainingtracker"}},"api_key":[{"current_key":"ci-dummy-api-key"}],"services":{"appinvite_service":{"status":1}}}],"configuration_version":"1"}' > app/google-services.json
+          fi
+
+      - name: Configure release signing (passwords kept strictly in env per REQ-STP-008)
+        if: steps.plan.outputs.should_skip != 'true'
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > release.keystore
+          chmod 600 release.keystore
+          printf 'keyStore=release.keystore\nkeyAlias=%s\n' "$RELEASE_KEY_ALIAS" > release.properties
+
+      - name: Grant execute permission for gradlew and bump local versionCode
+        if: steps.plan.outputs.should_skip != 'true'
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          python3 tools/baseline_manager.py bump-version-code --version-code "${{ steps.plan.outputs.next_version_code }}"
+
+      - name: Run unit tests
+        if: steps.plan.outputs.should_skip != 'true'
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Verify repository secret hygiene
+        if: steps.plan.outputs.should_skip != 'true'
+        run: python3 tools/check_secrets_hygiene.py
+
+      - name: Build signed beta App Bundle
+        if: steps.plan.outputs.should_skip != 'true'
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew :app:bundleRelease -PbetaVersionName="${{ steps.plan.outputs.beta_version_name }}"
+
+      - name: Generate per-track Open Testing release notes (<= 500 chars)
+        if: steps.plan.outputs.should_skip != 'true'
+        env:
+          SCHICHT_NAME: ${{ inputs.schicht_name }}
+          RELEASE_DATE: ${{ steps.plan.outputs.release_date }}
+          SINCE_TAG: ${{ steps.plan.outputs.latest_beta_tag }}
+        run: |
+          set -euo pipefail
+          python3 tools/baseline_manager.py generate-beta-notes \
+            --schicht "${SCHICHT_NAME}" --date "${RELEASE_DATE}" --since-tag "${SINCE_TAG}" \
+            --out-dir build-evidence/beta-whatsnew --max-chars 500 --json > build-evidence/beta_notes.json
+
+      - name: Upload AAB to Google Play Open Testing (beta)
+        if: steps.plan.outputs.should_skip != 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
+          packageName: com.atrainingtracker
+          releaseFiles: app/build/outputs/bundle/release/app-release.aab
+          mappingFile: app/build/outputs/mapping/release/mapping.txt
+          tracks: beta
+          status: completed
+          releaseName: ${{ steps.plan.outputs.play_store_release_name }}
+          whatsNewDirectory: build-evidence/beta-whatsnew
+          changesNotSentForReview: ${{ inputs.changes_not_sent_for_review }}
+
+      - name: Commit monotonic versionCode bump, create annotated beta tag, and push develop
+        if: steps.plan.outputs.should_skip != 'true'
+        env:
+          BUILT_SHA: ${{ steps.guard.outputs.built_sha }}
+          UPLOADED_VC: ${{ steps.plan.outputs.next_version_code }}
+          BETA_TAG: ${{ steps.plan.outputs.beta_tag }}
+          BETA_VERSION_NAME: ${{ steps.plan.outputs.beta_version_name }}
+          SCHICHT_NAME: ${{ inputs.schicht_name }}
+          JIRA_TICKET_KEY: ${{ inputs.jira_ticket_key }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "${JIRA_TICKET_KEY}" ]; then COMMIT_MSG="chore(beta): bump versionCode to ${UPLOADED_VC} for ${BETA_TAG} (${JIRA_TICKET_KEY})"; else COMMIT_MSG="chore(baseline): bump versionCode to ${UPLOADED_VC} for ${BETA_TAG}"; fi
+          TAG_MSG="Play Store Open Testing (beta) ${BETA_TAG} (${SCHICHT_NAME}, v${BETA_VERSION_NAME} / ${UPLOADED_VC})"
+          git fetch origin develop
+          ORIGIN_SHA=$(git rev-parse origin/develop)
+          if [ "${ORIGIN_SHA}" = "${BUILT_SHA}" ]; then
+            git add app/build.gradle && git commit -m "${COMMIT_MSG}"
+            BUMP_SHA=$(git rev-parse HEAD)
+            python3 tools/baseline_manager.py tag "${BETA_TAG}" --target "${BUMP_SHA}" -m "${TAG_MSG}"
+            git push origin "HEAD:refs/heads/develop" "refs/tags/${BETA_TAG}"
+          else
+            python3 tools/baseline_manager.py tag "${BETA_TAG}" --target "${BUILT_SHA}" -m "${TAG_MSG}"
+            git checkout -- app/build.gradle && git checkout --detach origin/develop
+            ORIGIN_VC=$(python3 -c 'import re; print(re.search(r"versionCode\s*=\s*(\d+)", open("app/build.gradle").read()).group(1))')
+            if [ "${ORIGIN_VC}" -lt "${UPLOADED_VC}" ]; then
+              python3 tools/baseline_manager.py bump-version-code --version-code "${UPLOADED_VC}"
+              git add app/build.gradle && git commit -m "${COMMIT_MSG}"
+              git push origin "HEAD:refs/heads/develop" "refs/tags/${BETA_TAG}"
+            else
+              git push origin "refs/tags/${BETA_TAG}"
+            fi
+          fi
+
+      - name: Emit audit evidence and optionally post Jira comment
+        if: steps.plan.outputs.should_skip != 'true'
+        env:
+          JIRA_TICKET_KEY: ${{ inputs.jira_ticket_key }}
+          BUILT_SHA: ${{ steps.guard.outputs.built_sha }}
+          WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          JIRA_URL: ${{ secrets.JIRA_URL }}
+          JIRA_USER: ${{ secrets.JIRA_USER }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, json, os, urllib.request
+          plan = json.load(open("build-evidence/beta_plan.json", encoding="utf-8"))
+          notes = json.load(open("build-evidence/beta_notes.json", encoding="utf-8"))["notes"]
+          ev = {
+              "schicht_name": plan["schicht_name"], "commit_sha": os.environ["BUILT_SHA"],
+              "version_code": plan["next_version_code"], "version_name": plan["beta_version_name"],
+              "beta_tag": plan["beta_tag"], "play_store_release_name": plan["play_store_release_name"],
+              "tracks": "beta", "release_notes": notes, "workflow_run_url": os.environ["WORKFLOW_RUN_URL"],
+              "jira_ticket_key": os.environ.get("JIRA_TICKET_KEY", "").strip(), "jira_comment_posted": False,
+          }
+          body = (
+              f"h4. Play Store Open Testing (Beta) Upload Complete\n* Schicht: {ev['schicht_name']}\n"
+              f"* Commit SHA: {ev['commit_sha']}\n* Version: {ev['version_name']} (versionCode: {ev['version_code']})\n"
+              f"* Tag: {ev['beta_tag']}\n* Release Name: {ev['play_store_release_name']} (Open Testing / beta)\n"
+              f"* Workflow Run: {ev['workflow_run_url']}\n* What's New:\n{{code}}\n{notes}\n{{code}}"
+          )
+          u, usr, tok = os.environ.get("JIRA_URL", "").rstrip("/"), os.environ.get("JIRA_USER", "").strip(), os.environ.get("JIRA_API_TOKEN", "").strip()
+          if ev["jira_ticket_key"] and u and usr and tok:
+              try:
+                  auth = base64.b64encode(f"{usr}:{tok}".encode()).decode("ascii")
+                  req = urllib.request.Request(
+                      f"{u}/rest/api/2/issue/{ev['jira_ticket_key']}/comment",
+                      data=json.dumps({"body": body}).encode(),
+                      headers={"Authorization": f"Basic {auth}", "Content-Type": "application/json"}, method="POST",
+                  )
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      ev["jira_comment_posted"] = 200 <= r.status < 300
+              except Exception as exc:
+                  print(f"::warning::Optional Jira comment failed ({exc}); post from beta_release_evidence.json.")
+          json.dump(ev, open("build-evidence/beta_release_evidence.json", "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+          sp = os.environ.get("GITHUB_STEP_SUMMARY")
+          if sp:
+              open(sp, "a", encoding="utf-8").write(
+                  f"### Play Store Open Testing (Beta) Published\n- **Release**: `{ev['play_store_release_name']}` (`tracks: beta`)\n"
+                  f"- **Version**: `{ev['version_name']}` (`versionCode={ev['version_code']}`)\n- **Tag**: `{ev['beta_tag']}` (`{ev['commit_sha'][:8]}`)\n"
+                  f"- **Jira Comment Posted**: `{ev['jira_comment_posted']}`\n"
+              )
+          PY
+
+      - name: Upload beta release evidence artifact
+        if: steps.plan.outputs.should_skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta-release-evidence
+          path: |
+            build-evidence/beta_release_evidence.json
+            build-evidence/beta-whatsnew/whatsnew-en-US
+          if-no-files-found: error

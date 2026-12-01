@@ -54,7 +54,9 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
 import com.atrainingtracker.trainingtracker.database.hrv.ParsedHrvContextTag
+import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import java.util.Locale
 
 /**
  * Shared localized formatter for morning HRV readiness context tags (`REQ-HRV-054`).
@@ -154,6 +156,8 @@ internal fun MorningWellnessInputCard(
     onMuscleSorenessChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit = {},
+    onSleepBedtimeChange: (Int) -> Unit = {},
+    onSleepWakeChange: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -173,173 +177,202 @@ internal fun MorningWellnessInputCard(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
+            MorningWellnessCardBody(
+                uiState = uiState,
+                onSleepDurationChange = onSleepDurationChange,
+                onSleepQualityChange = onSleepQualityChange,
+                onMorningEnergyChange = onMorningEnergyChange,
+                onMuscleSorenessChange = onMuscleSorenessChange,
+                onToggleContextTag = onToggleContextTag,
+                onAlcoholPortionsChange = onAlcoholPortionsChange,
+                onSleepBedtimeChange = onSleepBedtimeChange,
+                onSleepWakeChange = onSleepWakeChange
+            )
+        }
+    }
+}
 
-            val hasAnyDimensionEnabled = uiState.enableSleepDurationAndQuality ||
-                uiState.enableMorningEnergy ||
-                uiState.enableMuscleSoreness ||
-                uiState.enableContextTags
-            if (!hasAnyDimensionEnabled) {
-                Text(
-                    text = stringResource(R.string.morning_hrv_wellness_empty_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("morning_hrv_wellness_empty_hint")
+@Composable
+private fun MorningWellnessCardBody(
+    uiState: MorningHrvUiState,
+    onSleepDurationChange: (Int) -> Unit,
+    onSleepQualityChange: (Int) -> Unit,
+    onMorningEnergyChange: (Int) -> Unit,
+    onMuscleSorenessChange: (Int) -> Unit,
+    onToggleContextTag: (String) -> Unit,
+    onAlcoholPortionsChange: (Int) -> Unit,
+    onSleepBedtimeChange: (Int) -> Unit,
+    onSleepWakeChange: (Int) -> Unit
+) {
+    val hasAnyDimensionEnabled = uiState.enableSleepDurationAndQuality ||
+        uiState.enableMorningEnergy ||
+        uiState.enableMuscleSoreness ||
+        uiState.enableContextTags
+    if (!hasAnyDimensionEnabled) {
+        Text(
+            text = stringResource(R.string.morning_hrv_wellness_empty_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("morning_hrv_wellness_empty_hint")
+        )
+    }
+    if (uiState.enableSleepDurationAndQuality) {
+        MorningSleepInputBlock(
+            uiState = uiState,
+            onSleepDurationChange = onSleepDurationChange,
+            onSleepBedtimeChange = onSleepBedtimeChange,
+            onSleepWakeChange = onSleepWakeChange
+        )
+        MorningRatingSegmentedRow(
+            label = stringResource(R.string.morning_hrv_sleep_quality_label, uiState.sleepQuality1To5),
+            selectedScore = uiState.sleepQuality1To5,
+            onScoreSelected = onSleepQualityChange
+        )
+    }
+    if (uiState.enableMorningEnergy) {
+        MorningRatingSegmentedRow(
+            label = stringResource(R.string.morning_hrv_morning_energy_label, uiState.morningEnergy1To5),
+            selectedScore = uiState.morningEnergy1To5,
+            onScoreSelected = onMorningEnergyChange
+        )
+    }
+    if (uiState.enableMuscleSoreness) {
+        MorningRatingSegmentedRow(
+            label = stringResource(R.string.morning_hrv_muscle_soreness_label, uiState.muscleSoreness1To5),
+            selectedScore = uiState.muscleSoreness1To5,
+            onScoreSelected = onMuscleSorenessChange
+        )
+    }
+    if (uiState.enableContextTags) {
+        MorningContextTagsSection(
+            selectedContextTags = uiState.selectedContextTags,
+            effectivePortions = uiState.effectiveAlcoholPortions
+                ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS,
+            onToggleContextTag = onToggleContextTag,
+            onAlcoholPortionsChange = onAlcoholPortionsChange
+        )
+    }
+}
+
+@Composable
+private fun MorningSleepInputBlock(
+    uiState: MorningHrvUiState,
+    onSleepDurationChange: (Int) -> Unit,
+    onSleepBedtimeChange: (Int) -> Unit,
+    onSleepWakeChange: (Int) -> Unit
+) {
+    if (uiState.sleepInputMode == SleepInputMode.BEDTIME_AND_WAKE) {
+        SleepBedtimeWakeInputSection(
+            bedtimeMinutes = uiState.sleepBedtimeMinutes,
+            wakeMinutes = uiState.sleepWakeMinutes,
+            durationMinutes = uiState.sleepDurationMinutes,
+            onBedtimeChange = onSleepBedtimeChange,
+            onWakeChange = onSleepWakeChange
+        )
+    } else {
+        val minMin = SleepScheduleMath.SLIDER_MIN_MINUTES
+        val maxMin = SleepScheduleMath.SLIDER_MAX_MINUTES
+        val clampedDurationMin = uiState.sleepDurationMinutes.coerceIn(minMin, maxMin)
+        val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+        val durationText = SleepScheduleMath.formatDuration(clampedDurationMin, locale)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.testTag("morning_hrv_sleep_slider_section")
+        ) {
+            Text(
+                text = stringResource(R.string.morning_hrv_sleep_duration_label, durationText),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.testTag("morning_hrv_sleep_duration_header")
+            )
+            Slider(
+                value = clampedDurationMin.toFloat(),
+                onValueChange = { onSleepDurationChange(it.toInt()) },
+                valueRange = minMin.toFloat()..maxMin.toFloat(),
+                steps = 35,
+                modifier = Modifier.testTag("morning_hrv_sleep_duration_slider")
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MorningRatingSegmentedRow(
+    label: String,
+    selectedScore: Int,
+    onScoreSelected: (Int) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium
+        )
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            (1..5).forEachIndexed { index, score ->
+                SegmentedButton(
+                    selected = selectedScore == score,
+                    onClick = { onScoreSelected(score) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = 5)
+                ) {
+                    Text("$score")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MorningContextTagsSection(
+    selectedContextTags: Set<String>,
+    effectivePortions: Int,
+    onToggleContextTag: (String) -> Unit,
+    onAlcoholPortionsChange: (Int) -> Unit
+) {
+    val isAlcoholSelected = HrvContextTagCodec.TAG_ALCOHOL in selectedContextTags
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = stringResource(R.string.morning_hrv_context_tags_label),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("morning_hrv_context_tags_flow_row")
+        ) {
+            val tags = listOf(
+                HrvContextTagCodec.TAG_SICK to R.string.morning_hrv_tag_sick,
+                HrvContextTagCodec.TAG_ALCOHOL to R.string.morning_hrv_tag_alcohol,
+                HrvContextTagCodec.TAG_TRAVEL to R.string.morning_hrv_tag_travel,
+                HrvContextTagCodec.TAG_REST to R.string.morning_hrv_tag_rest
+            )
+            for ((tagKey, strRes) in tags) {
+                val isSelected = selectedContextTags.contains(tagKey)
+                val labelText = if (tagKey == HrvContextTagCodec.TAG_ALCOHOL && isSelected) {
+                    stringResource(
+                        R.string.morning_hrv_tag_alcohol_with_portions,
+                        HrvContextTagCodec.formatPortionValue(effectivePortions)
+                    )
+                } else {
+                    stringResource(strRes)
+                }
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onToggleContextTag(tagKey) },
+                    label = { Text(text = labelText, maxLines = 1, softWrap = false) },
+                    modifier = Modifier.testTag("morning_hrv_context_tag_$tagKey")
                 )
             }
-
-            // Sleep Duration & Quality
-            if (uiState.enableSleepDurationAndQuality) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val hours = uiState.sleepDurationMinutes / 60
-                    val mins = uiState.sleepDurationMinutes % 60
-                    val locale = LocalConfiguration.current.locales[0]
-                    val durationText = String.format(locale, "%dh %02dm", hours, mins)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.morning_hrv_sleep_duration_label, durationText),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    Slider(
-                        value = uiState.sleepDurationMinutes.toFloat(),
-                        onValueChange = { onSleepDurationChange(it.toInt()) },
-                        valueRange = 180f..720f,
-                        steps = 35
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.morning_hrv_sleep_quality_label, uiState.sleepQuality1To5),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        (1..5).forEachIndexed { index, score ->
-                            SegmentedButton(
-                                selected = uiState.sleepQuality1To5 == score,
-                                onClick = { onSleepQualityChange(score) },
-                                shape = SegmentedButtonDefaults.itemShape(index = index, count = 5)
-                            ) {
-                                Text("$score")
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Morning Energy / Feel
-            if (uiState.enableMorningEnergy) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.morning_hrv_morning_energy_label, uiState.morningEnergy1To5),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        (1..5).forEachIndexed { index, score ->
-                            SegmentedButton(
-                                selected = uiState.morningEnergy1To5 == score,
-                                onClick = { onMorningEnergyChange(score) },
-                                shape = SegmentedButtonDefaults.itemShape(index = index, count = 5)
-                            ) {
-                                Text("$score")
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Muscle Soreness (optional)
-            if (uiState.enableMuscleSoreness) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.morning_hrv_muscle_soreness_label, uiState.muscleSoreness1To5),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        (1..5).forEachIndexed { index, score ->
-                            SegmentedButton(
-                                selected = uiState.muscleSoreness1To5 == score,
-                                onClick = { onMuscleSorenessChange(score) },
-                                shape = SegmentedButtonDefaults.itemShape(index = index, count = 5)
-                            ) {
-                                Text("$score")
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Context Tags (optional) + progressive inline Alcohol portion selector (REQ-HRV-054)
-            if (uiState.enableContextTags) {
-                val isAlcoholSelected = HrvContextTagCodec.TAG_ALCOHOL in uiState.selectedContextTags
-                val effectivePortions = uiState.effectiveAlcoholPortions ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.morning_hrv_context_tags_label),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("morning_hrv_context_tags_flow_row")
-                    ) {
-                        val tags = listOf(
-                            HrvContextTagCodec.TAG_SICK to R.string.morning_hrv_tag_sick,
-                            HrvContextTagCodec.TAG_ALCOHOL to R.string.morning_hrv_tag_alcohol,
-                            HrvContextTagCodec.TAG_TRAVEL to R.string.morning_hrv_tag_travel,
-                            HrvContextTagCodec.TAG_REST to R.string.morning_hrv_tag_rest
-                        )
-                        for ((tagKey, strRes) in tags) {
-                            val isSelected = uiState.selectedContextTags.contains(tagKey)
-                            val labelText = if (tagKey == HrvContextTagCodec.TAG_ALCOHOL && isSelected) {
-                                stringResource(
-                                    R.string.morning_hrv_tag_alcohol_with_portions,
-                                    HrvContextTagCodec.formatPortionValue(effectivePortions)
-                                )
-                            } else {
-                                stringResource(strRes)
-                            }
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { onToggleContextTag(tagKey) },
-                                label = {
-                                    Text(
-                                        text = labelText,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                },
-                                modifier = Modifier.testTag("morning_hrv_context_tag_$tagKey")
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(visible = isAlcoholSelected) {
-                        AlcoholPortionSelector(
-                            selectedPortions = effectivePortions,
-                            onSelectPortions = onAlcoholPortionsChange
-                        )
-                    }
-                }
-            }
+        }
+        AnimatedVisibility(visible = isAlcoholSelected) {
+            AlcoholPortionSelector(
+                selectedPortions = effectivePortions,
+                onSelectPortions = onAlcoholPortionsChange
+            )
         }
     }
 }

@@ -16,14 +16,14 @@ Reuse the Epic-scoped (or standalone ticket) persistent `TypeName: "self"` subag
 ## Key Responsibilities (`subagent_flash` as `agent1` — `flash`)
 1. **Two-Tier Unit Test Execution Strategy (`Rule 60`, `Rule 7.5`, `Rule 85` — `ATT-4465`, `ATT-8030`)**:
    - **Tier 1 — Per-Ticket Verification (Stage 4 & Stage 5, Lean Incremental Targeted Only)**:
-     - Execute **only** `./gradlew :app:testDebugUnitTest --rerun --tests <NewOrModifiedTestClasses>` covering modified and directly adjacent classes (`~15–45s` warm daemon). **NEVER pass `--rerun-tasks`** (keeps Kotlin/Java compilation incremental while still forcing fresh test execution):
+     - Execute **only** `./gradlew :app:testDebugUnitTest --rerun --tests <NewOrModifiedTestClasses>` covering modified and directly adjacent classes (`~15–45s` warm daemon). **NEVER pass `--rerun-tasks`** (keeps Kotlin/Java compilation incremental while still forcing fresh test execution). Use `--cmd-timeout <SEC>` on `parallel_sprint_lock.py` (never bare `timeout <N> ./gradlew` without `--foreground`, which can trigger PTY `SIGTTOU` lock wedges):
        ```bash
-       python3 tools/parallel_sprint_lock.py --timeout 1800 ./gradlew :app:testDebugUnitTest --rerun --tests "com.atrainingtracker.<modified_package>.<ModifiedTestClass>"
+       python3 tools/parallel_sprint_lock.py --timeout 1800 --cmd-timeout 600 -- ./gradlew :app:testDebugUnitTest --rerun --tests "com.atrainingtracker.<modified_package>.<ModifiedTestClass>"
        ```
      - Run `TranslationParityTest` **only** when any `values*/strings*.xml` resource file was modified, and `:app:compileDebugAndroidTestKotlin` **only** when `app/src/androidTest/` was modified:
        ```bash
        # Conditionally when strings*.xml modified:
-       python3 tools/parallel_sprint_lock.py --timeout 1800 ./gradlew :app:testDebugUnitTest --rerun --tests "com.atrainingtracker.trainingtracker.localization.TranslationParityTest"
+       python3 tools/parallel_sprint_lock.py --timeout 1800 --cmd-timeout 600 -- ./gradlew :app:testDebugUnitTest --rerun --tests "com.atrainingtracker.trainingtracker.localization.TranslationParityTest"
        ```
      - **Zero Redundant Re-Runs (`ATT-8030`)**: If the working tree production/test code SHA is identical to the commit already verified in Stage 4 / Gate 4 (only walkthrough/living-doc markdown promoted to `[Verified]`), do **NOT** re-run Gradle in Stage 5 or Gate 5 — reuse the verified Gate 4 test evidence directly and run only `verify_requirement_governance.py`.
      - **Defer Heavy Static Analysis to Tier 2**: Do **NOT** run `:app:lintDebug`, `:app:detekt`, or full-repo contract tests (`ThemeColorCentralizationAuditTest`, `SourceTextReadingAuditContractTest`, `AspiceSweAuditContractTest`, `MeasuredNfrBenchmarkTest`, `System*ContractTest`) per-ticket; they execute once per `Schicht` in Lean Tier-2. Run `python3 tools/verify_requirement_governance.py` only when existing requirements are modified (living-doc indexes sync automatically during `--merge-ticket`).

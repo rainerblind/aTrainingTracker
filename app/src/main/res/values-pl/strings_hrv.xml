@@ -340,4 +340,17 @@
     <string name="hrv_modality_ecg_short">EKG</string>
     <string name="hrv_modality_optical_ppi_short">Optyczne (PPI)</string>
     <string name="hrv_modality_optical_ppi_badge">Optyczne PPI</string>
+
+    <!-- Morning Check Bedtime & Wake-up Sleep Input (ATT-9971 / REQ-HRV-055) -->
+    <string name="tuning_morning_sleep_input_mode_title">Tryb wprowadzania snu</string>
+    <string name="tuning_morning_sleep_input_mode_bedtime">Sen i pobudka</string>
+    <string name="tuning_morning_sleep_input_mode_slider">Suwak czasu</string>
+    <string name="morning_hrv_sleep_bedtime_label">Pora snu</string>
+    <string name="morning_hrv_sleep_wakeup_label">Pobudka</string>
+    <string name="morning_hrv_sleep_step_minus_5m">-5m</string>
+    <string name="morning_hrv_sleep_step_plus_5m">+5m</string>
+    <string name="morning_hrv_sleep_picker_bedtime_title">Wybierz porę snu</string>
+    <string name="morning_hrv_sleep_picker_wakeup_title">Wybierz godzinę pobudki</string>
+    <string name="morning_hrv_sleep_summary_with_range">Sen: %1$s (%2$s – %3$s)</string>
+    <string name="morning_hrv_sleep_summary_duration_only">Sen: %1$s</string>
 </resources>

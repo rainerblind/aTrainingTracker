@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.build
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -50,6 +51,9 @@ class ManifestAndBuildConfigContractTest {
 
     private fun findGradlePropertiesFile(): File =
         findRepoRootFile("gradle.properties", "../gradle.properties")
+
+    private fun findAppBuildGradleFile(): File =
+        findRepoRootFile("app/build.gradle", "build.gradle")
 
     private fun parseManifestDocument(): org.w3c.dom.Document {
         val factory = DocumentBuilderFactory.newInstance()
@@ -258,6 +262,74 @@ class ManifestAndBuildConfigContractTest {
         assertTrue(
             "gradle.properties must enable android.enableAppCompileTimeRClass=true to isolate R.jar on resource edits (REQ-BLD-003.4, ATT-9365)",
             content.contains("android.enableAppCompileTimeRClass=true")
+        )
+    }
+
+    @Test
+    fun testBuildGradle_schichtStampingAndCacheStableDebugSuffix() {
+        val content = findAppBuildGradleFile().readText()
+
+        assertTrue(
+            "app/build.gradle must define normalizeSchichtName helper for ASCII umlaut normalization (ATT-9960)",
+            content.contains("def normalizeSchichtName")
+        )
+        for (umlautMapping in listOf(
+            "replace(\"ä\", \"ae\")",
+            "replace(\"Ä\", \"Ae\")",
+            "replace(\"ö\", \"oe\")",
+            "replace(\"Ö\", \"Oe\")",
+            "replace(\"ü\", \"ue\")",
+            "replace(\"Ü\", \"Ue\")",
+            "replace(\"ß\", \"ss\")"
+        )) {
+            assertTrue(
+                "app/build.gradle normalizeSchichtName must include $umlautMapping (ATT-9960)",
+                content.contains(umlautMapping)
+            )
+        }
+        assertTrue(
+            "app/build.gradle must sanitize non-[A-Za-z0-9._-] characters (ATT-9960)",
+            content.contains("[^A-Za-z0-9._-]")
+        )
+        assertTrue(
+            "app/build.gradle must support optional -PstampSchichtName property (ATT-9960)",
+            content.contains("project.findProperty('stampSchichtName')")
+        )
+        assertTrue(
+            "app/build.gradle must keep default debug versionNameSuffix cache-stable unless stampGitHash or stampSchichtName is provided (Rule 8.6, ATT-9960)",
+            content.contains("versionNameSuffix = debugVersionNameSuffix")
+        )
+
+        val releaseBlockMatch = Regex("""release\s*\{[\s\S]*?\n\s{8}\}""").find(content)
+        assertNotNull("app/build.gradle must define buildTypes.release", releaseBlockMatch)
+        assertFalse(
+            "buildTypes.release must NOT apply debug versionNameSuffix stamping (ATT-9960)",
+            releaseBlockMatch!!.value.contains("versionNameSuffix")
+        )
+    }
+
+    @Tst("TST-PRO-143.2")
+    @Test
+    fun testBuildGradle_betaVersionNameOverrideContract() {
+        val content = findAppBuildGradleFile().readText()
+
+        assertTrue(
+            "app/build.gradle must preserve literal versionName = \"5.0.0-dev\" in defaultConfig (REQ-PRO-144.2)",
+            Regex("""versionName\s*=\s*"\d+\.\d+(\.\d+)?-dev"""").containsMatchIn(content)
+        )
+        assertTrue(
+            "app/build.gradle must support optional -PbetaVersionName property (REQ-PRO-144.2, ATT-9982)",
+            content.contains("project.findProperty('betaVersionName')")
+        )
+        assertTrue(
+            "app/build.gradle must validate -PbetaVersionName against <base>-beta.<YYYY-MM-DD> and throw GradleException (REQ-PRO-144.2)",
+            content.contains("""-beta\.[0-9]{4}-[0-9]{2}-[0-9]{2}""") &&
+                content.contains("throw new GradleException")
+        )
+        assertTrue(
+            "app/build.gradle defaultConfig must apply betaVersionNameProp only when provided (REQ-PRO-144.2)",
+            content.contains("if (betaVersionNameProp)") &&
+                content.contains("versionName = betaVersionNameProp")
         )
     }
 }

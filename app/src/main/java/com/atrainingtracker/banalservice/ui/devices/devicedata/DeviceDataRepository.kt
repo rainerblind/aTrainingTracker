@@ -174,9 +174,27 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
          * Notifies observers (such as `BANALServiceRepository`) that the persisted iTPMS baseline
          * circumference for [deviceId] changed (REQ-SEN-034.1).
          */
+        /** Sentinel for explicit iTPMS baseline reset (`REQ-SEN-036.4`, `REQ-PRO-050.3`). */
+        const val BASELINE_PENDING_RECALIBRATION: Double = -1.0
+
         @JvmStatic
         fun notifyBaselineCircumferenceChanged(deviceId: Long) {
             _baselineCircumferenceChanged.tryEmit(deviceId)
+        }
+
+        /** Updates existing `INSTANCE?._allDevices` only (no cold-create, `§5.5`) (`REQ-SEN-036.3`). */
+        @JvmStatic
+        @JvmOverloads
+        fun notifyBaselineCircumferenceLearned(
+            deviceId: Long,
+            baselineMeters: Double,
+            emitChanged: Boolean = true
+        ) {
+            if (deviceId <= 0L || !baselineMeters.isFinite() || baselineMeters <= 0.0) return
+            INSTANCE?._allDevices?.update { list ->
+                list.map { if (it.id == deviceId) it.copy(baselineCircumference = baselineMeters) else it }
+            }
+            if (emitChanged) _baselineCircumferenceChanged.tryEmit(deviceId)
         }
 
         @JvmStatic
@@ -624,9 +642,10 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     }
 
     /**
-     * Resets the persistent tire pressure baseline in `Devices.db` (REQ-TRK-050, REQ-SEN-033.2).
+     * Arms silent next-ride iTPMS baseline calibration in `Devices.db` by persisting
+     * [DevicesDatabaseManager.BASELINE_PENDING_RECALIBRATION] (`REQ-SEN-036.4`, `ATT-9948`).
      * When [circumferenceMm] is provided (`> 0`), also synchronizes `CALIBRATION_FACTOR` and dispatches
-     * [BANALService.CALIBRATION_FACTOR_CHANGED] so draft edits before saving stay consistent with history.
+     * [BANALService.CALIBRATION_FACTOR_CHANGED] so draft tire-size edits stay persisted.
      */
     suspend fun resetTirePressureBaseline(deviceId: Long, circumferenceMm: Int? = null) {
         withContext(ioDispatcher) {
@@ -634,7 +653,10 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
                 val circumferenceMeters = circumferenceMm / 1000.0
                 val values = ContentValues().apply {
                     put(DevicesDatabaseManager.DevicesDbHelper.CALIBRATION_FACTOR, circumferenceMeters)
-                    put(DevicesDatabaseManager.DevicesDbHelper.BASELINE_CIRCUMFERENCE, circumferenceMeters)
+                    put(
+                        DevicesDatabaseManager.DevicesDbHelper.BASELINE_CIRCUMFERENCE,
+                        DevicesDatabaseManager.BASELINE_PENDING_RECALIBRATION
+                    )
                 }
                 devicesDatabaseManager.database.update(
                     DevicesDatabaseManager.DevicesDbHelper.DEVICES,

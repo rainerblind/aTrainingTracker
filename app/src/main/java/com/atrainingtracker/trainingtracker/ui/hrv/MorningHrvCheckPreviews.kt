@@ -353,3 +353,49 @@ private fun MorningHrvCheckCompletedPoorQualityPreviewDark() {
         )
     }
 }
+
+@Preview(name = "Sleep Bedtime & Wake-up - Light", showBackground = true)
+@Composable
+private fun MorningHrvSleepBedtimeWakePreviewLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        SleepBedtimeWakeInputSection(
+            bedtimeMinutes = 23 * 60 + 5,
+            wakeMinutes = 6 * 60 + 35,
+            durationMinutes = 450,
+            onBedtimeChange = {},
+            onWakeChange = {}
+        )
+    }
+}
+
+@Preview(name = "Sleep Bedtime & Wake-up - Dark", showBackground = true)
+@Composable
+private fun MorningHrvSleepBedtimeWakePreviewDark() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        SleepBedtimeWakeInputSection(
+            bedtimeMinutes = 23 * 60 + 15,
+            wakeMinutes = 6 * 60 + 40,
+            durationMinutes = 445,
+            onBedtimeChange = {},
+            onWakeChange = {}
+        )
+    }
+}
+
+@Preview(name = "Sleep Summary - AMOLED", showBackground = true)
+@Composable
+private fun MorningHrvSleepSummaryPreviewAmoled() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        HrvSleepSummaryRow(
+            entry = HrvReadinessEntry(
+                timestampMs = 0L,
+                dateIso = "2026-12-01",
+                timezoneId = "Europe/Berlin",
+                posture = HrvPosture.SUPINE,
+                sleepDurationMin = 450,
+                sleepBedtimeMin = 23 * 60 + 5,
+                sleepWakeMin = 6 * 60 + 35
+            )
+        )
+    }
+}
