@@ -19,108 +19,180 @@
 package com.atrainingtracker.trainingtracker.tracker
 
 import android.content.Context
+import android.content.Intent
+import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPruner
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController
+import com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRecomputer
+import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
+import com.atrainingtracker.trainingtracker.exporter.ExportManager
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingNotificationManager.PostProcessingStage
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import io.mockk.Runs
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkConstructor
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
-import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.util.concurrent.ForkJoinPool
-import java.util.concurrent.TimeUnit
 
 /**
- * TST-FIL-017.4: TrackerService lifecycle & toggle gating test (REQ-FIL-017.4, ATT-7750).
+ * Real-SUT verification of ERTS post-workout toggle gating through `TrackerService.endWorkout()`
+ * -> `WorkoutPostProcessingCoordinator.enqueueFromEndWorkout()` -> `DefaultPostProcessingSteps`
+ * (`REQ-FIL-017.4`, `REQ-PRO-143.1`, `TST-FIL-017.4`, `TST-PRO-142.1`).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class TrackerServiceErtsFinalizationTest {
 
+    private class RealEndWorkoutService(
+        private val appContext: Context,
+        workoutRepo: WorkoutRepository,
+        sportRepo: SportTypesRepository,
+        deviceRepo: DeviceDataRepository,
+        rrRepo: WorkoutRrRepository
+    ) : TrackerService() {
+        init {
+            mWorkoutRepository = workoutRepo
+            mSportTypesRepository = sportRepo
+            mDeviceDataRepository = deviceRepo
+            mWorkoutRrRepository = rrRepo
+        }
+
+        override fun getApplicationContext(): Context = appContext
+        override fun getPackageName(): String = appContext.packageName
+        override fun sendBroadcast(intent: Intent?) {}
+        override fun saveLap(workoutId: Long, lapNr: Long, lapTime: Int, lapDistance: Double, averageSpeed: Double) {}
+    }
+
     private lateinit var context: Context
     private lateinit var mockRepo: WorkoutRepository
+    private lateinit var service: RealEndWorkoutService
+
+    private val noopHostController = object : WorkoutPostProcessingCoordinator.HostController {
+        override fun startForegroundHost(context: Context): Boolean = true
+        override fun stopForegroundHost(context: Context) {}
+        override fun onStageStarted(
+            context: Context,
+            stage: PostProcessingStage,
+            currentStep: Int,
+            totalSteps: Int
+        ) {}
+        override fun onBatchCompleted(context: Context, hadWarning: Boolean) {}
+    }
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        mockRepo = mockk<WorkoutRepository>(relaxed = true)
-        mockkStatic(HrvPostWorkoutRecomputer::class)
-        mockkStatic(ErtsPostWorkoutRecomputer::class)
-        mockkStatic(SettingsDataStoreJavaHelper::class)
-        mockkObject(WorkoutRepository.Companion)
+        WorkoutPostProcessingCoordinator.resetForTesting()
+        VehicleDrivingStopTrimCoordinator.resetForTesting()
 
-        every { HrvPostWorkoutRecomputer.recomputeWorkoutBlocking(any(), any()) } returns false
-        every { ErtsPostWorkoutRecomputer.recomputeWorkoutBlocking(any(), any()) } returns true
-        every { WorkoutRepository.getInstance(any<Context>()) } returns mockRepo
+        mockRepo = mockk(relaxed = true)
+        val mockSportRepo = mockk<SportTypesRepository>(relaxed = true)
+        val mockDeviceRepo = mockk<DeviceDataRepository>(relaxed = true)
+        val mockRrRepo = mockk<WorkoutRrRepository>(relaxed = true)
+        every { mockSportRepo.getBSportType(any()) } returns BSportType.RUN
+
+        WorkoutRepository.resetForTesting(mockRepo)
+        mockkStatic(PolarH10OfflineController::class)
+        mockkStatic(PolarVeritySenseOfflineController::class)
+        mockkObject(HrvPostWorkoutRecomputer)
+        mockkObject(ErtsPostWorkoutRecomputer)
+        mockkStatic(PolarRawTelemetryPruner::class)
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        mockkStatic(LocalBroadcastManager::class)
+        mockkConstructor(ExportManager::class)
+
+        every { LocalBroadcastManager.getInstance(any()) } returns mockk(relaxed = true)
+        every { PolarH10OfflineController.isRecordingArmed() } returns false
+        every { PolarVeritySenseOfflineController.isRecordingArmed() } returns false
+        every { PolarRawTelemetryPruner.pruneExpiredSidecarsAsync(any()) } just Runs
+        coEvery { HrvPostWorkoutRecomputer.recomputeWorkout(any(), any()) } returns true
+        coEvery { ErtsPostWorkoutRecomputer.recomputeWorkout(any(), any()) } returns true
+        every { anyConstructed<ExportManager>().workoutFinished(any()) } just Runs
+
+        service = RealEndWorkoutService(context, mockRepo, mockSportRepo, mockDeviceRepo, mockRrRepo)
     }
 
     @After
     fun tearDown() {
+        WorkoutPostProcessingCoordinator.resetForTesting()
+        VehicleDrivingStopTrimCoordinator.resetForTesting()
+        WorkoutRepository.resetForTesting(null)
         unmockkAll()
     }
 
     @Test
-    fun testFinalization_withToggleDisabled_neverInvokesErtsRecomputer() {
+    @Tst("TST-PRO-142.1", "TST-FIL-017.4")
+    fun testFinalization_withToggleDisabled_neverInvokesErtsRecomputer() = runTest {
         every { SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(any()) } returns false
+        WorkoutPostProcessingCoordinator.dispatcher = StandardTestDispatcher(testScheduler)
+        WorkoutPostProcessingCoordinator.hostControllerOverride = noopHostController
 
         val workoutId = 123L
-        val appContext = context
+        val baseFileName = "2026-11-30_120000"
 
-        // Simulate TrackerService background recompute task directly
-        val task = Runnable {
-            val recomputed = HrvPostWorkoutRecomputer.recomputeWorkoutBlocking(appContext, workoutId)
-            var ertsRecomputed = false
-            if (SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(appContext)) {
-                ertsRecomputed = ErtsPostWorkoutRecomputer.recomputeWorkoutBlocking(appContext, workoutId)
-            }
-            if (recomputed || ertsRecomputed) {
-                WorkoutRepository.getInstance(appContext).refreshWorkout(workoutId)
-            }
-        }
+        service.endWorkout(null, workoutId, baseFileName, null)
+        advanceUntilIdle()
 
-        ForkJoinPool.commonPool().submit(task).get(2, TimeUnit.SECONDS)
-
-        verify(exactly = 0) {
-            ErtsPostWorkoutRecomputer.recomputeWorkoutBlocking(any(), any())
-        }
-        verify(exactly = 0) {
-            mockRepo.refreshWorkout(workoutId)
-        }
+        coVerify(exactly = 1) { HrvPostWorkoutRecomputer.recomputeWorkout(any(), workoutId) }
+        coVerify(exactly = 0) { ErtsPostWorkoutRecomputer.recomputeWorkout(any(), any()) }
+        coVerify(exactly = 1) { mockRepo.reloadWorkoutData(workoutId) }
     }
 
     @Test
-    fun testFinalization_withToggleEnabled_invokesErtsRecomputerAndRefreshesWorkout() {
+    @Tst("TST-PRO-142.1", "TST-FIL-017.4")
+    fun testFinalization_withToggleEnabled_invokesErtsRecomputerBetweenHrvAndReloadExport() = runTest {
         every { SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(any()) } returns true
-        every { ErtsPostWorkoutRecomputer.recomputeWorkoutBlocking(any(), any()) } returns true
+        WorkoutPostProcessingCoordinator.dispatcher = StandardTestDispatcher(testScheduler)
+        WorkoutPostProcessingCoordinator.hostControllerOverride = noopHostController
 
         val workoutId = 456L
-        val appContext = context
+        val baseFileName = "2026-11-30_130000"
+        val callOrder = mutableListOf<String>()
 
-        val task = Runnable {
-            val recomputed = HrvPostWorkoutRecomputer.recomputeWorkoutBlocking(appContext, workoutId)
-            var ertsRecomputed = false
-            if (SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(appContext)) {
-                ertsRecomputed = ErtsPostWorkoutRecomputer.recomputeWorkoutBlocking(appContext, workoutId)
-            }
-            if (recomputed || ertsRecomputed) {
-                WorkoutRepository.getInstance(appContext).refreshWorkout(workoutId)
-            }
+        coEvery { HrvPostWorkoutRecomputer.recomputeWorkout(any(), workoutId) } coAnswers {
+            callOrder.add("HRV")
+            true
+        }
+        coEvery { ErtsPostWorkoutRecomputer.recomputeWorkout(any(), workoutId) } coAnswers {
+            callOrder.add("ERTS")
+            true
+        }
+        coEvery { mockRepo.reloadWorkoutData(workoutId) } coAnswers {
+            callOrder.add("RELOAD")
+        }
+        every { anyConstructed<ExportManager>().workoutFinished(baseFileName) } answers {
+            callOrder.add("EXPORT_FINISHED")
         }
 
-        ForkJoinPool.commonPool().submit(task).get(2, TimeUnit.SECONDS)
+        service.endWorkout(null, workoutId, baseFileName, null)
+        advanceUntilIdle()
 
-        verify(exactly = 1) {
-            ErtsPostWorkoutRecomputer.recomputeWorkoutBlocking(appContext, workoutId)
-        }
-        verify(exactly = 1) {
-            mockRepo.refreshWorkout(workoutId)
-        }
+        coVerify(exactly = 1) { ErtsPostWorkoutRecomputer.recomputeWorkout(any(), workoutId) }
+        assertEquals(listOf("HRV", "ERTS", "RELOAD", "EXPORT_FINISHED"), callOrder)
     }
 }

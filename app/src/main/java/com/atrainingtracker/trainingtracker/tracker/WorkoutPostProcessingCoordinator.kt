@@ -27,7 +27,9 @@ import com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor
 import com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRecomputer
 import com.atrainingtracker.trainingtracker.exporter.ExportManager
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingNotificationManager.PostProcessingStage
+import com.atrainingtracker.trainingtracker.tracker.model.PostProcessingExportDeferralBridge
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import kotlinx.coroutines.CancellationException
@@ -246,6 +248,10 @@ object WorkoutPostProcessingCoordinator {
 
     private val supervisorJob = SupervisorJob()
 
+    init {
+        PostProcessingExportDeferralBridge.register(::deferExportIfPostProcessing)
+    }
+
     private fun activeSteps(): PostProcessingSteps = stepsOverride ?: DefaultPostProcessingSteps
 
     private fun activeHost(): HostController = hostControllerOverride ?: DefaultHostController
@@ -302,6 +308,44 @@ object WorkoutPostProcessingCoordinator {
         val pending = deferredExportWorkouts.containsKey(workoutId)
         val syncToHealthConnect = deferredExportWorkouts.remove(workoutId)
         DeferredExportDecision(pending = pending, syncToHealthConnect = syncToHealthConnect)
+    }
+
+    /**
+     * Captures armed Polar H10 / Verity Sense and ERTS toggle snapshots alongside an optional
+     * consumed car-driving tail-trim anchor and enqueues asynchronous post-processing from
+     * `TrackerService.endWorkout()` (`REQ-TRK-091.1`, `REQ-TRK-093`, `REQ-WKO-041.2`,
+     * `REQ-PRO-143.4`).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun enqueueFromEndWorkout(
+        appContext: Context,
+        workoutId: Long,
+        baseFileName: String?,
+        h10Armed: Boolean,
+        trimToAnchor: MultisportTelemetryAnchor? = null
+    ) {
+        if (workoutId <= 0L && baseFileName.isNullOrBlank()) return
+        val h10StartMs = if (h10Armed) PolarH10OfflineController.getEffectiveAnchorStartTimeMs() else 0L
+        val h10Token = if (h10Armed) PolarH10OfflineController.getArmedSessionToken() else 0L
+        val verityArmed = PolarVeritySenseOfflineController.isRecordingArmed()
+        val verityStartMs = if (verityArmed) PolarVeritySenseOfflineController.getSessionStartTimeMs() else 0L
+        val verityToken = if (verityArmed) PolarVeritySenseOfflineController.getArmedSessionToken() else 0L
+        val ertsEnabled = SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(appContext)
+        val request = PostProcessingRequest(
+            workoutId = workoutId,
+            baseFileName = baseFileName,
+            h10Armed = h10Armed,
+            h10StartMs = h10StartMs,
+            h10ArmedToken = h10Token,
+            verityArmed = verityArmed,
+            verityStartMs = verityStartMs,
+            verityArmedToken = verityToken,
+            ertsEnabled = ertsEnabled,
+            workoutEndMs = System.currentTimeMillis(),
+            trimToAnchor = trimToAnchor
+        )
+        enqueue(appContext, request)
     }
 
     /**

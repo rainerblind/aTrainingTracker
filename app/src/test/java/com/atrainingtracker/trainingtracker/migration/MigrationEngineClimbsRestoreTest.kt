@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.migration
 
+import android.app.Application
 import android.content.Context
 import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
@@ -44,7 +45,7 @@ import java.util.zip.ZipOutputStream
  * when restoring a legacy backup archive that lacks `Climbs.db` (REQ-MAP-066.3, ATT-6691).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], application = Application::class)
 class MigrationEngineClimbsRestoreTest {
 
     @get:Rule
@@ -52,17 +53,20 @@ class MigrationEngineClimbsRestoreTest {
 
     private lateinit var context: Context
     private var restarterCalled = false
+    private lateinit var originalAppRestarter: (Context) -> Unit
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         PreferenceManager.getDefaultSharedPreferences(context).edit().clear().commit()
         restarterCalled = false
+        originalAppRestarter = MigrationEngine.appRestarter
         MigrationEngine.appRestarter = { restarterCalled = true }
     }
 
     @After
     fun tearDown() {
+        MigrationEngine.appRestarter = originalAppRestarter
         PreferenceManager.getDefaultSharedPreferences(context).edit().clear().commit()
     }
 

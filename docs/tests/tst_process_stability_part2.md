@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.99  
+**Version**: 1.0.101  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 117
+**Total Tests**: 118
 
 ---
 
@@ -2020,6 +2020,26 @@
 
 ---
 
+### TST-PRO-142: **`tracker/` Architecture Decoupling, Dead Code Excision & Real-SUT Behavioral Verification Suite (`ATT-9944`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-143` (`REQ-PRO-143.1`–`REQ-PRO-143.4`)
+- **Component**: `TrackerServiceExportGatingTest.kt`, `TrackerServiceErtsFinalizationTest.kt`, `TrackerServiceDecoupledSummaryTest.kt`, `TrackerServiceDeviceNameQuotingTest.kt`, `TrackerServiceResumeTest.kt`, `TrackerServiceFinalizationTest.kt`, `TrackerServiceResilienceTest.kt`, `WorkoutPostProcessingCoordinatorTest.kt`, `ClockTrackerSynchronizationTest.kt`, `TrackerServiceRrFlushTest.kt`, `MergedManifestFgsAuditTest.kt`, `LiveWorkoutCardStateStoreTest.kt`, `WorkoutSummaryLiveUpdateUiTest.kt`, `VehicleDrivingStopTrimCoordinatorTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`
+- **Jira**: `ATT-9944`
+- **Test Description**:
+  1. *Real-SUT Export Gating, ERTS Toggle & Decoupled Summary Suite (`TST-PRO-142.1`, `TrackerServiceExportGatingTest.kt`, `TrackerServiceErtsFinalizationTest.kt`, `TrackerServiceDecoupledSummaryTest.kt`)*:
+     • Verify real `TrackerService.endWorkout()` $\rightarrow$ `WorkoutPostProcessingCoordinator.enqueueFromEndWorkout()` $\rightarrow$ real `DefaultPostProcessingSteps` ordering (Polar H10 backfill $\rightarrow$ physiology/HRV/ERTS recompute $\rightarrow$ `WorkoutRepository.reloadWorkoutData` $\rightarrow$ `ExportManager.workoutFinished` / deferred `exportWorkout`), fault isolation, ERTS disabled vs. enabled toggle gating, and real SQLite `WorkoutRepository.recordLiveSample()` decoupled summary commit + post-transaction `LiveWorkoutCardStateStore` update. Bind methods with `@Tst("TST-PRO-142.1")`.
+  2. *Live `WorkoutRepository.recordLiveSample()` Schema-Healing & Dead Member Excision Suite (`TST-PRO-142.2`, `TrackerServiceDeviceNameQuotingTest.kt`, `TrackerServiceResumeTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+     • Verify live `WorkoutRepository.recordLiveSample()` / `handleMissingColumns()` self-heals missing sample tables/quoted columns and propagates unrecoverable `SQLException`s to `TrackerService`'s rate-limited failure telemetry; verify via reflection that `TrackerService` no longer declares `handleMissingColumns`, `hasColumnInCursor`, `mTrackerHandle`, or `mDeferHrPhysiologyToPostProcessing`. Bind methods with `@Tst("TST-PRO-142.2")`.
+  3. *Deterministic Real-`endWorkout`, `ClockTickSnapshot`, Latch-Synchronized & XML-DOM Manifest Suite (`TST-PRO-142.3`, `TrackerServiceFinalizationTest.kt`, `TrackerServiceResilienceTest.kt`, `WorkoutPostProcessingCoordinatorTest.kt`, `ClockTrackerSynchronizationTest.kt`, `TrackerServiceRrFlushTest.kt`, `MergedManifestFgsAuditTest.kt`)*:
+     • Verify `TrackerServiceFinalizationTest` executes real `endWorkout()` by default, `TrackerServiceResilienceTest` exercises `runSamplingTick(ClockTickSnapshot)`, all four concurrency suites synchronize via `CountDownLatch`/thread-state barriers with `0` `Thread.sleep` calls, and `MergedManifestFgsAuditTest` parses `AndroidManifest.xml` (and reordered attribute fixtures) via `DocumentBuilderFactory` XML DOM. Bind methods with `@Tst("TST-PRO-142.3")`.
+  4. *Acyclic `tracker.model` Boundary, UI Overlay Relocation & Post-Processing Assembly Suite (`TST-PRO-142.4`, `ArchitectureConformanceContractTest.kt`, `LiveWorkoutCardStateStoreTest.kt`, `WorkoutSummaryLiveUpdateUiTest.kt`, `WorkoutPostProcessingCoordinatorTest.kt`, `VehicleDrivingStopTrimCoordinatorTest.kt`, `DetailedDesignParityContractTest.kt`)*:
+     • Verify `ArchitectureConformanceContractTest` enforces zero `ui/aftermath -> tracker` (non-model) imports, zero `tracker/model -> ui/compose/tracker` imports, zero `tracker -> compose/ui.components/ui.util` imports, and absence of `VehicleDrivingStopTrimCoordinator.enqueuePostProcessing`; verify `WorkoutPostProcessingCoordinator.enqueueFromEndWorkout()` assembles Polar/ERTS requests, `ui.aftermath.applyLiveSnapshot` overlays live card state cleanly, and `:app:pmdMain` / `:app:detekt` report `0` new violations. Bind methods with `@Tst("TST-PRO-142.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2123,3 +2143,5 @@
 | `1.0.97` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Promoted `TST-STB-034` (`TST-STB-034.1`–`.4`) to `[Verified]` (`170/170 PASS` across 15 targeted suites, `:app:pmdMain` `0` issues, `:app:detekt` `0` issues on touched files, live `emulator-5554` Start/Pause/Resume/Stop smoke `0` crashes/ANRs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9942/`). |
 | `1.0.98` | 2026-11-30 | Lane 3 Author (`ATT-9941`, `--as agent1`) | `ATT-9941` | Added `[Planned]` `TST-STB-035` (`TST-STB-035.1`–`.3`) covering exact UTF-8 byte-budgeted JSON truncation round-trip, 64-key `errorMap` cap with overflow aggregator, 9-language `formatEmailBody()` localization, `TranslationParityTest`, and `:app:detekt`. |
 | `1.0.99` | 2026-11-30 | Lane 3 Author (`ATT-9941`, `--as agent1`) | `ATT-9941` | Promoted `TST-STB-035` (`TST-STB-035.1`–`.3`) to `[Verified]` (`44/44 PASS` across 5 targeted suites: `WorkoutDiagnosticCollectorTest` `10/10`, `WorkoutDiagnosticBottomSheetTest` `5/5`, `PostWorkoutFinalizerTest` `9/9`, `TranslationParityTest` `12/12`, `HardcodedStringsAndUnitsContractTest` `8/8`; `:app:detekt` `0` unbaselined issues; Compose UI screenshot + evidence bundle `docs/engineering/test_evidence/tickets/ATT-9941/`). |
+| `1.0.100` | 2026-11-30 | Lane 1 Author (`ATT-9944`, `--as agent1`) | `ATT-9944` | Added `[Planned]` `TST-PRO-142` (`TST-PRO-142.1`–`.4`, `@Tst`-linked): real-SUT export/ERTS/decoupled-summary tests, live `WorkoutRepository.recordLiveSample()` retargeting + dead-member reflection guard, deterministic real-`endWorkout`/`ClockTickSnapshot`/latch/XML-DOM tests, and `tracker.model` cycle-breaking contract checks. |
+| `1.0.101` | 2026-11-30 | Lane 3 Author (`ATT-9944`, `--as agent1`) | `ATT-9944` | Promoted `TST-PRO-142` (`TST-PRO-142.1`–`.4`, `@Tst`-linked) to `[Verified]` after targeted unit & architecture contract suites (`0` failures, `0` skipped), `:app:detekt` `0` unbaselined issues, and `:app:pmdMain` `0` new Java issues. |

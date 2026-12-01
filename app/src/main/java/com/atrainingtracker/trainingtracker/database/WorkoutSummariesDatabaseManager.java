@@ -1560,7 +1560,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             @Nullable List<Double> sampledAltitudes,
             double ascent,
             double descent,
-            @Nullable com.atrainingtracker.trainingtracker.tracker.LiveWorkoutSession.RunningStats altStats) {
+            @Nullable com.atrainingtracker.trainingtracker.tracker.model.AltitudeStatsSnapshot altStats) {
         if (workoutId <= 0) {
             return;
         }
@@ -1578,8 +1578,8 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             if (altStats != null) {
                 double min = altStats.min;
                 double max = altStats.max;
-                int count = altStats.getCount();
-                double avg = altStats.getAverage();
+                int count = altStats.count;
+                double avg = altStats.average;
                 if (Double.isFinite(min) && min != Double.MAX_VALUE) {
                     updateExtremaValue(db, workoutId, SensorType.ALTITUDE, ExtremaType.MIN, min, null);
                 }

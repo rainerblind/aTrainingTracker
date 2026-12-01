@@ -30,11 +30,13 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BANALService.BANALServiceComm
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
+import com.atrainingtracker.banalservice.devices.ClockTickSnapshot
 import com.atrainingtracker.banalservice.sensor.SensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig
 import io.mockk.Runs
 import io.mockk.every
@@ -270,6 +272,7 @@ class TrackerServiceResilienceTest {
      * subsequent ticks on a ScheduledExecutorService.scheduleAtFixedRate loop (REQ-TRK-027.1).
      */
     @Test
+    @Tst("TST-PRO-142.3")
     fun testSamplingLoopContinuesAfterTransientUncheckedException() {
         mockkStatic(TrainingApplication::class)
         mockkStatic(SettingsDataStoreJavaHelper::class)
@@ -311,21 +314,16 @@ class TrackerServiceResilienceTest {
         every { mockBanal.bSportType } returns BSportType.RUN
         every { mockBanal.sportTypeId } returns 1L
 
-        every { mockBanal.getBestSensorData(SensorType.TIME_TOTAL) } answers {
+        every { mockBanal.getBestSensorData(SensorType.SPEED_mps) } answers {
             val tick = tickCounter.incrementAndGet()
             if (tick == 1) {
                 threeTicksLatch.countDown()
                 throw IllegalStateException("Simulated transient sensor fault on tick 1")
             }
-            SensorData(SensorType.TIME_TOTAL, tick, "$tick", "clock")
+            null
         }
-        every { mockBanal.getBestSensorData(SensorType.SPEED_mps) } returns null
         every { mockBanal.getBestSensorData(SensorType.LATITUDE) } returns null
         every { mockBanal.getBestSensorData(SensorType.LONGITUDE) } returns null
-        every { mockBanal.getBestSensorData(SensorType.TIME_ACTIVE) } answers {
-            val t = tickCounter.get()
-            SensorData(SensorType.TIME_ACTIVE, t, "$t", "clock")
-        }
         every { mockBanal.getBestSensorData(SensorType.DISTANCE_m) } returns SensorData(SensorType.DISTANCE_m, 100.0, "100.0", "gps")
         every { mockBanal.allSensorData } answers {
             val currentTick = tickCounter.get()
@@ -338,15 +336,31 @@ class TrackerServiceResilienceTest {
         service.mBanalService = mockBanal
 
         val scheduler = Executors.newSingleThreadScheduledExecutor()
+        val dispatchedSeq = AtomicInteger(0)
         try {
-            val future = scheduler.scheduleAtFixedRate(service.tracker, 0L, 10L, TimeUnit.MILLISECONDS)
-            assertTrue("Expected at least 3 ticks to execute despite tick 1 throwing RuntimeException", threeTicksLatch.await(2, TimeUnit.SECONDS))
+            val future = scheduler.scheduleAtFixedRate({
+                val seq = dispatchedSeq.incrementAndGet()
+                val snapshot = ClockTickSnapshot(
+                    tickSequence = seq.toLong(),
+                    timeTotalSeconds = seq,
+                    timeActiveSeconds = seq,
+                    timeLapSeconds = seq,
+                    lapNr = 1,
+                    activeAtTick = true,
+                    timeOfDayFormatted = "12:00:0$seq",
+                    sampleUtcTimestamp = "2026-11-30 12:00:0$seq",
+                    tickWallTimeMs = 1_700_000_000_000L + seq * 1000L,
+                    tickElapsedRealtimeMs = seq * 1000L
+                )
+                service.runSamplingTick(snapshot)
+            }, 0L, 10L, TimeUnit.MILLISECONDS)
+            assertTrue("Expected at least 3 ClockTickSnapshot ticks to execute despite tick 1 throwing RuntimeException", threeTicksLatch.await(2, TimeUnit.SECONDS))
             future.cancel(false)
         } finally {
             scheduler.shutdownNow()
         }
 
-        // Verify tick 1 error was caught and logged, and subsequent ticks (tick >= 3) succeeded and updated state
+        // Verify tick 1 error was caught and logged, and subsequent ClockTickSnapshot ticks (tick >= 3) succeeded and updated state
         assertEquals(1, service.samplingErrorCount)
         assertTrue("Expected mTimeTotal_s to advance on subsequent ticks after tick 1 exception", service.getTimeTotal_s() >= 3)
         assertTrue("Expected mTimeActive_s to advance on subsequent ticks after tick 1 exception", service.getTimeActive_s() >= 3)
@@ -359,6 +373,7 @@ class TrackerServiceResilienceTest {
      * a NullPointerException in tracker.run() or sampleAndWriteToDb() (REQ-TRK-027.3).
      */
     @Test
+    @Tst("TST-PRO-142.3")
     fun testVolatileBanalServiceAndLocalSnapshotPreventsMidTickNullPointerException() {
         // 1. Assert mBanalService field has the volatile modifier
         val banalField = TrackerService::class.java.getDeclaredField("mBanalService")
@@ -399,15 +414,13 @@ class TrackerServiceResilienceTest {
         every { mockBanal.bSportType } returns BSportType.BIKE
         every { mockBanal.sportTypeId } returns 2L
 
-        // Simulate onServiceDisconnected setting service.mBanalService = null right in the middle of the tick!
-        every { mockBanal.getBestSensorData(SensorType.TIME_TOTAL) } answers {
+        // Simulate onServiceDisconnected setting service.mBanalService = null right in the middle of the ClockTickSnapshot tick!
+        every { mockBanal.getBestSensorData(SensorType.SPEED_mps) } answers {
             service.mBanalService = null
-            SensorData(SensorType.TIME_TOTAL, 42, "42", "clock")
+            null
         }
-        every { mockBanal.getBestSensorData(SensorType.SPEED_mps) } returns null
         every { mockBanal.getBestSensorData(SensorType.LATITUDE) } returns null
         every { mockBanal.getBestSensorData(SensorType.LONGITUDE) } returns null
-        every { mockBanal.getBestSensorData(SensorType.TIME_ACTIVE) } returns SensorData(SensorType.TIME_ACTIVE, 40, "40", "clock")
         every { mockBanal.getBestSensorData(SensorType.DISTANCE_m) } returns SensorData(SensorType.DISTANCE_m, 500.0, "500.0", "gps")
         every { mockBanal.allSensorData } returns listOf(
             SensorData<Number>(SensorType.TIME_TOTAL, 42, "42", "clock"),
@@ -417,8 +430,21 @@ class TrackerServiceResilienceTest {
 
         service.mBanalService = mockBanal
 
-        // When: tracker.run() executes while mBanalService becomes null mid-tick
-        service.tracker.run()
+        val snapshot = ClockTickSnapshot(
+            tickSequence = 42L,
+            timeTotalSeconds = 42,
+            timeActiveSeconds = 40,
+            timeLapSeconds = 40,
+            lapNr = 1,
+            activeAtTick = true,
+            timeOfDayFormatted = "12:00:42",
+            sampleUtcTimestamp = "2026-11-30 12:00:42",
+            tickWallTimeMs = 1_700_000_042_000L,
+            tickElapsedRealtimeMs = 42_000L
+        )
+
+        // When: runSamplingTick(ClockTickSnapshot) executes while mBanalService becomes null mid-tick
+        service.runSamplingTick(snapshot)
 
         // Then: Zero exceptions were thrown (error count == 0) because the local snapshot remained non-null
         assertEquals("Mid-tick mBanalService = null must not throw NPE when snapshotted locally", 0, service.samplingErrorCount)

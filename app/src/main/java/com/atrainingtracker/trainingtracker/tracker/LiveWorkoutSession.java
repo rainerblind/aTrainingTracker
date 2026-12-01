@@ -336,14 +336,7 @@ public class LiveWorkoutSession {
         return null;
     }
 
-    public static class StreamIncrement {
-        public String polylineIncrement = "";
-        public String altitudeIncrement = "";
-        public String distanceIncrement = "";
-
-        public boolean hasData() {
-            return !polylineIncrement.isEmpty() || !altitudeIncrement.isEmpty() || !distanceIncrement.isEmpty();
-        }
+    public static class StreamIncrement extends com.atrainingtracker.trainingtracker.tracker.model.StreamIncrement {
     }
 
     public synchronized long getWorkoutId() {

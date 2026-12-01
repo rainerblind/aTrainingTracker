@@ -42,9 +42,9 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.tracker.LiveWorkoutCardSnapshot
-import com.atrainingtracker.trainingtracker.tracker.LiveWorkoutCardStateStore
-import com.atrainingtracker.trainingtracker.tracker.applyLiveSnapshot
+import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardSnapshot
+import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardStateStore
+import com.atrainingtracker.trainingtracker.ui.aftermath.applyLiveSnapshot
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.components.MappableListItem
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha

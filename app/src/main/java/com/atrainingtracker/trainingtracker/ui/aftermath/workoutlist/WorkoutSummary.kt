@@ -96,10 +96,10 @@ import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.saveable.rememberSaveable
-import com.atrainingtracker.trainingtracker.tracker.LiveExtremaLabels
-import com.atrainingtracker.trainingtracker.tracker.LiveWorkoutCardSnapshot
-import com.atrainingtracker.trainingtracker.tracker.LiveWorkoutCardStateStore
-import com.atrainingtracker.trainingtracker.tracker.applyLiveSnapshot
+import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardSnapshot
+import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardStateStore
+import com.atrainingtracker.trainingtracker.ui.aftermath.LiveExtremaLabels
+import com.atrainingtracker.trainingtracker.ui.aftermath.applyLiveSnapshot
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import kotlinx.coroutines.flow.StateFlow
 

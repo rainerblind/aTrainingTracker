@@ -32,17 +32,31 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.MyDevice
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPruner
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController
+import com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder
 import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
+import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.google.android.gms.maps.model.LatLng
+import io.mockk.Runs
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkObject
@@ -72,9 +86,19 @@ class TrackerServiceFinalizationTest {
 
     private open class TestableTrackerService : TrackerService() {
         var endWorkoutCalled = false
-        var delegateToRealEndWorkout = false
+        var delegateToRealEndWorkout = true
         var throwInGetSportTypeId = false
         var throwInGuessCommuteAndTrainer = false
+
+        init {
+            mWorkoutRepository = mockk(relaxed = true)
+            mSportTypesRepository = mockk<SportTypesRepository>(relaxed = true).also {
+                every { it.getBSportType(any()) } returns BSportType.BIKE
+            }
+            mDeviceDataRepository = mockk(relaxed = true)
+            mKnownLocationsRepository = mockk(relaxed = true)
+            mWorkoutRrRepository = mockk(relaxed = true)
+        }
         var testPackageName = "com.atrainingtracker"
         var testSdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
         var healthGranted = false
@@ -236,7 +260,19 @@ class TrackerServiceFinalizationTest {
         // Isolate plain-JVM tests from launching real async Dispatchers.IO post-processing coroutines (Rule 66)
         WorkoutPostProcessingCoordinator.resetForTesting()
         WorkoutPostProcessingCoordinator.enqueueHookForTesting = { _, _ -> true }
+        VehicleDrivingStopTrimCoordinator.resetForTesting()
         TrackerService.resetFgsStartStateForTesting()
+
+        mockkStatic(LocalBroadcastManager::class)
+        every { LocalBroadcastManager.getInstance(any()) } returns mockk(relaxed = true)
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        every { SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(any()) } returns false
+        mockkStatic(PolarH10OfflineController::class)
+        every { PolarH10OfflineController.isRecordingArmed() } returns false
+        mockkStatic(PolarVeritySenseOfflineController::class)
+        every { PolarVeritySenseOfflineController.isRecordingArmed() } returns false
+        mockkStatic(PolarRawTelemetryPruner::class)
+        every { PolarRawTelemetryPruner.pruneExpiredSidecarsAsync(any()) } just Runs
 
         service = TestableTrackerService()
 
@@ -645,6 +681,7 @@ class TrackerServiceFinalizationTest {
      * (REQ-TRK-033.1, REQ-TRK-033.2).
      */
     @Test
+    @Tst("TST-PRO-142.3")
     fun testOnDestroy_NonBlockingMainThreadAndFifoFinalizationOnRealDbExecutor() {
         val realService = object : TestableTrackerService() {
             var endWorkoutThreadName: String? = null
@@ -671,25 +708,30 @@ class TrackerServiceFinalizationTest {
         val realDbExecutor = dbExecutorField.get(realService) as ExecutorService
 
         val taskStartedLatch = java.util.concurrent.CountDownLatch(1)
+        val releaseSlowTaskLatch = java.util.concurrent.CountDownLatch(1)
         realDbExecutor.execute {
             taskStartedLatch.countDown()
-            Thread.sleep(600)
+            assertTrue("Release latch must fire promptly", releaseSlowTaskLatch.await(3, java.util.concurrent.TimeUnit.SECONDS))
             realService.executionOrder.add("sample-write-done")
         }
         assertTrue("Slow DB task must start before onDestroy()", taskStartedLatch.await(2, java.util.concurrent.TimeUnit.SECONDS))
 
-        // Act: Call onDestroy() on the test (main) thread while the 300ms DB task is in flight
+        // Act: Call onDestroy() on the test (main) thread while the DB task is deterministically blocked on latch
         val callerThreadName = Thread.currentThread().name
         val startNs = System.nanoTime()
         realService.onDestroy()
         val elapsedMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs)
 
-        // Assert 1: Main thread returned without waiting for the DB task
+        // Assert 1: Main thread returned immediately without waiting for the blocked DB task
         assertTrue("onDestroy() must not block the calling thread (< 500ms), took ${elapsedMs}ms", elapsedMs < 500)
+        assertFalse("Finalization must still be pending while slow DB task is blocked on latch", realService.finalizationFuture.isDone)
 
         // Assert 2: Both mScheduler and mDbExecutor are shut down immediately upon return from onDestroy()
         assertTrue("mScheduler must be shut down in onDestroy() (REQ-TRK-033.1)", realService.isSchedulerShutdownForTesting)
         assertTrue("mDbExecutor must be shut down in onDestroy() (REQ-TRK-033.2)", realService.isDbExecutorShutdownForTesting)
+
+        // Release blocked DB task and verify strict FIFO ordering
+        releaseSlowTaskLatch.countDown()
 
         // Assert 3: Await asynchronous finalization completion and verify strict FIFO ordering
         realService.finalizationFuture.get(3, java.util.concurrent.TimeUnit.SECONDS)

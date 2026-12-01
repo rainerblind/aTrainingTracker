@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.102  
+**Version**: 1.0.104  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 117
+**Total Requirements**: 118
 
 ---
 
@@ -3757,6 +3757,30 @@
 
 ---
 
+### REQ-PRO-143: `tracker/` Architecture Decoupling, Dead Code Removal & Real-SUT Behavioral Verification (`ATT-9944`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-142`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `TrackerService.java`, `WorkoutRepository.kt`, `WorkoutSummariesDatabaseManager.java`, `LiveWorkoutSession.java`, `LiveWorkoutBroadcastTracker.kt`, `WorkoutPostProcessingCoordinator.kt`, `VehicleDrivingStopTrimCoordinator.kt`, `tracker/model/TrackerBroadcastContracts.kt`, `tracker/model/ResumedWorkoutState.kt`, `tracker/model/ExtremaUpdate.kt`, `tracker/model/StreamIncrement.kt`, `tracker/model/AltitudeStatsSnapshot.kt`, `tracker/model/PostProcessingExportDeferralBridge.kt`, `tracker/model/LiveWorkoutCardStateStore.kt`, `ui/aftermath/LiveWorkoutCardOverlay.kt`, `WorkoutSummary.kt`, `WorkoutSummaryCompact.kt`, `docs/architecture.md`, `docs/architecture/detailed_design/tracker_service.md`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Weekly Dual-Vendor Code Review `ATT-8313` (`tracker/` @ `597e2032`) identified tautological theater tests (`G-16`, `G-17`), dead duplicate `TrackerService.handleMissingColumns()` / `hasColumnInCursor()` / `mTrackerHandle` / `mDeferHrPhysiologyToPostProcessing` with tests targeting the dead copy (`G-09`, `ARC-02`, `ARC-07`, `TST-01`), stubbed `endWorkout()` / legacy `runSamplingTick(null)` / flaky `Thread.sleep` barriers / regex manifest parsing (`G-18`, `TST-03`–`TST-06`, `ADV-04`), and a bidirectional `tracker <-> ui.aftermath` package cycle with in-transaction `LiveWorkoutCardStateStore` mutation and misplaced Polar/ERTS request assembly (`ARC-01`, `ARC-03`–`ARC-05`, `ATT-9944`).
+- **Description**:
+  1. *Real-SUT Behavioral Verification (`REQ-PRO-143.1`, `TrackerServiceExportGatingTest.kt`, `TrackerServiceErtsFinalizationTest.kt`, `TrackerServiceDecoupledSummaryTest.kt`)*: `TrackerServiceExportGatingTest` and `TrackerServiceErtsFinalizationTest` SHALL instantiate and invoke real `TrackerService.endWorkout()` and `WorkoutPostProcessingCoordinator` (`DefaultPostProcessingSteps`) to verify Polar H10 backfill $\rightarrow$ physiology/HRV/ERTS recomputation $\rightarrow$ `WorkoutRepository.reloadWorkoutData` $\rightarrow$ `ExportManager.workoutFinished` / deferred `exportWorkout` ordering and ERTS toggle gating. `TrackerServiceDecoupledSummaryTest` SHALL exercise live `WorkoutRepository.recordLiveSample()` on real in-memory SQLite to prove decoupled `WorkoutSummaries` persistence on sample-insert failure and post-commit `LiveWorkoutCardStateStore` emission.
+  2. *Dead Code Excision & Live Repository Schema-Healing Verification (`REQ-PRO-143.2`, `TrackerService.java`, `TrackerServiceDeviceNameQuotingTest.kt`, `TrackerServiceResumeTest.kt`)*: `TrackerService.java` SHALL delete dead `handleMissingColumns()`, `hasColumnInCursor()`, `mTrackerHandle`, duplicated class-level Javadoc, and mutable call-parameter field `mDeferHrPhysiologyToPostProcessing` (passing deferral explicitly as a parameter to `finalizeLiveSession`). `TrackerServiceDeviceNameQuotingTest` and `TrackerServiceResumeTest` SHALL target live `WorkoutRepository.recordLiveSample()` / `WorkoutRepository.handleMissingColumns()`.
+  3. *Deterministic Real-Path Test Execution & XML DOM Manifest Audit (`REQ-PRO-143.3`, `TrackerServiceFinalizationTest.kt`, `TrackerServiceResilienceTest.kt`, `WorkoutPostProcessingCoordinatorTest.kt`, `ClockTrackerSynchronizationTest.kt`, `TrackerServiceRrFlushTest.kt`, `MergedManifestFgsAuditTest.kt`)*: `TrackerServiceFinalizationTest.TestableTrackerService` SHALL default `delegateToRealEndWorkout = true`; `TrackerServiceResilienceTest` SHALL exercise `ClockTickSnapshot` via `runSamplingTick(ClockTickSnapshot)`; the four concurrency test suites SHALL replace `Thread.sleep` barriers with deterministic `CountDownLatch`/thread-state barriers; and `MergedManifestFgsAuditTest` SHALL parse `AndroidManifest.xml` (and merged manifest) via `DocumentBuilderFactory` XML DOM.
+  4. *Acyclic `tracker.model` Extraction, UI Overlay Relocation & Post-Processing Assembly Ownership (`REQ-PRO-143.4`, `tracker/model/*.kt`, `ui/aftermath/LiveWorkoutCardOverlay.kt`, `WorkoutRepository.kt`, `WorkoutPostProcessingCoordinator.kt`, `VehicleDrivingStopTrimCoordinator.kt`, `ArchitectureConformanceContractTest.kt`)*: Shared DTOs and live card state (`TrackerBroadcastContracts`, `ResumedWorkoutState`, `ExtremaUpdate`, `StreamIncrement`, `AltitudeStatsSnapshot`, `PostProcessingExportDeferralBridge`, `LiveLapSnapshot`, `LiveWorkoutCardSnapshot`, `LiveWorkoutCardStateStore`) SHALL reside in `com.atrainingtracker.trainingtracker.tracker.model` with zero `ui.*`, `androidx.compose.*`, or parent `tracker.*` imports. `LiveExtremaLabels` and `applyLiveSnapshot` SHALL reside in `com.atrainingtracker.trainingtracker.ui.aftermath`. `WorkoutRepository.recordLiveSample()` SHALL publish to `LiveWorkoutCardStateStore.Default` strictly after both SQLite transactions commit. Polar/ERTS `PostProcessingRequest` snapshot assembly SHALL move from `VehicleDrivingStopTrimCoordinator` into `WorkoutPostProcessingCoordinator.enqueueFromEndWorkout(...)`. `ArchitectureConformanceContractTest` SHALL enforce zero `ui.aftermath -> tracker` (non-model) imports and zero `tracker -> androidx.compose / ui.components / ui.util` imports.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new derived SW-only `REQ-PRO-143` (`REQ-PRO-143.1`–`.4`) remediating `ATT-8313` findings while preserving `REQ-TRK-029`, `REQ-TRK-051`, `REQ-TRK-091`, `REQ-TRK-093`, `REQ-TRK-099`, `REQ-PER-047`, `REQ-WKO-041`, and `REQ-PRO-050` invariants.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `TrackerService.endWorkout()` with Polar H10 armed or ERTS enabled/disabled, *When* `TrackerServiceExportGatingTest` and `TrackerServiceErtsFinalizationTest` execute real `TrackerService` + `WorkoutPostProcessingCoordinator`, *Then* stage ordering, fault isolation, deferred export, and ERTS toggle gating pass without inline mock-only theater blocks.
+  • *Given* live `WorkoutRepository.recordLiveSample()` on real in-memory SQLite, *When* a sample insert fails unrecoverably or succeeds, *Then* `WorkoutSummaries` still commits independently on sample failure, `LiveWorkoutCardStateStore` updates strictly outside open SQLite transactions, and `TrackerService` declares zero dead `handleMissingColumns`/`hasColumnInCursor`/`mTrackerHandle`/`mDeferHrPhysiologyToPostProcessing` members.
+  • *Given* `TrackerServiceFinalizationTest`, `TrackerServiceResilienceTest`, `WorkoutPostProcessingCoordinatorTest`, `ClockTrackerSynchronizationTest`, `TrackerServiceRrFlushTest`, and `MergedManifestFgsAuditTest`, *When* executed, *Then* real `endWorkout()` runs by default, `ClockTickSnapshot` is exercised, zero `Thread.sleep` barriers remain, and manifest checks use XML DOM.
+  • *Given* `ArchitectureConformanceContractTest`, `:app:pmdMain`, and `:app:detekt`, *When* executed, *Then* `ui/aftermath/` has zero non-model `tracker` imports, `tracker/` has zero Compose/`ui.components`/`ui.util` imports, `VehicleDrivingStopTrimCoordinator` has zero Polar/ERTS assembly, and `0` new PMD/Detekt violations are introduced.
+- **Invariants**: `TrackerService.java` stays well under `3,220` LoC; `detekt-baseline.xml` untouched; `Localization Parity: N/A - 0 UI string changes`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3863,3 +3887,5 @@
 | `1.0.100` | 2026-11-30 | Lane 3 Author (`ATT-9942`, `--as agent1`) | `ATT-9942` | Promoted `REQ-STB-034` (`REQ-STB-034.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-9961`), `170/170 PASS` across 15 targeted JVM/Robolectric/contract suites, `:app:pmdMain` `0` issues, `:app:detekt` `0` issues on touched files, `TrackerService.java` `3,217/3,220` LoC, live `emulator-5554` Start/Pause/Resume/Stop smoke (`0` crashes/ANRs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9942/`. |
 | `1.0.101` | 2026-11-30 | Lane 3 Author (`ATT-9941`, `--as agent1`) | `ATT-9941` | Added `[Planned]` `REQ-STB-035` (`REQ-STB-035.1`–`.3`) for exact UTF-8 byte-budgeted valid JSON serialization in `WorkoutRecordingErrorCollector.toJson()`, 64-key `errorMap` cap with overflow aggregator, and 9-language `formatEmailBody()` localization. |
 | `1.0.102` | 2026-11-30 | Lane 3 Author (`ATT-9941`, `--as agent1`) | `ATT-9941` | Promoted `REQ-STB-035` (`REQ-STB-035.1`–`.3`) to `[Verified]` (`44/44 PASS` across 5 targeted suites: `WorkoutDiagnosticCollectorTest` `10/10`, `WorkoutDiagnosticBottomSheetTest` `5/5`, `PostWorkoutFinalizerTest` `9/9`, `TranslationParityTest` `12/12`, `HardcodedStringsAndUnitsContractTest` `8/8`; `:app:detekt` `0` issues with `app/detekt-baseline.xml` untouched; Compose UI screenshot inspected). |
+| `1.0.103` | 2026-11-30 | Lane 1 Author (`ATT-9944`, `--as agent1`) | `ATT-9944` | Added `[Planned]` `REQ-PRO-143` (`REQ-PRO-143.1`–`.4`, `ATT-8313` remediation): real-SUT rewrite of export/ERTS/decoupled-summary tests, dead `TrackerService` member removal & live `WorkoutRepository.recordLiveSample()` retargeting, deterministic real-`endWorkout`/`ClockTickSnapshot`/latch/XML-DOM tests, and `tracker.model` cycle-breaking decoupling. |
+| `1.0.104` | 2026-11-30 | Lane 3 Author (`ATT-9944`, `--as agent1`) | `ATT-9944` | Promoted `REQ-PRO-143` (`REQ-PRO-143.1`–`.4`) to `[Verified]` after targeted unit & architecture contract suites, `:app:detekt` `0` unbaselined issues, `:app:pmdMain` `0` new Java issues (`TrackerService.java` `3,053 / 3,220` LoC, `WorkoutRepository.kt` `5,103 / 5,117` LoC), and `0` `Thread.sleep` barriers in `tracker/` tests. |

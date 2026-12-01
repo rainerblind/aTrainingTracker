@@ -39,6 +39,8 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.EncodedStreams
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.ExtremaRecord
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.tracker.model.ResumedWorkoutState
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
 import com.google.android.gms.maps.model.LatLng
@@ -182,6 +184,7 @@ class TrackerServiceResumeTest {
         every { WorkoutSamplesDatabaseManager.getInstance(any()) } returns mockSamplesManager
         every { mockSamplesManager.database } returns mockSamplesDb
 
+        WorkoutRepository.resetForTesting(null)
         service = TestableTrackerService()
 
         val dbExecutorField: Field = TrackerService::class.java.getDeclaredField("mDbExecutor")
@@ -195,6 +198,7 @@ class TrackerServiceResumeTest {
             service.onDestroy()
         } catch (_: Exception) {
         }
+        WorkoutRepository.resetForTesting(null)
         unmockkAll()
     }
 
@@ -395,7 +399,7 @@ class TrackerServiceResumeTest {
         val pendingFuture = CompletableFuture<Void>()
         futureField.set(service, pendingFuture)
 
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-06-15_100000",
             77L,
             1800,
@@ -490,7 +494,7 @@ class TrackerServiceResumeTest {
      */
     @Test
     fun testApplyResumedState_seedsAllNineSensorAccumulators() {
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-11-15_100000",
             77L,
             643,
@@ -586,53 +590,70 @@ class TrackerServiceResumeTest {
     }
 
     /**
-     * TST-TRK-018 Vector 4: Verifies that handleMissingColumns self-heals when a table is missing
-     * for a valid mBaseFileName, and returns false (preventing silent transaction commit) when
-     * an unrecoverable SQLiteException occurs.
+     * TST-TRK-018 Vector 4 / TST-PRO-142.2: Verifies that live [WorkoutRepository.recordLiveSample]
+     * (delegating to live [WorkoutRepository.handleMissingColumns]) self-heals when a table is
+     * missing for a valid baseFileName, and returns false (invoking failure callback & preventing
+     * silent sample transaction commit) when an unrecoverable SQLiteException occurs.
      */
     @Test
+    @Tst("TST-PRO-142.2")
     fun testHandleMissingColumns_selfHealsMissingTableWhenBaseFileNameValid_andRejectsUnrecoverableError() {
-        val baseFileNameField: Field = TrackerService::class.java.getDeclaredField("mBaseFileName")
-        baseFileNameField.isAccessible = true
-        baseFileNameField.set(service, "2026-06-15_160000")
-
+        val baseFileName = "2026-06-15_160000"
+        val tableName = "\"$baseFileName\""
         val values = mockk<ContentValues>(relaxed = true)
         every { values.keySet() } returns setOf("HR")
+        val summaryValues = mockk<ContentValues>(relaxed = true)
         val name2Type = mapOf("HR" to SensorValueType.INTEGER)
 
         val mockSchemaCursor = mockk<Cursor>(relaxed = true)
+        every { mockSchemaCursor.columnNames } returns arrayOf("HR")
+        every { mockSchemaCursor.getColumnNames() } returns arrayOf("HR")
         every { mockSchemaCursor.getColumnIndex(any()) } returns 0
-        every { mockSamplesDb.query("\"2026-06-15_160000\"", null, null, null, null, null, null, "1") } returns mockSchemaCursor
-        every { mockSamplesDb.insertOrThrow("\"2026-06-15_160000\"", null, any()) } returns 1L
+        every { mockSamplesDb.query(tableName, null, null, null, null, null, null, "1") } returns mockSchemaCursor
 
-        // Case 1: Missing table with valid mBaseFileName -> self-heals by calling createNewTable and retrying insertOrThrow
+        val repository = WorkoutRepository.getInstance(service)
+
+        // Case 1: Missing table with valid baseFileName -> self-heals via createNewTable and retries insertOrThrow
         val missingTableEx = mockk<SQLiteException>(relaxed = true) {
-            every { message } returns "no such table: \"2026-06-15_160000\" (code 1 SQLITE_ERROR)"
+            every { message } returns "no such table: $tableName (code 1 SQLITE_ERROR)"
         }
-        val recovered = service.handleMissingColumns(
-            mockSamplesDb,
-            "\"2026-06-15_160000\"",
-            values,
-            name2Type,
-            missingTableEx
+        var insertAttempt = 0
+        every { mockSamplesDb.insertOrThrow(tableName, null, any()) } answers {
+            insertAttempt++
+            if (insertAttempt == 1) throw missingTableEx
+            1L
+        }
+        val recovered = repository.recordLiveSample(
+            baseFileName = baseFileName,
+            workoutId = 42L,
+            samplingValues = values,
+            summaryValues = summaryValues,
+            extremaUpdates = emptyList(),
+            streamIncrement = null,
+            name2Type = name2Type,
+            onSampleFailure = { message, ex -> service.logSampleInsertFailure(message, ex) }
         )
-        assertTrue("handleMissingColumns must self-heal when mBaseFileName is valid", recovered)
-        verify(exactly = 1) { mockSamplesManager.createNewTable("2026-06-15_160000", any()) }
-        verify(exactly = 1) { mockSamplesDb.insertOrThrow("\"2026-06-15_160000\"", null, any()) }
+        assertTrue("recordLiveSample must self-heal missing table when baseFileName is valid", recovered)
+        verify(exactly = 1) { mockSamplesManager.createNewTable(baseFileName, any()) }
+        verify(exactly = 2) { mockSamplesDb.insertOrThrow(tableName, null, any()) }
 
         // Case 2: Unrecoverable SQLiteException (e.g. disk full / corrupt DB) -> logs Log.e and returns false
         val diskFullEx = mockk<SQLiteException>(relaxed = true) {
             every { message } returns "database or disk is full (code 13 SQLITE_FULL)"
         }
-        val unrecoverable = service.handleMissingColumns(
-            mockSamplesDb,
-            "\"2026-06-15_160000\"",
-            values,
-            name2Type,
-            diskFullEx
+        every { mockSamplesDb.insertOrThrow(tableName, null, any()) } throws diskFullEx
+        val unrecoverable = repository.recordLiveSample(
+            baseFileName = baseFileName,
+            workoutId = 42L,
+            samplingValues = values,
+            summaryValues = summaryValues,
+            extremaUpdates = emptyList(),
+            streamIncrement = null,
+            name2Type = name2Type,
+            onSampleFailure = { message, ex -> service.logSampleInsertFailure(message, ex) }
         )
-        assertFalse("handleMissingColumns must return false on unrecoverable SQLiteException", unrecoverable)
-        verify(atLeast = 1) { Log.e(eq("TrackerService"), any<String>(), any<SQLiteException>()) }
+        assertFalse("recordLiveSample must return false on unrecoverable SQLiteException", unrecoverable)
+        verify(atLeast = 1) { Log.e(eq("TrackerService"), any<String>(), eq(diskFullEx)) }
     }
 
     /**
@@ -656,7 +677,7 @@ class TrackerServiceResumeTest {
             ExtremaRecord(workoutId, SensorType.HR, ExtremaType.AVG, 145.0, null, 80)
         )
 
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-10-18_090000",
             workoutId,
             120,
@@ -755,7 +776,7 @@ class TrackerServiceResumeTest {
             ExtremaRecord(workoutId, SensorType.HR, ExtremaType.AVG, 142.0, null, 50)
         )
 
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-10-18_110000",
             workoutId,
             60,
@@ -810,7 +831,7 @@ class TrackerServiceResumeTest {
             ExtremaRecord(workoutId, SensorType.HR, ExtremaType.AVG, 140.0, null, 10)
         )
 
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-10-18_120000",
             workoutId,
             150,
@@ -883,7 +904,7 @@ class TrackerServiceResumeTest {
         val liveSessionField = TrackerService::class.java.getDeclaredField("mLiveSession").apply { isAccessible = true }
         liveSessionField.set(service, prePauseSession)
 
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-10-18_140000",
             workoutId,
             120,
@@ -925,7 +946,7 @@ class TrackerServiceResumeTest {
         val liveSessionField = TrackerService::class.java.getDeclaredField("mLiveSession").apply { isAccessible = true }
         liveSessionField.set(service, null) // Simulating service recreation
 
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-10-18_150000",
             workoutId,
             60,
@@ -978,7 +999,7 @@ class TrackerServiceResumeTest {
         val liveSessionField = TrackerService::class.java.getDeclaredField("mLiveSession").apply { isAccessible = true }
         liveSessionField.set(service, null)
 
-        val state = TrackerService.ResumedWorkoutState(
+        val state = ResumedWorkoutState(
             "2026-10-18_160000",
             workoutId,
             30,
@@ -1056,7 +1077,7 @@ class TrackerServiceResumeTest {
         val liveSessionField = TrackerService::class.java.getDeclaredField("mLiveSession").apply { isAccessible = true }
         liveSessionField.set(service, LiveWorkoutSession(workoutId, TrackerService.IMPORTANT_SENSOR_TYPES))
 
-        val resumeState = TrackerService.ResumedWorkoutState(
+        val resumeState = ResumedWorkoutState(
             "2026-10-01_080000",
             workoutId,
             2000,

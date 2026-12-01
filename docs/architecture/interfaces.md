@@ -1,7 +1,7 @@
 # Software Interface Specifications: aTrainingTracker (ASPICE 4.0 SWE.2.BP1)
 
 **Document ID**: `DOC-ARC-IF`  
-**Version**: 1.0.3  
+**Version**: 1.0.4  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -131,7 +131,7 @@ Each architectural interface defines its provider, consumer, operations, data sc
 * **Provider**: SQLite Database Managers (`WorkoutSamplesDatabaseManager`, `WorkoutSummariesDatabaseManager`, `LapsDatabaseManager`, `WorkoutClusterDatabaseManager`).
 * **Consumer**: `TrackerService`, `WorkoutRepository`, `KnownLocationsRepository`.
 * **Operations / Method Signatures**:
-  * `fun recordLiveSample(baseFileName: String, workoutId: Long, samplingValues: ContentValues, summaryValues: ContentValues, extremaUpdates: List<TrackerService.ExtremaUpdate>, streamIncrement: LiveWorkoutSession.StreamIncrement?, name2Type: Map<String, SensorValueType>?, onSampleFailure: LiveSampleFailureCallback? = null): Boolean`: 1-Hz bulk time-series insert (`WorkoutRepository`).
+  * `fun recordLiveSample(baseFileName: String, workoutId: Long, samplingValues: ContentValues, summaryValues: ContentValues, extremaUpdates: List<ExtremaUpdate>, streamIncrement: StreamIncrement?, name2Type: Map<String, SensorValueType>?, onSampleFailure: LiveSampleFailureCallback? = null): Boolean`: 1-Hz bulk time-series insert (`WorkoutRepository`, using acyclic `tracker.model` DTOs `ExtremaUpdate` and `StreamIncrement`, `REQ-PRO-143.4`).
   * `fun createNewTable(workoutName: String, sensorTypes: List<SensorType>)`: Creates dynamic SQLite table for new workout telemetry (`WorkoutSamplesDatabaseManager`).
   * `fun updateWorkoutData(workoutData: WorkoutData)`: Atomic update of aggregate workout summary record (`WorkoutSummariesDatabaseManager`).
   * `fun insertCluster(cluster: WorkoutCluster): Long`: Inserts spatial route cluster definition (`WorkoutClusterDatabaseManager`).
@@ -183,3 +183,4 @@ Each architectural interface defines its provider, consumer, operations, data sc
 | `1.0.1` | 2026-11-18 | AI Agent (`ATT-8202`) | `ATT-8202` | Documented Swim (`recalculateSwimWorkout`), RadarLight (`RadarLightController`), TPMS (`IndirectTpmsEstimator`, `DualWheelTpmsEstimator`), Polar PFTP/PMD (`PolarH10OfflineController`, `PolarVeritySenseOfflineController`, `PolarOnlineStreamingBridge`), and truthful `IF-SWE-05` persistence/callback boundary (`WorkoutClusterEngine` + `ClusterWorkoutDataPort`) (`REQ-PRO-130.2`). |
 | `1.0.2` | 2026-11-27 | Lane 1 Author (`ATT-9791`, `--as agent1`) | `ATT-9791` | Added `minAltValue: Double? = null, maxAltValue: Double? = null` to `IF-SWE-05` `WorkoutClusterEngine.suggestCluster` signature for vertical-relief altitude-extrema gating (`REQ-SET-065`). |
 | `1.0.3` | 2026-11-27 | Lane 2 Author (`ATT-9523`, `--as agent1`) | `ATT-9523` | Re-aligned `IF-SWE-04` error-handling note with `BTLERadarDevice`/`ANTBikeRadarDevice` 3.5 s watchdog and `MySensorManager`/`ProxySensor` event-driven priority fallback (`REQ-NFR-008`). |
+| `1.0.4` | 2026-11-30 | Lane 1 Author (`ATT-9944`, `--as agent1`) | `ATT-9944` | Updated `IF-SWE-06` `WorkoutRepository.recordLiveSample()` DTO parameter types to acyclic `tracker.model.ExtremaUpdate` and `tracker.model.StreamIncrement` (`REQ-PRO-143.4`). |

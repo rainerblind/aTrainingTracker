@@ -36,7 +36,9 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -310,11 +312,13 @@ class TrackerServiceDeviceNameQuotingTest {
         mockkStatic(LocalBroadcastManager::class)
         every { LocalBroadcastManager.getInstance(any()) } returns mockLocalBroadcastManager
 
+        WorkoutRepository.resetForTesting(null)
         service = TrackerService()
     }
 
     @After
     fun tearDown() {
+        WorkoutRepository.resetForTesting(null)
         unmockkAll()
     }
 
@@ -477,31 +481,41 @@ class TrackerServiceDeviceNameQuotingTest {
     }
 
     /**
-     * TST-TRK-021.3: Verifies that repeated unrecoverable SQLite sample insert failures increment
+     * TST-TRK-021.3 / TST-PRO-142.2: Verifies that repeated unrecoverable SQLite sample insert
+     * failures routed through live [WorkoutRepository.recordLiveSample] increment
      * `getSampleInsertFailureCount()` on every failure while rate-limiting `Log.e` emission to the
      * initial burst (`1..3`) and every 60th failure thereafter (`60`).
      */
     @Test
+    @Tst("TST-PRO-142.2")
     fun testSampleInsertFailureCounter_rateLimitsRepeatedSqliteErrors() {
         val mockSamplesDb = mockk<SQLiteDatabase>(relaxed = true)
+        every { mockSamplesManager.database } returns mockSamplesDb
+
         val values = ContentValues()
         values.put("HR", 140)
+        val summaryValues = ContentValues()
         val name2Type = mapOf("HR" to SensorValueType.INTEGER)
 
         val diskFullEx = mockk<SQLiteException>(relaxed = true) {
             every { message } returns "database or disk is full (code 13 SQLITE_FULL)"
         }
+        every { mockSamplesDb.insertOrThrow(any(), any(), any()) } throws diskFullEx
 
+        val repository = WorkoutRepository.getInstance(service)
         val totalFailures = 65
         for (i in 1..totalFailures) {
-            val result = service.handleMissingColumns(
-                mockSamplesDb,
-                "\"2026-10-18_150000\"",
-                values,
-                name2Type,
-                diskFullEx
+            val result = repository.recordLiveSample(
+                baseFileName = "2026-10-18_150000",
+                workoutId = 42L,
+                samplingValues = values,
+                summaryValues = summaryValues,
+                extremaUpdates = emptyList(),
+                streamIncrement = null,
+                name2Type = name2Type,
+                onSampleFailure = { message, ex -> service.logSampleInsertFailure(message, ex) }
             )
-            assertFalse("handleMissingColumns must return false on unrecoverable error (iteration $i)", result)
+            assertFalse("recordLiveSample must return false on unrecoverable error (iteration $i)", result)
         }
 
         assertEquals(

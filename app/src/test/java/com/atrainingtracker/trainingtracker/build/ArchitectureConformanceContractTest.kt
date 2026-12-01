@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.build
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -692,5 +693,110 @@ class ArchitectureConformanceContractTest {
                 throw AssertionError("Core architectural component '$fqcn' must exist on classpath", e)
             }
         }
+    }
+
+    /**
+     * Enforces acyclic `tracker/` <-> `ui.aftermath` architecture boundaries via `tracker.model`,
+     * Compose/UI isolation inside `tracker/` and `tracker/model/`, removal of misplaced Polar/ERTS
+     * assembly from `VehicleDrivingStopTrimCoordinator`, and excision of dead `TrackerService` members
+     * (`REQ-PRO-143.2`, `REQ-PRO-143.4`, `TST-PRO-142.2`, `TST-PRO-142.4`, `ATT-9944`).
+     */
+    @Test
+    @Tst("TST-PRO-142.2", "TST-PRO-142.4")
+    fun testTrackerArchitectureDecoupling_breaksAftermathCycleAndExcisesDeadTrackerMembers() {
+        val mainDir = findMainSourceDir()
+
+        // 1. ui/aftermath/** must NEVER import or reference non-model com.atrainingtracker.trainingtracker.tracker.*
+        val aftermathDir = File(mainDir, "com/atrainingtracker/trainingtracker/ui/aftermath")
+        assertTrue("ui/aftermath directory must exist", aftermathDir.exists() && aftermathDir.isDirectory)
+        val nonModelTrackerRef = Regex("""com\.atrainingtracker\.trainingtracker\.tracker\.(?!model\b)[A-Za-z0-9_]+""")
+        val aftermathViolations = mutableListOf<String>()
+        aftermathDir.walkTopDown().forEach { file ->
+            if (file.isFile && (file.name.endsWith(".kt") || file.name.endsWith(".java"))) {
+                val stripped = stripComments(file.readText())
+                nonModelTrackerRef.findAll(stripped).forEach { match ->
+                    aftermathViolations.add("${normalizePath(file, mainDir)}: ${match.value}")
+                }
+            }
+        }
+        assertTrue(
+            "ui/aftermath must only depend on tracker.model.* (no tracker <-> ui.aftermath cycle, REQ-PRO-143.4):\n  " +
+                aftermathViolations.joinToString("\n  "),
+            aftermathViolations.isEmpty()
+        )
+
+        // 2. tracker/model/** must have 0 imports of ui.*, androidx.compose.*, or parent tracker.<NonModel>
+        val trackerModelDir = File(mainDir, "com/atrainingtracker/trainingtracker/tracker/model")
+        assertTrue("tracker/model directory must exist", trackerModelDir.exists() && trackerModelDir.isDirectory)
+        val modelForbiddenImport = Regex(
+            """^\s*import\s+(?:androidx\.compose\.|com\.atrainingtracker\.trainingtracker\.ui\.|com\.atrainingtracker\.trainingtracker\.tracker\.(?!model\b))"""
+        )
+        val modelViolations = mutableListOf<String>()
+        trackerModelDir.walkTopDown().forEach { file ->
+            if (file.isFile && (file.name.endsWith(".kt") || file.name.endsWith(".java"))) {
+                file.readLines().forEachIndexed { idx, line ->
+                    if (modelForbiddenImport.containsMatchIn(line)) {
+                        modelViolations.add("${normalizePath(file, mainDir)}:${idx + 1}: ${line.trim()}")
+                    }
+                }
+            }
+        }
+        assertTrue(
+            "tracker/model must remain acyclic and free of Compose/UI/parent-tracker imports (REQ-PRO-143.4):\n  " +
+                modelViolations.joinToString("\n  "),
+            modelViolations.isEmpty()
+        )
+
+        // 3. tracker/** must have 0 imports of androidx.compose.*, ui.components.*, or ui.util.*
+        val trackerDir = File(mainDir, "com/atrainingtracker/trainingtracker/tracker")
+        val trackerForbiddenUiImport = Regex(
+            """^\s*import\s+(?:androidx\.compose\.|com\.atrainingtracker\.trainingtracker\.ui\.(?:components|util)\.)"""
+        )
+        val trackerUiViolations = mutableListOf<String>()
+        trackerDir.walkTopDown().forEach { file ->
+            if (file.isFile && (file.name.endsWith(".kt") || file.name.endsWith(".java"))) {
+                file.readLines().forEachIndexed { idx, line ->
+                    if (trackerForbiddenUiImport.containsMatchIn(line)) {
+                        trackerUiViolations.add("${normalizePath(file, mainDir)}:${idx + 1}: ${line.trim()}")
+                    }
+                }
+            }
+        }
+        assertTrue(
+            "tracker/ must not import Compose or ui.components/ui.util overlay helpers (REQ-PRO-143.4):\n  " +
+                trackerUiViolations.joinToString("\n  "),
+            trackerUiViolations.isEmpty()
+        )
+
+        // 4. Dead TrackerService members & misplaced VehicleDrivingStopTrimCoordinator.enqueuePostProcessing excised
+        val trackerClass = Class.forName("com.atrainingtracker.trainingtracker.tracker.TrackerService", false, javaClass.classLoader)
+        val trackerMethods = trackerClass.declaredMethods.map { it.name }.toSet()
+        val trackerFields = trackerClass.declaredFields.map { it.name }.toSet()
+        assertFalse("Dead TrackerService.handleMissingColumns must be deleted", "handleMissingColumns" in trackerMethods)
+        assertFalse("Dead TrackerService.hasColumnInCursor must be deleted", "hasColumnInCursor" in trackerMethods)
+        assertFalse("Dead TrackerService.mTrackerHandle must be deleted", "mTrackerHandle" in trackerFields)
+        assertFalse(
+            "Mutable call-parameter field mDeferHrPhysiologyToPostProcessing must be deleted",
+            "mDeferHrPhysiologyToPostProcessing" in trackerFields
+        )
+
+        val trimCoordinatorClass = Class.forName(
+            "com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinator",
+            false,
+            javaClass.classLoader
+        )
+        assertFalse(
+            "Polar/ERTS request builder must live in WorkoutPostProcessingCoordinator, not VehicleDrivingStopTrimCoordinator",
+            trimCoordinatorClass.declaredMethods.any { it.name == "enqueuePostProcessing" }
+        )
+        val postProcClass = Class.forName(
+            "com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator",
+            false,
+            javaClass.classLoader
+        )
+        assertTrue(
+            "WorkoutPostProcessingCoordinator must own enqueueFromEndWorkout()",
+            postProcClass.declaredMethods.any { it.name == "enqueueFromEndWorkout" }
+        )
     }
 }
