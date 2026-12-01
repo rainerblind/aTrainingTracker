@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.repositories
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -362,8 +364,9 @@ class BANALServiceRepositoryItpmsWiringTest {
         val rearDevice = createWheelDevice(rearId, 2.105) { rearDist }
 
         var ts = 50_000L
-        // Phase 1: 40 ticks at 10 m/s = 400 m (> 300 m lock) with NO GNSS fix, accuracy, or bearing
-        repeat(40) {
+        // Phase 1: 40 ticks at 10 m/s = 400 m (> 300 m lock) with NO GNSS fix, accuracy, or bearing.
+        // Allow off-main-thread baseline hydration for calibrated front & rear sensors after tick 0.
+        repeat(40) { idx ->
             repository.processItpmsTelemetryTick(
                 wheelDevices = listOf(frontDevice, rearDevice),
                 location = null,
@@ -374,6 +377,7 @@ class BANALServiceRepositoryItpmsWiringTest {
                 yawRateRadPerSec = 0.0,
                 timestampMs = ts
             )
+            if (idx == 0) testScheduler.advanceUntilIdle()
             frontDist += 10.0
             rearDist += 10.0
             ts += 1000L
@@ -633,4 +637,427 @@ class BANALServiceRepositoryItpmsWiringTest {
             deviceRepo.cancelScopeForTesting()
         }
     }
+
+    // REQ-SEN-036.2 / TST-SEN-036.2
+    @Test
+    @Tst("TST-SEN-036.2")
+    fun testUncalibratedAndMixedPair_suppressesDualWheelAlertsWhileCalibratedWheelStillAlertsGnss_tstSen036_2() =
+        runTest(testDispatcher) {
+            val frontId = 601L
+            val rearId = 602L
+            // Front calibrated (2.130 m), Rear uncalibrated (0.0 m)
+            repository.configureItpmsForTesting(
+                loader = { id -> if (id == frontId) 2.130 else 0.0 },
+                ioDispatcher = testDispatcher
+            )
+            repository.setCachedWheelPosition(frontId, WheelPosition.FRONT, equipmentId = 20L)
+            repository.setCachedWheelPosition(rearId, WheelPosition.REAR, equipmentId = 20L)
+
+            var frontDist = 0.0
+            var rearDist = 0.0
+            val frontDevice = createWheelDevice(frontId, 2.130) { frontDist }
+            val rearDevice = createWheelDevice(rearId, 2.130) { rearDist }
+
+            val metersPerDegLat = 111194.92664455873
+            var lat = 48.0
+            var ts = 100_000L
+
+            // Phase 1: 2.1 km straight riding with front deflated (-0.7% -> 2.115 m) and rear at 2.100 m
+            repeat(215) { idx ->
+                repository.processItpmsTelemetryTick(
+                    wheelDevices = listOf(frontDevice, rearDevice),
+                    location = LatLng(lat, 11.0),
+                    accuracyMeters = 3.0,
+                    bearingDeg = 0.0,
+                    speedMps = 10.0,
+                    altitudeMeters = 500.0,
+                    yawRateRadPerSec = 0.0,
+                    timestampMs = ts
+                )
+                if (idx == 0) testScheduler.advanceUntilIdle()
+                lat += 10.0 / metersPerDegLat
+                frontDist += (10.0 / 2.115) * 2.130
+                rearDist += (10.0 / 2.100) * 2.130
+                ts += 1000L
+            }
+
+            // Calibrated front wheel MUST emit single-wheel LowPressure alert; dual-wheel must stay suppressed
+            val frontAlert = WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()
+            assertNotNull("Calibrated front wheel in mixed pair must still fire GNSS LowPressure alert", frontAlert)
+            assertEquals("Low Tire Pressure", frontAlert!!.title)
+            assertFalse("Mixed pair must keep DualWheelTpmsEstimator uncalibrated", repository.dualWheelTpmsEstimator.isCalibrated)
+            assertFalse("Mixed pair must not lock DualWheelTpmsEstimator", repository.dualWheelTpmsEstimator.isStartLocked)
+
+            // Phase 2: Severe 1.5% rear puncture -> BOTH dual-wheel AND rear single-wheel SlowPuncture MUST remain suppressed
+            WorkoutNavigationEvents.consumeTpmsAlert()
+            repeat(250) {
+                repository.processItpmsTelemetryTick(
+                    wheelDevices = listOf(frontDevice, rearDevice),
+                    location = LatLng(lat, 11.0),
+                    accuracyMeters = 3.0,
+                    bearingDeg = 0.0,
+                    speedMps = 10.0,
+                    altitudeMeters = 500.0,
+                    yawRateRadPerSec = 0.0,
+                    timestampMs = ts
+                )
+                lat += 10.0 / metersPerDegLat
+                frontDist += (10.0 / 2.115) * 2.130
+                rearDist += (10.0 / (2.100 * 0.985)) * 2.130
+                ts += 1000L
+            }
+
+            assertNull(
+                "Mixed pair must suppress DualWheel and uncalibrated Rear SlowPuncture alerts",
+                WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()
+            )
+            assertTrue("Uncalibrated rear wheel must still lock startCircumferenceMeters for persistence",
+                repository.perDeviceItpmsEstimators[rearId]?.isStartLocked == true)
+        }
+
+    // REQ-SEN-036.3 / TST-SEN-036.3
+    @Test
+    @Tst("TST-SEN-036.3")
+    fun testStopTrackingDuplicateClearBreadcrumbs_preservesLockedBaselineForPersistAndClearsOnNextStart_tstSen036_3() =
+        runTest(testDispatcher) {
+            val newSensorId = 701L
+            val calibratedSensorId = 702L
+            val rawDb = mutableMapOf(
+                newSensorId to 0.0,
+                calibratedSensorId to 2.135
+            )
+            val writtenBaselines = mutableMapOf<Long, Double>()
+
+            repository.configureItpmsForTesting(
+                loader = null,
+                ioDispatcher = testDispatcher,
+                rawReader = { id -> rawDb[id] ?: 0.0 },
+                writer = { id, meters ->
+                    writtenBaselines[id] = meters
+                    rawDb[id] = meters
+                },
+                historyReader = { emptyList() }
+            )
+
+            // Lock both sensors (new sensor @ 2.088 m, already-calibrated sensor @ 2.110 m)
+            val estNew = repository.perDeviceItpmsEstimators.getOrPut(newSensorId) {
+                com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(0.0)
+            }
+            val estCal = repository.perDeviceItpmsEstimators.getOrPut(calibratedSensorId) {
+                com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(2.135)
+            }
+            estNew.onGatedStep(2050.0, 2050.0 / 2.088)
+            estCal.onGatedStep(2050.0, 2050.0 / 2.110)
+            assertTrue(estNew.isStartLocked)
+            assertTrue(estCal.isStartLocked)
+
+            // Simulate TrainingApplication.stopTracking() -> synchronous clearBreadcrumbs() + trackingModeReceiver(READY) -> clearBreadcrumbs()
+            repository.clearBreadcrumbs()
+            repository.clearBreadcrumbs()
+            assertFalse("Estimators are reset by clearBreadcrumbs()", estNew.isStartLocked)
+
+            // Async PostWorkoutFinalizer invokes persistConvergedCircumferences() even with equipmentId = null (unlinked sensor)
+            // DeviceDataRepository.INSTANCE is null -> must NOT cold-create INSTANCE (coding_standards §5.5)
+            val inserted = repository.persistConvergedCircumferences(equipmentId = null, timestampMs = 999_000L)
+            assertTrue("Unlinked sensor returns empty Equipment history list", inserted.isEmpty())
+            assertEquals("Uncalibrated sensor must persist learned baseline despite double clearBreadcrumbs()", 2.088, writtenBaselines[newSensorId] ?: 0.0, 0.002)
+            assertFalse("Already-calibrated baseline (> 0.0) MUST NOT be overwritten", writtenBaselines.containsKey(calibratedSensorId))
+            assertEquals(2.135, rawDb[calibratedSensorId] ?: 0.0, 1e-6)
+
+            // Verify READY -> TRACKING discards any unconsumed stale snapshot from an aborted session
+            val abortedId = 703L
+            rawDb[abortedId] = 0.0
+            val estAborted = repository.perDeviceItpmsEstimators.getOrPut(abortedId) {
+                com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(0.0)
+            }
+            estAborted.onGatedStep(2050.0, 2050.0 / 2.075)
+            repository.clearBreadcrumbs()
+            repository.onItpmsTrackingStartedForTesting()
+            repository.persistConvergedCircumferences(equipmentId = null, timestampMs = 1_000_000L)
+            assertFalse("READY -> TRACKING must discard unconsumed stale pending snapshot", writtenBaselines.containsKey(abortedId))
+        }
+
+    // REQ-SEN-036.4 / TST-SEN-036.4
+    @Test
+    @Tst("TST-SEN-036.4")
+    fun testMidRideReset_wipesLockedEstimatorPendingBufferAndDualWheelStateForFreshRelock_tstSen036_4() =
+        runTest(testDispatcher) {
+            val frontId = 801L
+            val rearId = 802L
+            val rawDb = mutableMapOf(frontId to 2.130, rearId to 2.130)
+            val written = mutableMapOf<Long, Double>()
+
+            repository.configureItpmsForTesting(
+                loader = null,
+                ioDispatcher = testDispatcher,
+                rawReader = { id -> rawDb[id] ?: 0.0 },
+                writer = { id, meters ->
+                    written[id] = meters
+                    rawDb[id] = meters
+                },
+                historyReader = { emptyList() }
+            )
+            repository.setCachedWheelPosition(frontId, WheelPosition.FRONT)
+            repository.setCachedWheelPosition(rearId, WheelPosition.REAR)
+
+            var fDist = 0.0
+            var rDist = 0.0
+            val frontDev = createWheelDevice(frontId, 2.130) { fDist }
+            val rearDev = createWheelDevice(rearId, 2.130) { rDist }
+            val metersPerDegLat = 111194.92664455873
+            var lat = 48.0
+            var ts = 200_000L
+
+            // Ride 2.1 km with deflated front tire (2.100 m) -> locks front estimator & dual-wheel estimator
+            repeat(215) { idx ->
+                repository.processItpmsTelemetryTick(
+                    listOf(frontDev, rearDev), LatLng(lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, ts
+                )
+                if (idx == 0) testScheduler.advanceUntilIdle()
+                lat += 10.0 / metersPerDegLat
+                fDist += (10.0 / 2.100) * 2.130
+                rDist += (10.0 / 2.130) * 2.130
+                ts += 1000L
+            }
+            val frontEst = repository.perDeviceItpmsEstimators[frontId]!!
+            assertTrue(frontEst.isStartLocked)
+            assertEquals(2.100, frontEst.startCircumferenceMeters, 0.002)
+            assertTrue(repository.dualWheelTpmsEstimator.isStartLocked)
+
+            // Athlete pumps front tire mid-ride and taps Reset Baseline -> Devices.db stores -1.0
+            rawDb[frontId] = DevicesDatabaseManager.BASELINE_PENDING_RECALIBRATION
+            DeviceDataRepository.notifyBaselineCircumferenceChanged(frontId)
+            testScheduler.advanceUntilIdle()
+
+            assertFalse("Mid-ride reset must clear isStartLocked on reset estimator", frontEst.isStartLocked)
+            assertEquals(0.0, frontEst.baselineCircumferenceMeters, 1e-6)
+            assertFalse("Mid-ride reset must clear dualWheelTpmsEstimator lock", repository.dualWheelTpmsEstimator.isStartLocked)
+            assertFalse("Mid-ride reset must mark dualWheelTpmsEstimator uncalibrated", repository.dualWheelTpmsEstimator.isCalibrated)
+
+            // Continue riding 2.1 km on freshly pumped tire (2.128 m) -> must re-lock 2.128 m and persist 2.128 m (NOT 2.100 m)
+            WorkoutNavigationEvents.consumeTpmsAlert()
+            repeat(215) {
+                repository.processItpmsTelemetryTick(
+                    listOf(frontDev, rearDev), LatLng(lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, ts
+                )
+                lat += 10.0 / metersPerDegLat
+                fDist += (10.0 / 2.128) * 2.130
+                rDist += (10.0 / 2.130) * 2.130
+                ts += 1000L
+            }
+            assertTrue(frontEst.isStartLocked)
+            assertEquals(2.128, frontEst.startCircumferenceMeters, 0.002)
+            assertNull("No alert during silent post-reset learning", WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull())
+
+            repository.clearBreadcrumbs()
+            testScheduler.advanceUntilIdle()
+            repository.persistConvergedCircumferences(equipmentId = null, timestampMs = ts)
+            assertEquals("Must persist freshly pumped 2.128 m, NOT stale pre-pump 2.100 m", 2.128, written[frontId] ?: 0.0, 0.002)
+        }
+
+    // REQ-SEN-036.4 / TST-SEN-036.4
+    @Test
+    @Tst("TST-SEN-036.4")
+    fun testLegacyGnssAutoHistoryBackfill_andExplicitResetNoBackfill_tstSen036_4() = runTest(testDispatcher) {
+        val legacyGnssId = 901L
+        val legacyManualId = 902L
+        val explicitResetId = 903L
+
+        val rawDb = mutableMapOf(
+            legacyGnssId to 0.0,
+            legacyManualId to 0.0,
+            explicitResetId to DevicesDatabaseManager.BASELINE_PENDING_RECALIBRATION
+        )
+        val written = mutableMapOf<Long, Double>()
+        val history = mapOf(
+            legacyGnssId to listOf(
+                com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord(
+                    1, 1, 1000L, WheelPosition.FRONT, 2096,
+                    com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord.SOURCE_GNSS_AUTO
+                )
+            ),
+            legacyManualId to listOf(
+                com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord(
+                    2, 1, 1000L, WheelPosition.FRONT, 2096,
+                    com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord.SOURCE_GNSS_AUTO
+                ),
+                com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord(
+                    3, 1, 2000L, WheelPosition.FRONT, 2136,
+                    com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord.SOURCE_MANUAL_RESET
+                )
+            ),
+            explicitResetId to listOf(
+                com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord(
+                    4, 1, 1000L, WheelPosition.FRONT, 2096,
+                    com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord.SOURCE_GNSS_AUTO
+                )
+            )
+        )
+
+        repository.configureItpmsForTesting(
+            loader = null,
+            ioDispatcher = testDispatcher,
+            rawReader = { id -> rawDb[id] ?: 0.0 },
+            writer = { id, m -> written[id] = m; rawDb[id] = m },
+            historyReader = { id -> history[id].orEmpty() }
+        )
+
+        val d1 = createWheelDevice(legacyGnssId, 2.100) { 0.0 }
+        val d2 = createWheelDevice(legacyManualId, 2.100) { 0.0 }
+        val d3 = createWheelDevice(explicitResetId, 2.100) { 0.0 }
+        repository.processItpmsTelemetryTick(
+            listOf(d1, d2, d3), LatLng(48.0, 11.0), 3.0, 0.0, 8.0, 500.0, 0.0, 1_000L
+        )
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(
+            "Legacy 0.0 + latest SOURCE_GNSS_AUTO must auto-backfill once",
+            2.096,
+            repository.perDeviceItpmsEstimators[legacyGnssId]!!.baselineCircumferenceMeters,
+            1e-6
+        )
+        assertEquals(2.096, written[legacyGnssId] ?: 0.0, 1e-6)
+        assertEquals(
+            "Legacy 0.0 + latest SOURCE_MANUAL_RESET must stay uncalibrated (0.0)",
+            0.0,
+            repository.perDeviceItpmsEstimators[legacyManualId]!!.baselineCircumferenceMeters,
+            1e-6
+        )
+        assertFalse(written.containsKey(legacyManualId))
+        assertEquals(
+            "Explicit reset (-1.0) MUST NEVER backfill old SOURCE_GNSS_AUTO history",
+            0.0,
+            repository.perDeviceItpmsEstimators[explicitResetId]!!.baselineCircumferenceMeters,
+            1e-6
+        )
+        assertFalse(written.containsKey(explicitResetId))
+    }
+
+    // REQ-SEN-036.4 / TST-SEN-036.4: Post-reset (-1.0) ride must preserve learned baseline across
+    // mid-ride sensor connect/disconnect refreshes and stopTracking() clearBreadcrumbs() + advanceUntilIdle()
+    @Test
+    @Tst("TST-SEN-036.4")
+    fun testPostResetRide_clearBreadcrumbsAndMidRideRefreshPreserveLearnedBaseline_tstSen036_4() =
+        runTest(testDispatcher) {
+            val sensorId = 951L
+            val rawDb = mutableMapOf(sensorId to DevicesDatabaseManager.BASELINE_PENDING_RECALIBRATION)
+            val written = mutableMapOf<Long, Double>()
+
+            repository.configureItpmsForTesting(
+                loader = null,
+                ioDispatcher = testDispatcher,
+                rawReader = { id -> rawDb[id] ?: 0.0 },
+                writer = { id, m -> written[id] = m; rawDb[id] = m },
+                historyReader = { emptyList() }
+            )
+
+            var wheelDist = 0.0
+            val wheelDev = createWheelDevice(sensorId, 2.136) { wheelDist }
+            val metersPerDegLat = 111194.92664455873
+            var lat = 48.0
+            var ts = 300_000L
+
+            // Ride #1 after explicit reset (-1.0): 2.1 km -> locks 2.090 m silently
+            repeat(215) { idx ->
+                repository.processItpmsTelemetryTick(
+                    listOf(wheelDev), LatLng(lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, ts
+                )
+                if (idx == 0) testScheduler.advanceUntilIdle()
+                lat += 10.0 / metersPerDegLat
+                wheelDist += (10.0 / 2.090) * 2.136
+                ts += 1000L
+            }
+
+            val est = repository.perDeviceItpmsEstimators[sensorId]!!
+            assertTrue("Post-reset ride must lock startCircumferenceMeters", est.isStartLocked)
+            assertEquals(2.090, est.startCircumferenceMeters, 0.002)
+            assertNull("Zero alerts during silent post-reset learning", WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull())
+
+            // Simulate mid-ride unrelated sensor connect/disconnect -> refreshAllItpmsBaselines() re-reads -1.0
+            repository.refreshAllItpmsBaselines()
+            testScheduler.advanceUntilIdle()
+            assertTrue("Passive refreshAllItpmsBaselines() must NOT wipe locked circumference on -1.0 sensor", est.isStartLocked)
+            assertEquals(2.090, est.startCircumferenceMeters, 0.002)
+
+            // Simulate stopTracking(): duplicate clearBreadcrumbs() with async refreshAllBaselines() completing BEFORE PostWorkoutFinalizer
+            repository.clearBreadcrumbs()
+            testScheduler.advanceUntilIdle()
+            repository.clearBreadcrumbs()
+            testScheduler.advanceUntilIdle()
+
+            repository.persistConvergedCircumferences(equipmentId = null, timestampMs = ts)
+            assertEquals(
+                "Post-reset ride MUST persist learned 2.090 m despite clearBreadcrumbs() -> refreshAllBaselines() re-reading -1.0",
+                2.090,
+                written[sensorId] ?: 0.0,
+                0.002
+            )
+
+            // Also verify explicit mid-ride reset notification on an already-uncalibrated (-1.0) sensor STILL wipes lock
+            val uncalMidRideId = 952L
+            rawDb[uncalMidRideId] = DevicesDatabaseManager.BASELINE_PENDING_RECALIBRATION
+            val uncalEst = repository.perDeviceItpmsEstimators.getOrPut(uncalMidRideId) {
+                com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(0.0)
+            }
+            uncalEst.onGatedStep(2050.0, 2050.0 / 2.070)
+            assertTrue(uncalEst.isStartLocked)
+            DeviceDataRepository.notifyBaselineCircumferenceChanged(uncalMidRideId)
+            testScheduler.advanceUntilIdle()
+            assertFalse(
+                "Explicit baselineCircumferenceChanged event MUST still reset an already-uncalibrated (-1.0) estimator",
+                uncalEst.isStartLocked
+            )
+        }
+
+    // REQ-SEN-036.3 / TST-SEN-036.3: Stale in-flight baseline load reading -1.0/0.0 completing after
+    // persistConvergedCircumferences() must be rejected by generation bump and never revert learned cache to 0.0
+    @Test
+    @Tst("TST-SEN-036.3")
+    fun testPersistLearnedBaseline_invalidatesStaleInFlightBaselineLoad_tstSen036_3() =
+        runTest(testDispatcher) {
+            val sensorId = 961L
+            val rawDb = mutableMapOf(sensorId to DevicesDatabaseManager.BASELINE_PENDING_RECALIBRATION)
+            val staleReadGate = kotlinx.coroutines.CompletableDeferred<Double>()
+            var useGate = true
+
+            repository.configureItpmsForTesting(
+                loader = { id ->
+                    if (id == sensorId && useGate) {
+                        staleReadGate.await()
+                    } else {
+                        rawDb[id] ?: 0.0
+                    }
+                },
+                ioDispatcher = testDispatcher,
+                rawReader = { id -> rawDb[id] ?: 0.0 },
+                writer = { id, m -> rawDb[id] = m },
+                historyReader = { emptyList() }
+            )
+
+            val est = repository.perDeviceItpmsEstimators.getOrPut(sensorId) {
+                com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(0.0)
+            }
+            est.onGatedStep(2050.0, 2050.0 / 2.095)
+            assertTrue(est.isStartLocked)
+
+            // Trigger an in-flight baseline load via clearBreadcrumbs() -> refreshAllBaselines() that suspends on staleReadGate
+            repository.clearBreadcrumbs()
+            testScheduler.runCurrent()
+
+            // PostWorkoutFinalizer persists learned 2.095 m while the stale read is still suspended
+            useGate = false
+            repository.persistConvergedCircumferences(equipmentId = null, timestampMs = 500_000L)
+            assertEquals(2.095, est.baselineCircumferenceMeters, 0.002)
+
+            // Now the stale in-flight load completes with stale -1.0 -> generation mismatch MUST discard it
+            staleReadGate.complete(DevicesDatabaseManager.BASELINE_PENDING_RECALIBRATION)
+            testScheduler.advanceUntilIdle()
+
+            assertEquals(
+                "Stale in-flight baseline load completing after persist must NOT overwrite learned 2.095 m back to 0.0",
+                2.095,
+                est.baselineCircumferenceMeters,
+                0.002
+            )
+        }
 }

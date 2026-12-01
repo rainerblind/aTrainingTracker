@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.banalservice.tpms
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -301,5 +303,28 @@ class IndirectTpmsEstimatorTest {
 
         assertFalse(estimator.isStartLocked)
         assertEquals(0.0, estimator.startCircumferenceMeters, 0.0001)
+    }
+
+    // REQ-SEN-036.1 / TST-SEN-036.1
+    @Test
+    @Tst("TST-SEN-036.1")
+    fun testUncalibratedBaseline_locksStartCircumferenceWhileSuppressingLowPressureAndSlowPuncture_tstSen036_1() {
+        for (uncalibratedBaseline in listOf(0.0, -1.0, Double.NaN)) {
+            val est = IndirectTpmsEstimator(baselineCircumferenceMeters = uncalibratedBaseline)
+            assertFalse("Baseline $uncalibratedBaseline must not be calibrated", est.isBaselineCalibrated)
+
+            // Phase 1: 2.05 km riding at 2.085 m must still lock startCircumferenceMeters with ZERO LowPressure alert
+            val lockAlert = est.onGatedStep(2050.0, 2050.0 / 2.085)
+            assertNull("Uncalibrated sensor must suppress LowPressure alert", lockAlert)
+            assertTrue("Phase 1 must still lock startCircumferenceMeters for persistence", est.isStartLocked)
+            assertEquals(2.085, est.startCircumferenceMeters, 0.001)
+
+            // Phase 2: simulate severe 1.5% in-ride drop -> must emit ZERO SlowPuncture alerts while uncalibrated
+            val deflatedCirc = 2.085 * (1.0 - 0.015)
+            repeat(50) {
+                val punctureAlert = est.onGatedStep(50.0, 50.0 / deflatedCirc)
+                assertNull("Uncalibrated sensor must suppress SlowPuncture alerts on ride #1", punctureAlert)
+            }
+        }
     }
 }

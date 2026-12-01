@@ -15,6 +15,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.equipment
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
@@ -219,5 +221,72 @@ class EquipmentViewModelLifecycleTest {
 
         assertEquals(listOf(roadBike, gravelBike), viewModel.bikeSportTypes)
         verify(exactly = 2) { mockEquipmentRepo.getEquipmentItems(BSportType.BIKE) }
+    }
+
+    // REQ-SEN-036.4 / TST-SEN-036.4
+    @Test
+    @Tst("TST-SEN-036.4")
+    fun testResetCircumferenceBaseline_armsOnlyWheelCapableSensorsAndLeavesNonWheelUntouched_tstSen036_4() {
+        every { mockEquipmentRepo.getEquipmentItems(any<BSportType>()) } returns emptyList()
+        every { mockEquipmentRepo.getDeviceIdsForEquipment(7L) } returns listOf(10L, 11L, 12L, 13L, 14L, 15L)
+        every { mockEquipmentRepo.getDeviceWheelPositionsForEquipment(7L) } returns mapOf(
+            10L to com.atrainingtracker.trainingtracker.database.WheelPosition.FRONT
+        )
+
+        fun uiDevice(
+            id: Long,
+            type: com.atrainingtracker.banalservice.devices.DeviceType,
+            wheelPower: Boolean = false
+        ) = com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData(
+            id = id,
+            protocol = com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE,
+            deviceType = type,
+            lastSeen = null,
+            manufacturer = "Test",
+            deviceName = "Sensor-$id",
+            isPaired = true,
+            linkedEquipment = listOf("Bike"),
+            availableEquipment = listOf("Bike"),
+            powerFeaturesFlags = null,
+            batteryPercentage = 90,
+            deviceTypeIconRes = 0,
+            batteryStatusIconRes = 0,
+            onEquipmentResId = 0,
+            wheelCircumference = null,
+            calibrationFactor = null,
+            powerFeatures = if (type == com.atrainingtracker.banalservice.devices.DeviceType.BIKE_POWER) {
+                com.atrainingtracker.banalservice.ui.devices.devicedata.BikePowerFeatures(
+                    wheelRevolutionDataSupported = wheelPower
+                )
+            } else null,
+            isConnected = false,
+            mainValue = null,
+            allValues = null
+        )
+
+        every { mockDeviceRepo.getDeviceSnapshotById(10L) } returns uiDevice(10L, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_SPEED)
+        every { mockDeviceRepo.getDeviceSnapshotById(11L) } returns uiDevice(11L, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_POWER, wheelPower = true)
+        every { mockDeviceRepo.getDeviceSnapshotById(12L) } returns uiDevice(12L, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_POWER, wheelPower = false)
+        every { mockDeviceRepo.getDeviceSnapshotById(13L) } returns uiDevice(13L, com.atrainingtracker.banalservice.devices.DeviceType.HRM)
+        every { mockDeviceRepo.getDeviceSnapshotById(14L) } returns uiDevice(14L, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_CADENCE)
+        every { mockDeviceRepo.getDeviceSnapshotById(15L) } returns uiDevice(15L, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_RADAR)
+        coEvery { mockDeviceRepo.resetTirePressureBaseline(any(), any()) } returns Unit
+
+        val viewModel = createViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.resetCircumferenceBaseline(7L)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Strictly wheel-capable sensors (#10 BIKE_SPEED and #11 wheel-capable BIKE_POWER) are armed
+        coVerify(exactly = 1) { mockDeviceRepo.resetTirePressureBaseline(10L, null) }
+        coVerify(exactly = 1) { mockDeviceRepo.resetTirePressureBaseline(11L, null) }
+        // Non-wheel sensors (#12 power-only, #13 HRM, #14 cadence, #15 radar) MUST stay untouched
+        coVerify(exactly = 0) { mockDeviceRepo.resetTirePressureBaseline(12L, any()) }
+        coVerify(exactly = 0) { mockDeviceRepo.resetTirePressureBaseline(13L, any()) }
+        coVerify(exactly = 0) { mockDeviceRepo.resetTirePressureBaseline(14L, any()) }
+        coVerify(exactly = 0) { mockDeviceRepo.resetTirePressureBaseline(15L, any()) }
+        // Zero hardcoded 2105 mm manual history entries written
+        verify(exactly = 0) { mockEquipmentRepo.addCircumferenceHistory(any(), any(), any(), any(), any()) }
     }
 }

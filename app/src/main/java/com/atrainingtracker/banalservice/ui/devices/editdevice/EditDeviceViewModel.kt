@@ -545,17 +545,18 @@ class EditDeviceViewModel internal constructor(
     }
 
     /**
-     * Stages a tire pressure baseline (iTPMS) reset to the currently selected wheel circumference
-     * in draft state without writing to `Devices.db` or `Equipment.db` until [saveChanges] is called
-     * (`REQ-TRK-050`, `REQ-SEN-033.2`, `REQ-UI-2799.2`, `ATT-8125`).
+     * Stages a silent-learning tire pressure baseline reset (`BASELINE_PENDING_RECALIBRATION = -1.0`)
+     * in draft state without writing to `Devices.db` until [saveChanges] is called
+     * (`REQ-SEN-036.4`, `REQ-UI-2799.2`, `ATT-9948`).
      */
     fun resetTirePressureBaseline() {
         if (_editingId.value == null && deviceSnapshot.value == null) return
         val currentCircumference = deviceSnapshot.value?.wheelCircumference
-        val currentBaselineMeters = currentCircumference?.let { it / 1000.0 } ?: 0.0
         pendingBaselineResetCircumferenceMm = currentCircumference
         hasPendingBaselineReset = true
-        updateState { it.copy(baselineCircumference = currentBaselineMeters) }
+        updateState {
+            it.copy(baselineCircumference = DeviceDataRepository.BASELINE_PENDING_RECALIBRATION)
+        }
     }
 
     /**
@@ -608,7 +609,7 @@ class EditDeviceViewModel internal constructor(
         val radarDraft = _radarLightDraft.value
         val ertsDraft = _postWorkoutErtsDraft.value
         val shouldResetBaseline = hasPendingBaselineReset
-        val baselineCircumferenceMm = pendingBaselineResetCircumferenceMm ?: finalState.wheelCircumference
+        val baselineCircumferenceMm = finalState.wheelCircumference ?: pendingBaselineResetCircumferenceMm
 
         hasUnsavedChanges = false
         hasPendingBaselineReset = false
@@ -665,9 +666,6 @@ class EditDeviceViewModel internal constructor(
             if (shouldResetBaseline) {
                 devicesRepository.resetTirePressureBaseline(id, baselineCircumferenceMm)
                 val refreshedHistory = withContext(ioDispatcher) {
-                    if (baselineCircumferenceMm != null && baselineCircumferenceMm > 0) {
-                        equipmentRepository.recordManualBaselineResetForDevice(id, baselineCircumferenceMm)
-                    }
                     equipmentRepository.getCircumferenceHistoryForDevice(id)
                 }
                 if (_editingId.value == id) {

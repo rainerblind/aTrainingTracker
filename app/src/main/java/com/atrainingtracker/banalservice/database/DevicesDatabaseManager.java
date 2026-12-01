@@ -659,9 +659,15 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
         db.update(DevicesDbHelper.DEVICES, values, DevicesDbHelper.C_ID + "=?", new String[]{String.valueOf(deviceID)});
     }
 
+    /**
+     * Sentinel persisted in {@link DevicesDbHelper#BASELINE_CIRCUMFERENCE} when the user explicitly
+     * resets the iTPMS tire-pressure baseline, arming silent GNSS calibration on the next ride
+     * without backfilling legacy history (REQ-SEN-036.4, ATT-9948).
+     */
+    public static final double BASELINE_PENDING_RECALIBRATION = -1.0;
+
     public void resetBaselineCircumference(long deviceID) {
-        double calib = getCalibrationFactor(deviceID);
-        setBaselineCircumference(deviceID, calib);
+        setBaselineCircumference(deviceID, BASELINE_PENDING_RECALIBRATION);
     }
 
     public boolean isPolarH10OfflineRecordingEnabled(long deviceID) {

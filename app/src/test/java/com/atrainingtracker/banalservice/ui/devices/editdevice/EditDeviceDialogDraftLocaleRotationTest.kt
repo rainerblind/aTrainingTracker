@@ -274,13 +274,17 @@ class EditDeviceDialogDraftLocaleRotationTest {
         assertFalse(AttFusedAltitudePreferences.isBarometerEnabled(app))
         assertTrue(AttFusedAltitudePreferences.isDemEnabled(app))
 
-        // 4. TPMS Baseline Reset: staged in draft -> rotation preserves -> Cancel writes ZERO to Devices/Equipment DB
+        // 4. TPMS Baseline Reset: staged as BASELINE_PENDING_RECALIBRATION (-1.0) in draft -> rotation preserves -> Cancel writes ZERO
         vm.loadInitialDeviceData(13L)
         vm.onWheelCircumferenceChanged(2140)
         vm.resetTirePressureBaseline()
         vm.loadInitialDeviceData(13L) // simulated rotation
         assertEquals(2140, vm.deviceSnapshot.value?.wheelCircumference)
-        assertEquals(2.140, vm.deviceSnapshot.value?.baselineCircumference ?: 0.0, 1e-6)
+        assertEquals(
+            DeviceDataRepository.BASELINE_PENDING_RECALIBRATION,
+            vm.deviceSnapshot.value?.baselineCircumference ?: 0.0,
+            1e-6
+        )
         vm.discardDraft()
         coVerify(exactly = 0) { devicesRepo.resetTirePressureBaseline(any(), any()) }
         verify(exactly = 0) { equipRepo.recordManualBaselineResetForDevice(any(), any(), any()) }

@@ -128,13 +128,22 @@ internal fun WheelCircumferenceSection(
             modifier = Modifier.testTag("wheel_circumference_auto_hint")
         )
 
-        val baselineMm = baselineCircumferenceMeters?.let { (it * 1000.0).roundToInt() }
+        val baselineMm = baselineCircumferenceMeters
+            ?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { (it * 1000.0).roundToInt() }
         if (baselineMm != null && baselineMm > 0) {
             Text(
                 text = stringResource(R.string.devices_wheel_baseline_format, baselineMm),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("wheel_circumference_baseline_label")
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.devices_wheel_baseline_pending),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("wheel_circumference_baseline_pending_label")
             )
         }
 
