@@ -353,4 +353,29 @@
     <string name="morning_hrv_sleep_picker_wakeup_title">起床時刻を選択</string>
     <string name="morning_hrv_sleep_summary_with_range">睡眠: %1$s (%2$s – %3$s)</string>
     <string name="morning_hrv_sleep_summary_duration_only">睡眠: %1$s</string>
+
+    <!-- Fitness & Physiology Wellness Tab & 3-Lane Trend Chart (ATT-9952 / REQ-HRV-056) -->
+    <string name="fitness_tab_wellness">ウェルネス</string>
+    <string name="wellness_log_morning_cta">朝のウェルネスを記録</string>
+    <string name="wellness_trend_title">朝のウェルネス</string>
+    <string name="wellness_trend_subtitle">睡眠・朝の体調・コンテキストタグ</string>
+    <string name="wellness_range_7d">7日間</string>
+    <string name="wellness_range_14d">14日間</string>
+    <string name="wellness_range_28d">4週間</string>
+    <string name="wellness_lane_sleep">睡眠 (時間)</string>
+    <string name="wellness_lane_ratings">評価 (1–5)</string>
+    <string name="wellness_lane_tags">タグ</string>
+    <string name="wellness_legend_sleep_duration">睡眠</string>
+    <string name="wellness_legend_sleep_target">目標 7.5h</string>
+    <string name="wellness_legend_sleep_quality">睡眠の質</string>
+    <string name="wellness_legend_morning_feeling">朝の体調</string>
+    <string name="wellness_legend_muscle_soreness">筋肉痛</string>
+    <string name="wellness_legend_alcohol_scale">飲酒 (1–4+)</string>
+    <string name="wellness_readout_no_entry">記録なし</string>
+    <string name="wellness_readout_score_fmt">%1$s: %2$d/5</string>
+    <string name="wellness_readout_scrub_hint">タップまたはドラッグで日別表示</string>
+    <string name="wellness_empty_onboarding_title">朝のウェルネスを記録</string>
+    <string name="wellness_empty_onboarding_desc">モーニングチェックで睡眠時間、朝の体調、筋肉痛、コンテキストタグを記録できます（HRVセンサー不要）。</string>
+    <string name="wellness_empty_window_title">この期間の記録はありません</string>
+    <string name="wellness_empty_window_desc">より長い期間に切り替えるか、新しいモーニングチェックを記録してください。</string>
 </resources>

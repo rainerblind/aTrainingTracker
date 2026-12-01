@@ -353,4 +353,29 @@
     <string name="morning_hrv_sleep_picker_wakeup_title">Select Wake-up Time</string>
     <string name="morning_hrv_sleep_summary_with_range">Sleep: %1$s (%2$s – %3$s)</string>
     <string name="morning_hrv_sleep_summary_duration_only">Sleep: %1$s</string>
+
+    <!-- Fitness & Physiology Wellness Tab & 3-Lane Trend Chart (ATT-9952 / REQ-HRV-056) -->
+    <string name="fitness_tab_wellness">Wellness</string>
+    <string name="wellness_log_morning_cta">Log Morning Wellness</string>
+    <string name="wellness_trend_title">Morning Wellness</string>
+    <string name="wellness_trend_subtitle">Sleep, morning feeling &amp; context tags</string>
+    <string name="wellness_range_7d">7 days</string>
+    <string name="wellness_range_14d">14 days</string>
+    <string name="wellness_range_28d">4 weeks</string>
+    <string name="wellness_lane_sleep">Sleep (h)</string>
+    <string name="wellness_lane_ratings">Ratings (1–5)</string>
+    <string name="wellness_lane_tags">Tags</string>
+    <string name="wellness_legend_sleep_duration">Sleep</string>
+    <string name="wellness_legend_sleep_target">7.5h target</string>
+    <string name="wellness_legend_sleep_quality">Sleep quality</string>
+    <string name="wellness_legend_morning_feeling">Morning feeling</string>
+    <string name="wellness_legend_muscle_soreness">Muscle soreness</string>
+    <string name="wellness_legend_alcohol_scale">Alcohol (1–4+)</string>
+    <string name="wellness_readout_no_entry">No entry logged</string>
+    <string name="wellness_readout_score_fmt">%1$s: %2$d/5</string>
+    <string name="wellness_readout_scrub_hint">Tap or drag chart to inspect a day</string>
+    <string name="wellness_empty_onboarding_title">Track Your Morning Wellness</string>
+    <string name="wellness_empty_onboarding_desc">Log sleep duration, morning feeling, muscle soreness, and lifestyle context tags in Morning Check—with or without an HRV sensor.</string>
+    <string name="wellness_empty_window_title">No entries in this period</string>
+    <string name="wellness_empty_window_desc">Try switching to a longer time range or log a new Morning Check.</string>
 </resources>

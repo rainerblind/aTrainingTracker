@@ -353,4 +353,29 @@
     <string name="morning_hrv_sleep_picker_wakeup_title">Seleccionar hora de despertar</string>
     <string name="morning_hrv_sleep_summary_with_range">Sueño: %1$s (%2$s – %3$s)</string>
     <string name="morning_hrv_sleep_summary_duration_only">Sueño: %1$s</string>
+
+    <!-- Fitness & Physiology Wellness Tab & 3-Lane Trend Chart (ATT-9952 / REQ-HRV-056) -->
+    <string name="fitness_tab_wellness">Bienestar</string>
+    <string name="wellness_log_morning_cta">Registrar bienestar matutino</string>
+    <string name="wellness_trend_title">Bienestar matutino</string>
+    <string name="wellness_trend_subtitle">Sueño, sensaciones y etiquetas</string>
+    <string name="wellness_range_7d">7 días</string>
+    <string name="wellness_range_14d">14 días</string>
+    <string name="wellness_range_28d">4 sem.</string>
+    <string name="wellness_lane_sleep">Sueño (h)</string>
+    <string name="wellness_lane_ratings">Valoración (1–5)</string>
+    <string name="wellness_lane_tags">Tags</string>
+    <string name="wellness_legend_sleep_duration">Sueño</string>
+    <string name="wellness_legend_sleep_target">Meta 7,5h</string>
+    <string name="wellness_legend_sleep_quality">Calidad sueño</string>
+    <string name="wellness_legend_morning_feeling">Sensación matinal</string>
+    <string name="wellness_legend_muscle_soreness">Dolor muscular</string>
+    <string name="wellness_legend_alcohol_scale">Alcohol (1–4+)</string>
+    <string name="wellness_readout_no_entry">Sin registro</string>
+    <string name="wellness_readout_score_fmt">%1$s: %2$d/5</string>
+    <string name="wellness_readout_scrub_hint">Toca o arrastra para ver un día</string>
+    <string name="wellness_empty_onboarding_title">Registra tu bienestar matutino</string>
+    <string name="wellness_empty_onboarding_desc">Registra duración del sueño, sensación matinal, dolor muscular y etiquetas de contexto en el control matutino, con o sin sensor HRV.</string>
+    <string name="wellness_empty_window_title">Sin registros en este período</string>
+    <string name="wellness_empty_window_desc">Prueba a seleccionar un rango más amplio o registra un nuevo control matutino.</string>
 </resources>

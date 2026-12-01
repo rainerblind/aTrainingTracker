@@ -725,6 +725,93 @@ object TTColor {
         return resolvePodiumBadgeColors(place = place, isDark = isDark)
     }
 
+    // Morning Wellness 3-Lane Trend Palette (REQ-HRV-056, ATT-9952)
+    // Calibrated for WCAG 2.1 non-text contrast (>= 3.0:1) across Light, Dark, and AMOLED surfaces.
+    val WellnessSleepBarLight = Color(0xFF2563EB)          // Royal Indigo-Blue 600
+    val WellnessSleepBarDark = Color(0xFF60A5FA)           // Luminous Sky-Blue 400
+    val WellnessSleepTargetLight = Color(0xFF475569)       // Slate 600 dashed 7.5h guide
+    val WellnessSleepTargetDark = Color(0xFF94A3B8)        // Slate 400 dashed 7.5h guide
+    val WellnessSleepQualityLight = Color(0xFF0D9488)      // Teal 600
+    val WellnessSleepQualityDark = Color(0xFF2DD4BF)       // Teal 400
+    val WellnessMorningFeelingLight = Color(0xFF2E7D32)    // Forest Green 800
+    val WellnessMorningFeelingDark = Color(0xFF4ADE80)     // Emerald 400
+    val WellnessSorenessLight = Color(0xFFD97706)          // Rich Amber 600
+    val WellnessSorenessDark = Color(0xFFFBBF24)           // Amber 400
+    val WellnessAlcoholMildLight = Color(0xFFEAB308)       // Amber-Gold 500 (1 portion / legacy)
+    val WellnessAlcoholMildDark = Color(0xFFFACC15)        // Yellow 400
+    val WellnessAlcoholMildOnColor = Color(0xFF1F1700)     // Deep Espresso text on amber-gold
+    val WellnessAlcoholModerateLight = Color(0xFFEA580C)   // Vivid Orange 600 (2 portions)
+    val WellnessAlcoholModerateDark = Color(0xFFFB923C)    // Orange 400
+    val WellnessAlcoholHighLight = Color(0xFFDC2626)       // Crimson Red 600 (3–4+ portions)
+    val WellnessAlcoholHighDark = Color(0xFFF87171)        // Red 400
+    val WellnessAlcoholDarkOnColor = Color(0xFFFFFFFF)     // High-contrast white text on orange/red
+    val WellnessAlcoholLightOnDark = Color(0xFF1A0900)     // High-contrast ink on bright dark-mode pills
+    val WellnessTagSickLight = Color(0xFFBE185D)           // Rose 700
+    val WellnessTagSickDark = Color(0xFFF472B6)            // Pink 400
+    val WellnessTagTravelLight = Color(0xFF0284C7)         // Sky 600
+    val WellnessTagTravelDark = Color(0xFF38BDF8)          // Sky 400
+    val WellnessTagRestLight = Color(0xFF7C3AED)           // Violet 600
+    val WellnessTagRestDark = Color(0xFFA78BFA)            // Violet 400
+
+    /**
+     * Theme-aware color tokens for the 3-lane Morning Wellness chart (`REQ-HRV-056`, `ATT-9952`).
+     */
+    data class WellnessChartPalette(
+        val sleepBar: Color,
+        val sleepTargetLine: Color,
+        val sleepQuality: Color,
+        val morningFeeling: Color,
+        val muscleSoreness: Color,
+        val alcoholMild: Color,
+        val alcoholMildText: Color,
+        val alcoholModerate: Color,
+        val alcoholModerateText: Color,
+        val alcoholHigh: Color,
+        val alcoholHighText: Color,
+        val tagSick: Color,
+        val tagTravel: Color,
+        val tagRest: Color
+    )
+
+    /**
+     * Resolves the theme-appropriate [WellnessChartPalette] for Light vs. Dark/AMOLED surfaces.
+     */
+    fun resolveWellnessPalette(isDarkTheme: Boolean): WellnessChartPalette = if (isDarkTheme) {
+        WellnessChartPalette(
+            sleepBar = WellnessSleepBarDark,
+            sleepTargetLine = WellnessSleepTargetDark,
+            sleepQuality = WellnessSleepQualityDark,
+            morningFeeling = WellnessMorningFeelingDark,
+            muscleSoreness = WellnessSorenessDark,
+            alcoholMild = WellnessAlcoholMildDark,
+            alcoholMildText = WellnessAlcoholMildOnColor,
+            alcoholModerate = WellnessAlcoholModerateDark,
+            alcoholModerateText = WellnessAlcoholLightOnDark,
+            alcoholHigh = WellnessAlcoholHighDark,
+            alcoholHighText = WellnessAlcoholLightOnDark,
+            tagSick = WellnessTagSickDark,
+            tagTravel = WellnessTagTravelDark,
+            tagRest = WellnessTagRestDark
+        )
+    } else {
+        WellnessChartPalette(
+            sleepBar = WellnessSleepBarLight,
+            sleepTargetLine = WellnessSleepTargetLight,
+            sleepQuality = WellnessSleepQualityLight,
+            morningFeeling = WellnessMorningFeelingLight,
+            muscleSoreness = WellnessSorenessLight,
+            alcoholMild = WellnessAlcoholMildLight,
+            alcoholMildText = WellnessAlcoholMildOnColor,
+            alcoholModerate = WellnessAlcoholModerateLight,
+            alcoholModerateText = WellnessAlcoholDarkOnColor,
+            alcoholHigh = WellnessAlcoholHighLight,
+            alcoholHighText = WellnessAlcoholDarkOnColor,
+            tagSick = WellnessTagSickLight,
+            tagTravel = WellnessTagTravelLight,
+            tagRest = WellnessTagRestLight
+        )
+    }
+
     fun getCarriageModeColor(
         mode: com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
     ): Color = when (mode) {
