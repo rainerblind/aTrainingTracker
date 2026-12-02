@@ -69,9 +69,11 @@ import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsWarmingUpPlaceholde
 import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.LapSegmentUtils
-import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
@@ -605,9 +607,13 @@ fun LapEditBottomSheet(
                                         val cameraPositionState = rememberCameraPositionState()
                                         var isMapLoaded by remember { mutableStateOf(false) }
                                         val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                                        val mapProperties = remember(isDark, context) {
-                                            DarkMapStyle.resolveMapProperties(isDark, context)
-                                        }
+                                        val offlineBaseMapState = rememberOfflineBaseMapState(
+                                            isDark = isDark,
+                                            targetPoints = allPoints,
+                                            targetBounds = workoutBounds,
+                                            checkTargetCoverage = true,
+                                            coveredWhenNoTargetGeometry = false
+                                        )
 
                                         LaunchedEffect(workoutBounds, isMapLoaded) {
                                             if (isMapLoaded && workoutBounds != null) {
@@ -641,9 +647,10 @@ fun LapEditBottomSheet(
                                                     rotationGesturesEnabled = false,
                                                     tiltGesturesEnabled = false
                                                 ),
-                                                properties = mapProperties,
+                                                properties = offlineBaseMapState.mapProperties,
                                                 onMapLoaded = { isMapLoaded = true }
                                             ) {
+                                                OfflineBaseTileOverlay(offlineBaseMapState)
                                                 // Full workout polyline in subtle muted color
                                                 Polyline(
                                                     points = allPoints,
@@ -679,6 +686,7 @@ fun LapEditBottomSheet(
                                                 }
                                             }
                                             DarkMapAntiFlashOverlay(isMapLoaded = isMapLoaded, isDark = isDark)
+                                            OfflineOsmAttributionOverlay(offlineBaseMapState)
                                         }
                                     }
                                 }

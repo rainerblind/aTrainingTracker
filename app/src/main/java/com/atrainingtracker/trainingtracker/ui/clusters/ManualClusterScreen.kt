@@ -46,10 +46,12 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.luminance
 import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
-import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
 import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsUnavailablePlaceholder
 import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsWarmingUpPlaceholder
 import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
 import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
@@ -234,18 +236,26 @@ fun ManualClusterScreen(
             }
 
             val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-            val mapProperties = remember(isDark, context, currentLocation != null) {
-                DarkMapStyle.resolveMapProperties(
-                    isDark = isDark,
-                    context = context,
-                    isMyLocationEnabled = currentLocation != null
-                )
-            }
-
             var isMapLoaded by remember { mutableStateOf(false) }
 
-            Box(modifier = Modifier.weight(0.55f).fillMaxWidth().background(if (isDark) TTColor.DarkMapCanvas else Color.White)) {
+            Box(
+                modifier = Modifier
+                    .weight(0.55f)
+                    .fillMaxWidth()
+                    .background(if (isDark) TTColor.DarkMapCanvas else Color.White)
+            ) {
                 if (isGoogleMapsReady) {
+                    val targetPoints = remember(startPos, endPos, apexPos, currentLocation) {
+                        listOfNotNull(startPos, endPos, apexPos, currentLocation)
+                    }
+                    val offlineBaseMapState = rememberOfflineBaseMapState(
+                        isDark = isDark,
+                        targetPoints = targetPoints,
+                        cameraPositionState = cameraPositionState,
+                        checkTargetCoverage = true,
+                        coveredWhenNoTargetGeometry = false,
+                        isMyLocationEnabled = currentLocation != null
+                    )
                     GoogleMap(
                         modifier = Modifier.fillMaxSize(),
                         cameraPositionState = cameraPositionState,
@@ -272,8 +282,9 @@ fun ManualClusterScreen(
                             myLocationButtonEnabled = true,
                             zoomControlsEnabled = false
                         ),
-                        properties = mapProperties
+                        properties = offlineBaseMapState.mapProperties
                     ) {
+                        OfflineBaseTileOverlay(offlineBaseMapState)
                         startPos?.let {
                             Marker(
                                 state = rememberMarkerState(position = it).apply { position = it },
@@ -307,6 +318,7 @@ fun ManualClusterScreen(
                         isMapLoaded = isMapLoaded,
                         isDark = isDark
                     )
+                    OfflineOsmAttributionOverlay(offlineBaseMapState)
                 } else if (mapsReadinessState == MapsReadinessState.WARMING_UP) {
                     GoogleMapsWarmingUpPlaceholder(modifier = Modifier.fillMaxSize())
                 } else {

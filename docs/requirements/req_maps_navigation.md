@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.29  
+**Version**: 1.0.30  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2936,14 +2936,14 @@
   • *Then* full-screen opens at `14.2 km` and Workout Details updates to `21.5 km` upon return.
 - **Invariants**: Preserves `MapDetailLayout.kt` below `1,500` LoC, preserves `LiveSegmentSheetContractTest`'s `LaunchedEffect(externalScrubDistance)` block verbatim, preserves `ElevationProfile` adaptive height (`Design Guidelines §2.3`), preserves `TelemetryChartGestures` default `clearSelectionOnDragEnd = true` for embedded charts, and enforces `TranslationParityTest` 9-language parity.
 
-### REQ-MAP-071: Mapsforge On-Device Vector `TileProvider` & Offline OSM Base-Map Mode in `ATrainingTrackerMap` [Verified]
+### REQ-MAP-071: Mapsforge On-Device Vector `TileProvider` & Offline OSM Base-Map Mode in `ATrainingTrackerMap` & Secondary Interactive Maps [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-074`
 - **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
-- **Implementation**: `app/build.gradle`, `app/proguard-rules.pro`, `TrainingApplication.java`, `OfflineMapGraphicInitializer.kt`, `MapBaseSource.kt`, `OfflineMapPreferences.kt`, `OfflineMapStorage.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `OfflineOsmAttributionBadge.kt`, `ATrainingTrackerMap.kt`, `strings_offline_maps.xml`
+- **Implementation**: `app/build.gradle`, `app/proguard-rules.pro`, `TrainingApplication.java`, `OfflineMapGraphicInitializer.kt`, `MapBaseSource.kt`, `OfflineMapPreferences.kt`, `OfflineMapStorage.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `OfflineBaseMapHelper.kt`, `OfflineOsmAttributionBadge.kt`, `ATrainingTrackerMap.kt`, `EditKnownLocationDialog.kt`, `ManualClusterScreen.kt`, `LapEditBottomSheet.kt`, `strings_offline_maps.xml`
 - **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
 - **Rationale**: Athletes riding in alpine/forest dead zones or using SIM-less handlebar devices need detailed OpenStreetMap trail/cycleway maps rendered 100% offline at zero cloud tile cost while preserving all existing `ATrainingTrackerMap` and `MapLayers` overlays, Follow-Me camera behaviors, and snapshot sharing (`ATT-8175`, Epic `ATT-8171`).
 - **Description**:
@@ -2952,6 +2952,7 @@
   3. *Orthogonal Binary Base-Map Source Persistence (`REQ-MAP-071.3`)*: `OfflineMapPreferences` (`ui/map/offline/`, isolated `"offline_map_prefs"`, zero changes to `SettingsDataStore.kt` or `MyPreferenceManager.kt`) SHALL persist binary `MapBaseSource { GOOGLE, OFFLINE_OSM }` (default `GOOGLE`) via a reactive `StateFlow<MapBaseSource>` orthogonal to `WorkoutBaseMapType` so switching between Google and Offline OSM preserves the user's Google base-map style.
   4. *`ATrainingTrackerMap` Integration, Z-Order, Attribution, Fallback & Snapshot Compatibility (`REQ-MAP-071.4`)*: When `baseSource == MapBaseSource.OFFLINE_OSM` and `installedMapCount > 0`, `ATrainingTrackerMap` SHALL configure `MapProperties(mapType = MapType.NONE, mapStyleOptions = null)`, mount the process-shared, referentially stable (`===` across 1-Hz tracking per `REQ-MAP-051`) `MapsforgeOfflineTileProvider` via `TileOverlay(zIndex = -100f)` strictly beneath all tracks, routes, segments, climbs, heatmaps, and markers (clearing Google Maps' overlay tile cache on `providerRevision > 0L` updates), display a compact `© OpenStreetMap contributors` attribution badge (`R.string.offline_map_osm_attribution`, `Alignment.BottomEnd` respecting `contentPadding` to clear the bottom-start Google watermark and bottom sheets), and remain compatible with `map.snapshot` (`WorkoutShareBottomSheet` / `MapDetailLayout`). When `baseSource == MapBaseSource.GOOGLE` or `installedMapCount == 0`, `ATrainingTrackerMap` SHALL fall back seamlessly to the existing Google `MapProperties` resolution.
   5. *`PathPreviewMap` Lite-Mode Scope Boundary (`REQ-MAP-071.5`)*: `PathPreviewMap.kt` MUST remain unchanged (`0` LoC modified) on its Lite Mode / offline Canvas fallback regardless of `MapBaseSource`.
+  6. *Shared `OfflineBaseMapHelper` & Secondary Interactive Map Parity (`REQ-MAP-071.6`, added in `ATT-9853`)*: `OfflineBaseMapHelper` (`ui/map/offline/`) SHALL encapsulate base-map source resolution, installed `.map` target coverage checking (`OfflineMapBounds` bounding-box containment/intersection with `supportsCoordinates` fallback), shared `OfflineMapTileProviderManager` retrieval with Light/Dark render-theme hot-swap, `TileOverlay(zIndex = -100f)`, and `OfflineOsmAttributionBadge`. All three secondary interactive (non-Lite) `GoogleMap` surfaces — `EditKnownLocationDialog.kt` (`LocationMiniMap`), `ManualClusterScreen.kt` (preserving `isMyLocationEnabled = currentLocation != null`), and `LapEditBottomSheet.kt` — SHALL use `OfflineBaseMapHelper`, activating `MapType.NONE` + Mapsforge `TileOverlay` beneath all markers, geofence circles, and polylines when `OFFLINE_OSM` is active and installed `.map` files cover the target location/bounds/track, and falling back cleanly to Google Maps (`DarkMapStyle`) when `GOOGLE`, `0` maps installed, or uncovered.
 - **Acceptance Criteria (Given-When-Then)**:
   • *Given* `>= 1` valid `.map` file in the offline maps directory and `MapBaseSource.OFFLINE_OSM`,
   • *When* opening Cockpit Map, Global Map, Workout Details, or Full-Screen Map offline,
@@ -3079,3 +3080,4 @@
 | `1.0.25` | 2026-11-27 | Lane 2 Author (`ATT-9770`, `--as agent1`) | `ATT-9770` | Promoted `REQ-MAP-072.5` to `[Verified]` (`OfflineMapPartialDownloadStore`, `OfflineMapDownloadWorker`, `OfflineMapDownloadQueue`, `AndroidManifest.xml`, 9-locale notification strings) following 10 targeted unit/Robolectric/manifest/localization/contract suites PASS and live Android 15 `emulator-5554` `dataSync` FGS download of `monaco.map` (`354,495` bytes, `notificationType: 1`, zero leftovers/errors). |
 | `1.0.27` | 2026-11-28 | Lane 1 Author (`ATT-9806`, `--as agent1`) | `ATT-9806` | Refined & verified (`[Verified]`) `REQ-MAP-072.4` (`OfflineMapsViewModel`, `OfflineMapsScreen`, `OfflineMapsCatalogComponents`, 9-locale `strings_offline_maps.xml`): explicit collapse override (`collapsedCountryKeys` / `isCountryGroupExpanded`) so prioritized user region (`Deutschland`) and active-download/search groups collapse reliably on 1 tap, cohesive M3 expanded accordion hierarchy (`secondaryContainer` header, circular `primary` `ExpandLess` badge, `0.dp`-seam `surfaceContainerLow` child group with `3.dp` `primary` rail, zero nested cards), and truthful pre-expand unloaded subfolder subtitles (`Regionen · Tippen zum Laden` instead of misleading `"1+"`), verified via `133/133` targeted unit tests + 6 live `emulator-5554` `de` Light & `en` Dark screenshots inspected via `read_file`. |
 | `1.0.29` | 2026-11-28 | Lane 1 Author (`ATT-9849`, `--as agent1`) | `ATT-9849` | Removed contradictory `Derived (SW-only) — Refining` prefix on `REQ-MAP-069` and `REQ-MAP-070` so both cleanly declare `SYSREQ-TRK-004` without double-counting in `TST-PRO-103.2`. |
+| `1.0.30` | 2026-12-02 | Lane 2 Author (`ATT-9853`, `--as agent1`) | `ATT-9853` | Added and verified `REQ-MAP-071.6` (`[Verified]`) extending Offline OSM base-map parity via shared `OfflineBaseMapHelper` with target coverage fallback to `EditKnownLocationDialog`, `ManualClusterScreen`, and `LapEditBottomSheet` (`959/959` targeted unit/Compose tests PASS, `:app:detekt` PASS, and 4 live `emulator-5554` Light/Dark/fallback screenshots inspected via `read_file`). |

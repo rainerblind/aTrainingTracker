@@ -1,0 +1,412 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+ */
+
+package com.atrainingtracker.trainingtracker.ui.map.offline
+
+import android.content.Context
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
+import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.LatLngBounds
+import com.google.maps.android.compose.CameraPositionState
+import com.google.maps.android.compose.GoogleMapComposable
+import com.google.maps.android.compose.MapProperties
+import com.google.maps.android.compose.MapType
+import com.google.maps.android.compose.TileOverlay
+import com.google.maps.android.compose.rememberTileOverlayState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+
+/**
+ * Z-index for the Mapsforge offline base-map `TileOverlay`, strictly beneath all heatmaps (`0f`),
+ * tracks (`>= 1f`), climbs (`28f`), segments (`30f`), markers (`50f`), and user location (`100f`)
+ * (`REQ-MAP-071.4`, `REQ-MAP-071.6`).
+ */
+const val OFFLINE_BASE_TILE_Z_INDEX: Float = -100f
+
+private const val MAX_TARGET_SAMPLE_POINTS = 32
+private const val NULL_ISLAND_EPSILON = 1e-5
+
+/**
+ * Resolved offline base-map state shared across `ATrainingTrackerMap` and secondary interactive
+ * `GoogleMap` surfaces (`EditKnownLocationDialog`, `ManualClusterScreen`, `LapEditBottomSheet`)
+ * (`REQ-MAP-071.4`, `REQ-MAP-071.6`).
+ */
+@Stable
+data class OfflineBaseMapState(
+    val effectiveBaseSource: MapBaseSource,
+    val installedMapCount: Int,
+    val isTargetCovered: Boolean,
+    val offlineOsmActive: Boolean,
+    val mapProperties: MapProperties,
+    val offlineProvider: MapsforgeOfflineTileProvider?,
+    val providerRevision: Long
+)
+
+/**
+ * Returns `true` iff offline OpenStreetMap vector tile rendering is actively engaged
+ * (`REQ-MAP-071.4`, `REQ-MAP-071.6`): [MapBaseSource.OFFLINE_OSM] is selected, at least one valid
+ * `.map` file is installed, and [isTargetCovered] holds.
+ */
+fun isOfflineBaseOsmActive(
+    baseSource: MapBaseSource,
+    installedMapCount: Int,
+    isTargetCovered: Boolean = true
+): Boolean = baseSource == MapBaseSource.OFFLINE_OSM && installedMapCount > 0 && isTargetCovered
+
+/**
+ * Evaluates whether [targetPoints] and/or [targetBounds] overlap any installed offline `.map`
+ * bounding box in [installedBounds], ignoring invalid or Null-Island `(0.0, 0.0)` coordinates
+ * (`REQ-MAP-071.6`).
+ *
+ * When [installedBounds] is empty (e.g. a mock engine or `.map` without parsed header bounds),
+ * optionally queries [fallbackSupportCheck] for valid target coordinates before falling back cleanly
+ * to `false` (Google Maps).
+ */
+fun isOfflineBaseTargetCovered(
+    installedBounds: List<OfflineMapBounds>,
+    targetPoints: List<LatLng> = emptyList(),
+    targetBounds: LatLngBounds? = null,
+    coveredWhenNoTargetGeometry: Boolean = true,
+    fallbackSupportCheck: ((lat: Double, lon: Double) -> Boolean)? = null
+): Boolean {
+    val validPoints = extractValidTargetPoints(targetPoints)
+    val validBounds = extractValidTargetBounds(targetBounds)
+    return when {
+        validPoints.isEmpty() && validBounds == null -> coveredWhenNoTargetGeometry
+        installedBounds.isNotEmpty() ->
+            (validBounds != null && installedBounds.any { it.intersects(validBounds) }) ||
+                validPoints.any { pt -> installedBounds.any { box -> box.contains(pt.lat, pt.lon) } }
+        fallbackSupportCheck != null ->
+            checkFallbackSupport(validPoints, validBounds, fallbackSupportCheck)
+        else -> false
+    }
+}
+
+private fun checkFallbackSupport(
+    validPoints: List<OfflineRouteGeoPoint>,
+    validBounds: OfflineMapBounds?,
+    fallbackSupportCheck: (lat: Double, lon: Double) -> Boolean
+): Boolean = when {
+    validPoints.isNotEmpty() -> validPoints.any { pt -> fallbackSupportCheck(pt.lat, pt.lon) }
+    validBounds != null -> fallbackSupportCheck(
+        (validBounds.minLat + validBounds.maxLat) / 2.0,
+        (validBounds.minLon + validBounds.maxLon) / 2.0
+    )
+    else -> false
+}
+
+private fun extractValidTargetPoints(targetPoints: List<LatLng>): List<OfflineRouteGeoPoint> {
+    val valid = targetPoints
+        .asSequence()
+        .map { OfflineRouteGeoPoint(it.latitude, it.longitude) }
+        .filter { it.isValid() }
+        .toList()
+    return if (valid.size <= MAX_TARGET_SAMPLE_POINTS) {
+        valid
+    } else {
+        OfflineRouteCoverageChecker.sampleRoutePoints(
+            points = valid,
+            maxSamples = MAX_TARGET_SAMPLE_POINTS
+        )
+    }
+}
+
+private fun extractValidTargetBounds(targetBounds: LatLngBounds?): OfflineMapBounds? {
+    val bounds = targetBounds ?: return null
+    val sw = bounds.southwest
+    val ne = bounds.northeast
+    val isNullIsland = abs(sw.latitude) < NULL_ISLAND_EPSILON &&
+        abs(sw.longitude) < NULL_ISLAND_EPSILON &&
+        abs(ne.latitude) < NULL_ISLAND_EPSILON &&
+        abs(ne.longitude) < NULL_ISLAND_EPSILON
+    return if (isNullIsland) {
+        null
+    } else {
+        OfflineMapBounds(
+            minLat = sw.latitude,
+            minLon = sw.longitude,
+            maxLat = ne.latitude,
+            maxLon = ne.longitude
+        ).takeIf { it.isValid() }
+    }
+}
+
+/**
+ * Resolves [MapProperties] taking [MapBaseSource], installed `.map` count, and [isTargetCovered]
+ * into account (`REQ-MAP-071.4`, `REQ-MAP-071.6`).
+ *
+ * Preserves [isMyLocationEnabled] in both offline (`MapType.NONE`) and Google Maps modes.
+ */
+fun resolveOfflineBaseMapProperties(
+    baseSource: MapBaseSource,
+    installedMapCount: Int,
+    isDark: Boolean,
+    context: Context,
+    isTargetCovered: Boolean = true,
+    isMyLocationEnabled: Boolean = false,
+    useMutedStyle: Boolean = false,
+    mapTypeOverride: MapType? = null
+): MapProperties {
+    if (isOfflineBaseOsmActive(baseSource, installedMapCount, isTargetCovered)) {
+        return MapProperties(
+            mapType = MapType.NONE,
+            mapStyleOptions = null,
+            isMyLocationEnabled = isMyLocationEnabled
+        )
+    }
+    return if (mapTypeOverride != null) {
+        DarkMapStyle.resolveExplicitMapProperties(
+            mapType = mapTypeOverride,
+            isDark = isDark,
+            context = context,
+            isMyLocationEnabled = isMyLocationEnabled
+        )
+    } else if (useMutedStyle) {
+        DarkMapStyle.resolveHeatmapMapProperties(
+            isDark = isDark,
+            context = context,
+            isMyLocationEnabled = isMyLocationEnabled
+        )
+    } else {
+        DarkMapStyle.resolveMapProperties(
+            isDark = isDark,
+            context = context,
+            isMyLocationEnabled = isMyLocationEnabled
+        )
+    }
+}
+
+/**
+ * Observes `OfflineMapPreferences`, obtains the process-shared [MapsforgeOfflineTileProvider],
+ * hot-swaps Mapsforge XML render themes on [isDark] or theme preference changes, evaluates
+ * optional target coverage, and resolves [OfflineBaseMapState] (`REQ-MAP-071.4`, `REQ-MAP-071.6`).
+ */
+@Composable
+fun rememberOfflineBaseMapState(
+    isDark: Boolean,
+    targetPoints: List<LatLng> = emptyList(),
+    targetBounds: LatLngBounds? = null,
+    cameraPositionState: CameraPositionState? = null,
+    checkTargetCoverage: Boolean = true,
+    coveredWhenNoTargetGeometry: Boolean = !checkTargetCoverage,
+    isMyLocationEnabled: Boolean = false,
+    useMutedStyle: Boolean = false,
+    mapTypeOverride: MapType? = null,
+    baseSourceOverride: MapBaseSource? = null
+): OfflineBaseMapState {
+    val context = LocalContext.current
+    val persistedBaseSource by remember(context) {
+        OfflineMapPreferences.observeBaseSource(context)
+    }.collectAsStateWithLifecycle()
+    val effectiveBaseSource = baseSourceOverride ?: persistedBaseSource
+    val offlineProvider = observeProviderAndSyncTheme(
+        context = context,
+        effectiveBaseSource = effectiveBaseSource,
+        isDark = isDark
+    )
+
+    val emptyCountFlow = remember { MutableStateFlow(0) }
+    val emptyRevisionFlow = remember { MutableStateFlow(0L) }
+    val installedMapCount by (offlineProvider?.installedMapCountFlow ?: emptyCountFlow).collectAsStateWithLifecycle()
+    val providerRevision by (offlineProvider?.revisionFlow ?: emptyRevisionFlow).collectAsStateWithLifecycle()
+    val installedBounds by OfflineMapTileProviderManager.installedBoundsFlow.collectAsStateWithLifecycle()
+
+    val isTargetCovered = resolveTargetCoverageInCompose(
+        checkTargetCoverage, installedMapCount, installedBounds,
+        targetPoints, targetBounds, cameraPositionState, coveredWhenNoTargetGeometry, offlineProvider
+    )
+
+    val mapProperties = remember(
+        effectiveBaseSource, installedMapCount, isTargetCovered,
+        isDark, context, isMyLocationEnabled, useMutedStyle, mapTypeOverride
+    ) {
+        resolveOfflineBaseMapProperties(
+            baseSource = effectiveBaseSource,
+            installedMapCount = installedMapCount,
+            isTargetCovered = isTargetCovered,
+            isDark = isDark,
+            context = context,
+            isMyLocationEnabled = isMyLocationEnabled,
+            useMutedStyle = useMutedStyle,
+            mapTypeOverride = mapTypeOverride
+        )
+    }
+
+    return OfflineBaseMapState(
+        effectiveBaseSource = effectiveBaseSource,
+        installedMapCount = installedMapCount,
+        isTargetCovered = isTargetCovered,
+        offlineOsmActive = isOfflineBaseOsmActive(effectiveBaseSource, installedMapCount, isTargetCovered),
+        mapProperties = mapProperties,
+        offlineProvider = offlineProvider,
+        providerRevision = providerRevision
+    )
+}
+
+@Composable
+private fun observeProviderAndSyncTheme(
+    context: Context,
+    effectiveBaseSource: MapBaseSource,
+    isDark: Boolean
+): MapsforgeOfflineTileProvider? {
+    val selectedRenderTheme by remember(context) {
+        OfflineMapPreferences.observeRenderTheme(context)
+    }.collectAsStateWithLifecycle()
+    val customThemeFileName by remember(context) {
+        OfflineMapPreferences.observeCustomThemeFileName(context)
+    }.collectAsStateWithLifecycle()
+
+    val offlineProvider = remember(context, effectiveBaseSource) {
+        if (effectiveBaseSource == MapBaseSource.OFFLINE_OSM) {
+            OfflineMapTileProviderManager.getOrCreateProvider(context, isDark = isDark)
+        } else {
+            null
+        }
+    }
+
+    LaunchedEffect(effectiveBaseSource, isDark, selectedRenderTheme, customThemeFileName) {
+        if (effectiveBaseSource == MapBaseSource.OFFLINE_OSM) {
+            withContext(Dispatchers.IO) {
+                OfflineMapTileProviderManager.syncRenderTheme(context, isDark = isDark)
+            }
+        }
+    }
+    return offlineProvider
+}
+
+@Composable
+private fun resolveTargetCoverageInCompose(
+    checkTargetCoverage: Boolean,
+    installedMapCount: Int,
+    installedBounds: List<OfflineMapBounds>,
+    targetPoints: List<LatLng>,
+    targetBounds: LatLngBounds?,
+    cameraPositionState: CameraPositionState?,
+    coveredWhenNoTargetGeometry: Boolean,
+    offlineProvider: MapsforgeOfflineTileProvider?
+): Boolean {
+    if (!checkTargetCoverage || installedMapCount <= 0) {
+        return !checkTargetCoverage
+    }
+    val supportCheck: ((Double, Double) -> Boolean)? = offlineProvider?.let { provider ->
+        { lat, lon -> provider.supportsCoordinates(lat, lon) }
+    }
+    return if (cameraPositionState != null) {
+        val covered by remember(
+            installedBounds,
+            targetPoints,
+            targetBounds,
+            cameraPositionState,
+            coveredWhenNoTargetGeometry,
+            offlineProvider
+        ) {
+            derivedStateOf {
+                val camTarget = cameraPositionState.position.target
+                val points = if (targetPoints.isNotEmpty()) {
+                    targetPoints + camTarget
+                } else {
+                    listOf(camTarget)
+                }
+                isOfflineBaseTargetCovered(
+                    installedBounds = installedBounds,
+                    targetPoints = points,
+                    targetBounds = targetBounds,
+                    coveredWhenNoTargetGeometry = coveredWhenNoTargetGeometry,
+                    fallbackSupportCheck = supportCheck
+                )
+            }
+        }
+        covered
+    } else {
+        remember(
+            installedBounds,
+            targetPoints,
+            targetBounds,
+            coveredWhenNoTargetGeometry,
+            offlineProvider
+        ) {
+            isOfflineBaseTargetCovered(
+                installedBounds = installedBounds,
+                targetPoints = targetPoints,
+                targetBounds = targetBounds,
+                coveredWhenNoTargetGeometry = coveredWhenNoTargetGeometry,
+                fallbackSupportCheck = supportCheck
+            )
+        }
+    }
+}
+
+/**
+ * Mounts the Mapsforge offline base-map [TileOverlay] at [OFFLINE_BASE_TILE_Z_INDEX] (`-100f`)
+ * strictly beneath all map overlays and clears Google Maps' overlay tile cache on provider reloads
+ * (`REQ-MAP-071.4`, `REQ-MAP-071.6`).
+ */
+@Composable
+@GoogleMapComposable
+fun OfflineBaseTileOverlay(state: OfflineBaseMapState) {
+    val provider = state.offlineProvider ?: return
+    if (!state.offlineOsmActive) return
+
+    val tileOverlayState = rememberTileOverlayState()
+    LaunchedEffect(state.providerRevision) {
+        if (state.providerRevision > 0L) {
+            tileOverlayState.clearTileCache()
+        }
+    }
+    TileOverlay(
+        tileProvider = provider,
+        state = tileOverlayState,
+        zIndex = OFFLINE_BASE_TILE_Z_INDEX
+    )
+}
+
+/**
+ * Displays the mandatory `© OpenStreetMap contributors` ODbL attribution badge at `BottomEnd`
+ * whenever Offline OSM tiles are actively rendered (`REQ-MAP-071.4`, `REQ-MAP-071.6`).
+ */
+@Composable
+fun BoxScope.OfflineOsmAttributionOverlay(
+    state: OfflineBaseMapState,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    modifier: Modifier = Modifier
+) {
+    if (state.offlineOsmActive) {
+        OfflineOsmAttributionBadge(
+            modifier = modifier
+                .align(Alignment.BottomEnd)
+                .padding(contentPadding)
+                .padding(end = 8.dp, bottom = 8.dp)
+        )
+    }
+}
