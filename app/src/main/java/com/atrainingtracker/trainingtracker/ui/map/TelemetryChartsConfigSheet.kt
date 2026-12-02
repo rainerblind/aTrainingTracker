@@ -120,7 +120,7 @@ internal fun TelemetryChartsConfigSheet(
 }
 
 /**
- * Inner content column for [TelemetryChartsConfigSheet], factored cleanly for Compose `@Preview`
+ * Inner content column for [TelemetryChartsConfigSheet], factored cleanly for Compose Preview
  * and direct behavioral UI testing.
  */
 @Composable

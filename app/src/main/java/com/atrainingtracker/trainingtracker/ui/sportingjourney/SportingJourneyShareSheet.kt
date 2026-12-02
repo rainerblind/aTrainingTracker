@@ -163,7 +163,7 @@ fun SportingJourneyShareSheet(
 
 /**
  * Stateless presentation body of [SportingJourneyShareSheet] for deterministic Compose UI
- * verification and Light/Dark/AMOLED `@Preview` rendering (`REQ-SPT-006`).
+ * verification and Light/Dark/AMOLED Preview rendering (`REQ-SPT-006`).
  */
 @Composable
 fun SportingJourneyShareSheetBody(
