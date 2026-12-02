@@ -208,8 +208,9 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
                     lapDistanceSensor.accumulate(update.getDistanceMeters());
                 }
                 if (wheelNotificationTarget != null) {
+                    long sensorId = MySensorManager.resolveWheelSensorId(speedSensor);
                     wheelNotificationTarget.notifyWheelRevolutions(
-                            update.getRevDiff(), cumulativeWheelRevolutions, System.currentTimeMillis());
+                            sensorId, update.getRevDiff(), cumulativeWheelRevolutions, System.currentTimeMillis());
                 }
                 break;
             case IDENTICAL_TICK_ZEROED:

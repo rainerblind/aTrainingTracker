@@ -287,6 +287,9 @@ open class SpeedAndLocationDevice_ATTFused(
     override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) {
         horizontalController.onWheelMeasurement(speedMps, variance, timestampMs)
     }
+    override fun onWheelMeasurement(sensorId: Long, speedMps: Double, variance: Double, timestampMs: Long) {
+        horizontalController.onWheelMeasurement(speedMps, variance, timestampMs, sensorId)
+    }
 
     fun onWheelMeasurement(speedMps: Double, variance: Double = 0.05) {
         onWheelMeasurement(speedMps, variance, currentTimeMillis())
@@ -295,9 +298,20 @@ open class SpeedAndLocationDevice_ATTFused(
     override fun onWheelDistance(accumulatedDistanceMeters: Double, timestampMs: Long) {
         horizontalController.onWheelDistance(accumulatedDistanceMeters, timestampMs)
     }
+    override fun onWheelDistance(sensorId: Long, accumulatedDistanceMeters: Double, timestampMs: Long) {
+        horizontalController.onWheelDistance(accumulatedDistanceMeters, timestampMs, sensorId)
+    }
 
     override fun onWheelRevolutions(deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long) {
         horizontalController.onWheelRevolutions(deltaRevolutions, totalRevolutions, timestampMs)
+    }
+    override fun onWheelRevolutions(
+        sensorId: Long, deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long
+    ) {
+        horizontalController.onWheelRevolutions(deltaRevolutions, totalRevolutions, timestampMs, sensorId)
+    }
+    override fun onWheelSensorRemoved(sensorId: Long) {
+        horizontalController.onWheelSensorRemoved(sensorId)
     }
 
     fun processWheelCalibrationStep(

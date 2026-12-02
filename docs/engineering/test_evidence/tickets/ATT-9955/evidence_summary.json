@@ -1,0 +1,105 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "details": "930 Android unit tests passed (86 JUnit XML, 1 batch(es), 44 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 930,
+    "reused_xml_count": 44
+  },
+  "checks": [
+    {
+      "details": "Android: 930 Android unit tests passed (86 JUnit XML, 1 batch(es), 44 reused). | Python: 15 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 15 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (18 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (19014 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "04c403665bcc4e64cdef89b3f7c2ad9efbb2c435",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 15 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/AttFusedDevice.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/AttFusedHorizontalController.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/SpeedAndLocationDevice_ATTFused.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/odometry/ErtsWheelSpeedSanitizer.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/odometry/ExtendedRtsOdometrySmoother.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/odometry/UnicycleOdometryEkf.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/odometry/WheelSpeedFreshnessTracker.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/database/ErtsPostWorkoutRecomputer.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/AttFusedDeviceTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/SpeedAndLocationDevice_ATTFusedTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/bluetooth_le/BTLEMeasurementParsingTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/odometry/ExtendedRtsOdometrySmootherTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/odometry/UnicycleOdometryEkfTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/odometry/WheelSpeedFreshnessTrackerTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/database/ErtsPostWorkoutRecomputerTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 86,
+    "suites": 86,
+    "tests": 930,
+    "time_seconds": 970.777
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 15
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-02T15:52:23.152655+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [],
+  "ticket_key": "ATT-9955",
+  "ui_touching": false,
+  "verdict": "PASS"
+}

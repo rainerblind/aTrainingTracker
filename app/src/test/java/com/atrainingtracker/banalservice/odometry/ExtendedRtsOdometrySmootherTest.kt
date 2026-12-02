@@ -1348,4 +1348,148 @@ class ExtendedRtsOdometrySmootherTest {
             kotlin.math.sin(dLon / 2.0) * kotlin.math.sin(dLon / 2.0)
         return 2.0 * ExtendedRtsOdometrySmoother.EARTH_RADIUS_METERS * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1.0 - a))
     }
+
+    @Test
+    @Tst("TST-FIL-070.3")
+    fun testErtsStaleHeldWheelStopRejection_dismountWalking_andFreshSlowCornerPreserved_tstFil070_3() {
+        val baseLat = 48.6594
+        val baseLon = 9.0626
+        val mPerDegLat = Math.toRadians(1.0) * ExtendedRtsOdometrySmoother.EARTH_RADIUS_METERS
+        val mPerDegLon = mPerDegLat * kotlin.math.cos(Math.toRadians(baseLat))
+
+        // 0..14s cruise North at 4.0 m/s (0..56m); 15..18s stop at N=56m with flat wheelDistance & held 3.3 m/s + wiggle (-1.31 rad/s);
+        // 19..24s parked 0.0 m/s; 25..30s dismount walking at 1.2 m/s while wheel stays 0.0 m/s
+        val samples = mutableListOf<RawOdometrySample>()
+        var north = 0.0
+        var wDist = 0.0
+        for (sec in 0..30) {
+            val (wSpd, gSpd, yaw) = when {
+                sec <= 14 -> {
+                    if (sec > 0) { north += 4.0; wDist += 4.0 }
+                    Triple(4.0, 4.0, 0.0)
+                }
+                sec in 15..18 -> Triple(3.3, if (sec == 15) 0.25 else 0.12, -1.31)
+                sec in 19..24 -> Triple(0.0, 0.0, 0.0)
+                else -> {
+                    north += 1.2
+                    Triple(0.0, 1.2, 0.0)
+                }
+            }
+            samples.add(
+                RawOdometrySample(
+                    timestampMs = 1_700_000_000_000L + sec * 1_000L,
+                    latitude = baseLat + north / mPerDegLat,
+                    longitude = baseLon,
+                    speedMps = gSpd,
+                    bearingDeg = 0.0,
+                    accuracyMeters = 4.0,
+                    worldYawRateRadPerSec = yaw,
+                    wheelSpeedMps = wSpd,
+                    wheelDistanceM = wDist,
+                    carriageMode = if (sec in 25..30) PhoneCarriageMode.WALKING_TRANSITION else PhoneCarriageMode.BIKE_HANDLEBAR
+                )
+            )
+        }
+        val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(samples)
+        assertEquals(samples.size, smoothed.size)
+        val stopNorth = 56.0
+        val maxOvershoot = (15..24).maxOf { k ->
+            kotlin.math.hypot(smoothed[k].eastMeters, smoothed[k].northMeters - stopNorth)
+        }
+        val stopDeltaDist = (15..24).sumOf { smoothed[it].deltaDistanceMeters }
+        assertTrue("ERTS stop overshoot must be < 3.5 m (was $maxOvershoot m)", maxOvershoot < 3.5)
+        assertEquals("ERTS stop phantom distance must be 0.0 m (was $stopDeltaDist m)", 0.0, stopDeltaDist, 1e-6)
+        val walkAvgSpeed = (27..30).map { smoothed[it].speedMps }.average()
+        assertTrue("ERTS dismount walking must follow 1.2 m/s GNSS, not 0.0 m/s wheel (was $walkAvgSpeed)", walkAvgSpeed > 0.8)
+
+        // Fresh 1.8 m/s 90-deg corner (advancing wheelDistanceM) with corner-cutting raw GPS preserves sharp apex
+        val cornerSamples = mutableListOf<RawOdometrySample>()
+        var cE = 0.0; var cN = 0.0; var cDist = 0.0
+        val trueCoords = mutableListOf<Pair<Double, Double>>()
+        for (sec in 0..20) {
+            val yaw = if (sec in 9..11) -(kotlin.math.PI / 2.0) / 3.0 else 0.0
+            val heading = when {
+                sec < 9 -> kotlin.math.PI / 2.0
+                sec == 9 -> kotlin.math.PI / 2.0 - kotlin.math.PI / 6.0
+                sec == 10 -> kotlin.math.PI / 2.0 - kotlin.math.PI / 3.0
+                else -> 0.0
+            }
+            if (sec > 0) {
+                cE += 1.8 * kotlin.math.cos(heading)
+                cN += 1.8 * kotlin.math.sin(heading)
+                cDist += 1.8
+            }
+            trueCoords.add(cE to cN)
+            val cutE = if (sec in 7..13) cE + 2.5 else cE
+            val cutN = if (sec in 7..13) cN - 2.5 else cN
+            cornerSamples.add(
+                RawOdometrySample(
+                    timestampMs = 1_700_001_000_000L + sec * 1_000L,
+                    latitude = baseLat + cutN / mPerDegLat,
+                    longitude = baseLon + cutE / mPerDegLon,
+                    speedMps = 1.8,
+                    bearingDeg = if (sec <= 9) 0.0 else 90.0,
+                    accuracyMeters = 6.0,
+                    worldYawRateRadPerSec = yaw,
+                    wheelSpeedMps = 1.8,
+                    wheelDistanceM = cDist,
+                    carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+                )
+            )
+        }
+        val cornerSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(cornerSamples)
+        val rawCornerErr = (7..13).map { k ->
+            val gE = (cornerSamples[k].longitude!! - baseLon) * mPerDegLon
+            val gN = (cornerSamples[k].latitude!! - baseLat) * mPerDegLat
+            kotlin.math.hypot(gE - trueCoords[k].first, gN - trueCoords[k].second)
+        }.average()
+        val ertsCornerErr = (7..13).map { k ->
+            kotlin.math.hypot(cornerSmoothed[k].eastMeters - trueCoords[k].first, cornerSmoothed[k].northMeters - trueCoords[k].second)
+        }.average()
+        assertTrue("Fresh 1.8 m/s corner ERTS error ($ertsCornerErr) must beat corner-cutting GPS ($rawCornerErr)", ertsCornerErr < rawCornerErr)
+    }
+
+    @Test
+    @Tst("TST-FIL-070.3")
+    fun testArchivedZumBaecker29StopsReplay_sanitizesStrictly4StaleRowsAndZeroCorner1Rows_tstFil070_3() {
+        val rawFile = java.io.File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry/2026-11-30_060556.phone_raw.csv.gz")
+        if (!rawFile.exists()) return
+        val gnssTs = mutableListOf<Long>()
+        val gnssSpd = mutableListOf<Double>()
+        val heldWheel = mutableListOf<Double>()
+        val wheelDist = mutableListOf<Double>()
+        var curW = 0.0; var curD = 0.0; var lastWNs = -1L; var t0Ns = -1L
+        java.io.BufferedReader(java.io.InputStreamReader(java.util.zip.GZIPInputStream(rawFile.inputStream()))).use { r ->
+            r.forEachLine { line ->
+                if (line.startsWith("#") || line.startsWith("elapsed")) return@forEachLine
+                val p = line.split(',')
+                if (p.size < 4) return@forEachLine
+                val tsNs = p[0].toLongOrNull() ?: return@forEachLine
+                when (p[2]) {
+                    "WHEEL" -> {
+                        val spd = p[3].toDoubleOrNull() ?: return@forEachLine
+                        if (lastWNs > 0L && spd > 0.05) {
+                            val dt = (tsNs - lastWNs) / 1e9
+                            if (dt in 0.0..2.5) curD += spd * dt * 0.5
+                        }
+                        curW = spd; lastWNs = tsNs
+                    }
+                    "GNSS" -> {
+                        if (t0Ns < 0L) t0Ns = tsNs
+                        gnssTs.add((tsNs - t0Ns) / 1_000_000L)
+                        gnssSpd.add(p.getOrNull(6)?.toDoubleOrNull() ?: Double.NaN)
+                        heldWheel.add(curW)
+                        wheelDist.add(curD)
+                    }
+                }
+            }
+        }
+        val res = WheelSpeedFreshnessTracker.sanitizeErtsWheelSpeeds(
+            gnssTs.toLongArray(), heldWheel.toDoubleArray(), wheelDist.toDoubleArray(), gnssSpd.toDoubleArray()
+        )
+        val modified = gnssTs.indices.filter { kotlin.math.abs(heldWheel[it] - res.sanitizedSpeeds[it]) > 1e-6 }
+        assertEquals("2026-11-30_060556 must sanitize strictly the 4 stale bakery/home stop rows", 4, modified.size)
+        val corner1Modified = modified.count { gnssTs[it] in 145_000L..174_000L }
+        assertEquals("Corner 1 (t=145..174s) must have 0 modified wheel rows", 0, corner1Modified)
+    }
 }

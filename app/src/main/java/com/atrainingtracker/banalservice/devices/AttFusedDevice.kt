@@ -230,19 +230,33 @@ open class AttFusedDevice @JvmOverloads constructor(
     }
 
     override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) {
+        onWheelMeasurement(0L, speedMps, variance, timestampMs)
+    }
+    override fun onWheelMeasurement(sensorId: Long, speedMps: Double, variance: Double, timestampMs: Long) {
         if (isPositionFusionEnabled && !mIsShuttingDown) {
-            horizontalController.onWheelMeasurement(speedMps, variance, timestampMs)
+            horizontalController.onWheelMeasurement(speedMps, variance, timestampMs, sensorId)
         }
     }
     override fun onWheelDistance(accumulatedDistanceMeters: Double, timestampMs: Long) {
+        onWheelDistance(0L, accumulatedDistanceMeters, timestampMs)
+    }
+    override fun onWheelDistance(sensorId: Long, accumulatedDistanceMeters: Double, timestampMs: Long) {
         if (isPositionFusionEnabled && !mIsShuttingDown) {
-            horizontalController.onWheelDistance(accumulatedDistanceMeters, timestampMs)
+            horizontalController.onWheelDistance(accumulatedDistanceMeters, timestampMs, sensorId)
         }
     }
     override fun onWheelRevolutions(deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long) {
+        onWheelRevolutions(0L, deltaRevolutions, totalRevolutions, timestampMs)
+    }
+    override fun onWheelRevolutions(
+        sensorId: Long, deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long
+    ) {
         if (isPositionFusionEnabled && !mIsShuttingDown) {
-            horizontalController.onWheelRevolutions(deltaRevolutions, totalRevolutions, timestampMs)
+            horizontalController.onWheelRevolutions(deltaRevolutions, totalRevolutions, timestampMs, sensorId)
         }
+    }
+    override fun onWheelSensorRemoved(sensorId: Long) {
+        if (!mIsShuttingDown) horizontalController.onWheelSensorRemoved(sensorId)
     }
 
     @VisibleForTesting

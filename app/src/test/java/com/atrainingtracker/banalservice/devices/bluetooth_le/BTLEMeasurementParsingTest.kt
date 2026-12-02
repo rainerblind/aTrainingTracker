@@ -795,7 +795,7 @@ class BTLEMeasurementParsingTest {
         assertEquals(1.0 / expectedSpeed, device.getPaceSensor().value, 0.001)
         assertEquals(2.096 * 2, device.getDistanceSensor().value, 0.001)
         assertEquals(expectedCadence, device.getCadenceSensor().value, 0.001)
-        verify(exactly = 1) { mockSensorManager.notifyWheelRevolutions(2.0, 103.0, any()) }
+        verify(exactly = 1) { mockSensorManager.notifyWheelRevolutions(118L, 2.0, 103.0, any()) }
     }
 
     /**
@@ -839,6 +839,7 @@ class BTLEMeasurementParsingTest {
         assertEquals(2.096 * 2, device.getDistanceSensor().value, 0.001)
         assertEquals(expectedCadence, device.getCadenceSensor().value, 0.001)
         verify(exactly = 0) { mockSensorManager.notifyWheelRevolutions(any(), any(), any()) }
+        verify(exactly = 0) { mockSensorManager.notifyWheelRevolutions(any(), any(), any(), any()) }
     }
 
     /**
