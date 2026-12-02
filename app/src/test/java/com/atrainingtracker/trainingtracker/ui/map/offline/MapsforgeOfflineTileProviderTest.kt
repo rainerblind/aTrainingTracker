@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.TileProvider
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -648,5 +649,36 @@ class MapsforgeOfflineTileProviderTest {
             pool.shutdownNow()
             provider.close()
         }
+    }
+
+    @Test
+    @Tst("TST-MAP-078.2")
+    fun supportsTile_checksEngineWithoutRasterizationAndGuardsInvalidOrClosedState() {
+        val renderCalls = AtomicInteger(0)
+        val engine = object : OfflineVectorTileEngine {
+            override val loadedMapCount: Int = 1
+            override fun supportsTile(x: Int, y: Int, zoom: Int): Boolean = zoom == 13 && x == 4265 && y == 2991
+            override fun renderTilePng(x: Int, y: Int, zoom: Int): ByteArray {
+                renderCalls.incrementAndGet()
+                return byteArrayOf(1, 2, 3, 4)
+            }
+            override fun close() = Unit
+        }
+        val provider = MapsforgeOfflineTileProvider(
+            engineFactory = { files, _, _, _ -> if (files.isNotEmpty()) engine else null },
+            resourceCacheClearer = {}
+        )
+
+        assertFalse("Empty provider must return false", provider.supportsTile(4265, 2991, 13))
+        provider.reload(listOf(File("monaco.map")))
+
+        assertTrue(provider.supportsTile(4265, 2991, 13))
+        assertFalse(provider.supportsTile(100, 100, 13))
+        assertFalse("Out-of-bounds tile must return false", provider.supportsTile(-1, 0, 13))
+        assertFalse("Invalid zoom must return false", provider.supportsTile(0, 0, 25))
+        assertEquals("supportsTile MUST NOT trigger rasterization", 0, renderCalls.get())
+
+        provider.close()
+        assertFalse("Closed provider must return false", provider.supportsTile(4265, 2991, 13))
     }
 }

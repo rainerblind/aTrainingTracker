@@ -20,6 +20,8 @@ package com.atrainingtracker.trainingtracker.ui.map
 
 import android.content.ComponentCallbacks2
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapTileProviderManager
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewMarkerCache
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewTileCache
 
 /**
  * Java-callable Kotlin facade coordinating map tile & marker bitmap cache eviction on Android
@@ -56,6 +58,8 @@ object MapMemoryTrimHelper {
     fun trimMemory(level: Int): Boolean {
         if (!shouldTrimForLevel(level)) return false
         OfflineMapTileProviderManager.trimMemory(level)
+        OfflineOsmPreviewTileCache.evictAll()
+        OfflineOsmPreviewMarkerCache.clear()
         clearSensorMarkerCache()
         RadarPassMarkerIconCache.clear()
         WorkoutPausePillIconCache.clear()
@@ -68,6 +72,8 @@ object MapMemoryTrimHelper {
     @JvmStatic
     fun onLowMemory() {
         OfflineMapTileProviderManager.onLowMemory()
+        OfflineOsmPreviewTileCache.evictAll()
+        OfflineOsmPreviewMarkerCache.clear()
         clearSensorMarkerCache()
         RadarPassMarkerIconCache.clear()
         WorkoutPausePillIconCache.clear()

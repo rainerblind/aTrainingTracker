@@ -51,10 +51,10 @@ object OfflineMapTileProviderManager {
     private var initialScanCompleted: Boolean = false
 
     @Volatile
-    private var activeThemeKey: String? = null
-
-    @Volatile
     private var lastObservedDarkMode: Boolean = false
+
+    private val _activeThemeKeyFlow = MutableStateFlow<String?>(null)
+    val activeThemeKeyFlow: StateFlow<String?> = _activeThemeKeyFlow.asStateFlow()
 
     private val _installedBoundsFlow = MutableStateFlow<List<OfflineMapBounds>>(emptyList())
     val installedBoundsFlow: StateFlow<List<OfflineMapBounds>> = _installedBoundsFlow.asStateFlow()
@@ -90,8 +90,10 @@ object OfflineMapTileProviderManager {
                     ensureGraphicsInitialized(context, sdkInt)
                     if (OfflineMapGraphicInitializer.isInitialized()) {
                         val resolved = OfflineMapThemeManager.resolveActiveTheme(context, isDark)
-                        activeThemeKey = resolved.themeKey
                         provider.reload(files, resolved.xmlRenderTheme)
+                        OfflineOsmPreviewTileCache.evictAll()
+                        OfflineOsmPreviewTileCache.fenceRevision(provider, provider.revision)
+                        _activeThemeKeyFlow.value = resolved.themeKey
                     }
                 }
             }
@@ -118,18 +120,18 @@ object OfflineMapTileProviderManager {
         lastObservedDarkMode = isDark
         val provider = providerInstance ?: return false
         val resolved = OfflineMapThemeManager.resolveActiveTheme(context, isDark)
-        if (activeThemeKey == resolved.themeKey) {
+        if (_activeThemeKeyFlow.value == resolved.themeKey) {
             return false
         }
         synchronized(this) {
-            if (activeThemeKey == resolved.themeKey) {
+            if (_activeThemeKeyFlow.value == resolved.themeKey) {
                 return false
             }
             val currentProvider = providerInstance ?: return false
             if (currentProvider.installedMapCount <= 0 &&
                 OfflineMapStorage.listInstalledMapFiles(context).isEmpty()
             ) {
-                activeThemeKey = resolved.themeKey
+                _activeThemeKeyFlow.value = resolved.themeKey
                 return false
             }
             reload(
@@ -143,7 +145,7 @@ object OfflineMapTileProviderManager {
     }
 
     /** Returns the last applied render theme cache key (for diagnostics & unit tests). */
-    fun getActiveThemeKey(): String? = activeThemeKey
+    fun getActiveThemeKey(): String? = _activeThemeKeyFlow.value
 
     /**
      * Hot-swaps the installed `.map` files and [renderTheme] across all mounted
@@ -171,23 +173,23 @@ object OfflineMapTileProviderManager {
                 null
             }
             val effectiveTheme = renderTheme ?: resolved?.xmlRenderTheme ?: MapsforgeThemes.DEFAULT
-            val effectiveKey = themeKey ?: resolved?.themeKey ?: activeThemeKey
+            val effectiveKey = themeKey ?: resolved?.themeKey ?: _activeThemeKeyFlow.value
 
             val files = OfflineMapStorage.listInstalledMapFiles(context)
             _installedBoundsFlow.value = parseInstalledBounds(files)
-            if (files.isEmpty()) {
-                activeThemeKey = effectiveKey
-                return@synchronized provider.reload(emptyList(), effectiveTheme)
-            }
-            if (sdkInt > 0) {
-                ensureGraphicsInitialized(context, sdkInt)
-                if (!OfflineMapGraphicInitializer.isInitialized()) {
-                    activeThemeKey = effectiveKey
-                    return@synchronized provider.reload(emptyList(), effectiveTheme)
+            val reloadFiles = when {
+                files.isEmpty() -> emptyList()
+                sdkInt > 0 -> {
+                    ensureGraphicsInitialized(context, sdkInt)
+                    if (OfflineMapGraphicInitializer.isInitialized()) files else emptyList()
                 }
+                else -> files
             }
-            activeThemeKey = effectiveKey
-            provider.reload(files, effectiveTheme)
+            val loadedCount = provider.reload(reloadFiles, effectiveTheme)
+            OfflineOsmPreviewTileCache.evictAll()
+            OfflineOsmPreviewTileCache.fenceRevision(provider, provider.revision)
+            _activeThemeKeyFlow.value = effectiveKey
+            loadedCount
         }
     }
 
@@ -204,6 +206,7 @@ object OfflineMapTileProviderManager {
     ): T {
         return synchronized(this) {
             val fallbackTheme = renderTheme ?: MapsforgeThemes.DEFAULT
+            OfflineOsmPreviewTileCache.evictAll()
             providerInstance?.reload(emptyList(), fallbackTheme)
             try {
                 fileOperation()
@@ -284,13 +287,15 @@ object OfflineMapTileProviderManager {
     @VisibleForTesting
     internal fun resetForTesting(
         customProvider: MapsforgeOfflineTileProvider? = null,
-        customBounds: List<OfflineMapBounds> = emptyList()
+        customBounds: List<OfflineMapBounds> = emptyList(),
+        customThemeKey: String? = null
     ) {
         synchronized(this) {
+            OfflineOsmPreviewTileCache.evictAll()
             providerInstance?.close()
             providerInstance = customProvider
             initialScanCompleted = customProvider != null
-            activeThemeKey = null
+            _activeThemeKeyFlow.value = customThemeKey
             lastObservedDarkMode = false
             _installedBoundsFlow.value = customBounds
         }

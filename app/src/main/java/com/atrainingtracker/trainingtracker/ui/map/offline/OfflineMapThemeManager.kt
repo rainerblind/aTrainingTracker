@@ -96,6 +96,30 @@ object OfflineMapThemeManager {
         if (isDark) "builtin:AMOLED_OUTDOOR_DARK" else "builtin:OUTDOOR_CYCLING_TOPO"
 
     /**
+     * Computes the expected render theme cache key for ([preference], [isDark],
+     * [customThemeFileName]) without opening Android asset streams or XML parsers (`REQ-MAP-078`).
+     */
+    @JvmStatic
+    fun expectedThemeKey(
+        context: Context?,
+        preference: OfflineMapRenderTheme,
+        isDark: Boolean,
+        customThemeFileName: String?
+    ): String {
+        val customFile = if (preference == OfflineMapRenderTheme.CUSTOM && !customThemeFileName.isNullOrBlank()) {
+            resolveCustomThemeFile(context, customThemeFileName)
+        } else {
+            null
+        }
+        val validCustom = customFile != null && customFile.isFile && customFile.canRead() && customFile.length() > 0L
+        return if (validCustom) {
+            "custom:${customFile.name}:${customFile.lastModified()}"
+        } else {
+            builtInThemeKeyFor(isDark)
+        }
+    }
+
+    /**
      * Resolves the currently active theme based on persisted [OfflineMapPreferences] and [isDark].
      */
     @JvmStatic
