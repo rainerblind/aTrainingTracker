@@ -846,9 +846,11 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         val sBikeHandlebar = if (suppressCycling) Double.NEGATIVE_INFINITY
             else cyclingPrior + scoreBikeHandlebar(orientationStats, yawResidualRms, baroStepRms, effectiveSpeed)
         val sBikeJersey = if (suppressCycling) Double.NEGATIVE_INFINITY
-            else cyclingPrior + scoreBikeJerseyBack(orientationStats, yawResidualRms, baroStepRms)
+            else cyclingPrior + scoreBikeJerseyBack(orientationStats, yawResidualRms, rawGyroRms, baroStepRms)
         val sBikeFrontPocket = if (suppressCycling) Double.NEGATIVE_INFINITY
-            else cyclingPrior + scoreBikeFrontPocket(orientationStats, yawResidualRms, baroStepRms, dominantFreqHz)
+            else cyclingPrior + scoreBikeFrontPocket(
+                orientationStats, yawResidualRms, rawGyroRms, baroStepRms, dominantFreqHz
+            )
         val allowGlance = hasActiveRunningCadence ||
             sportHint == SportContextHint.RUNNING || committedMode.isRunningMode()
         val sRunWaist = if (suppressRunningForNoFootstrikes) Double.NEGATIVE_INFINITY else runningPrior +
@@ -929,45 +931,48 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         return score
     }
 
-    private fun scoreBikeJerseyBack(o: OrientationStats?, yawResidualRms: Double?, baroStepRms: Double?): Double {
+    private fun scoreBikeJerseyBack(
+        o: OrientationStats?, yawResidualRms: Double?, rawGyroRms: Double?, baroStepRms: Double?
+    ): Double {
         var score = 0.0
         if (o != null) {
             score += when {
                 o.meanInclinationDeg in 28.0..75.0 -> 2.2
                 o.meanInclinationDeg >= 20.0 && o.meanInclinationDeg < 28.0 -> 0.4
-                o.meanInclinationDeg < 18.0 -> -2.5
+                o.meanInclinationDeg < 18.0 -> -4.5
                 else -> 0.0
             }
-            score += if (o.swingSdDeg in 1.2..6.5) 2.8 else if (o.swingSdDeg > 6.5 && o.swingSdDeg <= 8.5) 1.0
-                else if (o.swingSdDeg < 1.2) 0.4 else if (o.swingSdDeg <= 11.5) -2.5 else -3.5
+            score += if (o.swingSdDeg < 1.2) 0.4 else if (o.swingSdDeg <= 7.5) 2.8
+                else if (o.swingSdDeg <= 11.5) 1.4 else if (o.swingSdDeg <= 13.5) -1.2 else -3.5
         }
         if (yawResidualRms != null) {
-            score += if (yawResidualRms in 0.06..0.32) 2.4 else if (yawResidualRms > 0.32 && yawResidualRms <= 0.42) 0.8
-                else if (yawResidualRms < 0.06) 0.4 else -1.5
+            score += if (yawResidualRms < 0.06) 0.4 else if (yawResidualRms <= 0.35) 2.4
+                else if (yawResidualRms <= 0.50) 1.0 else -1.5
         }
+        if (rawGyroRms != null) score += if (rawGyroRms >= 1.45) -3.2 else if (rawGyroRms >= 1.15) -1.2 else 0.0
         if (baroStepRms != null) score += if (baroStepRms >= 0.15) 0.8 else 0.2
         return score
     }
 
     private fun scoreBikeFrontPocket(
-        o: OrientationStats?,
-        yawResidualRms: Double?,
-        baroStepRms: Double?,
-        dominantFreqHz: Double?
+        o: OrientationStats?, yawResidualRms: Double?, rawGyroRms: Double?,
+        baroStepRms: Double?, dominantFreqHz: Double?
     ): Double {
         var score = 0.0
         if (o != null) {
-            score += if (o.swingSdDeg >= 12.0) 4.4 else if (o.swingSdDeg >= 9.0) 3.4
-                else if (o.swingSdDeg >= 7.5) 1.8 else if (o.swingSdDeg >= 6.0) 0.2 else -2.8
+            score += if (o.swingSdDeg >= 15.0) 4.6 else if (o.swingSdDeg >= 12.5) 3.0
+                else if (o.swingSdDeg >= 11.0) 0.8 else if (o.swingSdDeg >= 9.0) -1.2 else -2.8
             if (o.meanInclinationDeg < 18.0 && o.swingSdDeg < 8.5) score -= 2.5
         }
         if (yawResidualRms != null) {
-            score += if (yawResidualRms >= 0.42) 2.8 else if (yawResidualRms >= 0.35) 2.0
-                else if (yawResidualRms >= 0.24) 0.8 else -2.0
+            score += if (yawResidualRms >= 0.50) 2.8 else if (yawResidualRms >= 0.38) 1.8
+                else if (yawResidualRms >= 0.28) 0.6 else -2.0
         }
+        if (rawGyroRms != null) score += if (rawGyroRms >= 1.45) 2.8 else if (rawGyroRms >= 1.15) 1.2
+            else if (rawGyroRms < 1.00) -2.8 else -1.0
         if (baroStepRms != null) score += if (baroStepRms >= 0.35) 1.0 else if (baroStepRms >= 0.26) 0.4 else -0.8
         if (dominantFreqHz != null && dominantFreqHz in 0.80..1.75) {
-            score += if (o == null || o.swingSdDeg >= 6.0) 1.0 else 0.2
+            score += if (o == null || o.swingSdDeg >= 11.0) 1.0 else 0.2
         }
         return score
     }

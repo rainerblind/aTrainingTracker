@@ -29,6 +29,7 @@ import com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel
 import com.atrainingtracker.banalservice.devices.raw.PhoneRawMetadata
 import com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1266,10 +1267,11 @@ class OfflineTelemetryReplayHarnessTest {
             val tNs = tMs * 1_000_000L
             val epochMs = baseEpochMs + tMs
             val phase = 2.0 * PI * 1.15 * sec
-            val halfRad = Math.toRadians(55.0 + 14.0 * sin(phase)) * 0.5
+            val halfRad = Math.toRadians(55.0 + 16.0 * sin(phase)) * 0.5
             rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.ROTVEC, sin(halfRad), 0.0, 0.0, cos(halfRad)))
             val yaw = 0.65 * sin(phase)
-            rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GYRO, 0.5 * sin(phase), 0.3 * cos(phase), yaw))
+            val pitchRate = 2.0 * PI * 1.15 * Math.toRadians(16.0) * cos(phase)
+            rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GYRO, pitchRate, 0.3 * cos(phase), yaw))
             val bump = tMs in 10_000L..17_000L
             val accZ = if (bump) 9.81 + 3.6 * sin(2.0 * PI * 3.5 * sec) else 9.81 + 0.5 * sin(phase)
             rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.ACC, 0.4 * sin(phase), -0.3 * cos(phase), accZ))
@@ -1403,6 +1405,150 @@ class OfflineTelemetryReplayHarnessTest {
         assertPixel10JacketBackPocketSession("2026-11-28_114905.phone_raw.csv.gz", 75.0)
         assertPixel10JacketBackPocketSession("2026-11-28_090621.phone_raw.csv.gz", 75.0)
         assertPixel10JacketBackPocketSession("2026-11-26_202109.phone_raw.csv.gz", 75.0)
+    }
+
+    private fun buildJerseyBackTorsoSwayRows(includeGyro: Boolean): List<PhoneRawTelemetryRow> {
+        val baseEpochMs = 1_760_000_000_000L
+        val metersPerDegLat = 111_111.0
+        val rows = ArrayList<PhoneRawTelemetryRow>(4_000)
+        rows.add(
+            PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 1.0, BSportType.BIKE.ordinal.toDouble(), -1.0)
+        )
+        var lat = 48.1351
+        for (tMs in 0L..24_000L step 20L) {
+            val sec = tMs / 1000.0
+            val tNs = tMs * 1_000_000L
+            val epochMs = baseEpochMs + tMs
+            val sway = tMs in 8_000L..20_000L
+            val phase = 2.0 * PI * (if (sway) 0.45 else 0.85) * sec
+            val pitchAmp = if (sway) 14.5 else 4.5
+            val halfRad = Math.toRadians(53.0 + pitchAmp * sin(phase)) * 0.5
+            rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.ROTVEC, sin(halfRad), 0.0, 0.0, cos(halfRad)))
+            if (includeGyro) {
+                val gx = if (sway) 0.45 * cos(phase) else 0.25 * cos(phase)
+                val gz = if (sway) 0.55 * sin(phase) else 0.28 * sin(phase)
+                rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GYRO, gx, 0.25 * sin(phase), gz))
+            }
+            if (tMs % 200L == 0L) {
+                rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.BARO, 954.0, 320.0 + 3.5 * sin(PI * sec)))
+            }
+            if (tMs % 1_000L == 0L) {
+                val spd = if (sway) 3.8 else 5.6
+                lat += spd / metersPerDegLat
+                rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat, 11.5820, 320.0, spd, 0.0, 4.0))
+            }
+        }
+        return rows
+    }
+
+    private fun countDirectTransitions(
+        modes: List<PhoneCarriageMode>,
+        from: PhoneCarriageMode,
+        to: PhoneCarriageMode
+    ): Int {
+        var swaps = 0
+        for (i in 1 until modes.size) {
+            if (modes[i - 1] == from && modes[i] == to) swaps++
+        }
+        return swaps
+    }
+
+    private fun assertPixel10CyclingCorpusSession(
+        filename: String,
+        expectedMode: PhoneCarriageMode,
+        minCyclingPct: Double,
+        forbidMode: PhoneCarriageMode? = null,
+        maxJbToFpSwaps: Int? = null
+    ) {
+        val rawFile = resolveArchivedPhoneRawFile(filename) ?: return
+        val res = OfflineTelemetryReplayHarness.replay(
+            ReplayInputs(phoneRawFile = rawFile, config = ReplayConfig(enableErtsSmoothing = false))
+        )
+        val cyclingTicks = res.series.filter { it.carriageMode.isCyclingMode() }
+        val matchCount = cyclingTicks.count { it.carriageMode == expectedMode }
+        val matchPct = 100.0 * matchCount / cyclingTicks.size.coerceAtLeast(1)
+        assertTrue(
+            "$filename cycling $expectedMode share >= $minCyclingPct% (was $matchPct%, $matchCount/${cyclingTicks.size})",
+            matchPct >= minCyclingPct
+        )
+        if (forbidMode != null) {
+            val forbidPct = res.scorecard.carriageModeDistributionPct[forbidMode] ?: 0.0
+            assertEquals("$filename must emit 0.0% $forbidMode (was $forbidPct%)", 0.0, forbidPct, 1e-6)
+        }
+        if (maxJbToFpSwaps != null) {
+            val swaps = countDirectTransitions(
+                res.series.map { it.carriageMode },
+                PhoneCarriageMode.BIKE_JERSEY_BACK,
+                PhoneCarriageMode.BIKE_FRONT_POCKET
+            )
+            assertTrue("$filename JB->FP swaps <= $maxJbToFpSwaps (was $swaps)", swaps <= maxJbToFpSwaps)
+        }
+    }
+
+    // REQ-FIL-068.2 / REQ-FIL-068.3 / TST-FIL-068.3: Synthetic 3D-gyro & gyro-free torso-sway replays and
+    // archived Pixel 10 corpus rides (2026-12-01_155709 >= 90% JB / 0 JB->FP swaps, 2026-12-01_161214 &
+    // 2026-11-22_081402 FP dominance, 3 handlebar rides, and 2026-11-30_180637 handheld run zero BIKE_* bleed).
+    @Test
+    @Tst("TST-FIL-068.3")
+    fun replay_jerseyBackVsFrontPocket3dGyroAndCorpusRegression_tstFil068_3() {
+        for (includeGyro in listOf(true, false)) {
+            val synRes = OfflineTelemetryReplayHarness.replayParsed(
+                buildJerseyBackTorsoSwayRows(includeGyro),
+                emptyList(),
+                ReplayConfig(enableErtsSmoothing = false)
+            )
+            val synCycling = synRes.series.filter { it.carriageMode.isCyclingMode() }
+            val synJbPct = 100.0 * synCycling.count { it.carriageMode == PhoneCarriageMode.BIKE_JERSEY_BACK } /
+                synCycling.size.coerceAtLeast(1)
+            assertTrue("Synthetic torso-sway (gyro=$includeGyro) JB >= 95% (was $synJbPct%)", synJbPct >= 95.0)
+            assertEquals(
+                "Synthetic torso-sway (gyro=$includeGyro) must emit 0 JB->FP swaps",
+                0,
+                countDirectTransitions(
+                    synRes.series.map { it.carriageMode },
+                    PhoneCarriageMode.BIKE_JERSEY_BACK,
+                    PhoneCarriageMode.BIKE_FRONT_POCKET
+                )
+            )
+        }
+
+        // Target ride 2026-12-01_155709 (zum Metzger): >= 90% cycling JB, 0 JB->FP swaps, 0% HB
+        assertPixel10CyclingCorpusSession(
+            "2026-12-01_155709.phone_raw.csv.gz",
+            PhoneCarriageMode.BIKE_JERSEY_BACK,
+            minCyclingPct = 90.0,
+            forbidMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+            maxJbToFpSwaps = 0
+        )
+        // Companion front-pocket rides: preserve FP dominance with 0% JB
+        assertPixel10CyclingCorpusSession(
+            "2026-12-01_161214.phone_raw.csv.gz",
+            PhoneCarriageMode.BIKE_FRONT_POCKET,
+            minCyclingPct = 85.0,
+            forbidMode = PhoneCarriageMode.BIKE_JERSEY_BACK
+        )
+        assertPixel10CyclingCorpusSession(
+            "2026-11-22_081402.phone_raw.csv.gz",
+            PhoneCarriageMode.BIKE_FRONT_POCKET,
+            minCyclingPct = 90.0,
+            forbidMode = PhoneCarriageMode.BIKE_JERSEY_BACK
+        )
+        // Remaining 3 archived handlebar rides: >= 95% cycling HB
+        for (hbFile in listOf(
+            "2026-11-29_092819.phone_raw.csv.gz",
+            "2026-11-30_060556.phone_raw.csv.gz",
+            "2026-12-01_060535.phone_raw.csv.gz"
+        )) {
+            assertPixel10CyclingCorpusSession(hbFile, PhoneCarriageMode.BIKE_HANDLEBAR, minCyclingPct = 95.0)
+        }
+        // Archived handheld run 2026-11-30_180637: 0% BIKE_* bleed
+        resolveArchivedPhoneRawFile("2026-11-30_180637.phone_raw.csv.gz")?.let { runFile ->
+            val runRes = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = runFile, config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            val bikeTicks = runRes.series.count { it.carriageMode.isCyclingMode() }
+            assertEquals("2026-11-30_180637 handheld run must emit 0 BIKE_* ticks (was $bikeTicks)", 0, bikeTicks)
+        }
     }
 
     companion object {

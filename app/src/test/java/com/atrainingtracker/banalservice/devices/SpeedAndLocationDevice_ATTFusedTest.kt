@@ -714,6 +714,7 @@ class SpeedAndLocationDevice_ATTFusedTest {
             val pitchRad = Math.toRadians(60.0 + 20.0 * kotlin.math.sin(phase))
             val half = pitchRad * 0.5
             val rotVec = floatArrayOf(kotlin.math.sin(half).toFloat(), 0f, 0f, kotlin.math.cos(half).toFloat())
+            val pitchRate = (2.0 * PI * 1.35 * Math.toRadians(20.0) * kotlin.math.cos(phase)).toFloat()
             val yawRate = (0.78 * kotlin.math.sin(phase)).toFloat()
             if (step % 10 == 0) {
                 device.ingestBarometerAltitudeForTesting(300.0 + 0.55 * kotlin.math.sin(PI * step * 0.02), tMs)
@@ -721,7 +722,7 @@ class SpeedAndLocationDevice_ATTFusedTest {
             if (step % 50 == 0) {
                 device.onWheelMeasurement(speedMps = 7.0, variance = 0.05, timestampMs = tMs)
             }
-            device.ingestImuMeasurement(rotVec, floatArrayOf(0f, 0f, yawRate), dtSec = 0.02, timestampMs = tMs)
+            device.ingestImuMeasurement(rotVec, floatArrayOf(pitchRate, 0f, yawRate), dtSec = 0.02, timestampMs = tMs)
         }
 
         assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET.code, device.mActivityAndCarriageModeSensor?.value)
@@ -1059,9 +1060,10 @@ class SpeedAndLocationDevice_ATTFusedTest {
             if (step == 150) {
                 throttledDevice.onWheelMeasurement(speedMps = 7.0, variance = 0.05, timestampMs = tMs)
             }
+            val pitchRate = (2.0 * PI * 1.35 * Math.toRadians(20.0) * kotlin.math.cos(phase)).toFloat()
             throttledDevice.ingestImuMeasurement(
                 floatArrayOf(kotlin.math.sin(half).toFloat(), 0f, 0f, kotlin.math.cos(half).toFloat()),
-                floatArrayOf(0f, 0f, (0.78 * kotlin.math.sin(phase)).toFloat()),
+                floatArrayOf(pitchRate, 0f, (0.78 * kotlin.math.sin(phase)).toFloat()),
                 dtSec = 0.02,
                 timestampMs = tMs
             )
@@ -1121,7 +1123,10 @@ class SpeedAndLocationDevice_ATTFusedTest {
                 device50Hz.ingestBarometerAltitudeForTesting(300.0 + 0.55 * kotlin.math.sin(PI * sec), tMs)
                 device1Hz.ingestBarometerAltitudeForTesting(300.0 + 0.55 * kotlin.math.sin(PI * sec), tMs)
             }
-            device50Hz.ingestImuMeasurement(rotVec, floatArrayOf(0f, 0f, (0.78 * kotlin.math.sin(phase)).toFloat()), dtSec = 0.02, timestampMs = tMs)
+            val pitchRate = (2.0 * PI * 1.35 * Math.toRadians(20.0) * kotlin.math.cos(phase)).toFloat()
+            device50Hz.ingestImuMeasurement(
+                rotVec, floatArrayOf(pitchRate, 0f, (0.78 * kotlin.math.sin(phase)).toFloat()), dtSec = 0.02, timestampMs = tMs
+            )
             // Keep device1Hz classifier fed with identical cues while callbacks arrive only at 1 Hz
             seedPocketEvidence(device1Hz.carriageClassifier, tMs, sec)
         }
@@ -1842,11 +1847,12 @@ class SpeedAndLocationDevice_ATTFusedTest {
         fun feedGyro(dev: SpeedAndLocationDevice_ATTFused, tMs: Long) {
             val sec = tMs / 1000.0
             val phase = 2.0 * PI * 1.35 * sec
+            val pitchRate = (2.0 * PI * 1.35 * Math.toRadians(20.0) * kotlin.math.cos(phase)).toFloat()
             dev.onSensorChanged(
                 createSyntheticSensorEvent(
                     Sensor.TYPE_GYROSCOPE,
                     tMs * 1_000_000L,
-                    floatArrayOf(0f, 0f, (0.78 * sin(phase)).toFloat())
+                    floatArrayOf(pitchRate, 0f, (0.78 * sin(phase)).toFloat())
                 )
             )
         }
@@ -2967,11 +2973,12 @@ class SpeedAndLocationDevice_ATTFusedTest {
                             floatArrayOf(0.4f, (9.81 + 1.4 * sin(phase)).toFloat(), 0.8f)
                         )
                     )
+                    val pitchRate = (2.0 * PI * 1.35 * Math.toRadians(20.0) * kotlin.math.cos(phase)).toFloat()
                     device.onSensorChanged(
                         createSyntheticSensorEvent(
                             Sensor.TYPE_GYROSCOPE,
                             monoNs,
-                            floatArrayOf(0f, 0f, (0.76 * sin(phase)).toFloat())
+                            floatArrayOf(pitchRate, 0f, (0.76 * sin(phase)).toFloat())
                         )
                     )
                     if (sub % 10 == 0) {
@@ -3106,11 +3113,12 @@ class SpeedAndLocationDevice_ATTFusedTest {
                             floatArrayOf(0.4f, (9.81 + 1.4 * sin(phase)).toFloat(), 0.8f)
                         )
                     )
+                    val pitchRate = (2.0 * PI * 1.35 * Math.toRadians(20.0) * kotlin.math.cos(phase)).toFloat()
                     device.onSensorChanged(
                         createSyntheticSensorEvent(
                             Sensor.TYPE_GYROSCOPE,
                             uptimeNs,
-                            floatArrayOf(0f, 0f, (0.76 * sin(phase)).toFloat())
+                            floatArrayOf(pitchRate, 0f, (0.76 * sin(phase)).toFloat())
                         )
                     )
                     if (sub % 10 == 0) {
