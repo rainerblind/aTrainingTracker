@@ -5,8 +5,6 @@
     <string name="offline_map_source_osm">オフラインOSM</string>
 
     <string name="offline_maps_title">オフライン地図</string>
-    <string name="offline_maps_settings_title">オフライン地図</string>
-    <string name="offline_maps_settings_summary">地域別のOpenStreetMap地図をダウンロード、またはローカル.mapファイルをインポート</string>
     <string name="offline_maps_menu_shortcut">オフライン地図…</string>
 
     <string name="offline_maps_storage_section_title">ストレージとベース地図</string>

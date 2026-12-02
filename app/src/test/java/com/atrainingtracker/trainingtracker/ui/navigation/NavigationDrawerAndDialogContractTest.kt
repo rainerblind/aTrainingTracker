@@ -117,6 +117,13 @@ class NavigationDrawerAndDialogContractTest {
         assertTrue(settings.items.any { it.id == R.id.drawer_sport_types })
         assertTrue(settings.items.any { it.id == R.id.drawer_training_zones })
         assertTrue(settings.items.any { it.id == R.id.drawer_tracking_layouts })
+        assertTrue(settings.items.any { it.id == R.id.drawer_display_settings })
+        assertTrue(settings.items.any { it.id == R.id.drawer_offline_maps })
+        assertEquals(
+            "drawer_offline_maps must be placed directly below drawer_display_settings in Settings (ATT-9862)",
+            settings.items.indexOfFirst { it.id == R.id.drawer_display_settings } + 1,
+            settings.items.indexOfFirst { it.id == R.id.drawer_offline_maps }
+        )
         assertTrue(settings.items.any { it.id == R.id.drawer_units })
     }
 
@@ -152,16 +159,24 @@ class NavigationDrawerAndDialogContractTest {
             .performScrollTo()
             .performClick()
 
-        // Expand Settings and tap Sport Types
+        // Expand Settings and tap Sport Types + Offline Maps
         composeTestRule.onNodeWithText(context.getString(R.string.drawer__settings))
             .performScrollTo()
             .performClick()
         composeTestRule.onNodeWithText(context.getString(R.string.sport_types))
             .performScrollTo()
             .performClick()
+        composeTestRule.onNodeWithText(context.getString(R.string.offline_maps_title))
+            .performScrollTo()
+            .performClick()
 
         assertEquals(
-            listOf(R.id.drawer_strava, R.id.drawer_backup_restore, R.id.drawer_sport_types),
+            listOf(
+                R.id.drawer_strava,
+                R.id.drawer_backup_restore,
+                R.id.drawer_sport_types,
+                R.id.drawer_offline_maps
+            ),
             selectedIds
         )
     }
@@ -189,10 +204,15 @@ class NavigationDrawerAndDialogContractTest {
             .performClick()
         composeTestRule.onNodeWithText("Export, Import & Backup").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Export").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Settings")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.onNodeWithText("Offline Maps").performScrollTo().assertIsDisplayed()
     }
 
     /**
-     * TST-NAV-002.1 (DE): Verify rendered drawer terminology in German ("Ausrüstung", "Synchronisation", "Export, Import & Backup").
+     * TST-NAV-002.1 (DE): Verify rendered drawer terminology in German ("Ausrüstung", "Synchronisation", "Export, Import & Backup", "Offline-Karten").
      */
     @Test
     @Config(sdk = [34], qualifiers = "de-w412dp-h2200dp-xhdpi")
@@ -214,6 +234,11 @@ class NavigationDrawerAndDialogContractTest {
             .performClick()
         composeTestRule.onNodeWithText("Export, Import & Backup").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Export").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Einstellungen")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.onNodeWithText("Offline-Karten").performScrollTo().assertIsDisplayed()
     }
 
     /**

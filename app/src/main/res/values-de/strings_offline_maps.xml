@@ -5,8 +5,6 @@
     <string name="offline_map_source_osm">Offline-OSM</string>
 
     <string name="offline_maps_title">Offline-Karten</string>
-    <string name="offline_maps_settings_title">Offline-Karten</string>
-    <string name="offline_maps_settings_summary">Regionale OSM-Karten laden oder lokale .map-Dateien importieren</string>
     <string name="offline_maps_menu_shortcut">Offline-Karten…</string>
 
     <string name="offline_maps_storage_section_title">Speicher &amp; Basiskarte</string>

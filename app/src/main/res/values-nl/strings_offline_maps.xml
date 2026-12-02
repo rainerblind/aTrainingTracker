@@ -5,8 +5,6 @@
     <string name="offline_map_source_osm">Offline OSM</string>
 
     <string name="offline_maps_title">Offline kaarten</string>
-    <string name="offline_maps_settings_title">Offline kaarten</string>
-    <string name="offline_maps_settings_summary">Download regionale OpenStreetMap-kaarten of importeer lokale .map-bestanden</string>
     <string name="offline_maps_menu_shortcut">Offline kaarten…</string>
 
     <string name="offline_maps_storage_section_title">Opslag en basiskaart</string>

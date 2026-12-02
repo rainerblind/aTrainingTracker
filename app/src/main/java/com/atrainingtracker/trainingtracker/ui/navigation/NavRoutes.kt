@@ -53,6 +53,7 @@ object NavRoutes {
     const val MAP_PATTERN = "map?locationId={locationId}"
     const val ARG_LOCATION_ID = "locationId"
     const val OFFLINE_MAPS = "offline_maps"
+    const val OFFLINE_MAPS_PATTERN = "offline_maps?pushed={pushed}"
     const val SEGMENTS = "segments"
     const val ROUTES = "routes"
     const val START_LOCATIONS = "start_locations"
@@ -107,6 +108,13 @@ object NavRoutes {
      */
     fun advancedSettings(pushed: Boolean = false): String =
         if (pushed) "$ADVANCED_SETTINGS?$ARG_PUSHED=true" else ADVANCED_SETTINGS
+
+    /**
+     * Builds a navigation route to the Offline Maps Manager screen, optionally marking it as
+     * pushed contextual navigation (REQ-MAP-072.4, ATT-9862).
+     */
+    fun offlineMaps(pushed: Boolean = false): String =
+        if (pushed) "$OFFLINE_MAPS?$ARG_PUSHED=true" else OFFLINE_MAPS
 
     /**
      * Builds a navigation route to the Tips & Guide screen, optionally marking it as pushed contextual navigation.
@@ -181,6 +189,7 @@ object NavRoutes {
         R.id.drawer_periods -> PERIODS
         R.id.drawer_morning_hrv -> MORNING_HRV
         R.id.drawer_map -> MAP
+        R.id.drawer_offline_maps -> OFFLINE_MAPS
         R.id.drawer_segments -> SEGMENTS
         R.id.drawer_routes -> ROUTES
         R.id.drawer_start_locations -> START_LOCATIONS
@@ -211,6 +220,7 @@ object NavRoutes {
         PERIODS -> R.id.drawer_periods
         MORNING_HRV -> R.id.drawer_morning_hrv
         MAP -> R.id.drawer_map
+        OFFLINE_MAPS -> R.id.drawer_offline_maps
         SEGMENTS -> R.id.drawer_segments
         ROUTES -> R.id.drawer_routes
         START_LOCATIONS -> R.id.drawer_start_locations

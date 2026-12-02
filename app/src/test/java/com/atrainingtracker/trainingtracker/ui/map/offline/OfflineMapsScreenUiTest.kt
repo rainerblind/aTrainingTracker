@@ -47,8 +47,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Robolectric Jetpack Compose UI verification suite for [OfflineMapsScreenContent] and the
- * `NavigationSection` Map Settings entry point (`REQ-MAP-072.4`, `TST-MAP-075.4`).
+ * Robolectric Jetpack Compose UI verification suite for [OfflineMapsScreenContent] (drawer vs.
+ * pushed navigation modes) and retirement of the legacy `NavigationSection` entry point
+ * (`REQ-MAP-072.4`, `TST-MAP-075.3`, `ATT-9862`).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -186,26 +187,90 @@ class OfflineMapsScreenUiTest {
     }
 
     @Test
-    fun navigationSection_rendersOfflineMapsEntryPointAndDispatchesClick() {
-        var openedOfflineMaps = false
+    fun navigationSection_retiresBuriedOfflineMapsEntryPoint() {
         composeRule.setContent {
             ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     NavigationSection(
                         routeSelectionRadiusKm = 2.0f,
-                        onRadiusChange = {},
-                        onNavigateToOfflineMaps = { openedOfflineMaps = true }
+                        onRadiusChange = {}
                     )
                 }
             }
         }
 
-        composeRule.onNodeWithTag("navigation_section_offline_maps_entry")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .performClick()
+        composeRule.onNodeWithTag("navigation_section_offline_maps_entry").assertDoesNotExist()
+        composeRule.onNodeWithText("Offline Maps").assertDoesNotExist()
+    }
+
+    @Test
+    fun offlineMapsScreen_drawerModeRendersMenuIcon_andDispatchesOpenDrawer() {
+        var drawerOpened = false
+        var navigatedBack = false
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = OfflineMapsUiState(
+                        installedMaps = emptyList(),
+                        recommendedRegions = emptyList(),
+                        filteredCatalogRegions = emptyList()
+                    ),
+                    onNavigateBack = { navigatedBack = true },
+                    onOpenDrawer = { drawerOpened = true },
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onImportLocalClick = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("offline_maps_menu_button").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("offline_maps_back_button").assertDoesNotExist()
         composeRule.waitForIdle()
-        assertTrue("NavigationSection must dispatch click to Offline Maps Manager", openedOfflineMaps)
+        assertTrue("Top-level drawer mode must invoke onOpenDrawer", drawerOpened)
+        assertFalse("Top-level drawer mode must not invoke onNavigateBack", navigatedBack)
+    }
+
+    @Test
+    fun offlineMapsScreen_pushedModeRendersBackArrow_andDispatchesNavigateBack() {
+        var navigatedBack = false
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = OfflineMapsUiState(
+                        installedMaps = emptyList(),
+                        recommendedRegions = emptyList(),
+                        filteredCatalogRegions = emptyList()
+                    ),
+                    onNavigateBack = { navigatedBack = true },
+                    onOpenDrawer = null,
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onImportLocalClick = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("offline_maps_back_button").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("offline_maps_menu_button").assertDoesNotExist()
+        composeRule.waitForIdle()
+        assertTrue("Pushed contextual mode must invoke onNavigateBack", navigatedBack)
     }
 
     @Test

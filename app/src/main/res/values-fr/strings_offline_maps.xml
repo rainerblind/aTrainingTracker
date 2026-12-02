@@ -5,8 +5,6 @@
     <string name="offline_map_source_osm">OSM hors ligne</string>
 
     <string name="offline_maps_title">Cartes hors ligne</string>
-    <string name="offline_maps_settings_title">Cartes hors ligne</string>
-    <string name="offline_maps_settings_summary">Télécharger des cartes OpenStreetMap ou importer un fichier .map local</string>
     <string name="offline_maps_menu_shortcut">Cartes hors ligne…</string>
 
     <string name="offline_maps_storage_section_title">Stockage et fond de carte</string>

@@ -411,5 +411,38 @@ class AppNavigationDrawerTest {
             NavRoutes.toBottomSheetType(R.id.drawer_developer_menu)
         )
     }
+
+    @Test
+    fun testOfflineMapsDrawerItemAndRouteResolution() {
+        // REQ-MAP-072.4, REQ-UI-513.2 / TST-MAP-075.3, TST-UI-513.1 (ATT-9862)
+        val groups = createDrawerGroups(R.string.tab_start, isDebug = false)
+        val settingsGroup = groups.firstOrNull { it.titleRes == R.string.drawer__settings }
+        assertTrue("Settings group must exist", settingsGroup != null)
+
+        val displayIdx = settingsGroup!!.items.indexOfFirst { it.id == R.id.drawer_display_settings }
+        val offlineMapsIdx = settingsGroup.items.indexOfFirst { it.id == R.id.drawer_offline_maps }
+        assertTrue("Display settings must exist in Settings group", displayIdx >= 0)
+        assertTrue("Offline maps must exist in Settings group", offlineMapsIdx >= 0)
+        assertEquals(
+            "Offline maps must sit directly below Display settings",
+            displayIdx + 1,
+            offlineMapsIdx
+        )
+
+        val offlineMapsItem = settingsGroup.items[offlineMapsIdx]
+        assertEquals(R.drawable.ic_map, offlineMapsItem.iconRes)
+        assertEquals(R.string.offline_maps_title, offlineMapsItem.titleRes)
+        assertTrue("Offline maps drawer icon must enable theme-aware tinting", offlineMapsItem.tintIcon)
+
+        assertEquals(NavRoutes.OFFLINE_MAPS, NavRoutes.fromDrawerItemId(R.id.drawer_offline_maps))
+        assertEquals(R.id.drawer_offline_maps, NavRoutes.toDrawerItemId(NavRoutes.OFFLINE_MAPS))
+        assertEquals(R.id.drawer_offline_maps, NavRoutes.toDrawerItemId(NavRoutes.offlineMaps(pushed = true)))
+        assertEquals("offline_maps", NavRoutes.offlineMaps(pushed = false))
+        assertEquals("offline_maps?pushed=true", NavRoutes.offlineMaps(pushed = true))
+        assertNull(
+            "Offline maps must be a full-screen route, not a modal settings bottom sheet",
+            NavRoutes.toBottomSheetType(R.id.drawer_offline_maps)
+        )
+    }
 }
 

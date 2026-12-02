@@ -241,6 +241,7 @@ fun createDrawerGroups(
                 add(DrawerItemConfig(R.id.drawer_sport_types, R.drawable.ic_sports_combined, R.string.sport_types))
                 add(DrawerItemConfig(R.id.drawer_tracking_layouts, R.drawable.ic_table_edit, R.string.prefsConfigureDisplaysTitle))
                 add(DrawerItemConfig(R.id.drawer_display_settings, R.drawable.ic_display_settings, R.string.Display))
+                add(DrawerItemConfig(R.id.drawer_offline_maps, R.drawable.ic_map, R.string.offline_maps_title))
                 add(DrawerItemConfig(R.id.drawer_auto_pause, R.drawable.ic_pause_circle, R.string.auto_pause_title))
                 add(DrawerItemConfig(R.id.drawer_units, R.drawable.ic_square_foot, R.string.prefsUnitsTitle))
                 add(DrawerItemConfig(R.id.drawer_advanced_tuning, R.drawable.ic_tune, R.string.advanced_tuning_title))

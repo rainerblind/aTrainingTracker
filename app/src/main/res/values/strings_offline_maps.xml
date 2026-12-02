@@ -5,8 +5,6 @@
     <string name="offline_map_source_osm">Offline OSM</string>
 
     <string name="offline_maps_title">Offline Maps</string>
-    <string name="offline_maps_settings_title">Offline Maps</string>
-    <string name="offline_maps_settings_summary">Download regional OpenStreetMap packs or import local .map files</string>
     <string name="offline_maps_menu_shortcut">Offline Maps…</string>
 
     <string name="offline_maps_storage_section_title">Storage &amp; Base Map</string>
