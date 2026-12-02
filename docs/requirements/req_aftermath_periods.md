@@ -1,14 +1,14 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.76  
+**Version**: 1.0.77  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 86
+**Total Requirements**: 87
 
 ---
 
@@ -1590,6 +1590,36 @@
 
 ---
 
+### REQ-SPT-008: Custom Canvas Data Visualizations for My Sporting Journey (Circadian Clock Dial, Rhythm Chart & Alpine Elevation Silhouette) [Verified]
+- **Tests**: `TST-SPT-010`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Target**: `SportingJourneyChartModels.kt`, `SportingJourneyModels.kt`, `SportingJourneyCalculator.kt`, `SportingJourneyChartQueries.kt`, `SportingJourneyRepository.kt`, `SportingJourneyCircadianChart.kt`, `SportingJourneyRhythmChart.kt`, `SportingJourneyElevationChart.kt`, `SportingJourneyScreen.kt`, `strings_sporting_journey.xml`
+- **Implementation**: `SportingJourneyChartModels.kt`, `SportingJourneyModels.kt`, `SportingJourneyCalculator.kt`, `SportingJourneyChartQueries.kt`, `SportingJourneyRepository.kt`, `SportingJourneyCircadianChart.kt`, `SportingJourneyRhythmChart.kt`, `SportingJourneyElevationChart.kt`, `SportingJourneyScreen.kt`, `strings_sporting_journey.xml`
+- **Rationale**: Replaces text-only retrospective summaries in *My Sporting Journey* with three bespoke offline Jetpack Compose `Canvas` visualizations powered strictly by existing `WorkoutSummaries` and `ExtremumValues` SQLite tables on `Dispatchers.IO` with zero schema migrations (`ATT-9839`, Epic `ATT-9838`).
+- **Description**:
+  1. *24-Hour Circadian Clock Dial (`REQ-SPT-008.1`)*:
+     - `SportingJourneyChartQueries.queryCircadianDistribution` SHALL aggregate local start-hour workout counts & active hours (`0..23`) and 7-day weekday counts (`0..6`) respecting horizon and sport filter, plus Dawn (`05–08`) / Day (`09–16`) / Dusk (`17–20`) / Night (`21–04`) split.
+     - `CircadianClockDialCard` SHALL render a proportional 24-hour polar dial (`00`, `06`, `12`, `18` cardinal markers, zero overlapping labels), peak launch window highlight, tap-to-inspect hour readout, and proportional 4-period split bar + 2×2 legend, omitting cleanly when zero workouts exist.
+  2. *Context-Aware Training Rhythm & Year-over-Year Bar Chart (`REQ-SPT-008.2`)*:
+     - `SportingJourneyChartQueries.queryRhythmSeries` SHALL return 12 monthly buckets (`1..12`) in `SportingHorizon.Year` mode and chronological yearly buckets (`yr > 1990`) in `SportingHorizon.AllTime` mode with distance, active hours, and workout count.
+     - `TrainingRhythmChartCard` SHALL provide a Material 3 `SingleChoiceSegmentedButtonRow` + `SegmentedButton(icon = {})` metric switcher (`Distance` / `Hours` / `Workouts`), Rule 69 rounded-top / sharp-bottom bars (`design_guidelines.md §2.7`), explicit Y-axis and non-overlapping X-axis labels, peak bar accent, Metric/Imperial + locale formatting, and interactive tap/scrub inspection via `ChartGestureDisambiguator` that yields vertical drags to parent `LazyColumn` scrolling.
+  3. *Alpine Elevation Silhouette & Highest Summit Badge (`REQ-SPT-008.3`)*:
+     - `SportingJourneyCalculator.buildElevationProfileData` SHALL auto-scale cumulative ascent (`totalElevationM`) across tiered real-world benchmarks (`Mont Blanc 4,808 m`, `Mt. Everest 8,848 m`, `Commercial Cruise 11,000 m`, `Stratosphere 20,000 m`, `Kármán Line 100,000 m`, and dynamic `N× Everest` steps above `100,000 m`) with guaranteed vertical separation, returning `null` when `totalElevationM <= 0`.
+     - `AlpineElevationSilhouetteCard` SHALL render layered mountain-range silhouettes, horizontal dashed landmark reference pills with top boundary clearance, and a clickable Highest Recorded Altitude badge (`MAX(ALTITUDE)` from `ExtremumValues` bounded `-500..9,000 m`) when present, and SHALL omit completely when `totalElevationM <= 0`.
+  4. *Theme, Localization & Architectural Parity (`REQ-SPT-008.4`)*:
+     - All three charts SHALL render with Material 3 / centralized `TTColor` tokens across Light, Dark, and AMOLED themes, maintain `9/9` localization parity in `values*/strings_sporting_journey.xml` (zero decorative emojis, clean `de`/`pl` `130%` `360.dp` layouts), and isolate all `*DatabaseManager` references strictly in allowlisted `SportingJourneyRepository.kt` (`REQ-PRO-050.1`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* workouts distributed across multiple hours of the day, *when* viewing My Sporting Journey, *then* the 24-hour polar clock dial renders proportional hourly bars with peak-window highlighting, tap inspection, and zero overlapping labels.
+  • *Given* `SportingHorizon.Year(2026)` vs `SportingHorizon.AllTime`, *when* switching horizons or metric toggles (`Distance`/`Hours`/`Workouts`), *then* Year mode renders 12 monthly bars and All-Time mode renders chronological yearly bars respecting user Metric/Imperial units and locale formatting.
+  • *Given* non-zero cumulative elevation gain vs `0 m` elevation gain, *when* viewing My Sporting Journey, *then* the Alpine Elevation Silhouette renders auto-scaled world landmarks (+ highest summit badge if `MAX(ALTITUDE)` exists) and omits gracefully when total elevation is `0`.
+  • *Given* Light, Dark, and AMOLED themes on `360.dp` screens (including `de`/`pl` at `130%`), *when* scrolling vertically over charts or tapping bars, *then* vertical scrolling is never trapped and all labels remain readable without overlap or mid-word wrapping.
+
+**Invariants**: `REQ-PRO-050.1` (`ArchitectureConformanceContractTest` — zero `*DatabaseManager` references outside allowlisted `SportingJourneyRepository.kt`); zero SQLite schema migrations; 100% `Dispatchers.IO` + `.use {}` cursor closure; `ChartGestureDisambiguator` vertical-scroll safety; Rule 69 rounded-top/sharp-bottom bars; `SingleChoiceSegmentedButtonRow` with `icon = {}`; `TTColor` centralization; `9/9` locale parity; `0` Detekt issues.
+
+---
+
 ### REQ-WKO-035: Workout RPE & Feel Database Schema, Persistence & Default Configuration [Implemented]
 - **Tests**: `TST-WKO-035`
 - **Priority**: High
@@ -2663,3 +2693,4 @@
 | `1.0.73` | 2026-12-02 | Lane 1 Author (`ATT-9842`, `--as agent1`) | `ATT-9842` | Added and verified (`[Verified]`) `REQ-SPT-006` (`.1`–`.3`) and promoted `REQ-SPT-004` to `[Verified]` for deterministic `1080 × 1350` off-screen Canvas Athlete Passport PNG rendering (Dark Obsidian & Clean Light, centralized `TTColor` tokens, 12-month rhythm & circadian fallback, Metric/Imperial + `Locale.getDefault()`), `SportingJourneyShareSheet` (`AppModalBottomSheet`, `SingleChoiceSegmentedButtonRow`, Rule 73 stacked CTAs), `FileProvider` `shared_journey/` `image/png` + `ClipData` + `FLAG_GRANT_READ_URI_PERMISSION` dispatch with stale cache cleanup and `text/plain` fallback, 9-locale `strings_sporting_journey.xml` parity, `68/68` PASS, `:app:detekt` `0` issues, and live `emulator-5554` verification (`CRASH_LOG=<CLEAN>`). |
 | `1.0.75` | 2026-12-02 | Lane 1 Author (`ATT-9841`, `--as agent1`) | `ATT-9841` | Promoted `REQ-SPT-003` to `[Verified]` and refined `REQ-SPT-005` (`.2`, `.4`, `.5`) for spacious 2-column Trophy Gallery (`SportingJourneyTrophyGallery.kt`), Canvas circular progress rings with Metric/Imperial remaining-delta captions, sport-adaptive + Race/Podium/Epic trophy evaluation (`SportingJourneyBadgeCatalog.kt`, `SportingJourneyBadgeQueries.kt`), exhaustive typed `SportingBadgeType` icon mapping fixing `human_power_plant`/`half_way_world`, 9-locale `strings_sporting_journey.xml` parity, `80/80` targeted/contract PASS, `:app:detekt` `0` issues, `Rule 8.5` `de`/`pl` `130%` `360.dp` PNG audits, and live `emulator-5554` verification (`CRASH_LOG=<CLEAN>`). |
 | `1.0.76` | 2026-12-02 | Lane 1 Author (`ATT-9840`, `--as agent1`) | `ATT-9840` | Added and verified (`[Verified]`) `REQ-SPT-007` (`.1`–`.6`) for cross-database personal insights in My Sporting Journey (Official Race PRs/podiums & Epic spotlight + `RacesAndEpicsScreen` navigation, deterministic ISO week & daily consistency streaks, faithful gear companion & commute CO₂ impact at `160 g/km`, categorized climbs & `-30..55 °C` outdoor weather extremes in `°C`/`°F`, Canvas geographic footprint / Home Turf *Lieblingsorte* & *Lieblingsstrecke* + visual Explorer vs. Ritual bar, OOM-safe `LazyRow` photo memories strip, strict conditional omission, `REQ-PRO-050.1` allowlist preservation, 9-locale `strings_sporting_journey.xml` parity, `107/107` PASS, `:app:detekt` `0` issues, `13` PNGs inspected via `read_file`, and live `emulator-5554` verification `CRASH_LOG=<CLEAN>`). |
+| `1.0.77` | 2026-12-02 | Lane 1 Author (`ATT-9839`, `--as agent1`) | `ATT-9839` | Added and verified (`[Verified]`) `REQ-SPT-008` (`.1`–`.4`) for three bespoke offline Jetpack Compose `Canvas` visualizations in My Sporting Journey (24-Hour Circadian Clock Dial with peak highlight & Dawn/Day/Dusk/Night split, context-aware 12-Month / Year-over-Year Rhythm bar chart with `SingleChoiceSegmentedButtonRow` toggle, Rule 69 bars & `ChartGestureDisambiguator` tap/scrub tooltip, and layered Alpine Elevation Silhouette with 5-tier auto-scaled landmarks, `MAX(ALTITUDE)` summit badge & `0 m` omission; `123/123` PASS across 18 suites, `:app:detekt` `0` issues, `0` Kotlin warnings on touched files, `15` PNGs audited via `read_file`, and live `emulator-5554` verification `CRASH_LOG=<CLEAN>`). |

@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.85  
+**Version**: 1.0.86  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 93
+**Total Tests**: 94
 
 ---
 
@@ -1033,6 +1033,22 @@
 
 ---
 
+### TST-SPT-010: Custom Canvas Data Visualizations (Circadian Clock Dial, Rhythm Chart & Alpine Elevation Silhouette) Tests [Verified]
+- **Target Requirement**: `REQ-SPT-008`
+- **Target Verification Component**: `SportingJourneyCalculatorTest.kt`, `SportingJourneyChartsRepositoryTest.kt`, `SportingJourneyChartsUiTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Verification Evidence**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyCalculatorTest.kt::SportingJourneyCalculatorTest::testComputeDayPeriodSplit_partitions24HoursDeterministically`, `SportingJourneyCalculatorTest.kt::SportingJourneyCalculatorTest::testBuildElevationProfileData_scalesAcrossAllFiveTiersAndOmitsZero`, `SportingJourneyCalculatorTest.kt::SportingJourneyCalculatorTest::testComputeNiceAxisMax_andGeometryHelpers`, `SportingJourneyChartsRepositoryTest.kt::SportingJourneyChartsRepositoryTest::testCircadianHourlyAndWeekdayDistribution_respectsHorizonAndSportFilter`, `SportingJourneyChartsRepositoryTest.kt::SportingJourneyChartsRepositoryTest::testRhythmSeries_switchesBetween12MonthsInYearModeAndChronologicalYearsInAllTime`, `SportingJourneyChartsRepositoryTest.kt::SportingJourneyChartsRepositoryTest::testElevationProfile_queriesPlausibleMaxAltitudeAndOmitsZeroAscent`, `SportingJourneyChartsUiTest.kt::SportingJourneyChartsUiTest::testAllThreeCharts_yearMode_metricToggleTapTooltipAndSummitClick_capturesLightScreenshots`, `SportingJourneyChartsUiTest.kt::SportingJourneyChartsUiTest::testAllTimeYearlyMode_darkAndAmoledImperial_capturesScreenshots`, `SportingJourneyChartsUiTest.kt::SportingJourneyChartsUiTest::testAmoledImperialMode_rendersMilesAndFeetAndCapturesScreenshot`, `SportingJourneyChartsUiTest.kt::SportingJourneyChartsUiTest::testZeroElevation_omitsAlpineElevationCardCleanly_AC3`, `SportingJourneyChartsUiTest.kt::SportingJourneyChartsUiTest::testVerticalScrollOverRhythmChart_isNeverTrapped_AC4`, `SportingJourneyChartsUiTest.kt::SportingJourneyChartsUiTest::testStressLocalesDeAndPlAt130Percent_captureAllThreeCharts`
+- **Verification Type**: Automated Unit, SQLite Aggregation & Robolectric Compose UI Verification
+- **Test Description**:
+  1. *Day-Period Split, 5-Tier Landmark Scaling & Geometry Math (`TST-SPT-010.1`, `SportingJourneyCalculatorTest.kt`)*:
+  • Verify deterministic Dawn/Day/Dusk/Night 24-hour partitioning, 5-tier elevation benchmark auto-scaling (`0 m` omission, Mont Blanc, Mt. Everest, Commercial Cruise, Stratosphere, Kármán Line, `N× Everest` with `>= 15%` vertical separation), nice Y-axis bounds, polar dial tap-angle mapping, and multi-year X-axis label thinning.
+  2. *Offline SQLite Aggregation & Plausibility Bounds (`TST-SPT-010.2`, `SportingJourneyChartsRepositoryTest.kt`)*:
+  • Verify `SportingJourneyChartQueries` hourly (`0..23`) and weekday (`0..6`) distributions respecting horizon/sport, 12-month vs chronological yearly rhythm switching, `MAX(ALTITUDE)` from `ExtremumValues` rejecting implausible `> 9,000 m` glitches, and `null` elevation profile when `totalElevationM == 0`.
+  3. *Behavioral Compose UI, Gestures, Themes & Stress Locales (`TST-SPT-010.3`, `SportingJourneyChartsUiTest.kt`)*:
+  • Verify via `createComposeRule()` that Circadian Clock Dial tap inspection, Rhythm Chart `SingleChoiceSegmentedButtonRow` metric switching + tap tooltip + vertical swipe disambiguation (`ChartGestureDisambiguator`), Alpine Elevation Silhouette summit drill-down + `0 m` omission (AC3), Light/Dark/AMOLED-Imperial (`mi`/`ft`), and `de`/`pl` `130%` `360.dp` views render cleanly without overlap or mid-word wrapping.
+  (ATT-9839)
+
+---
+
 ### TST-WKO-035: Workout Summaries Database Migration & Column Constants Verification [Verified]
 - **Target Requirement**: `REQ-WKO-035`
 - **Target Verification Component**: `WorkoutRpeFeelTest.kt`, `WorkoutSummariesDatabaseTest.kt`
@@ -1853,3 +1869,4 @@
 | `1.0.83` | 2026-12-02 | Lane 1 Author (`ATT-9841`, `--as agent1`) | `ATT-9841` | Added and verified (`[Verified]`) `TST-SPT-008` (`.1`–`.4`) targeting `REQ-SPT-003` & `REQ-SPT-005` (and updated `TST-SPT-006.2` to `chunked(2)`) with verbatim test citations (`SportingJourneyTrophyGalleryUiTest` `4/4`, `SportingJourneyRepositoryTest` `12/12`, `SportingJourneyCalculatorTest` `17/17`, `SportingJourneyComponentsTest` `6/6`, `SportingJourneyScreenUiTest` `5/5`, `SportingJourneyLocalizationContractTest` `2/2`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`; `80/80` total PASS, `:app:detekt` `0` issues), `9` PNGs audited via `read_file` (`Rule 8.5`, incl. `de`/`pl` `130%` `360.dp` & live `emulator-5554`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9841/`). |
 | `1.0.84` | 2026-12-02 | Lane 1 Author (`ATT-9840`, `--as agent1`) | `ATT-9840` | Added and verified (`[Verified]`) `TST-SPT-009` (`.1`–`.3`) targeting `REQ-SPT-007` with verbatim test citations (`SportingJourneyCalculatorTest` `19/19`, `SportingJourneyInsightsRepositoryTest` `3/3`, `SportingJourneyInsightsUiTest` `5/5`, `SportingJourneyRepositoryTest` `14/14`, `SportingJourneyTrophyGalleryUiTest` `5/5`, `SportingJourneyScreenUiTest` `5/5`, `SportingJourneyComponentsTest` `6/6`, `SportingJourneyLocalizationContractTest` `2/2`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`, `ArchitectureConformanceContractTest` `14/14`; `107/107` total PASS, `:app:detekt` `0` issues), `13` PNGs audited via `read_file` (`Rule 8.5`, incl. Light/Dark/AMOLED-Imperial, `de`/`pl` `130%` `360.dp` scrolled views, and live `emulator-5554` `CRASH_LOG=<CLEAN>`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9840/`). |
 | `1.0.85` | 2026-12-02 | Lane 1 Author (`ATT-9840`, `--as agent1`) | `ATT-9840` | Stage 6 Bounce 1/5 heal: shortened long-locale `sporting_journey_races_epics_cta` & enabled 2-line centered CTA + non-breaking unit wrapping in `EpicHighlightRow`, centered co-located/narrow `FootprintScatterCanvas` coordinates via `normalizeFootprintPoints`, fixed `RaceResults.race_date` local-timezone parsing + `NULLIF(TRIM(...), '')` empty-string fallback, anchored `calculateCurrentActiveRun` to `<= referenceUnit` against future-dated outliers, removed 5 unnecessary `!!` warnings (`0` Kotlin compiler warnings), added 4 regression tests (`111/111` total PASS across 16 suites, `:app:detekt` `0` issues), and audited all `17` PNGs via `read_file` (every insight card visible across EN Light/Dark/AMOLED, `de`/`pl` `130%` `360.dp`, co-located Footprint, and live `emulator-5554` `CRASH_LOG=<CLEAN>`). |
+| `1.0.86` | 2026-12-02 | Lane 1 Author (`ATT-9839`, `--as agent1`) | `ATT-9839` | Added and verified (`[Verified]`) `TST-SPT-010` (`.1`–`.3`) targeting `REQ-SPT-008` with verbatim test citations (`SportingJourneyCalculatorTest` `23/23`, `SportingJourneyChartsRepositoryTest` `3/3`, `SportingJourneyChartsUiTest` `6/6`, `SportingJourneyInsightsRepositoryTest` `4/4`, `SportingJourneyInsightsUiTest` `6/6`, `SportingJourneyRepositoryTest` `14/14`, `SportingJourneyTrophyGalleryUiTest` `5/5`, `SportingJourneyScreenUiTest` `5/5`, `SportingJourneyComponentsTest` `7/7`, `SportingJourneyCardRendererTest` `3/3`, `SportingJourneyShareDispatchTest` `4/4`, `SportingJourneyShareHelperTest` `3/3`, `SportingJourneyShareSheetUiTest` `2/2`, `SportingJourneyViewModelTest` `4/4`, `SportingJourneyLocalizationContractTest` `2/2`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`, `ArchitectureConformanceContractTest` `14/14`; `123/123` total PASS, `:app:detekt` `0` issues, `0` Kotlin warnings on touched files), `15` PNGs audited via `read_file` (`Rule 8.5`, incl. Light/Dark/AMOLED-Imperial, `de`/`pl` `130%` `360.dp`, and live `emulator-5554` `CRASH_LOG=<CLEAN>`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9839/`). |

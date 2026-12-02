@@ -670,16 +670,23 @@ class SportingJourneyRepository internal constructor(
         )
 
         val monthlyDistanceKm = queryMonthlyDistanceKm(db, whereSql, argsArray)
+        val insightFilter = InsightQueryFilter(
+            horizon = horizon,
+            sportFilter = sportFilter,
+            whereSql = whereSql,
+            whereSqlJoined = whereSqlJoined,
+            argsArray = argsArray
+        )
+        val visualCharts = loadVisualCharts(
+            db = db,
+            filter = insightFilter,
+            totalElevationM = totalElevationM,
+            locale = locale
+        )
         val personalInsights = loadPersonalInsights(
             context = context,
             db = db,
-            filter = InsightQueryFilter(
-                horizon = horizon,
-                sportFilter = sportFilter,
-                whereSql = whereSql,
-                whereSqlJoined = whereSqlJoined,
-                argsArray = argsArray
-            ),
+            filter = insightFilter,
             totalWorkouts = totalWorkouts,
             locale = locale,
             today = todayProvider(),
@@ -699,6 +706,7 @@ class SportingJourneyRepository internal constructor(
             daysSinceFirstWorkout = daysSinceFirst,
             athleteName = null,
             monthlyDistanceKm = monthlyDistanceKm,
+            visualCharts = visualCharts,
             personalInsights = personalInsights,
             isLoading = false
         )
@@ -876,6 +884,31 @@ private fun buildInsightQuerySchema(): InsightQuerySchema = InsightQuerySchema(
     photoTakenAtCol = WorkoutSummaries.PHOTO_TAKEN_AT_MS,
     photoCaptionCol = WorkoutSummaries.PHOTO_CAPTION
 )
+
+private fun loadVisualCharts(
+    db: SQLiteDatabase,
+    filter: InsightQueryFilter,
+    totalElevationM: Int,
+    locale: Locale
+): SportingVisualChartsData {
+    val schema = buildInsightQuerySchema()
+    val circadian = SportingJourneyChartQueries.queryCircadianDistribution(db, schema, filter)
+    val rhythm = SportingJourneyChartQueries.queryRhythmSeries(db, schema, filter)
+    val highestAlt = if (totalElevationM > 0) {
+        SportingJourneyChartQueries.queryHighestAltitudePoint(db, schema, filter, locale)
+    } else {
+        null
+    }
+    val elevation = SportingJourneyCalculator.buildElevationProfileData(
+        totalElevationM = totalElevationM,
+        highestAltitudePoint = highestAlt
+    )
+    return SportingVisualChartsData(
+        circadian = circadian,
+        rhythm = rhythm,
+        elevation = elevation
+    )
+}
 
 private fun loadPersonalInsights(
     context: Context,

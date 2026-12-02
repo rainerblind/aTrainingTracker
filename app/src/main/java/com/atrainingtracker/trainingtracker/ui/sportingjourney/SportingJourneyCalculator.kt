@@ -22,6 +22,9 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
@@ -36,6 +39,11 @@ object SportingJourneyCalculator {
 
     const val EARTH_EQUATOR_KM = 40_075.0
     const val MOUNT_EVEREST_METERS = 8_848.0
+    const val MONT_BLANC_METERS = 4_808
+    const val MT_EVEREST_METERS_INT = 8_848
+    const val COMMERCIAL_CRUISE_METERS = 11_000
+    const val STRATOSPHERE_METERS = 20_000
+    const val KARMAN_LINE_METERS = 100_000
     const val EBIKE_WH_PER_KM = 10.0 // 10 Wh/km -> 100 km per kWh
     const val ESPRESSO_KWH = 0.025 // 25 Wh per espresso shot -> 40 espressos per kWh
     const val SMARTPHONE_CHARGE_KWH = 0.015 // 15 Wh per phone charge -> ~66.7 charges per kWh
@@ -75,6 +83,38 @@ object SportingJourneyCalculator {
     private const val EXPLORER_MIN_WINTER_PCT = 25
     private const val RITUAL_CENTURION_MIN_RITUAL_PCT = 50
     private const val RITUAL_CENTURION_MIN_LONGEST_KM = 80.0
+    private const val DAWN_START_HOUR = 5
+    private const val DAWN_END_HOUR = 8
+    private const val DAY_START_HOUR = 9
+    private const val DAY_END_HOUR = 16
+    private const val DUSK_START_HOUR = 17
+    private const val DUSK_END_HOUR = 20
+    private const val ELEV_TIER_1_MAX_M = 6_000
+    private const val ELEV_TIER_2_MAX_M = 13_000
+    private const val ELEV_TIER_3_MAX_M = 25_000
+    private const val ELEV_TIER_4_MAX_M = 115_000
+    private const val ELEV_TIER_1_FLOOR_M = 5_600.0
+    private const val ELEV_TIER_2_FLOOR_M = 12_500.0
+    private const val ELEV_TIER_3_FLOOR_M = 23_000.0
+    private const val ELEV_TIER_4_FLOOR_M = 110_000.0
+    private const val ELEV_HEADROOM_FACTOR = 1.15
+    private const val ELEV_TIER_1_HEADROOM_FACTOR = 1.18
+    private const val ELEV_FIVE_EVERESTS = 5
+    private const val ELEV_MIN_LANDMARK_GAP_FRAC = 0.15
+    private const val ELEV_MIN_VISIBLE_FRAC = 0.12
+    private const val ELEV_MAX_VISIBLE_FRAC = 0.94
+    private const val ELEV_MID_TARGET_FRAC = 0.55
+    private const val ELEV_HIGH_TARGET_FRAC = 0.85
+    private const val NICE_AXIS_BASE = 10.0
+    private const val NICE_STEP_TWO = 2.0
+    private const val NICE_STEP_TWO_HALF = 2.5
+    private const val NICE_STEP_FIVE = 5.0
+    private const val NICE_STEP_TEN = 10.0
+    private const val PERIOD_DAWN_IDX = 0
+    private const val PERIOD_DAY_IDX = 1
+    private const val PERIOD_DUSK_IDX = 2
+    private const val PERIOD_NIGHT_IDX = 3
+    private val EVEREST_MULTIPLE_STEPS = listOf(10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 300, 500)
 
     /**
      * Calculates percentage of Earth's Equator covered by [distanceKm].
@@ -365,6 +405,205 @@ object SportingJourneyCalculator {
             if (p.longitude > maxLng) maxLng = p.longitude
         }
         return calculateHaversineKm(minLat, minLng, maxLat, maxLng)
+    }
+
+    /**
+     * Groups 24-hour local workout buckets into Dawn (`05..08`), Day (`09..16`), Dusk (`17..20`),
+     * and Night (`21..04`) totals (`REQ-SPT-008.1`, `ATT-9839`).
+     */
+    fun computeDayPeriodSplit(hourlyBuckets: Collection<SportingHourlyBucket>): SportingDayPeriodSplit {
+        var dawn = 0
+        var day = 0
+        var dusk = 0
+        var night = 0
+        for (bucket in hourlyBuckets) {
+            val count = bucket.workoutCount.coerceAtLeast(0)
+            when (bucket.hour) {
+                in DAWN_START_HOUR..DAWN_END_HOUR -> dawn += count
+                in DAY_START_HOUR..DAY_END_HOUR -> day += count
+                in DUSK_START_HOUR..DUSK_END_HOUR -> dusk += count
+                else -> night += count
+            }
+        }
+        return SportingDayPeriodSplit(
+            dawnCount = dawn,
+            dayCount = day,
+            duskCount = dusk,
+            nightCount = night
+        )
+    }
+
+    /**
+     * Allocates integer percentages summing to `100` across Dawn, Day, Dusk, and Night using
+     * exact integer Hamilton (largest-remainder) apportionment strictly over non-zero periods
+     * (`REQ-SPT-008.1`, `ATT-9839`).
+     *
+     * Guarantees zero-count buckets always receive `0%`, all-zero splits return `(0, 0, 0, 0)`,
+     * and exact fractions (e.g. `7/14 = 50%`) never absorb another bucket's rounding remainder.
+     */
+    fun computeDayPeriodPercentages(split: SportingDayPeriodSplit): SportingDayPeriodPercentages {
+        val counts = intArrayOf(
+            split.dawnCount.coerceAtLeast(0),
+            split.dayCount.coerceAtLeast(0),
+            split.duskCount.coerceAtLeast(0),
+            split.nightCount.coerceAtLeast(0)
+        )
+        val total = counts.sum()
+        if (total <= 0) return SportingDayPeriodPercentages()
+
+        val totalLong = total.toLong()
+        val scaled = LongArray(counts.size) { idx -> counts[idx].toLong() * PERCENT_MAX.toLong() }
+        val floors = IntArray(counts.size) { idx -> (scaled[idx] / totalLong).toInt() }
+        val remainders = LongArray(counts.size) { idx -> scaled[idx] % totalLong }
+        val pointsToDistribute = PERCENT_MAX - floors.sum()
+
+        val eligibleOrder = counts.indices
+            .filter { counts[it] > 0 }
+            .sortedWith(compareByDescending<Int> { remainders[it] }.thenBy { it })
+        for (i in 0 until pointsToDistribute.coerceAtMost(eligibleOrder.size)) {
+            floors[eligibleOrder[i]] += 1
+        }
+
+        return SportingDayPeriodPercentages(
+            dawnPct = floors[PERIOD_DAWN_IDX],
+            dayPct = floors[PERIOD_DAY_IDX],
+            duskPct = floors[PERIOD_DUSK_IDX],
+            nightPct = floors[PERIOD_NIGHT_IDX]
+        )
+    }
+
+    /**
+     * Builds auto-scaled vertical benchmark landmarks for the Alpine Elevation Silhouette
+     * (`REQ-SPT-008.3`, `ATT-9839`). Returns `null` when [totalElevationM] is `<= 0` (AC3).
+     */
+    fun buildElevationProfileData(
+        totalElevationM: Int,
+        highestAltitudePoint: SportingHighestAltitudePoint? = null
+    ): SportingElevationProfileData? {
+        if (totalElevationM <= 0) return null
+        val scaleMax = computeElevationScaleMax(totalElevationM)
+        val rawLandmarks = buildTierLandmarks(totalElevationM, scaleMax)
+        val spacedLandmarks = filterSpacedLandmarks(rawLandmarks, scaleMax)
+        return SportingElevationProfileData(
+            totalElevationM = totalElevationM,
+            scaleMaxMeters = scaleMax,
+            everestMultiplier = calculateEverestMultiplier(totalElevationM.toDouble()),
+            landmarks = spacedLandmarks,
+            highestAltitudePoint = highestAltitudePoint
+        )
+    }
+
+    /**
+     * Computes a human-readable rounded Y-axis ceiling (`1, 2, 2.5, 5 × 10^k`, min `1.0`)
+     * for bar charts (`REQ-SPT-008.2`, `ATT-9839`).
+     */
+    fun computeNiceAxisMax(rawMax: Double): Double {
+        if (!rawMax.isFinite() || rawMax <= 0.0) return 1.0
+        val exponent = floor(log10(rawMax))
+        val magnitude = NICE_AXIS_BASE.pow(exponent)
+        val normalized = rawMax / magnitude
+        val step = when {
+            normalized <= 1.0 -> 1.0
+            normalized <= NICE_STEP_TWO -> NICE_STEP_TWO
+            normalized <= NICE_STEP_TWO_HALF -> NICE_STEP_TWO_HALF
+            normalized <= NICE_STEP_FIVE -> NICE_STEP_FIVE
+            else -> NICE_STEP_TEN
+        }
+        return (step * magnitude).coerceAtLeast(1.0)
+    }
+
+    private fun computeElevationScaleMax(totalElevationM: Int): Double = when {
+        totalElevationM < ELEV_TIER_1_MAX_M ->
+            maxOf(ELEV_TIER_1_FLOOR_M, totalElevationM * ELEV_TIER_1_HEADROOM_FACTOR)
+        totalElevationM < ELEV_TIER_2_MAX_M ->
+            maxOf(ELEV_TIER_2_FLOOR_M, totalElevationM * ELEV_HEADROOM_FACTOR)
+        totalElevationM < ELEV_TIER_3_MAX_M ->
+            maxOf(ELEV_TIER_3_FLOOR_M, totalElevationM * ELEV_HEADROOM_FACTOR)
+        totalElevationM < ELEV_TIER_4_MAX_M ->
+            maxOf(ELEV_TIER_4_FLOOR_M, totalElevationM * ELEV_HEADROOM_FACTOR)
+        else -> totalElevationM * ELEV_HEADROOM_FACTOR
+    }
+
+    private fun buildTierLandmarks(totalElevationM: Int, scaleMax: Double): List<SportingElevationLandmark> = when {
+        totalElevationM < ELEV_TIER_1_MAX_M -> listOf(
+            landmark(ElevationLandmarkKind.MONT_BLANC, MONT_BLANC_METERS, totalElevationM)
+        )
+        totalElevationM < ELEV_TIER_2_MAX_M -> listOf(
+            landmark(ElevationLandmarkKind.MONT_BLANC, MONT_BLANC_METERS, totalElevationM),
+            landmark(ElevationLandmarkKind.MT_EVEREST, MT_EVEREST_METERS_INT, totalElevationM),
+            landmark(ElevationLandmarkKind.COMMERCIAL_CRUISE, COMMERCIAL_CRUISE_METERS, totalElevationM)
+        )
+        totalElevationM < ELEV_TIER_3_MAX_M -> listOf(
+            landmark(ElevationLandmarkKind.MT_EVEREST, MT_EVEREST_METERS_INT, totalElevationM),
+            landmark(ElevationLandmarkKind.STRATOSPHERE, STRATOSPHERE_METERS, totalElevationM)
+        )
+        totalElevationM < ELEV_TIER_4_MAX_M -> listOf(
+            landmark(ElevationLandmarkKind.STRATOSPHERE, STRATOSPHERE_METERS, totalElevationM),
+            everestMultipleLandmark(ELEV_FIVE_EVERESTS, totalElevationM),
+            landmark(ElevationLandmarkKind.KARMAN_LINE, KARMAN_LINE_METERS, totalElevationM)
+        )
+        else -> buildUltraScaleLandmarks(totalElevationM, scaleMax)
+    }
+
+    private fun buildUltraScaleLandmarks(totalElevationM: Int, scaleMax: Double): List<SportingElevationLandmark> {
+        val candidates = mutableListOf(
+            landmark(ElevationLandmarkKind.KARMAN_LINE, KARMAN_LINE_METERS, totalElevationM)
+        )
+        val midTargetMult = ((scaleMax * ELEV_MID_TARGET_FRAC) / MOUNT_EVEREST_METERS).roundToInt()
+        val highTargetMult = ((scaleMax * ELEV_HIGH_TARGET_FRAC) / MOUNT_EVEREST_METERS).roundToInt()
+        pickNearestEverestMultiple(midTargetMult)?.let { mult ->
+            candidates.add(everestMultipleLandmark(mult, totalElevationM))
+        }
+        pickNearestEverestMultiple(highTargetMult)?.let { mult ->
+            if (candidates.none { it.kind == ElevationLandmarkKind.EVEREST_MULTIPLE && it.everestMultiple == mult }) {
+                candidates.add(everestMultipleLandmark(mult, totalElevationM))
+            }
+        }
+        return candidates.sortedBy { it.altitudeMeters }
+    }
+
+    private fun pickNearestEverestMultiple(targetMultiple: Int): Int? =
+        EVEREST_MULTIPLE_STEPS.minByOrNull { kotlin.math.abs(it - targetMultiple) }
+
+    private fun landmark(
+        kind: ElevationLandmarkKind,
+        altitudeMeters: Int,
+        totalElevationM: Int
+    ): SportingElevationLandmark = SportingElevationLandmark(
+        kind = kind,
+        altitudeMeters = altitudeMeters,
+        reached = totalElevationM >= altitudeMeters
+    )
+
+    private fun everestMultipleLandmark(
+        multiple: Int,
+        totalElevationM: Int
+    ): SportingElevationLandmark {
+        val altitudeMeters = multiple * MT_EVEREST_METERS_INT
+        return SportingElevationLandmark(
+            kind = ElevationLandmarkKind.EVEREST_MULTIPLE,
+            altitudeMeters = altitudeMeters,
+            everestMultiple = multiple,
+            reached = totalElevationM >= altitudeMeters
+        )
+    }
+
+    private fun filterSpacedLandmarks(
+        candidates: List<SportingElevationLandmark>,
+        scaleMax: Double
+    ): List<SportingElevationLandmark> {
+        val kept = mutableListOf<SportingElevationLandmark>()
+        var lastFrac = -1.0
+        for (item in candidates.sortedBy { it.altitudeMeters }) {
+            val frac = item.altitudeMeters.toDouble() / scaleMax
+            val withinBounds = frac in ELEV_MIN_VISIBLE_FRAC..ELEV_MAX_VISIBLE_FRAC
+            val hasGap = lastFrac < 0.0 || (frac - lastFrac) >= ELEV_MIN_LANDMARK_GAP_FRAC
+            if (withinBounds && hasGap) {
+                kept.add(item)
+                lastFrac = frac
+            }
+        }
+        return kept
     }
 
     private fun calculateLongestConsecutiveRun(sortedUniqueValues: List<Long>): Int {

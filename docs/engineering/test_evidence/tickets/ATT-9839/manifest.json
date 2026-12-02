@@ -1,0 +1,31 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "8bbe52830b7cc2b9ac16631f2a000ba3c50ea9f3",
+  "files": {
+    "evidence_summary.json": "48a501ec82ee3cd9ee70095516c03c44d8991ab6237c41721cb94e9e76845d5a",
+    "junit_summary.json": "21ce7d3357e68132b1745451586b03832e1e5f72891f06ab7f25b0aedae5b4fb",
+    "screenshots/01_charts_en_light_circadian_360dp.png": "80a4615713a3130174453eeafd3c92ac519a8653759248926a41e19ff01104fe",
+    "screenshots/02_charts_en_light_rhythm_year_tooltip_360dp.png": "e5f89b393bef52b1ddd782170bf5545872b60ccf9535db929e812e0e87e0cf5c",
+    "screenshots/03_charts_en_light_elevation_360dp.png": "8ed9823287aec4f5e52e7fd7befee0e8647f22f76191b523b807915c89d8b440",
+    "screenshots/04_charts_en_dark_rhythm_yoy_360dp.png": "c2c9b1c5c744078219e0318e5568b5dfe2854d9e8461c92fdd145f22e42bef5a",
+    "screenshots/05_charts_en_dark_elevation_360dp.png": "4e54ab08534356304b898c117d79dfa1f32edb1432debc3fc2a95b0b7ecb4ea7",
+    "screenshots/06_charts_en_amoled_imperial_360dp.png": "6436655453f218ecc1b97a46e95fea9e9dc8c5fb5820249e8352edf5e7048663",
+    "screenshots/07_charts_de_130pct_a_circadian_360dp.png": "a68aa0a42c7e2f5d6cd71dbbff328610e3b963a7c8ffec2c90b501b6679bebf5",
+    "screenshots/07_charts_de_130pct_b_rhythm_360dp.png": "97bd48b286455411d5a222436c8adaeb91fa3ad6191b2aac9728e806c30070a4",
+    "screenshots/07_charts_de_130pct_c_elevation_360dp.png": "36b86b972c72867c6bac7aa07772dc12dcdd3534956eec4a28a7e4d0380b8849",
+    "screenshots/08_charts_pl_130pct_a_circadian_360dp.png": "ec4eb43d4b623c678bc11690b4618cc6761d19783a21cb0e3c976267a1d38138",
+    "screenshots/08_charts_pl_130pct_b_rhythm_360dp.png": "a95cd0c118097ec7e0e7bca78ddfc924abd470de69837334c42e02a58af9474a",
+    "screenshots/08_charts_pl_130pct_c_elevation_360dp.png": "6d8050e2e52a611cb305a1c71c4a5c16e0aba3be1e307463dbb7892dd09c987d",
+    "screenshots/09_emulator_live_charts_top.png": "7a5b556ea80d7953221d0014baf76ebd32f44b54e6770e72d50338f14bd37e65",
+    "screenshots/10_emulator_live_charts_mid.png": "81a139323deb8320341cdd96cdfe451c25d424a3428182437f401b72aa85ece8",
+    "screenshots/11_emulator_live_charts_scrolled.png": "885301ff2a2b9a02f251e20723519743eac374512bd813c3b756ae2e64039484"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T16:08:06.651693+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9839"
+}

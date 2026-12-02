@@ -366,6 +366,12 @@ private fun LazyListScope.sportingJourneyContentItems(
             AthleteArchetypeCard(archetype = archetype, isImperial = isImperial)
         }
     }
+    visualChartItems(
+        charts = uiState.visualCharts,
+        horizon = uiState.horizon,
+        isImperial = isImperial,
+        onWorkoutClick = onWorkoutClick
+    )
     personalInsightItems(
         insights = uiState.personalInsights,
         isImperial = isImperial,
@@ -391,6 +397,37 @@ private fun LazyListScope.sportingJourneyContentItems(
     }
     item(key = "passport") {
         AthletePassportShareCard(data = uiState, tier = effectiveTier, onShareClick = onShareClick)
+    }
+}
+
+private fun LazyListScope.visualChartItems(
+    charts: SportingVisualChartsData,
+    horizon: SportingHorizon,
+    isImperial: Boolean,
+    onWorkoutClick: (Long) -> Unit
+) {
+    if (charts.circadian.hasContent) {
+        item(key = "chart_circadian") {
+            CircadianClockDialCard(distribution = charts.circadian)
+        }
+    }
+    if (charts.rhythm.hasContent) {
+        item(key = "chart_rhythm") {
+            TrainingRhythmChartCard(
+                series = charts.rhythm,
+                horizon = horizon,
+                isImperial = isImperial
+            )
+        }
+    }
+    charts.elevation?.takeIf { it.hasContent }?.let { elevation ->
+        item(key = "chart_elevation") {
+            AlpineElevationSilhouetteCard(
+                elevation = elevation,
+                isImperial = isImperial,
+                onWorkoutClick = onWorkoutClick
+            )
+        }
     }
 }
 
@@ -555,6 +592,11 @@ private fun previewSampleData(): SportingJourneyData = SportingJourneyData(
     ),
     firstWorkoutDateFormatted = "12 May 2014",
     daysSinceFirstWorkout = PREVIEW_DAYS_SINCE,
+    visualCharts = SportingVisualChartsData(
+        circadian = previewCircadianDistribution(),
+        rhythm = previewYearlyRhythmSeries(),
+        elevation = previewElevationProfileData()
+    ),
     personalInsights = previewPersonalInsights(),
     isLoading = false
 )
