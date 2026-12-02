@@ -243,6 +243,19 @@ data class RaceResultValidationErrors(
 }
 
 /**
+ * Metadata envelope passed to [RaceResultFormState.toRaceResultWithMetadata] (`REQ-REV-026.1`).
+ */
+data class RaceResultMetadata(
+    val id: Long = -1L,
+    val workoutId: Long? = null,
+    val bSport: String? = null,
+    val sportId: Long? = null,
+    val raceDate: String? = null,
+    val eventName: String? = null,
+    val notes: String? = null
+)
+
+/**
  * Immutable Compose form state for the expandable Official Race Result editor in `EditWorkoutScreen`
  * (`REQ-WKO-040.1`, `REQ-WKO-040.2`, `ATT-9026`).
  */
@@ -261,7 +274,8 @@ data class RaceResultFormState(
     val placeGenderText: String = "",
     val totalGenderFinishersText: String = "",
     val bibNumberText: String = "",
-    val resultsUrlText: String = ""
+    val resultsUrlText: String = "",
+    val persistedNotes: String? = null
 ) {
     fun hasAnyInput(): Boolean =
         distancePreset != null ||
@@ -275,7 +289,8 @@ data class RaceResultFormState(
             placeGenderText.isNotBlank() ||
             totalGenderFinishersText.isNotBlank() ||
             bibNumberText.isNotBlank() ||
-            resultsUrlText.isNotBlank()
+            resultsUrlText.isNotBlank() ||
+            !persistedNotes.isNullOrBlank()
 
     fun validate(units: MyUnits): RaceResultValidationErrors {
         val distanceErr = if (distancePreset?.officialDistanceM == null && officialDistanceText.isNotBlank()) {
@@ -323,6 +338,29 @@ data class RaceResultFormState(
      */
     fun toRaceResult(workout: WorkoutData, units: MyUnits): RaceResult? {
         if (!hasAnyInput()) return null
+        return toRaceResultWithMetadata(
+            metadata = RaceResultMetadata(
+                id = persistedResultId,
+                workoutId = workout.id,
+                bSport = workout.bSportType.name,
+                sportId = workout.sportId,
+                raceDate = RaceResultFormatting.formatRaceDate(workout),
+                eventName = workout.workoutName.trim().takeIf { it.isNotEmpty() },
+                notes = persistedNotes
+            ),
+            units = units
+        )
+    }
+
+    /**
+     * Builds a validated [RaceResult] for standalone historical race entry or same-day workout
+     * linking (`REQ-REV-026.1`, `ATT-9866`), reusing identical distance, time, placement, and URL
+     * parsing/validation as [EditWorkoutScreen]. Returns `null` if validation fails.
+     */
+    fun toRaceResultWithMetadata(
+        metadata: RaceResultMetadata,
+        units: MyUnits
+    ): RaceResult? {
         if (validate(units).hasErrors) return null
 
         val resolvedDistanceM: Double? = distancePreset?.officialDistanceM
@@ -335,12 +373,12 @@ data class RaceResultFormState(
         }
 
         return RaceResult(
-            id = persistedResultId,
-            workoutId = workout.id,
-            bSport = workout.bSportType.name,
-            sportId = workout.sportId,
-            raceDate = RaceResultFormatting.formatRaceDate(workout),
-            eventName = workout.workoutName.trim().takeIf { it.isNotEmpty() },
+            id = metadata.id,
+            workoutId = metadata.workoutId,
+            bSport = metadata.bSport,
+            sportId = metadata.sportId,
+            raceDate = metadata.raceDate,
+            eventName = metadata.eventName?.trim()?.takeIf { it.isNotEmpty() },
             distanceCategory = resolvedCategory,
             officialDistanceM = resolvedDistanceM,
             officialTimeMs = RaceResultFormatting.parseOfficialTimeMs(officialTimeText),
@@ -352,7 +390,8 @@ data class RaceResultFormState(
             placeGender = parsePositiveInt(placeGenderText),
             totalGenderFinishers = parsePositiveInt(totalGenderFinishersText),
             bibNumber = bibNumberText.trim().takeIf { it.isNotEmpty() },
-            resultsUrl = resultsUrlText.trim().takeIf { it.isNotEmpty() }
+            resultsUrl = resultsUrlText.trim().takeIf { it.isNotEmpty() },
+            notes = metadata.notes?.trim()?.takeIf { it.isNotEmpty() }
         )
     }
 
@@ -431,7 +470,8 @@ data class RaceResultFormState(
                 placeGenderText = result.placeGender?.toString() ?: "",
                 totalGenderFinishersText = result.totalGenderFinishers?.toString() ?: "",
                 bibNumberText = result.bibNumber ?: "",
-                resultsUrlText = result.resultsUrl ?: ""
+                resultsUrlText = result.resultsUrl ?: "",
+                persistedNotes = result.notes?.trim()?.takeIf { it.isNotEmpty() }
             )
         }
 

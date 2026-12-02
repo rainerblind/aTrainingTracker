@@ -72,7 +72,7 @@ class WorkoutSummariesPauseMigrationTest {
 
     @Test
     fun testDbVersion35_onUpgradeCreatesWorkoutPausesAndRegistryMatches_TST_WKO_042_1() {
-        assertEquals(35, WorkoutSummariesDbHelper.DB_VERSION)
+        assertTrue("DB_VERSION must be >= 35", WorkoutSummariesDbHelper.DB_VERSION >= 35)
         assertEquals(
             WorkoutSummariesDbHelper.DB_VERSION,
             DatabaseSchemaRegistry.getMaxSupportedVersion(WorkoutSummariesDbHelper.DB_NAME)

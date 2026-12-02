@@ -20,11 +20,18 @@ package com.atrainingtracker.trainingtracker.repositories
 
 import android.app.Application
 import android.content.ContentValues
+import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
@@ -39,6 +46,7 @@ import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropStorageException
+import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -61,7 +69,7 @@ import java.util.TimeZone
  * `WorkoutRepository.cropWorkout(..., triggerExport = false)` (`REQ-WKO-041.3`, `TST-WKO-041.3`, `ATT-9837`).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], application = Application::class)
 class WorkoutCropExtremaRecomputerTest {
 
     private lateinit var app: Application
@@ -76,12 +84,23 @@ class WorkoutCropExtremaRecomputerTest {
         timeZone = TimeZone.getTimeZone("UTC")
     }
 
+    private fun setTrainingAppStaticField(fieldName: String, value: Any?) {
+        val field = TrainingApplication::class.java.getDeclaredField(fieldName)
+        field.isAccessible = true
+        field.set(null, value)
+    }
+
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
+        setTrainingAppStaticField("cAppContext", app)
+        setTrainingAppStaticField("cSharedPreferences", PreferenceManager.getDefaultSharedPreferences(app))
         ShadowStatFs.reset()
         ShadowStatFs.registerStats(app.filesDir.path, 200_000, 200_000, 200_000)
         resetSingletons()
+        // Stub fire-and-forget post-crop cluster refresh so background Dispatchers.IO cluster
+        // recalculations cannot outlive tearDown() and race on closed SQLiteDatabase handles.
+        WorkoutClusterRepository.resetForTesting(mockk(relaxed = true))
 
         summariesDb = WorkoutSummariesDatabaseManager.getInstance(app)
         samplesDb = WorkoutSamplesDatabaseManager.getInstance(app)
@@ -95,10 +114,18 @@ class WorkoutCropExtremaRecomputerTest {
     fun tearDown() {
         resetSingletons()
         ShadowStatFs.reset()
+        setTrainingAppStaticField("cSharedPreferences", null)
+        setTrainingAppStaticField("cAppContext", null)
     }
 
     private fun resetSingletons() {
         WorkoutRepository.resetForTesting(null)
+        WorkoutClusterRepository.resetForTesting(null)
+        WorkoutClusterEngine.resetForTesting(null)
+        WorkoutClusterDatabaseManager.resetForTesting(null)
+        WorkoutPauseRepository.setInstanceForTesting(null)
+        ClimbsDatabaseManager.resetForTesting(null)
+        SportTypeDatabaseManager.resetForTesting(null)
         WorkoutRrRepository.resetForTesting(null)
         WorkoutRrDatabaseManager.resetForTesting(null)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)

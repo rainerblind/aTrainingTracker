@@ -48,6 +48,7 @@ object RaceResultsSchema {
     const val TOTAL_GENDER_FINISHERS: String = "total_gender_finishers"
     const val BIB_NUMBER: String = "bib_number"
     const val RESULTS_URL: String = "results_url"
+    const val NOTES: String = "notes"
 
     const val INDEX_RACE_DATE: String = "idx_race_results_date"
 
@@ -70,7 +71,8 @@ object RaceResultsSchema {
             "$PLACE_GENDER INTEGER, " +
             "$TOTAL_GENDER_FINISHERS INTEGER, " +
             "$BIB_NUMBER TEXT, " +
-            "$RESULTS_URL TEXT)"
+            "$RESULTS_URL TEXT, " +
+            "$NOTES TEXT)"
 
     const val CREATE_INDEX_RACE_DATE_SQL: String =
         "CREATE INDEX IF NOT EXISTS $INDEX_RACE_DATE ON $TABLE ($RACE_DATE)"

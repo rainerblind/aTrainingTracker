@@ -43,4 +43,24 @@
     <string name="race_history_empty_filter_hint">Wähle eine andere Sportart oder offizielle Distanzkategorie.</string>
     <string name="race_history_faster_is_higher_hint">Höher = schneller</string>
     <string name="race_history_better_is_higher_hint">Höher = besser</string>
+
+    <!-- Manual Historical Race Entry & Same-Day Workout Overlap Prompt (ATT-9866 / REQ-REV-026) -->
+    <string name="race_manual_add_action">Wettkampf hinzufügen</string>
+    <string name="race_manual_add_title">Wettkampf hinzufügen</string>
+    <string name="race_manual_edit_title">Wettkampf bearbeiten</string>
+    <string name="race_manual_edit_action">Wettkampf bearbeiten</string>
+    <string name="race_manual_delete_action">Wettkampf löschen</string>
+    <string name="race_manual_event_name_label">Event-Name</string>
+    <string name="race_manual_event_name_placeholder">z. B. Berlin-Marathon 2019</string>
+    <string name="race_manual_error_event_name_required">Event-Namen eingeben</string>
+    <string name="race_manual_event_date_label">Wettkampfdatum</string>
+    <string name="race_manual_sport_type_label">Sportart</string>
+    <string name="race_manual_notes_label">Notizen</string>
+    <string name="race_manual_notes_placeholder">Strecke, Bedingungen, Pacing…</string>
+    <string name="race_manual_delete_dialog_title">Wettkampf-Eintrag löschen?</string>
+    <string name="race_manual_delete_dialog_message">„%1$s“ dauerhaft löschen?</string>
+    <string name="race_overlap_sheet_title">Workout an diesem Datum gefunden</string>
+    <string name="race_overlap_question">War eines dieser Workouts vom %1$s der Wettkampf?</string>
+    <string name="race_overlap_link_action">Als Wettkampf verknüpfen</string>
+    <string name="race_overlap_save_standalone_action">Nein, separat ohne Workout speichern</string>
 </resources>

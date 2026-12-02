@@ -2532,7 +2532,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         // public static final int DB_VERSION = 31; // 15.11.2026 Added Polar H10 retry sync pending columns (ATT-7919)
         // public static final int DB_VERSION = 32; // 23.11.2026 Added epic workout flag column (ATT-9021 / REQ-DAT-050.1)
         // public static final int DB_VERSION = 33; // 25.11.2026 Added RaceResults companion table & date index (ATT-9025 / REQ-DAT-051.1)
-        public static final int DB_VERSION = 35; // 30.11.2026 Added workout_pauses companion table & index (ATT-9895 / REQ-WKO-042.1)
+        public static final int DB_VERSION = 36; // 02.12.2026 Added RaceResults.notes column (ATT-9866 / REQ-REV-026.1)
 
         protected static final String CREATE_TABLE = "create table " + WorkoutSummaries.TABLE + " ("
                 + WorkoutSummaries.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -2972,6 +2972,9 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             if (oldVersion < 35) {
                 db.execSQL(WorkoutPauseSchema.CREATE_TABLE_SQL);
                 db.execSQL(WorkoutPauseSchema.CREATE_INDEX_WORKOUT_START_SQL);
+            }
+            if (oldVersion < 36) {
+                addColumnIfNotExists(db, RaceResultsSchema.TABLE, RaceResultsSchema.NOTES, "TEXT", null);
             }
         }
 

@@ -227,4 +227,48 @@ class RaceResultFormStateTest {
         assertTrue(cleared.hasPersistedResult)
         assertTrue(cleared.pendingDelete)
     }
+
+    @Test
+    fun testFromRaceResult_toRaceResult_preservesPersistedNotesAcrossEditsAndClearAll() {
+        val workout = sampleWorkout()
+        val withNotes = RaceResult(
+            id = 21L,
+            workoutId = workout.id,
+            bSport = "RUN",
+            sportId = workout.sportId,
+            raceDate = "2026-10-12 09:00:00",
+            eventName = workout.workoutName,
+            distanceCategory = RaceDistanceCategory.CAT_10K,
+            officialDistanceM = 10_000.0,
+            officialTimeMs = 2_538_000L,
+            bibNumber = "1482",
+            notes = "  Negative split through Tiergarten; strong finish. "
+        )
+
+        val hydrated = RaceResultFormState.fromRaceResult(withNotes, MyUnits.METRIC)
+        assertEquals("Negative split through Tiergarten; strong finish.", hydrated.persistedNotes)
+
+        // Simulate editing another field in EditWorkoutScreen (e.g. bib number) and saving
+        val edited = hydrated.copy(bibNumberText = "2044")
+        val saved = edited.toRaceResult(workout, MyUnits.METRIC)
+        assertNotNull(saved)
+        assertEquals("2044", saved!!.bibNumber)
+        assertEquals("Negative split through Tiergarten; strong finish.", saved.notes)
+
+        // Notes-only linked RaceResult stays non-empty and preserves notes on save
+        val notesOnlyResult = RaceResult(
+            id = 22L,
+            workoutId = workout.id,
+            notes = "Linked race note only"
+        )
+        val notesOnlyForm = RaceResultFormState.fromRaceResult(notesOnlyResult, MyUnits.METRIC)
+        assertTrue(notesOnlyForm.hasAnyInput())
+        assertEquals("Linked race note only", notesOnlyForm.toRaceResult(workout, MyUnits.METRIC)?.notes)
+
+        // Clearing the official race result also clears persistedNotes
+        val cleared = hydrated.clearAll()
+        assertNull(cleared.persistedNotes)
+        assertFalse(cleared.hasAnyInput())
+        assertTrue(cleared.pendingDelete)
+    }
 }

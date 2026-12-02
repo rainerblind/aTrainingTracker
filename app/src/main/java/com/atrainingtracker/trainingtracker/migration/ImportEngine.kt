@@ -109,7 +109,8 @@ object ImportEngine {
         RaceResultsSchema.PLACE_GENDER,
         RaceResultsSchema.TOTAL_GENDER_FINISHERS,
         RaceResultsSchema.BIB_NUMBER,
-        RaceResultsSchema.RESULTS_URL
+        RaceResultsSchema.RESULTS_URL,
+        RaceResultsSchema.NOTES
     )
 
     internal val ALLOWED_WORKOUT_PAUSES_COLUMNS = setOf(
@@ -423,6 +424,12 @@ object ImportEngine {
                         }
                     }
                 }
+                // 4b. Copy standalone historical RaceResults rows (workout_id IS NULL) (REQ-REV-026.3)
+                StandaloneRaceImportHelper.importStandaloneRowsTransactional(
+                    srcSummariesDb,
+                    dedicatedDb,
+                    sportTypeMapping
+                )
             } finally {
                 // Hardened nested detach & close (REQ-MIG-043.1)
                 try {
@@ -674,53 +681,14 @@ object ImportEngine {
         newId: Long,
         sportTypeMapping: Map<Long, Long>
     ) {
-        require(newId > 0) { "Valid newWorkoutId (> 0) required: $newId" }
-        val hasTable = srcDb.rawQuery(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-            arrayOf(RaceResultsSchema.TABLE)
-        ).use { it.moveToFirst() }
-        if (!hasTable) return
-
-        srcDb.query(
-            RaceResultsSchema.TABLE,
-            null,
-            "${RaceResultsSchema.WORKOUT_ID} = ?",
-            arrayOf(oldId.toString()),
-            null,
-            null,
-            null
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                val values = ContentValues()
-                values.put(RaceResultsSchema.WORKOUT_ID, newId)
-                for (i in 0 until cursor.columnCount) {
-                    val name = cursor.getColumnName(i)
-                    if (name == RaceResultsSchema.C_ID || name == RaceResultsSchema.WORKOUT_ID) continue
-                    if (!ALLOWED_RACE_RESULTS_COLUMNS.contains(name)) {
-                        Log.w(TAG, "Schema evolution notice: Discarding unrecognized source column '$name' in table '${RaceResultsSchema.TABLE}' to preserve forward integrity.")
-                        continue
-                    }
-                    if (name == RaceResultsSchema.SPORT_ID) {
-                        if (cursor.getType(i) == Cursor.FIELD_TYPE_NULL) {
-                            values.putNull(name)
-                        } else {
-                            val srcSportId = cursor.getLong(i)
-                            values.put(name, sportTypeMapping[srcSportId] ?: srcSportId)
-                        }
-                        continue
-                    }
-                    when (cursor.getType(i)) {
-                        Cursor.FIELD_TYPE_INTEGER -> values.put(name, cursor.getLong(i))
-                        Cursor.FIELD_TYPE_FLOAT -> values.put(name, cursor.getDouble(i))
-                        Cursor.FIELD_TYPE_STRING -> values.put(name, cursor.getString(i))
-                        Cursor.FIELD_TYPE_BLOB -> values.put(name, cursor.getBlob(i))
-                        Cursor.FIELD_TYPE_NULL -> values.putNull(name)
-                    }
-                }
-                targetDb.insertOrThrow(RaceResultsSchema.TABLE, null, values)
-            }
-        }
+        StandaloneRaceImportHelper.copyLinkedRaceResultRow(srcDb, targetDb, oldId, newId, sportTypeMapping)
     }
+
+    internal fun copyStandaloneRaceResultRows(
+        srcDb: SQLiteDatabase,
+        targetDb: SQLiteDatabase,
+        sportTypeMapping: Map<Long, Long>
+    ): Int = StandaloneRaceImportHelper.copyStandaloneRaceResultRows(srcDb, targetDb, sportTypeMapping)
 
     internal fun copyWorkoutPauses(
         srcDb: SQLiteDatabase,

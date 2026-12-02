@@ -2782,8 +2782,127 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             if (deleted) _raceResultsVersion.update { it + 1L }
         }
 
+    /** Deletes a standalone or linked [RaceResult] row by `_id` (`REQ-REV-026.3`, `ATT-9866`). */
+    fun deleteRaceResultById(raceResultId: Long): Boolean =
+        raceResultsStore.deleteRaceResultById(raceResultId).also { deleted ->
+            if (deleted) _raceResultsVersion.update { it + 1L }
+        }
+
     fun getAllRaceResults(): List<RaceResult> =
         raceResultsStore.getAllRaceResults()
+
+    /**
+     * Queries finished workouts directly from SQLite (`WorkoutSummaries`) recorded on local
+     * calendar day [date] without a conflicting linked [RaceResult], prioritizing matching
+     * [preferredSport] first (`REQ-REV-026.2`, `ATT-9866`).
+     */
+    suspend fun findSameDayRaceCandidates(
+        date: java.time.LocalDate,
+        preferredSport: com.atrainingtracker.banalservice.BSportType
+    ): List<WorkoutData> = findSameDayRaceCandidates(
+        date = date,
+        preferredSport = preferredSport,
+        zoneId = java.time.ZoneId.systemDefault()
+    )
+
+    internal suspend fun findSameDayRaceCandidates(
+        date: java.time.LocalDate,
+        preferredSport: com.atrainingtracker.banalservice.BSportType,
+        zoneId: java.time.ZoneId
+    ): List<WorkoutData> = withContext(Dispatchers.IO) {
+        val workouts = queryFinishedWorkoutsOnLocalDate(date, zoneId)
+        val existingResults = raceResultsStore.getAllRaceResults()
+        com.atrainingtracker.trainingtracker.ui.aftermath.milestones.findSameDayOverlapCandidates(
+            targetDate = date,
+            preferredSport = preferredSport,
+            allWorkouts = workouts,
+            existingRaceResults = existingResults,
+            zoneId = zoneId
+        )
+    }
+
+    private fun queryFinishedWorkoutsOnLocalDate(
+        date: java.time.LocalDate,
+        zoneId: java.time.ZoneId
+    ): List<WorkoutData> {
+        val db = summariesManager.database
+        if (!db.isOpen) return emptyList()
+        val dayStartUtcSec = date.atStartOfDay(zoneId).toInstant().epochSecond
+        val dayEndUtcSec = date.plusDays(1).atStartOfDay(zoneId).toInstant().epochSecond
+        val finishedCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED
+        val timeStartCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START
+        val selection = "$finishedCol = 1 AND $timeStartCol IS NOT NULL AND " +
+            "CAST(strftime('%s', $timeStartCol) AS INTEGER) >= CAST(? AS INTEGER) AND " +
+            "CAST(strftime('%s', $timeStartCol) AS INTEGER) < CAST(? AS INTEGER)"
+        val selectionArgs = arrayOf(dayStartUtcSec.toString(), dayEndUtcSec.toString())
+        val snapshots = mutableListOf<WorkoutDataMapper.RawCursorSnapshot>()
+        db.query(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            null,
+            selection,
+            selectionArgs,
+            null,
+            null,
+            "$timeStartCol ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                try {
+                    snapshots.add(mapper.readCursorSnapshot(cursor))
+                } catch (e: Exception) {
+                    Log.w(TAG, "queryFinishedWorkoutsOnLocalDate: skipping malformed row", e)
+                }
+            }
+        }
+        return if (snapshots.isEmpty()) {
+            emptyList()
+        } else {
+            val batchMetadata = batchMetadataLoader.loadForSnapshots(snapshots)
+            snapshots.mapNotNull { snapshot ->
+                try {
+                    mapper.fromSnapshot(snapshot, batchMetadata)
+                } catch (e: Exception) {
+                    Log.w(TAG, "queryFinishedWorkoutsOnLocalDate: error mapping ${snapshot.workoutId}", e)
+                    null
+                }
+            }
+        }
+    }
+
+    /**
+     * Atomically marks [workout] as a Race (applying optional name/notes updates) and persists the
+     * linked [raceResult] on [Dispatchers.IO], updating in-memory flows before returning (`REQ-REV-026.2`).
+     */
+    suspend fun linkRaceResultToWorkout(
+        workout: WorkoutData,
+        raceResult: RaceResult
+    ): Long = withContext(Dispatchers.IO) {
+        summariesManager.updateWorkoutData(workout)
+        val persistedId = upsertRaceResult(raceResult)
+        _allWorkouts.update { currentList ->
+            var found = false
+            val updated = currentList.map { current ->
+                if (current.id == workout.id) {
+                    found = true
+                    current.copy(
+                        workoutName = workout.workoutName,
+                        description = workout.description,
+                        race = workout.race
+                    )
+                } else {
+                    current
+                }
+            }
+            if (found) {
+                updated
+            } else {
+                (updated + workout).sortedByDescending { it.startTimeS }
+            }
+        }
+        if (workout.finished) {
+            _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workout.id))
+        }
+        persistedId
+    }
 
     /**
      * Lazily computes and persists 1st-order dynamical Power-HR parameters for historical workouts

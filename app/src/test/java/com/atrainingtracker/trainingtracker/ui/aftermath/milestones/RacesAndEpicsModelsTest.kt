@@ -240,17 +240,18 @@ class RacesAndEpicsModelsTest {
                 distanceCategory = RaceDistanceCategory.CAT_MARATHON,
                 officialTimeMs = 11_400_000L
             ),
-            // Unlinked standalone & non-race workout must be ignored for active Races Hall-of-Fame
-            RaceResult(workoutId = null, placeOverall = 1, totalFinishers = 100),
-            RaceResult(workoutId = 999L, placeOverall = 1, totalFinishers = 100)
+            // Standalone historical race (workoutId == null) IS included in Races Hall-of-Fame (ATT-9866);
+            // orphan/non-race workoutId (999L) MUST still be ignored.
+            RaceResult(id = 501L, workoutId = null, placeOverall = 1, totalFinishers = 100),
+            RaceResult(id = 502L, workoutId = 999L, placeOverall = 1, totalFinishers = 100)
         )
 
         val stats = calculateRaceHallOfFameOfficialStats(races, results)
-        assertEquals(4, stats.officialResultsCount)
-        assertEquals(2, stats.podiumCount)
-        assertEquals(1, stats.overallPodiums)
+        assertEquals(5, stats.officialResultsCount)
+        assertEquals(3, stats.podiumCount)
+        assertEquals(2, stats.overallPodiums)
         assertEquals(2, stats.ageGroupPodiums)
-        assertEquals(2, stats.topTenPercentCount)
+        assertEquals(3, stats.topTenPercentCount)
         assertTrue(stats.hasPlacementHighlights)
 
         val noPlacementsStats = calculateRaceHallOfFameOfficialStats(

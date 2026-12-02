@@ -43,4 +43,24 @@
     <string name="race_history_empty_filter_hint">Choisissez un autre sport ou une autre catégorie de distance officielle.</string>
     <string name="race_history_faster_is_higher_hint">Plus haut = plus rapide</string>
     <string name="race_history_better_is_higher_hint">Plus haut = meilleur</string>
+
+    <!-- Manual Historical Race Entry & Same-Day Workout Overlap Prompt (ATT-9866 / REQ-REV-026) -->
+    <string name="race_manual_add_action">Ajouter une course</string>
+    <string name="race_manual_add_title">Ajouter une course</string>
+    <string name="race_manual_edit_title">Modifier la course</string>
+    <string name="race_manual_edit_action">Modifier la course</string>
+    <string name="race_manual_delete_action">Supprimer la course</string>
+    <string name="race_manual_event_name_label">Nom de l\'événement</string>
+    <string name="race_manual_event_name_placeholder">ex. Marathon de Berlin 2019</string>
+    <string name="race_manual_error_event_name_required">Saisissez un nom d\'événement</string>
+    <string name="race_manual_event_date_label">Date de la course</string>
+    <string name="race_manual_sport_type_label">Type de sport</string>
+    <string name="race_manual_notes_label">Notes</string>
+    <string name="race_manual_notes_placeholder">Parcours, conditions, allure…</string>
+    <string name="race_manual_delete_dialog_title">Supprimer cette course ?</string>
+    <string name="race_manual_delete_dialog_message">Supprimer définitivement « %1$s » ?</string>
+    <string name="race_overlap_sheet_title">Séance trouvée à cette date</string>
+    <string name="race_overlap_question">L\'une de ces séances du %1$s était-elle la course ?</string>
+    <string name="race_overlap_link_action">Associer comme course</string>
+    <string name="race_overlap_save_standalone_action">Non, enregistrer séparément sans séance</string>
 </resources>

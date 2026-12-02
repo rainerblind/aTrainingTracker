@@ -43,4 +43,24 @@
     <string name="race_history_empty_filter_hint">Select another sport or official distance category.</string>
     <string name="race_history_faster_is_higher_hint">Higher = faster</string>
     <string name="race_history_better_is_higher_hint">Higher = better</string>
+
+    <!-- Manual Historical Race Entry & Same-Day Workout Overlap Prompt (ATT-9866 / REQ-REV-026) -->
+    <string name="race_manual_add_action">Add Race</string>
+    <string name="race_manual_add_title">Add Race</string>
+    <string name="race_manual_edit_title">Edit Race</string>
+    <string name="race_manual_edit_action">Edit Race</string>
+    <string name="race_manual_delete_action">Delete Race</string>
+    <string name="race_manual_event_name_label">Event Name</string>
+    <string name="race_manual_event_name_placeholder">e.g. Berlin Marathon 2019</string>
+    <string name="race_manual_error_event_name_required">Enter an event name</string>
+    <string name="race_manual_event_date_label">Event Date</string>
+    <string name="race_manual_sport_type_label">Sport Type</string>
+    <string name="race_manual_notes_label">Notes</string>
+    <string name="race_manual_notes_placeholder">Course, conditions, pacing…</string>
+    <string name="race_manual_delete_dialog_title">Delete race entry?</string>
+    <string name="race_manual_delete_dialog_message">Permanently delete “%1$s”?</string>
+    <string name="race_overlap_sheet_title">Workout found on this date</string>
+    <string name="race_overlap_question">Was one of these workouts on %1$s the race?</string>
+    <string name="race_overlap_link_action">Link as Race</string>
+    <string name="race_overlap_save_standalone_action">No, save as standalone race</string>
 </resources>

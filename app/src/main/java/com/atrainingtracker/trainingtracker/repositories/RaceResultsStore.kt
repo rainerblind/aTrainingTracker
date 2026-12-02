@@ -124,6 +124,28 @@ internal class RaceResultsStore(
         }
     }
 
+    /**
+     * Deletes a [RaceResult] row by its primary key `_id` (used for standalone historical race
+     * entries where `workout_id IS NULL`, `REQ-REV-026.3`, `ATT-9866`).
+     */
+    fun deleteRaceResultById(raceResultId: Long): Boolean {
+        val db = if (raceResultId > 0L) summariesManagerProvider().database else null
+        return if (db == null || !db.isOpen) {
+            false
+        } else {
+            try {
+                db.delete(
+                    RaceResultsSchema.TABLE,
+                    "${RaceResultsSchema.C_ID} = ?",
+                    arrayOf(raceResultId.toString())
+                ) > 0
+            } catch (e: Exception) {
+                Log.e(TAG, "Error deleting RaceResults for id=$raceResultId", e)
+                false
+            }
+        }
+    }
+
     fun getAllRaceResults(): List<RaceResult> {
         val db = summariesManagerProvider().database
         if (!db.isOpen) return emptyList()
@@ -166,6 +188,7 @@ internal class RaceResultsStore(
         putNullableInt(RaceResultsSchema.TOTAL_GENDER_FINISHERS, raceResult.totalGenderFinishers)
         putNullableString(RaceResultsSchema.BIB_NUMBER, raceResult.bibNumber)
         putNullableString(RaceResultsSchema.RESULTS_URL, raceResult.resultsUrl)
+        putNullableString(RaceResultsSchema.NOTES, raceResult.notes)
     }
 
     private fun readCursorRow(cursor: Cursor): RaceResult = RaceResult(
@@ -186,7 +209,8 @@ internal class RaceResultsStore(
         placeGender = getNullableInt(cursor, RaceResultsSchema.PLACE_GENDER),
         totalGenderFinishers = getNullableInt(cursor, RaceResultsSchema.TOTAL_GENDER_FINISHERS),
         bibNumber = getNullableString(cursor, RaceResultsSchema.BIB_NUMBER),
-        resultsUrl = getNullableString(cursor, RaceResultsSchema.RESULTS_URL)
+        resultsUrl = getNullableString(cursor, RaceResultsSchema.RESULTS_URL),
+        notes = getNullableString(cursor, RaceResultsSchema.NOTES)
     )
 
     private fun ContentValues.putNullableLong(key: String, value: Long?) {

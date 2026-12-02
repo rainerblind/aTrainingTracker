@@ -65,6 +65,7 @@ class RacesAndEpicsViewModelTest {
         mockkObject(WorkoutRepository)
         every { WorkoutRepository.getInstance(application) } returns workoutRepo
         every { workoutRepo.allWorkouts } returns workoutsFlow
+        every { workoutRepo.raceResultsVersion } returns MutableStateFlow(0L)
         every { workoutRepo.getAllRaceResults() } returns emptyList()
     }
 

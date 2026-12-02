@@ -43,4 +43,24 @@
     <string name="race_history_empty_filter_hint">Kies een andere sport of officiële afstandscategorie.</string>
     <string name="race_history_faster_is_higher_hint">Hoger = sneller</string>
     <string name="race_history_better_is_higher_hint">Hoger = beter</string>
+
+    <!-- Manual Historical Race Entry & Same-Day Workout Overlap Prompt (ATT-9866 / REQ-REV-026) -->
+    <string name="race_manual_add_action">Wedstrijd toevoegen</string>
+    <string name="race_manual_add_title">Wedstrijd toevoegen</string>
+    <string name="race_manual_edit_title">Wedstrijd bewerken</string>
+    <string name="race_manual_edit_action">Wedstrijd bewerken</string>
+    <string name="race_manual_delete_action">Wedstrijd verwijderen</string>
+    <string name="race_manual_event_name_label">Evenementnaam</string>
+    <string name="race_manual_event_name_placeholder">bijv. Marathon van Berlijn 2019</string>
+    <string name="race_manual_error_event_name_required">Voer een evenementnaam in</string>
+    <string name="race_manual_event_date_label">Wedstrijddatum</string>
+    <string name="race_manual_sport_type_label">Sporttype</string>
+    <string name="race_manual_notes_label">Notities</string>
+    <string name="race_manual_notes_placeholder">Parcours, omstandigheden, tempo…</string>
+    <string name="race_manual_delete_dialog_title">Wedstrijdvermelding verwijderen?</string>
+    <string name="race_manual_delete_dialog_message">“%1$s” definitief verwijderen?</string>
+    <string name="race_overlap_sheet_title">Training gevonden op deze datum</string>
+    <string name="race_overlap_question">Was een van deze trainingen op %1$s de wedstrijd?</string>
+    <string name="race_overlap_link_action">Koppelen als wedstrijd</string>
+    <string name="race_overlap_save_standalone_action">Nee, apart zonder training opslaan</string>
 </resources>

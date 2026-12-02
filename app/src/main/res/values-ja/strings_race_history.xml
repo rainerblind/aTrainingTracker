@@ -43,4 +43,24 @@
     <string name="race_history_empty_filter_hint">別の種目または公式距離カテゴリを選択してください。</string>
     <string name="race_history_faster_is_higher_hint">上ほど速い</string>
     <string name="race_history_better_is_higher_hint">上ほど上位</string>
+
+    <!-- Manual Historical Race Entry & Same-Day Workout Overlap Prompt (ATT-9866 / REQ-REV-026) -->
+    <string name="race_manual_add_action">レースを追加</string>
+    <string name="race_manual_add_title">レースを追加</string>
+    <string name="race_manual_edit_title">レースを編集</string>
+    <string name="race_manual_edit_action">レースを編集</string>
+    <string name="race_manual_delete_action">レースを削除</string>
+    <string name="race_manual_event_name_label">大会名</string>
+    <string name="race_manual_event_name_placeholder">例: ベルリンマラソン 2019</string>
+    <string name="race_manual_error_event_name_required">大会名を入力してください</string>
+    <string name="race_manual_event_date_label">大会日</string>
+    <string name="race_manual_sport_type_label">種目</string>
+    <string name="race_manual_notes_label">メモ</string>
+    <string name="race_manual_notes_placeholder">コース、天候、ペース配分…</string>
+    <string name="race_manual_delete_dialog_title">レース記録を削除しますか？</string>
+    <string name="race_manual_delete_dialog_message">「%1$s」を完全に削除しますか？</string>
+    <string name="race_overlap_sheet_title">同日のワークアウトが見つかりました</string>
+    <string name="race_overlap_question">%1$s のこれらのワークアウトのいずれかがこのレースですか？</string>
+    <string name="race_overlap_link_action">レースとして紐付ける</string>
+    <string name="race_overlap_save_standalone_action">いいえ、ワークアウトなしで個別に保存</string>
 </resources>
