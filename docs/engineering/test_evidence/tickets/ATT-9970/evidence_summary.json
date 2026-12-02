@@ -1,0 +1,106 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 4,
+    "batches_total": 4,
+    "details": "1408 Android unit tests passed (146 JUnit XML, 4 batch(es), 11 reused).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 1408,
+    "reused_xml_count": 11
+  },
+  "checks": [
+    {
+      "details": "Android: 1408 Android unit tests passed (146 JUnit XML, 4 batch(es), 11 reused). | Python: 15 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 16 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (17 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (18952 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "c2dfb985a2b297d8ced35226b8e452cc2874b580",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 16 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/AttFusedDevice.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/AttFusedDeviceHardwareHelper.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/AttFusedRunningDynamicsController.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/SpeedAndLocationDevice_ATTFused.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/odometry/SmartphoneImuCadenceEstimator.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/odometry/SmartphoneRunningDynamicsDsp.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/odometry/SmartphoneRunningDynamicsEstimator.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/database/DevicesDatabaseManagerTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/AttFusedRunningDynamicsTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/DeviceTypeSensorMappingTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/odometry/SmartphoneRunningDynamicsEstimatorTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/replay/OfflineReplayModels.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/replay/OfflineTelemetryReplayHarness.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/replay/OfflineTelemetryReplayHarnessTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/sensor/MySensorManagerRunningDynamicsPriorityTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/SensorSourceDialogPriorityTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 146,
+    "suites": 146,
+    "tests": 1408,
+    "time_seconds": 1830.608
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 15
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-02T07:23:02.248362+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [],
+  "ticket_key": "ATT-9970",
+  "ui_touching": false,
+  "verdict": "PASS"
+}

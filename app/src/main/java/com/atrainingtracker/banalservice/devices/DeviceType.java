@@ -209,16 +209,21 @@ public enum DeviceType {
                 deviceTypes.add(DeviceType.ATT_FUSED);
                 break;
 
-            // only HR (and live Polar H10 running dynamics + per-device HRV metrics, REQ-HRV-050.1)
+            // only HR (and per-device HRV metrics, REQ-HRV-050.1)
             case HR:
             case RR_INTERVAL:
-            case VERTICAL_OSCILLATION:
-            case GROUND_CONTACT_TIME:
             case HRV_RMSSD:
             case HRV_DFA_A1:
             case HRV_ARTIFACT_RATE:
             case HRV_SDNN:
                 deviceTypes.add(DeviceType.HRM);
+                break;
+
+            // Running Dynamics: external chest strap (Polar H10) or smartphone hip-belt (ATT_FUSED, REQ-FIL-067.4)
+            case VERTICAL_OSCILLATION:
+            case GROUND_CONTACT_TIME:
+                deviceTypes.add(DeviceType.HRM);
+                deviceTypes.add(DeviceType.ATT_FUSED);
                 break;
 
             // only in Power

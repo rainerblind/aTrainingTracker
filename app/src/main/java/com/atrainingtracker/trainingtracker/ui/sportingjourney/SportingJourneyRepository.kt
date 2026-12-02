@@ -25,12 +25,20 @@ import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.ClimbsDbHelper
+import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.ExtremaType
+import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
@@ -52,7 +60,11 @@ class SportingJourneyRepository internal constructor(
             false
         }
     },
-    private val localeProvider: () -> Locale = { Locale.getDefault() }
+    private val localeProvider: () -> Locale = { Locale.getDefault() },
+    private val todayProvider: () -> LocalDate = { LocalDate.now() },
+    private val photoFileExists: (String) -> Boolean = { path ->
+        File(path).let { it.exists() && it.isFile && it.length() > 0L }
+    }
 ) {
 
     companion object {
@@ -585,158 +597,61 @@ class SportingJourneyRepository internal constructor(
             }
         } catch (_: Throwable) {}
 
-        // 8. Achievement Trophies (Deterministic evaluation)
-        val achievements = mutableListOf<SportingAchievement>()
-
-        // Badge 1: Century Rider (>= 100 km)
-        val centuryUnlocked = longestWorkoutKm >= 100.0
-        achievements.add(
-            SportingAchievement(
-                id = "century_rider",
-                emoji = "🌲",
-                name = safeGetString(R.string.sporting_journey_badge_century_title, "Century Rider"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_century_sub, "100 km Max Single Workout"),
-                isUnlocked = centuryUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_century_story_title, "Century Milestone"),
-                storyText = if (centuryUnlocked) {
-                    safeGetString(
-                        R.string.sporting_journey_badge_century_story_text,
-                        longestWorkoutName ?: "",
-                        longestWorkoutKm,
-                        fallback = "Completed %s (%.1f km)."
-                    )
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!"),
-                workoutId = if (centuryUnlocked) longestWorkoutId else null
-            )
+        // 8. Achievement Trophies (Sport-adaptive, progress rings, and Races & Epics — REQ-SPT-003, ATT-9841)
+        val badgeSchema = WorkoutSummaryQuerySchema(
+            table = WorkoutSummaries.TABLE,
+            idCol = WorkoutSummaries.C_ID,
+            nameCol = WorkoutSummaries.WORKOUT_NAME,
+            sportCol = WorkoutSummaries.B_SPORT,
+            timeStartCol = WorkoutSummaries.TIME_START,
+            distanceCol = WorkoutSummaries.DISTANCE_TOTAL_m,
+            ascendingCol = WorkoutSummaries.ASCENDING,
+            raceCol = WorkoutSummaries.RACE,
+            epicCol = WorkoutSummaries.EPIC
         )
-
-        // Badge 2: Everest Club (>= 8,848 m)
-        val everestUnlocked = totalElevationM >= 8848
-        achievements.add(
-            SportingAchievement(
-                id = "everest_club",
-                emoji = "🏔️",
-                name = safeGetString(R.string.sporting_journey_badge_everest_title, "Mount Everest Club"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_everest_sub, "8,848 m Elevation Gain"),
-                isUnlocked = everestUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_everest_story_title, "Summit Ascent"),
-                storyText = if (everestUnlocked) {
-                    safeGetString(
-                        R.string.sporting_journey_badge_everest_story_text,
-                        String.format(locale, "%,d", totalElevationM),
-                        everestMultiplier,
-                        fallback = "Climbed %s m (%.2f× Mt. Everest)."
-                    )
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
-            )
+        val bikeStats = SportingJourneyBadgeQueries.queryBikeBadgeStats(
+            db,
+            badgeSchema,
+            whereSql,
+            argsArray,
+            sportFilter
         )
-
-        // Badge 3: Dawn Patrol (< 07:00 launches >= 1)
-        val dawnUnlocked = earlyMorningStarts >= 1
-        achievements.add(
-            SportingAchievement(
-                id = "dawn_patrol",
-                emoji = "🌅",
-                name = safeGetString(R.string.sporting_journey_badge_dawn_title, "Dawn Patrol"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_dawn_sub, "Early Morning Starts"),
-                isUnlocked = dawnUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_dawn_story_title, "Early Riser"),
-                storyText = if (dawnUnlocked) {
-                    safeGetString(
-                        R.string.sporting_journey_badge_dawn_story_text,
-                        earlyMorningStarts,
-                        fallback = "%d launches before 07:00."
-                    )
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
-            )
+        val runStats = SportingJourneyBadgeQueries.queryRunBadgeStats(db, badgeSchema, whereSql, argsArray, sportFilter)
+        val longestStreakWeeks = SportingJourneyBadgeQueries.queryLongestActiveWeekStreak(
+            db,
+            badgeSchema,
+            whereSql,
+            argsArray
         )
-
-        // Badge 4: Million Cranks (>= 1,000,000 pedal revolutions)
-        val cranksUnlocked = totalRevolutions >= 1_000_000L
-        achievements.add(
-            SportingAchievement(
-                id = "million_cranks",
-                emoji = "⚙️",
-                name = safeGetString(R.string.sporting_journey_badge_cranks_title, "Million Cranks"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_cranks_sub, "1,000,000 Revolutions"),
-                isUnlocked = cranksUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_cranks_story_title, "Pedal Power"),
-                storyText = if (cranksUnlocked) {
-                    safeGetString(R.string.sporting_journey_badge_cranks_story_text, "Turned the pedals over 1 million times.")
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
-            )
+        val raceStats = SportingJourneyBadgeQueries.queryRaceBadgeStats(
+            db,
+            badgeSchema,
+            whereSqlJoined,
+            whereSql,
+            argsArray
         )
-
-        // Badge 5: ANT+ & BLE Pioneer (>= 365 days of history)
-        val pioneerUnlocked = daysSinceFirst >= 365
-        achievements.add(
-            SportingAchievement(
-                id = "pioneer_athlete",
-                emoji = "📡",
-                name = safeGetString(R.string.sporting_journey_badge_pioneer_title, "Pioneer Athlete"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_pioneer_sub, "Longtime Supporter"),
-                isUnlocked = pioneerUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_pioneer_story_title, "Long-term History"),
-                storyText = if (pioneerUnlocked) {
-                    safeGetString(R.string.sporting_journey_badge_pioneer_story_text, daysSinceFirst, fallback = "Training with aTrainingTracker for %d days.")
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
-            )
-        )
-
-        // Badge 6: Local Legend (recurring clusters >= 5 or ritual count >= 10)
-        val legendUnlocked = recurringRoutesCount >= 5 || ritualCount >= 10
-        achievements.add(
-            SportingAchievement(
-                id = "local_legend",
-                emoji = "🔁",
-                name = safeGetString(R.string.sporting_journey_badge_legend_title, "Local Legend"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_legend_sub, "Signature Routes"),
-                isUnlocked = legendUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_legend_story_title, "Route Master"),
-                storyText = if (legendUnlocked) {
-                    safeGetString(R.string.sporting_journey_badge_legend_story_text, ritualCount, fallback = "Conquered %d signature loops.")
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
-            )
-        )
-
-        // Badge 7: Human Power Plant (>= 60 kWh or >= 216,000 kJ)
-        val powerPlantUnlocked = mechanicalKwh >= 60.0 || totalMechanicalKj >= 216_000.0
-        achievements.add(
-            SportingAchievement(
-                id = "human_power_plant",
-                emoji = "⚡",
-                name = safeGetString(R.string.sporting_journey_badge_powerplant_title, "Human Power Plant"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_powerplant_sub, "60 kWh Output"),
-                isUnlocked = powerPlantUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_powerplant_story_title, "Watt Machine"),
-                storyText = if (powerPlantUnlocked) {
-                    safeGetString(
-                        R.string.sporting_journey_badge_powerplant_story_text,
-                        mechanicalKwh,
-                        String.format(locale, "%,.0f", totalMechanicalKj),
-                        fallback = "Generated %.1f kWh (%s kJ)."
-                    )
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
-            )
-        )
-
-        // Badge 8: Half-Way Around the World (>= 20,037.5 km)
-        val worldUnlocked = totalDistanceKm >= 20_037.5
-        achievements.add(
-            SportingAchievement(
-                id = "half_way_world",
-                emoji = "🌍",
-                name = safeGetString(R.string.sporting_journey_badge_world_title, "Half-Way Around the World"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_world_sub, "20,037 km Milestone"),
-                isUnlocked = worldUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_world_story_title, "Global Milestone"),
-                storyText = if (worldUnlocked) {
-                    safeGetString(
-                        R.string.sporting_journey_badge_world_story_text,
-                        String.format(locale, "%,.0f", totalDistanceKm),
-                        fallback = "Covered %s km around the globe."
-                    )
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
+        val epicStats = SportingJourneyBadgeQueries.queryEpicBadgeStats(db, badgeSchema, whereSql, argsArray)
+        val achievements = SportingJourneyBadgeCatalog.buildAchievements(
+            context = context,
+            input = BadgeEvaluationInput(
+                sportFilter = sportFilter,
+                totalDistanceKm = totalDistanceKm,
+                totalElevationM = totalElevationM,
+                everestMultiplier = everestMultiplier,
+                earlyMorningStarts = earlyMorningStarts,
+                totalRevolutions = totalRevolutions,
+                daysSinceFirst = daysSinceFirst,
+                recurringRoutesCount = recurringRoutesCount,
+                ritualCount = ritualCount,
+                mechanicalKwh = mechanicalKwh,
+                totalMechanicalKj = totalMechanicalKj,
+                bikeStats = bikeStats,
+                runStats = runStats,
+                longestStreakWeeks = longestStreakWeeks,
+                raceStats = raceStats,
+                epicStats = epicStats,
+                isImperial = isImperial,
+                locale = locale
             )
         )
 
@@ -755,6 +670,21 @@ class SportingJourneyRepository internal constructor(
         )
 
         val monthlyDistanceKm = queryMonthlyDistanceKm(db, whereSql, argsArray)
+        val personalInsights = loadPersonalInsights(
+            context = context,
+            db = db,
+            filter = InsightQueryFilter(
+                horizon = horizon,
+                sportFilter = sportFilter,
+                whereSql = whereSql,
+                whereSqlJoined = whereSqlJoined,
+                argsArray = argsArray
+            ),
+            totalWorkouts = totalWorkouts,
+            locale = locale,
+            today = todayProvider(),
+            photoFileExists = photoFileExists
+        )
 
         SportingJourneyData(
             horizon = horizon,
@@ -769,6 +699,7 @@ class SportingJourneyRepository internal constructor(
             daysSinceFirstWorkout = daysSinceFirst,
             athleteName = null,
             monthlyDistanceKm = monthlyDistanceKm,
+            personalInsights = personalInsights,
             isLoading = false
         )
     }
@@ -870,18 +801,6 @@ class SportingJourneyRepository internal constructor(
             fallback
         }
     }
-
-    private fun safeGetString(resId: Int, vararg formatArgs: Any, fallback: String): String {
-        return try {
-            context.getString(resId, *formatArgs)
-        } catch (_: Throwable) {
-            try {
-                String.format(fallback, *formatArgs)
-            } catch (_: Throwable) {
-                fallback
-            }
-        }
-    }
 }
 
 private const val MONTHS_IN_YEAR = 12
@@ -922,4 +841,206 @@ private fun readMonthlyDistanceCursor(cursor: android.database.Cursor): List<Dou
         }
     }
     return if (hasAny) buckets.toList() else emptyList()
+}
+
+private fun buildInsightQuerySchema(): InsightQuerySchema = InsightQuerySchema(
+    table = WorkoutSummaries.TABLE,
+    idCol = WorkoutSummaries.C_ID,
+    nameCol = WorkoutSummaries.WORKOUT_NAME,
+    sportCol = WorkoutSummaries.B_SPORT,
+    timeStartCol = WorkoutSummaries.TIME_START,
+    distanceCol = WorkoutSummaries.DISTANCE_TOTAL_m,
+    activeTimeCol = WorkoutSummaries.TIME_ACTIVE_s,
+    ascendingCol = WorkoutSummaries.ASCENDING,
+    raceCol = WorkoutSummaries.RACE,
+    epicCol = WorkoutSummaries.EPIC,
+    commuteCol = WorkoutSummaries.COMMUTE,
+    equipmentIdCol = WorkoutSummaries.EQUIPMENT_ID,
+    clusterIdCol = WorkoutSummaries.CLUSTER_ID,
+    descriptionCol = WorkoutSummaries.DESCRIPTION,
+    goalCol = WorkoutSummaries.GOAL,
+    finishedCol = WorkoutSummaries.FINISHED,
+    boundMinLatCol = WorkoutSummaries.BOUND_MIN_LAT,
+    boundMinLngCol = WorkoutSummaries.BOUND_MIN_LNG,
+    boundMaxLatCol = WorkoutSummaries.BOUND_MAX_LAT,
+    boundMaxLngCol = WorkoutSummaries.BOUND_MAX_LNG,
+    extremaTable = WorkoutSummaries.TABLE_EXTREMA_VALUES,
+    extremaWorkoutIdCol = WorkoutSummaries.WORKOUT_ID,
+    extremaSensorTypeCol = WorkoutSummaries.SENSOR_TYPE,
+    extremaTypeCol = WorkoutSummaries.EXTREMA_TYPE,
+    extremaValueCol = WorkoutSummaries.VALUE,
+    photosTable = WorkoutSummaries.TABLE_WORKOUT_PHOTOS,
+    photoIdCol = WorkoutSummaries.C_ID,
+    photoWorkoutIdCol = WorkoutSummaries.WORKOUT_ID,
+    photoFilePathCol = WorkoutSummaries.PHOTO_FILE_PATH,
+    photoTakenAtCol = WorkoutSummaries.PHOTO_TAKEN_AT_MS,
+    photoCaptionCol = WorkoutSummaries.PHOTO_CAPTION
+)
+
+private fun loadPersonalInsights(
+    context: Context,
+    db: SQLiteDatabase,
+    filter: InsightQueryFilter,
+    totalWorkouts: Int,
+    locale: Locale,
+    today: LocalDate,
+    photoFileExists: (String) -> Boolean
+): SportingPersonalInsights {
+    val schema = buildInsightQuerySchema()
+    val equipmentById = loadEquipmentMetaMap(context)
+    val envelopes = SportingJourneySpatialQueries.queryWorkoutEnvelopes(db, schema, filter)
+
+    return SportingPersonalInsights(
+        racesAndEpics = SportingJourneyInsightQueries.queryRaceAndEpicSpotlight(
+            db = db,
+            schema = schema,
+            filter = filter,
+            locale = locale,
+            photoFileExists = photoFileExists
+        ),
+        streaks = SportingJourneyInsightQueries.queryConsistencyStreaks(
+            db = db,
+            schema = schema,
+            filter = filter,
+            today = today
+        ),
+        gearCompanion = SportingJourneyInsightQueries.queryGearCompanion(
+            db = db,
+            schema = schema,
+            filter = filter,
+            equipmentLookup = { id -> equipmentById[id] }
+        ),
+        commuteImpact = SportingJourneyInsightQueries.queryCommuteImpact(db, schema, filter),
+        climbsSummary = SportingJourneySpatialQueries.buildClimbsSummary(
+            allClimbs = loadCategorizedClimbsMeta(context),
+            envelopes = envelopes,
+            filter = filter,
+            totalWorkouts = totalWorkouts
+        ),
+        temperatureExtremes = SportingJourneyInsightQueries.queryTemperatureExtremes(db, schema, filter, locale),
+        geographicFootprint = SportingJourneySpatialQueries.buildGeographicFootprint(
+            db = db,
+            schema = schema,
+            filter = filter,
+            envelopes = envelopes,
+            knownLocations = loadKnownLocationsMeta(context),
+            clusterLookup = { clusterId -> loadClusterMeta(context, clusterId) },
+            totalWorkouts = totalWorkouts
+        ),
+        photoMemories = SportingJourneyInsightQueries.queryPhotoMemories(
+            db = db,
+            schema = schema,
+            filter = filter,
+            locale = locale,
+            photoFileExists = photoFileExists
+        )
+    )
+}
+
+private fun loadEquipmentMetaMap(context: Context): Map<Long, EquipmentMeta> = try {
+    EquipmentDbHelper.getInstance(context)
+        .getEquipmentItems(false)
+        .associate { item ->
+            item.id to EquipmentMeta(
+                id = item.id,
+                name = item.name.orEmpty(),
+                sportType = item.sportType?.name
+            )
+        }
+} catch (_: Throwable) {
+    emptyMap()
+}
+
+private fun loadCategorizedClimbsMeta(context: Context): List<ClimbMeta> = try {
+    val climbsDb = ClimbsDatabaseManager.getInstance(context).database
+    if (!climbsDb.isOpen) {
+        emptyList()
+    } else {
+        readCategorizedClimbsFromDb(climbsDb)
+    }
+} catch (_: Throwable) {
+    emptyList()
+}
+
+private fun readCategorizedClimbsFromDb(climbsDb: SQLiteDatabase): List<ClimbMeta> {
+    val columns = arrayOf(
+        ClimbsDbHelper.COLUMN_NAME,
+        ClimbsDbHelper.COLUMN_CATEGORY,
+        ClimbsDbHelper.COLUMN_START_LAT,
+        ClimbsDbHelper.COLUMN_START_LNG,
+        ClimbsDbHelper.COLUMN_END_LAT,
+        ClimbsDbHelper.COLUMN_END_LNG,
+        ClimbsDbHelper.COLUMN_DISTANCE_M,
+        ClimbsDbHelper.COLUMN_ELEVATION_GAIN_M,
+        ClimbsDbHelper.COLUMN_AVG_GRADE
+    )
+    val result = mutableListOf<ClimbMeta>()
+    climbsDb.query(
+        ClimbsDbHelper.TABLE_CLIMBS,
+        columns,
+        null,
+        null,
+        null,
+        null,
+        null
+    ).use { cursor ->
+        val nameIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_NAME)
+        val catIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_CATEGORY)
+        val sLatIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_START_LAT)
+        val sLngIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_START_LNG)
+        val eLatIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_END_LAT)
+        val eLngIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_END_LNG)
+        val distIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_DISTANCE_M)
+        val gainIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_ELEVATION_GAIN_M)
+        val gradeIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_AVG_GRADE)
+        while (cursor.moveToNext()) {
+            val category = ClimbCategory.fromCode(cursor.getString(catIdx).orEmpty())
+            if (category == ClimbCategory.UNCATEGORIZED) continue
+            result.add(
+                ClimbMeta(
+                    name = cursor.getString(nameIdx).orEmpty(),
+                    category = category,
+                    startLat = cursor.getDouble(sLatIdx),
+                    startLng = cursor.getDouble(sLngIdx),
+                    endLat = cursor.getDouble(eLatIdx),
+                    endLng = cursor.getDouble(eLngIdx),
+                    distanceMeters = cursor.getDouble(distIdx),
+                    elevationGainMeters = cursor.getDouble(gainIdx),
+                    avgGradePercent = cursor.getDouble(gradeIdx)
+                )
+            )
+        }
+    }
+    return result
+}
+
+private fun loadKnownLocationsMeta(context: Context): List<KnownLocationMeta> = try {
+    KnownLocationsDatabaseManager.getInstance(context)
+        .allLocations
+        .map { loc ->
+            KnownLocationMeta(
+                name = loc.name.orEmpty(),
+                latitude = loc.latLng.latitude,
+                longitude = loc.latLng.longitude,
+                radiusMeters = loc.radius,
+                hitCount = loc.hitCount,
+                isHome = loc.isHome
+            )
+        }
+} catch (_: Throwable) {
+    emptyList()
+}
+
+private fun loadClusterMeta(context: Context, clusterId: Long): ClusterMeta? = try {
+    WorkoutClusterDatabaseManager.getInstance(context)
+        .getClusterById(clusterId)
+        ?.let { cluster ->
+            ClusterMeta(
+                id = cluster.id,
+                name = cluster.name,
+                refDistanceMeters = cluster.refDistance
+            )
+        }
+} catch (_: Throwable) {
+    null
 }

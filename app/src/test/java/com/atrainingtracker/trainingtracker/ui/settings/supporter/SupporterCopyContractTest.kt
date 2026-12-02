@@ -19,18 +19,21 @@
 package com.atrainingtracker.trainingtracker.ui.settings.supporter
 
 import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.regex.Pattern
 
 /**
  * Architectural and copy contract test for supporter and jubilee support appeals
- * (REQ-SET-086, REQ-REV-003, REQ-UI-502, TST-SET-086, TST-REV-003, TST-REV-005, TST-UI-502 / ATT-5659, ATT-6290).
+ * (REQ-SET-086, REQ-SET-085, REQ-REV-003, REQ-UI-502, TST-SET-086, TST-SET-085, TST-REV-003,
+ * TST-REV-005, TST-UI-502 / ATT-5659, ATT-6290, ATT-9808, ATT-9858).
  * Refactored to LocalizationTestCache per docs/coding_standards.md §5.4 and REQ-PRO-049.
  */
-// Linked test specs: TST-UI-516, TST-SET-117
+// Linked test specs: TST-SET-086, TST-SET-085, TST-UI-516, TST-SET-117
 class SupporterCopyContractTest {
 
     private val supportedLocales = listOf("", "de", "es", "fr", "it", "ja", "nl", "pl", "pt")
@@ -63,6 +66,7 @@ class SupporterCopyContractTest {
     }
 
     @Test
+    @Tst("TST-SET-086", "TST-SET-086.7")
     fun testAllFiveKeysExistInAllNineLocalesWithZeroFormatArguments() {
         val formatArgPattern = Pattern.compile("%(?:\\d+\\$)?[sdfoxXeEgGaA]")
 
@@ -83,6 +87,7 @@ class SupporterCopyContractTest {
     }
 
     @Test
+    @Tst("TST-SET-086", "TST-SET-086.7")
     fun testZeroDecorativeEmojisInAllNineLocales() {
         val emojiPattern = Pattern.compile("[\\x{1F300}-\\x{1F64F}\\x{1F680}-\\x{1F6FF}\\x{2600}-\\x{26FF}\\x{2700}-\\x{27BF}]")
 
@@ -99,6 +104,7 @@ class SupporterCopyContractTest {
     }
 
     @Test
+    @Tst("TST-SET-086", "TST-SET-086.7")
     fun testForbiddenMarketingBuzzwordsEliminatedFromAllNineLocales() {
         val forbiddenBuzzwords = listOf(
             "15+ Jahre", "15+ years", "15+ ans", "15+ jaar", "15+ lat", "15+ anos",
@@ -124,6 +130,7 @@ class SupporterCopyContractTest {
     }
 
     @Test
+    @Tst("TST-SET-086", "TST-SET-086.7")
     fun testGermanAppreciativeCopyExactMatch() {
         assertEquals(
             "Unterstütze die Weiterentwicklung von aTrainingTracker.",
@@ -138,7 +145,7 @@ class SupporterCopyContractTest {
             unescapeXml(extractStringTagRawContent("de", "supporter_core_invariant_title")!!)
         )
         assertEquals(
-            "Trainingsaufzeichnung, Kartenanzeige, Sensordaten und Offline-GPX/TCX/FIT-Exporte bleiben dauerhaft 100% kostenlos und werbefrei. Jeder Beitrag als Unterstützer fließt direkt in die laufende Weiterentwicklung, Pflege und Verbesserung von aTrainingTracker – danke, dass du hilfst, die App weiter voranzubringen!",
+            "Trainingsaufzeichnung, Kartenanzeige, alle Smartphone-Sensoren (GPS, ATT-Fused, Barometer), 1 externer Sensor (BLE/ANT+) und Offline-GPX/TCX/FIT-Exporte bleiben dauerhaft 100% kostenlos und werbefrei. Jeder Beitrag als Unterstützer schaltet unbegrenzt viele externe Sensoren frei und fließt direkt in die laufende Weiterentwicklung, Pflege und Verbesserung von aTrainingTracker – danke, dass du hilfst, die App weiter voranzubringen!",
             unescapeXml(extractStringTagRawContent("de", "supporter_core_invariant_body")!!)
         )
         assertEquals(
@@ -152,6 +159,7 @@ class SupporterCopyContractTest {
     }
 
     @Test
+    @Tst("TST-SET-086", "TST-SET-086.7")
     fun testEnglishAppreciativeCopyExactMatch() {
         assertEquals(
             "Support the ongoing development of aTrainingTracker.",
@@ -166,7 +174,7 @@ class SupporterCopyContractTest {
             unescapeXml(extractStringTagRawContent("", "supporter_core_invariant_title")!!)
         )
         assertEquals(
-            "Core workout recording, map display, sensor telemetry, and offline GPX/TCX/FIT export remain 100% free and ad-free forever. Every Supporter contribution goes directly toward the ongoing development, maintenance, and improvement of aTrainingTracker—thank you for helping keep the app moving forward!",
+            "Core workout recording, map display, all smartphone sensors (GPS, ATT-Fused, barometer), 1 external sensor (BLE/ANT+), and offline GPX/TCX/FIT export remain 100% free and ad-free forever. Every Supporter contribution unlocks unlimited external sensors and goes directly toward the ongoing development, maintenance, and improvement of aTrainingTracker—thank you for helping keep the app moving forward!",
             unescapeXml(extractStringTagRawContent("", "supporter_core_invariant_body")!!)
         )
         assertEquals(
@@ -177,6 +185,64 @@ class SupporterCopyContractTest {
             "You can also financially support the ongoing development of aTrainingTracker:",
             unescapeXml(extractStringTagRawContent("", "jubilee_supporter_appeal_message")!!)
         )
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.7")
+    fun testSupporterCoreInvariantBodyClarifiesSmartphoneAndExternalSensorScopeAcrossAllNineLocales() {
+        for (locale in supportedLocales) {
+            val body = unescapeXml(extractStringTagRawContent(locale, "supporter_core_invariant_body")!!)
+            assertTrue(
+                "supporter_core_invariant_body in '$locale' must list GPS",
+                body.contains("GPS")
+            )
+            assertTrue(
+                "supporter_core_invariant_body in '$locale' must list ATT-Fused",
+                body.contains("ATT-Fused")
+            )
+            assertTrue(
+                "supporter_core_invariant_body in '$locale' must clarify 1 external sensor (BLE/ANT+)",
+                body.contains("BLE/ANT+") && body.contains("1")
+            )
+        }
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.10", "TST-SET-085")
+    fun testPioneerBadgeLabelsOmitRedundantStarPrefixAcrossAllNineLocales() {
+        val emojiPattern = Pattern.compile("[\\x{1F300}-\\x{1F64F}\\x{1F680}-\\x{1F6FF}\\x{2600}-\\x{26FF}\\x{2700}-\\x{27BF}]")
+        for (locale in supportedLocales) {
+            val label = unescapeXml(extractStringTagRawContent(locale, "pioneer_badge_label")!!)
+            val labelWithYear = unescapeXml(extractStringTagRawContent(locale, "pioneer_badge_label_with_year")!!)
+
+            assertFalse("pioneer_badge_label in '$locale' must not be blank", label.isBlank())
+            assertFalse("pioneer_badge_label_with_year in '$locale' must not be blank", labelWithYear.isBlank())
+            assertFalse(
+                "pioneer_badge_label in '$locale' must omit literal '★' prefix (found '$label')",
+                label.contains("★")
+            )
+            assertFalse(
+                "pioneer_badge_label_with_year in '$locale' must omit literal '★' prefix (found '$labelWithYear')",
+                labelWithYear.contains("★")
+            )
+            assertFalse(
+                "pioneer_badge_label in '$locale' must contain zero decorative emojis",
+                emojiPattern.matcher(label).find()
+            )
+            assertFalse(
+                "pioneer_badge_label_with_year in '$locale' must contain zero decorative emojis",
+                emojiPattern.matcher(labelWithYear).find()
+            )
+            assertTrue(
+                "pioneer_badge_label_with_year in '$locale' must preserve positional %1\$d specifier",
+                labelWithYear.contains("%1\$d")
+            )
+        }
+
+        assertEquals("Pioneer", unescapeXml(extractStringTagRawContent("", "pioneer_badge_label")!!))
+        assertEquals("Pioneer (Since %1\$d)", unescapeXml(extractStringTagRawContent("", "pioneer_badge_label_with_year")!!))
+        assertEquals("Pioneer", unescapeXml(extractStringTagRawContent("de", "pioneer_badge_label")!!))
+        assertEquals("Pioneer (Seit %1\$d)", unescapeXml(extractStringTagRawContent("de", "pioneer_badge_label_with_year")!!))
     }
 
     @Test

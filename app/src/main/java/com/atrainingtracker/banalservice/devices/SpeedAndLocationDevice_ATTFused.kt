@@ -78,6 +78,8 @@ open class SpeedAndLocationDevice_ATTFused(
     var mActivityAndCarriageModeSensor: MySensor<Int>? = null; protected set
     var mCadenceSensor: MySensor<Double>? = null; protected set
     var mStridesSensor: MyIntegerAccumulatorSensor? = null; protected set
+    var mVerticalOscillationSensor: MySensor<Double>? = null; protected set
+    var mGroundContactTimeSensor: MySensor<Double>? = null; protected set
 
     protected var mLocationManager: LocationManager? = null
     protected var mHardwareSensorManager: SensorManager? = null
@@ -95,6 +97,19 @@ open class SpeedAndLocationDevice_ATTFused(
             callbacks = AttFusedDeviceHardwareHelper.CadenceSensorCallbacks(
                 getCadence = { mCadenceSensor }, setCadence = { mCadenceSensor = it },
                 getStrides = { mStridesSensor }, setStrides = { mStridesSensor = it },
+                addAndRegister = ::addAndRegisterSensor, removeSensor = ::removeSensor,
+                notifyChanged = ::notifySensorsChanged
+            )
+        )
+    )
+    internal val runningDynamicsController = AttFusedRunningDynamicsController(
+        AttFusedRunningDynamicsController.SensorHostAdapter(
+            device = this,
+            sensorManagerProvider = { mMySensorManager },
+            shutdownCheck = { mIsShuttingDown },
+            callbacks = AttFusedRunningDynamicsController.SensorCallbacks(
+                getVo = { mVerticalOscillationSensor }, setVo = { mVerticalOscillationSensor = it },
+                getGct = { mGroundContactTimeSensor }, setGct = { mGroundContactTimeSensor = it },
                 addAndRegister = ::addAndRegisterSensor, removeSensor = ::removeSensor,
                 notifyChanged = ::notifySensorsChanged
             )
@@ -206,7 +221,9 @@ open class SpeedAndLocationDevice_ATTFused(
             super.unregisterSensors()
             return
         }
-        val preserved = listOfNotNull(mCadenceSensor, mStridesSensor)
+        val preserved = listOfNotNull(
+            mCadenceSensor, mStridesSensor, mVerticalOscillationSensor, mGroundContactTimeSensor
+        )
         preserved.forEach { removeSensor(it.sensorType) }
         super.unregisterSensors()
         preserved.forEach { addSensor(it) }
@@ -245,7 +262,7 @@ open class SpeedAndLocationDevice_ATTFused(
             event.values?.firstOrNull()?.let { horizontalController.ingestPressureHpa(it.toDouble(), nowMs) }
         } else {
             AttFusedDeviceHardwareHelper.dispatchHorizontalImuEvent(
-                event, nowMs, horizontalController, cadenceController
+                event, nowMs, horizontalController, cadenceController, runningDynamicsController
             ) { super.onSensorChanged(it) }
         }
     }
@@ -331,7 +348,9 @@ open class SpeedAndLocationDevice_ATTFused(
 
     @VisibleForTesting
     internal fun handleSportTypeChanged(timestampMs: Long) {
-        cadenceController.handleSportTypeChanged(horizontalController.currentCarriageMode, timestampMs)
+        val mode = horizontalController.currentCarriageMode
+        cadenceController.handleSportTypeChanged(mode, timestampMs)
+        runningDynamicsController.onCarriageModeChanged(mode)
         horizontalController.updateObservedSportHint(cadenceController.lastObservedSportHint)
     }
 
@@ -341,6 +360,7 @@ open class SpeedAndLocationDevice_ATTFused(
         mAllowColdStartPinRelease = false
         horizontalController.reset()
         cadenceController.reset(clearSensors = true)
+        runningDynamicsController.reset(clearSensors = true)
         horizontalController.refreshSportSpeedPriorsAsync()
     }
 
@@ -348,6 +368,7 @@ open class SpeedAndLocationDevice_ATTFused(
     override fun shutDown() {
         mIsShuttingDown = true
         cadenceController.unregisterAllSensors()
+        runningDynamicsController.unregisterAllSensors()
         if (mSportChangedReceiverRegistered) {
             LifecycleUtils.safeUnregisterReceiver(mContext, mSportChangedReceiver, TAG)
             mSportChangedReceiverRegistered = false
@@ -365,6 +386,7 @@ open class SpeedAndLocationDevice_ATTFused(
         mAllowColdStartPinRelease = false
         horizontalController.reset()
         cadenceController.reset(clearSensors = true)
+        runningDynamicsController.reset(clearSensors = true)
         super.shutDown()
     }
 
@@ -389,6 +411,7 @@ open class SpeedAndLocationDevice_ATTFused(
         override fun onSportHintChanged(timestampMs: Long) = handleSportTypeChanged(timestampMs)
         override fun onCarriageModeChanged(mode: PhoneCarriageMode, sportHint: SportContextHint, timestampMs: Long) {
             cadenceController.onCarriageModeChanged(mode, sportHint, timestampMs)
+            runningDynamicsController.onCarriageModeChanged(mode)
         }
         override fun resolveCarriageSportContextHint() = cadenceController.resolveCarriageSportContextHint()
         override fun resolveSportContextHint() = cadenceController.resolveSportContextHint()

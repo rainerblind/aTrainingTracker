@@ -1,0 +1,33 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "ed5fd5983fdd89781967c395848e583f6f1d3bcb",
+  "files": {
+    "evidence_summary.json": "5222ff0c01ae4f99ab4d6c04e17d70f7740cac0f2ac201a6427894a723268cd5",
+    "junit_summary.json": "e8d0c076145799b3c01fd999cfafe5d1c4cf53df704f465b08d55452f464d40c",
+    "screenshots/01_insights_en_light_races_streaks_360dp.png": "e6e8a9bd9fa03928b2fcbaa2fb045e46628e3162fee48207fafcdadc0f6a9858",
+    "screenshots/02_insights_en_light_gear_commute_climbs_360dp.png": "e8034b175e650392e66caa5fb0fa988d738d34981d1f7d4f07a7efaba5559b12",
+    "screenshots/03_insights_en_light_weather_hometurf_360dp.png": "1448ed024825fb03fc0d88445f81f7ff2aeefd44db132dca97e0aee095c860b6",
+    "screenshots/04_insights_en_light_photos_explorer_360dp.png": "3160df72b0383a537e9ef22fa0024dd9a435995694e5c3ee56727a9797d6aaef",
+    "screenshots/05_insights_en_dark_races_360dp.png": "6d194936b574bfd504e599c5870c81ee1d404a7722e8ed84ab852edb32de260c",
+    "screenshots/06_insights_en_amoled_imperial_360dp.png": "11272298dd7886fcc56feefc9a58e886bd87555036dff3e4706fd6909c9441e0",
+    "screenshots/07_insights_de_130pct_a_races_360dp.png": "40a5786302a4e862e721fc24932ca59799099b4df15b0134a123043c729fb055",
+    "screenshots/07_insights_de_130pct_b_streaks_gear_commute_360dp.png": "60cd6a108cf10904e6ad5515f267b64d719ee359426fbbb3b1059635c3f50ceb",
+    "screenshots/07_insights_de_130pct_c_climbs_weather_360dp.png": "539af6e3c38894664aca2c242cc0d875d56b167451dbace5eda26b82015e7ab4",
+    "screenshots/07_insights_de_130pct_d_hometurf_photos_360dp.png": "759499a0bd6892443ac90427f41211f5b4b84aeac6e923f262d673a5291fe7d0",
+    "screenshots/08_insights_pl_130pct_a_races_360dp.png": "0b46f665a2c9feae9d2596d84c779411a17644d0eb1bc28d43cbe56653dff6fd",
+    "screenshots/08_insights_pl_130pct_b_streaks_gear_commute_360dp.png": "a1e9a9a55865db3316cbcab13e32cf435e25e7d76f1d178f7465dec28f1f2bcd",
+    "screenshots/08_insights_pl_130pct_c_climbs_weather_360dp.png": "95487d489ab91df831acd5ead219841eb7e2b0a864f90fdea8e01d2100b5e3db",
+    "screenshots/08_insights_pl_130pct_d_hometurf_photos_360dp.png": "502a45f892093061c677f0032799f73fdb8890ff9f5be37d5cc4cf040edc0cb8",
+    "screenshots/09_insights_colocated_footprint_360dp.png": "a78b81e11d07b66c233cdafae85e15390aa0b37338325138f313e44f7740ca97",
+    "screenshots/10_emulator_live_journey_top.png": "195b6f4c24e7c997aa56a0dab03bbcc1de2edfeed61e97bfd7963eb24075bb86",
+    "screenshots/11_emulator_live_journey_scrolled.png": "ae1ccce86ac6b37e9729e340030f5144108e597bb82f9cd3639fd7d42797efcb"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T11:27:25.758028+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9840"
+}

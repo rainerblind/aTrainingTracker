@@ -23,9 +23,12 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.Build
 import androidx.annotation.VisibleForTesting
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.mapsforge.map.rendertheme.XmlRenderTheme
 import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
+import java.io.File
 
 /**
  * Process-wide singleton coordinator for the shared [MapsforgeOfflineTileProvider] (`REQ-MAP-071.2`,
@@ -53,6 +56,9 @@ object OfflineMapTileProviderManager {
     @Volatile
     private var lastObservedDarkMode: Boolean = false
 
+    private val _installedBoundsFlow = MutableStateFlow<List<OfflineMapBounds>>(emptyList())
+    val installedBoundsFlow: StateFlow<List<OfflineMapBounds>> = _installedBoundsFlow.asStateFlow()
+
     /**
      * Returns the process-wide referentially stable [MapsforgeOfflineTileProvider].
      *
@@ -79,6 +85,7 @@ object OfflineMapTileProviderManager {
             if (!initialScanCompleted && context != null && sdkInt > 0) {
                 initialScanCompleted = true
                 val files = OfflineMapStorage.listInstalledMapFiles(context)
+                _installedBoundsFlow.value = parseInstalledBounds(files)
                 if (files.isNotEmpty()) {
                     ensureGraphicsInitialized(context, sdkInt)
                     if (OfflineMapGraphicInitializer.isInitialized()) {
@@ -167,6 +174,7 @@ object OfflineMapTileProviderManager {
             val effectiveKey = themeKey ?: resolved?.themeKey ?: activeThemeKey
 
             val files = OfflineMapStorage.listInstalledMapFiles(context)
+            _installedBoundsFlow.value = parseInstalledBounds(files)
             if (files.isEmpty()) {
                 activeThemeKey = effectiveKey
                 return@synchronized provider.reload(emptyList(), effectiveTheme)
@@ -268,14 +276,23 @@ object OfflineMapTileProviderManager {
         OfflineMapGraphicInitializer.initialize(app, sdkInt)
     }
 
+    private fun parseInstalledBounds(files: List<File>): List<OfflineMapBounds> =
+        files.mapNotNull { file ->
+            OfflineMapHeaderParser.parse(file)?.boundingBox?.takeIf { it.isValid() }
+        }
+
     @VisibleForTesting
-    internal fun resetForTesting(customProvider: MapsforgeOfflineTileProvider? = null) {
+    internal fun resetForTesting(
+        customProvider: MapsforgeOfflineTileProvider? = null,
+        customBounds: List<OfflineMapBounds> = emptyList()
+    ) {
         synchronized(this) {
             providerInstance?.close()
             providerInstance = customProvider
             initialScanCompleted = customProvider != null
             activeThemeKey = null
             lastObservedDarkMode = false
+            _installedBoundsFlow.value = customBounds
         }
     }
 }

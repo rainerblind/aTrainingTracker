@@ -18,12 +18,14 @@
 
 package com.atrainingtracker.banalservice.odometry
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
@@ -32,7 +34,7 @@ import kotlin.math.sin
  * dismount timeline, and missing-sensor fallback (REQ-FIL-028.1, TST-FIL-028.1, ATT-8890).
  */
 // Linked test specs: TST-FIL-028, TST-FIL-034, TST-FIL-035, TST-FIL-039, TST-FIL-043, TST-FIL-044,
-// TST-FIL-047, TST-FIL-050, TST-FIL-052, TST-FIL-053, TST-FIL-056, TST-FIL-057, TST-FIL-061, TST-FIL-062
+// TST-FIL-047, TST-FIL-050, TST-FIL-052, TST-FIL-053, TST-FIL-056, TST-FIL-057, TST-FIL-061, TST-FIL-062, TST-FIL-068
 class PhoneCarriageClassifierTest {
 
     private fun quaternionFromEulerXDeg(tiltDeg: Double): FloatArray {
@@ -66,7 +68,8 @@ class PhoneCarriageClassifierTest {
         wheelSpeedMps: Double? = null,
         stepFreqHz: Double? = null,
         includeRotVec: Boolean = true,
-        includeBaro: Boolean = true
+        includeBaro: Boolean = true,
+        includeGyro: Boolean = true
     ): PhoneCarriageMode {
         val dtMs = 20L
         var lastStepEmitMs = startMs - 1000L
@@ -79,8 +82,15 @@ class PhoneCarriageClassifierTest {
                 val pitch = basePitchDeg + pitchAmpDeg * sin(phase)
                 classifier.ingestRotationVector(quaternionFromEulerXDeg(pitch), t)
             }
-            val yawRate = yawAmpRadPerSec * sin(phase)
-            classifier.ingestGyro(yawRate, kotlin.math.abs(yawRate), t)
+            if (includeGyro) {
+                val yawRate = yawAmpRadPerSec * sin(phase)
+                val pitchRate = if (includeRotVec) {
+                    2.0 * PI * oscFreqHz * Math.toRadians(pitchAmpDeg) * cos(phase)
+                } else {
+                    0.0
+                }
+                classifier.ingestGyro(yawRate, hypot(pitchRate, yawRate), t)
+            }
 
             if (t % 200L == 0L && includeBaro) {
                 // Barometric pocket pumping oscillates on 1-Hz cadence when baroAmpM > 0
@@ -3104,9 +3114,9 @@ class PhoneCarriageClassifierTest {
             )
         }
 
-        // 4. True BIKE_FRONT_POCKET (inc = 50-55 deg, thigh swingSd >= 9 deg, yaw >= 0.35, baro = 0.9-2.5 m/s)
+        // 4. True BIKE_FRONT_POCKET (inc = 50-55 deg, thigh swingSd >= 11 deg & 3D gyro >= 1.5 rad/s, baro = 0.9-2.5 m/s)
         val pocketEnvelopes = listOf(
-            BikeMountEnvelope("fp_50", 50.0, 13.0, 0.52, 0.90),
+            BikeMountEnvelope("fp_50", 50.0, 16.0, 0.52, 0.90),
             BikeMountEnvelope("fp_55", 55.0, 14.5, 0.72, 1.90)
         )
         for (env in pocketEnvelopes) {
@@ -3129,9 +3139,10 @@ class PhoneCarriageClassifierTest {
     ) {
         val sec = tMs / 1000.0
         val phase = 2.0 * PI * 1.15 * sec
-        clf.ingestRotationVector(quaternionFromEulerXDeg(55.0 + 14.0 * sin(phase)), tMs)
+        clf.ingestRotationVector(quaternionFromEulerXDeg(55.0 + 16.0 * sin(phase)), tMs)
         val yaw = 0.65 * sin(phase)
-        clf.ingestGyro(yaw, 0.65, tMs)
+        val pitchRate = 2.0 * PI * 1.15 * Math.toRadians(16.0) * cos(phase)
+        clf.ingestGyro(yaw, hypot(pitchRate, yaw), tMs)
         clf.ingestAccelerometer(0.4 * sin(phase), -0.3 * cos(phase), accelZ, tMs)
         if (tMs % 200L == 0L) clf.ingestBarometerAltitude(440.0 + 0.85 * sin(PI * sec), tMs)
         if (tMs % 1_000L == 0L) {
@@ -3285,16 +3296,16 @@ class PhoneCarriageClassifierTest {
         )
         assertEquals(PhoneCarriageMode.WALKING_TRANSITION, clf.currentMode)
 
-        // Mount-up transient (4 s): initially enters cycling as BIKE_FRONT_POCKET past global 10 s startup window
+        // Mount-up transient (5 s): initially enters cycling as BIKE_FRONT_POCKET past global 10 s startup window
         val mounted = feedWindow50Hz(
-            clf, 20_020L, 4_000L, basePitchDeg = 58.0, pitchAmpDeg = 18.0, oscFreqHz = 1.15,
+            clf, 20_020L, 5_000L, basePitchDeg = 58.0, pitchAmpDeg = 18.0, oscFreqHz = 1.15,
             yawAmpRadPerSec = 0.72, baroAmpM = 2.80, speedMps = 5.5
         )
         assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET, mounted)
 
         // Settle into steady jacket back pocket kinematics (12 s): must refine to BIKE_JERSEY_BACK within 15 s window
         val refined = feedWindow50Hz(
-            clf, 24_040L, 12_000L, basePitchDeg = 54.0, pitchAmpDeg = 4.6, oscFreqHz = 1.0,
+            clf, 25_040L, 12_000L, basePitchDeg = 54.0, pitchAmpDeg = 4.6, oscFreqHz = 1.0,
             yawAmpRadPerSec = 0.34, baroAmpM = 2.80, speedMps = 6.3
         )
         assertEquals(
@@ -3305,7 +3316,7 @@ class PhoneCarriageClassifierTest {
 
         // Mid-leg 4 s cornering/road bump (< 6 s JB->FP dwell) must NOT flip out of BIKE_JERSEY_BACK
         val afterBump = feedWindow50Hz(
-            clf, 36_060L, 4_000L, basePitchDeg = 56.0, pitchAmpDeg = 16.0, oscFreqHz = 1.25,
+            clf, 37_060L, 4_000L, basePitchDeg = 56.0, pitchAmpDeg = 16.0, oscFreqHz = 1.25,
             yawAmpRadPerSec = 0.68, baroAmpM = 3.20, speedMps = 6.0
         )
         assertEquals(
@@ -3492,5 +3503,120 @@ class PhoneCarriageClassifierTest {
         assertWalkingTransitionAcceleratesToRun(SportContextHint.UNKNOWN, false, false)
         assertWalkingTransitionAcceleratesToRun(SportContextHint.UNKNOWN, true, false)
         assertWalkingTransitionAcceleratesToRun(SportContextHint.CYCLING, true, true)
+    }
+
+    private fun feedExplicit3dGyroWindow(
+        clf: PhoneCarriageClassifier,
+        startMs: Long,
+        durationMs: Long,
+        basePitchDeg: Double,
+        pitchAmpDeg: Double,
+        oscFreqHz: Double,
+        yawAmpRadPerSec: Double,
+        rawGyro3dRmsTarget: Double,
+        baroAmpM: Double,
+        speedMps: Double
+    ): List<PhoneCarriageMode> {
+        val emitted = mutableListOf<PhoneCarriageMode>()
+        for (t in startMs..(startMs + durationMs) step 20L) {
+            val sec = (t - startMs) / 1000.0
+            val phase = 2.0 * PI * oscFreqHz * sec
+            clf.ingestRotationVector(quaternionFromEulerXDeg(basePitchDeg + pitchAmpDeg * sin(phase)), t)
+            clf.ingestGyro(yawAmpRadPerSec * sin(phase), rawGyro3dRmsTarget, t)
+            if (t % 200L == 0L) clf.ingestBarometerAltitude(320.0 + baroAmpM * sin(PI * (t / 1000.0)), t)
+            if (t % 1_000L == 0L) {
+                clf.ingestGnssSpeed(speedMps, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                emitted.add(clf.classify(t))
+            }
+        }
+        return emitted
+    }
+
+    // REQ-FIL-068.1 / TST-FIL-068.1: Sustained 10 s jersey-back torso sway/turns (swingSd 8.5-11.3 deg,
+    // low 3D rawGyroRms 0.40-0.89 rad/s) hold BIKE_JERSEY_BACK with 0 swaps to BIKE_FRONT_POCKET, and
+    // flat-handlebar hard turns (inc 5-9 deg, swingSd 7-10 deg) stay BIKE_HANDLEBAR.
+    @Test
+    @Tst("TST-FIL-068.1")
+    fun testJerseyBackTorsoSwayLow3dGyroAndFlatHandlebarTurnImmunity_tstFil068_1() {
+        val jbClf = PhoneCarriageClassifier()
+        jbClf.setSportContext(SportContextHint.CYCLING)
+        feedExplicit3dGyroWindow(
+            jbClf, 0L, 6_000L, basePitchDeg = 53.0, pitchAmpDeg = 5.0, oscFreqHz = 0.8,
+            yawAmpRadPerSec = 0.35, rawGyro3dRmsTarget = 0.39, baroAmpM = 2.50, speedMps = 5.5
+        )
+        assertEquals(PhoneCarriageMode.BIKE_JERSEY_BACK, jbClf.currentMode)
+
+        // Sustained 10 s (> 6 s JB->FP dwell) torso sway/climb/turns: swingSd ~10.6 deg, yaw ~0.55, raw3D 0.78
+        val bumpModes = feedExplicit3dGyroWindow(
+            jbClf, 6_020L, 10_000L, basePitchDeg = 53.4, pitchAmpDeg = 15.0, oscFreqHz = 0.45,
+            yawAmpRadPerSec = 0.78, rawGyro3dRmsTarget = 0.78, baroAmpM = 4.50, speedMps = 3.8
+        )
+        assertTrue(
+            "Sustained 10 s jersey torso sway at low 3D gyro must emit 0 BIKE_FRONT_POCKET (was $bumpModes)",
+            bumpModes.none { it == PhoneCarriageMode.BIKE_FRONT_POCKET }
+        )
+        assertEquals(PhoneCarriageMode.BIKE_JERSEY_BACK, jbClf.currentMode)
+
+        // Flat handlebar hard cornering (inc 6 deg, swingSd ~8.5 deg, yaw ~0.48, raw3D 0.55) must stay BIKE_HANDLEBAR
+        val hbClf = PhoneCarriageClassifier()
+        hbClf.setSportContext(SportContextHint.CYCLING)
+        feedExplicit3dGyroWindow(
+            hbClf, 0L, 6_000L, basePitchDeg = 4.0, pitchAmpDeg = 3.5, oscFreqHz = 0.8,
+            yawAmpRadPerSec = 0.32, rawGyro3dRmsTarget = 0.33, baroAmpM = 0.18, speedMps = 6.5
+        )
+        assertEquals(PhoneCarriageMode.BIKE_HANDLEBAR, hbClf.currentMode)
+        val turnModes = feedExplicit3dGyroWindow(
+            hbClf, 6_020L, 6_000L, basePitchDeg = 6.0, pitchAmpDeg = 11.5, oscFreqHz = 0.5,
+            yawAmpRadPerSec = 0.68, rawGyro3dRmsTarget = 0.55, baroAmpM = 0.21, speedMps = 5.2
+        )
+        assertTrue("Flat-handlebar turn must never leak into BIKE_JERSEY_BACK (was $turnModes)",
+            turnModes.none { it == PhoneCarriageMode.BIKE_JERSEY_BACK })
+        assertEquals(PhoneCarriageMode.BIKE_HANDLEBAR, hbClf.currentMode)
+    }
+
+    // REQ-FIL-068.1 / REQ-FIL-068.2 / TST-FIL-068.2: True trouser front pocket (161214/081402 envelopes),
+    // graceful gyro-free fallback (includeGyro=false), and non-finite rawGyroMag rejection.
+    @Test
+    @Tst("TST-FIL-068.2")
+    fun testTrueFrontPocketGyroFreeFallbackAndNonFiniteRawGyroGuard_tstFil068_2() {
+        // 1. Companion 2026-12-01_161214 / 2026-11-22_081402 front-pocket envelopes
+        val fpClf = PhoneCarriageClassifier()
+        fpClf.setSportContext(SportContextHint.CYCLING)
+        feedExplicit3dGyroWindow(
+            fpClf, 0L, 6_000L, basePitchDeg = 58.0, pitchAmpDeg = 24.0, oscFreqHz = 1.25,
+            yawAmpRadPerSec = 0.98, rawGyro3dRmsTarget = 2.15, baroAmpM = 1.80, speedMps = 5.8
+        )
+        assertEquals(PhoneCarriageMode.BIKE_FRONT_POCKET, fpClf.currentMode)
+
+        // 2. Graceful gyro-free fallback (rawGyroRms == null, yawResidualRms == null)
+        val jbGyroFree = PhoneCarriageClassifier().also { it.setSportContext(SportContextHint.CYCLING) }
+        val jbMode = feedWindow50Hz(
+            jbGyroFree, 0L, 6_000L, basePitchDeg = 53.0, pitchAmpDeg = 14.5, oscFreqHz = 0.8,
+            yawAmpRadPerSec = 0.0, baroAmpM = 3.00, speedMps = 5.5, includeGyro = false
+        )
+        assertEquals("Gyro-free torso sway (sd ~10.3 deg) must classify BIKE_JERSEY_BACK",
+            PhoneCarriageMode.BIKE_JERSEY_BACK, jbMode)
+
+        val fpGyroFree = PhoneCarriageClassifier().also { it.setSportContext(SportContextHint.CYCLING) }
+        val fpMode = feedWindow50Hz(
+            fpGyroFree, 0L, 6_000L, basePitchDeg = 58.0, pitchAmpDeg = 23.5, oscFreqHz = 1.25,
+            yawAmpRadPerSec = 0.0, baroAmpM = 1.50, speedMps = 5.8, includeGyro = false
+        )
+        assertEquals("Gyro-free thigh pedaling (sd ~16.6 deg) must classify BIKE_FRONT_POCKET",
+            PhoneCarriageMode.BIKE_FRONT_POCKET, fpMode)
+
+        // 3. Non-finite rawGyroMag samples are ignored without poisoning state
+        jbClfGuardNonFiniteRawGyro()
+    }
+
+    private fun jbClfGuardNonFiniteRawGyro() {
+        val clf = PhoneCarriageClassifier().also { it.setSportContext(SportContextHint.CYCLING) }
+        feedExplicit3dGyroWindow(
+            clf, 0L, 5_000L, basePitchDeg = 52.0, pitchAmpDeg = 5.0, oscFreqHz = 0.9,
+            yawAmpRadPerSec = 0.30, rawGyro3dRmsTarget = 0.38, baroAmpM = 2.00, speedMps = 6.0
+        )
+        clf.ingestGyro(0.30, Double.NaN, 5_020L)
+        clf.ingestGyro(0.30, Double.POSITIVE_INFINITY, 5_040L)
+        assertEquals(PhoneCarriageMode.BIKE_JERSEY_BACK, clf.classify(5_100L))
     }
 }

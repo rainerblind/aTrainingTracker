@@ -25,12 +25,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.trainingtracker.ui.map.offline.MapBaseSource
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferences
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapTileProviderManager
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionBadge
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.isOfflineBaseOsmActive
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
+import com.atrainingtracker.trainingtracker.ui.map.offline.resolveOfflineBaseMapProperties
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -63,14 +64,9 @@ import com.google.maps.android.compose.MapType
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.MapsComposeExperimentalApi
 import com.google.maps.android.compose.Marker
-import com.google.maps.android.compose.TileOverlay
 import com.google.maps.android.compose.rememberCameraPositionState
-import com.google.maps.android.compose.rememberTileOverlayState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.withContext
 import kotlin.math.floor
 
 /**
@@ -112,7 +108,8 @@ fun resolveMapProperties(
  * tracks (`>= 5f`), climbs (`28f`), segments (`30f`), markers (`50f`), and user location (`100f`)
  * (`REQ-MAP-071.4`).
  */
-const val OFFLINE_BASE_TILE_Z_INDEX: Float = -100f
+const val OFFLINE_BASE_TILE_Z_INDEX: Float =
+    com.atrainingtracker.trainingtracker.ui.map.offline.OFFLINE_BASE_TILE_Z_INDEX
 private const val OVERLAY_VIEWPORT_MARGIN_FRACTION: Double = 0.25
 private const val RADAR_VIEWPORT_MARGIN_FRACTION: Double = 0.15
 
@@ -122,7 +119,7 @@ private const val RADAR_VIEWPORT_MARGIN_FRACTION: Double = 0.15
  * installed.
  */
 fun isOfflineOsmActive(baseSource: MapBaseSource, installedMapCount: Int): Boolean =
-    baseSource == MapBaseSource.OFFLINE_OSM && installedMapCount > 0
+    isOfflineBaseOsmActive(baseSource = baseSource, installedMapCount = installedMapCount)
 
 /**
  * Resolves [MapProperties] taking [MapBaseSource] and installed offline `.map` availability into
@@ -141,27 +138,16 @@ fun resolveOfflineAwareMapProperties(
     context: Context,
     useMutedStyle: Boolean = false,
     mapTypeOverride: MapType? = null
-): MapProperties {
-    if (isOfflineOsmActive(baseSource, installedMapCount)) {
-        return MapProperties(
-            mapType = MapType.NONE,
-            mapStyleOptions = null,
-            isMyLocationEnabled = false
-        )
-    }
-    return if (mapTypeOverride != null) {
-        DarkMapStyle.resolveExplicitMapProperties(
-            mapType = mapTypeOverride,
-            isDark = isDark,
-            context = context
-        )
-    } else if (useMutedStyle) {
-        DarkMapStyle.resolveHeatmapMapProperties(isDark, context)
-    } else {
-        val darkOptions = if (isDark) DarkMapStyle.getMapStyleOptions(context) else null
-        resolveMapProperties(isDark, darkOptions)
-    }
-}
+): MapProperties = resolveOfflineBaseMapProperties(
+    baseSource = baseSource,
+    installedMapCount = installedMapCount,
+    isDark = isDark,
+    context = context,
+    isTargetCovered = true,
+    isMyLocationEnabled = false,
+    useMutedStyle = useMutedStyle,
+    mapTypeOverride = mapTypeOverride
+)
 
 /**
  * Plain non-snapshot holder for hysteresis-buffered viewport bounds (Rule 66 / Sec 1.10:
@@ -346,58 +332,13 @@ fun ATrainingTrackerMap(
     
     // 4. THE MAP
     val isDark = darkTheme ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
-    val baseSourceFlow = remember(context) { OfflineMapPreferences.observeBaseSource(context) }
-    val persistedBaseSource by baseSourceFlow.collectAsStateWithLifecycle()
-    val effectiveBaseSource = baseSourceOverride ?: persistedBaseSource
-
-    val renderThemeFlow = remember(context) { OfflineMapPreferences.observeRenderTheme(context) }
-    val selectedRenderTheme by renderThemeFlow.collectAsStateWithLifecycle()
-    val customThemeFileFlow = remember(context) { OfflineMapPreferences.observeCustomThemeFileName(context) }
-    val customThemeFileName by customThemeFileFlow.collectAsStateWithLifecycle()
-
-    // Referentially stable process-wide provider (REQ-MAP-051 / Gate 3 Watchpoint 6):
-    // untouched when GOOGLE is active; shared singleton when OFFLINE_OSM is selected.
-    val offlineProvider = remember(context, effectiveBaseSource) {
-        if (effectiveBaseSource == MapBaseSource.OFFLINE_OSM) {
-            OfflineMapTileProviderManager.getOrCreateProvider(context, isDark = isDark)
-        } else {
-            null
-        }
-    }
-    // REQ-MAP-073.2: Reactively hot-swap Mapsforge XML render theme on Light <-> Dark toggle
-    // or user theme change (O(1) no-op when unchanged, preserving 1-Hz tile cache warmth).
-    LaunchedEffect(effectiveBaseSource, isDark, selectedRenderTheme, customThemeFileName) {
-        if (effectiveBaseSource == MapBaseSource.OFFLINE_OSM) {
-            withContext(Dispatchers.IO) {
-                OfflineMapTileProviderManager.syncRenderTheme(context, isDark = isDark)
-            }
-        }
-    }
-    val emptyCountFlow = remember { MutableStateFlow(0) }
-    val emptyRevisionFlow = remember { MutableStateFlow(0L) }
-    val installedMapCount by (offlineProvider?.installedMapCountFlow ?: emptyCountFlow)
-        .collectAsStateWithLifecycle()
-    val providerRevision by (offlineProvider?.revisionFlow ?: emptyRevisionFlow)
-        .collectAsStateWithLifecycle()
-    val offlineOsmActive = isOfflineOsmActive(effectiveBaseSource, installedMapCount)
-
-    val mapProperties = remember(
-        effectiveBaseSource,
-        installedMapCount,
-        isDark,
-        context,
-        style.useMutedStyle,
-        mapTypeOverride
-    ) {
-        resolveOfflineAwareMapProperties(
-            baseSource = effectiveBaseSource,
-            installedMapCount = installedMapCount,
-            isDark = isDark,
-            context = context,
-            useMutedStyle = style.useMutedStyle,
-            mapTypeOverride = mapTypeOverride
-        )
-    }
+    val offlineBaseMapState = rememberOfflineBaseMapState(
+        isDark = isDark,
+        checkTargetCoverage = false,
+        useMutedStyle = style.useMutedStyle,
+        mapTypeOverride = mapTypeOverride,
+        baseSourceOverride = baseSourceOverride
+    )
 
     androidx.compose.runtime.CompositionLocalProvider(LocalMapStyle provides style.copy(isDark = isDark)) {
         BoxWithConstraints(modifier = modifier) {
@@ -416,24 +357,12 @@ fun ATrainingTrackerMap(
                 mapViewFactory = ::CleanupMapView,
                 contentPadding = contentPadding,
                 onMapClick = { latLng -> onMapClick?.invoke(latLng) },
-                properties = mapProperties,
+                properties = offlineBaseMapState.mapProperties,
                 uiSettings = MapUiSettings(zoomControlsEnabled = false, tiltGesturesEnabled = true),
                 onMapLoaded = { isMapLoaded = true }
             ) {
                 // REQ-MAP-071.4: On-device Mapsforge vector base tiles strictly beneath all overlays.
-                if (offlineOsmActive && offlineProvider != null) {
-                    val tileOverlayState = rememberTileOverlayState()
-                    LaunchedEffect(providerRevision) {
-                        if (providerRevision > 0L) {
-                            tileOverlayState.clearTileCache()
-                        }
-                    }
-                    TileOverlay(
-                        tileProvider = offlineProvider,
-                        state = tileOverlayState,
-                        zIndex = OFFLINE_BASE_TILE_Z_INDEX
-                    )
-                }
+                OfflineBaseTileOverlay(offlineBaseMapState)
 
                 // ATT-440: Instant Zoom Fit. 
                 // We use MapEffect to fit bounds as soon as the map object is available, 
@@ -540,14 +469,10 @@ fun ATrainingTrackerMap(
 
             // REQ-MAP-071.4 / Gate 3 Watchpoint 5: Compact ODbL attribution badge positioned at
             // BottomEnd respecting contentPadding so it clears both the Google watermark and bottom sheets.
-            if (offlineOsmActive) {
-                OfflineOsmAttributionBadge(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(contentPadding)
-                        .padding(end = 8.dp, bottom = 8.dp)
-                )
-            }
+            OfflineOsmAttributionOverlay(
+                state = offlineBaseMapState,
+                contentPadding = contentPadding
+            )
         }
     }
 }

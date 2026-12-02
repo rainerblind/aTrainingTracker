@@ -65,8 +65,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
 import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 
@@ -101,6 +103,27 @@ private const val PREVIEW_DAYS_SINCE = 4912L
 private const val PREVIEW_START_YEAR = 2014
 private const val PREVIEW_END_YEAR = 2026
 private const val PREVIEW_PERCENT_MAX = 100
+private const val PREVIEW_10K_TIME_MS = 2_385_000L
+private const val PREVIEW_STREAK_WEEKS = 18
+private const val PREVIEW_STREAK_DAYS = 11
+private const val PREVIEW_CURR_WEEKS = 6
+private const val PREVIEW_CURR_DAYS = 3
+private const val PREVIEW_COMMUTE_CNT = 42
+private const val PREVIEW_COMMUTE_KM = 630.0
+private const val PREVIEW_COMMUTE_CO2 = 100.8
+private const val PREVIEW_CLIMB_DIST_M = 12_400.0
+private const val PREVIEW_CLIMB_GAIN_M = 1_060.0
+private const val PREVIEW_CLIMB_GRADE = 8.5
+private const val PREVIEW_COLD_C = -4.2
+private const val PREVIEW_HOT_C = 34.8
+private const val PREVIEW_RACE_COUNT = 4
+private const val PREVIEW_PODIUM_COUNT = 2
+private const val PREVIEW_CLIMB_TOTAL = 7
+private const val PREVIEW_CLIMB_CAT2 = 4
+private const val PREVIEW_WORKOUT_ID_1 = 1L
+private const val PREVIEW_WORKOUT_ID_2 = 2L
+private const val PREVIEW_WORKOUT_ID_3 = 3L
+private const val PREVIEW_WORKOUT_ID_4 = 4L
 
 /**
  * CompositionLocal callback provided by [com.atrainingtracker.trainingtracker.ui.navigation.ATrainingTrackerApp]
@@ -116,6 +139,7 @@ fun SportingJourneyScreen(
     onNavigateBack: () -> Unit,
     onNavigateToWorkout: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToRacesAndEpics: () -> Unit = {},
     viewModel: SportingJourneyViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -132,6 +156,7 @@ fun SportingJourneyScreen(
         onSelectHorizon = viewModel::setHorizon,
         onSelectSport = viewModel::setSportFilter,
         onWorkoutClick = onNavigateToWorkout,
+        onNavigateToRacesAndEpics = onNavigateToRacesAndEpics,
         modifier = modifier
     )
 
@@ -146,7 +171,7 @@ fun SportingJourneyScreen(
 
 /**
  * Stateless presentation body of [SportingJourneyScreen] enabling deterministic Compose UI tests
- * and Light/Dark/AMOLED previews (REQ-SPT-001, REQ-SPT-005).
+ * and Light/Dark/AMOLED previews (REQ-SPT-001, REQ-SPT-005, REQ-SPT-007).
  */
 @Composable
 fun SportingJourneyScreenContent(
@@ -158,6 +183,7 @@ fun SportingJourneyScreenContent(
     onSelectSport: (SportingSportFilter) -> Unit,
     onWorkoutClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToRacesAndEpics: () -> Unit = {},
     isImperial: Boolean = resolveIsImperial()
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
@@ -186,6 +212,7 @@ fun SportingJourneyScreenContent(
             onSelectHorizon = onSelectHorizon,
             onSelectSport = onSelectSport,
             onWorkoutClick = onWorkoutClick,
+            onNavigateToRacesAndEpics = onNavigateToRacesAndEpics,
             onShareClick = onShareClick,
             modifier = Modifier
                 .fillMaxSize()
@@ -280,6 +307,7 @@ private fun SportingJourneyBodyList(
     onSelectHorizon: (SportingHorizon) -> Unit,
     onSelectSport: (SportingSportFilter) -> Unit,
     onWorkoutClick: (Long) -> Unit,
+    onNavigateToRacesAndEpics: () -> Unit,
     onShareClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -317,6 +345,7 @@ private fun SportingJourneyBodyList(
                 effectiveTier = effectiveTier,
                 isImperial = isImperial,
                 onWorkoutClick = onWorkoutClick,
+                onNavigateToRacesAndEpics = onNavigateToRacesAndEpics,
                 onShareClick = onShareClick
             )
         }
@@ -328,6 +357,7 @@ private fun LazyListScope.sportingJourneyContentItems(
     effectiveTier: SupporterTier,
     isImperial: Boolean,
     onWorkoutClick: (Long) -> Unit,
+    onNavigateToRacesAndEpics: () -> Unit,
     onShareClick: () -> Unit
 ) {
     item(key = "hero") { HeroTotalsCard(totals = uiState.heroTotals, isImperial = isImperial) }
@@ -336,6 +366,12 @@ private fun LazyListScope.sportingJourneyContentItems(
             AthleteArchetypeCard(archetype = archetype, isImperial = isImperial)
         }
     }
+    personalInsightItems(
+        insights = uiState.personalInsights,
+        isImperial = isImperial,
+        onWorkoutClick = onWorkoutClick,
+        onNavigateToRacesAndEpics = onNavigateToRacesAndEpics
+    )
     item(key = "gems") {
         HiddenGemsSection(
             gems = uiState.hiddenGems,
@@ -355,6 +391,68 @@ private fun LazyListScope.sportingJourneyContentItems(
     }
     item(key = "passport") {
         AthletePassportShareCard(data = uiState, tier = effectiveTier, onShareClick = onShareClick)
+    }
+}
+
+private fun LazyListScope.personalInsightItems(
+    insights: SportingPersonalInsights,
+    isImperial: Boolean,
+    onWorkoutClick: (Long) -> Unit,
+    onNavigateToRacesAndEpics: () -> Unit
+) {
+    insights.racesAndEpics?.takeIf { it.hasContent }?.let { spotlight ->
+        item(key = "races_epics") {
+            RacesAndEpicsSpotlightCard(
+                spotlight = spotlight,
+                isImperial = isImperial,
+                onWorkoutClick = onWorkoutClick,
+                onViewAllRacesAndEpics = onNavigateToRacesAndEpics
+            )
+        }
+    }
+    insights.streaks?.takeIf { it.hasContent }?.let { streaks ->
+        item(key = "streaks") { ConsistencyStreaksCard(streaks = streaks) }
+    }
+    insights.gearCompanion?.let { gear ->
+        item(key = "gear") { GearCompanionCard(gear = gear, isImperial = isImperial) }
+    }
+    insights.commuteImpact?.takeIf { it.hasContent }?.let { commute ->
+        item(key = "commute") { CommuteImpactCard(commute = commute, isImperial = isImperial) }
+    }
+    insights.climbsSummary?.takeIf { it.hasContent }?.let { climbs ->
+        item(key = "climbs") {
+            ClimbsConqueredCard(
+                climbs = climbs,
+                isImperial = isImperial,
+                onWorkoutClick = onWorkoutClick
+            )
+        }
+    }
+    insights.temperatureExtremes?.takeIf { it.hasContent }?.let { weather ->
+        item(key = "weather") {
+            WeatherExtremesCard(
+                extremes = weather,
+                isImperial = isImperial,
+                onWorkoutClick = onWorkoutClick
+            )
+        }
+    }
+    insights.geographicFootprint?.takeIf { it.hasContent }?.let { footprint ->
+        item(key = "hometurf") {
+            GeographicFootprintCard(
+                footprint = footprint,
+                isImperial = isImperial,
+                onWorkoutClick = onWorkoutClick
+            )
+        }
+    }
+    if (insights.photoMemories.isNotEmpty()) {
+        item(key = "photos") {
+            PhotoMemoriesStripSection(
+                photos = insights.photoMemories,
+                onWorkoutClick = onWorkoutClick
+            )
+        }
     }
 }
 
@@ -457,7 +555,58 @@ private fun previewSampleData(): SportingJourneyData = SportingJourneyData(
     ),
     firstWorkoutDateFormatted = "12 May 2014",
     daysSinceFirstWorkout = PREVIEW_DAYS_SINCE,
+    personalInsights = previewPersonalInsights(),
     isLoading = false
+)
+
+private fun previewPersonalInsights(): SportingPersonalInsights = SportingPersonalInsights(
+    racesAndEpics = SportingRaceAndEpicSpotlight(
+        racePrs = listOf(
+            SportingRacePr(
+                preset = RaceDistancePreset.PRESET_10K,
+                officialTimeMs = PREVIEW_10K_TIME_MS,
+                eventName = "City 10K",
+                dateFormatted = "18 Oct 2025",
+                workoutId = PREVIEW_WORKOUT_ID_1
+            )
+        ),
+        totalRacesCount = PREVIEW_RACE_COUNT,
+        podiumCount = PREVIEW_PODIUM_COUNT,
+        bestPlacement = PodiumPlacement(PodiumPlacementKind.OVERALL_PODIUM, PREVIEW_PODIUM_COUNT),
+        bestPlacementEventName = "City 10K",
+        bestPlacementWorkoutId = PREVIEW_WORKOUT_ID_1
+    ),
+    streaks = SportingConsistencyStreaks(
+        longestWeekStreak = PREVIEW_STREAK_WEEKS,
+        longestDailyStreak = PREVIEW_STREAK_DAYS,
+        currentWeekStreak = PREVIEW_CURR_WEEKS,
+        currentDailyStreak = PREVIEW_CURR_DAYS,
+        activeDaysCount = PREVIEW_WORKOUTS,
+        activeWeeksCount = PREVIEW_STREAK_WEEKS * 2
+    ),
+    commuteImpact = SportingCommuteImpact(
+        commuteCount = PREVIEW_COMMUTE_CNT,
+        totalDistanceKm = PREVIEW_COMMUTE_KM,
+        co2AvoidedKg = PREVIEW_COMMUTE_CO2
+    ),
+    climbsSummary = SportingClimbsSummary(
+        totalCategorizedClimbs = PREVIEW_CLIMB_TOTAL,
+        hcCount = 1,
+        cat1Count = PREVIEW_PODIUM_COUNT,
+        cat2Count = PREVIEW_CLIMB_CAT2,
+        spotlightClimb = SportingClimbSpotlight(
+            name = "Col du Galibier",
+            category = ClimbCategory.HC,
+            distanceMeters = PREVIEW_CLIMB_DIST_M,
+            elevationGainMeters = PREVIEW_CLIMB_GAIN_M,
+            avgGradePercent = PREVIEW_CLIMB_GRADE,
+            workoutId = PREVIEW_WORKOUT_ID_2
+        )
+    ),
+    temperatureExtremes = SportingTemperatureExtremes(
+        coldest = SportingTemperatureExtreme(PREVIEW_COLD_C, PREVIEW_WORKOUT_ID_3, "Frosty Ridge", "14 Jan 2026"),
+        hottest = SportingTemperatureExtreme(PREVIEW_HOT_C, PREVIEW_WORKOUT_ID_4, "Summer Valley", "29 Jul 2025")
+    )
 )
 
 @Preview(name = "Sporting Journey Light", showBackground = true, widthDp = 360, heightDp = 800)

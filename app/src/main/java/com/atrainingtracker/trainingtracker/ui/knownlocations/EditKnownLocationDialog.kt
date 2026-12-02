@@ -79,17 +79,17 @@ import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
-import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
 import com.atrainingtracker.trainingtracker.ui.map.createCenteredHeartGlyphMarker
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.Circle
 import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.MapProperties
-import com.google.maps.android.compose.MapType
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.MarkerState
@@ -627,18 +627,23 @@ fun LocationMiniMap(
     }
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val mapProperties = remember(isDark, context) {
-        DarkMapStyle.resolveMapProperties(isDark, context)
-    }
+    val offlineBaseMapState = rememberOfflineBaseMapState(
+        isDark = isDark,
+        targetPoints = remember(latLng) { listOf(latLng) },
+        checkTargetCoverage = true,
+        coveredWhenNoTargetGeometry = false
+    )
 
     var isMapLoaded by remember { mutableStateOf(false) }
 
     Box(modifier = modifier) {
         GoogleMap(
-            modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(if (isDark) TTColor.DarkMapCanvas else Color.White),
             cameraPositionState = cameraPositionState,
             mapViewFactory = ::CleanupMapView,
-            properties = mapProperties,
+            properties = offlineBaseMapState.mapProperties,
             onMapLoaded = { isMapLoaded = true },
             uiSettings = MapUiSettings(
                 zoomControlsEnabled = false,
@@ -647,6 +652,7 @@ fun LocationMiniMap(
                 mapToolbarEnabled = false
             )
         ) {
+            OfflineBaseTileOverlay(offlineBaseMapState)
             Marker(
                 state = remember(latLng) { MarkerState(position = latLng) },
                 icon = heartMarkerIcon,
@@ -661,6 +667,7 @@ fun LocationMiniMap(
             )
         }
         DarkMapAntiFlashOverlay(isMapLoaded = isMapLoaded, isDark = isDark)
+        OfflineOsmAttributionOverlay(offlineBaseMapState)
     }
 }
 

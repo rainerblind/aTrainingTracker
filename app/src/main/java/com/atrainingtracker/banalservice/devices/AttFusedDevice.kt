@@ -79,6 +79,8 @@ open class AttFusedDevice @JvmOverloads constructor(
     var mActivityAndCarriageModeSensor: MySensor<Int>? = null; protected set
     var mCadenceSensor: MySensor<Double>? = null; protected set
     var mStridesSensor: MyIntegerAccumulatorSensor? = null; protected set
+    var mVerticalOscillationSensor: MySensor<Double>? = null; protected set
+    var mGroundContactTimeSensor: MySensor<Double>? = null; protected set
 
     private var mVerticalBundle: AttFusedDeviceHardwareHelper.VerticalSensorBundle? = null
     val mVerticalAltitudeSensor: MySensor<Number>? get() = mVerticalBundle?.altitude
@@ -106,6 +108,19 @@ open class AttFusedDevice @JvmOverloads constructor(
             callbacks = AttFusedDeviceHardwareHelper.CadenceSensorCallbacks(
                 getCadence = { mCadenceSensor }, setCadence = { mCadenceSensor = it },
                 getStrides = { mStridesSensor }, setStrides = { mStridesSensor = it },
+                addAndRegister = ::addAndRegisterSensor, removeSensor = ::removeSensor,
+                notifyChanged = ::notifySensorsChanged
+            )
+        )
+    )
+    internal val runningDynamicsController = AttFusedRunningDynamicsController(
+        AttFusedRunningDynamicsController.SensorHostAdapter(
+            device = this,
+            sensorManagerProvider = { mMySensorManager },
+            shutdownCheck = { mIsShuttingDown || !isPositionFusionEnabled },
+            callbacks = AttFusedRunningDynamicsController.SensorCallbacks(
+                getVo = { mVerticalOscillationSensor }, setVo = { mVerticalOscillationSensor = it },
+                getGct = { mGroundContactTimeSensor }, setGct = { mGroundContactTimeSensor = it },
                 addAndRegister = ::addAndRegisterSensor, removeSensor = ::removeSensor,
                 notifyChanged = ::notifySensorsChanged
             )
@@ -187,7 +202,8 @@ open class AttFusedDevice @JvmOverloads constructor(
             super.unregisterSensors()
             return
         }
-        val preserved = mVerticalBundle?.asList().orEmpty() + listOfNotNull(mCadenceSensor, mStridesSensor)
+        val preserved = mVerticalBundle?.asList().orEmpty() +
+            listOfNotNull(mCadenceSensor, mStridesSensor, mVerticalOscillationSensor, mGroundContactTimeSensor)
         preserved.forEach { removeSensor(it.sensorType) }
         super.unregisterSensors()
         preserved.forEach { addSensor(it) }
@@ -200,7 +216,7 @@ open class AttFusedDevice @JvmOverloads constructor(
             handlePressureEvent(event.values, nowMs)
         } else if (isPositionFusionEnabled) {
             AttFusedDeviceHardwareHelper.dispatchHorizontalImuEvent(
-                event, nowMs, horizontalController, cadenceController
+                event, nowMs, horizontalController, cadenceController, runningDynamicsController
             ) { super.onSensorChanged(it) }
         }
     }
@@ -250,7 +266,9 @@ open class AttFusedDevice @JvmOverloads constructor(
 
     @VisibleForTesting
     internal fun handleSportTypeChanged(timestampMs: Long) {
-        cadenceController.handleSportTypeChanged(horizontalController.currentCarriageMode, timestampMs)
+        val mode = horizontalController.currentCarriageMode
+        cadenceController.handleSportTypeChanged(mode, timestampMs)
+        runningDynamicsController.onCarriageModeChanged(mode)
         horizontalController.updateObservedSportHint(cadenceController.lastObservedSportHint)
     }
 
@@ -260,6 +278,7 @@ open class AttFusedDevice @JvmOverloads constructor(
         mAllowColdStartPinRelease = false
         horizontalController.reset()
         cadenceController.reset(clearSensors = true)
+        runningDynamicsController.reset(clearSensors = true)
         verticalController.onAccumulatorsReset()
         mDemResolver?.reset()
         if (isPositionFusionEnabled) horizontalController.refreshSportSpeedPriorsAsync()
@@ -282,10 +301,12 @@ open class AttFusedDevice @JvmOverloads constructor(
             mAccelRegistered = false
         }
         cadenceController.unregisterAllSensors()
+        runningDynamicsController.unregisterAllSensors()
         unregisterVerticalSensors()
         mAllowColdStartPinRelease = false
         horizontalController.reset()
         cadenceController.reset(clearSensors = true)
+        runningDynamicsController.reset(clearSensors = true)
         verticalController.reset()
         super.shutDown()
     }
@@ -418,6 +439,7 @@ open class AttFusedDevice @JvmOverloads constructor(
         if (!mHorizontalSensorsAdded) return
         unregisterSensors()
         cadenceController.unregisterAllSensors()
+        runningDynamicsController.reset(clearSensors = true)
         AttFusedDeviceHardwareHelper.deactivateAndUnregister(
             AttFusedDeviceHardwareHelper.HORIZONTAL_SENSOR_TYPES.mapNotNull { getSensor(it) }, mMySensorManager
         ) { removeSensor(it) }
@@ -457,7 +479,10 @@ open class AttFusedDevice @JvmOverloads constructor(
         override fun onPublishStationaryZeroSpeed() { if (isPositionFusionEnabled) publishStationaryZeroSpeed() }
         override fun onSportHintChanged(timestampMs: Long) = handleSportTypeChanged(timestampMs)
         override fun onCarriageModeChanged(mode: PhoneCarriageMode, sportHint: SportContextHint, timestampMs: Long) {
-            if (isPositionFusionEnabled) cadenceController.onCarriageModeChanged(mode, sportHint, timestampMs)
+            if (isPositionFusionEnabled) {
+                cadenceController.onCarriageModeChanged(mode, sportHint, timestampMs)
+                runningDynamicsController.onCarriageModeChanged(mode)
+            }
         }
         override fun resolveCarriageSportContextHint() = cadenceController.resolveCarriageSportContextHint()
         override fun resolveSportContextHint() = cadenceController.resolveSportContextHint()

@@ -44,6 +44,7 @@ import com.atrainingtracker.banalservice.odometry.QuaternionGyroProjector
 import com.atrainingtracker.banalservice.odometry.RawAltitudeSample
 import com.atrainingtracker.banalservice.odometry.RawOdometrySample
 import com.atrainingtracker.banalservice.odometry.SmartphoneImuCadenceEstimator
+import com.atrainingtracker.banalservice.odometry.SmartphoneRunningDynamicsEstimator
 import com.atrainingtracker.banalservice.odometry.SportContextHint
 import com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingDetector
@@ -172,6 +173,10 @@ object OfflineTelemetryReplayHarness {
         var lastH10Gct: Double? = null
         val h10VoValues = ArrayList<Double>()
         val h10GctValues = ArrayList<Double>()
+        var lastPhoneVo: Double? = null
+        var lastPhoneGct: Double? = null
+        val phoneVoValues = ArrayList<Double>()
+        val phoneGctValues = ArrayList<Double>()
 
         var hasRotVec = false
         val rotVec = FloatArray(4)
@@ -237,6 +242,24 @@ object OfflineTelemetryReplayHarness {
                 if (gct != null && gct.isFinite() && gct > 0.0) {
                     lastH10Gct = gct
                     h10GctValues.add(gct)
+                }
+            }
+        )
+        val phoneRunningDynamics = SmartphoneRunningDynamicsEstimator(
+            onVerticalOscillation = { vo ->
+                if (vo == null) {
+                    lastPhoneVo = null
+                } else if (vo.isFinite() && vo > 0.0) {
+                    lastPhoneVo = vo
+                    phoneVoValues.add(vo)
+                }
+            },
+            onGroundContactTime = { gct ->
+                if (gct == null) {
+                    lastPhoneGct = null
+                } else if (gct.isFinite() && gct > 0.0) {
+                    lastPhoneGct = gct
+                    phoneGctValues.add(gct)
                 }
             }
         )
@@ -467,7 +490,9 @@ object OfflineTelemetryReplayHarness {
                         polarH10CadenceSpm = lastH10Cadence,
                         polarVerityCadenceSpm = lastVerityCadence,
                         h10VoCm = lastH10Vo,
-                        h10GctMs = lastH10Gct
+                        h10GctMs = lastH10Gct,
+                        phoneVoCm = lastPhoneVo,
+                        phoneGctMs = lastPhoneGct
                     )
                 )
 
@@ -549,6 +574,7 @@ object OfflineTelemetryReplayHarness {
             if (newMode != currentMode) {
                 currentMode = newMode
                 phoneCadenceEstimator.onModeOrSportChanged(currentMode, cadenceSportHint, tMs)
+                phoneRunningDynamics.onCarriageModeChanged(currentMode)
             }
         }
 
@@ -574,6 +600,9 @@ object OfflineTelemetryReplayHarness {
                             sportDiscriminator.onAccSample(r.v0, r.v1, r.v2, tMs)
                             classifier.ingestAccelerometer(r.v0, r.v1, r.v2, tMs)
                             phoneCadenceEstimator.onAccSample(r.v0, r.v1, r.v2, tMs, currentMode, cadenceSportHint)
+                            phoneRunningDynamics.onAccSample(
+                                r.v0, r.v1, r.v2, tMs, currentMode, lastPhoneCadence?.times(2.0)
+                            )
                             updateCarriageIfDue(tMs, force = false)
                         }
                         PhoneRawChannel.ROTVEC -> {
@@ -583,6 +612,7 @@ object OfflineTelemetryReplayHarness {
                             rotVec[3] = r.v3.toFloat()
                             hasRotVec = true
                             classifier.ingestRotationVector(rotVec, tMs)
+                            phoneRunningDynamics.onRotationVector(rotVec, tMs)
                         }
                         PhoneRawChannel.GYRO -> {
                             val gyroArr = floatArrayOf(r.v0.toFloat(), r.v1.toFloat(), r.v2.toFloat())
@@ -933,7 +963,11 @@ object OfflineTelemetryReplayHarness {
             multisportEstablishedSport = multisportDetector.currentEstablishedSport,
             multisportTransitionCount = multisportTransitionCount,
             vehicleDrivingDetectedCount = vehicleDrivingEvents.size,
-            vehicleDrivingEvents = vehicleDrivingEvents
+            vehicleDrivingEvents = vehicleDrivingEvents,
+            phoneMeanVerticalOscillationCm = if (phoneVoValues.isNotEmpty()) phoneVoValues.average() else null,
+            phoneMeanGroundContactTimeMs = if (phoneGctValues.isNotEmpty()) phoneGctValues.average() else null,
+            phoneVoSampleCount = phoneVoValues.size,
+            phoneGctSampleCount = phoneGctValues.size
         )
         return OfflineReplayResult(scorecard = scorecard, series = finalSeries)
     }

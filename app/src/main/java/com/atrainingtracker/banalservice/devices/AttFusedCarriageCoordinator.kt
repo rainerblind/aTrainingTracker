@@ -36,8 +36,9 @@ import kotlin.math.max
 
 /**
  * Cohesive coordinator owning [PhoneCarriageClassifier], [KinematicSportTypeDiscriminator],
- * [MultisportTransitionDetector], rolling yaw-rate averaging, 250-ms throttled carriage
- * classification, and smooth noise/window exponential adaptation (`REQ-FIL-028`, `REQ-FIL-064.1`).
+ * [MultisportTransitionDetector], zero-allocation 512-slot circular yaw-rate averaging and
+ * non-destructive GNSS-epoch-latched exact interval integration (`REQ-FIL-028`, `REQ-FIL-064.1`,
+ * `REQ-FIL-069`), 250-ms throttled carriage classification, and smooth noise/window adaptation.
  */
 @Suppress("MagicNumber", "TooGenericExceptionCaught")
 class AttFusedCarriageCoordinator(
@@ -47,15 +48,20 @@ class AttFusedCarriageCoordinator(
     private val host: AttFusedHorizontalController.HorizontalHost
 ) {
     companion object {
+        private const val YAW_RATE_RING_CAPACITY = 512
+        private const val YAW_RATE_RING_MASK = YAW_RATE_RING_CAPACITY - 1
         private const val YAW_RATE_WINDOW_SEC = 1.0
+        private const val EXACT_INTERVAL_WINDOW_THRESHOLD_SEC = 1.05
+        private const val MIN_LATCH_DURATION_SEC = 0.05
+        private const val MIN_LATCH_ADVANCE_MS = 50L
+        private const val GNSS_OUTAGE_FALLBACK_MS = 1_500L
+        private const val OUTAGE_EMIT_INTERVAL_MS = 1_000L
         private const val CARRIAGE_CLASSIFY_INTERVAL_MS = 250L
         private const val MODE_SENSOR_EMISSION_INTERVAL_MS = 1_000L
         private const val MODE_ADAPTATION_TAU_SEC = 0.75
         private const val GLANCE_YAW_THRESHOLD_RADPS = 0.35
         private const val GLANCE_NOISE_SCALE_FLOOR = 40.0
     }
-
-    private data class YawRateSample(val yawRateRadPerSec: Double, val dtSec: Double)
 
     val carriageClassifier = PhoneCarriageClassifier()
     val sportDiscriminator = KinematicSportTypeDiscriminator()
@@ -72,9 +78,17 @@ class AttFusedCarriageCoordinator(
     private var lastObservedSportHint: SportContextHint = SportContextHint.UNKNOWN
 
     private val yawRateLock = Any()
-    private val yawRateWindow = java.util.ArrayDeque<YawRateSample>()
+    private val ringYawRates = DoubleArray(YAW_RATE_RING_CAPACITY)
+    private val ringDts = DoubleArray(YAW_RATE_RING_CAPACITY)
+    private var ringHead: Int = 0
+    private var ringSize: Int = 0
     private var yawRateWindowDurationSec: Double = 0.0
-    private var yawRateWeightedSum: Double = 0.0
+    private var intervalYawRad: Double = 0.0
+    private var intervalDurationSec: Double = 0.0
+    private var hasGnssLatch: Boolean = false
+    private var lastGyroTimestampMs: Long = Long.MIN_VALUE
+    private var lastLatchTimestampMs: Long = Long.MIN_VALUE
+    private var lastOutageEmitTimestampMs: Long = Long.MIN_VALUE
     private var effectiveGyroNoiseScale: Double = 1.0
     private var effectiveYawWindowSec: Double = YAW_RATE_WINDOW_SEC
     private var lastStableYawRateRadPerSec: Double = 0.0
@@ -113,21 +127,51 @@ class AttFusedCarriageCoordinator(
         }
     }
 
-    fun recordWorldYawRate(worldYawRate: Double, dtSec: Double) {
+    /** Records a non-glance yaw step into the 512-slot ring & interval integrator (`REQ-FIL-069.1`/`.2`). */
+    fun recordWorldYawRate(worldYawRate: Double, dtSec: Double, timestampMs: Long = Long.MIN_VALUE) {
         if (!worldYawRate.isFinite() || !dtSec.isFinite() || dtSec <= 0.0) return
-        val averagedYawRate = synchronized(yawRateLock) {
-            val targetWindowSec = effectiveYawWindowSec.coerceAtLeast(0.1)
-            yawRateWindow.addLast(YawRateSample(worldYawRate, dtSec))
-            yawRateWindowDurationSec += dtSec
-            yawRateWeightedSum += worldYawRate * dtSec
-            while (yawRateWindow.size > 1 && yawRateWindowDurationSec > targetWindowSec) {
-                val oldest = yawRateWindow.removeFirst()
-                yawRateWindowDurationSec = max(0.0, yawRateWindowDurationSec - oldest.dtSec)
-                yawRateWeightedSum -= oldest.yawRateRadPerSec * oldest.dtSec
+        val emitValue: Double? = synchronized(yawRateLock) {
+            if (timestampMs != Long.MIN_VALUE) {
+                lastGyroTimestampMs = if (lastGyroTimestampMs == Long.MIN_VALUE) timestampMs
+                else max(lastGyroTimestampMs, timestampMs)
             }
-            if (yawRateWindowDurationSec > 0.0) yawRateWeightedSum / yawRateWindowDurationSec else worldYawRate
+            pushRingSampleLocked(worldYawRate, dtSec)
+            intervalYawRad += worldYawRate * dtSec
+            intervalDurationSec += dtSec
+            resolveGyroStepEmissionLocked(timestampMs)
         }
-        host.onEmitYawRate(averagedYawRate)
+        if (emitValue != null) host.onEmitYawRate(emitValue)
+    }
+
+    /** Latches non-destructive world yaw rate aligned to a 1-Hz GNSS epoch (`REQ-FIL-069.2`). */
+    fun latchWorldYawRateForLocationEpoch(timestampMs: Long) {
+        val emitValue: Double? = synchronized(yawRateLock) {
+            var latchMonoMs = if (lastGyroTimestampMs != Long.MIN_VALUE) {
+                max(timestampMs, lastGyroTimestampMs)
+            } else timestampMs
+            if (lastLatchTimestampMs != Long.MIN_VALUE && latchMonoMs < lastLatchTimestampMs) {
+                latchMonoMs = lastLatchTimestampMs
+            }
+            when {
+                !hasGnssLatch -> {
+                    hasGnssLatch = true
+                    advanceLatchClocksLocked(latchMonoMs, resetInterval = true)
+                    computeRingMeanLocked()
+                }
+                intervalDurationSec >= MIN_LATCH_DURATION_SEC -> {
+                    val selected = selectLatchedRateLocked()
+                    advanceLatchClocksLocked(latchMonoMs, resetInterval = true)
+                    selected
+                }
+                else -> {
+                    if (latchMonoMs - lastLatchTimestampMs >= MIN_LATCH_ADVANCE_MS) {
+                        advanceLatchClocksLocked(latchMonoMs, resetInterval = false)
+                    }
+                    null
+                }
+            }
+        }
+        if (emitValue != null) host.onEmitYawRate(emitValue)
     }
 
     fun updateCarriageClassification(timestampMs: Long, forceClassify: Boolean = false): PhoneCarriageMode {
@@ -136,22 +180,12 @@ class AttFusedCarriageCoordinator(
                 (timestampMs > lastClassifyTimestampMs &&
                     (timestampMs - lastClassifyTimestampMs) >= CARRIAGE_CLASSIFY_INTERVAL_MS)
         }
-        val mode: PhoneCarriageMode
-        val profile: CarriageFilterProfile
-        val targetYawWindowSec: Double
-        if (shouldClassify) {
-            val classified = performClassificationStep(timestampMs)
-            mode = classified.first
-            profile = mode.profile
-            targetYawWindowSec = classified.second
+        val (mode, targetYawWindowSec) = if (shouldClassify) {
+            performClassificationStep(timestampMs)
         } else {
-            synchronized(yawRateLock) {
-                mode = cachedCarriageMode
-                profile = mode.profile
-                targetYawWindowSec = cachedTargetYawWindowSec
-            }
+            synchronized(yawRateLock) { cachedCarriageMode to cachedTargetYawWindowSec }
         }
-        adaptNoiseAndWindow(timestampMs, profile, targetYawWindowSec)
+        adaptNoiseAndWindow(timestampMs, mode.profile, targetYawWindowSec)
         return mode
     }
 
@@ -170,15 +204,16 @@ class AttFusedCarriageCoordinator(
         }
     }
 
-    fun updateObservedSportHint(hint: SportContextHint) {
-        lastObservedSportHint = hint
-    }
+    fun updateObservedSportHint(hint: SportContextHint) { lastObservedSportHint = hint }
 
     fun reset() {
         synchronized(yawRateLock) {
-            yawRateWindow.clear()
+            ringHead = 0
+            ringSize = 0
             yawRateWindowDurationSec = 0.0
-            yawRateWeightedSum = 0.0
+            hasGnssLatch = false
+            lastGyroTimestampMs = Long.MIN_VALUE
+            advanceLatchClocksLocked(Long.MIN_VALUE, resetInterval = true)
             effectiveGyroNoiseScale = 1.0
             effectiveYawWindowSec = YAW_RATE_WINDOW_SEC
             lastStableYawRateRadPerSec = 0.0
@@ -202,9 +237,74 @@ class AttFusedCarriageCoordinator(
 
     fun classifyEvaluationCountForTest(): Int = synchronized(yawRateLock) { classifyEvaluationCount }
     fun modeEmissionCountForTest(): Int = synchronized(yawRateLock) { modeEmissionCount }
-    fun yawRateWindowSizeForTest(): Int = synchronized(yawRateLock) { yawRateWindow.size }
+    fun yawRateWindowSizeForTest(): Int = synchronized(yawRateLock) { ringSize }
     fun effectiveGyroNoiseScaleForTest(): Double = synchronized(yawRateLock) { effectiveGyroNoiseScale }
     fun effectiveYawWindowSecForTest(): Double = synchronized(yawRateLock) { effectiveYawWindowSec }
+
+    private fun advanceLatchClocksLocked(latchMonoMs: Long, resetInterval: Boolean) {
+        lastLatchTimestampMs = latchMonoMs
+        lastOutageEmitTimestampMs = latchMonoMs
+        if (resetInterval) {
+            intervalYawRad = 0.0
+            intervalDurationSec = 0.0
+        }
+    }
+
+    private fun pushRingSampleLocked(worldYawRate: Double, dtSec: Double) {
+        if (ringSize == YAW_RATE_RING_CAPACITY) evictRingHeadLocked()
+        val tail = (ringHead + ringSize) and YAW_RATE_RING_MASK
+        ringYawRates[tail] = worldYawRate
+        ringDts[tail] = dtSec
+        ringSize++
+        yawRateWindowDurationSec += dtSec
+        val targetWindowSec = effectiveYawWindowSec.coerceAtLeast(YAW_RATE_WINDOW_SEC)
+        while (ringSize > 1 && yawRateWindowDurationSec > targetWindowSec) evictRingHeadLocked()
+    }
+
+    private fun evictRingHeadLocked() {
+        yawRateWindowDurationSec = max(0.0, yawRateWindowDurationSec - ringDts[ringHead])
+        ringHead = (ringHead + 1) and YAW_RATE_RING_MASK
+        ringSize--
+    }
+
+    private fun computeRingMeanLocked(): Double? {
+        var weightedSum = 0.0
+        var dtSum = 0.0
+        for (i in 0 until ringSize) {
+            val idx = (ringHead + i) and YAW_RATE_RING_MASK
+            val dt = ringDts[idx]
+            weightedSum += ringYawRates[idx] * dt
+            dtSum += dt
+        }
+        return if (ringSize > 0 && dtSum > 0.0) (weightedSum / dtSum).takeIf { it.isFinite() } else null
+    }
+
+    private fun selectLatchedRateLocked(): Double? = when {
+        effectiveYawWindowSec > EXACT_INTERVAL_WINDOW_THRESHOLD_SEC -> computeRingMeanLocked()
+        intervalDurationSec > 0.0 -> (intervalYawRad / intervalDurationSec).takeIf { it.isFinite() }
+        else -> null
+    }
+
+    private fun resolveGyroStepEmissionLocked(timestampMs: Long): Double? = when {
+        !hasGnssLatch -> computeRingMeanLocked()
+        isOutageBucketDueLocked(timestampMs) -> {
+            val rate = selectLatchedRateLocked()
+            intervalYawRad = 0.0
+            intervalDurationSec = 0.0
+            lastOutageEmitTimestampMs = timestampMs
+            rate
+        }
+        else -> null
+    }
+
+    private fun isOutageBucketDueLocked(timestampMs: Long): Boolean {
+        val canEmitOutage = timestampMs != Long.MIN_VALUE &&
+            lastLatchTimestampMs != Long.MIN_VALUE &&
+            (timestampMs - lastLatchTimestampMs) >= GNSS_OUTAGE_FALLBACK_MS
+        val intervalReady = lastOutageEmitTimestampMs == Long.MIN_VALUE ||
+            (timestampMs - lastOutageEmitTimestampMs) >= OUTAGE_EMIT_INTERVAL_MS
+        return canEmitOutage && intervalReady && intervalDurationSec >= MIN_LATCH_DURATION_SEC
+    }
 
     private fun performClassificationStep(timestampMs: Long): Pair<PhoneCarriageMode, Double> {
         carriageClassifier.setSportContext(host.resolveCarriageSportContextHint())

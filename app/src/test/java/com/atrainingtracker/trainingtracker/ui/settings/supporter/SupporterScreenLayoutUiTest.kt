@@ -22,19 +22,28 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.monetization.GarageLeague
+import com.atrainingtracker.trainingtracker.monetization.ResolvedPlanOffer
 import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -44,18 +53,19 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.abs
 
 /**
- * Behavioral Robolectric Compose UI verification for `SupporterScreenBody` layout and copy
- * refinements (`REQ-SET-086.5`, `REQ-SET-086.7`, `TST-SET-086.9`, `ATT-9808`):
- * 1. Trophy Vault / Sporting Journey banner card is absent from `SupporterScreen`.
- * 2. 100% Free Core promise card is positioned above the "Pay what you want" heading and plan cards.
- * 3. Refined motivating copy clarifying direct development funding renders cleanly in EN & DE.
+ * Behavioral Robolectric Compose UI verification for `SupporterScreenBody` layout, unified
+ * Option A inline top-header icon geometry, and copy refinements across Light, Dark, AMOLED,
+ * and stress locales (`de-rDE-w360dp`, `pl` at `130%`)
+ * (`REQ-SET-086.4`, `REQ-SET-086.5`, `REQ-SET-086.7`, `REQ-SET-086.8`,
+ * `TST-SET-086.9`, `TST-SET-086.10`, `ATT-9808`, `ATT-9858`).
  */
 // Linked test specs: TST-SET-086
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w360dp-h1100dp-xhdpi")
+@Config(sdk = [34], qualifiers = "w360dp-h1550dp-xhdpi")
 class SupporterScreenLayoutUiTest {
 
     @get:Rule
@@ -63,7 +73,7 @@ class SupporterScreenLayoutUiTest {
 
     private fun saveScreenshot(bitmap: Bitmap, fileName: String) {
         val repoRoot = if (File("..", "app/build.gradle").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "app/build/outputs/att9808_screenshots/$fileName")
+        val outFile = File(repoRoot, "app/build/outputs/att9858_screenshots/$fileName")
         outFile.parentFile?.mkdirs()
         FileOutputStream(outFile).use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -72,7 +82,89 @@ class SupporterScreenLayoutUiTest {
         assertTrue("Screenshot must be non-empty: ${outFile.absolutePath}", outFile.length() > 1024L)
     }
 
+    private fun sampleTrialOffers(): Map<String, ResolvedPlanOffer> =
+        SupporterBasePlan.PLANS.associate { plan ->
+            plan.basePlanId to if (plan.isYearly) {
+                ResolvedPlanOffer(
+                    basePlanId = plan.basePlanId,
+                    offerToken = "trial-${plan.basePlanId}",
+                    hasEligibleFreeTrial = true,
+                    trialPeriodIso = "P30D",
+                    formattedRenewalPrice = plan.priceFormatted,
+                    offerId = "free-trial-30d"
+                )
+            } else {
+                ResolvedPlanOffer(
+                    basePlanId = plan.basePlanId,
+                    offerToken = "base-${plan.basePlanId}",
+                    hasEligibleFreeTrial = false,
+                    formattedRenewalPrice = plan.priceFormatted
+                )
+            }
+        }
+
+    private fun assertWithinTolerance(label: String, actual: Dp, expected: Dp, tolerance: Dp = 2.dp) {
+        val delta = abs(actual.value - expected.value)
+        assertTrue(
+            "$label expected $expected ± $tolerance but was $actual (delta=${delta}dp)",
+            delta <= tolerance.value
+        )
+    }
+
+    private fun assertInlineBannerGeometry(prefix: String, expectedSpineLeft: Dp) {
+        val iconBounds = composeTestRule.onNodeWithTag("${prefix}_icon").getUnclippedBoundsInRoot()
+        val titleBounds = composeTestRule.onNodeWithTag("${prefix}_title").getUnclippedBoundsInRoot()
+        val headerBounds = composeTestRule.onNodeWithTag("${prefix}_header").getUnclippedBoundsInRoot()
+        val bodyBounds = composeTestRule.onNodeWithTag("${prefix}_body").getUnclippedBoundsInRoot()
+
+        assertWithinTolerance("$prefix icon left spine", iconBounds.left, expectedSpineLeft)
+        assertWithinTolerance("$prefix body left aligns with icon left (full width)", bodyBounds.left, iconBounds.left)
+        assertTrue(
+            "$prefix icon right (${iconBounds.right}) must sit to left of title (${titleBounds.left})",
+            iconBounds.right <= titleBounds.left + 1.dp
+        )
+        assertTrue(
+            "$prefix header bottom (${headerBounds.bottom}) must sit above body top (${bodyBounds.top})",
+            headerBounds.bottom <= bodyBounds.top + 1.dp
+        )
+    }
+
+    private fun assertAllFivePlanCardsOptionAGeometry(expectedSpineLeft: Dp, maxCtaHeight: Dp = 64.dp) {
+        SupporterBasePlan.PLANS.forEach { plan ->
+            val id = plan.basePlanId
+            val iconBounds = composeTestRule.onNodeWithTag("supporter_plan_icon_$id").getUnclippedBoundsInRoot()
+            val titleBounds = composeTestRule.onNodeWithTag("supporter_plan_title_$id").getUnclippedBoundsInRoot()
+            val headerBounds = composeTestRule.onNodeWithTag("supporter_plan_header_$id").getUnclippedBoundsInRoot()
+            val detailsBounds = composeTestRule.onNodeWithTag("supporter_plan_details_$id").getUnclippedBoundsInRoot()
+            val ctaBounds = composeTestRule.onNodeWithTag("supporter_plan_cta_$id").getUnclippedBoundsInRoot()
+
+            assertWithinTolerance("Plan $id icon left spine", iconBounds.left, expectedSpineLeft)
+            assertWithinTolerance(
+                "Plan $id details left aligns with icon left (no side gutter)",
+                detailsBounds.left,
+                iconBounds.left
+            )
+            assertTrue(
+                "Plan $id icon right (${iconBounds.right}) must sit to left of title (${titleBounds.left})",
+                iconBounds.right <= titleBounds.left + 1.dp
+            )
+            assertTrue(
+                "Plan $id header bottom (${headerBounds.bottom}) must sit above details top (${detailsBounds.top})",
+                headerBounds.bottom <= detailsBounds.top + 1.dp
+            )
+            assertTrue(
+                "Plan $id details right (${detailsBounds.right}) must sit to left of CTA button (${ctaBounds.left})",
+                detailsBounds.right <= ctaBounds.left + 1.dp
+            )
+            assertTrue(
+                "Plan $id CTA button height (${ctaBounds.height}) must remain single-line (<= $maxCtaHeight)",
+                ctaBounds.height <= maxCtaHeight
+            )
+        }
+    }
+
     @Test
+    @Tst("TST-SET-086", "TST-SET-086.9", "TST-SET-086.10")
     fun supporterScreenBody_enDark_omitsTrophyVaultAndPlacesFreeCoreAbovePlans_TST_SET_086_9() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val coreTitle = context.getString(R.string.supporter_core_invariant_title)
@@ -86,8 +178,8 @@ class SupporterScreenLayoutUiTest {
                         isPioneerBanner = false,
                         isPioneerForTrial = false,
                         pioneerSinceYear = null,
-                        qualifiedLeague = GarageLeague.NONE,
-                        resolvedOffers = emptyMap(),
+                        qualifiedLeague = GarageLeague.GOLD,
+                        resolvedOffers = sampleTrialOffers(),
                         preSelectedPlanId = null,
                         onSelectPlan = {}
                     )
@@ -100,16 +192,19 @@ class SupporterScreenLayoutUiTest {
         composeTestRule.onNodeWithText("Sporting Journey", substring = true).assertDoesNotExist()
         composeTestRule.onNodeWithText("🏆", substring = true).assertDoesNotExist()
 
-        // 2. Refined 100% Free Core card is displayed and sits strictly above plans header & Silver plan
+        // 2. Clarified 100% Free Core card sits strictly above plans header & Silver plan
         composeTestRule.onNodeWithText(coreTitle).assertIsDisplayed()
         composeTestRule.onNodeWithText(coreBody).assertIsDisplayed()
 
+        val coreIconBounds = composeTestRule.onNodeWithTag("supporter_core_icon").getUnclippedBoundsInRoot()
+        val coreBodyBounds = composeTestRule.onNodeWithTag("supporter_core_body").getUnclippedBoundsInRoot()
         val coreBounds = composeTestRule.onNodeWithTag("supporter_core_promise_card").getUnclippedBoundsInRoot()
         val headerBounds = composeTestRule.onNodeWithTag("supporter_plans_section_header").getUnclippedBoundsInRoot()
         val firstPlanBounds = composeTestRule
             .onNodeWithTag("supporter_plan_card_${SupporterBasePlan.PLANS.first().basePlanId}")
             .getUnclippedBoundsInRoot()
 
+        assertWithinTolerance("Core body left aligns with core icon", coreBodyBounds.left, coreIconBounds.left)
         assertTrue(
             "100% Free Core card bottom (${coreBounds.bottom}) must sit above Pay What You Want header top (${headerBounds.top})",
             coreBounds.bottom <= headerBounds.top
@@ -119,25 +214,31 @@ class SupporterScreenLayoutUiTest {
             headerBounds.bottom <= firstPlanBounds.top
         )
 
+        // 3. All 5 SupporterPlanCards conform to Option A inline top-header geometry
+        assertAllFivePlanCardsOptionAGeometry(expectedSpineLeft = coreIconBounds.left)
+
         val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
-        saveScreenshot(bmp, "ATT-9808_robo_supporter_en_dark.png")
+        saveScreenshot(bmp, "ATT-9858_robo_en_dark_free_trials_360dp.png")
     }
 
     @Test
-    @Config(sdk = [34], qualifiers = "de-w360dp-h1100dp-xhdpi")
-    fun supporterScreenBody_deLight_omitsTrophyVaultAndPlacesFreeCoreAbovePlans_TST_SET_086_9() {
+    @Tst("TST-SET-086", "TST-SET-086.9", "TST-SET-086.10")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1550dp-xhdpi")
+    fun supporterScreenBody_deLight_pioneerInlineHeaderAndOptionAPlanCards_TST_SET_086_10() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val coreTitle = context.getString(R.string.supporter_core_invariant_title)
         val coreBody = context.getString(R.string.supporter_core_invariant_body)
+        val pioneerTitle = context.getString(R.string.pioneer_badge_label_with_year, 2026)
+        assertFalse("German Pioneer banner title must omit '★' prefix", pioneerTitle.contains("★"))
 
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     SupporterScreenBody(
-                        effectiveTier = SupporterTier.FREE,
-                        isPioneerBanner = false,
-                        isPioneerForTrial = false,
-                        pioneerSinceYear = null,
+                        effectiveTier = SupporterTier.DIAMOND,
+                        isPioneerBanner = true,
+                        isPioneerForTrial = true,
+                        pioneerSinceYear = 2026,
                         qualifiedLeague = GarageLeague.NONE,
                         resolvedOffers = emptyMap(),
                         preSelectedPlanId = null,
@@ -147,31 +248,118 @@ class SupporterScreenLayoutUiTest {
             }
         }
 
-        // 1. German Trophy Vault card must be completely absent
+        // 1. Trophy Vault absent & Pioneer title omits literal star prefix
         composeTestRule.onNodeWithText("Schatzkammer", substring = true).assertDoesNotExist()
-        composeTestRule.onNodeWithText("sportliche Reise", substring = true).assertDoesNotExist()
-        composeTestRule.onNodeWithText("🏆", substring = true).assertDoesNotExist()
-
-        // 2. Refined German 100% Free Core card sits strictly above plans header & Silver plan
+        composeTestRule.onNodeWithText("★", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText(pioneerTitle).assertIsDisplayed()
         composeTestRule.onNodeWithText(coreTitle).assertIsDisplayed()
         composeTestRule.onNodeWithText(coreBody).assertIsDisplayed()
 
+        // 2. Unified Option A spine across PioneerStatusBanner, SupporterCorePromiseCard, and all 5 plan cards
+        val coreIconBounds = composeTestRule.onNodeWithTag("supporter_core_icon").getUnclippedBoundsInRoot()
+        assertInlineBannerGeometry(prefix = "pioneer_banner", expectedSpineLeft = coreIconBounds.left)
+        assertAllFivePlanCardsOptionAGeometry(expectedSpineLeft = coreIconBounds.left)
+
         val coreBounds = composeTestRule.onNodeWithTag("supporter_core_promise_card").getUnclippedBoundsInRoot()
         val headerBounds = composeTestRule.onNodeWithTag("supporter_plans_section_header").getUnclippedBoundsInRoot()
-        val firstPlanBounds = composeTestRule
-            .onNodeWithTag("supporter_plan_card_${SupporterBasePlan.PLANS.first().basePlanId}")
-            .getUnclippedBoundsInRoot()
-
-        assertTrue(
-            "DE 100% Free Core card bottom (${coreBounds.bottom}) must sit above header top (${headerBounds.top})",
-            coreBounds.bottom <= headerBounds.top
-        )
-        assertTrue(
-            "DE header bottom (${headerBounds.bottom}) must sit above first plan top (${firstPlanBounds.top})",
-            headerBounds.bottom <= firstPlanBounds.top
-        )
+        assertTrue(coreBounds.bottom <= headerBounds.top)
 
         val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
-        saveScreenshot(bmp, "ATT-9808_robo_supporter_de_light.png")
+        saveScreenshot(bmp, "ATT-9858_robo_de_light_pioneer_360dp.png")
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.10")
+    fun supporterScreenBody_enAmoled_activeTierBannerAndOptionAPlanCards_TST_SET_086_10() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    SupporterScreenBody(
+                        effectiveTier = SupporterTier.SILVER,
+                        isPioneerBanner = false,
+                        isPioneerForTrial = false,
+                        pioneerSinceYear = null,
+                        qualifiedLeague = GarageLeague.DIAMOND,
+                        resolvedOffers = emptyMap(),
+                        preSelectedPlanId = null,
+                        onSelectPlan = {}
+                    )
+                }
+            }
+        }
+
+        val coreIconBounds = composeTestRule.onNodeWithTag("supporter_core_icon").getUnclippedBoundsInRoot()
+        assertInlineBannerGeometry(prefix = "active_tier_banner", expectedSpineLeft = coreIconBounds.left)
+        assertAllFivePlanCardsOptionAGeometry(expectedSpineLeft = coreIconBounds.left)
+
+        val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
+        saveScreenshot(bmp, "ATT-9858_robo_en_amoled_active_silver_360dp.png")
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.10")
+    @Config(sdk = [34], qualifiers = "pl-w360dp-h1850dp-xhdpi")
+    fun supporterScreenBody_plLight130Pct_optionANoCrampingOrWrap_TST_SET_086_10() {
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = baseDensity.density, fontScale = 1.3f)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(color = MaterialTheme.colorScheme.background) {
+                        SupporterScreenBody(
+                            effectiveTier = SupporterTier.FREE,
+                            isPioneerBanner = false,
+                            isPioneerForTrial = false,
+                            pioneerSinceYear = null,
+                            qualifiedLeague = GarageLeague.GOLD,
+                            resolvedOffers = sampleTrialOffers(),
+                            preSelectedPlanId = null,
+                            onSelectPlan = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        val coreIconBounds = composeTestRule.onNodeWithTag("supporter_core_icon").getUnclippedBoundsInRoot()
+        assertAllFivePlanCardsOptionAGeometry(expectedSpineLeft = coreIconBounds.left, maxCtaHeight = 72.dp)
+
+        val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
+        saveScreenshot(bmp, "ATT-9858_robo_pl_light_130pct_360dp.png")
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.10")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1850dp-xhdpi")
+    fun supporterScreenBody_deDark130Pct_optionAPioneerAndPlans_TST_SET_086_10() {
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = baseDensity.density, fontScale = 1.3f)
+            ) {
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(color = MaterialTheme.colorScheme.background) {
+                        SupporterScreenBody(
+                            effectiveTier = SupporterTier.SILVER,
+                            isPioneerBanner = true,
+                            isPioneerForTrial = true,
+                            pioneerSinceYear = 2026,
+                            qualifiedLeague = GarageLeague.DIAMOND,
+                            resolvedOffers = emptyMap(),
+                            preSelectedPlanId = null,
+                            onSelectPlan = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        val coreIconBounds = composeTestRule.onNodeWithTag("supporter_core_icon").getUnclippedBoundsInRoot()
+        assertInlineBannerGeometry(prefix = "pioneer_banner", expectedSpineLeft = coreIconBounds.left)
+        assertAllFivePlanCardsOptionAGeometry(expectedSpineLeft = coreIconBounds.left, maxCtaHeight = 72.dp)
+
+        val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
+        saveScreenshot(bmp, "ATT-9858_robo_de_dark_130pct_360dp.png")
     }
 }

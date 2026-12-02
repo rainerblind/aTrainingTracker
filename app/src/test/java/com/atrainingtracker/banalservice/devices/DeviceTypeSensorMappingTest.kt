@@ -99,6 +99,8 @@ class DeviceTypeSensorMappingTest {
         val gctDevices = DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_TIME)
         assertTrue("VERTICAL_OSCILLATION must include DeviceType.HRM", voDevices != null && voDevices.contains(DeviceType.HRM))
         assertTrue("GROUND_CONTACT_TIME must include DeviceType.HRM", gctDevices != null && gctDevices.contains(DeviceType.HRM))
+        assertTrue("VERTICAL_OSCILLATION must include DeviceType.ATT_FUSED", voDevices != null && voDevices.contains(DeviceType.ATT_FUSED))
+        assertTrue("GROUND_CONTACT_TIME must include DeviceType.ATT_FUSED", gctDevices != null && gctDevices.contains(DeviceType.ATT_FUSED))
 
         val slopeAndVamMetrics = listOf(
             SensorType.SLOPE,

@@ -327,4 +327,197 @@ class IndirectTpmsEstimatorTest {
             }
         }
     }
+
+    // REQ-SEN-039.1 / TST-SEN-039.1
+    @Test
+    @Tst("TST-SEN-039.1")
+    fun testBlockSlicingIrregularStepsAndClean2kmLock_tstSen039_1() {
+        val trueCirc = 2.105
+        val pattern = doubleArrayOf(7.0, 10.0, 33.0, 60.0)
+        var fedMeters = 0.0
+        var idx = 0
+        while (fedMeters + pattern[idx % pattern.size] <= 1990.0) {
+            val d = pattern[idx % pattern.size]
+            assertNull(estimator.onGatedStep(d, d / trueCirc))
+            fedMeters += d
+            idx++
+        }
+        val to1990 = 1990.0 - fedMeters
+        if (to1990 > 0.0) {
+            assertNull(estimator.onGatedStep(to1990, to1990 / trueCirc))
+        }
+        assertFalse("Must stay unlocked at 1990 m (7 blocks)", estimator.isStartLocked)
+        assertEquals(7, estimator.calibrationBlockCount)
+
+        // Final 10 m completes block #8 (2000 m) with zero variance -> locks immediately
+        val lockAlert = estimator.onGatedStep(10.0, 10.0 / trueCirc)
+        assertNull(lockAlert)
+        assertTrue("Clean irregular steps must lock at 2000 m (8 blocks)", estimator.isStartLocked)
+        assertEquals(8, estimator.calibrationBlockCount)
+        assertEquals(8, estimator.totalCalibrationBlocksCompleted)
+        assertEquals(trueCirc, estimator.startCircumferenceMeters, 1e-6)
+        assertTrue(estimator.calibrationCiRelativeHalfWidth <= IndirectTpmsEstimator.MAX_CALIBRATION_CI_HALF_WIDTH_RATIO)
+    }
+
+    // REQ-SEN-039.1 / TST-SEN-039.1
+    @Test
+    @Tst("TST-SEN-039.1")
+    fun testTelemetrySafety_rejectsNonFiniteNegativeAccuracyTeleportsAndMegaSteps_tstSen039_1() {
+        val est = IndirectTpmsEstimator(baselineCircumferenceMeters = 2.105)
+        // 1. Valid anchor, then negative accuracy -> clears prev*, so next tick re-anchors cleanly without bridging
+        est.processTelemetry(48.0, 11.0, 0.0, 3.0, 8.0, 500.0, 0.0, 2.105, 1_000L)
+        assertNull(est.processTelemetry(48.0001, 11.0, 0.0, -1.0, 8.0, 500.0, 10.0, 2.105, 2_000L))
+        assertNull(est.processTelemetry(48.0002, 11.0, 0.0, Double.NaN, 8.0, 500.0, 20.0, 2.105, 3_000L))
+        assertNull(est.processTelemetry(Double.NaN, 11.0, 0.0, 3.0, 8.0, 500.0, 30.0, 2.105, 4_000L))
+        assertNull(est.processTelemetry(48.0003, 11.0, 0.0, 3.0, 8.0, Double.POSITIVE_INFINITY, 40.0, 2.105, 5_000L))
+        assertEquals(0, est.calibrationBlockCount)
+
+        // 2. GNSS teleport in processTelemetry (> 45 m/s and >= 250 m in 1 s) must be rejected completely
+        est.processTelemetry(48.0, 11.0, 0.0, 3.0, 10.0, 500.0, 100.0, 2.105, 10_000L)
+        // +0.025 deg lat ~ 2,780 m in 1 s (teleport!)
+        assertNull(est.processTelemetry(48.025, 11.0, 0.0, 3.0, 10.0, 500.0, 110.0, 2.105, 11_000L))
+        assertFalse("GNSS teleport must never lock baseline", est.isStartLocked)
+        assertEquals(0, est.calibrationBlockCount)
+
+        // 3. Non-finite / non-positive / out-of-range block circumferences & pathological mega-steps
+        assertNull(est.onGatedStep(Double.NaN, 100.0))
+        assertNull(est.onGatedStep(250.0, Double.POSITIVE_INFINITY))
+        assertNull(est.onGatedStep(-10.0, 5.0))
+        // Out-of-range circumferences (0.1 m < 0.5 m and 100 m > 4.0 m) must be discarded
+        assertNull(est.onGatedStep(250.0, 2500.0))
+        assertNull(est.onGatedStep(250.0, 2.5))
+        assertEquals(0, est.calibrationBlockCount)
+        // Pathological finite mega-steps (Gate 3 guardrail #1: strict progress + slice bound) must not stall or lock
+        assertNull(est.onGatedStep(1e300, 1e300 / 100.0))
+        assertNull(est.onGatedStep(1e9, 1e9 / 100.0))
+        assertFalse("Pathological mega-steps with invalid ratio must never lock", est.isStartLocked)
+        assertEquals(0, est.calibrationBlockCount)
+    }
+
+    // REQ-SEN-039.2 / TST-SEN-039.2
+    @Test
+    @Tst("TST-SEN-039.2")
+    fun testStudentTCiBoundary_exactThresholdAndAdaptiveModerateNoiseExtension_tstSen039_2() {
+        val trueCirc = 2.105
+        // Case A: 4 blocks at +0.23% and 4 blocks at -0.23% -> analytical r_95 = 2.364624 * 0.0023 / sqrt(7) = 0.0020556 > 0.002
+        val estAbove = IndirectTpmsEstimator(baselineCircumferenceMeters = trueCirc)
+        val deltaAbove = 0.0023
+        for (i in 0 until 8) {
+            val c = if (i % 2 == 0) trueCirc * (1.0 + deltaAbove) else trueCirc * (1.0 - deltaAbove)
+            assertNull(estAbove.onGatedStep(250.0, 250.0 / c))
+        }
+        val expectedR95Above = 2.364624 * deltaAbove / kotlin.math.sqrt(7.0)
+        assertFalse("r_95 = 0.206% > 0.20% must stay unlocked at 8 blocks", estAbove.isStartLocked)
+        assertEquals(expectedR95Above, estAbove.calibrationCiRelativeHalfWidth, 1e-5)
+        assertEquals(expectedR95Above * trueCirc, estAbove.calibrationCiHalfWidthMeters, 1e-5)
+
+        // Adding 1 clean block (n = 9, df = 8 -> t = 2.306004, r_95 = 2.306004 * 0.0023 / 3 = 0.177% <= 0.20%) locks
+        assertNull(estAbove.onGatedStep(250.0, 250.0 / trueCirc))
+        assertTrue("9th consistent block must narrow CI <= 0.20% and lock", estAbove.isStartLocked)
+        assertEquals(9, estAbove.calibrationBlockCount)
+        assertEquals(2.306004 * deltaAbove / 3.0, estAbove.calibrationCiRelativeHalfWidth, 1e-5)
+        assertEquals(trueCirc, estAbove.startCircumferenceMeters, 1e-5)
+
+        // Case B: 4 blocks at +0.22% and 4 blocks at -0.22% -> r_95 = 2.364624 * 0.0022 / sqrt(7) = 0.001966 <= 0.002 -> locks at 8
+        val estBelow = IndirectTpmsEstimator(baselineCircumferenceMeters = trueCirc)
+        val deltaBelow = 0.0022
+        for (i in 0 until 8) {
+            val c = if (i % 2 == 0) trueCirc * (1.0 + deltaBelow) else trueCirc * (1.0 - deltaBelow)
+            assertNull(estBelow.onGatedStep(250.0, 250.0 / c))
+        }
+        assertTrue("r_95 = 0.197% <= 0.20% must lock right at 8 blocks", estBelow.isStartLocked)
+        assertEquals(8, estBelow.calibrationBlockCount)
+
+        // Case C: Moderate GNSS noise (sigma = 0.40% per 250 m block) defers past 2.0 km and converges accurately (< 0.6% error)
+        val rng = java.util.Random(42L)
+        val estMod = IndirectTpmsEstimator(baselineCircumferenceMeters = trueCirc)
+        var lockedBlock = -1
+        for (b in 1..40) {
+            val noisyC = trueCirc * (1.0 + rng.nextGaussian() * 0.004)
+            val alert = estMod.onGatedStep(250.0, 250.0 / noisyC)
+            assertNull("Moderate noise on pumped tire must not fire false LowPressure", alert)
+            if (estMod.isStartLocked) {
+                lockedBlock = b
+                break
+            }
+        }
+        assertTrue("Moderate noise must defer lock past 8 blocks (2.0 km), locked at $lockedBlock", lockedBlock > 8)
+        assertTrue("Moderate noise must still converge within 40 blocks", estMod.isStartLocked)
+        val relError = kotlin.math.abs(estMod.startCircumferenceMeters - trueCirc) / trueCirc
+        assertTrue("Converged baseline error ($relError) must stay well below 0.6%", relError < 0.004)
+    }
+
+    // REQ-SEN-039.3 / TST-SEN-039.3
+    @Test
+    @Tst("TST-SEN-039.3")
+    fun testUrbanStartEvictionAndPersistentMultipathOrDeflationRefusal_tstSen039_3() {
+        val trueCirc = 2.105
+
+        // 1. Urban canyon start (8 blocks @ +/-1.5% scatter) -> open sky (2.105 m): evicts noisy blocks and locks cleanly
+        val estUrban = IndirectTpmsEstimator(baselineCircumferenceMeters = trueCirc)
+        for (i in 0 until 8) {
+            val c = if (i % 2 == 0) trueCirc * 1.015 else trueCirc * 0.985
+            assertNull(estUrban.onGatedStep(250.0, 250.0 / c))
+        }
+        assertFalse("Noisy 2 km urban start must NOT lock at 2.0 km", estUrban.isStartLocked)
+
+        for (i in 0 until 40) {
+            if (estUrban.isStartLocked) break
+            assertNull(estUrban.onGatedStep(250.0, 250.0 / trueCirc))
+        }
+        assertTrue("Ring buffer must evict urban start blocks and lock on open road", estUrban.isStartLocked)
+        assertEquals(trueCirc, estUrban.startCircumferenceMeters, 0.003)
+        assertTrue(estUrban.calibrationBlockCount <= IndirectTpmsEstimator.MAX_CALIBRATION_BLOCKS)
+
+        // 2. Persistent severe multipath (sigma = 1.5% over 20 km = 80 blocks) -> MUST NEVER lock
+        val rng = java.util.Random(77L)
+        val estSevere = IndirectTpmsEstimator(baselineCircumferenceMeters = trueCirc)
+        repeat(80) {
+            val c = trueCirc * (1.0 + rng.nextGaussian() * 0.015)
+            assertNull(estSevere.onGatedStep(250.0, 250.0 / c))
+        }
+        assertFalse("Persistent severe multipath must never silently lock", estSevere.isStartLocked)
+        assertEquals(IndirectTpmsEstimator.MAX_CALIBRATION_BLOCKS, estSevere.calibrationBlockCount)
+        assertEquals(80, estSevere.totalCalibrationBlocksCompleted)
+
+        // 3. Progressive mid-calibration deflation (-1.5% linear drop across 8 blocks = 2.0 km) -> MUST NOT lock
+        val estDeflating = IndirectTpmsEstimator(baselineCircumferenceMeters = trueCirc)
+        for (i in 0 until 8) {
+            val c = trueCirc * (1.0 - 0.015 * i / 7.0)
+            assertNull(estDeflating.onGatedStep(250.0, 250.0 / c))
+        }
+        assertFalse("Actively deflating tire during Phase 1 must stay unlocked (wide CI)", estDeflating.isStartLocked)
+        assertTrue(estDeflating.calibrationCiRelativeHalfWidth > IndirectTpmsEstimator.MAX_CALIBRATION_CI_HALF_WIDTH_RATIO)
+    }
+
+    // REQ-SEN-039.4 / TST-SEN-039.4
+    @Test
+    @Tst("TST-SEN-039.4")
+    fun testResetSession_clearsAllCalibrationBlockAndCiState_tstSen039_4() {
+        val trueCirc = 2.105
+        for (i in 0 until 5) {
+            val c = if (i % 2 == 0) trueCirc * 1.02 else trueCirc * 0.98
+            estimator.onGatedStep(250.0, 250.0 / c)
+        }
+        assertEquals(5, estimator.calibrationBlockCount)
+        assertTrue(estimator.calibrationCiHalfWidthMeters.isFinite())
+
+        estimator.resetSession()
+
+        assertFalse(estimator.isStartLocked)
+        assertEquals(0.0, estimator.startCircumferenceMeters, 1e-6)
+        assertEquals(0, estimator.calibrationBlockCount)
+        assertEquals(0, estimator.totalCalibrationBlocksCompleted)
+        assertTrue(estimator.calibrationCiHalfWidthMeters.isNaN())
+        assertTrue(estimator.calibrationCiRelativeHalfWidth.isNaN())
+
+        // Fresh clean 2.0 km ride locks cleanly at 8 blocks with zero stale carryover
+        for (i in 0 until 8) {
+            assertNull(estimator.onGatedStep(250.0, 250.0 / trueCirc))
+        }
+        assertTrue(estimator.isStartLocked)
+        assertEquals(8, estimator.calibrationBlockCount)
+        assertEquals(trueCirc, estimator.startCircumferenceMeters, 1e-6)
+        assertEquals(0.0, estimator.calibrationCiRelativeHalfWidth, 1e-9)
+    }
 }

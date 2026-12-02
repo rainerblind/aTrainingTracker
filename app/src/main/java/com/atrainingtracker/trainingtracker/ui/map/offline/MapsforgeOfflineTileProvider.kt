@@ -495,6 +495,23 @@ class MapsforgeOfflineTileProvider internal constructor(
 
     internal fun hasActiveEngine(): Boolean = stateLock.read { activeEngine != null }
 
+    /**
+     * Returns `true` iff the active Mapsforge engine supports the Web Mercator tile covering
+     * ([lat], [lon]) at [zoom] (`REQ-MAP-071.6`). Safe to call from any thread; returns `false`
+     * when closed, empty, or given invalid coordinates.
+     */
+    fun supportsCoordinates(
+        lat: Double,
+        lon: Double,
+        zoom: Int = DEFAULT_COORDINATE_CHECK_ZOOM
+    ): Boolean {
+        val (x, y) = latLonToTileXY(lat, lon, zoom) ?: return false
+        return stateLock.read {
+            if (closed) return@read false
+            activeEngine?.supportsTile(x, y, zoom) == true
+        }
+    }
+
     internal fun cacheSizeBytes(): Int = tileCache.sizeBytes()
 
     internal fun cacheEntryCount(): Int = tileCache.entryCount()
@@ -526,6 +543,38 @@ class MapsforgeOfflineTileProvider internal constructor(
 
         const val MIN_ZOOM: Int = 0
         const val MAX_ZOOM: Int = 22
+        const val DEFAULT_COORDINATE_CHECK_ZOOM: Int = 12
+        private const val MAX_WEB_MERCATOR_LAT: Double = 85.05112878
+        private const val MIN_WGS84_LAT: Double = -90.0
+        private const val MAX_WGS84_LAT: Double = 90.0
+        private const val MIN_WGS84_LON: Double = -180.0
+        private const val MAX_WGS84_LON: Double = 180.0
+        private const val LON_SPAN_DEGREES: Double = 360.0
+
+        /**
+         * Converts WGS84 ([lat], [lon]) to Web Mercator `(x, y)` tile coordinates at [zoom], or
+         * returns `null` when coordinates or zoom are out of bounds.
+         */
+        @JvmStatic
+        fun latLonToTileXY(
+            lat: Double,
+            lon: Double,
+            zoom: Int = DEFAULT_COORDINATE_CHECK_ZOOM
+        ): Pair<Int, Int>? {
+            val isFiniteCoord = lat.isFinite() && lon.isFinite()
+            val isWgs84Coord = lat in MIN_WGS84_LAT..MAX_WGS84_LAT &&
+                lon in MIN_WGS84_LON..MAX_WGS84_LON
+            if (zoom !in MIN_ZOOM..MAX_ZOOM || !isFiniteCoord || !isWgs84Coord) {
+                return null
+            }
+            val clampedLat = lat.coerceIn(-MAX_WEB_MERCATOR_LAT, MAX_WEB_MERCATOR_LAT)
+            val n = (1 shl zoom).toDouble()
+            val x = (((lon - MIN_WGS84_LON) / LON_SPAN_DEGREES) * n).toInt().coerceIn(0, (1 shl zoom) - 1)
+            val latRad = Math.toRadians(clampedLat)
+            val mercY = (1.0 - kotlin.math.ln(kotlin.math.tan(latRad) + 1.0 / kotlin.math.cos(latRad)) / Math.PI) / 2.0
+            val y = (mercY * n).toInt().coerceIn(0, (1 shl zoom) - 1)
+            return x to y
+        }
 
         /**
          * Selects `512x512 px` HiDPI tiles **only** when all four device-capability gates hold:

@@ -531,6 +531,7 @@ class SensorSourceDialogPriorityTest {
         )
         assertEquals(listOf(6L, 3L, 1L, 2L, 7L), cadenceNotConnected.map { it.id })
 
+        // RUNNING_DYNAMICS_PRIORITY: HRM [Polar H10 (1, 2)] strictly before ATT_FUSED (7) (REQ-FIL-067.4)
         val voNotConnected = sortNotConnectedDevices(
             allDevices = allDevices,
             activeDeviceIds = emptySet(),
@@ -538,7 +539,7 @@ class SensorSourceDialogPriorityTest {
             sensorType = SensorType.VERTICAL_OSCILLATION,
             context = mockContext
         )
-        assertEquals(listOf(1L, 2L), voNotConnected.map { it.id })
+        assertEquals(listOf(1L, 2L, 7L), voNotConnected.map { it.id })
 
         val slopeNotConnected = sortNotConnectedDevices(
             allDevices = allDevices,

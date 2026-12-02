@@ -240,6 +240,7 @@ internal object AttFusedDeviceHardwareHelper {
         nowMs: Long,
         horizontal: AttFusedHorizontalController,
         cadence: AttFusedCadenceController,
+        runningDynamics: AttFusedRunningDynamicsController? = null,
         onSuperAccel: (SensorEvent) -> Unit
     ) {
         when (event.sensor.type) {
@@ -250,10 +251,14 @@ internal object AttFusedDeviceHardwareHelper {
                     val mode = horizontal.ingestAccelerometer(vals, nowMs)
                     val glance = horizontal.isGlanceActiveForCurrentMode(mode, nowMs)
                     cadence.onAccelerometerSample(vals, nowMs, mode, glance)
+                    runningDynamics?.onAccelerometerSample(vals, nowMs, mode, cadence.cadenceEstimator.latestCadence)
                 }
             }
             Sensor.TYPE_ROTATION_VECTOR,
-            Sensor.TYPE_GAME_ROTATION_VECTOR -> event.values?.let { horizontal.ingestRotationVector(it, nowMs) }
+            Sensor.TYPE_GAME_ROTATION_VECTOR -> event.values?.let {
+                horizontal.ingestRotationVector(it, nowMs)
+                runningDynamics?.onRotationVectorSample(it, nowMs)
+            }
             Sensor.TYPE_STEP_DETECTOR -> {
                 val mode = horizontal.ingestStepEvent(nowMs)
                 cadence.onStepDetected(nowMs, mode, horizontal.isGlanceActiveForCurrentMode(mode, nowMs))

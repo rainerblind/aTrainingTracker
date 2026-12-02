@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,21 +37,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.DirectionsBike
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -66,10 +58,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -80,7 +69,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
@@ -93,13 +81,10 @@ import java.util.Locale
 private const val YEAR_PILL_HEIGHT_DP = 34
 private const val YEAR_PILL_RADIUS_DP = 10
 private const val SPORT_SEGMENT_HEIGHT_DP = 36
-private const val ACHIEVEMENT_GRID_COLUMNS = 4
-private const val ACHIEVEMENT_TILE_HEIGHT_DP = 96
 private const val CIRCADIAN_WINDOW_HOURS = 2
 private const val HOURS_PER_DAY = 24
 private const val PERCENT_MAX = 100
 private const val PILL_BG_ALPHA = 0.14f
-private const val LOCKED_TILE_ALPHA = 0.5f
 private const val PASSPORT_SUBTITLE_ALPHA = 0.78f
 private const val PASSPORT_RADIUS_DP = 16
 private const val CARD_RADIUS_DP = 12
@@ -447,7 +432,13 @@ private fun ExplorerRitualGemCard(
             gems.explorerWorkoutsCount
         ),
         palette = palette,
-        modifier = Modifier.testTag("sporting_journey_gem_explorer")
+        modifier = Modifier.testTag("sporting_journey_gem_explorer"),
+        visualContent = {
+            ExplorerRitualProportionalBar(
+                ritualPercentage = gems.ritualPercentage,
+                palette = palette
+            )
+        }
     )
 }
 
@@ -470,7 +461,8 @@ private fun GemCard(
     headline: String,
     description: String,
     palette: TTColor.SportingJourneyPalette,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    visualContent: (@Composable () -> Unit)? = null
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -516,6 +508,7 @@ private fun GemCard(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
+            visualContent?.invoke()
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,
@@ -646,7 +639,7 @@ private fun MilestoneTrailingValue(
         )
         if (item.workoutId != null) {
             Icon(
-                imageVector = Icons.Default.ChevronRight,
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp)
@@ -660,199 +653,6 @@ private fun resolveMilestoneIcon(id: String): ImageVector = when (id) {
     "longest_workout" -> Icons.Default.Timer
     "highest_climb" -> Icons.Default.Terrain
     "busiest_month" -> Icons.Default.DateRange
-    else -> Icons.Default.Star
-}
-
-/**
- * Section displaying the Achievement Room with uniform 4-column grid (REQ-SPT-003, REQ-SPT-005).
- */
-@Composable
-fun AchievementRoomSection(
-    achievements: List<SportingAchievement>,
-    onWorkoutClick: (Long) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    var selectedBadge by remember(achievements) {
-        mutableStateOf(achievements.firstOrNull { it.isUnlocked } ?: achievements.firstOrNull())
-    }
-
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AchievementRoomHeader(achievements = achievements, palette = palette)
-        AchievementBadgeGrid(
-            achievements = achievements,
-            selectedBadgeId = selectedBadge?.id,
-            palette = palette,
-            onSelectBadge = { selectedBadge = it }
-        )
-        selectedBadge?.let { badge ->
-            AchievementStoryCard(badge = badge, palette = palette, onWorkoutClick = onWorkoutClick)
-        }
-    }
-}
-
-@Composable
-private fun AchievementRoomHeader(
-    achievements: List<SportingAchievement>,
-    palette: TTColor.SportingJourneyPalette
-) {
-    val unlockedCount = achievements.count { it.isUnlocked }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("sporting_journey_achievements_header"),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.sporting_journey_achievements_title),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = stringResource(R.string.sporting_journey_achievements_count, unlockedCount, achievements.size),
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
-            color = palette.accent
-        )
-        Text(
-            text = stringResource(R.string.sporting_journey_achievements_hint),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun AchievementBadgeGrid(
-    achievements: List<SportingAchievement>,
-    selectedBadgeId: String?,
-    palette: TTColor.SportingJourneyPalette,
-    onSelectBadge: (SportingAchievement) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        achievements.chunked(ACHIEVEMENT_GRID_COLUMNS).forEach { rowBadges ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowBadges.forEach { badge ->
-                    AchievementBadgeTile(
-                        badge = badge,
-                        isSelected = selectedBadgeId == badge.id,
-                        palette = palette,
-                        onClick = { onSelectBadge(badge) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                repeat(ACHIEVEMENT_GRID_COLUMNS - rowBadges.size) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AchievementBadgeTile(
-    badge: SportingAchievement,
-    isSelected: Boolean,
-    palette: TTColor.SportingJourneyPalette,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val containerColor = when {
-        badge.isUnlocked && isSelected -> palette.accentContainer
-        badge.isUnlocked -> palette.cardSurface
-        else -> palette.statSurface.copy(alpha = LOCKED_TILE_ALPHA)
-    }
-    val borderColor = when {
-        isSelected -> palette.accent
-        badge.isUnlocked -> palette.cardBorder
-        else -> palette.cardBorder.copy(alpha = LOCKED_TILE_ALPHA)
-    }
-    Surface(
-        modifier = modifier
-            .height(ACHIEVEMENT_TILE_HEIGHT_DP.dp)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(CARD_RADIUS_DP.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = if (badge.isUnlocked) resolveBadgeIcon(badge.id) else Icons.Default.Lock,
-                contentDescription = null,
-                tint = if (badge.isUnlocked) palette.accent else MaterialTheme.colorScheme.outline,
-                modifier = Modifier.size(24.dp)
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = badge.name,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                color = if (badge.isUnlocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = badge.subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                color = if (badge.isUnlocked) palette.accent else MaterialTheme.colorScheme.outline
-            )
-        }
-    }
-}
-
-@Composable
-private fun AchievementStoryCard(
-    badge: SportingAchievement,
-    palette: TTColor.SportingJourneyPalette,
-    onWorkoutClick: (Long) -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = badge.workoutId != null) { badge.workoutId?.let(onWorkoutClick) },
-        shape = RoundedCornerShape(CARD_RADIUS_DP.dp),
-        color = palette.accentContainer,
-        border = BorderStroke(1.dp, palette.accent)
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = badge.storyTitle,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = palette.onAccentContainer
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = badge.storyText,
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.onAccentContainer
-            )
-        }
-    }
-}
-
-private fun resolveBadgeIcon(id: String): ImageVector = when (id) {
-    "century_rider" -> Icons.AutoMirrored.Filled.DirectionsBike
-    "everest_club" -> Icons.Default.Terrain
-    "dawn_patrol" -> Icons.Default.WbSunny
-    "million_cranks" -> Icons.Default.Repeat
-    "pioneer_athlete" -> Icons.Default.EmojiEvents
-    "local_legend" -> Icons.Default.Place
-    "human_power_plant", "human_powerplant" -> Icons.Default.Bolt
-    "half_way_world", "halfway_world" -> Icons.Default.Public
     else -> Icons.Default.Star
 }
 

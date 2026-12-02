@@ -1614,4 +1614,64 @@ class BANALServiceRepositoryItpmsWiringTest {
                 modeField.set(null, originalMode)
             }
         }
+
+    // REQ-SEN-039.3 / TST-SEN-039.3: Persistent noisy multipath GNSS refuses Phase 1 lock and skips Devices.db & Equipment.db persistence
+    @Test
+    @Tst("TST-SEN-039.3")
+    fun testNoisyMultipathGnssRide_refusesBaselineLockAndSkipsDbAndHistoryPersistence_tstSen039_3() =
+        runTest(testDispatcher) {
+            val sensorId = 1099L
+            val eqId = 99L
+            val mockEqRepo = mockk<EquipmentRepository>(relaxed = true)
+            every { mockEqRepo.addCircumferenceHistory(any(), any(), any(), any(), any()) } returns 1L
+            EquipmentRepository.resetForTesting(mockEqRepo)
+
+            val writtenBaselines = mutableMapOf<Long, Double>()
+            repository.configureItpmsForTesting(
+                loader = null,
+                ioDispatcher = testDispatcher,
+                rawReader = { 0.0 },
+                writer = { id, m -> writtenBaselines[id] = m },
+                historyReader = { emptyList() }
+            )
+            repository.setCachedWheelPosition(sensorId, WheelPosition.REAR, equipmentId = eqId)
+
+            var wheelDist = 0.0
+            val calibration = 2.105
+            val wheelDevice = createWheelDevice(sensorId, calibration) { wheelDist }
+            val metersPerDegLat = 111194.92664455873
+            var lat = 48.0
+            var ts = 2_000_000L
+
+            // Simulate 10 km (40 x 250 m blocks = 1,000 ticks @ 10 m/s) with severe +/-1.8% block-level multipath jitter
+            for (blockIdx in 0 until 40) {
+                val noisyCirc = if (blockIdx % 2 == 0) calibration * 1.018 else calibration * 0.982
+                repeat(25) { tickInBlock ->
+                    repository.processItpmsTelemetryTick(
+                        wheelDevices = listOf(wheelDevice),
+                        location = LatLng(lat, 11.0),
+                        accuracyMeters = 3.5,
+                        bearingDeg = 0.0,
+                        speedMps = 10.0,
+                        altitudeMeters = 500.0,
+                        yawRateRadPerSec = 0.0,
+                        timestampMs = ts
+                    )
+                    if (blockIdx == 0 && tickInBlock == 0) testScheduler.advanceUntilIdle()
+                    lat += 10.0 / metersPerDegLat
+                    wheelDist += (10.0 / noisyCirc) * calibration
+                    ts += 1000L
+                }
+            }
+
+            val est = repository.perDeviceItpmsEstimators[sensorId]!!
+            assertFalse("Persistent severe multipath ride must keep isStartLocked == false", est.isStartLocked)
+            assertEquals(com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator.MAX_CALIBRATION_BLOCKS, est.calibrationBlockCount)
+            assertNull("No false alert on non-converged noisy ride", WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull())
+
+            repository.clearBreadcrumbs()
+            val insertedHistory = repository.persistConvergedCircumferences(equipmentId = eqId, timestampMs = ts)
+            assertTrue("Non-converged noisy ride must persist ZERO Equipment.db history rows", insertedHistory.isEmpty())
+            assertTrue("Non-converged noisy ride must persist ZERO Devices.db baselines", writtenBaselines.isEmpty())
+        }
 }

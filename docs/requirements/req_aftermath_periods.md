@@ -1,14 +1,14 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.74  
+**Version**: 1.0.76  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 85
+**Total Requirements**: 86
 
 ---
 
@@ -1444,18 +1444,24 @@
 
 ---
 
-### REQ-SPT-003: Hidden Gems, Signature Milestones & Achievement Room Telemetry [Implemented]
-- **Tests**: `TST-SPT-005`
+### REQ-SPT-003: Hidden Gems, Signature Milestones & Achievement Room Telemetry [Verified]
+- **Tests**: `TST-SPT-005`, `TST-SPT-008`
 - **Priority**: High
 - **Type**: Functional
-- **Verification Method**: Unit / Review
-- **Implementation**: `SportingJourneyModels.kt`, `SportingJourneyComponents.kt`, `SportingJourneyCalculator.kt`
-- **Rationale**: Retrospective discovery in "The Trophy Vault" must surface biological and mechanical Hidden Gems, signature single-workout milestones, and achievement room trophies from offline telemetry (ATT-7022, ATT-7321).
-- **Description**: The system SHALL evaluate biological and mechanical Hidden Gems (Pillar 2), signature workout milestones (Pillar 3), and unlocked achievement room trophies (Pillar 4) from SQLite telemetry data, formatting metrics cleanly across All-Time and Annual Wrapped horizons.
+- **Verification Method**: Unit, Integration
+- **Implementation**: `SportingJourneyModels.kt`, `SportingJourneyCalculator.kt`, `SportingJourneyRepository.kt`, `SportingJourneyBadgeCatalog.kt`, `SportingJourneyBadgeQueries.kt`, `SportingJourneyComponents.kt`, `SportingJourneyTrophyGallery.kt`
+- **Rationale**: Retrospective discovery in "The Trophy Vault" must surface biological and mechanical Hidden Gems, signature single-workout milestones, and sport-adaptive achievement room trophies with progress feedback and Race/Epic milestones from offline SQLite telemetry (`ATT-7022`, `ATT-7321`, refined by `ATT-9841`).
+- **Description**: The system SHALL evaluate biological and mechanical Hidden Gems (Pillar 2), signature workout milestones (Pillar 3), and unlocked/locked achievement room trophies (Pillar 4) from SQLite telemetry without schema migrations across All-Time and Annual horizons:
+  1. *Normalized Trophy Progress & Remaining-Delta Labels (`ATT-9841`)*: `SportingAchievement` SHALL carry a strongly-typed `badgeType: SportingBadgeType`, clamped `progressFraction: Float` (`0f..1f`), and unit/locale-aware `progressLabel` (e.g., `"79% · 1,848 m to go"` / `"79% · 6,063 ft to go"` at `7,000 / 8,848 m` on *Everest Club*).
+  2. *Sport-Adaptive Filtering (`ATT-9841`)*: When `sportFilter == SportingSportFilter.RUNNING` (or under `SportingSportFilter.ALL` for a pure runner with zero `BIKE` workouts), cycling-only trophies (*Century Rider*, *Million Cranks*, *Human Power Plant*) SHALL be excluded while running milestones (*Half-Marathon* `>= 21.097 km`, *Marathon Finisher* `>= 42.195 km`) and cross-sport *Consistency Streak* (`>= 12` consecutive active calendar weeks) are evaluated; *Century Rider* SHALL evaluate strictly `BikeBadgeStats` (`B_SPORT = 'BIKE'`) so non-cycling workouts never advance or unlock it.
+  3. *Races & Epics Trophies with Workout Drill-Down & Localized Podium Labels (`ATT-9841`)*: `SportingJourneyBadgeQueries` and `SportingJourneyBadgeCatalog` SHALL evaluate *Race Competitor* (tagged `RACE = 1` or `RaceResults`-linked workouts), *Podium / Top 10%* (official overall or age-group `#1..#3` or top-10% finish in `RaceResults`, formatted via localized 9-language placement resources rather than hardcoded English `"AG"`/`"Top"`), and *Epic Adventurer* (`EPIC = 1` workouts), attaching the qualifying `workoutId` for tap-through workout inspection. Locked trophies SHALL NEVER display `"— Unlocked!"` in `TrophyDetailCard`.
 - **Acceptance Criteria (Given-When-Then)**:
-  • *Given* historical telemetry in SQLite,
-  • *When* the Trophy Vault is rendered,
-  • *Then* Hidden Gems, Signature Milestones, and Achievement Room trophies are computed and displayed without cloud dependencies.
+  • *Given* historical telemetry in SQLite at `7,000 m` of the `8,848 m` *Mount Everest Club* threshold,
+  • *When* the Trophy Gallery loads in Metric or Imperial mode,
+  • *Then* the locked trophy reports `progressFraction ≈ 0.79` and formats the remaining vertical gain (`1,848 m` or `6,063 ft`) in the user's configured unit and locale.
+  • *Given* `sportFilter == RUNNING` and an athlete with an official podium finish in `RaceResults`, an `EPIC = 1` workout, and a 12-week running streak,
+  • *When* the Trophy Gallery loads,
+  • *Then* running, consistency, and Race/Podium/Epic trophies unlock with workout drill-down while cycling-only trophies (*Century Rider*, *Million Cranks*, *Human Power Plant*) are excluded.
 
 ---
 
@@ -1476,44 +1482,46 @@
 ---
 
 ### REQ-SPT-005: SportingJourney UI & UX Redesign, M3 Hierarchy, Grid Layout & Locale Formatting [Verified]
-- **Tests**: `TST-SPT-006`
+- **Tests**: `TST-SPT-006`, `TST-SPT-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Target**: `SportingJourneyScreen.kt`, `SportingJourneyHeroSection.kt`, `SportingJourneyComponents.kt`, `SportingJourneyRepository.kt`, `SportingJourneyShareHelper.kt`, `Color.kt`, `strings_sporting_journey.xml`
-- **Implementation**: `SportingJourneyScreen.kt`, `SportingJourneyHeroSection.kt`, `SportingJourneyComponents.kt`, `SportingJourneyRepository.kt`, `SportingJourneyShareHelper.kt`, `Color.kt`, `strings_sporting_journey.xml`
-- **Rationale**: Retrospective vault presentation must provide authentic full-screen Material 3 editorial hierarchy, compact single-row Year/Sport controls, crisp Light/Dark/AMOLED contrast, honest conditional telemetry cards, uniform achievement grid geometry, and internationalization/Imperial parity across all 9 locales (`ATT-7323`, refined by `ATT-9835`):
+- **Target**: `SportingJourneyScreen.kt`, `SportingJourneyHeroSection.kt`, `SportingJourneyComponents.kt`, `SportingJourneyTrophyGallery.kt`, `SportingJourneyBadgeCatalog.kt`, `SportingJourneyRepository.kt`, `SportingJourneyShareHelper.kt`, `Color.kt`, `strings_sporting_journey.xml`
+- **Implementation**: `SportingJourneyScreen.kt`, `SportingJourneyHeroSection.kt`, `SportingJourneyComponents.kt`, `SportingJourneyTrophyGallery.kt`, `SportingJourneyBadgeCatalog.kt`, `SportingJourneyRepository.kt`, `SportingJourneyShareHelper.kt`, `Color.kt`, `strings_sporting_journey.xml`
+- **Rationale**: Retrospective vault presentation must provide authentic full-screen Material 3 editorial hierarchy, compact single-row Year/Sport controls, crisp Light/Dark/AMOLED contrast, honest conditional telemetry cards, spacious 2-column Trophy Gallery with Canvas progress rings and exhaustive typed icons, and internationalization/Imperial parity across all 9 locales (`ATT-7323`, refined by `ATT-9835` and `ATT-9841`):
 - **Description**:
   1. *Authentic Material 3 Terminology & De-Jargonization (`REQ-SPT-005.1`)*:
      - `strings_sporting_journey.xml` across all 9 supported locales SHALL replace Strava trademark terminology ("Local Legend") with authentic athletic terminology "Route Master".
      - Prototype phrasing "Your %1$d Season Wrapped" SHALL be replaced with "Your %1$d Season Retrospective".
      - SQLite developer jargon "Hidden Gems from SQLite" SHALL be replaced with user-facing "Offline Sensor Insights".
-  2. *Zero Decorative Emojis & Material 3 Vector Icons (`REQ-SPT-005.2`)*:
+  2. *Zero Decorative Emojis & Exhaustive Typed Material 3 Vector Icons (`REQ-SPT-005.2`, refined by `ATT-9841`)*:
      - All XML string resources in `strings_sporting_journey.xml` across all 9 locales SHALL strictly comply with ATT-5400 / REQ-UI-458.3, containing zero inline decorative Unicode emojis (`🌍`, `🏔️`, etc.).
-     - In `SportingJourneyComponents.kt`, `MilestonesSection` and `AchievementRoomSection` SHALL replace raw unstyled emoji text with styled Material 3 vector iconography using standard Compose `ImageVector`s within tonal surfaces, mapping repository IDs (`human_power_plant`, `half_way_world`) accurately.
+     - `MilestonesSection` and `AchievementRoomSection` (`SportingJourneyTrophyGallery.kt`) SHALL render styled Material 3 vector icons using an exhaustive compiler-checked `when (badgeType: SportingBadgeType)` mapping (with legacy `fromId` aliases for `"human_powerplant"` / `"halfway_world"`), guaranteeing zero brittle string-ID fallback stars across all 14 trophies.
   3. *Row Layout Weighting & Anti-Wrapping Stability (`REQ-SPT-005.3`)*:
      - In `HeroTotalsCard`, `HiddenGemsSection`, `GemCard`, `MilestonesSection`, `AchievementRoomSection`, and `AthletePassportShareCard`, all horizontal arrangement header rows (`Arrangement.SpaceBetween`) SHALL assign `Modifier.weight(1f)` to their title/content containers to eliminate mid-word wrapping and prevent trailing badges, metric chips, or action buttons from clipping off-screen.
-  4. *Uniform Grid Layout for Achievement Room (`REQ-SPT-005.4`)*:
-     - In `AchievementRoomSection`, the broken `FlowRow` implementation SHALL be replaced by a deterministic chunked grid (`achievements.chunked(4)`), where every cell has `Modifier.weight(1f)` and incomplete final rows are padded with `Spacer(Modifier.weight(1f))` ensuring uniform card widths and heights.
-  5. *Locale.getDefault() Formatting, Imperial Units & Localized Sharing (`REQ-SPT-005.5`)*:
-     - All numerical values (integers, floating-point numbers, percentages, hours) in UI cards, `SportingJourneyRepository` milestones (`first_workout`, `longest_workout`, `highest_climb`, `busiest_month`), and share generation SHALL be formatted using `Locale.getDefault()` instead of hardcoded `Locale.US`.
+  4. *Spacious 2-Column Trophy Gallery, Canvas Progress Rings & Workout Drill-Down (`REQ-SPT-005.4`, refined by `ATT-9841`)*:
+     - `AchievementRoomSection` (`SportingJourneyTrophyGallery.kt`) SHALL render trophies in a spacious 2-column chunked grid (`achievements.chunked(2)`) inside `Row(Modifier.height(IntrinsicSize.Min))`, where every card has `Modifier.weight(1f).fillMaxHeight()`, incomplete final rows pad with `Spacer(Modifier.weight(1f))`, and titles use `maxLines = 2`, `Hyphens.Auto`, `LineBreak.Heading`, and `TextOverflow.Ellipsis` with zero clipped or orphan-wrapped titles across stress locales (`de`, `pl`) at `130%` font scale (`360.dp`).
+     - Unlocked trophies SHALL render Material 3 medal/emblem surfaces with a verified check badge; locked trophies SHALL render a custom Compose `Canvas` circular progress ring around the badge icon paired with the remaining-delta caption (`progressLabel`) and `ProgressBarRangeInfo` semantics.
+     - The selected-trophy detail card SHALL render a clear tap-through *"View Workout"* row with `Icons.AutoMirrored.Filled.KeyboardArrowRight` whenever backed by an unlocked `workoutId`.
+  5. *Locale.getDefault() Formatting, Imperial Units & Localized Sharing (`REQ-SPT-005.5`, extended by `ATT-9841`)*:
+     - All numerical values (integers, floating-point numbers, percentages, hours) in UI cards, `SportingJourneyRepository` milestones (`first_workout`, `longest_workout`, `highest_climb`, `busiest_month`), `SportingJourneyBadgeCatalog` trophy subtitles/stories/remaining-delta labels, and share generation SHALL be formatted using `Locale.getDefault()` instead of hardcoded `Locale.US`.
      - Distance and elevation formatting SHALL respect user preferences (`TrainingApplication.getUnit() == MyUnits.IMPERIAL`), formatting distance in miles (`(totalDistanceKm * 1000.0) / BANALService.METER_PER_MILE`) and elevation in feet (`totalElevationM / BANALService.METER_PER_FOOT`).
      - In `SportingJourneyShareHelper`, share passport text SHALL format localized strings using Android string resources and `Locale.getDefault()`, complying with the active unit system.
   6. *Compact Year/Sport Switcher, Editorial Light/Dark/AMOLED Hero, Athlete Archetype Card & Conditional Gems (`REQ-SPT-005.6`, `ATT-9835`)*:
      - `SportingJourneyFilters` SHALL render `availableYears` in a single-row horizontally scrollable `LazyRow` pill strip (`All-Time`, `2026`, `2025`, …) and sport filtering in a single-row Material 3 `SingleChoiceSegmentedButtonRow(icon = {})` (`All` / `Cycling` / `Running`) with zero overflow or mid-word wrapping across stress locales (`de`, `pl`, `es`, `fr`) at `130%` font scale.
      - `HeroTotalsCard` and `AthleteArchetypeCard` SHALL use WCAG-calibrated `TTColor.SportingJourneyPalette` tokens across Light, Dark, and AMOLED themes (eliminating muddy translucent amber washes in Light mode), bold tabular numerals (`tnum`), an Equator progress indicator bar, and localized archetype evidence ratios.
      - `HiddenGemsSection` SHALL conditionally omit the cycling crank-revolution card when `sportFilter == SportingSportFilter.RUNNING` or `cadenceTrackedRidesCount == 0` and omit the mechanical kWh Human Power Plant card when `powerTrackedWorkoutsCount == 0`.
-  (ATT-7323, ATT-9835)
+  (ATT-7323, ATT-9835, ATT-9841)
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* the 9 supported Android locale resource trees,
 • *When* strings are audited by automated localization contract tests,
 • *Then* zero decorative Unicode emojis, zero Strava trademarks ("Local Legend"), zero developer jargon ("SQLite"), and zero prototype phrases ("Season Wrapped") are present.
-• *Given* an arbitrary count of achievements (including counts not divisible by 4),
+• *Given* German (`de`) or Polish (`pl`) at `fontScale = 1.0–1.3` on `360.dp` width with any trophy count (including odd counts),
 • *When* rendered in `AchievementRoomSection`,
-• *Then* all badge surfaces render with identical width and height without stretching across the final row.
+• *Then* badges appear in a balanced 2-column grid with identical row widths/heights, Canvas progress rings on locked trophies, exhaustive dedicated Material icons (zero fallback stars), and zero clipped or orphan-wrapped titles.
 • *Given* device configuration set to `Locale.GERMANY` and Imperial unit system,
-• *When* viewing hero totals and sharing the Athlete Passport,
+• *When* viewing hero totals, trophy progress captions, and sharing the Athlete Passport,
 • *Then* numbers display comma decimal separators, distance is converted to miles (`mi`), and elevation is converted to feet (`ft`).
 
 **Invariants**: Zero SQLite schema migration; exact distance, elevation, and time math preserved; 100% 9-language localization parity.
@@ -1548,6 +1556,37 @@
   • *Then* it falls back cleanly to `text/plain` sharing and normal exports clean stale files in `cacheDir/shared_journey/`.
 
 **Invariants**: Zero SQLite schema migration; 100% 9-language localization parity (`EN, DE, ES, FR, IT, JA, NL, PL, PT`); zero decorative emojis; zero hardcoded `Color(0x...)`; `0` unbaselined Detekt findings.
+
+---
+
+### REQ-SPT-007: Cross-Database Personal Insights, Races & Epics Spotlight, Geographic Footprint & Photo Memories [Verified]
+- **Tests**: `TST-SPT-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Target**: `SportingJourneyInsightModels.kt`, `SportingJourneyModels.kt`, `SportingJourneyCalculator.kt`, `SportingJourneyInsightQueries.kt`, `SportingJourneySpatialQueries.kt`, `SportingJourneyRepository.kt`, `SportingJourneyRacesAndEpicsSection.kt`, `SportingJourneyInsightsSections.kt`, `SportingJourneyHomeTurfSection.kt`, `SportingJourneyPhotoStrip.kt`, `SportingJourneyComponents.kt`, `SportingJourneyScreen.kt`, `ATrainingTrackerApp.kt`, `strings_sporting_journey.xml`
+- **Implementation**: `SportingJourneyInsightModels.kt`, `SportingJourneyModels.kt`, `SportingJourneyCalculator.kt`, `SportingJourneyInsightQueries.kt`, `SportingJourneySpatialQueries.kt`, `SportingJourneyRepository.kt`, `SportingJourneyRacesAndEpicsSection.kt`, `SportingJourneyInsightsSections.kt`, `SportingJourneyHomeTurfSection.kt`, `SportingJourneyPhotoStrip.kt`, `SportingJourneyComponents.kt`, `SportingJourneyScreen.kt`, `ATrainingTrackerApp.kt`, `strings_sporting_journey.xml`
+- **Rationale**: Surfaces authentic personal history already persisted across local SQLite databases (`RaceResults`, `WorkoutSummaries`, `EquipmentDbHelper`, `ClimbsDatabaseManager`, `ExtremumValues`, `KnownLocationsDatabaseManager`, `WorkoutClusterDatabaseManager`, `workout_photos`) inside *My Sporting Journey* with zero schema migrations (`ATT-9840`, Epic `ATT-9838`).
+- **Description**:
+  1. *Official Race PRs, Podiums & Epic Adventures Spotlight (`REQ-SPT-007.1`)*:
+     - `SportingJourneyInsightQueries` SHALL query workout-linked and standalone `RaceResults` within the selected horizon/sport to surface official best chip times (`official_time_ms`) per preset (`5K`, `10K`, `Half Marathon`, `Marathon`), total races, podium count (`placeOverall <= 3` or `placeAgeGroup <= 3`), and best localized placement (`PodiumPlacement`), alongside top standout `EPIC = 1` workouts (story callout, distance/ascent, attached photo thumbnail) with direct workout drill-down and a *"View all Races & Epics"* CTA navigating to `RacesAndEpicsScreen` (`NavRoutes.RACES_EPICS`).
+  2. *Deterministic Consistency Streaks (`REQ-SPT-007.2`)*:
+     - `SportingJourneyCalculator.calculateConsistencyStreaks` SHALL deterministically compute Longest Active ISO Week Streak, Longest Daily Streak, and active current streak status across month ends, leap years, and year boundaries.
+  3. *Faithful Gear Companion & Commute Impact (`REQ-SPT-007.3`)*:
+     - Surface #1 equipment (`EQUIPMENT_ID` resolved via `EquipmentDbHelper`, including retired historical gear) with distance, active hours, and session count, plus `COMMUTE = 1` trips, user-unit distance, and estimated CO₂ avoided at `160 g/km` car baseline.
+  4. *Categorized Climbs Conquered & Outdoor Weather Extremes (`REQ-SPT-007.4`)*:
+     - Aggregate categorized climbs (`HC`, `Cat 1–4`, excluding `UNCATEGORIZED`) from `ClimbsDatabaseManager` matched against horizon/sport workout bounds + hardest climb spotlight (with workout drill-down), and `ExtremumValues` `TEMPERATURE` `MIN`/`MAX` bounded to `-30..55 °C` formatted in `°C`/`°F` per user preference with workout click-through.
+  5. *Geographic Footprint, Home Turf & Visual Explorer vs. Ritual Bar (`REQ-SPT-007.5`)*:
+     - Render a lightweight Compose `Canvas` scatter footprint of valid GPS workout centroids (rejecting Null-Island `(0.0, 0.0)`) with Haversine geographic span, Top *Lieblingsorte* (`KnownLocationsDatabaseManager`), Most-Ridden *Lieblingsstrecke* (`WorkoutClusterDatabaseManager` with latest workout drill-down), and a visual **Explorer vs. Ritual** proportional bar inside `ExplorerRitualGemCard`.
+  6. *Visual Memories Photo Strip & Strict Conditional Omission (`REQ-SPT-007.6`)*:
+     - Display a horizontal scrollable `LazyRow` of downsampled workout thumbnails (`workout_photos`, decoded off-main-thread on `Dispatchers.IO` via `PhotoTrackOverlayComposer.decodeSampledBitmap`) with scrim workout name/date overlays tapping straight to Workout Details. Every insight card SHALL be strictly omitted when its backing data is absent (zero empty placeholder cards or zero-value filler).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* official `RaceResults` (`10K`, `Half Marathon`, podiums) and `EPIC = 1` workouts in the selected horizon, *when* opening My Sporting Journey, *then* official chip times, localized placements, and Epic highlights render with workout drill-down and *"View all Races & Epics"* navigates to `RacesAndEpicsScreen`.
+  • *Given* workout histories crossing month boundaries, leap years (`2024-02-29`), and year boundaries (`Dec 31 -> Jan 1`), *when* `calculateConsistencyStreaks` runs, *then* longest and active weekly/daily streaks match exact calendar math.
+  • *Given* zero races/epics, commutes, gear links, climbs, valid outdoor temperatures, spatial bounds/locations, or photos, *when* opening My Sporting Journey, *then* all absent insight cards are completely omitted.
+  • *Given* workouts linked to equipment, categorized climbs, known locations, route clusters, temperatures, and photos, *when* filtering by horizon/sport and tapping interactive items, *then* filtered insights render in Metric/Imperial across all 9 locales on `Dispatchers.IO` with zero schema migrations and dispatch exact `workoutId` navigation.
+
+**Invariants**: `REQ-PRO-050.1` (`ArchitectureConformanceContractTest` — DB manager access isolated strictly in allowlisted `SportingJourneyRepository.kt`); zero SQLite schema migrations; 100% `Dispatchers.IO` + `.use {}` cursor closure; 9-language parity (`EN, DE, ES, FR, IT, JA, NL, PL, PT`); zero decorative emojis; Material 3 / `TTColor` tokens only; `0` Detekt issues.
 
 ---
 
@@ -2622,3 +2661,5 @@
 | `1.0.71` | 2026-12-01 | Lane 2 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Stage 6 Bounce 1/5 heal: gated `MorningHrvSleepCoordinator` smart defaults strictly on `SleepInputMode.BEDTIME_AND_WAKE` (preserving/restoring `SleepScheduleMath.DEFAULT_SLEEP_DURATION_MIN = 450` in `DURATION_SLIDER` mode across both flow emission orders), unified clamped slider header/thumb display + `Locale.getDefault()` fallback in `MorningHrvContextComponents.kt`, and replaced fire-and-forget `saveLastSleepTimes` launch in `MorningHrvCheckViewModel.saveStandaloneWellness()` with structured `withContext(ioDispatcher)`. |
 | `1.0.72` | 2026-12-01 | Lane 3 Author (`ATT-9952`, `--as agent1`) | `ATT-9952` | Added and verified (`[Verified]`) `REQ-HRV-056` (`.1`–`.5`, Derived SW-only extending `SYSREQ-TRK-012`) for Fitness & Physiology Wellness tab, isolated `wellnessUiState`, `SingleChoiceSegmentedButtonRow` `7d/14d/28d` selector, settings-filtered pure-wellness 3-lane Canvas chart (Sleep Duration + 7.5h target, Subjective Ratings 1–5, responsive Quantified Alcohol `1..4+` & Context Tags strip) with `ChartGestureDisambiguator` tap/scrub readout, centralized `TTColor` tokens, 9-locale `strings_hrv.xml` parity, `60/60` targeted/contract PASS, `:app:detekt` `0` issues, `Rule 8.5` 360dp EN/DE/PL Light/Dark/AMOLED PNG audit, and live `emulator-5554` verification (`CRASH_COUNT=0`). |
 | `1.0.73` | 2026-12-02 | Lane 1 Author (`ATT-9842`, `--as agent1`) | `ATT-9842` | Added and verified (`[Verified]`) `REQ-SPT-006` (`.1`–`.3`) and promoted `REQ-SPT-004` to `[Verified]` for deterministic `1080 × 1350` off-screen Canvas Athlete Passport PNG rendering (Dark Obsidian & Clean Light, centralized `TTColor` tokens, 12-month rhythm & circadian fallback, Metric/Imperial + `Locale.getDefault()`), `SportingJourneyShareSheet` (`AppModalBottomSheet`, `SingleChoiceSegmentedButtonRow`, Rule 73 stacked CTAs), `FileProvider` `shared_journey/` `image/png` + `ClipData` + `FLAG_GRANT_READ_URI_PERMISSION` dispatch with stale cache cleanup and `text/plain` fallback, 9-locale `strings_sporting_journey.xml` parity, `68/68` PASS, `:app:detekt` `0` issues, and live `emulator-5554` verification (`CRASH_LOG=<CLEAN>`). |
+| `1.0.75` | 2026-12-02 | Lane 1 Author (`ATT-9841`, `--as agent1`) | `ATT-9841` | Promoted `REQ-SPT-003` to `[Verified]` and refined `REQ-SPT-005` (`.2`, `.4`, `.5`) for spacious 2-column Trophy Gallery (`SportingJourneyTrophyGallery.kt`), Canvas circular progress rings with Metric/Imperial remaining-delta captions, sport-adaptive + Race/Podium/Epic trophy evaluation (`SportingJourneyBadgeCatalog.kt`, `SportingJourneyBadgeQueries.kt`), exhaustive typed `SportingBadgeType` icon mapping fixing `human_power_plant`/`half_way_world`, 9-locale `strings_sporting_journey.xml` parity, `80/80` targeted/contract PASS, `:app:detekt` `0` issues, `Rule 8.5` `de`/`pl` `130%` `360.dp` PNG audits, and live `emulator-5554` verification (`CRASH_LOG=<CLEAN>`). |
+| `1.0.76` | 2026-12-02 | Lane 1 Author (`ATT-9840`, `--as agent1`) | `ATT-9840` | Added and verified (`[Verified]`) `REQ-SPT-007` (`.1`–`.6`) for cross-database personal insights in My Sporting Journey (Official Race PRs/podiums & Epic spotlight + `RacesAndEpicsScreen` navigation, deterministic ISO week & daily consistency streaks, faithful gear companion & commute CO₂ impact at `160 g/km`, categorized climbs & `-30..55 °C` outdoor weather extremes in `°C`/`°F`, Canvas geographic footprint / Home Turf *Lieblingsorte* & *Lieblingsstrecke* + visual Explorer vs. Ritual bar, OOM-safe `LazyRow` photo memories strip, strict conditional omission, `REQ-PRO-050.1` allowlist preservation, 9-locale `strings_sporting_journey.xml` parity, `107/107` PASS, `:app:detekt` `0` issues, `13` PNGs inspected via `read_file`, and live `emulator-5554` verification `CRASH_LOG=<CLEAN>`). |

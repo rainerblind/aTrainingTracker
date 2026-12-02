@@ -53,6 +53,7 @@ class SmartphoneImuCadenceEstimator(
         RUNNING_ARM
     }
 
+    @Volatile
     var latestCadence: Double? = null
         private set
     var totalStrides: Int = 0

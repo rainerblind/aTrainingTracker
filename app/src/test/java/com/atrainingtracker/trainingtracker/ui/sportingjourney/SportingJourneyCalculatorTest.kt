@@ -20,9 +20,13 @@ package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
+import java.time.LocalDate
 
 /**
  * Unit verification suite for [SportingJourneyCalculator] (REQ-SPT-002, TST-SPT-005).
@@ -236,5 +240,138 @@ class SportingJourneyCalculatorTest {
         assertEquals(AthleteArchetypeId.ENDURANCE_VOYAGER, result!!.id)
         assertEquals(15, result.evidence.totalWorkouts)
         assertEquals(320.0, result.evidence.totalDistanceKm, 0.01)
+    }
+
+    @Tst("TST-SPT-008")
+    @Test
+    fun testProgressFractionAndPercent_everest7000Of8848AndBoundaries() {
+        val fraction = SportingJourneyCalculator.calculateProgressFraction(
+            7_000.0,
+            SportingJourneyCalculator.MOUNT_EVEREST_METERS
+        )
+        assertEquals(0.7911f, fraction, 0.001f)
+        assertEquals(79, SportingJourneyCalculator.calculateProgressPercent(fraction))
+        assertEquals(0f, SportingJourneyCalculator.calculateProgressFraction(-50.0, 100.0), 0.0001f)
+        assertEquals(1f, SportingJourneyCalculator.calculateProgressFraction(15_000.0, 8_848.0), 0.0001f)
+        assertEquals(0, SportingJourneyCalculator.calculateProgressPercent(0f))
+        assertEquals(100, SportingJourneyCalculator.calculateProgressPercent(1.5f))
+    }
+
+    @Tst("TST-SPT-008")
+    @Test
+    fun testLongestConsecutiveWeeks_handlesYearBoundaryDuplicatesAndGaps() {
+        val start = LocalDate.of(2025, 11, 3)
+        // 12 consecutive weeks crossing 2025 -> 2026 + duplicate day in week 0 + gap + 3-week run
+        val dates = (0 until 12).map { start.plusWeeks(it.toLong()) } +
+            listOf(start.plusDays(2)) +
+            (15 until 18).map { start.plusWeeks(it.toLong()) }
+        val epochWeeks = dates.map { it.with(DayOfWeek.MONDAY).toEpochDay() / 7L }
+
+        assertEquals(12, SportingJourneyCalculator.calculateLongestConsecutiveWeeks(epochWeeks))
+        assertEquals(0, SportingJourneyCalculator.calculateLongestConsecutiveWeeks(emptyList()))
+    }
+
+    @Tst("TST-SPT-008")
+    @Test
+    fun testOfficialPodiumOrTopTen_evaluatesOverallAgeGroupAndBoundaries() {
+        assertTrue(SportingJourneyCalculator.isOfficialPodiumOrTopTen(1, 500, null, null))
+        assertTrue(SportingJourneyCalculator.isOfficialPodiumOrTopTen(3, 120, null, null))
+        assertTrue(SportingJourneyCalculator.isOfficialPodiumOrTopTen(45, 500, 2, 40))
+        assertTrue(SportingJourneyCalculator.isOfficialPodiumOrTopTen(10, 100, null, null))
+        assertTrue(SportingJourneyCalculator.isOfficialPodiumOrTopTen(80, 500, 5, 50))
+        assertFalse(SportingJourneyCalculator.isOfficialPodiumOrTopTen(11, 100, null, null))
+        assertFalse(SportingJourneyCalculator.isOfficialPodiumOrTopTen(0, 100, 0, 50))
+        assertFalse(SportingJourneyCalculator.isOfficialPodiumOrTopTen(null, 100, null, null))
+    }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testConsistencyStreaks_leapYearMonthAndYearBoundariesAndActiveStatus() {
+        val leapDaily = listOf(
+            LocalDate.of(2024, 2, 27),
+            LocalDate.of(2024, 2, 28),
+            LocalDate.of(2024, 2, 29),
+            LocalDate.of(2024, 2, 29), // duplicate same-day workout
+            LocalDate.of(2024, 3, 1),
+            LocalDate.of(2024, 3, 2)
+        )
+        val leapResult = SportingJourneyCalculator.calculateConsistencyStreaks(
+            localDates = leapDaily,
+            today = LocalDate.of(2024, 3, 3) // active yesterday
+        )
+        assertEquals(5, leapResult.longestDailyStreak)
+        assertEquals(5, leapResult.currentDailyStreak)
+        assertEquals(1, leapResult.longestWeekStreak)
+        assertTrue(leapResult.hasActiveStreak)
+
+        // Non-leap Feb 28 -> Mar 1 + Dec 31 -> Jan 1 year boundary
+        val yearCrossing = listOf(
+            LocalDate.of(2025, 2, 28),
+            LocalDate.of(2025, 3, 1),
+            LocalDate.of(2025, 12, 29),
+            LocalDate.of(2025, 12, 30),
+            LocalDate.of(2025, 12, 31),
+            LocalDate.of(2026, 1, 1),
+            LocalDate.of(2026, 1, 6), // next ISO week
+            LocalDate.of(2026, 1, 13) // third consecutive ISO week
+        )
+        val yearResult = SportingJourneyCalculator.calculateConsistencyStreaks(
+            localDates = yearCrossing,
+            today = LocalDate.of(2026, 1, 18) // same ISO week as Jan 13, 5 days later -> daily broken, weekly active
+        )
+        assertEquals(4, yearResult.longestDailyStreak)
+        assertEquals(0, yearResult.currentDailyStreak)
+        assertEquals(3, yearResult.longestWeekStreak)
+        assertEquals(3, yearResult.currentWeekStreak)
+        assertTrue(yearResult.hasActiveStreak)
+
+        // Empty history
+        val empty = SportingJourneyCalculator.calculateConsistencyStreaks(emptyList())
+        assertFalse(empty.hasContent)
+        assertFalse(empty.hasActiveStreak)
+    }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testConsistencyStreaks_futureDatedOutlierPreservesCurrentActiveStreak() {
+        val today = LocalDate.of(2026, 2, 10)
+        val datesWithFutureOutlier = listOf(
+            LocalDate.of(2026, 1, 27), // week -2
+            LocalDate.of(2026, 2, 3),  // week -1
+            LocalDate.of(2026, 2, 8),
+            LocalDate.of(2026, 2, 9),
+            LocalDate.of(2026, 2, 10), // today (3-day daily streak, 3-week ISO streak)
+            LocalDate.of(2026, 3, 15)  // future-dated outlier workout!
+        )
+        val result = SportingJourneyCalculator.calculateConsistencyStreaks(datesWithFutureOutlier, today)
+        assertEquals(3, result.currentDailyStreak)
+        assertEquals(3, result.currentWeekStreak)
+        assertTrue(result.hasActiveStreak)
+    }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testCommuteCo2TemperatureBoundsAndGeographicSpan() {
+        assertEquals(16.0, SportingJourneyCalculator.calculateCommuteCo2AvoidedKg(100.0), 0.001)
+        assertEquals(0.0, SportingJourneyCalculator.calculateCommuteCo2AvoidedKg(0.0), 0.001)
+        assertEquals(0.0, SportingJourneyCalculator.calculateCommuteCo2AvoidedKg(-12.0), 0.001)
+        assertEquals(0.0, SportingJourneyCalculator.calculateCommuteCo2AvoidedKg(Double.NaN), 0.001)
+
+        assertEquals(32.0, SportingJourneyCalculator.celsiusToFahrenheit(0.0), 0.01)
+        assertEquals(-22.0, SportingJourneyCalculator.celsiusToFahrenheit(-30.0), 0.01)
+        assertEquals(95.0, SportingJourneyCalculator.celsiusToFahrenheit(35.0), 0.01)
+        assertTrue(SportingJourneyCalculator.isPlausibleOutdoorTemperature(-30.0))
+        assertTrue(SportingJourneyCalculator.isPlausibleOutdoorTemperature(55.0))
+        assertFalse(SportingJourneyCalculator.isPlausibleOutdoorTemperature(-30.5))
+        assertFalse(SportingJourneyCalculator.isPlausibleOutdoorTemperature(55.5))
+
+        val spanKm = SportingJourneyCalculator.calculateGeographicSpanKm(
+            listOf(
+                SportingFootprintPoint(48.1351, 11.5820), // Munich
+                SportingFootprintPoint(47.3769, 8.5417)   // Zurich
+            )
+        )
+        assertTrue("Expected Munich–Zurich span ~240 km, got $spanKm", spanKm in 220.0..270.0)
+        assertEquals(0.0, SportingJourneyCalculator.calculateGeographicSpanKm(listOf(SportingFootprintPoint(48.0, 11.0))), 0.001)
     }
 }
