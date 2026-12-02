@@ -1,0 +1,550 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+ */
+
+package com.atrainingtracker.trainingtracker.ui.sportingjourney
+
+import android.app.Application
+import android.content.ContentValues
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.climbs.Climb
+import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.ClimbsDbHelper
+import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
+import com.atrainingtracker.trainingtracker.database.ExtremaType
+import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager.KnownLocationsDbHelper
+import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
+import com.atrainingtracker.trainingtracker.database.WorkoutCluster
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
+import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.time.LocalDate
+import java.util.Locale
+import java.util.TimeZone
+
+/**
+ * Cross-database SQLite verification suite for `ATT-9840` (`REQ-SPT-007`, `TST-SPT-009`).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class SportingJourneyInsightsRepositoryTest {
+
+    private lateinit var context: Context
+    private lateinit var dbManager: WorkoutSummariesDatabaseManager
+    private lateinit var repository: SportingJourneyRepository
+    private val tempFiles = mutableListOf<File>()
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        resetAllDatabases()
+        dbManager = WorkoutSummariesDatabaseManager.getInstance(context)
+        repository = SportingJourneyRepository(
+            context = context,
+            dbManager = dbManager,
+            isImperialProvider = { false },
+            localeProvider = { Locale.US },
+            todayProvider = { LocalDate.of(2026, 2, 10) }
+        )
+    }
+
+    @After
+    fun tearDown() {
+        tempFiles.forEach { runCatching { it.delete() } }
+        tempFiles.clear()
+        resetAllDatabases()
+    }
+
+    private fun resetAllDatabases() {
+        runCatching { WorkoutSummariesDatabaseManager.getInstance(context).database.close() }
+        runCatching { EquipmentDbHelper.resetForTesting(null) }
+        runCatching { ClimbsDatabaseManager.resetForTesting() }
+        runCatching { WorkoutClusterDatabaseManager.resetForTesting(null) }
+        runCatching {
+            val knownDb = KnownLocationsDatabaseManager.getInstance(context).database
+            knownDb.delete(KnownLocationsDbHelper.TABLE, null, null)
+            knownDb.close()
+        }
+        runCatching { KnownLocationsDatabaseManager.resetHealingDispatchedForTesting() }
+
+        context.deleteDatabase(WorkoutSummariesDbHelper.DB_NAME)
+        context.deleteDatabase(EquipmentDbHelper.DB_NAME)
+        context.deleteDatabase(ClimbsDbHelper.DATABASE_NAME)
+        context.deleteDatabase(WorkoutClusterDatabaseManager.DB_NAME)
+        context.deleteDatabase(KnownLocationsDbHelper.DB_NAME)
+
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        SportingJourneyRepository.resetForTesting(null)
+    }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testEmptyOptionalInsights_omitsAllAbsentCardsCleanly() = runTest {
+        // Basic finished workout with NO races, epics, commutes, equipment, climbs, temps, locations, clusters, photos
+        insertWorkout(
+            name = "Plain Jog",
+            sport = "RUN",
+            timeStart = "2026-02-09 08:00:00",
+            distanceM = 5_000.0,
+            activeS = 1_800L
+        )
+        // Also insert an out-of-range temperature (-45°C and +70°C) that must be rejected
+        insertTempExtrema(workoutId = 1L, extremaType = ExtremaType.MIN, celsius = -45.0)
+        insertTempExtrema(workoutId = 1L, extremaType = ExtremaType.MAX, celsius = 70.0)
+
+        val data = repository.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+        val insights = data.personalInsights
+
+        assertNull("Races & Epics must be omitted when empty", insights.racesAndEpics)
+        assertNull("Gear companion must be omitted when no equipment linked", insights.gearCompanion)
+        assertNull("Commute impact must be omitted when commute count is 0", insights.commuteImpact)
+        assertNull("Climbs must be omitted when no categorized climbs exist", insights.climbsSummary)
+        assertNull("Out-of-range temperatures must be rejected", insights.temperatureExtremes)
+        assertNull("Geographic footprint must be omitted when no coords/locations/clusters exist", insights.geographicFootprint)
+        assertTrue("Photo memories must be empty when no photos exist", insights.photoMemories.isEmpty())
+        assertNotNull("Streaks present because 1 dated workout exists", insights.streaks)
+        assertEquals(1, insights.streaks!!.longestDailyStreak)
+    }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testRacesAndEpicsSpotlight_resolvesOfficialPrsStandalonePodiumsAndEpicPhotos() = runTest {
+        val run10kSlow = insertWorkout(
+            name = "Spring 10K",
+            sport = "RUN",
+            timeStart = "2025-04-12 09:00:00",
+            distanceM = 10_120.0,
+            activeS = 2_600L,
+            isRace = true
+        )
+        val run10kFast = insertWorkout(
+            name = "Autumn City 10K",
+            sport = "RUN",
+            timeStart = "2025-10-18 09:00:00",
+            distanceM = 10_080.0,
+            activeS = 2_410L,
+            isRace = true
+        )
+        val epicRide = insertWorkout(
+            name = "Alps Crossing",
+            sport = "BIKE",
+            timeStart = "2025-07-19 06:30:00",
+            distanceM = 185_000.0,
+            activeS = 28_800L,
+            elevationM = 3_920,
+            isEpic = true,
+            description = "Unforgettable three-pass summit adventure"
+        )
+        val epicPhoto = createTempPhotoFile("epic_alps.jpg")
+        insertPhoto(epicRide, epicPhoto.absolutePath, takenAtMs = 1_752_906_600_000L)
+
+        // Two 10K official results (2,385,000 ms must beat 2,580,000 ms) + standalone Half Marathon PR
+        insertRaceResult(
+            workoutId = run10kSlow,
+            bSport = "RUN",
+            raceDate = "2025-04-12 09:00:00",
+            eventName = "Spring 10K",
+            category = RaceDistanceCategory.CAT_10K,
+            officialTimeMs = 2_580_000L,
+            placeOverall = 18,
+            totalFinishers = 400
+        )
+        insertRaceResult(
+            workoutId = run10kFast,
+            bSport = "RUN",
+            raceDate = "2025-10-18 09:00:00",
+            eventName = "Autumn City 10K",
+            category = RaceDistanceCategory.CAT_10K,
+            officialTimeMs = 2_385_000L,
+            placeOverall = 2,
+            totalFinishers = 520
+        )
+        insertRaceResult(
+            workoutId = null, // standalone official result
+            bSport = "RUN",
+            raceDate = "2025-09-07 08:00:00",
+            eventName = "River Half Marathon",
+            category = RaceDistanceCategory.CAT_HALF_MARATHON,
+            officialTimeMs = 5_112_000L,
+            placeAgeGroup = 3,
+            totalAgeGroupFinishers = 85
+        )
+
+        val allData = repository.loadJourneyData(SportingHorizon.Year(2025), SportingSportFilter.ALL)
+        val spotlight = allData.personalInsights.racesAndEpics
+        assertNotNull(spotlight)
+        assertEquals(3, spotlight!!.totalRacesCount)
+        assertEquals(2, spotlight.podiumCount)
+        assertEquals(PodiumPlacement(PodiumPlacementKind.OVERALL_PODIUM, 2), spotlight.bestPlacement)
+        assertEquals(run10kFast, spotlight.bestPlacementWorkoutId)
+        assertEquals(2, spotlight.racePrs.size)
+        assertEquals(RaceDistancePreset.PRESET_10K, spotlight.racePrs[0].preset)
+        assertEquals(2_385_000L, spotlight.racePrs[0].officialTimeMs)
+        assertEquals(run10kFast, spotlight.racePrs[0].workoutId)
+        assertEquals(RaceDistancePreset.PRESET_HALF_MARATHON, spotlight.racePrs[1].preset)
+        assertNull("Standalone race PR has null workoutId", spotlight.racePrs[1].workoutId)
+
+        assertEquals(1, spotlight.epicWorkouts.size)
+        assertEquals(epicRide, spotlight.epicWorkouts[0].workoutId)
+        assertEquals("Unforgettable three-pass summit adventure", spotlight.epicWorkouts[0].storyCallout)
+        assertEquals(epicPhoto.absolutePath, spotlight.epicWorkouts[0].photoFilePath)
+
+        // Running filter excludes cycling epic while keeping running races
+        val runData = repository.loadJourneyData(SportingHorizon.Year(2025), SportingSportFilter.RUNNING)
+        val runSpotlight = runData.personalInsights.racesAndEpics!!
+        assertEquals(2, runSpotlight.racePrs.size)
+        assertTrue(runSpotlight.epicWorkouts.isEmpty())
+    }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testGearCommuteClimbsWeatherHomeTurfAndPhotos_respectHorizonAndSportFilters() = runTest {
+        val equipmentDb = EquipmentDbHelper.getInstance(context).writableDatabase
+        val bikeId = insertEquipment(equipmentDb, "Canyon Endurace", BSportType.BIKE.name)
+        val shoeId = insertEquipment(equipmentDb, "Pegasus Trail", BSportType.RUN.name)
+
+        val clusterDb = WorkoutClusterDatabaseManager.getInstance(context)
+        val favClusterId = clusterDb.insertCluster(
+            WorkoutCluster(
+                name = "Isar Valley Loop",
+                probableSportId = 1L,
+                startLat = 48.13,
+                startLng = 11.58,
+                endLat = 48.13,
+                endLng = 11.58,
+                maxDispLat = 48.05,
+                maxDispLng = 11.52,
+                refDistance = 42_500.0,
+                hitCount = 12,
+                bSportType = BSportType.BIKE
+            )
+        )
+
+        KnownLocationsDatabaseManager.getInstance(context).addNewLocation(
+            "Home Munich",
+            520,
+            300,
+            48.135,
+            11.582,
+            ExtremaType.START
+        )
+
+        val climbsManager = ClimbsDatabaseManager.getInstance(context)
+        climbsManager.insertClimb(
+            Climb(
+                name = "Col de Sudelfeld",
+                startLat = 47.67,
+                startLng = 12.01,
+                endLat = 47.69,
+                endLng = 12.04,
+                distanceMeters = 9_200.0,
+                elevationGainMeters = 740.0,
+                avgGradePercent = 8.0,
+                maxGradePercent = 13.0,
+                category = ClimbCategory.CAT_1
+            )
+        )
+        climbsManager.insertClimb(
+            Climb(
+                name = "Short Bump",
+                startLat = 47.67,
+                startLng = 12.01,
+                endLat = 47.675,
+                endLng = 12.015,
+                distanceMeters = 500.0,
+                elevationGainMeters = 25.0,
+                avgGradePercent = 5.0,
+                maxGradePercent = 6.0,
+                category = ClimbCategory.UNCATEGORIZED
+            )
+        )
+
+        // 2026 cycling workouts (commute + mountain ride with climb & temperatures + photos)
+        val w1 = insertWorkout(
+            name = "Frosty Commute",
+            sport = "BIKE",
+            timeStart = "2026-01-15 07:30:00",
+            distanceM = 18_000.0,
+            activeS = 3_600L,
+            equipmentId = bikeId,
+            commute = true,
+            clusterId = favClusterId,
+            bounds = listOf(48.10, 11.50, 48.16, 11.62)
+        )
+        val w2 = insertWorkout(
+            name = "Sudelfeld Summer Ride",
+            sport = "BIKE",
+            timeStart = "2026-02-09 10:00:00",
+            distanceM = 95_000.0,
+            activeS = 12_600L,
+            elevationM = 1_450,
+            equipmentId = bikeId,
+            clusterId = favClusterId,
+            bounds = listOf(47.65, 11.55, 48.15, 12.08)
+        )
+        // 2025 running workout (different year & sport)
+        val w3 = insertWorkout(
+            name = "Park Run",
+            sport = "RUN",
+            timeStart = "2025-08-03 08:00:00",
+            distanceM = 10_000.0,
+            activeS = 3_000L,
+            equipmentId = shoeId,
+            bounds = listOf(0.0, 0.0, 0.0, 0.0) // Null Island rejected!
+        )
+
+        insertTempExtrema(w1, ExtremaType.MIN, -3.5)
+        insertTempExtrema(w2, ExtremaType.MAX, 33.2)
+        val photo1 = createTempPhotoFile("ride_photo.jpg")
+        insertPhoto(w2, photo1.absolutePath, takenAtMs = 1_770_631_200_000L)
+        insertPhoto(w1, "/nonexistent/deleted_photo.jpg", takenAtMs = 1_768_462_200_000L)
+
+        val data2026Bike = repository.loadJourneyData(SportingHorizon.Year(2026), SportingSportFilter.CYCLING)
+        val insights = data2026Bike.personalInsights
+
+        // Gear companion
+        assertNotNull(insights.gearCompanion)
+        assertEquals("Canyon Endurace", insights.gearCompanion!!.name)
+        assertEquals(2, insights.gearCompanion.workoutCount)
+        assertEquals(113.0, insights.gearCompanion.totalDistanceKm, 0.1)
+
+        // Commute & CO2 (18 km * 0.160 = 2.88 kg)
+        assertNotNull(insights.commuteImpact)
+        assertEquals(1, insights.commuteImpact!!.commuteCount)
+        assertEquals(2.88, insights.commuteImpact.co2AvoidedKg, 0.01)
+
+        // Climbs (Cat 1 included, UNCATEGORIZED excluded, linked to w2)
+        val climbs = requireNotNull(insights.climbsSummary)
+        assertEquals(1, climbs.totalCategorizedClimbs)
+        assertEquals(1, climbs.cat1Count)
+        val climbSpotlight = requireNotNull(climbs.spotlightClimb)
+        assertEquals("Col de Sudelfeld", climbSpotlight.name)
+        assertEquals(w2, climbSpotlight.workoutId)
+
+        // Weather extremes
+        val weather = requireNotNull(insights.temperatureExtremes)
+        val coldest = requireNotNull(weather.coldest)
+        val hottest = requireNotNull(weather.hottest)
+        assertEquals(-3.5, coldest.tempCelsius, 0.01)
+        assertEquals(w1, coldest.workoutId)
+        assertEquals(33.2, hottest.tempCelsius, 0.01)
+        assertEquals(w2, hottest.workoutId)
+
+        // Geographic footprint & Home Turf
+        val footprint = requireNotNull(insights.geographicFootprint)
+        assertEquals("Home Munich", footprint.topLocations.first().name)
+        assertEquals(2, footprint.topLocations.first().visitCount)
+        val favRoute = requireNotNull(footprint.favoriteRoute)
+        assertEquals("Isar Valley Loop", favRoute.name)
+        assertEquals(2, favRoute.visitCount)
+        assertEquals(w2, favRoute.latestWorkoutId)
+        assertEquals(2, footprint.footprintPoints.size)
+        assertTrue(footprint.geographicSpanKm > 10.0)
+
+        // Photo memories (existing file retained, missing file ignored)
+        assertEquals(1, insights.photoMemories.size)
+        assertEquals(w2, insights.photoMemories[0].workoutId)
+        assertEquals(photo1.absolutePath, insights.photoMemories[0].filePath)
+
+        // 2025 Running filter isolates Pegasus Trail and omits Null-Island footprint & cycling climbs
+        val data2025Run = repository.loadJourneyData(SportingHorizon.Year(2025), SportingSportFilter.RUNNING)
+        val runGear = requireNotNull(data2025Run.personalInsights.gearCompanion)
+        assertEquals("Pegasus Trail", runGear.name)
+        assertNull(data2025Run.personalInsights.climbsSummary)
+        assertNull(data2025Run.personalInsights.geographicFootprint)
+        assertEquals(w3, data2025Run.milestones.first().workoutId)
+    }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testRaceDateLocalTimezoneAndEmptyStringFallback_underNegativeUtcOffset() = runTest {
+        val originalTz = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+
+            // Standalone New Year's Day date-only RaceResult must remain in 2025 (never shifted to 2024!)
+            insertRaceResult(
+                workoutId = null,
+                bSport = "RUN",
+                raceDate = "2025-01-01",
+                eventName = "New Year 5K",
+                category = RaceDistanceCategory.CAT_5K,
+                officialTimeMs = 1_180_000L,
+                placeOverall = 1,
+                totalFinishers = 150
+            )
+            // Workout-linked RaceResult with empty race_date = "" must fall back to w.timeStart (2025-06-15)
+            val summer10kId = insertWorkout(
+                name = "Summer Solstice 10K",
+                sport = "RUN",
+                timeStart = "2025-06-15 14:00:00",
+                distanceM = 10_000.0,
+                activeS = 2_450L,
+                isRace = true
+            )
+            insertRaceResult(
+                workoutId = summer10kId,
+                bSport = "RUN",
+                raceDate = "",
+                eventName = "Summer Solstice 10K",
+                category = RaceDistanceCategory.CAT_10K,
+                officialTimeMs = 2_420_000L,
+                placeOverall = 3,
+                totalFinishers = 300
+            )
+
+            val data2025 = repository.loadJourneyData(SportingHorizon.Year(2025), SportingSportFilter.RUNNING)
+            val spotlight = requireNotNull(data2025.personalInsights.racesAndEpics)
+            assertEquals(2, spotlight.racePrs.size)
+            val pr5k = spotlight.racePrs.first { it.preset == RaceDistancePreset.PRESET_5K }
+            assertEquals("1 Jan 2025", pr5k.dateFormatted)
+            val pr10k = spotlight.racePrs.first { it.preset == RaceDistancePreset.PRESET_10K }
+            assertEquals(summer10kId, pr10k.workoutId)
+            assertEquals("15 Jun 2025", pr10k.dateFormatted)
+
+            val data2024 = repository.loadJourneyData(SportingHorizon.Year(2024), SportingSportFilter.RUNNING)
+            assertNull("2025-01-01 race must never leak into 2024", data2024.personalInsights.racesAndEpics)
+        } finally {
+            TimeZone.setDefault(originalTz)
+        }
+    }
+
+    private fun insertWorkout(
+        name: String,
+        sport: String,
+        timeStart: String,
+        distanceM: Double,
+        activeS: Long,
+        elevationM: Int = 0,
+        equipmentId: Long? = null,
+        commute: Boolean = false,
+        clusterId: Long = -1L,
+        isRace: Boolean = false,
+        isEpic: Boolean = false,
+        description: String? = null,
+        bounds: List<Double>? = null
+    ): Long {
+        val cv = ContentValues().apply {
+            put(WorkoutSummaries.WORKOUT_NAME, name)
+            put(WorkoutSummaries.B_SPORT, sport)
+            put(WorkoutSummaries.TIME_START, timeStart)
+            put(WorkoutSummaries.DISTANCE_TOTAL_m, distanceM)
+            put(WorkoutSummaries.TIME_ACTIVE_s, activeS)
+            put(WorkoutSummaries.ASCENDING, elevationM)
+            put(WorkoutSummaries.COMMUTE, if (commute) 1 else 0)
+            put(WorkoutSummaries.CLUSTER_ID, clusterId)
+            put(WorkoutSummaries.RACE, if (isRace) 1 else 0)
+            put(WorkoutSummaries.EPIC, if (isEpic) 1 else 0)
+            put(WorkoutSummaries.FINISHED, 1)
+            if (equipmentId != null) put(WorkoutSummaries.EQUIPMENT_ID, equipmentId)
+            if (description != null) put(WorkoutSummaries.DESCRIPTION, description)
+            if (bounds != null) {
+                put(WorkoutSummaries.BOUND_MIN_LAT, bounds[0])
+                put(WorkoutSummaries.BOUND_MIN_LNG, bounds[1])
+                put(WorkoutSummaries.BOUND_MAX_LAT, bounds[2])
+                put(WorkoutSummaries.BOUND_MAX_LNG, bounds[3])
+            }
+        }
+        return dbManager.database.insert(WorkoutSummaries.TABLE, null, cv)
+    }
+
+    private fun insertEquipment(db: android.database.sqlite.SQLiteDatabase, name: String, sportType: String): Long {
+        val cv = ContentValues().apply {
+            put(EquipmentDbHelper.NAME, name)
+            put(EquipmentDbHelper.SPORT_TYPE, sportType)
+            put(EquipmentDbHelper.FRAME_TYPE, EquipmentDbHelper.ROAD)
+            put(EquipmentDbHelper.RETIRED, 0)
+        }
+        return db.insert(EquipmentDbHelper.EQUIPMENT, null, cv)
+    }
+
+    private fun insertRaceResult(
+        workoutId: Long?,
+        bSport: String,
+        raceDate: String,
+        eventName: String,
+        category: String,
+        officialTimeMs: Long,
+        placeOverall: Int? = null,
+        totalFinishers: Int? = null,
+        placeAgeGroup: Int? = null,
+        totalAgeGroupFinishers: Int? = null
+    ) {
+        val cv = ContentValues().apply {
+            if (workoutId != null) put(RaceResultsSchema.WORKOUT_ID, workoutId)
+            put(RaceResultsSchema.B_SPORT, bSport)
+            put(RaceResultsSchema.RACE_DATE, raceDate)
+            put(RaceResultsSchema.EVENT_NAME, eventName)
+            put(RaceResultsSchema.DISTANCE_CATEGORY, category)
+            put(RaceResultsSchema.OFFICIAL_TIME_MS, officialTimeMs)
+            if (placeOverall != null) put(RaceResultsSchema.PLACE_OVERALL, placeOverall)
+            if (totalFinishers != null) put(RaceResultsSchema.TOTAL_FINISHERS, totalFinishers)
+            if (placeAgeGroup != null) put(RaceResultsSchema.PLACE_AGE_GROUP, placeAgeGroup)
+            if (totalAgeGroupFinishers != null) {
+                put(RaceResultsSchema.TOTAL_AGE_GROUP_FINISHERS, totalAgeGroupFinishers)
+            }
+        }
+        dbManager.database.insert(RaceResultsSchema.TABLE, null, cv)
+    }
+
+    private fun insertTempExtrema(workoutId: Long, extremaType: ExtremaType, celsius: Double) {
+        val cv = ContentValues().apply {
+            put(WorkoutSummaries.WORKOUT_ID, workoutId)
+            put(WorkoutSummaries.SENSOR_TYPE, SensorType.TEMPERATURE.name)
+            put(WorkoutSummaries.EXTREMA_TYPE, extremaType.name)
+            put(WorkoutSummaries.VALUE, celsius)
+        }
+        dbManager.database.insert(WorkoutSummaries.TABLE_EXTREMA_VALUES, null, cv)
+    }
+
+    private fun insertPhoto(workoutId: Long, filePath: String, takenAtMs: Long) {
+        val cv = ContentValues().apply {
+            put(WorkoutSummaries.WORKOUT_ID, workoutId)
+            put(WorkoutSummaries.PHOTO_FILE_PATH, filePath)
+            put(WorkoutSummaries.PHOTO_TAKEN_AT_MS, takenAtMs)
+        }
+        dbManager.database.insert(WorkoutSummaries.TABLE_WORKOUT_PHOTOS, null, cv)
+    }
+
+    private fun createTempPhotoFile(name: String): File {
+        val file = File(context.cacheDir, name)
+        file.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
+        tempFiles.add(file)
+        return file
+    }
+}

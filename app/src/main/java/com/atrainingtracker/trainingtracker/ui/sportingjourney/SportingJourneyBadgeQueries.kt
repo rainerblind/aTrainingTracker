@@ -64,18 +64,6 @@ internal data class RunBadgeStats(
     val longestRunName: String? = null
 )
 
-internal enum class PodiumPlacementKind {
-    OVERALL_PODIUM,
-    AGE_GROUP_PODIUM,
-    OVERALL_TOP_TEN_PERCENT,
-    AGE_GROUP_TOP_TEN_PERCENT
-}
-
-internal data class PodiumPlacement(
-    val kind: PodiumPlacementKind,
-    val value: Int
-)
-
 internal data class RaceBadgeStats(
     val raceCount: Int = 0,
     val latestRaceWorkoutId: Long? = null,

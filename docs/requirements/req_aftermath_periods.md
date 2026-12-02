@@ -1,14 +1,14 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.75  
+**Version**: 1.0.76  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 85
+**Total Requirements**: 86
 
 ---
 
@@ -1559,6 +1559,37 @@
 
 ---
 
+### REQ-SPT-007: Cross-Database Personal Insights, Races & Epics Spotlight, Geographic Footprint & Photo Memories [Verified]
+- **Tests**: `TST-SPT-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Target**: `SportingJourneyInsightModels.kt`, `SportingJourneyModels.kt`, `SportingJourneyCalculator.kt`, `SportingJourneyInsightQueries.kt`, `SportingJourneySpatialQueries.kt`, `SportingJourneyRepository.kt`, `SportingJourneyRacesAndEpicsSection.kt`, `SportingJourneyInsightsSections.kt`, `SportingJourneyHomeTurfSection.kt`, `SportingJourneyPhotoStrip.kt`, `SportingJourneyComponents.kt`, `SportingJourneyScreen.kt`, `ATrainingTrackerApp.kt`, `strings_sporting_journey.xml`
+- **Implementation**: `SportingJourneyInsightModels.kt`, `SportingJourneyModels.kt`, `SportingJourneyCalculator.kt`, `SportingJourneyInsightQueries.kt`, `SportingJourneySpatialQueries.kt`, `SportingJourneyRepository.kt`, `SportingJourneyRacesAndEpicsSection.kt`, `SportingJourneyInsightsSections.kt`, `SportingJourneyHomeTurfSection.kt`, `SportingJourneyPhotoStrip.kt`, `SportingJourneyComponents.kt`, `SportingJourneyScreen.kt`, `ATrainingTrackerApp.kt`, `strings_sporting_journey.xml`
+- **Rationale**: Surfaces authentic personal history already persisted across local SQLite databases (`RaceResults`, `WorkoutSummaries`, `EquipmentDbHelper`, `ClimbsDatabaseManager`, `ExtremumValues`, `KnownLocationsDatabaseManager`, `WorkoutClusterDatabaseManager`, `workout_photos`) inside *My Sporting Journey* with zero schema migrations (`ATT-9840`, Epic `ATT-9838`).
+- **Description**:
+  1. *Official Race PRs, Podiums & Epic Adventures Spotlight (`REQ-SPT-007.1`)*:
+     - `SportingJourneyInsightQueries` SHALL query workout-linked and standalone `RaceResults` within the selected horizon/sport to surface official best chip times (`official_time_ms`) per preset (`5K`, `10K`, `Half Marathon`, `Marathon`), total races, podium count (`placeOverall <= 3` or `placeAgeGroup <= 3`), and best localized placement (`PodiumPlacement`), alongside top standout `EPIC = 1` workouts (story callout, distance/ascent, attached photo thumbnail) with direct workout drill-down and a *"View all Races & Epics"* CTA navigating to `RacesAndEpicsScreen` (`NavRoutes.RACES_EPICS`).
+  2. *Deterministic Consistency Streaks (`REQ-SPT-007.2`)*:
+     - `SportingJourneyCalculator.calculateConsistencyStreaks` SHALL deterministically compute Longest Active ISO Week Streak, Longest Daily Streak, and active current streak status across month ends, leap years, and year boundaries.
+  3. *Faithful Gear Companion & Commute Impact (`REQ-SPT-007.3`)*:
+     - Surface #1 equipment (`EQUIPMENT_ID` resolved via `EquipmentDbHelper`, including retired historical gear) with distance, active hours, and session count, plus `COMMUTE = 1` trips, user-unit distance, and estimated CO₂ avoided at `160 g/km` car baseline.
+  4. *Categorized Climbs Conquered & Outdoor Weather Extremes (`REQ-SPT-007.4`)*:
+     - Aggregate categorized climbs (`HC`, `Cat 1–4`, excluding `UNCATEGORIZED`) from `ClimbsDatabaseManager` matched against horizon/sport workout bounds + hardest climb spotlight (with workout drill-down), and `ExtremumValues` `TEMPERATURE` `MIN`/`MAX` bounded to `-30..55 °C` formatted in `°C`/`°F` per user preference with workout click-through.
+  5. *Geographic Footprint, Home Turf & Visual Explorer vs. Ritual Bar (`REQ-SPT-007.5`)*:
+     - Render a lightweight Compose `Canvas` scatter footprint of valid GPS workout centroids (rejecting Null-Island `(0.0, 0.0)`) with Haversine geographic span, Top *Lieblingsorte* (`KnownLocationsDatabaseManager`), Most-Ridden *Lieblingsstrecke* (`WorkoutClusterDatabaseManager` with latest workout drill-down), and a visual **Explorer vs. Ritual** proportional bar inside `ExplorerRitualGemCard`.
+  6. *Visual Memories Photo Strip & Strict Conditional Omission (`REQ-SPT-007.6`)*:
+     - Display a horizontal scrollable `LazyRow` of downsampled workout thumbnails (`workout_photos`, decoded off-main-thread on `Dispatchers.IO` via `PhotoTrackOverlayComposer.decodeSampledBitmap`) with scrim workout name/date overlays tapping straight to Workout Details. Every insight card SHALL be strictly omitted when its backing data is absent (zero empty placeholder cards or zero-value filler).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* official `RaceResults` (`10K`, `Half Marathon`, podiums) and `EPIC = 1` workouts in the selected horizon, *when* opening My Sporting Journey, *then* official chip times, localized placements, and Epic highlights render with workout drill-down and *"View all Races & Epics"* navigates to `RacesAndEpicsScreen`.
+  • *Given* workout histories crossing month boundaries, leap years (`2024-02-29`), and year boundaries (`Dec 31 -> Jan 1`), *when* `calculateConsistencyStreaks` runs, *then* longest and active weekly/daily streaks match exact calendar math.
+  • *Given* zero races/epics, commutes, gear links, climbs, valid outdoor temperatures, spatial bounds/locations, or photos, *when* opening My Sporting Journey, *then* all absent insight cards are completely omitted.
+  • *Given* workouts linked to equipment, categorized climbs, known locations, route clusters, temperatures, and photos, *when* filtering by horizon/sport and tapping interactive items, *then* filtered insights render in Metric/Imperial across all 9 locales on `Dispatchers.IO` with zero schema migrations and dispatch exact `workoutId` navigation.
+
+**Invariants**: `REQ-PRO-050.1` (`ArchitectureConformanceContractTest` — DB manager access isolated strictly in allowlisted `SportingJourneyRepository.kt`); zero SQLite schema migrations; 100% `Dispatchers.IO` + `.use {}` cursor closure; 9-language parity (`EN, DE, ES, FR, IT, JA, NL, PL, PT`); zero decorative emojis; Material 3 / `TTColor` tokens only; `0` Detekt issues.
+
+---
+
 ### REQ-WKO-035: Workout RPE & Feel Database Schema, Persistence & Default Configuration [Implemented]
 - **Tests**: `TST-WKO-035`
 - **Priority**: High
@@ -2631,3 +2662,4 @@
 | `1.0.72` | 2026-12-01 | Lane 3 Author (`ATT-9952`, `--as agent1`) | `ATT-9952` | Added and verified (`[Verified]`) `REQ-HRV-056` (`.1`–`.5`, Derived SW-only extending `SYSREQ-TRK-012`) for Fitness & Physiology Wellness tab, isolated `wellnessUiState`, `SingleChoiceSegmentedButtonRow` `7d/14d/28d` selector, settings-filtered pure-wellness 3-lane Canvas chart (Sleep Duration + 7.5h target, Subjective Ratings 1–5, responsive Quantified Alcohol `1..4+` & Context Tags strip) with `ChartGestureDisambiguator` tap/scrub readout, centralized `TTColor` tokens, 9-locale `strings_hrv.xml` parity, `60/60` targeted/contract PASS, `:app:detekt` `0` issues, `Rule 8.5` 360dp EN/DE/PL Light/Dark/AMOLED PNG audit, and live `emulator-5554` verification (`CRASH_COUNT=0`). |
 | `1.0.73` | 2026-12-02 | Lane 1 Author (`ATT-9842`, `--as agent1`) | `ATT-9842` | Added and verified (`[Verified]`) `REQ-SPT-006` (`.1`–`.3`) and promoted `REQ-SPT-004` to `[Verified]` for deterministic `1080 × 1350` off-screen Canvas Athlete Passport PNG rendering (Dark Obsidian & Clean Light, centralized `TTColor` tokens, 12-month rhythm & circadian fallback, Metric/Imperial + `Locale.getDefault()`), `SportingJourneyShareSheet` (`AppModalBottomSheet`, `SingleChoiceSegmentedButtonRow`, Rule 73 stacked CTAs), `FileProvider` `shared_journey/` `image/png` + `ClipData` + `FLAG_GRANT_READ_URI_PERMISSION` dispatch with stale cache cleanup and `text/plain` fallback, 9-locale `strings_sporting_journey.xml` parity, `68/68` PASS, `:app:detekt` `0` issues, and live `emulator-5554` verification (`CRASH_LOG=<CLEAN>`). |
 | `1.0.75` | 2026-12-02 | Lane 1 Author (`ATT-9841`, `--as agent1`) | `ATT-9841` | Promoted `REQ-SPT-003` to `[Verified]` and refined `REQ-SPT-005` (`.2`, `.4`, `.5`) for spacious 2-column Trophy Gallery (`SportingJourneyTrophyGallery.kt`), Canvas circular progress rings with Metric/Imperial remaining-delta captions, sport-adaptive + Race/Podium/Epic trophy evaluation (`SportingJourneyBadgeCatalog.kt`, `SportingJourneyBadgeQueries.kt`), exhaustive typed `SportingBadgeType` icon mapping fixing `human_power_plant`/`half_way_world`, 9-locale `strings_sporting_journey.xml` parity, `80/80` targeted/contract PASS, `:app:detekt` `0` issues, `Rule 8.5` `de`/`pl` `130%` `360.dp` PNG audits, and live `emulator-5554` verification (`CRASH_LOG=<CLEAN>`). |
+| `1.0.76` | 2026-12-02 | Lane 1 Author (`ATT-9840`, `--as agent1`) | `ATT-9840` | Added and verified (`[Verified]`) `REQ-SPT-007` (`.1`–`.6`) for cross-database personal insights in My Sporting Journey (Official Race PRs/podiums & Epic spotlight + `RacesAndEpicsScreen` navigation, deterministic ISO week & daily consistency streaks, faithful gear companion & commute CO₂ impact at `160 g/km`, categorized climbs & `-30..55 °C` outdoor weather extremes in `°C`/`°F`, Canvas geographic footprint / Home Turf *Lieblingsorte* & *Lieblingsstrecke* + visual Explorer vs. Ritual bar, OOM-safe `LazyRow` photo memories strip, strict conditional omission, `REQ-PRO-050.1` allowlist preservation, 9-locale `strings_sporting_journey.xml` parity, `107/107` PASS, `:app:detekt` `0` issues, `13` PNGs inspected via `read_file`, and live `emulator-5554` verification `CRASH_LOG=<CLEAN>`). |

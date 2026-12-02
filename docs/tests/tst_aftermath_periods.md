@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.83  
+**Version**: 1.0.85  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 92
+**Total Tests**: 93
 
 ---
 
@@ -1017,6 +1017,22 @@
 
 ---
 
+### TST-SPT-009: Cross-Database Personal Insights, Races & Epics Spotlight, Geographic Footprint & Photo Memories Tests [Verified]
+- **Target Requirement**: `REQ-SPT-007`
+- **Target Verification Component**: `SportingJourneyCalculatorTest.kt`, `SportingJourneyComponentsTest.kt`, `SportingJourneyInsightsRepositoryTest.kt`, `SportingJourneyInsightsUiTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Verification Evidence**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyCalculatorTest.kt::SportingJourneyCalculatorTest::testConsistencyStreaks_leapYearMonthAndYearBoundariesAndActiveStatus`, `SportingJourneyCalculatorTest.kt::SportingJourneyCalculatorTest::testConsistencyStreaks_futureDatedOutlierPreservesCurrentActiveStreak`, `SportingJourneyCalculatorTest.kt::SportingJourneyCalculatorTest::testCommuteCo2TemperatureBoundsAndGeographicSpan`, `SportingJourneyComponentsTest.kt::SportingJourneyComponentsTest::testNormalizeFootprintPoints_colocatedAndNarrowClustersCenterAtMidpoint`, `SportingJourneyInsightsRepositoryTest.kt::SportingJourneyInsightsRepositoryTest::testEmptyOptionalInsights_omitsAllAbsentCardsCleanly`, `SportingJourneyInsightsRepositoryTest.kt::SportingJourneyInsightsRepositoryTest::testRacesAndEpicsSpotlight_resolvesOfficialPrsStandalonePodiumsAndEpicPhotos`, `SportingJourneyInsightsRepositoryTest.kt::SportingJourneyInsightsRepositoryTest::testGearCommuteClimbsWeatherHomeTurfAndPhotos_respectHorizonAndSportFilters`, `SportingJourneyInsightsRepositoryTest.kt::SportingJourneyInsightsRepositoryTest::testRaceDateLocalTimezoneAndEmptyStringFallback_underNegativeUtcOffset`, `SportingJourneyInsightsUiTest.kt::SportingJourneyInsightsUiTest::testAllSixInsightPillars_renderInteractiveDrillDownAndCaptureLightScreenshots`, `SportingJourneyInsightsUiTest.kt::SportingJourneyInsightsUiTest::testConditionalOmission_zeroOptionalDataRendersZeroPlaceholderCards`, `SportingJourneyInsightsUiTest.kt::SportingJourneyInsightsUiTest::testDarkAndAmoledImperialThemes_renderFahrenheitAndCrispContrast`, `SportingJourneyInsightsUiTest.kt::SportingJourneyInsightsUiTest::testAmoledImperialWeatherAndHomeTurf_rendersFahrenheitAndMiles`, `SportingJourneyInsightsUiTest.kt::SportingJourneyInsightsUiTest::testStressLocalesDeAndPlAt130Percent_captureTopAndScrolledScreenshots`, `SportingJourneyInsightsUiTest.kt::SportingJourneyInsightsUiTest::testColocatedFootprintCanvas_centersDotCleanly`
+- **Verification Type**: Automated Unit, Cross-DB SQLite & Robolectric Compose UI Verification
+- **Test Description**:
+  1. *Deterministic Consistency Streaks, CO₂, Temperature & Haversine Math (`TST-SPT-009.1`, `SportingJourneyCalculatorTest.kt`)*:
+  • Verify ISO calendar week and local daily streaks across month boundaries, leap years (`2024-02-29`), year boundaries (`Dec 31 -> Jan 1`), duplicate same-day workouts, and active-vs-broken streak status; verify commute CO₂ (`160 g/km`), `°C -> °F`, `-30..55 °C` outdoor range filtering, and Haversine geographic span.
+  2. *Cross-Database SQLite Aggregation & Conditional Omission (`TST-SPT-009.2`, `SportingJourneyInsightsRepositoryTest.kt`)*:
+  • Verify workout-linked and standalone `RaceResults` PRs/podiums, `EPIC = 1` callouts + attached photos, `EquipmentDbHelper` #1 gear companion, `COMMUTE = 1` CO₂ avoided, `ClimbsDatabaseManager` categorized climbs (`UNCATEGORIZED` excluded, spatial horizon filtering & workout click-through), `ExtremumValues` temperature bounds (`-45°C`/`+70°C` rejected), `KnownLocations` + `RouteClusters` Home Turf with Null-Island `(0.0, 0.0)` exclusion, `workout_photos` ordering + missing-file filtering, and complete omission when optional data is absent.
+  3. *Behavioral Compose UI, Drill-Down Navigation, Themes & Stress Locales (`TST-SPT-009.3`, `SportingJourneyInsightsUiTest.kt`)*:
+  • Verify via `createComposeRule()` that all 6 insight pillars render and dispatch `onWorkoutClick` / `onNavigateToRacesAndEpics`, empty `SportingPersonalInsights()` omits every optional card cleanly, Light/Dark/AMOLED-Imperial (`°F`/`mi`) and `de`/`pl` `130%` `360.dp` scrolled views render cleanly with zero wrapping/clipping defects.
+  (ATT-9840)
+
+---
+
 ### TST-WKO-035: Workout Summaries Database Migration & Column Constants Verification [Verified]
 - **Target Requirement**: `REQ-WKO-035`
 - **Target Verification Component**: `WorkoutRpeFeelTest.kt`, `WorkoutSummariesDatabaseTest.kt`
@@ -1835,3 +1851,5 @@
 | `1.0.80` | 2026-12-01 | Lane 3 Author (`ATT-9952`, `--as agent1`) | `ATT-9952` | Added and verified (`[Verified]`) `TST-HRV-056` (`.1`–`.5`, symmetric with `REQ-HRV-056`) with verbatim test citations across 8 targeted/localization/theme/architecture suites (`60/60` PASS, `0` fail, `0` skip, `:app:detekt` `0` issues), `Rule 8.5` Light/Dark/AMOLED & `360.dp` `de`/`pl` `1.3x` PNG visual audits, live `emulator-5554` verification (`CRASH_COUNT=0 MAIN_FATAL=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9952/`). |
 | `1.0.81` | 2026-12-02 | Lane 1 Author (`ATT-9842`, `--as agent1`) | `ATT-9842` | Added and verified (`[Verified]`) `TST-SPT-007` (`.1`–`.3`) targeting `REQ-SPT-004` & `REQ-SPT-006` with verbatim test citations (`SportingJourneyCardRendererTest` `3/3`, `SportingJourneyShareDispatchTest` `3/3`, `SportingJourneyShareSheetUiTest` `2/2`, `SportingJourneyShareHelperTest` `3/3`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `5/5`; `68/68` total PASS, `:app:detekt` `0` issues), `9` PNGs audited via `read_file` (`Rule 8.5`), live `emulator-5554` verification (`CRASH_LOG=<CLEAN>`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9842/`). |
 | `1.0.83` | 2026-12-02 | Lane 1 Author (`ATT-9841`, `--as agent1`) | `ATT-9841` | Added and verified (`[Verified]`) `TST-SPT-008` (`.1`–`.4`) targeting `REQ-SPT-003` & `REQ-SPT-005` (and updated `TST-SPT-006.2` to `chunked(2)`) with verbatim test citations (`SportingJourneyTrophyGalleryUiTest` `4/4`, `SportingJourneyRepositoryTest` `12/12`, `SportingJourneyCalculatorTest` `17/17`, `SportingJourneyComponentsTest` `6/6`, `SportingJourneyScreenUiTest` `5/5`, `SportingJourneyLocalizationContractTest` `2/2`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`; `80/80` total PASS, `:app:detekt` `0` issues), `9` PNGs audited via `read_file` (`Rule 8.5`, incl. `de`/`pl` `130%` `360.dp` & live `emulator-5554`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9841/`). |
+| `1.0.84` | 2026-12-02 | Lane 1 Author (`ATT-9840`, `--as agent1`) | `ATT-9840` | Added and verified (`[Verified]`) `TST-SPT-009` (`.1`–`.3`) targeting `REQ-SPT-007` with verbatim test citations (`SportingJourneyCalculatorTest` `19/19`, `SportingJourneyInsightsRepositoryTest` `3/3`, `SportingJourneyInsightsUiTest` `5/5`, `SportingJourneyRepositoryTest` `14/14`, `SportingJourneyTrophyGalleryUiTest` `5/5`, `SportingJourneyScreenUiTest` `5/5`, `SportingJourneyComponentsTest` `6/6`, `SportingJourneyLocalizationContractTest` `2/2`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`, `ArchitectureConformanceContractTest` `14/14`; `107/107` total PASS, `:app:detekt` `0` issues), `13` PNGs audited via `read_file` (`Rule 8.5`, incl. Light/Dark/AMOLED-Imperial, `de`/`pl` `130%` `360.dp` scrolled views, and live `emulator-5554` `CRASH_LOG=<CLEAN>`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9840/`). |
+| `1.0.85` | 2026-12-02 | Lane 1 Author (`ATT-9840`, `--as agent1`) | `ATT-9840` | Stage 6 Bounce 1/5 heal: shortened long-locale `sporting_journey_races_epics_cta` & enabled 2-line centered CTA + non-breaking unit wrapping in `EpicHighlightRow`, centered co-located/narrow `FootprintScatterCanvas` coordinates via `normalizeFootprintPoints`, fixed `RaceResults.race_date` local-timezone parsing + `NULLIF(TRIM(...), '')` empty-string fallback, anchored `calculateCurrentActiveRun` to `<= referenceUnit` against future-dated outliers, removed 5 unnecessary `!!` warnings (`0` Kotlin compiler warnings), added 4 regression tests (`111/111` total PASS across 16 suites, `:app:detekt` `0` issues), and audited all `17` PNGs via `read_file` (every insight card visible across EN Light/Dark/AMOLED, `de`/`pl` `130%` `360.dp`, co-located Footprint, and live `emulator-5554` `CRASH_LOG=<CLEAN>`). |

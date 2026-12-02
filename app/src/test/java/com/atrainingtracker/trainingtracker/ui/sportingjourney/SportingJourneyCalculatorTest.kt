@@ -283,4 +283,95 @@ class SportingJourneyCalculatorTest {
         assertFalse(SportingJourneyCalculator.isOfficialPodiumOrTopTen(0, 100, 0, 50))
         assertFalse(SportingJourneyCalculator.isOfficialPodiumOrTopTen(null, 100, null, null))
     }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testConsistencyStreaks_leapYearMonthAndYearBoundariesAndActiveStatus() {
+        val leapDaily = listOf(
+            LocalDate.of(2024, 2, 27),
+            LocalDate.of(2024, 2, 28),
+            LocalDate.of(2024, 2, 29),
+            LocalDate.of(2024, 2, 29), // duplicate same-day workout
+            LocalDate.of(2024, 3, 1),
+            LocalDate.of(2024, 3, 2)
+        )
+        val leapResult = SportingJourneyCalculator.calculateConsistencyStreaks(
+            localDates = leapDaily,
+            today = LocalDate.of(2024, 3, 3) // active yesterday
+        )
+        assertEquals(5, leapResult.longestDailyStreak)
+        assertEquals(5, leapResult.currentDailyStreak)
+        assertEquals(1, leapResult.longestWeekStreak)
+        assertTrue(leapResult.hasActiveStreak)
+
+        // Non-leap Feb 28 -> Mar 1 + Dec 31 -> Jan 1 year boundary
+        val yearCrossing = listOf(
+            LocalDate.of(2025, 2, 28),
+            LocalDate.of(2025, 3, 1),
+            LocalDate.of(2025, 12, 29),
+            LocalDate.of(2025, 12, 30),
+            LocalDate.of(2025, 12, 31),
+            LocalDate.of(2026, 1, 1),
+            LocalDate.of(2026, 1, 6), // next ISO week
+            LocalDate.of(2026, 1, 13) // third consecutive ISO week
+        )
+        val yearResult = SportingJourneyCalculator.calculateConsistencyStreaks(
+            localDates = yearCrossing,
+            today = LocalDate.of(2026, 1, 18) // same ISO week as Jan 13, 5 days later -> daily broken, weekly active
+        )
+        assertEquals(4, yearResult.longestDailyStreak)
+        assertEquals(0, yearResult.currentDailyStreak)
+        assertEquals(3, yearResult.longestWeekStreak)
+        assertEquals(3, yearResult.currentWeekStreak)
+        assertTrue(yearResult.hasActiveStreak)
+
+        // Empty history
+        val empty = SportingJourneyCalculator.calculateConsistencyStreaks(emptyList())
+        assertFalse(empty.hasContent)
+        assertFalse(empty.hasActiveStreak)
+    }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testConsistencyStreaks_futureDatedOutlierPreservesCurrentActiveStreak() {
+        val today = LocalDate.of(2026, 2, 10)
+        val datesWithFutureOutlier = listOf(
+            LocalDate.of(2026, 1, 27), // week -2
+            LocalDate.of(2026, 2, 3),  // week -1
+            LocalDate.of(2026, 2, 8),
+            LocalDate.of(2026, 2, 9),
+            LocalDate.of(2026, 2, 10), // today (3-day daily streak, 3-week ISO streak)
+            LocalDate.of(2026, 3, 15)  // future-dated outlier workout!
+        )
+        val result = SportingJourneyCalculator.calculateConsistencyStreaks(datesWithFutureOutlier, today)
+        assertEquals(3, result.currentDailyStreak)
+        assertEquals(3, result.currentWeekStreak)
+        assertTrue(result.hasActiveStreak)
+    }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testCommuteCo2TemperatureBoundsAndGeographicSpan() {
+        assertEquals(16.0, SportingJourneyCalculator.calculateCommuteCo2AvoidedKg(100.0), 0.001)
+        assertEquals(0.0, SportingJourneyCalculator.calculateCommuteCo2AvoidedKg(0.0), 0.001)
+        assertEquals(0.0, SportingJourneyCalculator.calculateCommuteCo2AvoidedKg(-12.0), 0.001)
+        assertEquals(0.0, SportingJourneyCalculator.calculateCommuteCo2AvoidedKg(Double.NaN), 0.001)
+
+        assertEquals(32.0, SportingJourneyCalculator.celsiusToFahrenheit(0.0), 0.01)
+        assertEquals(-22.0, SportingJourneyCalculator.celsiusToFahrenheit(-30.0), 0.01)
+        assertEquals(95.0, SportingJourneyCalculator.celsiusToFahrenheit(35.0), 0.01)
+        assertTrue(SportingJourneyCalculator.isPlausibleOutdoorTemperature(-30.0))
+        assertTrue(SportingJourneyCalculator.isPlausibleOutdoorTemperature(55.0))
+        assertFalse(SportingJourneyCalculator.isPlausibleOutdoorTemperature(-30.5))
+        assertFalse(SportingJourneyCalculator.isPlausibleOutdoorTemperature(55.5))
+
+        val spanKm = SportingJourneyCalculator.calculateGeographicSpanKm(
+            listOf(
+                SportingFootprintPoint(48.1351, 11.5820), // Munich
+                SportingFootprintPoint(47.3769, 8.5417)   // Zurich
+            )
+        )
+        assertTrue("Expected Munich–Zurich span ~240 km, got $spanKm", spanKm in 220.0..270.0)
+        assertEquals(0.0, SportingJourneyCalculator.calculateGeographicSpanKm(listOf(SportingFootprintPoint(48.0, 11.0))), 0.001)
+    }
 }

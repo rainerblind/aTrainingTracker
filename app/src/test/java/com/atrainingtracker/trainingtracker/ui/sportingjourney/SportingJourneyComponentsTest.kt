@@ -139,4 +139,34 @@ class SportingJourneyComponentsTest {
         assertEquals("sporting_journey?pushed=true", NavRoutes.sportingJourney(pushed = true))
         assertEquals("sporting_journey", NavRoutes.sportingJourney(pushed = false))
     }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testNormalizeFootprintPoints_colocatedAndNarrowClustersCenterAtMidpoint() {
+        // Identical / co-located points must center at (0.5f, 0.5f), never jam into bottom-left (0f, 1f)
+        val colocated = normalizeFootprintPoints(
+            listOf(
+                SportingFootprintPoint(48.1351, 11.5820),
+                SportingFootprintPoint(48.1351, 11.5820),
+                SportingFootprintPoint(48.1351, 11.5820)
+            )
+        )
+        assertEquals(3, colocated.size)
+        colocated.forEach { (x, y) ->
+            assertEquals(0.5f, x, 0.001f)
+            assertEquals(0.5f, y, 0.001f)
+        }
+
+        // Wide geographic span maps symmetrically to full [0f..1f] bounds (north=0f, south=1f)
+        val wide = normalizeFootprintPoints(
+            listOf(
+                SportingFootprintPoint(48.0, 12.0), // NE -> (1f, 0f)
+                SportingFootprintPoint(47.0, 11.0)  // SW -> (0f, 1f)
+            )
+        )
+        assertEquals(1.0f, wide[0].first, 0.001f)
+        assertEquals(0.0f, wide[0].second, 0.001f)
+        assertEquals(0.0f, wide[1].first, 0.001f)
+        assertEquals(1.0f, wide[1].second, 0.001f)
+    }
 }

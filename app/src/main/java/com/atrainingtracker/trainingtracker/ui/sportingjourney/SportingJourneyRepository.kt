@@ -25,12 +25,20 @@ import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.ClimbsDbHelper
+import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.ExtremaType
+import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
@@ -52,7 +60,11 @@ class SportingJourneyRepository internal constructor(
             false
         }
     },
-    private val localeProvider: () -> Locale = { Locale.getDefault() }
+    private val localeProvider: () -> Locale = { Locale.getDefault() },
+    private val todayProvider: () -> LocalDate = { LocalDate.now() },
+    private val photoFileExists: (String) -> Boolean = { path ->
+        File(path).let { it.exists() && it.isFile && it.length() > 0L }
+    }
 ) {
 
     companion object {
@@ -658,6 +670,21 @@ class SportingJourneyRepository internal constructor(
         )
 
         val monthlyDistanceKm = queryMonthlyDistanceKm(db, whereSql, argsArray)
+        val personalInsights = loadPersonalInsights(
+            context = context,
+            db = db,
+            filter = InsightQueryFilter(
+                horizon = horizon,
+                sportFilter = sportFilter,
+                whereSql = whereSql,
+                whereSqlJoined = whereSqlJoined,
+                argsArray = argsArray
+            ),
+            totalWorkouts = totalWorkouts,
+            locale = locale,
+            today = todayProvider(),
+            photoFileExists = photoFileExists
+        )
 
         SportingJourneyData(
             horizon = horizon,
@@ -672,6 +699,7 @@ class SportingJourneyRepository internal constructor(
             daysSinceFirstWorkout = daysSinceFirst,
             athleteName = null,
             monthlyDistanceKm = monthlyDistanceKm,
+            personalInsights = personalInsights,
             isLoading = false
         )
     }
@@ -813,4 +841,206 @@ private fun readMonthlyDistanceCursor(cursor: android.database.Cursor): List<Dou
         }
     }
     return if (hasAny) buckets.toList() else emptyList()
+}
+
+private fun buildInsightQuerySchema(): InsightQuerySchema = InsightQuerySchema(
+    table = WorkoutSummaries.TABLE,
+    idCol = WorkoutSummaries.C_ID,
+    nameCol = WorkoutSummaries.WORKOUT_NAME,
+    sportCol = WorkoutSummaries.B_SPORT,
+    timeStartCol = WorkoutSummaries.TIME_START,
+    distanceCol = WorkoutSummaries.DISTANCE_TOTAL_m,
+    activeTimeCol = WorkoutSummaries.TIME_ACTIVE_s,
+    ascendingCol = WorkoutSummaries.ASCENDING,
+    raceCol = WorkoutSummaries.RACE,
+    epicCol = WorkoutSummaries.EPIC,
+    commuteCol = WorkoutSummaries.COMMUTE,
+    equipmentIdCol = WorkoutSummaries.EQUIPMENT_ID,
+    clusterIdCol = WorkoutSummaries.CLUSTER_ID,
+    descriptionCol = WorkoutSummaries.DESCRIPTION,
+    goalCol = WorkoutSummaries.GOAL,
+    finishedCol = WorkoutSummaries.FINISHED,
+    boundMinLatCol = WorkoutSummaries.BOUND_MIN_LAT,
+    boundMinLngCol = WorkoutSummaries.BOUND_MIN_LNG,
+    boundMaxLatCol = WorkoutSummaries.BOUND_MAX_LAT,
+    boundMaxLngCol = WorkoutSummaries.BOUND_MAX_LNG,
+    extremaTable = WorkoutSummaries.TABLE_EXTREMA_VALUES,
+    extremaWorkoutIdCol = WorkoutSummaries.WORKOUT_ID,
+    extremaSensorTypeCol = WorkoutSummaries.SENSOR_TYPE,
+    extremaTypeCol = WorkoutSummaries.EXTREMA_TYPE,
+    extremaValueCol = WorkoutSummaries.VALUE,
+    photosTable = WorkoutSummaries.TABLE_WORKOUT_PHOTOS,
+    photoIdCol = WorkoutSummaries.C_ID,
+    photoWorkoutIdCol = WorkoutSummaries.WORKOUT_ID,
+    photoFilePathCol = WorkoutSummaries.PHOTO_FILE_PATH,
+    photoTakenAtCol = WorkoutSummaries.PHOTO_TAKEN_AT_MS,
+    photoCaptionCol = WorkoutSummaries.PHOTO_CAPTION
+)
+
+private fun loadPersonalInsights(
+    context: Context,
+    db: SQLiteDatabase,
+    filter: InsightQueryFilter,
+    totalWorkouts: Int,
+    locale: Locale,
+    today: LocalDate,
+    photoFileExists: (String) -> Boolean
+): SportingPersonalInsights {
+    val schema = buildInsightQuerySchema()
+    val equipmentById = loadEquipmentMetaMap(context)
+    val envelopes = SportingJourneySpatialQueries.queryWorkoutEnvelopes(db, schema, filter)
+
+    return SportingPersonalInsights(
+        racesAndEpics = SportingJourneyInsightQueries.queryRaceAndEpicSpotlight(
+            db = db,
+            schema = schema,
+            filter = filter,
+            locale = locale,
+            photoFileExists = photoFileExists
+        ),
+        streaks = SportingJourneyInsightQueries.queryConsistencyStreaks(
+            db = db,
+            schema = schema,
+            filter = filter,
+            today = today
+        ),
+        gearCompanion = SportingJourneyInsightQueries.queryGearCompanion(
+            db = db,
+            schema = schema,
+            filter = filter,
+            equipmentLookup = { id -> equipmentById[id] }
+        ),
+        commuteImpact = SportingJourneyInsightQueries.queryCommuteImpact(db, schema, filter),
+        climbsSummary = SportingJourneySpatialQueries.buildClimbsSummary(
+            allClimbs = loadCategorizedClimbsMeta(context),
+            envelopes = envelopes,
+            filter = filter,
+            totalWorkouts = totalWorkouts
+        ),
+        temperatureExtremes = SportingJourneyInsightQueries.queryTemperatureExtremes(db, schema, filter, locale),
+        geographicFootprint = SportingJourneySpatialQueries.buildGeographicFootprint(
+            db = db,
+            schema = schema,
+            filter = filter,
+            envelopes = envelopes,
+            knownLocations = loadKnownLocationsMeta(context),
+            clusterLookup = { clusterId -> loadClusterMeta(context, clusterId) },
+            totalWorkouts = totalWorkouts
+        ),
+        photoMemories = SportingJourneyInsightQueries.queryPhotoMemories(
+            db = db,
+            schema = schema,
+            filter = filter,
+            locale = locale,
+            photoFileExists = photoFileExists
+        )
+    )
+}
+
+private fun loadEquipmentMetaMap(context: Context): Map<Long, EquipmentMeta> = try {
+    EquipmentDbHelper.getInstance(context)
+        .getEquipmentItems(false)
+        .associate { item ->
+            item.id to EquipmentMeta(
+                id = item.id,
+                name = item.name.orEmpty(),
+                sportType = item.sportType?.name
+            )
+        }
+} catch (_: Throwable) {
+    emptyMap()
+}
+
+private fun loadCategorizedClimbsMeta(context: Context): List<ClimbMeta> = try {
+    val climbsDb = ClimbsDatabaseManager.getInstance(context).database
+    if (!climbsDb.isOpen) {
+        emptyList()
+    } else {
+        readCategorizedClimbsFromDb(climbsDb)
+    }
+} catch (_: Throwable) {
+    emptyList()
+}
+
+private fun readCategorizedClimbsFromDb(climbsDb: SQLiteDatabase): List<ClimbMeta> {
+    val columns = arrayOf(
+        ClimbsDbHelper.COLUMN_NAME,
+        ClimbsDbHelper.COLUMN_CATEGORY,
+        ClimbsDbHelper.COLUMN_START_LAT,
+        ClimbsDbHelper.COLUMN_START_LNG,
+        ClimbsDbHelper.COLUMN_END_LAT,
+        ClimbsDbHelper.COLUMN_END_LNG,
+        ClimbsDbHelper.COLUMN_DISTANCE_M,
+        ClimbsDbHelper.COLUMN_ELEVATION_GAIN_M,
+        ClimbsDbHelper.COLUMN_AVG_GRADE
+    )
+    val result = mutableListOf<ClimbMeta>()
+    climbsDb.query(
+        ClimbsDbHelper.TABLE_CLIMBS,
+        columns,
+        null,
+        null,
+        null,
+        null,
+        null
+    ).use { cursor ->
+        val nameIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_NAME)
+        val catIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_CATEGORY)
+        val sLatIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_START_LAT)
+        val sLngIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_START_LNG)
+        val eLatIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_END_LAT)
+        val eLngIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_END_LNG)
+        val distIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_DISTANCE_M)
+        val gainIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_ELEVATION_GAIN_M)
+        val gradeIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_AVG_GRADE)
+        while (cursor.moveToNext()) {
+            val category = ClimbCategory.fromCode(cursor.getString(catIdx).orEmpty())
+            if (category == ClimbCategory.UNCATEGORIZED) continue
+            result.add(
+                ClimbMeta(
+                    name = cursor.getString(nameIdx).orEmpty(),
+                    category = category,
+                    startLat = cursor.getDouble(sLatIdx),
+                    startLng = cursor.getDouble(sLngIdx),
+                    endLat = cursor.getDouble(eLatIdx),
+                    endLng = cursor.getDouble(eLngIdx),
+                    distanceMeters = cursor.getDouble(distIdx),
+                    elevationGainMeters = cursor.getDouble(gainIdx),
+                    avgGradePercent = cursor.getDouble(gradeIdx)
+                )
+            )
+        }
+    }
+    return result
+}
+
+private fun loadKnownLocationsMeta(context: Context): List<KnownLocationMeta> = try {
+    KnownLocationsDatabaseManager.getInstance(context)
+        .allLocations
+        .map { loc ->
+            KnownLocationMeta(
+                name = loc.name.orEmpty(),
+                latitude = loc.latLng.latitude,
+                longitude = loc.latLng.longitude,
+                radiusMeters = loc.radius,
+                hitCount = loc.hitCount,
+                isHome = loc.isHome
+            )
+        }
+} catch (_: Throwable) {
+    emptyList()
+}
+
+private fun loadClusterMeta(context: Context, clusterId: Long): ClusterMeta? = try {
+    WorkoutClusterDatabaseManager.getInstance(context)
+        .getClusterById(clusterId)
+        ?.let { cluster ->
+            ClusterMeta(
+                id = cluster.id,
+                name = cluster.name,
+                refDistanceMeters = cluster.refDistance
+            )
+        }
+} catch (_: Throwable) {
+    null
 }

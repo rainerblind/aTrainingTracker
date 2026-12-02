@@ -432,7 +432,13 @@ private fun ExplorerRitualGemCard(
             gems.explorerWorkoutsCount
         ),
         palette = palette,
-        modifier = Modifier.testTag("sporting_journey_gem_explorer")
+        modifier = Modifier.testTag("sporting_journey_gem_explorer"),
+        visualContent = {
+            ExplorerRitualProportionalBar(
+                ritualPercentage = gems.ritualPercentage,
+                palette = palette
+            )
+        }
     )
 }
 
@@ -455,7 +461,8 @@ private fun GemCard(
     headline: String,
     description: String,
     palette: TTColor.SportingJourneyPalette,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    visualContent: (@Composable () -> Unit)? = null
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -501,6 +508,7 @@ private fun GemCard(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
+            visualContent?.invoke()
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,

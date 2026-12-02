@@ -829,6 +829,9 @@ fun ATrainingTrackerApp(
                         onNavigateBack = { navController.popBackStack() },
                         onNavigateToWorkout = { workoutId ->
                             navController.navigate(NavRoutes.workouts(pushed = true, workoutId = workoutId))
+                        },
+                        onNavigateToRacesAndEpics = {
+                            navController.navigate(NavRoutes.RACES_EPICS)
                         }
                     )
                 }
