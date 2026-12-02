@@ -21,9 +21,11 @@ package com.atrainingtracker.trainingtracker.ui.sportingjourney
 import android.app.Application
 import android.content.ContentValues
 import android.content.Context
+import android.content.res.Configuration
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.ExtremaType
+import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
@@ -40,6 +42,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Locale
 import java.util.TimeZone
 
@@ -87,7 +90,9 @@ class SportingJourneyRepositoryTest {
         clusterId: Int,
         avgCadence: Double? = null,
         avgHr: Double? = null,
-        avgPower: Double? = null
+        avgPower: Double? = null,
+        isRace: Boolean = false,
+        isEpic: Boolean = false
     ): Long {
         val db = dbManager.database
         val values = ContentValues().apply {
@@ -102,6 +107,8 @@ class SportingJourneyRepositoryTest {
             put(WorkoutSummaries.DISTANCE_TOTAL_m, distanceM)
             put(WorkoutSummaries.ASCENDING, elevationM)
             put(WorkoutSummaries.CLUSTER_ID, clusterId)
+            put(WorkoutSummaries.RACE, if (isRace) 1 else 0)
+            put(WorkoutSummaries.EPIC, if (isEpic) 1 else 0)
             put(WorkoutSummaries.FINISHED, 1)
         }
         val workoutId = db.insert(WorkoutSummaries.TABLE, null, values)
@@ -420,5 +427,251 @@ class SportingJourneyRepositoryTest {
         assertEquals(AthleteArchetypeId.DAWN_CLIMBER, archetype.id)
         assertEquals(100, archetype.evidence.earlyMorningPct)
         assertEquals(20.0, archetype.evidence.elevationMetersPerKm, 0.01)
+    }
+
+    @Tst("TST-SPT-008")
+    @Test
+    fun testEverestLockedProgress_7000Of8848Shows79PercentAndRemainingInMetricAndImperial() = runTest {
+        insertTestWorkout("Mountain Block 1", "BIKE", "2026-04-10 08:00:00", 7200, 80_000.0, 4_000, 0)
+        insertTestWorkout("Mountain Block 2", "BIKE", "2026-04-17 08:00:00", 7200, 70_000.0, 3_000, 0)
+
+        val metricUsRepo = SportingJourneyRepository(
+            context = context,
+            dbManager = dbManager,
+            isImperialProvider = { false },
+            localeProvider = { Locale.US }
+        )
+        val imperialUsRepo = SportingJourneyRepository(
+            context = context,
+            dbManager = dbManager,
+            isImperialProvider = { true },
+            localeProvider = { Locale.US }
+        )
+
+        val metricEverest = metricUsRepo.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+            .achievements.first { it.badgeType == SportingBadgeType.EVEREST_CLUB }
+        assertFalse(metricEverest.isUnlocked)
+        assertEquals(0.7911f, metricEverest.progressFraction, 0.002f)
+        assertEquals("79% · 1,848 m to go", metricEverest.progressLabel)
+
+        val imperialEverest = imperialUsRepo.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+            .achievements.first { it.badgeType == SportingBadgeType.EVEREST_CLUB }
+        assertFalse(imperialEverest.isUnlocked)
+        assertEquals(0.7911f, imperialEverest.progressFraction, 0.002f)
+        // 1,848 m / 0.3048 m/ft = 6,063 ft
+        assertEquals("79% · 6,063 ft to go", imperialEverest.progressLabel)
+    }
+
+    @Tst("TST-SPT-008")
+    @Test
+    fun testSportAdaptiveAndRaceEpicBadges_runningExcludesCyclingAndUnlocksRunPodiumEpicWithDrillDown() = runTest {
+        // Cycling-only workout that would unlock cycling badges if leaked into RUNNING
+        insertTestWorkout(
+            name = "Gran Fondo 150",
+            sport = "BIKE",
+            timeStart = "2026-05-01 07:30:00",
+            activeTimeS = 18_000,
+            distanceM = 150_000.0,
+            elevationM = 2_000,
+            clusterId = 0,
+            avgCadence = 90.0,
+            avgPower = 260.0
+        )
+
+        // 12 consecutive weekly runs including a Half-Marathon with official AG Podium & an Epic Marathon
+        val startMonday = LocalDate.of(2026, 1, 5)
+        for (week in 0 until 10) {
+            val day = startMonday.plusWeeks(week.toLong())
+            insertTestWorkout(
+                name = "Weekly Run ${week + 1}",
+                sport = "RUN",
+                timeStart = "$day 08:00:00",
+                activeTimeS = 3_000,
+                distanceM = 10_000.0,
+                elevationM = 100,
+                clusterId = 0
+            )
+        }
+        val podiumRaceId = insertTestWorkout(
+            name = "City Half Marathon",
+            sport = "RUN",
+            timeStart = "${startMonday.plusWeeks(10)} 09:00:00",
+            activeTimeS = 5_100,
+            distanceM = 21_200.0,
+            elevationM = 180,
+            clusterId = 0,
+            isRace = true
+        )
+        val raceValues = ContentValues().apply {
+            put(RaceResultsSchema.WORKOUT_ID, podiumRaceId)
+            put(RaceResultsSchema.B_SPORT, "RUN")
+            put(RaceResultsSchema.RACE_DATE, "${startMonday.plusWeeks(10)} 09:00:00")
+            put(RaceResultsSchema.EVENT_NAME, "City Half Marathon")
+            put(RaceResultsSchema.PLACE_OVERALL, 18)
+            put(RaceResultsSchema.TOTAL_FINISHERS, 420)
+            put(RaceResultsSchema.PLACE_AGE_GROUP, 2)
+            put(RaceResultsSchema.TOTAL_AGE_GROUP_FINISHERS, 65)
+        }
+        assertTrue(dbManager.database.insert(RaceResultsSchema.TABLE, null, raceValues) > 0)
+
+        val epicMarathonId = insertTestWorkout(
+            name = "Alpine Trail Marathon",
+            sport = "RUN",
+            timeStart = "${startMonday.plusWeeks(11)} 07:30:00",
+            activeTimeS = 13_800,
+            distanceM = 42_500.0,
+            elevationM = 1_400,
+            clusterId = 0,
+            isEpic = true
+        )
+
+        val runData = repository.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.RUNNING)
+        val runTypes = runData.achievements.map { it.badgeType }.toSet()
+
+        // Cycling-only badges MUST be excluded under RUNNING
+        assertFalse(SportingBadgeType.CENTURY_RIDER in runTypes)
+        assertFalse(SportingBadgeType.MILLION_CRANKS in runTypes)
+        assertFalse(SportingBadgeType.HUMAN_POWER_PLANT in runTypes)
+
+        // Running, Consistency, and Race/Podium/Epic badges MUST unlock with workout drill-down
+        val halfMarathon = runData.achievements.first { it.badgeType == SportingBadgeType.HALF_MARATHON_FINISHER }
+        assertTrue(halfMarathon.isUnlocked)
+        assertEquals(epicMarathonId, halfMarathon.workoutId)
+
+        val marathon = runData.achievements.first { it.badgeType == SportingBadgeType.MARATHON_FINISHER }
+        assertTrue(marathon.isUnlocked)
+        assertEquals(epicMarathonId, marathon.workoutId)
+
+        val streak = runData.achievements.first { it.badgeType == SportingBadgeType.CONSISTENCY_STREAK }
+        assertTrue(streak.isUnlocked)
+
+        val raceBadge = runData.achievements.first { it.badgeType == SportingBadgeType.RACE_COMPETITOR }
+        assertTrue(raceBadge.isUnlocked)
+        assertEquals(podiumRaceId, raceBadge.workoutId)
+
+        val podiumBadge = runData.achievements.first { it.badgeType == SportingBadgeType.PODIUM_TOP_TEN }
+        assertTrue(podiumBadge.isUnlocked)
+        assertEquals(podiumRaceId, podiumBadge.workoutId)
+        assertTrue(podiumBadge.storyText.contains("#2 AG"))
+
+        val epicBadge = runData.achievements.first { it.badgeType == SportingBadgeType.EPIC_ADVENTURER }
+        assertTrue(epicBadge.isUnlocked)
+        assertEquals(epicMarathonId, epicBadge.workoutId)
+
+        // Cycling filter excludes running-only badges while preserving Century Rider
+        val cyclingTypes = repository.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.CYCLING)
+            .achievements.map { it.badgeType }.toSet()
+        assertTrue(SportingBadgeType.CENTURY_RIDER in cyclingTypes)
+        assertFalse(SportingBadgeType.HALF_MARATHON_FINISHER in cyclingTypes)
+        assertFalse(SportingBadgeType.MARATHON_FINISHER in cyclingTypes)
+
+        // Every locked badge returned by the real catalog must never leak "Unlocked" in storyTitle
+        runData.achievements.filter { !it.isUnlocked }.forEach { locked ->
+            assertFalse(
+                "Locked badge '${locked.id}' must not contain 'Unlocked' in storyTitle: '${locked.storyTitle}'",
+                locked.storyTitle.contains("Unlocked", ignoreCase = true)
+            )
+            assertEquals(locked.name, locked.storyTitle)
+        }
+    }
+
+    @Tst("TST-SPT-008")
+    @Test
+    fun testCenturyRiderUnderAll_ignores105KmRunAndHidesCyclingBadgesForPureRunner() = runTest {
+        // Pure runner with a 105 km ultra run under SportingSportFilter.ALL
+        insertTestWorkout(
+            name = "Alpine Ultra 105K",
+            sport = "RUN",
+            timeStart = "2026-06-10 06:00:00",
+            activeTimeS = 39_600,
+            distanceM = 105_000.0,
+            elevationM = 3_200,
+            clusterId = 0
+        )
+
+        val pureRunnerAll = repository.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+        val pureRunnerTypes = pureRunnerAll.achievements.map { it.badgeType }.toSet()
+        assertFalse(
+            "Pure runner under ALL must not see cycling-only Century Rider",
+            SportingBadgeType.CENTURY_RIDER in pureRunnerTypes
+        )
+        assertFalse(SportingBadgeType.MILLION_CRANKS in pureRunnerTypes)
+        assertFalse(SportingBadgeType.HUMAN_POWER_PLANT in pureRunnerTypes)
+        assertTrue(pureRunnerAll.achievements.first { it.badgeType == SportingBadgeType.MARATHON_FINISHER }.isUnlocked)
+
+        // Adding a 30 km BIKE ride surfaces cycling badges, but Century Rider MUST evaluate ONLY the 30 km ride
+        insertTestWorkout(
+            name = "Afternoon Spin",
+            sport = "BIKE",
+            timeStart = "2026-06-12 17:00:00",
+            activeTimeS = 3_600,
+            distanceM = 30_000.0,
+            elevationM = 250,
+            clusterId = 0
+        )
+
+        val metricUsRepo = SportingJourneyRepository(
+            context = context,
+            dbManager = dbManager,
+            isImperialProvider = { false },
+            localeProvider = { Locale.US }
+        )
+        val mixedAll = metricUsRepo.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+        val century = mixedAll.achievements.first { it.badgeType == SportingBadgeType.CENTURY_RIDER }
+        assertFalse("105 km RUN must NOT unlock Century Rider under ALL", century.isUnlocked)
+        assertEquals(0.30f, century.progressFraction, 0.005f)
+        assertEquals("30% · 70.0 km to go", century.progressLabel)
+        assertEquals(null, century.workoutId)
+        assertEquals(century.name, century.storyTitle)
+    }
+
+    @Tst("TST-SPT-008")
+    @Test
+    fun testPodiumPlacementLocalization_usesLocalizedResourcesAcrossLocales() = runTest {
+        val podiumRaceId = insertTestWorkout(
+            name = "München Halbmarathon",
+            sport = "RUN",
+            timeStart = "2026-05-10 09:00:00",
+            activeTimeS = 5_100,
+            distanceM = 21_200.0,
+            elevationM = 120,
+            clusterId = 0,
+            isRace = true
+        )
+        val raceValues = ContentValues().apply {
+            put(RaceResultsSchema.WORKOUT_ID, podiumRaceId)
+            put(RaceResultsSchema.B_SPORT, "RUN")
+            put(RaceResultsSchema.RACE_DATE, "2026-05-10 09:00:00")
+            put(RaceResultsSchema.EVENT_NAME, "München Halbmarathon")
+            put(RaceResultsSchema.PLACE_OVERALL, 18)
+            put(RaceResultsSchema.TOTAL_FINISHERS, 420)
+            put(RaceResultsSchema.PLACE_AGE_GROUP, 2)
+            put(RaceResultsSchema.TOTAL_AGE_GROUP_FINISHERS, 65)
+        }
+        assertTrue(dbManager.database.insert(RaceResultsSchema.TABLE, null, raceValues) > 0)
+
+        val deConfig = Configuration(context.resources.configuration).apply { setLocale(Locale.GERMANY) }
+        val deContext = context.createConfigurationContext(deConfig)
+        val deRepo = SportingJourneyRepository(
+            context = deContext,
+            dbManager = dbManager,
+            isImperialProvider = { false },
+            localeProvider = { Locale.GERMANY }
+        )
+        val dePodium = deRepo.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.RUNNING)
+            .achievements.first { it.badgeType == SportingBadgeType.PODIUM_TOP_TEN }
+        assertTrue("German podium story must localize AG as AK, was: ${dePodium.storyText}", dePodium.storyText.contains("#2 AK"))
+        assertFalse("German podium story must not leak hardcoded English AG", dePodium.storyText.contains("#2 AG"))
+
+        val jaConfig = Configuration(context.resources.configuration).apply { setLocale(Locale.JAPAN) }
+        val jaContext = context.createConfigurationContext(jaConfig)
+        assertEquals(
+            "年代別上位8%",
+            SportingJourneyBadgeCatalog.formatPodiumPlacement(
+                jaContext,
+                PodiumPlacement(PodiumPlacementKind.AGE_GROUP_TOP_TEN_PERCENT, 8),
+                Locale.JAPAN
+            )
+        )
     }
 }

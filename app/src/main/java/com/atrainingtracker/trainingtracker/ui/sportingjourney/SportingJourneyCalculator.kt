@@ -34,7 +34,23 @@ object SportingJourneyCalculator {
     const val ESPRESSO_KWH = 0.025 // 25 Wh per espresso shot -> 40 espressos per kWh
     const val SMARTPHONE_CHARGE_KWH = 0.015 // 15 Wh per phone charge -> ~66.7 charges per kWh
 
+    const val CENTURY_RIDER_KM = 100.0
+    const val HALF_MARATHON_KM = 21.097
+    const val MARATHON_KM = 42.195
+    const val CONSISTENCY_STREAK_WEEKS = 12
+    const val MILLION_CRANKS_REVS = 1_000_000L
+    const val PIONEER_DAYS = 365L
+    const val ROUTE_MASTER_CLUSTERS = 5
+    const val ROUTE_MASTER_RITUALS = 10
+    const val HUMAN_POWER_PLANT_KWH = 60.0
+    const val HUMAN_POWER_PLANT_KJ = 216_000.0
+    const val HALF_WAY_WORLD_KM = 20_037.5
+    const val RACE_COMPETITOR_TARGET = 1
+    const val PODIUM_MAX_PLACE = 3
+    const val TOP_TEN_PERCENT_THRESHOLD = 0.10
+
     private const val PERCENT_SCALE = 100.0
+    private const val PERCENT_SCALE_FLOAT = 100f
     private const val PERCENT_MAX = 100
     private const val DAWN_CLIMBER_MIN_EARLY_PCT = 25
     private const val DAWN_CLIMBER_MIN_ELEVATION_M_PER_KM = 12.0
@@ -182,6 +198,69 @@ object SportingJourneyCalculator {
         )
         return AthleteArchetype(id = id, evidence = evidence)
     }
+
+    /**
+     * Computes clamped `[0f..1f]` progress toward a trophy [target] (`REQ-SPT-003`, `ATT-9841`).
+     */
+    fun calculateProgressFraction(current: Double, target: Double): Float =
+        if (target <= 0.0 || current <= 0.0) {
+            0f
+        } else {
+            (current / target).toFloat().coerceIn(0f, 1f)
+        }
+
+    /**
+     * Converts a `[0f..1f]` [fraction] into a rounded integer percentage `[0..100]`.
+     */
+    fun calculateProgressPercent(fraction: Float): Int =
+        (fraction.coerceIn(0f, 1f) * PERCENT_SCALE_FLOAT).roundToInt().coerceIn(0, PERCENT_MAX)
+
+    /**
+     * Computes the longest streak of consecutive active calendar weeks from Monday-anchored
+     * epoch week numbers (`epochDay / 7`), cleanly handling year transitions (`ATT-9841`).
+     */
+    fun calculateLongestConsecutiveWeeks(mondayEpochWeeks: Collection<Long>): Int {
+        val sortedUnique = mondayEpochWeeks.distinct().sorted()
+        var best = 0
+        var current = 0
+        var prevWeek: Long? = null
+        for (week in sortedUnique) {
+            current = if (prevWeek != null && week == prevWeek + 1L) current + 1 else 1
+            if (current > best) {
+                best = current
+            }
+            prevWeek = week
+        }
+        return best
+    }
+
+    /**
+     * Returns `true` when [place] is an official podium position (`#1`..`#3`).
+     */
+    fun isPodiumPlace(place: Int?): Boolean = place != null && place in 1..PODIUM_MAX_PLACE
+
+    /**
+     * Returns `true` when [place] out of [totalFinishers] falls in the official Top 10%.
+     */
+    fun isTopTenPercentPlacement(place: Int?, totalFinishers: Int?): Boolean =
+        place != null &&
+            totalFinishers != null &&
+            place >= 1 &&
+            totalFinishers >= place &&
+            (place.toDouble() / totalFinishers.toDouble()) <= TOP_TEN_PERCENT_THRESHOLD
+
+    /**
+     * Returns `true` when a `RaceResults` row qualifies for the Podium / Top 10% trophy (`ATT-9841`).
+     */
+    fun isOfficialPodiumOrTopTen(
+        placeOverall: Int?,
+        totalFinishers: Int?,
+        placeAgeGroup: Int?,
+        totalAgeGroupFinishers: Int?
+    ): Boolean = isPodiumPlace(placeOverall) ||
+        isPodiumPlace(placeAgeGroup) ||
+        isTopTenPercentPlacement(placeOverall, totalFinishers) ||
+        isTopTenPercentPlacement(placeAgeGroup, totalAgeGroupFinishers)
 
     private fun computeSharePercent(numerator: Int, denominator: Int): Int {
         if (denominator <= 0 || numerator <= 0) return 0

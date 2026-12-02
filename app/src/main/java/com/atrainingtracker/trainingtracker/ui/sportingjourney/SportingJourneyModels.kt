@@ -94,7 +94,39 @@ data class SportingMilestone(
 )
 
 /**
- * Unlocked or lock-progress achievement trophy (REQ-SPT-003, Pillar 4).
+ * Canonical strongly-typed trophy identifier preventing brittle string-ID icon mismatches
+ * (`REQ-SPT-003`, `REQ-SPT-005.2`, `ATT-9841`).
+ */
+enum class SportingBadgeType(val id: String) {
+    CENTURY_RIDER("century_rider"),
+    EVEREST_CLUB("everest_club"),
+    DAWN_PATROL("dawn_patrol"),
+    MILLION_CRANKS("million_cranks"),
+    PIONEER_ATHLETE("pioneer_athlete"),
+    LOCAL_LEGEND("local_legend"),
+    HUMAN_POWER_PLANT("human_power_plant"),
+    HALF_WAY_WORLD("half_way_world"),
+    HALF_MARATHON_FINISHER("half_marathon_finisher"),
+    MARATHON_FINISHER("marathon_finisher"),
+    CONSISTENCY_STREAK("consistency_streak"),
+    RACE_COMPETITOR("race_competitor"),
+    PODIUM_TOP_TEN("podium_top_ten"),
+    EPIC_ADVENTURER("epic_adventurer");
+
+    companion object {
+        /**
+         * Resolves a canonical or legacy trophy [id] string to its [SportingBadgeType].
+         */
+        fun fromId(id: String): SportingBadgeType? = when (id) {
+            "human_powerplant" -> HUMAN_POWER_PLANT
+            "halfway_world" -> HALF_WAY_WORLD
+            else -> entries.firstOrNull { it.id == id }
+        }
+    }
+}
+
+/**
+ * Unlocked or lock-progress achievement trophy (`REQ-SPT-003`, `REQ-SPT-005`, `ATT-9841`).
  */
 data class SportingAchievement(
     val id: String,
@@ -104,7 +136,10 @@ data class SportingAchievement(
     val isUnlocked: Boolean,
     val storyTitle: String,
     val storyText: String,
-    val workoutId: Long? = null
+    val workoutId: Long? = null,
+    val badgeType: SportingBadgeType = SportingBadgeType.fromId(id) ?: SportingBadgeType.PIONEER_ATHLETE,
+    val progressFraction: Float = if (isUnlocked) 1f else 0f,
+    val progressLabel: String = ""
 )
 
 /**

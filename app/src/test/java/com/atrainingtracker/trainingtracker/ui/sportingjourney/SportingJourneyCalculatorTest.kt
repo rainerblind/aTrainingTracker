@@ -20,9 +20,13 @@ package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
+import java.time.LocalDate
 
 /**
  * Unit verification suite for [SportingJourneyCalculator] (REQ-SPT-002, TST-SPT-005).
@@ -236,5 +240,47 @@ class SportingJourneyCalculatorTest {
         assertEquals(AthleteArchetypeId.ENDURANCE_VOYAGER, result!!.id)
         assertEquals(15, result.evidence.totalWorkouts)
         assertEquals(320.0, result.evidence.totalDistanceKm, 0.01)
+    }
+
+    @Tst("TST-SPT-008")
+    @Test
+    fun testProgressFractionAndPercent_everest7000Of8848AndBoundaries() {
+        val fraction = SportingJourneyCalculator.calculateProgressFraction(
+            7_000.0,
+            SportingJourneyCalculator.MOUNT_EVEREST_METERS
+        )
+        assertEquals(0.7911f, fraction, 0.001f)
+        assertEquals(79, SportingJourneyCalculator.calculateProgressPercent(fraction))
+        assertEquals(0f, SportingJourneyCalculator.calculateProgressFraction(-50.0, 100.0), 0.0001f)
+        assertEquals(1f, SportingJourneyCalculator.calculateProgressFraction(15_000.0, 8_848.0), 0.0001f)
+        assertEquals(0, SportingJourneyCalculator.calculateProgressPercent(0f))
+        assertEquals(100, SportingJourneyCalculator.calculateProgressPercent(1.5f))
+    }
+
+    @Tst("TST-SPT-008")
+    @Test
+    fun testLongestConsecutiveWeeks_handlesYearBoundaryDuplicatesAndGaps() {
+        val start = LocalDate.of(2025, 11, 3)
+        // 12 consecutive weeks crossing 2025 -> 2026 + duplicate day in week 0 + gap + 3-week run
+        val dates = (0 until 12).map { start.plusWeeks(it.toLong()) } +
+            listOf(start.plusDays(2)) +
+            (15 until 18).map { start.plusWeeks(it.toLong()) }
+        val epochWeeks = dates.map { it.with(DayOfWeek.MONDAY).toEpochDay() / 7L }
+
+        assertEquals(12, SportingJourneyCalculator.calculateLongestConsecutiveWeeks(epochWeeks))
+        assertEquals(0, SportingJourneyCalculator.calculateLongestConsecutiveWeeks(emptyList()))
+    }
+
+    @Tst("TST-SPT-008")
+    @Test
+    fun testOfficialPodiumOrTopTen_evaluatesOverallAgeGroupAndBoundaries() {
+        assertTrue(SportingJourneyCalculator.isOfficialPodiumOrTopTen(1, 500, null, null))
+        assertTrue(SportingJourneyCalculator.isOfficialPodiumOrTopTen(3, 120, null, null))
+        assertTrue(SportingJourneyCalculator.isOfficialPodiumOrTopTen(45, 500, 2, 40))
+        assertTrue(SportingJourneyCalculator.isOfficialPodiumOrTopTen(10, 100, null, null))
+        assertTrue(SportingJourneyCalculator.isOfficialPodiumOrTopTen(80, 500, 5, 50))
+        assertFalse(SportingJourneyCalculator.isOfficialPodiumOrTopTen(11, 100, null, null))
+        assertFalse(SportingJourneyCalculator.isOfficialPodiumOrTopTen(0, 100, 0, 50))
+        assertFalse(SportingJourneyCalculator.isOfficialPodiumOrTopTen(null, 100, null, null))
     }
 }

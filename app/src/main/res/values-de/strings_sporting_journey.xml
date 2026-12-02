@@ -52,11 +52,11 @@
     <string name="sporting_journey_badge_everest_sub">8.848 m Anstieg</string>
     <string name="sporting_journey_badge_everest_story_title">Mount Everest Club — Freigeschaltet!</string>
     <string name="sporting_journey_badge_everest_story_text">Insgesamt über %1$s m Höhenmeter bewältigt (%2$.1f× Mt. Everest).</string>
-    <string name="sporting_journey_badge_dawn_title">Morgenpatrouille</string>
-    <string name="sporting_journey_badge_dawn_sub">Frühaufsteher-Starts</string>
-    <string name="sporting_journey_badge_dawn_story_title">Morgenpatrouille — Freigeschaltet!</string>
+    <string name="sporting_journey_badge_dawn_title">Frühaufsteher</string>
+    <string name="sporting_journey_badge_dawn_sub">Vor 07:00 Uhr</string>
+    <string name="sporting_journey_badge_dawn_story_title">Frühaufsteher — Freigeschaltet!</string>
     <string name="sporting_journey_badge_dawn_story_text">%1$d Einheiten vor 07:00 Uhr gestartet. Während die Stadt schläft, bist du schon unterwegs.</string>
-    <string name="sporting_journey_badge_cranks_title">Million Kurbelumdrehungen</string>
+    <string name="sporting_journey_badge_cranks_title">1 Mio. Umdrehungen</string>
     <string name="sporting_journey_badge_cranks_sub">1M+ Umdrehungen</string>
     <string name="sporting_journey_badge_cranks_story_title">Der Millionen-Club — Freigeschaltet!</string>
     <string name="sporting_journey_badge_cranks_story_text">Über 1.000.000 Mal die Kurbel in aufgezeichneten Einheiten gedreht.</string>
@@ -124,4 +124,46 @@
     <string name="sporting_journey_tier_silver">Silber-Unterstützer</string>
     <string name="sporting_journey_tier_bronze">Bronze-Unterstützer</string>
     <string name="sporting_journey_tier_athlete">Athlet</string>
+    <string name="sporting_journey_view_workout">Workout ansehen</string>
+    <string name="sporting_journey_progress_to_go">%1$d%% · noch %2$s</string>
+    <string name="sporting_journey_progress_remaining_days">%1$s T.</string>
+    <string name="sporting_journey_progress_remaining_weeks">%1$d Wo.</string>
+    <string name="sporting_journey_progress_remaining_revs">%1$s Umdr.</string>
+    <string name="sporting_journey_progress_remaining_loops">%1$d Runden</string>
+    <string name="sporting_journey_progress_remaining_starts">%1$d Start</string>
+    <string name="sporting_journey_progress_remaining_races">%1$d Rennen</string>
+    <string name="sporting_journey_progress_remaining_podium" formatted="false">#1–#3 / Top 10%</string>
+    <string name="sporting_journey_progress_remaining_epics">%1$d Epic</string>
+    <string name="sporting_journey_locked_progress_story">Fortschritt: %1$s. %2$s</string>
+    <string name="sporting_journey_badge_distance_sub">%1$s+</string>
+    <string name="sporting_journey_badge_ascent_sub">%1$s Anstieg</string>
+    <string name="sporting_journey_badge_century_story_unit">Eine Fahrt über %2$s gemeistert: %1$s.</string>
+    <string name="sporting_journey_badge_everest_story_unit">%1$s Gesamtanstieg gesammelt (%2$.1f× Mt. Everest).</string>
+    <string name="sporting_journey_badge_world_story_unit">%1$s zurückgelegt — mehr als die halbe Erdumrundung.</string>
+    <string name="sporting_journey_badge_half_marathon_title">Halbmarathon</string>
+    <string name="sporting_journey_badge_half_marathon_story_title">Halbmarathon-Finisher — Freigeschaltet!</string>
+    <string name="sporting_journey_badge_half_marathon_story_text">Einen Lauf über %2$s absolviert: %1$s.</string>
+    <string name="sporting_journey_badge_marathon_title">Marathon Finisher</string>
+    <string name="sporting_journey_badge_marathon_story_title">Marathon-Finisher — Freigeschaltet!</string>
+    <string name="sporting_journey_badge_marathon_story_text">Einen Marathon über %2$s bezwungen: %1$s.</string>
+    <string name="sporting_journey_badge_streak_title">Konstanz-Serie</string>
+    <string name="sporting_journey_badge_streak_sub">12 aktive Wochen</string>
+    <string name="sporting_journey_badge_streak_story_title">Konstanz-Serie — Freigeschaltet!</string>
+    <string name="sporting_journey_badge_streak_story_text">%1$d Kalenderwochen in Folge aktiv trainiert.</string>
+    <string name="sporting_journey_badge_race_title">Wettkämpfer</string>
+    <string name="sporting_journey_badge_race_sub">Offizielle Rennen</string>
+    <string name="sporting_journey_badge_race_story_title">Wettkämpfer — Freigeschaltet!</string>
+    <string name="sporting_journey_badge_race_story_text">%1$d Rennen absolviert. Zuletzt: %2$s.</string>
+    <string name="sporting_journey_badge_podium_title" formatted="false">Podium / Top 10%</string>
+    <string name="sporting_journey_badge_podium_sub">Offizielles Ergebnis</string>
+    <string name="sporting_journey_badge_podium_story_title" formatted="false">Podium / Top 10% — Freigeschaltet!</string>
+    <string name="sporting_journey_badge_podium_story_text">%1$d offizielle Podiums- oder Top-10%%-Platzierungen. Bestes Ergebnis: %2$s (%3$s).</string>
+    <string name="sporting_journey_badge_epic_title">Epic Abenteurer</string>
+    <string name="sporting_journey_badge_epic_sub">Besondere Epics</string>
+    <string name="sporting_journey_badge_epic_story_title">Epic-Abenteurer — Freigeschaltet!</string>
+    <string name="sporting_journey_badge_epic_story_text">%1$d Epic-Workouts absolviert. Highlight: %2$s (%3$s).</string>
+    <string name="sporting_journey_podium_place_overall">#%1$d</string>
+    <string name="sporting_journey_podium_place_age_group">#%1$d AK</string>
+    <string name="sporting_journey_podium_top_pct_overall">Top %1$d%%</string>
+    <string name="sporting_journey_podium_top_pct_age_group">Top %1$d%% AK</string>
 </resources>

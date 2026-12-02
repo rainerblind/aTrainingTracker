@@ -421,8 +421,9 @@ class SportingJourneyScreenUiTest {
                     }
 
                     // Scroll below the fold to audit AchievementRoomHeader and AthletePassportShareCard (Rule 8.5)
-                    composeRule.onNodeWithTag("sporting_journey_list").performScrollToKey("passport")
+                    composeRule.onNodeWithTag("sporting_journey_list").performScrollToKey("achievements")
                     composeRule.onNodeWithTag("sporting_journey_achievements_header").assertIsDisplayed()
+                    composeRule.onNodeWithTag("sporting_journey_list").performScrollToKey("passport")
                     composeRule.onNodeWithTag("sporting_journey_passport_card").assertIsDisplayed()
                     val shareBtnBounds = composeRule.onNodeWithTag("sporting_journey_passport_share_button")
                         .getUnclippedBoundsInRoot()

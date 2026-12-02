@@ -124,4 +124,46 @@
     <string name="sporting_journey_tier_silver">Supporter Argent</string>
     <string name="sporting_journey_tier_bronze">Supporter Bronze</string>
     <string name="sporting_journey_tier_athlete">Athlète</string>
+    <string name="sporting_journey_view_workout">Voir la séance</string>
+    <string name="sporting_journey_progress_to_go">%1$d%% · reste %2$s</string>
+    <string name="sporting_journey_progress_remaining_days">%1$s j</string>
+    <string name="sporting_journey_progress_remaining_weeks">%1$d sem.</string>
+    <string name="sporting_journey_progress_remaining_revs">%1$s tr</string>
+    <string name="sporting_journey_progress_remaining_loops">%1$d boucles</string>
+    <string name="sporting_journey_progress_remaining_starts">%1$d départ</string>
+    <string name="sporting_journey_progress_remaining_races">%1$d course</string>
+    <string name="sporting_journey_progress_remaining_podium" formatted="false">#1–#3 / Top 10%</string>
+    <string name="sporting_journey_progress_remaining_epics">%1$d épique</string>
+    <string name="sporting_journey_locked_progress_story">Progression : %1$s. %2$s</string>
+    <string name="sporting_journey_badge_distance_sub">%1$s+</string>
+    <string name="sporting_journey_badge_ascent_sub">%1$s D+</string>
+    <string name="sporting_journey_badge_century_story_unit">Sortie de %2$s accomplie : %1$s.</string>
+    <string name="sporting_journey_badge_everest_story_unit">Cumulé %1$s de dénivelé positif (%2$.1f× Mt. Everest).</string>
+    <string name="sporting_journey_badge_world_story_unit">Parcouru %1$s, dépassant la moitié du tour de la Terre.</string>
+    <string name="sporting_journey_badge_half_marathon_title">Semi-Marathon</string>
+    <string name="sporting_journey_badge_half_marathon_story_title">Finisher Semi-Marathon — Débloqué !</string>
+    <string name="sporting_journey_badge_half_marathon_story_text">Course de %2$s accomplie : %1$s.</string>
+    <string name="sporting_journey_badge_marathon_title">Marathonien</string>
+    <string name="sporting_journey_badge_marathon_story_title">Finisher Marathon — Débloqué !</string>
+    <string name="sporting_journey_badge_marathon_story_text">Marathon de %2$s conquis : %1$s.</string>
+    <string name="sporting_journey_badge_streak_title">Série Régulière</string>
+    <string name="sporting_journey_badge_streak_sub">12 sem. actives</string>
+    <string name="sporting_journey_badge_streak_story_title">Série Régulière — Débloqué !</string>
+    <string name="sporting_journey_badge_streak_story_text">Actif pendant %1$d semaines civiles consécutives.</string>
+    <string name="sporting_journey_badge_race_title">Compétiteur</string>
+    <string name="sporting_journey_badge_race_sub">Courses officielles</string>
+    <string name="sporting_journey_badge_race_story_title">Compétiteur — Débloqué !</string>
+    <string name="sporting_journey_badge_race_story_text">%1$d courses terminées. Dernière : %2$s.</string>
+    <string name="sporting_journey_badge_podium_title" formatted="false">Podium / Top 10%</string>
+    <string name="sporting_journey_badge_podium_sub">Résultat officiel</string>
+    <string name="sporting_journey_badge_podium_story_title" formatted="false">Podium / Top 10% — Débloqué !</string>
+    <string name="sporting_journey_badge_podium_story_text">%1$d podiums ou top 10%% officiels. Meilleur : %2$s (%3$s).</string>
+    <string name="sporting_journey_badge_epic_title">Aventurier Épique</string>
+    <string name="sporting_journey_badge_epic_sub">Sorties épiques</string>
+    <string name="sporting_journey_badge_epic_story_title">Aventurier Épique — Débloqué !</string>
+    <string name="sporting_journey_badge_epic_story_text">%1$d sorties épiques accomplies. Phare : %2$s (%3$s).</string>
+    <string name="sporting_journey_podium_place_overall">#%1$d</string>
+    <string name="sporting_journey_podium_place_age_group">#%1$d Cat.</string>
+    <string name="sporting_journey_podium_top_pct_overall">Top %1$d%%</string>
+    <string name="sporting_journey_podium_top_pct_age_group">Top %1$d%% Cat.</string>
 </resources>

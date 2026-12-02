@@ -124,4 +124,46 @@
     <string name="sporting_journey_tier_silver">Sostenitore Argento</string>
     <string name="sporting_journey_tier_bronze">Sostenitore Bronzo</string>
     <string name="sporting_journey_tier_athlete">Atleta</string>
+    <string name="sporting_journey_view_workout">Vedi allenamento</string>
+    <string name="sporting_journey_progress_to_go">%1$d%% · mancano %2$s</string>
+    <string name="sporting_journey_progress_remaining_days">%1$s g</string>
+    <string name="sporting_journey_progress_remaining_weeks">%1$d sett.</string>
+    <string name="sporting_journey_progress_remaining_revs">%1$s giri</string>
+    <string name="sporting_journey_progress_remaining_loops">%1$d circuiti</string>
+    <string name="sporting_journey_progress_remaining_starts">%1$d uscita</string>
+    <string name="sporting_journey_progress_remaining_races">%1$d gara</string>
+    <string name="sporting_journey_progress_remaining_podium" formatted="false">#1–#3 / Top 10%</string>
+    <string name="sporting_journey_progress_remaining_epics">%1$d epico</string>
+    <string name="sporting_journey_locked_progress_story">Progresso: %1$s. %2$s</string>
+    <string name="sporting_journey_badge_distance_sub">%1$s+</string>
+    <string name="sporting_journey_badge_ascent_sub">%1$s salita</string>
+    <string name="sporting_journey_badge_century_story_unit">Completata un\'uscita di %2$s: %1$s.</string>
+    <string name="sporting_journey_badge_everest_story_unit">Accumulati %1$s di dislivello totale (%2$.1f× Mt. Everest).</string>
+    <string name="sporting_journey_badge_world_story_unit">Percorsi %1$s, superando metà giro della Terra.</string>
+    <string name="sporting_journey_badge_half_marathon_title">Mezza Maratona</string>
+    <string name="sporting_journey_badge_half_marathon_story_title">Finisher Mezza Maratona — Sbloccato!</string>
+    <string name="sporting_journey_badge_half_marathon_story_text">Completata una corsa di %2$s: %1$s.</string>
+    <string name="sporting_journey_badge_marathon_title">Maratoneta</string>
+    <string name="sporting_journey_badge_marathon_story_title">Finisher Maratona — Sbloccato!</string>
+    <string name="sporting_journey_badge_marathon_story_text">Conquistata una maratona di %2$s: %1$s.</string>
+    <string name="sporting_journey_badge_streak_title">Serie Costante</string>
+    <string name="sporting_journey_badge_streak_sub">12 sett. attive</string>
+    <string name="sporting_journey_badge_streak_story_title">Serie Costante — Sbloccato!</string>
+    <string name="sporting_journey_badge_streak_story_text">Attivo per %1$d settimane di calendario consecutive.</string>
+    <string name="sporting_journey_badge_race_title">Gareggiatore</string>
+    <string name="sporting_journey_badge_race_sub">Gare ufficiali</string>
+    <string name="sporting_journey_badge_race_story_title">Gareggiatore — Sbloccato!</string>
+    <string name="sporting_journey_badge_race_story_text">Completate %1$d gare. Ultima: %2$s.</string>
+    <string name="sporting_journey_badge_podium_title" formatted="false">Podio / Top 10%</string>
+    <string name="sporting_journey_badge_podium_sub">Risultato ufficiale</string>
+    <string name="sporting_journey_badge_podium_story_title" formatted="false">Podio / Top 10% — Sbloccato!</string>
+    <string name="sporting_journey_badge_podium_story_text">Ottenuti %1$d podi o top 10%% ufficiali. Migliore: %2$s (%3$s).</string>
+    <string name="sporting_journey_badge_epic_title">Avventuriero Epico</string>
+    <string name="sporting_journey_badge_epic_sub">Uscite epiche</string>
+    <string name="sporting_journey_badge_epic_story_title">Avventuriero Epico — Sbloccato!</string>
+    <string name="sporting_journey_badge_epic_story_text">Completati %1$d allenamenti epici. Spicca: %2$s (%3$s).</string>
+    <string name="sporting_journey_podium_place_overall">#%1$d</string>
+    <string name="sporting_journey_podium_place_age_group">#%1$d Cat.</string>
+    <string name="sporting_journey_podium_top_pct_overall">Top %1$d%%</string>
+    <string name="sporting_journey_podium_top_pct_age_group">Top %1$d%% Cat.</string>
 </resources>

@@ -18,62 +18,94 @@
 
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Star
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Unit verification for [SportingJourneyComponents] grid geometry and layout math (REQ-SPT-005.3, REQ-SPT-005.4, TST-SPT-006.2).
+ * Unit verification for Trophy Gallery 2-column grid geometry, exhaustive typed icon mapping,
+ * and conditional gem gating (`REQ-SPT-005.2`, `REQ-SPT-005.3`, `REQ-SPT-005.4`, `TST-SPT-006.2`, `TST-SPT-008`).
  */
 class SportingJourneyComponentsTest {
 
+    @Tst("TST-SPT-006", "TST-SPT-008")
     @Test
-    fun testAchievementGridChunking_evenCount() {
+    fun testAchievementGridChunking_evenCountTwoColumns() {
         val badges = (1..8).map {
-            SportingAchievement("id_$it", "⭐", "Badge $it", "Sub $it", true, "Story $it", "Text $it")
+            SportingAchievement("id_$it", "", "Badge $it", "Sub $it", true, "Story $it", "Text $it")
         }
 
-        val chunks = badges.chunked(4)
-        assertEquals(2, chunks.size)
-        assertEquals(4, chunks[0].size)
-        assertEquals(4, chunks[1].size)
-
-        // Spacer count for row 0 and row 1
-        assertEquals(0, 4 - chunks[0].size)
-        assertEquals(0, 4 - chunks[1].size)
+        assertEquals(2, TROPHY_GRID_COLUMNS)
+        val chunks = badges.chunked(TROPHY_GRID_COLUMNS)
+        assertEquals(4, chunks.size)
+        chunks.forEach { row ->
+            assertEquals(2, row.size)
+            assertEquals(0, TROPHY_GRID_COLUMNS - row.size)
+        }
     }
 
+    @Tst("TST-SPT-006", "TST-SPT-008")
     @Test
-    fun testAchievementGridChunking_incompleteFinalRow() {
+    fun testAchievementGridChunking_oddFinalRowPadsWithOneSpacer() {
         val badges = (1..5).map {
-            SportingAchievement("id_$it", "⭐", "Badge $it", "Sub $it", true, "Story $it", "Text $it")
+            SportingAchievement("id_$it", "", "Badge $it", "Sub $it", true, "Story $it", "Text $it")
         }
 
-        val chunks = badges.chunked(4)
-        assertEquals(2, chunks.size)
-        assertEquals(4, chunks[0].size)
-        assertEquals(1, chunks[1].size)
-
-        // Row 1 must have 3 spacers to maintain equal 1f weight and prevent stretching
-        val spacersNeeded = 4 - chunks[1].size
-        assertEquals(3, spacersNeeded)
+        val chunks = badges.chunked(TROPHY_GRID_COLUMNS)
+        assertEquals(3, chunks.size)
+        assertEquals(2, chunks[0].size)
+        assertEquals(2, chunks[1].size)
+        assertEquals(1, chunks[2].size)
+        assertEquals(1, TROPHY_GRID_COLUMNS - chunks[2].size)
     }
 
+    @Tst("TST-SPT-006", "TST-SPT-008")
     @Test
-    fun testAchievementGridChunking_singleItem() {
+    fun testAchievementGridChunking_singleItemPadsWithOneSpacer() {
         val badges = listOf(
-            SportingAchievement("single", "⭐", "Solo", "Sub", true, "Story", "Text")
+            SportingAchievement("single", "", "Solo", "Sub", true, "Story", "Text")
         )
 
-        val chunks = badges.chunked(4)
+        val chunks = badges.chunked(TROPHY_GRID_COLUMNS)
         assertEquals(1, chunks.size)
         assertEquals(1, chunks[0].size)
+        assertEquals(1, TROPHY_GRID_COLUMNS - chunks[0].size)
+    }
 
-        val spacersNeeded = 4 - chunks[0].size
-        assertEquals(3, spacersNeeded)
+    @Tst("TST-SPT-008")
+    @Test
+    fun testBadgeTypeIconMapping_exhaustiveDistinctAndZeroFallbackStars() {
+        val resolvedIcons = SportingBadgeType.entries.map { badgeType ->
+            val icon = resolveBadgeIcon(badgeType)
+            assertNotEquals(
+                "Badge $badgeType must use a dedicated icon, never generic fallback Star",
+                Icons.Default.Star,
+                icon
+            )
+            icon
+        }
+        assertEquals(
+            "Every SportingBadgeType must resolve to a distinct Material vector icon",
+            SportingBadgeType.entries.size,
+            resolvedIcons.toSet().size
+        )
+
+        // Verify legacy string-ID bug fixes map cleanly to their dedicated icons
+        assertEquals(SportingBadgeType.HUMAN_POWER_PLANT, SportingBadgeType.fromId("human_power_plant"))
+        assertEquals(SportingBadgeType.HUMAN_POWER_PLANT, SportingBadgeType.fromId("human_powerplant"))
+        assertEquals(Icons.Default.Bolt, resolveBadgeIcon(SportingBadgeType.HUMAN_POWER_PLANT))
+
+        assertEquals(SportingBadgeType.HALF_WAY_WORLD, SportingBadgeType.fromId("half_way_world"))
+        assertEquals(SportingBadgeType.HALF_WAY_WORLD, SportingBadgeType.fromId("halfway_world"))
+        assertEquals(Icons.Default.Public, resolveBadgeIcon(SportingBadgeType.HALF_WAY_WORLD))
     }
 
     @Tst("TST-SPT-006")

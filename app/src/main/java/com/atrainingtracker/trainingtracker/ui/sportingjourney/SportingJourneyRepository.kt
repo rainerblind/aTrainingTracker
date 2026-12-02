@@ -585,158 +585,61 @@ class SportingJourneyRepository internal constructor(
             }
         } catch (_: Throwable) {}
 
-        // 8. Achievement Trophies (Deterministic evaluation)
-        val achievements = mutableListOf<SportingAchievement>()
-
-        // Badge 1: Century Rider (>= 100 km)
-        val centuryUnlocked = longestWorkoutKm >= 100.0
-        achievements.add(
-            SportingAchievement(
-                id = "century_rider",
-                emoji = "🌲",
-                name = safeGetString(R.string.sporting_journey_badge_century_title, "Century Rider"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_century_sub, "100 km Max Single Workout"),
-                isUnlocked = centuryUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_century_story_title, "Century Milestone"),
-                storyText = if (centuryUnlocked) {
-                    safeGetString(
-                        R.string.sporting_journey_badge_century_story_text,
-                        longestWorkoutName ?: "",
-                        longestWorkoutKm,
-                        fallback = "Completed %s (%.1f km)."
-                    )
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!"),
-                workoutId = if (centuryUnlocked) longestWorkoutId else null
-            )
+        // 8. Achievement Trophies (Sport-adaptive, progress rings, and Races & Epics — REQ-SPT-003, ATT-9841)
+        val badgeSchema = WorkoutSummaryQuerySchema(
+            table = WorkoutSummaries.TABLE,
+            idCol = WorkoutSummaries.C_ID,
+            nameCol = WorkoutSummaries.WORKOUT_NAME,
+            sportCol = WorkoutSummaries.B_SPORT,
+            timeStartCol = WorkoutSummaries.TIME_START,
+            distanceCol = WorkoutSummaries.DISTANCE_TOTAL_m,
+            ascendingCol = WorkoutSummaries.ASCENDING,
+            raceCol = WorkoutSummaries.RACE,
+            epicCol = WorkoutSummaries.EPIC
         )
-
-        // Badge 2: Everest Club (>= 8,848 m)
-        val everestUnlocked = totalElevationM >= 8848
-        achievements.add(
-            SportingAchievement(
-                id = "everest_club",
-                emoji = "🏔️",
-                name = safeGetString(R.string.sporting_journey_badge_everest_title, "Mount Everest Club"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_everest_sub, "8,848 m Elevation Gain"),
-                isUnlocked = everestUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_everest_story_title, "Summit Ascent"),
-                storyText = if (everestUnlocked) {
-                    safeGetString(
-                        R.string.sporting_journey_badge_everest_story_text,
-                        String.format(locale, "%,d", totalElevationM),
-                        everestMultiplier,
-                        fallback = "Climbed %s m (%.2f× Mt. Everest)."
-                    )
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
-            )
+        val bikeStats = SportingJourneyBadgeQueries.queryBikeBadgeStats(
+            db,
+            badgeSchema,
+            whereSql,
+            argsArray,
+            sportFilter
         )
-
-        // Badge 3: Dawn Patrol (< 07:00 launches >= 1)
-        val dawnUnlocked = earlyMorningStarts >= 1
-        achievements.add(
-            SportingAchievement(
-                id = "dawn_patrol",
-                emoji = "🌅",
-                name = safeGetString(R.string.sporting_journey_badge_dawn_title, "Dawn Patrol"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_dawn_sub, "Early Morning Starts"),
-                isUnlocked = dawnUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_dawn_story_title, "Early Riser"),
-                storyText = if (dawnUnlocked) {
-                    safeGetString(
-                        R.string.sporting_journey_badge_dawn_story_text,
-                        earlyMorningStarts,
-                        fallback = "%d launches before 07:00."
-                    )
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
-            )
+        val runStats = SportingJourneyBadgeQueries.queryRunBadgeStats(db, badgeSchema, whereSql, argsArray, sportFilter)
+        val longestStreakWeeks = SportingJourneyBadgeQueries.queryLongestActiveWeekStreak(
+            db,
+            badgeSchema,
+            whereSql,
+            argsArray
         )
-
-        // Badge 4: Million Cranks (>= 1,000,000 pedal revolutions)
-        val cranksUnlocked = totalRevolutions >= 1_000_000L
-        achievements.add(
-            SportingAchievement(
-                id = "million_cranks",
-                emoji = "⚙️",
-                name = safeGetString(R.string.sporting_journey_badge_cranks_title, "Million Cranks"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_cranks_sub, "1,000,000 Revolutions"),
-                isUnlocked = cranksUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_cranks_story_title, "Pedal Power"),
-                storyText = if (cranksUnlocked) {
-                    safeGetString(R.string.sporting_journey_badge_cranks_story_text, "Turned the pedals over 1 million times.")
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
-            )
+        val raceStats = SportingJourneyBadgeQueries.queryRaceBadgeStats(
+            db,
+            badgeSchema,
+            whereSqlJoined,
+            whereSql,
+            argsArray
         )
-
-        // Badge 5: ANT+ & BLE Pioneer (>= 365 days of history)
-        val pioneerUnlocked = daysSinceFirst >= 365
-        achievements.add(
-            SportingAchievement(
-                id = "pioneer_athlete",
-                emoji = "📡",
-                name = safeGetString(R.string.sporting_journey_badge_pioneer_title, "Pioneer Athlete"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_pioneer_sub, "Longtime Supporter"),
-                isUnlocked = pioneerUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_pioneer_story_title, "Long-term History"),
-                storyText = if (pioneerUnlocked) {
-                    safeGetString(R.string.sporting_journey_badge_pioneer_story_text, daysSinceFirst, fallback = "Training with aTrainingTracker for %d days.")
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
-            )
-        )
-
-        // Badge 6: Local Legend (recurring clusters >= 5 or ritual count >= 10)
-        val legendUnlocked = recurringRoutesCount >= 5 || ritualCount >= 10
-        achievements.add(
-            SportingAchievement(
-                id = "local_legend",
-                emoji = "🔁",
-                name = safeGetString(R.string.sporting_journey_badge_legend_title, "Local Legend"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_legend_sub, "Signature Routes"),
-                isUnlocked = legendUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_legend_story_title, "Route Master"),
-                storyText = if (legendUnlocked) {
-                    safeGetString(R.string.sporting_journey_badge_legend_story_text, ritualCount, fallback = "Conquered %d signature loops.")
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
-            )
-        )
-
-        // Badge 7: Human Power Plant (>= 60 kWh or >= 216,000 kJ)
-        val powerPlantUnlocked = mechanicalKwh >= 60.0 || totalMechanicalKj >= 216_000.0
-        achievements.add(
-            SportingAchievement(
-                id = "human_power_plant",
-                emoji = "⚡",
-                name = safeGetString(R.string.sporting_journey_badge_powerplant_title, "Human Power Plant"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_powerplant_sub, "60 kWh Output"),
-                isUnlocked = powerPlantUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_powerplant_story_title, "Watt Machine"),
-                storyText = if (powerPlantUnlocked) {
-                    safeGetString(
-                        R.string.sporting_journey_badge_powerplant_story_text,
-                        mechanicalKwh,
-                        String.format(locale, "%,.0f", totalMechanicalKj),
-                        fallback = "Generated %.1f kWh (%s kJ)."
-                    )
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
-            )
-        )
-
-        // Badge 8: Half-Way Around the World (>= 20,037.5 km)
-        val worldUnlocked = totalDistanceKm >= 20_037.5
-        achievements.add(
-            SportingAchievement(
-                id = "half_way_world",
-                emoji = "🌍",
-                name = safeGetString(R.string.sporting_journey_badge_world_title, "Half-Way Around the World"),
-                subtitle = safeGetString(R.string.sporting_journey_badge_world_sub, "20,037 km Milestone"),
-                isUnlocked = worldUnlocked,
-                storyTitle = safeGetString(R.string.sporting_journey_badge_world_story_title, "Global Milestone"),
-                storyText = if (worldUnlocked) {
-                    safeGetString(
-                        R.string.sporting_journey_badge_world_story_text,
-                        String.format(locale, "%,.0f", totalDistanceKm),
-                        fallback = "Covered %s km around the globe."
-                    )
-                } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
+        val epicStats = SportingJourneyBadgeQueries.queryEpicBadgeStats(db, badgeSchema, whereSql, argsArray)
+        val achievements = SportingJourneyBadgeCatalog.buildAchievements(
+            context = context,
+            input = BadgeEvaluationInput(
+                sportFilter = sportFilter,
+                totalDistanceKm = totalDistanceKm,
+                totalElevationM = totalElevationM,
+                everestMultiplier = everestMultiplier,
+                earlyMorningStarts = earlyMorningStarts,
+                totalRevolutions = totalRevolutions,
+                daysSinceFirst = daysSinceFirst,
+                recurringRoutesCount = recurringRoutesCount,
+                ritualCount = ritualCount,
+                mechanicalKwh = mechanicalKwh,
+                totalMechanicalKj = totalMechanicalKj,
+                bikeStats = bikeStats,
+                runStats = runStats,
+                longestStreakWeeks = longestStreakWeeks,
+                raceStats = raceStats,
+                epicStats = epicStats,
+                isImperial = isImperial,
+                locale = locale
             )
         )
 
@@ -868,18 +771,6 @@ class SportingJourneyRepository internal constructor(
             context.getString(resId)
         } catch (_: Throwable) {
             fallback
-        }
-    }
-
-    private fun safeGetString(resId: Int, vararg formatArgs: Any, fallback: String): String {
-        return try {
-            context.getString(resId, *formatArgs)
-        } catch (_: Throwable) {
-            try {
-                String.format(fallback, *formatArgs)
-            } catch (_: Throwable) {
-                fallback
-            }
         }
     }
 }

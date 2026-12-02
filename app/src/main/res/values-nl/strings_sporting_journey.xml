@@ -52,9 +52,9 @@
     <string name="sporting_journey_badge_everest_sub">8.848 m klimmen</string>
     <string name="sporting_journey_badge_everest_story_title">Mount Everest Club — Ontgrendeld!</string>
     <string name="sporting_journey_badge_everest_story_text">In totaal meer dan %1$s m geklommen (%2$.1f× Mt. Everest).</string>
-    <string name="sporting_journey_badge_dawn_title">Ochtendpatrouille</string>
-    <string name="sporting_journey_badge_dawn_sub">Vroege vogel</string>
-    <string name="sporting_journey_badge_dawn_story_title">Ochtendpatrouille — Ontgrendeld!</string>
+    <string name="sporting_journey_badge_dawn_title">Vroege vogel</string>
+    <string name="sporting_journey_badge_dawn_sub">Voor 07:00 uur</string>
+    <string name="sporting_journey_badge_dawn_story_title">Vroege vogel — Ontgrendeld!</string>
     <string name="sporting_journey_badge_dawn_story_text">%1$d trainingen gestart voor 07:00. Terwijl de stad slaapt, ben jij al onderweg.</string>
     <string name="sporting_journey_badge_cranks_title">Miljoen omwentelingen</string>
     <string name="sporting_journey_badge_cranks_sub">1M+ omwentelingen</string>
@@ -124,4 +124,46 @@
     <string name="sporting_journey_tier_silver">Zilver-supporter</string>
     <string name="sporting_journey_tier_bronze">Brons-supporter</string>
     <string name="sporting_journey_tier_athlete">Atleet</string>
+    <string name="sporting_journey_view_workout">Training bekijken</string>
+    <string name="sporting_journey_progress_to_go">%1$d%% · nog %2$s</string>
+    <string name="sporting_journey_progress_remaining_days">%1$s d</string>
+    <string name="sporting_journey_progress_remaining_weeks">%1$d wk</string>
+    <string name="sporting_journey_progress_remaining_revs">%1$s omw.</string>
+    <string name="sporting_journey_progress_remaining_loops">%1$d rondes</string>
+    <string name="sporting_journey_progress_remaining_starts">%1$d start</string>
+    <string name="sporting_journey_progress_remaining_races">%1$d race</string>
+    <string name="sporting_journey_progress_remaining_podium" formatted="false">#1–#3 / Top 10%</string>
+    <string name="sporting_journey_progress_remaining_epics">%1$d epic</string>
+    <string name="sporting_journey_locked_progress_story">Voortgang: %1$s. %2$s</string>
+    <string name="sporting_journey_badge_distance_sub">%1$s+</string>
+    <string name="sporting_journey_badge_ascent_sub">%1$s stijging</string>
+    <string name="sporting_journey_badge_century_story_unit">Rit van %2$s voltooid: %1$s.</string>
+    <string name="sporting_journey_badge_everest_story_unit">%1$s totale stijging verzameld (%2$.1f× Mt. Everest).</string>
+    <string name="sporting_journey_badge_world_story_unit">%1$s afgelegd, voorbij de helft rond de aarde.</string>
+    <string name="sporting_journey_badge_half_marathon_title">Halve Marathon</string>
+    <string name="sporting_journey_badge_half_marathon_story_title">Halve Marathon Finisher — Ontgrendeld!</string>
+    <string name="sporting_journey_badge_half_marathon_story_text">Een loop van %2$s voltooid: %1$s.</string>
+    <string name="sporting_journey_badge_marathon_title">Marathonloper</string>
+    <string name="sporting_journey_badge_marathon_story_title">Marathon Finisher — Ontgrendeld!</string>
+    <string name="sporting_journey_badge_marathon_story_text">Een marathon van %2$s bedwongen: %1$s.</string>
+    <string name="sporting_journey_badge_streak_title">Consistentie</string>
+    <string name="sporting_journey_badge_streak_sub">12 actieve weken</string>
+    <string name="sporting_journey_badge_streak_story_title">Consistentie-reeks — Ontgrendeld!</string>
+    <string name="sporting_journey_badge_streak_story_text">%1$d opeenvolgende kalenderweken actief gebleven.</string>
+    <string name="sporting_journey_badge_race_title">Wedstrijdatleet</string>
+    <string name="sporting_journey_badge_race_sub">Officiële races</string>
+    <string name="sporting_journey_badge_race_story_title">Wedstrijdatleet — Ontgrendeld!</string>
+    <string name="sporting_journey_badge_race_story_text">%1$d wedstrijden voltooid. Laatste: %2$s.</string>
+    <string name="sporting_journey_badge_podium_title" formatted="false">Podium / Top 10%</string>
+    <string name="sporting_journey_badge_podium_sub">Officieel resultaat</string>
+    <string name="sporting_journey_badge_podium_story_title" formatted="false">Podium / Top 10% — Ontgrendeld!</string>
+    <string name="sporting_journey_badge_podium_story_text">%1$d officiële podium- of top-10%%-finishes behaald. Beste: %2$s (%3$s).</string>
+    <string name="sporting_journey_badge_epic_title">Epic Avonturier</string>
+    <string name="sporting_journey_badge_epic_sub">Bijzondere epics</string>
+    <string name="sporting_journey_badge_epic_story_title">Epic Avonturier — Ontgrendeld!</string>
+    <string name="sporting_journey_badge_epic_story_text">%1$d epic-trainingen voltooid. Hoogtepunt: %2$s (%3$s).</string>
+    <string name="sporting_journey_podium_place_overall">#%1$d</string>
+    <string name="sporting_journey_podium_place_age_group">#%1$d Cat.</string>
+    <string name="sporting_journey_podium_top_pct_overall">Top %1$d%%</string>
+    <string name="sporting_journey_podium_top_pct_age_group">Top %1$d%% Cat.</string>
 </resources>
